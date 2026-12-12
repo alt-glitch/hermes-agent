@@ -7,7 +7,7 @@ from hermes.core.config import layers, schema
 from hermes.core.config.env import NAME, UNWRITABLE, write_denied
 from hermes.core.fs import LockTimeout
 from hermes.rpc import methods as m
-from hermes.rpc.handlers import config_files
+from hermes.rpc.handlers import command_center, config_files, providers
 from hermes.rpc.server import Call, Fail, Handlers
 from hermes.rpc.transport.codec import Json
 from hermes.rpc.types import ConfigField, Credential, ModelChoice, ModelEntry, ProviderEntry, SecretEntry
@@ -30,6 +30,8 @@ _ENDPOINT_LEAVES = ("base_url", "api_key", "api_mode")
 
 
 def register(handlers: Handlers[Services]) -> None:
+    command_center.register(handlers)
+    providers.register(handlers)
     handlers.add(m.MODELS_LIST)(models_list)
     handlers.add(m.MODELS_SET_DEFAULT)(models_set_default)
     handlers.add(m.CONFIG_GET)(config_get)

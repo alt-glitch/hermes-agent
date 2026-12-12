@@ -18,6 +18,8 @@ from importlib import resources
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from hermes.store.usage import Tokens as Tokens
+
 _MILLION = Decimal(1_000_000)
 _NOUS_BASE_URL = "https://inference-api.nousresearch.com/v1"
 # Hermes provider names the bundled table keys under another name.
@@ -36,18 +38,6 @@ class CostStatus(enum.StrEnum):
     ESTIMATED = "estimated"
     INCLUDED = "included"   # a subscription route: no provider invoice for the usage
     UNKNOWN = "unknown"     # no price for the route, or none for a bucket it used
-
-
-@dataclass(frozen=True, slots=True)
-class Tokens:
-    input: int = 0
-    output: int = 0
-    cache_read: int = 0
-    cache_write: int = 0
-
-    @property
-    def prompt(self) -> int:
-        return self.input + self.cache_read + self.cache_write
 
 
 @dataclass(frozen=True, slots=True)

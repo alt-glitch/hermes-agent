@@ -14,10 +14,13 @@ from pathlib import Path
 from typing import Any
 
 from hermes.core.fs import FileLock
+from hermes.core.home import Home
 from hermes.core.scalars import parse_bool
 from hermes.tools.knowledge.skills import batch as batch
 from hermes.tools.knowledge.skills import edits as edit
 from hermes.tools.knowledge.skills import records as records
+from hermes.tools.knowledge.skills import usage
+from hermes.tools.knowledge.skills.catalog import SkillEntry
 from hermes.tools.knowledge.skills.settings import SkillSettings
 from hermes.tools.registry.types import ToolContext
 
@@ -66,6 +69,46 @@ def _locked(skills: edit.Skills, names: Sequence[str], *, targets_too: bool = Tr
 
 def _digest(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8", "surrogatepass")).hexdigest()
+
+
+class Changed(Exception):
+    """The skill no longer resolves to the file the user reviewed."""
+
+
+def document(path: Path) -> tuple[str, str]:
+    """The editor text and a revision bound to the original bytes and resolved location."""
+    data = path.read_bytes()
+    revision = hashlib.sha256(os.fsencode(path.resolve()) + b"\0" + data).hexdigest()
+    return data.decode("utf-8-sig"), revision
+
+
+def edit_document(home: Home, settings: SkillSettings, entry: SkillEntry, revision: str, content: str) -> None:
+    """A user edit shares the agent's locks and validation. Only agent edits obey the user lock."""
+    skills = edit.Skills(settings, home.root, home.profile.name, scan=False)
+    name = entry.load_name or entry.name
+    with _locked(skills, [name]):
+        if skills.find(name) != entry.skill_dir or document(entry.path)[1] != revision:
+            raise Changed
+        result = edit.rewrite(skills, name, content)
+        if not result["success"]:
+            raise ValueError(result["error"])
+
+
+def is_locked(settings: SkillSettings, directory: str) -> bool:
+    return records.flag(settings.local, directory, "locked")
+
+
+def set_locked(settings: SkillSettings, directory: str, locked: bool) -> None:
+    """Lock records use directory names, which may differ from declared load names."""
+    def change(data: dict[str, Any]) -> None:
+        if directory not in data:
+            data[directory] = usage._empty_record()
+        record = data[directory]
+        if not isinstance(record, dict):
+            raise ValueError("invalid skill record")
+        record["locked"] = locked
+
+    usage._update(settings.local, change)
 
 
 def _lock_refusal(skills: edit.Skills, name: str, action: str) -> dict[str, Any] | None:

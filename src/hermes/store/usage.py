@@ -8,10 +8,22 @@ as `local` with the surface in `created_source`). Read-only: the connection is `
 import json
 import sqlite3
 from collections.abc import Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 
 from hermes.core.units import EpochSeconds, Seconds, epoch_seconds, seconds
-from hermes.services.insights.pricing import Tokens
+
+
+@dataclass(frozen=True, slots=True)
+class Tokens:
+    input: int = 0
+    output: int = 0
+    cache_read: int = 0
+    cache_write: int = 0
+
+    @property
+    def prompt(self) -> int:
+        return self.input + self.cache_read + self.cache_write
+
 
 _SKILL_TOOLS = ("skill_view", "skill_manage")
 
@@ -193,3 +205,40 @@ def _functions(raw: object) -> list[tuple[str, object]]:
         if isinstance(name, str) and name:
             found.append((name, function.get("arguments") if isinstance(function, dict) else None))
     return found
+
+
+@dataclass(slots=True)
+class _Seen:
+    """What a session's usage rows already account for."""
+
+    tokens: list[int] = field(default_factory=lambda: [0, 0, 0, 0])
+    api_calls: int = 0
+    cost: float = 0.0
+    actual: float = 0.0
+
+
+def attributed(history: History) -> Iterator[tuple[Session, ModelUsage]]:
+    """Model rows, then each session's unaccounted remainder. A switch or a side task
+    contributes to its own model, without counting a token twice."""
+    sessions = {s.usage.session_id: s for s in history.sessions}
+    seen: dict[str, _Seen] = {}
+    for row in history.model_usage:
+        mark = seen.setdefault(row.session_id, _Seen())
+        for i, n in enumerate((row.tokens.input, row.tokens.output, row.tokens.cache_read, row.tokens.cache_write)):
+            mark.tokens[i] += n
+        mark.api_calls += row.api_call_count
+        mark.cost += row.estimated_cost
+        mark.actual += row.actual_cost
+        yield sessions[row.session_id], row
+    for s in history.sessions:
+        usage = s.usage
+        mark = seen.get(usage.session_id, _Seen())
+        t = usage.tokens
+        stored = (t.input, t.output, t.cache_read, t.cache_write)
+        rest = Tokens(*(max(0, n - m) for n, m in zip(stored, mark.tokens, strict=True)))
+        rest_calls = max(0, usage.api_call_count - mark.api_calls)
+        rest_cost = max(0.0, usage.estimated_cost - mark.cost)
+        rest_actual = max(0.0, usage.actual_cost - mark.actual)
+        if any((rest.input, rest.output, rest.cache_read, rest.cache_write, rest_calls, rest_cost, rest_actual)):
+            yield s, replace(usage, tokens=rest, api_call_count=rest_calls, estimated_cost=rest_cost,
+                             actual_cost=rest_actual, cost_recorded=True)

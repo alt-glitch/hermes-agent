@@ -11,6 +11,7 @@ import re
 import shutil
 import tempfile
 from collections.abc import Callable
+from difflib import SequenceMatcher
 from pathlib import Path
 
 from hermes.core.scalars import parse_bool, parse_int
@@ -36,6 +37,27 @@ def hallucination(text: str) -> bool:
     """A phrase Whisper invents on silence."""
     cleaned = text.strip().lower()
     return not cleaned or cleaned.rstrip(".!") in _HALLUCINATIONS or bool(_REPEATED.match(cleaned))
+
+
+def is_reply_echo(text: str, reply: str) -> bool:
+    """Was a take made near playback just the reply coming back over the mic?
+    Short answers survive even if the agent just said the same word. A partial recording
+    can match a window of the reply despite its low similarity to the whole."""
+    heard = " ".join(text.lower().split())
+    if len(heard) < 10:
+        return False
+    spoken = " ".join(reply.lower().split())
+    if not spoken or heard in spoken:
+        return bool(spoken)
+    matcher = SequenceMatcher(None, heard, spoken)
+    if matcher.ratio() >= 0.6:
+        return True
+    if len(heard) >= len(spoken):
+        return False
+    # Align a possible fragment on each common block instead of comparing every offset
+    # of a long response with the whole utterance.
+    starts = {max(0, min(b - a, len(spoken) - len(heard))) for a, b, size in matcher.get_matching_blocks() if size}
+    return any(SequenceMatcher(None, heard, spoken[i:i + len(heard)]).ratio() >= 0.6 for i in starts)
 
 
 def check_source(path: str, *, cap: bool) -> Transcript | None:

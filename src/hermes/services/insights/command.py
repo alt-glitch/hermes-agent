@@ -6,8 +6,9 @@ import time
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any, Protocol
 
-from hermes.services.insights import history, render, report
+from hermes.services.insights import render, report
 from hermes.services.insights.pricing import PriceBook
+from hermes.store import usage as history
 
 if TYPE_CHECKING:
     from pathlib import Path

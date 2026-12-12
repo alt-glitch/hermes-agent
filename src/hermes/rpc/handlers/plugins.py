@@ -8,11 +8,18 @@ reaches only a session the server already streams (a made-up id grows nothing) a
 import json
 import logging
 import os
+from collections.abc import Generator, Mapping
+from contextlib import contextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from hermes.core.config.store import Unreadable
+from hermes.core.fs import LockTimeout
+from hermes.plugins import State, management
 from hermes.rpc import events as ev
 from hermes.rpc import methods as m
+from hermes.rpc import plugin_types as pt
+from hermes.rpc.handlers import config_files
 from hermes.rpc.server import Fail
 from hermes.rpc.types import SessionId
 
@@ -27,6 +34,12 @@ PAYLOAD_LIMIT = 64 * 1024   # bytes of a plugin event's payload, as JSON on the 
 
 
 def register(handlers: Handlers[Services]) -> None:
+    handlers.add(m.PLUGINS_LIST)(plugins_list)
+    handlers.add(m.PLUGINS_ENABLE)(plugins_enable)
+    handlers.add(m.PLUGINS_SETTINGS)(plugins_settings)
+    handlers.add(m.PLUGINS_REMOVE)(plugins_remove)
+    handlers.add(m.PLUGINS_INSPECT)(plugins_inspect)
+    handlers.add(m.PLUGINS_INSTALL)(plugins_install)
     handlers.add(m.PLUGIN_CALL)(plugin_call)
 
 
@@ -68,3 +81,91 @@ def emitter(streams: Streams) -> Emit:
         return sent is not None
 
     return emit
+
+
+@contextmanager
+def _operation() -> Generator[None]:
+    try:
+        yield
+    except management.Changed as error:
+        raise Fail("conflict", str(error)) from None
+    except management.PluginOpError as error:
+        raise Fail("invalid_params", str(error)) from None
+    except LockTimeout:
+        raise Fail("busy", "Another process is changing the plugins. Try again.") from None
+    except (OSError, Unreadable) as error:
+        raise Fail("internal", f"Could not read or write this profile's plugins: {error}") from None
+
+
+def _info(review: management.Review, environ: Mapping[str, str]) -> pt.PluginInfo:
+    manifest = review.manifest
+    fields = []
+    if manifest:
+        # Never resolve an arbitrary environment variable into the wire response, even for a
+        # manifest that labels a credential variable as a non-secret string.
+        for option in manifest.settings:
+            secret = option.type == "secret"
+            env = management.secret_setting_env(review.id, option) if secret else option.env
+            raw = review.stored.get(option.key)
+            value = None if secret else management.setting_value(option, raw)
+            fields.append(pt.PluginSetting(
+                key=option.key, type=option.type, label=option.label or option.key,
+                env=env, description=option.description, choices=() if secret else option.choices,
+                value=config_files.public(value, (option.key,)),
+                has_value=bool(environ.get(env)) if secret else value is not None))
+        for credential in manifest.secrets:
+            if not any(field.type == "secret" and field.env == credential.name for field in fields):
+                fields.append(pt.PluginSetting(
+                    key=credential.name, type="secret", label=credential.name, env=credential.name,
+                    description=credential.description, choices=(), value=None,
+                    has_value=bool(environ.get(credential.name))))
+    return pt.PluginInfo(
+        id=review.id, name=manifest.name if manifest else review.id,
+        description=manifest.description if manifest else "",
+        version=manifest.version if manifest else "", source=review.source, state=review.state.value,
+        enabled=review.state is State.ENABLED, compatible=review.compatible, revision=review.revision,
+        problems=review.problems, tools=tuple(tool.name for tool in manifest.tools) if manifest else (),
+        capabilities=tuple(f"{n} {kind}" for kind, n in manifest.contributions().items()) if manifest else (),
+        settings=tuple(fields))
+
+
+def plugins_list(call: Call[Services], params: m.Empty) -> pt.PluginList:
+    home = call.services.home
+    with _operation():
+        environ = config_files.environ(home)
+        return pt.PluginList(plugins=tuple(_info(row, environ) for row in management.installed(home)))
+
+
+def _changed(services: Services, review: management.Review) -> pt.PluginInfo:
+    config_files.changed(services, "plugins")
+    return _info(review, config_files.environ(services.home))
+
+
+def plugins_enable(call: Call[Services], params: pt.EnablePlugin) -> pt.PluginInfo:
+    with _operation():
+        row = management.enable(call.services.home, params.plugin, params.revision, params.enabled)
+        return _changed(call.services, row)
+
+
+def plugins_settings(call: Call[Services], params: pt.PluginSettings) -> pt.PluginInfo:
+    with _operation():
+        row = management.configure(call.services.home, params.plugin, params.values)
+        return _changed(call.services, row)
+
+
+def plugins_remove(call: Call[Services], params: pt.RemovePlugin) -> m.Deleted:
+    with _operation():
+        management.remove(call.services.home, params.plugin, params.revision)
+        config_files.changed(call.services, "plugins")
+        return m.Deleted(deleted=True)
+
+
+def plugins_inspect(call: Call[Services], params: pt.InspectPlugin) -> pt.PluginInfo:
+    with _operation():
+        return _info(management.inspect(params.source, params.ref), {})
+
+
+def plugins_install(call: Call[Services], params: pt.InstallPlugin) -> pt.PluginInfo:
+    with _operation():
+        row = management.install(call.services.home, params.source, params.ref, params.revision, params.enabled)
+        return _changed(call.services, row)

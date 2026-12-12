@@ -11,6 +11,7 @@ import sys
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m hermes.gateway", description="Run the profile's gateway.")
+    parser.add_argument("--restart", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--replace", action="store_true")
     parser.add_argument("-v", "--verbose", action="count", default=0)
     parser.add_argument("-q", "--quiet", action="store_true")
@@ -32,6 +33,13 @@ def main(argv: list[str] | None = None) -> int:
             planned_stop(home, owner.pid)
         return 0
     set_process_home(home)
+    if args.restart:
+        from types import SimpleNamespace
+
+        from hermes.gateway.commands import restart
+
+        return restart(SimpleNamespace(home=home, environ=os.environ,
+                                       args=SimpleNamespace(detach=True, interrupt=True)))
     code = run(home, os.environ, Options(replace=args.replace, verbosity=args.verbose, quiet=args.quiet,
                                          force=args.force, ensure=args.ensure))
     # launchd and Task Scheduler cannot be told "do not restart on 78": report it as a clean stop.

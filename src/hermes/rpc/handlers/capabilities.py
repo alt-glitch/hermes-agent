@@ -22,35 +22,21 @@ from hermes.rpc.server import Call, Fail, Handlers
 from hermes.rpc.types import Attachment, Command, ModelChoice, RequestId, SessionId, Skill, Toolset
 
 if TYPE_CHECKING:
-    from hermes.core.config.store import Config
     from hermes.core.config.yaml import Document
     from hermes.core.home import Home
     from hermes.rpc.assembly import Services
     from hermes.tools.knowledge.skills import Catalog, SkillEntry, SkillSettings
     from hermes.tools.media.stt import HomeSpeech
+    from hermes.tools.toolsets import Facts, Table
 
-# The toolsets the settings screen offers, with the labels `hermes tools` shows (emoji dropped).
-TOOLSET_LABELS = {
-    "web": "Web Search & Scraping", "browser": "Browser Automation", "terminal": "Terminal & Processes",
-    "file": "File Operations", "code_execution": "Code Execution", "vision": "Vision / Image Analysis",
-    "image_gen": "Image Generation", "tts": "Text-to-Speech", "skills": "Skills", "todo": "Task Planning",
-    "memory": "Memory", "session_search": "Session Search", "connections": "Connections",
-    "clarify": "Clarifying Questions", "delegation": "Task Delegation", "cronjob": "Cron Jobs",
-    "computer_use": "Computer Use (macOS/Windows/Linux)",
-}
-# Every checklist row `main` offers, recorded beside a saved list so a toolset shipped later is
-# told apart from one the user switched off.
-_KNOWN_BUILTIN = (
-    "browser", "clarify", "code_execution", "computer_use", "connections", "context_engine", "cronjob",
-    "delegation", "discord", "discord_admin", "file", "image_gen", "kanban", "memory", "session_search", "skills",
-    "stt", "terminal", "todo", "tts", "video", "video_gen", "vision", "web", "x_search")
-_PLATFORM = "cli"
 _MEMORY_FILES = {"memory": "MEMORY.md", "user": "USER.md"}
 
 
 def register(handlers: Handlers[Services]) -> None:
     handlers.add(m.SKILLS_LIST)(skills_list)
     handlers.add(m.SKILLS_VIEW)(skills_view)
+    handlers.add(m.SKILLS_EDIT)(skills_edit)
+    handlers.add(m.SKILLS_LOCK)(skills_lock)
     handlers.add(m.SKILLS_ENABLE)(skills_enable)
     handlers.add(m.TOOLS_LIST)(tools_list)
     handlers.add(m.TOOLS_ENABLE)(tools_enable)
@@ -88,10 +74,49 @@ def skills_list(call: Call[Services], params: m.Empty) -> m.Skills:
                                  for entry in catalog.loadable()))
 
 
+def _skill_document(settings: SkillSettings, entry: SkillEntry) -> m.SkillDocument:
+    from hermes.tools.knowledge.skills import manage
+
+    content, revision = manage.document(entry.path)
+    try:
+        locked = manage.is_locked(settings, entry.skill_dir.name)
+    except (OSError, ValueError):
+        raise Fail("internal", "Cannot read skill locks. Check skills/.usage.json.") from None
+    return m.SkillDocument(name=entry.load_name or entry.name, content=content, revision=revision, locked=locked)
+
+
 def skills_view(call: Call[Services], params: m.SkillRef) -> m.SkillDocument:
-    _settings, catalog = skill_catalog(call.services.home)
+    settings, catalog = skill_catalog(call.services.home)
+    return _skill_document(settings, _lookup(catalog, params.name))
+
+
+def skills_edit(call: Call[Services], params: m.EditSkill) -> m.SkillDocument:
+    from hermes.tools.knowledge.skills import manage
+
+    home = call.services.home
+    settings, catalog = skill_catalog(home)
     entry = _lookup(catalog, params.name)
-    return m.SkillDocument(name=entry.load_name or entry.name, content=fs.read_text_tolerant(entry.path))
+    try:
+        manage.edit_document(home, settings, entry, params.revision, params.content)
+    except manage.Changed:
+        raise Fail("conflict", "The skill changed while you were editing. Reopen it to load the latest version.") from None
+    except ValueError as error:
+        raise Fail("invalid_params", str(error), path="$.content") from None
+    config_files.changed(call.services, "skills")
+    return _skill_document(settings, entry)
+
+
+def skills_lock(call: Call[Services], params: m.LockSkill) -> m.SkillDocument:
+    from hermes.tools.knowledge.skills import manage
+
+    settings, catalog = skill_catalog(call.services.home)
+    entry = _lookup(catalog, params.name)
+    try:
+        manage.set_locked(settings, entry.skill_dir.name, params.locked)
+    except (OSError, ValueError):
+        raise Fail("internal", "Cannot update skill locks. Check skills/.usage.json.") from None
+    config_files.changed(call.services, "skills")
+    return _skill_document(settings, entry)
 
 
 def skills_enable(call: Call[Services], params: m.EnableSkill) -> Skill:
@@ -150,51 +175,66 @@ def _bundled(settings: SkillSettings) -> frozenset[str]:
 # Toolsets.
 
 
-def tools_list(call: Call[Services], params: m.Empty) -> m.Toolsets:
-    from hermes.core.config.store import Config
+def _platform(table: Table, name: str) -> str:
+    return "cli" if table.allowed(name, "cli") else min(table.restrictions[name])
 
-    enabled = enabled_toolsets(Config(config_files.read(call.services.home).merged))
-    return m.Toolsets(toolsets=tuple(_toolset(name, name in enabled) for name in TOOLSET_LABELS))
+
+def _toolsets(table: Table, config: dict[str, Any], facts: Facts) -> tuple[Toolset, ...]:
+    from hermes.core.config.layers import get
+    from hermes.core.scalars import parse_bool
+    from hermes.tools.toolsets import platform_toolsets, rows
+
+    checklist = rows(table)
+    active = {platform: platform_toolsets(table, config, platform, facts, include_default_mcp=False)
+              for platform in {_platform(table, key) for key, _, _ in checklist}}
+    result = []
+    for name, label, _ in checklist:
+        enabled = (parse_bool(get(config, name, "enabled"), True) if name in table.config_only
+                   else name in active[_platform(table, name)])
+        # The CLI checklist has a leading icon. Keep the text and authored tool order in the GUI.
+        title = label.partition(" ")[2].lstrip() if not label[0].isalnum() else label
+        row = table.toolsets.get(name)
+        tools = row.tools if row and not row.includes else tuple(sorted(table.resolve(name)))
+        result.append(Toolset(name=name, description=title, enabled=enabled, tools=tools))
+    return tuple(result)
+
+
+def tools_list(call: Call[Services], params: m.Empty) -> m.Toolsets:
+    from hermes.tools.toolsets import Facts, Table
+
+    home = call.services.home
+    facts = Facts.read(home.path, config_files.environ(home))
+    return m.Toolsets(toolsets=_toolsets(Table.load(), config_files.read(home).merged, facts))
 
 
 def tools_enable(call: Call[Services], params: m.EnableToolset) -> Toolset:
     from hermes.core.config import layers
-    from hermes.core.config.store import Config
-    from hermes.tools.knowledge.skills import string_list
+    from hermes.tools.toolsets import Facts, Table, platform_toolsets
+    from hermes.tools.toolsets.commands import save_platform
 
     name = params.name.strip()
-    if name not in TOOLSET_LABELS:
+    table = Table.load()
+    if name not in table.configurable_keys | table.plugin_keys:
         raise Fail("not_found", f"no toolset named {params.name!r}", path="$.name")
+    platform = _platform(table, name)
+    home = call.services.home
+    facts = Facts.read(home.path, config_files.environ(home))
 
     def change(doc: Document) -> None:
-        enabled = enabled_toolsets(Config(layers.user_layer(doc.data))) & set(TOOLSET_LABELS)
-        enabled = enabled | {name} if params.enabled else enabled - {name}
-        drop = set(TOOLSET_LABELS) | set(_KNOWN_BUILTIN) | {"no_mcp", "all", "*"}
-        kept = {entry for entry in string_list(doc.get(("platform_toolsets", _PLATFORM)))
-                if entry not in drop and not entry.startswith("hermes-")}  # MCP server names stay
-        doc.set(("platform_toolsets", _PLATFORM), sorted(enabled | kept))
-        doc.set(("known_builtin_toolsets", _PLATFORM), list(_KNOWN_BUILTIN))
-        disabled = string_list(doc.get(("agent", "disabled_toolsets")))
-        if params.enabled and name in disabled:  # that global list is applied last; enabling here clears it
-            doc.set(("agent", "disabled_toolsets"), [entry for entry in disabled if entry != name])
+        if name in table.config_only:
+            if isinstance(doc.get((name,)), dict):
+                doc.set((name, "enabled"), params.enabled)
+            else:
+                doc.set((name,), {"enabled": params.enabled})
+            return
+        config = layers.user_layer(doc.data)
+        enabled = platform_toolsets(table, config, platform, facts, include_default_mcp=False)
+        updated = enabled | {name} if params.enabled else enabled - {name}
+        save_platform(doc, table, config, platform, updated)
 
-    snapshot = config_files.write(call.services.home, change)
-    config_files.changed(call.services, f"platform_toolsets.{_PLATFORM}")
-    return _toolset(name, name in enabled_toolsets(Config(snapshot.merged)))
-
-
-def enabled_toolsets(config: Config) -> set[str]:
-    """The toolsets new sessions of this platform get, as `hermes tools` reads them (no MCP defaults)."""
-    from hermes.tools.toolsets import Table, platform_toolsets
-
-    return set(platform_toolsets(Table.load(), config.data, _PLATFORM, include_default_mcp=False))
-
-
-def _toolset(name: str, enabled: bool) -> Toolset:
-    from hermes.tools.toolsets import Table
-
-    row = Table.load().toolsets.get(name)
-    return Toolset(name=name, description=TOOLSET_LABELS[name], enabled=enabled, tools=row.tools if row else ())
+    snapshot = config_files.write(home, change)
+    config_files.changed(call.services, f"{name}.enabled" if name in table.config_only else f"platform_toolsets.{platform}")
+    return next(row for row in _toolsets(table, snapshot.merged, facts) if row.name == name)
 
 
 # Memory.
@@ -323,18 +363,29 @@ def voice_transcribe(call: Call[Services], params: m.Transcribe) -> m.Transcript
         raise Fail("invalid_params", "the recording is empty", path="$.audio")
     if len(audio) > _MAX_RECORDING:
         raise Fail("invalid_params", f"a recording is at most {_MAX_RECORDING // 2**20} MiB", path="$.audio")
-    from hermes.tools.media.stt import transcribe
+    from hermes.tools.media.stt import hallucination, is_reply_echo, transcribe
+    from hermes.tools.media.tts import section, spoken_text
 
     home = call.services.home
     folder = home.mkdir("cache", "voice")
     path = folder / f"rec-{os.urandom(8).hex()}{_AUDIO_SUFFIX.get(mime, '.webm')}"
     try:
         path.write_bytes(audio)
-        heard = transcribe(path, _speech(home))
+        context = _speech(home)
+        heard = transcribe(path, context)
     finally:
         path.unlink(missing_ok=True)
     if heard.success:
-        return m.Transcription(text=heard.transcript.strip())
+        text = heard.transcript.strip()
+        if params.echo_of and is_reply_echo(text, spoken_text(params.echo_of)):
+            return m.Transcription(text="")
+        if hallucination(text):
+            # "bye" and custom stops such as "okay" must still reach the conversation.
+            stops = section(context.config.data, "voice").get("stop_phrases", ["stop"])
+            phrases = stops if isinstance(stops, (list, tuple)) else [stops]
+            if text.rstrip(".!").lower() not in {"bye", *(str(p).strip().lower() for p in phrases)}:
+                return m.Transcription(text="")
+        return m.Transcription(text=text)
     if heard.no_speech:
         return m.Transcription(text="")
     raise Fail("internal", heard.error or "transcription failed")

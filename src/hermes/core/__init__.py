@@ -55,6 +55,7 @@ __all__ = [
     "layout",
     "liveness",
     "log",
+    "log_tail",
     "owner",
     "paths",
     "platform",

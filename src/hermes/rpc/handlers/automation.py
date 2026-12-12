@@ -10,11 +10,14 @@ import os
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any, Literal
 
-from hermes.core import fs
+from hermes.core import fs, ids
+from hermes.rpc import events as ev
 from hermes.rpc import methods as m
 from hermes.rpc.handlers.gateway_state import read as read_gateway
+from hermes.rpc.handlers.records import session_ref
 from hermes.rpc.server import Call, Fail, Handlers
 from hermes.rpc.types import CronJob, CronJobId, PlatformStatus
+from hermes.store import inbox
 
 if TYPE_CHECKING:
     from hermes.rpc.assembly import Services
@@ -29,10 +32,34 @@ def register(handlers: Handlers[Services]) -> None:
     handlers.add(m.CRON_SAVE)(cron_save)
     handlers.add(m.CRON_DELETE)(cron_delete)
     handlers.add(m.CRON_RUN)(cron_run)
+    handlers.add(m.INBOX_LIST)(inbox_list)
+    handlers.add(m.INBOX_READ)(inbox_read)
     handlers.add(m.GATEWAY_STATUS)(gateway_status)
 
 
 # Cron.
+
+
+def inbox_list(call: Call[Services], params: m.ListInbox) -> m.InboxPage:
+    if not 1 <= params.limit <= inbox.WINDOW:
+        raise Fail("invalid_params", f"limit must be between 1 and {inbox.WINDOW}", path="$.limit")
+    results = inbox.recent(call.services.state)
+    items = tuple(m.InboxItem(session=session_ref(item.session), job_id=CronJobId(item.job_id),
+                              job_name=item.job_name, delivered_at=item.delivered_at, preview=item.preview,
+                              unread=item.unread, running=item.running) for item in results[:params.limit])
+    return m.InboxPage(items=items, unread_count=sum(item.unread for item in results))
+
+
+def inbox_read(call: Call[Services], params: m.ReadInbox) -> m.InboxReceipt:
+    try:
+        session = ids.stored_session_id(params.session)
+    except ids.InvalidId as error:
+        raise Fail("invalid_params", str(error), path="$.session") from None
+    root = inbox.mark(call.services.state, session, params.read)
+    if root is None:
+        raise Fail("not_found", "This scheduled result is no longer in the Inbox.")
+    call.services.streams.emit(None, ev.SessionsChanged(session=session_ref(root), change="updated"))
+    return m.InboxReceipt(session=session_ref(root), unread=not params.read)
 
 
 def cron_list(call: Call[Services], params: m.Empty) -> m.CronJobs:

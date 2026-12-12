@@ -21,6 +21,9 @@ from typing import Literal
 from hermes.core.background import Process, ProcId
 from hermes.core.delegation import ChildAction, Delegation
 from hermes.rpc import events as ev
+from hermes.rpc import plugin_types as pt
+from hermes.rpc.artifacts import ArtifactPage
+from hermes.rpc.foreign import ForeignImport, ForeignPage, ForeignPreview, ForeignRef, ListForeign
 from hermes.rpc.transport.codec import Json
 from hermes.rpc.types import (
     Answer,
@@ -57,6 +60,7 @@ from hermes.store.kanban import TaskComment
 from hermes.store.kanban_workflow import TaskFields
 from hermes.store.projects import Project
 from hermes.store.queries import SessionQuery
+from hermes.store.rooms import Group, GroupEvent, GroupMember, RoomId
 
 PROTOCOL = 1
 """Bumped when a change is not additive. `hello` refuses a client that speaks another number."""
@@ -297,6 +301,12 @@ SESSIONS_QUERY = Method("sessions.query", SessionQuery, ConversationPage,
                         " session list, switcher and search.")
 SESSIONS_SEARCH = Method("sessions.search", SearchSessions, SearchResult, "Full-text search over messages.")
 SESSIONS_GET = Method("sessions.get", SessionRef, Session, "One session's header.")
+SESSIONS_ARTIFACTS = Method("sessions.artifacts", ReadMessages, ArtifactPage,
+                            "Files, images and links delivered in a page of the stored conversation.")
+FOREIGN_LIST = Method("sessions.foreign.list", ListForeign, ForeignPage, "List nearby Claude Code and Codex logs.")
+FOREIGN_PREVIEW = Method("sessions.foreign.preview", ForeignRef, ForeignPreview, "Preview a foreign log.")
+FOREIGN_IMPORT = Method("sessions.foreign.import", ForeignRef, ForeignImport, "Open or create a local snapshot.",
+                        Lane.WRITE, (ev.SessionsChanged,))
 SESSIONS_MESSAGES = Method("sessions.messages", ReadMessages, MessagePage, "A page of a session's stored transcript.")
 SESSIONS_UPDATE = Method("sessions.update", UpdateSession, Session,
                          "Rename, pin, archive, or switch a session's folder or model. Fields left null are kept.",
@@ -562,6 +572,200 @@ SECRETS_LIST = Method("secrets.list", Empty, Secrets,
 SECRETS_SET = Method("secrets.set", SetSecret, SecretEntry, "Set or remove a credential in `.env`.", Lane.WRITE)
 
 
+# Provider sign-in. Each attempt belongs to the connection which started it.
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ProviderAccount:
+    id: str
+    name: str
+    flow: Literal["pkce", "device_code", "external"]
+    logged_in: bool
+    free_tier: bool
+    disconnectable: bool
+    disconnect_command: str | None
+    disconnect_hint: str | None
+    cli_command: str
+    docs_url: str | None
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ProviderAccounts:
+    accounts: tuple[ProviderAccount, ...]
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ProviderRef:
+    id: str
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class LoginRef:
+    attempt: str
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class LoginAnswer:
+    attempt: str
+    answer: str = field(repr=False)
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class LoginWorking:
+    kind: Literal["working"] = "working"
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class LoginBrowser:
+    kind: Literal["browser"] = "browser"
+    url: str
+    code: str | None
+    expires_at: float | None
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class LoginQuestion:
+    kind: Literal["question"] = "question"
+    question: str
+    secret: bool
+    url: str
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class LoginDone:
+    kind: Literal["done"] = "done"
+    label: str
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class LoginFailure:
+    kind: Literal["failure"] = "failure"
+    reason: Literal["cancelled", "denied", "expired", "failed"]
+    message: str
+
+
+type LoginStep = LoginWorking | LoginBrowser | LoginQuestion | LoginDone | LoginFailure
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class LoginProgress:
+    attempt: str
+    step: LoginStep
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ProbeEndpoint:
+    base_url: str
+    api_key: str = field(default="", repr=False)
+    api_mode: Literal["", "chat_completions", "codex_responses", "anthropic_messages"] = ""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class EndpointModels:
+    base_url: str
+    models: tuple[str, ...]
+
+
+PROVIDERS_ACCOUNTS = Method("providers.accounts", Empty, ProviderAccounts, "Sign-ins in this profile.")
+PROVIDERS_DISCONNECT = Method("providers.disconnect", ProviderRef, ProviderAccounts, "Remove a local sign-in.",
+                              Lane.WRITE, (ev.ConfigChanged,))
+PROVIDERS_LOGIN = Method("providers.login", ProviderRef, LoginProgress, "Begin a provider sign-in.", Lane.WRITE)
+PROVIDERS_POLL = Method("providers.poll", LoginRef, LoginProgress, "Check a provider sign-in.")
+PROVIDERS_ANSWER = Method("providers.answer", LoginAnswer, LoginProgress, "Submit a sign-in code.", Lane.WRITE)
+PROVIDERS_CANCEL = Method("providers.cancel", LoginRef, Ok, "Stop a provider sign-in.", Lane.WRITE)
+ENDPOINTS_PROBE = Method("endpoints.probe", ProbeEndpoint, EndpointModels, "Discover a custom endpoint's models.")
+
+
+# Command Center.
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class UsageWindow:
+    days: int
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class DailyUsage:
+    date: str
+    input_tokens: int
+    output_tokens: int
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class UsageCount:
+    name: str
+    count: int
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class UsageSummary:
+    sessions: int
+    api_calls: int
+    input_tokens: int
+    output_tokens: int
+    daily: tuple[DailyUsage, ...]
+    models: tuple[UsageCount, ...]
+    skills: tuple[UsageCount, ...]
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ReadLogs:
+    file: Literal["agent", "errors", "gateway", "desktop"] = "agent"
+    level: Literal["all", "info", "warning", "error"] = "all"
+    lines: int = 100
+    search: str = ""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class LogLines:
+    lines: tuple[str, ...]
+
+
+USAGE_SUMMARY = Method("usage.summary", UsageWindow, UsageSummary, "Session, token and skill activity by profile.")
+LOGS_READ = Method("logs.read", ReadLogs, LogLines, "The filtered tail of a profile log.")
+
+
+# Group conversations.
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Groups:
+    groups: tuple[Group, ...]
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class CreateGroup:
+    room_id: RoomId
+    name: str
+    members: tuple[GroupMember, ...]
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class RenameGroup:
+    room_id: RoomId
+    name: str
+    revision: int
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ReadGroup:
+    room_id: RoomId
+    after: int = 0
+    epoch: int = 0
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class GroupLog:
+    group: Group
+    events: tuple[GroupEvent, ...]
+
+
+GROUPS_LIST = Method("groups.list", Empty, Groups, "Group chats hosted by this profile.")
+GROUPS_CREATE = Method("groups.create", CreateGroup, Group, "Create a group with local agents.", Lane.WRITE)
+GROUPS_RENAME = Method("groups.rename", RenameGroup, Group, "Rename a group at a known revision.", Lane.WRITE)
+GROUPS_LOG = Method("groups.log", ReadGroup, GroupLog, "Replay the next group events from a known authority epoch.")
+
+
 # Profiles.
 
 
@@ -690,6 +894,23 @@ class SkillDocument:
     name: str
     content: str
     """The SKILL.md text."""
+    revision: str
+    """The reviewed file and its contents. Supply this when saving an edit."""
+    locked: bool
+    """Protect the skill from agent edits while allowing the user to edit it."""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class EditSkill:
+    name: str
+    revision: str
+    content: str
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class LockSkill:
+    name: str
+    locked: bool
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -725,6 +946,10 @@ class SetMemory:
 
 SKILLS_LIST = Method("skills.list", Empty, Skills, "Installed skills.")
 SKILLS_VIEW = Method("skills.view", SkillRef, SkillDocument, "One skill's document.")
+SKILLS_EDIT = Method("skills.edit", EditSkill, SkillDocument, "Save an edited SKILL.md.", Lane.WRITE,
+                     (ev.ConfigChanged,))
+SKILLS_LOCK = Method("skills.lock", LockSkill, SkillDocument, "Set a skill's agent edit lock.", Lane.WRITE,
+                     (ev.ConfigChanged,))
 SKILLS_ENABLE = Method("skills.enable", EnableSkill, Skill, "Turn a skill on or off.", Lane.WRITE, (ev.ConfigChanged,))
 TOOLS_LIST = Method("tools.list", Empty, Toolsets, "Toolsets and whether each is enabled.")
 TOOLS_ENABLE = Method("tools.enable", EnableToolset, Toolset, "Turn a toolset on or off for new sessions.", Lane.WRITE,
@@ -761,6 +986,42 @@ class CronJobRef:
 class CronRun:
     session: SessionId | None
     """The session the run writes to, once it starts."""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ListInbox:
+    limit: int = 50
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class InboxItem:
+    session: SessionId
+    job_id: CronJobId
+    job_name: str
+    delivered_at: float
+    preview: str
+    unread: bool
+    running: bool
+    """A result still being written by the scheduler can only be viewed."""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class InboxPage:
+    items: tuple[InboxItem, ...]
+    unread_count: int
+    """Unread results across the newest 200 runs, even when fewer were requested."""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ReadInbox:
+    session: SessionId
+    read: bool = True
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class InboxReceipt:
+    session: SessionId
+    unread: bool
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -905,6 +1166,9 @@ CRON_LIST = Method("cron.list", Empty, CronJobs, "Scheduled jobs.")
 CRON_SAVE = Method("cron.save", SaveCronJob, CronJob, "Create or change a scheduled job.", Lane.WRITE)
 CRON_DELETE = Method("cron.delete", CronJobRef, Deleted, "Delete a scheduled job.", Lane.WRITE)
 CRON_RUN = Method("cron.run", CronJobRef, CronRun, "Run a job now.", Lane.WRITE, (ev.SessionsChanged,))
+INBOX_LIST = Method("inbox.list", ListInbox, InboxPage, "Scheduled results delivered to this profile.")
+INBOX_READ = Method("inbox.read", ReadInbox, InboxReceipt, "Mark a scheduled result read or unread.",
+                    Lane.WRITE, (ev.SessionsChanged,))
 KANBAN_BOARD = Method("kanban.board", GetBoard, KanbanBoard, "A kanban board and its tasks.")
 KANBAN_BOARDS = Method("kanban.boards", Empty, BoardList, "Live boards and the current board.")
 KANBAN_CREATE_BOARD = Method("kanban.create_board", CreateBoard, BoardInfo, "Create a new board.", Lane.WRITE)
@@ -917,6 +1181,7 @@ KANBAN_EDIT = Method("kanban.edit", EditTask, KanbanTask, "Save a task if its fi
 KANBAN_COMMENT = Method("kanban.comment", CommentTask, TaskComment, "Add a comment to a card.", Lane.WRITE)
 KANBAN_DELETE = Method("kanban.delete", TaskRef, Deleted, "Permanently remove an archived card.", Lane.WRITE)
 KANBAN_MOVE = Method("kanban.move", MoveTask, KanbanTask, "Move a task to another column.", Lane.WRITE)
+GATEWAY_RESTART = Method("gateway.restart", Empty, Ok, "Request a messaging gateway restart.", Lane.WRITE)
 GATEWAY_STATUS = Method("gateway.status", Empty, GatewayStatus, "The messaging gateway and its platforms.")
 
 
@@ -975,6 +1240,8 @@ class Transcribe:
     audio: str
     """Base64 of the recording."""
     mime: str
+    echo_of: str | None = None
+    """Reply heard over speakers during or immediately before speech began, for echo rejection."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -1029,6 +1296,18 @@ ATTACHMENTS_ADD_PATH = Method("attachments.add_path", AttachPath, Attachment,
                               "Attach a file that is already on the server's machine.", Lane.WRITE)
 VOICE_TRANSCRIBE = Method("voice.transcribe", Transcribe, Transcription, "Speech to text.", Lane.WRITE)
 VOICE_SPEAK = Method("voice.speak", Speak, Speech, "Text to speech.", Lane.WRITE)
+PLUGINS_LIST = Method("plugins.list", Empty, pt.PluginList, "Installed plugins and their declared capabilities.")
+PLUGINS_ENABLE = Method("plugins.enable", pt.EnablePlugin, pt.PluginInfo, "Enable or disable a reviewed plugin.",
+                        Lane.WRITE, (ev.ConfigChanged,))
+PLUGINS_SETTINGS = Method("plugins.settings", pt.PluginSettings, pt.PluginInfo, "Set declared plugin options.",
+                          Lane.WRITE, (ev.ConfigChanged,))
+PLUGINS_REMOVE = Method("plugins.remove", pt.RemovePlugin, Deleted, "Remove a plugin, retaining its settings and data.",
+                        Lane.WRITE, (ev.ConfigChanged,))
+PLUGINS_INSPECT = Method("plugins.inspect", pt.InspectPlugin, pt.PluginInfo, "Review a plugin before installation.",
+                         Lane.PLUGIN)
+PLUGINS_INSTALL = Method("plugins.install", pt.InstallPlugin, pt.PluginInfo, "Install exactly the reviewed plugin.",
+                         Lane.PLUGIN, (ev.ConfigChanged,))
+
 PLUGIN_CALL = Method("plugin.call", PluginCall, PluginResult,
                      "Call a method an enabled plugin declares; its events arrive as `plugin.event`.", Lane.PLUGIN,
                      (ev.PluginEvent,))
@@ -1036,19 +1315,23 @@ PLUGIN_CALL = Method("plugin.call", PluginCall, PluginResult,
 
 METHODS: tuple[Method, ...] = (
     HELLO, PING,
+    SESSIONS_ARTIFACTS, FOREIGN_LIST, FOREIGN_PREVIEW, FOREIGN_IMPORT,
     SESSIONS_LIST, SESSIONS_QUERY, SESSIONS_SEARCH, SESSIONS_GET, SESSIONS_MESSAGES, SESSIONS_UPDATE, SESSIONS_DELETE,
     SESSIONS_BRANCH, SESSIONS_EXPORT, SESSIONS_REWIND, PROCESSES_LIST, PROCESSES_STOP, DELEGATIONS_LIST,
     DELEGATIONS_CONTROL, PROJECTS_LIST, PROJECTS_OPEN,
     SESSION_INFO, SESSION_FOLLOW, SESSION_UNFOLLOW, TURN_SEND, TURN_INTERRUPT, TURN_UNQUEUE, TURN_RESPOND,
     MODELS_LIST, MODELS_SET_DEFAULT,
     CONFIG_GET, CONFIG_SET, CONFIG_SCHEMA, SECRETS_LIST, SECRETS_SET,
-    BOTS_GET, BOTS_OPEN,
+    PROVIDERS_ACCOUNTS, PROVIDERS_DISCONNECT, PROVIDERS_LOGIN, PROVIDERS_POLL, PROVIDERS_ANSWER,
+    PROVIDERS_CANCEL, ENDPOINTS_PROBE, USAGE_SUMMARY, LOGS_READ, GATEWAY_RESTART,
+    BOTS_GET, BOTS_OPEN, GROUPS_LIST, GROUPS_CREATE, GROUPS_RENAME, GROUPS_LOG,
     PROFILES_LIST, PROFILES_CREATE, PROFILES_DELETE, PROFILES_RENAME, PROFILES_ACTIVATE,
     PROFILES_UPDATE, PROFILES_GET_SOUL, PROFILES_SET_SOUL, PROFILES_EXPORT, PROFILES_IMPORT,
-    SKILLS_LIST, SKILLS_VIEW, SKILLS_ENABLE, TOOLS_LIST, TOOLS_ENABLE, MEMORY_GET, MEMORY_SET,
-    CRON_LIST, CRON_SAVE, CRON_DELETE, CRON_RUN, GATEWAY_STATUS,
+    SKILLS_LIST, SKILLS_VIEW, SKILLS_EDIT, SKILLS_LOCK, SKILLS_ENABLE, TOOLS_LIST, TOOLS_ENABLE, MEMORY_GET, MEMORY_SET,
+    CRON_LIST, CRON_SAVE, CRON_DELETE, CRON_RUN, INBOX_LIST, INBOX_READ, GATEWAY_STATUS,
     KANBAN_BOARDS, KANBAN_CREATE_BOARD, KANBAN_UPDATE_BOARD, KANBAN_ARCHIVE_BOARD,
     KANBAN_BOARD, KANBAN_MOVE, KANBAN_OPTIONS, KANBAN_CREATE, KANBAN_DETAIL, KANBAN_EDIT, KANBAN_COMMENT, KANBAN_DELETE,
     COMMANDS_LIST, COMMANDS_RUN, FILES_COMPLETE, ATTACHMENTS_PUT, ATTACHMENTS_ADD_PATH, VOICE_TRANSCRIBE, VOICE_SPEAK,
+    PLUGINS_LIST, PLUGINS_ENABLE, PLUGINS_SETTINGS, PLUGINS_REMOVE, PLUGINS_INSPECT, PLUGINS_INSTALL,
     PLUGIN_CALL,
 )

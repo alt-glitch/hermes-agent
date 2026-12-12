@@ -30,7 +30,7 @@ if TYPE_CHECKING:
     from hermes.gateway.inbound.media import Heard, Transcriber
     from hermes.gateway.process.runtime import Platform, Runtime
     from hermes.gateway.process.supervisor import PlatformState
-    from hermes.rpc.host import Engine
+    from hermes.rpc.host import App, Engine
     from hermes.store.db import Database
 
 log = logging.getLogger("hermes.gateway.run")
@@ -70,7 +70,7 @@ async def start(home: Home, environ: Mapping[str, str], tree: Mapping[str, Any],
     *peers*: the other profiles this process serves, which cron's `bot-chat:<profile>` and
     `room:<id>@<profile>` reach (None: this profile alone)."""
     from hermes.gateway.api.openai import Api, ApiSettings
-    from hermes.gateway.bots import lanes
+    from hermes.gateway.bots import LocalGroups, lanes
     from hermes.gateway.cron_host import Scheduler
     from hermes.gateway.process.supervisor import LinkState, PlatformState
 
@@ -79,12 +79,19 @@ async def start(home: Home, environ: Mapping[str, str], tree: Mapping[str, Any],
     runtime = await _build(home, environ, tree, user, engine, adapters, routing or Routing(), listener, scheduler,
                            down)
     own = home.profile.name
-    scheduler.lanes = lanes(home, lambda name: runtime.app if name == own else peers(name) if peers else None,
-                            str(account_home(environ)))
+
+    def peer(name: str) -> App | None:
+        if name == own:
+            return runtime.app
+        return peers(name) if peers else None
+
+    runtime.app.services.groups = LocalGroups(home, runtime.app.services.state, peer)
+    scheduler.lanes = lanes(home, peer, str(account_home(environ)))
     settings = ApiSettings.parse(tree, environ, profile=home.profile.name)
     running = Running(runtime, scheduler, Api(runtime, settings) if settings is not None else None)
     if port is not None:
-        running.tasks.append(asyncio.create_task(_rpc(runtime, home, port), name="rpc"))
+        running.tasks.append(asyncio.create_task(_rpc(runtime, home, port, peer if home.profile.is_default else None),
+                                                 name="rpc"))
     for name, why in down.items():   # configured, but its adapter could not be built
         report(name, PlatformState(LinkState.FATAL, why))
     for name, served in list(runtime.platforms.items()):
@@ -289,7 +296,7 @@ async def _platform(runtime: Runtime, name: str, served: Platform, environ: Mapp
             await asyncio.wait_for(served.adapter.close(), 5)
 
 
-async def _rpc(runtime: Runtime, home: Home, port: int) -> None:
+async def _rpc(runtime: Runtime, home: Home, port: int, peers: Peers | None) -> None:
     from hermes.rpc.host import record, serve_ws
 
     token = secrets.token_urlsafe(24)
@@ -299,6 +306,6 @@ async def _rpc(runtime: Runtime, home: Home, port: int) -> None:
         record(home, json.loads(line)["url"], token)
 
     try:
-        await serve_ws(runtime.app, "127.0.0.1", port, token, ready)
+        await serve_ws(runtime.app, "127.0.0.1", port, token, ready, peers=peers)
     except OSError as error:
         log.error("the local app server could not listen on port %s: %s", port, error)

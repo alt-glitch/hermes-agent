@@ -13,6 +13,7 @@ from hermes.services.insights.command import generate, insights_command, parse_a
 from hermes.services.insights.pricing import CostStatus, Estimate, PriceBook, Tokens, cost_label
 from hermes.services.insights.render import chat, terminal
 from hermes.services.insights.report import Report
+from hermes.store import usage as history
 
 __all__ = ["CostStatus", "Estimate", "PriceBook", "Report", "Tokens", "chat", "cost_label", "generate",
            "insights_command", "parse_args", "slash_insights", "terminal"]

@@ -284,3 +284,42 @@ def test_attach_to_new_profile_while_its_host_is_running(home: Path) -> None:
             assert json.loads(socket.recv(timeout=5))["result"]["serving"] == "fieldwork"
     finally:
         os.kill(root["process"]["pid"], signal.SIGTERM)
+
+
+def test_group_host_owns_the_roster_across_clients_and_discovery(home: Path) -> None:
+    """Two agents share a room, but only the hosting profile lists its messages."""
+    command = str(Path(sys.executable).with_name("hermes"))
+
+    def invoke(*args: str) -> str:
+        return subprocess.run([command, *args], env=environ(home), capture_output=True, text=True,
+                              timeout=30, check=True).stdout
+
+    def request(profile: str, method: str, **params: object) -> dict[str, Any]:
+        attach = invoke("--profile", profile, "gateway", "attach", "--start", "--json", "--timeout", "10")
+        result = json.loads(attach.strip().splitlines()[-1])
+        with connect(result["url"], subprotocols=result["protocols"], open_timeout=5) as socket:
+            socket.send(json.dumps({"jsonrpc": "2.0", "id": 1, "method": "hello",
+                                    "params": {"protocol": 1, "client": "test"}}))
+            assert json.loads(socket.recv(timeout=5))["result"]["profile"] == profile
+            socket.send(json.dumps({"jsonrpc": "2.0", "id": 2, "method": method, "params": params}))
+            return json.loads(socket.recv(timeout=5))
+
+    invoke("profile", "create", "fern")
+    invoke("--profile", "default", "gateway", "ensure", "--json")
+    host = json.loads((home / "rpc" / "endpoint.json").read_text())
+    try:
+        assert request("fern", "groups.list")["result"]["groups"] == []
+        members = [{"profile": name, "display_name": name.title(), "handle": name} for name in ("default", "fern")]
+        params = {"room_id": "garden", "name": "Garden", "members": members}
+        first = request("default", "groups.create", **params)
+        assert first["result"]["members"] == members
+        assert request("default", "groups.create", **params) == first
+        assert request("fern", "groups.list")["result"]["groups"] == []
+        assert "error" in request("fern", "groups.log", room_id="garden")
+        renamed = request("default", "groups.rename", room_id="garden", revision=1, name="Plants")
+        assert renamed["result"]["revision"] == 2
+        assert "error" in request("default", "groups.rename", room_id="garden", revision=1, name="Lost")
+        history = request("default", "groups.log", room_id="garden")
+        assert history["result"] == {"group": renamed["result"], "events": []}
+    finally:
+        os.kill(host["process"]["pid"], signal.SIGTERM)

@@ -17,12 +17,15 @@ import threading
 from collections.abc import Callable, Mapping
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
-from typing import Any, Protocol
+from typing import TYPE_CHECKING, Any, Protocol
 
 from hermes.rpc import methods
 from hermes.rpc.methods import ERROR_CODES, ErrorKind, Lane, Method
 from hermes.rpc.transport.codec import WireError, decode, encode
 from hermes.rpc.types import Epoch, SessionId
+
+if TYPE_CHECKING:
+    from hermes.model.credentials.signin import Attempt
 
 log = logging.getLogger("hermes.rpc")
 
@@ -53,7 +56,10 @@ class Connection:
     client: str = ""
     ready: bool = False
     closed: bool = False
+    authenticated_socket: bool = False
+    """The profile gateway accepted a token or a single-use ticket on this connection."""
     lock: threading.Lock = field(default_factory=threading.Lock)
+    login: tuple[str, Attempt] | None = field(default=None, repr=False)
 
     def deliver(self, text: str) -> None:
         if not self.closed:
@@ -172,7 +178,11 @@ class Dispatcher[S]:
 
     def closed(self, connection: Connection) -> None:
         """The transport lost this connection: stop sending it events."""
-        connection.closed = True
+        with connection.lock:
+            connection.closed = True
+            if connection.login is not None:
+                connection.login[1].cancel()
+                connection.login = None
         self.streams.forget(connection)
 
     def shutdown(self) -> None:

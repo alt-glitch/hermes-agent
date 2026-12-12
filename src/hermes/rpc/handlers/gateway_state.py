@@ -13,7 +13,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from hermes.core import fs, proc
+from hermes.core import fs, liveness, proc
 
 _STOPPED = (None, "stopped", "startup_failed")
 
@@ -28,8 +28,9 @@ class GatewayFacts:
 def read(home: Path) -> GatewayFacts:
     raw = fs.read_json(home / "gateway_state.json")
     state: Mapping[str, Any] = raw if isinstance(raw, dict) else {}
-    pid = None
-    if _lock_held(home / "gateway.lock"):
+    live = liveness.gateway(home)
+    pid = live.pid if live and live.owner else None
+    if pid is None and _lock_held(home / "gateway.lock"):
         record = fs.read_json(home / "gateway.pid")
         pid = _live_pid({"pid": record} if isinstance(record, int) else record)
     if pid is None and state.get("gateway_state") not in _STOPPED:

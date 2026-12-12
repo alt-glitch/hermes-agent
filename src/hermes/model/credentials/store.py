@@ -142,6 +142,10 @@ class PoolRow:
     def is_oauth(self) -> bool:
         return self.auth_type == "oauth"
 
+    @property
+    def owned_oauth(self) -> bool:
+        return _owned_oauth(self.raw)
+
     def with_secret(self, secret: Secret) -> PoolRow:
         return dataclasses.replace(self, secret=secret)
 
@@ -274,6 +278,13 @@ def pool_shape(document: Mapping[str, object], provider: str) -> dict[str, bool]
     return {"section": isinstance(pool, dict), "rows": isinstance(pool, dict) and isinstance(pool.get(provider), list)}
 
 
+def _owned_oauth(row: object) -> bool:
+    if not isinstance(row, Mapping) or row.get("auth_type") != "oauth":
+        return False
+    source = str(row.get("source") or "")
+    return source != "claude_code" and not source.startswith("env:")
+
+
 class AuthStore:
     """One `auth.json` and its lock (and, for a named profile, the root's store it borrows from).
     Reads take no lock (every write is an atomic replace); each write is one locked re-read, change
@@ -293,6 +304,40 @@ class AuthStore:
         found = Home.at(os.path.abspath(home))
         lender = None if found.profile.is_default else cls(found.root / "auth.json")
         return cls(Path(home) / "auth.json", lender=lender)
+
+    def clear_login(self, provider: str, *, oauth_only: bool = False) -> bool:
+        """Forget only the current profile's login. Reading the local document under its lock also
+        handles a root credential becoming visible between listing the accounts and signing out."""
+        def change(document: dict[str, Any]) -> bool:
+            cleared = False
+            providers, pool = document.get("providers"), document.get("credential_pool")
+            if isinstance(providers, dict) and provider in providers:
+                del providers[provider]
+                cleared = True
+            if isinstance(pool, dict) and provider in pool:
+                rows = pool[provider]
+                kept = []
+                if oauth_only and isinstance(rows, list):
+                    if provider == "openrouter":
+                        kept = [r for r in rows if not isinstance(r, dict)
+                                or r.get("source") != "manual:openrouter_pkce"]
+                    else:
+                        kept = [r for r in rows if not _owned_oauth(r)]
+                if not kept:
+                    del pool[provider]
+                    cleared = True
+                elif kept != rows:
+                    pool[provider] = kept
+                    cleared = True
+                if kept:
+                    return cleared
+            if document.get("active_provider") == provider:
+                document["active_provider"] = None
+                cleared = True
+            return cleared
+
+        local = AuthStore(self.path, lock_timeout=self.lock_timeout) if self.lender is not None else self
+        return local.transact(change)
 
     def _own_lock(self, timeout: Seconds | None) -> FileLock:
         # `main` locks `<real auth.json>` with its suffix swapped, so homes linking one store share it.

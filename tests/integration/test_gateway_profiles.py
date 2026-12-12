@@ -241,3 +241,46 @@ def test_one_bot_token_in_two_profiles_serves_it_once(root, tmp_path: Path) -> N
     assert ("Profile 'default' and 'work' both configure telegram with the same credential — refusing to start the "
             "duplicate") in log
     assert _state(path)["platforms"]["work:telegram"]["state"] == "fatal"
+
+
+def test_remote_gateway_serves_profile_scoped_tickets(root) -> None:
+    """Desktop sees one gateway URL. Only its root bearer may request a peer ticket, and
+    each ticket works once on the dispatcher that actually owns that profile's history."""
+    from urllib.error import HTTPError
+    from urllib.request import Request, urlopen
+
+    from websockets.exceptions import InvalidStatus
+    from websockets.sync.client import connect
+
+    path, start = root
+    start()
+    # Adapters announce startup before the last profile's RPC recovery task publishes its URL.
+    _until(lambda: (path / "profiles" / "work" / "rpc" / "endpoint.json").is_file())
+    endpoint = json.loads((path / "rpc" / "endpoint.json").read_text())
+    work = json.loads((path / "profiles" / "work" / "rpc" / "endpoint.json").read_text())
+
+    def ticket(machine: dict[str, Any], profile: str) -> list[str]:
+        url = f"{machine['http_origin']}/api/ticket?profile={profile}"
+        with urlopen(Request(url, headers={"Authorization": f"Bearer {machine['token']}"}), timeout=5) as response:
+            token = json.load(response)["ticket"]
+        return ["hermes.wire.v1", f"hermes.token.{token}"]
+
+    with pytest.raises(HTTPError) as named:
+        ticket(work, "default")
+    assert named.value.code == 404
+    with pytest.raises(HTTPError) as missing:
+        ticket(endpoint, "unknown")
+    assert missing.value.code == 404
+    url = endpoint["ws_url"] + "api/ws?profile=work"
+    protocols: Any = ticket(endpoint, "work")
+    with connect(url, subprotocols=protocols, open_timeout=5) as socket:
+        socket.send(json.dumps({"jsonrpc": "2.0", "id": 1, "method": "hello",
+                                "params": {"protocol": 1, "client": "desktop"}}))
+        hello = json.loads(socket.recv(timeout=5))["result"]
+        assert hello["profile"] == "work" and Path(hello["home"]) == path / "profiles" / "work"
+    with pytest.raises(InvalidStatus):
+        connect(url, subprotocols=protocols, open_timeout=5)
+    for other in ("home", "default"):
+        protocols = ticket(endpoint, other)
+        with pytest.raises(InvalidStatus):
+            connect(url, subprotocols=protocols, open_timeout=5)

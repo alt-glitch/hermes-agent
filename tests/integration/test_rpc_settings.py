@@ -436,6 +436,16 @@ def test_a_recording_becomes_text_through_the_profiles_stt_settings(home: Path) 
         assert client.ok("voice.transcribe", {"audio": audio, "mime": "audio/webm;codecs=opus"}) == {
             "text": "hello from the microphone"}
         assert list((home / "cache" / "voice").iterdir()) == []
+        for words, reply, expected in [
+            ("the weather is nice", "One more thing, the weather is nice today.", ""),
+            ("yes", "Yes.", "yes"),
+            ("stop the container", "The weather is nice today.", "stop the container"),
+            ("Thanks for watching.", "", ""),
+            ("Bye!", "", "Bye!"),
+        ]:
+            take = base64.b64encode(words.encode()).decode()
+            assert client.ok("voice.transcribe", {"audio": take, "mime": "audio/wav", "echo_of": reply}) == {
+                "text": expected}
         assert client.fails("voice.transcribe", {"audio": audio, "mime": "text/plain"}) == "invalid_params"
         assert client.fails("voice.transcribe", {"audio": "@@@", "mime": "audio/wav"}) == "invalid_params"
         assert client.fails("voice.transcribe", {"audio": "", "mime": "audio/wav"}) == "invalid_params"

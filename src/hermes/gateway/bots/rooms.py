@@ -7,15 +7,19 @@ installation's gateway owns (its owner key is in that store and its authority is
 id); the room's driver, which wakes the members a post @mentions, is not here.
 """
 import hashlib
+import os
 import re
 import sqlite3
+import uuid
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from hermes.store.rooms import MAX_TEXT_BYTES, Refused, RoomId, append, compact
+from hermes.store.rooms import MAX_TEXT_BYTES, GroupMember, Refused, RoomBook, RoomId, append, compact
 
 if TYPE_CHECKING:
+    from hermes.core.home import Home
+    from hermes.gateway.bots.lanes import Peers
     from hermes.store.db import Database
 
 POST_PREFIX, NOTICE_PREFIX = "cron:", "cron-notice:"
@@ -80,3 +84,51 @@ def _fitted(text: str) -> str:
     if len(encoded) <= MAX_TEXT_BYTES:
         return text
     return encoded[:MAX_TEXT_BYTES - len(TRUNCATED.encode())].decode("utf-8", "ignore") + TRUNCATED
+
+
+def _authority(root: Path) -> str:
+    """Share main's identity file and first-use lock across all the profiles."""
+    from hermes.core.fs import FileLock, atomic_write
+
+    with FileLock(root / ".install_id.lock"):
+        current = gateway_id(root)
+        if current is not None:
+            return current
+        path = root / "install_id"
+        if path.exists():
+            raise Refused("The gateway identity file is unreadable or invalid.")
+        identifier = uuid.uuid4().hex
+        atomic_write(path, identifier + "\n", mode=0o600)
+        return "install:" + identifier
+
+
+class LocalGroups:
+    def __init__(self, home: Home, db: Database, peers: Peers) -> None:
+        self.home = home
+        self.db = db
+        self.peers = peers
+
+    def book(self, *, create: bool = False) -> RoomBook | None:
+        authority = gateway_id(self.home.root)
+        if authority is None:
+            if not create:
+                return None
+            authority = _authority(self.home.root)
+        owner = f"uid:{os.getuid()}" if os.name != "nt" else _windows_owner()
+        return RoomBook(self.db, owner, authority)
+
+    def check_members(self, members: tuple[GroupMember, ...]) -> None:
+        for member in members:
+            if self.peers(member.profile) is None:
+                raise Refused(f"This gateway is not serving profile {member.profile!r}.")
+
+
+def _windows_owner() -> str:
+    """Use the same OS account SID as main's native client tickets."""
+    import subprocess
+
+    result = subprocess.run(["whoami.exe", "/user", "/fo", "csv", "/nh"], capture_output=True, timeout=5)
+    found = re.search(rb'"(S-1-[0-9-]+)"', result.stdout)
+    if not found:
+        raise Refused("Could not read this Windows account's identity.")
+    return "sid:" + found[1].decode("ascii")

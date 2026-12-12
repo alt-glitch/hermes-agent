@@ -119,3 +119,80 @@ def find(config: Mapping[str, object], requested: str, builtins: frozenset[str])
             return _entry(name.strip(), url, entry, ((CUSTOM + slug(key),) if key else ()) + (CUSTOM + slug(name),),
                           _text(entry.get("model")))
     return None
+
+
+def discover(base_url: str, key: str, mode: str, environ: Mapping[str, str]) -> tuple[str, tuple[str, ...]]:
+    """Check the typed base and its /v1 alternate. Only the supplied key goes to the server.
+    A model list alone is insufficient when the selected generation route is missing.
+    """
+    import ipaddress
+
+    import httpx
+
+    from hermes.core import tls
+    from hermes.core.endpoint import Endpoint
+    from hermes.model.routing import RouteRequest, resolve
+
+    endpoint = Endpoint.parse(base_url)
+    if endpoint.scheme not in ("http", "https") or endpoint.userinfo or endpoint.query:
+        raise ValueError("Use an HTTP or HTTPS base URL without credentials or query parameters.")
+    if not key.isascii() or any(c.isspace() or not c.isprintable() for c in key):
+        raise ValueError("The API key contains invalid characters.")
+    try:
+        address = ipaddress.ip_address(endpoint.host)
+        local = address.is_private or address.is_link_local or address in ipaddress.ip_network("100.64.0.0/10")
+    except ValueError:
+        local = endpoint.is_loopback or endpoint.host.endswith((".local", ".ts.net"))
+
+    base = endpoint.url
+    alternate = base[:-3] if base.lower().endswith("/v1") else base + "/v1"
+    headers = {"Accept": "application/json"}
+    if key:
+        headers["Authorization"] = f"Bearer {key}"
+    status = None
+    with httpx.Client(timeout=8, trust_env=not local, verify=tls.context(environ), headers=headers) as client:
+        for candidate in (base, alternate):
+            try:
+                reply = client.get(candidate + "/models")
+            except httpx.HTTPError:
+                continue
+            if reply.is_success:
+                break
+            if status is None or reply.status_code in (401, 403) or status == 404:
+                status = reply.status_code
+        else:
+            if status is None:
+                raise ValueError("Could not reach the endpoint.")
+            if status in (401, 403):
+                raise ValueError("The endpoint rejected the API key.")
+            raise ValueError(f"Model discovery returned HTTP {status}.")
+        try:
+            data = reply.json()
+        except ValueError:
+            raise ValueError("The endpoint returned a non-JSON response. Check the API base URL.") from None
+        items = data.get("data") if isinstance(data, dict) else data
+        ids = [entry.get("id") if isinstance(entry, dict) else entry
+               for entry in (items if isinstance(items, list) else [])]
+        models = tuple(dict.fromkeys(name.strip() for name in ids if isinstance(name, str) and name.strip()))
+        if not models:
+            raise ValueError("The endpoint advertised no models.")
+        model = models[0]
+        selected = ApiMode(mode) if mode else resolve(
+            RouteRequest(provider="custom", model=model, base_url=candidate), {}).api_mode
+        route = {ApiMode.CHAT: "/chat/completions", ApiMode.RESPONSES: "/responses",
+                 ApiMode.ANTHROPIC: "/messages"}.get(selected)
+        if route:
+            payload = ({"model": model, "input": "hi", "max_output_tokens": 16} if selected is ApiMode.RESPONSES else
+                       {"model": model, "messages": [{"role": "user", "content": "hi"}], "max_tokens": 1})
+            extra = {}
+            if selected is ApiMode.ANTHROPIC:
+                extra = {"anthropic-version": "2023-06-01"}
+                if key:
+                    extra["x-api-key"] = key
+            try:
+                with client.stream("POST", candidate + route, json=payload, headers=extra) as response:
+                    if response.status_code in (404, 405, 501):
+                        raise ValueError(f"POST {route} returned HTTP {response.status_code}. Check the API mode.")
+            except httpx.HTTPError:
+                pass  # Network failure during model loading is inconclusive.
+        return candidate, models

@@ -18,8 +18,8 @@ from dataclasses import dataclass, field
 from datetime import datetime
 
 from hermes.core.units import EpochSeconds, Seconds, seconds
-from hermes.services.insights.history import History, ModelUsage, Session
 from hermes.services.insights.pricing import CostStatus, PriceBook, Tokens
+from hermes.store.usage import History, ModelUsage, Session, attributed
 
 DAY_NAMES = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
 
@@ -152,16 +152,6 @@ def _overview(history: History, models: tuple[ModelLine, ...], prices: PriceBook
         first_start=min(starts) if starts else None, last_start=max(starts) if starts else None)
 
 
-@dataclass(slots=True)
-class _Seen:
-    """What a session's usage rows already account for."""
-
-    tokens: list[int] = field(default_factory=lambda: [0, 0, 0, 0])
-    api_calls: int = 0
-    cost: float = 0.0
-    actual: float = 0.0
-
-
 def _models(history: History, prices: PriceBook) -> tuple[ModelLine, ...]:
     lines: dict[str, ModelLine] = {}
 
@@ -173,26 +163,8 @@ def _models(history: History, prices: PriceBook) -> tuple[ModelLine, ...]:
             line.tokens[i] += n
         line.cost += cost
 
-    seen: dict[str, _Seen] = {}
-    for row in history.model_usage:
-        mark = seen.setdefault(row.session_id, _Seen())
-        for i, n in enumerate((row.tokens.input, row.tokens.output, row.tokens.cache_read, row.tokens.cache_write)):
-            mark.tokens[i] += n
-        mark.api_calls += row.api_call_count
-        mark.cost += row.estimated_cost
-        mark.actual += row.actual_cost
+    for _session, row in attributed(history):
         add(row, row.tokens, _usage_cost(row, prices))
-    for s in history.sessions:
-        usage = s.usage
-        mark = seen.get(usage.session_id, _Seen())
-        t = usage.tokens
-        stored = (t.input, t.output, t.cache_read, t.cache_write)
-        rest = Tokens(*(max(0, n - m) for n, m in zip(stored, mark.tokens, strict=True)))
-        rest_calls = max(0, usage.api_call_count - mark.api_calls)
-        rest_cost = max(0.0, usage.estimated_cost - mark.cost)
-        rest_actual = max(0.0, usage.actual_cost - mark.actual)
-        if any((rest.input, rest.output, rest.cache_read, rest.cache_write, rest_calls, rest_cost, rest_actual)):
-            add(usage, rest, rest_cost)
     for s in history.sessions:
         if s.tool_call_count:
             name = short_model(s.usage.model)

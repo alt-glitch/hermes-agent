@@ -1,0 +1,221 @@
+"""The profile's sign-ins. Reads never seed a pool or refresh a credential.
+
+The login itself belongs to model.credentials.signin, as it does for the CLI. Expose its next
+interaction without forwarding the terminal transcript (which may include sensitive data).
+A client can answer or cancel only the attempt that it opened on this connection.
+"""
+
+import secrets
+import time
+from typing import TYPE_CHECKING, Literal, assert_never
+
+from hermes.core import fs
+from hermes.core.home import Home, account_home
+from hermes.rpc import methods as m
+from hermes.rpc.handlers import config_files
+from hermes.rpc.server import Call, Fail, Handlers
+
+if TYPE_CHECKING:
+    from hermes.model.credentials import signin
+    from hermes.model.credentials.seed import Sources
+    from hermes.rpc.assembly import Services
+
+type Flow = Literal["pkce", "device_code", "external"]
+_CARDS: dict[str, tuple[str, Flow, str]] = {
+    "nous": ("Nous Portal", "device_code", "https://portal.nousresearch.com"),
+    "openai-codex": ("ChatGPT or Codex Subscription", "device_code", "https://platform.openai.com/docs"),
+    "qwen-oauth": ("Qwen (legacy Qwen CLI login, discontinued)", "external", "https://github.com/QwenLM/qwen-code"),
+    "minimax-oauth": ("MiniMax (OAuth)", "device_code", "https://www.minimax.io"),
+    "xai-oauth": ("xAI Grok OAuth (SuperGrok / Premium+)", "device_code",
+                  "https://hermes-agent.nousresearch.com/docs/guides/xai-grok-oauth"),
+    "anthropic": ("Anthropic Account", "pkce", "https://docs.claude.com/en/api/getting-started"),
+    "claude-code": ("Claude Code", "external", "https://docs.claude.com/en/docs/claude-code"),
+    "openrouter": ("OpenRouter", "pkce", "https://openrouter.ai"),
+}
+
+
+def register(handlers: Handlers[Services]) -> None:
+    handlers.add(m.PROVIDERS_ACCOUNTS)(accounts)
+    handlers.add(m.PROVIDERS_DISCONNECT)(disconnect)
+    handlers.add(m.PROVIDERS_LOGIN)(login)
+    handlers.add(m.PROVIDERS_POLL)(poll)
+    handlers.add(m.PROVIDERS_ANSWER)(answer)
+    handlers.add(m.PROVIDERS_CANCEL)(cancel)
+    handlers.add(m.ENDPOINTS_PROBE)(probe)
+
+
+def _sources(home: Home) -> Sources:
+    from hermes.model.credentials.oauth import system_keychain
+    from hermes.model.credentials.seed import Sources
+
+    env = config_files.environ(home)
+    return Sources(env, config_files.read(home).merged, home.path, account_home(env), system_keychain())
+
+
+def _accounts(home: Home) -> m.ProviderAccounts:
+    from hermes.model.credentials import singletons
+    from hermes.model.credentials.store import AuthStore, RowStatus
+    from hermes.model.views import borrowed, inventory
+
+    sources = _sources(home)
+    auth = AuthStore.at(home.path).read()
+    if auth.corrupt:
+        raise Fail("conflict", "Cannot read auth.json. Restore the file before changing accounts.")
+    views = {v.id: v for v in inventory(home.path, sources.config, sources.environ).providers}
+    external = borrowed(sources.config, sources.environ)
+    prefix = "hermes" if home.profile.is_default else f"hermes -p {home.profile.name}"
+    entries = []
+    for provider, (name, flow, docs) in _CARDS.items():
+        command = f"{prefix} auth add {provider}"
+        state = auth.provider_state(provider)
+        view = views.get(provider)
+        connected = bool(view and view.usable)
+        free = provider == "nous" and singletons.is_guest(state)
+        inherited = provider in auth.lent.logins or provider in auth.lent.pools
+        local = ((state is not None and provider not in auth.lent.logins)
+                 or (bool(auth.rows(provider)) and provider not in auth.lent.pools))
+        hint = None
+        if provider == "claude-code":
+            connected, command = "anthropic" in external, "claude setup-token"
+            hint = "Managed by Claude Code. Run claude auth logout to remove it."
+        elif provider == "qwen-oauth":
+            connected, command = "qwen-oauth" in external or connected, f"{prefix} model"
+            hint = "Managed by Qwen CLI. Remove the login there."
+        elif provider == "anthropic":
+            own_file = singletons.hermes_pkce_login(sources) is not None
+            now_ms = time.time() * 1000
+            rows = [row for row in auth.rows(provider) if row.owned_oauth and row.secret
+                    and row.status != RowStatus.DEAD and (row.refresh_token
+                    or not isinstance(expiry := row.raw.get("expires_at_ms"), int | float) or expiry > now_ms)]
+            connected = own_file or bool(rows)
+            local = own_file or bool(rows and provider not in auth.lent.pools)
+            if not connected and any(sources.env(key) for key in ("ANTHROPIC_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN")):
+                connected = True
+                hint = "Remove the token in Keys."
+        elif provider == "openrouter":
+            connected = any(row.source == "manual:openrouter_pkce" and row.secret and row.status != RowStatus.DEAD
+                            for row in auth.rows(provider))
+        elif view and view.source.startswith("env:"):
+            hint = "Remove the API key in Keys."
+        if hint is None and inherited and not local:
+            hint = "Signed in through the default profile. Disconnect it there."
+        entries.append(m.ProviderAccount(
+            id=provider, name=name, flow=flow, logged_in=connected, free_tier=free, disconnectable=hint is None,
+            disconnect_command=None, disconnect_hint=hint, cli_command=command, docs_url=docs))
+    return m.ProviderAccounts(accounts=tuple(entries))
+
+
+def accounts(call: Call[Services], params: m.Empty) -> m.ProviderAccounts:
+    return _accounts(call.services.home)
+
+
+def disconnect(call: Call[Services], params: m.ProviderRef) -> m.ProviderAccounts:
+    from hermes.model.credentials.store import AuthStore
+
+    home = call.services.home
+    account = next((a for a in _accounts(home).accounts if a.id == params.id), None)
+    if account is None:
+        raise Fail("invalid_params", "Unknown sign-in provider.", path="$.id")
+    if not account.disconnectable or account.free_tier:
+        raise Fail("conflict", account.disconnect_hint or "No account is connected.")
+    try:
+        cleared = AuthStore.at(home.path).clear_login(params.id, oauth_only=params.id in ("anthropic", "openrouter"))
+        if params.id == "anthropic":
+            path = home.path / ".anthropic_oauth.json"
+            if path.is_file():
+                path.unlink()
+                cleared = True
+    except fs.LockTimeout:
+        raise Fail("busy", "Another program is changing credentials. Retry.") from None
+    except (fs.CorruptFile, OSError):
+        raise Fail("conflict", "Unable to remove this profile's credentials.") from None
+    if not cleared:
+        raise Fail("conflict", "No stored credentials were removed.")
+    config_files.changed(call.services, "auth")
+    return _accounts(home)
+
+
+def login(call: Call[Services], params: m.ProviderRef) -> m.LoginProgress:
+    from hermes.model.credentials import signin
+    from hermes.model.credentials.login import Console
+    from hermes.model.credentials.store import AuthStore
+
+    if params.id not in _CARDS or _CARDS[params.id][1] == "external":
+        raise Fail("invalid_params", "This provider has no in-app sign-in.", path="$.id")
+    connection, home = call.connection, call.services.home
+    sources = _sources(home)
+    options = signin.SignInOptions(open_browser=False, import_shared=signin.SharedLogin.SKIP)
+    console = Console(environ=sources.environ, open_url=lambda _: False)
+    with connection.lock:
+        if connection.closed:
+            raise Fail("conflict", "Connection closed.")
+        if connection.login and connection.login[1].progress().kind not in signin.TERMINAL:
+            raise Fail("busy", "Finish or cancel the active sign-in first.")
+        token = secrets.token_urlsafe(24)
+        attempt = signin.begin(params.id, AuthStore(home.path / "auth.json"), sources, options, console=console)
+        connection.login = (token, attempt)
+    return _progress(token, attempt.progress())
+
+
+def _attempt(call: Call[Services], token: str) -> signin.Attempt:
+    login = call.connection.login
+    if login is None or login[0] != token:
+        raise Fail("not_found", "Sign-in has ended. Start again.")
+    return login[1]
+
+
+def poll(call: Call[Services], params: m.LoginRef) -> m.LoginProgress:
+    return _progress(params.attempt, _attempt(call, params.attempt).progress())
+
+
+def answer(call: Call[Services], params: m.LoginAnswer) -> m.LoginProgress:
+    from hermes.model.credentials import signin
+
+    with call.connection.lock:
+        attempt = _attempt(call, params.attempt)
+        if not isinstance(attempt.progress(), signin.AwaitingAnswer):
+            raise Fail("conflict", "This sign-in is not waiting for an answer.")
+        attempt.answer(params.answer)
+    return m.LoginProgress(attempt=params.attempt, step=m.LoginWorking())
+
+
+def cancel(call: Call[Services], params: m.LoginRef) -> m.Ok:
+    with call.connection.lock:
+        _attempt(call, params.attempt).cancel()
+        call.connection.login = None
+    return m.Ok()
+
+
+def _progress(token: str, phase: signin.Progress) -> m.LoginProgress:
+    from hermes.model.credentials import signin
+
+    step: m.LoginStep
+    match phase:
+        case signin.Working():
+            step = m.LoginWorking()
+        case signin.AwaitingBrowser():
+            step = m.LoginBrowser(url=phase.url, code=None, expires_at=phase.expires_at)
+        case signin.Polling():
+            step = m.LoginBrowser(url=phase.url, code=phase.user_code, expires_at=phase.expires_at)
+        case signin.AwaitingAnswer():
+            step = m.LoginQuestion(url=phase.url, question=phase.question, secret=phase.secret)
+        case signin.Done():
+            step = m.LoginDone(label=phase.signed_in.label)
+        case signin.Denied() | signin.Expired() | signin.Failed() | signin.Cancelled():
+            from hermes.core.redact import Mode, Redactor
+
+            step = m.LoginFailure(reason=phase.kind.value,
+                                  message=Redactor().redact(phase.failure.message, Mode(force=True, urls=True)))
+        case _:
+            assert_never(phase)
+    return m.LoginProgress(attempt=token, step=step)
+
+
+def probe(call: Call[Services], params: m.ProbeEndpoint) -> m.EndpointModels:
+    from hermes.model.custom_endpoints import discover
+
+    try:
+        url, models = discover(params.base_url, params.api_key.strip(), params.api_mode, config_files.environ())
+    except ValueError as error:
+        raise Fail("invalid_params", str(error), path="$.base_url") from None
+    return m.EndpointModels(base_url=url, models=models)

@@ -1,0 +1,159 @@
+"""Desktop plugin management through a real profile-bound RPC process."""
+
+import json
+import subprocess
+from pathlib import Path
+
+from tests.integration.test_rpc_settings import Client
+
+MANIFEST = """
+[plugin]
+id = "sample"
+name = "Sample"
+version = "1.0"
+api = 1
+secrets = ["SAMPLE_KEY"]
+
+[settings.mode]
+type = "string"
+choices = ["quiet", "active"]
+default = "quiet"
+
+[settings.token]
+type = "secret"
+env = "SAMPLE_TOKEN"
+
+[settings.fallback]
+type = "string"
+env = "SAMPLE_KEY"
+
+[settings.limit]
+type = "integer"
+default = 2
+
+[[rpc]]
+method = "read"
+handler = "access:read"
+"""
+
+
+def plugin(path: Path) -> Path:
+    path.mkdir()
+    (path / "plugin.toml").write_text(MANIFEST)
+    (path / "access.py").write_text(
+        "def read(params, call):\n    return {'mode': call.plugin.settings['mode'], "
+        "'logged_in': bool(call.plugin.settings['token'])}\n")
+    return path
+
+
+def test_review_then_activate_configure_restart_and_remove(tmp_path: Path) -> None:
+    source = plugin(tmp_path / "package")
+    home = tmp_path / "home"
+    home.mkdir()
+    (home / ".env").write_text("SAMPLE_KEY=key-not-for-disclosure\n")
+    (home / "config.yaml").write_text("# kept\nplugins:\n  enabled: [other]\n")
+    invoke = {"plugin": "sample", "method": "read"}
+    c = Client(home)
+    try:
+        c.ok("session.follow", {"session": None})
+        spec = {"source": str(source)}
+        reviewed = c.ok("plugins.inspect", spec)
+        assert reviewed["id"] == "sample" and reviewed["compatible"]
+        assert c.ok("plugins.list") == {"plugins": []}
+        request = dict(spec, enabled=False, revision=reviewed["revision"])
+        (source / "extra.py").write_text("raise RuntimeError()\n")
+        assert c.fails("plugins.install", request) == "conflict"
+        assert not (home / "plugins" / "sample").exists()
+        request["revision"] = c.ok("plugins.inspect", spec)["revision"]
+        row = c.ok("plugins.install", request)
+        assert not row["enabled"] and row["revision"] == request["revision"]
+        assert c.fails("plugin.call", invoke) == "not_found"
+        assert c.events[-1] == {"kind": "config.changed", "keys": ["plugins"]}
+        toggle = {"plugin": "sample", "enabled": True, "revision": row["revision"]}
+        (home / "plugins" / "sample" / "extra.py").write_text("# reviewed\n")
+        assert c.fails("plugins.enable", toggle) == "conflict"
+        toggle["revision"] = c.ok("plugins.list")["plugins"][0]["revision"]
+        assert c.ok("plugins.enable", toggle)["enabled"]
+        assert c.ok("plugin.call", invoke)["result"] == {"mode": "quiet", "logged_in": False}
+        for bad in ({"mode": "wrong"}, {"token": "do-not-store"}, {"limit": True}, {"unknown": True}):
+            values = {"limit": 3, **bad}
+            assert c.fails("plugins.settings", {"plugin": "sample", "values": values}) == "invalid_params"
+            assert "limit" not in (home / "config.yaml").read_text()
+        c.ok("secrets.set", {"name": "SAMPLE_TOKEN", "value": "no-echo"})
+        row = c.ok("plugins.settings", {"plugin": "sample", "values": {"mode": "active", "limit": 4}})
+        fields = {v["key"]: v for v in row["settings"]}
+        assert fields["token"]["has_value"] and fields["SAMPLE_KEY"]["has_value"]
+        assert "no-echo" not in json.dumps(row) and "key-not-for-disclosure" not in json.dumps(row)
+        assert fields["mode"]["value"] == "active" and fields["limit"]["value"] == 4
+        assert c.ok("plugin.call", invoke)["result"] == {"mode": "active", "logged_in": True}
+    finally:
+        c.close()
+
+    (home / "plugin-data" / "sample").mkdir(parents=True)
+    data = home / "plugin-data" / "sample" / "state"
+    data.write_text("saved")
+    c = Client(home)
+    try:
+        assert c.ok("plugin.call", invoke)["result"]["mode"] == "active"
+        assert not c.ok("plugins.enable", {**toggle, "enabled": False})["enabled"]
+        assert c.fails("plugin.call", invoke) == "not_found"
+        assert c.ok("plugins.remove", {"plugin": "sample", "revision": toggle["revision"]})["deleted"]
+        assert c.ok("plugins.list")["plugins"] == []
+        assert data.read_text() == "saved"
+        text = (home / "config.yaml").read_text()
+        assert "active" in text and "other" in text and "# kept" in text
+        assert "do-not-store" not in text and "no-echo" not in text
+    finally:
+        c.close()
+
+
+def test_git_review_distinguishes_pins_and_rejects_unknown_refs(tmp_path: Path) -> None:
+    repo = plugin(tmp_path / "repo")
+
+    def git(*args: str) -> str:
+        return subprocess.check_output(["git", "-c", "user.name=Test", "-c", "user.email=test@example.invalid",
+                                        *args], cwd=repo, text=True).strip()
+
+    git("init", "-q", "-b", "main")
+    git("add", ".")
+    git("commit", "-qm", "initial")
+    first = git("rev-parse", "HEAD")
+    (repo / "plugin.toml").write_text(MANIFEST.replace('"1.0"', '"2.0"'))
+    git("commit", "-qam", "next")
+    c = Client(tmp_path)
+    try:
+        source = {"source": repo.as_uri()}
+        head = c.ok("plugins.inspect", source)
+        assert head["version"] == "2.0"
+        assert c.fails("plugins.inspect", dict(source, ref="main")) == "invalid_params"
+        assert c.fails("plugins.inspect", dict(source, ref="f"*40)) == "invalid_params"
+        pinned = dict(source, ref=first)
+        review = c.ok("plugins.inspect", pinned)
+        assert review["revision"] == first and review["version"] == "1.0"
+        row = c.ok("plugins.install", dict(pinned, revision=first, enabled=True))
+        assert row["version"] == "1.0" and row["enabled"]
+    finally:
+        c.close()
+
+
+def test_offline_shipped_port_and_unported_plugin_do_not_import_on_list(tmp_path: Path) -> None:
+    legacy = tmp_path / "plugins" / "legacy"
+    legacy.mkdir(parents=True)
+    (legacy / "plugin.yaml").write_text("name: legacy\n")
+    (legacy / "__init__.py").write_text("from pathlib import Path\nPath('imported').touch()\n")
+    c = Client(tmp_path)
+    try:
+        row, = c.ok("plugins.list")["plugins"]
+        assert not row["compatible"] and row["problems"]
+        assert c.fails("plugins.enable", {"plugin": "legacy", "revision": row["revision"], "enabled": True}) \
+            == "invalid_params"
+        assert not (tmp_path / "imported").exists()
+        source = {"source": "hermes-tern"}
+        review = c.ok("plugins.inspect", source)
+        assert "link_pull_request" in review["tools"]
+        installed = c.ok("plugins.install", dict(source, revision=review["revision"], enabled=True))
+        assert installed["enabled"]
+        shown = c.ok("plugin.call", {"plugin": "hermes-tern", "method": "viewer.shown", "params": {"ids": ["a"]}})
+        assert shown["result"] == {"shown": False}
+    finally:
+        c.close()

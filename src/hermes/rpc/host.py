@@ -24,11 +24,17 @@ if TYPE_CHECKING:
     from hermes.rpc.server import Dispatcher
 
 
-async def serve_ws(app: App, host: str, port: int, token: str, ready: Callable[[str], None]) -> None:
+async def serve_ws(app: App, host: str, port: int, token: str, ready: Callable[[str], None], *,
+                   peers: Callable[[str], App | None] | None = None) -> None:
     from hermes.rpc.transport import websocket
 
-    dispatcher: Dispatcher = app.dispatcher
-    await websocket.run(dispatcher, host, port, token, ready)
+    def routed(profile: str) -> Dispatcher | None:
+        if profile == app.services.home.profile.name:
+            return app.dispatcher
+        peer = peers(profile) if peers is not None else None
+        return peer.dispatcher if peer is not None else None
+
+    await websocket.run(app.dispatcher, host, port, token, ready, routed=routed)
 
 
 __all__ = ["App", "BusyElsewhere", "Ended", "Engine", "Host", "Job", "Live", "Observer", "Reused", "record", "serve_ws",

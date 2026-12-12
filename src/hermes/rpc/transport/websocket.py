@@ -20,6 +20,7 @@ import threading
 import time
 from collections.abc import Callable, Sequence
 from http import HTTPStatus
+from urllib.parse import parse_qs
 
 from websockets.asyncio.server import Server, ServerConnection, serve
 from websockets.datastructures import Headers
@@ -41,19 +42,19 @@ class Tickets:
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
-        self._open: dict[str, float] = {}
+        self._open: dict[str, tuple[float, Dispatcher]] = {}
 
-    def mint(self) -> str:
+    def mint(self, owner: Dispatcher) -> str:
         ticket, now = secrets.token_urlsafe(24), time.monotonic()
         with self._lock:
-            self._open = {t: at for t, at in self._open.items() if now - at < TICKET_TTL}
-            self._open[ticket] = now
+            self._open = {t: grant for t, grant in self._open.items() if now - grant[0] < TICKET_TTL}
+            self._open[ticket] = now, owner
         return ticket
 
-    def redeem(self, ticket: str) -> bool:
+    def redeem(self, ticket: str, owner: Dispatcher) -> bool:
         with self._lock:
             minted = self._open.pop(ticket, None)
-        return minted is not None and time.monotonic() - minted < TICKET_TTL
+        return minted is not None and minted[1] is owner and time.monotonic() - minted[0] < TICKET_TTL
 
 
 def _offered(request: Request) -> list[str]:
@@ -61,26 +62,36 @@ def _offered(request: Request) -> list[str]:
     return [part.strip() for part in raw.split(",") if part.strip()]
 
 
-def _authorize(token: str, tickets: Tickets) -> Callable[[ServerConnection, Request], Response | None]:
+type Route = Callable[[str], Dispatcher | None]
+
+
+def _authorize(token: str, tickets: Tickets, route: Route) -> Callable[[ServerConnection, Request], Response | None]:
     refused = Response(HTTPStatus.UNAUTHORIZED.value, "Unauthorized", Headers(), b"missing or wrong token\n")
 
     def check(connection: ServerConnection, request: Request) -> Response | None:
         path = request.path.split("?")[0]
         if path == "/health":
-            return connection.respond(HTTPStatus.OK, "ok\n")
+            response = connection.respond(HTTPStatus.OK, "ok\n")
+            response.headers["Hermes-Tickets"] = "1"
+            return response
         if path in ("/api/ticket", media.ROUTE):
             bearer = request.headers.get("Authorization", "").removeprefix("Bearer ")
             if not hmac.compare_digest(bearer.encode(), token.encode()):
                 return refused
             if path == media.ROUTE:
                 return media.respond(request.path, request.headers.get("Range"))
-            body = json.dumps({"ticket": tickets.mint(), "expires_in": TICKET_TTL}).encode()
-            return Response(HTTPStatus.OK.value, "OK", Headers({"Content-Type": "application/json"}), body)
+            owner = route(request.path)
+            if owner is None:
+                return connection.respond(HTTPStatus.NOT_FOUND, "profile not served\n")
+            body = json.dumps({"ticket": tickets.mint(owner), "expires_in": TICKET_TTL}).encode()
+            headers = Headers({"Content-Type": "application/json", "Cache-Control": "no-store"})
+            return Response(HTTPStatus.OK.value, "OK", headers, body)
         offered = _offered(request)
         given = next((p[len(TOKEN_PREFIX):] for p in offered if p.startswith(TOKEN_PREFIX)), "")
         if SUBPROTOCOL not in offered or not given:
             return refused
-        if not hmac.compare_digest(given.encode(), token.encode()) and not tickets.redeem(given):
+        owner = route(request.path)
+        if owner is None or not (hmac.compare_digest(given.encode(), token.encode()) or tickets.redeem(given, owner)):
             return refused
         return None
 
@@ -91,14 +102,20 @@ def _select(connection: ServerConnection, offered: Sequence[Subprotocol]) -> Sub
     return Subprotocol(SUBPROTOCOL)
 
 
-async def _session(dispatcher: Dispatcher, socket: ServerConnection) -> None:
+async def _session(socket: ServerConnection, route: Route) -> None:
+    assert socket.request is not None
+    path = socket.request.path
+    dispatcher = route(path)
+    if dispatcher is None:
+        await socket.close(1012, "profile unavailable")
+        return
     loop = asyncio.get_running_loop()
     outbound: asyncio.Queue[str | None] = asyncio.Queue()
 
     def send(text: str) -> None:
         loop.call_soon_threadsafe(outbound.put_nowait, text)
 
-    connection = Connection(send=send)
+    connection = Connection(send=send, authenticated_socket=True)
 
     async def write() -> None:
         while (text := await outbound.get()) is not None:
@@ -110,6 +127,9 @@ async def _session(dispatcher: Dispatcher, socket: ServerConnection) -> None:
     writer = asyncio.create_task(write())
     try:
         async for message in socket:
+            if route(path) is not dispatcher:
+                await socket.close(1012, "profile restarted")
+                break
             if isinstance(message, str):
                 dispatcher.receive(connection, message)
     except Exception:  # a dropped socket ends the session like a close does
@@ -120,10 +140,22 @@ async def _session(dispatcher: Dispatcher, socket: ServerConnection) -> None:
         await asyncio.gather(writer, return_exceptions=True)
 
 
-async def run(dispatcher: Dispatcher, host: str, port: int, token: str, ready: Callable[[str], None]) -> None:
+async def run(dispatcher: Dispatcher, host: str, port: int, token: str, ready: Callable[[str], None], *,
+              routed: Route | None = None) -> None:
+    """Only a multiplexing host supplies a peer lookup. The ticket binds the chosen dispatcher,
+    so even a valid ticket for one profile cannot open a socket to a sibling or its replacement."""
+    def route(path: str) -> Dispatcher | None:
+        query = path.partition("?")[2]
+        if not query:
+            return dispatcher
+        names = parse_qs(query, keep_blank_values=True).get("profile")
+        if names is None:
+            return dispatcher
+        return routed(names[0]) if routed is not None and len(names) == 1 else None
+
     server: Server
-    check = _authorize(token, Tickets())
-    async with serve(lambda socket: _session(dispatcher, socket), host, port, process_request=check,
+    check = _authorize(token, Tickets(), route)
+    async with serve(lambda socket: _session(socket, route), host, port, process_request=check,
                      select_subprotocol=_select, max_size=MAX_FRAME, ping_interval=20, ping_timeout=60) as server:
         bound = next(iter(server.sockets)).getsockname()
         ready(json.dumps({"url": f"ws://{bound[0]}:{bound[1]}/", "token": token, "subprotocol": SUBPROTOCOL}))

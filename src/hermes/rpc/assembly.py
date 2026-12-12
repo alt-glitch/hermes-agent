@@ -26,6 +26,7 @@ from hermes.rpc.types import Epoch, MessageId, NoticeId, Session, SessionId, Ses
 if TYPE_CHECKING:
     from hermes.core.home import Home
     from hermes.rpc.handlers.attachments import Attachments
+    from hermes.rpc.handlers.groups import GroupHost
     from hermes.rpc.live.sessions import Ended, Engine, Host, Job, Live
     from hermes.rpc.methods import NewSession
     from hermes.store.catalog import Catalog
@@ -44,6 +45,7 @@ class Services:
     attachments: Attachments
     version: str
     started: float = field(default_factory=time.time)
+    groups: GroupHost | None = None
 
 
 # Verbs a client calls before anything else (open, list, read a session): they import nothing

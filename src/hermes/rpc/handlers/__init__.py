@@ -17,9 +17,12 @@ __all__ = ["table"]
 
 def table() -> Handlers[Services]:
     from hermes.rpc.handlers import (
+        artifacts,
         automation,
         bots,
         capabilities,
+        foreign,
+        groups,
         kanban,
         plugins,
         processes,
@@ -32,8 +35,11 @@ def table() -> Handlers[Services]:
     from hermes.rpc.server import Handlers
 
     handlers: Handlers[Services] = Handlers()
+    artifacts.register(handlers)
     sessions.register(handlers)
+    foreign.register(handlers)
     bots.register(handlers)
+    groups.register(handlers)
     turns.register(handlers)
     settings.register(handlers)
     profiles.register(handlers)
@@ -47,6 +53,17 @@ def table() -> Handlers[Services]:
 
 # The submodules other packages may import (scripts/lint/boundaries.py checks it).
 __all__ += [
-    "automation", "bots", "capabilities", "kanban", "plugins", "processes", "profiles", "projects", "sessions",
-    "settings", "turns",
+    "artifacts",
+    "automation",
+    "bots",
+    "capabilities",
+    "groups",
+    "kanban",
+    "plugins",
+    "processes",
+    "profiles",
+    "projects",
+    "sessions",
+    "settings",
+    "turns",
 ]

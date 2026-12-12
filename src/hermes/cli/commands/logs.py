@@ -7,91 +7,17 @@ filter decides on the stamped line and its continuation lines go with it.
 import re
 import sys
 import time
-from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING
+
+from hermes.core.log_tail import FILES, LEVELS, ROOT_LOGS, SMALL, Filters, Records, path_of, tail
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
     from hermes.cli.context import Context
     from hermes.cli.table.logs import Logs
-    from hermes.core.home import Home
-
-FILES = {
-    "agent": "agent.log",
-    "errors": "errors.log",
-    "gateway": "gateway.log",
-    "gui": "gui.log",
-    "desktop": "desktop.log",
-    "update": "update.log",
-    "handoff": "desktop-update-handoff.log",
-    "mcp": "mcp-stderr.log",
-}
-# `hermes update` changes the install every profile shares, so its logs are the root home's.
-ROOT_LOGS = frozenset({"update", "handoff"})
-LEVELS = {"DEBUG": 0, "INFO": 1, "WARNING": 2, "ERROR": 3, "CRITICAL": 4}
-_STAMP = re.compile(r"(\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2})")
-_LEVEL = re.compile(r"\s(DEBUG|INFO|WARNING|ERROR|CRITICAL)\s")
-_LOGGER = re.compile(r"\s(?:DEBUG|INFO|WARNING|ERROR|CRITICAL)(?:\s+\[.*?\])?\s+(\S+):")
-_SMALL = 1024 * 1024
-
-
-@dataclass(frozen=True, slots=True)
-class Filters:
-    level: str | None = None
-    session: str | None = None
-    since: datetime | None = None
-    components: tuple[str, ...] | None = None
-
-    @property
-    def active(self) -> bool:
-        return any(v is not None for v in (self.level, self.session, self.since, self.components))
-
-    def passes(self, line: str) -> bool:
-        stamp = _stamp(line)
-        if self.since is not None and stamp is not None and stamp < self.since:
-            return False
-        level = _LEVEL.search(line)
-        if self.level is not None and level is not None and LEVELS[level.group(1)] < LEVELS[self.level]:
-            return False
-        if self.session is not None and self.session not in line:
-            return False
-        if self.components is None:
-            return True
-        logger = _LOGGER.search(line)
-        return logger is not None and logger.group(1).removeprefix("hermes_agent.").startswith(self.components)
-
-
-def _stamp(line: str) -> datetime | None:
-    found = _STAMP.search(line)
-    if found is None:
-        return None
-    try:
-        return datetime.strptime(found.group(1).replace("T", " "), "%Y-%m-%d %H:%M:%S")
-    except ValueError:
-        return None
-
-
-class _Records:
-    """A filter over consecutive lines of one file: an unstamped line takes the verdict of the record
-    above it; before any record, it passes only filters that need no stamp or level."""
-
-    def __init__(self, filters: Filters) -> None:
-        self.filters, self.carry = filters, None
-
-    def __call__(self, line: str) -> bool:
-        if _stamp(line) is not None:
-            self.carry = self.filters.passes(line)
-        elif self.carry is None:
-            return self.filters.since is None and self.filters.level is None and self.filters.passes(line)
-        return bool(self.carry)
-
-
-def path_of(name: str, home: Home) -> Path:
-    return (home.root if name in ROOT_LOGS else home.path) / "logs" / FILES[name]
-
 
 def shown_home(ctx: Context[object]) -> str:
     from hermes.cli.entry import placeholders
@@ -116,7 +42,7 @@ def main(ctx: Context[Logs]) -> int:
         print(problem)
         return 1
     try:
-        lines = _tail(path, args.lines, filters)
+        lines = tail(path, args.lines, filters)
     except PermissionError:
         print(f"Permission denied: {path}")
         return 1
@@ -135,7 +61,7 @@ def main(ctx: Context[Logs]) -> int:
     sys.stdout.write(f"--- {shown_home(ctx)}/logs/{FILES[name]}{suffix} ({mode}) ---\n" + "".join(lines))
     if args.follow:
         try:
-            _follow(path, _Records(filters))
+            _follow(path, Records(filters))
         except KeyboardInterrupt:
             print("\n--- stopped ---")
     return 0
@@ -165,39 +91,7 @@ def _filters(args: Logs) -> tuple[Filters, str | None]:
     return Filters(level, args.session, since, components), None
 
 
-def _tail(path: Path, count: int, filters: Filters) -> list[str]:
-    if not filters.active:
-        return _last_lines(path, count)
-    keep = _Records(filters)
-    return [line for line in _last_lines(path, max(count * 20, 2000)) if keep(line)][-count:]
-
-
-def _last_lines(path: Path, count: int) -> list[str]:
-    """The last *count* lines; a file over 1 MB is read backwards in growing chunks."""
-    size = path.stat().st_size
-    if size == 0:
-        return []
-    if size <= _SMALL:
-        return _all_lines(path)[-count:]
-    lines: list[bytes] = []
-    with open(path, "rb") as handle:
-        position, chunk = size, 8192
-        while position > 0 and len(lines) <= count + 1:
-            step = min(chunk, position)
-            position -= step
-            handle.seek(position)
-            pieces = handle.read(step).split(b"\n")
-            lines = [*pieces[:-1], pieces[-1] + lines[0], *lines[1:]] if lines else pieces
-            chunk = min(chunk * 2, 65536)
-    return [raw.decode("utf-8", errors="replace") + "\n" for raw in lines if raw.strip()][-count:]
-
-
-def _all_lines(path: Path) -> list[str]:
-    with open(path, encoding="utf-8-sig", errors="replace") as handle:
-        return handle.readlines()
-
-
-def _follow(path: Path, keep: _Records) -> None:
+def _follow(path: Path, keep: Records) -> None:
     with open(path, encoding="utf-8-sig", errors="replace") as handle:
         handle.seek(0, 2)
         while True:
@@ -236,7 +130,7 @@ def _rows(folder: Path, entries: list[Path], from_root: list[Path]) -> Iterator[
 def _size(size: int) -> str:
     if size < 1024:
         return f"{size}B"
-    return f"{size / 1024:.1f}KB" if size < _SMALL else f"{size / _SMALL:.1f}MB"
+    return f"{size / 1024:.1f}KB" if size < SMALL else f"{size / SMALL:.1f}MB"
 
 
 def _age(mtime: datetime) -> str:

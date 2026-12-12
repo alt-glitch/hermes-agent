@@ -1,0 +1,206 @@
+"""Files, images and links delivered by a chat, projected from its existing transcript.
+
+An artifact is a reference, never permission to read or launch the target. In particular, building
+the index does no I/O. Replaying history after compaction or a rewind uses the same visible rows
+as the conversation, without sending every tool result (or storing a second transcript) on desktop.
+"""
+
+import hashlib
+import json
+import ntpath
+import posixpath
+import re
+from collections.abc import Iterable, Iterator
+from dataclasses import dataclass
+from typing import Literal
+from urllib.parse import unquote, urlsplit
+
+from hermes.rpc.types import Message, MessageId, TextPart, ToolResultPart
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Artifact:
+    kind: Literal["image", "file", "link"]
+    value: str
+    """Native path on the owning machine, web address or inline image."""
+    identity: str
+    """Comparison key within one machine. Differently spelled paths may refer to the same file."""
+    label: str
+    at: float
+    """When the chat first delivered it, in Unix seconds."""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ArtifactPage:
+    items: tuple[Artifact, ...]
+    before: MessageId | None
+    """Cursor for the next older page, even when this page had no deliveries. Null at the end."""
+
+
+_IMAGES = {"png", "jpg", "jpeg", "gif", "webp", "svg", "bmp", "avif"}
+_FILES = _IMAGES | {"pdf", "txt", "json", "md", "csv", "xls", "xlsx", "doc", "docx", "ppt", "pptx", "html",
+                    "zip", "tar", "gz", "avi", "flac", "m4a", "mkv", "mp3", "ogg", "opus", "wav", "webm", "mp4", "mov"}
+_PACKAGE = re.compile(r"/(?:\.cache/pip|library/caches/pip|appdata/local/pip/cache)/|\.whl(?:\.metadata)?$"
+                      r"|/packages/.+\.(?:tar\.gz|tar\.bz2|zip|egg)(?:\.metadata)?$", re.I)
+_PATH = re.compile(r"(?:/|\\\\|[A-Za-z]:[\\/]|(?:~|\.\.?)[\\/])")
+_IMAGE_DATA = re.compile(r"data:image/(png|jpe?g|gif|webp|svg\+xml|bmp|avif)[;,]", re.I)
+
+
+def _reference(text: str, at: float, *, explicit: bool = False) -> Artifact | None:
+    value = text.strip().strip("\"'`").rstrip("`*),.;")
+    if value.startswith("#media:"):
+        value = unquote(value[7:])
+        explicit = True
+    if not value or any(ord(c) < 32 for c in value):
+        return None
+
+    if data := _IMAGE_DATA.match(value):
+        digest = hashlib.sha256(value.encode()).hexdigest()
+        ext = data[1].lower().removesuffix("+xml")
+        return Artifact(kind="image", value=value, identity="data:" + digest, label=f"image.{ext}", at=at)
+
+    web = value.startswith(("https://", "http://"))
+    if web or value.startswith("file://"):
+        try:
+            parsed = urlsplit(value)
+        except ValueError:
+            return None
+        path = unquote(parsed.path)
+        if web:
+            if not parsed.hostname or parsed.username is not None or any(c.isspace() for c in value):
+                return None
+        else:
+            if parsed.netloc and parsed.netloc.lower() != "localhost":
+                path = "\\\\" + parsed.netloc + path.replace("/", "\\")
+            elif re.match(r"/[A-Za-z]:/", path):
+                path = path[1:]
+            value = path
+    else:
+        path = value
+    if not web and (not _PATH.match(path) or any(ord(c) < 32 for c in path)):
+        return None
+    if not explicit and _PACKAGE.search(path.replace("\\", "/")):
+        return None
+
+    label = ntpath.basename(path.rstrip("/\\")) or value
+    extension = posixpath.splitext(label)[1][1:].lower()
+    if not web and not explicit and extension not in _FILES:
+        return None
+    if web:
+        identity = value
+    elif ntpath.isabs(value) and not value.startswith("/"):
+        identity = ntpath.normcase(ntpath.normpath(value))
+    elif value.startswith("/"):
+        identity = posixpath.normpath("/" + value.lstrip("/"))
+    else:
+        identity = value
+    return Artifact(kind="image" if extension in _IMAGES else "link" if web else "file",
+                    value=value, identity=identity, label=label, at=at)
+
+
+# Legacy transcripts also contain deliveries in prose. A local path on its own (e.g. a grep hit)
+# is only a working file. A creation cue applies to paths after it on that same line.
+_CREATED = re.compile(r"\b(?:creat(?:e[ds]?|ing)|wr(?:ote|itten)|sav(?:e[ds]?|ing)|generat(?:e[ds]?|ing)|"
+                      r"(?:export|render)(?:ed|s|ing)?|produc(?:e[ds]?|ing))\b", re.I)
+_MEDIA = re.compile(r"""(?<![\w#])MEDIA:[ \t]*(?:"([^"]+)"|'([^']+)'|`([^`]+)`|([^\s"'`<>]+))""")
+_REFERENCES = re.compile(r"""(?P<image>!?)\[[^\]\n]{0,1024}\]\((?P<href>[^)\s]+)\)"""
+                         r"""|(?P<url>https?://[^\s<>"')`]+)"""
+                         rf"""|(?<![^\s("'`])(?P<path>{_PATH.pattern}[^\s"'`<>]+)""")
+
+
+def _media(text: str, at: float) -> Iterator[Artifact]:
+    for tag in _MEDIA.finditer(text):
+        value = next(part for part in tag.groups() if part)
+        if item := _reference(value, at, explicit=True):
+            yield item
+
+
+def _prose(text: str, at: float, *, producer: bool = False) -> Iterator[Artifact]:
+    for line in text.splitlines():
+        yield from _media(line, at)
+        cue = _CREATED.search(line)
+        for match in _REFERENCES.finditer(line):
+            raw = match["url"] or match["href"] or match["path"]
+            delivered = match["image"] or raw.startswith(("https://", "http://", "#media:"))
+            if not (delivered or producer or (cue and match.start() >= cue.end())):
+                continue
+            if item := _reference(raw, at):
+                yield item
+
+
+_PRODUCER = re.compile(r"(?:^|_)(?:creat(?:e|ion)|download|export|generat(?:e|ion)|render|save|speech|tts|write)"
+                       r"(?:_|$)")
+_OUTPUT = re.compile(r"artifact_(?:file|image|path|url)|files?_(?:created|modified|written)|"
+                     r"(?:generated|output|result)_(?:file|image|path|url)|media_tag|saved_to|screenshot_path")
+_PRODUCT = re.compile(r"(?:artifact|attachment|download|media)(?:s|_(?:file|image|path|url))?|"
+                      r"(?:audio|image|video)(?:_(?:file|path|url))?|file_path|local_path|path")
+
+
+def _fields(data: object, *, producer: bool, shell: bool, at: float,
+            output: bool = False, stdout: bool = False) -> Iterator[Artifact]:
+    if isinstance(data, dict):
+        for key, child in data.items():
+            key = key.lower()
+            if shell and key == "path" and isinstance(child, str) and (item := _reference(child, at)):
+                yield item
+                continue
+            produced = bool(_OUTPUT.fullmatch(key) or (producer and _PRODUCT.fullmatch(key)))
+            yield from _fields(child, producer=producer, shell=shell, at=at, output=output or produced,
+                               stdout=stdout or (shell and key in {"stdout", "output", "path"}))
+    elif isinstance(data, list):
+        for element in data:
+            yield from _fields(element, producer=producer, shell=shell, at=at, output=output, stdout=stdout)
+    elif isinstance(data, str):
+        if stdout:
+            yield from _prose(data, at)
+        elif output:
+            yield from _media(data, at)
+            if item := _reference(data, at):
+                yield item
+
+
+def _tool(part: ToolResultPart, at: float) -> Iterator[Artifact]:
+    if part.is_error:
+        return
+    name = part.name.lower()
+    producer = name.startswith("bfl_flux3_") or bool(_PRODUCER.search(name))
+    text = part.content.strip()
+    if text.startswith("<untrusted_tool_result") and text.endswith("</untrusted_tool_result>"):
+        text = text.partition(">")[2].removesuffix("</untrusted_tool_result>").strip()
+        text = text.split("\n\n", 1)[-1].strip()
+    if name == "browser_vision":
+        for match in re.finditer(r"Screenshot path:\s*([^\r\n<>]+)", text, re.I):
+            if item := _reference(match[1], at):
+                yield item
+    try:
+        data = json.loads(text)
+    except (ValueError, RecursionError):
+        if producer or name == "terminal":
+            yield from _prose(text, at, producer=producer)
+        return
+    if isinstance(data, dict) and data.get("success") is False:
+        return
+    if isinstance(data, dict) and data.get("_multimodal") is True:
+        data = data.get("meta")
+    yield from _fields(data, producer=producer, shell=name == "terminal", at=at)
+
+
+def _items(message: Message) -> Iterator[Artifact]:
+    if message.display_kind == "hidden":
+        return
+    at = message.created_at
+    if at >= 10_000_000_000:
+        at /= 1000
+    for part in message.parts:
+        if message.role == "assistant" and isinstance(part, TextPart):
+            yield from _prose(part.text, at)
+        elif message.role == "tool" and isinstance(part, ToolResultPart):
+            yield from _tool(part, at)
+
+
+def collect(messages: Iterable[Message]) -> tuple[Artifact, ...]:
+    first: dict[str, Artifact] = {}
+    for message in messages:
+        for item in _items(message):
+            first.setdefault(item.identity, item)
+    return tuple(first.values())
