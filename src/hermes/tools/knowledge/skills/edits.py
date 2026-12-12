@@ -6,8 +6,11 @@ stay inside its skill after symlinks are followed (TS17); a patch whose old_stri
 verbatim splices new_string in byte for byte (TS05, the patch tool's matcher)."""
 
 import contextlib
+import difflib
 import os
 import shutil
+import stat
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path, PurePath
 from typing import Any
@@ -352,6 +355,50 @@ def _replaced(content: str, old: str, new: str, replace_all: bool) -> tuple[str,
     if not replace_all:
         return updated, 1
     return updated, content.count(old) if strategy == "exact" else len(dict(_FUZZY)[strategy](content, old))
+
+
+def preview(skills: Skills, action: str, name: str, operation: Mapping[str, Any],
+            staged: dict[tuple[str, str], str]) -> str:
+    """Compare each planned edit with the version the preceding operations would leave."""
+    if action == "delete":
+        return f"delete skill '{name}'"
+    rewrite = action == "edit" or (action == "patch" and operation.get("content"))
+    label = "SKILL.md" if rewrite or action == "create" else str(operation.get("file_path") or "SKILL.md")
+    if err := file_path_error(label):
+        return f"(operation would fail: {err})"
+    key = name, Path(label).as_posix()
+    if action == "create":
+        staged[key] = str(operation.get("content") or "")
+        return staged[key]
+    if action == "remove_file":
+        staged[key] = ""
+        return f"remove file: {label} from skill '{name}'"
+    current = staged.get(key)
+    if current is None:
+        folder = skills.find(name)
+        if folder is None:
+            return "(operation would fail: skill not found)"
+        target, refusal = _inside(folder, label)
+        if refusal or target is None:
+            return "(operation would fail: invalid file path)"
+        try:
+            info = target.lstat()
+            if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+                return "(cannot preview a linked or special file)"
+            current = target.read_bytes().decode("utf-8-sig", errors="replace")
+        except FileNotFoundError:
+            current = ""
+    if action == "patch" and not rewrite:
+        changed = _replaced(current, str(operation["old_string"]), str(operation["new_string"]),
+                            bool(operation.get("replace_all")))
+        if isinstance(changed, str):
+            return f"(patch would fail: {changed})"
+        updated = changed[0]
+    else:
+        updated = str(operation.get("content" if rewrite else "file_content") or "")
+    staged[key] = updated
+    lines = difflib.unified_diff(current.splitlines(), updated.splitlines(), f"a/{label}", f"b/{label}", lineterm="")
+    return "\n".join(lines) or "(no textual change)"
 
 
 def patch(skills: Skills, name: str, old: str, new: str, file_path: str | None, replace_all: bool) -> Result:

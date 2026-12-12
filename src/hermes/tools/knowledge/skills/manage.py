@@ -157,7 +157,7 @@ def _single(ctx: ToolContext, skills: edit.Skills, action: str, name: str, a: Ma
     viewed = ctx.state.reviewed_skills
     if (refusal := review.check(skills, action, name, a, viewed)) is not None:
         return _dumps(refusal)
-    if gate and action in ACTIONS and records.approval_on(ctx.config):
+    if gate and action in ACTIONS and pending.requires_review(ctx, "skills"):
         payload = {"action": action, "name": name, **{k: a[k] for k in _FLAT if a[k] is not None}}
         return _staged(ctx, payload, records.gist(action, name, a))
     if (err := batch.shape_error(action, a)) is not None:
@@ -231,7 +231,7 @@ def _batch(ctx: ToolContext, skills: edit.Skills, ops: Any, default_name: str | 
         for op, name in zip(ops, names, strict=True):
             if (refusal := review.check(skills, op["action"], name, op, ctx.state.reviewed_skills)) is not None:
                 return _dumps(refusal)
-    if gate and records.approval_on(ctx.config):
+    if gate and pending.requires_review(ctx, "skills"):
         acts = ", ".join(op["action"] for op in ops)
         staged = [{**op, "name": name} for op, name in zip(ops, names, strict=True)]
         return _staged(ctx, {"action": "batch", "operations": staged},
@@ -255,6 +255,28 @@ def _apply(args: Mapping[str, Any], ctx: ToolContext, gate: bool) -> str:
 
 def skill_manage(args: Mapping[str, Any], ctx: ToolContext) -> str:
     return _apply(args, ctx, gate=True)
+
+
+def preview(payload: Mapping[str, Any], ctx: ToolContext) -> str:
+    """A batch is reviewed in execution order and never written during preview."""
+    skills = _skills(ctx)
+    multiple = payload.get("action") == "batch"
+    ops = payload.get("operations") if multiple else [payload]
+    if not isinstance(ops, list) or not ops or len(ops) > batch.MAX_OPS:
+        return "(invalid batch)"
+    staged: dict[tuple[str, str], str] = {}
+    parts: list[str] = []
+    for index, op in enumerate(ops, 1):
+        if not isinstance(op, dict) or op.get("action") not in ACTIONS or not isinstance(op.get("name"), str):
+            return "(invalid skill operation)"
+        action, name = op["action"], op["name"]
+        if multiple:
+            parts.append(f"## op {index}/{len(ops)}: {records.gist(action, name, op)}")
+        if error := batch.shape_error(action, op):
+            return f"(operation would fail: {error})"
+        ctx.check_profile()
+        parts.append(edit.preview(skills, action, name, op, staged))
+    return "\n\n".join(parts)
 
 
 def replay(payload: Mapping[str, Any], ctx: ToolContext) -> str:

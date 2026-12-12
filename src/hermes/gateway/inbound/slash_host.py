@@ -32,6 +32,7 @@ class GatewayHost:
 
         self.surface = Surface.GATEWAY
         self.home = runtime.home
+        self.profile_owner = runtime.app.services.profile_owner
         self.config: Mapping[str, Any] = runtime.tree
         self.environ: Mapping[str, str] = _environ(runtime)
         self.strings: Strings = Strings.for_profile(runtime.home.path, runtime.tree, self.environ)

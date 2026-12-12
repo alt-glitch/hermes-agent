@@ -15,6 +15,7 @@ from hermes.slash.reports import Facts
 if TYPE_CHECKING:
     from hermes.agent import ContextBreakdown
     from hermes.cli.repl.app import Repl
+    from hermes.core.profiles.ownership import ProfileOwner
     from hermes.tools.toolsets import Selection
 
 
@@ -29,6 +30,10 @@ class SlashHost:
         self.strings = repl.strings
         self.speech = repl.speech
         self.cwd = Path.cwd()
+
+    @property
+    def profile_owner(self) -> ProfileOwner | None:
+        return self._repl.host.session.tool_state.profile_owner if self._repl.host else None
 
     @property
     def busy(self) -> bool:

@@ -9,7 +9,7 @@ otherwise the unknown-command lines. Handlers are imported only when chosen.
 import importlib
 from collections.abc import Callable, Mapping
 
-from hermes.slash.registry import SlashCommand, normalize, registry
+from hermes.slash.registry import SlashCommand, Surface, normalize, registry
 from hermes.slash.reply import Call, Confirm, Effect, Host, Reply, Span, Tone
 
 # command name -> ("module:function", host members it needs beyond the base `Host`). A command
@@ -21,6 +21,7 @@ type Handlers = Mapping[str, tuple[str, tuple[str, ...]]]
 # when its command runs, and must live in a package the surface may import.
 HANDLERS: Handlers = {
     "help": ("hermes.slash.info:help_", ("environ",)),
+    "skills": ("hermes.slash.write_approval:skills", ("profile_owner",)),
     "bundles": ("hermes.slash.skills:list_bundles", ("environ",)),
     "blueprint": ("hermes.slash.automations:blueprint", ("environ",)),
     "suggestions": ("hermes.slash.automations:review", ("environ",)),
@@ -76,7 +77,8 @@ def dispatch(line: str, host: Host, handlers: Handlers = HANDLERS) -> Reply:
         if isinstance(found, Reply):
             return found
         command = found
-    if not command.runs_on(host.surface):
+    review = host.surface is Surface.GATEWAY and (command.extra or {}).get("gateway_gate") == "skills.write_approval"
+    if not command.runs_on(host.surface) and not review:
         return Reply.say(host.strings("cli.command.messaging_only", command=f"/{word.lower()}"), tone=Tone.ACCENT)
     target, needs = handlers.get(command.name, ("", ()))
     if not target or not all(hasattr(host, need) for need in needs):

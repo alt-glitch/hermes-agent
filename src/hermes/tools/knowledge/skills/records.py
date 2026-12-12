@@ -29,7 +29,6 @@ logger = logging.getLogger(__name__)
 
 _TRANSIENT = frozenset({".venv", "venv", "env", ".env", "node_modules", "__pycache__", ".pytest_cache", ".mypy_cache",
                         ".ruff_cache", ".git"})
-_APPROVE_WORDS = frozenset({"on", "true", "yes", "1", "approve", "enabled"})
 
 
 # --- .usage.json ---------------------------------------------------------------------------------
@@ -166,12 +165,6 @@ def append_ledger(home: Path, action: str, skill: str, before: list[dict[str, st
 
 
 # --- skills.write_approval -----------------------------------------------------------------------
-
-
-def approval_on(config: Any) -> bool:
-    skills = config.get("skills")
-    value = skills.get("write_approval") if isinstance(skills, dict) else None
-    return value if isinstance(value, bool) else isinstance(value, str) and value.strip().lower() in _APPROVE_WORDS
 
 
 def gist(action: str, name: str, args: Mapping[str, Any]) -> str:

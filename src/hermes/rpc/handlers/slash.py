@@ -51,6 +51,7 @@ class RpcHost:
                  config: JsonMapping, strings: Strings) -> None:
         self.surface = Surface.CLI
         self.home = services.home
+        self.profile_owner = services.profile_owner
         self.environ = environ
         self.config = config
         self.strings = strings

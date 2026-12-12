@@ -617,3 +617,25 @@ def test_queued_skill_cannot_expand_a_changed_target(gateway: Gateway, tmp_path:
     answer = chat.until(lambda frame: frame["op"] == "send" and frame["reply_to"] == request)
     assert "Unexpected expansion." not in answer["text"] and len(model_calls(log)) == 1
     assert not (tmp_path / "home/skills/.usage.json").exists()
+
+
+def test_skill_approval_in_chat_rechecks_the_original_profile_and_permission(gateway: Gateway, tmp_path: Path) -> None:
+    chat, log = gateway([], "  allow_admin_from: [boss]\n")
+    path = tmp_path / "home/pending/skills/1234abcd.json"
+    path.parent.mkdir(parents=True)
+    content = "---\nname: sample\ndescription: Demo\n---\n\n" + "long line\n" * 500
+    payload = {"action": "create", "name": "sample", "content": content}
+    path.write_text(json.dumps({"subsystem": "skills", "id": path.stem, "action": "create", "summary": "add sample",
+                                "origin": "foreground", "created_at": 1.0, "payload": payload}))
+
+    def send(line: str, user: str = "boss") -> str:
+        key = chat.send(line, user=user)
+        return chat.until(lambda f: f["op"] == "send" and f["reply_to"] == key)["text"]
+
+    assert "admin-only" in send("/skills approve all", "stranger")
+    assert path.exists() and "1234abcd" in send("/skills pending")
+    preview = send("/skills diff 1234abcd")
+    assert "add sample" in preview and "1234abcd.json" in preview and len(preview) < len(content)
+    assert "Approved 1" in send("/skills approve 1234abcd")
+    assert not path.exists() and (tmp_path / "home/skills/sample/SKILL.md").read_text() == content
+    assert not model_calls(log)
