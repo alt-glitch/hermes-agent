@@ -130,12 +130,16 @@ describe('the new terminal UI against the real backend', () => {
     await waitFor(pty, 'Ready to search.')
     const db = new Database(join(world.home, 'state.db'))
     try {
+      // The first reply can paint while its transaction is still committing.
       db.exec(`
+        PRAGMA busy_timeout = 5000;
+        BEGIN IMMEDIATE;
         WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<251)
         INSERT INTO sessions(id,source,started_at,title,message_count)
         SELECT 'older-'||i,'cli',i,CASE WHEN i<=51 THEN 'Puffin draft ' ELSE 'Other draft ' END||i,1 FROM n;
         INSERT INTO messages(session_id,role,content,timestamp)
         SELECT id,'user','Notebook entry '||id||'.',started_at FROM sessions WHERE id LIKE 'older-%';
+        COMMIT;
       `)
     } finally {
       db.close()
