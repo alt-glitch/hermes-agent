@@ -17,7 +17,7 @@ import {
 } from 'node:fs'
 import { join } from 'node:path'
 import { channels } from '@hermes/desktop-ipc'
-import type { ChannelName } from '@hermes/desktop-ipc'
+import type { ChannelName, ConnectionsView, ProfileChoiceView } from '@hermes/desktop-ipc'
 import { alive, App, describeProcess, Driver, pressKeys, stopStandins, TMP, until } from './harness.ts'
 import { featureRows } from './rows.ts'
 import type { Page } from './harness.ts'
@@ -32,6 +32,11 @@ const send = (channel: string, params?: unknown): Promise<void> => d.send(channe
 const refused = (channel: string, params: unknown): Promise<string> => d.refused(channel, params)
 const refusedSend = (channel: string, params: unknown): Promise<void> => d.refusedSend(channel, params)
 const pushes = (channel: string): Promise<unknown[]> => d.pushes(channel)
+const profileTarget = async () => {
+  const { active, generation } = await invoke<ConnectionsView>('connections.list')
+  expect(active).toBe('local')
+  return { gateway: active, generation }
+}
 
 beforeAll(async () => {
   app = await App.launch()
@@ -284,6 +289,46 @@ describe('the app', () => {
     },
     'permission.microphone': async () => {
       expect(await invoke<boolean>('permission.microphone')).toBe(true)
+    },
+    'profile.readDefault': async () => {
+      const target = await profileTarget()
+      expect(await invoke<ProfileChoiceView>('profile.readDefault', target)).toEqual({
+        ...target,
+        profile: null,
+        initial: null,
+        revision: 0,
+      })
+      expect(
+        await refused('profile.readDefault', { ...target, generation: target.generation + 1 }),
+      ).toContain('gateway has changed')
+    },
+    'profile.changeDefault': async () => {
+      const target = await profileTarget()
+      const change = { kind: 'choose', profile: 'scout' }
+      const chosen = await invoke<ProfileChoiceView>('profile.changeDefault', { target, change })
+      expect(chosen).toMatchObject({ ...target, profile: 'scout', initial: 'scout', revision: 1 })
+      expect(
+        await refused('profile.changeDefault', {
+          target: { ...target, generation: target.generation + 1 },
+          change: { kind: 'choose', profile: 'other' },
+        }),
+      ).toContain('gateway has changed')
+      expect(await invoke<ProfileChoiceView>('profile.readDefault', target)).toEqual(chosen)
+      expect(JSON.parse(readFileSync(join(app.userData, 'active-profile.json'), 'utf8'))).toMatchObject({
+        defaultRoute: { connectionId: 'local', profile: 'scout' },
+      })
+    },
+    'profile.defaultChanged': async () => {
+      const target = await profileTarget()
+      const cleared = await invoke<ProfileChoiceView>('profile.changeDefault', {
+        target,
+        change: { kind: 'moved', profile: 'scout', to: null },
+      })
+      expect(cleared).toMatchObject({ ...target, profile: null, initial: null, revision: 2 })
+      expect(await pushes('profile.defaultChanged')).toEqual([
+        { ...target, profile: 'scout', initial: 'scout', revision: 1 },
+        cleared,
+      ])
     },
     'settings.get': async () => {
       expect(await invoke('settings.get')).toEqual({
