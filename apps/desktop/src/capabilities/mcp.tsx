@@ -18,11 +18,12 @@ interface Props {
   readonly profile: string
   readonly catalog: Inventory<McpServers>
   readonly needle: string
+  readonly hosted: boolean
 }
 
 type Panel = { name: string; revision: string } | { add: ServerDraft | null }
 
-export const Mcp = ({ catalog, profile, needle }: Props) => {
+export const Mcp = ({ catalog, profile, needle, hosted }: Props) => {
   const { t } = useServices()
   const link = useInstallLink(profile, 'connectors')
   const [panel, open] = useState<Panel | null>(link?.tab === 'connectors' ? { add: link.server } : null)
@@ -60,7 +61,7 @@ export const Mcp = ({ catalog, profile, needle }: Props) => {
           {t.t('connectorsPage.add.action')}
         </Button>
       </div>
-      {!shown.length && (
+      {!shown.length && !hosted && (
         <p>{t.t(servers.length ? 'connectorsPage.page.noMatchTitle' : 'connectorsPage.page.emptyTitle')}</p>
       )}
       <div className="cap-grid">

@@ -1,6 +1,6 @@
 /** An agent owns its catalog, switches, editor and the prompt opened from a skill.
  * Switching agents unmounts all four before the new list can be displayed. */
-import type { WireClient } from '@hermes/wire'
+import type { McpServers, WireClient } from '@hermes/wire'
 import { Tabs } from 'radix-ui'
 import { useState } from 'react'
 
@@ -11,7 +11,8 @@ import { useStore } from '../core/react'
 import { MessagingPage } from '../messaging/messaging-page'
 import { Button } from '../ui/button'
 import { Codicon } from '../ui/icon'
-import { useInventory } from './inventory'
+import { HostedApps, useHosted } from './hosted-apps'
+import { useInventory, type Inventory } from './inventory'
 import { Mcp } from './mcp'
 import { Plugins } from './plugins'
 import { Skills } from './skills'
@@ -93,25 +94,54 @@ const Connections = ({ profile, query }: CatalogProps) => {
       onValueChange={tab => navigate({ kind: 'page', page: 'connections', query: { ...query, tab } })}
     >
       <Tabs.List className="cap-tabs" aria-label={t.t('features.connections.page.title')}>
-        <Tabs.Trigger value="connectors">
-          {t.t('features.connections.page.appsTab')} <small>{catalog.value?.servers.length}</small>
-        </Tabs.Trigger>
+        <Tabs.Trigger value="connectors">{t.t('features.connections.page.appsTab')}</Tabs.Trigger>
         <Tabs.Trigger value="messaging">{t.t('sidebar.nav.messaging')}</Tabs.Trigger>
       </Tabs.List>
       <Tabs.Content value="messaging">
         <MessagingPage embedded query={query} />
       </Tabs.Content>
       <Tabs.Content value="connectors">
-        <Search
-          active={catalog}
-          reload={() => void catalog.refresh()}
-          search={search}
-          setSearch={setSearch}
-          placeholder={t.t('connectors.search')}
-        />
-        <Mcp profile={profile} catalog={catalog} needle={search.trim().toLowerCase()} />
+        <Apps catalog={catalog} profile={profile} search={search} setSearch={setSearch} />
       </Tabs.Content>
     </Tabs.Root>
+  )
+}
+
+const Apps = ({
+  catalog,
+  profile,
+  search,
+  setSearch,
+}: {
+  readonly catalog: Inventory<McpServers>
+  readonly profile: string
+  readonly search: string
+  readonly setSearch: (value: string) => void
+}) => {
+  const { t } = useServices()
+  const hosted = useHosted(profile)
+  const needle = search.trim().toLowerCase()
+  return (
+    <>
+      <Search
+        active={catalog}
+        reload={() => {
+          void hosted.refresh()
+          void catalog.refresh()
+        }}
+        search={search}
+        setSearch={setSearch}
+        placeholder={t.t('connectors.search')}
+      />
+      <HostedApps apps={hosted} profile={profile} needle={needle}>
+        <Mcp
+          profile={profile}
+          catalog={catalog}
+          needle={needle}
+          hosted={Boolean(hosted.value?.connectors.length)}
+        />
+      </HostedApps>
+    </>
   )
 }
 
@@ -169,23 +199,23 @@ const Catalog = ({ query, profile }: CatalogProps) => {
           {t.t('skills.tabSkills')} <small>{installed.value?.length}</small>
         </Tabs.Trigger>
         {(t.shell === 'classic' || current === 'connectors') && (
-          <Tabs.Trigger value="connectors">
-            {t.t('connectorsPage.title')} <small>{connectors.value?.servers.length}</small>
-          </Tabs.Trigger>
+          <Tabs.Trigger value="connectors">{t.t('connectorsPage.title')}</Tabs.Trigger>
         )}
         <Tabs.Trigger value="toolsets">
           {t.t('skills.tabToolsets')} <small>{toolsets.value?.length}</small>
         </Tabs.Trigger>
       </Tabs.List>
-      <Search
-        active={active}
-        reload={reload}
-        placeholder={placeholder}
-        search={search}
-        setSearch={setSearch}
-      />
+      {current !== 'connectors' && (
+        <Search
+          active={active}
+          reload={reload}
+          placeholder={placeholder}
+          search={search}
+          setSearch={setSearch}
+        />
+      )}
       <Tabs.Content value="connectors">
-        <Mcp profile={profile} catalog={connectors} needle={needle} />
+        <Apps profile={profile} catalog={connectors} search={search} setSearch={setSearch} />
       </Tabs.Content>
       <Tabs.Content value="plugins">
         <Plugins profile={profile} catalog={extensions} needle={needle} changed={refreshContributions} />
