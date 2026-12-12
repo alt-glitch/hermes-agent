@@ -58,6 +58,25 @@ def tree(root: Path) -> dict[str, bytes | None]:
             if not re.search(r"/h/backups(/config(/config\.yaml\.good\.[0-9-]+)?)?$", path)}
 
 
+def test_dump_with_external_cloud_configuration_does_not_report_or_change_it(tmp_path: Path) -> None:
+    results = []
+    for side in ("old", "new"):
+        root = tmp_path / side
+        (root / "h").mkdir(parents=True)
+        (root / "u/.aws").mkdir(parents=True)
+        (root / "u/.aws/config").write_text("[profile test-only]\nregion=us-east-1\n")
+        env = {"AWS_PROFILE": "test-only", "AWS_BEARER_TOKEN_BEDROCK": "test-only",
+               "AWS_EC2_METADATA_DISABLED": "true", "GOOGLE_APPLICATION_CREDENTIALS": str(root / "test-only")}
+        before = tree(root)
+        out, code = run(["dump", "--show-keys"], root, side == "new", env)
+        assert code == 0
+        assert "test-only" not in out
+        if side == "new":
+            assert tree(root) == before
+        results.append(out)
+    assert results[0] == results[1]
+
+
 @pytest.mark.parametrize("name", list(HOMES))
 def test_dump_matches_main(name: str, tmp_path: Path) -> None:
     files, environ, argv = HOMES[name]

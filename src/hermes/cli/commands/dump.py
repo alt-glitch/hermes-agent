@@ -4,8 +4,8 @@ masked), and a few feature counts and settings that differ from the defaults.
 
 It reads only. A key the credential pool holds (`hermes auth add`, a sign-in) reads `set (auth pool)`;
 `fallback_providers` is shown as `main` projects it for support (route fields only, redacted). Forms
-whose lines this build cannot state yet raise `NotBuilt` before any output: cloud credentials from
-other tools' files, a running gateway (its manager and pid), a gateway service unit (its scope),
+whose lines this build cannot state yet raise `NotBuilt` before any output: a running gateway
+(its manager and pid), a gateway service unit (its scope),
 containers, macOS and Windows.
 """
 
@@ -114,14 +114,9 @@ def _terminal(p: Profile) -> str:
 
 
 def _key_rows(p: Profile, *, show: bool) -> list[str]:
-    from hermes.cli.commands.status import facts as _status_facts
     from hermes.core.redact import mask_secret
     from hermes.model import AuthStore
 
-    try:
-        _status_facts.refuse_cloud(p.env)
-    except NotBuilt:
-        raise NotBuilt("hermes dump (keys signed in through other tools' credential files)") from None
     snapshot = AuthStore.at(p.home.path).read()
     in_dotenv = {name for name, value in p.dotenv.items() if str(value).strip().strip("'\"")}
     rows = []

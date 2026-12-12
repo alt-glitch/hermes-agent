@@ -120,10 +120,11 @@ def inventory(home: str | Path, config: Mapping[str, object], environ: Mapping[s
 
 
 def borrowed(config: Mapping[str, object], environ: Mapping[str, str]) -> tuple[str, ...]:
-    """The providers a login another program keeps signs in to: Claude Code's for `anthropic` (when
-    `auth.adopt_external_logins` allows), the Qwen CLI's for `qwen-oauth`. `main`'s picker offers
-    them whether or not the pool holds a row yet; the pool adopts the login on the first turn that
-    uses the provider. Read only: the files are parsed, never copied or refreshed."""
+    """External logins and SDK configuration visible to a read-only listing.
+
+    Discovery never grants permission to select a route, refresh a token or bill a cloud account.
+    In particular an ambient Google credential path can appear here without opting into Vertex.
+    """
     from hermes.core import paths
     from hermes.model.credentials.seed import Sources, read_file_json
     from hermes.model.credentials.singletons import claude_code_login, qwen_path
@@ -139,6 +140,23 @@ def borrowed(config: Mapping[str, object], environ: Mapping[str, str]) -> tuple[
     data = read_file_json(qwen) if qwen else None
     if data and str(data.get("access_token") or "").strip():
         found.append("qwen-oauth")
+
+    # Asking the SDK for credentials can run a credential process or probe a metadata server.
+    def configured(key: str) -> bool:
+        return bool(environ.get(key, "").strip())
+
+    if (configured("AWS_ACCESS_KEY_ID") and configured("AWS_SECRET_ACCESS_KEY")) or any(
+        configured(key) for key in ("AWS_BEARER_TOKEN_BEDROCK", "AWS_PROFILE", "AWS_WEB_IDENTITY_TOKEN_FILE",
+                                   "AWS_CONTAINER_CREDENTIALS_RELATIVE_URI", "AWS_CONTAINER_CREDENTIALS_FULL_URI")
+    ):
+        found.append("bedrock")
+    vertex = config.get("vertex")
+    project = vertex.get("project_id") if isinstance(vertex, Mapping) else None
+    if configured("VERTEX_PROJECT_ID") or str(project or "").strip() or any(
+        configured(key) and Path(environ[key]).is_file()
+        for key in ("VERTEX_CREDENTIALS_PATH", "GOOGLE_APPLICATION_CREDENTIALS")
+    ):
+        found.append("vertex")
     return tuple(found)
 
 

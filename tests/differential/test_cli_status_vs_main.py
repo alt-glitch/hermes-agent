@@ -228,6 +228,49 @@ def test_status_matches_main(name: str, tmp_path: Path) -> None:
     assert (new[0], new[2]) == (old[0], old[2])
 
 
+@pytest.mark.parametrize(("variables", "settings"), [
+    ({}, ""),
+    ({"AWS_ACCESS_KEY_ID": "synthetic-id"}, ""),
+    ({"AWS_ACCESS_KEY_ID": "synthetic-id", "AWS_SECRET_ACCESS_KEY": "test-only"}, ""),
+    ({"AWS_PROFILE": "synthetic-account"}, ""),
+    ({"AWS_BEARER_TOKEN_BEDROCK": "test-only"}, ""),
+    ({"AWS_CONTAINER_CREDENTIALS_FULL_URI": "http://127.0.0.1:9/"}, ""),
+    ({"AWS_WEB_IDENTITY_TOKEN_FILE": "/no-such-file"}, ""),
+    ({"GOOGLE_APPLICATION_CREDENTIALS": "present"}, ""),
+    ({"GOOGLE_APPLICATION_CREDENTIALS": "missing"}, ""),
+    ({"VERTEX_CREDENTIALS_PATH": "present"}, ""),
+    ({"VERTEX_PROJECT_ID": "synthetic-project"}, ""),
+    ({}, "vertex:\n  project_id: synthetic-project\n"),
+    ({"AWS_PROFILE": "synthetic-account", "VERTEX_PROJECT_ID": "synthetic-project"}, ""),
+    ({"AWS_PROFILE": "synthetic-account", "VERTEX_PROJECT_ID": "synthetic-project"},
+     "model_catalog:\n  excluded_providers: [bedrock, vertex]\n"),
+])
+def test_status_lists_cloud_configuration_without_switching_routes_or_using_it(
+        tmp_path: Path, variables: dict[str, str], settings: str) -> None:
+    answers = []
+    for side in ("old", "new"):
+        root = prepare(tmp_path / side, {"config.yaml": CUSTOM + settings})
+        aws = root / "u/.aws"
+        aws.mkdir()
+        (aws / "credentials").write_text("[default]\naws_access_key_id=synthetic\naws_secret_access_key=test-only\n")
+        adc = root / "u/.config/gcloud/application_default_credentials.json"
+        adc.parent.mkdir(parents=True)
+        adc.write_text('{"project_id":"test-only"}')
+        env = {"AWS_EC2_METADATA_DISABLED": "true", **variables}
+        for key in ("GOOGLE_APPLICATION_CREDENTIALS", "VERTEX_CREDENTIALS_PATH"):
+            if key in env:
+                env[key] = str(adc if env[key] == "present" else root / "missing")
+        before = tree(root)
+        out, err, code = run(["status"], root, side == "new", env)
+        assert code == 0, err
+        assert "test-only" not in out + err
+        assert "Provider:     custom" in out
+        if side == "new":
+            assert tree(root) == before
+        answers.append(out)
+    assert answers[0] == answers[1]
+
+
 @pytest.mark.parametrize("location", ["default", "override", "missing"])
 def test_status_with_a_codex_home(location: str, tmp_path: Path) -> None:
     """A CLI home alone does not mean this profile has connected its Codex provider."""

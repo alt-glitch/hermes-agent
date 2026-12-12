@@ -19,10 +19,6 @@ if TYPE_CHECKING:
     from hermes.core.config.store import Config
     from hermes.core.home import Home
 
-# Logins main borrows from other tools' files and lists as connected providers.
-_BORROWED = ((".aws", "credentials"), (".aws", "config"),
-             (".config", "gcloud", "application_default_credentials.json"))
-_CLOUD_ENV = ("AWS_ACCESS_KEY_ID", "AWS_PROFILE", "AWS_BEARER_TOKEN_BEDROCK", "GOOGLE_APPLICATION_CREDENTIALS")
 # What `main`'s platforms without a token need before they count as connected (their `is_connected`);
 # any other platform needs a token or an API key.
 _NEEDS = {"email": ("EMAIL_ADDRESS", "EMAIL_PASSWORD", "EMAIL_IMAP_HOST", "EMAIL_SMTP_HOST")}
@@ -41,7 +37,6 @@ def connected_providers(home: Home, config: Config, environ: Mapping[str, str], 
     from hermes.cli.commands.status import provider_label
     from hermes.model import borrowed, inventory
 
-    refuse_cloud(environ)
     user = config.user
     excluded = config.get("model_catalog.excluded_providers")
     hidden = {str(p).strip().lower() for p in excluded} if isinstance(excluded, list) else set()
@@ -67,17 +62,6 @@ def connected_providers(home: Home, config: Config, environ: Mapping[str, str], 
             and str(section.get("base_url") or "").strip():
         names.append("Custom endpoint")
     return list(dict.fromkeys(name for name in names if name))
-
-
-def refuse_cloud(environ: Mapping[str, str]) -> None:
-    """Cloud credentials in the environment, or the AWS or gcloud files under the account
-    home: main counts what they sign in to, which the model package does not read yet."""
-    from hermes.core import paths
-
-    account = paths.user_home(environ)
-    if any(environ.get(name, "").strip() for name in _CLOUD_ENV) or (
-            account and any(Path(account, *parts).exists() for parts in _BORROWED)):
-        raise NotBuilt("hermes status (providers signed in through other tools' credential files)")
 
 
 def gateway(home: Home) -> tuple[bool, str]:
