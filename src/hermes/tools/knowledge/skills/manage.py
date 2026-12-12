@@ -14,6 +14,7 @@ from typing import Any
 
 from hermes.core.home import Home
 from hermes.core.scalars import parse_bool
+from hermes.tools.knowledge import pending
 from hermes.tools.knowledge.skills import batch as batch
 from hermes.tools.knowledge.skills import edits as edit
 from hermes.tools.knowledge.skills import records as records
@@ -138,12 +139,15 @@ def _act(skills: edit.Skills, action: str, name: str, a: Mapping[str, Any]) -> d
 
 
 def _staged(ctx: ToolContext, payload: Mapping[str, Any], gist: str) -> str:
-    home = Path(os.fspath(ctx.home))
+    ctx.check_profile()
     if ctx.state.reviewed_skills is not None:
         payload = {**payload, "_reviewed": sorted(ctx.state.reviewed_skills)}
-    pending_id = records.stage(home, payload, gist)
+    try:
+        pending_id = pending.stage(ctx, "skills", payload, gist)
+    except (OSError, ValueError, TypeError, RecursionError):
+        return _error("Could not stage the skill write. Nothing was saved. Check the pending folder.")
     return _dumps({"success": True, "staged": True, "pending_id": pending_id, "gist": gist,
-                   "message": records.staged_message(home, ctx.platform, ctx.environ)})
+                   "message": pending.staged_message(ctx, "skills")})
 
 
 def _single(ctx: ToolContext, skills: edit.Skills, action: str, name: str, a: Mapping[str, Any], gate: bool,

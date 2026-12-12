@@ -4,7 +4,7 @@
   and lock flags the delete and write guards read;
 - the audit ledger `skills/.curator_ledger.jsonl` with content-addressed blobs under
   `.curator_backups/blobs/` (`hermes curator` lists and rolls back from it);
-- staged writes under `pending/skills/<id>.json` when `skills.write_approval` is on (`/skills pending`).
+- the one-line summaries of writes awaiting approval (`/skills pending`).
 """
 
 import hashlib
@@ -13,7 +13,6 @@ import logging
 import os
 import re
 import stat
-import time
 import uuid
 from collections.abc import Mapping
 from contextlib import suppress
@@ -31,7 +30,6 @@ logger = logging.getLogger(__name__)
 _TRANSIENT = frozenset({".venv", "venv", "env", ".env", "node_modules", "__pycache__", ".pytest_cache", ".mypy_cache",
                         ".ruff_cache", ".git"})
 _APPROVE_WORDS = frozenset({"on", "true", "yes", "1", "approve", "enabled"})
-_NO_SLASH_PLATFORMS = frozenset({"webhook", "msgraph_webhook", "api_server", "cron"})
 
 
 # --- .usage.json ---------------------------------------------------------------------------------
@@ -174,29 +172,6 @@ def approval_on(config: Any) -> bool:
     skills = config.get("skills")
     value = skills.get("write_approval") if isinstance(skills, dict) else None
     return value if isinstance(value, bool) else isinstance(value, str) and value.strip().lower() in _APPROVE_WORDS
-
-
-def staged_message(home: Path, platform: str, environ: Mapping[str, str]) -> str:
-    """Name `/skills pending` only where someone can type it; headless runs get the directory."""
-    headless = bool((environ.get("HERMES_KANBAN_TASK") or "").strip()) or parse_bool(
-        environ.get("HERMES_CRON_SESSION"), False) or platform in _NO_SLASH_PLATFORMS
-    where = (f"pending records live in {home / 'pending' / 'skills'} (review from an interactive CLI session with "
-             "/skills pending)") if headless else "review with /skills pending"
-    return f"Staged for approval (skills.write_approval is on). Not yet saved — {where}."
-
-
-def stage(home: Path, payload: Mapping[str, Any], gist: str) -> str:
-    """Write the pending record; its id. A failed write loses the staged change, never commits it."""
-    pending_id = uuid.uuid4().hex[:8]
-    record = {"id": pending_id, "subsystem": "skills", "action": payload.get("action", ""), "summary": gist.strip(),
-              "origin": "foreground", "created_at": time.time(), "payload": dict(payload)}
-    path = home / "pending" / "skills" / f"{pending_id}.json"
-    try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        atomic_write(path, json.dumps(record, indent=2, ensure_ascii=False))
-    except OSError as e:
-        logger.error("Failed to stage pending skills write: %s", e)
-    return pending_id
 
 
 def gist(action: str, name: str, args: Mapping[str, Any]) -> str:
