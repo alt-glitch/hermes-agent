@@ -543,6 +543,7 @@ def table(per_package: dict[str, Counter[str]]) -> str:
         "broad_except": "broad_exc",
         "background": "bgnd",
         "environ": "environ",
+        "config_read": "cfg_read",
         "module_state": "mod_state",
         "module_getattr": "getattr",
         "type_checking_false": "tc_false",

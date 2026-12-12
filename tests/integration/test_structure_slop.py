@@ -129,6 +129,19 @@ def _config(**allow: tuple[str, ...]):
     )
 
 
+def test_report_includes_every_measurement_in_its_own_column() -> None:
+    sample = Counter({kind: i for i, kind in enumerate(slop.KINDS, start=1)})
+    header, first, second, total = [line.split() for line in slop.table(
+        {"alpha": sample, "beta": Counter(config_read=3)}
+    ).splitlines()]
+    assert len(set(header)) == len(header) == len(slop.KINDS) + 1
+    index = header.index("cfg_read")
+    assert first[index] == str(sample["config_read"])
+    assert second[index] == "3"
+    assert total[index] == str(sample["config_read"] + 3)
+    assert [int(value) for value in first[1:]] == list(sample.values())
+
+
 def test_the_tree_is_at_or_below_its_baseline() -> None:
     run = subprocess.run([sys.executable, str(SCRIPT), "--check"], capture_output=True, text=True, check=False)
     assert run.returncode == 0, run.stdout + run.stderr
