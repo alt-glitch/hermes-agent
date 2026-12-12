@@ -40,6 +40,12 @@ def route(action: str, args: Mapping[str, object], ctx: ToolContext) -> str | No
         return paths.error(f"File operation failed in the terminal environment: {exc}")
 
 
+def host_files(ctx: ToolContext) -> bool:
+    """May a workspace reader use this host without opening or replacing a terminal?"""
+    env = active(ctx.state)
+    return policy(ctx.config, ctx.environ).backend == "local" and (env is None or env.backend.caps.host_files)
+
+
 def _attached(ctx: ToolContext, selected: TerminalPolicy) -> Peer | None:
     """Only None permits host I/O. Never launch or replace a sandbox on a keystroke."""
     env = active(ctx.state)
