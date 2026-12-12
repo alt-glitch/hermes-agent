@@ -736,10 +736,33 @@ class ModelCatalog:
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
+class ModelCommand:
+    args: str
+    """The arguments after /model, without the command name."""
+    current: ModelChoice | None = None
+    """The active route, including a draft's launch options."""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ModelPlan:
+    choice: ModelChoice | None
+    """Null opens the picker, optionally filtered to provider."""
+    provider: str | None
+    reasoning: str | None
+    persist: bool
+    """Apply to the active chat first, then save for new chats if requested."""
+    revision: str
+    """The config revision used to choose the scope and resolve the provider."""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
 class SetDefaultModel:
     choice: ModelChoice
+    reasoning: str | None = None
+    revision: str | None = None
 
 
+MODELS_PLAN = Method("models.plan", ModelCommand, ModelPlan, "Resolve a /model choice and scope without writing.")
 MODELS_LIST = Method("models.list", Empty, ModelCatalog, "Providers, their models, and the default.")
 MODELS_SET_DEFAULT = Method("models.set_default", SetDefaultModel, ModelCatalog,
                             "Make a model the profile's default for new sessions.", Lane.WRITE, (ev.ConfigChanged,))
@@ -2256,7 +2279,7 @@ METHODS: tuple[Method, ...] = (
     PROJECTS_COUNTS, PROJECTS_SESSIONS,
     SESSION_INFO, SESSION_CONTEXT_BREAKDOWN, SESSION_COMPRESS, SESSION_PRUNE, SESSION_FOLLOW, SESSION_UNFOLLOW,
     TURN_SEND, TURN_INTERRUPT, TURN_UNQUEUE, TURN_RESPOND,
-    SETUP_RUNTIME_CHECK, MODELS_LIST, MODELS_SET_DEFAULT, MODELS_PRESET, MODELS_FALLBACKS,
+    SETUP_RUNTIME_CHECK, MODELS_LIST, MODELS_PLAN, MODELS_SET_DEFAULT, MODELS_PRESET, MODELS_FALLBACKS,
     PETS_LIST, PETS_SELECT, PETS_READ, PETS_STUDIO,
     CONFIG_GET, CONFIG_SET, CONFIG_SCHEMA, SECRETS_LIST, SECRETS_SET,
     PROVIDERS_ACCOUNTS, PROVIDERS_DISCONNECT, PROVIDERS_LOGIN, PROVIDERS_POLL, PROVIDERS_ANSWER,

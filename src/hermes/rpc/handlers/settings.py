@@ -17,6 +17,7 @@ from hermes.rpc.handlers import (
     billing,
     command_center,
     config_files,
+    effort,
     endpoints,
     maintenance,
     model_options,
@@ -26,6 +27,7 @@ from hermes.rpc.handlers import (
 from hermes.rpc.server import Call, Fail, Handlers
 from hermes.rpc.transport.codec import Json
 from hermes.rpc.types import ConfigField, Credential, ModelChoice, ModelEntry, ProviderEntry, SecretEntry
+from hermes.slash import model as switches
 from hermes.tools.knowledge.skills import string_list
 
 if TYPE_CHECKING:
@@ -53,6 +55,7 @@ def register(handlers: Handlers[Services]) -> None:
     vault.register(handlers)
     handlers.add(m.SETUP_RUNTIME_CHECK)(runtime_check)
     handlers.add(m.MODELS_LIST)(models_list)
+    handlers.add(m.MODELS_PLAN)(models_plan)
     handlers.add(m.MODELS_SET_DEFAULT)(models_set_default)
     handlers.add(m.CONFIG_GET)(config_get)
     handlers.add(m.CONFIG_SET)(config_set)
@@ -97,6 +100,44 @@ def models_list(call: Call[Services], params: m.Empty) -> m.ModelCatalog:
     return _catalog(call.services.home, config_files.read(call.services.home).merged)
 
 
+def models_plan(call: Call[Services], params: m.ModelCommand) -> m.ModelPlan:
+    """Resolve against one profile snapshot without creating, switching or saving anything."""
+    try:
+        request = switches.parse(params.args)
+    except ValueError as error:
+        raise Fail("invalid_params", str(error), path="$.args") from None
+    if request.scope == "once":
+        raise Fail("invalid_params", "One-turn switches are not available here. Use --session.", path="$.args")
+    home = call.services.home
+    profile = config_files.read(home)
+    available = _catalog(home, profile.merged)
+    default = available.current
+    current = params.current or default
+    if request.reset:
+        if not default:
+            raise Fail("invalid_params", "There is no profile default to restore.", path="$.args")
+        return m.ModelPlan(choice=default, provider=default.provider, reasoning="inherit",
+                           persist=False, revision=profile.revision)
+    named = request.provider
+    provider = next((p.id for p in available.providers
+                     if named and (p.id == named or named in p.aliases)
+                     and (p.configured or (current and p.id == current.provider))), None)
+    if named and not provider:
+        raise Fail("invalid_params", "Choose a configured provider with /model.", path="$.args")
+    choice = None
+    if request.target:
+        provider = provider or (current.provider if current else None) or (default.provider if default else None)
+        if not provider or not any(p.id == provider for p in available.providers):
+            raise Fail("invalid_params", "Supply --provider with a configured provider.", path="$.args")
+        if request.reasoning:
+            effort.require(provider, request.target, request.reasoning, "$.args")
+        choice = ModelChoice(model=request.target, provider=provider)
+    elif request.reasoning:
+        raise Fail("invalid_params", "Choose a model with --reasoning.", path="$.args")
+    return m.ModelPlan(choice=choice, provider=provider, reasoning=request.reasoning or None,
+                       persist=request.persist(profile.user.get("model")), revision=profile.revision)
+
+
 def models_set_default(call: Call[Services], params: m.SetDefaultModel) -> m.ModelCatalog:
     choice = params.choice
     home = call.services.home
@@ -106,6 +147,9 @@ def models_set_default(call: Call[Services], params: m.SetDefaultModel) -> m.Mod
     if choice.provider not in offered:
         raise Fail("not_found", f"provider {choice.provider!r} is not offered here", path="$.choice.provider")
 
+    if params.reasoning:
+        effort.require(choice.provider, choice.model, params.reasoning, "$.reasoning")
+
     def change(doc: Document) -> None:
         current = layers.canonical_model(dict(doc.data)).get("model")
         previous = current.get("provider") if isinstance(current, Mapping) else None
@@ -113,9 +157,12 @@ def models_set_default(call: Call[Services], params: m.SetDefaultModel) -> m.Mod
             endpoints.clear_model_route(doc, clear_context=False)
         doc.set(("model", "default"), choice.model.strip())
         doc.set(("model", "provider"), choice.provider)
+        if params.reasoning:
+            doc.set(("model", "reasoning_effort"), params.reasoning)
 
-    snapshot = config_files.write(home, change)
-    config_files.changed(call.services, "model.default", "model.provider")
+    snapshot = config_files.write(home, change, params.revision)
+    keys = ("model.reasoning_effort",) if params.reasoning else ()
+    config_files.changed(call.services, "model.default", "model.provider", *keys)
     return _catalog(home, snapshot.merged)
 
 

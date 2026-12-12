@@ -13,7 +13,7 @@ if TYPE_CHECKING:
     from hermes.store.catalog import SessionRow
 
 
-def _require(provider: str, model: str, level: str, path: str) -> None:
+def require(provider: str, model: str, level: str, path: str) -> None:
     options = supported_efforts(provider, model)
     if level not in options:
         detail = "Choose " + ", ".join(options) + "." if options else "This model takes no effort setting."
@@ -30,7 +30,7 @@ def validate_create(home: Home, create: NewSession) -> None:
         section = raw if isinstance(raw, dict) else {"default": raw}
         model = model or str(section.get("default") or "")
         provider = provider or str(section.get("provider") or "")
-    _require(provider, model, create.reasoning, "$.create.reasoning")
+    require(provider, model, create.reasoning, "$.create.reasoning")
 
 
 def change(current: SessionRow, update: UpdateSession) -> EffortChange:
@@ -40,5 +40,5 @@ def change(current: SessionRow, update: UpdateSession) -> EffortChange:
         return EffortChange(model, provider, None)
     if not model:
         raise Fail("invalid_params", "Select a model before choosing effort.", path="$.reasoning")
-    _require(provider, model, update.reasoning or "", "$.reasoning")
+    require(provider, model, update.reasoning or "", "$.reasoning")
     return EffortChange(model, provider, update.reasoning)

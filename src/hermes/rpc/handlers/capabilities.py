@@ -504,21 +504,26 @@ def _branch(call: Call[Services], session: SessionId | None, request: RequestId,
 
 
 def _model(call: Call[Services], session: SessionId | None, rest: str) -> m.CommandResult:
-    words = rest.split()
-    persist = "--global" in words
-    provider = words[words.index("--provider") + 1] if "--provider" in words[:-1] else None
-    names = [w for i, w in enumerate(words) if not w.startswith("--") and (i == 0 or words[i - 1] != "--provider")]
-    default = settings.models_list(call, m.Empty()).current
     current = sessions.get(call, m.SessionRef(session=session)) if session is not None else None
-    if not names:
-        model = current.model if current and current.model else default.model if default else None
-        return m.CommandResult(output=f"Model: **{model}**" if model else "No model is set; pass one: /model NAME")
-    provider = provider or (current.provider if current and current.provider else None) \
-        or (default.provider if default else "custom")
-    choice = ModelChoice(provider=provider, model=names[0])
-    if persist or session is None:
-        settings.models_set_default(call, m.SetDefaultModel(choice=choice))
+    active = (ModelChoice(provider=current.provider, model=current.model)
+              if current and current.model and current.provider else None)
+    plan = settings.models_plan(call, m.ModelCommand(args=rest, current=active))
+    choice = plan.choice
+    if choice is None:
+        route = active or settings.models_list(call, m.Empty()).current
+        text = f"Model: **{route.model}**" if route else "No model is set; pass one: /model NAME"
+        return m.CommandResult(output=text)
     if session is not None:
-        sessions.update(call, m.UpdateSession(session=session, model=choice))
-    scope = "the default for new sessions" if persist or session is None else "this session's model"
+        sessions.update(call, m.UpdateSession(session=session, model=choice, reasoning=plan.reasoning))
+    elif not plan.persist:
+        raise Fail("invalid_params", "Select a session or use /model NAME --global.", path="$.session")
+    if plan.persist:
+        try:
+            settings.models_set_default(call, m.SetDefaultModel(choice=choice, reasoning=plan.reasoning,
+                                                                revision=plan.revision))
+        except Fail as error:
+            if session is None:
+                raise
+            return m.CommandResult(output="Conversation changed, but saving the default failed. " + error.message)
+    scope = "the default for new sessions" if plan.persist else "this session's model"
     return m.CommandResult(output=f"**{choice.model}** ({choice.provider}) is now {scope}.")
