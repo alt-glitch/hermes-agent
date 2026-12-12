@@ -59,7 +59,7 @@ export const sessionLists = (backends: Backends, archived: boolean) => {
     let list = lists.get(profile)
     if (!list) {
       list = sessionPages(profile, async before =>
-        (await backends.client(profile)).call('sessions.list', { before, archived }),
+        (await backends.client()).call('sessions.list', { profile, before, archived }),
       )
       lists.set(profile, list)
       if (!archived) void list.load(profile)

@@ -5,7 +5,9 @@ from contextlib import closing, contextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from hermes.core.home import Home
 from hermes.rpc import methods as m
+from hermes.rpc.handlers.profiles import roster_history, roster_home
 from hermes.rpc.handlers.records import session_of
 from hermes.rpc.server import Call, Fail, Handlers
 from hermes.store.projects import (
@@ -18,6 +20,7 @@ from hermes.store.projects import (
     ProjectMissing,
     ProjectModified,
     ProjectStore,
+    inspect_projects,
     open_projects,
     slug_from_name,
 )
@@ -53,28 +56,42 @@ def require_project(home: Path, project: str, *, path: str = "$.project") -> Non
         raise Fail("not_found", "The project no longer exists in this profile.", path=path)
 
 
-def projects(call: Call[Services], params: m.Empty) -> m.Projects:
-    with closing(open_projects(call.services.home.path)) as store:
-        return m.Projects(projects=tuple(store.projects()), active_id=store.active_id())
+def _snapshot(call: Call[Services], home: Home) -> tuple[list[Project], ProjectId | None]:
+    if home.profile != call.services.home.profile:
+        return inspect_projects(home.path)
+    with closing(open_projects(home.path)) as store:
+        return store.projects(), store.active_id()
+
+
+def projects(call: Call[Services], params: m.RosterRead) -> m.Projects:
+    visible, active = _snapshot(call, roster_home(call, params.profile))
+    return m.Projects(projects=tuple(visible), active_id=active)
 
 
 def counts(call: Call[Services], params: m.ProjectScope) -> m.ProjectCounts:
-    with closing(open_projects(call.services.home.path)) as store:
-        visible = store.projects()
-    groups = call.services.state.read(lambda c: project_members(c, visible, include_archived=params.include_archived))
+    home = roster_home(call, params.profile)
+    visible, _ = _snapshot(call, home)
+    with roster_history(call, home) as db:
+        if db is None:
+            return m.ProjectCounts(counts=tuple(m.ProjectCount(id=p.id, count=0) for p in visible))
+        groups = db.read(lambda c: project_members(c, visible, include_archived=params.include_archived))
     return m.ProjectCounts(counts=tuple(m.ProjectCount(id=pid, count=len(ids)) for pid, ids in groups.items()))
 
 
 def sessions(call: Call[Services], params: m.ProjectSessions) -> m.SessionPage:
-    with closing(open_projects(call.services.home.path)) as store:
-        visible = store.projects()
+    home = roster_home(call, params.profile)
+    visible, _ = _snapshot(call, home)
     if not any(project.id == params.id for project in visible):
         raise Fail("not_found", "The project no longer exists in this profile.", path="$.id")
     if not 1 <= params.limit <= MAX_LIMIT:
         raise Fail("invalid_params", f"Choose a page size between 1 and {MAX_LIMIT}.", path="$.limit")
     try:
-        rows, after = call.services.state.read(lambda c: project_page(
-            c, visible, params.id, include_archived=params.include_archived, limit=params.limit, before=params.before))
+        with roster_history(call, home) as db:
+            if db is None:
+                return m.SessionPage(sessions=(), next=None)
+            rows, after = db.read(lambda c: project_page(
+                c, visible, params.id, include_archived=params.include_archived,
+                limit=params.limit, before=params.before))
     except BadCursor:
         raise Fail("invalid_params", "The cursor was not issued for this project.", path="$.before") from None
     return m.SessionPage(sessions=tuple(session_of(row) for row in rows), next=after)

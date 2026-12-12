@@ -16,8 +16,8 @@ export const useProjectCounts = (profile: string, projects: readonly Project[], 
   const counts = useMemo(
     () =>
       createResource(async () => {
-        const client = await backends.client(profile)
-        const result = await client.call('projects.counts', { include_archived: archived })
+        const client = await backends.client()
+        const result = await client.call('projects.counts', { profile, include_archived: archived })
         return new Map(result.counts.map(row => [row.id, row.count]))
       }),
     [backends, profile, archived],
@@ -43,8 +43,8 @@ export const useProjectPage = (
   const pages = useMemo(
     () =>
       sessionPages(profile, async before => {
-        const client = await backends.client(profile)
-        return client.call('projects.sessions', { id, before, include_archived: archived })
+        const client = await backends.client()
+        return client.call('projects.sessions', { profile, id, before, include_archived: archived })
       }),
     [backends, profile, id, archived],
   )

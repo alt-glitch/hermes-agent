@@ -75,8 +75,9 @@ export const useSessionSearch = (profile: string, loaded: readonly Session[], qu
   const pages = useMemo(
     () =>
       searchPages(async after => {
-        const client = await backends.client(profile)
+        const client = await backends.client(backends.attached(profile).get() ? profile : null)
         return client.call('sessions.query', {
+          profile,
           text,
           sort: 'discovery',
           after,

@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, assert_never
 from hermes.rpc import events as ev
 from hermes.rpc import methods as m
 from hermes.rpc.handlers import effort, folders
+from hermes.rpc.handlers.profiles import roster_history, roster_home
 from hermes.rpc.handlers.projects import directory, require_project
 from hermes.rpc.handlers.records import message_of, message_ref, session_of, session_ref, transcript_message
 from hermes.rpc.live.sessions import Busy, BusyElsewhere
@@ -77,27 +78,34 @@ def list_sessions(call: Call[Services], params: m.ListSessions) -> m.SessionPage
         filters.append(Title(params.title))
     q = SessionQuery(filters=tuple(filters), limit=_limit(params.limit), after=params.before)
     try:
-        rows, after = call.services.state.read(lambda conn: pinned_first(conn, q))
+        with roster_history(call, roster_home(call, params.profile)) as db:
+            if db is None:
+                return m.SessionPage(sessions=(), next=None)
+            rows, after = db.read(lambda conn: pinned_first(conn, q))
     except BadCursor:
         raise Fail("invalid_params", "unknown cursor", path="$.before") from None
     return m.SessionPage(sessions=tuple(session_of(row) for row in rows), next=after)
 
 
-def query(call: Call[Services], params: SessionQuery) -> m.ConversationPage:
+def query(call: Call[Services], params: m.SessionQuery) -> m.ConversationPage:
     """`hermes.store.queries.query` on the profile's `state.db`, each row marked live when a turn runs in it."""
 
     started = time.perf_counter()
     try:
-        page = call.services.state.read(lambda conn: run(conn, params))
+        home = roster_home(call, params.profile)
+        with roster_history(call, home) as db:
+            if db is None:
+                return m.ConversationPage(rows=(), next=None, used="none", took_ms=0)
+            page = db.read(lambda conn: run(conn, params))
     except BadCursor:
         raise Fail("invalid_params", "the cursor was not issued for this query", path="$.after") from None
     except ValueError as error:
         raise Fail("invalid_params", str(error), path="$.limit") from None
     took = (time.perf_counter() - started) * 1000
-    live = call.services.live
+    live = call.services.live if home.profile == call.services.home.profile else None
     rows = tuple(ConversationHit(session=session_of(row.session), match=_match(row.match),
-                                 live=live.running(session_ref(row.session.id)) is not None
-                                 or live.running(session_ref(row.session.tip)) is not None)
+                                 live=live is not None and (live.running(session_ref(row.session.id)) is not None
+                                                            or live.running(session_ref(row.session.tip)) is not None))
                  for row in page.rows)
     return m.ConversationPage(rows=rows, next=page.next, used=page.used, took_ms=round(took, 3))
 

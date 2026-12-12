@@ -12,6 +12,7 @@ import re
 import secrets
 import sqlite3
 import time
+from contextlib import closing
 from dataclasses import dataclass
 from pathlib import Path
 from typing import NewType
@@ -124,6 +125,25 @@ def open_projects(home_path: Path) -> ProjectStore:
     """`<home>/projects.db`, created on `main`'s schema when missing."""
     return ProjectStore(Database.open(home_path / "projects.db", "projects.sql", lambda conn: None, PLAN, None,
                                       backup_dir=home_path / "backups" / "projects"))
+
+
+def inspect_projects(home_path: Path) -> tuple[list[Project], ProjectId | None]:
+    """Display a dormant profile's projects without creating or upgrading its database."""
+    path = (home_path / "projects.db").absolute()
+    if not path.exists():
+        return [], None
+    with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True, isolation_level=None)) as source:
+        source.execute("BEGIN")
+        if not _tables_due(source) and "archived" in _have(source):
+            store = ProjectStore(Database(path, source))
+            return store.projects(), store.active_id()
+        # Fill in missing tables and columns on a private copy, as inspect_history does.
+        with closing(sqlite3.connect(":memory:")) as snapshot:
+            source.backup(snapshot)
+            _create_missing(snapshot)
+            _add_columns(snapshot)
+            store = ProjectStore(Database(path, snapshot))
+            return store.projects(), store.active_id()
 
 
 class ProjectStore:

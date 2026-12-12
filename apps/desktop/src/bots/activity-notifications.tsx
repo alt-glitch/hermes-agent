@@ -38,8 +38,8 @@ const WatchAgent = ({ agent }: { readonly agent: Profile }) => {
     let timer: ReturnType<typeof setTimeout> | undefined
     const poll = async () => {
       const next = await backends
-        .client(profile)
-        .then(client => client.call('bots.activity'))
+        .client()
+        .then(client => client.call('bots.activity', { profile }))
         .catch(() => null)
       if (stopped) return
       timer = setTimeout(() => void poll(), 5_000)

@@ -70,7 +70,8 @@ from hermes.store.catalog import ProjectMove
 from hermes.store.kanban import TaskComment
 from hermes.store.kanban_workflow import TaskFields
 from hermes.store.projects import Project
-from hermes.store.queries import BotActivity, SessionQuery
+from hermes.store.queries import BotActivity
+from hermes.store.queries import SessionQuery as StoreQuery
 from hermes.store.rooms import Group, GroupEvent, GroupMember, GroupSettings, GroupVersion, RoomId
 
 PROTOCOL = 1
@@ -157,7 +158,18 @@ PING = Method("ping", Empty, Ok, "Liveness check; answered without touching any 
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
-class ListSessions:
+class RosterRead:
+    """An optional peer on this machine. Reading a sidebar must not start the peer's gateway."""
+    profile: str | None = None
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class SessionQuery(StoreQuery):
+    profile: str | None = None
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ListSessions(RosterRead):
     limit: int = 50
     before: Cursor | None = None
     archived: bool = False
@@ -352,7 +364,7 @@ class Projects:
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
-class ProjectScope:
+class ProjectScope(RosterRead):
     include_archived: bool = False
 
 
@@ -368,7 +380,7 @@ class ProjectCounts:
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
-class ProjectSessions:
+class ProjectSessions(RosterRead):
     """The project's chats other than those already in the pinned section."""
 
     id: str
@@ -430,7 +442,7 @@ PROJECTS_SET_ACTIVE = Method("projects.set_active", ActiveProject, ActiveProject
 PROJECTS_DELETE = Method("projects.delete", DeleteProject, Deleted, "Remove a project and its folder links.",
                          Lane.WRITE)
 PROJECTS_OPEN = Method("projects.open", OpenProject, Project, "Enter or create the project for a folder.", Lane.WRITE)
-PROJECTS_LIST = Method("projects.list", Empty, Projects, "This profile's unarchived projects and their folders.")
+PROJECTS_LIST = Method("projects.list", RosterRead, Projects, "This profile's unarchived projects and their folders.")
 PROJECTS_COUNTS = Method("projects.counts", ProjectScope, ProjectCounts, "Chat counts without loading previews.")
 PROJECTS_SESSIONS = Method("projects.sessions", ProjectSessions, SessionPage, "One project's chats by activity.")
 
@@ -1103,7 +1115,7 @@ class BotChat:
 
 
 BOTS_GET = Method("bots.get", Empty, BotChat, "Read the profile's permanent conversation.")
-BOTS_ACTIVITY = Method("bots.activity", Empty, BotActivity, "Read the profile's latest visible activity.")
+BOTS_ACTIVITY = Method("bots.activity", RosterRead, BotActivity, "Read the profile's latest visible activity.")
 BOTS_OPEN = Method("bots.open", Empty, BotChat, "Open the profile's permanent chat, creating it if needed.",
                    Lane.WRITE, (ev.SessionsChanged,))
 

@@ -6,7 +6,7 @@ import { createResource } from '../core/latest'
 
 const projectList = (backends: Backends, profile: string) => {
   const resource = createResource<Projects>(async () =>
-    (await backends.client(profile)).call('projects.list'),
+    (await backends.client()).call('projects.list', { profile }),
   )
   const reload = () => resource.load(profile)
   const ensure = () => {

@@ -4,7 +4,7 @@ from typing import TYPE_CHECKING
 
 from hermes.rpc import events as ev
 from hermes.rpc import methods as m
-from hermes.rpc.handlers.profiles import roster_hidden
+from hermes.rpc.handlers.profiles import roster_hidden, roster_history, roster_home
 from hermes.rpc.handlers.records import session_of
 from hermes.rpc.server import Call, Fail, Handlers
 from hermes.store import bot_chat, queries
@@ -19,10 +19,12 @@ def register(handlers: Handlers[Services]) -> None:
     handlers.add(m.BOTS_OPEN)(open_chat)
 
 
-def activity(call: Call[Services], params: m.Empty) -> queries.BotActivity:
-    if roster_hidden(call.services.home.path):
+def activity(call: Call[Services], params: m.RosterRead) -> queries.BotActivity:
+    home = roster_home(call, params.profile)
+    if roster_hidden(home.path):
         return queries.BotActivity()
-    return call.services.state.read(queries.bot_activity)
+    with roster_history(call, home) as db:
+        return db.read(queries.bot_activity) if db else queries.BotActivity()
 
 
 def get_chat(call: Call[Services], params: m.Empty) -> m.BotChat:

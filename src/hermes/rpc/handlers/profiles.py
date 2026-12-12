@@ -7,7 +7,8 @@ import json
 import os
 import re
 import tarfile
-from contextlib import suppress
+from collections.abc import Generator
+from contextlib import contextmanager, suppress
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -31,6 +32,8 @@ from hermes.rpc.handlers.gateway_state import read as read_gateway
 from hermes.rpc.server import Call, Fail, Handlers
 from hermes.rpc.transport import codec
 from hermes.rpc.types import AgentSection, Profile
+from hermes.store.db import Database
+from hermes.store.sessions import inspect_history
 from hermes.tools.knowledge import profiles as descriptions
 
 if TYPE_CHECKING:
@@ -120,6 +123,21 @@ def live_profile(store: ProfileStore, name: str, path: str = "$.name") -> Home:
     if store.state(profile) is not ProfileState.LIVE:
         raise Fail("not_found", f"no profile named {name!r}", path=path)
     return store.home(profile)
+
+
+def roster_home(call: Call[Services], profile: str | None) -> Home:
+    home = call.services.home
+    return home if profile is None or profile == home.profile.name else live_profile(home.store, profile, "$.profile")
+
+
+@contextmanager
+def roster_history(call: Call[Services], home: Home) -> Generator[Database | None]:
+    """Only use the serving profile's live handle for its own history."""
+    if home.profile == call.services.home.profile:
+        yield call.services.state
+    else:
+        with inspect_history(home.path) as reader:
+            yield reader.db if reader else None
 
 
 def profiles_delete(call: Call[Services], params: m.ProfileRef) -> m.Deleted:

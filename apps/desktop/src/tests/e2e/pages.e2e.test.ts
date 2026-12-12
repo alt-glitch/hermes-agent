@@ -138,6 +138,7 @@ test(`pages: portal: a profile is created, renamed, made the default and deleted
     await until(async () => existsSync(join(profiles, 'scout')) || null, 15_000, 'profiles/scout on disk')
 
     await openMenu(window, menuOf('scout'), 'the scout profile')
+    expect(existsSync(join(profiles, 'scout', 'rpc', 'endpoint.json'))).toBe(false)
     await pickItem(window, 'Rename…')
     await fill(window, `document.querySelector('.profile-form input')`, 'ranger', 'the new name field')
     await window.click('.profile-form .app-dialog-button[data-variant="primary"]')

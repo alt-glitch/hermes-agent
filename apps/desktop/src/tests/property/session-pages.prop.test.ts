@@ -1,10 +1,20 @@
 import { expect, test } from 'bun:test'
-import { isId, type Cursor, type Session, type SessionPage } from '@hermes/wire'
+import {
+  field,
+  isId,
+  parseJson,
+  type Cursor,
+  type Session,
+  type SessionPage,
+  type Transport,
+} from '@hermes/wire'
 import fc from 'fast-check'
 
 import { owner, sessionRef } from '../../core/ids'
 import { changeColor, override } from '../../sessions/appearance'
-import { sessionPages } from '../../sessions/pages'
+import { createBackends } from '../../app/backends'
+import { projectLists } from '../../workspace/projects'
+import { sessionLists, sessionPages } from '../../sessions/pages'
 import { createTranslator } from '../../i18n/load'
 import { historyRows, profileScope, rowKey } from '../../sessions/every-profile'
 import { figures } from '../../sessions/card'
@@ -240,4 +250,45 @@ test('user-selected figures keep sub-cent and absent costs out of the row', () =
   const existing = readView({ 'hermes.desktop.sidebarRowMeta': '["profile","cost","tokens","invalid"]' })
   expect(readView(viewSettings(existing))).toEqual(existing)
   expect(existing.details).toEqual(['profile', 'tokens', 'cost'])
+})
+
+test('listing another agent’s current chats, archives and folders never dials the agent', async () => {
+  const dials: (string | null)[] = []
+  const reads: unknown[] = []
+  let answer: (text: string) => void
+  const transport: Transport = {
+    listen: listener => {
+      answer = listener
+    },
+    close: () => {},
+    send: text => {
+      const frame = parseJson(text)
+      const method = field(frame, 'method')
+      const params = field(frame, 'params')
+      if (method !== 'hello') reads.push([method, field(params, 'profile')])
+      const result =
+        method === 'hello'
+          ? { profile: 'default', home: '/test', pid: 1, protocol: 1, epoch: 'test', server_version: 'dev' }
+          : method === 'projects.list'
+            ? { projects: [], active_id: null }
+            : { sessions: [], next: null }
+      answer(JSON.stringify({ jsonrpc: '2.0', id: field(frame, 'id'), result }))
+    },
+  }
+  const backends = await createBackends(async profile => {
+    dials.push(profile)
+    return { profile: 'default', transport }
+  }, '0')
+  const current = sessionLists(backends, false)('scout')
+  const archive = sessionLists(backends, true)('scout')
+  const projects = projectLists(backends)('scout')
+  await archive.load('scout')
+  await projects.reload()
+  expect(dials).toEqual([null])
+  expect(reads).toEqual([
+    ['sessions.list', 'scout'],
+    ['sessions.list', 'scout'],
+    ['projects.list', 'scout'],
+  ])
+  for (const list of [current, archive, projects]) expect(list.state.get().status).toBe('ready')
 })

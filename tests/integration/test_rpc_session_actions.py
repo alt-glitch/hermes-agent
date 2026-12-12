@@ -388,3 +388,40 @@ def test_edits_before_compaction_say_why_the_original_cannot_be_replaced(tmp_pat
         assert reply["error"]["data"]["kind"] == "conflict"
         assert "summarized" in reply["error"]["message"]
         assert client.ok("sessions.messages", ROOT)["messages"] == rows
+
+
+def test_sidebar_reads_other_profiles_without_starting_or_mutating_them(tmp_path: Path) -> None:
+    from hermes.store.projects import NewProject, open_projects, slug_from_name
+
+    with closing(Client(tmp_path)) as client:
+        client.ok("profiles.create", {"name": "scout"})
+        peer = tmp_path / "profiles" / "scout"
+        scope = {"profile": "scout"}
+        before = set(peer.iterdir())
+        for method, key in [("sessions.list", "sessions"), ("sessions.query", "rows"),
+                            ("projects.list", "projects"), ("projects.counts", "counts")]:
+            assert client.ok(method, scope)[key] == []
+            assert client.fails(method, {"profile": "missing"}) == "not_found"
+            assert client.fails(method, {"profile": "../other"}) == "invalid_params"
+        assert client.ok("bots.activity", scope)["session"] is None
+        assert set(peer.iterdir()) == before
+        with closing(open_projects(peer)) as projects:
+            pid = projects.create(NewProject("Plan", slug_from_name("Plan"), (), None))
+        with closing(open_state(peer)) as db:
+            db.write(_chat)
+            db.write(lambda c: c.execute("UPDATE sessions SET project_id = ?", (pid,)))
+        before_data = {path: path.read_bytes() for path in peer.glob("*.db")}
+        assert not client.ok("sessions.list")["sessions"]
+        assert client.ok("sessions.list", scope)["sessions"][0]["id"] == "original1"
+        hit = client.ok("sessions.query", {**scope, "text": "reply"})["rows"][0]
+        assert hit["session"]["id"] == "original1" and not hit["live"]
+        assert client.ok("projects.list", scope)["projects"][0]["id"] == pid
+        assert client.ok("projects.counts", scope)["counts"] == [{"id": pid, "count": 1}]
+        page = client.ok("projects.sessions", {**scope, "id": pid})
+        assert page["sessions"][0]["id"] == "original1"
+        assert client.ok("bots.activity", scope)["session"] == "original1"
+        assert not (peer / "rpc").exists()
+        assert {path: path.read_bytes() for path in peer.glob("*.db")} == before_data
+        client.ok("profiles.rename", {"name": "scout", "to": "ranger"})
+        assert client.fails("sessions.list", scope) == "not_found"
+        assert client.ok("sessions.list", {"profile": "ranger"})["sessions"][0]["id"] == "original1"
