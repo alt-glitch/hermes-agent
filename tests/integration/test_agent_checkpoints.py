@@ -171,15 +171,31 @@ def test_maintenance_prunes_stale_and_orphan_projects_and_auto_prune_runs_once_p
     assert [p.workdir for p in status(store).projects] == [str(live)] and store.checkpoints(live)
 
 
+def test_undo_starts_at_the_first_edit_even_after_a_slow_model_reply(tmp_path: Path, monkeypatch) -> None:
+    """The prompt arrives well before the first tool. Two edits then share a Git second."""
+    from hermes.agent.checkpoints import store as snapshots
+
+    store = CheckpointStore(tmp_path / "checkpoints", {"PATH": os.environ["PATH"], "HOME": "/nonexistent"})
+    work = tmp_path / "work"
+    work.mkdir()
+    (work / "first").write_text("first")
+    for moment, name in [(100.25, "previous"), (110.31, "one"), (110.89, "two")]:
+        monkeypatch.setattr(snapshots.time, "time", lambda at=moment: at)
+        assert store.take(work, f"before {name}")
+        (work / name).write_text(name)
+    assert store.changed_since(work, 99) == ["one", "previous", "two"]
+    assert store.changed_since(work, 101.8) == ["one", "two"]
+    assert store.changed_since(work, 110.6) == ["two"]
+    assert store.changed_since(work, 110.9) == []
+
+
 def test_undo_names_the_files_the_undone_turns_changed(tmp_path: Path) -> None:
     write_c = {"tool_calls": [{"name": "write_file", "arguments": {"path": "c.txt", "content": "sea\n"}}]}
     steps = [WRITE, {"text": "one"}, write_c, {"text": "two"}, {"text": "three"}]
     with conversation(tmp_path, steps) as (session, _work, _home, _env):
         session.run_turn("write b")
-        time.sleep(1.1)  # snapshots carry whole git seconds: keep the turns' seconds apart
         session.run_turn("write c")
         assert session.undo_changes(1) == ["c.txt"] and session.undo_changes(2) == ["b.txt", "c.txt"]
-        time.sleep(1.1)
         session.run_turn("say three")
         assert session.undo_changes(1) == []
 

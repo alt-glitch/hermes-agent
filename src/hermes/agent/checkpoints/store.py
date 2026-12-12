@@ -311,25 +311,27 @@ class CheckpointStore:
             return None
         out = self.git.out(["log", "-1", "--format=%at%x00%B", commit], workdir.expanduser().resolve())
         second, _, body = out.partition("\x00")
-        for line in body.splitlines():
-            key, _, value = line.partition(":")
-            if key.strip() == TAKEN_AT:
-                with contextlib.suppress(ValueError):
-                    if (when := float(value)) > 0:
-                        return when, True
-        return (float(second), False) if second.strip().isdigit() else None
+        return _snapshot_time(second, body)
 
     def changed_since(self, workdir: Path, since: float) -> list[str]:
-        """`/undo`'s hint: the files that differ from the snapshot an undone span started from (the
-        newest at or before *since*, else the oldest kept); [] when no snapshot was taken since
-        *since* (no undone turn wrote through a checkpointing tool). Writes no object, ref or index."""
+        """Files changed since the first pre-edit snapshot within the undone turns.
+
+        The model can take several seconds to call its first tool. The last snapshot
+        before the user message belongs to the preceding turn and includes its edits.
+        """
         work = workdir.expanduser().resolve()
-        log = self.git.out(["log", ref_name(project_hash(work)), "--format=%T|%at", "-n",
+        log = self.git.out(["log", ref_name(project_hash(work)), "-z", "--format=%T%x00%at%x00%B", "-n",
                             str(self.limits.max_snapshots)], work) if (self.store / "HEAD").exists() else ""
-        rows = [(tree, int(at)) for tree, _, at in (line.partition("|") for line in log.splitlines()) if at.isdigit()]
-        if not any(at >= int(since) for _, at in rows):
+        # Walk in ancestry order, even when several commits have the same Git second.
+        fields = iter(log.split("\x00"))
+        tree = None
+        for candidate, second, body in zip(fields, fields, fields, strict=False):
+            taken = _snapshot_time(second, body)
+            if taken and taken[0] >= (since if taken[1] else int(since)):
+                tree = candidate
+        if tree is None:
             return []
-        tree, excluded = next((t for t, at in rows if at <= since), rows[-1][0]), _excluding(self._store_paths(work))
+        excluded = _excluding(self._store_paths(work))
         with tempfile.TemporaryDirectory(prefix="undo-hint-", dir=self.store) as scratch:
             index = Path(scratch) / "index"
             if not self.git.run(["read-tree", tree], work, index=index).ok:
@@ -534,6 +536,17 @@ def resolve_ref(checkpoints: list[Checkpoint], ref: str) -> str:
     if ref.isdigit() and len(ref) < 4:
         raise CheckpointError(f"Invalid checkpoint number. Use 1-{len(checkpoints)}.")
     return ref
+
+
+def _snapshot_time(second: str, body: str) -> tuple[float, bool] | None:
+    """Use the trailer written after the reason. Older snapshots have only Git time."""
+    for line in reversed(body.splitlines()):
+        key, _, value = line.partition(":")
+        if key.strip() == TAKEN_AT:
+            with contextlib.suppress(ValueError):
+                if 0 < (when := float(value)) < float("inf"):
+                    return when, True
+    return (float(second), False) if second.strip().isdigit() else None
 
 
 def _sha256(path: Path) -> str | None:
