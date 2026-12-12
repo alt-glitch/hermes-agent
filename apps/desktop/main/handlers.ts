@@ -22,6 +22,7 @@ import { resolve } from 'node:path'
 import { pickedFiles, readFileContent, writeFileText } from './files.ts'
 import type { Lifecycle } from './lifecycle.ts'
 import type { Logger } from './log.ts'
+import type { TerminalSession } from './session-terminal.ts'
 import type { Settings } from './settings.ts'
 import type { Updater } from './updates/updater.ts'
 import type { Windows } from './windows.ts'
@@ -38,6 +39,7 @@ export interface HandlerContext {
   readonly deepLinks: DeepLinks
   readonly settings: Settings
   readonly updater: Updater
+  readonly resumeTerminal: (session: TerminalSession) => Promise<void>
   readonly relaunch: () => void
   readonly settingsChanged: () => void
   /** Lets a local dial held by an update go on (`updates/hold.ts`). */
@@ -108,6 +110,10 @@ function coreHandlers(ctx: HandlerContext): HandlersOf<typeof coreChannels> {
     },
     'window.openSession': ({ sessionId, profile }) => {
       ctx.windows.openSession(sessionId, profile ?? null)
+    },
+    'window.openInTerminal': session => {
+      if (ctx.lifecycle.phase !== 'running') throw new Error('Hermes is shutting down.')
+      return ctx.resumeTerminal(session)
     },
     'window.setAppearance': ({ theme, titleBarColor }, caller) => {
       nativeTheme.themeSource = theme

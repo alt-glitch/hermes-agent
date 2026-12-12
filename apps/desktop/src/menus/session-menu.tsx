@@ -26,6 +26,7 @@ import {
   openChatWindow,
   pinChat,
   renameChat,
+  resumeTerminal,
   type ChatRef,
 } from './session-actions'
 
@@ -68,6 +69,17 @@ export const sessionMenuEntries = (
     label: t.t('sidebar.row.newWindow'),
     onSelect: () => void openChatWindow(services, chat),
   },
+  ...(services.backends.connection === 'local'
+    ? [
+        {
+          kind: 'item' as const,
+          key: 'terminal',
+          icon: 'terminal',
+          label: t.t('sidebar.row.openInTerminal'),
+          onSelect: () => void resumeTerminal(services, chat, row.cwd),
+        },
+      ]
+    : []),
   { kind: 'separator', key: 's1' },
   {
     kind: 'item',

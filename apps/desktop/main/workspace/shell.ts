@@ -25,7 +25,7 @@ const executable = (path: string): boolean => {
   }
 }
 
-function onPath(name: string, env: NodeJS.ProcessEnv, windows: boolean): string | null {
+export function onPath(name: string, env: NodeJS.ProcessEnv, windows: boolean): string | null {
   const exts = windows ? ['', ...(env['PATHEXT'] ?? '.EXE;.CMD;.BAT').split(';')] : ['']
   for (const dir of (env['PATH'] ?? '').split(windows ? ';' : delimiter)) {
     for (const ext of exts) {

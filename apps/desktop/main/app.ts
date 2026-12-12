@@ -29,6 +29,7 @@ import { wireConnections } from './connections/wire.ts'
 import { DeepLinks } from './deep-links.ts'
 import { installGuard } from './guard.ts'
 import { browserFeatures } from './browser.ts'
+import { resumeInTerminal } from './session-terminal.ts'
 import { buildHandlers } from './handlers.ts'
 import type { DesktopConfig } from './desktop-config.ts'
 import type { Identity } from './identity.ts'
@@ -356,6 +357,21 @@ export async function start(
           deepLinks,
           settings,
           updater,
+          resumeTerminal: request => {
+            if (connections.target().kind !== 'local')
+              throw new Error('Open in terminal requires a local chat.')
+            return resumeInTerminal(
+              {
+                command: locate()?.command ?? null,
+                platform,
+                env: childEnv,
+                home: homedir(),
+                hermesHome: startup.hermesHome,
+                userData: app.getPath('userData'),
+              },
+              request,
+            )
+          },
           relaunch: () => {
             app.relaunch()
             lifecycle.requestQuit(true)

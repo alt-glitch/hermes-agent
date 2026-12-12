@@ -91,6 +91,14 @@ export const coreChannels = {
     s.object({ sessionId: s.string({ min: 1, max: 200 }), profile: s.optional(profileId) }),
     out<void>(),
   ),
+  'window.openInTerminal': invoke(
+    s.object({
+      sessionId: s.string({ min: 1, max: 256, pattern: /^[^\s\p{Cc}]+$/u }),
+      profile: profileId,
+      cwd: s.nullable(path),
+    }),
+    out<void>(),
+  ),
   'window.setAppearance': send(
     s.object({
       theme: s.literal('system', 'light', 'dark'),

@@ -134,6 +134,14 @@ describe('the app', () => {
       await invoke('window.openSession', { sessionId: 's-123' })
       await until(async () => ((await app.targets()).length >= 2 ? true : null), 10_000, 'the session window')
     },
+    'window.openInTerminal': async () => {
+      expect(
+        await refused('window.openInTerminal', { sessionId: 'two\nlines', profile: 'default', cwd: null }),
+      ).toContain('sessionId')
+      expect(
+        await refused('window.openInTerminal', { sessionId: 's-123', profile: '../work', cwd: null }),
+      ).toContain('profile')
+    },
     'window.setAppearance': async () => {
       await send('window.setAppearance', { theme: 'dark' })
       expect(await page.eval<boolean>('matchMedia("(prefers-color-scheme: dark)").matches')).toBe(true)

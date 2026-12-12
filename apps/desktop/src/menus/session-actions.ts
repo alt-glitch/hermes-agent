@@ -175,3 +175,12 @@ export const openChatWindow = (services: Services, chat: ChatRef): Promise<void>
       profile: owner(services.backends.connection, chat.profile).profile,
     }),
   )
+
+export const resumeTerminal = (services: Services, chat: ChatRef, cwd: string | null) =>
+  runAction(services, 'sidebar.row.openInTerminal', () =>
+    services.bridge.invoke('window.openInTerminal', {
+      sessionId: chat.session,
+      profile: owner(services.backends.connection, chat.profile).profile,
+      cwd: cwd || null,
+    }),
+  )
