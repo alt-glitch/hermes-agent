@@ -485,3 +485,62 @@ def test_gateway_status_reads_the_state_file(client: Client, home: Path) -> None
     assert status["running"] is False and status["pid"] is None
     assert status["platforms"] == [{"name": "discord", "state": "disabled", "detail": ""},
                                    {"name": "telegram", "state": "disconnected", "detail": ""}]
+
+
+def test_kanban_create_link_edit_comment_and_archive(client: Client, home: Path) -> None:
+    (home / "config.yaml").write_text("kanban:\n  default_assignee: deleted-profile\n")
+    options = client.ok("kanban.options")
+    assert options["assignee"] == "default"
+    assert options["workspace"] == "scratch"
+    fields = {"title": "Design", "body": "Initial", "priority": 7, "assignee": "Default",
+              "model": {"model": "large", "provider": "local"}, "effort": "high"}
+    create = {"board": "default", "request": "create-1", "fields": fields, "workspace": "scratch",
+              "skills": ["check", "check"], "goal": True}
+    assert client.fails("kanban.create", {**create, "directory": str(home)}) == "invalid_params"
+    assert client.fails("kanban.create", {**create, "parents": ["absent"]}) == "not_found"
+    card = client.ok("kanban.create", create)
+    assert card == client.ok("kanban.create", create)
+    assert card["status"] == "ready" and card["assignee"] == "default"
+    ref = {"board": "default", "task": card["id"]}
+    child = client.ok("kanban.create", {**create, "request": "create-2", "parents": [card["id"]],
+                                        "fields": {**fields, "title": "Deliver", "assignee": None}})
+    assert child["status"] == "todo"
+    detail = client.ok("kanban.detail", ref)
+    assert detail["fields"] == {**fields, "assignee": "default"}
+    assert detail["children"] == [child["id"]]
+    assert detail["skills"] == ["check"] and detail["goal"] is True
+    assert client.fails("kanban.delete", ref) == "conflict"
+    note = client.ok("kanban.comment", {**ref, "body": "Double-check"})
+    changed = {**fields, "title": "Inspect", "priority": 8, "assignee": None, "model": None, "effort": "inherit"}
+    edit = {**ref, "before": detail["fields"], "fields": changed}
+    assert client.ok("kanban.edit", edit)["title"] == "Inspect"
+    assert client.fails("kanban.edit", {**edit, "fields": fields}) == "conflict"
+    assert client.fails("kanban.edit", {**edit, "fields": {**fields, "effort": "unknown"}}) == "invalid_params"
+    latest = client.ok("kanban.detail", ref)
+    assert latest["comments"] == [note]
+    assert latest["fields"] == changed
+    assert [event["kind"] for event in latest["activity"]] == [
+        "created", "commented", "assigned", "edited", "reprioritized", "model_override_set", "reasoning_effort_set",
+    ]
+    client.ok("kanban.move", {**ref, "status": "archived"})
+    assert len(client.ok("kanban.board")["tasks"]) == 1
+    assert len(client.ok("kanban.board", {"archived": True})["tasks"]) == 2
+    assert client.ok("kanban.delete", ref) == {"deleted": True}
+    assert client.fails("kanban.detail", ref) == "not_found"
+    assert client.ok("kanban.delete", ref) == {"deleted": False}
+
+
+def test_kanban_board_defaults_never_leak_into_scratch(client: Client, home: Path) -> None:
+    from hermes.kanban.boards import Boards
+
+    boards = Boards.at(home, {})
+    boards.write_meta("ops", {"default_workdir": str(home)})
+    fields = {"title": "Park", "body": "", "priority": 0, "assignee": None, "model": None, "effort": "inherit"}
+    create = {"board": "ops", "request": "new", "fields": fields, "workspace": "dir", "start": "triage"}
+    assert client.ok("kanban.options", {"board": "ops"})["workspace"] == "dir"
+    task = client.ok("kanban.create", create)
+    assert task["status"] == "triage"
+    assert client.ok("kanban.detail", {"board": "ops", "task": task["id"]})["workspace"] == str(home)
+    other = client.ok("kanban.create", {**create, "request": "scratch", "workspace": "scratch"})
+    assert client.ok("kanban.detail", {"board": "ops", "task": other["id"]})["workspace"] == "scratch"
+    assert not (home / "kanban.db").exists()

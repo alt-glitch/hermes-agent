@@ -33,6 +33,7 @@ from hermes.store.kanban_workflow import (
     Move,
     RunId,
     Start,
+    TaskFields,
     Workspace,
     can_move,
     landing,
@@ -306,6 +307,17 @@ def _settle(tx: _Tx, task: TaskId, reopened_by: str | None = None) -> None:
         )
 
 
+def _assign(tx: _Tx, task: TaskId, row: sqlite3.Row, profile: str | None) -> None:
+    if row["claim_lock"] is not None and row["status"] == S.RUNNING:
+        raise MoveRefused(
+            f"cannot reassign {task}: currently running (claimed). "
+            "Wait for completion or reclaim the stale lock first."
+        )
+    fresh = ", consecutive_failures = 0, last_failure_error = NULL" if row["assignee"] != profile else ""
+    tx.conn.execute(f"UPDATE tasks SET assignee = ?{fresh} WHERE id = ?", (profile, task))
+    tx.event(task, "assigned", {"assignee": profile, "from": row["assignee"]})
+
+
 class BoardWriter:
     """The writes of one board. `now` is passed in (a clock the dispatcher and tests control)."""
 
@@ -355,6 +367,7 @@ class BoardWriter:
         skills: Sequence[str] | None = None,
         workspace: Workspace = SCRATCH,
         pin: ModelPin | None = None,
+        effort: str | None = None,
         goal: Goal | None = None,
         session: SessionId | None = None,
         completion_contract: str | None = None,
@@ -380,6 +393,7 @@ class BoardWriter:
             "max_retries": max_retries,
             "model_override": pin.model if pin else None,
             "provider_override": pin.provider if pin else None,
+            "reasoning_effort": effort,
             "goal_mode": 1 if goal else 0,
             "goal_max_turns": goal.max_turns if goal else None,
             "session_id": session,
@@ -463,17 +477,46 @@ class BoardWriter:
             row = tx.find(task)
             if row is None:
                 return False
-            if row["claim_lock"] is not None and row["status"] == S.RUNNING:
-                raise MoveRefused(
-                    f"cannot reassign {task}: currently running (claimed). "
-                    "Wait for completion or reclaim the stale lock first."
-                )
-            fresh = ", consecutive_failures = 0, last_failure_error = NULL" if row["assignee"] != profile else ""
-            tx.conn.execute(f"UPDATE tasks SET assignee = ?{fresh} WHERE id = ?", (profile, task))
-            tx.event(task, "assigned", {"assignee": profile, "from": row["assignee"]})
+            _assign(tx, task, row, profile)
             return True
 
         return self._write(now, change)
+
+    def edit(self, task: TaskId, before: TaskFields, fields: TaskFields, now: EpochSeconds) -> None:
+        """Compare and replace the editable fields under one write lock. Comments and
+        heartbeats do not invalidate a draft. A refused reassignment rolls back every edit."""
+        if not fields.title.strip():
+            raise KanbanRefused("title is required")
+
+        def change(tx: _Tx) -> None:
+            row = tx.row(task)
+            if row["status"] == S.ARCHIVED:
+                raise MoveRefused("restore the task before editing it")
+            if TaskFields.of(Task.from_row(row)) != before:
+                raise MoveRefused("task changed while editing. Reopen the task to see the latest version.")
+            if before.assignee != fields.assignee:
+                _assign(tx, task, row, fields.assignee)
+            if (before.title, before.body) != (fields.title, fields.body):
+                tx.conn.execute(
+                    "UPDATE tasks SET title = ?, body = ? WHERE id = ?", (fields.title.strip(), fields.body, task)
+                )
+                tx.event(task, "edited")
+            if before.priority != fields.priority:
+                tx.conn.execute("UPDATE tasks SET priority = ? WHERE id = ?", (fields.priority, task))
+                tx.event(task, "reprioritized", {"priority": fields.priority})
+            if before.model != fields.model:
+                model = fields.model.model if fields.model else None
+                provider = fields.model.provider if fields.model else None
+                tx.conn.execute(
+                    "UPDATE tasks SET model_override = ?, provider_override = ? WHERE id = ?", (model, provider, task)
+                )
+                tx.event(task, "model_override_set", {"model": model, "provider": provider})
+            if before.effort != fields.effort:
+                effort = None if fields.effort == "inherit" else fields.effort
+                tx.conn.execute("UPDATE tasks SET reasoning_effort = ? WHERE id = ?", (effort, task))
+                tx.event(task, "reasoning_effort_set", {"reasoning_effort": effort})
+
+        self._write(now, change)
 
     def complete_by_hand(
         self,

@@ -3,7 +3,7 @@
 interrupt, unqueue, answer a prompt), `settings` (models, config, secrets),
 `profiles` (profile lifecycle, identity, archives),
 `capabilities` (skills, toolsets, memory, slash commands, path completion, attachments, voice),
-`automation` (cron jobs, the kanban board, the gateway's status), `plugins` (`plugin.call`), `processes`
+`kanban` (task boards), `automation` (cron jobs and the gateway's status), `plugins` (`plugin.call`), `processes`
 (a session's background processes: list, stop)."""
 
 from typing import TYPE_CHECKING
@@ -20,6 +20,7 @@ def table() -> Handlers[Services]:
         automation,
         bots,
         capabilities,
+        kanban,
         plugins,
         processes,
         profiles,
@@ -37,9 +38,12 @@ def table() -> Handlers[Services]:
     profiles.register(handlers)
     capabilities.register(handlers)
     automation.register(handlers)
+    kanban.register(handlers)
     plugins.register(handlers)
     processes.register(handlers)
     return handlers
 
 # The submodules other packages may import (scripts/lint/boundaries.py checks it).
-__all__ += ["automation", "bots", "capabilities", "plugins", "processes", "profiles", "sessions", "settings", "turns"]
+__all__ += [
+    "automation", "bots", "capabilities", "kanban", "plugins", "processes", "profiles", "sessions", "settings", "turns",
+]

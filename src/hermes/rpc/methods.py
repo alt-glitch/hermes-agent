@@ -53,6 +53,8 @@ from hermes.rpc.types import (
     Toolset,
     TurnId,
 )
+from hermes.store.kanban import TaskComment
+from hermes.store.kanban_workflow import TaskFields
 from hermes.store.projects import Project
 from hermes.store.queries import SessionQuery
 
@@ -762,7 +764,80 @@ class KanbanBoard:
 @dataclass(frozen=True, slots=True, kw_only=True)
 class GetBoard:
     board: str | None = None
-    """None reads the default board."""
+    """None reads the current board."""
+    archived: bool = False
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class BoardOptions:
+    profiles: tuple[str, ...]
+    assignee: str
+    workspace: Literal["scratch", "dir", "worktree"]
+    directory: str | None
+    efforts: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class CreateTask:
+    board: str
+    request: RequestId
+    fields: TaskFields
+    workspace: Literal["scratch", "dir", "worktree"]
+    directory: str | None = None
+    parents: tuple[str, ...] = ()
+    skills: tuple[str, ...] = ()
+    start: Literal["triage", "queue", "blocked"] = "queue"
+    goal: bool = False
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class TaskRef:
+    board: str
+    task: str
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class EditTask:
+    board: str
+    task: str
+    before: TaskFields
+    fields: TaskFields
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class CommentTask:
+    board: str
+    task: str
+    body: str
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class TaskActivity:
+    kind: str
+    created_at: int
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class TaskAttempt:
+    status: str
+    started_at: int
+    summary: str | None
+    error: str | None
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class TaskDetail:
+    card: KanbanTask
+    fields: TaskFields
+    parents: tuple[str, ...]
+    children: tuple[str, ...]
+    comments: tuple[TaskComment, ...]
+    activity: tuple[TaskActivity, ...]
+    runs: tuple[TaskAttempt, ...]
+    result: str | None
+    workspace: str
+    skills: tuple[str, ...]
+    goal: bool
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -784,6 +859,12 @@ CRON_SAVE = Method("cron.save", SaveCronJob, CronJob, "Create or change a schedu
 CRON_DELETE = Method("cron.delete", CronJobRef, Deleted, "Delete a scheduled job.", Lane.WRITE)
 CRON_RUN = Method("cron.run", CronJobRef, CronRun, "Run a job now.", Lane.WRITE, (ev.SessionsChanged,))
 KANBAN_BOARD = Method("kanban.board", GetBoard, KanbanBoard, "A kanban board and its tasks.")
+KANBAN_OPTIONS = Method("kanban.options", GetBoard, BoardOptions, "Task editor choices and board defaults.")
+KANBAN_CREATE = Method("kanban.create", CreateTask, KanbanTask, "Create and link a new task.", Lane.WRITE)
+KANBAN_DETAIL = Method("kanban.detail", TaskRef, TaskDetail, "Read a task, its dependencies, runs and comments.")
+KANBAN_EDIT = Method("kanban.edit", EditTask, KanbanTask, "Save a task if its fields are unchanged.", Lane.WRITE)
+KANBAN_COMMENT = Method("kanban.comment", CommentTask, TaskComment, "Add a comment to a card.", Lane.WRITE)
+KANBAN_DELETE = Method("kanban.delete", TaskRef, Deleted, "Permanently remove an archived card.", Lane.WRITE)
 KANBAN_MOVE = Method("kanban.move", MoveTask, KanbanTask, "Move a task to another column.", Lane.WRITE)
 GATEWAY_STATUS = Method("gateway.status", Empty, GatewayStatus, "The messaging gateway and its platforms.")
 
@@ -905,7 +986,8 @@ METHODS: tuple[Method, ...] = (
     PROFILES_LIST, PROFILES_CREATE, PROFILES_DELETE, PROFILES_RENAME, PROFILES_ACTIVATE,
     PROFILES_UPDATE, PROFILES_GET_SOUL, PROFILES_SET_SOUL, PROFILES_EXPORT, PROFILES_IMPORT,
     SKILLS_LIST, SKILLS_VIEW, SKILLS_ENABLE, TOOLS_LIST, TOOLS_ENABLE, MEMORY_GET, MEMORY_SET,
-    CRON_LIST, CRON_SAVE, CRON_DELETE, CRON_RUN, KANBAN_BOARD, KANBAN_MOVE, GATEWAY_STATUS,
+    CRON_LIST, CRON_SAVE, CRON_DELETE, CRON_RUN, GATEWAY_STATUS,
+    KANBAN_BOARD, KANBAN_MOVE, KANBAN_OPTIONS, KANBAN_CREATE, KANBAN_DETAIL, KANBAN_EDIT, KANBAN_COMMENT, KANBAN_DELETE,
     COMMANDS_LIST, COMMANDS_RUN, FILES_COMPLETE, ATTACHMENTS_PUT, ATTACHMENTS_ADD_PATH, VOICE_TRANSCRIBE, VOICE_SPEAK,
     PLUGIN_CALL,
 )

@@ -13,7 +13,7 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import Literal, NewType, assert_never
 
-from hermes.store.kanban import TaskStatus
+from hermes.store.kanban import Task, TaskStatus
 
 RunId = NewType("RunId", int)  # `task_runs.id`
 ClaimLock = NewType("ClaimLock", str)  # `<host>:<pid>` of the claimer
@@ -195,6 +195,29 @@ class ModelPin:
 
     model: str
     provider: str | None = None
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class TaskFields:
+    """The fields a person can edit without changing a card's place or dependencies."""
+
+    title: str
+    body: str
+    priority: int
+    assignee: str | None
+    model: ModelPin | None
+    effort: str
+
+    @classmethod
+    def of(cls, task: Task) -> TaskFields:
+        return cls(
+            title=task.title,
+            body=task.body or "",
+            priority=task.priority,
+            assignee=task.assignee,
+            model=ModelPin(task.model_override, task.provider_override) if task.model_override else None,
+            effort=task.reasoning_effort or "inherit",
+        )
 
 
 @dataclass(frozen=True, slots=True)

@@ -11,17 +11,18 @@ import os
 import re
 import sys
 import time
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterable
 from pathlib import Path
 from typing import assert_never
 
 from hermes.core.ids import InvalidId, TaskId, task_id
 from hermes.core.units import EpochSeconds, Seconds, epoch_seconds, seconds
 from hermes.kanban.boards import BoardError
+from hermes.kanban.tasks import model_pin, skill_names
 from hermes.kanban.workers import still_running, terminate
 from hermes.services.kanban.listing import Request, _open, task_dict
 from hermes.store.kanban import KanbanStore, TaskStatus
-from hermes.store.kanban_workflow import Directory, Goal, ModelPin, Scratch, Start, Workspace, Worktree
+from hermes.store.kanban_workflow import Directory, Goal, Scratch, Start, Workspace, Worktree
 from hermes.store.kanban_writes import BoardWriter, KanbanRefused, Verdict
 
 
@@ -168,32 +169,6 @@ def duration(value: str | None) -> Seconds | None:
         raise ValueError(f"malformed duration {value!r}") from error
 
 
-def _skills(names: Sequence[str]) -> list[str] | None:
-    """Stripped and deduplicated; a comma-joined name is refused (`main`'s `_normalize_task_skills`)."""
-    if not names:
-        return None
-    cleaned: list[str] = []
-    for raw in names:
-        name = raw.strip()
-        if not name:
-            continue
-        if "," in name:
-            raise KanbanRefused(
-                f"skill name cannot contain comma: {name!r} "
-                "(pass a list of separate names instead of a comma-joined string)"
-            )
-        if name not in cleaned:
-            cleaned.append(name)
-    return cleaned
-
-
-def _pin(model: str | None, provider: str | None) -> ModelPin | None:
-    model, provider = (model or "").strip() or None, (provider or "").strip() or None
-    if provider and not model:
-        raise KanbanRefused("provider_override requires a model_override")
-    return ModelPin(model, provider) if model else None
-
-
 NO_GATEWAY = (
     "No gateway is running — the task will sit in 'ready' until you start it. Run:\n    hermes gateway start\n"
     "The gateway hosts an embedded dispatcher (tick interval 60s by default); your task will be picked up on"
@@ -272,9 +247,9 @@ def _create(board: Board, flags: Flags, profile: str, home: Path) -> int:
         idempotency_key=flags.text("idempotency_key"),
         max_runtime=max_runtime,
         max_retries=retries,
-        skills=_skills(flags.words("skills")),
+        skills=skill_names(flags.words("skills")),
         workspace=workspace,
-        pin=_pin(flags.text("model_override"), flags.text("provider_override")),
+        pin=model_pin(flags.text("model_override"), flags.text("provider_override")),
         goal=Goal(goal_turns) if flags.flag("goal_mode") else None,
         completion_contract=_contract(flags.text("completion_contract")),
     )

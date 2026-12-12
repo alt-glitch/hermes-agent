@@ -12,7 +12,6 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from hermes.core import fs
 from hermes.rpc import methods as m
-from hermes.rpc.handlers import kanban
 from hermes.rpc.handlers.gateway_state import read as read_gateway
 from hermes.rpc.server import Call, Fail, Handlers
 from hermes.rpc.types import CronJob, CronJobId, PlatformStatus
@@ -30,7 +29,6 @@ def register(handlers: Handlers[Services]) -> None:
     handlers.add(m.CRON_SAVE)(cron_save)
     handlers.add(m.CRON_DELETE)(cron_delete)
     handlers.add(m.CRON_RUN)(cron_run)
-    kanban.register(handlers)
     handlers.add(m.GATEWAY_STATUS)(gateway_status)
 
 
