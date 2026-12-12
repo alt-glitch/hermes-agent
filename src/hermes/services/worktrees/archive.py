@@ -134,6 +134,8 @@ def _destination(repo: Git, entry: Archive, folder: str | None) -> Path:
         path = root / name
         if root.is_symlink() or path.parent != root or path.name in (".", ".."):
             raise ValueError("unsafe original worktree path; pass --path")
+    if ".git" in path.resolve().parts:
+        raise ValueError("cannot restore inside a Git administration directory")
     if path.is_symlink() or (path.exists() and (not path.is_dir() or any(path.iterdir()))):
         raise ValueError(f"{path} already exists; pass a different path")
     return path
@@ -149,7 +151,9 @@ def restore(repo: Git, name: str, folder: str | None) -> Restored:
     branch = entry.branch
     args = ["--detach", str(path), head]
     if branch:
-        repo.run("check-ref-format", "--branch", branch)
+        if branch.startswith("-"):
+            raise ValueError("invalid archive branch")
+        repo.run("check-ref-format", f"refs/heads/{branch}")
         tip = repo.refs("refs/heads/").get(branch)
         if tip is None:
             args = ["-b", branch, str(path), head]

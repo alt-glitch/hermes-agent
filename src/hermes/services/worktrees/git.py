@@ -36,10 +36,25 @@ class Git:
         return here.at(primary.path)
 
     def at(self, folder: Path) -> Git:
-        return replace(self, path=folder)
+        git = replace(self, path=folder)
+        # status itself may otherwise run repository-selected programs on the user's files.
+        # Include per-worktree config. A failed config read aborts the probe.
+        keys = git.text("config", "--null", "--name-only", "--list").split("\0")
+        drivers = {name.rpartition(".")[0] for name in keys if name.startswith("filter.")}
+        if not drivers:
+            return git
+        overrides = [(f"{name}.{option}", value) for name in drivers
+                     for option, value in (("clean", ""), ("smudge", ""), ("process", ""), ("required", "false"))]
+        env = dict(self.env)
+        for i, (key, value) in enumerate(overrides):
+            env[f"GIT_CONFIG_KEY_{i}"] = key
+            env[f"GIT_CONFIG_VALUE_{i}"] = value
+        env["GIT_CONFIG_COUNT"] = str(len(overrides))
+        return replace(git, env=env)
 
     def command(self, *args: str) -> list[str]:
-        return ["git", "-c", f"core.hooksPath={os.devnull}", "-c", "core.fsmonitor=false", "-c", "gc.auto=0", *args]
+        return ["git", "-c", f"core.hooksPath={os.devnull}", "-c", "core.fsmonitor=false",
+                "-c", "commit.gpgSign=false", "-c", "gc.auto=0", *args]
 
     def run(self, *args: str, data: bytes = b"") -> bytes:
         try:

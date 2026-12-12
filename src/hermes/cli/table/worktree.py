@@ -11,11 +11,19 @@ class List(Args):
     older_than: Annotated[float | None, A('--older-than', type=float, help='Treat reapable trees younger than DAYS as keep', metavar='DAYS')]
 
 
+class Prune(Args):
+    repo: Annotated[str | None, A('--repo', help='Repo root (default: current repo)')]
+    json: Annotated[bool, A('--json', action='store_true', help='Machine-readable result (actions taken/planned, preserved trees)')]
+    older_than: Annotated[float | None, A('--older-than', type=float, help='Only reap trees idle for at least DAYS days (safety gates still apply)', metavar='DAYS')]
+    dry_run: Annotated[bool, A('--dry-run', action='store_true', help='Show the plan without changing anything')]
+    trees_only: Annotated[bool, A('--trees-only', action='store_true', help='Only remove worktrees; leave local branches alone')]
+    branches_only: Annotated[bool, A('--branches-only', action='store_true', help='Only delete merged local branches; leave worktrees alone')]
+
+
 class Restore(Args):
     name: Annotated[str, A('name', help='Archive name or tree name (see `hermes worktree list`)')]
     path: Annotated[str | None, A('--path', help='Restore here instead of the original path')]
     repo: Annotated[str | None, A('--repo', help='Repo root (default: current repo)')]
-
 
 
 NODES = (
@@ -29,14 +37,7 @@ NODES = (
       handler='hermes.cli.commands.worktree:listing', arguments=List),
     C(('worktree', 'prune'),
       help='Remove safe trees and delete fully-merged local branches',
-      arguments=(
-        A('--repo', help='Repo root (default: current repo)'),
-        A('--json', action='store_true', help='Machine-readable result (actions taken/planned, preserved trees)'),
-        A('--older-than', type=float, help='Only reap trees idle for at least DAYS days (safety gates still apply)', metavar='DAYS'),
-        A('--dry-run', action='store_true', help='Show the plan without changing anything'),
-        A('--trees-only', action='store_true', help='Only remove worktrees; leave local branches alone'),
-        A('--branches-only', action='store_true', help='Only delete merged local branches; leave worktrees alone'),
-    )),
+      handler='hermes.cli.commands.worktree:prune', arguments=Prune),
     C(('worktree', 'restore'),
       help='Recreate an archived worktree (tracked, staged and untracked files)',
       handler='hermes.cli.commands.worktree:restore', arguments=Restore),

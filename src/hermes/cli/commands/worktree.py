@@ -3,15 +3,18 @@
 import json
 import math
 import time
+from collections import Counter
 from dataclasses import asdict
 from typing import TYPE_CHECKING
 
+from hermes.cli.commands.config import effective
 from hermes.cli.table.worktree import List
+from hermes.core.config.views import WorktreesSection
 from hermes.services import worktrees
 
 if TYPE_CHECKING:
     from hermes.cli.context import Context
-    from hermes.cli.table.worktree import Restore
+    from hermes.cli.table.worktree import Prune, Restore
 
 
 def _size(amount: int | None) -> str:
@@ -97,4 +100,39 @@ def restore(ctx: Context[Restore]) -> int:
         print(f"  Branch: {archive.branch}")
     for path, size in archive.skipped:
         print(f"  Not captured (over the size cap): {path} ({size // (1024 * 1024)} MB)")
+    return 0
+
+
+def prune(ctx: Context[Prune]) -> int:
+    args = ctx.args
+    try:
+        repo = worktrees.Git.repository(ctx.environ, args.repo)
+        _check_age(args.older_than)
+        settings = effective.config(ctx, "hermes worktree prune").view(WorktreesSection)
+        result = worktrees.prune(repo, ctx.home, settings, args.older_than, dry_run=args.dry_run,
+                                 trees_only=args.trees_only, branches_only=args.branches_only)
+    except (OSError, ValueError) as error:
+        print(error)
+        return 1
+    if args.json:
+        print(json.dumps(asdict(result), indent=2))
+        return 0
+    if not args.branches_only:
+        print(f"{'TREE':40} {'IDLE':>7}  {'DECISION':20} REASON")
+        for step in sorted(result.sweep, key=lambda s: (s.action, s.name)):
+            print(f"{step.name[:40]:40} {step.age_hours:>6.1f}h  {step.action:20} {step.reason}")
+        counts = Counter(s.action for s in result.sweep)
+        print("Sweep totals: " + (", ".join(f"{k}={v}" for k, v in sorted(counts.items())) or "nothing to do"))
+        print()
+        if result.preserved:
+            print(f"Preserved {len(result.preserved)} tree(s) with real work:")
+            for tree in result.preserved:
+                print(f"  {tree.name}: {tree.reason}")
+    if result.actions:
+        print("Attended reclaim (`hermes worktree prune` only; the automatic sweep is the table above):")
+        for line in result.actions:
+            print(f"  {line}")
+        print(f"{len(result.actions)} action(s) {'planned' if args.dry_run else 'done'}.")
+    else:
+        print("Nothing to reclaim — all trees/branches carry real work or are in use.")
     return 0

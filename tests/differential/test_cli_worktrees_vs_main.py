@@ -114,3 +114,46 @@ def test_restore_index_disk_untracked_and_detached_second_copy(tmp_path: Path) -
             assert _git(destination, "status", "--porcelain") == "MM text\n?? other\n?? shortcut"
         results.append((records, steps))
     assert results[0] == results[1]
+
+
+def test_explicit_reclaim_and_branch_actions(tmp_path: Path) -> None:
+    sides = {side: _repo(tmp_path / side) for side in ("main", "new")}
+    for repo in sides.values():
+        _git(repo, "branch", "merged")
+        _git(repo, "worktree", "add", "-b", "clean", ".worktrees/clean")
+    steps = [("--dry-run",), ("--dry-run", "--json"), ("--dry-run", "--trees-only"),
+             ("--branches-only", "--json"), ("--trees-only", "--json")]
+    for flags in steps:
+        before, after = (_run(repo, side, "prune", *flags) for side, repo in sides.items())
+        if "--json" in flags:
+            assert before[::2] == after[::2] == (0, "")
+            assert json.loads(before[1]) == json.loads(after[1])
+        else:
+            assert before == after
+    for repo in sides.values():
+        assert not (repo / ".worktrees" / "clean").exists()
+        assert "merged" not in _git(repo, "branch", "--list")
+    assert _git(sides["new"], "branch", "--list", "clean").strip() == "clean"
+
+
+def test_archives_created_on_either_side_restore_on_the_other(tmp_path: Path) -> None:
+    for writer, reader in (("main", "new"), ("new", "main")):
+        repo = _repo(tmp_path / writer)
+        path = repo / ".worktrees/hermes-old"
+        _git(repo, "worktree", "add", "-b", "old", str(path))
+        (path / "text").write_text("staged\n")
+        _git(path, "add", "text")
+        (path / "text").write_bytes(b"first\r\nsecond\r\n")
+        (path / "other").write_bytes(b"\x00\xff")
+        (path / "link").symlink_to("other")
+        admin = Path(_git(path, "rev-parse", "--absolute-git-dir"))
+        for item in (*path.iterdir(), admin / "HEAD", admin / "logs/HEAD", path):
+            os.utime(item, (100, 100), follow_symlinks=False)
+        result = _run(repo, writer, "prune", "--trees-only", "--json")
+        assert result[0] == 0 and not path.exists(), result
+        assert _git(repo, "rev-parse", "--verify", "refs/hermes/archive/hermes-old")
+        assert _run(repo, reader, "restore", "hermes-old")[0] == 0
+        assert (path / "text").read_bytes() == b"first\r\nsecond\r\n"
+        assert (path / "other").read_bytes() == b"\x00\xff"
+        assert (path / "link").readlink() == Path("other")
+        assert _git(path, "show", ":text") == "staged"

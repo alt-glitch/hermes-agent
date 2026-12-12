@@ -163,6 +163,10 @@ def inspect(repo: Git, entry: Checkout, baseline: tuple[str, str] | None, now: f
         return Inspection(entry, age, blocked="checkout moved during inspection")
     if git.text("for-each-ref", "--count=1", "refs/worktree/", "refs/bisect/", "refs/rewritten/"):
         return Inspection(entry, age, blocked="per-worktree refs")
+    admin = Path(git.text("rev-parse", "--absolute-git-dir"))
+    if any((admin / item).exists() for item in ("MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "index.lock",
+                                               "rebase-apply", "rebase-merge", "sequencer", "modules")):
+        return Inspection(entry, age, blocked="unfinished operation or local submodule repository")
     status = git.text("status", "--porcelain", "-z", "--no-renames", "--untracked-files=all", "--ignored=matching")
     changes = tuple(item for item in status.split("\0") if item)
     if any(item.startswith("!! ") for item in changes):

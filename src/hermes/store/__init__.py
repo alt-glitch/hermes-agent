@@ -43,6 +43,7 @@ __all__ += [
     "kanban_health",
     "kanban_notifications",
     "kanban_transfer",
+    "kanban_triage",
     "kanban_workflow",
     "kanban_writes",
     "lineage",
@@ -56,4 +57,5 @@ __all__ += [
     "session_rows",
     "sessions",
     "usage",
+    "worktree_pins",
 ]
