@@ -550,6 +550,28 @@ def test_profile_create_matches_original(case: str, tmp_path: Path) -> None:
     both(tmp_path, prepare, argv, normalize=without_main_internals)
 
 
+@pytest.mark.parametrize(("launch", "local", "isolated"), [
+    ("default", False, True), ("coder", False, True), ("coder", True, False), ("coder", True, True),
+])
+def test_fresh_profile_copies_the_store_its_source_uses(
+    tmp_path: Path, launch: str, local: bool, isolated: bool,
+) -> None:
+    def prepare(case: Path) -> None:
+        home_with("coder")(case)
+        for parent in (["h", "h/profiles/coder"] if local else ["h"]):
+            key = "synthetic-root" if parent == "h" else "synthetic-local"
+            document = {"version": 1, "providers": {}, "credential_pool": {"openrouter": [
+                {"id": "static", "auth_type": "api_key", "access_token": key, "request_count": 3}]}}
+            write(case / parent / "auth.json", json.dumps(document) + "\n")
+
+    args = ["profile", "create", "work", "--no-alias"]
+    if launch != "default":
+        args = ["-p", launch, *args]
+    if isolated:
+        args.append("--isolated-auth")
+    both(tmp_path, prepare, args, normalize=without_main_internals)
+
+
 def test_profile_create_wrapper_names_the_hermes_on_path(tmp_path: Path) -> None:
     """The wrapper runs the `hermes` PATH finds, and with ~/.local/bin on PATH there is no PATH hint."""
     case = tmp_path / "case"

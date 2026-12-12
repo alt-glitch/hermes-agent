@@ -1,5 +1,7 @@
 """Exercise profile mutation guards and failed operations through the real CLI."""
 
+import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -7,6 +9,62 @@ from pathlib import Path
 import pytest
 
 HERMES = Path(sys.executable).parent / "hermes"
+
+
+def _create(tmp_path: Path, *argv: str) -> subprocess.CompletedProcess[str]:
+    env = {"HOME": str(tmp_path / "u"), "HERMES_HOME": str(tmp_path / "h"), "PATH": "/usr/bin:/bin"}
+    return subprocess.run([HERMES, *argv, "--no-alias"], cwd=tmp_path, env=env, timeout=30,
+                          capture_output=True, text=True, check=False)
+
+
+def test_profile_creation_carries_static_keys_and_names_the_subscription_fallback(tmp_path: Path) -> None:
+    from hermes.model.credentials import AuthStore
+
+    root = tmp_path / "h"
+    local = root / "profiles" / "lab"
+    write(local / "config.yaml", "model: local\n")
+    write(root / "auth.json", '{"providers":{"openai-codex":{"tokens":{"refresh_token":"root-private"}}}}')
+    source = local / "auth.json"
+    document = {"version": 1, "providers": {"openai-codex": {"tokens": {"refresh_token": "local-private"}}},
+                "credential_pool": {"anthropic": [{"id": "key", "access_token": "synthetic-static"},
+                                                   {"id": "legacy", "access_token": "sk-ant-oat-synthetic"}]}}
+    write(source, json.dumps(document))
+    before = (root / "auth.json").read_bytes(), source.read_bytes()
+    result = _create(tmp_path, "-p", "lab", "profile", "create", "work", "--isolated-auth")
+    assert result.returncode == 0 and not result.stderr
+    assert "Copied logins from 'lab'" in result.stdout
+    assert "(openai-codex): the profile uses the default profile's login" in result.stdout
+    assert "(anthropic): the profile uses the credential copied with it" in result.stdout
+    assert "private" not in result.stdout and "synthetic" not in result.stdout
+    destination = root / "profiles" / "work" / "auth.json"
+    assert os.name == "nt" or destination.stat().st_mode & 0o077 == 0
+    raw = destination.read_text()
+    assert "private" not in raw and "sk-ant-oat" not in raw and "synthetic-static" in raw
+    assert AuthStore.at(destination.parent).read().borrows("openai-codex")
+    assert before == ((root / "auth.json").read_bytes(), source.read_bytes())
+
+
+@pytest.mark.parametrize("kind", ["broken", "link", "fifo", "duplicate"])
+def test_failed_login_copy_keeps_source_and_never_publishes_the_profile(tmp_path: Path, kind: str) -> None:
+    root = tmp_path / "h"
+    write(root / "config.yaml", "model: local\n")
+    source = root / "auth.json"
+    if kind == "link" and os.name != "nt":
+        write(root / "source", '{"providers":{"nous":{"agent_key":"synthetic-secret"}}}')
+        source.symlink_to(root / "source")
+    elif kind == "fifo" and hasattr(os, "mkfifo"):
+        os.mkfifo(source)
+    elif kind == "duplicate":
+        write(source, '{"providers":{"nous":{"refresh_token":"synthetic-secret"}},"providers":{}}')
+    else:
+        write(source, '{"synthetic-secret":')
+    before = source.lstat()
+    result = _create(tmp_path, "profile", "create", "work", "--isolated-auth")
+    assert result.returncode == 1 and "could not be copied safely" in result.stdout
+    assert "synthetic-secret" not in result.stdout + result.stderr
+    assert not (root / "profiles" / "work").exists()
+    after = source.lstat()
+    assert (after.st_ino, after.st_size, after.st_mtime_ns) == (before.st_ino, before.st_size, before.st_mtime_ns)
 
 
 def files(folder: Path) -> dict[str, bytes]:

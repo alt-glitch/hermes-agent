@@ -30,7 +30,7 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import Any, NewType, Protocol, TypeVar
 
-from hermes.core.fs import MISSING, Corrupt, CorruptFile, FileLock, read_json, write_secret
+from hermes.core.fs import MISSING, Corrupt, CorruptFile, FileLock, decode_text, read_json, write_secret
 from hermes.core.secret import Secret
 from hermes.core.units import Seconds, seconds
 from hermes.model.credentials.lending import NOTHING_LENT, Lent, has_rows, layered, lends_login, split
@@ -306,20 +306,42 @@ class AuthStore:
         lender = None if found.profile.is_default else cls(found.root / "auth.json")
         return cls(Path(home) / "auth.json", lender=lender)
 
-    def copy_logins(self, staging: Path) -> None:
+    def copy_logins(self, staging: Path) -> dict[str, bool]:
         """Take a local snapshot, excluding borrowed credentials and rotating grants.
-        The source is read atomically and never opened for writing, even on a corrupt file.
+        The source is read once and never opened for writing. Retain the source bytes when
+        no grant was removed; otherwise publish a new versioned, timestamped store.
         """
         from hermes.model.credentials.lending import without_rotating_grants
 
         info = self.path.lstat()
         if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
             raise ValueError("expected a private regular login file")
-        document, sound = self._document()
-        if not sound:
+        flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+        with os.fdopen(os.open(self.path, flags), "rb") as handle:
+            opened = os.fstat(handle.fileno())
+            if not os.path.samestat(info, opened) or opened.st_nlink != 1 or not stat.S_ISREG(opened.st_mode):
+                raise ValueError("login store changed during copy")
+            raw = handle.read()
+        def unambiguous(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+            obj = dict(pairs)
+            if len(obj) != len(pairs):  # copying the original bytes would also carry hidden grants
+                raise ValueError("ambiguous login store")
+            return obj
+
+        try:
+            value = json.loads(decode_text(raw, strict=True, newlines=False), object_pairs_hook=unambiguous)
+        except (ValueError, RecursionError):
+            raise ValueError("unreadable login store") from None
+        if not isinstance(value, dict):
             raise ValueError("unreadable login store")
-        without_rotating_grants(document)
-        write_secret(staging / "auth.json", render(document))
+        document = normalized(value)
+        omitted = without_rotating_grants(document)
+        target = staging / "auth.json"
+        if omitted:
+            AuthStore(target)._write(document, None)
+        else:
+            write_secret(target, raw)
+        return omitted
 
     def clear_login(self, provider: str, *, oauth_only: bool = False) -> bool:
         """Forget only the current profile's login. Reading the local document under its lock also

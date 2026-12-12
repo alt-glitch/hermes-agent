@@ -4,12 +4,12 @@ with one rename (`ProfileStore.create`), then announced as the old command annou
 A fresh profile gets the home layout, the launch profile's model and voice settings (stamped with the current
 config version), its provider keys (its `.env` without the messaging-channel lines), a placeholder
 `.env` when there is nothing to copy, the default SOUL.md, the bundled skills (only the essential
-ones with `--no-skills`), its description, and a `~/.local/bin` wrapper. Logins are shared: nothing
-is copied, so the profile reads the default profile's `auth.json`.
+ones with `--no-skills`), its description, and a `~/.local/bin` wrapper. The default profile lends
+logins unless isolation is requested or a named source has its own store.
 
 The clones (`--clone`, `--clone-from`, `--clone-all`) are built by `hermes.core.profiles.clone`
 (through `profile.clone`) and announced here. Forms not built yet raise `NotBuilt` before anything
-is written: a copy of `auth.json`, a named endpoint carried with the model, a
+is written: a named endpoint carried with the model, a
 running gateway that would create it instead, plugins of the launch profile, and homes a plugin
 runs elsewhere.
 """
@@ -24,7 +24,7 @@ from hermes.cli.commands.profile.names import Refused, initialize_home, write_me
 from hermes.cli.context import NotBuilt
 from hermes.core import home as homes
 from hermes.core.profiles import channels, names
-from hermes.core.profiles.clone import PLACEHOLDER_ENV, PROFILE_DIRS, seed_sections
+from hermes.core.profiles.clone import PLACEHOLDER_ENV, PROFILE_DIRS, copy_accounts, seed_sections
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -41,6 +41,7 @@ class _Made:
 
     path: Path
     env_copied: bool = False
+    auth_source: str | None = None
     skills: Any = None  # the sync's SyncResult, None when seeding failed
     warnings: list[str] = field(default_factory=list)
     cloned: list[str] | None = None  # a clone's lines in place of the skills lines
@@ -137,13 +138,10 @@ def _not_built_anywhere(ctx: Context) -> None:
 
 def _not_built_forms(ctx: Context) -> None:
     """Fresh-profile forms whose outcome depends on parts not rebuilt; checked before anything is written."""
-    launch, root = ctx.home.path, ctx.home.root
+    launch = ctx.home.path
     if _has_entries(launch / "plugins"):
         raise NotBuilt("hermes profile create (plugins of the launch profile)")
     if not ctx.args.no_credentials:
-        auth_home = launch if (launch / "auth.json").exists() else root
-        if (auth_home / "auth.json").exists() and (ctx.args.isolated_auth or not _same(auth_home, root)):
-            raise NotBuilt("hermes profile create (copying logins)")
         tree = _launch_tree(launch)
         model = tree.get("model")
         if isinstance(model, dict) and model.get("provider") and ("providers" in tree or "custom_providers" in tree):
@@ -155,13 +153,6 @@ def _has_entries(folder: Path) -> bool:
         return any(os.scandir(folder))
     except OSError:
         return False
-
-
-def _same(a: Path, b: Path) -> bool:
-    try:
-        return os.path.samefile(a, b)
-    except OSError:
-        return os.path.normcase(os.path.abspath(a)) == os.path.normcase(os.path.abspath(b))
 
 
 def _lock_held(home: Path) -> bool:
@@ -182,6 +173,24 @@ def _launch_tree(launch: Path) -> Mapping[str, Any]:
 # --- the build, inside the staging directory ----------------------------------------------------
 
 
+def _copy_logins(ctx: Context, made: _Made, source: Path, staging: Path) -> None:
+    from hermes.model.credentials import AuthStore
+
+    try:
+        omitted = AuthStore(source).copy_logins(staging)
+    except (OSError, ValueError):
+        raise ValueError("The source account file could not be copied safely.") from None
+    made.auth_source = ctx.args.clone_from or _launch_label(ctx.home)
+    if source.parent == ctx.home.root:
+        return
+    for keyed, uses in ((False, "the default profile's login"), (True, "the credential copied with it")):
+        names = sorted(provider for provider, kept in omitted.items() if kept == keyed)
+        if names:
+            made.warnings.append(
+                f"subscription logins not carried over ({', '.join(names)}): the profile uses {uses}; "
+                f"run `hermes -p {ctx.args.profile_name} auth add <provider>` to sign it in separately")
+
+
 def _build(staging: Path, ctx: Context, seed: dict[str, Any] | None, made: _Made) -> None:
     args, launch = ctx.args, ctx.home.path
     for part in PROFILE_DIRS:
@@ -191,6 +200,9 @@ def _build(staging: Path, ctx: Context, seed: dict[str, Any] | None, made: _Made
     made.env_copied = not args.no_credentials and _copy_env(launch / ".env", staging / ".env")
     if not made.env_copied:
         write_private(staging / ".env", PLACEHOLDER_ENV)
+    if not args.no_credentials:
+        copy_accounts(ctx.home, staging, lambda src, dst: _copy_logins(ctx, made, src, dst),
+                      isolated=args.isolated_auth)
     from hermes.agent.prompt import DEFAULT_IDENTITY
 
     (staging / "SOUL.md").write_text(DEFAULT_IDENTITY, encoding="utf-8")
@@ -280,8 +292,11 @@ def _announce(ctx: Context, profile: homes.ProfileId, made: _Made) -> None:
         out += _alias_lines(ctx, profile)
     if made.env_copied:
         out.append(f"Copied API keys from '{_launch_label(ctx.home)}' (bot tokens and allowlists left out).")
-    hint = " (--isolated-auth copies them)" if not args.isolated_auth and not args.no_credentials else ""
-    out.append(f"Logins and subscriptions are shared with the default profile{hint}.")
+    if made.auth_source:
+        out.append(f"Copied logins from '{made.auth_source}' (single-use OAuth logins are not copied).")
+    else:
+        hint = " (--isolated-auth copies them)" if not args.isolated_auth and not args.no_credentials else ""
+        out.append(f"Logins and subscriptions are shared with the default profile{hint}.")
     out += [f"⚠ {w}" for w in made.warnings]
     shown = _display(made.path, environ)
     out += ["\nNext steps:", f"  {raw} setup              Configure API keys and model",
