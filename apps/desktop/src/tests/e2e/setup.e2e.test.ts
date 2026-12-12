@@ -123,6 +123,15 @@ test('a backend that will not start: the cause, then Retry once it can', async (
   })
 }, 120_000)
 
+// The Portal rail also has “Connections” and “Connected” behind the setup card.
+const connectEndpoint = async (window: AppWindow): Promise<void> => {
+  await window.waitFor(
+    `document.querySelector('.setup-save button:enabled')?.innerText.trim() === 'Connect'`,
+    'the endpoint Connect button',
+  )
+  await window.click('.setup-save button')
+}
+
 const portalSetup = `document.querySelector('.setup-card h1')?.textContent === "Let's set up your agent"`
 
 test('no provider: the setup card, a local endpoint set up through it, and the backend chats with it', async () => {
@@ -137,7 +146,7 @@ test('no provider: the setup card, a local endpoint set up through it, and the b
     await press(window, 'Local / custom endpoint')
     await fill(window, 'http://127.0.0.1:8000/v1', world?.baseUrl ?? '')
     await fill(window, 'Model name (e.g. command-a-plus-05-2026)', 'fake-model')
-    await press(window, 'Connect')
+    await connectEndpoint(window)
     await window.waitFor(`!document.querySelector('.setup-card')`, 'the card to go')
     await window.screenshot(`${world?.dir}/after-setup.png`)
   })
@@ -176,7 +185,7 @@ test('portal: an unavailable named provider opens setup and switching endpoints 
     await press(window, 'Local / custom endpoint')
     await fill(window, 'http://127.0.0.1:8000/v1', local.baseUrl)
     await fill(window, 'Model name (e.g. command-a-plus-05-2026)', 'fake-model')
-    await press(window, 'Connect')
+    await connectEndpoint(window)
     await window.waitFor('!document.querySelector(".setup-card")', 'ready local route')
     expect(readFileSync(config, 'utf8')).not.toMatch(/synthetic-header|OLD_ROUTE_KEY|apiMode/)
     expect(readFileSync(config, 'utf8')).toContain(local.baseUrl)
