@@ -25,7 +25,8 @@ def _metadata(target: Home) -> yaml.Document:
 
 
 def _authored(doc: yaml.Document) -> bool:
-    return bool(str(doc.get(("description",)) or "").strip() and not doc.get(("description_auto",)))
+    text = doc.get(("description",))
+    return text is not yaml.MISSING and bool(str(text or "").strip()) and doc.get(("description_auto",)) is not True
 
 
 def missing(home: Home) -> list[Home]:
@@ -81,6 +82,8 @@ def describe(home: Home, target: Home, environ: Mapping[str, str], *, overwrite:
         system=_SYSTEM, user=json.dumps(_inventory(target), ensure_ascii=False), max_tokens=400, timeout=seconds(60),
     )
     description = _description(reply)
+    if target.store.state(target.profile) is not ProfileState.LIVE:
+        raise ValueError("profile changed while generating its description")
     path = target.path / "profile.yaml"
     with fs.FileLock.beside(path):
         current = target.path.stat()
