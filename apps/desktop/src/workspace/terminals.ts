@@ -1,13 +1,22 @@
 /** A window keeps each shell until the user closes its tab. Hiding the panel,
  * switching profiles and changing look don't stop or restart a process. */
 import type { JsonObject, Process } from '@hermes/wire'
+import { isProfileId, s } from '@hermes/desktop-ipc'
 import type { LiveSession } from '../session/live'
 import type { Services } from '../app/services'
+import { owner, ownerKey } from '../core/ids'
+import type { KeyValue } from '../core/kv'
 import { createStore, type Store } from '../core/store'
 
 interface ProcessTab {
   readonly live: LiveSession
   readonly job: Process
+}
+
+interface ShellDetails {
+  readonly cwd: string | null
+  readonly name: string
+  readonly shell: string
 }
 
 export interface TerminalTab {
@@ -19,7 +28,7 @@ export interface TerminalTab {
   readonly profile: string
   readonly opener: number | null
   // Labels and cwd change without replacing the tab that owns a running PTY.
-  readonly details: Store<{ cwd: string | null; name: string; shell: string }>
+  readonly details: Store<ShellDetails>
 }
 
 interface Deck {
@@ -28,9 +37,74 @@ interface Deck {
   readonly visible: boolean
 }
 
-export const createTerminals = () => {
+interface SavedTerminals {
+  readonly kv: KeyValue
+  readonly home: string
+  readonly profiles: ReadonlySet<string>
+}
+
+const snapshot = s.object({
+  selected: s.number({ int: true, min: 0 }),
+  tabs: s.array(
+    s.object({
+      profile: s.brand(s.string(), isProfileId, 'profile'),
+      cwd: s.nullable(s.string({ min: 1, max: 4096 })),
+      name: s.string(),
+      shell: s.string(),
+    }),
+  ),
+})
+
+/** Only the main local window saves user-created tabs. No process IDs,
+ * shell input, job monitors or raw terminal output enter localStorage. */
+export const createTerminals = (saved?: SavedTerminals) => {
   let serial = 0
-  const state = createStore<Deck>({ tabs: [], current: null, visible: false })
+  const key = saved ? 'hermes.desktop.terminals.v1:' + ownerKey(owner('local', saved.home)) : ''
+  const make = (
+    profile: string,
+    info: ShellDetails,
+    opener: number | null,
+    process?: ProcessTab,
+  ): TerminalTab => {
+    const details = createStore(info)
+    const tab = { id: ++serial, profile, details, opener, ...(process ? { process } : {}) }
+    if (saved && !process)
+      details.subscribe(() => {
+        if (state.get().tabs.includes(tab)) persist()
+      })
+    return tab
+  }
+  const restore = (): Deck => {
+    const empty = { tabs: [], current: null, visible: false }
+    if (!saved) return empty
+    const raw = saved.kv.get(key)
+    if (!raw) return empty
+    const result = s.parseJsonText(snapshot, raw)
+    if (!result.ok) return empty
+    const entries = result.value.tabs.map(({ profile, cwd, name, shell }) =>
+      saved.profiles.has(profile) ? make(profile, { cwd, name, shell }, null) : null,
+    )
+    const tabs = entries.filter(item => item !== null)
+    return { tabs, current: entries[result.value.selected] ?? tabs[0] ?? null, visible: false }
+  }
+  const state = createStore<Deck>(restore())
+  function persist() {
+    if (!saved) return
+    const { tabs, current } = state.get()
+    const users = tabs.filter(tab => !tab.process)
+    if (!users.length) return saved.kv.remove(key)
+    saved.kv.set(
+      key,
+      JSON.stringify({
+        selected: current ? Math.max(0, users.indexOf(current)) : 0,
+        tabs: users.map(({ profile, details }) => {
+          const { cwd, name, shell } = details.get()
+          return { profile, cwd, name, shell }
+        }),
+      }),
+    )
+  }
+  if (saved) state.subscribe(persist)
   const select = (tab: TerminalTab) =>
     state.update(old => (old.tabs.includes(tab) ? { ...old, current: tab, visible: true } : old))
   const hide = () => state.update(old => ({ ...old, visible: false }))
@@ -42,13 +116,12 @@ export const createTerminals = () => {
       if (existing) return select(existing)
     }
     const previous = state.get().current
-    const current = {
-      id: ++serial,
+    const current = make(
       profile,
-      opener: previous?.profile === profile ? previous.id : null,
-      details: createStore({ cwd, name: '', shell: '' }),
-      ...(process ? { process } : {}),
-    }
+      { cwd, shell: '', name: '' },
+      previous?.profile === profile ? previous.id : null,
+      process,
+    )
     state.update(old => ({ tabs: [...old.tabs, current], current, visible: true }))
   }
   const close = (tab: TerminalTab, scope: 'one' | 'others' | 'all' = 'one') => {

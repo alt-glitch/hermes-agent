@@ -1,7 +1,41 @@
 import { expect, test } from 'bun:test'
 import fc from 'fast-check'
+import { memoryKeyValue } from '../../core/kv'
 import { createTerminals } from '../../workspace/terminals'
 import { holds } from './support/holds'
+
+test('relaunch restores only local user tab metadata for existing profiles, with a fresh hidden shell', () => {
+  const kv = memoryKeyValue()
+  const profiles = new Set(['alpha', 'beta'])
+  const options = { kv, home: 'alpha', profiles }
+  const original = createTerminals(options)
+  original.create('beta', '/other')
+  original.create('alpha', '/project')
+  const current = original.state.get().current
+  if (!current) throw new Error('missing tab')
+  current.read = () => ({ text: 'private output' })
+  current.details.update(info => ({ ...info, cwd: '/project/subfolder', shell: 'zsh', name: 'Build logs' }))
+  const [key] = kv.keys('hermes.desktop.terminals.')
+  if (!key) throw new Error('missing snapshot')
+  expect(kv.get(key)).not.toContain('private output')
+  expect(createTerminals({ ...options, home: 'beta' }).state.get().tabs).toHaveLength(0)
+  const both = createTerminals(options)
+  expect(both.state.get().tabs).toHaveLength(2)
+  expect(both.state.get().current?.profile).toBe('alpha')
+  profiles.delete('beta')
+  const restored = createTerminals(options)
+  const { tabs, current: selected, visible } = restored.state.get()
+  expect(tabs).toHaveLength(1)
+  expect(visible).toBe(false)
+  if (!selected) throw new Error('missing selection')
+  expect(selected.details.get()).toEqual({ cwd: '/project/subfolder', shell: 'zsh', name: 'Build logs' })
+  expect(selected.read).toBeUndefined()
+  restored.close(selected)
+  selected.details.update(info => ({ ...info, cwd: '/stale-probe' }))
+  expect(kv.get(key)).toBeNull()
+  kv.set(key, '{"selected":')
+  expect(createTerminals(options).state.get().tabs).toHaveLength(0)
+})
 
 test('terminal close operations and stale callbacks are confined to the original profile', () => {
   holds(

@@ -6,6 +6,7 @@ import type { Project } from '@hermes/wire'
 import { projectLists } from './projects'
 
 import type { Backends } from '../app/backends'
+import type { KeyValue } from '../core/kv'
 import { createBrowserTabs } from '../browser/tabs'
 import { createLibrary } from '../artifacts/library'
 import { createShelves } from '../artifacts/documents'
@@ -23,6 +24,7 @@ export const createWorkspace = (
   backends: Backends,
   layout: ReturnType<typeof createLayout>,
   tabs: ReturnType<typeof createChatTabs>,
+  saved: { readonly kv: KeyValue; readonly profiles: ReadonlySet<string> },
 ) => {
   const defaultDir = createResource(async () => (await bridge.invoke('settings.get')).projectDir)
   const local = backends.connection === 'local'
@@ -43,7 +45,9 @@ export const createWorkspace = (
     library: createLibrary(backends),
     artifacts: createShelves(),
     draftProfile: derive(tabs.active, tab => (tab.profile === backends.home() ? null : tab.profile)),
-    terminals: createTerminals(),
+    terminals: createTerminals(
+      local && bridge.boot.window.kind === 'main' ? { ...saved, home: backends.home() } : undefined,
+    ),
     reviewTurns: createReviewTurns(local ? cwd => bridge.invoke('git.revParse', { repo: cwd }) : null),
     edits: createEdits(),
     fileDrag: createFileDrag(local),

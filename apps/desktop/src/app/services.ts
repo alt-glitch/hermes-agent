@@ -253,19 +253,23 @@ export const createServices = async (deps: AppDeps, basics?: WindowBasics): Prom
   const config = createResource(() => home.call('config.get', {}))
   const scope = backends.home()
   await Promise.all([profiles.load(scope), models.load(scope), config.load(scope)])
+  const profileNames = new Set([scope, ...(profiles.state.get().value?.profiles.map(p => p.name) ?? [])])
   const tabs = createChatTabs(window, {
     home: scope,
     connection: backends.connection,
     splits: layout.splits,
     persist: window.bridge.boot.window.kind === 'main',
-    profiles: new Set([scope, ...(profiles.state.get().value?.profiles.map(p => p.name) ?? [])]),
+    profiles: profileNames,
     running: (profile, session) => {
       const transcript = conversations.peek(profile, session)?.transcript.get()
       return !!transcript && (shownStatus(transcript).running || transcript.prompts.length > 0)
     },
   })
   const chat = derive(tabs.active, tab => tab.route)
-  const workspace = createWorkspace(window.bridge, backends, layout, tabs)
+  const workspace = createWorkspace(window.bridge, backends, layout, tabs, {
+    kv: window.kv,
+    profiles: profileNames,
+  })
   await workspace.ready
   let simple = window.look.get().simple
   let restoreTerminal = false

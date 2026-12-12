@@ -1,4 +1,4 @@
-import { lazy, Suspense, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { ContextMenu } from 'radix-ui'
 import { DialogFrame } from '../menus/dialogs'
 import { useServices } from '../app/services'
@@ -9,6 +9,21 @@ import { terminalAction, type TerminalTab } from './terminals'
 import './terminal.css'
 
 const Console = lazy(async () => ({ default: (await import('./terminal-view')).TerminalView }))
+
+/** A saved tab starts a fresh shell only when revealed. Thereafter keep
+ * xterm and the PTY mounted while the panel or tab is hidden. */
+const RetainedConsole = ({ tab, visible }: { readonly tab: TerminalTab; readonly visible: boolean }) => {
+  const [opened, setOpened] = useState(visible)
+  useEffect(() => {
+    if (visible) setOpened(true)
+  }, [visible])
+  if (!opened) return null
+  return (
+    <Suspense>
+      <Console tab={tab} visible={visible} />
+    </Suspense>
+  )
+}
 
 const ProcessOutput = ({ process }: { readonly process: NonNullable<TerminalTab['process']> }) => {
   const job = useStore(
@@ -199,9 +214,7 @@ export const TerminalDock = () => {
         tab.process ? (
           shown && current === tab && <ProcessOutput key={tab.id} process={tab.process} />
         ) : (
-          <Suspense key={tab.id}>
-            <Console tab={tab} visible={shown && current === tab} />
-          </Suspense>
+          <RetainedConsole key={tab.id} tab={tab} visible={shown && current === tab} />
         ),
       )}
     </section>
