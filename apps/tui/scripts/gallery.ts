@@ -14,7 +14,7 @@ import type { Look, Screen } from '../src/views/screen'
 import { toolLine, turnErrorRows } from '../src/views/states'
 import { switcher } from '../src/views/switcher'
 import type { Theme } from '../src/view/theme'
-import type { Delegation, Process, ProcessState } from '../src/views/values'
+import type { Delegation, Process, ProcessState } from '@hermes/wire'
 
 const out = process.argv[2] ?? 'gallery'
 mkdirSync(out, { recursive: true })
@@ -52,9 +52,17 @@ function said(text: string, t: Theme): Line {
   return [sp('  '), sp(text, { fg: t.text })]
 }
 
-const output = (tail: string, bytes = tail.length, truncated = false): Process['output'] => ({
-  path: 'logs/process-results/proc.json',
-  bytes_total: bytes,
+function sid(value: string) {
+  const id = parseId('SessionId', value)
+  if (!id) throw new Error(value)
+  return id
+}
+
+const output = (tail: string, seen = tail.length, truncated = false): Process['output'] => ({
+  receipt: null,
+  seen,
+  kept: tail.length,
+  read: false,
   tail,
   tail_cut: 0,
   truncated,
@@ -68,12 +76,18 @@ function proc(
   tail: string,
   backend: Process['backend'] = 'local',
 ): Process {
+  const key = parseId('ProcId', id)
+  if (!key) throw new Error(id)
   return {
-    id,
+    id: key,
     command,
     cwd: '~/src/hermes-agent',
     backend,
-    started_by: { via: 'terminal', call: null },
+    started_by: { via: 'terminal', session: 'local-parent', turn: 1 },
+    watch: { patterns: [], hits: 0, off: null },
+    heartbeat_s: 0,
+    notify: false,
+    persist: false,
     pty: false,
     state,
     started_at: started,
@@ -97,7 +111,7 @@ const PROCS: Process[] = [
     '........................................................ [ 61%]\n.................................',
     'docker',
   ),
-  proc('proc_51b7e3aa0c12', 'uv sync --all-extras', { kind: 'starting' }, NOW - 1, ''),
+  proc('proc_51b7e3aa0c12', 'uv sync --all-extras', { kind: 'running', since: NOW - 1 }, NOW - 1, ''),
   proc(
     'proc_0d9e44f1a7b3',
     'ruff check src && ty check src',
@@ -115,21 +129,21 @@ const PROCS: Process[] = [
   proc(
     'proc_7b3c0e5f1d24',
     'python -m http.server 8000',
-    { kind: 'signalled', signal: 'SIGTERM', at: NOW - 900, stopped_by: 'user' },
+    { kind: 'signalled', signal: 15, code: -15, at: NOW - 900, stopped_by: 'user' },
     NOW - 3600,
     'Serving HTTP on :: port 8000 (http://[::]:8000/) ...',
   ),
   proc(
     'proc_e6f2a8d13c90',
     'tail -f /var/log/syslog',
-    { kind: 'signalled', signal: 'SIGKILL', at: NOW - 1200, stopped_by: null },
+    { kind: 'signalled', signal: 9, code: -9, at: NOW - 1200, stopped_by: null },
     NOW - 5400,
     'Dec 11 12:20:01 host CRON[2211]: (root) CMD (run-parts /etc/cron.hourly)',
   ),
   proc(
     'proc_2c8d7f0b4e61',
     'npx playwright test --project=chromium',
-    { kind: 'timed_out', limit_s: 600, at: NOW - 1500 },
+    { kind: 'exited', code: 124, at: NOW - 1500 },
     NOW - 2100,
     '  ✓ 14 [chromium] › sessions.spec.ts:41 › switcher opens (1.2s)\n  ✘ 15 [chromium] › sessions.spec.ts:58 › search finds a word (30.0s)\n    Test timeout of 30000ms exceeded.',
   ),
@@ -141,7 +155,7 @@ const PROCS: Process[] = [
     'epoch 2/3  loss 0.412',
     'modal',
   ),
-  proc('proc_4d5e6f708192', 'make docs', { kind: 'start_failed', error: 'make: not found' }, NOW - 3000, ''),
+  proc('proc_4d5e6f708192', 'make docs', { kind: 'exited', code: 127, at: NOW - 3000 }, NOW - 3000, ''),
 ]
 
 function at(i: number): Process {
@@ -168,7 +182,7 @@ function processScreens(look: Look, suffix: string): void {
       t,
       cols - 1,
     ),
-    ...processRows(at(0), NOW, t, cols - 1, null, true),
+    ...processRows(at(0), NOW, t, cols - 1, true),
     toolLine(
       'terminal',
       '$ pytest tests/integration -x -q -k "store or catalog"',
@@ -177,22 +191,12 @@ function processScreens(look: Look, suffix: string): void {
       t,
       cols - 1,
     ),
-    ...processRows(at(1), NOW, t, cols - 1, null, true),
+    ...processRows(at(1), NOW, t, cols - 1, true),
     toolLine('terminal', '$ cargo build --release', { kind: 'succeeded', duration_s: 0.2 }, NOW, t, cols - 1),
-    ...processRows(at(4), NOW, t, cols - 1, null, true),
+    ...processRows(at(4), NOW, t, cols - 1, true),
     [],
     [sp('  every state, as each row reads:', { fg: t.muted, italic: true })],
-    ...PROCS.slice(2).flatMap(p =>
-      processRows(
-        p,
-        NOW,
-        t,
-        cols - 1,
-        p.id === 'proc_2c8d7f0b4e61'
-          ? { pattern: 'Test timeout', line: '    Test timeout of 30000ms exceeded.', at: NOW - 1510, n: 1 }
-          : null,
-      ).slice(0, 1),
-    ),
+    ...PROCS.slice(2).flatMap(p => processRows(p, NOW, t, cols - 1).slice(0, 1)),
     [],
   ]
   write(`09-processes-inline${suffix}`, compose(body, cols, 34, look), cols, 34)
@@ -213,103 +217,101 @@ const u = (input: number, written: number): Usage => ({
 
 const TOP: Delegation = {
   id: 'dlg_1',
-  parent: 'local-parent',
-  parent_call: 'call_1',
+  parent: sid('local-parent'),
+  started_at: NOW - 102,
   mode: 'sync',
   children: [
     {
       index: 0,
+      subagent: 'sa-0',
       goal: 'Survey every place that lists or searches sessions',
-      session: 's-a',
+      session: sid('s-a'),
       model: 'sonnet-4.5',
       state: {
         kind: 'succeeded',
+        at: NOW - 25,
+        duration_s: 77,
         summary: 'nine implementations; the four that disagree on lineage are listed',
-        artifacts: ['notes/session-listing.md'],
       },
-      usage: u(48_200, 3_100),
-      children_count: 0,
     },
     {
       index: 1,
+      subagent: 'sa-1',
       goal: 'Benchmark the query on the largest home (1,955 sessions)',
-      session: 's-b',
+      session: sid('s-b'),
       model: 'haiku-4.5',
       state: {
         kind: 'running',
-        activity: { tool: 'terminal', preview: '$ pytest -k bench_query' },
+        activity: 'terminal',
+        tools: 3,
         since: NOW - 83,
       },
-      usage: u(21_900, 1_400),
-      children_count: 2,
     },
     {
       index: 2,
+      subagent: 'sa-2',
       goal: 'Port the REST endpoint to the new query',
-      session: 's-c',
+      session: sid('s-c'),
       model: 'sonnet-4.5',
       state: {
         kind: 'failed',
+        at: NOW - 25,
+        duration_s: 77,
         error: "ImportError: cannot import name 'lineage_root_id' from hermes.store.session_rows",
       },
-      usage: u(30_050, 2_200),
-      children_count: 0,
     },
     {
       index: 3,
+      subagent: 'sa-3',
       goal: 'Write the property tests for cursor stability',
       session: null,
       model: 'sonnet-4.5',
       state: { kind: 'queued' },
-      usage: null,
-      children_count: 0,
     },
   ],
 }
 const SUB: Delegation = {
   id: 'dlg_2',
-  parent: 's-b',
-  parent_call: 'call_2',
+  parent: sid('s-b'),
+  started_at: NOW - 102,
   mode: 'sync',
   children: [
     {
       index: 0,
+      subagent: 'sa-0',
       goal: 'Generate a synthetic home of the same shape',
-      session: 's-b0',
+      session: sid('s-b0'),
       model: 'haiku-4.5',
       state: {
         kind: 'succeeded',
+        at: NOW - 25,
+        duration_s: 77,
         summary: '1,955 sessions, 41,880 messages written through the store',
-        artifacts: [],
       },
-      usage: u(9_400, 800),
-      children_count: 0,
     },
     {
       index: 1,
+      subagent: 'sa-1',
       goal: 'Time first page, keystroke search, deep page',
-      session: 's-b1',
+      session: sid('s-b1'),
       model: 'haiku-4.5',
-      state: { kind: 'running', activity: 'thinking', since: NOW - 12 },
-      usage: u(4_100, 300),
-      children_count: 1,
+      state: { kind: 'running', activity: null, tools: 0, since: NOW - 12 },
     },
   ],
 }
 const SUBSUB: Delegation = {
   id: 'dlg_3',
-  parent: 's-b1',
-  parent_call: 'call_3',
+  parent: sid('s-b1'),
+  started_at: NOW - 102,
   mode: 'background',
   children: [
     {
       index: 0,
+      subagent: 'sa-0',
       goal: 'Run the same timings against main',
-      session: 's-b1a',
+      session: sid('s-b1a'),
       model: 'haiku-4.5',
-      state: { kind: 'cancelled', by: 'model' },
-      usage: u(1_200, 90),
-      children_count: 0,
+      state: { kind: 'interrupted', at: NOW - 20, duration_s: 5, summary: null },
     },
   ],
 }

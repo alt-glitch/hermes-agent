@@ -361,3 +361,50 @@ describe('the new terminal UI against the real backend', () => {
     expect(out).not.toContain('\x1b')
   }, 60_000)
 })
+
+test('background work: stop the selected process and open the delegated transcript', async () => {
+  const { pty, world } = await start('background', [
+    {
+      tool_calls: [
+        {
+          name: 'terminal',
+          arguments: { command: 'echo short-output; sleep 0.3; exit 3', background: true },
+        },
+        { name: 'terminal', arguments: { command: 'sleep 60', background: true } },
+        { name: 'delegate_task', arguments: { goal: 'Count files in the project' } },
+      ],
+    },
+    { text: 'There are 3 files.' },
+    { text: 'There are 3 files.' },
+    { text: 'Finished the count.' },
+  ])
+  await waitFor(pty, '● ')
+  await type(pty, 'Please start the work\r')
+  await waitFor(pty, 'There are 3 files.')
+  pty.write('\x02')
+  const jobs = await waitFor(pty, 'exit 3 ·')
+  // Either command may have launched first. Stop only the highlighted sleeper.
+  const first = /▸ .*sleep 60/.test(jobs)
+  if (!first) pty.write('\x1b[B')
+  await waitFor(pty, /▸ .*sleep 60/)
+  pty.write('k')
+  await waitFor(pty, 'stopped by you')
+  pty.write('\x1b[B')
+  const shown = await waitFor(pty, /output[^\n]*\n\s+short-output/)
+  expect(shown).toContain('exit 3')
+  await pty.stop()
+  const launch = launchFor('new', world, [], [100, 30])
+  const fresh = new Pty({ ...launch, argv: [...NEW, '--continue'] })
+  ptys.push(fresh)
+  await waitFor(fresh, 'Please start the work')
+  await type(fresh, '/ps\r')
+  const restored = await waitFor(fresh, 'stopped by you')
+  expect(restored).toContain('exit 3 ·')
+  fresh.write('\t')
+  await waitFor(fresh, 'Count files in the project')
+  await waitFor(fresh, 'There are 3 files.')
+  fresh.write('\r')
+  const child = await waitFor(fresh, /❯ .*Count files in the project/)
+  expect(child).not.toContain('Please start the work')
+  expect(child).toContain('There are 3 files.')
+}, 60_000)

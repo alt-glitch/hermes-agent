@@ -8,7 +8,7 @@ import type { Line, Span, Style } from '../text/styled'
 import { padEnd, textWidth, truncate } from '../text/width'
 import { sanitize } from '../text/sanitize'
 import type { Theme } from '../view/theme'
-import type { Process, ProcessState, WatchMatch } from './values'
+import type { LostCause, Process, ProcessState } from '@hermes/wire'
 
 const sp = (text: string, style: Style = {}): Span => ({ text, style })
 const SPIN = ['◐', '◓', '◑', '◒']
@@ -21,14 +21,9 @@ export function duration(seconds: number): string {
   return `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m`
 }
 
-function limit(seconds: number): string {
-  return seconds % 3600 === 0 ? `${seconds / 3600}h` : seconds % 60 === 0 ? `${seconds / 60}m` : `${seconds}s`
-}
-
-const LOST: Record<'backend_gone' | 'owner_died' | 'unknown', string> = {
+const LOST: Record<LostCause, string> = {
   backend_gone: 'its sandbox went away',
   owner_died: 'Hermes stopped while it ran',
-  unknown: 'no longer found',
 }
 
 /** The state as a mark, its colour, and the words after the command. */
@@ -39,8 +34,6 @@ export function processStatus(
   t: Theme,
 ): { mark: string; style: Style; words: string; settled: boolean } {
   switch (state.kind) {
-    case 'starting':
-      return { mark: '⋯', style: { fg: t.muted }, words: 'starting', settled: false }
     case 'running':
       return {
         mark: SPIN[Math.floor(now * 4) % SPIN.length] ?? '◐',
@@ -48,8 +41,6 @@ export function processStatus(
         words: duration(now - state.since),
         settled: false,
       }
-    case 'start_failed':
-      return { mark: '✗', style: { fg: t.error }, words: `could not start: ${state.error}`, settled: true }
     case 'exited':
       return state.code === 0
         ? { mark: '✓', style: { fg: t.ok }, words: duration(state.at - started), settled: true }
@@ -69,8 +60,8 @@ export function processStatus(
               ? 'stopped when the session closed'
               : state.stopped_by === 'shutdown'
                 ? 'stopped at shutdown'
-                : `killed (${state.signal})`
-      const sig = state.stopped_by === null ? '' : ` · ${state.signal}`
+                : `killed (signal ${state.signal})`
+      const sig = state.stopped_by === null ? '' : ` · signal ${state.signal}`
       return {
         mark: '■',
         style: { fg: t.warn },
@@ -78,13 +69,6 @@ export function processStatus(
         settled: true,
       }
     }
-    case 'timed_out':
-      return {
-        mark: '⏱',
-        style: { fg: t.warn },
-        words: `timed out after ${limit(state.limit_s)}`,
-        settled: true,
-      }
     case 'lost':
       return { mark: '?', style: { fg: t.muted }, words: `lost: ${LOST[state.cause]}`, settled: true }
     default: {
@@ -101,16 +85,9 @@ function lastLines(tail: string, n: number): string[] {
 
 /**
  * The process's rows in the transcript, under its tool call: the command and its state on one line;
- * while it runs, its newest output line; when it failed, the last three; a watch match as a notice.
+ * while it runs, its newest output line; when it failed, the last three; a count of watch matches.
  */
-export function processRows(
-  p: Process,
-  now: number,
-  t: Theme,
-  width: number,
-  match: WatchMatch | null = null,
-  under = false,
-): Line[] {
+export function processRows(p: Process, now: number, t: Theme, width: number, under = false): Line[] {
   const s = processStatus(p.state, p.started_at, now, t)
   const badge = p.backend === 'local' ? '' : ` · ${p.backend}`
   const words: Span[] = [
@@ -137,17 +114,10 @@ export function processRows(
       })()
   const out: Line[] = [head]
   const failed = p.state.kind === 'exited' && p.state.code !== 0
-  const show = p.state.kind === 'running' ? 1 : failed || p.state.kind === 'timed_out' ? 3 : 0
+  const show = p.state.kind === 'running' ? 1 : failed ? 3 : 0
   for (const l of lastLines(p.output.tail, show))
     out.push([sp('      │ ', { fg: t.border }), sp(truncate(l, width - 9), { fg: t.muted })])
-  if (match !== null)
-    out.push([
-      sp('      ◆ ', { fg: t.accent }),
-      sp(`matched ${match.pattern}: `, { fg: t.muted }),
-      sp(truncate(sanitize(match.line).trim(), Math.max(0, width - 20 - textWidth(match.pattern))), {
-        fg: t.text,
-      }),
-    ])
+  if (p.watch.hits > 0) out.push([sp(`      ◆ ${p.watch.hits} watch matches`, { fg: t.accent })])
   return out
 }
 
@@ -163,9 +133,7 @@ export function processPanel(
   width: number,
   height: number,
 ): Line[] {
-  const live = all.filter(p => !processStatus(p.state, p.started_at, now, t).settled)
-  const order = [...live, ...all.filter(p => !live.includes(p))]
-  const running = live.length
+  const running = all.filter(p => p.state.kind === 'running').length
   const failed = all.filter(p => p.state.kind === 'exited' && p.state.code !== 0).length
   const head: Line = [
     sp(' Processes', { fg: t.label, bold: true }),
@@ -173,7 +141,7 @@ export function processPanel(
       fg: t.muted,
     }),
   ]
-  const keys = '↑↓ select · enter follow · k stop · esc close '
+  const keys = '↑↓ select · k stop · tab agents · esc close '
   const out: Line[] = [
     [
       ...head,
@@ -182,12 +150,13 @@ export function processPanel(
     ],
     [sp('─'.repeat(width), { fg: t.border })],
   ]
-  const listRows = Math.min(order.length, Math.max(3, Math.floor(height * 0.45)))
-  order.slice(0, listRows).forEach((p, i) => {
+  const listRows = Math.min(all.length, Math.max(3, Math.floor(height * 0.45)))
+  const first = Math.max(0, selected - listRows + 1)
+  all.slice(first, first + listRows).forEach((p, i) => {
     const s = processStatus(p.state, p.started_at, now, t)
-    const on = i === selected
-    const where = p.backend === 'local' ? '' : p.backend
-    const right = `${padEnd(truncate(s.words, 36), 36)} ${padEnd(where, 7)}`
+    const on = first + i === selected
+    const where = p.backend === 'local' || width < 88 ? '' : ' ' + sanitize(p.backend)
+    const right = truncate(s.words + where, Math.max(8, width - 20))
     const room = Math.max(10, width - 6 - textWidth(right))
     out.push([
       sp(on ? ' ▸ ' : '   ', { fg: t.accent }),
@@ -199,13 +168,10 @@ export function processPanel(
       sp(right, { fg: s.mark === '✗' ? t.error : t.muted }),
     ])
   })
-  const p = order[selected]
+  const p = all[selected]
   if (p === undefined) return out
-  const size =
-    p.output.bytes_total >= 1024
-      ? `${(p.output.bytes_total / 1024).toFixed(1)} KB`
-      : `${p.output.bytes_total} B`
-  const label = ` ${p.id} · ${truncate(p.cwd, 40)} · ${size}${p.output.truncated ? ' (tail)' : ''} `
+  const size = `${p.output.seen} chars`
+  const label = ` ${p.id} · ${truncate(sanitize(p.cwd), 40)} · ${size}${p.output.truncated || p.output.tail_cut > 0 ? ' (tail)' : ''} `
   out.push(
     [],
     [

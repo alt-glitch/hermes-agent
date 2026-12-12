@@ -45,7 +45,8 @@
           "call": "c1",
           "name": "search_files",
           "content": "src/hermes/store/catalog.py:131:    def page(self, limit: int, before: PageKey | None) -> list[SessionRow]:\nsrc/hermes/store/catalog.py:188:    def page_titles(self, ids: list[str]) -> dict[str, str]:",
-          "is_error": false
+          "is_error": false,
+          "end": "succeeded"
         }
       ],
       "created_at": 1765400005.0,
@@ -60,7 +61,8 @@
           "call": "c2",
           "name": "read_file",
           "content": " 120      def page(self, limit, before):\n 121          rows = self.db.execute(\n 122              \"SELECT * FROM sessions ORDER BY started_at DESC\"\n 123          ).fetchall()\n 124          rows = [r for r in rows if before is None or r.started_at < before.at]\n 125          return [self._row(r) for r in rows[:limit]]\n 126      def page(self, limit, before):\n 127          rows = self.db.execute(\n 128              \"SELECT * FROM sessions ORDER BY started_at DESC\"\n 129          ).fetchall()\n 130          rows = [r for r in rows if before is None or r.started_at < before.at]\n 131          return [self._row(r) for r in rows[:limit]]\n 132      def page(self, limit, before):\n 133          rows = self.db.execute(\n 134              \"SELECT * FROM sessions ORDER BY started_at DESC\"\n 135          ).fetchall()\n 136          rows = [r for r in rows if before is None or r.started_at < before.at]\n 137          return [self._row(r) for r in rows[:limit]]\n 138      def page(self, limit, before):\n 139          rows = self.db.execute(\n 140              \"SELECT * FROM sessions ORDER BY started_at DESC\"\n 141          ).fetchall()\n 142          rows = [r for r in rows if before is None or r.started_at < before.at]\n 143          return [self._row(r) for r in rows[:limit]]",
-          "is_error": false
+          "is_error": false,
+          "end": "succeeded"
         }
       ],
       "created_at": 1765400006.0,
@@ -93,7 +95,8 @@
           "call": "c3",
           "name": "terminal",
           "content": "5 loops, best of 5: 412 msec per loop",
-          "is_error": false
+          "is_error": false,
+          "end": "succeeded"
         }
       ],
       "created_at": 1765400014.0,
@@ -122,7 +125,8 @@
           "call": "c4",
           "name": "patch",
           "content": "error: old text not found in src/hermes/store/catalog.py (it spans two lines)",
-          "is_error": true
+          "is_error": true,
+          "end": "failed"
         }
       ],
       "created_at": 1765400021.0,
@@ -157,7 +161,8 @@
           "call": "c5",
           "name": "patch",
           "content": "patched src/hermes/store/catalog.py (+9 -6)",
-          "is_error": false
+          "is_error": false,
+          "end": "succeeded"
         }
       ],
       "created_at": 1765400026.0,
@@ -172,7 +177,8 @@
           "call": "c6",
           "name": "terminal",
           "content": "........................................ [ 95%]\n..                                       [100%]\n42 passed in 3.81s",
-          "is_error": false
+          "is_error": false,
+          "end": "succeeded"
         }
       ],
       "created_at": 1765400031.0,

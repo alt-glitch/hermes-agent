@@ -298,3 +298,13 @@ The 15 bounded models matched their expected verdicts with
   restarting both app and server. Eight Electron workflows passed with
   scripted providers. The local check passed 156 desktop and 73 terminal
   tests after exporting process history through tools.exec.
+- The terminal shares the desktop's SessionActivity. Ctrl+B or /ps opens
+  jobs, k stops the selected running job, Tab switches to children and
+  Enter opens a child's transcript. The first pseudo-terminal run typed
+  k into the composer. A real terminal and backend restart now retain
+  both outcomes and navigate to the child. Thirty selection positions
+  stayed on the intended job through other completions and new arrivals.
+  Replaced the two preview-only value declarations with the generated
+  contract. Updated the demo fixture for tool ends and rendered the gallery.
+  History and model menus share one filtered selection. Local checks passed
+  156 desktop and 75 terminal tests.

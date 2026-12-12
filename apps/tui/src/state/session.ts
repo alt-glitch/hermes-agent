@@ -5,6 +5,7 @@
  * replayed or duplicated event changes nothing (bug classes T1, T2, T12).
  */
 
+import { SessionActivity, type Activity } from '@hermes/wire'
 import type {
   Event,
   Message,
@@ -65,7 +66,14 @@ export class SessionState {
   private readonly tools = new Map<ToolCallId, Tool>()
   private readonly closed = new Set<PromptId>()
 
-  constructor(readonly id: SessionId) {}
+  activity: Activity = { processes: [], delegations: [] }
+  readonly work: SessionActivity
+
+  constructor(readonly id: SessionId) {
+    this.work = new SessionActivity(id, value => {
+      this.activity = value
+    })
+  }
 
   tool(call: ToolCallId, now: number): ToolLive | undefined {
     const t = this.tools.get(call)
@@ -213,8 +221,10 @@ export class SessionState {
       case 'sessions.changed':
       case 'config.changed':
       case 'plugin.event':
+        return
       case 'delegation.changed':
       case 'process.changed':
+        this.work.receive(event)
         return
       default: {
         const _exhaustive: never = event

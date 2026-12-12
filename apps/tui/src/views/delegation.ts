@@ -5,13 +5,12 @@
  * session). Settled children say how they ended; a failed one says why.
  */
 
-import type { Usage } from '@hermes/wire'
+import type { Child, ChildState, Delegation } from '@hermes/wire'
 import type { Line, Span, Style } from '../text/styled'
 import { padEnd, textWidth, truncate } from '../text/width'
 import { sanitize } from '../text/sanitize'
 import type { Theme } from '../view/theme'
 import { duration } from './process'
-import type { Child, ChildState, Delegation } from './values'
 
 const sp = (text: string, style: Style = {}): Span => ({ text, style })
 const SPIN = ['◐', '◓', '◑', '◒']
@@ -25,12 +24,7 @@ export function childStatus(
     case 'queued':
       return { mark: '◌', style: { fg: t.muted }, words: 'queued', live: true }
     case 'running': {
-      const doing =
-        state.activity === null
-          ? 'working'
-          : state.activity === 'thinking'
-            ? 'thinking'
-            : `${state.activity.tool} ${state.activity.preview}`
+      const doing = state.activity ?? 'working'
       return {
         mark: SPIN[Math.floor(now * 4) % SPIN.length] ?? '◐',
         style: { fg: t.accent },
@@ -42,18 +36,10 @@ export function childStatus(
       return { mark: '✓', style: { fg: t.ok }, words: 'done', live: false }
     case 'failed':
       return { mark: '✗', style: { fg: t.error }, words: 'failed', live: false }
-    case 'cancelled':
-      return {
-        mark: '■',
-        style: { fg: t.warn },
-        words:
-          state.by === 'user' ? 'stopped by you' : state.by === 'model' ? 'stopped by its parent' : 'stopped',
-        live: false,
-      }
+    case 'interrupted':
+      return { mark: '■', style: { fg: t.warn }, words: 'interrupted', live: false }
     case 'timed_out':
       return { mark: '⏱', style: { fg: t.warn }, words: 'timed out', live: false }
-    case 'lost':
-      return { mark: '?', style: { fg: t.muted }, words: 'lost', live: false }
     default: {
       const _exhaustive: never = state
       return _exhaustive
@@ -61,40 +47,37 @@ export function childStatus(
   }
 }
 
-function tokens(u: Usage | null): string {
-  if (u === null) return ''
-  const n = u.input_tokens + u.output_tokens
-  return n >= 1000 ? `${(n / 1000).toFixed(n >= 100_000 ? 0 : 1)}k tok` : `${n} tok`
-}
-
 /** "3 agents · 1 running · 1 done · 1 failed": the counts that are not zero, in a fixed order. */
-export function summary(d: Delegation, now: number, t: Theme): string {
+export function summary(d: Delegation): string {
   const counts = new Map<string, number>()
   for (const c of d.children) {
-    const w = childStatus(c.state, now, t)
-    const key = c.state.kind === 'running' ? 'running' : w.words
+    const key = c.state.kind
     counts.set(key, (counts.get(key) ?? 0) + 1)
   }
-  const order = [
-    'running',
-    'queued',
-    'done',
-    'failed',
-    'stopped by you',
-    'stopped by its parent',
-    'stopped',
-    'timed out',
-    'lost',
-  ]
-  const parts = order.filter(k => (counts.get(k) ?? 0) > 0).map(k => `${counts.get(k)} ${k}`)
+  const labels: Record<ChildState['kind'], string> = {
+    running: 'running',
+    queued: 'queued',
+    succeeded: 'done',
+    failed: 'failed',
+    interrupted: 'interrupted',
+    timed_out: 'timed out',
+  }
+  const parts = Object.entries(labels).flatMap(([status, label]) => {
+    const count = counts.get(status)
+    return count ? [`${count} ${label}`] : []
+  })
   const n = d.children.length
   return [`${n} agent${n === 1 ? '' : 's'}`, ...parts].join(' · ')
 }
 
-export interface TreeOptions {
+interface ChildOptions {
   readonly now: number
   readonly theme: Theme
   readonly width: number
+  readonly selected?: Child
+}
+
+export interface TreeOptions extends ChildOptions {
   /** The delegation a child's own session started, if any (the tree is a join). */
   readonly sub: (session: string) => Delegation | undefined
   /** Children shown per level before "… N more"; settled ones fold first. */
@@ -109,7 +92,7 @@ export function delegationRows(d: Delegation, o: TreeOptions): Line[] {
     [
       sp('    '),
       sp(d.mode === 'background' ? '◇ ' : '◆ ', { fg: t.accent }),
-      sp(summary(d, o.now, t), { fg: t.muted }),
+      sp(summary(d), { fg: t.muted }),
       ...(d.mode === 'background' ? [sp('  in the background', { fg: t.muted, dim: true })] : []),
     ],
   ]
@@ -126,7 +109,11 @@ function level(d: Delegation, indent: string, depth: number, o: TreeOptions): Li
   const out: Line[] = []
   shown.forEach((c, i) => {
     const last = i === shown.length - 1 && hidden === 0
-    out.push(...childRows(c, indent, last, depth, o))
+    out.push(...childRows(c, indent, last, o))
+    const sub = c.session === null ? undefined : o.sub(c.session)
+    if (sub !== undefined && depth + 1 < o.depth) {
+      out.push(...level(sub, indent + (last ? '   ' : '│  '), depth + 1, o))
+    }
   })
   if (hidden > 0)
     out.push([
@@ -136,13 +123,16 @@ function level(d: Delegation, indent: string, depth: number, o: TreeOptions): Li
   return out
 }
 
-function childRows(c: Child, indent: string, last: boolean, depth: number, o: TreeOptions): Line[] {
+export function childRows(c: Child, indent: string, last: boolean, o: ChildOptions): Line[] {
   const t = o.theme
   const s = childStatus(c.state, o.now, t)
-  const branch = last ? '└─ ' : '├─ '
+  const branch = o.selected === c ? '▸  ' : last ? '└─ ' : '├─ '
   const under = indent + (last ? '   ' : '│  ')
-  const meta = [c.state.kind === 'queued' ? 'queued' : '', c.model, tokens(c.usage)]
-    .filter(x => x !== '')
+  const meta = [
+    c.model ? sanitize(c.model).replace(/\s+/g, ' ') : null,
+    'duration_s' in c.state ? duration(c.state.duration_s) : c.state.kind === 'queued' ? 'queued' : null,
+  ]
+    .filter(Boolean)
     .join(' · ')
   const goalRoom = Math.max(12, o.width - textWidth(indent) - 5 - textWidth(meta) - 2)
   const goal = padEnd(truncate(sanitize(c.goal).replace(/\s+/g, ' '), goalRoom), goalRoom)
@@ -159,16 +149,14 @@ function childRows(c: Child, indent: string, last: boolean, depth: number, o: Tr
     switch (c.state.kind) {
       case 'running':
         return { text: s.words, style: { fg: t.text } }
-      case 'succeeded': {
-        const files = c.state.artifacts.length > 0 ? `  → ${c.state.artifacts.join(', ')}` : ''
-        return { text: c.state.summary + files, style: { fg: t.muted, italic: true } }
-      }
+      case 'succeeded':
+        return { text: c.state.summary, style: { fg: t.muted, italic: true } }
       case 'failed':
         return { text: c.state.error, style: { fg: t.error } }
-      case 'cancelled':
+      case 'interrupted':
+        return { text: c.state.summary ?? s.words, style: { fg: t.warn } }
       case 'timed_out':
-      case 'lost':
-        return { text: s.words, style: { fg: t.warn } }
+        return { text: c.state.error || s.words, style: { fg: t.warn } }
       case 'queued':
         return null
       default: {
@@ -181,16 +169,6 @@ function childRows(c: Child, indent: string, last: boolean, depth: number, o: Tr
     out.push([
       sp(under + '  ', { fg: t.border }),
       sp(truncate(sanitize(detail.text).replace(/\s+/g, ' '), o.width - textWidth(under) - 3), detail.style),
-    ])
-  const sub = c.session === null ? undefined : o.sub(c.session)
-  if (sub !== undefined && depth + 1 < o.depth) out.push(...level(sub, under, depth + 1, o))
-  else if (c.children_count > 0)
-    out.push([
-      sp(under + '  ', { fg: t.border }),
-      sp(`+ ${c.children_count} agent${c.children_count === 1 ? '' : 's'} of its own`, {
-        fg: t.muted,
-        dim: true,
-      }),
     ])
   return out
 }

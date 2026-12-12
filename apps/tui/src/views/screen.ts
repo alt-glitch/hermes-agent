@@ -154,10 +154,13 @@ function statusLine(input: ScreenInput): Line {
   const t = input.look.theme
   const s = input.session
   const ctx = s.usage?.context_tokens ?? 0
+  const jobs = s.activity.processes.length
+  const children = s.activity.delegations.reduce((n, d) => n + d.children.length, 0)
   const left = [
     sp(input.connection === 'ready' ? '● ' : '○ ', { fg: input.connection === 'ready' ? t.ok : t.warn }),
     sp(input.model, { fg: t.text }),
     sp(`  ${short(ctx)} ctx`, { fg: t.muted }),
+    ...(jobs + children > 0 ? [sp(`  ${jobs} jobs · ${children} agents ^B`, { fg: t.accent })] : []),
     ...(s.queue.length > 0 ? [sp(`  ${s.queue.length} queued`, { fg: t.accent })] : []),
     ...(input.viewport.anchor.kind === 'at' ? [sp('  ↓ new below', { fg: t.accent })] : []),
   ]

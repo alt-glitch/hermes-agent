@@ -23,20 +23,17 @@ import { SessionState } from '../state/session'
 import type { Launch } from '../launch'
 import { Viewport } from '../transcript/viewport'
 import type { Backend, Connection } from '../wire/backend'
-import { layoutOptions, optionsKey, screen, type Look, type Picker, type Screen } from '../views/screen'
+import { layoutOptions, optionsKey, screen, type Look, type Screen } from '../views/screen'
 import type { Key } from './key'
 import { answerKey, epilogue, imagePath, newLocalSessionId, nthReply } from './answers'
 import { Switcher } from './switcher'
+import { Menu } from './menu'
+import { WorkPanel } from './work'
 
 type Overlay =
+  | { readonly kind: 'work'; readonly panel: WorkPanel }
   | { readonly kind: 'sessions'; readonly switcher: Switcher }
-  | { readonly kind: 'history'; filter: string; index: number }
-  | {
-      readonly kind: 'models'
-      readonly all: readonly { label: string; detail: string; provider: string; model: string }[]
-      filter: string
-      index: number
-    }
+  | { readonly kind: 'menu'; readonly menu: Menu }
 
 const PAGE = 200
 
@@ -108,7 +105,7 @@ export class TerminalApp {
 
   start(): void {
     this.timer = setInterval(() => {
-      if (this.session.turn.kind === 'running') this.render()
+      if (this.session.turn.kind === 'running' || this.overlay?.kind === 'work') this.render()
     }, 250)
     this.render()
     this.trace('first-frame')
@@ -173,18 +170,19 @@ export class TerminalApp {
     if (target === 'latest') id = (await client.call('sessions.list', { limit: 1 })).sessions[0]?.id ?? null
     else id = parseId('SessionId', target)
     if (id === null) return
-    this.unfollow?.()
-    this.unfollow = null
     const [info, page] = await Promise.all([
       client.call('sessions.get', { session: id }),
       client.call('sessions.messages', { session: id, limit: PAGE }),
     ])
+    this.unfollow?.()
+    this.unfollow = null
     this.session = new SessionState(id)
     this.session.info = info
     this.session.page(page.messages, page.more, false)
     this.viewport = this.makeViewport()
     this.stored = true
     this.unfollow = await client.follow(id, e => this.onEvent(e)).catch(() => null)
+    void this.updateWork(this.session.work.reset(client))
     this.recordActive(id)
     this.render()
     this.trace('session-drawn')
@@ -199,7 +197,19 @@ export class TerminalApp {
     }
   }
 
+  private async updateWork(action: Promise<void>): Promise<void> {
+    const session = this.session
+    try {
+      await action
+    } catch (error) {
+      if (session === this.session) this.note('error', String(error))
+    }
+    if (session === this.session) this.render()
+  }
+
   private onEvent(e: Event): void {
+    if (e.kind === 'reset' && this.unfollow !== null && this.stored)
+      void this.updateWork(this.session.work.reset(this.backend.client))
     this.session.apply(e, Date.now() / 1000)
     if (e.kind === 'turn.started' && !this.stored) {
       this.stored = true
@@ -294,6 +304,8 @@ export class TerminalApp {
         case 'd':
           if (this.draft.empty) return this.quit(0)
           break
+        case 'b':
+          return this.openWork('processes')
         case 'x':
           void this.openSessions()
           return
@@ -315,7 +327,10 @@ export class TerminalApp {
         case 'z':
           return this.chrome.suspend()
         case 'r':
-          this.overlay = { kind: 'history', filter: this.draft.text(), index: 0 }
+          this.overlay = {
+            kind: 'menu',
+            menu: Menu.history(this.history, this.draft.text(), text => this.draft.set(text)),
+          }
           break
         case 'o':
           return this.cycleDetails()
@@ -596,6 +611,10 @@ export class TerminalApp {
       case 'exit':
       case 'q':
         return this.quit(0)
+      case 'ps':
+        return this.openWork('processes')
+      case 'agents':
+        return this.openWork('agents')
       case 'resume':
       case 'sessions':
         return this.openSessions()
@@ -655,6 +674,29 @@ export class TerminalApp {
 
   // ---- overlays ------------------------------------------------------------------------------
 
+  private openWork(tab: WorkPanel['tab']): void {
+    this.overlay = { kind: 'work', panel: new WorkPanel(tab) }
+    this.render()
+  }
+
+  private workKey(panel: WorkPanel, k: Key): void {
+    const { activity, work } = this.session
+    if (k.name === 'escape' || (k.ctrl && (k.name === 'c' || k.name === 'b'))) this.overlay = null
+    else if (k.name === 'tab') panel.tab = panel.tab === 'agents' ? 'processes' : 'agents'
+    else if (k.name === 'up' || k.name === 'down') panel.move(activity, k.name === 'up' ? -1 : 1)
+    else if (panel.tab === 'processes' && k.text === 'k') {
+      const selected = panel.running(activity)
+      if (selected !== null) void this.updateWork(work.stop(this.backend.client, selected))
+    } else if (panel.tab === 'agents' && (k.name === 'return' || k.name === 'enter')) {
+      const id = panel.child(activity)
+      if (id !== null) {
+        this.overlay = null
+        void this.updateWork(this.open(id))
+      }
+    }
+    this.render()
+  }
+
   private async openSessions(): Promise<void> {
     const sw = await Switcher.open({
       client: this.backend.client,
@@ -676,69 +718,29 @@ export class TerminalApp {
   private async openModels(): Promise<void> {
     const cat = await this.backend.client.call('models.list').catch(() => null)
     if (cat === null) return
-    const all = cat.providers.flatMap(p =>
-      p.models.map(m => ({
-        label: m.name,
-        detail: `${p.name}${p.configured ? '' : ' (no key)'}`,
-        provider: p.id,
-        model: m.id,
-      })),
-    )
-    this.overlay = { kind: 'models', all, filter: '', index: 0 }
+    const session = this.session.id
+    const menu = Menu.models(cat, model => {
+      void this.backend.client
+        .call('sessions.update', { session, model })
+        .then(() => {
+          if (this.session.id === session) this.model = model.model
+          return this.render()
+        })
+        .catch((error: unknown) => {
+          this.note('error', String(error))
+          this.render()
+        })
+    })
+    this.overlay = { kind: 'menu', menu }
     this.render()
-  }
-
-  private visible(): { label: string; detail: string }[] {
-    const o = this.overlay
-    if (o === null || o.kind === 'sessions') return []
-    const f = o.filter.toLowerCase()
-    if (o.kind === 'models') return o.all.filter(x => `${x.label} ${x.detail}`.toLowerCase().includes(f))
-    if (o.kind === 'history')
-      return this.history.search(o.filter).map(h => ({ label: h.replace(/\s+/g, ' '), detail: '' }))
-    return []
   }
 
   private overlayKey(k: Key): void {
     const o = this.overlay
     if (o === null) return
-    if (o.kind === 'sessions') {
-      if (!o.switcher.key(k) && this.overlay === o) this.overlay = null
-      this.render()
-      return
-    }
-    const n = this.visible().length
-    if (k.name === 'escape' || (k.ctrl && k.name === 'c')) this.overlay = null
-    else if (k.name === 'up') o.index = (o.index + n - 1) % Math.max(1, n)
-    else if (k.name === 'down') o.index = (o.index + 1) % Math.max(1, n)
-    else if (k.name === 'backspace') o.filter = o.filter.slice(0, -1)
-    else if (k.name === 'return' || k.name === 'enter') void this.choose()
-    else if (k.text !== '' && !k.ctrl && k.text >= ' ') {
-      o.filter += k.text
-      o.index = 0
-    }
-    this.render()
-  }
-
-  private async choose(): Promise<void> {
-    const o = this.overlay
-    this.overlay = null
-    if (o === null || o.kind === 'sessions') return
-    const f = o.filter.toLowerCase()
-    if (o.kind === 'history') {
-      const pick = this.history.search(o.filter)[o.index]
-      if (pick !== undefined) this.draft.set(pick)
-    } else {
-      const m = o.all.filter(x => `${x.label} ${x.detail}`.toLowerCase().includes(f))[o.index]
-      if (m !== undefined) {
-        await this.backend.client
-          .call('sessions.update', {
-            session: this.session.id,
-            model: { provider: m.provider, model: m.model },
-          })
-          .catch(() => null)
-        this.model = m.model
-      }
-    }
+    if (o.kind === 'work') return this.workKey(o.panel, k)
+    const menu = o.kind === 'sessions' ? o.switcher : o.menu
+    if (!menu.key(k) && this.overlay === o) this.overlay = null
     this.render()
   }
 
@@ -748,17 +750,14 @@ export class TerminalApp {
     if (this.stopped) return
     const { cols, rows } = this.size()
     const o = this.overlay
-    const picker: Picker | null =
-      o === null || o.kind === 'sessions'
-        ? null
-        : {
-            title: o.kind === 'history' ? 'history  ·  enter puts it in the composer' : 'model',
-            items: this.visible(),
-            index: o.index,
-            filter: o.filter,
-            style: 'popup',
-          }
-    const panel = o?.kind === 'sessions' ? (height: number) => o.switcher.panel(height) : undefined
+    const picker = o?.kind === 'menu' ? o.menu : null
+    const panel =
+      o?.kind === 'sessions'
+        ? (height: number) => o.switcher.panel(height)
+        : o?.kind === 'work'
+          ? (height: number) =>
+              o.panel.panel(this.session.activity, Math.max(1, cols - 1), height, this.look.theme)
+          : undefined
     const s = screen({
       cols,
       rows,
