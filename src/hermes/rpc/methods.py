@@ -1740,6 +1740,40 @@ class Completions:
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
+class ListWorkspace:
+    session: SessionId
+    cwd: str
+    """The directory shown for this conversation. A move requires a new listing."""
+    path: str = ""
+    """Relative to the workspace. Empty for its top level."""
+    source: str | None = None
+    """The filesystem identity returned with the root listing."""
+    after: str | None = None
+    """Last displayed entry name on the previous page."""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class WorkspaceEntry:
+    name: str
+    directory: bool
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class WorkspaceDirectory:
+    source: str
+    entries: tuple[WorkspaceEntry, ...]
+    more: bool
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class PreviewWorkspace:
+    session: SessionId
+    cwd: str
+    path: str
+    source: str
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
 class PutAttachment:
     name: str
     mime: str
@@ -1808,6 +1842,8 @@ COMMANDS_LIST = Method("commands.list", CommandScope, Commands, "Slash commands 
 COMMANDS_RUN = Method("commands.run", RunCommand, CommandResult, "Run a server slash command.", Lane.WRITE,
                       (ev.SessionUpdated, ev.SessionsChanged, ev.Notice))
 FILES_COMPLETE = Method("files.complete", CompletePath, Completions, "Complete a path for @-mentions and /commands.")
+FILES_LIST = Method("files.list", ListWorkspace, WorkspaceDirectory, "Browse the active conversation's workspace.")
+FILES_PREVIEW = Method("files.preview", PreviewWorkspace, ArtifactFile, "Read a file from a workspace listing.")
 ATTACHMENTS_PUT = Method("attachments.put", PutAttachment, Attachment, "Upload a file to attach to the next send.",
                          Lane.WRITE)
 ATTACHMENTS_ADD_PATH = Method("attachments.add_path", AttachPath, Attachment,
@@ -1899,7 +1935,8 @@ METHODS: tuple[Method, ...] = (
     KANBAN_BOARD, KANBAN_MOVE, KANBAN_OPTIONS, KANBAN_CREATE, KANBAN_DETAIL, KANBAN_EDIT, KANBAN_COMMENT, KANBAN_DELETE,
     KANBAN_LOG, KANBAN_RECLAIM, KANBAN_REASSIGN, KANBAN_ATTACH, KANBAN_DOWNLOAD,
     KANBAN_DETACH, KANBAN_ESTIMATE, KANBAN_DEPENDENCY, KANBAN_PLAN, KANBAN_EXPORT_BOARD, KANBAN_IMPORT_BOARD,
-    COMMANDS_LIST, COMMANDS_RUN, FILES_COMPLETE, ATTACHMENTS_PUT, ATTACHMENTS_ADD_PATH, VOICE_TRANSCRIBE, VOICE_SPEAK,
+    COMMANDS_LIST, COMMANDS_RUN, FILES_COMPLETE, FILES_LIST, FILES_PREVIEW, ATTACHMENTS_PUT, ATTACHMENTS_ADD_PATH,
+    VOICE_TRANSCRIBE, VOICE_SPEAK,
     VOICE_STREAM, VOICE_RENDER, VOICE_LIVE_STATUS, VOICE_LIVE_SESSION, WAKE_CONTROL,
     CONNECTORS_LIST, CONNECTORS_CONNECT, CONNECTORS_STATUS, CONNECTORS_RENAME, CONNECTORS_REMOVE,
     CONNECTORS_TOOLS, CONNECTORS_POLICY,

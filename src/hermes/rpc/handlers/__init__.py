@@ -34,6 +34,7 @@ def table() -> Handlers[Services]:
         sessions,
         settings,
         turns,
+        workspace,
     )
     from hermes.rpc.server import Handlers
 
@@ -48,6 +49,7 @@ def table() -> Handlers[Services]:
     settings.register(handlers)
     profiles.register(handlers)
     projects.register(handlers)
+    workspace.register(handlers)
     capabilities.register(handlers)
     automation.register(handlers)
     kanban.register(handlers)
