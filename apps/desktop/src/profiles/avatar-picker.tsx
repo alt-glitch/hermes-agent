@@ -1,5 +1,5 @@
 import type { Profile } from '@hermes/wire'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { useServices } from '../app/services'
 import { Orb, useAvatar } from '../ui/agent-orb'
 import { Codicon } from '../ui/icon'
@@ -8,6 +8,27 @@ import './avatar-picker.css'
 
 const cells = Array.from({ length: 256 }, (_, index) => index)
 type Choice = { color: string } | { shape: string }
+
+// One tab stop for the grid. Arrow navigation adapts to the number of
+// columns that fit at this window size and zoom level.
+const navigate = (event: KeyboardEvent<HTMLDivElement>) => {
+  if (!(event.target instanceof HTMLButtonElement)) return
+  const buttons = Array.from(event.currentTarget.querySelectorAll('button'))
+  const index = buttons.indexOf(event.target)
+  const columns = buttons.findIndex(button => button.offsetTop !== buttons[0]?.offsetTop)
+  const target: Record<string, number> = {
+    ArrowLeft: index - 1,
+    ArrowRight: index + 1,
+    ArrowUp: index - columns,
+    ArrowDown: index + columns,
+    Home: 0,
+    End: buttons.length - 1,
+  }
+  const next = target[event.key]
+  if (next === undefined) return
+  event.preventDefault()
+  buttons[next]?.focus()
+}
 
 export const AvatarPicker = ({ profile }: { readonly profile: Profile }) => {
   const { backends, profiles, t } = useServices()
@@ -86,12 +107,14 @@ export const AvatarPicker = ({ profile }: { readonly profile: Profile }) => {
           ref={grid}
           className="avatar-grid"
           role="group"
+          onKeyDown={navigate}
           aria-label={t.t('features.agentOverview.chooseArtwork')}
         >
           {cells.map(index => (
             <button
               key={index}
               type="button"
+              tabIndex={index === current.cell ? 0 : -1}
               aria-pressed={index === current.cell}
               aria-label={t.t('features.agentOverview.avatarNumber', { number: index + 1 })}
               onClick={() => shape(index)}

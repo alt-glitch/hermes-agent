@@ -4,7 +4,7 @@ import type { CSSProperties } from 'react'
 
 import { useServices } from '../app/services'
 import { useStore } from '../core/react'
-import { profileTint } from '../profiles/appearance'
+import { COLORS, profileTint } from '../profiles/appearance'
 import { AVATARS, avatarFor, type Avatar } from '../profiles/avatar'
 import './agent-orb.css'
 
@@ -14,7 +14,9 @@ export const useAvatar = (name: string) => {
   const { profiles, backends, prefs, kv } = useServices()
   const profile = useStore(profiles.state, state => state.value?.profiles.find(p => p.name === name))
   const stored = useStore(prefs, values => values[AVATARS] ?? null)
-  const tint = useStore(prefs, values => profileTint(values, name))
+  const tint = useStore(prefs, values =>
+    profileTint(values[COLORS] === undefined ? { [COLORS]: kv.get(COLORS) ?? '' } : values, name),
+  )
   return avatarFor(backends.connection, name, profile, stored ?? kv.get(AVATARS), tint)
 }
 

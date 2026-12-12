@@ -35,7 +35,6 @@
 .avatar-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(32px, 1fr));
-  gap: 6px;
   padding: 4px;
   max-height: 168px;
   overflow-y: auto;

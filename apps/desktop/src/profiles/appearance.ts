@@ -12,7 +12,7 @@ import {
 type Preferences = Readonly<Record<string, string>>
 const SKINS = 'hermes-desktop-profile-themes-v1'
 const MODES = 'hermes-desktop-profile-modes-v1'
-const COLORS = 'hermes.desktop.profileColors'
+export const COLORS = 'hermes.desktop.profileColors'
 const THEMES = 'hermes-desktop-user-themes-v1'
 const TREE = 'hermes.desktop.layoutTree.v2'
 const BUILTINS = new Set([

@@ -213,3 +213,60 @@ test('portal: organize agents in sections from the directory, then unfile after 
     expect(w.requests()).toHaveLength(0)
   })
 })
+
+test('portal: agent artwork rejects stale edits, keeps draft names and persists on restart', async () => {
+  const w = await World.create([])
+  world = w
+  const metadata = join(w.home, 'profile.yaml')
+  writeFileSync(metadata, 'ui_meta:\n  hermes-bots:\n    color: "#00f2f2"\n    shape: orb:92\n')
+  const first = await w.launch()
+  await guard(w, first, 'agent-artwork', async () => {
+    await first.eval('location.hash="#/settings?agentProfile=default"')
+    await first.waitFor("!!document.querySelector('[data-agent-link=identity]')", 'identity controls')
+    await first.click('[data-agent-link=identity]')
+    const ready = "!!document.querySelector('.avatar-picker:enabled')"
+    const preview = "document.querySelector('.avatar-preview')?.dataset"
+    await first.waitFor(
+      `${ready} && ${preview}?.mask==='cyan' && ${preview}?.avatarIndex==='92'`,
+      'existing artwork',
+    )
+    const field = "document.querySelector('.profile-identity-form input[name=display_name]')"
+    await first.eval(`${field}.select()`)
+    await first.type('My draft')
+    writeFileSync(
+      metadata,
+      'ui_meta:\n  hermes-bots:\n    color: "#c40d0d"\n    shape: orb:92\n_ui_meta_revisions:\n  hermes-bots: 1\n',
+    )
+    await first.click('.avatar-colors [aria-label="Green"]')
+    await first.waitFor(
+      `${ready} && ${preview}?.mask==='red' && !!document.querySelector('.avatar-picker [role=alert] button')`,
+      'stale choice rejected',
+    )
+    expect(readFileSync(metadata, 'utf8')).toContain('#c40d0d')
+    await first.click('.avatar-picker [role=alert] button')
+    await first.waitFor(`${ready} && ${preview}?.mask==='green'`, 'apply the reviewed choice')
+    await first.click('.avatar-picker [aria-expanded=false]')
+    await first.waitFor(
+      "document.querySelectorAll('.avatar-grid button').length===256",
+      'all artwork choices',
+    )
+    await first.click('.avatar-grid button:nth-child(138)')
+    await first.waitFor(`${ready} && ${preview}?.avatarIndex==='137'`, 'chosen artwork')
+    await first.click('.avatar-controls .app-dialog-button[aria-pressed]')
+    await first.waitFor(`${ready} && ${preview}?.inverted==='true'`, 'inverted artwork')
+    expect(await first.eval(`${field}.value`)).toBe('My draft')
+    const meta = readFileSync(metadata, 'utf8')
+    expect(meta).toContain('orb:137:inv')
+    expect(meta).toContain('#00f279')
+    expect(meta).not.toContain('My draft')
+  })
+  const second = await w.launch()
+  await guard(w, second, 'agent-artwork-restart', async () => {
+    await second.eval('location.hash="#/profiles"')
+    await second.waitFor(
+      `!!document.querySelector('.agent-directory-orb[data-avatar-index="137"][data-mask=green][data-inverted=true]')`,
+      'artwork in the directory after restart',
+    )
+    expect(w.requests()).toHaveLength(0)
+  })
+})
