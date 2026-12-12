@@ -36,6 +36,13 @@ def _history(target: Home, old: ProfileId, before_commit: Callable[[], None] | N
 
 
 def _finish(record: Path, target: Home, old: ProfileId) -> None:
+    if (target.path / "checkpoints" / "store" / "HEAD").exists():
+        from hermes.agent.checkpoints import CheckpointStore
+
+        _, failed = CheckpointStore.of(target, os.environ).move_profile(target.store.home(old).path)
+        if failed:
+            log.warning("Some checkpoints still use the old name. Retry with hermes profile migrate-identity %s %s",
+                        old.name, target.profile.name)
     # The old name is advisory metadata for group chat members, as in the CLI.
     with suppress(OSError, ValueError):
         path = target.path / "profile.yaml"

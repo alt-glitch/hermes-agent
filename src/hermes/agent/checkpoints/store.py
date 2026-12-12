@@ -15,6 +15,7 @@ back only files whose content is still what the agent wrote; the rest are the us
 
 import contextlib
 import hashlib
+import json
 import logging
 import os
 import re
@@ -41,7 +42,7 @@ from hermes.agent.checkpoints.shadow_git import (
     project_hash,
     ref_name,
 )
-from hermes.core.fs import MISSING, FileLock, LockTimeout, read_json, write_json
+from hermes.core.fs import MISSING, FileLock, LockTimeout, atomic_write, read_json, write_json
 
 if TYPE_CHECKING:
     from hermes.core.home import Home
@@ -463,6 +464,82 @@ class CheckpointStore:
             yield
         finally:
             lock.release()
+
+    def move_profile(self, previous: Path) -> tuple[int, int]:
+        """Rekey projects after a profile move. Return counts of successes and failures.
+
+        Only an existing directory inside this profile moved. Keep external projects and
+        absent worktrees on their original keys. A retry can find newer snapshots under
+        the new key, in which case those snapshots and their ledger entries must win.
+        """
+        if not (self.store / "HEAD").exists():
+            return 0, 0
+        old, new = previous.resolve(), self.base.parent.resolve()
+        if old == new:
+            return 0, 0
+        moved = errors = 0
+        try:
+            if self.base.is_symlink() or self.store.is_symlink() or any(
+                    (self.store / name).is_symlink() for name in (PROJECTS, LEDGERS, INDEXES, "refs", "refs/hermes")):
+                raise CheckpointError("linked checkpoint store")
+            with self.locked():
+                self.git.must(["rev-parse", "--git-dir"], self.base)
+                for meta in self.projects():
+                    if not isinstance(raw := meta.get("workdir"), str):
+                        continue
+                    source = Path(raw)
+                    if not source.is_relative_to(old):
+                        continue
+                    work = new / source.relative_to(old)
+                    if not work.is_dir():
+                        continue
+                    try:
+                        if work.resolve() != work or meta.pop("_hash") != project_hash(source):
+                            raise CheckpointError("checkpoint path does not match project")
+                        self._move_project(meta, source, work)
+                        moved += 1
+                    except (OSError, CheckpointError, GitError, ValueError, TypeError) as exc:
+                        logger.warning("Could not relocate checkpoints for %s: %s", work, exc)
+                        errors += 1
+        except (OSError, CheckpointError, GitError) as exc:
+            logger.warning("Could not open checkpoints for %s: %s", new, exc)
+            errors += 1
+        return moved, errors
+
+    def _move_project(self, meta: dict[str, Any], source: Path, work: Path) -> None:
+        old, new = project_hash(source), project_hash(work)
+        old_ref, new_ref = ref_name(old), ref_name(new)
+        tip, successor = self.git.tip(old_ref, work), self.git.tip(new_ref, work)
+        if tip and successor and not self.git.run(["merge-base", "--is-ancestor", tip, successor], work).ok:
+            raise CheckpointError("the destination holds unrelated history")
+        projects, ledgers = self.store / PROJECTS, self.store / LEDGERS
+        target = projects / f"{new}.json"
+        prior, current = ledgers / f"{old}.json", ledgers / f"{new}.json"
+        if any(path.is_symlink() for path in (prior, current, target)):
+            raise CheckpointError("linked checkpoint metadata")
+        if not target.exists():
+            meta.update(workdir=str(work), **_parent_identity(work))
+            atomic_write(target, json.dumps(meta))
+        if prior.exists():
+            entries, later = read_json(prior), read_json(current)
+            if not isinstance(entries, dict) or (later is not MISSING and not isinstance(later, dict)):
+                raise CheckpointError("unreadable checkpoint ledger")
+            ledger = {str(work / Path(k).relative_to(source)) if Path(k).is_relative_to(source) else k: value
+                      for k, value in entries.items()}
+            if isinstance(later, dict):
+                ledger.update(later)
+            if len(ledger) > LEDGER_MAX:
+                ledger = dict(sorted(ledger.items(), key=_entry_time, reverse=True)[:LEDGER_MAX])
+            atomic_write(current, json.dumps(ledger))
+        if tip:
+            update = ["-c", f"core.hooksPath={os.devnull}", "update-ref"]
+            if not successor:
+                self.git.must([*update, new_ref, tip, ""], work)
+            self.git.must([*update, "-d", old_ref, tip], work)
+        # Keep the old metadata until every other step has succeeded so a retry can find it.
+        prior.unlink(missing_ok=True)
+        (self.store / INDEXES / old).unlink(missing_ok=True)
+        (projects / f"{old}.json").unlink()
 
     def _checked(self, workdir: Path, commit: str, file: str | None = None) -> Path:
         if not commit or not commit.strip():
