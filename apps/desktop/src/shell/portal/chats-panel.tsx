@@ -14,7 +14,17 @@ import { NONE } from '../../core/store'
 import { SearchMore } from '../../sessions/search-more'
 import { useSessionSearch, type SearchRow } from '../../sessions/search'
 import { branchGroups, type BranchGroup } from '../../sessions/branches'
-import { useProjectOrder, type OrderHandlers } from '../../sessions/order'
+import { HiddenAgents } from './hidden-agents'
+import {
+  agentKey,
+  expandedAgent,
+  expandAgent,
+  hiddenAgents,
+  HIDDEN,
+  PINNED_OPEN,
+  showSection,
+} from '../../sessions/agent-list'
+import { useAgentOrder, useProjectOrder, type SidebarOrder, type OrderHandlers } from '../../sessions/order'
 import '../../sessions/order.css'
 import { useDivisions } from '../../sessions/grouped'
 import { fileProjects } from '../../sessions/project-groups'
@@ -218,22 +228,27 @@ const AgentGroup = ({
   machine,
   openDraft,
   now,
-  first,
-  last,
+  agentOrder,
+  isHidden,
   query,
 }: {
-  readonly first: boolean
-  readonly last: boolean
+  readonly agentOrder: SidebarOrder | undefined
+  readonly isHidden: boolean
   readonly profile: string
   readonly machine: string
   readonly openDraft: boolean
   readonly now: number
   readonly query: string
 }) => {
-  const { t, profiles, workspace } = useServices()
+  const services = useServices()
+  const { t, profiles, workspace } = services
+  const contextMenu = useRowMenu()
   const { bots, newChat } = useCommands()
   const opening = useStore(bots.opening, name => name === profile)
-  const [folded, setFolded] = useState(false)
+  const folded = useStore(
+    services.prefs,
+    prefs => !expandedAgent(prefs, services.backends.connection, profile),
+  )
   const listed = useListed(profile)
   const searching = query.trim() !== ''
   const search = useSessionSearch(profile, listed, query)
@@ -278,12 +293,17 @@ const AgentGroup = ({
   )
   const name = display || agentName(profile)
   const count = searching ? search.rows.length : listed.length
-  const empty = count === 0 && (searching || (!openDraft && !groups.size))
+  const liveMore = useStore(services.sessions(profile).state, page => !!page.value?.next)
+  const archived = useStore(services.sessionView, view => view.archived)
+  const archiveMore = useStore(services.archivedSessions(profile).state, page => !!page.value?.next)
+  const more = searching ? !!search.more : liveMore || (archived && archiveMore)
+  const empty = !more && count === 0 && (searching || (!openDraft && !groups.size))
   if (searching && empty && !search.more) return null
   return (
     <div aria-label={`${name} · ${machine}`} className="portal-agent-group" role="group">
-      <div className="portal-agent-card">
+      <div className="portal-agent-card" onContextMenu={contextMenu.onContextMenu}>
         <button
+          {...agentOrder?.drag}
           aria-label={name}
           aria-busy={opening}
           className="portal-agent-card-main"
@@ -295,15 +315,18 @@ const AgentGroup = ({
           <span className="portal-agent-card-text">
             <span className="portal-agent-card-name">{name}</span>
             <span className="portal-agent-card-count">
-              {empty ? t.t('simplifiedAgents.noChats') : t.t('simplifiedAgents.chatCount', { count })}
+              {empty
+                ? t.t('simplifiedAgents.noChats')
+                : t.t(more ? 'simplifiedAgents.chatCountAtLeast' : 'simplifiedAgents.chatCount', { count })}
             </span>
           </span>
         </button>
         <AgentMenu
           className="portal-agent-card-action"
-          first={first}
+          order={agentOrder}
+          hidden={isHidden}
+          menu={contextMenu.menu}
           label={`${t.t('features.hiddenAgent.actions')}: ${name} · ${machine}`}
-          last={last}
           profile={profile}
         >
           <Codicon name="ellipsis" />
@@ -322,7 +345,7 @@ const AgentGroup = ({
             aria-label={`${t.t('common.collapse')}: ${name}`}
             className="portal-agent-card-toggle"
             disabled={searching}
-            onClick={() => setFolded(!folded)}
+            onClick={() => expandAgent(services, profile, folded)}
             type="button"
           >
             <Codicon name="chevron-down" />
@@ -428,7 +451,21 @@ export const ChatsPanel = ({ now }: { readonly now: number }) => {
   const [searchOpen, setSearchOpen] = useState(false)
   const [query, setQuery] = useState('')
   const searching = query.trim() !== ''
-  const [pinnedFolded, setPinnedFolded] = useState(false)
+  const pinnedFolded = useStore(services.prefs, prefs => prefs[PINNED_OPEN] === 'false')
+  const hidden = hiddenAgents(useStore(services.prefs, prefs => prefs[HIDDEN]))
+  const sorted = profiles.toSorted(
+    (a, b) =>
+      (a.display_name || agentName(a.name)).localeCompare(b.display_name || agentName(b.name)) ||
+      a.name.localeCompare(b.name),
+  )
+  const key = (name: string) => agentKey(backends.connection, name)
+  const tucked = sorted.filter(profile => hidden.has(key(profile.name)))
+  const visible = new Map(
+    sorted
+      .filter(profile => searching || !hidden.has(key(profile.name)))
+      .map(profile => [key(profile.name), profile.name]),
+  )
+  const agents = useAgentOrder(backends.connection, [...visible.keys()])
   const [machineFolded, setMachineFolded] = useState(false)
   const closeSearch = (): void => {
     setQuery('')
@@ -502,7 +539,7 @@ export const ChatsPanel = ({ now }: { readonly now: number }) => {
             <button
               aria-expanded={!pinnedFolded}
               className="portal-section-toggle"
-              onClick={() => setPinnedFolded(!pinnedFolded)}
+              onClick={() => showSection(services, PINNED_OPEN, pinnedFolded)}
               type="button"
             >
               {t.t('sidebar.pinned')}
@@ -536,63 +573,71 @@ export const ChatsPanel = ({ now }: { readonly now: number }) => {
             )}
           </div>
           <GroupRows filter={query} />
-          <div aria-label={machine} className="portal-machine-group" role="group">
-            <div className="portal-machine-header">
-              <button
-                aria-expanded={!machineFolded}
-                aria-label={`Collapse agents for ${machine}`}
-                className="portal-machine-name"
-                disabled={searching}
-                onClick={() => setMachineFolded(!machineFolded)}
-                type="button"
-              >
-                {machine}
-              </button>
-              <button
-                aria-label={t.t('shell.gatewayMenu.deviceActions', { device: machine })}
-                className="portal-machine-details portal-icon-button"
-                onClick={() =>
-                  services.navigate({ kind: 'page', page: 'settings', query: { tab: 'gateway' } })
-                }
-                type="button"
-              >
-                <Codicon name="ellipsis" />
-              </button>
-              <span aria-live="polite" className="portal-machine-state">
-                {t.t('connectors.connected')}
-              </span>
-              <button
-                aria-label={`New agent: ${machine}`}
-                className="portal-icon-button"
-                onClick={bots.startCreation}
-                type="button"
-              >
-                <Codicon name="add" />
-              </button>
-              <button
-                aria-expanded={!machineFolded}
-                aria-label={`Collapse agents for ${machine}`}
-                className="portal-icon-button"
-                disabled={searching}
-                onClick={() => setMachineFolded(!machineFolded)}
-                type="button"
-              >
-                <Codicon name="chevron-up" />
-              </button>
+          {agents.length > 0 && (
+            <div aria-label={machine} className="portal-machine-group" role="group">
+              <div className="portal-machine-header">
+                <button
+                  aria-expanded={!machineFolded}
+                  aria-label={`Collapse agents for ${machine}`}
+                  className="portal-machine-name"
+                  disabled={searching}
+                  onClick={() => setMachineFolded(!machineFolded)}
+                  type="button"
+                >
+                  {machine}
+                </button>
+                <button
+                  aria-label={t.t('shell.gatewayMenu.deviceActions', { device: machine })}
+                  className="portal-machine-details portal-icon-button"
+                  onClick={() =>
+                    services.navigate({ kind: 'page', page: 'settings', query: { tab: 'gateway' } })
+                  }
+                  type="button"
+                >
+                  <Codicon name="ellipsis" />
+                </button>
+                <span aria-live="polite" className="portal-machine-state">
+                  {t.t('connectors.connected')}
+                </span>
+                <button
+                  aria-label={`New agent: ${machine}`}
+                  className="portal-icon-button"
+                  onClick={bots.startCreation}
+                  type="button"
+                >
+                  <Codicon name="add" />
+                </button>
+                <button
+                  aria-expanded={!machineFolded}
+                  aria-label={`Collapse agents for ${machine}`}
+                  className="portal-icon-button"
+                  disabled={searching}
+                  onClick={() => setMachineFolded(!machineFolded)}
+                  type="button"
+                >
+                  <Codicon name="chevron-up" />
+                </button>
+              </div>
             </div>
-          </div>
-          {(machineFolded && !searching ? NONE : profiles).map((profile, index) => (
-            <AgentGroup
-              first={index === 0}
-              last={index === profiles.length - 1}
-              key={profile.name}
-              machine={machine}
-              now={now}
-              openDraft={route.kind === 'new-chat' && profile.name === draft}
-              profile={profile.name}
-              query={query}
-            />
-          ))}
+          )}
+          {(machineFolded && !searching ? NONE : agents).map(({ id, order }) => {
+            const profile = visible.get(id)
+            return (
+              profile && (
+                <AgentGroup
+                  agentOrder={searching ? undefined : order}
+                  isHidden={hidden.has(id)}
+                  key={id}
+                  machine={machine}
+                  now={now}
+                  openDraft={route.kind === 'new-chat' && profile === draft}
+                  profile={profile}
+                  query={query}
+                />
+              )
+            )
+          })}
+          {!searching && tucked.length > 0 && <HiddenAgents profiles={tucked} machine={machine} />}
         </section>
         {announcement !== null && <p className="sr-only">{announcement}</p>}
       </section>

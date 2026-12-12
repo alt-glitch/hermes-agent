@@ -107,10 +107,8 @@ export const CreateProfileDialog = ({
   onOpenChange,
   onCreate,
   initialCloneFrom,
-  showIdentity = false,
 }: {
   readonly initialCloneFrom?: string | undefined
-  readonly showIdentity?: boolean
   readonly open: boolean
   readonly onOpenChange: (open: boolean) => void
   /** Creates the profile; resolves when the server has it. */
@@ -148,7 +146,7 @@ export const CreateProfileDialog = ({
     try {
       await onCreate({
         name: trimmed,
-        ...(showIdentity ? identity(event.currentTarget) : {}),
+        ...identity(event.currentTarget),
         ...(cloneFrom ? { clone_from: cloneFrom } : {}),
         ...(soul.trim() ? { soul } : {}),
       })
@@ -183,7 +181,7 @@ export const CreateProfileDialog = ({
             {t.t('profiles.nameHint')}
           </span>
         </label>
-        {showIdentity && <IdentityFields busy={busy} />}
+        <IdentityFields busy={busy} />
         <label className="profile-field">
           <span className="profile-field-label">{t.t('profiles.cloneFrom')}</span>
           <select

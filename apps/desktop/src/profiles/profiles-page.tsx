@@ -1,9 +1,4 @@
-/**
- * `#/profiles`. Classic: the profile manager (a list of profiles beside the selected one's details:
- * folder, model, skills, SOUL.md; create, rename, delete, set as default). Portal: the Agents
- * directory (every agent as a card, Create agent). Both work on `profiles.*` and re-read the list
- * the whole window shares after every write, so the sidebar's profile rail follows.
- */
+/** The Agents directory and its profile dialogs share the same roster as the chat sidebar. */
 
 import type { CreateProfile, Profile } from '@hermes/wire'
 import { ContextMenu } from 'radix-ui'
@@ -16,32 +11,31 @@ import { useCommands } from '../commands/commands'
 import { ConfirmDialog, DialogFrame } from '../menus/dialogs'
 import type { MenuEntry } from '../menus/menu'
 import { OverlayFrame } from '../overlay/frame'
-import {
-  Outcome,
-  PageHeader,
-  PanelAddButton,
-  PanelBody,
-  PanelDetail,
-  PanelEmpty,
-  PanelHeader,
-  PanelList,
-  PanelListRow,
-  PanelMeta,
-  PanelPill,
-  type PageOutcome,
-} from '../overlay/panel'
-import { usePageRead } from '../overlay/read'
+import { Outcome, PageHeader, type PageOutcome } from '../overlay/panel'
+import { useGateways } from '../gateways/use-gateways'
 import { Codicon } from '../ui/icon'
-import { profileTint } from './appearance'
+import { agentChanges } from '../sessions/agent-list'
+import { runAction } from '../menus/session-actions'
 import { SoulEditor } from './soul-editor'
 import { CreateProfileDialog, ProfileIdentity, RenameProfileDialog } from './profile-dialogs'
-import { DEFAULT_PROFILE, displayPath, profileColor, profileLabel } from './label'
+import { DEFAULT_PROFILE, profileLabel } from './label'
 import './profiles.css'
 import { AgentOrb } from '../ui/agent-orb'
 
 /** The page's writes: each re-reads the profile list and reports in main's words. */
 const useProfileActions = () => {
-  const { t, backends, profiles } = useServices()
+  const services = useServices()
+  const { t, backends, profiles } = services
+  const updateSidebar = async (name: string, to?: string) => {
+    const prefs = services.prefs.get()
+    const changes = agentChanges(prefs, backends.connection, name, to)
+    const keys = Object.keys(changes)
+    if (!keys.length) return
+    // The profile write has committed. A competing preference edit must not
+    // report a failed rename and invite a duplicate profile mutation.
+    const expected = Object.fromEntries(keys.map(key => [key, prefs[key] ?? null]))
+    await runAction(services, 'common.error', () => services.writePrefs(changes, expected))
+  }
   const { context } = useCommands()
   const [outcome, setOutcome] = useState<PageOutcome | null>(null)
   const reload = () => profiles.load(backends.home())
@@ -69,14 +63,20 @@ const useProfileActions = () => {
       ),
     rename: (name: string, to: string) =>
       run(
-        async () => (await home()).call('profiles.rename', { name, to }),
+        async () => {
+          await (await home()).call('profiles.rename', { name, to })
+          await updateSidebar(name, to)
+        },
         t.t('profiles.renamed'),
         t.t('profiles.failedRename'),
         to,
       ),
     remove: (name: string) =>
       run(
-        async () => (await home()).call('profiles.delete', { name }),
+        async () => {
+          await (await home()).call('profiles.delete', { name })
+          await updateSidebar(name)
+        },
         t.t('profiles.deleted'),
         t.t('profiles.failedDelete'),
         name,
@@ -91,11 +91,7 @@ const useProfileActions = () => {
   }
 }
 
-/** The create, rename and delete dialogs both pages open, on the page's actions. */
-const useProfileDialogs = (
-  actions: ReturnType<typeof useProfileActions>,
-  onDone: (name: string | null) => void = () => undefined,
-) => {
+const useProfileDialogs = (actions: ReturnType<typeof useProfileActions>) => {
   const { t, profiles, route, navigate, backends } = useServices()
   const { bots } = useCommands()
   const query = useStore(route, value => (value.kind === 'page' ? value.query : null))
@@ -113,12 +109,7 @@ const useProfileDialogs = (
     <>
       <CreateProfileDialog
         initialCloneFrom={query?.['clone'] ?? (bot ? backends.home() : undefined)}
-        showIdentity={bot || t.shell === 'portal'}
-        onCreate={async params => {
-          if (bot) return bots.create(params)
-          await actions.create(params)
-          onDone(params.name)
-        }}
+        onCreate={bot ? bots.create : actions.create}
         onOpenChange={open => {
           if (!open && route.get().kind === 'page') close()
         }}
@@ -146,10 +137,7 @@ const useProfileDialogs = (
       <RenameProfileDialog
         current={renaming}
         onOpenChange={open => !open && setRenaming(null)}
-        onRename={async (from, to) => {
-          await actions.rename(from, to)
-          onDone(to)
-        }}
+        onRename={actions.rename}
       />
       <ConfirmDialog
         busyLabel={t.t('profiles.deleting')}
@@ -163,7 +151,6 @@ const useProfileDialogs = (
         onConfirm={async () => {
           if (deleting === null) return
           await actions.remove(deleting.name)
-          onDone(null)
         }}
         onOpenChange={open => !open && setDeleting(null)}
         open={deleting !== null}
@@ -174,7 +161,6 @@ const useProfileDialogs = (
   return { dialogs, create, edit, rename: setRenaming, remove: setDeleting }
 }
 
-/** A profile's actions, as its row menu (classic) and its card's menu (portal) list them. */
 const profileMenu = (
   t: ReturnType<typeof useServices>['t'],
   profile: Profile,
@@ -225,164 +211,22 @@ const profileMenu = (
 ]
 
 export const ProfilesPage = () => {
-  const { look } = useServices()
   useFreshProfiles()
-  const shell = useStore(look, value => value.shell)
-  return shell === 'portal' ? <AgentDirectory /> : <ProfileManager />
-}
-
-const ProfileGlyph = ({ profile }: { readonly profile: Profile }) => {
-  const { prefs } = useServices()
-  const color = useStore(prefs, values => profileTint(values, profile.name)) ?? profileColor(profile.name)
-  if (color === null)
-    return (
-      <span aria-hidden className="profile-glyph" data-default>
-        <Codicon name="home" />
-      </span>
-    )
-  return (
-    <span
-      aria-hidden
-      className="profile-glyph"
-      style={{ color, background: `color-mix(in srgb, ${color} 22%, transparent)` }}
-    >
-      {profile.name.charAt(0)}
-    </span>
+  const { t, profiles, navigate, backends, bridge } = useServices()
+  const state = useStore(profiles.state)
+  const [query, search] = useState('')
+  const needle = query.trim().toLocaleLowerCase()
+  const list = (state.value?.profiles ?? NONE).filter(profile =>
+    [profile.name, profileLabel(profile), profile.model].some(value =>
+      value?.toLocaleLowerCase().includes(needle),
+    ),
   )
-}
-
-const ProfileManager = () => {
-  const { t, profiles } = useServices()
-  const list = useStore(profiles.state, state => state.value?.profiles ?? NONE)
-  const loaded = useStore(profiles.state, state => state.value !== null)
-  const actions = useProfileActions()
-  const [selected, setSelected] = useState<string | null>(null)
-  const [query, setQuery] = useState('')
-  const dialogs = useProfileDialogs(actions, setSelected)
-
-  const current =
-    list.find(profile => profile.name === selected) ?? list.find(profile => profile.active) ?? list[0] ?? null
-  const needle = query.trim().toLowerCase()
-  const visible =
-    needle === ''
-      ? list
-      : list.filter(
-          profile =>
-            profile.name.toLowerCase().includes(needle) ||
-            (profile.model ?? '').toLowerCase().includes(needle),
-        )
-
-  return (
-    <OverlayFrame closeLabel={t.t('profiles.close')}>
-      <div className="panel">
-        {!loaded ? (
-          <PanelEmpty icon="loading" title={t.t('profiles.loading')} />
-        ) : list.length === 0 ? (
-          <PanelEmpty
-            action={
-              <button className="panel-action" data-primary onClick={dialogs.create} type="button">
-                {t.t('profiles.newProfile')}
-              </button>
-            }
-            description={t.t('profiles.createDesc')}
-            icon="organization"
-            title={t.t('profiles.noProfiles')}
-          />
-        ) : (
-          <>
-            <PanelHeader
-              subtitle={t.t('profiles.count', { count: list.length })}
-              title={t.t('profiles.title')}
-            />
-            <PanelBody>
-              <PanelList search={{ label: t.t('profiles.search'), value: query, onChange: setQuery }}>
-                {visible.map(profile => (
-                  <PanelListRow
-                    active={current?.name === profile.name}
-                    key={profile.name}
-                    lead={<ProfileGlyph profile={profile} />}
-                    menu={profileMenu(t, profile, actions, dialogs)}
-                    menuLabel={profileLabel(profile)}
-                    onSelect={() => setSelected(profile.name)}
-                    title={profileLabel(profile)}
-                  />
-                ))}
-                <PanelAddButton label={t.t('profiles.newProfile')} onClick={dialogs.create} />
-              </PanelList>
-              {current === null ? (
-                <PanelEmpty description={t.t('profiles.selectPrompt')} icon="account" />
-              ) : (
-                <ProfileDetail key={current.name} outcome={actions.outcome} profile={current} />
-              )}
-            </PanelBody>
-          </>
-        )}
-      </div>
-      {dialogs.dialogs}
-    </OverlayFrame>
-  )
-}
-
-/** What the profile's own server says about it: its model and its skills. */
-const useProfileFacts = (name: string) => {
-  const { backends } = useServices()
-  const models = usePageRead(async () => (await backends.client(name)).call('models.list'))
-  const skills = usePageRead(async () => (await backends.client(name)).call('skills.list'))
-  return { model: models.state.value?.current ?? null, skills: skills.state.value?.skills.length ?? null }
-}
-
-const ProfileDetail = ({
-  profile,
-  outcome,
-}: {
-  readonly profile: Profile
-  readonly outcome: PageOutcome | null
-}) => {
-  const { t } = useServices()
-  const facts = useProfileFacts(profile.name)
-  const model = facts.model?.model ?? profile.model
-  return (
-    <PanelDetail>
-      <Outcome outcome={outcome} />
-      <header className="profile-detail-header">
-        <div className="profile-detail-titles">
-          <div className="profile-detail-name">
-            <h3>{profileLabel(profile)}</h3>
-            {profile.active && <PanelPill tone="good">{t.t('profiles.defaultBadge')}</PanelPill>}
-          </div>
-          <p className="profile-detail-path" title={displayPath(profile.path)}>
-            {displayPath(profile.path)}
-          </p>
-        </div>
-        <PanelMeta
-          rows={[
-            {
-              label: t.t('profiles.modelLabel'),
-              value:
-                model === null ? (
-                  <span className="profile-muted">{t.t('profiles.notSet')}</span>
-                ) : (
-                  <span className="profile-mono">
-                    {model}
-                    {facts.model !== null && <span className="profile-muted"> · {facts.model.provider}</span>}
-                  </span>
-                ),
-            },
-            { label: t.t('profiles.skillsLabel'), value: facts.skills ?? '' },
-          ]}
-        />
-      </header>
-      <SoulEditor name={profile.name} />
-    </PanelDetail>
-  )
-}
-
-const AgentDirectory = () => {
-  const { t, profiles, navigate, backends } = useServices()
-  const list = useStore(profiles.state, state => state.value?.profiles ?? NONE)
+  const { view } = useGateways(bridge)
+  const machine =
+    view?.connections.find(row => row.id === backends.connection)?.label ??
+    (backends.connection === 'local' ? t.t('settings.gateway.webappHostTitle') : backends.connection)
   const actions = useProfileActions()
   const dialogs = useProfileDialogs(actions)
-  const machine = t.t('settings.gateway.webappHostTitle')
   return (
     <OverlayFrame closeLabel={t.t('profiles.close')} hideClose>
       <div className="panel agent-directory">
@@ -411,9 +255,29 @@ const AgentDirectory = () => {
           title={t.t('profiles.title')}
         />
         <Outcome outcome={actions.outcome} />
+        {state.status === 'failed' && (
+          <div role="alert">
+            {t.t('profiles.failedLoad')}
+            <button
+              className="agent-directory-link"
+              type="button"
+              onClick={() => void profiles.load(backends.home())}
+            >
+              {t.t('common.retry')}
+            </button>
+          </div>
+        )}
+        <input
+          className="app-dialog-input"
+          type="search"
+          aria-label={t.t('profiles.search')}
+          placeholder={t.t('profiles.search')}
+          value={query}
+          onChange={event => search(event.target.value)}
+        />
         <section className="agent-directory-section">
           <div className="agent-directory-section-head">
-            <h2>Your agents</h2>
+            <h2>{machine}</h2>
             <span>{list.length}</span>
           </div>
           <div className="agent-directory-card">
@@ -471,20 +335,22 @@ const AgentDirectory = () => {
         </section>
         <section className="agent-directory-section">
           <div className="agent-directory-section-head">
-            <h2>All agents</h2>
+            <h2>{t.t('profiles.allProfiles')}</h2>
           </div>
           <div className="agent-directory-card">
             <div className="agent-directory-shared">
               <div className="agent-directory-copy">
-                <span className="agent-directory-name">AI accounts &amp; keys</span>
-                <span className="agent-directory-meta">Shared by all your agents. Managed in Settings.</span>
+                <span className="agent-directory-name">{t.t('features.agentOverview.providers')}</span>
+                <span className="agent-directory-meta">
+                  {t.t('features.agentOverview.providersDescription')}
+                </span>
               </div>
               <button
                 className="agent-directory-link"
-                onClick={() => navigate({ kind: 'page', page: 'settings', query: { tab: 'billing' } })}
+                onClick={() => navigate({ kind: 'page', page: 'settings', query: { tab: 'providers' } })}
                 type="button"
               >
-                Open in Settings
+                {t.t('features.agentOverview.openInSettings')}
               </button>
             </div>
           </div>

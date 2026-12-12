@@ -4,13 +4,17 @@
  * Rows whose feature the app does not have yet are listed as main lists them and do nothing.
  */
 
-import type { ProfileId } from '@hermes/desktop-ipc'
+import { owner } from '../core/ids'
+import { useStore } from '../core/react'
+import { hideAgent } from '../sessions/agent-list'
+import type { SidebarOrder } from '../sessions/order'
+import { openChatTab, runAction } from './session-actions'
 import { DropdownMenu } from 'radix-ui'
 import { useRef, useState, type ReactNode } from 'react'
 
 import { useCommands } from '../commands/commands'
 import { useServices } from '../app/services'
-import { MenuEntries, MenuSurface, type MenuEntry } from './menu'
+import { MenuEntries, MenuSurface, type MenuEntry, type useRowMenu } from './menu'
 import { ProjectDialog } from './project-dialog'
 
 export interface AgentMenuProps {
@@ -18,10 +22,9 @@ export interface AgentMenuProps {
   /** The trigger's accessible name; the menu is named by it. */
   readonly label: string
   readonly className: string
-  /** The agent is the first in its list (it cannot move up). */
-  readonly first: boolean
-  /** The agent is the last in its list. */
-  readonly last: boolean
+  readonly order: SidebarOrder | undefined
+  readonly hidden: boolean
+  readonly menu: ReturnType<typeof useRowMenu>['menu']
   readonly children: ReactNode
 }
 
@@ -35,9 +38,14 @@ const item = (key: string, label: string, icon: string, extra: Partial<ItemEntry
   ...extra,
 })
 
-export const AgentMenu = ({ profile, label, className, first, last, children }: AgentMenuProps) => {
+export const AgentMenu = ({ profile, label, className, order, hidden, menu, children }: AgentMenuProps) => {
   const { bots, context } = useCommands()
-  const { t, bridge, navigate } = useServices()
+  const services = useServices()
+  const { t, bridge, navigate, backends, sessions } = services
+  const recent = useStore(
+    sessions(profile).state,
+    state => state.value?.sessions.toSorted((a, b) => b.last_active_at - a.last_active_at)[0],
+  )
   const [autoOpen, setAutoOpen] = useState(false)
   const [notify, setNotify] = useState(false)
   const [project, setProject] = useState(false)
@@ -54,14 +62,23 @@ export const AgentMenu = ({ profile, label, className, first, last, children }: 
     }),
     item('window', t.t('sidebar.row.newWindow'), 'empty-window', {
       onSelect: () =>
-        void bridge.invoke('window.openInstance', { profile: profile as ProfileId }).catch(() => undefined),
+        void runAction(services, 'common.error', async () => {
+          await bridge.invoke('window.openInstance', { profile: owner(backends.connection, profile).profile })
+        }),
     }),
     item('export', t.t('profiles.exportProfile'), 'export', {
       onSelect: () => void context.transfer.pickExport(profile),
     }),
     { kind: 'separator', key: 's1' },
-    item('tab', t.t('sidebar.row.openInNewTab'), 'browser'),
-    item('recent', 'Open recent session', 'history', { disabled: true }),
+    item('tab', t.t('sidebar.row.openInNewTab'), 'browser', {
+      onSelect: () => void bots.open(profile, 'tab'),
+    }),
+    item('recent', 'Open recent session', 'history', {
+      disabled: !recent,
+      onSelect: () => {
+        if (recent) openChatTab(services, { profile, session: recent.id })
+      },
+    }),
     item('pin', t.t('plugins.hermesBots.bot.pinToTop'), 'pinned'),
     item('edit', t.t('plugins.hermesBots.bot.editMenu'), 'edit', { onSelect: () => bots.edit(profile) }),
     item('groups', t.t('plugins.hermesBots.bot.manageGroups'), 'organization'),
@@ -77,14 +94,27 @@ export const AgentMenu = ({ profile, label, className, first, last, children }: 
     },
     { kind: 'check', key: 'notify', label: 'Activity notifications', checked: notify, onChange: setNotify },
     { kind: 'separator', key: 's3' },
-    item('up', t.t('sidebar.gatewayGroups.moveUp'), 'arrow-up', { disabled: first }),
-    item('down', t.t('sidebar.gatewayGroups.moveDown'), 'arrow-down', { disabled: last }),
+    item('up', t.t('sidebar.gatewayGroups.moveUp'), 'arrow-up', {
+      disabled: !order?.up,
+      onSelect: () => order?.up?.(),
+    }),
+    item('down', t.t('sidebar.gatewayGroups.moveDown'), 'arrow-down', {
+      disabled: !order?.down,
+      onSelect: () => order?.down?.(),
+    }),
     { kind: 'separator', key: 's4' },
-    item('hide', t.t('features.hiddenAgent.hide'), 'eye-closed'),
+    item(
+      'hide',
+      t.t(hidden ? 'features.hiddenAgent.showInChatList' : 'features.hiddenAgent.hide'),
+      hidden ? 'eye' : 'eye-closed',
+      {
+        onSelect: () => hideAgent(services, profile, !hidden),
+      },
+    ),
   ]
   return (
     <>
-      <DropdownMenu.Root>
+      <DropdownMenu.Root {...menu}>
         <DropdownMenu.Trigger aria-label={label} className={className} type="button">
           {children}
         </DropdownMenu.Trigger>

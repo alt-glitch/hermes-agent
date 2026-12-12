@@ -6,6 +6,7 @@ import { useServices, type Services } from '../app/services'
 import { owner, ownerKey } from '../core/ids'
 import { useStore } from '../core/react'
 import { runAction } from '../menus/session-actions'
+import { agentKey, AGENT_ORDER } from './agent-list'
 import { rowKey, type ProfileSession } from './every-profile'
 
 const ORDER = 'hermes.desktop.historyOrder.v1'
@@ -30,9 +31,6 @@ const scope = (connection: string, agent: string | null) =>
     ? 'classic/' + encodeURIComponent(connection)
     : 'portal/' + ownerKey(owner(connection, agent))
 
-const agentKey = (connection: string, profile: string) =>
-  JSON.stringify([connection === 'local' ? null : connection, profile])
-
 export const orderFor = (prefs: Preferences, connection: string, agent: string | null): Saved => {
   const saved = record(prefs[ORDER])[scope(connection, agent)]
   if (isJsonObject(saved) && isJsonArray(saved['ids']) && typeof saved['at'] === 'number')
@@ -53,10 +51,9 @@ export const orderFor = (prefs: Preferences, connection: string, agent: string |
 }
 
 export const resetOrder = (services: Services, agents: readonly string[]) => {
-  const { backends, prefs, t } = services
+  const { backends, prefs } = services
   const all = { ...record(prefs.get()[ORDER]) }
-  for (const agent of t.shell === 'portal' ? agents : [null])
-    all[scope(backends.connection, agent)] = { at: 0, ids: [] }
+  for (const agent of agents) all[scope(backends.connection, agent)] = { at: 0, ids: [] }
   void runAction(services, 'common.error', () => services.writePrefs({ [ORDER]: JSON.stringify(all) }))
 }
 
@@ -118,9 +115,9 @@ export interface OrderHandlers {
 
 export const useSessionOrder = <T extends Entry>(rows: readonly T[], profile: string | undefined) => {
   const services = useServices()
-  const { backends, prefs, clock, t } = services
+  const { backends, prefs, clock } = services
   const connection = backends.connection
-  const agent = t.shell === 'portal' ? (profile ?? backends.home()) : null
+  const agent = profile ?? backends.home()
   const saved = orderFor(useStore(prefs), connection, agent)
   const { entries, sections, positionsById } = arrangeRows(rows, connection, saved)
   const move = (from: string, to: string | undefined) => {
@@ -129,13 +126,10 @@ export const useSessionOrder = <T extends Entry>(rows: readonly T[], profile: st
     const reordered = moved(group, from, to)
     const visible = new Set(group)
     const ids = [...reordered, ...saved.ids.filter(id => !visible.has(id))]
-    const at =
-      agent === null
-        ? 0
-        : rows.reduce(
-            (max, row) => (row.kind === 'row' ? Math.max(max, row.item.session.last_active_at * 1000) : max),
-            clock(),
-          )
+    const at = rows.reduce(
+      (max, row) => (row.kind === 'row' ? Math.max(max, row.item.session.last_active_at * 1000) : max),
+      clock(),
+    )
     const all = { ...record(prefs.get()[ORDER]) }
     all[scope(connection, agent)] = { ids, at }
     void runAction(services, 'common.error', () => services.writePrefs({ [ORDER]: JSON.stringify(all) }))
@@ -164,8 +158,11 @@ export const projectOrder = (
   profile: string,
   ids: readonly string[],
 ) => {
+  return sidebarOrder(raw, agentKey(connection, profile), ids)
+}
+
+export const sidebarOrder = (raw: string | undefined, key: string, ids: readonly string[]) => {
   const owners = record(raw)
-  const key = agentKey(connection, profile)
   const previous = owners[key]
   const saved = isJsonArray(previous) ? previous.filter((id): id is string => typeof id === 'string') : []
   const all = [...new Set([...saved, ...ids])]
@@ -181,7 +178,7 @@ export const projectOrder = (
   return { visible, change }
 }
 
-export interface ProjectOrder {
+export interface SidebarOrder {
   readonly drag: OrderHandlers
   readonly up?: () => void
   readonly down?: () => void
@@ -192,32 +189,42 @@ export const useProjectOrder = (
   groups: ReadonlyMap<Project, readonly ProfileSession[]>,
   searching: boolean,
 ) => {
-  const services = useServices()
-  const raw = useStore(services.prefs, prefs => prefs[PROJECTS])
+  const { backends } = useServices()
   const rows = new Map<string, [Project, readonly ProfileSession[]]>()
   for (const [project, chats] of groups) {
     if (!searching || chats.length) rows.set(project.id, [project, chats])
   }
-  const { visible, change } = projectOrder(raw, services.backends.connection, profile, [...rows.keys()])
+  const key = agentKey(backends.connection, profile)
+  const ordered = useSidebarOrder(PROJECTS, PROJECT_TYPE, key, [...rows.keys()])
+  return ordered.flatMap(({ id, order }) => {
+    const entry = rows.get(id)
+    return entry ? [{ project: entry[0], members: entry[1], projectOrder: order }] : []
+  })
+}
+
+export const useAgentOrder = (machine: string, ids: readonly string[]) =>
+  useSidebarOrder(AGENT_ORDER, 'application/x-hermes-portal-agent', machine, ids)
+
+const useSidebarOrder = (setting: string, type: string, scopeKey: string, ids: readonly string[]) => {
+  const services = useServices()
+  const raw = useStore(services.prefs, prefs => prefs[setting])
+  const { visible, change } = sidebarOrder(raw, scopeKey, ids)
   const move = (from: string, to: string | undefined) => {
     const next = change(from, to)
     if (next)
       void runAction(services, 'common.error', () =>
-        services.writePrefs({ [PROJECTS]: next }, { [PROJECTS]: raw ?? null }),
+        services.writePrefs({ [setting]: next }, { [setting]: raw ?? null }),
       )
   }
-  const handlers = useReorder(PROJECT_TYPE, id => (rows.has(id) ? visible : undefined), move)
-  return visible.flatMap((id, index) => {
-    const entry = rows.get(id)
-    if (!entry) return []
-    const [project, members] = entry
+  const handlers = useReorder(type, id => (visible.includes(id) ? visible : undefined), move)
+  return visible.map((id, index) => {
     const drag = handlers(id, index)
-    const order: ProjectOrder | undefined = drag && {
+    const order: SidebarOrder | undefined = drag && {
       drag,
       ...(index > 0 && { up: () => move(id, visible[index - 1]) }),
       ...(index + 1 < visible.length && { down: () => move(id, visible[index + 1]) }),
     }
-    return [{ project, members, projectOrder: order }]
+    return { id, order }
   })
 }
 
@@ -238,7 +245,7 @@ const useReorder = (
         accepts && drag.over === id ? (group.indexOf(drag.from) > index ? 'before' : 'after') : undefined,
       onDragStart: event => {
         event.stopPropagation()
-        event.dataTransfer.setData(type, type === PROJECT_TYPE ? id : 'move')
+        event.dataTransfer.setData(type, type === TYPE ? 'move' : id)
         event.dataTransfer.effectAllowed = 'move'
         setDrag({ from: id })
       },

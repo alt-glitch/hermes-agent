@@ -89,6 +89,8 @@ test('portal: count collapsed project chats and page an older project independen
       `${rows}.length===25 && ${rows}[0].innerText.includes('Notes 50') && document.querySelector('${more}')?.innerText==='Load older'`,
       'first project page',
     )
+    expect(await again.eval("document.querySelector('.portal-agent-card-count').innerText")).toBe('50+ chats')
+    expect(await again.eval("document.querySelector('.portal-new-chat').offsetHeight")).toBe(40)
     await again.screenshot(join(w.dir, 'project-first-page.png'))
     await again.click(more)
     await again.waitFor(`${rows}.length===50 && !document.querySelector('${more}').disabled`, 'next 25 chats')
@@ -499,7 +501,8 @@ test('portal: show all profiles, group identical chat IDs and rename just the se
   for (const file of ['state.db', 'config.yaml', '.env'])
     copyFileSync(join(w.home, file), join(w.home, 'profiles', 'work', file))
   const first = await w.launch({ env })
-  const rows = "Array.from(document.querySelectorAll('.portal-chat-row-main'))"
+  const rows =
+    "Array.from(document.querySelectorAll('.portal-chat-row-main:not(:has(.portal-chat-row-draft))'))"
   const work =
     rows +
     ".find(row=>row.closest('.portal-agent-group')?.querySelector('.portal-agent-card-name')?.textContent?.toLowerCase()==='work')"
@@ -526,7 +529,7 @@ test('portal: show all profiles, group identical chat IDs and rename just the se
     await first.eval(
       `[...document.querySelectorAll('[role="menuitem"]')].find(item=>item.querySelector('.menu-label')?.textContent==='Grouping').click()`,
     )
-    await pick(first, 'menuitemradio', 'Gateway & profile')
+    await pick(first, 'menuitemradio', 'Machine & agent')
     await first.waitFor("document.querySelectorAll('.portal-agent-group').length===2", 'two profile sections')
     await first.press('Escape')
     await first.waitFor("!document.querySelector('[role=menu]')", 'Escape closes the grouping menu')

@@ -7,7 +7,7 @@ import { useStore } from '../../core/react'
 import { runAction } from '../../menus/session-actions'
 import { branchGroups, type BranchGroup } from '../../sessions/branches'
 import type { ProfileSession } from '../../sessions/every-profile'
-import { useSessionOrder, type OrderHandlers, type ProjectOrder } from '../../sessions/order'
+import { useSessionOrder, type OrderHandlers, type SidebarOrder } from '../../sessions/order'
 import { expandedProject, expandProject } from '../../sessions/project-groups'
 import { useProjectPage, type useProjectCounts } from '../../sessions/project-pages'
 import { Codicon } from '../../ui/icon'
@@ -27,7 +27,7 @@ export const ProjectRow = ({
 }: {
   readonly profile: string
   readonly project: Project
-  readonly projectOrder: ProjectOrder | undefined
+  readonly projectOrder: SidebarOrder | undefined
   readonly counts: ReturnType<typeof useProjectCounts>
   readonly rows: readonly ProfileSession[]
   readonly context: readonly Session[]

@@ -10,7 +10,7 @@ import { MenuEntries, MenuSurface, useRowMenu, type MenuEntry } from '../../menu
 import { PROJECT_NAME_MAX, chooseProjectFolder } from '../../menus/project-dialog'
 import { runAction } from '../../menus/session-actions'
 import { ColorChoices } from '../../menus/session-options'
-import type { ProjectOrder } from '../../sessions/order'
+import type { SidebarOrder } from '../../sessions/order'
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuTrigger } from '../../ui/context-menu'
 import { Codicon } from '../../ui/icon'
 
@@ -149,7 +149,7 @@ export const ProjectHeader = ({
 }: {
   readonly profile: string
   readonly project: Project
-  readonly order: ProjectOrder | undefined
+  readonly order: SidebarOrder | undefined
   readonly start: () => void
   readonly open: boolean
   readonly count: number

@@ -6,14 +6,14 @@ import type { BotChat, CreateProfile, Groups, RoomId } from '@hermes/wire'
 import type { Services } from '../app/services'
 import { createResource, type Resource } from '../core/latest'
 import { createStore, type ReadStore } from '../core/store'
-import { openChat } from '../menus/session-actions'
+import { openChat, openChatTab } from '../menus/session-actions'
 
 export interface BotChats {
   readonly groups: Resource<Groups>
   group(room?: RoomId): void
   readonly opening: ReadStore<string | null>
   preview(profile: string): Resource<BotChat>
-  open(profile: string): Promise<void>
+  open(profile: string, target?: 'tab'): Promise<void>
   startCreation(): void
   edit(profile: string): void
   create(params: CreateProfile): Promise<void>
@@ -34,7 +34,7 @@ export const createBotChats = (services: Services): BotChats => {
     return card
   }
 
-  const open = async (profile: string, introduce = false): Promise<void> => {
+  const open = async (profile: string, target?: 'tab' | 'introduce'): Promise<void> => {
     const mine = ++intent
     const before = route.get()
     const current = () => intent === mine && route.get() === before
@@ -51,8 +51,9 @@ export const createBotChats = (services: Services): BotChats => {
       const chat = await conversations.open(profile, session.id)
       await chat.ready
       if (!current()) return
-      openChat(services, { profile, session: session.id })
-      if (introduce && result.created) {
+      const showChat = target === 'tab' ? openChatTab : openChat
+      showChat(services, { profile, session: session.id })
+      if (target === 'introduce' && result.created) {
         const sent = await chat.send({ text: t.t('plugins.hermesBots.bot.kickoff'), attachments: [] })
         if ('refused' in sent) toasts.show({ kind: 'error', message: sent.refused })
       }
@@ -74,7 +75,7 @@ export const createBotChats = (services: Services): BotChats => {
     const profile = await client.call('profiles.create', { ...params, soul: identity(params) })
     // Once published, an open failure belongs to the chat. Retrying creation would collide.
     await services.profiles.load(backends.home())
-    if (route.get() === before) await open(profile.name, true)
+    if (route.get() === before) await open(profile.name, 'introduce')
   }
   const show = (query: Record<string, string>) => services.navigate({ kind: 'page', page: 'profiles', query })
   return {
