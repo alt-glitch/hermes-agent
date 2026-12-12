@@ -232,3 +232,20 @@ def test_connector_exchange_refuses_an_ownership_change(tmp_path: Path) -> None:
     with pytest.raises(Unavailable, match="account changed"):
         Identity(profile, ENV, "cli").access(post=post)
     assert (profile / "auth.json").read_bytes() == before == root.path.read_bytes()
+
+
+@pytest.mark.parametrize("guest,claim", [(False, True), (True, False)])
+def test_stale_active_provider_cannot_reenable_a_disabled_trial_or_connector_only_guest(
+        tmp_path: Path, guest: bool, claim: bool) -> None:
+    config = {"nous": {"guest": guest}}
+    (tmp_path / "config.yaml").write_text(json.dumps(config))
+    store = _store(tmp_path, welcome_claim=claim, access_token=_token(2))
+    store.transact(lambda data: data.update(active_provider="nous"))
+    assert not provider_configured(Home.at(tmp_path), ENV)
+    request = RouteRequest(model="chosen", config=config)
+    with pytest.raises(RouteError):
+        resolve(request, ENV, auth=store.read())
+    paid = {**ENV, "NOUS_API_KEY": "synthetic-paid"}
+    assert provider_configured(Home.at(tmp_path), paid)
+    route = resolve(request, paid, auth=store.read())
+    assert route.api_key.reveal() == "synthetic-paid" and route.endpoint == Endpoint.parse(nous.INFERENCE)

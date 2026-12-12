@@ -257,3 +257,28 @@ def test_echoed_gateway_secret_is_withheld(script: Script) -> None:
     script.queue(GATEWAY + "/execute", {"result": {"data": script.bearer}})
     result = script.call(TOOL, folder="normal")
     assert result["error_count"] == 1 and "withheld" in str(result)
+
+
+@pytest.mark.parametrize("slot", ["cached", "connector", "unissued"])
+def test_disabled_guests_cannot_redeem_or_use_a_previously_issued_key(
+        script: Script, slot: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    from hermes.tools.connectors import gateway
+
+    state: dict[str, object] = {"auth_method": "anonymous", "anon_token": "anon_synthetic"}
+    if slot == "cached":
+        state["access_token"] = script.bearer
+    elif slot == "connector":
+        state["connectors_token"] = {"access_token": _jwt(scope="connectors:invoke")}
+    script.login(state)
+    before = (script.ctx.home / "auth.json").read_bytes()
+    ctx = replace(script.ctx, config=Config({"nous": {"guest": False}}))
+    original = Identity.access
+    monkeypatch.setattr(Identity, "access", lambda self, *, claim: original(
+        self, claim=claim, post=lambda _: pytest.fail("unexpected token exchange")))
+    assert not gateway.available(ctx) and not gateway.pending(ctx)
+    with pytest.raises(gateway.Failure):
+        gateway.Client.open(ctx, claim=True)
+    assert (script.ctx.home / "auth.json").read_bytes() == before
+    script.login({"access_token": script.bearer})
+    assert gateway.available(ctx)
+    assert gateway.Client.open(ctx).access.token.reveal() == script.bearer

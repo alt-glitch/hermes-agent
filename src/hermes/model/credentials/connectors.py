@@ -47,11 +47,11 @@ def _held(state: Mapping[str, object]) -> str:
     return ""
 
 
-def _enabled(state: Mapping[str, object]) -> bool:
+def _enabled(state: Mapping[str, object], allow_guest: bool) -> bool:
+    if free_tier.is_guest(state):
+        return allow_guest
     token = state.get("access_token")
-    return free_tier.is_guest(state) or (
-        isinstance(token, str) and jwt_claims(token).get("managed_tools") is True
-    )
+    return isinstance(token, str) and jwt_claims(token).get("managed_tools") is True
 
 
 def _portal(state: Mapping[str, object], environ: Mapping[str, str]) -> str:
@@ -66,6 +66,7 @@ class Identity:
     home: Path
     environ: Mapping[str, str] = field(repr=False)
     platform: str
+    allow_guest: bool = True
 
     @property
     def override(self) -> str:
@@ -75,14 +76,16 @@ class Identity:
         if self.override:
             return True
         snapshot = AuthStore.at(self.home).read()
-        return not snapshot.corrupt and _enabled(snapshot.provider_state("nous") or {})
+        return not snapshot.corrupt and _enabled(snapshot.provider_state("nous") or {}, self.allow_guest)
 
     def public_portal(self) -> str:
         return _portal({}, self.environ)
 
     def pending(self) -> bool:
+        if not self.allow_guest or self.override:
+            return False
         snapshot = AuthStore.at(self.home).read()
-        return not snapshot.corrupt and not self.override and snapshot.provider_state("nous") is None
+        return not snapshot.corrupt and snapshot.provider_state("nous") is None
 
     def access(self, *, claim: bool = False, post: Post = urllib_post) -> Access:
         """Read fresh per operation. A gateway override is never a Portal credential."""
@@ -96,11 +99,11 @@ class Identity:
             raise Unavailable("Repair this profile's auth.json before connecting an app.")
         state = snapshot.provider_state("nous")
         try:
-            if state is None and claim:
+            if state is None and claim and self.allow_guest:
                 _portal({}, self.environ)
                 state = free_tier.claim(store, places, post, free_tier.Client.installed(self.platform),
                                         now=epoch_seconds(time.time()), welcome_claim=False)
-            if not state or not _enabled(state):
+            if not state or not _enabled(state, self.allow_guest):
                 raise Unavailable("Hosted connectors are not available in this session.")
             portal = _portal(state, self.environ)
             if token := _held(state):

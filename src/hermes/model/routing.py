@@ -289,12 +289,9 @@ def _own_endpoint(quirks: Provider, endpoint: Endpoint) -> bool:
     return endpoint.path in ("", base) or endpoint.path.startswith(base + "/")
 
 
-def openrouter_pool_available(auth: AuthSnapshot, environ: Mapping[str, str], *, table: Catalog | None = None) -> bool:
-    """An `auth add openrouter` key can be the only credential, with no key variable or provider pin."""
-    if not auth.rows("openrouter"):
-        return False
+def _default_credential(auth: AuthSnapshot, environ: Mapping[str, str], provider: str, table: Catalog | None) -> bool:
     table = table or catalog()
-    row = table.providers.get("openrouter")
+    row = table.providers.get(provider)
     if not row:
         return False
     try:
@@ -302,6 +299,19 @@ def openrouter_pool_available(auth: AuthSnapshot, environ: Mapping[str, str], *,
     except ValueError:
         return False
     return credential_for(auth, row.id, endpoint, environ, table=table) is not None
+
+
+def openrouter_pool_available(auth: AuthSnapshot, environ: Mapping[str, str], *, table: Catalog | None = None) -> bool:
+    """An `auth add openrouter` key can be the only credential, with no key variable or provider pin."""
+    return bool(auth.rows("openrouter")) and _default_credential(auth, environ, "openrouter", table)
+
+
+def active_login(auth: AuthSnapshot, environ: Mapping[str, str], *, table: Catalog | None = None) -> str | None:
+    """An old guest marked active still needs the welcome check. A separate paid key remains usable."""
+    active = auth.active_provider
+    if active != "nous" or (auth.provider_state(active) or {}).get("auth_method") != "anonymous":
+        return active
+    return active if _default_credential(auth, environ, active, table) else None
 
 
 def _auto(environ: Mapping[str, str], table: Catalog, auth: AuthSnapshot | None,
@@ -316,8 +326,8 @@ def _auto(environ: Mapping[str, str], table: Catalog, auth: AuthSnapshot | None,
     for row in table.providers.values():
         if row.auth == "api_key" and any(environ.get(name, "").strip() for name in row.keys):
             return row.id
-    if auth is not None and auth.active_provider and auth.active_provider in table.providers:
-        return auth.active_provider
+    if auth is not None and (active := active_login(auth, environ, table=table)) and active in table.providers:
+        return active
     if auth is not None and auth.provider_state("nous") and "nous" in table.providers:
         from hermes.model.credentials import welcome
 

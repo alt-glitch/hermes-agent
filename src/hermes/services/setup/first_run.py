@@ -42,14 +42,14 @@ def provider_configured(home: Home, environ: Mapping[str, str]) -> bool:
     if any((env.get(name) or "").strip().strip("'\"") for name in names):
         return True
     snapshot = AuthStore.at(home.path).read()
-    if snapshot.rows("openrouter"):
-        from hermes.model.routing import openrouter_pool_available
+    if snapshot.rows("openrouter") or snapshot.active_provider:
+        from hermes.model.routing import active_login, openrouter_pool_available
 
         if openrouter_pool_available(snapshot, environ):
             return True
-    active = snapshot.active_provider
-    if active and (snapshot.provider_state(active) or snapshot.rows(active)):
-        return True
+        active = active_login(snapshot, environ)
+        if active and (snapshot.provider_state(active) or snapshot.rows(active)):
+            return True
     config = store.user()
     if snapshot.provider_state("nous"):
         from hermes.model.credentials import welcome

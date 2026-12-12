@@ -45,7 +45,7 @@ class Failure(Exception):
 
 
 def _identity(ctx: ToolContext) -> Identity:
-    return Identity(ctx.home.path, ctx.environ, ctx.platform)
+    return Identity(ctx.home.path, ctx.environ, ctx.platform, allow_guest=ctx.config.view(NousSection).guest)
 
 
 def enabled(ctx: ToolContext) -> bool:
@@ -59,7 +59,7 @@ def available(ctx: ToolContext) -> bool:
 
 
 def pending(ctx: ToolContext) -> bool:
-    return enabled(ctx) and ctx.config.view(NousSection).guest and _identity(ctx).pending()
+    return enabled(ctx) and _identity(ctx).pending()
 
 
 def public_catalog(ctx: ToolContext) -> list[JsonObject]:
