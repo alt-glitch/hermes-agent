@@ -2,11 +2,21 @@
 
 import base64
 from pathlib import Path
+from types import SimpleNamespace
 
+import pytest
+from tests.integration.test_rpc_session_actions import _chat as compressed
 from tests.integration.test_rpc_settings import Client
 
+from hermes.core.home import Home
+from hermes.rpc import assembly, methods
+from hermes.rpc.handlers import workspace
+from hermes.rpc.handlers.completion import Files
+from hermes.rpc.server import Call, Connection, Fail
+from hermes.rpc.types import SessionId
 from hermes.store.records import MessageRecord, SessionRecord
 from hermes.store.sessions import SessionStore, open_state
+from hermes.tools import ConversationState
 
 
 def _chat(home: Path, key: str, cwd: Path) -> None:
@@ -95,3 +105,35 @@ def test_workspace_pages_are_bounded_and_expire_on_restart(tmp_path: Path) -> No
         assert again.ok("files.list", params)["source"] != first["source"]
     finally:
         again.close()
+
+
+def test_guest_owns_compressed_session_paths(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    root = tmp_path / "work"
+    root.mkdir()
+    (root / "host.txt").write_text("host only")
+    app = assembly.start(Home.at(tmp_path / "agent"))
+    try:
+        app.services.state.write(compressed)
+        app.services.state.write(lambda conn: conn.execute("UPDATE sessions SET cwd=?", (str(root),)))
+        tip = SessionId("continued")
+        row = app.services.catalog.get(tip)
+        assert row and row.id == "original1"
+        call = Call(Connection(send=lambda _: None), app.services)
+        listing = methods.ListWorkspace(session=tip, cwd=str(root))
+        page = workspace.list_files(call, listing)
+        assert [item.name for item in page.entries] == ["host.txt"]
+
+        # Config says local, but the conversation still holds a guest. Only the lineage root owns it.
+        state = ConversationState()
+        state.extra["exec.environment"] = SimpleNamespace(
+            backend=SimpleNamespace(caps=SimpleNamespace(host_files=False)), key=("ssh", None))
+        monkeypatch.setattr(app.services.engine, "active_tools", lambda key: state if key == row.id else None)
+        with pytest.raises(Fail, match="separate filesystem"):
+            workspace.list_files(call, listing)
+        with pytest.raises(Fail, match="separate filesystem"):
+            workspace.preview_file(call, methods.PreviewWorkspace(
+                session=tip, cwd=str(root), path="host.txt", source=page.source))
+        params = methods.CompletePath(prefix="host", reference="file", session=tip)
+        assert Files().complete(call, params).items == ()
+    finally:
+        app.close()

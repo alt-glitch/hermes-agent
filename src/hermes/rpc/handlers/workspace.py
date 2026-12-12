@@ -39,7 +39,7 @@ def _workspace(call: Call[Services], params: m.ListWorkspace | m.PreviewWorkspac
     if params.path and (not params.path.isprintable() or "\\" in params.path or ":" in params.path
                         or any(part in {"", ".", ".."} for part in params.path.split("/"))):
         raise Fail("invalid_params", "Choose a path within the listed workspace.", path="$.path")
-    ctx, _ = terminal(services, params.session, row.cwd)
+    ctx, _ = terminal(services, row)
     if not host_files(ctx):
         raise Fail("unsupported", "The session's terminal has a separate filesystem.")
     identity = "\0".join((services.epoch, params.session, row.cwd, "host"))

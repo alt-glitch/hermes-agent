@@ -169,14 +169,14 @@ def checked_path(home: Home, folder: str | None, value: str) -> Path:
     return path
 
 
-def folder_entries(home: Home, path: Path) -> Iterator[str]:
-    """A bounded list of names for the model. No file contents, links or hidden entries."""
+def folder_entries(home: Home, path: Path, *, scan_limit: int | None = None) -> Iterator[str]:
+    """Direct children only. No file contents, links or hidden entries."""
     with ExitStack() as stack:
         fd = _directory(stack, path)
         entries = stack.enter_context(os.scandir(fd if fd is not None and os.scandir in os.supports_fd else path))
         aliases = set(_aliases(home))
         for index, entry in enumerate(entries):
-            if index == 5000:
+            if index == scan_limit:
                 raise OverflowError
             target = path / entry.name
             if (not entry.name.isprintable() or _sensitive(target) or entry.is_symlink()

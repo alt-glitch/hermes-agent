@@ -21,9 +21,14 @@ from hermes.tools.files.search import PRUNE_DIRS
 
 if TYPE_CHECKING:
     from hermes.rpc.assembly import Services
+    from hermes.store.catalog import SessionRow
 
 
-def terminal(services: Services, key: SessionId | None, cwd: str | None) -> tuple[ToolContext, TerminalPolicy]:
+def terminal(services: Services, row: SessionRow | None,
+             draft: str | None = None) -> tuple[ToolContext, TerminalPolicy]:
+    """Every compression segment shares the root conversation's active terminal."""
+    key = SessionId(row.id) if row else None
+    cwd = row.cwd if row else draft
     home = services.home
     snapshot = config_files.read(home)
     config, environ = Config(snapshot.merged, snapshot.user), config_files.environ(home)
@@ -63,6 +68,7 @@ class Files:
         limit = max(1, min(params.limit, 500))
         prefix, kind = params.prefix, params.reference
         cwd = params.cwd
+        row = None
         if params.session:
             row = services.catalog.get(params.session)
             if not row:
@@ -70,7 +76,7 @@ class Files:
             cwd = row.cwd
 
         # A remote cwd (including ~) belongs to the terminal. Never probe it on the gateway host.
-        ctx, selected = terminal(services, params.session, cwd)
+        ctx, selected = terminal(services, row, cwd)
         remote = complete_remote(ctx, selected, prefix, kind, limit)
         if remote is not None:
             return remote

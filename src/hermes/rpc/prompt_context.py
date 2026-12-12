@@ -59,7 +59,7 @@ def _content(ctx: ToolContext, ref: PromptReference, limit: int, cancel: Cancel)
         raise PermissionError
     if ref.kind == "folder":
         children = []
-        for name in folder_entries(ctx.home, path):
+        for name in folder_entries(ctx.home, path, scan_limit=5000):
             cancel.check()
             children.append(name)
             if len(children) == 201:

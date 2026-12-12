@@ -42,11 +42,11 @@ def read_artifact(call: Call[Services], params: ReadArtifact) -> ArtifactFile:
                         return read_upload(call.services.home, part, thumbnail=params.thumbnail)
             elif params.identity.startswith("prompt:"):
                 if path := prompt_file(record, params.identity.removeprefix("prompt:")):
-                    ctx, selected = terminal(call.services, params.session, session.cwd)
+                    ctx, selected = terminal(call.services, session)
                     return read_reference(ctx, selected, session.cwd, path, thumbnail=params.thumbnail)
             elif params.identity.startswith("reference:"):
                 if path := linked_file(record, params.identity.removeprefix("reference:")):
-                    ctx, selected = terminal(call.services, params.session, session.cwd)
+                    ctx, selected = terminal(call.services, session)
                     return read_reference(ctx, selected, session.cwd, path, thumbnail=params.thumbnail)
             else:
                 for item in collect((record,)):
