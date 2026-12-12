@@ -247,9 +247,11 @@ def _walk_records(root: Path, prefix: str) -> Iterator[tuple[str, str, str]]:
                     continue
                 yield relative, "d", ""
                 yield from _walk_records(Path(entry.path), relative + "/")
-            else:
+            elif entry.is_file():
                 executable = "x" if not _NT and entry.stat().st_mode & stat.S_IXUSR else "-"
                 yield relative, "f" + executable, hash_file(Path(entry.path))
+            else:
+                raise OSError(f"not a regular file: {entry.path}")
 
 
 # --- kernel locks ----------------------------------------------------------------------------

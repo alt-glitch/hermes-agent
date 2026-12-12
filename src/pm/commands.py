@@ -127,7 +127,7 @@ def install(args: argparse.Namespace) -> int:
     if error := _flag_error(args, None):
         print(f"✗ {error}")
         return 1
-    session = Session(Layout.resolve())
+    session = Session(Layout.resolve(), trust_recorded=args.trust_recorded)
     if error := _flag_error(args, session):
         print(f"✗ {error}")
         return 1
@@ -147,7 +147,7 @@ def install(args: argparse.Namespace) -> int:
 
 
 def _bare_is_current(session: Session, args: argparse.Namespace) -> bool:
-    """A bare install with nothing to do: report it from the records alone and touch nothing."""
+    """A no-op writes nothing. Only shell activation can skip checking the recorded digests."""
     if not session.layout.store.is_dir() or not session.layout.state.is_dir():
         return False
     if (session.layout.store / "facts.json").exists() or (session.layout.state / "facts.json").exists():
@@ -155,8 +155,10 @@ def _bare_is_current(session: Session, args: argparse.Namespace) -> bool:
     state, records = session.state_dir.read(), session.store.read()
     roots = session.required() + _developer_tools(session, args)
     defaults = [] if args.tools_only else session.defaults(state)
-    if any(session.current_entry(n, state, records) is None for n in closure(roots + defaults)):
-        return False
+    for name in closure(roots + defaults):
+        entry = session.current_entry(name, state, records)
+        if entry is None or not (session.trust_recorded or session.store.usable(entry, get(name), session.target)):
+            return False
     if not args.tools_only and not (session.venv_current(state, records) and launcher_current(session)):
         return False
     if args.test_environment is not None and not _test_current(session, args.test_environment, state, records):
@@ -214,7 +216,11 @@ def _install_locked(session: Session, lease: Lease, args: argparse.Namespace, re
             print(f"✗ {name}: not a pm package (known: {', '.join(sorted(PACKAGES))})")
         if unknown:
             return 1
-        return 1 if _install_tools(session, lease, closure(args.names), receipt) else 0
+        names = closure(args.names)
+        failed = _install_tools(session, lease, names, receipt)
+        if "python" in names and publish_launchers(session, existing_only=True):
+            receipt.changed = True
+        return 1 if failed else 0
     roots = session.required() + _developer_tools(session, args)
     shown = [n for n in closure(roots) if n in roots or get(n).role is not Role.INTERNAL]
     hidden = [n for n in closure(roots) if n not in shown]
@@ -268,16 +274,17 @@ def launcher(session: Session) -> tuple[Path, bytes] | None:
 def launcher_current(session: Session) -> bool:
     wanted = launcher(session)
     try:
-        return wanted is not None and wanted[0].read_bytes() == wanted[1]
+        return (wanted is not None and (os.name == "nt" or os.access(wanted[0], os.X_OK))
+                and wanted[0].read_bytes() == wanted[1])
     except OSError:
         return False
 
 
-def publish_launchers(session: Session) -> bool:
+def publish_launchers(session: Session, *, existing_only: bool = False) -> bool:
     from pm.disk.fs import atomic_write
 
     wanted = launcher(session)
-    if wanted is None or launcher_current(session):
+    if wanted is None or (existing_only and not wanted[0].exists()) or launcher_current(session):
         return False
     atomic_write(wanted[0], wanted[1], mode=0o755)
     return True

@@ -50,9 +50,10 @@ class Tool:
 class Session:
     """The collaborators of one pm operation, read once."""
 
-    def __init__(self, layout: Layout, say: Say = print) -> None:
+    def __init__(self, layout: Layout, say: Say = print, *, trust_recorded: bool = False) -> None:
         self.layout = layout
         self.say = say
+        self.trust_recorded = trust_recorded
         try:
             self.lock = Lock.load(layout.lock_file)
         except LockError as error:
@@ -107,12 +108,19 @@ class Session:
         entry = records.entries.get(state.tools.get(name, ""))
         if pin is None or entry is None or not entry.matches(pin, self.target):
             return None
-        return entry if self.store.path(entry.name).is_dir() else None
+        if str(self.layout.state) not in entry.users:  # GC could reclaim this tree
+            return None
+        path = self.store.path(entry.name)
+        return entry if not path.is_symlink() and path.is_dir() else None
 
     def install_tool(self, install: Lease, name: str, progress: Progress | None) -> EntryRecord:
         """Publish (if needed) and select *name* for this install. The store records this install
         as a user before the install state names the entry (PM-03)."""
         pin, package = self._pin(name), get(name)
+        if self.trust_recorded:
+            current = self.current_entry(name, self.state_dir.read(), self.store.read())
+            if current is not None:
+                return current
         with self.lock_store() as store_lease:
             entry = self.store.ensure(store_lease, package, pin, self.target, str(self.layout.state),
                                       mirror_file=self.layout.mirror_file, progress=progress)

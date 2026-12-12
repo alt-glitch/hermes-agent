@@ -266,6 +266,80 @@ def test_a_damaged_entry_is_reported_by_doctor_and_replaced_by_an_upgrade(instal
     assert not (installed / "store" / "ripgrep-15.0.0-linux-x64").exists()
 
 
+def test_explicit_install_repairs_the_same_pin_in_a_new_entry(tmp_path: Path, upstream: Upstream) -> None:
+    make_checkout(tmp_path, lock_for(upstream))
+    pm(tmp_path, "install")
+
+    def selected() -> Path:
+        path = json.loads(pm(tmp_path, "env", "ripgrep").stdout)["PATH"]
+        return Path(path.split(os.pathsep)[0]) / "rg"
+
+    old = selected()
+    good = old.read_bytes()
+    old.write_bytes(b"changed")
+    requests = len(upstream.hits)
+    pm(tmp_path, "install", "--trust-recorded")
+    assert selected() == old
+    pm(tmp_path, "install")
+    replacement = selected()
+    assert replacement.read_bytes() == good
+    assert old.read_bytes() == b"changed"
+    replacement.unlink()
+    pm(tmp_path, "install", "ripgrep")
+    repaired = selected()
+    assert repaired.read_bytes() == good
+    assert not replacement.exists()
+    pm(tmp_path, "install", "ripgrep")
+    assert selected() == repaired
+    assert len(upstream.hits) == requests
+    assert "✓ ripgrep 15.0.0" in pm(tmp_path, "doctor").stdout
+    pm(tmp_path, "gc")
+    assert not old.parent.exists()
+    assert repaired.read_bytes() == good
+
+
+@pytest.mark.parametrize("damage", ["python", "execute-bit"])
+def test_repair_python_keeps_the_existing_launcher_runnable(tmp_path: Path, upstream: Upstream, damage: str) -> None:
+    from pm.commands import publish_launchers
+    from pm.environments.install import Session
+    from pm.layout import Layout
+
+    version = "3.14.9"
+    archive = upstream.serve("test-python.tar.gz", _stand_in("python", "bin/python3", version))
+    pin = {"version": version, "artifacts": {"linux-x64": archive}}
+    checkout = make_checkout(tmp_path, {"schema": 1, "packages": {"python": pin}})
+    launcher = checkout / ".hermes" / "bin" / "hermes"
+    layout = Layout.resolve({"HERMES_HOME": str(tmp_path / "home"), "HERMES_RUNTIME_DIR": str(tmp_path / "store")},
+                            checkout)
+    layout = layout._replace(lock_file=checkout / "src" / "pm" / "lock.json")
+    pm(tmp_path, "install", "python")
+    assert not launcher.exists()  # a first tools-only install does not opt into the app
+    assert publish_launchers(Session(layout))
+    if damage == "python":
+        (layout.store / f"python-{version}-linux-x64" / "bin" / "python3").unlink()
+    else:
+        launcher.chmod(0o644)
+    pm(tmp_path, "install", "python")
+    assert os.access(launcher, os.X_OK)
+    assert subprocess.check_output([str(launcher)], text=True).strip() == f"python {version}"
+
+
+def test_activation_restores_a_missing_store_owner_before_gc(tmp_path: Path, upstream: Upstream) -> None:
+    version = "15.0.0"
+    archive = upstream.serve("test-ripgrep.tar.gz", _stand_in("ripgrep", "rg", version))
+    pin = {"version": version, "artifacts": {"linux-x64": archive}}
+    make_checkout(tmp_path, {"schema": 1, "packages": {"ripgrep": pin}})
+    pm(tmp_path, "install", "--tools-only")
+    record = tmp_path / "store" / "store.json"
+    state = json.loads(record.read_bytes())
+    name, = state["entries"]
+    state["entries"][name]["users"] = []
+    record.write_text(json.dumps(state))
+    pm(tmp_path, "install", "--tools-only", "--trust-recorded")
+    pm(tmp_path, "gc")
+    assert (tmp_path / "store" / name / "rg").is_file()
+
+
 def test_a_killed_install_converges_on_the_next_run(tmp_path: Path, upstream: Upstream) -> None:
     make_checkout(tmp_path, lock_for(upstream))
     env = {**os.environ, "PYTHONPATH": str(tmp_path / "checkout" / "src"), "HERMES_HOME": str(tmp_path / "home"),

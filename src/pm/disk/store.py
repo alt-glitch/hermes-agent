@@ -146,8 +146,11 @@ class Store:
         """The recorded entry for *pin* on *target*, published if missing, with *user* recorded
         as one of its users. Holds the store lease throughout (the caller took it)."""
         state = self.read()
-        found = state.find(pin, target)
-        if found is not None and self.path(found.name).is_dir():
+        # A damaged tree may still be in use by another installation. Leave it in
+        # place, reusing a verified repair if a previous run already published one.
+        for found in state.entries.values():
+            if not found.matches(pin, target) or not self.usable(found, package, target):
+                continue
             if user not in found.users:
                 found = replace(found, users=found.users | {user})
                 self.write(lease, state.with_entry(found))
@@ -229,10 +232,17 @@ class Store:
 
     # --- verify ----------------------------------------------------------------------------
 
+    def usable(self, entry: EntryRecord, package: Package, target: Target) -> bool:
+        """An explicit install can reuse only an intact, complete tool."""
+        try:
+            return not self.verify(entry) and not check_entry(package, self.path(entry.name), target)
+        except OSError:
+            return False
+
     def verify(self, entry: EntryRecord) -> str:
         """'' when the entry's bytes hash to the recorded digest, else what is wrong."""
         path = self.path(entry.name)
-        if not path.is_dir():
+        if path.is_symlink() or not path.is_dir():
             return f"{path} is missing"
         return "" if tree_digest(path) == entry.digest else "realized bytes do not match recorded digest"
 
