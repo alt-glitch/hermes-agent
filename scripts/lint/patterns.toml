@@ -11,6 +11,11 @@ count = 9
 boundary = "store"
 why = "main's bracket notices, this tree's envelope, image hint and [screenshot] lines, main's delegation frame, a recall fenced on (the notice, main's <memory-context>)"
 
+[module."src/hermes/agent/conversation/tool_output.py"]
+count = 2
+boundary = "outside-text"
+why = "neutralise external delimiters and recognise provider elision notices in web, browser and MCP output"
+
 [module."src/hermes/agent/notices.py"]
 count = 3
 boundary = "outside-text"
@@ -35,16 +40,6 @@ why = "the title model's JSON, fences and think blocks; main's rules on the word
 count = 3
 boundary = "model-output"
 why = "the paths a model's patch (V4A) and command name"
-
-[module."src/hermes/agent/turn.py"]
-count = 1
-boundary = "model-output"
-why = "<think> blocks in the budget's final answer"
-
-[module."src/hermes/agent/redirect.py"]
-count = 1
-boundary = "model-output"
-why = "<think> blocks in a cut reply's visible text"
 
 [module."src/hermes/agent/delegation/tasks.py"]
 count = 2
