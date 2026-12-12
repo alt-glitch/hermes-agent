@@ -38,8 +38,8 @@ def _drawn(data: bytes, needle: bytes) -> bool:
     return any(needle in text.encode() for text in nodes.values())
 
 
-def _until(fd: int, needle: bytes) -> bytes:
-    data = bytearray()
+def _until(fd: int, needle: bytes, initial: bytes = b"") -> bytes:
+    data = bytearray(initial)
     deadline = time.monotonic() + 35
     while not _drawn(bytes(data), needle):
         timeout = deadline - time.monotonic()
@@ -55,7 +55,12 @@ def _until(fd: int, needle: bytes) -> bytes:
     return bytes(data)
 
 
-def _pane(home: Path, work: Path, *args: str, resumed: str = "") -> str:
+def _editor_event(fd: int, event: str, **props: object) -> None:
+    body = {"sf": "hermes", "id": "dock.draft", "ev": event, **props}
+    os.write(fd, b"\x1b_tsp;e;" + json.dumps(body).encode() + b"\x1b\\")
+
+
+def _pane(home: Path, work: Path, *args: str, resumed: str = "", native: bool = False) -> str:
     marker = home / "plugin-data" / "hermes-tern" / "panes" / "82.json"
     env = env_for(home, TERN_PANE="82", HOME=str(home), HERMES_NODE=shutil.which("node") or "")
     for key in ("TMUX", "STY", "ZELLIJ"):
@@ -70,7 +75,23 @@ def _pane(home: Path, work: Path, *args: str, resumed: str = "") -> str:
         session = json.loads(marker.read_text())["session_id"]
         if resumed:
             assert session == resumed and b"First prompt" in first
-            os.write(master, b"Second prompt\r")
+            _until(master, b'"sendable":true', first)
+            if native:
+                _editor_event(master, "edit", **{"from": 0, "to": 0, "text": "Discard", "cursor": 7, "len": 0})
+                _until(master, b"Discard")
+                # Replace this test's gateway with the draft still in the pane. The SDK,
+                # session follow cursor, viewer registration and editor must all survive.
+                endpoint = home / "rpc" / "endpoint.json"
+                pid = json.loads(endpoint.read_text())["process"]["pid"]
+                os.kill(pid, signal.SIGTERM)
+                reconnect = _until(master, "Connecting…".encode())
+                _until(master, b'"sendable":true', reconnect)
+                assert json.loads(endpoint.read_text())["process"]["pid"] != pid
+                _editor_event(master, "undo")
+                _until(master, b'["text","dock.draft","replace",""]')
+                _editor_event(master, "send", text="Second prompt")
+            else:
+                os.write(master, b"Second prompt\r")
             _until(master, b"Second reply")
         os.write(master, b"/quit\r")
         _until(master, f"Resume this session with: hermes tern -r {session}".encode())
@@ -117,13 +138,14 @@ def test_hermes_tern_streams_quits_and_resumes(tmp_path: Path, worktree: bool) -
             (Path(row.cwd) / "edits.txt").write_text("keep these changes")
         else:
             assert Path(row.cwd) == work
-        _pane(home, work, "-r", session, resumed=session)
+        _pane(home, work, "-r", session, resumed=session, native=not worktree)
         if worktree:
             assert (Path(row.cwd) / "edits.txt").read_text() == "keep these changes"
             assert not (work / "edits.txt").exists()
         requests = bodies(log)
         assert "<tern_rendering>" in requests[0]["messages"][0]["content"]
         assert "Second prompt" in json.dumps(requests[-1]["messages"])
+        assert "Discard" not in json.dumps(requests[-1]["messages"])
     finally:
         endpoint = home / "rpc" / "endpoint.json"
         if endpoint.exists():

@@ -10,6 +10,7 @@ import {
   newRequestId,
   newSessionId,
   parseId,
+  RpcError,
   type Answer,
   type Attachment,
   type BusyMode,
@@ -20,6 +21,7 @@ import {
   type Json,
   type MessageId,
   type QueuedInput,
+  type Send,
   type Session,
   type SessionId,
   type SessionInfo,
@@ -39,6 +41,7 @@ class Conversation {
   info: SessionInfo | null = null
   header: Session | null = null
   older: MessageId | null = null
+  unconfirmed: Send | null = null
   turn: TurnId | null = null
   phase = 'Ready'
   queue: readonly QueuedInput[] = []
@@ -264,10 +267,26 @@ export class Pane {
   async reconnected() {
     const chat = this.chat
     await this.viewer(chat, true)
+    this.error = ''
+    if (chat.unconfirmed) {
+      try {
+        await this.deliver(chat, chat.unconfirmed)
+      } catch (error) {
+        if (chat.unconfirmed) throw error
+        this.report(error)
+      }
+    }
+    // A first turn may have completed while offline, before any header reached this pane.
+    if (!chat.header) {
+      try {
+        chat.header = await this.client.call('sessions.get', { session: chat.id })
+      } catch (error) {
+        if (!(error instanceof RpcError && error.kind === 'not_found')) throw error
+      }
+    }
     if (chat.header) await Promise.all([this.refresh(chat), chat.activity.load(this.client, chat.id)])
     await this.linked(chat)
     this.online = true
-    this.error = ''
     this.draw()
   }
 
@@ -440,22 +459,44 @@ export class Pane {
     if (chat.form) return this.answer(chat.form, chat.form.next())
     if (!chat.draft.text.trim() && !chat.attachments.length) return
     const text = chat.draft.take()
+    if (text.startsWith('/')) {
+      try {
+        return await this.command(text)
+      } catch (error) {
+        if (chat === this.chat && !chat.draft.text) chat.draft.set(text)
+        throw error
+      }
+    }
     const request = newRequestId()
+    chat.transcript.submit(request, text)
+    this.draw()
+    await this.deliver(chat, {
+      session: chat.id,
+      request,
+      text,
+      mode: this.mode,
+      attachments: chat.attachments.map(item => item.id),
+      create: chat.header ? null : this.spec.create,
+    })
+  }
+
+  private async deliver(chat: Conversation, input: Send) {
+    const { request, text } = input
     try {
-      if (text.startsWith('/')) return await this.command(text)
-      chat.transcript.submit(request, text)
-      this.draw()
-      const sent = await this.client.call('turn.send', {
-        session: chat.id,
-        request,
-        text,
-        mode: this.mode,
-        attachments: chat.attachments.map(item => item.id),
-        create: chat.header ? null : this.spec.create,
-      })
-      if (sent.status !== 'started') chat.transcript.retract(request)
+      const sent = await this.client.call('turn.send', input)
+      chat.unconfirmed = null
+      if (sent.status === 'redirected') chat.transcript.redirected(request, sent.turn)
+      else if (sent.status !== 'started') chat.transcript.retract(request)
       chat.attachments.length = 0
     } catch (error) {
+      if (error instanceof RpcError && error.kind === 'disconnected') {
+        // The gateway may have admitted the request before its reply was lost. Its ledger
+        // accepts a retry with this exact identity and payload, even after a restart.
+        chat.unconfirmed = input
+        this.online = false
+        throw error
+      }
+      chat.unconfirmed = null
       chat.transcript.retract(request)
       if (!chat.draft.text) chat.draft.set(text)
       throw error

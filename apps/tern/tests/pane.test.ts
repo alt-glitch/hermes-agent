@@ -13,7 +13,7 @@ afterEach(() => {
   for (const folder of scratch.splice(0)) rmSync(folder, { recursive: true, force: true })
 })
 
-function setup() {
+function setup(lostReply?: 'accepted' | 'refused') {
   const home = mkdtempSync(join(tmpdir(), 'hermes-tern-'))
   scratch.push(home)
   const spec = launch({
@@ -34,6 +34,7 @@ function setup() {
     }),
   })
   const sent: Json[] = []
+  let lost: Json | null = null
   const client = new WireClient({ client: 'hermes-tern' })
   function respond(method: Json | undefined, params: Json | undefined): Json {
     if (typeof method !== 'string') throw new Error('Invalid method')
@@ -59,6 +60,62 @@ function setup() {
         return { result: {} }
       case 'turn.respond':
         return { accepted: true }
+      case 'turn.send':
+        return { request: field(params, 'request') ?? null, status: 'done', duplicate: true, turn: null }
+      case 'processes.list':
+        return { processes: [] }
+      case 'delegations.list':
+        return { delegations: [] }
+      case 'sessions.get':
+        return {
+          id: field(params, 'session') ?? null,
+          title: null,
+          source: 'tui',
+          model: null,
+          provider: null,
+          started_at: 1,
+          last_active_at: 3,
+          message_count: 2,
+          preview: '',
+          pinned: false,
+          archived: false,
+          unread: false,
+          project: null,
+          parent: null,
+          cwd: home,
+          ended: false,
+          system_prompt_chars: null,
+          usage: {
+            input_tokens: 4,
+            output_tokens: 4,
+            cache_read_tokens: 0,
+            reasoning_tokens: 0,
+            api_calls: 1,
+            cost_usd: null,
+            context_tokens: 8,
+            model_seconds: 1,
+          },
+        }
+      case 'sessions.messages':
+        return {
+          more: false,
+          messages: [
+            {
+              id: field(lost, 'request') ?? null,
+              role: 'user',
+              parts: [{ kind: 'text', text: field(lost, 'text') ?? null }],
+              created_at: 1,
+              display_kind: null,
+            },
+            {
+              id: 'reply1',
+              role: 'assistant',
+              parts: [{ kind: 'text', text: 'Already answered' }],
+              created_at: 2,
+              display_kind: null,
+            },
+          ],
+        }
       default:
         throw new Error('Unexpected call ' + method)
     }
@@ -69,15 +126,56 @@ function setup() {
     sent.push(data)
     const id = field(data, 'id')
     const method = field(data, 'method')
+    if (method === 'turn.send' && lostReply && !lost) {
+      lost = field(data, 'params') ?? null
+      io.end()
+      return
+    }
     const result =
-      method === 'turn.send'
+      method === 'turn.send' && lostReply !== 'accepted'
         ? { error: { message: 'Refused', code: -32602, data: { kind: 'invalid_params' } } }
-        : { result: respond(method, field(data, 'params')) }
+        : method === 'sessions.get' && lostReply === 'refused'
+          ? { error: { message: 'Not saved', code: -32001, data: { kind: 'not_found' } } }
+          : { result: respond(method, field(data, 'params')) }
     io.push(JSON.stringify({ jsonrpc: '2.0', id, ...result }) + '\n')
   })
   const display = () => View.from(view(app))
   const app = new Pane(client, spec, display, () => client.detach())
   return { home, spec, client, io, sent, app, display }
+}
+
+for (const outcome of ['accepted', 'refused'] as const) {
+  test('a lost first reply is retried exactly once and ' + outcome, async () => {
+    const { app, client, io, sent } = setup(outcome)
+    await client.attach(io.transport)
+    await app.start()
+    app.chat.draft.set('Once')
+    app.chat.attachments.push(
+      decode('Attachment', { id: 'image1', name: 'image', mime: 'image/png', size: 4 }),
+    )
+    await app.run(() => app.submit())
+    expect(app.online).toBe(false)
+    expect(app.chat.unconfirmed?.attachments).toEqual(app.chat.attachments.map(item => item.id))
+    const first = app.chat.unconfirmed
+    if (!first) throw new Error('Unconfirmed prompt lost')
+    await client.attach(io.transport)
+    await app.reconnected()
+    expect(app.online).toBe(true)
+    expect(app.chat.unconfirmed).toBeNull()
+    const calls = sent.filter(data => field(data, 'method') === 'turn.send')
+    expect(calls.map(call => decode('Send', field(call, 'params')))).toEqual([first, first])
+    if (outcome === 'accepted') {
+      expect(app.chat.draft.text).toBe('')
+      expect(app.chat.attachments).toHaveLength(0)
+      expect(app.chat.transcript.rows().map(row => row.text)).toEqual(['Once', 'Already answered'])
+    } else {
+      expect(app.error).toBe('Refused')
+      expect(app.chat.draft.text).toBe('Once')
+      expect(app.chat.attachments).toHaveLength(1)
+      expect(app.chat.transcript.rows()).toHaveLength(0)
+    }
+    await app.close()
+  })
 }
 
 test('a real TSP tree, profile-local viewer registration, refused send and clean quit', async () => {

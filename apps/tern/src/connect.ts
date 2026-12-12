@@ -28,7 +28,8 @@ export async function attach(client: WireClient, spec: Launch, signal: AbortSign
     transport.close()
     return
   }
-  const hello = await client.attach(transport)
+  // Verify the profile before any follow cursor can be replayed to a replacement server.
+  const hello = await client.attach(transport, client.hello?.profile)
   if (realpathSync(hello.home) !== realpathSync(spec.home)) {
     client.detach()
     throw new Error('Gateway belongs to another Hermes profile.')
