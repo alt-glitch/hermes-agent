@@ -464,6 +464,8 @@ class Send:
     agent's message); answered like any message, stored as `main`'s `internal_notification` row."""
     widget: WidgetOrigin | None = None
     """An explicitly confirmed widget prompt. Stored as a hidden user turn with visible provenance."""
+    context_paths: tuple[str, ...] = ()
+    """User-selected @file and @folder values in this prompt. Never expand implicit or relayed text."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
