@@ -5,8 +5,9 @@ from pathlib import Path
 import pytest
 from tests.integration import test_rpc_settings as rpc
 
-from hermes.core import clock
+from hermes.core import clock, fs, ids
 from hermes.core.home import Home
+from hermes.cron import notepad
 from hermes.tools.scheduling import jobs, removal
 
 home, client = rpc.home, rpc.client
@@ -72,3 +73,36 @@ def test_expiry_or_dismissal_finalizes_deleted_job(home: Path, client: rpc.Clien
     assert not output.exists()
     assert "pending_removals" not in json.loads(path.read_text())
     assert client.fails("cron.removal", {**args, "action": "undo"}) == "conflict"
+
+
+@pytest.mark.parametrize("expire", [True, False])
+def test_failed_finalization_keeps_the_output_and_notepad_for_undo(
+    home: Path, client: rpc.Client, monkeypatch: pytest.MonkeyPatch, expire: bool
+) -> None:
+    path, args = _prepare(home, client)
+    store = jobs.Store(Home.at(home), clock.now)
+    key = ids.job_id(args["id"])
+    output = store.output_dir(key) / "report.md"
+    output.parent.mkdir(parents=True)
+    output.write_text("latest report")
+    note_db = store.cron_dir / "notepad.db"
+    notepad.put(note_db, key, "cursor", "42", clock.now().isoformat())
+    client.ok("cron.removal", {**args, "action": "hold"})
+    held = path.read_bytes()
+
+    def interrupted(*_args: object, **_kwargs: object) -> None:
+        raise OSError("jobs file write interrupted")
+
+    with monkeypatch.context() as failing:
+        failing.setattr(fs, "atomic_write", interrupted)
+        with pytest.raises(OSError, match="jobs file write interrupted"):
+            if expire:
+                removal.expire(store, clock.now().timestamp() + 30)
+            else:
+                removal.change(store, key, "commit", args["revision"], args["token"])
+
+    assert path.read_bytes() == held
+    assert output.exists(), "the still-recoverable job lost its output"
+    assert notepad.get(note_db, key, "cursor") == "42"
+    assert client.ok("cron.removal", {**args, "action": "undo"})["status"] == "restored"
+    assert output.read_text() == "latest report"

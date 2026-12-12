@@ -10,7 +10,6 @@ gateway; with no scheduler running it says so instead of running the job in the 
 """
 
 import json
-import shutil
 import uuid
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -21,6 +20,7 @@ from hermes.core.json import JsonMapping, JsonObject
 from hermes.tools.registry.dispatch import tool_error
 from hermes.tools.registry.types import ToolContext
 from hermes.tools.scheduling import jobs as _store
+from hermes.tools.scheduling import removal
 from hermes.tools.scheduling.jobs import AmbiguousReference, StoreError
 from hermes.tools.scheduling.schedule import kind, to_stored
 from hermes.tools.scheduling.tool import arguments, executions, scan, summary
@@ -233,14 +233,17 @@ def _remove(c: Call, job: JsonObject) -> str:
     job_id = ids.job_id(job["id"])
     if any(sep in job_id for sep in "/\\") or job_id in (".", ".."):
         raise ValueError(f"Invalid cron job id for output path: {job_id!r}")
+
+    def cleanup() -> None:
+        if (live := executions.live_execution(c.store.cron_dir, job_id)) is not None:
+            executions.request_cancel(c.store.cron_dir, live, "job removed while running")
+        removal.cleanup(c.store, job_id)
+
     with c.store.editing() as jobs:
         if jobs.find(job_id) is None:
             return _refuse(f"Failed to remove job '{job_id}'")
         jobs.drop(job_id)
-    if (live := executions.live_execution(c.store.cron_dir, job_id)) is not None:
-        executions.request_cancel(c.store.cron_dir, live, "job removed while running")
-    shutil.rmtree(c.store.output_dir(job_id), ignore_errors=True)
-    executions.clear_notepad(c.store.cron_dir, job_id)
+        jobs.after_write.append(cleanup)
     return _dumps({"success": True, "message": f"Cron job '{job['name']}' removed.",
                    "removed_job": {"id": job_id, "name": job["name"], "schedule": job.get("schedule_display")}})
 

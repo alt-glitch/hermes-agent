@@ -31,12 +31,17 @@ def _held(jobs: Jobs) -> JsonObject:
     return pending
 
 
+def cleanup(store: Store, key: ids.JobId) -> None:
+    """Clear the deleted routine's side files while its ID remains reserved by the writer."""
+    output = store.output_dir(key)
+    if not any(path.is_symlink() for path in (output, output.parent, output.parent.parent)):
+        shutil.rmtree(output, ignore_errors=True)
+    executions.clear_notepad(store.cron_dir, key)
+
+
 def _discard(store: Store, jobs: Jobs, key: ids.JobId, *, remove_files: bool) -> None:
     if remove_files and jobs.find(key) is None:
-        output = store.output_dir(key)
-        if not any(path.is_symlink() for path in (output, output.parent, output.parent.parent)):
-            shutil.rmtree(output, ignore_errors=True)
-        executions.clear_notepad(store.cron_dir, key)
+        jobs.after_write.append(lambda: cleanup(store, key))
     pending = _held(jobs)
     pending.pop(key)
     if not pending:

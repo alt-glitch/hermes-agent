@@ -47,6 +47,8 @@ class Jobs:
     entries: list[JsonValue]
     top: JsonObject = field(default_factory=dict)
     changed: bool = False
+    # Side effects of an edit run only after publication, before another writer can reuse a job ID.
+    after_write: list[Callable[[], None]] = field(default_factory=list, repr=False, compare=False)
 
     def records(self) -> list[JsonObject]:
         return [e for e in self.entries if isinstance(e, dict)]
@@ -139,6 +141,8 @@ class Store:
             if jobs.changed:
                 payload = {**jobs.top, "jobs": jobs.entries, "updated_at": self.now().isoformat()}
                 fs.atomic_write(self.path, json.dumps(payload, indent=2, ensure_ascii=False), mode=0o600)
+                for action in jobs.after_write:
+                    action()
         finally:
             lock.release()
 
