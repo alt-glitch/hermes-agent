@@ -16,7 +16,7 @@ import sqlite3
 from pathlib import Path
 
 from hermes.store import state_upgrade_steps
-from hermes.store.migrate import Ledger, Plan, Step, UpgradeRefused
+from hermes.store.migrate import Ledger, Plan, SchemaTooNew, Step, UpgradeRefused
 
 MAIN_VERSION = state_upgrade_steps.MAIN_VERSION  # `main`'s last schema version: what this store stamps
 OVERLAY_ALIAS = 36         # what earlier builds of this store stamped for 35 plus the overlay
@@ -38,6 +38,13 @@ def version(conn: sqlite3.Connection) -> int | None:
     if found is None and conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'sessions'"
                                       ).fetchone() is None:
         raise UpgradeRefused("this file is not a Hermes state.db (it has no sessions table); nothing was changed")
+    if found == OVERLAY_ALIAS:
+        # The previous build's indexes and triggers can have been removed by another
+        # Hermes or an interrupted upgrade. Its two columns survive both operations.
+        columns = {row[1]: row[2] for row in conn.execute("PRAGMA table_info(sessions)")}
+        if columns.get("lineage_root_id") != "TEXT" or columns.get("lineage_activity_at") != "REAL":
+            path = conn.execute("PRAGMA database_list").fetchone()[2]
+            raise SchemaTooNew(f"{path} was written by a newer Hermes (schema {found}). Update Hermes to open it.")
     return found
 
 

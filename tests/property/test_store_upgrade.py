@@ -30,13 +30,14 @@ import stat
 import tempfile
 from pathlib import Path
 
+import pytest
 from hypothesis import HealthCheck, example, given, settings
 from hypothesis import strategies as st
 from tests.property.lineage_overlay import add_overlay, created_by_previous_build, main_schema
 
-from hermes.store import state_upgrade
+from hermes.store import SchemaMismatch, state_upgrade
 from hermes.store.migrate import Plan, Step, backup, upgrade
-from hermes.store.sessions import open_state, open_state_reader
+from hermes.store.sessions import inspect_history, open_state, open_state_reader
 
 SETTINGS = settings(max_examples=120, deadline=None, suppress_health_check=[HealthCheck.too_slow])
 
@@ -46,6 +47,32 @@ MARKERS = ["_branched_from", "_delegate_from", "_reset_from", "_chat_adopted"]
 # Which file: `main`'s own, one an overlay build created (stamped 35 or 36), one it upgraded.
 KINDS = ["main", "created-35", "created-36", "upgraded-35", "upgraded-36"]
 DEAD = ("lineage_root_id", "lineage_activity_at")  # the overlay's columns: kept, read by nobody
+
+
+@pytest.mark.parametrize("extra", [
+    (),
+    ("lineage_root_id TEXT",),
+    ("lineage_root_id TEXT", "lineage_activity_at TEXT"),
+])
+def test_an_unknown_schema_36_is_never_downgraded(tmp_path: Path, extra: tuple[str, ...]) -> None:
+    path = tmp_path / "state.db"
+    main_file(path)
+    with contextlib.closing(sqlite3.connect(path, isolation_level=None)) as conn:
+        for column in extra:
+            conn.execute(f"ALTER TABLE sessions ADD COLUMN {column}")
+        conn.execute("ALTER TABLE sessions ADD COLUMN newer_metadata TEXT")
+        conn.execute("UPDATE schema_version SET version = 36")
+    before = path.read_bytes()
+    with pytest.raises(SchemaMismatch, match="newer Hermes"), inspect_history(tmp_path):
+        pytest.fail("an unsupported file was offered to the reader")
+    for opener in (open_state_reader, open_state):
+        with pytest.raises(SchemaMismatch, match="newer Hermes"):
+            db = opener(tmp_path)
+            if db is not None:
+                db.close()
+    assert path.read_bytes() == before
+    assert not (tmp_path / "backups").exists()
+    assert not (tmp_path / "state.db.upgrade.lock").exists()
 
 
 def test_rapid_upgrade_retries_keep_each_private_snapshot(tmp_path: Path) -> None:
