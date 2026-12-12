@@ -12,6 +12,19 @@ from collections.abc import Mapping
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
+from hermes.cli.context import NotBuilt
+from hermes.core import clock, ids
+from hermes.core.clock import Instant
+from hermes.core.config.store import ConfigStore
+from hermes.cron import notepad
+from hermes.cron.record import decode_all
+from hermes.store.cron import IncidentId, Incidents, IncidentState, open_executions
+from hermes.tools.scheduling import schedule
+from hermes.tools.scheduling.jobs import AmbiguousReference, Store, StoreError, view
+from hermes.tools.scheduling.jobs import skills as job_skills
+from hermes.tools.scheduling.runs import job_zone
+from hermes.tools.scheduling.tool.summary import scheduler_alive, summary
+
 if TYPE_CHECKING:
     from hermes.cli.context import Context
     from hermes.core.ids import JobId
@@ -45,7 +58,6 @@ def _paint(text: str, *codes: str) -> str:
 
 
 def _api(ctx: Context, **args: Any) -> dict[str, Any]:
-    from hermes.core.config.store import ConfigStore
     from hermes.tools.registry.types import ConversationState, ToolContext
     from hermes.tools.scheduling.tool.manage import cronjob_manage
 
@@ -56,8 +68,6 @@ def _api(ctx: Context, **args: Any) -> dict[str, Any]:
 
 
 def _scheduler_ready(ctx: Context) -> bool:
-    from hermes.tools.scheduling.tool.summary import scheduler_alive
-
     return scheduler_alive(ctx.home)
 
 
@@ -78,8 +88,6 @@ def _latest(ctx: Context, job_ids: list[JobId]) -> dict[JobId, Execution]:
     path = ctx.home.path / "cron" / "executions.db"
     if not path.exists() or not job_ids:
         return {}
-    from hermes.store.cron import open_executions
-
     ledger = open_executions(ctx.home.path)
     try:
         return {job_id: rows[0] for job_id in job_ids if (rows := ledger.history(job_id, 1))}
@@ -213,9 +221,6 @@ def _warnings(job: Mapping[str, Any]) -> list[str]:
 
 
 def cron_list(ctx: Context) -> int:
-    from hermes.cron.record import decode_all
-    from hermes.tools.scheduling.jobs import Store, StoreError, view
-
     try:
         entries = Store(ctx.home, lambda: datetime.now(UTC)).read().entries
     except StoreError as error:
@@ -298,8 +303,6 @@ def _pins(args: Any) -> dict[str, Any]:
 
 
 def _apply_pins(ctx: Context, job_id: str, pins: Mapping[str, Any]) -> dict[str, Any] | None:
-    from hermes.tools.scheduling.jobs import Store
-
     if not pins:
         return None
     with Store(ctx.home, lambda: datetime.now(UTC)).editing() as entries:
@@ -350,8 +353,6 @@ def cron_create(ctx: Context) -> int:
 
 
 def cron_edit(ctx: Context) -> int:
-    from hermes.tools.scheduling.jobs import AmbiguousReference, Store, skills
-
     a = ctx.args
     try:
         job = Store(ctx.home, lambda: datetime.now(UTC)).read().resolve(a.job_id)
@@ -387,16 +388,10 @@ def cron_edit(ctx: Context) -> int:
         print(_paint(f"Failed to update job: {result.get('error', 'unknown error')}", RED))
         return 1
     pinned = _apply_pins(ctx, str(job["id"]), pins)
-    if result.get("success"):
-        updated = result["job"]
-    else:
-        from hermes.tools.scheduling.jobs import view
-        from hermes.tools.scheduling.tool.summary import summary
-
-        updated = summary(view(pinned or job))
+    updated = result["job"] if result.get("success") else summary(view(pinned or job))
     print(_paint(f"Updated job: {updated['job_id']}", GREEN))
     print(f"  Name: {updated['name']}\n  Schedule: {updated['schedule']}")
-    names = skills(updated.get("skill"), updated.get("skills"))
+    names = job_skills(updated.get("skill"), updated.get("skills"))
     print(f"  Skills: {', '.join(names) or 'none'}")
     _details(updated)
     return 0
@@ -444,11 +439,6 @@ ONESHOT_GRACE = 120.0
 def _rearm(ctx: Context, ref: str, run_at: str | None) -> int:
     """`resume --at <time>` / `--run-now`: a one-shot gets a new instant and runs again, as `main`'s
     `rearm_oneshot` does (its repeat count starts over; a recurring job is refused)."""
-    from hermes.core import ids
-    from hermes.core.clock import Instant
-    from hermes.tools.scheduling import schedule
-    from hermes.tools.scheduling.jobs import AmbiguousReference, Store
-    from hermes.tools.scheduling.runs import job_zone
     from hermes.tools.scheduling.tool.executions import live_execution
 
     store = Store(ctx.home, lambda: datetime.now(_zone(ctx)))
@@ -515,8 +505,6 @@ def cron_runs(ctx: Context) -> int:
     limit = max(1, min(500, int(getattr(ctx.args, "limit", 20) or 20)))
     rows: list[Execution] = []
     if path.exists():
-        from hermes.store.cron import open_executions
-
         ledger = open_executions(ctx.home.path)
         try:
             rows = ledger.history(getattr(ctx.args, "job_id", None), limit)
@@ -538,8 +526,6 @@ def cron_runs(ctx: Context) -> int:
 
 def cron_notepad(ctx: Context) -> int:
     """`main` takes the job id literally here (no name lookup)."""
-    from hermes.cron import notepad
-
     a = ctx.args
     job_id = str(getattr(a, "job_id", "") or "")
     action = getattr(a, "notepad_action", None) or "list"
@@ -592,8 +578,6 @@ def _marker_age(ctx: Context, name: str) -> tuple[float, int | None] | None:
 def cron_status(ctx: Context) -> int:
     """Whether a scheduler serves this profile (a live gateway, proven by its fresh heartbeat), and
     the active jobs' next run."""
-    from hermes.tools.scheduling.jobs import Store, StoreError, view
-
     profile = ctx.home.profile.name
     print()
     try:
@@ -671,9 +655,6 @@ def _summary(jobs: list[dict[str, Any]]) -> None:
 
 def cron_incidents(ctx: Context) -> int:
     """`main`'s incident list (newest first) and `ack`, in its words (`hermes_cli/cron.py:390-433`)."""
-    from hermes.core.clock import Instant
-    from hermes.store.cron import IncidentId, Incidents, IncidentState, open_executions
-
     action = getattr(ctx.args, "incident_action", None) or "list"
     ledger = open_executions(ctx.home.path)
     try:
@@ -717,8 +698,6 @@ def cron_incidents(ctx: Context) -> int:
 
 
 def _doctor_findings(ctx: Context, job: JsonMapping, problems: list[str]) -> list[str]:
-    from hermes.tools.scheduling.runs import job_zone
-
     found = list(problems)
     status = str(job.get("last_status") or "")
     if status and status not in ("ok", "delivery_failed", "delivery_queued"):
@@ -765,9 +744,6 @@ def _doctor_findings(ctx: Context, job: JsonMapping, problems: list[str]) -> lis
 def cron_doctor(ctx: Context) -> int:
     """`main`'s health checks over the active jobs, plus every entry the scheduler will not run and
     every field it had to ignore (`record.decode`)."""
-    from hermes.cron.record import decode_all
-    from hermes.tools.scheduling.jobs import Store, StoreError, view
-
     try:
         entries = Store(ctx.home, lambda: datetime.now(UTC)).read().entries
     except StoreError as error:
@@ -811,7 +787,6 @@ def cron_tick(ctx: Context) -> int:
     """One scheduler pass and exit, waiting for what it fired. As `main`'s headless tick, an agent job
     is not fired without a gateway serving this profile (it runs at the gateway's next tick); script
     jobs run here."""
-    from hermes.core.config.store import ConfigStore
     from hermes.cron.host import serve_once
 
     tree = ConfigStore(ctx.home.path).load(lookup=ctx.environ.get).to_dict()
@@ -825,17 +800,12 @@ def cron_tick(ctx: Context) -> int:
 
 
 def _zone(ctx: Context) -> Any:
-    from hermes.core import clock
-    from hermes.core.config.store import ConfigStore
-
     named = ctx.environ.get("HERMES_TIMEZONE") or ConfigStore(ctx.home.path).load(lookup=ctx.environ.get).get(
         "timezone")
     return clock.zone_or_host(named if isinstance(named, str) else None, environ=ctx.environ)[0]
 
 
 def main(ctx: Context) -> int:
-    from hermes.cli.context import NotBuilt
-
     command = getattr(ctx.args, "cron_command", None) or "list"
     handler = {"list": cron_list, "create": cron_create, "add": cron_create, "edit": cron_edit,
                "pause": cron_pause, "resume": cron_resume, "run": cron_run, "remove": cron_remove,

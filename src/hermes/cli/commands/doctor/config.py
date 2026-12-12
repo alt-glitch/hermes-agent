@@ -9,15 +9,24 @@ claim; contracts/intended/REASONS.md lists each such row.
 """
 
 import datetime
+import os
+import zoneinfo
 from collections.abc import Mapping
+from pathlib import Path
 from typing import Any
 
+from hermes.cli.commands.config.read import install_root
 from hermes.cli.commands.doctor.facts import Facts, credential_route, unserved
 from hermes.cli.commands.doctor.report import Report
 from hermes.cli.context import NotBuilt
+from hermes.cli.install import install_id
+from hermes.core.config import migrations, schema
+from hermes.core.config.store import ConfigStore, Unreadable
+from hermes.core.endpoint import Endpoint, ProviderId
 from hermes.model import CredentialState, RouteError, RouteRequest, auxiliary_request, providers, resolve
 from hermes.model.custom_endpoints import aliases, find, slug
 from hermes.model.routing import NO_KEY
+from hermes.tools.mcp.config import SAFE_MODE_VAR, Context, parse
 
 # Every name main's `model.provider` check accepts (its provider registry, aliases included), as it
 # lists them in the "known:" detail.
@@ -94,14 +103,8 @@ def refuse_unbuilt(f: Facts) -> None:
     if (f.env_value("HERMES_DASHBOARD_OIDC_ISSUER") or str(oidc.get("issuer") or "").strip()) and (
             f.env_value("HERMES_DASHBOARD_OIDC_CLIENT_ID") or str(oidc.get("client_id") or "").strip()):
         raise NotBuilt("hermes doctor (with self-hosted dashboard sign-in configured)")
-    if _quoted_container(written, _defaults()):
+    if _quoted_container(written, schema.defaults()):
         raise NotBuilt("hermes doctor (with a quoted list or mapping in config.yaml)")
-
-
-def _defaults() -> Mapping[str, Any]:
-    from hermes.core.config import schema
-
-    return schema.defaults()
 
 
 def _quoted_container(node: Any, defaults: Any) -> bool:
@@ -131,10 +134,6 @@ def mcp_security(r: Report, f: Facts) -> None:
 
 
 def _suspicious_servers(f: Facts) -> list[tuple[str, str]]:
-    import os
-
-    from hermes.tools.mcp.config import SAFE_MODE_VAR, Context, parse
-
     if not isinstance(f.config.get("mcp_servers"), Mapping):
         return []
     # Safe mode keeps every server from starting; the screen still answers for the entries as written.
@@ -212,8 +211,6 @@ def _signed_in(f: Facts, provider: str) -> bool:
 
 
 def _loopback(url: str) -> bool:
-    from hermes.core.endpoint import Endpoint
-
     try:
         endpoint = Endpoint.parse(url)
     except ValueError:
@@ -258,8 +255,6 @@ def _validate_model(r: Report, f: Facts) -> None:
 
 
 def _canonical(provider: str) -> str:
-    from hermes.core.endpoint import ProviderId
-
     try:
         return str(ProviderId.parse(provider))
     except ValueError:
@@ -267,8 +262,6 @@ def _canonical(provider: str) -> str:
 
 
 def _host_is(url: str, host: str) -> bool:
-    from hermes.core.endpoint import Endpoint
-
     try:
         found = Endpoint.parse(url).host
     except ValueError:
@@ -416,8 +409,6 @@ def _auxiliary_routes(r: Report, f: Facts) -> None:
 
 
 def _version(r: Report, f: Facts) -> None:
-    from hermes.core.config import migrations, schema
-
     stamp = f.written.get("_config_version")
     current = stamp if isinstance(stamp, int) and not isinstance(stamp, bool) else 0
     latest = schema.CONFIG_VERSION
@@ -500,7 +491,7 @@ def _structure(r: Report, f: Facts) -> None:
     found += _timezone(f.config)
     found += _entry_lists(f.config)
     for key in f.written:
-        if isinstance(key, str) and key in MISPLACED_ROOT and key not in _defaults():
+        if isinstance(key, str) and key in MISPLACED_ROOT and key not in schema.defaults():
             found.append((False, f"Root-level key '{key}' looks misplaced — should it be under 'model:' or inside a "
                                  "'custom_providers' entry?", f"Move '{key}' under the appropriate section"))
     if not found:
@@ -576,15 +567,13 @@ def _timezone(config: Mapping[str, Any]) -> list[tuple[bool, str, str]]:
         return [(True, f"timezone must be an IANA zone name string, got {tz!r}", hint)]
     if not (isinstance(tz, str) and tz.strip()):
         return []
-    import zoneinfo
-
     try:
         zoneinfo.ZoneInfo("UTC")
-    except Exception:
+    except (OSError, ValueError, zoneinfo.ZoneInfoNotFoundError):
         return []
     try:
         zoneinfo.ZoneInfo(tz.strip())
-    except Exception:
+    except (OSError, ValueError, zoneinfo.ZoneInfoNotFoundError):
         return [(True, f"timezone {tz.strip()!r} is not a valid IANA zone name", hint)]
     return []
 
@@ -593,8 +582,6 @@ def _channel_records(r: Report, f: Facts) -> None:
     """`update.installs.<id>` records in the root's config.yaml that name no live install, and
     records a named profile carries that nothing reads (channels are install-wide). Reported, never
     removed: a record can hold the only copy of a chosen channel."""
-    from hermes.core.config.store import ConfigStore, Unreadable
-
     root_config = f.home.root / "config.yaml"
     try:
         records = _records(ConfigStore(f.home.root).user())
@@ -626,10 +613,6 @@ def _records(config: Mapping[str, Any]) -> dict[str, Mapping[str, Any]]:
 def _staleness(root: Any, sha16: str, record: Mapping[str, Any]) -> str:
     """`missing` (nothing at the recorded path), `replaced` (another install lives there now),
     `unclaimed` (no install state under `<root>/installs/<id>`), else `""`."""
-    from pathlib import Path
-
-    from hermes.cli.install import install_id
-
     path = record.get("path")
     if isinstance(path, str) and path:
         if not Path(path).exists():
@@ -642,9 +625,6 @@ def _staleness(root: Any, sha16: str, record: Mapping[str, Any]) -> str:
 
 
 def _ignored_profile_records(r: Report, f: Facts, root_config: Any) -> None:
-    from hermes.cli.commands.config.read import install_root
-    from hermes.cli.install import install_id
-
     profile_config = f.path / "config.yaml"
     try:
         if profile_config.resolve() == root_config.resolve():

@@ -10,15 +10,13 @@ import os
 import sys
 import time
 from collections.abc import Callable, Mapping
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from hermes.cli.commands.auth import pool as pool
 from hermes.cli.commands.auth.pool import Exit
+from hermes.core.config.store import ConfigStore, Unreadable
 from hermes.model.credentials import providers as known
 from hermes.model.credentials.store import PoolRow
-
-if TYPE_CHECKING:
-    pass
 
 OPENROUTER_URL = "https://openrouter.ai/api/v1"
 NOT_SIGNED_IN = (
@@ -143,11 +141,9 @@ def api_key_status(auth: pool.Auth, provider: str) -> dict[str, Any]:
 
 
 def config_provider(auth: pool.Auth) -> str | None:
-    from hermes.core.config.store import ConfigStore
-
     try:
         user = ConfigStore(auth.home).user()
-    except Exception:  # an unreadable config selects nothing, as in main
+    except Unreadable:  # an unreadable config selects nothing, as in main
         return None
     model = user.get("model") if isinstance(user, Mapping) else None
     value = model.get("provider") if isinstance(model, Mapping) else None
@@ -155,8 +151,6 @@ def config_provider(auth: pool.Auth) -> str | None:
 
 
 def _reset_config(auth: pool.Auth) -> None:
-    from hermes.core.config.store import ConfigStore
-
     store = ConfigStore(auth.home)
     if not store.config_path.exists():
         return
@@ -274,8 +268,6 @@ Step = Callable[[pool.Auth, str, PoolRow], None]
 
 
 def _remove_env(auth: pool.Auth, provider: str, row: PoolRow) -> None:
-    from hermes.core.config.store import ConfigStore
-
     name = row.source[4:]
     if not name:
         return

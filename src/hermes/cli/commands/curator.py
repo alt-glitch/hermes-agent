@@ -1,7 +1,6 @@
 """Command-line controls for the profile's skills curator."""
 
 import json
-import os
 import subprocess
 import sys
 from datetime import UTC, datetime
@@ -70,7 +69,7 @@ def _run(ctx: Context, options: CuratorSection) -> int:
     if args.background and not args.dry_run:
         process = subprocess.Popen(
             [sys.executable, "-I", "-m", "hermes.services.maintenance", "curator"],
-            env={**os.environ, **env, "HERMES_HOME": str(ctx.home.path)}, start_new_session=True,
+            env={**env, "HERMES_HOME": str(ctx.home.path)}, start_new_session=True,
             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         print(f"curator: started review {process.pid}")
     else:
