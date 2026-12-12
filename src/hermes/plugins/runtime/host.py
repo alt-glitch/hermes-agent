@@ -52,6 +52,21 @@ class Entry:
     record: Record | None
 
     @property
+    def source(self) -> str:
+        record = self.record
+        if self.origin.value == "project":
+            return "project"
+        if self.origin.value == "port":
+            return "port shipped with Hermes"
+        if record is None:
+            return "user"
+        if record.catalog is not None:
+            return f"catalog:{record.catalog.tier}@{record.revision[:8]}"
+        if record.source.startswith(("https://", "file://")):
+            return f"git{' pinned' if record.pinned else ''}@{record.revision[:8]}"
+        return "path"
+
+    @property
     def usable(self) -> bool:
         return self.state is State.ENABLED and self.manifest is not None
 

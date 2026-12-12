@@ -12,11 +12,11 @@ import os
 import shutil
 import tempfile
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from hermes.core.fs import read_json, write_json
+from hermes.core.fs import FileLock, read_json, write_json
 from hermes.plugins.installation import fetch, records
 from hermes.plugins.installation.fetch import FetchError, Source
 from hermes.plugins.installation.records import CatalogPin, Record
@@ -36,6 +36,39 @@ class PluginOpError(Exception):
     """The operation was refused or failed; nothing changed. The message is for a person."""
 
 
+class Changed(PluginOpError):
+    """The user reviewed different bytes."""
+
+
+def resolve(identifier: str, *, ref: str = "", allow_removed: bool = False) -> tuple[Source, CatalogPin | None]:
+    """The CLI and Desktop install the same source at the same pin, including offline shipped ports."""
+    from hermes.plugins.installation import catalog
+
+    try:
+        source = fetch.parse(identifier, cwd=Path.cwd())
+    except FetchError as error:
+        raise PluginOpError(str(error)) from None
+    pin = None
+    if source.kind == "catalog":
+        if port := discover.port_of(source.location):
+            source = Source("path", str(port))
+        else:
+            entry = catalog.find(source.location)
+            if entry is None:
+                raise PluginOpError(f"'{source.location}' is not in the plugin catalog. Search it with: "
+                                    f"hermes plugins search {source.location}")
+            source, pin = entry.source(), entry.pin()
+    if not allow_removed and (reason := catalog.recalled(identifier, source.location)):
+        raise PluginOpError(f"Refusing to install {identifier}: it was removed from the plugin catalog ({reason}).")
+    if ref:
+        if source.kind != "git":
+            raise PluginOpError("--ref applies to a git source, not a directory")
+        source = replace(source, revision=ref)
+        if pin is not None and pin.sha != ref:
+            pin = None  # The user chose another commit, which has no catalog endorsement.
+    return source, pin
+
+
 @dataclass(frozen=True, slots=True)
 class Installed:
     id: str
@@ -53,30 +86,56 @@ def _staging(root: Path, prefix: str) -> Path:
     return Path(tempfile.mkdtemp(prefix=prefix, dir=root))
 
 
-def install(home: Home, source: Source, *, force: bool = False, catalog: CatalogPin | None = None,
-            pinned: bool = False, step: Step = _nothing, expect_id: str = "",
-            confirm: Callable[[Manifest, Path], bool] | None = None) -> Installed:
-    """Fetch *source*, check it is a plugin for this API, and put it in place under its id."""
+def _fetch(source: Source, staging: Path) -> tuple[Path, str, Manifest]:
     from hermes_plugin import API_VERSION, ManifestError, load_manifest
 
+    try:
+        tree, revision = fetch.into(source, staging)
+        manifest = load_manifest(tree)
+    except (FetchError, OSError) as error:
+        raise PluginOpError(str(error)) from None
+    except ManifestError as error:
+        if any((tree / old).is_file() for old in discover.PREVIOUS_MANIFESTS):
+            raise PluginOpError("this plugin is written for the previous plugin API (plugin.yaml) and does not "
+                                "load in this Hermes; it needs porting to plugin.toml") from None
+        raise PluginOpError("plugin.toml has problems:\n  " + "\n  ".join(map(str, error.problems))) from None
+    if not API_VERSION.loads(manifest.api):
+        raise PluginOpError(f"{manifest.id} needs plugin API {manifest.api}; this Hermes offers {API_VERSION}: "
+                            "update Hermes first")
+    return tree, revision, manifest
+
+
+def inspect(source: Source) -> tuple[Manifest, str]:
+    """Inspect without importing code or touching a profile."""
+    with tempfile.TemporaryDirectory(prefix="hermes-review-") as directory:
+        _, revision, manifest = _fetch(source, Path(directory))
+        return manifest, revision
+
+
+def lock(home: Home) -> FileLock:
+    """One writer per profile. Crash repair must never discard another installer's staging tree."""
+    return FileLock.beside(discover.plugins_root(home))
+
+
+def install(home: Home, source: Source, *, force: bool = False, catalog: CatalogPin | None = None,
+            pinned: bool = False, step: Step = _nothing, expect_id: str = "",
+            reviewed: str | None = None,
+            confirm: Callable[[Manifest, Path], bool] | None = None) -> Installed:
+    """Fetch *source*, check it is a plugin for this API, and put it in place under its id."""
+    with lock(home):
+        return _install(home, source, force, catalog, pinned, step, expect_id, reviewed, confirm)
+
+
+def _install(home: Home, source: Source, force: bool, catalog: CatalogPin | None, pinned: bool,
+             step: Step, expect_id: str, reviewed: str | None,
+             confirm: Callable[[Manifest, Path], bool] | None) -> Installed:
     root = discover.plugins_root(home)
     repair(home)
     staging = _staging(root, ".install-")
     try:
-        try:
-            tree, revision = fetch.into(source, staging)
-        except (FetchError, OSError) as error:
-            raise PluginOpError(str(error)) from None
-        try:
-            manifest = load_manifest(tree)
-        except ManifestError as error:
-            if any((tree / old).is_file() for old in discover.PREVIOUS_MANIFESTS):
-                raise PluginOpError("this plugin is written for the previous plugin API (plugin.yaml) and does not "
-                                    "load in this Hermes; it needs porting to plugin.toml") from None
-            raise PluginOpError("plugin.toml has problems:\n  " + "\n  ".join(map(str, error.problems))) from None
-        if not API_VERSION.loads(manifest.api):
-            raise PluginOpError(f"{manifest.id} needs plugin API {manifest.api}; this Hermes offers {API_VERSION}: "
-                                "update Hermes first")
+        tree, revision, manifest = _fetch(source, staging)
+        if reviewed is not None and reviewed != revision:
+            raise Changed("The source changed after review. Inspect the new revision before installing.")
         if expect_id and manifest.id != expect_id:
             raise PluginOpError(f"the update is plugin {manifest.id!r}, not {expect_id!r}")
         target = root / manifest.id
@@ -122,6 +181,11 @@ def _swap(root: Path, tree: Path, target: Path, step: Step) -> None:
 def remove(home: Home, plugin_id: str, *, step: Step = _nothing) -> None:
     """Delete an installed plugin, its record row and its config list entries. Its settings and data
     folder are kept (a reinstall finds them); `hermes plugins remove` says so."""
+    with lock(home):
+        _remove(home, plugin_id, step)
+
+
+def _remove(home: Home, plugin_id: str, step: Step) -> None:
     root = discover.plugins_root(home)
     repair(home)
     target = root / plugin_id
@@ -239,7 +303,7 @@ def repair(home: Home) -> list[str]:
         names = sorted(os.listdir(root))
     except OSError:
         return done
-    restored = _restore_aside(root, names, done)
+    restored = _restore_aside(home, names, done)
     for name in names:
         if not (name.startswith(".intent-") and name.endswith(".json")):
             continue
@@ -256,7 +320,8 @@ def repair(home: Home) -> list[str]:
     return done
 
 
-def _restore_aside(root: Path, names: list[str], done: list[str]) -> set[str]:
+def _restore_aside(home: Home, names: list[str], done: list[str]) -> set[str]:
+    root = discover.plugins_root(home)
     restored: set[str] = set()
     for name in names:
         path = root / name
@@ -264,10 +329,15 @@ def _restore_aside(root: Path, names: list[str], done: list[str]) -> set[str]:
             continue
         if name.startswith(".remove-") and (path / "tree").is_dir():
             plugin_id = name.removeprefix(".remove-").rsplit("-", 1)[0]
-            if _safe_id(plugin_id) and not (root / plugin_id).exists() and plugin_id in records.read(root):
-                os.replace(path / "tree", root / plugin_id)
-                restored.add(plugin_id)
-                done.append(f"restored {plugin_id}")
+            if _safe_id(plugin_id) and not (root / plugin_id).exists():
+                if plugin_id in records.read(root) or _intent(root, plugin_id).is_file():
+                    os.replace(path / "tree", root / plugin_id)
+                    restored.add(plugin_id)
+                    done.append(f"restored {plugin_id}")
+                else:
+                    # The removal committed (the record is gone), but the process may have
+                    # died before clearing consent. Do not silently enable a future reinstall.
+                    set_lists(home, plugin_id, enabled=None)
         shutil.rmtree(path, ignore_errors=True)
         done.append(f"removed {name}")
     return restored

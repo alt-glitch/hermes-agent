@@ -11,6 +11,7 @@ import hashlib
 import os
 import re
 import shutil
+import stat
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
@@ -44,6 +45,8 @@ class Source:
 def parse(text: str, *, cwd: Path) -> Source:
     """The user's install argument: a directory, a git URL, `owner/repo` (GitHub) or a catalog name."""
     raw = text.strip()
+    if not raw or "\0" in raw:
+        raise FetchError("name a plugin source")
     candidate = Path(os.path.expanduser(raw))
     if not candidate.is_absolute():
         candidate = cwd / candidate
@@ -52,7 +55,10 @@ def parse(text: str, *, cwd: Path) -> Source:
             raise FetchError(f"{raw}: no such directory")
         return Source("path", str(candidate.resolve()))
     if raw.startswith(("https://", "file://")):
-        return Source("git", scrub(raw))
+        try:
+            return Source("git", scrub(raw))
+        except ValueError:
+            raise FetchError("invalid plugin URL") from None
     if raw.startswith(("http://", "ssh://", "git@", "git://")):
         raise FetchError(f"{raw}: plugins install over https:// only (or file:// for a repository on this machine)")
     if _SHORTHAND.fullmatch(raw):
@@ -73,6 +79,8 @@ def scrub(url: str) -> str:
 def into(source: Source, staging: Path, *, timeout: float = GIT_TIMEOUT) -> tuple[Path, str]:
     """Fetch *source* into the empty folder *staging*; the plugin's tree inside it and the revision fetched."""
     if source.kind == "path":
+        if staging.resolve().is_relative_to(Path(source.location).resolve()):
+            raise FetchError("the source directory contains the installation destination")
         tree = staging / "tree"
         shutil.copytree(source.location, tree, symlinks=True,
                         ignore=shutil.ignore_patterns(".git", "__pycache__", "*.pyc", ".venv", "node_modules"))
@@ -111,10 +119,10 @@ def _git(args: list[str], timeout: float, cwd: Path | None = None) -> str:
 
 
 def _clone(url: str, revision: str, subdir: str, checkout: Path, timeout: float) -> str:
+    if revision and not _SHA.fullmatch(revision):
+        raise FetchError(f"{revision}: a plugin is pinned by a full 40-character commit id")
     _git(["clone", "--quiet", "--no-checkout", "--no-recurse-submodules", url, str(checkout)], timeout)
     if revision:
-        if not _SHA.fullmatch(revision):
-            raise FetchError(f"{revision}: a plugin is pinned by a full 40-character commit id")
         _git(["fetch", "--quiet", "--depth", "1", "origin", revision], timeout, cwd=checkout)
         target = revision
     else:
@@ -140,12 +148,22 @@ def contained(tree: Path) -> None:
 
 
 def digest(tree: Path) -> str:
-    """A content digest of a tree (the revision of a plugin installed from a directory)."""
+    """Bind review of a directory install to all staged bytes, including links to directories."""
     h = hashlib.sha256()
-    for dirpath, dirnames, filenames in sorted(os.walk(tree)):
-        dirnames.sort()
-        for name in sorted(filenames):
+    for dirpath, dirnames, filenames in os.walk(tree):
+        dirnames[:] = sorted(name for name in dirnames if name != "__pycache__")
+        for name in sorted(dirnames + filenames):
             path = Path(dirpath) / name
-            h.update(str(path.relative_to(tree)).encode() + b"\0")
-            h.update(path.read_bytes() if not path.is_symlink() else os.readlink(path).encode())
-    return h.hexdigest()[:16]
+            mode = path.lstat().st_mode
+            h.update(os.fsencode(path.relative_to(tree)) + b"\0")
+            if stat.S_ISLNK(mode):
+                h.update(b"link\0" + os.fsencode(os.readlink(path)) + b"\0")
+            elif stat.S_ISREG(mode):
+                h.update(b"exec\0" if mode & 0o111 else b"file\0")
+                with path.open("rb") as stream:
+                    h.update(hashlib.file_digest(stream, "sha256").digest())
+            elif stat.S_ISDIR(mode):
+                h.update(b"dir\0")
+            else:
+                raise FetchError(f"unsupported file in plugin: {path.relative_to(tree)}")
+    return h.hexdigest()

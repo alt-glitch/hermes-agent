@@ -91,4 +91,4 @@ if TYPE_CHECKING:
     from hermes.plugins.runtime.load import Phase, Unavailable
 
 # The submodules other packages may import (scripts/lint/boundaries.py checks it).
-__all__ += ["commands", "providers", "signin"]
+__all__ += ["commands", "management", "providers", "signin"]

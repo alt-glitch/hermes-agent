@@ -11,7 +11,6 @@ if TYPE_CHECKING:
 
     from hermes.cli.context import Context
     from hermes.plugins.installation.fetch import Source
-    from hermes.plugins.installation.records import CatalogPin
 
 TRUST = "Plugins run inside Hermes with your permissions: install only plugins whose source you trust."
 
@@ -56,45 +55,16 @@ def summary(manifest: Manifest, source: Source, missing: list[str]) -> list[str]
     return lines
 
 
-def _resolve(ctx: Context) -> tuple[Source, CatalogPin | None, bool] | int:
-    from hermes.plugins.installation import catalog, fetch
-
-    args = ctx.args
-    try:
-        source = fetch.parse(args.identifier, cwd=Path.cwd())
-    except fetch.FetchError as error:
-        print(f"Error: {error}")
-        return 1
-    pin = None
-    if source.kind == "catalog":
-        entry = catalog.find(source.location)
-        if entry is None:
-            print(f"'{source.location}' is not in the plugin catalog. Search it with: hermes plugins search "
-                  f"{source.location}")
-            return 1
-        reason = catalog.recalled(entry.name, entry.repo)
-        if reason and not args.allow_removed:
-            print(f"Refusing to install {entry.name}: it was removed from the plugin catalog ({reason}). "
-                  "--allow-removed overrides this.")
-            return 1
-        source, pin = entry.source(), entry.pin()
-    if getattr(args, "ref", None):
-        if source.kind == "path":
-            print("Error: --ref applies to a git source, not a directory")
-            return 1
-        source = fetch.Source(source.kind, source.location, revision=args.ref, subdir=source.subdir,
-                               catalog=source.catalog)
-    return source, pin, bool(pin) or bool(getattr(args, "ref", None))
-
-
 def install(ctx: Context) -> int:
     from hermes.plugins.installation import ops
 
-    resolved = _resolve(ctx)
-    if isinstance(resolved, int):
-        return resolved
-    source, pin, pinned = resolved
     args = ctx.args
+    try:
+        source, pin = ops.resolve(args.identifier, ref=getattr(args, "ref", "") or "",
+                                  allow_removed=args.allow_removed)
+    except ops.PluginOpError as error:
+        print(f"Error: {error}")
+        return 1
     held: list[str] = []
 
     def confirm(manifest: Manifest, tree: Path) -> bool:
@@ -108,7 +78,8 @@ def install(ctx: Context) -> int:
         return not _tty() or args.yes_deps or args.enable or _ask("Install it?")
 
     try:
-        done = ops.install(ctx.home, source, force=args.force, catalog=pin, pinned=pinned, confirm=confirm)
+        done = ops.install(ctx.home, source, force=args.force, catalog=pin, pinned=bool(source.revision),
+                           confirm=confirm)
     except ops.PluginOpError as error:
         print(f"Error: {error}")
         return 1

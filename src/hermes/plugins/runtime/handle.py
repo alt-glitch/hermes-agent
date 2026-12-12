@@ -100,8 +100,8 @@ class PluginHandle:
             if setting.type == "secret":
                 out[setting.key] = self._lookup(secret_setting_env(self.id, setting)) or setting.default
                 continue
-            out[setting.key] = _typed(setting, stored.get(setting.key), self._lookup(setting.env) if setting.env
-                                      else None)
+            out[setting.key] = setting_value(setting, stored.get(setting.key), self._lookup(setting.env)
+                                             if setting.env else None)
         return out
 
     def _lookup(self, name: str) -> str | None:
@@ -165,7 +165,7 @@ class PluginHandle:
                 raise PluginError(f"setting {key} is a secret: a string")
             store.set_secret(secret_setting_env(self.id, setting), value)
             return
-        if not _fits(setting.type, value):
+        if not setting.accepts(value):
             raise PluginError(f"setting {key} takes a {setting.type}, not {value!r}")
         store.set((*settings_path(self.id), key), value)
 
@@ -232,28 +232,16 @@ def _at(tree: Any, path: tuple[str, ...]) -> Any:
     return tree
 
 
-def _typed(setting: Setting, stored: Any, from_env: str | None) -> Any:
+def setting_value(setting: Setting, stored: Any, from_env: str | None = None) -> Any:
     """The setting's value: what the user stored when it has the declared type, else its variable, else its
     default. A value of the wrong type is ignored rather than handed to the plugin."""
-    if stored is not None and _fits(setting.type, stored):
+    if stored is not None and setting.accepts(stored):
         return stored
     if from_env is not None:
         parsed = _parse(setting.type, from_env)
-        if parsed is not None:
+        if parsed is not None and setting.accepts(parsed):
             return parsed
     return setting.default
-
-
-def _fits(kind: str, value: Any) -> bool:
-    if kind == "string":
-        return isinstance(value, str)
-    if kind == "boolean":
-        return isinstance(value, bool)
-    if kind == "integer":
-        return isinstance(value, int) and not isinstance(value, bool)
-    if kind == "number":
-        return isinstance(value, (int, float)) and not isinstance(value, bool)
-    return isinstance(value, list)
 
 
 def _parse(kind: str, raw: str) -> Any:

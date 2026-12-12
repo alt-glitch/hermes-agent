@@ -19,7 +19,7 @@ from hermes.plugins.installation.commands import (
 
 if TYPE_CHECKING:
     from hermes.cli.context import Context
-    from hermes.plugins.runtime.host import Entry, Plugins
+    from hermes.plugins.runtime.host import Plugins
 
 __all__ = [
     "adopt", "auto_update", "browse", "capabilities", "check_updates", "config", "disable", "doctor", "enable",
@@ -44,21 +44,6 @@ def _open(ctx: Context) -> Plugins:
     return Plugins.open(ctx.home, ctx.environ, cwd=Path.cwd())
 
 
-def _source(entry: Entry) -> str:
-    record = entry.record
-    if entry.origin.value == "project":
-        return "project"
-    if entry.origin.value == "port":
-        return "port shipped with Hermes"
-    if record is None:
-        return "user"
-    if record.catalog is not None:
-        return f"catalog:{record.catalog.tier}@{record.revision[:8]}"
-    if record.source.startswith(("https://", "file://")):
-        return f"git{' pinned' if record.pinned else ''}@{record.revision[:8]}"
-    return "path"
-
-
 def _rows(plugins: Plugins, args: Any) -> list[dict[str, str]]:
     rows = []
     for entry in plugins.entries:
@@ -67,7 +52,7 @@ def _rows(plugins: Plugins, args: Any) -> list[dict[str, str]]:
         manifest = entry.manifest
         rows.append({"name": entry.id, "status": entry.state.value,
                      "version": manifest.version if manifest else "", "description":
-                     manifest.description if manifest else "; ".join(entry.problems), "source": _source(entry)})
+                     manifest.description if manifest else "; ".join(entry.problems), "source": entry.source})
     return rows
 
 
@@ -116,7 +101,7 @@ def show(ctx: Context) -> int:
     if manifest and manifest.description:
         print(manifest.description)
     print(f"Status: {entry.state.value}")
-    print(f"Source: {_source(entry)}")
+    print(f"Source: {entry.source}")
     print(f"Path: {entry.path}")
     if entry.origin.value == "port":
         print(f"Stands in for: {ctx.home.path / 'plugins' / entry.id} (written for the previous plugin API; left "

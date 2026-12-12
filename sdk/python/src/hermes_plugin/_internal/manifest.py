@@ -16,7 +16,7 @@ import tomllib
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
-from typing import Any
+from typing import Any, Literal, cast, get_args
 
 from hermes_plugin._internal.api_version import ApiVersion
 
@@ -37,7 +37,8 @@ _PIN = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*(\[[A-Za-z0-9._,-]+\])?==[A-Za-z0-
 HOOK_EVENTS = frozenset({
     "session.start", "session.end", "turn.start", "turn.end", "model.request", "model.response",
     "tool.before", "tool.after", "subagent.start", "subagent.end", "approval.request", "approval.response"})
-SETTING_TYPES = ("string", "integer", "number", "boolean", "list", "secret")
+SettingType = Literal["string", "integer", "number", "boolean", "list", "secret"]
+SETTING_TYPES = get_args(SettingType)
 TOOL_WIRES = ("chat", "anthropic", "responses")
 
 
@@ -79,12 +80,16 @@ class Setting:
     the profile's `.env`, never in `config.yaml`, and is masked wherever it is shown."""
 
     key: str
-    type: str
+    type: SettingType
     default: Any = None
     label: str = ""
     description: str = ""
     choices: tuple[Any, ...] = ()
     env: str = ""
+
+    def accepts(self, value: object) -> bool:
+        """Check a proposed value against the same contract in editors and plugin code."""
+        return _fits(self.type, value) and (not self.choices or value in self.choices)
 
 
 @dataclass(frozen=True, slots=True)
@@ -540,7 +545,7 @@ class _Reader:
             if default is not None and kind in SETTING_TYPES and not _fits(kind, default):
                 self.problem(f"{where}.default", f"{default!r} is not a {kind}")
             choices = tuple(t._get("choices", (list,), "a list", False) or ())
-            out.append(Setting(key, kind, default, t.text("label"), t.text("description"), choices,
+            out.append(Setting(key, cast(SettingType, kind), default, t.text("label"), t.text("description"), choices,
                                t.text("env", pattern=_ENV, rule="an UPPER_CASE variable name")))
             t.close()
         return tuple(out)
