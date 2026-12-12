@@ -23,10 +23,11 @@ import hmac
 import json
 import logging
 import mimetypes
-import os
 import subprocess
+import tempfile
 from collections import OrderedDict
 from collections.abc import Mapping, Sequence
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from hermes.core.platform import Search, which
@@ -44,6 +45,7 @@ from hermes.gateway.types import (
     MediaKind,
     MediaRef,
     Outbound,
+    OutFile,
     PlatformMessageId,
     ReplyTarget,
     SendResult,
@@ -219,24 +221,13 @@ class WhatsAppCloudAdapter:
         where ffmpeg is installed, as `main` did."""
         assert out.file is not None
         kind = _KIND.get(out.file.kind, "document")
-        path, mime, converted = out.file.path, mimetypes.guess_type(out.file.path)[0], None
-        if out.file.kind is MediaKind.VOICE and path.lower().endswith(".mp3") and self.ffmpeg:
-            converted = await asyncio.to_thread(_to_opus, self.ffmpeg, path)
-            path, mime = (converted, "audio/ogg; codecs=opus") if converted else (path, "audio/mpeg")
-        elif path.lower().endswith(".mp3"):
-            mime = "audio/mpeg"
         try:
-            data = await asyncio.to_thread(_read, path, _CAPS[kind])
+            name, data, mime = await asyncio.to_thread(_upload, out.file, self.ffmpeg)
         except (OSError, ValueError) as error:
             return SendResult.refused(str(error))
-        finally:
-            if converted:
-                with contextlib.suppress(OSError):
-                    os.unlink(converted)
-        mime = mime or _DEFAULT_MIME[kind]
         uploaded = await write(self.graph.request(
             "POST", f"/{self.phone_id}/media", form={"messaging_product": "whatsapp", "type": mime},
-            files={"file": (os.path.basename(path), data, mime)}, timeout=120.0))
+            files={"file": (name, data, mime)}, timeout=120.0))
         if isinstance(uploaded, SendResult):
             return SendResult.refused(uploaded.error or "upload failed")   # nothing was sent yet
         media_id = (uploaded.json() or {}).get("id") if isinstance(uploaded.json(), dict) else None
@@ -246,7 +237,7 @@ class WhatsAppCloudAdapter:
         if out.file.caption and kind in ("image", "video", "document"):
             block["caption"] = out.file.caption
         if kind == "document":
-            block["filename"] = os.path.basename(out.file.path)
+            block["filename"] = name
         return await self._message(out, kind, block)
 
     async def draft(self, target: ReplyTarget, draft: str, text: str) -> SendResult:
@@ -346,19 +337,37 @@ def _result(answer: Reply | SendResult) -> SendResult:
     return SendResult.refused(_error(answer))
 
 
-def _read(path: str, cap: int) -> bytes:
-    size = os.path.getsize(path)
+def _read(path: Path, cap: int) -> bytes:
+    size = path.stat().st_size
     if size > cap:
-        raise ValueError(f"File {os.path.basename(path)} is {size} bytes; the Cloud API takes at most {cap}")
-    with open(path, "rb") as handle:
-        return handle.read()
+        raise ValueError(f"File {path.name} is {size} bytes; the Cloud API takes at most {cap}")
+    with path.open("rb") as handle:
+        data = handle.read(cap + 1)
+    if len(data) > cap:
+        raise ValueError(f"File {path.name} exceeds the Cloud API limit of {cap} bytes")
+    return data
 
 
-def _to_opus(ffmpeg: str, path: str) -> str | None:
-    target = path.rsplit(".", 1)[0] + ".ogg"
-    done = subprocess.run([ffmpeg, "-y", "-i", path, "-ar", "48000", "-ac", "1", "-c:a", "libopus", target],
-                          capture_output=True, timeout=60, check=False, stdin=subprocess.DEVNULL)
-    return target if done.returncode == 0 and os.path.exists(target) else None
+def _upload(file: OutFile, ffmpeg: str | None) -> tuple[str, bytes, str]:
+    """Prepare one Graph upload. Keep transient output private even when two sends use the
+    same recording, or a file with the converted name already exists beside the source."""
+    path = Path(file.path)
+    kind = _KIND.get(file.kind, "document")
+    mp3 = path.suffix.lower() == ".mp3"
+    if mp3 and file.kind is MediaKind.VOICE and ffmpeg:
+        try:
+            with tempfile.TemporaryDirectory(prefix="hermes-voice-") as directory:
+                target = Path(directory) / "voice.ogg"
+                done = subprocess.run(
+                    [ffmpeg, "-n", "-i", path.absolute(), "-ar", "48000", "-ac", "1", "-c:a", "libopus", target],
+                    stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                    timeout=60, check=False)
+                if done.returncode == 0 and target.is_file() and target.stat().st_size:
+                    return path.with_suffix(".ogg").name, _read(target, _CAPS[kind]), "audio/ogg; codecs=opus"
+        except (OSError, subprocess.TimeoutExpired):
+            log.debug("Voice conversion unavailable, sending the original MP3")
+    mime = "audio/mpeg" if mp3 else mimetypes.guess_type(path.name)[0] or _DEFAULT_MIME[kind]
+    return path.name, _read(path, _CAPS[kind]), mime
 
 
 def _setting(settings: PlatformSettings, key: str, env: str, default: str = "") -> str:

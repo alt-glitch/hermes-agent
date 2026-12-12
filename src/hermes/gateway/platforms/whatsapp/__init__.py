@@ -24,6 +24,7 @@ import contextlib
 import logging
 import os
 from collections.abc import Mapping, Sequence
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from hermes.core.text import utf16_len
@@ -202,9 +203,10 @@ class WhatsAppAdapter:
         """A file the bridge already downloaded into the cache dirs (or, from an old bridge, a URL)."""
         if media.ref.startswith(("http://", "https://")):
             return await Web().download(media.ref, limit)
-        if not self.where.holds(media.ref):
+        path = Path(media.ref)
+        if not self.where.holds(path):
             raise ValueError(f"{media.ref} is outside the media cache")
-        return await asyncio.to_thread(_read_file, media.ref, limit)
+        return await asyncio.to_thread(_read_file, path, limit)
 
     async def resolve(self, out: Outbound) -> SendResult:
         return SendResult.refused("the bridge cannot look a message up by key")
@@ -224,8 +226,8 @@ def address(chat: ChatRef) -> str:
     return f"{chat.chat_id}@lid" if chat.scope_id == "lid" else identities.jid(chat.chat_id)
 
 
-def _read_file(path: str, limit: int) -> bytes:
-    with open(path, "rb") as handle:
+def _read_file(path: Path, limit: int) -> bytes:
+    with path.open("rb") as handle:
         data = handle.read(limit + 1)
     if len(data) > limit:
         raise ValueError(f"the file is larger than {limit} bytes")

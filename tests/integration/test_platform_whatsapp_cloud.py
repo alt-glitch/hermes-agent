@@ -148,3 +148,36 @@ def test_a_rejected_token_keeps_the_platform_down(world: World) -> None:
     text = _log_says(home, "whatsapp_cloud stays down")
     assert "WhatsApp Cloud access token rejected (graph error 190 (HTTP 401): Invalid OAuth access token.)" in text
     assert get(port, "/health")[0] == 0
+
+
+def test_voice_conversion_preserves_the_source_and_existing_ogg(tmp_path: Path) -> None:
+    from hermes.gateway import MediaKind, OutFile
+    from hermes.gateway.platforms.whatsapp_cloud import _upload
+
+    original, sibling = tmp_path / "music.mp3", tmp_path / "music.ogg"
+    original.write_bytes(b"mp3")
+    sibling.write_bytes(b"existing recording")
+    ffmpeg = tmp_path / "ffmpeg"
+    trace = tmp_path / "target"
+    ffmpeg.write_text("""#!/usr/bin/env python3
+import sys
+from pathlib import Path
+target = Path(sys.argv[-1])
+Path(__file__).with_name("target").write_text(str(target))
+target.write_bytes(b"converted")
+raise SystemExit(0 if Path(sys.argv[sys.argv.index("-i") + 1]).read_bytes() == b"mp3" else 1)
+""")
+    ffmpeg.chmod(0o700)
+    voice = OutFile(str(original), MediaKind.VOICE)
+    assert _upload(voice, str(ffmpeg)) == ("music.ogg", b"converted", "audio/ogg; codecs=opus")
+    first = Path(trace.read_text())
+    assert not first.parent.exists() and sibling.read_bytes() == b"existing recording"
+    assert original.read_bytes() == b"mp3"
+    assert _upload(OutFile(str(original), MediaKind.AUDIO), str(ffmpeg)) == ("music.mp3", b"mp3", "audio/mpeg")
+    assert Path(trace.read_text()) == first
+    original.write_bytes(b"fallback")
+    assert _upload(voice, str(ffmpeg)) == ("music.mp3", b"fallback", "audio/mpeg")
+    second = Path(trace.read_text())
+    assert second != first and not second.parent.exists()
+    assert _upload(voice, str(tmp_path / "missing")) == ("music.mp3", b"fallback", "audio/mpeg")
+    assert sibling.read_bytes() == b"existing recording"

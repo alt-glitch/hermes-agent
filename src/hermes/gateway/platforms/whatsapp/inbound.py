@@ -76,9 +76,11 @@ class Where:
     session: Path
     caches: tuple[Path, ...] = field(default_factory=tuple)
 
-    def holds(self, path: str) -> bool:
+    def holds(self, path: Path) -> bool:
+        if not path.is_absolute():
+            return False
         try:
-            resolved = Path(path).resolve()
+            resolved = path.resolve()
         except (OSError, ValueError):
             return False
         return any(resolved.is_relative_to(root.resolve()) for root in self.caches)
@@ -159,7 +161,7 @@ def _paths(raw: Any, where: Where) -> Sequence[str]:
     if not isinstance(raw, list):
         return ()
     return [path for path in raw if isinstance(path, str)
-            and (path.startswith(("http://", "https://")) or (Path(path).is_absolute() and where.holds(path)))]
+            and (path.startswith(("http://", "https://")) or where.holds(Path(path)))]
 
 
 def translate(event: Mapping[str, Any], gate: Gate, where: Where) -> Inbound | None:
