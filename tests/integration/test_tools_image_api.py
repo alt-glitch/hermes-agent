@@ -65,7 +65,8 @@ def test_unknown_models_require_a_positive_scoped_catalog_match(tmp_path: Path) 
         api.routes[BASE + "/chat/completions"] = Reply({"choices": [{"message": {"images": [
             {"image_url": {"url": "data:image/png;base64,Y2hhdA=="}}]}}]})
         assert Path(_call(ctx, api)["image"]).read_bytes() == b"chat"
-        assert api.requests[-2].path.endswith("/images/models") and api.requests[-2].headers["authorization"] == "Bearer other"
+        assert api.requests[-2].path.endswith("/images/models")
+        assert api.requests[-2].headers["authorization"] == "Bearer other"
 
 
 def test_validation_never_discloses_keys_or_follows_a_redirect(tmp_path: Path) -> None:

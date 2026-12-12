@@ -10,7 +10,8 @@ import os
 import sqlite3
 import subprocess
 import sys
-from collections.abc import Iterator
+import time
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
 
@@ -53,6 +54,22 @@ class Client:
         reply = self.call(method, params)
         assert "result" in reply, reply
         return reply["result"]
+
+    def until(self, method: str, ready: Callable[[Any], bool], params: dict[str, Any] | None = None,
+              *, timeout: float = 10) -> Any:
+        """Poll a background operation through the wire, failing promptly if its host exits."""
+        deadline = time.monotonic() + timeout
+        while True:
+            result = self.ok(method, params)
+            if ready(result):
+                return result
+            remaining = deadline - time.monotonic()
+            assert remaining > 0, f"{method} did not reach the expected state in {timeout}s"
+            try:
+                code = self.proc.wait(timeout=min(0.05, remaining))
+            except subprocess.TimeoutExpired:
+                continue
+            raise AssertionError(f"RPC process exited with code {code} while waiting for {method}")
 
     def fails(self, method: str, params: dict[str, Any] | None = None) -> str:
         reply = self.call(method, params)

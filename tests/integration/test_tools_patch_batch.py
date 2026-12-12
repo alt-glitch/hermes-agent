@@ -29,8 +29,9 @@ def _edit(ctx: ToolContext, body: str, **args: str) -> dict:
 
 def test_conversation_edits_and_moves_in_one_call(tmp_path: Path) -> None:
     class Watch:
-        seen: list[Path] = []
-        landed_paths: list[Path] = []
+        def __init__(self) -> None:
+            self.seen: list[Path] = []
+            self.landed_paths: list[Path] = []
 
         def before(self, mutation: Mutation) -> None:
             assert mutation.tool == "patch"
@@ -39,7 +40,6 @@ def test_conversation_edits_and_moves_in_one_call(tmp_path: Path) -> None:
         def landed(self, path: Path) -> None:
             assert path in self.seen
             self.landed_paths.append(path)
-
 
     watch = Watch()
     ctx = replace(_ctx(tmp_path), mutations=watch)
@@ -67,7 +67,8 @@ def test_conversation_edits_and_moves_in_one_call(tmp_path: Path) -> None:
     assert result["files_created"] == [str(draft)]
     assert not draft.exists() and done.read_bytes() == b"First\nMiddle\nFinal\n*** End Patch"
     assert watch.seen == [draft, done] and set(watch.landed_paths) == set(watch.seen)
-    assert json.loads(write_file({"path": "notes/done.txt", "content": "final"}, replace(ctx, mutations=None)))["verified"]
+    saved = write_file({"path": "notes/done.txt", "content": "final"}, replace(ctx, mutations=None))
+    assert json.loads(saved)["verified"]
 
 
 

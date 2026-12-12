@@ -15,7 +15,8 @@ from hermes.tools.knowledge.skills.tools import skill_view, skills_list
 from hermes.tools.registry.types import ConversationState, ToolContext
 
 REPO = Path(__file__).resolve().parents[2]
-TOOL_NAMES = frozenset(t["function"]["name"] for t in json.loads((REPO / "contracts/turns/text/tools.json").read_text()))
+TOOL_CONTRACT = REPO / "contracts/turns/text/tools.json"
+TOOL_NAMES = frozenset(t["function"]["name"] for t in json.loads(TOOL_CONTRACT.read_text()))
 
 
 def _home(root: Path, config: str = "") -> Path:
@@ -78,7 +79,8 @@ def _bundle(root: Path) -> Path:
     bundled = root / "bundled"
     for rel, desc in (("cat/alpha", "Alpha skill."), ("cat/beta", "Beta skill."), ("hermes-agent", "Manual.")):
         (bundled / rel).mkdir(parents=True)
-        (bundled / rel / "SKILL.md").write_text(f"---\nname: {rel.rsplit('/', 1)[-1]}\ndescription: {desc}\n---\n\nBody\n")
+        name = rel.rsplit("/", 1)[-1]
+        (bundled / rel / "SKILL.md").write_text(f"---\nname: {name}\ndescription: {desc}\n---\n\nBody\n")
     (bundled / "cat" / "DESCRIPTION.md").write_text("Category.\n")
     return bundled
 

@@ -15,7 +15,8 @@ from hermes.core.home import Home
 from hermes.tools.knowledge.skills.sync import ensure_bundled
 
 REPO = Path(__file__).resolve().parents[2]
-TOOL_NAMES = frozenset(t["function"]["name"] for t in json.loads((REPO / "contracts/turns/text/tools.json").read_text()))
+TOOL_CONTRACT = REPO / "contracts/turns/text/tools.json"
+TOOL_NAMES = frozenset(t["function"]["name"] for t in json.loads(TOOL_CONTRACT.read_text()))
 CONFIG = "model:\n  provider: custom\n  default: fake-model\n  base_url: http://127.0.0.1:1/v1\n"
 
 

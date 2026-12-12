@@ -91,7 +91,8 @@ def test_router_clamps_inputs_refreshes_schema_and_downloads_from_provider(tmp_p
     with StandIn() as api:
         ctx = _ctx(tmp_path, "openrouter", "vendor/custom", OPENROUTER_API_KEY="synthetic")
         base = "/openrouter.ai/api/v1/videos"
-        api.routes[base + "/models"] = Reply({"data": [{"id": "vendor/custom", "supported_frame_images": ["first_frame"],
+        api.routes[base + "/models"] = Reply({"data": [{
+            "id": "vendor/custom", "supported_frame_images": ["first_frame"],
             "supported_durations": [4, 8], "supported_resolutions": ["480p", "1080p"], "seed": True,
             "supported_aspect_ratios": ["16:9", "1:1"]}]})
         api.routes["POST " + base] = Reply({"id": "v1"})
@@ -125,8 +126,10 @@ def test_deepinfra_resolves_served_video_models_and_downloads_delivery_without_a
     with StandIn() as api:
         ctx = _ctx(tmp_path, "deepinfra", DEEPINFRA_API_KEY="synthetic", HERMES_ALLOW_PRIVATE_URLS="true")
         base = "/api.deepinfra.com/v1/openai"
-        api.routes[base + "/models"] = Reply({"data": [{"id": "retired", "metadata": None},
-            {"id": "chat", "metadata": {"tags": ["chat"]}}, {"id": "video-model", "metadata": {"tags": ["video-gen"]}}]})
+        api.routes[base + "/models"] = Reply({"data": [
+            {"id": "retired", "metadata": None},
+            {"id": "chat", "metadata": {"tags": ["chat"]}},
+            {"id": "video-model", "metadata": {"tags": ["video-gen"]}}]})
         api.routes["POST " + base + "/videos"] = Reply({"status": "succeeded", "id": "movie",
                                                         "data": [{"url": api.url + "/clip.mp4"}]})
         api.routes["/clip.mp4"] = Reply(b"video", headers={"Content-Type": "video/mp4"})

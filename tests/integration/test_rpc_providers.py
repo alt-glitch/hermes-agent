@@ -94,23 +94,24 @@ def test_sign_in_paste_wrong_state_retry_cancel_and_stale_poll(backend: Client) 
     attempt = backend.ok("providers.login", user)["attempt"]
     assert backend.fails("providers.login", user) == "busy"
     assert backend.fails("providers.poll", {"attempt": "stale"}) == "not_found"
-    for _ in range(100):
-        progress = backend.ok("providers.poll", {"attempt": attempt})
-        if progress["step"]["kind"] == "question":
-            break
-        time.sleep(0.01)
+    progress = backend.until("providers.poll", lambda p: p["step"]["kind"] == "question", {"attempt": attempt})
     assert progress["step"]["url"].startswith("https://claude.ai/oauth/")
     backend.ok("providers.answer", {"attempt": attempt, "answer": "not-real#wrong-state"})
-    for _ in range(100):
-        progress = backend.ok("providers.poll", {"attempt": attempt})
-        if progress["step"]["kind"] == "failure":
-            break
-        time.sleep(0.01)
+    progress = backend.until("providers.poll", lambda p: p["step"]["kind"] == "failure", {"attempt": attempt})
     assert progress["step"]["reason"] == "failed" and "not-real" not in json.dumps(progress)
     fresh = backend.ok("providers.login", user)["attempt"]
     assert backend.fails("providers.poll", {"attempt": attempt}) == "not_found"
     assert backend.ok("providers.cancel", {"attempt": fresh})["ok"]
     assert backend.fails("providers.poll", {"attempt": fresh}) == "not_found"
+
+
+def _question(attempt: signin.Attempt) -> signin.AwaitingAnswer:
+    deadline = time.monotonic() + 2
+    step = attempt.progress()
+    while not isinstance(step, signin.AwaitingAnswer):
+        assert step.kind not in signin.TERMINAL and time.monotonic() < deadline, step.kind
+        step = attempt.progress(wait=seconds(0.2))
+    return step
 
 
 def test_authorization_code_exchange_and_socket_loss(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -131,12 +132,9 @@ def test_authorization_code_exchange_and_socket_loss(tmp_path: Path, monkeypatch
         ref = m.LoginRef(attempt=auth.attempt)
         assert call.connection.login
         attempt = call.connection.login[1]
-        for _ in range(100):
-            step = providers.poll(call, ref).step
-            if isinstance(step, m.LoginQuestion):
-                break
-            time.sleep(0.01)
-        assert isinstance(step, m.LoginQuestion)
+        question = _question(attempt)
+        step = providers.poll(call, ref).step
+        assert isinstance(step, m.LoginQuestion) and step.url == question.url
         state = parse_qs(urlsplit(step.url).query)["state"][0]
         providers.answer(call, m.LoginAnswer(attempt=auth.attempt, answer=f"allow#{state}"))
         assert isinstance(attempt.wait(timeout=seconds(2)), signin.Done)
@@ -145,12 +143,7 @@ def test_authorization_code_exchange_and_socket_loss(tmp_path: Path, monkeypatch
         assert "private-token" not in repr(providers.accounts(call, m.Empty()))
         again = providers.login(call, m.ProviderRef(id="anthropic"))
         pending = call.connection.login[1]
-        for _ in range(100):
-            second = pending.progress()
-            if isinstance(second, signin.AwaitingAnswer):
-                break
-            time.sleep(0.01)
-        assert isinstance(second, signin.AwaitingAnswer)
+        second = _question(pending)
         state = parse_qs(urlsplit(second.url).query)["state"][0]
         providers.answer(call, m.LoginAnswer(attempt=again.attempt, answer=f"late#{state}"))
         assert in_flight.wait(2)

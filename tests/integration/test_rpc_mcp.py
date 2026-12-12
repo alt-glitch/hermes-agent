@@ -2,7 +2,6 @@
 
 import json
 import sys
-import time
 import urllib.request
 from collections.abc import Iterator
 from pathlib import Path
@@ -95,10 +94,7 @@ def test_oauth_browser_callback_then_revoke(backend: Client, oauth_world: Any, t
     link = backend.ok("mcp.login", name)["url"]
     assert link.startswith(f"{auth.url}/authorize?")
     urllib.request.urlopen(link, timeout=10).read()
-    deadline = time.monotonic() + 10
-    while not backend.ok("mcp.list")["servers"][0]["signed_in"] and time.monotonic() < deadline:
-        time.sleep(0.05)
-    listing = backend.ok("mcp.list")
+    listing = backend.until("mcp.list", lambda row: row["servers"][0]["signed_in"])
     assert listing["servers"][0]["signed_in"] and "good-token" not in json.dumps(listing)
     assert backend.ok("mcp.probe", name)["ok"]
     assert backend.ok("mcp.logout", name)["ok"]
