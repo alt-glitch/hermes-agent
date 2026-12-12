@@ -136,7 +136,7 @@ class HelloParams:
     """"tui", "desktop", "web", "acp", ..."""
     version: str = ""
     desktop: tuple[Literal["preview.open", "preview.close", "preview.read", "terminal.read", "terminal.close",
-                           "pane.reveal"], ...] = ()
+                           "pane.reveal", "tip.show", "tour"], ...] = ()
     """The Desktop requests this renderer answers on the socket that sent the turn."""
 
 
