@@ -9,6 +9,7 @@ import { busy } from '../model/turn'
 import type { InlineFrame } from '../term/inline'
 import type { Frame } from '../term/screen'
 import type { Line } from '../text/styled'
+import { sanitize } from '../text/sanitize'
 import { composer, scrollbar, statusRule, type StatusFacts } from '../view/chrome'
 import { banner, sessionPanel } from '../view/intro'
 import { approvalCard, clarifyPanel, confirmBox, palette, picker, switcher } from '../view/overlays'
@@ -89,6 +90,16 @@ function bottomZone(app: App, cols: number, now: number): Zone {
   const ui = app.promptUi
   const lines: Line[] = []
   const rule = statusRule(theme, statusFacts(app, now), cols, app.launch.userHome)
+  if (prompt?.kind === 'secret') {
+    lines.push(
+      [],
+      [{ text: sanitize(prompt.name + ' · ' + prompt.description), style: { fg: theme.muted } }],
+      [{ text: app.secret.mask, style: {} }],
+      [],
+      rule,
+    )
+    return { lines, cursor: null, composerAt: lines.length }
+  }
   if (prompt?.kind === 'approval' && ui !== null) {
     // main keeps a blank row above the card and the composer's three rows under it.
     lines.push([], ...approvalCard(theme, { prompt, selected: ui.selected }, cols - 2), [], [], [], rule)
@@ -138,7 +149,7 @@ function bottomZone(app: App, cols: number, now: number): Zone {
 
 function pickerBox(app: App, cols: number): Line[] {
   const open = app.picker
-  if (open === null) return []
+  if (open === null || app.secret.active) return []
   if (open.switcher !== undefined)
     return switcher(app.theme, { ...open.switcher, selected: open.selected }, Math.max(28, cols - 2))
   return picker(

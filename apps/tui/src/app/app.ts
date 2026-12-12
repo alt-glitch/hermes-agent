@@ -23,6 +23,7 @@ import {
 } from '@hermes/wire'
 import type { Launch } from '../launch'
 import { Draft } from '../model/composer'
+import { SecretEntry } from '../model/secret'
 import { History } from '@hermes/terminal-model/history'
 import { Prompts } from '../model/prompts'
 import type { Selection } from '../model/selection'
@@ -115,6 +116,7 @@ export class App {
 
   readonly transcript = new Transcript()
   readonly prompts = new Prompts()
+  readonly secret = new SecretEntry()
   readonly draft = new Draft()
   /** The model's recent latency and tokens per second (main's agent keeps it per session). */
   readonly speed = new Speed()
@@ -243,6 +245,7 @@ export class App {
   // ---- backend -----------------------------------------------------------------------------------
 
   connectionChanged(connection: Connection): void {
+    this.secret.clear()
     if (connection.s === 'ready') {
       this.facts.version =
         connection.hello.server_version === '' ? null : `v${connection.hello.server_version}`
@@ -516,6 +519,7 @@ export class App {
 
   syncPromptUi(): void {
     const current = this.prompts.current()
+    this.secret.focus(current)
     if (current === null) this.promptUi = null
     else if (this.promptUi?.id !== current.id) {
       this.promptUi = { id: current.id, selected: 0, question: 0, answers: new Map(), typing: null }
@@ -681,6 +685,7 @@ export class App {
     this.speed.clear()
     this.transcript.clear()
     this.prompts.clear()
+    this.secret.focus(null)
     this.unfollow?.()
     this.unfollow = null
     this.turn = { p: 'idle' }
@@ -698,6 +703,7 @@ export class App {
     this.speed.clear()
     this.transcript.clear()
     this.prompts.clear()
+    this.secret.focus(null)
     this.unfollow?.()
     this.unfollow = null
     this.session = null

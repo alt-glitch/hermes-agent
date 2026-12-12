@@ -5,7 +5,7 @@
  */
 import { Database } from 'bun:sqlite'
 import { afterEach, describe, expect, test } from 'bun:test'
-import { readFileSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { launchFor } from '../../judge/targets'
 import { Pty } from '../../judge/terminal'
@@ -447,3 +447,46 @@ for (const action of ['stop', 'steer'] as const) {
     expect(await waitFor(pty, 'Review finished.')).toContain('parent draft')
   }, 60_000)
 }
+
+test('a skill credential reaches the profile without appearing on screen or in prompt history', async () => {
+  const world = await makeWorld(
+    'term-private-prompt',
+    [
+      { tool_calls: [{ name: 'skill_view', arguments: { name: 'demo-keyed' } }] },
+      { text: 'Demo key was stored.' },
+    ],
+    '',
+  )
+  worlds.push(world)
+  const dir = join(world.home, 'skills', 'demo-keyed')
+  mkdirSync(dir, { recursive: true })
+  writeFileSync(
+    join(dir, 'SKILL.md'),
+    [
+      '---',
+      'name: demo-keyed',
+      'description: A test skill.',
+      'required_environment_variables:',
+      '  - name: DEMO_API_KEY',
+      '    prompt: Enter your Demo API key',
+      '---',
+      '# Demo',
+    ].join('\n'),
+  )
+  const pty = new Pty({ ...launchFor('new', world, [], [100, 30]), argv: NEW })
+  ptys.push(pty)
+  await waitFor(pty, '● ')
+  await type(pty, 'load the demo skill\r')
+  await waitFor(pty, 'Enter your Demo API key')
+  const value = 'private-fixture'
+  await type(pty, value)
+  const shown = await waitFor(pty, /private-fixture|\*{15}/)
+  pty.write('\r')
+  const after = await waitFor(pty, 'Demo key was stored.')
+  expect(readFileSync(join(world.home, '.env'), 'utf8')).toContain(value)
+  const history = readFileSync(join(world.home, '.hermes_history'), 'utf8')
+  expect(history).toContain('load the demo skill')
+  expect(history).not.toContain(value)
+  expect(shown).toContain('*'.repeat(value.length))
+  expect(shown + after).not.toContain(value)
+}, 60000)

@@ -19,6 +19,7 @@ import {
   type SessionId,
 } from '@hermes/wire'
 import { Draft } from '../model/composer'
+import { SecretEntry } from '../model/secret'
 import { History } from '@hermes/terminal-model/history'
 import { SessionState } from '../state/session'
 import type { Launch } from '../launch'
@@ -51,6 +52,7 @@ export class TerminalApp {
   private session: SessionState
   private viewport: Viewport
   private readonly draft = new Draft()
+  private readonly secret = new SecretEntry()
   private readonly history: History
   private overlay: Overlay | null = null
   private commands: readonly Command[] = []
@@ -128,6 +130,7 @@ export class TerminalApp {
   }
 
   connectionChanged(c: Connection): void {
+    this.secret.clear()
     this.connection = c
     switch (c.s) {
       case 'ready':
@@ -187,6 +190,7 @@ export class TerminalApp {
     ])
     this.unfollow?.()
     this.unfollow = null
+    this.secret.focus(null)
     this.session = new SessionState(id)
     this.session.info = info
     this.session.page(page.messages, page.more, false)
@@ -222,6 +226,7 @@ export class TerminalApp {
     if (e.kind === 'reset' && this.unfollow !== null && this.stored)
       void this.updateWork(this.session.work.reset(this.backend.client))
     this.session.apply(e, Date.now() / 1000)
+    this.secret.focus(this.session.prompts[0])
     if (e.kind === 'turn.started' && !this.stored) {
       this.stored = true
       this.recordActive(this.session.id) // the launcher's resume epilogue names it after exit
@@ -268,6 +273,10 @@ export class TerminalApp {
   }
 
   paste(text: string): void {
+    if (this.secret.active) {
+      this.secret.insert(text)
+      return this.render()
+    }
     if (this.overlay?.kind === 'work' && this.overlay.panel.editor) {
       this.overlay.panel.editor.paste(text)
       return this.render()
@@ -296,6 +305,10 @@ export class TerminalApp {
   }
 
   key(k: Key): void {
+    if (this.secret.active) {
+      this.secret.key(k, this.session.id, this.backend.client)
+      return this.render()
+    }
     if (this.overlay !== null) return this.overlayKey(k)
     const prompt = this.session.prompts[0]
     if (prompt !== undefined && this.draft.empty && this.promptKey(prompt.id, k)) return
@@ -597,8 +610,6 @@ export class TerminalApp {
     const clarify = this.session.prompts.find(p => p.kind === 'clarify')
     if (clarify !== undefined && clarify.kind === 'clarify' && clarify.questions[0] !== undefined)
       return this.respond(clarify.id, { kind: 'clarify', answers: { [clarify.questions[0].id]: text } })
-    const secret = this.session.prompts.find(p => p.kind === 'secret')
-    if (secret !== undefined) return this.respond(secret.id, { kind: 'secret', value: text })
     const sending = this.attached
     this.attached = []
     await this.backend.client
@@ -757,7 +768,7 @@ export class TerminalApp {
   render(): void {
     if (this.stopped) return
     const { cols, rows } = this.size()
-    const o = this.overlay
+    const o = this.secret.active ? null : this.overlay
     const picker = o?.kind === 'menu' ? o.menu : null
     const panel =
       o?.kind === 'sessions'
@@ -776,13 +787,19 @@ export class TerminalApp {
       session: this.session,
       viewport: this.viewport,
       expanded: this.expanded,
-      draft: { units: draft.view(), cursor: draft.cursor },
+      draft: this.secret.active
+        ? { units: Array.from(this.secret.mask), cursor: 0 }
+        : { units: draft.view(), cursor: draft.cursor },
       editingPanel: !!editor,
-      completions: editor
-        ? []
-        : this.fileChoices().length > 0
-          ? this.fileChoices().map(f => ({ name: `@${f}`, description: f.endsWith('/') ? 'directory' : '' }))
-          : this.matches().map(c => ({ name: `/${c.name}`, description: c.description })),
+      completions:
+        editor || this.secret.active
+          ? []
+          : this.fileChoices().length > 0
+            ? this.fileChoices().map(f => ({
+                name: `@${f}`,
+                description: f.endsWith('/') ? 'directory' : '',
+              }))
+            : this.matches().map(c => ({ name: `/${c.name}`, description: c.description })),
       completion: this.completion,
       picker,
       ...(panel === undefined ? {} : { panel }),

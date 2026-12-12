@@ -144,7 +144,7 @@ function promptCard(p: Prompt, t: Theme, width: number): Line[] {
         bottom,
       ]
     case 'secret':
-      return [top(`secret: ${p.name}`), mid(p.description, { fg: t.muted }), bottom]
+      return [top(`secret: ${sanitize(p.name)}`), mid(sanitize(p.description), { fg: t.muted }), bottom]
     default: {
       const _exhaustive: never = p
       return _exhaustive

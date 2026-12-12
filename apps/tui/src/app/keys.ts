@@ -34,6 +34,7 @@ export class Keys {
   }
 
   key(key: Key): void {
+    if (this.app.secret.active) return this.app.secret.key(key, this.app.session, this.app.backend.client)
     const context = this.app.context()
     const armed = context === 'picker' ? (this.app.picker?.switcher?.armed ?? null) : null
     if (armed !== null && this.app.picker?.switcher !== undefined) {
@@ -95,6 +96,7 @@ export class Keys {
   }
 
   typeText(text: string, pasted: boolean): void {
+    if (this.app.secret.active) return this.app.secret.insert(text)
     const ui = this.app.promptUi
     if (this.app.context() === 'clarify' && ui !== null) {
       ui.typing = (ui.typing ?? '') + text
