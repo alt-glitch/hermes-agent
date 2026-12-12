@@ -425,3 +425,26 @@ def test_sidebar_reads_other_profiles_without_starting_or_mutating_them(tmp_path
         client.ok("profiles.rename", {"name": "scout", "to": "ranger"})
         assert client.fails("sessions.list", scope) == "not_found"
         assert client.ok("sessions.list", {"profile": "ranger"})["sessions"][0]["id"] == "original1"
+
+
+def test_sidebar_reads_an_incomplete_project_store_without_migrating_it(tmp_path: Path) -> None:
+    with closing(Client(tmp_path)) as client:
+        client.ok("profiles.create", {"name": "scout"})
+        peer = tmp_path / "profiles" / "scout"
+        path = peer / "projects.db"
+        with closing(sqlite3.connect(path)) as db:
+            db.executescript("""
+                CREATE TABLE projects (id TEXT PRIMARY KEY, slug TEXT, name TEXT, created_at INTEGER);
+                INSERT INTO projects VALUES ('p1', 'plan', 'Plan', 1);
+                CREATE TABLE project_meta (key TEXT PRIMARY KEY, value TEXT);
+                INSERT INTO project_meta VALUES ('active_id', 'p1');
+            """)
+        before = path.read_bytes()
+        scope = {"profile": "scout"}
+        result = client.ok("projects.list", scope)
+        assert [(p["name"], p["archived"], p["folders"]) for p in result["projects"]] == [("Plan", False, [])]
+        assert result["active_id"] == "p1"
+        assert client.ok("projects.counts", scope)["counts"] == [{"id": "p1", "count": 0}]
+        assert client.ok("projects.sessions", {**scope, "id": "p1"})["sessions"] == []
+        assert path.read_bytes() == before
+        assert not (peer / "state.db").exists()

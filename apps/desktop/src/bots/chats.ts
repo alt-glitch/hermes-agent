@@ -1,7 +1,7 @@
-/** A roster row always resolves the profile's permanent chat on that backend.
- * The preview is only for display. A slow open loses navigation to a later click.
+/** A Portal agent card opens the profile's permanent chat on that backend.
+ * A slow open loses navigation to a later click.
  */
-import type { BotChat, CreateProfile, Groups, RoomId } from '@hermes/wire'
+import type { CreateProfile, Groups, RoomId } from '@hermes/wire'
 
 import type { Services } from '../app/services'
 import { createResource, type Resource } from '../core/latest'
@@ -12,7 +12,6 @@ export interface BotChats {
   readonly groups: Resource<Groups>
   group(room?: RoomId): void
   readonly opening: ReadStore<string | null>
-  preview(profile: string): Resource<BotChat>
   open(profile: string, target?: 'tab'): Promise<void>
   startCreation(): void
   edit(profile: string): void
@@ -22,17 +21,7 @@ export interface BotChats {
 export const createBotChats = (services: Services): BotChats => {
   const { backends, route, conversations, toasts, t } = services
   const opening = createStore<string | null>(null)
-  const cards = new Map<string, Resource<BotChat>>()
   let intent = 0
-
-  const preview = (profile: string): Resource<BotChat> => {
-    let card = cards.get(profile)
-    if (card === undefined) {
-      card = createResource(async () => (await backends.client(profile)).call('bots.get'))
-      cards.set(profile, card)
-    }
-    return card
-  }
 
   const open = async (profile: string, target?: 'tab' | 'introduce'): Promise<void> => {
     const mine = ++intent
@@ -46,7 +35,6 @@ export const createBotChats = (services: Services): BotChats => {
       if (!current()) return
       const session = result.session
       if (!session) throw new Error(t.t('plugins.hermesBots.bot.loadFailed'))
-      preview(profile).push(profile, result)
       void services.sessions(profile).load(profile)
       const chat = await conversations.open(profile, session.id)
       await chat.ready
@@ -82,7 +70,6 @@ export const createBotChats = (services: Services): BotChats => {
     groups: createResource(async profile => (await backends.client(profile)).call('groups.list')),
     group: room => services.navigate({ kind: 'page', page: 'groups', query: room ? { room } : {} }),
     opening,
-    preview,
     open,
     create,
     startCreation: () => show({ create: 'bot', clone: backends.home() }),

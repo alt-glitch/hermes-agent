@@ -132,18 +132,20 @@ def inspect_projects(home_path: Path) -> tuple[list[Project], ProjectId | None]:
     path = (home_path / "projects.db").absolute()
     if not path.exists():
         return [], None
+
+    def read(conn: sqlite3.Connection) -> tuple[list[Project], ProjectId | None]:
+        store = ProjectStore(Database(path, conn))
+        return store.projects(include_archived="archived" not in _have(conn)), store.active_id()
+
     with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True, isolation_level=None)) as source:
         source.execute("BEGIN")
-        if not _tables_due(source) and "archived" in _have(source):
-            store = ProjectStore(Database(path, source))
-            return store.projects(), store.active_id()
-        # Fill in missing tables and columns on a private copy, as inspect_history does.
+        if not _tables_due(source):
+            return read(source)
+        # Fill in missing tables on a private copy. _project already defaults absent optional columns.
         with closing(sqlite3.connect(":memory:")) as snapshot:
             source.backup(snapshot)
             _create_missing(snapshot)
-            _add_columns(snapshot)
-            store = ProjectStore(Database(path, snapshot))
-            return store.projects(), store.active_id()
+            return read(snapshot)
 
 
 class ProjectStore:
