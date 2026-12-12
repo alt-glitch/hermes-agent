@@ -74,6 +74,7 @@ interface Stream {
   epoch: Epoch | null
   seq: number
   handlers: Set<EventHandler>
+  starting: Promise<void> | null
 }
 
 interface Pending {
@@ -296,20 +297,33 @@ export class WireClient {
     let stream = this.streams.get(session)
     const first = stream === undefined
     if (stream === undefined) {
-      stream = { epoch: null, seq: 0, handlers: new Set() }
+      stream = { epoch: null, seq: 0, handlers: new Set(), starting: null }
       this.streams.set(session, stream)
     }
-    stream.handlers.add(onEvent)
-    if (first && this.transport !== null) await this.refollow(session)
-    return () => {
+    // Each caller has a distinct lease, even when two views share a callback.
+    const handler: EventHandler = (event, frame) => onEvent(event, frame)
+    stream.handlers.add(handler)
+    const release = () => {
       const current = this.streams.get(session)
-      if (current === undefined) return
-      current.handlers.delete(onEvent)
+      if (!current || current !== stream || !current.handlers.delete(handler)) return
       if (current.handlers.size === 0) {
         this.streams.delete(session)
         if (this.transport !== null) void this.call('session.unfollow', { session }).catch(() => undefined)
       }
     }
+    if (first && this.transport !== null) stream.starting = this.refollow(session)
+    if (stream.starting) {
+      // Concurrent subscribers share the first request's fate. A failed call returns
+      // no release function, so its callback must be detached here.
+      try {
+        await stream.starting
+        stream.starting = null
+      } catch (error) {
+        release()
+        throw error
+      }
+    }
+    return release
   }
 
   /** The cursor held for a stream, for callers that persist it across restarts. */
