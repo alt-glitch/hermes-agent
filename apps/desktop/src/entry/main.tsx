@@ -46,6 +46,11 @@ if (root !== null) {
       try {
         return {
           connection: connection.gateway,
+          terminal: {
+            gateway: connection.gateway,
+            generation: connection.generation,
+            ssh: connection.ssh === true,
+          },
           profile: connection.profile,
           transport: await dialWebSocket(connection.wsUrl, connection.token),
         }

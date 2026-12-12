@@ -340,7 +340,15 @@ export class ProfileBackend {
     this.#watchLiveness(endpoint)
     const { wsUrl, httpOrigin, token } = endpoint
     const { gateway, generation } = this.#deps.target
-    const connection: Connection = { gateway, generation, profile: this.profile, wsUrl, httpOrigin, token }
+    const connection: Connection = {
+      gateway,
+      generation,
+      profile: this.profile,
+      wsUrl,
+      httpOrigin,
+      token,
+      ...(this.#deps.target.kind === 'ssh' ? { ssh: true } : {}),
+    }
     return { ok: true, connection }
   }
 

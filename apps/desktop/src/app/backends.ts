@@ -2,15 +2,24 @@
  * keeps this client's cursors. A machine switch starts a fresh set of clients. */
 import { WireClient, type DesktopEndpoint, type Transport } from '@hermes/wire'
 import { createStore, type ReadStore } from '../core/store'
+import type { TerminalOwner } from '@hermes/desktop-ipc'
+
+type WindowTarget = Omit<TerminalOwner, 'profile'>
 
 /** Null opens the window's default profile. Recycle requests a server restart,
  * retry clears a previous dial failure without replacing a healthy server. */
 export type Dial = (
   profile: string | null,
   options?: { readonly recycle: boolean; readonly retry?: boolean },
-) => Promise<{ readonly profile: string; readonly transport: Transport; readonly connection?: string }>
+) => Promise<{
+  readonly profile: string
+  readonly transport: Transport
+  readonly connection?: string
+  readonly terminal?: WindowTarget
+}>
 
 export interface Backends {
+  readonly terminal?: WindowTarget
   readonly connection: string
   /** Whether this window's primary profile has an attached gateway. */
   readonly connected: ReadStore<boolean>
@@ -112,6 +121,7 @@ export const createBackends = async (
   }
   return {
     connection,
+    ...(first.terminal ? { terminal: first.terminal } : {}),
     connected,
     attached,
     home: () => home,

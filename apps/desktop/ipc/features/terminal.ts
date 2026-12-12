@@ -8,7 +8,7 @@
  */
 
 import * as s from '../schema.ts'
-import { id, invoke, out, path, push, send } from '../define.ts'
+import { id, invoke, out, path, profileId, push, send } from '../define.ts'
 
 export type TerminalStart =
   | {
@@ -31,12 +31,24 @@ export interface TerminalExit {
   readonly signal: string | null
 }
 
+// Only main chooses host and command. The window names its original gateway and profile.
+const owner = s.object({
+  gateway: id,
+  generation: s.number({ int: true, min: 0 }),
+  ssh: s.boolean,
+  profile: profileId,
+})
+export type TerminalOwner = s.Infer<typeof owner>
+
 const cols = s.number({ int: true, min: 2, max: 1000 })
 const rows = s.number({ int: true, min: 2, max: 500 })
 
 export const terminalChannels = {
   /** A missing `cwd` (or none) starts in the home folder. */
-  'terminal.start': invoke(s.object({ cwd: s.optional(path), cols, rows }), out<TerminalStart>()),
+  'terminal.start': invoke(
+    s.object({ owner: s.optional(owner), cwd: s.optional(path), cols, rows }),
+    out<TerminalStart>(),
+  ),
   'terminal.attach': send(s.object({ id })),
   'terminal.write': send(s.object({ id, data: s.string({ max: 1 << 20 }) })),
   'terminal.resize': send(s.object({ id, cols, rows })),
