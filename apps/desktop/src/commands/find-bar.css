@@ -1,0 +1,49 @@
+.page-find {
+  position: fixed;
+  z-index: 55;
+  display: flex;
+  align-items: center;
+  width: min(345px, calc(100vw - 16px));
+  gap: 4px;
+  padding: 5px;
+  border-radius: 9px;
+  border: 1px solid var(--ui-stroke-secondary);
+  background: var(--ui-bg-elevated);
+  color: var(--foreground);
+  box-shadow: var(--shadow-md);
+  -webkit-app-region: no-drag;
+}
+.page-find input {
+  flex: 1;
+  min-width: 0;
+  padding: 5px 7px;
+  font: inherit;
+  font-size: 14px;
+  outline: none;
+  color: inherit;
+  background: transparent;
+}
+.page-find output {
+  padding: 0 5px;
+  color: var(--ui-text-secondary);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.page-find button {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 5px;
+}
+.page-find button:hover {
+  background: var(--ui-control-active-background);
+}
+::highlight(page-find-all) {
+  background-color: #ffe08a;
+  color: #1d1b17;
+}
+::highlight(page-find-active) {
+  background-color: #fa994d;
+  color: #22150c;
+}

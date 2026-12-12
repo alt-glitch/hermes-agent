@@ -22,7 +22,7 @@ export class OAuthWindows {
     await session.fromPartition(partition).clearStorageData()
   }
 
-  readonly authorize: Authorize = ({ url, redirectUri, partition, title }) =>
+  readonly authorize: Authorize = ({ url, redirectUri, partition, title, headers }) =>
     new Promise(resolve => {
       const browsing = session.fromPartition(partition)
       const window = new BrowserWindow({
@@ -39,6 +39,7 @@ export class OAuthWindows {
         if (settled) return
         settled = true
         browsing.webRequest.onBeforeRequest(null)
+        browsing.webRequest.onBeforeSendHeaders(null)
         this.#open.delete(contents)
         if (!window.isDestroyed()) window.destroy()
         resolve(landed)
@@ -48,6 +49,18 @@ export class OAuthWindows {
         callback({ cancel: true })
         settle(details.url)
       })
+      if (headers && Object.keys(headers).length) {
+        // The identity provider and the loopback redirect must never receive gateway credentials.
+        const auth = new URL('.', url)
+        browsing.webRequest.onBeforeSendHeaders((details, done) => {
+          const to = new URL(details.url)
+          const ours =
+            details.webContentsId === contents.id &&
+            to.origin === auth.origin &&
+            to.pathname.startsWith(auth.pathname)
+          done(ours ? { requestHeaders: { ...details.requestHeaders, ...headers } } : {})
+        })
+      }
       window.on('closed', () => settle(null))
       window.loadURL(url).catch(() => {
         // A load aborted by the captured redirect is the success path; a real failure shows in the window.

@@ -731,6 +731,8 @@ export const sessionAt = (i: number, count: number): Session => ({
   preview: '',
   pinned: false,
   archived: false,
+  unread: false,
+  project: null,
   parent: null,
   cwd: null,
   usage,

@@ -1,6 +1,7 @@
 /** The window's root: for the app window, the shell the user chose around the route's page. */
 
 import { TerminalDock } from '../workspace/terminal-dock'
+import { InboxProvider } from '../inbox/context'
 import { HudHandoff } from '../hud/handoff'
 import { HudWindow } from '../hud/hud-window'
 import { QuickEntryRelay } from './relays'
@@ -39,8 +40,16 @@ export const App = () => {
     case 'browser':
       return <BrowserWindow />
     case 'hud':
-      return <HudWindow />
+      return (
+        <InboxProvider>
+          <HudWindow />
+        </InboxProvider>
+      )
     default:
-      return <MainWindow />
+      return (
+        <InboxProvider>
+          <MainWindow />
+        </InboxProvider>
+      )
   }
 }

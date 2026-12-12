@@ -24,6 +24,7 @@ import { MenuSurface } from '../menus/menu'
 import { EffortMenu, ModelMenu, useEffort } from '../menus/model-menu'
 import { effortShort, modelParts, providerName } from '../model/labels'
 import { Codicon } from '../ui/icon'
+import { useVoiceControls, VoiceItems, VoiceOptionsMenu, VoiceStrip } from '../voice/controls'
 
 export interface HudComposerProps extends ComposerProps {
   /** The chat the bar sends into is already in the server (follow-up wording). */
@@ -68,11 +69,14 @@ const usePlaceholder = (inConversation: boolean): string => {
 /** The classic bar's pill chevron (main's tabler glyph), an image to assistive tech as main draws it. */
 const ShownChevron = () => <IconChevronDown className="hud-chevron" size={10} />
 
-/**
- * The folded voice menu (main's HUD bar): dictation records into the box on `voice.transcribe`;
- * a voice conversation waits on `voice.speak` (tools lead), so it is drawn disabled.
- */
-const VoiceMenu = ({ dictation }: { readonly dictation: Dictation }) => {
+/** The HUD folds dictation, conversation and reading into a single menu. */
+const VoiceMenu = ({
+  dictation,
+  voice,
+}: {
+  readonly dictation: Dictation
+  readonly voice: ReturnType<typeof useVoiceControls>
+}) => {
   const { t } = useServices()
   const label =
     dictation.status === 'recording'
@@ -91,7 +95,7 @@ const VoiceMenu = ({ dictation }: { readonly dictation: Dictation }) => {
         <Codicon name="mic" />
       </DropdownMenu.Trigger>
       <MenuSurface align="end" className="menu-panel" side="bottom" sideOffset={6}>
-        <DropdownMenu.Item className="menu-item" disabled>
+        <DropdownMenu.Item className="menu-item" disabled={!voice.available} onSelect={voice.toggle}>
           <AudioLines aria-hidden className="menu-icon" size={14} />
           <span className="menu-label">{t.t('composer.startVoice')}</span>
         </DropdownMenu.Item>
@@ -104,6 +108,7 @@ const VoiceMenu = ({ dictation }: { readonly dictation: Dictation }) => {
           <Codicon className="menu-icon" name="mic" />
           <span className="menu-label">{label}</span>
         </DropdownMenu.Item>
+        <VoiceItems />
       </MenuSurface>
     </DropdownMenu.Root>
   )
@@ -111,6 +116,7 @@ const VoiceMenu = ({ dictation }: { readonly dictation: Dictation }) => {
 
 export const HudComposer = ({
   onSend,
+  openForVoice,
   busy,
   onStop,
   live,
@@ -170,12 +176,18 @@ export const HudComposer = ({
     },
   })
 
+  const voice = useVoiceControls({ busy, live, openForVoice }, dictation)
   return (
     <div className="hud-bar" data-hud-bar {...dropHandlers(attachments)}>
       {live !== null && <QueuePanel busy={busy} live={live} onEdit={edit} />}
       <div className="hud-bar-surface">
         <AttachmentStrip attachments={attachments} />
-        <div className="hud-bar-row">
+        {voice.active && (
+          <div className="hud-bar-row">
+            <VoiceStrip />
+          </div>
+        )}
+        <div className="hud-bar-row" style={voice.active ? { display: 'none' } : undefined}>
           <button
             // main's chat bar names this button in English in every language (use-chat-bar-state.ts).
             aria-label="Add context"
@@ -222,7 +234,7 @@ export const HudComposer = ({
               <span>{effortShort(effort)}</span>
               {portal ? <Codicon name="chevron-down" /> : <ShownChevron />}
             </EffortMenu>
-            <VoiceMenu dictation={dictation} />
+            <VoiceMenu dictation={dictation} voice={voice} />
             {stopShown ? (
               <button
                 aria-label={t.t('composer.stop')}
@@ -244,25 +256,20 @@ export const HudComposer = ({
                 <Codicon name={portal ? 'newline' : 'arrow-up'} />
               </button>
             ) : (
-              // Voice conversation waits on `voice.speak` (tools lead): drawn disabled, as the classic bar does.
               <span className="hud-voice-pair">
                 <button
                   aria-label={t.t('composer.startVoice')}
                   className="hud-primary"
-                  disabled
+                  disabled={!voice.available}
+                  onClick={voice.toggle}
                   type="button"
                 >
                   {/* An image to assistive tech, as main's classic bar draws it. */}
                   <IconWaveSine size={14} />
                 </button>
-                <button
-                  aria-label={t.t('composer.voiceEngine')}
-                  className="hud-icon hud-engine"
-                  disabled
-                  type="button"
-                >
+                <VoiceOptionsMenu className="hud-icon hud-engine" engine>
                   <IconChevronDown size={12} />
-                </button>
+                </VoiceOptionsMenu>
               </span>
             )}
             <button

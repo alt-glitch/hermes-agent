@@ -1,0 +1,428 @@
+/**
+ * One strip per chat pane, with one selection each. The focused pane owns the
+ * address bar, keyboard actions and workspace. Switching panes never changes
+ * who owns an editor, an upload, or a send already in flight.
+ */
+import { isProfileId, s } from '@hermes/desktop-ipc'
+import { isId, type SessionId } from '@hermes/wire'
+import type { Route } from '../app/routes'
+import type { WindowBasics } from '../app/services'
+import { createBuffer, type ComposerBuffer } from '../composer/buffer'
+import { createDrafts } from '../composer/drafts'
+import { isEmptyDraft } from '../composer/draft'
+import { owner, ownerKey, refKey } from '../core/ids'
+import { createStore, derive, type Store } from '../core/store'
+import { leaves, removeAt, splitAt, type Axis, type Split } from './split'
+
+type SessionRoute = Extract<Route, { kind: 'session' }>
+type ChatRoute = Extract<Route, { kind: 'new-chat' | 'session' }>
+
+export interface ChatTab {
+  readonly key: string
+  readonly draftId: string
+  readonly route: ChatRoute
+  readonly profile: string
+  readonly buffer: ComposerBuffer
+  /** undefined follows the machine default, null means the user chose Home. */
+  readonly folder: Store<string | null | undefined>
+}
+
+export interface Group {
+  readonly tabs: readonly ChatTab[]
+  readonly selected: ChatTab
+  /** Closing a just-opened tab returns to the opener. Any other selection forgets it. */
+  readonly opener: ChatTab | null
+}
+
+const group = (selected: ChatTab): Group => ({ tabs: [selected], selected, opener: null })
+const remove = (from: Group, tab: ChatTab): Group | null => {
+  const tabs = from.tabs.filter(item => item !== tab)
+  const neighbor = tabs[from.tabs.indexOf(tab)] ?? tabs.at(-1)
+  if (!neighbor) return null
+  if (from.selected !== tab) return { ...from, tabs, opener: from.opener === tab ? null : from.opener }
+  return { tabs, selected: from.opener ?? neighbor, opener: null }
+}
+
+const savedTabs = s.object({
+  focus: s.number({ int: true, min: 0 }),
+  groups: s.array(
+    s.object({
+      selected: s.number({ int: true, min: 0 }),
+      tabs: s.array(
+        s.object({
+          profile: s.brand(s.string(), isProfileId, 'profile'),
+          chat: s.union(
+            s.object({
+              session: s.brand(s.string(), (id): id is SessionId => isId('SessionId', id), 'session'),
+            }),
+            s.object({
+              draft: s.string({ pattern: /^[0-9a-f-]{36}$/ }),
+              folder: s.optional(s.nullable(s.string({ min: 1 }))),
+            }),
+          ),
+        }),
+      ),
+    }),
+  ),
+})
+
+interface Options {
+  readonly home: string
+  readonly connection: string
+  readonly splits: Store<Split>
+  readonly persist: boolean
+  readonly profiles: ReadonlySet<string>
+  readonly running: (profile: string, session: SessionId) => boolean
+}
+
+interface Deck {
+  readonly groups: readonly Group[]
+  readonly active: Group
+}
+
+export const createChatTabs = (
+  window: Pick<WindowBasics, 'kv' | 'navigate' | 'route'>,
+  { home, connection, splits, persist, profiles, running }: Options,
+) => {
+  const { kv, navigate, route } = window
+  const drafts = createDrafts(kv)
+  const storage = 'hermes.desktop.tabs.v1:' + ownerKey(owner(connection, home))
+  const closed: { tab: ChatTab; index: number; pane: number }[] = []
+  const confirming = createStore<readonly ChatTab[]>([])
+  const target = (profile: string, session: SessionId): SessionRoute => ({
+    kind: 'session',
+    session,
+    owner: profile === home && connection === 'local' ? null : { connection, profile },
+  })
+  const make = (
+    profile: string,
+    current: ChatRoute,
+    draft: string = crypto.randomUUID(),
+    folder?: string | null,
+  ): ChatTab => {
+    const who = owner(connection, profile)
+    const key =
+      current.kind === 'session'
+        ? refKey({ owner: who, sessionId: current.session })
+        : 'fresh:' + ownerKey(who) + '/' + draft
+    return {
+      key,
+      draftId: draft,
+      route: current,
+      profile,
+      buffer: createBuffer(drafts, key),
+      folder: createStore<string | null | undefined>(connection === 'local' ? folder : undefined),
+    }
+  }
+  const fresh = (profile = home) => make(profile, { kind: 'new-chat' })
+  const restore = (): Deck => {
+    const fallback = group(fresh())
+    if (persist) {
+      const saved = kv.get(storage)
+      if (saved) {
+        let data: unknown
+        try {
+          data = JSON.parse(saved)
+        } catch {
+          data = null
+        }
+        const decoded = savedTabs.parse(data)
+        if (decoded.ok) {
+          const keys = new Set<string>()
+          const groups = decoded.value.groups.map(entry => {
+            const tabs: ChatTab[] = []
+            for (const { profile, chat } of entry.tabs) {
+              if (!profiles.has(profile)) continue
+              const tab =
+                'session' in chat
+                  ? make(profile, target(profile, chat.session))
+                  : make(profile, { kind: 'new-chat' }, chat.draft, chat.folder)
+              if (keys.has(tab.key)) continue
+              keys.add(tab.key)
+              tabs.push(tab)
+            }
+            const selected = tabs[entry.selected] ?? tabs[0]
+            return selected ? { tabs, selected, opener: null } : group(fresh())
+          })
+          const active = groups[decoded.value.focus] ?? groups[0]
+          if (active) return { groups, active }
+        }
+      }
+    }
+    return { groups: [fallback], active: fallback }
+  }
+  const state = createStore<Deck>(restore())
+  const active = derive(state, deck => deck.active.selected)
+  const locate = (tab: ChatTab) => state.get().groups.find(strip => strip.tabs.includes(tab))
+  const all = () => state.get().groups.flatMap(strip => strip.tabs)
+  const find = (profile: string, session: SessionId) =>
+    all().find(
+      tab => tab.profile === profile && tab.route.kind === 'session' && tab.route.session === session,
+    )
+  const save = () => {
+    if (!persist) return
+    const deck = state.get()
+    kv.set(
+      storage,
+      JSON.stringify({
+        focus: deck.groups.indexOf(deck.active),
+        groups: deck.groups.map(strip => ({
+          selected: strip.tabs.indexOf(strip.selected),
+          tabs: strip.tabs.map(tab => ({
+            profile: tab.profile,
+            chat:
+              tab.route.kind === 'session'
+                ? { session: tab.route.session }
+                : { draft: tab.draftId, folder: tab.folder.get() },
+          })),
+        })),
+      }),
+    )
+  }
+  const front = () => {
+    const next = active.get().route
+    const here = route.get()
+    if (here.kind === 'new-chat' && next.kind === 'new-chat') return
+    if (
+      here.kind === 'session' &&
+      next.kind === 'session' &&
+      here.session === next.session &&
+      (here.owner?.profile ?? home) === active.get().profile
+    )
+      return
+    navigate(next)
+  }
+  const replace = (from: Group, to: Group, focus = true) => {
+    const deck = state.get()
+    state.set({
+      groups: deck.groups.map(item => (item === from ? to : item)),
+      active: focus || from === deck.active ? to : deck.active,
+    })
+  }
+  const select = (tab: ChatTab) => {
+    const from = locate(tab)
+    if (!from) return
+    if (from.selected !== tab) replace(from, { ...from, selected: tab, opener: null })
+    else if (state.get().active !== from) state.update(deck => ({ ...deck, active: from }))
+    front()
+  }
+  const append = (from: Group, tab: ChatTab, position = from.tabs.length) => {
+    const tabs = from.tabs.toSpliced(position, 0, tab)
+    replace(from, { tabs, selected: tab, opener: from.selected })
+    front()
+  }
+  const replaceCurrent = (tab: ChatTab) => {
+    const from = state.get().active
+    const previous = from.selected
+    // A sidebar click may replace a chat but must never discard an unsent fresh draft.
+    if (previous.route.kind === 'new-chat' && !blank(previous)) return append(from, tab)
+    replace(from, {
+      tabs: from.tabs.map(item => (item === previous ? tab : item)),
+      selected: tab,
+      opener: null,
+    })
+    front()
+  }
+  const blank = (tab: ChatTab) => {
+    const { draft, files } = tab.buffer.state.get()
+    return (
+      tab.route.kind === 'new-chat' && isEmptyDraft(draft) && !files.length && tab.folder.get() === undefined
+    )
+  }
+  const newChat = (profile = home) => {
+    const current = active.get()
+    if (current.route.kind === 'new-chat' && current.profile === profile) return front()
+    replaceCurrent(fresh(profile))
+  }
+  const startIn = (profile: string, folder: string | null) => {
+    if (connection !== 'local' && folder !== null) return
+    const tab = make(profile, { kind: 'new-chat' }, undefined, folder)
+    const strip = state.get().active
+    if (blank(strip.selected)) replaceCurrent(tab)
+    else append(strip, tab)
+  }
+  const chooseFolder = (tab: ChatTab, folder: string) => {
+    if (connection !== 'local' || active.get() !== tab || tab.route.kind !== 'new-chat') return
+    tab.folder.set(folder)
+    save()
+  }
+  const newTab = (strip = state.get().active) => {
+    const empty = strip.tabs.find(tab => tab.profile === home && blank(tab))
+    if (empty) return select(empty)
+    append(strip, fresh())
+  }
+  const split = (strip: Group, axis: Axis, moved?: ChatTab) => {
+    const deck = state.get()
+    const index = deck.groups.indexOf(strip)
+    if (index < 0) return
+    const next = group(moved ?? fresh())
+    const rest = moved ? remove(strip, moved) : strip
+    const groups = deck.groups.toSpliced(index, 1, rest ?? group(fresh()), next)
+    state.set({ groups, active: next })
+    splits.set(splitAt(splits.get(), index, axis))
+    front()
+  }
+  const open = (current: SessionRoute, axis?: Axis, replaceTab = false) => {
+    const profile = current.owner?.profile ?? home
+    if (!isProfileId(profile)) return
+    const existing = find(profile, current.session)
+    const from = state.get().active
+    if (existing) {
+      if (axis && from.tabs.includes(existing)) return split(from, axis, existing)
+      return select(existing)
+    }
+    const tab = make(profile, current)
+    if (axis) return split(from, axis, tab)
+    if (replaceTab) return replaceCurrent(tab)
+    append(from, tab)
+  }
+  const promote = (tab: ChatTab, session: SessionId) => {
+    const current = target(tab.profile, session)
+    const key = refKey({ owner: owner(connection, tab.profile), sessionId: session })
+    tab.buffer.moved(key)
+    const next = { ...tab, key, route: current }
+    const strip = locate(tab)
+    if (!strip) {
+      const item = closed.find(entry => entry.tab === tab)
+      if (item) item.tab = next
+      return
+    }
+    const focused = active.get() === tab
+    replace(
+      strip,
+      {
+        tabs: strip.tabs.map(item => (item === tab ? next : item)),
+        selected: strip.selected === tab ? next : strip.selected,
+        opener: strip.opener === tab ? next : strip.opener,
+      },
+      false,
+    )
+    if (focused && route.get().kind === 'new-chat') front()
+  }
+  const close = (tabs: readonly ChatTab[] = [active.get()], confirmed = false) => {
+    if (
+      !confirmed &&
+      tabs.some(tab => tab.route.kind === 'session' && running(tab.profile, tab.route.session))
+    ) {
+      confirming.set(tabs)
+      return
+    }
+    confirming.set([])
+    for (const tab of tabs) {
+      const from = locate(tab)
+      if (!from) continue
+      const deck = state.get()
+      const pane = deck.groups.indexOf(from)
+      if (!blank(tab)) closed.push({ tab, index: from.tabs.indexOf(tab), pane })
+      const rest = remove(from, tab)
+      if (rest || deck.groups.length === 1) replace(from, rest ?? group(fresh()), false)
+      else {
+        const groups = deck.groups.toSpliced(pane, 1)
+        const neighbor = groups[pane] ?? groups.at(-1)
+        if (!neighbor) continue
+        state.set({ groups, active: deck.active === from ? neighbor : deck.active })
+        splits.set(removeAt(splits.get(), pane))
+      }
+    }
+    front()
+  }
+  const forget = (profile: string, session: SessionId) => {
+    const tab = find(profile, session)
+    if (tab) close([tab], true)
+    for (let i = closed.length - 1; i >= 0; i--) {
+      const item = closed[i]?.tab
+      if (item?.profile === profile && item.route.kind === 'session' && item.route.session === session)
+        closed.splice(i, 1)
+    }
+  }
+  const reopen = () => {
+    const last = closed.pop()
+    if (!last) return
+    const existing = all().find(tab => tab.key === last.tab.key)
+    if (existing) return select(existing)
+    const strip = state.get().groups[last.pane] ?? state.get().active
+    append(strip, last.tab, last.index)
+  }
+  const move = (key: string, into: Group, before?: ChatTab) => {
+    const deck = state.get()
+    const tab = all().find(item => item.key === key)
+    if (!tab || !deck.groups.includes(into) || tab === before) return
+    const from = locate(tab)
+    if (!from) return
+    const tabs = into.tabs.filter(item => item !== tab)
+    tabs.splice(before ? tabs.indexOf(before) : tabs.length, 0, tab)
+    const next = { tabs, selected: tab, opener: null }
+    const rest = remove(from, tab)
+    const groups = deck.groups.flatMap(strip =>
+      strip === into ? [next] : strip === from ? (rest ? [rest] : []) : [strip],
+    )
+    state.set({ groups, active: next })
+    if (from !== into && !rest) splits.set(removeAt(splits.get(), deck.groups.indexOf(from)))
+    front()
+  }
+  const arrange = () => {
+    const count = leaves(splits.get())
+    const deck = state.get()
+    if (count === deck.groups.length) return
+    const groups = deck.groups.slice(0, count)
+    while (groups.length < count) groups.push(group(fresh()))
+    const last = groups.at(-1)
+    if (!last) return
+    const removed = deck.groups.slice(count)
+    const merge = removed.includes(deck.active)
+    const selected = merge ? deck.active.selected : last.selected
+    const combined = {
+      ...last,
+      tabs: [...last.tabs, ...removed.flatMap(strip => strip.tabs)].filter(
+        tab => tab === selected || !blank(tab),
+      ),
+      selected,
+      opener: null,
+    }
+    groups[count - 1] = combined
+    state.set({ groups, active: merge || last === deck.active ? combined : deck.active })
+  }
+  const follow = () => {
+    const current = route.get()
+    if (current.kind === 'session') open(current, undefined, true)
+    if (current.kind === 'new-chat' && active.get().route.kind !== 'new-chat') newChat()
+  }
+  splits.subscribe(arrange)
+  arrange()
+  route.subscribe(follow)
+  if (route.get().kind === 'new-chat') front()
+  else follow()
+  state.subscribe(save)
+  save()
+  kv.subscribe(changed => {
+    for (const tab of all()) tab.buffer.refresh(changed)
+    for (const { tab } of closed) tab.buffer.refresh(changed)
+  })
+  return {
+    state,
+    active,
+    confirming,
+    newChat,
+    startIn,
+    chooseFolder,
+    newTab,
+    open,
+    select,
+    split,
+    promote,
+    close,
+    find,
+    forget,
+    reopen,
+    move,
+    slot: (index: number) => {
+      const tab = state.get().active.tabs[index]
+      if (tab) select(tab)
+    },
+    cycle: (step: number) => {
+      const strip = state.get().active
+      const next = strip.tabs.at((strip.tabs.indexOf(strip.selected) + step) % strip.tabs.length)
+      if (next) select(next)
+    },
+  }
+}

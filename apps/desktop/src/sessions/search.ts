@@ -5,7 +5,8 @@ import { useEffect, useMemo } from 'react'
 
 import { useServices } from '../app/services'
 import { useStore } from '../core/react'
-import { createStore } from '../core/store'
+import { derive, NONE } from '../core/store'
+import { sessionPages } from './pages'
 import { sessionTitle } from './title'
 import { isMessaging } from './view'
 
@@ -28,33 +29,34 @@ export const mergeSearch = (
   return [...out.values()]
 }
 
-interface PageState {
-  readonly rows: readonly Session[]
-  readonly next: Cursor | null
-  readonly status: 'idle' | 'loading' | 'ready' | 'failed'
-}
-
-/** One query owns its cursor. A failed page leaves the earlier pages visible and can be retried. */
-export const searchPages = (fetch: (after: Cursor | null) => Promise<ConversationPage>) => {
-  const state = createStore<PageState>({ rows: [], next: null, status: 'idle' })
-  const more = async (): Promise<void> => {
-    const page = state.get()
-    if (page.status === 'loading' || (page.status === 'ready' && page.next === null)) return
-    state.set({ ...page, status: 'loading' })
-    try {
-      const { rows, next } = await fetch(page.next)
-      state.set({ rows: [...page.rows, ...rows.map(hit => hit.session)], next, status: 'ready' })
-    } catch {
-      state.set({ ...page, status: 'failed' })
-    }
+/** One query owns its cursor. Use the same retry and refresh semantics as the full list. */
+export const searchPages = (fetch: (after: Cursor | null) => Promise<ConversationPage>, profile = '') => {
+  const pages = sessionPages(profile, async after => {
+    const { rows, next } = await fetch(after)
+    return { sessions: rows.map(hit => hit.session), next }
+  })
+  const state = derive(pages.state, page => ({
+    status: page.status,
+    rows: page.value?.sessions ?? NONE,
+    next: page.value?.next ?? null,
+  }))
+  const refresh = () => pages.load(profile)
+  const more = () => {
+    const { status } = state.get()
+    if (status === 'idle') return refresh()
+    if (status === 'failed') return pages.retry()
+    return pages.more()
   }
-  return { state, more }
+  return { state, more, refresh }
 }
 
 export const useSessionSearch = (profile: string, loaded: readonly Session[], query: string) => {
-  const { backends, sessionView } = useServices()
+  const { backends, sessionView, sessions } = useServices()
   const { archived, hideMessaging } = useStore(sessionView)
   const text = query.trim()
+  // A row removed or archived from search must disappear even when the original hit was
+  // outside the loaded window. Refresh on committed list replacements, never on each render.
+  const revision = useStore(sessions(profile).state, state => (text ? state.value : null))
   // Each profile and query has its own store. A late reply can only populate its old store.
   const pages = useMemo(
     () =>
@@ -69,15 +71,15 @@ export const useSessionSearch = (profile: string, loaded: readonly Session[], qu
             { kind: 'sources', names: [], exclude: true },
           ],
         })
-      }),
+      }, profile),
     [backends, profile, text, archived],
   )
   const page = useStore(pages.state)
   useEffect(() => {
     if (!text) return undefined
-    const timer = setTimeout(() => void pages.more(), DEBOUNCE_MS)
+    const timer = setTimeout(() => void pages.refresh(), DEBOUNCE_MS)
     return () => clearTimeout(timer)
-  }, [pages, text])
+  }, [pages, text, revision])
   const rows = mergeSearch(loaded, text, page.rows)
   return {
     rows: hideMessaging ? rows.filter(row => !isMessaging(row)) : rows,

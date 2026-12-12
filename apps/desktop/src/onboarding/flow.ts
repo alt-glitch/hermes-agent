@@ -8,7 +8,6 @@ import type { ModelCatalog } from '@hermes/wire'
 
 /**
  * No provider is set up: no default model, or one whose provider the backend does not offer.
- * (Main asked `setup.status`; the wire has no such call yet, see the report.)
  */
 export const needsProvider = (catalog: ModelCatalog): boolean => {
   const { current } = catalog
@@ -62,12 +61,6 @@ export const KEY_OPTIONS: readonly KeyOption[] = [
   },
 ]
 
-export const NOUS = {
-  name: 'Nous Portal',
-  command: 'hermes auth add nous',
-  docsUrl: 'https://portal.nousresearch.com',
-} as const
-
 /** What the person typed into the key form. */
 export interface KeyDraft {
   /** The key, or the endpoint URL for `local`. */
@@ -86,13 +79,6 @@ export type Flow =
       readonly saving: boolean
       readonly error: string | null
     }
-  /** Nous signs in through its own command; the card waits for "I've signed in". */
-  | {
-      readonly step: 'external'
-      readonly checking: boolean
-      readonly error: string | null
-      readonly copied: boolean
-    }
 
 export type FlowEvent =
   | { readonly type: 'toggle-all' }
@@ -102,10 +88,6 @@ export type FlowEvent =
   | { readonly type: 'save' }
   | { readonly type: 'saved'; readonly error: string | null }
   | { readonly type: 'back'; readonly showAll: boolean }
-  | { readonly type: 'nous' }
-  | { readonly type: 'copied'; readonly on: boolean }
-  | { readonly type: 'check' }
-  | { readonly type: 'checked'; readonly error: string | null }
 
 const EMPTY: KeyDraft = { value: '', endpointKey: '', model: '' }
 
@@ -134,18 +116,6 @@ export const reduceFlow = (flow: Flow, event: FlowEvent): Flow => {
     case 'saved':
       return flow.step === 'key' && flow.saving ? { ...flow, saving: false, error: event.error } : flow
     case 'back':
-      return flow.step === 'picker' || (flow.step === 'key' && flow.saving)
-        ? flow
-        : { step: 'picker', showAll: event.showAll }
-    case 'nous':
-      return { step: 'external', checking: false, error: null, copied: false }
-    case 'copied':
-      return flow.step === 'external' ? { ...flow, copied: event.on } : flow
-    case 'check':
-      return flow.step === 'external' && !flow.checking ? { ...flow, checking: true, error: null } : flow
-    case 'checked':
-      return flow.step === 'external' && flow.checking
-        ? { ...flow, checking: false, error: event.error }
-        : flow
+      return flow.step === 'picker' || flow.saving ? flow : { step: 'picker', showAll: event.showAll }
   }
 }

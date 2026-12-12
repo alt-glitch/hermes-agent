@@ -4,7 +4,7 @@
  * connection makes the backends dial again.
  */
 
-import { safeStorage } from 'electron'
+import { app, safeStorage, session } from 'electron'
 import { homedir } from 'node:os'
 import type { BackendStatus, ConnectionsView, ProfileId } from '@hermes/desktop-ipc'
 import { localDialer } from '../backend.ts'
@@ -75,6 +75,16 @@ export function wireConnections(input: WireInput): {
     { log, target: () => connections.target(), onExit: input.onExit },
     input.onStatus,
   )
+  const wireHeaders = () =>
+    session.defaultSession.webRequest.onBeforeSendHeaders(
+      { urls: ['ws://*/*', 'wss://*/*'] },
+      (details, done) => {
+        const headers = connections.handshakes.take(details.url, details.requestHeaders)
+        done(headers ? { requestHeaders: { ...details.requestHeaders, ...headers } } : {})
+      },
+    )
+  if (app.isReady()) wireHeaders()
+  else app.once('ready', wireHeaders)
   return { connections, backends, oauthWindows }
 }
 

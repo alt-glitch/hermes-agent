@@ -5,13 +5,14 @@
  * and write with `cron.save`, `cron.delete` and `cron.run`; what each write came to is shown in
  * main's words.
  *
- * Waiting on the wire: run history and stopping a run (no verbs, cron lead), drawn as nothing and
- * a disabled Stop.
+ * The execution ledger supplies run history and the identity Stop targets.
  */
 
-import type { CronJob, CronJobId } from '@hermes/wire'
-import { useEffect, useState } from 'react'
+import { parseProfileId } from '@hermes/desktop-ipc'
+import { parseId, type CronJob, type CronJobId } from '@hermes/wire'
+import { useEffect, useMemo, useRef, useState } from 'react'
 
+import { useChatProfile } from '../app/chat-profile'
 import { useServices } from '../app/services'
 import { NONE } from '../core/store'
 import { useStore } from '../core/react'
@@ -36,22 +37,33 @@ import {
 } from '../overlay/panel'
 import { Codicon } from '../ui/icon'
 import { CronEditor, type EditorTarget } from './editor'
+import { History } from './history'
 import { BLUEPRINTS, STATE_LABEL, STATE_TONE, formatRunTime, jobState, jobTitle } from './model'
 import { createCronPage, type CronPage as CronPageState } from './store'
 import './cron.css'
 
-const usePageState = (): CronPageState => {
-  const { backends, t } = useServices()
-  const [page] = useState(() => createCronPage({ client: () => backends.client(), t }))
-  useEffect(() => void page.reload(), [page])
-  return page
-}
-
 export const CronPage = () => {
-  const { look } = useServices()
+  const { look, route, backends, t } = useServices()
+  const active = useChatProfile()
+  const named = useStore(route, value =>
+    value.kind === 'page' && value.page === 'cron' ? parseProfileId(value.query['profile'] ?? '') : null,
+  )
+  const target = useStore(route, value =>
+    value.kind === 'page' && value.page === 'cron' ? parseId('CronJobId', value.query['job'] ?? '') : null,
+  )
+  const profile = named ?? active
+  const key = profile + '\0' + (target ?? '')
+  const page = useMemo(
+    () => createCronPage({ client: () => backends.client(profile), t, profile }),
+    [backends, profile, t],
+  )
+  useEffect(() => page.watch(), [page])
   const shell = useStore(look, value => value.shell)
-  const page = usePageState()
-  return shell === 'portal' ? <Routines page={page} /> : <ScheduledJobs page={page} />
+  return shell === 'portal' ? (
+    <Routines key={key} page={page} target={target} />
+  ) : (
+    <ScheduledJobs key={key} page={page} target={target} />
+  )
 }
 
 /** The dialogs both shells share: the editor and the delete question. */
@@ -62,6 +74,7 @@ const useJobDialogs = (page: CronPageState) => {
   const dialogs = (
     <>
       <CronEditor
+        page={page}
         onClose={() => setEditor({ mode: 'closed' })}
         onSave={job => page.save(job)}
         target={editor}
@@ -90,13 +103,17 @@ const useJobDialogs = (page: CronPageState) => {
 const JobActions = ({ page, job }: { readonly page: CronPageState; readonly job: CronJob }) => {
   const { t } = useServices()
   const busy = useStore(page.busy, ids => ids.has(job.id))
-  const state = jobState(job)
-  const paused = state === 'paused'
+  const current = useStore(page.jobs.state, state => state.value?.live?.find(run => run.id === job.id))
+  const paused = !job.enabled
   return (
     <div className="cron-actions">
-      {state === 'running' && (
-        <PanelAction disabled icon="debug-stop" onClick={() => undefined}>
-          {t.t('cron.control.stop')}
+      {current?.execution && (
+        <PanelAction
+          disabled={busy || current.stopping}
+          icon="debug-stop"
+          onClick={() => current.execution && void page.stop(job, current.execution)}
+        >
+          {t.t(current.stopping ? 'cron.control.stopping' : 'cron.control.stop')}
         </PanelAction>
       )}
       <PanelAction
@@ -106,7 +123,7 @@ const JobActions = ({ page, job }: { readonly page: CronPageState; readonly job:
       >
         {paused ? t.t('cron.resumeTitle') : t.t('cron.pauseTitle')}
       </PanelAction>
-      <PanelAction disabled={busy} icon="zap" onClick={() => void page.run(job)} primary>
+      <PanelAction disabled={busy || !!current} icon="zap" onClick={() => void page.run(job)} primary>
         {t.t('cron.triggerNow')}
       </PanelAction>
     </div>
@@ -127,20 +144,30 @@ const JobFacts = ({ job }: { readonly job: CronJob }) => {
         },
         {
           label: t.t('cron.deliverLabel'),
-          value: job.deliver === 'local' ? t.t('cron.deliveryLabels.local') : job.deliver,
+          value:
+            job.deliver === 'local'
+              ? t.t('cron.deliveryLabels.local')
+              : job.deliver === 'inbox'
+                ? t.t('inbox.title')
+                : job.deliver,
         },
       ]}
     />
   )
 }
 
-const ScheduledJobs = ({ page }: { readonly page: CronPageState }) => {
+interface JobsProps {
+  readonly page: CronPageState
+  readonly target: CronJobId | null
+}
+
+const ScheduledJobs = ({ page, target }: JobsProps) => {
   const { t } = useServices()
   const state = useStore(page.jobs.state)
   const outcome = useStore(page.outcome)
   const jobs = state.value?.jobs ?? NONE
   const { dialogs, setEditor, setDeleting } = useJobDialogs(page)
-  const [selected, setSelected] = useState<CronJobId | null>(null)
+  const [selected, setSelected] = useState<CronJobId | null>(target)
   const [query, setQuery] = useState('')
   const needle = query.trim().toLowerCase()
   const matches = (text: string): boolean => text.toLowerCase().includes(needle)
@@ -259,6 +286,7 @@ const ScheduledJobs = ({ page }: { readonly page: CronPageState }) => {
                 <pre className="cron-prompt-block">{current.prompt}</pre>
               </section>
             )}
+            <History page={page} id={current.id} key={current.id} expanded />
           </PanelDetail>
         )}
       </PanelBody>
@@ -277,11 +305,16 @@ const ScheduledJobs = ({ page }: { readonly page: CronPageState }) => {
 }
 
 /** The portal's Routines page: the routines as cards, each with its actions. */
-const Routines = ({ page }: { readonly page: CronPageState }) => {
+const Routines = ({ page, target }: JobsProps) => {
   const { t } = useServices()
   const state = useStore(page.jobs.state)
   const outcome = useStore(page.outcome)
   const jobs = state.value?.jobs ?? NONE
+  const destination = useRef<HTMLElement>(null)
+  const named = jobs.some(job => job.id === target)
+  useEffect(() => {
+    if (named) destination.current?.focus()
+  }, [named])
   const { dialogs, setEditor, setDeleting } = useJobDialogs(page)
   const create = () => setEditor({ mode: 'create', blueprint: null })
   const newRoutine = (
@@ -331,7 +364,13 @@ const Routines = ({ page }: { readonly page: CronPageState }) => {
             <Outcome outcome={outcome} />
             <div className="routines-list">
               {jobs.map(job => (
-                <article aria-label={jobTitle(job)} className="routines-card" key={job.id}>
+                <article
+                  aria-label={jobTitle(job)}
+                  className="routines-card"
+                  key={job.id}
+                  ref={job.id === target ? destination : null}
+                  tabIndex={job.id === target ? -1 : undefined}
+                >
                   <div className="routines-card-head">
                     <span aria-hidden className="cron-dot" data-state={jobState(job)} />
                     <h2>{jobTitle(job)}</h2>
@@ -356,6 +395,7 @@ const Routines = ({ page }: { readonly page: CronPageState }) => {
                   </div>
                   <JobFacts job={job} />
                   {job.prompt !== '' && <p className="routines-prompt">{job.prompt}</p>}
+                  <History page={page} id={job.id} expanded={target === job.id} />
                 </article>
               ))}
             </div>

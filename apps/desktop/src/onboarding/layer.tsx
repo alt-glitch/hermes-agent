@@ -4,7 +4,7 @@
  * order sees). It reads `services.models`; saving a provider reloads that, and the card goes.
  */
 
-import type { ModelCatalog } from '@hermes/wire'
+import type { ProviderAccount } from '@hermes/wire'
 import { ChevronLeft, ChevronRight, ExternalLink, KeyRound, Loader2 } from 'lucide-react'
 import { useReducer, useState, type ReactNode } from 'react'
 
@@ -12,12 +12,13 @@ import { useServices, type Services } from '../app/services'
 import { Button } from '../boot/button'
 import { useStore } from '../core/react'
 import type { Translator } from '../i18n/load'
+import { useProviderAccounts } from '../settings/provider-accounts'
+import { ProviderLogin } from '../settings/provider-login'
 import { Chevron } from './chevron'
 import {
   canSave,
   KEY_OPTIONS,
   needsProvider,
-  NOUS,
   reduceFlow,
   SHOW_ALL_KEY,
   SKIPPED_KEY,
@@ -38,7 +39,7 @@ const FeaturedRow = ({ t, onSelect }: { readonly t: Translator; readonly onSelec
     <div className="setup-featured-main">
       <div className="setup-featured-title">
         <img alt="" src={nousPortal} />
-        <span className="setup-featured-name">{NOUS.name}</span>
+        <span className="setup-featured-name">Nous Portal</span>
         <span className="setup-badge">
           <span aria-hidden="true" className="setup-dither" />
           {t.t('onboarding.recommended')}
@@ -71,21 +72,43 @@ const KeyRow = ({
 const Picker = ({
   t,
   showAll,
+  accounts,
+  connect,
   dispatch,
   onLater,
   onToggle,
 }: {
   readonly t: Translator
   readonly showAll: boolean
+  readonly accounts: readonly ProviderAccount[]
+  readonly connect: (account: ProviderAccount) => void
   readonly dispatch: Dispatch
   readonly onLater: () => void
   readonly onToggle: () => void
 }) => (
   <div className="setup-picker">
     <div className="setup-list">
-      <FeaturedRow onSelect={() => dispatch({ type: 'nous' })} t={t} />
+      {accounts
+        .filter(account => account.id === 'nous')
+        .map(account => (
+          <FeaturedRow onSelect={() => connect(account)} t={t} key={account.id} />
+        ))}
       {showAll && (
         <>
+          {accounts
+            .filter(account => account.id !== 'nous')
+            .map(account => (
+              <KeyRow
+                key={account.id}
+                onClick={() => connect(account)}
+                pitch={t.t(
+                  account.logged_in
+                    ? 'settings.providers.connected'
+                    : `onboarding.flowSubtitles.${account.flow}`,
+                )}
+                title={account.name}
+              />
+            ))}
           <KeyRow
             onClick={() => dispatch({ type: 'open-key', option: 'fireworks' })}
             pitch={t.t('onboarding.fireworksPitch')}
@@ -149,6 +172,7 @@ const KeyForm = ({
   dispatch,
   services,
   onSave,
+  onNous,
   onLater,
   onBack,
 }: {
@@ -156,6 +180,7 @@ const KeyForm = ({
   readonly dispatch: Dispatch
   readonly services: Services
   readonly onSave: () => void
+  readonly onNous: (() => void) | null
   readonly onLater: () => void
   readonly onBack: () => void
 }) => {
@@ -168,7 +193,7 @@ const KeyForm = ({
   }
   return (
     <div className="setup-key-step">
-      <FeaturedRow onSelect={() => dispatch({ type: 'nous' })} t={t} />
+      {onNous && <FeaturedRow onSelect={onNous} t={t} />}
       <div className="setup-key">
         <Button className="setup-back" onClick={onBack} size="xs" variant="text">
           <ChevronLeft />
@@ -244,68 +269,16 @@ const KeyForm = ({
   )
 }
 
-const ExternalSignIn = ({
-  flow,
-  services,
-  dispatch,
-  onCheck,
-  onCancel,
-}: {
-  readonly flow: Extract<Flow, { step: 'external' }>
-  readonly services: Services
-  readonly dispatch: Dispatch
-  readonly onCheck: () => void
-  readonly onCancel: () => void
-}) => {
-  const { t } = services
-  const copy = (): void => {
-    services.bridge.send('clipboard.writeText', { text: NOUS.command })
-    dispatch({ type: 'copied', on: true })
-    window.setTimeout(() => dispatch({ type: 'copied', on: false }), 1500)
-  }
-  return (
-    <div className="setup-external">
-      <h3>{t.t('onboarding.signInWith', { provider: NOUS.name })}</h3>
-      <p className="setup-muted">{t.t('onboarding.externalPending', { provider: NOUS.name })}</p>
-      <div className="setup-command">
-        <code>
-          <span aria-hidden>$</span>
-          {NOUS.command}
-        </code>
-        <Button onClick={copy} size="sm" variant="secondary">
-          {t.t(flow.copied ? 'common.copied' : 'onboarding.copy')}
-        </Button>
-      </div>
-      {flow.error !== null && <p className="setup-error">{flow.error}</p>}
-      <div className="setup-flow-footer">
-        <DocsLink href={NOUS.docsUrl} services={services}>
-          {t.t('onboarding.docs', { provider: NOUS.name })}
-        </DocsLink>
-        <div className="boot-actions">
-          <Button onClick={onCancel} variant="ghost">
-            {t.t('common.cancel')}
-          </Button>
-          <Button disabled={flow.checking} onClick={onCheck}>
-            {flow.checking && <Loader2 className="boot-spin" />}
-            {t.t('onboarding.signedIn')}
-          </Button>
-        </div>
-      </div>
-    </div>
-  )
-}
-
 const Card = ({ services }: { readonly services: Services }) => {
   const { t, kv } = services
   const [skipped, setSkipped] = useState(() => kv.get(SKIPPED_KEY) === '1')
   const showAll = (): boolean => kv.get(SHOW_ALL_KEY) === '1'
   const [flow, dispatch] = useReducer(reduceFlow, null, (): Flow => ({ step: 'picker', showAll: showAll() }))
+  const profile = services.backends.home()
+  const { accounts, failed, reload } = useProviderAccounts(profile)
+  const [signIn, setSignIn] = useState<ProviderAccount | null>(null)
   if (skipped) return null
-
-  const reload = async (): Promise<ModelCatalog | null> => {
-    await services.models.load(services.backends.home())
-    return services.models.state.get().value
-  }
+  const nous = accounts?.find(account => account.id === 'nous')
   const later = (): void => {
     kv.set(SKIPPED_KEY, '1')
     setSkipped(true)
@@ -320,25 +293,10 @@ const Card = ({ services }: { readonly services: Services }) => {
     void (async () => {
       try {
         await saveKey(await services.backends.client(), flow.option, flow.draft)
-        await reload()
+        await services.models.load(profile)
         dispatch({ type: 'saved', error: null })
       } catch (error) {
         dispatch({ type: 'saved', error: message(error) || t.t('onboarding.couldNotSave') })
-      }
-    })()
-  }
-  const check = (): void => {
-    dispatch({ type: 'check' })
-    void (async () => {
-      try {
-        const catalog = await reload()
-        const done = catalog !== null && !needsProvider(catalog)
-        dispatch({
-          type: 'checked',
-          error: done ? null : t.t('onboarding.signInDidNotFinish', { provider: NOUS.name }),
-        })
-      } catch (error) {
-        dispatch({ type: 'checked', error: message(error) })
       }
     })()
   }
@@ -347,15 +305,29 @@ const Card = ({ services }: { readonly services: Services }) => {
   return (
     <div className="setup-surface" data-glass-opaque="">
       <div className="setup-card">
-        {flow.step !== 'external' && (
-          <div className="setup-heading">
-            <Heading>{t.t('onboarding.headerTitle')}</Heading>
-            <p>{t.t('onboarding.headerDesc')}</p>
-          </div>
-        )}
+        <div className="setup-heading">
+          <Heading>{t.t('onboarding.headerTitle')}</Heading>
+          <p>{t.t('onboarding.headerDesc')}</p>
+        </div>
         <div className="setup-body">
+          {failed && (
+            <p role="alert" className="setup-error">
+              {failed}{' '}
+              <Button onClick={reload} size="xs" variant="text">
+                {t.t('common.retry')}
+              </Button>
+            </p>
+          )}
           {flow.step === 'picker' && (
-            <Picker dispatch={dispatch} onLater={later} onToggle={toggle} showAll={flow.showAll} t={t} />
+            <Picker
+              accounts={accounts ?? []}
+              connect={setSignIn}
+              dispatch={dispatch}
+              onLater={later}
+              onToggle={toggle}
+              showAll={flow.showAll}
+              t={t}
+            />
           )}
           {flow.step === 'key' && (
             <KeyForm
@@ -364,16 +336,23 @@ const Card = ({ services }: { readonly services: Services }) => {
               onBack={() => dispatch({ type: 'back', showAll: showAll() })}
               onLater={later}
               onSave={save}
+              onNous={nous && !flow.saving ? () => setSignIn(nous) : null}
               services={services}
             />
           )}
-          {flow.step === 'external' && (
-            <ExternalSignIn
-              dispatch={dispatch}
-              flow={flow}
-              onCancel={() => dispatch({ type: 'back', showAll: showAll() })}
-              onCheck={check}
-              services={services}
+          {signIn && (
+            <ProviderLogin
+              account={signIn}
+              profile={profile}
+              reuse
+              onClose={() => {
+                setSignIn(null)
+                reload()
+              }}
+              onDone={() => {
+                setSignIn(null)
+                void services.models.load(profile)
+              }}
             />
           )}
         </div>
@@ -387,5 +366,5 @@ export const SetupLayer = () => {
   const services = useServices()
   const catalog = useStore(services.models.state, state => state.value)
   if (catalog === null || !needsProvider(catalog)) return null
-  return <Card services={services} />
+  return <Card key={services.backends.home()} services={services} />
 }

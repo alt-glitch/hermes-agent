@@ -9,10 +9,13 @@
 
 import type { Element, ElementContent } from 'hast'
 import { toText } from 'hast-util-to-text'
-import { Component, memo, useEffect, useState, type ReactNode } from 'react'
+import { Component, memo, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Streamdown, type Components } from 'streamdown'
 
 import { useServices } from '../app/services'
+import { ArtifactCard, AssistantMessage } from '../artifacts/card'
+import { documentSource } from '../artifacts/documents'
+import { ThreadSession } from './thread-session'
 import { cn } from '../ui/cn'
 import { Codicon } from '../ui/icon'
 import type { CodeHighlighter, Highlighted as HighlightedCode } from './highlighter'
@@ -94,12 +97,22 @@ const CodeCard = ({
   code,
   language,
   live,
+  offset,
 }: {
   readonly code: string
   readonly language: string
   readonly live: boolean
+  readonly offset: number
 }) => {
   const { t, bridge, markdown } = useServices()
+  const chat = useContext(ThreadSession)
+  const message = useContext(AssistantMessage)
+  const source = useMemo(
+    () => (message !== null ? documentSource(language, code) : null),
+    [message, language, code],
+  )
+  if (chat && source && message)
+    return <ArtifactCard chat={chat} message={message} source={source} live={live} offset={offset} />
   if (code.trim() === '') return null
   const label = t.t('assistant.tool.copyCode')
   return (
@@ -200,7 +213,14 @@ const elementsOf = (live: boolean): Components => ({
     const code = node?.children.find(isCode)
     if (code === undefined) return null
     const source = toText(code, { whitespace: 'pre' }).replace(/\n$/, '')
-    return <CodeCard code={source} language={fenceLanguage(code)} live={live} />
+    return (
+      <CodeCard
+        code={source}
+        language={fenceLanguage(code)}
+        live={live}
+        offset={node?.position?.start.offset ?? 0}
+      />
+    )
   },
 })
 
@@ -243,6 +263,34 @@ export const Markdown = memo(({ text, live }: { readonly text: string; readonly 
         mode={live ? 'streaming' : 'static'}
         parseIncompleteMarkdown={live}
         plugins={markdown.plugins}
+      >
+        {text}
+      </Streamdown>
+    </ReplyBoundary>
+  )
+})
+
+/** A foreign log is untrusted. No downloads, external links, artifacts or active code cards. */
+const PREVIEW: Components = {
+  ...SETTLED,
+  a: ({ children }) => <span>{children}</span>,
+  img: ({ alt }) => <span>{alt}</span>,
+  pre: ({ children }) => <pre>{children}</pre>,
+  code: ({ children }) => <code>{children}</code>,
+}
+
+export const PreviewMarkdown = memo(({ text }: { readonly text: string }) => {
+  const { markdown } = useServices()
+  return (
+    <ReplyBoundary text={text}>
+      <Streamdown
+        className={CONTAINER}
+        components={PREVIEW}
+        controls={false}
+        disallowedElements={['audio', 'video', 'source', 'iframe', 'embed', 'object']}
+        mode="static"
+        plugins={markdown.plugins}
+        skipHtml
       >
         {text}
       </Streamdown>

@@ -62,6 +62,25 @@ export interface WatchChange {
 // A file or folder name: no separators, not `.` or `..`, no NUL.
 export const FILE_NAME = /^(?!\.\.?$)[^/\\\0]{1,255}$/
 
+/** The same document runs in an opaque-origin frame in the pane and in a
+ * browser preview. Only the frame's own inline code and embedded media run. */
+export const PREVIEW_POLICY = [
+  "default-src 'none'",
+  "script-src 'unsafe-inline'",
+  "style-src 'unsafe-inline'",
+  'font-src data:',
+  'img-src data: blob:',
+  'media-src data: blob:',
+  "base-uri 'none'",
+  "form-action 'none'",
+].join('; ')
+
+export const previewDocument = (html: string): string =>
+  '<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="' +
+  PREVIEW_POLICY +
+  '"><meta name="viewport" content="width=device-width,initial-scale=1">' +
+  html
+
 export const fsChannels = {
   'fs.list': invoke(s.object({ path }), out<FsResult<readonly DirEntry[]>>()),
   /** The nearest folder at or above `path` holding `.git`, or null. */
@@ -69,6 +88,8 @@ export const fsChannels = {
   'fs.readText': invoke(s.object({ path }), out<FsResult<TextPreview>>()),
   /** Up to the size Settings > Chat allows (`settings.dataUrlReadMaxMb`, 16 MB by default, as `main`). */
   'fs.readDataUrl': invoke(s.object({ path }), out<FsResult<DataUrlFile>>()),
+  /** Open a generated, sandboxed preview. The renderer never chooses a path or a URL. */
+  'fs.previewHtml': invoke(s.object({ html: s.string({ min: 1, max: 8 << 20 }) }), out<void>()),
   /** Existing edits carry the exact text that was opened. A conflicting write returns 'changed'. */
   'fs.writeText': invoke(
     s.object({

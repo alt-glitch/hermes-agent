@@ -23,6 +23,8 @@ export class Updater {
   #mechanism: UpdateMechanism | null = null
   #status: UpdateStatus
   #checking: Promise<UpdateStatus> | null = null
+  #staging: Promise<UpdateStatus> | null = null
+  #applying: Promise<UpdateStatus> | null = null
   #timer: ReturnType<typeof setInterval> | null = null
 
   constructor(reason: string, prestageEnabled: () => boolean, onChange: (status: UpdateStatus) => void) {
@@ -53,15 +55,32 @@ export class Updater {
     const mechanism = this.#mechanism
     if (mechanism === null) return Promise.resolve(this.#status)
     if (this.#checking !== null) return this.#checking
+    if (this.#staging !== null || this.#applying !== null) return Promise.resolve(this.#status)
     this.#checking = this.#check(mechanism, force).finally(() => {
       this.#checking = null
     })
     return this.#checking
   }
 
-  async apply(): Promise<UpdateStatus> {
-    if (this.#mechanism === null) return this.#status
-    return this.#set(await this.#mechanism.apply())
+  apply(): Promise<UpdateStatus> {
+    if (this.#applying) return this.#applying
+    const mechanism = this.#mechanism
+    if (!mechanism) return Promise.resolve(this.#status)
+    this.#applying = this.#apply(mechanism).finally(() => {
+      this.#applying = null
+    })
+    return this.#applying
+  }
+
+  async #apply(mechanism: UpdateMechanism): Promise<UpdateStatus> {
+    if (this.#checking) await this.#checking
+    const stage = this.#staging
+    if (stage && (await stage).state !== 'ready') return this.#status
+    try {
+      return this.#set(await mechanism.apply())
+    } catch (error) {
+      return this.#failure('apply-failed', error)
+    }
   }
 
   /** For a mechanism reporting progress on its own. */
@@ -72,11 +91,28 @@ export class Updater {
   async #check(mechanism: UpdateMechanism, force: boolean): Promise<UpdateStatus> {
     const current = 'current' in this.#status ? this.#status.current : ''
     this.#set({ state: 'checking', current })
-    const status = this.#set(await mechanism.check(force))
+    const status = await mechanism.check(force).then(
+      state => this.#set(state),
+      error => this.#failure('check-failed', error),
+    )
     if (status.state === 'available' && mechanism.prestage !== undefined && this.#prestageEnabled()) {
-      void mechanism.prestage().then(next => this.#set(next))
+      this.#set({ state: 'downloading', current, next: status.next, percent: 0 })
+      this.#staging = mechanism
+        .prestage()
+        .then(
+          next => this.#set(next),
+          error => this.#failure('apply-failed', error),
+        )
+        .finally(() => {
+          this.#staging = null
+        })
     }
     return status
+  }
+
+  #failure(code: 'check-failed' | 'apply-failed', error: unknown): UpdateStatus {
+    const current = 'current' in this.#status ? this.#status.current : ''
+    return this.#set({ state: 'failed', current, code, message: String(error) })
   }
 
   #set(status: UpdateStatus): UpdateStatus {

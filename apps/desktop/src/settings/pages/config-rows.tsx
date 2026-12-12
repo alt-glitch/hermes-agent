@@ -10,11 +10,11 @@ import type { FieldDef, OptionDef, RowDef } from '../fields'
 import {
   BrowserProfileRow,
   DesktopRows,
-  GptLiveVoiceRow,
   MemoryLayers,
   ReadAloudRow,
   VoiceShortcutHint,
 } from './config-custom'
+import { VoiceId, VoiceProvider, LiveKeyHint } from './voice-provider'
 
 const sw = (key: string): FieldDef => ({ kind: 'switch', key })
 const num = (key: string): FieldDef => ({ kind: 'number', key })
@@ -125,13 +125,24 @@ export const CONFIG_ROWS: Readonly<Record<string, Readonly<Record<string, readon
         { value: 'chained', label: { literal: 'Chained' } },
         { value: 'gpt-live', label: { literal: 'GPT-Live' } },
       ]),
-      { kind: 'custom', render: () => <GptLiveVoiceRow /> },
+      { kind: 'custom', render: () => <LiveKeyHint /> },
+      { kind: 'custom', render: () => <VoiceId name="voice.gpt_live.voice" /> },
       text('voice.gpt_live.instructions'),
       num('voice.max_recording_seconds'),
       sw('voice.client_direct'),
+      num('voice.silence_duration'),
+      sw('voice.barge_in'),
+      num('voice.barge_in_grace_seconds'),
+      num('voice.barge_in_threshold_multiplier'),
+      list('voice.stop_phrases'),
     ],
-    transcription: [sw('stt.enabled'), sw('stt.echo_transcripts'), sw('stt.streaming')],
-    speech: [sw('voice.auto_tts')],
+    transcription: [
+      sw('stt.enabled'),
+      sw('stt.echo_transcripts'),
+      { kind: 'custom', render: () => <VoiceProvider section="stt" /> },
+      sw('stt.streaming'),
+    ],
+    speech: [{ kind: 'custom', render: () => <VoiceProvider section="tts" /> }, sw('voice.auto_tts')],
   },
   'config:advanced': {
     desktop: [

@@ -1,0 +1,88 @@
+.classic-shell[data-flipped='true'] > .chat-split {
+  grid-area: 1/2;
+}
+.chat-split {
+  display: grid;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  overflow: auto;
+}
+.chat-split > :is(.portal-stage, .classic-workspace) {
+  min-width: 240px;
+  min-height: 180px;
+  overflow: hidden;
+}
+.chat-split .classic-workspace[data-pane-active='true'] .classic-tab[aria-selected='true'],
+.chat-split .portal-stage[data-pane-active='true'] .portal-tab[aria-selected='true'] {
+  box-shadow: inset 0 -2px var(--dt-primary);
+}
+.chat-split-edge {
+  position: relative;
+  z-index: 1;
+  touch-action: none;
+  background: var(--ui-stroke-tertiary);
+  cursor: col-resize;
+}
+.chat-split-edge[aria-orientation='horizontal'] {
+  cursor: row-resize;
+}
+.chat-split-edge::before {
+  content: '';
+  position: absolute;
+  inset: 0 -4px;
+}
+.chat-split-edge[aria-orientation='horizontal']::before {
+  inset: -4px 0;
+}
+.chat-split-edge:is(:hover, :focus-visible)::before {
+  background: var(--ui-control-active-background);
+}
+:is(.portal-stage-bar, .classic-tabs) {
+  flex-shrink: 0;
+}
+:is(.portal-tabs, .chat-tabs) {
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+  align-items: center;
+}
+:is(.portal-tabs, .chat-tabs) [role='tab'] {
+  max-width: 240px;
+  min-width: 100px;
+  cursor: pointer;
+  user-select: none;
+}
+.portal-tabs .portal-tab:only-of-type {
+  min-width: min(176px, 85%);
+}
+.chat-tabs .classic-tab[aria-selected='false'] {
+  border-color: transparent;
+  color: var(--ui-text-tertiary);
+}
+.portal-tabs .portal-tab[aria-selected='false'] {
+  color: var(--ui-text-tertiary);
+  background: none;
+}
+:is(.portal-tab-title, .classic-tab-title) {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+:is(.portal-tab-close, .classic-tab-close, .portal-tab-new, .classic-tab-new) {
+  flex: none;
+  height: 24px;
+  display: grid;
+  place-items: center;
+  border-radius: 5px;
+}
+.portal-tab-new {
+  width: 24px;
+  margin-inline: 4px;
+}
+[role='tab']:is(:hover, :focus-within) :is(.portal-tab-close, .classic-tab-close) {
+  opacity: 1;
+}
+:is(.portal-tab-close, .classic-tab-close, .portal-tab-new, .classic-tab-new):hover {
+  background: var(--ui-control-active-background);
+}

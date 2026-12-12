@@ -24,7 +24,11 @@ import {
   type Chord,
 } from '../settings/keymap'
 import { sessionTitle } from '../sessions/title'
+import { UpdatePanel } from '../updates/updates'
+import { WorktreeDialog } from '../workspace/worktree-dialog'
 import { Palette } from './palette'
+import { FindBar } from './find-bar'
+import type { FindRequest } from './find'
 import {
   capabilityRows,
   chatRow,
@@ -60,7 +64,7 @@ export interface CommandLayer {
 }
 
 const focusComposer = (): void => {
-  globalThis.document?.querySelector<HTMLElement>('[data-composer-input]')?.focus()
+  globalThis.document?.querySelector<HTMLElement>('[data-pane-active="true"] [data-composer-input]')?.focus()
 }
 
 /** Call `then` once the route satisfies `ready` (now, or when it next changes to). */
@@ -83,8 +87,7 @@ export const createCommandLayer = (services: Services): CommandLayer => {
     const now = services.route.get()
     const viewed = now.kind === 'session' ? (now.owner?.profile ?? null) : draftProfile.get()
     const next = profile === undefined ? viewed : profile
-    draftProfile.set(next === services.backends.home() ? null : next)
-    if (now.kind !== 'new-chat') services.navigate({ kind: 'new-chat' })
+    services.workspace.tabs.newChat(next ?? services.backends.home())
     // After the route lands and the fresh composer has drawn.
     whenRoute(
       services.route,
@@ -93,6 +96,7 @@ export const createCommandLayer = (services: Services): CommandLayer => {
     )
   }
   const context: CommandContext = {
+    find: createStore<FindRequest | null>(null),
     transfer: createProfileTransfer(services, newChat),
     services,
     newChat: () => newChat(),
@@ -154,8 +158,18 @@ const useKeyboard = (layer: CommandLayer, services: Services): void => {
       event.preventDefault()
       layer.run(id)
     }
+    const off = services.bridge.on('app.command', command => {
+      if (command === 'find' && !layer.palette.get().open) layer.run('view.findInPage')
+      if (command === 'close-tab') layer.run('view.closeTab')
+      if (command === 'open-folder') layer.run('workspace.openFolder')
+      if (command === 'reload') layer.run('cc.reloadWindow')
+      if (command === 'open-updates') layer.run('cc.update')
+    })
     globalThis.addEventListener('keydown', onKey)
-    return () => globalThis.removeEventListener('keydown', onKey)
+    return () => {
+      off()
+      globalThis.removeEventListener('keydown', onKey)
+    }
   }, [layer, services])
 }
 
@@ -164,6 +178,7 @@ const EMPTY_PAGE = { sessions: [] as readonly Session[] }
 /** Every profile's chats, pinned first, as rows (only once the user types). */
 const chatGroups = (services: Services, t: Services['t']): readonly PaletteGroup[] => {
   const home = services.backends.home()
+  const connection = services.backends.connection
   const profiles = services.profiles.state.get().value?.profiles ?? []
   const chats = profiles.flatMap(profile =>
     (services.sessions(profile.name).state.get().value ?? EMPTY_PAGE).sessions.map(session => ({
@@ -180,7 +195,7 @@ const chatGroups = (services: Services, t: Services['t']): readonly PaletteGroup
       ctx.services.navigate({
         kind: 'session',
         session: id,
-        owner: profile === home ? null : { connection: 'local', profile },
+        owner: profile === home && connection === 'local' ? null : { connection, profile },
       })
   const rows = (pinned: boolean) =>
     chats.filter(chat => chat.pinned === pinned).map(chat => chatRow(chat, open(chat.profile, chat.id)))
@@ -194,6 +209,12 @@ const PaletteHost = ({ layer }: { readonly layer: CommandLayer }) => {
   const services = useServices()
   const { t, bridge, prefs } = services
   const state = useStore(layer.palette)
+  const profile = useStore(services.workspace.tabs.active, tab => tab.profile)
+  const projects = useStore(services.workspace.projects.state)
+  useEffect(() => {
+    if (state.open && state.page === 'root' && services.backends.connection === 'local')
+      void services.workspace.projects.load(profile)
+  }, [state, services, profile])
   const statusBar = useStore(services.statusBarOpen)
   const chatsTab = useStore(services.chatsOpen)
   const tabs = useStore(services.workspace.layout.tabs)
@@ -211,8 +232,10 @@ const PaletteHost = ({ layer }: { readonly layer: CommandLayer }) => {
       editing,
       terminal,
       homeProfile: services.backends.home(),
+      local: services.backends.connection === 'local',
+      ...(projects.scope === profile && projects.value && { projects: projects.value.projects }),
     }),
-    [t, bridge, statusBar, chatsTab, tabs, editing, terminal, services],
+    [t, bridge, statusBar, chatsTab, tabs, editing, terminal, services, projects, profile],
   )
   const groups = useCallback(
     (query: string): readonly PaletteGroup[] => {
@@ -246,10 +269,14 @@ export const Commands = ({ children }: { readonly children: ReactNode }) => {
   useKeyboard(layer, services)
   const transfer = layer.context.transfer
   const pending = useStore(transfer.pending)
+  const worktree = useStore(services.workspace.worktreeOpen)
   return (
     <Layer value={layer}>
       {children}
       <PaletteHost layer={layer} />
+      <UpdatePanel />
+      <FindBar find={layer.context.find} />
+      {worktree && <WorktreeDialog />}
       {pending !== null && (
         <RenameProfileDialog
           current=""

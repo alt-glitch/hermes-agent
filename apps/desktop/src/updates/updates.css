@@ -1,0 +1,70 @@
+[data-update-state='available'],
+[data-update-state='ready'] {
+  color: var(--ui-accent);
+}
+[data-update-state='failed'] {
+  color: var(--dt-destructive);
+}
+.app-dialog:has(.update-panel) {
+  grid-template-columns: minmax(0, 1fr);
+  max-height: calc(100vh - 36px);
+  overflow-y: auto;
+}
+.update-panel,
+.update-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  font-size: 14px;
+}
+.update-card {
+  gap: 9px;
+  border: 1px solid var(--ui-stroke-secondary);
+  border-radius: 8px;
+  padding: 14px;
+}
+.update-card > div {
+  font-weight: 600;
+}
+.update-card pre {
+  font: inherit;
+  font-size: 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+  overflow: auto;
+  max-height: 28vh;
+}
+.update-card progress {
+  width: 100%;
+  accent-color: var(--ui-accent);
+}
+.update-notes {
+  display: flex;
+  justify-self: start;
+  align-items: center;
+  gap: 5px;
+  color: var(--ui-accent);
+}
+.update-notes:hover {
+  text-decoration: underline;
+}
+.update-prestage label {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.update-prestage input {
+  accent-color: var(--ui-accent);
+}
+.update-prestage p,
+.update-card small {
+  color: var(--ui-text-secondary);
+  font-size: 12px;
+}
+.update-prestage p {
+  margin: 3px 0 0 22px;
+}
+.update-panel .app-dialog-footer {
+  flex-wrap: wrap;
+}

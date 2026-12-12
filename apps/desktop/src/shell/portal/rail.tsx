@@ -9,6 +9,7 @@ import robot from '../../assets/figma-rail-robot.svg'
 import wing from '../../assets/catalog-wing-retro.svg'
 import { areaOf, type Area, type Route } from '../../app/routes'
 import { useCommands } from '../../commands/commands'
+import { InboxBadge, useHasInbox } from '../../inbox/context'
 import { useServices } from '../../app/services'
 import { useStore } from '../../core/react'
 import { Codicon, MaskIcon } from '../../ui/icon'
@@ -27,14 +28,14 @@ const RailRow = ({
   icon,
   active,
   expanded,
-  count,
+  badge,
   onClick,
 }: {
   readonly label: string
   readonly icon: ReactNode
   readonly active: boolean
   readonly expanded?: boolean | undefined
-  readonly count?: number
+  readonly badge?: ReactNode
   readonly onClick: () => void
 }) => (
   <button
@@ -49,11 +50,7 @@ const RailRow = ({
       {icon}
     </span>
     <span className="portal-nav-row-label">{label}</span>
-    {count !== undefined && count > 0 && (
-      <span aria-hidden className="portal-nav-row-count">
-        {count}
-      </span>
-    )}
+    {badge}
   </button>
 )
 
@@ -61,9 +58,8 @@ const page = (name: Area): Route =>
   name === 'chat' || name === 'extension' ? { kind: 'new-chat' } : { kind: 'page', page: name, query: {} }
 
 export const Rail = () => {
-  const { t, route, navigate, chatsOpen, bridge } = useServices()
-  // A chat's own window has no Inbox: the inbox belongs to the app's main window (main's rail).
-  const ownWindow = bridge.boot.window.kind === 'session'
+  const { t, route, navigate, chatsOpen } = useServices()
+  const showInbox = useHasInbox()
   const area = useStore(route, areaOf)
   const chatsShown = useStore(chatsOpen)
   const { context } = useCommands()
@@ -101,7 +97,7 @@ export const Rail = () => {
       route: page('artifacts'),
     },
     { area: 'cron', label: t.t('cron.title'), icon: <Codicon name="clock" />, route: page('cron') },
-    ...(ownWindow
+    ...(!showInbox
       ? []
       : [
           {
@@ -143,6 +139,7 @@ export const Rail = () => {
           return (
             <RailRow
               active={active}
+              badge={destination.area === 'inbox' ? <InboxBadge /> : null}
               expanded={panel ? chatsShown : undefined}
               icon={destination.icon}
               key={destination.area}

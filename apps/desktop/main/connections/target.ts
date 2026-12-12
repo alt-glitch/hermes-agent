@@ -8,6 +8,7 @@
  * The result is one `BackendTarget` value; nothing else reads the list or the flags to route.
  */
 
+import { extraHeaders, type ExtraHeaders } from './headers.ts'
 import type { Entry, SshTarget } from './registry.ts'
 import type { ConnectionId, Registry } from './registry.ts'
 import { findEntry, LOCAL_ID } from './registry.ts'
@@ -30,6 +31,7 @@ export type BackendTarget =
       readonly token: string
       /** A cloud machine's id at Hermes Cloud, for its bearer exchange. */
       readonly agentId: string | null
+      readonly headers: ExtraHeaders
     }
   | { readonly kind: 'ssh'; readonly id: ConnectionId; readonly ssh: SshTarget }
 
@@ -42,6 +44,7 @@ export function resolveTarget(override: Override, registry: Registry): BackendTa
       auth: 'token',
       token: override.token,
       agentId: null,
+      headers: {},
     }
   if (override?.kind === 'local') return { kind: 'local' }
   return targetOf(
@@ -65,6 +68,7 @@ export function targetOf(entry: Entry): BackendTarget {
         url: entry.url,
         auth: entry.authMode,
         token,
+        headers: extraHeaders(entry.rest['headers']),
         agentId: typeof agentId === 'string' && agentId !== '' ? agentId : null,
       }
     }

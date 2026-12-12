@@ -4,7 +4,7 @@
  * (`now: false`); "Save and reconnect" re-dials now.
  */
 
-import type { ResultOf } from '@hermes/desktop-ipc'
+import type { ConnectionKind as Kind, SavedConnection } from '@hermes/desktop-ipc'
 import {
   IconChevronRight,
   IconCloud,
@@ -15,33 +15,17 @@ import {
   IconTerminal2,
   IconWorld,
 } from '@tabler/icons-react'
-import { useEffect, useState, type ReactNode } from 'react'
+import { useRef, useState, type ReactNode } from 'react'
 
 import { useServices } from '../../app/services'
-import { Button } from '../blocks'
+import { checked, reachable, useGateways, useGatewayAction, type Draft } from '../../gateways/use-gateways'
+import { editorFor, GatewayEditor } from '../../gateways/editor'
+import { Feedback, Registry } from '../../gateways/registry'
+import '../../gateways/gateways.css'
+import { Choice } from '../controls'
+import { Button, Note } from '../blocks'
 import { SettingRow } from '../row'
 import type { PageViewProps } from './views'
-
-type Connections = ResultOf<'connections.list'>
-type Kind = 'local' | 'remote' | 'cloud' | 'ssh'
-
-const useConnections = (): Connections | null => {
-  const { bridge } = useServices()
-  const [view, setView] = useState<Connections | null>(null)
-  useEffect(() => {
-    let live = true
-    bridge.invoke('connections.list').then(
-      next => live && setView(next),
-      () => undefined,
-    )
-    const off = bridge.on('connections.changed', setView)
-    return () => {
-      live = false
-      off()
-    }
-  }, [bridge])
-  return view
-}
 
 const ModeCard = ({
   title,
@@ -76,7 +60,14 @@ const ModeCard = ({
       <span className="s-mode-desc">{description}</span>
     </button>
   ) : (
-    <button className="s-mode-card" data-pressed={pressed} onClick={onPick} type="button">
+    <button
+      className="s-mode-card"
+      data-mode={kind}
+      aria-pressed={pressed}
+      data-pressed={pressed}
+      onClick={onPick}
+      type="button"
+    >
       <span className="s-mode-head">
         {icon}
         <span className="s-block-title">{title}</span>
@@ -92,17 +83,75 @@ const ModeCard = ({
     </button>
   )
 
-export const GatewayPage = ({ shell, page }: PageViewProps) => {
-  const { t, bridge } = useServices()
-  const view = useConnections()
-  const primary = view?.connections.find(connection => connection.id === view.primary)
-  const [picked, setPicked] = useState<Kind | null>(null)
-  const mode: Kind = picked ?? primary?.kind ?? 'local'
-  if (shell === 'classic' && page !== null && page !== 'connection') return null
-  const save = (reconnect: boolean) => {
-    const target = view?.connections.find(connection => connection.kind === mode)
-    if (target !== undefined) void bridge.invoke('connections.setPrimary', { id: target.id, now: reconnect })
+export const GatewayPage = ({ shell }: PageViewProps) => {
+  const { t, bridge, backends } = useServices()
+  const { view, failed } = useGateways(bridge)
+  const { action, run, busy, clear } = useGatewayAction()
+  const [selected, setSelected] = useState<string | null>(null)
+  const [draft, setDraft] = useState<Draft | null>(null)
+  const form = useRef<HTMLFieldSetElement>(null)
+  if (failed) return <Note>{t.t('settings.connections.loadFailed')}</Note>
+  if (!view) return <Note>{t.t('settings.gateway.loading')}</Note>
+  if (view.override !== null)
+    return (
+      <Note>
+        {t.t('settings.gateway.envOverrideTitle')} {t.t('settings.gateway.envOverrideDesc')}
+      </Note>
+    )
+  const picked =
+    view.connections.find(row => row.id === (selected ?? view.primary)) ??
+    view.connections.find(row => row.id === view.primary)
+  if (!picked) return <Note>{t.t('settings.connections.loadFailed')}</Note>
+  const mode = draft?.kind ?? picked.kind
+  const matches = view.connections.filter(row => row.kind === mode)
+  const edit = (row: SavedConnection | null, kind: Kind = 'remote') => {
+    if (busy) return
+    clear()
+    setDraft(editorFor(row?.kind ?? kind, row ?? undefined))
+    requestAnimationFrame(() => form.current?.querySelector('input')?.focus())
   }
+  const choose = (id: string | null) => {
+    if (busy) return
+    clear()
+    setDraft(null)
+    setSelected(id)
+  }
+  const pick = (kind: Kind) => {
+    const existing = view.connections.find(row => row.kind === kind)
+    if (existing) choose(existing.id)
+    else edit(null, kind)
+  }
+  const authorizeCloud = () =>
+    run(async () => {
+      if (view.cloud.signedIn) await bridge.invoke('cloud.signOut')
+      else checked(await bridge.invoke('cloud.signIn'))
+      return t.t(view.cloud.signedIn ? 'settings.gateway.signedOutTitle' : 'settings.gateway.signedIn')
+    })
+  const test = async () => {
+    reachable(await bridge.invoke('connections.test', draft ? { draft } : { id: picked.id }))
+    return t.t('settings.connections.testOk')
+  }
+  const save = (intent: 'save' | 'restart' | 'now') =>
+    run(async () => {
+      let id = picked.id
+      if (draft !== null) {
+        const oauth = draft.authMode === 'oauth'
+        // Validate an active replacement before it can displace a working connection.
+        if (!oauth && (intent !== 'save' || draft.id === view.active)) await test()
+        const saved = checked(await bridge.invoke('connections.save', draft))
+        id = saved.id
+        setDraft(null)
+        setSelected(id)
+        const signedIn = saved.view.connections.find(row => row.id === id)?.signedIn
+        if (oauth && !signedIn) checked(await bridge.invoke('connections.signIn', { id }))
+        if (oauth && intent !== 'save') reachable(await bridge.invoke('connections.test', { id }))
+      } else if (intent === 'now') await test()
+      if (intent === 'save') return t.t('settings.gateway.savedTitle')
+      const result = checked(await bridge.invoke('connections.setPrimary', { id, now: intent === 'now' }))
+      if (intent === 'now' && result.view.generation === view.generation)
+        await backends.reconnect(backends.home())
+      return t.t(intent === 'restart' ? 'settings.gateway.savedMessage' : 'shell.gatewayMenu.connected')
+    })
   const portal = shell === 'portal'
   const cards: readonly {
     readonly kind: Kind
@@ -180,7 +229,7 @@ export const GatewayPage = ({ shell, page }: PageViewProps) => {
               key={card.kind}
               kind={card.kind}
               more={card.kind !== 'cloud'}
-              onPick={() => setPicked(card.kind)}
+              onPick={() => pick(card.kind)}
               pressed={mode === card.kind}
               shell={shell}
               title={card.title}
@@ -188,14 +237,81 @@ export const GatewayPage = ({ shell, page }: PageViewProps) => {
           ))}
         </div>
       </section>
-      <div className="s-toolbar s-mode-save">
-        <Button onClick={() => save(false)} tone="ghost">
-          {t.t('settings.gateway.saveForRestart')}
-        </Button>
-        <Button onClick={() => save(true)} size="sm" tone="primary">
-          {t.t('settings.gateway.saveAndReconnect')}
-        </Button>
+      {mode === 'cloud' && (
+        <SettingRow
+          label={view.cloud.portal}
+          control={
+            <Button disabled={busy} onClick={authorizeCloud}>
+              {t.t(view.cloud.signedIn ? 'settings.gateway.signOut' : 'settings.gateway.signIn')}
+            </Button>
+          }
+        />
+      )}
+      {mode !== 'local' && !draft && (
+        <SettingRow
+          label={t.t('shell.gatewayMenu.gateway')}
+          control={
+            <>
+              <Choice
+                label={t.t('shell.gatewayMenu.gateway')}
+                value={picked.id}
+                options={matches.map(row => ({ label: row.label, value: row.id }))}
+                onChange={choose}
+              />
+              <Button disabled={busy} onClick={() => edit(null, mode)}>
+                {t.t('settings.connections.addConnection')}
+              </Button>
+            </>
+          }
+        />
+      )}
+      {draft && (
+        <fieldset ref={form} className="gateway-editor" disabled={busy}>
+          <GatewayEditor
+            draft={draft}
+            tokenSet={!!view.connections.find(row => row.id === draft.id && row.url === draft.url)?.tokenSet}
+            storedHeaders={
+              view.connections.find(row => row.id === draft.id && row.url === draft.url)?.headerNames ?? []
+            }
+            change={next => {
+              clear()
+              setDraft(next)
+            }}
+          />
+        </fieldset>
+      )}
+      <Feedback action={action} />
+      <div className="s-toolbar s-mode-save gateway-tools">
+        {draft && (
+          <Button disabled={busy} onClick={() => choose(null)} tone="ghost">
+            {t.t('common.cancel')}
+          </Button>
+        )}
+        {mode !== 'local' && (
+          <Button disabled={busy} onClick={() => run(test)}>
+            {t.t('install.testConnection')}
+          </Button>
+        )}
+        {draft && (
+          <Button disabled={busy} onClick={() => save('save')}>
+            {t.t('settings.connections.save')}
+          </Button>
+        )}
+        {draft?.id === undefined && (
+          <>
+            <Button disabled={busy} onClick={() => save('restart')} tone="ghost">
+              {t.t('settings.gateway.saveForRestart')}
+            </Button>
+            <Button disabled={busy} onClick={() => save('now')} size="sm" tone="primary">
+              {t.t('settings.gateway.saveAndReconnect')}
+            </Button>
+          </>
+        )}
       </div>
+      {view.notices.map(notice => (
+        <Note key={notice}>{notice}</Note>
+      ))}
+      <Registry view={view} edit={edit} />
       {!portal && (
         <SettingRow
           control={

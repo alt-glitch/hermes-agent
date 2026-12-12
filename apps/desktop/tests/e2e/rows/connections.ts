@@ -101,6 +101,22 @@ export const connectionsRows = (d: () => Driver): Rows => ({
       ok: false,
       failure: { kind: 'unreachable' },
     })
+    const draft = { ...GATEWAY, label: 'Unsaved', url: 'http://127.0.0.1:8' }
+    expect(await d().invoke('connections.test', { draft })).toMatchObject({ ok: false })
+    const view = await d().invoke<ConnectionsView>('connections.list')
+    expect(view.connections.some(c => c.label === draft.label)).toBe(false)
+  },
+  'connections.select': async () => {
+    const view = ok(await d().invoke<ConnectionsResult>('connections.select', { id: 'local' }))
+    expect(view.active).toBe('local')
+    expect(view.primary).toBe('local')
+    expect(await d().invoke('connections.select', { id: 'missing' })).toMatchObject({ ok: false })
+  },
+  'connections.launchMode': async () => {
+    for (const mode of ['last-used', 'primary'] as const) {
+      const view = ok(await d().invoke<ConnectionsResult>('connections.launchMode', mode))
+      expect(view.launchMode).toBe(mode)
+    }
   },
   'connections.signIn': async () => {
     expect(await d().invoke('connections.signIn', { id: 'local' })).toEqual({

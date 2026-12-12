@@ -145,6 +145,40 @@ describe('saved connections list', () => {
     ).toThrow(Refusal)
   })
 
+  test('a credential never follows a change of gateway authority or path', () => {
+    const registry = parseRegistry({
+      connections: [
+        {
+          id: 'lab',
+          label: 'Lab',
+          kind: 'remote',
+          url: 'http://lab:8000/One/',
+          token: { encoding: 'plain', value: 'first' },
+          headers: { 'X-Key': 'first' },
+        },
+      ],
+    })
+    const edit = { id: 'lab', label: 'Lab', kind: 'remote' } as const
+    expect(() => saveEntry(registry, { ...edit, url: 'http://a:b@lab:8000/One' })).toThrow(Refusal)
+    const same = saveEntry(registry, { ...edit, url: 'http://LAB:8000/One' }).registry
+    expect(same.connections.find(c => c.id === 'lab')?.rest).toEqual({ headers: { 'X-Key': 'first' } })
+    for (const url of ['http://other/One', 'http://lab:8000/one']) {
+      expect(() => saveEntry(registry, { ...edit, url })).toThrow(Refusal)
+      const changed = saveEntry(registry, { ...edit, url, token: 'second' }).registry
+      expect(JSON.stringify(encodeRegistry(changed))).not.toContain('first')
+    }
+  })
+
+  test('SSH profile names are checked on save and distinguish two profiles on the same host', () => {
+    const entry = { kind: 'ssh', label: 'Lab', host: 'ada@machine:2424' } as const
+    const first = saveEntry(parseRegistry(null), { ...entry, remoteProfile: 'marketing' }).registry
+    const second = { ...entry, label: 'Lab 2' }
+    expect(() => saveEntry(first, { ...second, remoteProfile: 'bad name' })).toThrow(Refusal)
+    expect(() => saveEntry(first, { ...second, remoteProfile: 'marketing' })).toThrow(Refusal)
+    const added = saveEntry(first, { ...second, remoteProfile: 'sales' }).registry
+    expect(added.connections).toHaveLength(3)
+  })
+
   const messy = fc.record(
     {
       primary: fc.oneof(fc.string(), fc.constantFrom('local', 'a', 'b')),

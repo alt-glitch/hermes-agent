@@ -5,48 +5,65 @@ import type { Bridge } from '@hermes/desktop-ipc'
 import type { Project, Projects } from '@hermes/wire'
 
 import type { Backends } from '../app/backends'
+import { createLibrary } from '../artifacts/library'
+import { createShelves } from '../artifacts/documents'
 import { createResource } from '../core/latest'
-import { createStore } from '../core/store'
+import { createStore, derive, NONE } from '../core/store'
+import type { createChatTabs } from '../panes/tabs'
 import type { createLayout } from '../panes/layout'
 import { createTerminals } from './terminals'
 import { createEdits } from './edits'
-
-interface Draft {
-  readonly profile: string
-  /** null is an explicit Home, even if a default project is configured. */
-  readonly cwd: string | null
-}
 
 export const createWorkspace = (
   bridge: Bridge,
   backends: Backends,
   layout: ReturnType<typeof createLayout>,
+  tabs: ReturnType<typeof createChatTabs>,
 ) => {
-  const draft = createStore<Draft | null>(null)
   const defaultDir = createResource(async () => (await bridge.invoke('settings.get')).projectDir)
   const projects = createResource<Projects>(async profile =>
     (await backends.client(profile)).call('projects.list'),
   )
-  bridge.on('settings.changed', settings => defaultDir.push('desktop', settings.projectDir))
-  const ready = defaultDir.load('desktop')
+  const local = backends.connection === 'local'
+  // A single lightweight git read on a folder change. Diff and untracked file
+  // contents are only needed when Review is actually visible.
+  const checkout = createResource(async cwd => {
+    const root = local ? await bridge.invoke('fs.gitRoot', { path: cwd }) : null
+    const trees = root ? await bridge.invoke('git.worktrees', { repo: root }) : NONE
+    const here = trees.find(tree => samePath(tree.path, root))
+    return { trees, here }
+  })
+  if (local) bridge.on('settings.changed', settings => defaultDir.push('desktop', settings.projectDir))
+  const ready = local ? defaultDir.load('desktop') : Promise.resolve()
   return {
-    draft,
-    draftProfile: createStore<string | null>(null),
+    tabs,
+    worktreeOpen: createStore(false),
+    library: createLibrary(backends),
+    artifacts: createShelves(),
+    draftProfile: derive(tabs.active, tab => (tab.profile === backends.home() ? null : tab.profile)),
     terminals: createTerminals(),
     edits: createEdits(),
     layout,
     sidebar: layout.side,
     defaultDir: defaultDir.state,
     projects,
+    checkout,
     ready,
-    directory: (profile: string): string | null => {
-      const chosen = draft.get()
-      return chosen?.profile === profile ? chosen.cwd : defaultDir.state.get().value
+    directory: (tab = tabs.active.get()): string | null => {
+      const chosen = tab.folder.get()
+      return !local ? null : chosen === undefined ? defaultDir.state.get().value : chosen
     },
   }
 }
 
 export type Workspace = ReturnType<typeof createWorkspace>
+
+// On Windows git emits forward slashes, even for a native directory picker.
+const windowsPath = (s: string) => s.replaceAll('\\', '/').toLowerCase()
+const samePath = (path: string, root: string | null): boolean => {
+  if (!root) return false
+  return /^[a-z]:[\\/]/i.test(root) ? windowsPath(path) === windowsPath(root) : path === root
+}
 
 /** Longest enclosing folder wins. A sibling with the same prefix is not a descendant. */
 export const projectAt = (projects: readonly Project[], cwd: string): Project | null => {

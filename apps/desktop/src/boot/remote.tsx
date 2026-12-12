@@ -8,6 +8,7 @@ import type { Bridge } from '@hermes/desktop-ipc'
 import { ChevronLeft, Loader2 } from 'lucide-react'
 import { useState } from 'react'
 
+import { checked, reachable, type Draft } from '../gateways/use-gateways'
 import type { Translator } from '../i18n/load'
 import { Button } from './button'
 import { Surface } from './screens'
@@ -16,7 +17,7 @@ type Step =
   | { readonly kind: 'editing' }
   | { readonly kind: 'busy'; readonly what: 'test' | 'apply' | 'signin' }
   | { readonly kind: 'tested'; readonly message: string }
-  | { readonly kind: 'refused'; readonly message: string; readonly signIn: boolean }
+  | { readonly kind: 'refused'; readonly message: string }
 
 const labelOf = (url: string): string => {
   try {
@@ -41,65 +42,44 @@ export const RemoteSetup = ({
   const [step, setStep] = useState<Step>({ kind: 'editing' })
   const busy = step.kind === 'busy'
 
-  /** Saves the form as a remote connection (editing the one saved before) and returns its id. */
-  const save = async (oauth: boolean): Promise<string | null> => {
-    const trimmed = url.trim()
-    if (trimmed === '') {
-      setStep({ kind: 'refused', message: t.t('install.enterUrlFirst'), signIn: false })
-      return null
+  const submit = async (what: 'test' | 'apply' | 'signin'): Promise<void> => {
+    setStep({ kind: 'busy', what })
+    try {
+      const trimmed = url.trim()
+      if (!trimmed) throw new Error(t.t('install.enterUrlFirst'))
+      const oauth = what === 'signin' || (id !== null && !token.trim())
+      const draft: Draft = {
+        ...(id === null ? {} : { id }),
+        kind: 'remote',
+        label: labelOf(trimmed),
+        url: trimmed,
+        authMode: oauth ? 'oauth' : 'token',
+        ...(oauth ? {} : { token: token.trim() }),
+      }
+      if (what === 'signin') {
+        const saved = checked(await bridge.invoke('connections.save', draft))
+        setId(saved.id)
+        checked(await bridge.invoke('connections.signIn', { id: saved.id }))
+        setToken('')
+        setStep({ kind: 'tested', message: t.t('install.authSignedIn') })
+        return
+      }
+      // A test never writes the user's credential. Apply tests the current fields
+      // too, so editing after a successful test cannot switch to a stale endpoint.
+      reachable(await bridge.invoke('connections.test', { draft }))
+      if (what === 'test') {
+        setStep({
+          kind: 'tested',
+          message: t.t('install.testSucceeded', { baseUrl: trimmed, version: 'empty' }),
+        })
+        return
+      }
+      const saved = checked(await bridge.invoke('connections.save', draft))
+      setId(saved.id)
+      checked(await bridge.invoke('connections.setPrimary', { id: saved.id }))
+    } catch (error) {
+      setStep({ kind: 'refused', message: error instanceof Error ? error.message : String(error) })
     }
-    const result = await bridge.invoke('connections.save', {
-      ...(id === null ? {} : { id: id as never }),
-      kind: 'remote',
-      label: labelOf(trimmed),
-      url: trimmed,
-      authMode: oauth ? 'oauth' : 'token',
-      ...(token.trim() === '' ? {} : { token: token.trim() }),
-    })
-    if (!result.ok) {
-      setStep({ kind: 'refused', message: result.message, signIn: false })
-      return null
-    }
-    setId(result.id)
-    return result.id
-  }
-
-  const test = async (): Promise<void> => {
-    setStep({ kind: 'busy', what: 'test' })
-    const saved = await save(false)
-    if (saved === null) return
-    const result = await bridge.invoke('connections.test', { id: saved as never })
-    if (result.ok) {
-      setStep({
-        kind: 'tested',
-        message: t.t('install.testSucceeded', { baseUrl: url.trim(), version: 'empty' }),
-      })
-      return
-    }
-    const signIn = result.failure.kind === 'unauthorized' || result.failure.kind === 'reauth'
-    setStep({ kind: 'refused', message: result.failure.message || t.t('install.probeError'), signIn })
-  }
-
-  const signIn = async (): Promise<void> => {
-    setStep({ kind: 'busy', what: 'signin' })
-    const saved = await save(true)
-    if (saved === null) return
-    const result = await bridge.invoke('connections.signIn', { id: saved as never })
-    if (result.ok) setStep({ kind: 'tested', message: t.t('install.authSignedIn') })
-    else
-      setStep({
-        kind: 'refused',
-        message: result.cancelled ? t.t('install.signInIncomplete') : result.message,
-        signIn: true,
-      })
-  }
-
-  const apply = async (): Promise<void> => {
-    setStep({ kind: 'busy', what: 'apply' })
-    const saved = id ?? (await save(false))
-    if (saved === null) return
-    const result = await bridge.invoke('connections.setPrimary', { id: saved as never })
-    if (!result.ok) setStep({ kind: 'refused', message: result.message, signIn: false })
   }
 
   const spin = (what: 'test' | 'apply' | 'signin') =>
@@ -119,6 +99,7 @@ export const RemoteSetup = ({
           <span className="boot-field-text">{t.t('install.remoteUrlDesc')}</span>
           <input
             autoComplete="off"
+            disabled={busy}
             onChange={event => {
               setUrl(event.target.value)
               setStep({ kind: 'editing' })
@@ -132,7 +113,11 @@ export const RemoteSetup = ({
           <span className="boot-field-text">{t.t('install.tokenDesc')}</span>
           <input
             autoComplete="off"
-            onChange={event => setToken(event.target.value)}
+            disabled={busy}
+            onChange={event => {
+              setToken(event.target.value)
+              setStep({ kind: 'editing' })
+            }}
             placeholder={t.t('install.pasteSessionToken')}
             type="password"
             value={token}
@@ -149,17 +134,17 @@ export const RemoteSetup = ({
           </p>
         )}
         <div className="boot-actions boot-remote-actions">
-          {step.kind === 'refused' && step.signIn && (
-            <Button disabled={busy} onClick={() => void signIn()} variant="secondary">
+          {(token.trim() === '' || step.kind === 'refused') && (
+            <Button disabled={busy} onClick={() => void submit('signin')} variant="secondary">
               {spin('signin')}
               {t.t('install.signIn')}
             </Button>
           )}
-          <Button disabled={busy} onClick={() => void test()} variant="secondary">
+          <Button disabled={busy} onClick={() => void submit('test')} variant="secondary">
             {spin('test')}
             {t.t('install.testConnection')}
           </Button>
-          <Button disabled={busy} onClick={() => void apply()}>
+          <Button disabled={busy} onClick={() => void submit('apply')}>
             {spin('apply')}
             {t.t('install.applyRemote')}
           </Button>

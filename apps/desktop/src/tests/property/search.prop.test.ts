@@ -48,3 +48,23 @@ test('rapid clicks, a failed second page, retry, then end of results', async () 
   expect(pages.state.get().rows).toEqual([chat(1), chat(2)])
   expect(calls).toEqual([null, next, next])
 })
+
+test('a row removed or archived from search stays gone when the outstanding query completes', async () => {
+  const held = Promise.withResolvers<void>()
+  let number = 0
+  const pages = searchPages(async () => {
+    const old = ++number === 1
+    if (old) await held.promise
+    return {
+      rows: [{ session: chat(old ? 1 : 2), live: false, match: null }],
+      used: 'words',
+      took_ms: 0,
+      next: null,
+    }
+  }, 'work')
+  const original = pages.more()
+  await pages.refresh()
+  held.resolve()
+  await original
+  expect(pages.state.get().rows).toEqual([chat(2)])
+})

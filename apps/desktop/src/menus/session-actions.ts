@@ -1,97 +1,177 @@
-/**
- * What a chat row's menu does to a chat, on the chat's own profile server. Every write is
- * followed by a reload of that profile's list, so the row shows what the server stored (a rename
- * the server trimmed, a pin it refused) rather than what we asked for.
- */
-
-import type { ProfileId } from '@hermes/desktop-ipc'
-import { newRequestId, newSessionId, type SessionId } from '@hermes/wire'
-
+/** Chat actions always go to the profile that owns the row, even from a cross-profile search. */
+import { newRequestId, newSessionId, type SessionId, type UpdateSession } from '@hermes/wire'
 import type { Services } from '../app/services'
+import { owner } from '../core/ids'
+import type { MessageKey } from '../i18n/types'
 
 export interface ChatRef {
   readonly profile: string
   readonly session: SessionId
 }
 
+const route = (services: Services, chat: ChatRef) => {
+  const { connection, home } = services.backends
+  return {
+    kind: 'session' as const,
+    session: chat.session,
+    owner: connection === 'local' && chat.profile === home() ? null : owner(connection, chat.profile),
+  }
+}
+
+/** Menu actions lack a dialog to surface errors. Rename and delete use their own dialog. */
+export const runAction = async (
+  services: Services,
+  label: MessageKey,
+  action: () => Promise<void>,
+): Promise<void> => {
+  try {
+    await action()
+  } catch (error) {
+    services.toasts.show({
+      kind: 'error',
+      title: services.t.t(label),
+      message: error instanceof Error ? error.message : String(error),
+    })
+  }
+}
+
+const refresh = (services: Services, profile: string) => {
+  void services.sessions(profile).load(profile)
+  const archive = services.archivedSessions(profile)
+  if (archive.state.get().status !== 'idle') void archive.load(profile)
+}
+
 const write = async (
   services: Services,
   chat: ChatRef,
-  change: { title?: string | null; pinned?: boolean; archived?: boolean },
+  change: Omit<UpdateSession, 'session'>,
 ): Promise<void> => {
   const client = await services.backends.client(chat.profile)
   try {
     await client.call('sessions.update', { session: chat.session, ...change })
   } finally {
-    void services.sessions(chat.profile).load(chat.profile)
+    refresh(services, chat.profile)
   }
 }
 
-/** An empty name clears the title (the list then shows the first message). */
 export const renameChat = (services: Services, chat: ChatRef, title: string): Promise<void> =>
-  write(services, chat, { title: title.trim() === '' ? null : title.trim() })
+  write(services, chat, { title: title.trim() })
 
 export const pinChat = (services: Services, chat: ChatRef, pinned: boolean): Promise<void> =>
-  write(services, chat, { pinned })
+  runAction(services, 'common.error', () => write(services, chat, { pinned }))
 
-/** An archived chat leaves the list; if it is open, the window moves to a new chat. */
-export const archiveChat = async (services: Services, chat: ChatRef): Promise<void> => {
-  await write(services, chat, { archived: true })
-  leaveIfOpen(services, chat)
+export const markChat = (services: Services, chat: ChatRef, unread: boolean): Promise<void> =>
+  runAction(services, 'sidebar.row.unreadFailed', () => write(services, chat, { unread }))
+
+/** Acknowledge the loaded conversations, including folded profiles. Refresh once per profile. */
+export const markLoadedRead = (services: Services): Promise<void> => {
+  const work = new Map<string, Set<SessionId>>()
+  const lists = services.sessionView.get().archived
+    ? [services.sessions, services.archivedSessions]
+    : [services.sessions]
+  for (const list of lists) {
+    for (const [profile, resource] of list.loaded()) {
+      for (const row of resource.state.get().value?.sessions ?? []) {
+        if (!row.unread) continue
+        const ids = work.get(profile) ?? new Set<SessionId>()
+        ids.add(row.id)
+        work.set(profile, ids)
+      }
+    }
+  }
+  return runAction(services, 'sidebar.row.unreadFailed', async () => {
+    await Promise.all(
+      [...work].map(async ([profile, ids]) => {
+        const client = await services.backends.client(profile)
+        try {
+          // One outstanding mutation at a time on each profile.
+          for (const session of ids) {
+            // oxlint-disable-next-line no-await-in-loop
+            await client.call('sessions.update', { session, unread: false })
+          }
+        } finally {
+          refresh(services, profile)
+        }
+      }),
+    )
+  })
 }
+
+export const moveChat = (
+  services: Services,
+  chat: ChatRef,
+  target: { project: string } | { cwd: string },
+  name: string | null,
+) =>
+  runAction(services, 'sidebar.projects.moveFailed', async () => {
+    await write(services, chat, target)
+    if (name)
+      services.toasts.show({ kind: 'success', message: services.t.t('sidebar.projects.movedTo', { name }) })
+  })
+
+export const archiveChat = (services: Services, chat: ChatRef, archived: boolean): Promise<void> =>
+  runAction(services, archived ? 'desktop.archiveFailed' : 'desktop.unarchiveFailed', async () => {
+    await write(services, chat, { archived })
+    if (archived) services.workspace.tabs.forget(chat.profile, chat.session)
+    services.toasts.show({
+      kind: 'success',
+      message: services.t.t(archived ? 'desktop.archived' : 'desktop.restored'),
+    })
+  })
 
 export const deleteChat = async (services: Services, chat: ChatRef): Promise<void> => {
   const client = await services.backends.client(chat.profile)
   try {
     await client.call('sessions.delete', { session: chat.session })
   } finally {
-    void services.sessions(chat.profile).load(chat.profile)
+    refresh(services, chat.profile)
   }
-  leaveIfOpen(services, chat)
+  services.workspace.tabs.forget(chat.profile, chat.session)
 }
 
-/** A copy of the whole chat under a new id, opened. */
-export const branchChat = async (services: Services, chat: ChatRef): Promise<void> => {
-  const client = await services.backends.client(chat.profile)
-  const branch = await client.call('sessions.branch', {
-    session: chat.session,
-    request: newRequestId(),
-    new_session: newSessionId(),
+export const branchChat = (services: Services, chat: ChatRef): Promise<void> =>
+  runAction(services, 'desktop.branchFailed', async () => {
+    const client = await services.backends.client(chat.profile)
+    const branch = await client.call('sessions.branch', {
+      session: chat.session,
+      request: newRequestId(),
+      new_session: newSessionId(),
+    })
+    refresh(services, chat.profile)
+    openChatTab(services, { ...chat, session: branch.id })
   })
-  void services.sessions(chat.profile).load(chat.profile)
-  services.navigate({ kind: 'session', session: branch.id, owner: ownerOf(services, chat.profile) })
-}
 
-/** The chat as Markdown, saved where the user picks. */
-export const exportChat = async (services: Services, chat: ChatRef): Promise<void> => {
-  const client = await services.backends.client(chat.profile)
-  const file = await client.call('sessions.export', {
-    session: chat.session,
-    format: 'markdown',
+export const exportChat = (
+  services: Services,
+  chat: ChatRef,
+  format: 'json' | 'markdown' = 'json',
+): Promise<void> =>
+  runAction(services, 'desktop.sessionExportFailed', async () => {
+    const client = await services.backends.client(chat.profile)
+    const file = await client.call('sessions.export', { session: chat.session, format })
+    const path = await services.bridge.invoke('dialog.save', {
+      defaultName: file.filename,
+      filters: [
+        format === 'json' ? { name: 'JSON', extensions: ['json'] } : { name: 'Markdown', extensions: ['md'] },
+      ],
+    })
+    if (path === null) return
+    await services.bridge.invoke('file.write', { path, text: file.content })
+    services.toasts.show({ kind: 'success', message: services.t.t('desktop.sessionExported') })
   })
-  const path = await services.bridge.invoke('dialog.save', {
-    defaultName: file.filename,
-    filters: [{ name: 'Markdown', extensions: ['md'] }],
-  })
-  if (path !== null) await services.bridge.invoke('file.write', { path, text: file.content })
-}
 
 export const copyChatId = (services: Services, chat: ChatRef): void =>
   services.bridge.send('clipboard.writeText', { text: chat.session })
 
-export const openChat = (services: Services, chat: ChatRef): void =>
-  services.navigate({ kind: 'session', session: chat.session, owner: ownerOf(services, chat.profile) })
+export const openChat = (services: Services, chat: ChatRef): void => services.navigate(route(services, chat))
+
+export const openChatTab = (services: Services, chat: ChatRef, split = false): void =>
+  services.workspace.tabs.open(route(services, chat), split ? 'columns' : undefined)
 
 export const openChatWindow = (services: Services, chat: ChatRef): Promise<void> =>
-  services.bridge.invoke('window.openSession', {
-    sessionId: chat.session,
-    profile: chat.profile as ProfileId,
-  })
-
-const ownerOf = (services: Services, profile: string) =>
-  profile === services.backends.home() ? null : { connection: 'local', profile }
-
-const leaveIfOpen = (services: Services, chat: ChatRef): void => {
-  const route = services.route.get()
-  if (route.kind === 'session' && route.session === chat.session) services.navigate({ kind: 'new-chat' })
-}
+  runAction(services, 'desktop.sessionOpenFailed', () =>
+    services.bridge.invoke('window.openSession', {
+      sessionId: chat.session,
+      profile: owner(services.backends.connection, chat.profile).profile,
+    }),
+  )

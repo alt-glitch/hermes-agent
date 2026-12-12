@@ -1,6 +1,9 @@
 import { lazy, Suspense } from 'react'
 
 import { useServices } from '../app/services'
+import { DocumentPreview } from '../artifacts/document-preview'
+import type { Selection } from '../artifacts/documents'
+import type { ReadStore } from '../core/store'
 import { useCommands } from '../commands/commands'
 import { useStore } from '../core/react'
 import { Codicon } from '../ui/icon'
@@ -11,87 +14,143 @@ import './panel.css'
 
 const GitReview = lazy(async () => ({ default: (await import('./review')).GitReview }))
 const FileTree = lazy(async () => ({ default: (await import('./file-tree')).FileTree }))
+const ChatItems = lazy(async () => ({ default: (await import('../artifacts/chat-items')).ChatItems }))
+const noSelection: ReadStore<Selection | 'items' | null> = {
+  get: () => null,
+  subscribe: () => () => undefined,
+}
 
 export const WorkspaceToggle = ({ className }: { readonly className: string }) => {
-  const { workspace, t } = useServices()
+  const { workspace, t, route } = useServices()
+  const { live } = useWorkspace()
+  const chatting = useStore(route, current => current.kind === 'session')
+  const shelf = chatting && live ? workspace.artifacts(live) : null
+  const selection = useStore(shelf?.selection ?? noSelection)
   const open = useStore(workspace.sidebar) !== null
+  const itemsOpen = open && selection === 'items'
   return (
-    <button
-      type="button"
-      aria-expanded={open}
-      className={className}
-      aria-label={t.t(open ? 'titlebar.hideRightSidebar' : 'titlebar.showRightSidebar')}
-      onClick={() => workspace.sidebar.set(open ? null : 'files')}
-    >
-      <Codicon name="layout-sidebar-right" />
-    </button>
+    <>
+      {shelf && (
+        <button
+          type="button"
+          aria-expanded={itemsOpen}
+          className={className}
+          aria-label={t.t('features.chatItems.tabsLabel')}
+          title={t.t('features.chatItems.pane')}
+          onClick={() => {
+            shelf.selection.set(itemsOpen ? null : 'items')
+            workspace.sidebar.set(itemsOpen ? null : 'files')
+          }}
+        >
+          <Codicon name="library" />
+        </button>
+      )}
+      <button
+        type="button"
+        aria-expanded={open}
+        className={className}
+        aria-label={t.t(open ? 'titlebar.hideRightSidebar' : 'titlebar.showRightSidebar')}
+        onClick={() => {
+          shelf?.selection.set(null)
+          workspace.sidebar.set(open ? null : 'files')
+        }}
+      >
+        <Codicon name="layout-sidebar-right" />
+      </button>
+    </>
   )
 }
 
 const Body = () => {
   const services = useServices()
   const { workspace, t } = services
-  const { profile, cwd, local } = useWorkspace()
+  const { profile, cwd, local, live } = useWorkspace()
   const review = useStore(workspace.sidebar) === 'review'
-  const { newChat, run } = useCommands()
+  const shelf = live && !review ? workspace.artifacts(live) : null
+  const selection = useStore(shelf?.selection ?? noSelection)
+  const { run } = useCommands()
   const width = useStore(workspace.layout.fileWidth)
   return (
     <aside className="workspace-panel" aria-label={t.t('rightSidebar.aria')} style={{ width }}>
       <ResizePane side="files" />
-      <header className="workspace-heading">
-        <span>{t.t(review ? 'statusStack.coding.review' : 'rightSidebar.files')}</span>
-        {local && cwd && (
-          <button
-            type="button"
-            title={t.t(review ? 'rightSidebar.files' : 'statusStack.coding.review')}
-            aria-label={t.t(review ? 'rightSidebar.files' : 'statusStack.coding.review')}
-            onClick={() => workspace.sidebar.set(review ? 'files' : 'review')}
-          >
-            <Codicon name={review ? 'files' : 'source-control'} />
-          </button>
-        )}
-        {local && (
-          <button
-            type="button"
-            title={t.t('commandCenter.openFolder')}
-            aria-label={t.t('commandCenter.openFolder')}
-            onClick={() => void openProject(services, newChat)}
-          >
-            <Codicon name="folder-opened" />
-          </button>
-        )}
-        {local && (
-          <button
-            type="button"
-            title={t.t('rightSidebar.terminal')}
-            aria-label={t.t('rightSidebar.terminal')}
-            onClick={() => run('view.showTerminal')}
-          >
-            <Codicon name="terminal" />
-          </button>
-        )}
-        <button type="button" aria-label={t.t('common.close')} onClick={() => workspace.sidebar.set(null)}>
-          <Codicon name="close" />
-        </button>
-      </header>
-      {!local ? (
-        <p>{t.t('fileMenu.revealUnavailable')}</p>
-      ) : cwd ? (
-        <Suspense fallback={t.t('rightSidebar.loadingTree')}>
-          {review ? (
-            <GitReview key={profile + '\0' + cwd} cwd={cwd} />
-          ) : (
-            <FileTree key={profile + '\0' + cwd} cwd={cwd} profile={profile} />
-          )}
+      {shelf && live && selection === 'items' ? (
+        <Suspense fallback={t.t('common.loading')}>
+          <ChatItems key={profile + '\0' + live.id} profile={profile} live={live} shelf={shelf} />
         </Suspense>
+      ) : shelf && selection && selection !== 'items' ? (
+        <DocumentPreview key={selection.key} shelf={shelf} selection={selection} />
       ) : (
-        <div className="workspace-empty">
-          <span>{t.t('rightSidebar.noProjectOpen')}</span>
-          <button type="button" onClick={() => void openProject(services, newChat)}>
-            <Codicon name="folder-opened" />
-            {t.t('rightSidebar.openFolder')}
-          </button>
-        </div>
+        <>
+          <header className="workspace-heading">
+            <span>{t.t(review ? 'statusStack.coding.review' : 'rightSidebar.files')}</span>
+            {local && cwd && (
+              <button
+                type="button"
+                title={t.t('sidebar.projects.startWork')}
+                aria-label={t.t('sidebar.projects.startWork')}
+                onClick={() => run('workspace.newWorktree')}
+              >
+                <Codicon name="git-branch" />
+              </button>
+            )}
+            {local && cwd && (
+              <button
+                type="button"
+                title={t.t(review ? 'rightSidebar.files' : 'statusStack.coding.review')}
+                aria-label={t.t(review ? 'rightSidebar.files' : 'statusStack.coding.review')}
+                onClick={() => workspace.sidebar.set(review ? 'files' : 'review')}
+              >
+                <Codicon name={review ? 'files' : 'source-control'} />
+              </button>
+            )}
+            {local && (
+              <button
+                type="button"
+                title={t.t('commandCenter.openFolder')}
+                aria-label={t.t('commandCenter.openFolder')}
+                onClick={() => void openProject(services)}
+              >
+                <Codicon name="folder-opened" />
+              </button>
+            )}
+            {local && (
+              <button
+                type="button"
+                title={t.t('rightSidebar.terminal')}
+                aria-label={t.t('rightSidebar.terminal')}
+                onClick={() => run('view.showTerminal')}
+              >
+                <Codicon name="terminal" />
+              </button>
+            )}
+            <button
+              type="button"
+              aria-label={t.t('common.close')}
+              onClick={() => workspace.sidebar.set(null)}
+            >
+              <Codicon name="close" />
+            </button>
+          </header>
+          {!local ? (
+            <p>{t.t('fileMenu.revealUnavailable')}</p>
+          ) : cwd ? (
+            <Suspense fallback={t.t('rightSidebar.loadingTree')}>
+              {review ? (
+                <GitReview key={profile + '\0' + cwd} cwd={cwd} />
+              ) : (
+                <FileTree key={profile + '\0' + cwd} cwd={cwd} profile={profile} />
+              )}
+            </Suspense>
+          ) : (
+            <div className="workspace-empty">
+              <span>{t.t('rightSidebar.noProjectOpen')}</span>
+              <button type="button" onClick={() => void openProject(services)}>
+                <Codicon name="folder-opened" />
+                {t.t('rightSidebar.openFolder')}
+              </button>
+            </div>
+          )}
+        </>
       )}
     </aside>
   )

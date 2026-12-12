@@ -220,6 +220,8 @@ export const fakeBridge = (settings: Settings, defaultProfile: string, cwd: stri
     'backend.connect': ({ profile }) => ({
       ok: true,
       connection: {
+        gateway: 'local',
+        generation: 0,
         profile: (profile ?? defaultProfile) as never,
         wsUrl: 'judge:',
         httpOrigin: 'judge:',

@@ -1,0 +1,286 @@
+/** The two real gateways and model providers have separate private homes. A reply
+ * from the wrong one is a failure even if the UI looked connected. */
+import { afterEach, expect, test } from 'bun:test'
+import { spawnSync } from 'node:child_process'
+import { copyFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { connect, createServer, type Socket } from 'node:net'
+import { guard, sendPrompt } from './conversation.e2e.test'
+import { HERMES, World, type AppWindow } from './world'
+
+const worlds: World[] = []
+afterEach(() => {
+  for (const world of worlds.splice(0)) world.close()
+})
+
+const launchGateway = (world: World) => {
+  const env = { ...process.env, HOME: world.dir, HERMES_HOME: world.home }
+  const run = (...args: string[]) => {
+    const result = spawnSync(HERMES, args, { env, cwd: world.dir, timeout: 60_000 })
+    expect(result.status).toBe(0)
+  }
+  run('profile', 'create', 'work')
+  const work = join(world.home, 'profiles', 'work')
+  for (const name of ['config.yaml', '.env']) copyFileSync(join(world.home, name), join(work, name))
+  run('gateway', 'ensure', '--json')
+  return JSON.parse(readFileSync(join(world.home, 'rpc', 'endpoint.json'), 'utf8')) as {
+    http_origin: string
+    token: string
+  }
+}
+
+const open = async (app: AppWindow, shell: string) => {
+  const trigger =
+    shell === 'classic' ? '.classic-profile-rail button:has(.codicon-plug)' : '.portal-machine-details'
+  await app.waitFor(`!!document.querySelector('${trigger}')`, 'the machine menu')
+  await app.click(trigger)
+  await app.waitFor(
+    `location.hash === '#/settings?tab=gateway' && !!document.querySelector('[data-gateway=local]')`,
+    'gateway registry',
+  )
+}
+
+const field = async (app: AppWindow, name: string, value: string) => {
+  const selector = '.gateway-editor input[name=' + name + ']'
+  await app.waitFor(`!!document.querySelector('${selector}')`, 'gateway ' + name)
+  await app.eval(`document.querySelector('${selector}').select()`)
+  await app.type(value)
+}
+
+const click = async (app: AppWindow, section: string, title: string) => {
+  const button = `[...document.querySelectorAll('${section} button')].find(item=>item.innerText.trim()===${JSON.stringify(title)} && !item.disabled)`
+  await app.waitFor(`!!(${button})`, title)
+  await app.eval(`(${button}).click()`)
+}
+
+for (const shell of ['portal', 'classic'] as const) {
+  test(
+    shell +
+      ': manage remote gateways, reject a bad token and route only to the chosen profile after relaunch',
+    async () => {
+      const local = await World.create([{ text: 'local answer' }])
+      worlds.push(local)
+      const remote = await World.create([{ text: 'remote work profile answer' }], { aux: 'Work on remote' })
+      worlds.push(remote)
+      const endpoint = launchGateway(remote)
+      const env = { HOME: local.dir, USERPROFILE: local.dir }
+      const first = await local.launch({
+        prefs: shell === 'classic' ? { 'hermes.desktop.agentShell.v1': 'false' } : {},
+        env,
+      })
+      const registry = () =>
+        JSON.parse(readFileSync(join(local.home, 'gateway-connections.json'), 'utf8')) as {
+          primary: string
+          connections: unknown[]
+        }
+      const tools = '.s-mode-save'
+      await guard(local, first, 'gateway-add-' + shell, async () => {
+        await open(first, shell)
+        await first.click('.s-mode-card[data-mode=remote]')
+        await field(first, 'label', 'Lab')
+        await field(first, 'url', endpoint.http_origin)
+        await field(first, 'token', 'refused-token')
+        await click(first, tools, 'Test connection')
+        await first.waitFor("!!document.querySelector('.gateway-feedback[role=alert]')", 'token refusal')
+        expect(registry().connections).toHaveLength(1)
+        await field(first, 'token', endpoint.token)
+        await click(first, tools, 'Test connection')
+        await first.waitFor("!!document.querySelector('.gateway-feedback[role=status]')", 'tested gateway')
+        await click(first, tools, 'Save for next restart')
+        await first.waitFor("!!document.querySelector('[data-gateway=lab]')", 'saved gateway')
+        await first.waitFor(
+          "document.querySelector('[data-gateway=lab]').innerText.includes('Primary')",
+          'saved primary',
+        )
+        expect(registry().primary).toBe('lab')
+        expect(await first.text('[data-gateway=local]')).toContain('Current')
+        await click(first, tools, 'Save and reconnect')
+        const work =
+          shell === 'classic'
+            ? '.classic-profile-chip[aria-label=Work]'
+            : '.portal-agent-group[aria-label^=Work] button:has(.codicon-add)'
+        await first.waitFor(`!!document.querySelector('${work}')`, 'remote secondary profile')
+        await first.click(work)
+        await sendPrompt(first, shell, 'Which machine owns this work?')
+        await first.waitFor("document.body.innerText.includes('remote work profile answer')", 'remote answer')
+        expect(await first.eval<string>('location.hash')).toContain('connection=lab&profile=work')
+        expect(local.requests()).toHaveLength(0)
+        expect(remote.requests().length).toBeGreaterThan(0)
+        expect(existsSync(join(local.home, 'profiles', 'work'))).toBe(false)
+      })
+      const second = await local.launch({ env })
+      await guard(local, second, 'gateway-return-' + shell, async () => {
+        await open(second, shell)
+        expect(await second.text('[data-gateway=lab]')).toContain('Current')
+        await click(second, '[data-gateway=lab]', 'Edit')
+        await field(second, 'label', 'Research')
+        await click(second, tools, 'Save connection')
+        await second.waitFor(
+          "document.querySelector('[data-gateway=lab]')?.innerText.includes('Research')",
+          'renamed gateway',
+        )
+        await click(second, '[data-gateway=lab]', 'Remove')
+        await click(second, '.app-dialog', 'Remove')
+        await second.waitFor(
+          "!document.querySelector('[data-gateway=lab]') && !!document.querySelector('[data-composer-input]') && location.hash==='#/'",
+          'return to this device',
+        )
+        expect(registry().primary).toBe('local')
+        expect(registry().connections).toHaveLength(1)
+        await sendPrompt(second, shell, 'Back here')
+        await second.waitFor("document.body.innerText.includes('local answer')", 'local answer')
+      })
+    },
+    120_000,
+  )
+}
+
+test('recover a rejected remote gateway at startup, return locally and repair the saved primary', async () => {
+  const local = await World.create([{ text: 'on the local machine' }])
+  worlds.push(local)
+  const remote = await World.create([{ text: 'on the saved machine' }])
+  worlds.push(remote)
+  const endpoint = launchGateway(remote)
+  const path = join(local.home, 'gateway-connections.json')
+  const env = { HOME: local.dir, USERPROFILE: local.dir }
+  writeFileSync(
+    path,
+    JSON.stringify({
+      version: 2,
+      primary: 'lab',
+      lastUsed: 'lab',
+      launchMode: 'primary',
+      connections: [
+        { id: 'local', kind: 'local', label: 'This device' },
+        {
+          id: 'lab',
+          kind: 'remote',
+          label: 'Lab',
+          url: endpoint.http_origin,
+          authMode: 'token',
+          token: { encoding: 'plain', value: 'expired-token' },
+        },
+      ],
+    }),
+  )
+  const box = '.boot-failure input[type=password]'
+  const repair = async (app: AppWindow, token: string) => {
+    await app.waitFor(`!!document.querySelector('${box}')`, 'replace rejected credential')
+    expect(await app.eval<string>(`document.querySelector('${box}').value`)).toBe('')
+    await app.eval(`document.querySelector('${box}').focus()`)
+    await app.type(token)
+    await click(app, '.boot-failure', 'Save and reconnect')
+  }
+  const first = await local.launch({ env })
+  await guard(local, first, 'gateway-fallback', async () => {
+    await repair(first, 'another-invalid-token')
+    await first.waitFor("!!document.querySelector('.boot-refused')", 'rejected repair attempt')
+    expect(readFileSync(path, 'utf8')).toContain('expired-token')
+    await click(first, '.boot-failure', 'Local machine')
+    await sendPrompt(first, 'portal', 'Where am I?')
+    await first.waitFor("document.body.innerText.includes('on the local machine')", 'local fallback')
+    expect((JSON.parse(readFileSync(path, 'utf8')) as { primary: string }).primary).toBe('lab')
+    expect(remote.requests()).toHaveLength(0)
+  })
+  const second = await local.launch({ env })
+  await guard(local, second, 'gateway-reauthorize', async () => {
+    await repair(second, endpoint.token)
+    await sendPrompt(second, 'portal', 'Where am I now?')
+    await second.waitFor("document.body.innerText.includes('on the saved machine')", 'repaired remote')
+    expect(remote.requests().length).toBeGreaterThan(0)
+    expect(readFileSync(path, 'utf8')).not.toContain('expired-token')
+  })
+}, 120_000)
+
+/** A private loopback proxy in front of the test gateway. It requires the same
+ * access header on HTTP and the renderer's socket upgrade. */
+const accessProxy = async (origin: string) => {
+  const remote = new URL(origin)
+  const requests: string[] = []
+  const sockets = new Set<Socket>()
+  const server = createServer(socket => {
+    sockets.add(socket)
+    socket.on('close', () => sockets.delete(socket))
+    socket.on('error', () => socket.destroy())
+    let head = ''
+    const receive = (chunk: Buffer) => {
+      head += chunk.toString('latin1')
+      if (!head.includes('\r\n\r\n')) return
+      socket.off('data', receive)
+      if (!head.startsWith('GET /access/') || !/\r\nx-lab-access: allow-lab\r\n/i.test(head)) {
+        socket.end('HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n')
+        return
+      }
+      requests.push(head.split(' ')[1] ?? '')
+      const target = connect(Number(remote.port), '127.0.0.1')
+      target.on('error', () => socket.destroy())
+      socket.on('close', () => target.destroy())
+      target.on('close', () => socket.destroy())
+      const headers = head
+        .replace(/^GET \/access\//, 'GET /')
+        .replace(/connection: keep-alive/i, 'Connection: close')
+      target.write(headers, 'latin1')
+      target.pipe(socket)
+      socket.pipe(target)
+    }
+    socket.on('data', receive)
+  })
+  await new Promise<void>((resolve, reject) => {
+    server.once('error', reject)
+    server.listen(0, '127.0.0.1', resolve)
+  })
+  const address = server.address()
+  if (!address || typeof address === 'string') throw new Error('Missing proxy address')
+  return {
+    url: 'http://127.0.0.1:' + address.port + '/access',
+    requests,
+    close: () => {
+      for (const socket of sockets) socket.destroy()
+      server.close()
+    },
+  }
+}
+
+test('a gateway access header reaches the test, ticket issuer and live WebSocket and stays masked after save', async () => {
+  const local = await World.create([])
+  worlds.push(local)
+  const remote = await World.create([{ text: 'connected through lab' }])
+  worlds.push(remote)
+  const endpoint = launchGateway(remote)
+  const proxy = await accessProxy(endpoint.http_origin)
+  try {
+    const app = await local.launch({ env: { HOME: local.dir, USERPROFILE: local.dir } })
+    await guard(local, app, 'gateway-access', async () => {
+      await open(app, 'portal')
+      await app.click('.s-mode-card[data-mode=remote]')
+      await field(app, 'label', 'Lab')
+      await field(app, 'url', proxy.url)
+      await field(app, 'token', endpoint.token)
+      await click(app, '.gateway-editor', 'Add header')
+      await field(app, 'headerName', 'X-Lab-Access')
+      await field(app, 'headerValue', 'allow-lab')
+      await click(app, '.s-mode-save', 'Save and reconnect')
+      await app.waitFor(
+        "!!document.querySelector('[data-composer-input]') && location.hash==='#/'",
+        'remote machine behind access proxy',
+      )
+      await sendPrompt(app, 'portal', 'Where am I?')
+      await app.waitFor("document.body.innerText.includes('connected through lab')", 'remote response')
+      expect(proxy.requests).toContain('/access/health')
+      expect(proxy.requests).toContain('/access/api/ticket')
+      expect(proxy.requests.filter(url => url === '/access/api/ws').length).toBeGreaterThanOrEqual(2)
+      await open(app, 'portal')
+      await click(app, '[data-gateway=lab]', 'Edit')
+      await app.waitFor("!!document.querySelector('input[name=headerValue]')", 'saved proxy header')
+      expect(await app.eval("document.querySelector('input[name=headerName]').value")).toBe('X-Lab-Access')
+      expect(await app.eval("document.querySelector('input[name=headerValue]').value")).toBe('')
+      await click(app, '.s-mode-save', 'Test connection')
+      await app.waitFor(
+        "!!document.querySelector('.gateway-feedback[role=status]')",
+        'reuse the saved proxy header',
+      )
+    })
+  } finally {
+    proxy.close()
+  }
+}, 120_000)

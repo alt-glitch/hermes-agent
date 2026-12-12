@@ -1,0 +1,33 @@
+.classic-session-row[data-card='true'],
+.portal-chat-row[data-card='true'] {
+  height: 66px;
+}
+
+.session-card {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  text-align: start;
+}
+
+.session-card > * {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  line-height: 18px;
+}
+
+.session-card > small {
+  color: var(--ui-text-tertiary);
+  font-size: 11px;
+}
+
+.classic-session-owner {
+  max-width: 30%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--ui-text-tertiary);
+  font-size: 11px;
+}

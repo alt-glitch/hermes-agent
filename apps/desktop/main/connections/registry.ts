@@ -9,6 +9,8 @@
  * kept verbatim in `quarantined`, never dropped.
  */
 
+import { editHeaders, type HeaderEdit } from './headers.ts'
+import { isProfileId } from '@hermes/desktop-ipc'
 import type { Doc } from '../shared-file.ts'
 import { isObject } from '../shared-file.ts'
 import { textOf } from '../json-file.ts'
@@ -128,10 +130,11 @@ export function normalizeUrl(raw: string): string {
   try {
     url = new URL(value)
   } catch {
-    throw new Refusal(`Remote gateway URL is not valid: ${raw.trim()}`)
+    throw new Refusal('Remote gateway URL is not valid.')
   }
   if (url.protocol !== 'http:' && url.protocol !== 'https:')
     throw new Refusal(`Remote gateway URL must be http:// or https://, got ${url.protocol}`)
+  if (url.username || url.password) throw new Refusal('Enter a gateway URL without embedded credentials.')
   url.hash = ''
   url.search = ''
   url.pathname = url.pathname.replace(/\/+$/, '')
@@ -172,7 +175,7 @@ export function parseSsh(raw: Doc): SshTarget | null {
       port = Number(rawPort)
     }
   }
-  if (host === '') return null
+  if (host === '' || host.startsWith('-') || /\s/.test(host)) return null
   const explicitPort = textOf(raw['port']).trim()
   if (/^\d+$/.test(explicitPort)) port = Number(explicitPort)
   const profile = str(raw['remoteProfile'])
@@ -329,6 +332,7 @@ export interface SaveInput {
   readonly url?: string
   readonly authMode?: 'token' | 'oauth'
   readonly token?: string
+  readonly headers?: readonly HeaderEdit[]
   readonly host?: string
   readonly user?: string
   readonly port?: number
@@ -392,16 +396,29 @@ function buildEntry(input: SaveInput, id: ConnectionId, label: string, existing:
       remoteProfile: pick('remoteProfile'),
     })
     if (ssh === null) throw new Refusal('SSH connections need a host.')
+    if (input.remoteProfile?.trim() && !isProfileId(input.remoteProfile.trim()))
+      throw new Refusal('Enter a profile name using lowercase letters, numbers, dashes and underscores.')
     return { kind: 'ssh', id, label, rest, ssh }
   }
   const before = existing?.kind === 'remote' || existing?.kind === 'cloud' ? existing : null
   const url = normalizeUrl(input.url ?? before?.url ?? '')
   const authMode = input.kind === 'cloud' ? 'oauth' : (input.authMode ?? before?.authMode ?? 'token')
   const typed = input.token?.trim() ?? ''
-  const token = authMode === 'oauth' ? null : typed !== '' ? plain(typed) : (before?.token ?? null)
+  // A saved credential belongs to the exact endpoint, including its case-sensitive path prefix.
+  const same = before !== null && normalizeUrl(before.url) === url
+  const token = authMode === 'oauth' ? null : typed !== '' ? plain(typed) : same ? before.token : null
   if (authMode === 'token' && token === null) throw new Refusal('Remote gateway session token is required.')
   // Cloud machine ids name the machine at this address; a new address is another machine.
-  const keptRest = before !== null && urlKey(before.url) !== urlKey(url) ? omit(rest, CLOUD_LINK) : rest
+  let keptRest =
+    before !== null && !same ? omit(rest, new Set([...CLOUD_LINK, 'headers', 'ownerTokens'])) : rest
+  if (input.headers !== undefined) {
+    try {
+      const headers = editHeaders(keptRest['headers'], input.headers)
+      keptRest = Object.keys(headers).length ? { ...keptRest, headers } : omit(keptRest, new Set(['headers']))
+    } catch (error) {
+      throw new Refusal(error instanceof Error ? error.message : 'Invalid gateway headers.')
+    }
+  }
   return { kind: input.kind, id, label, rest: keptRest, url, authMode, token }
 }
 

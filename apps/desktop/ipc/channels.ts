@@ -51,7 +51,10 @@ const fileFilters = s.optional(
 export const coreChannels = {
   // The backend: main finds or starts it; the renderer dials it with what `backend.connect` returns.
   'backend.status': invoke(s.none, out<BackendStatus>()),
-  'backend.connect': invoke(s.object({ profile: s.optional(profileId) }), out<ConnectResult>()),
+  'backend.connect': invoke(
+    s.object({ profile: s.optional(profileId), retry: s.optional(s.boolean) }),
+    out<ConnectResult>(),
+  ),
   'backend.retry': invoke(s.none, out<BackendStatus>()),
   /**
    * "Restart Hermes" (`main`'s backend-stopped toast, and after a code-skew answer): dial again,

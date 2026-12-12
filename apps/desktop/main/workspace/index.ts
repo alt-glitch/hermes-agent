@@ -10,7 +10,7 @@
  *   `branches.ts`, `github.ts`, `scan.ts`.
  */
 
-import { shell, utilityProcess } from 'electron'
+import { app, shell, utilityProcess } from 'electron'
 import { join } from 'node:path'
 import type { HandlersOf, PayloadOf, PushName } from '@hermes/desktop-ipc'
 import type { fsChannels } from '../../ipc/features/fs.ts'
@@ -19,6 +19,7 @@ import type { terminalChannels } from '../../ipc/features/terminal.ts'
 import type { ChildRegistry, Spawner } from '../children.ts'
 import type { Logger } from '../log.ts'
 import { FileOps } from './fs.ts'
+import { BrowserPreviews } from './browser-previews.ts'
 import { addWorktree, branches, removeWorktree, switchBranch, worktrees } from './git/branches.ts'
 import { createPullRequest, pullRequests } from './git/github.ts'
 import { commit, commitContext, push, revParse, revert, stage, unstage } from './git/review.ts'
@@ -102,6 +103,7 @@ const tool = (env: NodeJS.ProcessEnv, name: string): string =>
 export function workspaceFeatures(deps: WorkspaceDeps): WorkspaceFeatures {
   const { children, home, platform } = deps
   const files = new FileOps({ home, dataUrlMaxMb: deps.dataUrlMaxMb, trash: path => shell.trashItem(path) })
+  const previews = new BrowserPreviews(app.getPath('temp'), url => shell.openExternal(url))
   const watches = new Watches({
     home,
     options: { ...WATCH_DEFAULTS, platform },
@@ -130,6 +132,7 @@ export function workspaceFeatures(deps: WorkspaceDeps): WorkspaceFeatures {
     'fs.gitRoot': ({ path }) => files.gitRoot(path),
     'fs.readText': ({ path }) => files.readText(path),
     'fs.readDataUrl': ({ path }) => files.readDataUrl(path),
+    'fs.previewHtml': ({ html }) => previews.open(html),
     'fs.writeText': ({ path, text, expected }) => files.writeText(path, text, expected),
     'fs.rename': ({ path, name }) => files.rename(path, name),
     'fs.trash': ({ path }) => files.trash(path),
@@ -185,7 +188,7 @@ export function workspaceFeatures(deps: WorkspaceDeps): WorkspaceFeatures {
     },
     close: async () => {
       watches.closeAll()
-      await terminals.close()
+      await Promise.all([terminals.close(), previews.close()])
     },
   }
 }

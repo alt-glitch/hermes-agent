@@ -9,11 +9,12 @@ import type { Branch, Worktree, WorktreeAdded } from '@hermes/desktop-ipc'
 import { defaultBranch } from './status.ts'
 import type { Git } from './run.ts'
 
-/** Parses `git worktree list --porcelain`; the first record is the main worktree. */
+/** `-z` keeps paths with newlines and non-ASCII characters literal. */
 export function parseWorktrees(text: string): Worktree[] {
   const trees: Worktree[] = []
-  for (const record of text.split(/\n\n+/)) {
-    const lines = record.split('\n')
+  const separator = text.includes('\0') ? '\0' : '\n'
+  for (const record of text.split(separator + separator)) {
+    const lines = record.split(separator)
     const path = lines.find(l => l.startsWith('worktree '))?.slice('worktree '.length)
     if (path === undefined) continue
     const branch = lines.find(l => l.startsWith('branch '))?.slice('branch '.length) ?? null
@@ -29,7 +30,7 @@ export function parseWorktrees(text: string): Worktree[] {
 }
 
 export async function worktrees(git: Git, repo: string): Promise<readonly Worktree[]> {
-  return parseWorktrees((await git.readOk(repo, ['worktree', 'list', '--porcelain'])) ?? '')
+  return parseWorktrees((await git.readOk(repo, ['worktree', 'list', '--porcelain', '-z'])) ?? '')
 }
 
 export async function branches(git: Git, repo: string): Promise<readonly Branch[]> {
@@ -89,17 +90,20 @@ async function ensureRepository(git: Git, repo: string): Promise<void> {
   const inside = (await git.readOk(repo, ['rev-parse', '--is-inside-work-tree']))?.trim() === 'true'
   if (!inside) await git.change(repo, ['init', '--quiet'])
   if (inside && (await git.readOk(repo, ['rev-parse', '--verify', '--quiet', 'HEAD'])) !== null) return
-  await git.change(repo, [
+  // An unborn repository can already have files staged. Build an empty tree
+  // without reading its index, and install it only if HEAD is still unborn.
+  const tree = (await git.change(repo, ['mktree'])).trim()
+  const commit = await git.change(repo, [
     '-c',
     'user.email=hermes@localhost',
     '-c',
     'user.name=Hermes',
-    'commit',
-    '--quiet',
-    '--allow-empty',
+    'commit-tree',
+    tree,
     '-m',
     'Initial commit',
   ])
+  await git.change(repo, ['update-ref', 'HEAD', commit.trim(), ''])
 }
 
 /** Brings `<remote>/<branch>` up to date by an explicit refspec; best effort (offline is fine). */

@@ -5,29 +5,29 @@
  */
 
 import type { Bridge } from '@hermes/desktop-ipc'
-import type {
-  AttachmentId,
-  Commands,
-  ConfigSnapshot,
-  ModelCatalog,
-  Profiles,
-  SessionPage,
-} from '@hermes/wire'
+import type { AttachmentId, Commands, ConfigSnapshot, ModelCatalog, Profiles } from '@hermes/wire'
 import { createContext, useContext } from 'react'
 
+import { createChatTabs } from '../panes/tabs'
+import { shownStatus } from '../transcript/view'
 import { createLayout } from '../panes/layout'
+import { createUpdates, type Updates } from '../updates/state'
 import { createWorkspace, type Workspace } from '../workspace/state'
 import type { KeyValue } from '../core/kv'
 import { createResource, type Resource } from '../core/latest'
-import { createStore, type ReadStore, type Store } from '../core/store'
+import { createStore, derive, type ReadStore, type Store } from '../core/store'
 import { isBundledLocale, loadTranslator, type Shell, type Translator } from '../i18n/load'
 import { createConversations, type Conversations } from '../session/conversations'
 import { createMarkdownKit, type MarkdownKit } from '../conversation/markdown-kit'
+import { AUTO_SPEAK } from '../voice/options'
+import { createVoice, type Voice } from '../voice/conversation'
+import { createPlayback, type Playback } from '../voice/playback'
 import { createToasts, type Toasts } from '../notify/toasts'
 import { createBackends, type Backends, type Dial } from './backends'
-import { createSettingsStore, type SettingsStore } from '../settings/store'
-import { DEFAULT_VIEW, type SessionView } from '../sessions/view'
-import { formatRoute, parseRoute, type Route } from './routes'
+import { createSettingsStore, pick, type SettingsStore } from '../settings/store'
+import { sessionLists } from '../sessions/pages'
+import { createSessionView, type SessionView } from '../sessions/view'
+import { formatRoute, parseRoute, scopedNavigation, type Route } from './routes'
 
 /** What a window is given by its entry point. */
 export interface AppDeps {
@@ -89,9 +89,9 @@ export interface Services extends WindowBasics {
   readonly backends: Backends
   readonly profiles: Resource<Profiles>
   /** The chat list of one profile. */
-  sessions(profile: string): Resource<SessionPage>
+  readonly sessions: ReturnType<typeof sessionLists>
   /** A profile's archived chats, read when the list is asked to show them. */
-  archivedSessions(profile: string): Resource<SessionPage>
+  readonly archivedSessions: ReturnType<typeof sessionLists>
   /** How the chat lists are ordered and narrowed (the Filters menu). */
   readonly sessionView: Store<SessionView>
   /** The slash commands a profile's server offers (null: the window's own), read on first use. */
@@ -101,6 +101,7 @@ export interface Services extends WindowBasics {
   /** Every conversation this window has open, followed while it lives. */
   readonly conversations: Conversations
   readonly workspace: Workspace
+  readonly updates: Updates
   /** The chat panel beside the rail is shown. */
   readonly chatsOpen: Store<boolean>
   readonly statusBarOpen: Store<boolean>
@@ -116,8 +117,8 @@ export interface Services extends WindowBasics {
   setLocale(locale: string): Promise<void>
   /** The window's toasts. */
   readonly toasts: Toasts
-  /** What the new-chat composer holds: main names the new chat's tab with it. */
-  readonly newChatDraft: Store<string>
+  readonly playback: Playback
+  readonly voice: Voice
   /** A skill picked in Capabilities, consumed once by the target agent's next composer. */
   readonly skillDraft: Store<{ readonly profile: string; readonly command: string } | null>
   /** How replies draw: the code highlighter and the Markdown plugins, with their caches. */
@@ -170,8 +171,18 @@ export const createWindow = async (deps: AppDeps): Promise<WindowBasics> => {
   }
   bridge.on('prefs.changed', snapshot => void applyPrefs(snapshot.values))
   system.subscribe(() => look.set(lookFrom(stored.get(), kind, system.dark())))
-  const route = createStore(parseRoute(deps.location.read()))
-  deps.location.subscribe(() => route.set(parseRoute(deps.location.read())))
+  let hash = deps.location.read()
+  const route = createStore(parseRoute(hash))
+  // Chromium queues hashchange. Two tab actions in one frame (close, then
+  // reopen) must see each other's location immediately. History traversal
+  // still arrives via the browser listener, once per actual change.
+  const readLocation = () => {
+    const current = deps.location.read()
+    if (hash === current) return
+    hash = current
+    route.set(parseRoute(current))
+  }
+  deps.location.subscribe(readLocation)
   return {
     bridge,
     t,
@@ -186,7 +197,10 @@ export const createWindow = async (deps: AppDeps): Promise<WindowBasics> => {
     },
     speak: async locale => translator.set(await loadTranslator(locale, look.get().shell)),
     route,
-    navigate: next => deps.location.write(formatRoute(next)),
+    navigate: next => {
+      deps.location.write(formatRoute(next))
+      readLocation()
+    },
     clock: deps.clock,
     kv: deps.kv,
     draw: site => deps.pick?.(site) ?? Math.random(),
@@ -195,41 +209,14 @@ export const createWindow = async (deps: AppDeps): Promise<WindowBasics> => {
 
 /** The window's services on its backend; throws what `deps.dial` throws when there is none. */
 export const createServices = async (deps: AppDeps, basics?: WindowBasics): Promise<Services> => {
-  const window = basics ?? (await createWindow(deps))
-  const chat = createStore<ChatRoute>({ kind: 'new-chat' })
-  const trackChat = () => {
-    const current = window.route.get()
-    if (current.kind === 'session' || current.kind === 'new-chat') chat.set(current)
-  }
-  window.route.subscribe(trackChat)
-  trackChat()
+  const initial = basics ?? (await createWindow(deps))
   const backends = await createBackends(deps.dial, deps.bridge.boot.version)
+  const window = { ...initial, ...scopedNavigation(initial, backends.connection, backends.home()) }
 
   const layout = createLayout(deps.kv, window.look)
-  const workspace = createWorkspace(window.bridge, backends, layout)
   const home = await backends.client()
-  const sessionLists = new Map<string, Resource<SessionPage>>()
-  const sessions = (profile: string): Resource<SessionPage> => {
-    let resource = sessionLists.get(profile)
-    if (resource === undefined) {
-      resource = createResource(async () => (await backends.client(profile)).call('sessions.list', {}))
-      sessionLists.set(profile, resource)
-      void resource.load(profile)
-    }
-    return resource
-  }
-
-  const archivedLists = new Map<string, Resource<SessionPage>>()
-  const archivedSessions = (profile: string): Resource<SessionPage> => {
-    let resource = archivedLists.get(profile)
-    if (resource === undefined) {
-      resource = createResource(async () =>
-        (await backends.client(profile)).call('sessions.list', { archived: true }),
-      )
-      archivedLists.set(profile, resource)
-    }
-    return resource
-  }
+  const sessions = sessionLists(backends, false)
+  const archivedSessions = sessionLists(backends, true)
 
   const commandLists = new Map<string, Resource<Commands>>()
   const slashCommands = (profile: string | null): Resource<Commands> => {
@@ -251,7 +238,21 @@ export const createServices = async (deps: AppDeps, basics?: WindowBasics): Prom
   const models = createResource(() => home.call('models.list'))
   const config = createResource(() => home.call('config.get', {}))
   const scope = backends.home()
-  await Promise.all([workspace.ready, profiles.load(scope), models.load(scope), config.load(scope)])
+  await Promise.all([profiles.load(scope), models.load(scope), config.load(scope)])
+  const tabs = createChatTabs(window, {
+    home: scope,
+    connection: backends.connection,
+    splits: layout.splits,
+    persist: window.bridge.boot.window.kind === 'main',
+    profiles: new Set([scope, ...(profiles.state.get().value?.profiles.map(p => p.name) ?? [])]),
+    running: (profile, session) => {
+      const transcript = conversations.peek(profile, session)?.transcript.get()
+      return !!transcript && (shownStatus(transcript).running || transcript.prompts.length > 0)
+    },
+  })
+  const chat = derive(tabs.active, tab => tab.route)
+  const workspace = createWorkspace(window.bridge, backends, layout, tabs)
+  await workspace.ready
   // The agent's saved language wins over the machine's, as in main (`display.language`).
   const display = config.state.get().value?.values['display']
   const saved =
@@ -268,6 +269,38 @@ export const createServices = async (deps: AppDeps, basics?: WindowBasics): Prom
     },
   })
   watchBackend(window, backends, toasts)
+  const playback = createPlayback(async (profile, text) =>
+    (await backends.client(profile)).call('voice.speak', { text }),
+  )
+  const voice = createVoice(backends, playback, toasts)
+  // Import the old local preference once. Main's atomic seed preserves a choice
+  // another window made during startup, even when this window loaded earlier.
+  const legacy = pick(config.state.get().value?.values ?? {}, 'voice.auto_tts')
+  if (
+    backends.connection === 'local' &&
+    typeof legacy === 'boolean' &&
+    window.prefs.get()[AUTO_SPEAK] === undefined
+  ) {
+    void window.bridge
+      .invoke('prefs.write', { seed: true, changes: [{ key: AUTO_SPEAK, value: String(legacy) }] })
+      .catch(() => undefined)
+  }
+  window.prefs.subscribe(() => {
+    if (window.prefs.get()[AUTO_SPEAK] !== 'true' && playback.state.get()?.source === 'automatic')
+      playback.stop()
+  })
+  let speakingTab = tabs.active.get().buffer
+  tabs.active.subscribe(() => {
+    const selected = tabs.active.get().buffer
+    if (selected === speakingTab) return
+    speakingTab = selected
+    voice.end()
+    playback.stop()
+  })
+  window.route.subscribe(() => {
+    const current = window.route.get()
+    if (current.kind === 'page' || current.kind === 'extension') voice.end()
+  })
 
   return {
     ...window,
@@ -276,12 +309,15 @@ export const createServices = async (deps: AppDeps, basics?: WindowBasics): Prom
     profiles,
     sessions,
     archivedSessions,
-    sessionView: createStore<SessionView>(DEFAULT_VIEW),
+    sessionView: createSessionView(window, error => {
+      toasts.show({ kind: 'error', message: error instanceof Error ? error.message : String(error) })
+    }),
     slashCommands,
     models,
     config,
     conversations,
     workspace,
+    updates: createUpdates(window.bridge),
     chat,
     chatsOpen: layout.chats,
     statusBarOpen: layout.status,
@@ -292,7 +328,8 @@ export const createServices = async (deps: AppDeps, basics?: WindowBasics): Prom
       await settings.write(scope, 'display.language', locale)
     },
     toasts,
-    newChatDraft: createStore(''),
+    playback,
+    voice,
     skillDraft: createStore<{ readonly profile: string; readonly command: string } | null>(null),
     markdown: createMarkdownKit(),
   }

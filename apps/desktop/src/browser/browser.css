@@ -1,0 +1,95 @@
+.preview-browser:not([hidden]) {
+  display:flex;
+  flex:1;
+  flex-direction:column;
+  min-height:0;
+  min-width:0;
+  height:100%;
+  overflow:hidden;
+  font-size:13px;
+  color:var(--ui-text-secondary);
+}
+.preview-tabs {
+  display:flex;
+  flex:1;
+  min-width:0;
+  gap:2px;
+  overflow:auto;
+  scrollbar-width:none;
+}
+.preview-tab {
+  display:flex;
+  align-items:center;
+  gap:2px;
+  max-width:140px;
+  min-width:64px;
+  border-radius:5px;
+}
+.preview-tab[data-active=true] { background:var(--ui-control-active-background); color:var(--foreground); }
+.workspace-heading .preview-tab button[role=tab] {
+  display:block;
+  width:auto;
+  min-width:0;
+  flex:1;
+  text-overflow:ellipsis;
+  overflow:hidden;
+  white-space:nowrap;
+  padding:0 3px;
+}
+.preview-address,.preview-actions {
+  display:flex;
+  align-items:center;
+  gap:2px;
+  padding:4px 6px;
+  color:var(--ui-text-secondary);
+}
+.preview-address button,.preview-actions button {
+  display:grid;
+  place-items:center;
+  padding:4px;
+  height:24px;
+  min-width:22px;
+  border-radius:4px;
+}
+.preview-address button:disabled,.preview-actions button:disabled { opacity:.45; }
+.preview-address button:enabled:hover,.preview-actions button:enabled:hover { background:var(--ui-control-active-background); }
+.preview-address input {
+  display:block;
+  flex:1;
+  min-width:0;
+  background:var(--ui-bg-elevated);
+  border:1px solid var(--ui-stroke-secondary);
+  border-radius:5px;
+  padding:5px 8px;
+  color:var(--foreground);
+  user-select:text;
+}
+.preview-actions { padding-top:0; justify-content:flex-end; }
+.preview-blank,.preview-recall {
+  display:flex;
+  flex-direction:column;
+  align-items:center;
+  justify-content:center;
+  gap:8px;
+  padding:16px;
+  flex:1;
+  text-align:center;
+}
+.preview-blank button,.preview-recall { color:var(--ui-accent); }
+.preview-problem { color:var(--dt-destructive); padding:4px 10px; overflow-wrap:anywhere; }
+.preview-guest { flex:1; min-width:0; min-height:0; }
+.preview-guest webview { display:flex; width:100%; height:100%; }
+.preview-console {
+  margin:0;
+  padding:8px;
+  height:24%;
+  min-height:48px;
+  border-top:1px solid var(--ui-stroke-secondary);
+  color:var(--foreground);
+  background:var(--ui-bg-elevated);
+  white-space:pre-wrap;
+  overflow-wrap:anywhere;
+  user-select:text;
+  font-size:11px;
+  overflow:auto;
+}

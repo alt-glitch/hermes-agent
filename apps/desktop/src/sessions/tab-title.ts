@@ -1,5 +1,7 @@
 /** The open chat's tab title, the same in both shells. */
 
+import type { ChatTab } from '../panes/tabs'
+import { outgoing } from '../composer/draft'
 import { useServices } from '../app/services'
 import { NONE, type ReadStore } from '../core/store'
 import { useStore } from '../core/react'
@@ -11,22 +13,20 @@ export const NEW_SESSION_TITLE = 'New session'
 
 const NO_TRANSCRIPT: ReadStore<Transcript | null> = { get: () => null, subscribe: () => () => undefined }
 
-/** The words typed into the new chat's composer, which main shows on its tab; null when none. */
-export const useNewChatDraft = (): string | null => {
-  const { newChatDraft } = useServices()
-  const words = useStore(newChatDraft).trim()
-  return words === '' ? null : words
-}
-
 /** Its title, else its first prompt, else its list row's name, else the new-chat name. */
-export const useTabTitle = (): string => {
-  const { route, sessions, backends, conversations } = useServices()
-  const current = useStore(route)
-  const profile = current.kind === 'session' ? (current.owner?.profile ?? backends.home()) : backends.home()
+export const useTabTitle = (tab: ChatTab): string => {
+  const { sessions, t, conversations } = useServices()
+  const { route: current, profile } = tab
+  const draft = useStore(tab.buffer.state, value =>
+    current.kind === 'session' ? '' : outgoing(value.draft).text.trim(),
+  )
   const rows = useStore(sessions(profile).state, state => state.value?.sessions ?? NONE)
   const live = current.kind === 'session' ? conversations.peek(profile, current.session) : null
-  const named = useStore(live?.transcript ?? NO_TRANSCRIPT, t => (t === null ? null : chatName(t)))
-  if (current.kind !== 'session') return NEW_SESSION_TITLE
+  const named = useStore(live?.transcript ?? NO_TRANSCRIPT, transcript =>
+    transcript === null ? null : chatName(transcript),
+  )
+  if (current.kind !== 'session')
+    return draft || (t.shell === 'portal' ? t.t('sidebar.row.untitledPlaceholder') : NEW_SESSION_TITLE)
   const row = rows.find(session => session.id === current.session)
   return named ?? (row === undefined ? NEW_SESSION_TITLE : sessionTitle(row))
 }

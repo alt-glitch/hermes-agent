@@ -8,8 +8,10 @@
 import type { Attachment, BusyMode, SessionId } from '@hermes/wire'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 
+import { useChatTab } from '../app/chat-profile'
 import type { Route } from '../app/routes'
 import { useServices } from '../app/services'
+import { useScheduledResult } from '../inbox/context'
 import { derive } from '../core/store'
 import { useStore } from '../core/react'
 import type { LiveSession } from '../session/live'
@@ -30,6 +32,8 @@ export type Send = (
 /** What a shell's composer is given: how to send and stop, and the chat it sends into. */
 export interface ComposerProps {
   readonly onSend: Send
+  /** Open this tab for the first spoken turn. No empty chat is stored on microphone denial. */
+  readonly openForVoice: () => Promise<LiveSession>
   /** The agent is working: Enter steers, redirects or queues, and the voice button becomes Stop. */
   readonly busy: boolean
   readonly onStop: () => void
@@ -89,30 +93,36 @@ export const NewChat = ({
   readonly profile?: string | null
 }) => {
   const { conversations, navigate, workspace, backends } = useServices()
+  const tab = useChatTab()
+  const owner = profile === null ? null : { connection: backends.connection, profile }
   const start = async () => {
-    const owner = profile ?? backends.home()
-    const draft = workspace.draft.get()
-    const live = await conversations.start(profile, workspace.directory(owner))
-    if (draft?.profile === owner && draft === workspace.draft.get()) workspace.draft.set(null)
+    const live = await conversations.start(profile, workspace.directory(tab))
+    if (tab.profile === (profile ?? backends.home())) workspace.tabs.promote(tab, live.id)
+    else navigate({ kind: 'session', session: live.id, owner })
     return live
   }
-  const owner = profile === null ? null : { connection: 'local', profile }
   const onSend: Send = async (text, attachments, _mode, skill) => {
     const live = await start()
-    navigate({ kind: 'session', session: live.id, owner })
     return sender(live, true)(text, attachments, null, skill)
   }
   // A command on the landing opens a chat for its output, as main's does.
   const onCommand = async (line: string): Promise<void> => {
     const live = await start()
-    navigate({ kind: 'session', session: live.id, owner })
     const opened = await live.command(line)
     if (opened !== null) navigate({ kind: 'session', session: opened, owner })
   }
   return (
     <>
       {landing}
-      {composer({ onSend, onCommand, busy: false, onStop: () => undefined, live: null, card: false })}
+      {composer({
+        onSend,
+        openForVoice: start,
+        onCommand,
+        busy: false,
+        onStop: () => undefined,
+        live: null,
+        card: false,
+      })}
     </>
   )
 }
@@ -131,11 +141,15 @@ const SessionChat = ({
   const busyStore = useMemo(() => derive(live.transcript, t => shownStatus(t).running), [live])
   const busy = useStore(busyStore)
   const stored = useStore(live.transcript, t => t.stored.size > 0 || t.header !== null)
+  const { t: copy } = useServices()
+  const scheduled = useStore(live.transcript, t => t.header?.source === 'cron' ? t.header.ended ? 'closed' : 'running' : null)
+  const readOnly = useScheduledResult(live.id, scheduled)
   const card = useStore(live.transcript, t => prompts(t).length > 0)
-  const { navigate, route } = useServices()
+  const { navigate } = useServices()
+  const tab = useChatTab()
   const onCommand = async (line: string): Promise<void> => {
     const opened = await live.command(line)
-    const here = route.get()
+    const here = tab.route
     if (opened !== null && opened !== live.id)
       navigate({ kind: 'session', session: opened, owner: here.kind === 'session' ? here.owner : null })
   }
@@ -143,14 +157,21 @@ const SessionChat = ({
     <>
       <Thread density={density} header={header} live={live} />
       <ActivityStack key={live.id} live={live} />
-      {composer({
-        onSend: sender(live, !stored),
-        onCommand,
-        busy,
-        onStop: () => void live.interrupt().catch(() => undefined),
-        live,
-        card,
-      })}
+      {readOnly ? (
+        <div className="inbox-running" role="status">
+          {readOnly === 'running' && <>{copy.t('inbox.running')} · </>}{copy.t('desktop.readOnlyTranscriptTitle')}
+        </div>
+      ) : (
+        composer({
+          onSend: sender(live, !stored),
+          openForVoice: async () => live,
+          onCommand,
+          busy,
+          onStop: () => void live.interrupt().catch(() => undefined),
+          live,
+          card,
+        })
+      )}
     </>
   )
 }

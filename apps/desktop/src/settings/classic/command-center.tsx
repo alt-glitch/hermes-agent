@@ -2,24 +2,17 @@
  * The classic shell's Command Center: a dialog like settings with four sections (chats, this
  * machine's status and logs, usage, maintenance). Classic settings links to Usage and System land
  * here, as in main; the portal has no Command Center and shows those two as settings pages.
- *
- * Logs, restarting the messaging gateway and updating Hermes need methods the wire does not have
- * yet; their controls are drawn as main draws them with nothing loaded.
  */
 
 import type { Session } from '@hermes/wire'
 import {
   IconActivity,
-  IconArrowBarToDown,
-  IconArrowBarToUp,
   IconBookmark,
   IconBookmarkFilled,
   IconChartBar,
   IconChevronRight,
-  IconCopy,
   IconDownload,
   IconMessageCircle,
-  IconSearch,
   IconTool,
   IconTrash,
   type Icon,
@@ -33,6 +26,8 @@ import { NONE } from '../../core/store'
 import { ConfirmDialog } from '../../menus/dialogs'
 import { deleteChat, exportChat, openChat, pinChat } from '../../menus/session-actions'
 import { Codicon } from '../../ui/icon'
+import { Logs } from '../logs'
+import { settingsRoute } from '../tabs'
 import { Maintenance, useGateway, useServerVersion } from '../pages/system'
 import { UsagePeriods, UsageStats, type UsagePeriod } from '../pages/usage'
 import { PortalSettings } from '../portal/portal-settings'
@@ -48,46 +43,16 @@ const ICONS: Readonly<Record<CommandSection, Icon>> = {
   maintenance: IconTool,
 }
 
-const LOG_FILES = ['agent', 'errors', 'gateway', 'desktop'] as const
-const LOG_LEVELS = ['all', 'info', 'warning', 'error'] as const
-
 const sectionOf = (raw: string | undefined): CommandSection =>
   COMMAND_SECTIONS.find(section => section === raw) ?? 'sessions'
 
 const goTo = (section: CommandSection) =>
   ({ kind: 'page', page: 'command-center', query: { section } }) as const
 
-const Tabs = <T extends string>({
-  values,
-  value,
-  onChange,
-}: {
-  readonly values: readonly T[]
-  readonly value: T
-  readonly onChange: (next: T) => void
-}) => (
-  <div className="cc-tabs">
-    {values.map(item => (
-      <button
-        className="cc-tab"
-        data-active={item === value}
-        key={item}
-        onClick={() => onChange(item)}
-        type="button"
-      >
-        {item}
-      </button>
-    ))}
-  </div>
-)
-
 const System = () => {
-  const { t } = useServices()
-  const gateway = useGateway()
+  const { t, navigate } = useServices()
+  const { gateway, busy, restart, count } = useGateway()
   const version = useServerVersion()
-  const [file, setFile] = useState<(typeof LOG_FILES)[number]>('agent')
-  const [level, setLevel] = useState<(typeof LOG_LEVELS)[number]>('all')
-  const [query, setQuery] = useState('')
   const running = gateway?.running === true
   return (
     <div className="cc-system">
@@ -98,51 +63,27 @@ const System = () => {
             <span>{t.t(running ? 'commandCenter.gatewayRunning' : 'commandCenter.gatewayStopped')}</span>
           </div>
           <div className="cc-caption">
-            {t.t('commandCenter.hermesActiveSessions', { version: version ?? 'unknown', count: 0 })}
+            {t.t('commandCenter.hermesActiveSessions', {
+              version: version ?? 'unknown',
+              count: count ?? '…',
+            })}
           </div>
         </div>
         <div className="cc-status-actions">
-          <button className="cc-text-button" type="button">
+          <button className="cc-text-button" type="button" disabled={busy || !running} onClick={restart}>
             {t.t('commandCenter.restartGateway')}
           </button>
-          <button className="cc-text-button" data-strong type="button">
+          <button
+            className="cc-text-button"
+            data-strong
+            type="button"
+            onClick={() => navigate(settingsRoute('about'))}
+          >
             {t.t('commandCenter.updateHermes')}
           </button>
         </div>
       </div>
-      <div className="cc-logs">
-        <div className="cc-logs-head">
-          <span className="cc-label">{t.t('commandCenter.recentLogs')}</span>
-          <div className="cc-logs-tools">
-            <Tabs onChange={setFile} value={file} values={LOG_FILES} />
-            <Tabs onChange={setLevel} value={level} values={LOG_LEVELS} />
-            <label className="cc-search">
-              <IconSearch size={14} />
-              <input
-                aria-label={t.t('commandCenter.logSearchPlaceholder')}
-                onChange={event => setQuery(event.target.value)}
-                placeholder={t.t('commandCenter.logSearchPlaceholder')}
-                type="text"
-                value={query}
-              />
-            </label>
-          </div>
-        </div>
-        <div className="cc-log">
-          <div className="cc-log-tools">
-            <button aria-label="Top of log" className="cc-icon" type="button">
-              <IconArrowBarToUp size={14} />
-            </button>
-            <button aria-label="Bottom of log" className="cc-icon" type="button">
-              <IconArrowBarToDown size={14} />
-            </button>
-            <button aria-label={t.t('common.copy')} className="cc-icon" type="button">
-              <IconCopy size={14} />
-            </button>
-          </div>
-          <p className="cc-log-empty">{t.t('commandCenter.noLogs')}</p>
-        </div>
-      </div>
+      <Logs />
     </div>
   )
 }
@@ -290,7 +231,9 @@ export const CommandCenter = ({ section }: { readonly section: CommandSection })
               <div className="sc-scroll cc-scroll">
                 {section === 'sessions' && <Sessions query={query} />}
                 {section === 'system' && <System />}
-                {section === 'usage' && <UsageStats days={period} profiles={[backends.home()]} />}
+                {section === 'usage' && (
+                  <UsageStats key={period} days={period} profiles={[backends.home()]} />
+                )}
                 {section === 'maintenance' && <Maintenance />}
               </div>
             </section>

@@ -1,0 +1,184 @@
+/** A window's Library. Keep only delivered references and the chat headers used
+ * to check them. The durable index is the transcript itself, on its own machine. */
+
+import type { Artifact, ArtifactPage, MessageId, Session } from '@hermes/wire'
+import type { Backends } from '../app/backends'
+import { owner, refKey, type SessionRef } from '../core/ids'
+import { createStore } from '../core/store'
+import { sessionTitle } from '../sessions/title'
+
+export interface LibraryItem extends Artifact {
+  readonly key: string
+  readonly chat: SessionRef
+  readonly title: string
+  readonly cwd: string | null
+}
+
+export type Tab = 'all' | Artifact['kind']
+
+interface Chat {
+  readonly ref: SessionRef
+  readonly session: Session
+}
+
+interface Indexed {
+  readonly chat: Chat
+  readonly items: readonly Artifact[]
+}
+
+interface Snapshot {
+  readonly busy: boolean
+  readonly errors: readonly string[]
+  readonly rows: readonly LibraryItem[]
+  readonly updated: number | null
+}
+
+type ReadPage = (before: MessageId | null) => Promise<ArtifactPage>
+
+/** A transcript is complete only after the last cursor, even across empty pages.
+ * We read backwards, so an earlier mention replaces a duplicate on a later page. */
+export const readOutputs = async (read: ReadPage, signal: AbortSignal): Promise<readonly Artifact[]> => {
+  const items = new Map<string, Artifact>()
+  const seen = new Set<MessageId>()
+  let before: MessageId | null = null
+  do {
+    signal.throwIfAborted()
+    // oxlint-disable-next-line no-await-in-loop -- the previous page supplies this cursor
+    const page = await read(before)
+    for (const item of page.items) items.set(item.identity, item)
+    before = page.before
+    if (before !== null) {
+      if (seen.has(before)) throw new Error('Repeated history cursor')
+      seen.add(before)
+    }
+  } while (before !== null)
+  return Array.from(items.values()).toSorted((a, b) => b.at - a.at)
+}
+
+const recent = 30
+const reason = (error: unknown) => (error instanceof Error ? error.message : String(error))
+
+const flatten = (entries: Iterable<Indexed>): readonly LibraryItem[] =>
+  Array.from(entries)
+    .flatMap(({ chat: { ref, session }, items }) => {
+      const title = sessionTitle(session)
+      return items.map(item => ({
+        ...item,
+        chat: ref,
+        title,
+        cwd: session.cwd,
+        key: refKey(ref) + '/' + item.identity,
+      }))
+    })
+    .toSorted((a, b) => b.at - a.at)
+
+/** Classic shows every chat's outputs. Portal merges mentions of the same
+ * file or link across chats on the same machine, keeping the latest owner. */
+export const distinct = (items: readonly LibraryItem[]): readonly LibraryItem[] => {
+  const seen = new Set<string>()
+  return items.filter(item => {
+    const key = item.chat.owner.connection + '\0' + item.identity
+    if (seen.has(key)) return false
+    seen.add(key)
+    return true
+  })
+}
+
+export const createLibrary = (backends: Backends) => {
+  const state = createStore<Snapshot>({ busy: false, errors: [], rows: [], updated: null })
+  const held = new Map<string, Indexed>()
+  let active: AbortController | undefined
+
+  const list = async (profile: string): Promise<Chat[]> => {
+    const client = await backends.client(profile)
+    const result = await client.call('sessions.query', { limit: recent })
+    const who = owner(backends.connection, profile)
+    return result.rows.map(({ session }) => ({ ref: { owner: who, sessionId: session.id }, session }))
+  }
+
+  const read = async (ref: SessionRef, signal: AbortSignal) => {
+    if (ref.owner.connection !== backends.connection) throw new Error('This chat belongs to another machine.')
+    const client = await backends.client(ref.owner.profile)
+    return readOutputs(
+      before => client.call('sessions.artifacts', { session: ref.sessionId, before, limit: 100 }),
+      signal,
+    )
+  }
+
+  const refresh = async (profiles: readonly string[], clock: () => number) => {
+    active?.abort()
+    const controller = new AbortController()
+    const { signal } = controller
+    active = controller
+    const errors: string[] = []
+    const keep = new Set<string>()
+    const publish = (busy: boolean) => {
+      state.set({
+        busy,
+        errors: [...errors],
+        rows: flatten(held.values()),
+        updated: busy ? state.get().updated : clock(),
+      })
+    }
+    for (const [key, entry] of held) if (!profiles.includes(entry.chat.ref.owner.profile)) held.delete(key)
+    publish(true)
+    const lists = await Promise.all(
+      profiles.map(async profile => {
+        try {
+          return await list(profile)
+        } catch (error) {
+          keep.add(profile)
+          errors.push(profile + ' · ' + reason(error))
+          return []
+        }
+      }),
+    )
+    if (signal.aborted) return
+    const chats = lists
+      .flat()
+      .toSorted((a, b) => b.session.last_active_at - a.session.last_active_at)
+      .slice(0, recent)
+    const keys = new Set(chats.map(chat => refKey(chat.ref)))
+    for (const [key, entry] of held) {
+      if (!keys.has(key) && !keep.has(entry.chat.ref.owner.profile)) held.delete(key)
+    }
+    for (const chat of chats) {
+      const key = refKey(chat.ref)
+      const previous = held.get(key)
+      if (
+        previous &&
+        previous.chat.session.last_active_at === chat.session.last_active_at &&
+        previous.chat.session.message_count === chat.session.message_count
+      ) {
+        held.set(key, { chat, items: previous.items })
+        continue
+      }
+      try {
+        // oxlint-disable-next-line no-await-in-loop -- avoid loading 30 long transcripts concurrently
+        const items = await read(chat.ref, signal)
+        if (signal.aborted) return
+        held.set(key, { chat, items })
+      } catch (error) {
+        if (signal.aborted) return
+        errors.push(sessionTitle(chat.session) + ' · ' + reason(error))
+      }
+      publish(true)
+    }
+    publish(false)
+  }
+  const chat = async (ref: SessionRef, signal: AbortSignal) => {
+    const items = await read(ref, signal)
+    signal.throwIfAborted()
+    const client = await backends.client(ref.owner.profile)
+    const session = await client.call('sessions.get', { session: ref.sessionId })
+    return flatten([{ chat: { ref, session }, items }])
+  }
+  return { state, refresh, chat }
+}
+
+export const localPath = (item: LibraryItem): string | null => {
+  const value = item.value
+  if (item.chat.owner.connection !== 'local' || /^(?:https?:|data:|\\\\|\/\/)/i.test(value)) return null
+  if (/^\.\.?[\\/]/.test(value)) return item.cwd ? item.cwd + '/' + value : null
+  return value
+}

@@ -10,7 +10,8 @@ import type { Attachment } from '@hermes/wire'
 import { Dialog, DropdownMenu } from 'radix-ui'
 import { useCallback, useRef, useState } from 'react'
 
-import { useChatProfile } from '../app/chat-profile'
+import { useStore } from '../core/react'
+import { useChatTab } from '../app/chat-profile'
 import { useServices } from '../app/services'
 import { Codicon } from '../ui/icon'
 import './attachments.css'
@@ -41,10 +42,10 @@ const previewOf = (path: string, file: File | null): string =>
       : URL.createObjectURL(file)
 
 export const useAttachments = (owner: string | null): Attachments => {
-  const active = useChatProfile()
+  const { buffer, profile: active } = useChatTab()
   const profile = owner ?? active
   const { backends, bridge, previews } = useServices()
-  const [list, setList] = useState<readonly Attachment[]>([])
+  const list = useStore(buffer.state, s => s.files)
   // Adds run one after another so the tiles keep the order the files came in.
   const queue = useRef<Promise<void>>(Promise.resolve())
   const enqueue = useCallback(
@@ -52,14 +53,14 @@ export const useAttachments = (owner: string | null): Attachments => {
       queue.current = queue.current.then(async () => {
         const added = await work().catch(() => null)
         if (added === null) return undefined
-        setList(current => [...current, added])
+        buffer.files(current => [...current, added])
         const url = added.mime.startsWith('image/') ? preview() : ''
         if (url !== '') previews.update(held => new Map(held).set(added.id, url))
         return undefined
       })
       return queue.current
     },
-    [previews],
+    [buffer, previews],
   )
   const add = useCallback(
     async (files: readonly File[]): Promise<void> => {
@@ -98,8 +99,8 @@ export const useAttachments = (owner: string | null): Attachments => {
     list,
     add,
     pick,
-    remove: id => setList(current => current.filter(a => a.id !== id)),
-    clear: () => setList([]),
+    remove: id => buffer.files(current => current.filter(a => a.id !== id)),
+    clear: () => buffer.files(() => []),
   }
 }
 

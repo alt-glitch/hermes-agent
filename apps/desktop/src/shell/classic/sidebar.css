@@ -158,8 +158,16 @@
   background: var(--ui-text-quaternary);
 }
 
+.classic-session-row[data-unread='true'] .classic-session-dot {
+  background: var(--ui-success, #22a06b);
+}
+
 .classic-session-title {
   flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   text-align: left;
 }
 

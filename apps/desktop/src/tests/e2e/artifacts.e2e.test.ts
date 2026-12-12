@@ -1,0 +1,297 @@
+/** A scripted assistant delivers real files. Exercise retrieval via the rail
+ * and return to the chat after a clean renderer restart. */
+import { afterEach, expect, test } from 'bun:test'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { guard, sendPrompt } from './conversation.e2e.test'
+import { until, World, type AppWindow } from './world'
+
+let world: World | null = null
+afterEach(() => {
+  world?.close()
+  world = null
+})
+
+const library = async (window: AppWindow, shell: string) => {
+  const row =
+    shell === 'portal'
+      ? 'document.querySelector(\'.portal-rail button[aria-label="Library"]\')'
+      : '[...document.querySelectorAll(".classic-nav button")].find(b=>b.innerText.includes("Artifacts"))'
+  await window.waitFor('!!(' + row + ')', 'the Library entry')
+  await window.eval('(' + row + ').click()')
+  await window.waitFor(
+    'document.querySelector(\'.library-page button[title="brief.md"]\')?.getBoundingClientRect().width > 60',
+    'a visible generated document',
+  )
+}
+
+for (const shell of ['portal', 'classic'] as const) {
+  test(`${shell}: artifact library finds deliveries, previews a document and resumes its chat after restart`, async () => {
+    const w = await World.create(
+      dir => {
+        writeFileSync(join(dir, 'brief.md'), '# Brief\n\nA **generated** document.')
+        writeFileSync(
+          join(dir, 'sample.svg'),
+          '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20"><circle r="10" cx="10" cy="10"/></svg>',
+        )
+        return [
+          {
+            text: [
+              'The brief is ready.',
+              'MEDIA:' + join(dir, 'brief.md'),
+              'MEDIA:' + join(dir, 'sample.svg'),
+              'See [notes](https://example.org/notes).',
+            ].join('\n'),
+          },
+        ]
+      },
+      { aux: 'Recently delivered' },
+    )
+    world = w
+    mkdirSync(join(w.home, 'cron'))
+    const jobs = ['Weekly briefing', 'Daily briefing'].map((name, i) => ({
+      id: 'brief' + i,
+      name,
+      prompt: 'Summarize reports',
+      enabled: false,
+      state: 'paused',
+      schedule: { kind: 'interval', minutes: 30, display: 'every 30m' },
+    }))
+    writeFileSync(join(w.home, 'cron/jobs.json'), JSON.stringify({ jobs }))
+    const app = await w.launch({
+      prefs: shell === 'classic' ? { 'hermes.desktop.agentShell.v1': 'false' } : {},
+    })
+    let route = ''
+    await guard(w, app, 'library-' + shell, async () => {
+      await sendPrompt(app, shell, 'Prepare my brief')
+      await app.waitFor(
+        'document.body.innerText.includes("The brief is ready.") && !document.querySelector(\'[aria-label="Stop"]\')',
+        'saved output',
+      )
+      route = await app.eval<string>('location.hash')
+      await app.click('button[aria-label="Chat items"]')
+      await app.waitFor(
+        'document.querySelectorAll(".chat-items [data-kind=files] > button").length === 2 && !!document.querySelector(".chat-items [data-kind=web] > button")',
+        'chat files and link',
+      )
+      await app.screenshot(w.dir + '/chat-items-' + shell + '.png')
+      await app.click('.chat-items button[title="brief.md"]')
+      await app.waitFor(
+        'document.querySelector(".library-preview [data-streamdown=strong]")?.textContent==="generated"',
+        'chat item preview',
+      )
+      await app.press('Escape')
+      await app.waitFor('!document.querySelector(".library-preview")', 'closed chat item')
+      await app.click('button[aria-label="Chat items"]')
+      await library(app, shell)
+      await app.waitFor('document.querySelector(".library-tile img")?.naturalWidth===20', 'image bytes')
+      await app.screenshot(w.dir + '/library-list-' + shell + '.png')
+      await app.click('.library-tile')
+      await app.waitFor(
+        'document.querySelector(".library-image-view img")?.naturalWidth===20 && document.querySelector(".library-image-view img").getBoundingClientRect().height > 40',
+        'image lightbox',
+      )
+      await app.click('.library-preview [aria-label="Zoom in"]')
+      expect(await app.text('.library-preview [aria-label="Fit"]')).toBe('125%')
+      await app.press('Escape')
+      await app.waitFor('!document.querySelector(".library-preview")', 'closed image')
+      await app.eval('document.querySelector(".library-filter input").focus()')
+      await app.type('brief.md')
+      await app.waitFor(
+        'document.querySelectorAll(".library-table tbody tr").length===1 && !document.querySelector(".library-tile")',
+        'filtered files',
+      )
+      await app.click('.library-table button[title="brief.md"]')
+      await app.waitFor(
+        'document.querySelector(".library-preview [data-streamdown=strong]")?.textContent==="generated"',
+        'rendered Markdown',
+      )
+      await app.screenshot(w.dir + '/library-' + shell + '.png')
+    })
+    const next = await w.launch()
+    await guard(w, next, 'library-reopen-' + shell, async () => {
+      await library(next, shell)
+      await next.eval('document.querySelectorAll(".library-filter [role=tab]")[3].click()')
+      await next.waitFor(
+        'location.hash.includes("tab=link") && !!document.querySelector(\'.library-table button[title="notes"]\')',
+        'persisted link',
+      )
+      await next.click('.library-table td:last-child button')
+      await next.waitFor('document.body.innerText.includes("Prepare my brief")', 'original chat')
+      expect(await next.eval<string>('location.hash')).toBe(route)
+      await next.click('button[aria-label="Chat items"]')
+      await next.waitFor(
+        '!!document.querySelector(\'.chat-items button[title="Daily briefing"]\')',
+        'agent schedules',
+      )
+      await next.click('.chat-items button[title="Daily briefing"]')
+      await next.waitFor(
+        shell === 'classic'
+          ? 'document.querySelector(".cron-detail-name h3")?.textContent === "Daily briefing"'
+          : 'document.querySelector(".routines-card[tabindex] h2")?.textContent === "Daily briefing"',
+        'the selected schedule',
+      )
+    })
+  }, 120_000)
+}
+
+const generated = (version: number) =>
+  [
+    'Here is the updated page.',
+    '```html',
+    '<!doctype html><html><head><title>Story board</title></head>',
+    '<body><p>Edition ' + version + '</p>',
+    '<script>',
+    'let access = false',
+    'try { access = !!parent.document } catch {}',
+    'parent.postMessage({edition:' +
+      version +
+      ', access, api: typeof window.hermesDesktop, origin: self.origin}, "*")',
+    '</script>',
+    '</body></html>',
+    '```',
+  ].join('\n')
+
+for (const shell of ['portal', 'classic'] as const) {
+  test(`${shell}: artifact card opens the chosen version in an isolated interactive frame`, async () => {
+    const w = await World.create([{ text: generated(1) }, { text: generated(2) }], { aux: 'Story' })
+    world = w
+    const app = await w.launch({
+      entry: join(import.meta.dir, 'fixture', 'artifact-browser.mjs'),
+      prefs: shell === 'classic' ? { 'hermes.desktop.agentShell.v1': 'false' } : {},
+    })
+    let route = ''
+    await guard(w, app, 'artifact-card-' + shell, async () => {
+      await app.eval(
+        'window.addEventListener("message",event=>{if (event.data?.edition) window.testFrame=event.data})',
+      )
+      await sendPrompt(app, shell, 'Draft a page')
+      await app.waitFor('!!document.querySelector(".artifact-card:enabled")', 'settled card')
+      route = await app.eval<string>('location.hash')
+      await sendPrompt(app, shell, 'Revise that page')
+      await app.waitFor(
+        'document.querySelectorAll(".artifact-card:enabled").length===2 && document.querySelector(".artifact-card")?.innerText.includes("2 versions")',
+        'second version',
+      )
+      expect(await app.eval('!!document.querySelector(".document-preview")')).toBe(false)
+      await app.click('.artifact-card')
+      const probe = await app.waitFor('window.testFrame', 'interactive preview')
+      expect(probe).toEqual({ edition: 1, access: false, api: 'undefined', origin: 'null' })
+      await app.click('.document-versions button[aria-label="Newer version"]')
+      await app.waitFor('window.testFrame?.edition===2', 'latest frame')
+      await app.click('.document-toolbar > button:first-child')
+      await app.waitFor(
+        'document.querySelector(".document-preview pre")?.textContent.includes("Edition 2")',
+        'source view',
+      )
+      await app.click('.document-versions button[aria-label="Older version"]')
+      await app.waitFor(
+        'document.querySelector(".document-preview pre")?.textContent.includes("Edition 1")',
+        'previous source',
+      )
+      await app.click('.document-toolbar [aria-label="Download"]')
+      const exported = join(w.home, 'Story-board.html')
+      await until(async () => existsSync(exported) || null, 10000, 'native HTML export')
+      expect(readFileSync(exported, 'utf8')).toContain('<p>Edition 1</p>')
+      await app.click('.document-toolbar [aria-label="Open in browser"]')
+      const preview = join(w.home, 'browser-preview.html')
+      await until(async () => existsSync(preview) || null, 10000, 'sandboxed browser preview')
+      const wrapper = readFileSync(preview, 'utf8')
+      expect(wrapper).toContain('<iframe sandbox="allow-scripts"')
+      expect(wrapper).toContain('&lt;p&gt;Edition 1&lt;/p&gt;')
+      expect(wrapper).not.toContain('<script>')
+      await app.screenshot(w.dir + '/artifact-card-' + shell + '.png')
+    })
+    const next = await w.launch()
+    await guard(w, next, 'artifact-card-reopen-' + shell, async () => {
+      await next.eval('location.hash=' + JSON.stringify(route))
+      await next.waitFor(
+        'document.querySelector(".artifact-card")?.innerText.includes("2 versions")',
+        'restored version history',
+      )
+      await next.click('.artifact-card')
+      await next.waitFor(
+        'document.querySelector(".document-preview iframe")?.srcdoc.includes("Edition 1")',
+        'restored first version',
+      )
+      await next.click('.document-preview header button:first-of-type')
+      await next.waitFor(
+        'document.querySelectorAll(".chat-items [data-kind=artifacts] > button").length === 1 && document.querySelector(".chat-items [data-kind=artifacts] small")?.textContent.includes("v2")',
+        'one grouped document',
+      )
+      await next.click('.chat-items [data-kind=artifacts] > button')
+      await next.waitFor(
+        'document.querySelector(".document-preview iframe")?.srcdoc.includes("Edition 2")',
+        'chat items opens the latest version',
+      )
+    })
+  }, 120_000)
+}
+
+test('portal: artifact library pages and zooms without losing the active collection', async () => {
+  const w = await World.create(
+    dir => {
+      const files = Array.from({ length: 26 }, (_, i) => {
+        const file = join(dir, 'drawing-' + i + '.svg')
+        writeFileSync(
+          file,
+          '<svg xmlns="http://www.w3.org/2000/svg" width="30" height="30"><text x="1" y="16">' +
+            i +
+            '</text></svg>',
+        )
+        return 'MEDIA:' + file
+      })
+      return [{ text: ['All drawings ready.', ...files, 'MEDIA:' + join(dir, 'brief.md')].join('\n') }]
+    },
+    { aux: 'Drawings' },
+  )
+  world = w
+  const app = await w.launch()
+  await guard(w, app, 'artifact-paging', async () => {
+    await sendPrompt(app, 'portal', 'Draw a numbered set')
+    await app.waitFor(
+      'document.body.innerText.includes("All drawings ready.") && !document.querySelector(\'[aria-label="Stop"]\')',
+      'saved drawings',
+    )
+    await library(app, 'portal')
+    await app.eval('document.querySelector(".library-filter input").focus()')
+    await app.type('brief.md')
+    await app.waitFor('!document.querySelector(".library-tile")', 'all tab filtered')
+    await app.click('.library-filter [aria-label="Images, 26"]')
+    await app.waitFor(
+      'document.querySelectorAll(".library-tile").length===24',
+      '24 drawings on the first page',
+    )
+    await app.click('.library-page button[aria-label="Page 2"]')
+    await app.waitFor('document.querySelectorAll(".library-tile").length===2', 'last page')
+    await app.click('.library-tile')
+    await app.waitFor(
+      'document.querySelector(".library-tools")?.innerText.includes("25 of 26")',
+      'global image index',
+    )
+    const arrow = { key: 'ArrowRight', code: 'ArrowRight', windowsVirtualKeyCode: 39 }
+    await app.page.call('Input.dispatchKeyEvent', { type: 'rawKeyDown', ...arrow })
+    await app.page.call('Input.dispatchKeyEvent', { type: 'keyUp', ...arrow })
+    await app.waitFor(
+      'document.querySelector(".library-tools")?.innerText.includes("26 of 26")',
+      'next image',
+    )
+    await app.click('button[aria-label="Open full size"]')
+    await app.waitFor('!!document.querySelector("[role=dialog] .library-image-view img")', 'enlarged drawing')
+    await app.press('Escape')
+    await app.waitFor(
+      '!document.querySelector("[role=dialog]") && document.activeElement?.getAttribute("aria-label")==="Open full size"',
+      'focus restored to drawing',
+    )
+    await app.press('Escape')
+    await app.waitFor(
+      '!document.querySelector(".library-preview") && document.querySelectorAll(".library-tile").length===2',
+      'last page restored',
+    )
+    await app.click('.library-filter [aria-label="All, 27"]')
+    await app.waitFor(
+      'document.querySelector(".library-filter input")?.value==="brief.md" && !document.querySelector(".library-tile")',
+      'all tab search restored',
+    )
+  })
+}, 120_000)

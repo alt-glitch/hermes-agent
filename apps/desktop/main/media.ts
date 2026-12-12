@@ -49,7 +49,12 @@ export interface MediaTarget {
 /** Where the backend's media is read from (`Connections.mediaSource`). */
 export type MediaSource =
   | { readonly kind: 'local' }
-  | { readonly kind: 'remote'; readonly base: string; readonly token: string }
+  | {
+      readonly kind: 'remote'
+      readonly base: string
+      readonly token: string
+      readonly headers?: Readonly<Record<string, string>>
+    }
 
 /** The file a media URL names, or null when it is not one this scheme serves. */
 export function mediaTarget(url: string): MediaTarget | null {
@@ -108,7 +113,7 @@ export function mediaHandler(
     const from = await source()
     if (from === null) return new Response('media unavailable on this connection', { status: 404 })
     if (from.kind === 'local') return localResponse(request, target.path)
-    const headers = new Headers({ authorization: `Bearer ${from.token}` })
+    const headers = new Headers({ ...from.headers, authorization: `Bearer ${from.token}` })
     for (const name of FORWARDED) {
       const value = request.headers.get(name)
       if (value !== null) headers.set(name, value)

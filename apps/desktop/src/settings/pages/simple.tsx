@@ -5,7 +5,9 @@
  * shows on an empty home: signed out, nothing saved, no plugin settings.
  */
 
-import type { ResultOf } from '@hermes/desktop-ipc'
+import { useStore } from '../../core/react'
+import { updateLine } from '../../updates/state'
+import { RELEASES_URL } from '../../updates/updates'
 import type { Session } from '@hermes/wire'
 import {
   IconArchive,
@@ -30,39 +32,21 @@ import { AppliesTo } from '../scope'
 import { ProjectDirRow } from './project-dir'
 import type { PageViewProps } from './views'
 
-const RELEASES_URL = 'https://github.com/NousResearch/hermes-agent/releases'
-
-type UpdateStatus = ResultOf<'updates.status'>
-
-const useUpdates = (): [UpdateStatus | null, () => void] => {
-  const { bridge } = useServices()
-  const [status, setStatus] = useState<UpdateStatus | null>(null)
-  useEffect(() => {
-    let live = true
-    bridge.invoke('updates.status').then(
-      next => live && setStatus(next),
-      () => undefined,
-    )
-    const off = bridge.on('updates.changed', setStatus)
-    return () => {
-      live = false
-      off()
-    }
-  }, [bridge])
-  const check = () => void bridge.invoke('updates.check', { force: true }).then(setStatus, () => undefined)
-  return [status, check]
-}
-
-const lastChecked = (status: UpdateStatus | null, never: string): string =>
-  status !== null && status.state === 'idle' && status.checkedAt !== null
-    ? new Date(status.checkedAt).toLocaleString()
-    : never
-
 export const AboutPage = ({ shell }: PageViewProps) => {
-  const { t, bridge } = useServices()
-  const [status, check] = useUpdates()
+  const { t, bridge, updates } = useServices()
+  const status = useStore(updates.status)
+  const description = updateLine(status, t)
+  const check = () => {
+    updates.open.set(true)
+    if (status?.state === 'idle' || status?.state === 'failed') void updates.check()
+  }
   const version = bridge.boot.version
-  const checked = t.t('updates.lastChecked', { age: lastChecked(status, t.t('updates.never')) })
+  const checked =
+    status?.state === 'idle'
+      ? t.t('updates.lastChecked', {
+          age: status.checkedAt === null ? t.t('updates.never') : new Date(status.checkedAt).toLocaleString(),
+        })
+      : null
   const open = () => void bridge.invoke('shell.openExternal', { url: RELEASES_URL }).catch(() => undefined)
   if (shell === 'portal')
     return (
@@ -75,7 +59,9 @@ export const AboutPage = ({ shell }: PageViewProps) => {
                 <Button onClick={open}>{t.t('features.settingsPages.about.whatsNew')}</Button>
               </>
             }
-            description={`${t.t('updates.version', { value: version })} · ${t.t('updates.latestBody').replace(/\.$/, '')} · ${checked}`}
+            description={[t.t('updates.version', { value: version }), description, checked]
+              .filter(Boolean)
+              .join(' · ')}
             label={t.t('features.settingsPages.about.app')}
           />
         </Card>
@@ -91,8 +77,8 @@ export const AboutPage = ({ shell }: PageViewProps) => {
           <span>{t.t('settings.about.updates')}</span>
           <IconRefresh className="s-hidden-icon" size={14} />
         </div>
-        <p>{t.t('updates.latestBody')}</p>
-        <p className="s-note">{checked}</p>
+        <p>{description}</p>
+        {checked && <p className="s-note">{checked}</p>}
         <div className="s-about-actions">
           <button className="s-button" onClick={check} type="button">
             <IconRefresh size={14} />

@@ -8,16 +8,25 @@ import type { Session } from '@hermes/wire'
 import { createContext, useContext, useEffect, useRef, useState } from 'react'
 
 import { useServices } from '../../app/services'
+import { useGateways } from '../../gateways/use-gateways'
 import { useStore } from '../../core/react'
 import { NONE } from '../../core/store'
 import { SearchMore } from '../../sessions/search-more'
 import { useSessionSearch } from '../../sessions/search'
-import { useEveryProfileSessions, type ProfileSession } from '../../sessions/every-profile'
+import { useDivisions } from '../../sessions/grouped'
+import { SessionCard } from '../../sessions/card'
+import {
+  useEveryProfileSessions,
+  type ProfileSession,
+  profileScope,
+  rowKey,
+} from '../../sessions/every-profile'
+import { ListMore } from '../../sessions/list-more'
 import { useListed } from '../../sessions/listed'
-import { showsState } from '../../sessions/view'
+import { useSessionColor } from '../../sessions/appearance'
 import { FilterMenu } from '../../menus/filter-menu'
 import { sessionTitle } from '../../sessions/title'
-import { useOpenSession, useRowLive } from '../../sessions/open'
+import { useOpenSession, useRowLive, useShown } from '../../sessions/open'
 import type { Translator } from '../../i18n/load'
 import { SessionMenu } from '../../menus/session-menu'
 import { useCommands } from '../../commands/commands'
@@ -50,9 +59,11 @@ const ChatRow = ({
   readonly now: number
   readonly t: Translator
 }) => {
-  const open = useOpenSession(profile, session.id)
+  const card = useStore(useServices().sessionView, v => v.cards)
+  const open = useOpenSession(profile, session)
   const live = useRowLive(profile, session.id)
-  const shown = useStore(useServices().sessionView, view => showsState(view, live.state))
+  const shown = useShown(profile, session, live.state)
+  const color = useSessionColor(profile, session)
   const announce = useContext(Announce)
   const stored = sessionTitle(session)
   const title = session.title?.trim() || session.preview.trim() ? stored : (live.name ?? stored)
@@ -75,9 +86,13 @@ const ChatRow = ({
       aria-current={open.selected ? 'page' : undefined}
       className="portal-chat-row"
       data-selected={open.selected}
+      data-unread={session.unread}
+      data-card={card}
       data-state={live.state}
     >
-      {live.state !== 'idle' && <span aria-hidden className="portal-chat-row-mark" data-state={live.state} />}
+      {(live.state !== 'idle' || session.unread) && (
+        <span aria-hidden className="portal-chat-row-mark" data-state={live.state} />
+      )}
       <button
         aria-label={
           live.state === 'idle'
@@ -88,7 +103,9 @@ const ChatRow = ({
         onClick={open.go}
         type="button"
       >
-        <span className="portal-chat-row-title">{title}</span>
+        <span className="portal-chat-row-title" style={{ color }}>
+          {card ? <SessionCard row={session} title={title} profile={profile} /> : title}
+        </span>
       </button>
       <span className="portal-chat-row-meta">
         {agent !== null && <span className="portal-chat-row-agent">{agent}</span>}
@@ -111,7 +128,7 @@ const ChatRow = ({
         chat={{ profile, session: session.id }}
         className="portal-chat-row-actions"
         label={`${t.t('sidebar.row.sessionActions')}: ${title}`}
-        pinned={session.pinned}
+        row={session}
         title={title}
       >
         <Codicon name="ellipsis" />
@@ -144,7 +161,14 @@ const AgentGroup = ({
   const listed = useListed(profile)
   const searching = query.trim() !== ''
   const search = useSessionSearch(profile, listed, query)
-  const sessions = searching ? search.rows : listed.filter(session => !session.pinned)
+  const sessions = searching ? search.rows : listed.filter(session => !session.pinned || session.archived)
+  const grouped = useDivisions(
+    sessions.map(session => ({ profile, session })),
+    [profile],
+    now,
+  )
+  const [closed, setClosed] = useState<ReadonlySet<string>>(new Set())
+  let hidden = false
   const display = useStore(
     profiles.state,
     state => state.value?.profiles.find(p => p.name === profile)?.display_name,
@@ -202,7 +226,7 @@ const AgentGroup = ({
           </button>
         )}
       </div>
-      {(!empty || search.more) && (searching || !folded) && (
+      {(!searching || !empty || search.more) && (searching || !folded) && (
         <div className="portal-agent-chats">
           {openDraft && !searching && (
             <div className="portal-chat-row" data-active="true">
@@ -217,10 +241,45 @@ const AgentGroup = ({
               </button>
             </div>
           )}
-          {sessions.map(session => (
-            <ChatRow agent={null} key={session.id} now={now} profile={profile} session={session} t={t} />
-          ))}
-          {searching && <SearchMore search={search} />}
+          {searching
+            ? sessions.map(session => (
+                <ChatRow agent={null} key={session.id} now={now} profile={profile} session={session} t={t} />
+              ))
+            : grouped.map(entry => {
+                if (entry.kind === 'row') {
+                  const { session } = entry.item
+                  return hidden ? null : (
+                    <ChatRow
+                      agent={null}
+                      key={session.id}
+                      now={now}
+                      profile={profile}
+                      session={session}
+                      t={t}
+                    />
+                  )
+                }
+                hidden = closed.has(entry.key)
+                return (
+                  <button
+                    type="button"
+                    className="portal-section-toggle"
+                    aria-expanded={!hidden}
+                    key={'group:' + entry.key}
+                    onClick={() =>
+                      setClosed(previous => {
+                        const next = new Set(previous)
+                        if (!next.delete(entry.key)) next.add(entry.key)
+                        return next
+                      })
+                    }
+                  >
+                    {entry.label}
+                    <Codicon name={hidden ? 'chevron-right' : 'chevron-down'} />
+                  </button>
+                )
+              })}
+          {searching ? <SearchMore search={search} /> : <ListMore profile={profile} />}
           {!searching && <span aria-live="polite" className="sr-only" role="status" />}
         </div>
       )}
@@ -230,14 +289,24 @@ const AgentGroup = ({
 
 /** Every profile's pinned chats. */
 const usePinned = (profiles: readonly string[]): readonly ProfileSession[] =>
-  useEveryProfileSessions(profiles).filter(({ session }) => session.pinned)
+  useEveryProfileSessions(profiles, false).filter(({ session }) => session.pinned)
 
 export const ChatsPanel = ({ now }: { readonly now: number }) => {
   const services = useServices()
   const { t, backends } = services
-  const profiles = useStore(services.profiles.state, state => state.value?.profiles ?? NONE)
+  const all = useStore(services.profiles.state, state => state.value?.profiles ?? NONE)
+  const filter = useStore(services.sessionView, view => view.profiles)
+  const scope = profileScope(
+    all.map(profile => profile.name),
+    null,
+    filter,
+  )
+  const profiles = all.filter(profile => scope.includes(profile.name))
   const route = useStore(services.route)
-  const machine = t.t(MACHINE)
+  const { view } = useGateways(services.bridge)
+  const active = view?.connections.find(row => row.id === view.active)
+  const machine =
+    active && (active.kind !== 'local' || active.label !== 'This device') ? active.label : t.t(MACHINE)
   const home = backends.home()
   const pinned = usePinned(profiles.map(profile => profile.name))
   const [announcement, setAnnouncement] = useState<string | null>(null)
@@ -329,7 +398,7 @@ export const ChatsPanel = ({ now }: { readonly now: number }) => {
             {(pinnedFolded ? [] : pinned).map(({ session, profile }) => (
               <ChatRow
                 agent={agentName(profile)}
-                key={session.id}
+                key={rowKey(backends.connection, { profile, session })}
                 now={now}
                 profile={profile}
                 session={session}
@@ -368,10 +437,14 @@ export const ChatsPanel = ({ now }: { readonly now: number }) => {
               </button>
               <button
                 aria-label={t.t('shell.gatewayMenu.deviceActions', { device: machine })}
-                className="portal-machine-details"
-                disabled
+                className="portal-machine-details portal-icon-button"
+                onClick={() =>
+                  services.navigate({ kind: 'page', page: 'settings', query: { tab: 'gateway' } })
+                }
                 type="button"
-              />
+              >
+                <Codicon name="ellipsis" />
+              </button>
               <span aria-live="polite" className="portal-machine-state">
                 {t.t('connectors.connected')}
               </span>

@@ -179,14 +179,17 @@ export const ComposerEditor = forwardRef<EditorHandle, EditorProps>(function Com
     set: draft => show(draft, draftLength(draft)),
   }
   useImperativeHandle(ref, () => handle)
-  const initial = useRef(props.initial)
+  // Local edits already changed the DOM and own its caret. Only repaint a draft
+  // delivered from elsewhere (a refused send, another window, or a remount).
+  const initial = props.initial
   useLayoutEffect(() => {
     const root = box.current
-    if (root === null) return
-    remember(initial.current)
-    current.current = initial.current
-    render(root, initial.current)
-  }, [])
+    if (!root || current.current === initial) return
+    remember(initial)
+    current.current = initial
+    render(root, initial)
+    if (document.activeElement === root) placeCaret(root, draftLength(initial))
+  }, [initial])
 
   return (
     <div
@@ -205,8 +208,8 @@ export const ComposerEditor = forwardRef<EditorHandle, EditorProps>(function Com
         }
         onKeyDown(event)
       }}
-      onKeyUp={read}
-      onMouseUp={read}
+      onKeyUp={event => onChange(current.current, caretOf(event.currentTarget, chips.current))}
+      onMouseUp={event => onChange(current.current, caretOf(event.currentTarget, chips.current))}
       onPaste={event => {
         if (event.clipboardData.files.length > 0) return
         event.preventDefault()

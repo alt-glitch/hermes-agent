@@ -2,6 +2,7 @@
 
 import { useServices } from '../../app/services'
 import { ApprovalMenu } from '../../menus/approval-menu'
+import { VersionButton } from '../../updates/updates'
 import { FolderMenu } from '../../workspace/folder-menu'
 import { useStore } from '../../core/react'
 import { Codicon } from '../../ui/icon'
@@ -14,7 +15,7 @@ const APPROVAL_MODES: Readonly<Record<string, string>> = {
 }
 
 export const StatusBar = () => {
-  const { t, config, bridge, statusBarOpen } = useServices()
+  const { t, config, statusBarOpen } = useServices()
   const open = useStore(statusBarOpen)
   const mode = useStore(config.state, state => {
     const value = state.value?.values['approvals.mode']
@@ -38,11 +39,7 @@ export const StatusBar = () => {
         </ApprovalMenu>
       </div>
       <span aria-live="polite" className="sr-only" role="status" />
-      {/* Version & updates opens main's update panel, not built yet: drawn disabled. */}
-      <button className="portal-status-chip portal-status-version" disabled type="button">
-        <Codicon name="tag" />
-        {`v${bridge.boot.version}`}
-      </button>
+      <VersionButton className="portal-status-chip portal-status-version" />
       <button
         aria-expanded={open}
         aria-label={open ? t.t('features.portalStatusBar.collapse') : t.t('features.portalStatusBar.open')}

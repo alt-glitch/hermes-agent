@@ -187,7 +187,12 @@ const Row = ({
     <RowGlyph glyph={row.glyph} shell={shell} />
     <span className="truncate">{row.label}</span>
     {row.detail !== undefined && (
-      <span className={cn(HUD_NOTE, HUD_NOTE_VARIANT[row.detailTone ?? 'state'])}>{row.detail}</span>
+      <span
+        title={row.detail}
+        className={cn(HUD_NOTE, HUD_NOTE_VARIANT[row.detailTone ?? 'state'], 'max-w-[45%] truncate')}
+      >
+        {row.detail}
+      </span>
     )}
     {chord !== undefined && (
       <KbdGroup className="ml-auto opacity-55" keys={showChord(chord, platform)} size="sm" />

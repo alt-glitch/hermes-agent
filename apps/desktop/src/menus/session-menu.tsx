@@ -4,12 +4,15 @@
  * hand focus back to the row then, so typing goes to the dialog.
  */
 
+import type { Session } from '@hermes/wire'
 import { Copy } from 'lucide-react'
 import { DropdownMenu } from 'radix-ui'
 import { useRef, useState, type ReactNode } from 'react'
 
 import { useServices, type Services } from '../app/services'
+import { useStore } from '../core/react'
 import type { Translator } from '../i18n/load'
+import { SessionColors, SessionProjects } from './session-options'
 import { ConfirmDialog, RenameDialog } from './dialogs'
 import { MenuEntries, MenuSurface, type MenuEntry } from './menu'
 import {
@@ -18,7 +21,8 @@ import {
   copyChatId,
   deleteChat,
   exportChat,
-  openChat,
+  markChat,
+  openChatTab,
   openChatWindow,
   pinChat,
   renameChat,
@@ -31,7 +35,9 @@ type Dialog = 'rename' | 'delete' | null
 export const sessionMenuEntries = (
   t: Translator,
   services: Services,
-  chat: ChatRef & { readonly pinned: boolean },
+  chat: ChatRef,
+  row: Session,
+  alreadyOpen: boolean,
   open: (dialog: Exclude<Dialog, null>) => void,
 ): readonly MenuEntry[] => [
   {
@@ -39,7 +45,21 @@ export const sessionMenuEntries = (
     key: 'tab',
     icon: 'browser',
     label: t.t('sidebar.row.openInNewTab'),
-    onSelect: () => openChat(services, chat),
+    disabled: alreadyOpen,
+    onSelect: () => {
+      openChatTab(services, chat)
+      if (row.unread) void markChat(services, chat, false)
+    },
+  },
+  {
+    kind: 'item',
+    key: 'split',
+    icon: 'split-horizontal',
+    label: t.t('sidebar.row.openInSplit'),
+    onSelect: () => {
+      openChatTab(services, chat, true)
+      if (row.unread) void markChat(services, chat, false)
+    },
   },
   {
     kind: 'item',
@@ -60,17 +80,22 @@ export const sessionMenuEntries = (
     kind: 'item',
     key: 'pin',
     icon: 'pin',
-    label: chat.pinned ? t.t('sidebar.row.unpin') : t.t('sidebar.row.pin'),
-    onSelect: () => void pinChat(services, chat, !chat.pinned),
+    label: row.pinned ? t.t('sidebar.row.unpin') : t.t('sidebar.row.pin'),
+    onSelect: () => void pinChat(services, chat, !row.pinned),
   },
-  // No unread marker on the wire yet: drawn as main draws it, it does nothing.
-  { kind: 'item', key: 'unread', icon: 'mail', label: t.t('sidebar.row.markUnread') },
   {
     kind: 'item',
+    key: 'unread',
+    icon: row.unread ? 'mail-read' : 'mail',
+    label: t.t(row.unread ? 'sidebar.row.markRead' : 'sidebar.row.markUnread'),
+    onSelect: () => void markChat(services, chat, !row.unread),
+  },
+  {
+    kind: 'submenu',
     key: 'appearance',
     icon: 'symbol-color',
     label: t.t('sidebar.projects.menuAppearance'),
-    more: true,
+    children: <SessionColors chat={chat} />,
   },
   {
     kind: 'item',
@@ -97,14 +122,27 @@ export const sessionMenuEntries = (
     label: t.t('sidebar.row.export'),
     onSelect: () => void exportChat(services, chat),
   },
-  { kind: 'item', key: 'project', icon: 'folder', label: t.t('sidebar.projects.moveToProject'), more: true },
+  {
+    kind: 'item',
+    key: 'markdown',
+    icon: 'markdown',
+    label: t.t('sidebar.row.export') + ' Markdown',
+    onSelect: () => void exportChat(services, chat, 'markdown'),
+  },
+  {
+    kind: 'submenu',
+    key: 'project',
+    icon: 'folder',
+    label: t.t('sidebar.projects.moveToProject'),
+    children: <SessionProjects chat={chat} row={row} />,
+  },
   { kind: 'separator', key: 's3' },
   {
     kind: 'item',
     key: 'archive',
     icon: 'archive',
-    label: t.t('sidebar.row.archive'),
-    onSelect: () => void archiveChat(services, chat),
+    label: t.t(row.archived ? 'sidebar.row.unarchive' : 'sidebar.row.archive'),
+    onSelect: () => void archiveChat(services, chat, !row.archived),
   },
   {
     kind: 'item',
@@ -119,14 +157,14 @@ export const sessionMenuEntries = (
 export const SessionMenu = ({
   chat,
   title,
-  pinned,
+  row,
   label,
   className,
   children,
 }: {
   readonly chat: ChatRef
   readonly title: string
-  readonly pinned: boolean
+  readonly row: Session
   /** The trigger's accessible name; the menu is named by it. */
   readonly label: string
   readonly className: string
@@ -136,7 +174,9 @@ export const SessionMenu = ({
   const { t } = services
   const [dialog, setDialog] = useState<Dialog>(null)
   const opening = useRef(false)
-  const entries = sessionMenuEntries(t, services, { ...chat, pinned }, which => {
+  const tabs = services.workspace.tabs
+  const alreadyOpen = useStore(tabs.state, () => !!tabs.find(chat.profile, chat.session))
+  const entries = sessionMenuEntries(t, services, chat, row, alreadyOpen, which => {
     opening.current = true
     setDialog(which)
   })

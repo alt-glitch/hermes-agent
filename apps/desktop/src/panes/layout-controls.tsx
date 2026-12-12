@@ -4,6 +4,7 @@ import { useStore } from '../core/react'
 import { DialogFrame } from '../menus/dialogs'
 import { Codicon } from '../ui/icon'
 import { bounded, MIN_WIDTH, MAX_WIDTH } from './layout'
+import { ZoneEditor } from './zone-editor'
 import './layout.css'
 
 export const ResizePane = ({ side }: { readonly side: 'chat' | 'files' }) => {
@@ -53,6 +54,7 @@ export const LayoutControls = () => {
     workspace: { layout },
     t,
   } = useServices()
+  const [editor, setEditor] = useState(false)
   const [name, setName] = useState('')
   const open = useStore(layout.editing)
   const templates = useStore(layout.templates)
@@ -61,6 +63,7 @@ export const LayoutControls = () => {
   const status = useStore(layout.status)
   const flipped = useStore(layout.flipped)
   const side = useStore(layout.side)
+  if (open && editor) return <ZoneEditor close={() => setEditor(false)} />
   return (
     <DialogFrame open={open} onOpenChange={layout.editing.set} title={t.t('zones.editTitle')}>
       <div className="layout-customize">
@@ -112,6 +115,9 @@ export const LayoutControls = () => {
           {t.t('statusStack.coding.review')}
         </label>
       </div>
+      <button type="button" className="app-dialog-button" onClick={() => setEditor(true)}>
+        {t.t('zones.newGridLayout')}
+      </button>
       <h3>{t.t('zones.templates')}</h3>
       {templates.map(item => (
         <div className="layout-template" key={item.name}>

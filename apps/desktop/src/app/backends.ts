@@ -1,57 +1,75 @@
-/**
- * One wire client per profile: a Hermes server serves one profile, and the app shows several
- * (the sidebar lists every agent's chats). A client is dialed on first use and kept; `dial` is
- * the only thing that differs between the app (main hands out an endpoint, we open a WebSocket)
- * and the judge (an in-page backend).
- */
-
+/** One stable wire client per profile, all on the window's gateway. A reconnect
+ * keeps this client's cursors. A machine switch starts a fresh set of clients. */
 import { WireClient, type Transport } from '@hermes/wire'
 
-import { shareTransport, type OwedCall } from './owed'
-
-/**
- * Open a transport to the server of `profile` (null: the window's default profile). With
- * `recycle`, the running server is replaced first ("Restart Hermes").
- */
+/** Null opens the window's default profile. Recycle requests a server restart,
+ * retry clears a previous dial failure without replacing a healthy server. */
 export type Dial = (
   profile: string | null,
-  options?: { readonly recycle: boolean },
-) => Promise<{ readonly profile: string; readonly transport: Transport }>
+  options?: { readonly recycle: boolean; readonly retry?: boolean },
+) => Promise<{ readonly profile: string; readonly transport: Transport; readonly connection?: string }>
 
 export interface Backends {
-  /** The profile the window opened on. */
+  readonly connection: string
   readonly home: () => string
   client(profile?: string | null): Promise<WireClient>
-  /** Call a verb the contract does not list yet on the same connection (`owed.ts`). */
-  owed(profile?: string | null): Promise<OwedCall>
-  /**
-   * Replace `profile`'s server and move its client onto the new connection; every followed
-   * stream resumes from its cursor (`WireClient.attach`).
-   */
+  reconnect(profile: string): Promise<void>
   restart(profile: string): Promise<void>
 }
 
 export const APP_CLIENT = 'desktop'
 
 export const createBackends = async (dial: Dial, version: string): Promise<Backends> => {
-  interface Opened {
-    readonly profile: string
-    readonly client: WireClient
-    /** The owed-verb caller of the client's current connection. */
-    readonly owed: { current: OwedCall }
+  const first = await dial(null)
+  const connection = first.connection ?? 'local'
+
+  const open = async (profile: string | null) => {
+    const endpoint = profile === null ? first : await dial(profile, { recycle: false, retry: true })
+    const accept = (next: typeof first) => {
+      if ((next.connection ?? 'local') !== connection) {
+        next.transport.close()
+        throw new Error('The active gateway has changed.')
+      }
+      return next.transport
+    }
+    let timer: ReturnType<typeof setTimeout> | undefined
+    let pending: Promise<void> | null = null
+    // A dropped remote socket may leave /health green. Re-open the transport
+    // without replaying a failed request or disturbing another profile.
+    const retry = (delay: number) => {
+      if (connection === 'local' || timer !== undefined || delay > 16_000) return
+      timer = setTimeout(() => {
+        timer = undefined
+        void attach(false).catch(() => retry(delay * 2))
+      }, delay)
+    }
+    const client = new WireClient({
+      client: APP_CLIENT,
+      version,
+      onDisconnect: () => {
+        if (client.hello !== null && pending === null) retry(500)
+      },
+    })
+    const owner = await client.attach(accept(endpoint), profile ?? undefined)
+    const attach = (recycle: boolean): Promise<void> => {
+      clearTimeout(timer)
+      timer = undefined
+      pending ??= dial(owner.profile, { recycle, retry: true })
+        .then(async next => {
+          await client.attach(accept(next), owner.profile)
+          return undefined
+        })
+        .finally(() => {
+          pending = null
+        })
+      return pending
+    }
+    return { profile: owner.profile, client, attach }
   }
-  const servers = new Map<string, Promise<Opened>>()
-  const open = async (profile: string | null): Promise<Opened> => {
-    const { profile: served, transport } = await dial(profile)
-    const shared = shareTransport(transport)
-    const client = new WireClient({ client: APP_CLIENT, version })
-    await client.attach(shared.transport)
-    return { profile: served, client, owed: { current: shared.call } }
-  }
-  const first = await open(null)
-  const home = first.profile
-  servers.set(home, Promise.resolve(first))
-  const server = (profile: string | null | undefined): Promise<Opened> => {
+  const initial = await open(null)
+  const home = initial.profile
+  const servers = new Map([[home, Promise.resolve(initial)]])
+  const server = (profile: string | null | undefined) => {
     const key = profile ?? home
     let opened = servers.get(key)
     if (opened === undefined) {
@@ -62,18 +80,10 @@ export const createBackends = async (dial: Dial, version: string): Promise<Backe
     return opened
   }
   return {
+    connection,
     home: () => home,
     client: async profile => (await server(profile)).client,
-    owed: async profile => {
-      const { owed } = await server(profile)
-      return (verb, params) => owed.current(verb, params)
-    },
-    restart: async profile => {
-      const opened = await server(profile)
-      const { transport } = await dial(profile, { recycle: true })
-      const shared = shareTransport(transport)
-      opened.owed.current = shared.call
-      await opened.client.attach(shared.transport)
-    },
+    reconnect: async profile => (await server(profile)).attach(false),
+    restart: async profile => (await server(profile)).attach(true),
   }
 }

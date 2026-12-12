@@ -31,6 +31,13 @@ export type MenuEntry =
       readonly checked: boolean
       readonly onChange?: (checked: boolean) => void
     }
+  | {
+      readonly kind: 'submenu'
+      readonly key: string
+      readonly label: string
+      readonly icon: string
+      readonly children: ReactNode
+    }
   | { readonly kind: 'separator'; readonly key: string }
 
 const Icon = ({ icon }: { readonly icon: string | ReactNode }) =>
@@ -41,6 +48,21 @@ export const MenuEntries = ({ entries }: { readonly entries: readonly MenuEntry[
     switch (entry.kind) {
       case 'separator':
         return <DropdownMenu.Separator className="menu-separator" key={entry.key} />
+      case 'submenu':
+        return (
+          <DropdownMenu.Sub key={entry.key}>
+            <DropdownMenu.SubTrigger className="menu-item">
+              <Icon icon={entry.icon} />
+              <span className="menu-label">{entry.label}</span>
+              <Codicon className="menu-more" name="chevron-right" />
+            </DropdownMenu.SubTrigger>
+            <DropdownMenu.Portal>
+              <DropdownMenu.SubContent className="menu" collisionPadding={8} sideOffset={4}>
+                {entry.children}
+              </DropdownMenu.SubContent>
+            </DropdownMenu.Portal>
+          </DropdownMenu.Sub>
+        )
       case 'check':
         return (
           <DropdownMenu.CheckboxItem

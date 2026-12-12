@@ -90,6 +90,12 @@ export const workspaceRows = (d: () => Driver): Rows => {
       await d().invoke('settings.set', { dataUrlReadMaxMb: 16 })
       rmSync(join(p().root, 'big.bin'))
     },
+    'fs.previewHtml': async () => {
+      expect(await d().refused('fs.previewHtml', { html: '<h1>Hi</h1>', path: p().outside })).toContain(
+        'path',
+      )
+      expect(await d().refused('fs.previewHtml', { html: '' })).toContain('html')
+    },
     'fs.writeText': async () => {
       const wrote = await d().invoke<Result<string>>('fs.writeText', {
         path: join(p().root, 'notes.txt'),

@@ -1,0 +1,15 @@
+.folder-label,
+.folder-choices .menu-item > span:not(.codicon) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.folder-label {
+  max-width: min(18vw, 24ch);
+}
+.folder-choices {
+  overflow: auto;
+  max-height: 27vh;
+  max-width: min(360px, 70vw);
+  overscroll-behavior: contain;
+}

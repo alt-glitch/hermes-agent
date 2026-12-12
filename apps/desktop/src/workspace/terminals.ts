@@ -46,6 +46,7 @@ export type TerminalAction = 'toggle' | 'new' | 'next' | 'previous' | 'close'
 
 export const terminalAction = (services: Services, action: TerminalAction): void => {
   const { workspace, backends, chat, conversations, sessions } = services
+  if (backends.connection !== 'local') return
   const route = chat.get()
   if (route.kind === 'session' && route.owner && route.owner.connection !== 'local') return
   const profile =
@@ -62,7 +63,7 @@ export const terminalAction = (services: Services, action: TerminalAction): void
     const existing = current?.profile === profile ? current : tabs.findLast(item => item.profile === profile)
     if (existing) return deck.select(existing)
   }
-  if (route.kind === 'new-chat') return deck.create(profile, workspace.directory(profile))
+  if (route.kind === 'new-chat') return deck.create(profile, workspace.directory())
   const live = conversations.peek(profile, route.session)
   const stored =
     live?.transcript.get().header ??

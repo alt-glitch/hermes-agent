@@ -1,11 +1,6 @@
-/**
- * Usage (portal): chats, API calls and tokens over a period for one agent or all of them, from
- * `usage.summary` (owed by the rpc lead) or, where a backend lacks it, from each agent's chat list
- * (`sessions.list` carries every chat's usage). Per-day, per-model and per-skill breakdowns come
- * with `usage.summary`; until then those panels show main's empty state.
- */
+/** Usage in Command Center and both settings layouts, aggregated across the chosen profiles. */
 
-import type { Session } from '@hermes/wire'
+import type { DailyUsage, UsageCount, UsageSummary } from '@hermes/wire'
 import { IconExternalLink } from '@tabler/icons-react'
 import { useEffect, useState } from 'react'
 
@@ -14,7 +9,6 @@ import { NONE } from '../../core/store'
 import { useStore } from '../../core/react'
 import { Card } from '../blocks'
 import { Choice } from '../controls'
-import { callOwed, type UsageSummary } from '../owed-verbs'
 import { profileLabel } from '../scope'
 
 /** Where main sends "Billing on the portal" when the billing state names no other page. */
@@ -23,65 +17,63 @@ const PORTAL_BILLING_URL = 'https://portal.nousresearch.com/billing'
 const PERIODS = [7, 30, 90] as const
 const ALL = '*'
 
-const ZERO: UsageSummary = { sessions: 0, api_calls: 0, input_tokens: 0, output_tokens: 0 }
+const ranks = (rows: readonly UsageCount[]): readonly UsageCount[] => {
+  const totals = new Map<string, number>()
+  for (const row of rows) totals.set(row.name, (totals.get(row.name) ?? 0) + row.count)
+  return Array.from(totals, ([name, count]) => ({ name, count }))
+    .toSorted((a, b) => b.count - a.count)
+    .slice(0, 6)
+}
 
-/** One agent's totals from its chat list, for a backend without `usage.summary`. */
-const fromSessions = (sessions: readonly Session[], since: number): UsageSummary =>
-  sessions
-    .filter(session => session.last_active_at >= since)
-    .reduce(
-      (total, session) => ({
-        sessions: total.sessions + 1,
-        api_calls: total.api_calls + session.usage.api_calls,
-        input_tokens: total.input_tokens + session.usage.input_tokens,
-        output_tokens: total.output_tokens + session.usage.output_tokens,
-      }),
-      ZERO,
-    )
+export const mergeUsage = (rows: readonly UsageSummary[]): UsageSummary => {
+  const days = new Map<string, DailyUsage>()
+  for (const day of rows.flatMap(row => row.daily)) {
+    const previous = days.get(day.date)
+    days.set(day.date, {
+      date: day.date,
+      input_tokens: (previous?.input_tokens ?? 0) + day.input_tokens,
+      output_tokens: (previous?.output_tokens ?? 0) + day.output_tokens,
+    })
+  }
+  return {
+    sessions: rows.reduce((n, row) => n + row.sessions, 0),
+    api_calls: rows.reduce((n, row) => n + row.api_calls, 0),
+    input_tokens: rows.reduce((n, row) => n + row.input_tokens, 0),
+    output_tokens: rows.reduce((n, row) => n + row.output_tokens, 0),
+    daily: [...days.values()].toSorted((a, b) => a.date.localeCompare(b.date)),
+    models: ranks(rows.flatMap(row => row.models)),
+    skills: ranks(rows.flatMap(row => row.skills)),
+    tools: ranks(rows.flatMap(row => row.tools ?? [])),
+  }
+}
 
-/**
- * Totals over `days` for each agent in `profiles`, folded together as main folds its per-agent
- * analytics (`usage/load.ts`): `usage.summary` where the backend answers it, else summed from
- * the agent's chat list.
- */
-const useUsage = (profiles: readonly string[], days: number): UsageSummary => {
-  const { backends, clock } = useServices()
-  const [total, setTotal] = useState<UsageSummary>(ZERO)
-  const key = `${profiles.join('\u0000')}|${days}`
+const useUsage = (profiles: readonly string[], days: number) => {
+  const { backends } = useServices()
+  const [result, setResult] = useState<{ total: UsageSummary; errors: string[] } | null>(null)
+  const [nonce, setNonce] = useState(0)
+  const key = profiles.join('\u0000')
   useEffect(() => {
     let live = true
-    const since = clock() / 1000 - days * 86_400
-    const one = async (profile: string): Promise<UsageSummary> => {
-      const owed = await callOwed(backends, { verb: 'usage.summary', profile, params: { days } })
-      if (owed.kind === 'answered') return owed.value
-      const page = await (await backends.client(profile)).call('sessions.list', {})
-      return fromSessions(page.sessions, since)
-    }
-    const fold = async (): Promise<void> => {
-      const settled = await Promise.allSettled(profiles.map(one))
+    const names = key ? key.split('\u0000') : []
+    const one = async (profile: string) => (await backends.client(profile)).call('usage.summary', { days })
+    const load = async (): Promise<void> => {
+      const outcomes = await Promise.allSettled(names.map(one))
       if (!live) return
-      const answered = settled.flatMap(outcome => (outcome.status === 'fulfilled' ? [outcome.value] : []))
-      setTotal(
-        answered.reduce(
-          (sum, item) => ({
-            sessions: sum.sessions + item.sessions,
-            api_calls: sum.api_calls + item.api_calls,
-            input_tokens: sum.input_tokens + item.input_tokens,
-            output_tokens: sum.output_tokens + item.output_tokens,
-          }),
-          ZERO,
-        ),
+      const rows = outcomes.flatMap(outcome => (outcome.status === 'fulfilled' ? [outcome.value] : []))
+      const errors = outcomes.flatMap((outcome, i) =>
+        outcome.status === 'rejected' ? [`${names[i]}: ${String(outcome.reason)}`] : [],
       )
+      setResult({ total: mergeUsage(rows), errors })
     }
-    void fold()
+    void load()
     return () => {
       live = false
     }
-    // `key` stands for the profiles and the period.
-    // oxlint-disable-next-line react-hooks/exhaustive-deps
-  }, [backends, key])
-  return total
+  }, [backends, key, days, nonce])
+  return { result, retry: () => setNonce(n => n + 1) }
 }
+
+const short = new Intl.NumberFormat(undefined, { notation: 'compact', maximumFractionDigits: 1 })
 
 export type UsagePeriod = (typeof PERIODS)[number]
 
@@ -120,14 +112,28 @@ export const UsageStats = ({
   readonly profiles: readonly string[]
 }) => {
   const { t } = useServices()
-  const usage = useUsage(profiles, days)
+  const { result, retry } = useUsage(profiles, days)
+  if (!result) return <p role="status">{t.t('commandCenter.loadingUsage')}</p>
+  const { total: usage, errors } = result
+  const peak = usage.daily.reduce((high, row) => Math.max(high, row.input_tokens + row.output_tokens), 1)
   const stats: readonly [string, string][] = [
-    [t.t('commandCenter.statSessions'), String(usage.sessions)],
-    [t.t('commandCenter.statApiCalls'), String(usage.api_calls)],
-    [t.t('commandCenter.statTokens'), `${usage.input_tokens} / ${usage.output_tokens}`],
+    [t.t('commandCenter.statSessions'), short.format(usage.sessions)],
+    [t.t('commandCenter.statApiCalls'), short.format(usage.api_calls)],
+    [
+      t.t('commandCenter.statTokens'),
+      `${short.format(usage.input_tokens)} / ${short.format(usage.output_tokens)}`,
+    ],
   ]
   return (
     <div className="s-usage">
+      {errors.length > 0 && (
+        <p role="alert">
+          {errors.join(' · ')}{' '}
+          <button onClick={retry} type="button">
+            {t.t('common.retry')}
+          </button>
+        </p>
+      )}
       <div className="s-usage-stats">
         {stats.map(([label, value]) => (
           <div key={label}>
@@ -151,20 +157,52 @@ export const UsageStats = ({
             </span>
           </span>
         </div>{' '}
-        <div className="s-usage-empty">{t.t('commandCenter.noDailyActivity')}</div>
+        {usage.daily.length ? (
+          <div className="s-usage-bars">
+            {usage.daily.map(day => {
+              const label = `${day.date} · ${t.t('commandCenter.input')} ${day.input_tokens} · ${t.t('commandCenter.output')} ${day.output_tokens}`
+              return (
+                <div key={day.date} role="img" aria-label={label} title={label}>
+                  <span data-kind="output" style={{ height: `${(100 * day.output_tokens) / peak}%` }} />
+                  <span data-kind="input" style={{ height: `${(100 * day.input_tokens) / peak}%` }} />
+                </div>
+              )
+            })}
+          </div>
+        ) : (
+          <div className="s-usage-empty">{t.t('commandCenter.noDailyActivity')}</div>
+        )}
       </section>{' '}
       <div className="s-usage-tops">
         <section>
           <div className="s-usage-label" data-tight>
             {t.t('commandCenter.topModels')}
           </div>{' '}
-          <div className="s-usage-note">{t.t('commandCenter.noModelUsage')}</div>
+          {usage.models.length ? (
+            usage.models.map(({ name, count }) => (
+              <div key={name} className="s-usage-rank">
+                <span>{name}</span>
+                <span>{short.format(count)}</span>
+              </div>
+            ))
+          ) : (
+            <div className="s-usage-note">{t.t('commandCenter.noModelUsage')}</div>
+          )}
         </section>{' '}
         <section>
           <div className="s-usage-label" data-tight>
             {t.t('commandCenter.topSkills')}
           </div>{' '}
-          <div className="s-usage-note">{t.t('commandCenter.noSkillActivity')}</div>
+          {usage.skills.length ? (
+            usage.skills.map(({ name, count }) => (
+              <div key={name} className="s-usage-rank">
+                <span>{name}</span>
+                <span>{t.t('commandCenter.actions', { count: short.format(count) })}</span>
+              </div>
+            ))
+          ) : (
+            <div className="s-usage-note">{t.t('commandCenter.noSkillActivity')}</div>
+          )}
         </section>
       </div>
     </div>
@@ -191,7 +229,7 @@ export const UsagePage = () => {
         />
       </div>
       <div className="s-usage-body">
-        <UsageStats days={days} profiles={agent === ALL ? names : [agent]} />
+        <UsageStats key={`${agent}-${days}`} days={days} profiles={agent === ALL ? names : [agent]} />
         <button
           className="s-usage-billing"
           onClick={() => void bridge.invoke('shell.openExternal', { url: PORTAL_BILLING_URL })}

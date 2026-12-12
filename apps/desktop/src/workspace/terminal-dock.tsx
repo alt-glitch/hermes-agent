@@ -15,7 +15,9 @@ export const TerminalDock = () => {
   const active = useStore(chat)
   const draftProfile = useStore(workspace.draftProfile)
   const profile = (active.kind === 'session' ? active.owner?.profile : draftProfile) ?? backends.home()
-  const local = active.kind !== 'session' || !active.owner || active.owner.connection === 'local'
+  const local =
+    backends.connection === 'local' &&
+    (active.kind !== 'session' || !active.owner || active.owner.connection === 'local')
   const page = useStore(route, value => value.kind === 'page')
   const shown = !page && local && visible && current?.profile === profile
   if (tabs.length === 0) return null

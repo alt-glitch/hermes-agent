@@ -208,3 +208,55 @@
   color: var(--ui-text-secondary);
   white-space: pre-wrap;
 }
+
+.cron-history {
+  display: grid;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--ui-text-secondary);
+}
+
+.cron-history-toggle {
+  justify-self: start;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+  color: var(--ui-text-primary);
+}
+
+.cron-attempt {
+  display: grid;
+  width: 100%;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1.3fr) minmax(0, 1fr);
+  gap: 6px;
+  padding: 10px 6px;
+  border-radius: 6px;
+  align-items: baseline;
+  text-align: start;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+
+.cron-attempt-columns {
+  color: var(--ui-text-tertiary);
+  font-size: 11px;
+}
+
+.cron-attempt-open {
+  grid-column: 4;
+  grid-row: 1;
+  text-align: end;
+  color: var(--color-primary);
+}
+
+.cron-attempt-error {
+  grid-column: 1 / -1;
+  color: var(--ui-text-secondary);
+  white-space: pre-wrap;
+}
+
+button.cron-attempt:hover,
+button.cron-attempt:focus-visible {
+  background: var(--chrome-action-hover);
+}

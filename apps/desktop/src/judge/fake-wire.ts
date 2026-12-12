@@ -172,7 +172,7 @@ const storedRows = (session: SeedSession, index: number): Message[] => {
   return [{ id, role: 'assistant', parts, created_at, display_kind: null }, ...results]
 }
 
-/** One provider of main's recorded `/api/providers/oauth` in the owed `providers.accounts` shape. */
+/** One provider of main's recorded `/api/providers/oauth` in the `providers.accounts` shape. */
 const oauthAccount = (provider: (typeof mainOauth.providers)[number]) => {
   const status: { logged_in?: boolean; free_tier?: boolean } = provider.status
   return {
@@ -485,6 +485,8 @@ export class FakeBackend {
       preview: preview(session),
       pinned: session.pinned ?? false,
       archived: session.archived ?? false,
+      unread: false,
+      project: null,
       parent: null,
       cwd: session.cwd ?? this.seed.cwd,
       usage: noUsage,
@@ -538,13 +540,31 @@ export class FakeBackend {
         return {
           skills: (this.seed.skills ?? []).map(skill =>
             Object.assign(
-              { category: '', description: '', enabled: true, source: 'user', available: true },
+              {
+                category: '',
+                description: '',
+                enabled: true,
+                source: 'user',
+                available: true,
+                usage: 0,
+                locked: false,
+                essential: false,
+                command: null,
+              },
               skill,
             ),
           ),
         }
+      case 'inbox.list':
+        return { items: [], unread_count: 0 }
+      case 'inbox.read':
+        return { session: params['session'], unread: params['read'] === false }
+      case 'cron.history':
+        return { runs: [] }
       case 'cron.list':
         return {
+          live: [],
+          options: [],
           jobs: (this.seed.cronJobs ?? []).map(job => ({
             id: job.id,
             name: job.name,
@@ -653,17 +673,27 @@ export class FakeBackend {
       }
       case 'turn.interrupt':
         return { turn: null }
-      // Verbs the contract does not list yet (app/owed.ts), answered with what main was given.
       case 'providers.accounts':
         return { accounts: mainOauth.providers.map(oauthAccount) }
+      case 'endpoints.list':
+        return { revision: 'fixture', endpoints: [] }
       case 'usage.summary':
         // main's stand-in answers `/api/analytics/usage` with every chat whatever the profile.
-        return { sessions: this.sessions.size, api_calls: 0, input_tokens: 0, output_tokens: 0 }
+        return {
+          sessions: this.sessions.size,
+          api_calls: 0,
+          input_tokens: 0,
+          output_tokens: 0,
+          daily: [],
+          models: [],
+          skills: [],
+          tools: [],
+        }
       case 'logs.read':
         // main's recorded `/api/logs`: the agent log, empty.
         return { lines: [] }
       case 'gateway.restart':
-        return { running: false, pid: null, platforms: [] }
+        return { ok: true }
       default:
         throw new RpcFailure('unsupported', `the judge's backend does not answer ${method}`)
     }

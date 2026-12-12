@@ -31,6 +31,7 @@ import {
   type Receipt,
   type RequestId,
   type SessionId,
+  type TurnId,
   type WireClient,
 } from '@hermes/wire'
 
@@ -49,7 +50,7 @@ export interface LiveSession {
   /** Resolves once the stream is followed and the newest page is read. */
   readonly ready: Promise<void>
   send(prompt: Outgoing): Promise<Receipt | { readonly refused: string }>
-  interrupt(): Promise<void>
+  interrupt(turn?: TurnId): Promise<void>
   respond(prompt: PromptId, answer: Answer): Promise<boolean>
   /** A new chat holding this one's messages through `through` (all when null); its id. */
   branch(through: MessageId | null): Promise<SessionId>
@@ -76,6 +77,8 @@ export interface Outgoing {
   readonly attachments: readonly Attachment[]
   readonly mode?: BusyMode
   readonly skill?: boolean
+  /** Per-turn context. The stored user bubble stays the user's own words. */
+  readonly instructions?: string
   /** For a chat not stored yet: how its first send creates it. */
   readonly create?: NewSession
 }
@@ -187,6 +190,7 @@ export const openSession = (
         text: prompt.text,
         attachments: prompt.attachments.map(a => a.id),
         ...(prompt.skill ? { skill: true } : {}),
+        ...(prompt.instructions ? { instructions: prompt.instructions } : {}),
         ...(prompt.mode === undefined ? {} : { mode: prompt.mode }),
         ...(prompt.create === undefined ? {} : { create: prompt.create }),
       })
@@ -254,8 +258,8 @@ export const openSession = (
         return null
       }
     },
-    interrupt: async () => {
-      await client.call('turn.interrupt', { session: id })
+    interrupt: async turn => {
+      await client.call('turn.interrupt', { session: id, turn: turn ?? null })
     },
     respond: async (prompt, answer) =>
       (await client.call('turn.respond', { session: id, prompt, answer })).accepted,

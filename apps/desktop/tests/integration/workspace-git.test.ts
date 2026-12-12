@@ -228,6 +228,19 @@ describe('branches and worktrees', () => {
     expect(sh(folder, 'log', '--format=%s').trim()).toBe('Initial commit')
   })
 
+  test('an initial worktree leaves existing staged content private to the main checkout', async () => {
+    const folder = join(dir, 'unborn café')
+    mkdirSync(folder)
+    sh(folder, 'init', '-q')
+    writeFileSync(join(folder, 'pending.txt'), 'not ready')
+    sh(folder, 'add', 'pending.txt')
+    const added = await addWorktree(git, folder, { name: 'review', branch: 'topic/review' })
+    expect(added.repoRoot).toBe(folder)
+    expect(sh(folder, 'diff', '--cached', '--name-only').trim()).toBe('pending.txt')
+    expect(sh(folder, 'ls-tree', '-r', 'HEAD')).toBe('')
+    expect(existsSync(join(added.path, 'pending.txt'))).toBe(false)
+  })
+
   test('finding repositories names the repository folders, not deeper ones', async () => {
     const found = await scanRepos([dir], 2, dir, 'linux')
     const roots = found.map(r => r.root)

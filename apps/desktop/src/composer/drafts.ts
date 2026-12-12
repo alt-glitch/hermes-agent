@@ -6,6 +6,8 @@
  * closes or thaws writes nothing, so a sent draft cannot come back unless someone types again.
  */
 
+import { s } from '@hermes/desktop-ipc'
+import { isId, type Attachment, type AttachmentId } from '@hermes/wire'
 import type { KeyValue } from '../core/kv'
 import type { Unsubscribe } from '../core/store'
 import { emptyDraft, type Chip, type Draft, type Segment } from './draft'
@@ -17,13 +19,15 @@ export const draftStorageKey = (key: string): string => PREFIX + key
 export interface SavedDraft {
   /** Null once sent (the record stays so `restored` survives the send). */
   readonly draft: Draft | null
+  /** Server-staged files. No local path or file bytes in renderer storage. */
+  readonly files?: readonly Attachment[]
   /** Submissions whose refused text was put back here: putting it back twice is a no-op (T10). */
   readonly restored: readonly string[]
 }
 
 export interface Drafts {
   read(key: string): SavedDraft | null
-  write(key: string, draft: Draft): void
+  write(key: string, draft: Draft, files?: readonly Attachment[]): void
   /** The draft was sent. */
   discard(key: string): void
   /** Put a refused submission's text back in front of what is there, once per submission. */
@@ -68,6 +72,15 @@ export const parseDraft = (value: unknown): Draft | null => {
   return { segments }
 }
 
+const stagedFiles = s.array(
+  s.object({
+    id: s.brand(s.string(), (id): id is AttachmentId => isId('AttachmentId', id), 'attachment id'),
+    mime: s.string(),
+    name: s.string(),
+    size: s.number({ int: true, min: 0 }),
+  }),
+)
+
 export const parseSaved = (raw: string | null): SavedDraft | null => {
   if (raw === null) return null
   let value: unknown
@@ -81,9 +94,10 @@ export const parseSaved = (raw: string | null): SavedDraft | null => {
   const draft = r['segments'] === null ? null : parseDraft(r['segments'])
   if (draft === null && r['segments'] !== null) return null
   const restored = Array.isArray(r['restored'])
-    ? r['restored'].filter((s): s is string => typeof s === 'string')
+    ? r['restored'].filter((id): id is string => typeof id === 'string')
     : []
-  return { draft, restored }
+  const files = stagedFiles.parse(r['files'])
+  return { draft, restored, ...(files.ok && files.value.length ? { files: files.value } : {}) }
 }
 
 export const createDrafts = (kv: KeyValue): Drafts => {
@@ -91,27 +105,33 @@ export const createDrafts = (kv: KeyValue): Drafts => {
   const put = (key: string, saved: SavedDraft): void =>
     kv.set(
       draftStorageKey(key),
-      JSON.stringify({ segments: saved.draft?.segments ?? null, restored: saved.restored }),
+      JSON.stringify({
+        segments: saved.draft?.segments ?? null,
+        restored: saved.restored,
+        files: saved.files,
+      }),
     )
   const restoredOf = (key: string): readonly string[] => read(key)?.restored ?? []
 
   return {
     read,
-    write: (key, draft) => put(key, { draft, restored: restoredOf(key) }),
+    write: (key, draft, files) =>
+      put(key, { draft, restored: restoredOf(key), ...(files?.length ? { files } : {}) }),
     discard: key => put(key, { draft: null, restored: restoredOf(key) }),
     restore: (key, submission, draft) => {
       const current = read(key)
       if (current?.restored.includes(submission)) return
       const kept = current?.draft?.segments ?? []
       put(key, {
+        ...current,
         draft: { segments: [...draft.segments, ...kept] },
         restored: [...(current?.restored ?? []), submission],
       })
     },
     move: (from, to) => {
-      const source = read(from)?.draft ?? null
-      if (source === null) return
-      if ((read(to)?.draft ?? null) === null) put(to, { draft: source, restored: restoredOf(to) })
+      const source = read(from)
+      if (!source?.draft) return
+      if ((read(to)?.draft ?? null) === null) put(to, { ...source, restored: restoredOf(to) })
       put(from, { draft: null, restored: restoredOf(from) })
     },
     subscribe: (key, listener) =>

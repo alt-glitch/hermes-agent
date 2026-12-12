@@ -13,7 +13,13 @@ import type { AttachmentView, Row, RowKey, Status, ToolView } from '../transcrip
 
 export type Item =
   | { readonly kind: 'reasoning'; readonly key: string; readonly text: string; readonly streaming: boolean }
-  | { readonly kind: 'text'; readonly key: string; readonly text: string; readonly streaming: boolean }
+  | {
+      readonly kind: 'text'
+      readonly key: string
+      readonly message: RowKey
+      readonly text: string
+      readonly streaming: boolean
+    }
   | { readonly kind: 'tool'; readonly key: string; readonly tool: ToolView }
 
 export interface PromptBlock {
@@ -63,7 +69,8 @@ const itemsOf = (row: Extract<Row, { kind: 'assistant' }>): Item[] => {
       text: row.reasoning,
       streaming: streaming && row.text === '' && row.tools.length === 0,
     })
-  if (row.text !== '') items.push({ kind: 'text', key: `${row.key}/text`, text: row.text, streaming })
+  if (row.text !== '')
+    items.push({ kind: 'text', key: `${row.key}/text`, message: row.key, text: row.text, streaming })
   for (const tool of row.tools) items.push({ kind: 'tool', key: tool.key, tool })
   return items
 }

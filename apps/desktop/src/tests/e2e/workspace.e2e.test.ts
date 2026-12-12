@@ -206,26 +206,31 @@ for (const shell of ['portal', 'classic'] as const) {
   }, 120_000)
 }
 
+const gitProject = (w: World, name: string) => {
+  const root = project(w, name)
+  const git = (...args: string[]) => {
+    const result = spawnSync('git', args, {
+      cwd: root,
+      env: { PATH: process.env['PATH'], HOME: w.dir, GIT_CONFIG_NOSYSTEM: '1' },
+      encoding: 'utf8',
+    })
+    if (result.status !== 0) throw new Error(result.stderr)
+    return result.stdout.trim()
+  }
+  git('init', '-q', '-b', 'main')
+  git('config', 'user.name', 'Desktop Test')
+  git('config', 'user.email', 'test@localhost')
+  git('add', 'marker.txt')
+  git('commit', '-qm', 'first')
+  git('branch', 'other')
+  return { root, git }
+}
+
 for (const shell of ['portal', 'classic'] as const) {
   test(`${shell}: workspace review stages one file, checks its diff and commits only that selection`, async () => {
     const w = await World.create([])
     world = w
-    const root = project(w, 'Git project')
-    const git = (...args: string[]) => {
-      const result = spawnSync('git', args, {
-        cwd: root,
-        env: { PATH: process.env['PATH'], HOME: w.dir, GIT_CONFIG_NOSYSTEM: '1' },
-        encoding: 'utf8',
-      })
-      if (result.status !== 0) throw new Error(result.stderr)
-      return result.stdout.trim()
-    }
-    git('init', '-q', '-b', 'main')
-    git('config', 'user.name', 'Desktop Test')
-    git('config', 'user.email', 'test@localhost')
-    git('add', 'marker.txt')
-    git('commit', '-qm', 'first')
-    git('branch', 'other')
+    const { root, git } = gitProject(w, 'Git project')
     writeFileSync(join(root, 'marker.txt'), 'replacement\n')
     writeFileSync(join(root, 'more.txt'), 'other\n')
     const app = await w.launch({
@@ -370,6 +375,154 @@ for (const shell of ['portal', 'classic'] as const) {
       expect(await restarted.eval(`document.querySelector('${chat}').getBoundingClientRect().width`)).toBe(
         wide,
       )
+    })
+  }, 120_000)
+}
+
+for (const shell of ['portal', 'classic'] as const) {
+  test(`${shell}: workspace grid editor splits, merges and applies without losing the original draft`, async () => {
+    const w = await World.create([])
+    world = w
+    const app = await w.launch({
+      prefs: shell === 'classic' ? { 'hermes.desktop.agentShell.v1': 'false' } : {},
+    })
+    const box = 'document.querySelector("[data-composer-input]")'
+    const zoneCount = "document.querySelectorAll('.zone-box').length"
+    const paneCount = "document.querySelectorAll('[data-pane-active]').length"
+    await guard(w, app, 'zones-' + shell, async () => {
+      await app.waitFor(`!!${box}`, 'first draft')
+      await app.eval(box + '.focus()')
+      await app.type('Save my text')
+      await editor(app)
+      await pressButton(app, button('New grid layout'))
+      await app.waitFor(`${zoneCount}===1`, 'fresh canvas')
+      const rect = await app.eval<{ left: number; top: number; width: number; height: number }>(
+        "document.querySelector('.zone-canvas').getBoundingClientRect().toJSON()",
+      )
+      const mouse = (type: string, column: number, row: number, shift = false) =>
+        app.page.call('Input.dispatchMouseEvent', {
+          type,
+          button: 'left',
+          buttons: type === 'mouseReleased' ? 0 : 1,
+          modifiers: shift ? 8 : 0,
+          clickCount: 1,
+          x: rect.left + rect.width * column,
+          y: rect.top + rect.height * row,
+        })
+      await mouse('mousePressed', 0.6, 0.5)
+      await mouse('mouseReleased', 0.6, 0.5)
+      await app.waitFor(`${zoneCount}===2`, 'column split')
+      await mouse('mousePressed', 0.8, 0.4, true)
+      await mouse('mouseReleased', 0.8, 0.4, true)
+      await app.waitFor(`${zoneCount}===3`, 'row split')
+      await mouse('mousePressed', 0.8, 0.1)
+      await mouse('mouseMoved', 0.8, 0.7)
+      await mouse('mouseReleased', 0.8, 0.7)
+      await pressButton(app, button('Merge 2 zones'))
+      await app.waitFor(`${zoneCount}===2`, 'shared side merged')
+      await app.eval("document.querySelector('.zone-toolbar .app-dialog-input').focus()")
+      await app.type('Work zones')
+      await pressButton(app, button('Save & apply'))
+      await app.waitFor(`${paneCount}===2 && ${box}?.textContent==='Save my text'`, 'draft inside grid')
+      await app.waitFor("document.querySelector('.chat-split-edge')?.ariaValueNow==='60'", 'custom ratio')
+      await editor(app)
+      await pressButton(app, button('Reset'))
+      await app.waitFor(`${paneCount}===1`, 'merged chat panes')
+      await pressButton(app, button('Work zones'))
+      await pressButton(app, button('Close'))
+      await app.waitFor(`${paneCount}===2 && ${box}?.textContent==='Save my text'`, 'draft after reapplying')
+    })
+  }, 120000)
+}
+
+for (const shell of ['portal', 'classic'] as const) {
+  test(`${shell}: workspace worktree creates, reopens and converts branches while retaining the original draft`, async () => {
+    const w = await World.create(
+      [
+        { tool_calls: [{ name: 'terminal', arguments: { command: 'cat marker.txt' } }] },
+        { text: 'Checked worktree.' },
+      ],
+      { aux: 'Branch test' },
+    )
+    world = w
+    const { root, git } = gitProject(w, 'Branch project')
+    const tree = join(root, '.worktrees', 'topic-first')
+    const app = await w.launch({
+      prefs: shell === 'classic' ? { 'hermes.desktop.agentShell.v1': 'false' } : {},
+    })
+    await guard(w, app, 'worktree-' + shell, async () => {
+      await folderShown(app, 'Home')
+      await choose(app, 'Branch project')
+      await folderShown(app, root)
+      await app.eval("document.querySelector('[data-composer-input]').focus()")
+      await app.type('Retain this draft')
+      for (const type of ['rawKeyDown', 'keyUp']) {
+        // oxlint-disable-next-line no-await-in-loop -- one chord
+        await app.page.call('Input.dispatchKeyEvent', {
+          type,
+          key: 'B',
+          code: 'KeyB',
+          modifiers: 10,
+          windowsVirtualKeyCode: 66,
+        })
+      }
+      const field = 'document.querySelector(".worktree-form [name=branch]")'
+      await app.waitFor(
+        'document.querySelector(".worktree-form [name=base]")?.value==="main"',
+        'default branch',
+      )
+      await app.eval(field + '.focus()')
+      await app.type('wrong..name')
+      await pressButton(app, button('New worktree'))
+      await app.waitFor('!!document.querySelector(".worktree-form [role=alert]")', 'invalid branch error')
+      expect(await app.eval(field + '.value')).toBe('wrong..name')
+      await app.eval(field + '.select()')
+      await app.type('topic/first')
+      await pressButton(app, button('New worktree'))
+      await folderShown(app, tree)
+      expect(git('branch', '--show-current')).toBe('main')
+      expect(git('-C', tree, 'branch', '--show-current')).toBe('topic/first')
+      writeFileSync(join(tree, 'marker.txt'), 'distinct worktree contents')
+      await sendPrompt(app, shell, 'Check the marker')
+      await app.waitFor(
+        "document.body.innerText.includes('Checked worktree.') && !document.querySelector('[aria-label=Stop]')",
+        'worktree reply',
+      )
+      expect(readFileSync(join(w.dir, 'requests.jsonl'), 'utf8')).toContain('distinct worktree contents')
+      await app.click('[role="tab"][aria-label="Retain this draft"]')
+      await folderShown(app, root)
+      expect(await app.eval("document.querySelector('[data-composer-input]').textContent")).toBe(
+        'Retain this draft',
+      )
+      const convert = async (name: string) => {
+        await choose(app, 'New worktree')
+        await pressButton(app, button('Convert an existing branch'))
+        await pressButton(
+          app,
+          `[...document.querySelectorAll('.worktree-option')].find(e=>e.querySelector('span:not([aria-hidden])').textContent===${JSON.stringify(name)})`,
+        )
+      }
+      await convert('topic/first')
+      await folderShown(app, tree)
+      await convert('other')
+      await folderShown(app, join(root, '.worktrees', 'other'))
+      expect(git('worktree', 'list', '--porcelain').match(/^worktree /gm)).toHaveLength(3)
+      await app.waitFor("!!document.querySelector('[data-branch=other]')", 'secondary checkout indicator')
+      await choose(app, 'New conversation in topic/first')
+      await folderShown(app, tree)
+      await app.waitFor('!!document.querySelector(\'[data-branch="topic/first"]\')', 'reopened branch')
+      const key = { key: 'k', code: 'KeyK', modifiers: 2, windowsVirtualKeyCode: 75 }
+      await app.page.call('Input.dispatchKeyEvent', { type: 'rawKeyDown', ...key })
+      await app.page.call('Input.dispatchKeyEvent', { type: 'keyUp', ...key })
+      await app.waitFor("document.activeElement?.getAttribute('role')==='combobox'", 'command palette')
+      await app.type('Branch project')
+      const command = shell === 'portal' ? 'New chat in Branch project' : 'New session in Branch project'
+      await app.waitFor(
+        `document.querySelector('[role=option][aria-selected=true] .truncate')?.textContent===${JSON.stringify(command)}`,
+        'project command',
+      )
+      await app.press('Enter')
+      await folderShown(app, root)
     })
   }, 120_000)
 }

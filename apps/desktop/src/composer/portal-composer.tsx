@@ -6,6 +6,8 @@
 import { Layers3 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 
+import { useVoiceControls, VoiceStrip, VoiceOptionsMenu } from '../voice/controls'
+import { useChatProfile } from '../app/chat-profile'
 import { useServices } from '../app/services'
 import { useStore } from '../core/react'
 import { effortShort, modelParts, providerName } from '../model/labels'
@@ -40,18 +42,13 @@ const WorkingStatus = ({ busy }: { readonly busy: boolean }) => {
 
 export const PortalComposer = (props: ComposerProps) => {
   const { busy, onStop, live } = props
-  const { t, models, backends } = useServices()
+  const { t, models } = useServices()
   const current = useStore(models.state, state => state.value?.current ?? null)
   const effort = useEffort()
   const attachments = useAttachments(null)
   const composer = useComposer(props, attachments)
   const { editor, text, route, submit, setText } = composer
-  // Take the keyboard only when nothing else has it (a list row the user just clicked keeps it).
-  useEffect(() => {
-    const active = document.activeElement
-    if (active === null || active === document.body) editor.current?.focus()
-  }, [editor])
-  const agent = agentName(backends.home())
+  const agent = agentName(useChatProfile())
   const placeholder = t.list('composer.portalPlaceholders', { agent })[0] ?? ''
   const model = current === null ? null : modelParts(current.model)
   const joined = (words: string): string => (text.trim() === '' ? words : `${text.trimEnd()} ${words}`)
@@ -59,6 +56,13 @@ export const PortalComposer = (props: ComposerProps) => {
     text: words => setText(joined(words)),
     send: words => submit(route.enter, joined(words)),
   })
+  const voice = useVoiceControls(props, dictation)
+  if (voice.active)
+    return (
+      <div className="portal-composer">
+        <VoiceStrip />
+      </div>
+    )
   const micLabel =
     dictation.status === 'recording'
       ? t.t('composer.stopDictation')
@@ -121,14 +125,9 @@ export const PortalComposer = (props: ComposerProps) => {
         >
           <Codicon name={dictation.status === 'recording' ? 'debug-stop' : 'mic'} />
         </button>
-        <button
-          aria-label={t.t('composer.voiceOptions')}
-          className="portal-composer-icon portal-composer-chevron"
-          disabled
-          type="button"
-        >
+        <VoiceOptionsMenu className="portal-composer-icon portal-composer-chevron">
           <Codicon name="chevron-down" />
-        </button>
+        </VoiceOptionsMenu>
         {route.steer && (
           <button
             aria-label={t.t('composer.steer')}
@@ -170,11 +169,11 @@ export const PortalComposer = (props: ComposerProps) => {
             <Codicon name="arrow-up" />
           </button>
         ) : (
-          // Talk to Hermes waits on `voice.speak` (tools lead): drawn disabled.
           <button
             aria-label={t.t('composer.talkToHermes')}
             className="portal-composer-voice"
-            disabled
+            disabled={!voice.available}
+            onClick={voice.toggle}
             type="button"
           >
             <PixelIcon height={14} name="audio-waveform" width={14} />

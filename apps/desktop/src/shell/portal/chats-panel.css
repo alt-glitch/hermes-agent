@@ -227,7 +227,7 @@
 }
 
 .portal-machine-details {
-  width: 0;
+  flex: none;
 }
 
 .portal-machine-state {
@@ -316,6 +316,10 @@
   width: 6px;
   height: 6px;
   border-radius: 999px;
+}
+
+.portal-chat-row-mark[data-state='idle'] {
+  background: var(--ui-success, #22a06b);
 }
 
 .portal-chat-row-mark[data-state='working'] {

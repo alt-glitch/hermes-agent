@@ -8,7 +8,7 @@
 
 import { useEffect, useRef, useState, type KeyboardEvent, type RefObject } from 'react'
 
-import { useChatProfile } from '../app/chat-profile'
+import { useChatTab } from '../app/chat-profile'
 import { useStore } from '../core/react'
 import { useServices } from '../app/services'
 import { useCommands } from '../commands/commands'
@@ -16,7 +16,7 @@ import type { ComposerProps } from '../conversation/chat-view'
 import type { Attachments } from './attachments'
 import type { BusyAction } from './busy'
 import { CompletionList, useChatFolder, useCompletion, type Completion } from './completion'
-import { emptyDraft, insertText, isEmptyDraft, outgoing, type Draft } from './draft'
+import { emptyDraft, insertText, outgoing, type Draft } from './draft'
 import type { EditorHandle } from './editor'
 import { clientAction, commandOf, desktopCommands } from './slash'
 import { useSendRoute, type SendRoute } from './use-send-route'
@@ -45,15 +45,16 @@ const textDraft = (words: string): Draft => insertText(emptyDraft, 0, words)
 
 export const useComposer = (props: ComposerProps, attachments: Attachments): ComposerState => {
   const { onSend, onCommand, onStop, busy, card, live } = props
-  const { newChatDraft, t, toasts, skillDraft, slashCommands } = useServices()
-  const profile = useChatProfile()
+  const { workspace, t, toasts, skillDraft, slashCommands } = useServices()
+  const tab = useChatTab()
+  const { profile, buffer } = tab
+  const focused = useStore(workspace.tabs.active, active => active === tab)
   const picked = useStore(skillDraft)
   const { newChat, context } = useCommands()
   const editor = useRef<EditorHandle>(null)
   const anchor = useRef<HTMLDivElement>(null)
-  const [draft, setDraft] = useState<Draft>(emptyDraft)
+  const draft = useStore(buffer.state, s => s.draft)
   const [caret, setCaret] = useState<number | null>(null)
-  const current = useRef<Draft>(emptyDraft)
   const text = outgoing(draft).text
   const cwd = useChatFolder(live?.id ?? null, profile)
   const completion = useCompletion({
@@ -65,8 +66,15 @@ export const useComposer = (props: ComposerProps, attachments: Attachments): Com
   })
   const route = useSendRoute({ busy, card, text, files: attachments.list.length })
 
+  // When a split mounts, only the focused pane may claim an unowned keyboard.
+  useEffect(() => {
+    const active = document.activeElement
+    if (focused && (active === null || active === document.body)) editor.current?.focus()
+  }, [focused])
+
   useEffect(() => {
     if (
+      !focused ||
       live !== null ||
       picked?.profile !== profile ||
       skillDraft.get() !== picked ||
@@ -74,20 +82,14 @@ export const useComposer = (props: ComposerProps, attachments: Attachments): Com
     )
       return
     skillDraft.set(null)
-    editor.current.set(insertText(current.current, 0, `${picked.command} `))
+    editor.current.set(insertText(buffer.state.get().draft, 0, `${picked.command} `))
     editor.current.focus()
-  }, [live, picked, profile, skillDraft])
-
-  // The new chat's tab shows what its composer holds (main).
-  useEffect(() => {
-    if (live === null) newChatDraft.set(text)
-  }, [newChatDraft, live, text])
+  }, [buffer, focused, live, picked, profile, skillDraft])
 
   // Without the box (dictation shows in its place) the draft waits here for the box's return.
   const show = (next: Draft): void => {
     if (editor.current !== null) return editor.current.set(next)
-    current.current = next
-    setDraft(next)
+    buffer.edit(next)
     setCaret(null)
   }
 
@@ -96,7 +98,7 @@ export const useComposer = (props: ComposerProps, attachments: Attachments): Com
       onStop()
       return
     }
-    const sent = words === undefined ? current.current : textDraft(words)
+    const sent = words === undefined ? buffer.state.get().draft : textDraft(words)
     const line = outgoing(sent).text.trim()
     const files = attachments.list
     if (line === '' && files.length === 0) return
@@ -119,13 +121,19 @@ export const useComposer = (props: ComposerProps, attachments: Attachments): Com
         } else void onCommand(line)
         return
       }
-      void onSend(line, files, skill && mode === 'steer' ? 'queue' : mode, skill).then(ok => {
-        if (!ok && isEmptyDraft(current.current)) show(sent)
-        return undefined
-      })
+      void onSend(line, files, skill && mode === 'steer' ? 'queue' : mode, skill).then(
+        ok => {
+          if (!ok) buffer.restore(sent, files)
+          return undefined
+        },
+        (error: unknown) => {
+          buffer.restore(sent, files)
+          toasts.show({ kind: 'error', message: error instanceof Error ? error.message : String(error) })
+        },
+      )
     }
-    show(emptyDraft)
-    attachments.clear()
+    buffer.clear()
+    setCaret(null)
     const command = commandOf(completion.commands, line)
     const catalog = slashCommands(profile)
     // A pasted "/skill words" skips autocomplete. Resolve it before dispatching the first turn.
@@ -144,8 +152,7 @@ export const useComposer = (props: ComposerProps, attachments: Attachments): Com
     route,
     completion,
     changed: (next, at) => {
-      current.current = next
-      setDraft(next)
+      if (next !== buffer.state.get().draft) buffer.edit(next)
       setCaret(at)
     },
     keyDown: event => {

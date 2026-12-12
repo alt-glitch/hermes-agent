@@ -6,11 +6,14 @@
  */
 
 import type { MessageId, Prompt } from '@hermes/wire'
-import { IconCopy, IconGitFork, IconRefresh, IconWaveSine } from '@tabler/icons-react'
+import { IconCopy, IconGitFork, IconRefresh } from '@tabler/icons-react'
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useStickToBottom } from 'use-stick-to-bottom'
 
 import { useServices } from '../app/services'
+import { useChatProfile } from '../app/chat-profile'
+import { openChatTab, runAction } from '../menus/session-actions'
+import { AssistantMessage } from '../artifacts/card'
 import { derive } from '../core/store'
 import { useStore } from '../core/react'
 import type { LiveSession } from '../session/live'
@@ -18,7 +21,9 @@ import type { Row } from '../transcript/types'
 import { prompts as openPrompts, shownStatus, thread } from '../transcript/view'
 import { Codicon } from '../ui/icon'
 import { clockTime } from '../ui/time'
+import { ReadAloud } from '../voice/read-aloud'
 import { Markdown } from './markdown'
+import { ThreadSession } from './thread-session'
 import { PromptCard } from './prompt-card'
 import { PromptRow, RerunContext, resent, type PinState, type Rerun } from './prompt-row'
 import { project, workDuration, type Block, type Item, type PromptBlock, type ResponseBlock } from './project'
@@ -194,7 +199,9 @@ const ItemView = ({
     case 'text':
       return (
         <div className="response-text">
-          <Markdown live={live} text={item.text} />
+          <AssistantMessage value={item.message}>
+            <Markdown live={live} text={item.text} />
+          </AssistantMessage>
         </div>
       )
   }
@@ -204,7 +211,6 @@ const ItemView = ({
 const CLASSIC_GLYPHS = {
   'git-branch': IconGitFork,
   copy: IconCopy,
-  unmute: IconWaveSine,
   refresh: IconRefresh,
 } as const
 
@@ -264,8 +270,7 @@ const Footer = ({ block, live }: { readonly block: ResponseBlock; readonly live:
               () => bridge.send('clipboard.writeText', { text: block.copy }),
               false,
             )}
-            {/* Waiting on `voice.speak` (tools lead): the backend answers `unsupported`. */}
-            {action(shell, t.t('assistant.thread.readAloud'), 'unmute', null, true)}
+            <ReadAloud block={block} />
             {action(
               shell,
               t.t('assistant.thread.refresh'),
@@ -475,18 +480,19 @@ export const Thread = ({
   readonly header?: ReactNode
   readonly density?: ThreadDensity
 }) => {
-  const { t, route, navigate } = useServices()
+  const services = useServices()
+  const { t } = services
+  const profile = useChatProfile()
   const pin = usePinState(density)
   const branch = useMemo(
     () => (through: MessageId | null) => {
-      const here = route.get()
-      const owner = here.kind === 'session' ? here.owner : null
-      void live
-        .branch(through)
-        .then(session => navigate({ kind: 'session', session, owner }))
-        .catch(() => undefined)
+      void runAction(services, 'desktop.branchFailed', async () => {
+        const session = await live.branch(through)
+        void services.sessions(profile).load(profile)
+        openChatTab(services, { profile, session })
+      })
     },
-    [live, navigate, route],
+    [live, services, profile],
   )
   const rerun = useMemo<Rerun>(
     () => (from, text, attachments) =>
@@ -524,11 +530,13 @@ export const Thread = ({
         <div className="thread-body" ref={contentRef}>
           <BranchFrom value={branch}>
             <RerunContext value={rerun}>
-              <AskedCalls value={asked}>
-                {blocks.map(block => (
-                  <BlockView block={block} key={block.key} onStop={stop} pin={pin} timings={timings} />
-                ))}
-              </AskedCalls>
+              <ThreadSession value={live}>
+                <AskedCalls value={asked}>
+                  {blocks.map(block => (
+                    <BlockView block={block} key={block.key} onStop={stop} pin={pin} timings={timings} />
+                  ))}
+                </AskedCalls>
+              </ThreadSession>
             </RerunContext>
           </BranchFrom>
           {awaiting && (

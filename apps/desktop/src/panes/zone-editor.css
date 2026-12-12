@@ -1,0 +1,72 @@
+.app-dialog:has(.zone-editor) {
+  width: calc(100vw - 32px);
+  height: calc(100vh - 32px);
+  grid-template-rows: auto minmax(0, 1fr);
+}
+.app-dialog:has(.layout-customize) {
+  max-height: calc(100vh - 32px);
+  overflow: auto;
+}
+.zone-editor {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  gap: 14px;
+}
+.zone-canvas {
+  position: relative;
+  touch-action: none;
+  user-select: none;
+}
+.zone-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.zone-toolbar span:first-child {
+  flex: 1;
+  min-width: 150px;
+  color: var(--ui-text-secondary);
+  font-size: 12px;
+}
+.zone-toolbar input[type='number'] {
+  width: 54px;
+  padding: 6px;
+  border-radius: 5px;
+  border: 1px solid var(--ui-stroke-secondary);
+}
+.zone-box {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  font-size: 11px;
+  letter-spacing: 0.15em;
+  text-transform: uppercase;
+  border: 1px solid color-mix(in srgb, var(--ui-accent) 40%, transparent);
+  background: color-mix(in srgb, var(--ui-accent) 12%, var(--ui-bg-elevated));
+  cursor: crosshair;
+}
+.zone-box[aria-pressed='true'] {
+  background: color-mix(in srgb, var(--ui-accent) 34%, var(--ui-bg-elevated));
+}
+.zone-edge {
+  position: absolute;
+}
+.zone-edge[aria-orientation='vertical'] {
+  width: 8px;
+  cursor: col-resize;
+  transform: translateX(-50%);
+}
+.zone-edge[aria-orientation='horizontal'] {
+  height: 8px;
+  cursor: row-resize;
+  transform: translateY(-50%);
+}
+.zone-edge:is(:hover, :focus-visible) {
+  background: var(--ui-control-active-background);
+}
+.zone-preview {
+  position: absolute;
+  background: var(--ui-accent);
+  pointer-events: none;
+}

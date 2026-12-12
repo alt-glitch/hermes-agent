@@ -541,7 +541,7 @@ export async function start(
     log.warn('updates', 'updater unavailable', { error: String(error) }),
   )
   // The backend's start needs the user's PATH (the launcher finds its tools there); the window does not.
-  void shellPath.then(() => backends.get(primary).connect())
+  void shellPath.then(() => backends.get(backends.primary).connect())
 }
 
 function exitNow(): void {

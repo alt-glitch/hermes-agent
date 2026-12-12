@@ -5,6 +5,7 @@
  * app, the Python CLI) pushes `connections.changed`; a change of target re-dials.
  */
 
+import { DEFAULT_PROFILE, parseProfileId } from '@hermes/desktop-ipc'
 import type {
   BackendFailure,
   ConnectionsResult,
@@ -16,20 +17,22 @@ import type {
   SignInResult,
 } from '@hermes/desktop-ipc'
 import type { connectionsChannels } from '../../ipc/features/connections.ts'
-import type { Dialer, Endpoint, Target } from '../backend.ts'
-import { answers, isFailure } from '../backend.ts'
+import type { Dialer, Target } from '../backend.ts'
+import { isFailure } from '../backend.ts'
 import type { Logger } from '../log.ts'
 import type { MediaSource } from '../media.ts'
 import { StoreBusy } from '../shared-file.ts'
 import type { Authorize, Flow } from './oauth.ts'
 import { exchangeForAgent, gatewayFlow, portalFlow, signIn, stale } from './oauth.ts'
-import type { ConnectionId, Entry, Registry } from './registry.ts'
+import type { Entry, Registry } from './registry.ts'
 import { findEntry, parseRegistry, Refusal, removeEntry, saveEntry, setPrimary } from './registry.ts'
+import { extraHeaders, GatewayHandshakes, headerNames } from './headers.ts'
+import { remoteEndpoint, testUpgrade } from './remote.ts'
 import { sshHosts } from './ssh-config.ts'
 import type { SshTunnels } from './ssh.ts'
 import type { ConnectionStore } from './store.ts'
 import type { BackendTarget, Override } from './target.ts'
-import { resolveTarget, targetOf, wsUrlOf } from './target.ts'
+import { resolveTarget, targetOf } from './target.ts'
 import { SignInAgain } from './tokens.ts'
 import type { TokenKey } from './tokens.ts'
 
@@ -62,8 +65,10 @@ const messageOf = (error: unknown): string => (error instanceof Error ? error.me
 export class Connections {
   readonly #deps: ConnectionsDeps
   #registry: Registry = parseRegistry(null)
-  /** A target kept for this launch after "Save for next restart"; null follows the list. */
-  #kept: BackendTarget | null = null
+  /** A selection for this launch. Null follows the saved primary. */
+  #selected: string | null = null
+  #generation = 0
+  readonly handshakes = new GatewayHandshakes()
 
   constructor(deps: ConnectionsDeps) {
     this.#deps = deps
@@ -71,6 +76,7 @@ export class Connections {
 
   async load(): Promise<void> {
     this.#registry = await this.#deps.store.read()
+    if (this.#registry.rest['launchMode'] === 'last-used') this.#selected = this.#registry.lastUsed
   }
 
   /** Follows changes other writers make to the list; returns the function that stops. */
@@ -81,7 +87,16 @@ export class Connections {
   /** Where windows dial now. */
   target(): Target {
     const target = this.#current()
-    return { key: JSON.stringify(target), kind: target.kind, dial: this.#dialer(target) }
+    return {
+      key: String(this.#generation),
+      gateway: target.kind === 'local' ? 'local' : (target.id ?? 'env'),
+      generation: this.#generation,
+      kind: target.kind,
+      ...(target.kind === 'ssh'
+        ? { initialProfile: parseProfileId(target.ssh.remoteProfile ?? '') ?? DEFAULT_PROFILE }
+        : {}),
+      dial: this.#dialer(target, this.#generation),
+    }
   }
 
   /**
@@ -94,13 +109,18 @@ export class Connections {
     if (target.kind === 'local') return { kind: 'local' }
     if (target.kind === 'ssh') return null
     const token = await this.#tokenFor(target)
-    return typeof token === 'string' ? { kind: 'remote', base: target.url, token } : null
+    return typeof token === 'string'
+      ? { kind: 'remote', base: target.url, token, headers: target.headers }
+      : null
   }
 
   view(): ConnectionsView {
     const tokens = this.#deps.store.tokens
     const cloudSignedIn = tokens.get({ id: null, url: this.#deps.portalUrl }) !== null
     return {
+      active: this.target().gateway,
+      generation: this.#generation,
+      launchMode: this.#registry.rest['launchMode'] === 'last-used' ? 'last-used' : 'primary',
       primary: this.#registry.primary,
       connections: this.#registry.connections.map(entry =>
         savedView(entry, tokens.get.bind(tokens), cloudSignedIn),
@@ -116,48 +136,53 @@ export class Connections {
   }
 
   #current(): BackendTarget {
-    return this.#kept ?? resolveTarget(this.#deps.override, this.#registry)
+    const chosen = this.#selected === null ? undefined : findEntry(this.#registry, this.#selected)
+    if (chosen && this.#deps.override === null) return targetOf(chosen)
+    return resolveTarget(this.#deps.override, this.#registry)
   }
 
-  #changed(registry: Registry): void {
-    const before = this.target().key
+  #changed(registry: Registry, selected = this.#selected, reauthorize = false): void {
+    const before = this.#current()
     this.#registry = registry
-    this.#deps.onChanged(this.view())
+    this.#selected = selected !== null && findEntry(registry, selected) ? selected : null
     const after = this.#current()
-    if (JSON.stringify(after) !== before) {
-      this.#deps.ssh.closeExcept(after.kind === 'ssh' ? after.id : null)
+    const changed = reauthorize || JSON.stringify(after) !== JSON.stringify(before)
+    if (changed) {
+      this.handshakes.clear()
+      this.#generation++
+    }
+    this.#deps.onChanged(this.view())
+    if (changed) {
+      this.#deps.ssh.closeExcept(null)
       this.#deps.redial()
     }
   }
 
-  #dialer(target: BackendTarget): Dialer {
+  #dialer(target: BackendTarget, generation?: number): Dialer {
     switch (target.kind) {
       case 'local':
         return this.#deps.local
       case 'ssh':
         return async (profile, step, options) => {
           step('ensure')
-          return this.#deps.ssh.open(target.id, target.ssh, profile, options.recover)
+          // The saved SSH profile chooses the initial tab. Later dials name the selected profile.
+          return this.#deps.ssh.open(
+            target.id,
+            { ...target.ssh, remoteProfile: null },
+            profile,
+            options.recover,
+          )
         }
       case 'remote':
       case 'cloud':
-        return async (_profile, step) => {
+        return async (profile, step) => {
           step('connect')
-          return this.#dialUrl(target)
+          const endpoint = await remoteEndpoint(target, profile, () => this.#tokenFor(target))
+          if (generation === this.#generation && !isFailure(endpoint) && Object.keys(target.headers).length)
+            this.handshakes.issue(endpoint.wsUrl, endpoint.token, target.headers)
+          return endpoint
         }
     }
-  }
-
-  async #dialUrl(
-    target: Extract<BackendTarget, { kind: 'remote' | 'cloud' }>,
-  ): Promise<Endpoint | BackendFailure> {
-    if (!(await answers({ httpOrigin: target.url }, 5000))) {
-      return target.kind === 'cloud'
-        ? { kind: 'cloud-down', message: `Hermes Cloud does not answer at ${target.url}.`, retryable: true }
-        : { kind: 'unreachable', message: `No Hermes backend answers at ${target.url}.`, retryable: true }
-    }
-    const token = await this.#tokenFor(target)
-    return typeof token === 'string' ? { wsUrl: wsUrlOf(target.url), httpOrigin: target.url, token } : token
   }
 
   async #tokenFor(
@@ -175,7 +200,9 @@ export class Connections {
     const tokens = this.#deps.store.tokens
     const key: TokenKey = { id: target.id, url: target.url }
     try {
-      return (await tokens.fresh(key, stale, set => gatewayFlow(target.url).rotate(set))).accessToken
+      return (
+        await tokens.fresh(key, stale, set => gatewayFlow(target.url, undefined, target.headers).rotate(set))
+      ).accessToken
     } catch (error) {
       if (!(error instanceof SignInAgain)) throw error
       if (target.kind !== 'cloud') return reauth(`Sign in to ${target.url} again.`)
@@ -194,9 +221,13 @@ export class Connections {
     }
   }
 
-  async #update(change: (registry: Registry) => Registry, id: () => string): Promise<ConnectionsResult> {
+  async #update(
+    change: (registry: Registry) => Registry,
+    id: () => string,
+    selected?: string | null,
+  ): Promise<ConnectionsResult> {
     try {
-      this.#changed(await this.#deps.store.update(change))
+      this.#changed(await this.#deps.store.update(change), selected)
       return { ok: true, id: id(), view: this.view() }
     } catch (error) {
       if (error instanceof Refusal || error instanceof StoreBusy) return { ok: false, message: error.message }
@@ -208,7 +239,7 @@ export class Connections {
   async #signIn(
     flow: Flow,
     key: TokenKey,
-    window: { partition: string; title: string },
+    window: { partition: string; title: string; headers?: Readonly<Record<string, string>> },
   ): Promise<SignInResult> {
     const outcome = await signIn(flow, this.#deps.authorize, window)
     if (!outcome.ok) return outcome
@@ -217,9 +248,14 @@ export class Connections {
     } catch (error) {
       return { ok: false, cancelled: false, message: `The sign-in could not be saved: ${messageOf(error)}` }
     }
-    this.#deps.onChanged(this.view())
-    this.#deps.redial()
+    this.#authorizationChanged(key.id)
     return { ok: true, view: this.view() }
+  }
+
+  #authorizationChanged(id: string | null): void {
+    const target = this.#current()
+    const active = id === null ? target.kind === 'cloud' : target.kind === 'remote' && target.id === id
+    this.#changed(this.#registry, this.#selected, active)
   }
 
   #cloudSignIn(): Promise<SignInResult> {
@@ -237,61 +273,88 @@ export class Connections {
     const target = targetOf(entry)
     const outcome =
       target.kind === 'ssh'
-        ? await this.#deps.ssh.ensure(target.ssh, this.#deps.profile())
-        : await this.#dialer(target)(this.#deps.profile(), () => undefined, { recover: false })
-    return isFailure(outcome) ? { ok: false, failure: outcome } : { ok: true }
+        ? await this.#deps.ssh.ensure(target.ssh, DEFAULT_PROFILE)
+        : await this.#dialer(target)(
+            target.kind === 'local' ? this.#deps.profile() : DEFAULT_PROFILE,
+            () => undefined,
+            { recover: false },
+          )
+    if (isFailure(outcome)) return { ok: false, failure: outcome }
+    if (target.kind === 'remote' || target.kind === 'cloud') {
+      const failure = await testUpgrade(outcome)
+      if (failure) return { ok: false, failure }
+    }
+    return { ok: true }
   }
 
   handlers(): HandlersOf<typeof connectionsChannels> {
-    let saved: ConnectionId | null = null
     const entryOf = (id: string): Entry | undefined => findEntry(this.#registry, id)
     return {
       'connections.list': () => this.view(),
-      'connections.save': input =>
-        this.#update(
+      'connections.save': input => {
+        let saved = ''
+        return this.#update(
           registry => {
             const result = saveEntry(registry, input)
             saved = result.id
             return result.registry
           },
-          () => saved ?? '',
+          () => saved,
+        )
+      },
+      'connections.select': ({ id }) =>
+        this.#update(
+          registry => ({
+            ...registry,
+            lastUsed: setPrimary(registry, id).primary,
+          }),
+          () => id,
+          id,
+        ),
+      'connections.launchMode': launchMode =>
+        this.#update(
+          registry => ({
+            ...registry,
+            rest: { ...registry.rest, launchMode },
+          }),
+          () => this.#registry.primary,
         ),
       'connections.remove': ({ id }) =>
         this.#update(
           registry => removeEntry(registry, id),
           () => id,
         ),
-      'connections.setPrimary': ({ id, now }) => {
-        // Later: this launch keeps the target it has; an applied change lets go of it.
-        this.#kept = now === false ? this.#current() : null
-        return this.#update(
-          registry => setPrimary(registry, id),
+      'connections.setPrimary': ({ id, now }) =>
+        this.#update(
+          registry => {
+            const next = setPrimary(registry, id)
+            return { ...next, lastUsed: next.primary }
+          },
           () => id,
-        )
-      },
-      'connections.test': async ({ id }) => {
-        const entry = entryOf(id)
-        if (entry === undefined)
-          return {
-            ok: false,
-            failure: {
-              kind: 'unreachable',
-              message: 'That connection is no longer saved.',
-              retryable: false,
-            },
-          }
-        return this.#test(entry)
+          now === false ? this.target().gateway : null,
+        ),
+      'connections.test': async input => {
+        try {
+          const draft = 'draft' in input ? saveEntry(this.#registry, input.draft) : null
+          const entry = 'id' in input ? entryOf(input.id) : draft && findEntry(draft.registry, draft.id)
+          if (!entry) throw new Refusal('That connection is no longer saved.')
+          return await this.#test(entry)
+        } catch (error) {
+          return { ok: false, failure: { kind: 'unreachable', message: messageOf(error), retryable: false } }
+        }
       },
       'connections.signIn': async ({ id }) => {
         const entry = entryOf(id)
         if (entry?.kind === 'cloud') return this.#cloudSignIn()
         if (entry?.kind !== 'remote' || entry.authMode !== 'oauth')
           return { ok: false, cancelled: false, message: 'This connection does not use a sign-in.' }
+        const headers = extraHeaders(entry.rest['headers'])
         return this.#signIn(
-          gatewayFlow(entry.url),
+          gatewayFlow(entry.url, undefined, headers),
           { id: entry.id, url: entry.url },
           {
             partition: partitionOf(entry.id),
+            headers,
             title: `Sign in to ${entry.label}`,
           },
         )
@@ -302,9 +365,8 @@ export class Connections {
           await this.#deps.store.tokens.drop({ id: entry.id, url: entry.url })
           await this.#deps.forgetSession(partitionOf(entry.id))
         }
-        const view = this.view()
-        this.#deps.onChanged(view)
-        return view
+        this.#authorizationChanged(id)
+        return this.view()
       },
       'connections.sshHosts': () => sshHosts(this.#deps.home),
       'cloud.signIn': () => this.#cloudSignIn(),
@@ -314,9 +376,8 @@ export class Connections {
         // The machine bearers came from that session: they go with it.
         await tokens.dropIds(this.#registry.connections.filter(c => c.kind === 'cloud').map(c => c.id))
         await this.#deps.forgetSession(CLOUD_PARTITION)
-        const view = this.view()
-        this.#deps.onChanged(view)
-        return view
+        this.#authorizationChanged(null)
+        return this.view()
       },
     }
   }
@@ -327,7 +388,7 @@ function savedView(
   signedIn: (key: TokenKey) => unknown,
   cloudSignedIn: boolean,
 ): SavedConnection {
-  const blank = { url: null, authMode: null, tokenSet: false, signedIn: false }
+  const blank = { headerNames: [], url: null, authMode: null, tokenSet: false, signedIn: false }
   const noSsh = {
     host: null,
     user: null,
@@ -345,6 +406,7 @@ function savedView(
     url: entry.url,
     authMode: entry.authMode,
     tokenSet: entry.token !== null,
+    headerNames: headerNames(entry.rest['headers']),
     signedIn:
       signedIn({ id: entry.id, url: entry.url }) !== null || (entry.kind === 'cloud' && cloudSignedIn),
   }

@@ -12,6 +12,15 @@ const bridge = window.hermes
 
 const root = document.getElementById('root')
 if (root !== null) {
+  // Each renderer owns the clients, stream cursors and drafts for one gateway. On a real
+  // switch reopen the window on that gateway's own tabs, never replay the previous hash.
+  let generation: number | null = null
+  bridge.on('connections.changed', view => {
+    if (generation !== null && view.generation !== generation) {
+      window.history.replaceState(null, '', '#/')
+      window.location.reload()
+    }
+  })
   void mount(root, {
     bridge,
     kv: browserKeyValue(window.localStorage, window),
@@ -20,15 +29,27 @@ if (root !== null) {
     dial: async (profile, options) => {
       if (profile !== null && !isProfileId(profile)) throw new Error(`not a profile name: ${profile}`)
       const which = profile === null ? {} : { profile }
-      const result = await bridge.invoke(
-        options?.recycle === true ? 'backend.recycle' : 'backend.connect',
-        which,
-      )
+      const result =
+        options?.recycle === true
+          ? await bridge.invoke('backend.recycle', which)
+          : await bridge.invoke('backend.connect', { ...which, retry: options?.retry === true })
       if (!result.ok) throw new BackendUnavailable(result.failure)
       const { connection } = result
-      return {
-        profile: connection.profile,
-        transport: await dialWebSocket(connection.wsUrl, connection.token),
+      generation ??= connection.generation
+      if (generation !== connection.generation) throw new Error('The active gateway has changed.')
+      try {
+        return {
+          connection: connection.gateway,
+          profile: connection.profile,
+          transport: await dialWebSocket(connection.wsUrl, connection.token),
+        }
+      } catch (error) {
+        if (connection.gateway === 'local') throw error
+        throw new BackendUnavailable({
+          kind: 'unreachable',
+          message: 'Could not open the gateway socket. Check the URL and credentials.',
+          retryable: true,
+        })
       }
     },
   })

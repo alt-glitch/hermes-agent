@@ -1,6 +1,6 @@
 /**
  * Config-page rows that are not one config key: the memory explainer, the read-aloud switch
- * (a machine preference), the GPT-Live voice (a free-text value with suggestions), the browser
+ * (a machine preference), the browser
  * profile switch (only on a machine with a Chromium default browser), and the desktop rows of
  * Advanced (main's own settings, Quick Entry, onboarding).
  */
@@ -8,6 +8,7 @@
 import { useServices } from '../../app/services'
 import { Toggle, TextBox } from '../controls'
 import { useConfigValue } from '../fields'
+import { AUTO_SPEAK } from '../../voice/options'
 import { useDesktopSettings, usePrefFlag, useQuickEntry } from '../machine'
 import { SettingRow } from '../row'
 import type { KeepAwake } from '@hermes/desktop-ipc'
@@ -35,8 +36,6 @@ export const MemoryLayers = ({ summary = false }: { readonly summary?: boolean }
   )
 }
 
-const AUTO_SPEAK = 'hermes.desktop.autoSpeakReplies'
-
 export const ReadAloudRow = () => {
   const { t } = useServices()
   const label = t.t('settings.config.desktopReadAloudTitle')
@@ -57,32 +56,6 @@ export const VoiceShortcutHint = () => {
       control={null}
       description={t.t('settings.config.voiceShortcutHintDesc')}
       label={t.t('settings.config.voiceShortcutHintTitle')}
-    />
-  )
-}
-
-/** A voice id typed or picked; main offers OpenAI's voices behind "Show options". */
-export const GptLiveVoiceRow = () => {
-  const { t } = useServices()
-  const { value, set } = useConfigValue('voice.gpt_live.voice')
-  return (
-    <SettingRow
-      control={
-        <div className="s-combo">
-          <input
-            aria-autocomplete="list"
-            aria-expanded={false}
-            className="s-input"
-            onChange={event => set(event.target.value)}
-            placeholder={t.t('settings.config.notSet')}
-            role="combobox"
-            value={typeof value === 'string' ? value : ''}
-          />
-          <button aria-label={t.t('settings.config.showOptions')} className="s-combo-toggle" type="button" />
-        </div>
-      }
-      description={t.t('settings.fieldDescriptions.voice.gptLive.voice')}
-      label={t.t('settings.fieldLabels.voice.gptLive.voice')}
     />
   )
 }

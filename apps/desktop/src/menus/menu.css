@@ -162,3 +162,24 @@
 .agent-menu {
   width: 288px;
 }
+
+.session-swatches {
+  display: grid;
+  grid-template-columns: repeat(6, 22px);
+  gap: 6px;
+  padding: 8px;
+}
+
+.menu .session-swatches .session-swatch {
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  padding: 0;
+  height: 22px;
+  color: white;
+}
+
+.session-swatches .session-swatch[data-highlighted] {
+  outline: 1px solid var(--foreground);
+  outline-offset: 2px;
+}

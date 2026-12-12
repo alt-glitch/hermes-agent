@@ -1,0 +1,46 @@
+/** Remote paths always belong to the backend that issued the chat. The
+ * desktop sends a message reference back, never a local filesystem request. */
+import type { ArtifactFile } from '@hermes/wire'
+import type { Backends } from '../app/backends'
+import type { LibraryItem } from './library'
+
+type Delivery = Pick<LibraryItem, 'value' | 'chat' | 'identity' | 'message'>
+
+export const remote = (item: Delivery) =>
+  item.chat.owner.connection !== 'local' && !/^(?:https?:|data:)/i.test(item.value)
+
+export const readRemote = async (
+  backends: Backends,
+  item: Delivery,
+  thumbnail = false,
+): Promise<ArtifactFile> => {
+  const { owner, sessionId } = item.chat
+  if (!remote(item) || owner.connection !== backends.connection)
+    throw new Error('This chat belongs to another machine.')
+  const client = await backends.client(owner.profile)
+  return client.call('sessions.read_artifact', {
+    session: sessionId,
+    message: item.message,
+    identity: item.identity,
+    ...(thumbnail ? { thumbnail: true } : {}),
+  })
+}
+
+export const remoteUrl = (file: ArtifactFile): string => {
+  const mime = /^[a-z]+\/[a-z0-9+.-]+$/i.test(file.mime) ? file.mime : 'application/octet-stream'
+  return 'data:' + mime + ';base64,' + file.data
+}
+
+export const remotePreview = (file: ArtifactFile) => {
+  for (const kind of ['image', 'audio', 'video'] as const)
+    if (file.mime.startsWith(kind + '/')) return { kind, src: remoteUrl(file) }
+  const bytes = Uint8Array.fromBase64(file.data)
+  if (bytes.subarray(0, 4096).includes(0)) return { kind: 'binary' } as const
+  const limit = 512 * 1024
+  return {
+    kind: 'text',
+    markdown: file.mime === 'text/markdown',
+    truncated: bytes.length > limit,
+    text: new TextDecoder().decode(bytes.subarray(0, limit)),
+  } as const
+}

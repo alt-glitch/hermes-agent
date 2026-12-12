@@ -1,0 +1,65 @@
+.app-dialog:has(.worktree-form) {
+  width: min(520px, calc(100vw - 32px));
+  max-height: calc(100vh - 32px);
+  grid-template-columns: minmax(0, 1fr);
+  overflow-y: auto;
+}
+.worktree-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+.worktree-form .app-dialog-input {
+  min-width: 0;
+  background: var(--ui-bg-elevated);
+}
+.worktree-path,
+.worktree-form .app-dialog-error {
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.worktree-project,
+.worktree-base,
+.worktree-option {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+}
+.worktree-form small {
+  font-size: 12px;
+  color: var(--ui-text-secondary);
+}
+.worktree-base small,
+.worktree-option span {
+  text-overflow: ellipsis;
+  overflow: hidden;
+  white-space: nowrap;
+  max-width: 20ch;
+}
+.worktree-option span {
+  max-width: none;
+}
+.worktree-branches {
+  max-height: min(32vh, 280px);
+  overflow-y: auto;
+}
+.worktree-option {
+  width: 100%;
+  padding: 9px;
+  border-radius: 6px;
+  font-size: 14px;
+  text-align: left;
+}
+.worktree-option:hover,
+.worktree-option:focus-visible {
+  background: var(--ui-control-active-background);
+}
+.worktree-form .app-dialog-footer {
+  flex-wrap: wrap;
+}
+.worktree-form .app-dialog-footer button:first-child {
+  color: var(--ui-text-secondary);
+  margin-right: auto;
+  padding: 0 4px;
+}

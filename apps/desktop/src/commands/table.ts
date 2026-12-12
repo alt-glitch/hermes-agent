@@ -6,6 +6,7 @@
  */
 
 import type { ProfileTransfer } from '../profiles/transfer'
+import type { Project } from '@hermes/wire'
 import {
   IconActivity,
   IconAdjustmentsHorizontal,
@@ -51,9 +52,12 @@ import {
 
 import type { Page, Route } from '../app/routes'
 import type { Services } from '../app/services'
+import type { Store } from '../core/store'
+import type { FindRequest } from './find'
+import { openHud } from '../hud/handoff'
 import type { Translator } from '../i18n/load'
 import type { MessageKey } from '../i18n/types'
-import { callOwed } from '../settings/owed-verbs'
+import { restartGateway } from '../settings/gateway'
 import { openProject } from '../workspace/project'
 import { terminalAction } from '../workspace/terminals'
 import { settingsRoute } from '../settings/tabs'
@@ -74,6 +78,7 @@ export type PalettePage = 'root' | 'settings'
 
 /** What a command reaches: the window's services and the two acts the command layer owns. */
 export interface CommandContext {
+  readonly find: Store<FindRequest | null>
   readonly transfer: ProfileTransfer
   readonly services: Services
   /** Start an empty chat and put the keyboard in its composer. */
@@ -97,6 +102,24 @@ export const RUNS: Readonly<Record<string, (ctx: CommandContext) => void>> = {
   'profile.export': ctx => void ctx.transfer.pickExport(),
   'profile.import': ctx => void ctx.transfer.pickImport(),
   'session.new': ctx => ctx.newChat(),
+  'session.newTab': ctx => {
+    ctx.services.workspace.tabs.newTab()
+    requestAnimationFrame(ctx.focusComposer)
+  },
+  'view.closeTab': ctx => {
+    if (globalThis.document?.activeElement?.closest('.workspace-terminal'))
+      terminalAction(ctx.services, 'close')
+    else ctx.services.workspace.tabs.close()
+  },
+  'view.reopenTab': ctx => ctx.services.workspace.tabs.reopen(),
+  'session.next': ctx => ctx.services.workspace.tabs.cycle(1),
+  'session.prev': ctx => ctx.services.workspace.tabs.cycle(-1),
+  ...Object.fromEntries(
+    Array.from({ length: 9 }, (_, index) => [
+      'view.tabSlot.' + (index + 1),
+      (ctx: CommandContext) => ctx.services.workspace.tabs.slot(index),
+    ]),
+  ),
   'session.newWindow': ctx =>
     void ctx.services.bridge.invoke('window.openInstance', {}).catch(() => undefined),
   'nav.commandPalette': ctx => ctx.togglePalette(),
@@ -119,12 +142,19 @@ export const RUNS: Readonly<Record<string, (ctx: CommandContext) => void>> = {
   'appearance.theme': go(settingsRoute('config:appearance')),
   'appearance.mode': go(settingsRoute('config:appearance')),
   'view.toggleTabStrip': ctx => ctx.services.workspace.layout.tabs.update(value => !value),
+  'view.findInPage': ctx => ctx.find.set({ action: 'focus' }),
+  'view.findNext': ctx => ctx.find.set({ action: ctx.find.get() ? 'next' : 'focus' }),
+  'view.findPrevious': ctx => ctx.find.set({ action: ctx.find.get() ? 'previous' : 'focus' }),
+  'view.toggleHud': ctx => openHud(ctx.services),
   'view.flipPanes': ctx => ctx.services.workspace.layout.flipped.update(value => !value),
   'layout.toggleEdit': ctx => ctx.services.workspace.layout.editing.update(value => !value),
   'layout.reset': ctx => ctx.services.workspace.layout.reset(),
   'strip.sessions': ctx => flip(ctx, 'chatsOpen'),
   'view.toggleStatusbar': ctx => flip(ctx, 'statusBarOpen'),
-  'workspace.openFolder': ctx => void openProject(ctx.services, ctx.newChat),
+  'workspace.openFolder': ctx => void openProject(ctx.services),
+  'workspace.newWorktree': ctx => {
+    if (ctx.services.backends.connection === 'local') ctx.services.workspace.worktreeOpen.set(true)
+  },
   'view.toggleRightSidebar': ctx => ctx.services.workspace.sidebar.update(panel => (panel ? null : 'files')),
   'view.toggleReview': ctx =>
     ctx.services.workspace.sidebar.update(panel => (panel === 'review' ? null : 'review')),
@@ -136,35 +166,8 @@ export const RUNS: Readonly<Record<string, (ctx: CommandContext) => void>> = {
   'view.closeTerminal': ctx => terminalAction(ctx.services, 'close'),
   'view.toggleSidebar': ctx => flip(ctx, 'chatsOpen'),
   'composer.focus': ctx => ctx.focusComposer(),
-  'cc.update': go(settingsRoute('about')),
-  'cc.restart': ctx => void restartGateway(ctx),
-}
-
-/** Restart the messaging gateway (`gateway.restart`, owed by the gateway lead) and say how it went. */
-const restartGateway = async ({ services }: CommandContext): Promise<void> => {
-  const { t, toasts } = services
-  const done = await callOwed(services.backends, { verb: 'gateway.restart', profile: null, params: {} })
-  switch (done.kind) {
-    case 'answered':
-      toasts.show({ kind: 'success', message: t.t('commandCenter.gatewayRunning') })
-      return
-    case 'loading':
-      return
-    case 'waiting':
-      toasts.show({
-        kind: 'warning',
-        title: t.t('commandCenter.gatewayRestartFailed'),
-        message: t.t('plugins.hermesBots.screen.portalUnsupported'),
-      })
-      return
-    case 'failed':
-      toasts.show({ kind: 'error', title: t.t('commandCenter.gatewayRestartFailed'), message: done.message })
-      return
-    default: {
-      const unknown: never = done
-      return unknown
-    }
-  }
+  'cc.update': ctx => ctx.services.updates.open.set(true),
+  'cc.restart': ctx => void restartGateway(ctx.services),
 }
 
 /** A row does something: its own run, or a `RUNS` entry. Others are drawn disabled. */
@@ -209,6 +212,8 @@ export interface RowFacts {
   readonly editing: boolean
   readonly terminal: boolean
   readonly homeProfile: string
+  readonly local?: boolean
+  readonly projects?: readonly Project[]
 }
 
 const row = (
@@ -242,6 +247,13 @@ const goToGroup = ({ t }: RowFacts, portal: boolean): PaletteGroup => ({
       action: 'session.new',
       runs: 'session.new',
       keywords: ['chat', 'create'],
+    }),
+    row('session.newTab', t.t('zones.newSessionTab'), glyph(IconLayoutNavbar), { action: 'session.newTab' }),
+    row('view.closeTab', t.t('keybinds.actions.view.closeTab'), glyph(IconLayoutNavbar), {
+      action: 'view.closeTab',
+    }),
+    row('view.reopenTab', t.t('keybinds.actions.view.reopenTab'), glyph(IconLayoutNavbar), {
+      action: 'view.reopenTab',
     }),
     row('nav.window', t.t('keybinds.actions.session.newWindow'), glyph(IconAppWindow), {
       action: 'session.newWindow',
@@ -303,6 +315,14 @@ const commandsGroup = (facts: RowFacts, portal: boolean): PaletteGroup => {
         keywords: ['interface', 'mode', 'simple', 'advanced'],
       }),
       toggle('layout.toggleEdit', 'Toggle layout edit mode', LAYOUT, facts.editing, 'layout.toggleEdit'),
+      row('view.findInPage', t.t('keybinds.actions.view.findInPage'), codicon('search'), {
+        action: 'view.findInPage',
+        keywords: ['search', 'find', 'text'],
+      }),
+      row('view.toggleHud', t.t('titlebar.enterHud'), codicon('comment-discussion'), {
+        action: 'view.toggleHud',
+        keywords: ['hud', 'floating'],
+      }),
       row('plugins.reload', 'Reload desktop plugins', BOLT, {
         keywords: ['plugins', 'reload', 'refresh', 'desktop'],
       }),
@@ -595,13 +615,42 @@ export const paletteGroups = (facts: RowFacts, portal: boolean): readonly Palett
   {
     id: 'projects',
     heading: facts.t.t('commandCenter.projects'),
-    items: [
-      row('project.openFolder', facts.t.t('commandCenter.openFolder'), codicon('folder-opened'), {
-        action: 'workspace.openFolder',
-        runs: 'workspace.openFolder',
-        keywords: ['open', 'folder', 'directory', 'project', 'add', 'import', 'workspace'],
-      }),
-    ],
+    items:
+      facts.local === false
+        ? []
+        : [
+            row('project.openFolder', facts.t.t('commandCenter.openFolder'), codicon('folder-opened'), {
+              action: 'workspace.openFolder',
+              runs: 'workspace.openFolder',
+              keywords: ['open', 'folder', 'directory', 'project', 'add', 'import', 'workspace'],
+            }),
+            row(
+              'workspace.newWorktree',
+              facts.t.t('sidebar.projects.newWorktreeTitle'),
+              codicon('git-branch'),
+              {
+                action: 'workspace.newWorktree',
+                keywords: ['worktree', 'git', 'branch', 'convert', 'project'],
+              },
+            ),
+            ...(facts.projects ?? []).flatMap(project =>
+              project.folders.map(folder =>
+                row(
+                  'project.' + project.id + '/' + folder.path,
+                  facts.t.t('commandCenter.newSessionInProject', { project: project.name }),
+                  codicon('folder'),
+                  {
+                    detail: folder.label ?? folder.path,
+                    keywords: [project.name, project.slug, folder.path, 'folder', 'workspace', 'project'],
+                    run: ({ services }) => {
+                      const { tabs } = services.workspace
+                      tabs.startIn(tabs.active.get().profile, folder.path)
+                    },
+                  },
+                ),
+              ),
+            ),
+          ],
   },
   commandsGroup(facts, portal),
   commandCenterGroup(facts, portal),

@@ -1,0 +1,65 @@
+/** Profile-local chat pages. New activity reloads the window the user has already opened.
+ * An older page finishing after a refresh cannot put a removed chat back into the list. */
+
+import type { Cursor, SessionPage } from '@hermes/wire'
+import type { Backends } from '../app/backends'
+import type { ResourceState } from '../core/latest'
+import { createStore } from '../core/store'
+
+export const sessionPages = (profile: string, fetch: (before: Cursor | null) => Promise<SessionPage>) => {
+  const state = createStore<ResourceState<SessionPage>>({ status: 'idle', scope: profile, value: null })
+  let depth = 0
+  let generation = 0
+  let retryAppend = false
+  const read = async (append: boolean): Promise<void> => {
+    const previous = state.get()
+    const before = previous.value?.next ?? null
+    if (append && (!before || previous.status === 'loading')) return
+    const mine = ++generation
+    retryAppend = append
+    state.set({ status: 'loading', scope: profile, value: previous.value })
+    const rows = new Map(append ? previous.value?.sessions.map(row => [row.id, row]) : [])
+    let next = append ? before : null
+    let count = append ? depth : 0
+    const wanted = append ? depth + 1 : Math.max(1, depth)
+    try {
+      do {
+        // Each page gives the cursor for the next.
+        // oxlint-disable-next-line no-await-in-loop
+        const page = await fetch(next)
+        if (mine !== generation) return
+        for (const row of page.sessions) rows.set(row.id, row)
+        next = page.next
+        count++
+      } while (next && count < wanted)
+      depth = count
+      state.set({ status: 'ready', scope: profile, value: { sessions: [...rows.values()], next } })
+    } catch (error) {
+      if (mine === generation) state.set({ status: 'failed', scope: profile, value: previous.value, error })
+    }
+  }
+  return {
+    state,
+    load: (_profile: string) => read(false),
+    more: () => read(true),
+    retry: () => read(retryAppend),
+  }
+}
+
+export type SessionPages = ReturnType<typeof sessionPages>
+
+export const sessionLists = (backends: Backends, archived: boolean) => {
+  const lists = new Map<string, SessionPages>()
+  const resource = (profile: string): SessionPages => {
+    let list = lists.get(profile)
+    if (!list) {
+      list = sessionPages(profile, async before =>
+        (await backends.client(profile)).call('sessions.list', { before, archived }),
+      )
+      lists.set(profile, list)
+      if (!archived) void list.load(profile)
+    }
+    return list
+  }
+  return Object.assign(resource, { loaded: () => lists.entries() })
+}

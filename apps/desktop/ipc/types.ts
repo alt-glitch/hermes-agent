@@ -128,6 +128,8 @@ export type BackendStatus =
 
 /** Everything the renderer needs to open its own WebSocket to the backend. The token is single-use. */
 export interface Connection {
+  readonly gateway: string
+  readonly generation: number
   readonly profile: ProfileId
   readonly wsUrl: string
   readonly httpOrigin: string

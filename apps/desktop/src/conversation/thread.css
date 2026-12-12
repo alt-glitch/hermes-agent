@@ -337,6 +337,7 @@
 }
 
 .response:hover .response-actions,
+.response-actions:has([data-playback][aria-pressed="true"]),
 .response-actions:focus-within {
   opacity: 1;
 }

@@ -2,16 +2,16 @@
  * Create or edit a scheduled job (main's cron editor; the portal names it a routine). A blueprint
  * fills the fields; the user changes what they like and saves through `cron.save`. The dialog stays
  * open while the write runs and shows the server's refusal in place.
- *
- * Waiting on the wire: a per-job model (`SaveCronJob` has no model, rpc) is drawn disabled.
  */
 
-import type { CronJob, SaveCronJob } from '@hermes/wire'
+import type { CronJob, ModelChoice, SaveCronJob } from '@hermes/wire'
 import { useEffect, useState, type FormEvent } from 'react'
 
 import { useServices } from '../app/services'
 import { DialogFrame } from '../menus/dialogs'
+import { usePageRead } from '../overlay/read'
 import { BLUEPRINTS, FREQUENCIES, frequencyOf, scheduleSummary, type Frequency } from './model'
+import type { CronPage } from './store'
 import './cron.css'
 
 /** What the editor is open on. */
@@ -76,11 +76,54 @@ const scheduleOf = (draft: Draft): string => {
 
 const isFrequency = (value: string): value is Frequency => FREQUENCIES.some(option => option.value === value)
 
+const choices = ['default', 'run', 'skip'] as const
+type CatchUp = (typeof choices)[number]
+const platforms = ['telegram', 'discord', 'slack', 'email'] as const
+const sameModel = (one: ModelChoice | null, two: ModelChoice | null) =>
+  one?.provider === two?.provider && one?.model === two?.model
+
+const ModelSelect = ({
+  page,
+  value,
+  disabled,
+  change,
+}: {
+  readonly page: CronPage
+  readonly value: ModelChoice | null
+  readonly disabled: boolean
+  readonly change: (value: ModelChoice | null) => void
+}) => {
+  const { t } = useServices()
+  const { state } = usePageRead(async () => (await page.client()).call('models.list'))
+  const models =
+    state.value?.providers
+      .filter(provider => provider.configured)
+      .flatMap(provider => provider.models.map(model => ({ provider: provider.id, model: model.id }))) ?? []
+  if (value && !models.some(model => sameModel(model, value))) models.unshift(value)
+  return (
+    <select
+      className="app-dialog-input"
+      disabled={disabled}
+      value={models.findIndex(model => sameModel(model, value))}
+      onChange={event => change(models[Number(event.currentTarget.value)] ?? null)}
+    >
+      <option value={-1}>{t.t('cron.modelDefault')}</option>
+      {models.map((model, index) => (
+        <option key={JSON.stringify(model)} value={index}>
+          {model.provider} / {model.model}
+        </option>
+      ))}
+    </select>
+  )
+}
+
 export const CronEditor = ({
+  page,
   target,
   onClose,
   onSave,
 }: {
+  readonly page: CronPage
   readonly target: EditorTarget
   readonly onClose: () => void
   /** Saves the job; resolves when the server has it, rejects with its words. */
@@ -89,11 +132,26 @@ export const CronEditor = ({
   const { t } = useServices()
   const [draft, setDraft] = useState<Draft>(() => draftFor(target))
   const [busy, setBusy] = useState(false)
+  const [model, setModel] = useState<ModelChoice | null>(null)
+  const [catchUp, setCatchUp] = useState<CatchUp>('default')
+  const [original, setOriginal] = useState<{ model: ModelChoice | null; catchUp: CatchUp }>({
+    model: null,
+    catchUp: 'default',
+  })
   const [error, setError] = useState<string | null>(null)
   useEffect(() => {
     setDraft(draftFor(target))
+    const saved =
+      target.mode === 'edit'
+        ? page.jobs.state.get().value?.options?.find(item => item.id === target.job.id)
+        : null
+    const current = saved?.model ?? null
+    const missed = saved?.catch_up === true ? 'run' : saved?.catch_up === false ? 'skip' : 'default'
+    setModel(current)
+    setCatchUp(missed)
+    setOriginal({ model: current, catchUp: missed })
     setError(null)
-  }, [target])
+  }, [target, page])
   const edit = (change: Partial<Draft>): void => setDraft(current => ({ ...current, ...change }))
   const editing = target.mode === 'edit'
   const schedule = scheduleOf(draft)
@@ -122,6 +180,8 @@ export const CronEditor = ({
         prompt,
         deliver: draft.deliver,
         enabled: target.mode === 'edit' ? target.job.enabled : true,
+        ...(sameModel(model, original.model) ? {} : model === null ? { reset_model: true } : { model }),
+        ...(catchUp === original.catchUp ? {} : { catch_up: catchUp }),
       })
       onClose()
     } catch (failure) {
@@ -211,7 +271,17 @@ export const CronEditor = ({
               value={draft.deliver}
             >
               <option value="local">{t.t('cron.deliveryLabels.local')}</option>
-              {draft.deliver !== 'local' && <option value={draft.deliver}>{draft.deliver}</option>}
+              <option value="inbox">{t.t('inbox.title')}</option>
+              {platforms.map(platform => (
+                <option value={platform} key={platform}>
+                  {t.t(`cron.deliveryLabels.${platform}`)}
+                </option>
+              ))}
+              {draft.deliver !== 'local' &&
+                draft.deliver !== 'inbox' &&
+                !platforms.some(id => id === draft.deliver) && (
+                  <option value={draft.deliver}>{draft.deliver}</option>
+                )}
             </select>
           </label>
         </div>
@@ -219,9 +289,28 @@ export const CronEditor = ({
           <span className="cron-field-label">
             {t.t('cron.modelLabel')} <span className="cron-field-optional">{t.t('cron.optional')}</span>
           </span>
-          <select className="app-dialog-input" disabled value="default">
-            <option value="default">{t.t('cron.modelDefault')}</option>
+          {target.mode !== 'closed' && (
+            <ModelSelect page={page} value={model} change={setModel} disabled={busy} />
+          )}
+        </label>
+        <label className="cron-field">
+          <span className="cron-field-label">{t.t('cron.control.catchUpLabel')}</span>
+          <select
+            className="app-dialog-input"
+            disabled={busy}
+            value={catchUp}
+            onChange={event => {
+              const selected = choices.find(choice => choice === event.currentTarget.value)
+              if (selected) setCatchUp(selected)
+            }}
+          >
+            {choices.map(choice => (
+              <option value={choice} key={choice}>
+                {t.t(`cron.control.catchUpChoices.${choice}`)}
+              </option>
+            ))}
           </select>
+          <span className="cron-field-hint">{t.t('cron.control.catchUpHint')}</span>
         </label>
         {draft.frequency === 'custom' && (
           <label className="cron-field">

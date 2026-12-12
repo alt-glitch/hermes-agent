@@ -1,0 +1,183 @@
+import { expect, test } from 'bun:test'
+import { isId, type Cursor, type Session, type SessionPage } from '@hermes/wire'
+import fc from 'fast-check'
+
+import { owner, sessionRef } from '../../core/ids'
+import { changeColor, override } from '../../sessions/appearance'
+import { sessionPages } from '../../sessions/pages'
+import { createTranslator } from '../../i18n/load'
+import { historyRows, profileScope, rowKey } from '../../sessions/every-profile'
+import { divisions } from '../../sessions/grouped'
+import { DEFAULT_VIEW, readView, showsState, viewSettings } from '../../sessions/view'
+import { holds } from './support/holds'
+import { sessionAt } from './support/server-model'
+
+const chat = (n: number): Session => {
+  const id = String(n)
+  if (!isId('SessionId', id)) throw new Error('bad session id')
+  return { ...sessionAt(n, 1), id }
+}
+
+const cursor = (value: number): Cursor => {
+  const id = 'page-' + String(value)
+  if (!isId('Cursor', id)) throw new Error('bad cursor')
+  return id
+}
+
+test('a pinned row can recur on each page but appears only once and refresh keeps the opened depth', async () => {
+  await holds(
+    fc.asyncProperty(
+      fc.array(fc.array(fc.nat(12), { minLength: 1, maxLength: 8 }), { minLength: 1, maxLength: 6 }),
+      async sections => {
+        let refresh = false
+        let reads = 0
+        const pages = sessionPages('work', async before => {
+          const i = before === null ? 0 : Number(before.slice(5))
+          ++reads
+          return {
+            sessions: [
+              { ...chat(99), pinned: true },
+              ...(sections[i] ?? []).filter(n => !refresh || n !== 1).map(chat),
+            ],
+            next: i + 1 < sections.length ? cursor(i + 1) : null,
+          }
+        })
+        await pages.load('work')
+        for (let i = 1; i < sections.length; ++i) {
+          // A cursor becomes available once its previous page is complete.
+          // oxlint-disable-next-line no-await-in-loop
+          await Promise.all([pages.more(), pages.more()])
+        }
+        const expected = [...new Set([99, ...sections.flat()])]
+        expect(pages.state.get().value?.sessions.map(row => Number(row.id))).toEqual(expected)
+        refresh = true
+        await pages.load('work')
+        expect(pages.state.get().value?.sessions.map(row => Number(row.id))).toEqual(
+          expected.filter(n => n !== 1),
+        )
+        expect(reads).toBe(sections.length * 2)
+      },
+    ),
+    50,
+  )
+})
+
+test('a stale continuation or a transient failure cannot replace a newer list, retry uses the failed cursor', async () => {
+  const pending = Promise.withResolvers<SessionPage>()
+  const attempts: (Cursor | null)[] = []
+  const pages = sessionPages('work', async before => {
+    attempts.push(before)
+    if (attempts.length === 2) return pending.promise
+    if (attempts.length === 4 || attempts.length === 6) throw new Error('disconnected')
+    return { sessions: [chat(attempts.length)], next: cursor(attempts.length) }
+  })
+  await pages.load('work')
+  const old = pages.more()
+  await pages.load('work')
+  pending.resolve({ sessions: [chat(2)], next: null })
+  await old
+  await pages.more()
+  expect(pages.state.get().status).toBe('failed')
+  expect(pages.state.get().value?.sessions).toEqual([chat(3)])
+  await pages.retry()
+  expect(pages.state.get().value?.sessions).toEqual([chat(3), chat(5)])
+  await pages.load('work')
+  expect(pages.state.get().status).toBe('failed')
+  await pages.retry()
+  expect(pages.state.get().value?.sessions).toEqual([chat(7), chat(8)])
+  expect(attempts).toEqual([null, cursor(1), null, cursor(3), cursor(3), null, null, cursor(7)])
+})
+
+test('an unread or draft filter can match alongside the chat live state', () => {
+  const view = { ...DEFAULT_VIEW, status: ['draft', 'unread', 'working'] as const }
+  expect(showsState(view, 'idle', false, false)).toBe(false)
+  expect(showsState(view, 'idle', true, false)).toBe(true)
+  expect(showsState(view, 'idle', false, true)).toBe(true)
+  expect(showsState(view, 'working', false, false)).toBe(true)
+})
+
+const ref = (connection: string, profile: string) => sessionRef(owner(connection, profile), 'one')
+
+test('the same id on two profiles and two gateways keeps separate colors even when clearing a legacy entry', () => {
+  const a = ref('local', 'default')
+  const b = ref('local', 'work')
+  const c = ref('remote', 'default')
+  const legacy = { 'hermes.desktop.sessionColors': '{"one":"red"}' }
+  expect(override(legacy, a)).toBe('red')
+  expect(override(legacy, b)).toBeUndefined()
+  expect(override(legacy, c)).toBeUndefined()
+  const saved = changeColor(changeColor(changeColor(legacy, b, 'blue'), c, 'green'), a, null)
+  expect(override(saved, a)).toBeUndefined()
+  expect(override(saved, b)).toBe('blue')
+  expect(override(saved, c)).toBe('green')
+})
+
+test('grouping, sorting, card style and filters round-trip through an existing home and ignore stale options', () => {
+  const view = readView({
+    'hermes.desktop.sidebarStatusFilter': '["working","other","unread"]',
+    'hermes.desktop.sidebarProfileFilter': '["work",3]',
+    'hermes.desktop.sidebarGrouping.allProfiles': 'profile',
+    'hermes.desktop.sidebarCardRows': 'true',
+    'hermes.desktop.sidebarSortKey': 'tokens',
+    'hermes.desktop.sidebarShowArchived': 'true',
+    'hermes.desktop.sidebarHideMessaging': 'true',
+  })
+  expect(view).toEqual({
+    ...DEFAULT_VIEW,
+    status: ['working', 'unread'],
+    profiles: ['work'],
+    grouping: 'profile',
+    cards: true,
+    ordering: 'tokens',
+    archived: true,
+    hideMessaging: true,
+  })
+  expect(readView(viewSettings(view))).toEqual(view)
+  expect(readView(viewSettings({ ...view, grouping: 'project' })).grouping).toBe('project')
+  expect(readView({ 'hermes.desktop.sidebarProfileFilter': 'broken' })).toEqual(DEFAULT_VIEW)
+  expect(profileScope(['a', 'b'], null, ['deleted'])).toEqual(['a', 'b'])
+  expect(profileScope(['a', 'b'], null, ['b'])).toEqual(['b'])
+  expect(profileScope(['a', 'b'], 'a', ['b'])).toEqual(['a'])
+})
+
+test('same-id rows stay separate across profiles and a fresh active copy wins against a stale archive', () => {
+  const older = { profile: 'default', session: chat(1) }
+  const active = { profile: 'work', session: { ...chat(1), last_active_at: 4 } }
+  const stale = { profile: 'work', session: { ...chat(1), archived: true } }
+  const rows = historyRows('local', [older, active, stale], { ...DEFAULT_VIEW, archived: true })
+  expect(rows).toEqual([active, older])
+  const t = createTranslator('en', [], 'classic')
+  const moving = new Set([rowKey('local', older)])
+  const grouped = divisions(
+    rows,
+    { ...DEFAULT_VIEW, grouping: 'status' },
+    t,
+    'local',
+    1,
+    moving,
+    new Map(),
+    false,
+  )
+  expect(grouped.map(entry => (entry.kind === 'row' ? entry.item.profile : entry.key))).toEqual([
+    'working',
+    'default',
+    'done',
+    'work',
+  ])
+  const owners = divisions(
+    rows,
+    { ...DEFAULT_VIEW, grouping: 'profile' },
+    t,
+    'local',
+    1,
+    moving,
+    new Map(),
+    false,
+  )
+  expect(owners.map(entry => (entry.kind === 'row' ? entry.item.profile : entry.label))).toEqual([
+    'work',
+    'work',
+    'default',
+    'default',
+  ])
+})

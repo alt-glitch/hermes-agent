@@ -329,8 +329,7 @@
   gap: 12px;
 }
 
-.setup-entry-head p,
-.setup-muted {
+.setup-entry-head p {
   margin: 0;
   color: var(--dt-muted-foreground);
   font-size: 14px;
@@ -362,48 +361,4 @@
   display: flex;
   justify-content: center;
   padding-top: 4px;
-}
-
-/* Signing in through Hermes' own command. */
-.setup-external {
-  display: grid;
-  gap: 16px;
-}
-
-.setup-external h3 {
-  margin: 0;
-  font-size: 14px;
-  font-weight: 600;
-}
-
-.setup-command {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  border: 1px solid var(--stroke-nous);
-  border-radius: 6px;
-  padding: 8px 12px;
-}
-
-.setup-command code {
-  min-width: 0;
-  flex: 1;
-  font-family: 'JetBrains Mono', monospace;
-  font-size: 14px;
-  overflow-wrap: anywhere;
-  user-select: text;
-}
-
-.setup-command code span {
-  margin-right: 8px;
-  color: var(--dt-muted-foreground);
-  user-select: none;
-}
-
-.setup-flow-footer {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
 }

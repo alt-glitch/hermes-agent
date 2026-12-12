@@ -9,20 +9,13 @@
 import { Loader2, Square } from 'lucide-react'
 import { useEffect, useRef, useState, type CSSProperties } from 'react'
 
+import { useChatTab } from '../app/chat-profile'
+import { record, transcribe, microphoneError, type Take } from '../voice/microphone'
 import { useServices } from '../app/services'
 import { Codicon } from '../ui/icon'
 import './dictation.css'
 
-export type DictationStatus = 'idle' | 'recording' | 'transcribing'
-
-interface Take {
-  readonly recorder: MediaRecorder
-  readonly stream: MediaStream
-  readonly chunks: Blob[]
-  readonly analyser: AnalyserNode | null
-  readonly audio: AudioContext | null
-  readonly startedAt: number
-}
+export type DictationStatus = 'idle' | 'opening' | 'recording' | 'transcribing'
 
 export interface Dictation {
   readonly status: DictationStatus
@@ -34,116 +27,77 @@ export interface Dictation {
   cancel(): void
 }
 
-const base64Of = async (blob: Blob): Promise<string> => {
-  const bytes = new Uint8Array(await blob.arrayBuffer())
-  let binary = ''
-  for (let start = 0; start < bytes.length; start += 0x8000)
-    binary += String.fromCharCode(...bytes.subarray(start, start + 0x8000))
-  return btoa(binary)
-}
-
-const release = (take: Take): void => {
-  for (const track of take.stream.getTracks()) track.stop()
-  void take.audio?.close().catch(() => undefined)
-}
-
-const meter = (stream: MediaStream): { audio: AudioContext; analyser: AnalyserNode } | null => {
-  try {
-    const audio = new AudioContext()
-    const analyser = audio.createAnalyser()
-    analyser.fftSize = 512
-    audio.createMediaStreamSource(stream).connect(analyser)
-    return { audio, analyser }
-  } catch {
-    return null
-  }
-}
-
 export const useDictation = (on: {
   /** The take's words, for the composer. */
   readonly text: (words: string) => void
   /** Stop and send: the words (possibly empty) and send what the composer holds. */
   readonly send: (words: string) => void
 }): Dictation => {
-  const { backends, toasts, t } = useServices()
+  const { backends, toasts, t, playback, workspace, route } = useServices()
+  const { profile, buffer } = useChatTab()
   const [status, setStatus] = useState<DictationStatus>('idle')
   const take = useRef<Take | null>(null)
+  const owner = useRef<AbortController | null>(null)
   const handlers = useRef(on)
   handlers.current = on
 
-  useEffect(
-    () => () => {
-      const live = take.current
-      take.current = null
-      if (live !== null) {
-        live.recorder.stop()
-        release(live)
-      }
-    },
-    [],
-  )
+  const cancel = (): void => {
+    owner.current?.abort()
+    owner.current = null
+    take.current = null
+    setStatus('idle')
+  }
+  useEffect(() => {
+    const leave = () => {
+      const here = route.get()
+      if (
+        owner.current &&
+        (workspace.tabs.active.get().buffer !== buffer || here.kind === 'page' || here.kind === 'extension')
+      )
+        cancel()
+    }
+    const tab = workspace.tabs.active.subscribe(leave)
+    const navigate = route.subscribe(leave)
+    return () => {
+      tab()
+      navigate()
+      cancel()
+    }
+  }, [buffer, workspace, route])
 
   const failed = (title: string, error: unknown): void => {
-    toasts.show({ kind: 'error', title, message: error instanceof Error ? error.message : String(error) })
+    cancel()
+    toasts.show({ kind: 'error', title, message: microphoneError(error, t) })
   }
 
   const start = async (): Promise<void> => {
-    let stream: MediaStream
+    if (owner.current !== null) return
+    playback.stop()
+    setStatus('opening')
+    owner.current = new AbortController()
+    const { signal } = owner.current
+    const failure = (error: unknown) => {
+      if (!signal.aborted) failed(t.t('notifications.voice.recordingFailed'), error)
+    }
     try {
-      stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+      const recording = await record(signal, failure)
+      if (signal.aborted) return
+      take.current = recording
+      setStatus('recording')
     } catch (error) {
-      failed(t.t('notifications.voice.recordingFailed'), error)
-      return
+      failure(error)
     }
-    const recorder = new MediaRecorder(stream)
-    const metered = meter(stream)
-    const next: Take = {
-      recorder,
-      stream,
-      chunks: [],
-      analyser: metered?.analyser ?? null,
-      audio: metered?.audio ?? null,
-      startedAt: Date.now(),
-    }
-    recorder.addEventListener('dataavailable', event => {
-      if (event.data.size > 0) next.chunks.push(event.data)
-    })
-    take.current = next
-    recorder.start(250)
-    setStatus('recording')
   }
 
-  const stop = (andSend: boolean): void => {
+  const stop = async (andSend: boolean): Promise<void> => {
     const live = take.current
-    if (live === null || status !== 'recording') return
+    const signal = owner.current?.signal
+    if (live === null || !signal) return
+    take.current = null
     setStatus('transcribing')
-    live.recorder.addEventListener(
-      'stop',
-      () => {
-        release(live)
-        void finish(live, andSend)
-      },
-      { once: true },
-    )
-    live.recorder.stop()
-  }
-
-  const finish = async (live: Take, andSend: boolean): Promise<void> => {
-    const current = (): boolean => take.current === live
-    const blob = new Blob(live.chunks, { type: live.recorder.mimeType || 'audio/webm' })
     try {
-      const words =
-        blob.size === 0
-          ? ''
-          : (
-              await (
-                await backends.client()
-              ).call('voice.transcribe', {
-                audio: await base64Of(blob),
-                mime: blob.type.split(';')[0] ?? 'audio/webm',
-              })
-            ).text.trim()
-      if (!current()) return
+      const words = await transcribe(backends, profile, await live.stop(), signal)
+      if (signal.aborted) return
       if (words === '' && !andSend)
         toasts.show({
           kind: 'warning',
@@ -153,40 +107,19 @@ export const useDictation = (on: {
       if (andSend) handlers.current.send(words)
       else if (words !== '') handlers.current.text(words)
     } catch (error) {
-      if (current()) failed(t.t('notifications.voice.transcriptionFailed'), error)
+      if (!signal.aborted) failed(t.t('notifications.voice.transcriptionFailed'), error)
     } finally {
-      if (current()) {
-        take.current = null
-        setStatus('idle')
-      }
+      if (!signal.aborted) cancel()
     }
-  }
-
-  const cancel = (): void => {
-    const live = take.current
-    take.current = null
-    setStatus('idle')
-    if (live === null) return
-    if (live.recorder.state !== 'inactive') live.recorder.stop()
-    release(live)
-  }
-
-  const level = (): number => {
-    const analyser = take.current?.analyser
-    if (analyser === undefined || analyser === null) return 0
-    const samples = new Uint8Array(analyser.fftSize)
-    analyser.getByteTimeDomainData(samples)
-    let sum = 0
-    for (const sample of samples) sum += ((sample - 128) / 128) ** 2
-    return Math.min(1, Math.sqrt(sum / samples.length) * 4)
   }
 
   return {
     status,
     startedAt: take.current?.startedAt ?? null,
-    level,
+    level: () => Math.min(1, (take.current?.level() ?? 0) * 4),
     toggle: () => {
-      if (status === 'recording') stop(false)
+      if (status === 'opening') cancel()
+      else if (status === 'recording') void stop(false)
       else if (status === 'idle') void start()
     },
     stop,
@@ -248,7 +181,7 @@ const Timer = ({ since }: { readonly since: number | null }) => {
 /** The recording row: cancel, the live waveform (or "Transcribing"), elapsed time, stop, stop and send. */
 export const DictationStrip = ({ dictation }: { readonly dictation: Dictation }) => {
   const { t } = useServices()
-  const transcribing = dictation.status === 'transcribing'
+  const waiting = dictation.status !== 'recording'
   const { cancel } = dictation
   useEffect(() => {
     if (dictation.status !== 'recording') return
@@ -265,17 +198,16 @@ export const DictationStrip = ({ dictation }: { readonly dictation: Dictation })
       <button
         aria-label={t.t('composer.cancelDictation')}
         className="dictation-button"
-        disabled={transcribing}
         onClick={cancel}
         title={t.t('composer.cancelDictation')}
         type="button"
       >
         <Codicon name="close" />
       </button>
-      {transcribing ? (
+      {waiting ? (
         <span aria-live="polite" className="dictation-lane dictation-processing">
           <Loader2 aria-hidden className="dictation-spin" size={14} />
-          <span>{t.t('composer.transcribing')}</span>
+          {dictation.status === 'transcribing' && <span>{t.t('composer.transcribing')}</span>}
         </span>
       ) : (
         <Waveform level={dictation.level} />
@@ -284,7 +216,7 @@ export const DictationStrip = ({ dictation }: { readonly dictation: Dictation })
       <button
         aria-label={t.t('composer.stopDictation')}
         className="dictation-button"
-        disabled={transcribing}
+        disabled={waiting}
         onClick={() => dictation.stop(false)}
         title={t.t('composer.stopDictation')}
         type="button"
@@ -294,7 +226,7 @@ export const DictationStrip = ({ dictation }: { readonly dictation: Dictation })
       <button
         aria-label={t.t('composer.stopAndSend')}
         className="dictation-button dictation-send"
-        disabled={transcribing}
+        disabled={waiting}
         onClick={() => dictation.stop(true)}
         title={t.t('composer.stopAndSend')}
         type="button"

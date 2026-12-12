@@ -1,15 +1,9 @@
 /**
  * Providers: the accounts the agent signs in to, the API keys it reads from `.env`, and custom
  * OpenAI-compatible endpoints, each for the profile "Applies to" names.
- *
- * Accounts come from `providers.accounts` (owed by the model lead, `app/owed.ts`). A backend
- * without it gets main's own answer to a backend that lists no sign-ins: the API keys view in
- * the accounts place (main `providers-settings.tsx` `showApiKeys`). Signing in runs the
- * provider's command in a terminal, as onboarding does for Nous; a CLI-managed sign-in is
- * removed by running its own removal command, as main does.
  */
 
-import type { SecretEntry } from '@hermes/wire'
+import type { ProviderAccount, SecretEntry } from '@hermes/wire'
 import {
   IconCheck,
   IconChevronDown,
@@ -19,7 +13,6 @@ import {
   IconTrash,
   IconUser,
 } from '@tabler/icons-react'
-import { Dialog } from 'radix-ui'
 import { useState, type ReactElement } from 'react'
 
 import { useServices } from '../../app/services'
@@ -29,13 +22,14 @@ import nousPortal from '../../onboarding/images/nous-portal.png'
 import { providerName } from '../../model/labels'
 import { Card } from '../blocks'
 import { subpageOf, tabDef } from '../catalog'
-import { callOwed, useOwed, type ProviderAccount } from '../owed-verbs'
+import { useProviderAccounts } from '../provider-accounts'
+import { ProviderLogin } from '../provider-login'
 import { PortalTabs } from '../portal/portal-tabs'
 import providerKeys from '../provider-keys.json' with { type: 'json' }
 import { AppliesTo, useScopedConfig } from '../scope'
 import { settingsRoute } from '../tabs'
 import { CustomEndpoints } from './custom-endpoints'
-import { KeyRow, useSecrets } from './keys'
+import { KeyRow, useSecrets, type SaveSecret } from './keys'
 import type { PageViewProps } from './views'
 
 type Shell = 'portal' | 'classic'
@@ -73,98 +67,6 @@ const FLOW_SUBTITLES: Readonly<Record<ProviderAccount['flow'], MessageKey>> = {
 /** An icon main draws as decoration in the portal and as an image in classic. */
 const Glyph = ({ shell, children }: { readonly shell: Shell; readonly children: ReactElement }) =>
   shell === 'portal' ? <span aria-hidden>{children}</span> : children
-
-// ------------------------------------------------------------------------------------------------
-// Signing in: the provider's own command, run by the user in a terminal.
-
-const SignInDialog = ({
-  account,
-  onClose,
-  onDone,
-}: {
-  readonly account: { readonly name: string; readonly command: string; readonly docs: string | null } | null
-  readonly onClose: () => void
-  readonly onDone: () => void
-}) => {
-  const { t, bridge } = useServices()
-  const [copied, setCopied] = useState(false)
-  if (account === null) return null
-  return (
-    <Dialog.Root onOpenChange={open => !open && onClose()} open>
-      <Dialog.Portal>
-        <Dialog.Overlay className="app-dialog-overlay" />
-        <Dialog.Content aria-describedby="s-signin-text" className="app-dialog s-signin">
-          <Dialog.Title className="app-dialog-title">
-            {t.t('onboarding.signInWith', { provider: account.name })}
-          </Dialog.Title>
-          <Dialog.Description className="app-dialog-description" id="s-signin-text">
-            {t.t('onboarding.externalPending', { provider: account.name })}
-          </Dialog.Description>
-          <div className="s-signin-command">
-            <code>
-              <span aria-hidden>$ </span>
-              {account.command}
-            </code>
-            <button
-              className="app-dialog-button"
-              onClick={() => {
-                bridge.send('clipboard.writeText', { text: account.command })
-                setCopied(true)
-              }}
-              type="button"
-            >
-              {t.t(copied ? 'common.copied' : 'onboarding.copy')}
-            </button>
-          </div>
-          <div className="app-dialog-footer">
-            {account.docs !== null && (
-              <button
-                className="app-dialog-button s-signin-docs"
-                onClick={() => void bridge.invoke('shell.openExternal', { url: account.docs ?? '' })}
-                type="button"
-              >
-                {t.t('onboarding.docs', { provider: account.name })}
-              </button>
-            )}
-            <button className="app-dialog-button" onClick={onClose} type="button">
-              {t.t('common.cancel')}
-            </button>
-            <button
-              className="app-dialog-button"
-              data-variant="primary"
-              onClick={() => {
-                onDone()
-                onClose()
-              }}
-              type="button"
-            >
-              {t.t('onboarding.signedIn')}
-            </button>
-          </div>
-        </Dialog.Content>
-      </Dialog.Portal>
-    </Dialog.Root>
-  )
-}
-
-/** Run `command` in a shell this window owns and settle when the shell exits. */
-const runInShell = async (
-  bridge: ReturnType<typeof useServices>['bridge'],
-  command: string,
-): Promise<void> => {
-  const started = await bridge.invoke('terminal.start', { cols: 120, rows: 30 })
-  if (!started.ok) throw new Error(started.reason)
-  await new Promise<void>(resolve => {
-    const off = bridge.on('terminal.exited', exit => {
-      if (exit.id !== started.id) return
-      off()
-      resolve()
-    })
-    bridge.send('terminal.attach', { id: started.id })
-    bridge.send('terminal.write', { id: started.id, data: `${command}; exit\n` })
-  })
-  bridge.send('terminal.dispose', { id: started.id })
-}
 
 // ------------------------------------------------------------------------------------------------
 // Rows.
@@ -206,18 +108,15 @@ const ConnectedRow = ({
   busy,
   onSelect,
   onRemove,
-  onTerminalDisconnect,
 }: {
   readonly account: ProviderAccount
   readonly shell: Shell
   readonly busy: boolean
   readonly onSelect: () => void
   readonly onRemove: () => void
-  readonly onTerminalDisconnect: () => void
 }) => {
   const { t } = useServices()
   const name = title(account)
-  const terminalDisconnect = !account.disconnectable && account.disconnect_command !== null
   const hint =
     account.disconnect_hint?.trim() ||
     t.t(
@@ -226,11 +125,10 @@ const ConnectedRow = ({
         : 'settings.providers.removeKeyManaged',
       { provider: name },
     )
-  const open = terminalDisconnect ? onTerminalDisconnect : onSelect
   const Trail = account.flow === 'external' ? IconTerminal2 : IconChevronRight
   return (
     <div className="s-provider-connected">
-      <button className="s-provider-row" onClick={open} type="button">
+      <button className="s-provider-row" onClick={onSelect} type="button">
         <span className="s-provider-row-head">
           <span className="s-provider-name">{name}</span>{' '}
           <span className="s-connected-tag">
@@ -241,51 +139,25 @@ const ConnectedRow = ({
           </span>
         </span>
         <p>{t.t(FLOW_SUBTITLES[account.flow])}</p>
-        {!account.disconnectable && !terminalDisconnect && <p className="s-provider-hint">{hint}</p>}
+        {!account.disconnectable && <p className="s-provider-hint">{hint}</p>}
       </button>
       <span className="s-provider-tools">
-        {terminalDisconnect ? (
-          <button
-            aria-label={`${t.t('settings.providers.disconnect')} ${name} in terminal`}
-            className="s-icon-button"
-            onClick={onTerminalDisconnect}
-            type="button"
-          >
-            <Glyph shell={shell}>
-              <IconTerminal2 size={16} />
-            </Glyph>
-          </button>
-        ) : (
-          <button
-            aria-label={`${t.t('settings.providers.connectAccount')} ${name}`}
-            className="s-icon-button"
-            onClick={open}
-            type="button"
-          >
-            <Glyph shell={shell}>
-              <Trail size={16} />
-            </Glyph>
-          </button>
-        )}
+        <button
+          aria-label={`${t.t('settings.providers.connectAccount')} ${name}`}
+          className="s-icon-button"
+          onClick={onSelect}
+          type="button"
+        >
+          <Glyph shell={shell}>
+            <Trail size={16} />
+          </Glyph>
+        </button>
         {account.disconnectable && (
           <button
             aria-label={`${t.t('common.remove')} ${name}`}
             className="s-icon-button"
             disabled={busy}
             onClick={onRemove}
-            type="button"
-          >
-            <Glyph shell={shell}>
-              <IconTrash size={12} />
-            </Glyph>
-          </button>
-        )}
-        {terminalDisconnect && (
-          <button
-            aria-label={`${t.t('settings.providers.disconnect')} ${name}`}
-            className="s-icon-button"
-            onClick={onTerminalDisconnect}
-            title={t.t('settings.providers.disconnectInTerminal')}
             type="button"
           >
             <Glyph shell={shell}>
@@ -328,8 +200,6 @@ const PlainRow = ({
 // ------------------------------------------------------------------------------------------------
 // The accounts view.
 
-type SignIn = { readonly name: string; readonly command: string; readonly docs: string | null }
-
 const Picker = ({
   accounts,
   shell,
@@ -342,12 +212,11 @@ const Picker = ({
   readonly reload: () => void
 }) => {
   const services = useServices()
-  const { t, bridge, backends } = services
+  const { t, backends } = services
   const scope = useScopedConfig()
   const [showAll, setShowAll] = useState(false)
-  const [signIn, setSignIn] = useState<SignIn | null>(null)
+  const [signIn, setSignIn] = useState<ProviderAccount | null>(null)
   const [doomed, setDoomed] = useState<ProviderAccount | null>(null)
-  const [running, setRunning] = useState<string | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
   const [failure, setFailure] = useState<string | null>(null)
   const ordered = sorted(accounts)
@@ -358,40 +227,29 @@ const Picker = ({
   const others = rest.filter(account => !connected(account))
   const collapsible = others.length > 0
   const showOthers = !collapsible || showAll
-  const select = (account: ProviderAccount): void =>
-    setSignIn({ name: title(account), command: account.cli_command, docs: account.docs_url })
+  const changed = (): void => {
+    reload()
+    if (scope === backends.home()) void services.models.load(scope)
+  }
   const remove = async (account: ProviderAccount): Promise<void> => {
     setBusy(account.id)
     setFailure(null)
-    const result = await callOwed(backends, {
-      verb: 'providers.disconnect',
-      profile: scope,
-      params: { id: account.id },
-    })
-    setBusy(null)
-    if (result.kind === 'answered') reload()
-    else setFailure(t.t('settings.providers.failedRemove', { provider: title(account) }))
-  }
-  const disconnectInTerminal = async (account: ProviderAccount): Promise<void> => {
-    if (account.disconnect_command === null) return
-    setRunning(t.t('settings.providers.removeTerminalRunning', { provider: title(account) }))
     try {
-      await runInShell(bridge, account.disconnect_command)
+      const client = await backends.client(scope)
+      await client.call('providers.disconnect', { id: account.id })
+      changed()
+    } catch (error) {
+      setFailure(error instanceof Error ? error.message : String(error))
+      throw error
     } finally {
-      setRunning(null)
-      reload()
+      setBusy(null)
     }
   }
   const rows = (
     <>
       {featured !== null && (
         <div className="s-provider-featured">
-          <FeaturedRow
-            onSelect={() =>
-              setSignIn({ name: title(featured), command: featured.cli_command, docs: featured.docs_url })
-            }
-            shell={shell}
-          />
+          <FeaturedRow onSelect={() => setSignIn(featured)} shell={shell} />
         </div>
       )}
       {linked.length > 0 && <GroupLabel shell={shell}>{t.t('settings.providers.connected')}</GroupLabel>}
@@ -400,9 +258,9 @@ const Picker = ({
           account={account}
           busy={busy === account.id}
           key={account.id}
-          onRemove={() => void remove(account)}
-          onSelect={() => select(account)}
-          onTerminalDisconnect={() => setDoomed(account)}
+          onRemove={() => setDoomed(account)}
+          onSelect={() => setSignIn(account)}
+
           shell={shell}
         />
       ))}
@@ -415,7 +273,7 @@ const Picker = ({
             <PlainRow
               key={account.id}
               name={title(account)}
-              onClick={() => select(account)}
+              onClick={() => setSignIn(account)}
               shell={shell}
               subtitle={t.t(FLOW_SUBTITLES[account.flow])}
               terminal={account.flow === 'external'}
@@ -426,13 +284,6 @@ const Picker = ({
             onClick={onKeys}
             shell={shell}
             subtitle={t.t('onboarding.fireworksPitch')}
-            terminal={false}
-          />
-          <PlainRow
-            name="OpenRouter"
-            onClick={onKeys}
-            shell={shell}
-            subtitle={t.t('onboarding.openRouterPitch')}
             terminal={false}
           />
         </>
@@ -455,9 +306,9 @@ const Picker = ({
           </button>
         </div>
       )}
-      {(running ?? failure) !== null && (
+      {failure !== null && (
         <p className="s-provider-status" role="status">
-          {running ?? failure}
+          {failure}
         </p>
       )}
     </>
@@ -480,14 +331,17 @@ const Picker = ({
         <p>{t.t('settings.providers.intro')}</p>
       </div>
       {shell === 'portal' ? <Card>{rows}</Card> : rows}
-      <SignInDialog
-        account={signIn}
-        onClose={() => setSignIn(null)}
-        onDone={() => {
-          reload()
-          void services.models.load(backends.home())
-        }}
-      />
+      {signIn !== null && (
+        <ProviderLogin
+          profile={scope}
+          account={signIn}
+          onClose={() => setSignIn(null)}
+          onDone={() => {
+            setSignIn(null)
+            changed()
+          }}
+        />
+      )}
       <ConfirmDialog
         busyLabel={t.t('settings.providers.disconnect')}
         confirmLabel={t.t('settings.providers.disconnect')}
@@ -496,18 +350,11 @@ const Picker = ({
           provider: doomed === null ? '' : title(doomed),
         })}
         onConfirm={async () => {
-          if (doomed !== null) void disconnectInTerminal(doomed)
+          if (doomed !== null) await remove(doomed)
         }}
         onOpenChange={open => !open && setDoomed(null)}
         open={doomed !== null}
-        title={
-          doomed === null
-            ? ''
-            : t.t('settings.providers.removeTerminalConfirm', {
-                provider: title(doomed),
-                command: doomed.disconnect_command ?? '',
-              })
-        }
+        title={doomed === null ? '' : `${t.t('settings.providers.disconnect')} ${title(doomed)}?`}
       />
     </div>
   )
@@ -546,7 +393,7 @@ const GroupRow = ({
 }: {
   readonly group: KeyGroup
   readonly secrets: ReadonlyMap<string, SecretEntry>
-  readonly save: (name: string, value: string) => void
+  readonly save: SaveSecret
   readonly shell: Shell
 }) => {
   const { t, bridge } = useServices()
@@ -633,9 +480,10 @@ const LocalEndpointRow = ({ shell, onOpen }: { readonly shell: Shell; readonly o
 
 const ApiKeys = ({ shell, onEndpoints }: { readonly shell: Shell; readonly onEndpoints: () => void }) => {
   const { t } = useServices()
-  const [secrets, save] = useSecrets()
+  const [secrets, save, status] = useSecrets()
   const [query, setQuery] = useState('')
   const [adding, setAdding] = useState(false)
+  if (status !== null) return status
   const needle = query.trim().toLowerCase()
   const set = (group: KeyGroup): boolean =>
     [group.key, ...group.advanced.map(item => item.key)].some(key => secrets.get(key)?.present === true)
@@ -704,38 +552,38 @@ const Accounts = ({
   readonly onEndpoints: () => void
 }) => {
   const scope = useScopedConfig()
-  const { state, reload } = useOwed('providers.accounts', scope, {}, scope)
-  switch (state.kind) {
-    case 'loading':
-      return null
-    case 'answered':
-      return state.value.accounts.length === 0 ? (
-        <ApiKeys onEndpoints={onEndpoints} shell={shell} />
-      ) : (
-        <Picker accounts={state.value.accounts} onKeys={onKeys} reload={reload} shell={shell} />
-      )
-    case 'waiting':
-    case 'failed':
-      return <ApiKeys onEndpoints={onEndpoints} shell={shell} />
-    default: {
-      const exhaustive: never = state
-      return exhaustive
-    }
-  }
+  const { t } = useServices()
+  const { accounts, failed, reload } = useProviderAccounts(scope)
+  if (failed !== null)
+    return (
+      <p role="alert">
+        {failed}{' '}
+        <button type="button" onClick={reload}>
+          {t.t('common.retry')}
+        </button>
+      </p>
+    )
+  if (accounts === null) return null
+  return accounts.length === 0 ? (
+    <ApiKeys onEndpoints={onEndpoints} shell={shell} />
+  ) : (
+    <Picker accounts={accounts} onKeys={onKeys} reload={reload} shell={shell} />
+  )
 }
 
 export const ProvidersPage = ({ shell, page }: PageViewProps) => {
   const { t, navigate } = useServices()
+  const scope = useScopedConfig()
   const def = tabDef('providers')
   const current = subpageOf(def, page)?.id ?? 'accounts'
   const go = (view: string) => () => navigate(settingsRoute('providers', view))
   const body =
     current === 'keys' ? (
-      <ApiKeys onEndpoints={go('custom-endpoints')} shell={shell} />
+      <ApiKeys key={scope} onEndpoints={go('custom-endpoints')} shell={shell} />
     ) : current === 'custom-endpoints' ? (
-      <CustomEndpoints shell={shell} />
+      <CustomEndpoints key={scope} shell={shell} />
     ) : (
-      <Accounts onEndpoints={go('custom-endpoints')} onKeys={go('keys')} shell={shell} />
+      <Accounts key={scope} onEndpoints={go('custom-endpoints')} onKeys={go('keys')} shell={shell} />
     )
   return shell === 'portal' ? (
     <>

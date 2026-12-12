@@ -23,6 +23,7 @@ import {
 } from 'react'
 import { createPortal } from 'react-dom'
 
+import { useChatTab } from '../app/chat-profile'
 import { useServices } from '../app/services'
 import { useStore } from '../core/react'
 import { createResource } from '../core/latest'
@@ -362,7 +363,9 @@ export const CompletionList = ({
 export const useChatFolder = (session: SessionId | null, profile: string): string | null => {
   const { sessions, workspace } = useServices()
   const list = sessions(profile)
-  const folder = useStore(workspace.draft, draft => (draft?.profile === profile ? draft.cwd : null))
+  const chosen = useStore(useChatTab().folder)
+  const fallback = useStore(workspace.defaultDir, d => d.value)
+  const folder = chosen === undefined ? fallback : chosen
   return useStore(list.state, s =>
     session === null ? folder : (s.value?.sessions.find(row => row.id === session)?.cwd ?? null),
   )

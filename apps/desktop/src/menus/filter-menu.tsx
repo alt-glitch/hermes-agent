@@ -1,11 +1,4 @@
-/**
- * The chat list's Filters menu (main's `filter-menu.tsx`), for both shells: how the list is grouped
- * and ordered, which chats it shows, and the list-wide actions. Rows this app's data answers work
- * on `Services.sessionView`; the rest are drawn disabled as main draws a disabled row:
- * grouping other than by date, the inbox-style rows and unread/draft states (no per-chat read state
- * on the wire), pull requests and projects (no git or project data), and Mark all as read.
- */
-
+/** Shared chat filters and actions. Checks keep the menu open while the list updates. */
 import { DropdownMenu } from 'radix-ui'
 import type { ReactNode } from 'react'
 
@@ -13,10 +6,26 @@ import { useCommands } from '../commands/commands'
 import { useServices } from '../app/services'
 import { useStore } from '../core/react'
 import type { MessageKey } from '../i18n/types'
-import { DEFAULT_VIEW, isCustomized, isOrdering, type Ordering, type RowState } from '../sessions/view'
+import {
+  DEFAULT_VIEW,
+  isCustomized,
+  isGrouping,
+  isOrdering,
+  type Grouping,
+  type Ordering,
+  type RowState,
+} from '../sessions/view'
+import { markLoadedRead } from './session-actions'
 import { Codicon } from '../ui/icon'
 import './menu.css'
 import './filter-menu.css'
+
+const GROUP_ROWS: readonly { readonly id: Grouping; readonly icon: string; readonly label: MessageKey }[] = [
+  { id: 'date', icon: 'clock', label: 'sidebar.filter.updated' },
+  { id: 'profile', icon: 'account', label: 'sidebar.gatewayGroups.grouping' },
+  { id: 'project', icon: 'root-folder', label: 'sidebar.filter.project' },
+  { id: 'status', icon: 'pulse', label: 'sidebar.filter.status' },
+]
 
 const ORDER_ROWS: readonly { readonly id: Ordering; readonly icon: string; readonly label: MessageKey }[] = [
   { id: 'updated', icon: 'clock', label: 'sidebar.filter.updated' },
@@ -25,9 +34,8 @@ const ORDER_ROWS: readonly { readonly id: Ordering; readonly icon: string; reado
   { id: 'cost', icon: 'credit-card', label: 'sidebar.filter.cost' },
 ]
 
-/** Live states the list can narrow to; unread and draft wait on a per-chat read state. */
 const STATUS_ROWS: readonly {
-  readonly id: RowState | 'unread' | 'draft'
+  readonly id: RowState
   readonly label: MessageKey
 }[] = [
   { id: 'needs-input', label: 'sidebar.filter.needsInput' },
@@ -71,14 +79,19 @@ const Sub = ({
 
 export const FilterMenu = ({
   className,
+  scoped = false,
   children,
 }: {
   readonly className: string
+  readonly scoped?: boolean
   readonly children: ReactNode
 }) => {
   const { run } = useCommands()
-  const { t, sessionView, navigate } = useServices()
+  const services = useServices()
+  const { t, sessionView, navigate } = services
   const view = useStore(sessionView)
+  const profiles = useStore(services.profiles.state, state => state.value?.profiles)
+  const group = GROUP_ROWS.find(option => option.id === view.grouping)
   const toggleStatus = (state: RowState): void =>
     sessionView.update(v => ({
       ...v,
@@ -99,25 +112,25 @@ export const FilterMenu = ({
       <DropdownMenu.Portal>
         <DropdownMenu.Content align="start" className="menu filter-menu" collisionPadding={8} sideOffset={4}>
           <DropdownMenu.Group>
-            <Sub label={t.t('sidebar.filter.grouping')} value={t.t('sidebar.filter.updated')}>
-              <DropdownMenu.RadioGroup value="date">
-                <DropdownMenu.RadioItem className="menu-item" onSelect={keepOpen} value="date">
-                  <Codicon className="menu-icon" name="clock" />
-                  <span className="menu-label">{t.t('sidebar.filter.updated')}</span>
-                  <Check checked />
-                </DropdownMenu.RadioItem>
-                <DropdownMenu.RadioItem className="menu-item" disabled value="profile">
-                  <Codicon className="menu-icon" name="account" />
-                  <span className="menu-label">{t.t('sidebar.gatewayGroups.grouping')}</span>
-                </DropdownMenu.RadioItem>
-                <DropdownMenu.RadioItem className="menu-item" disabled value="project">
-                  <Codicon className="menu-icon" name="root-folder" />
-                  <span className="menu-label">{t.t('sidebar.filter.project')}</span>
-                </DropdownMenu.RadioItem>
-                <DropdownMenu.RadioItem className="menu-item" disabled value="status">
-                  <Codicon className="menu-icon" name="pulse" />
-                  <span className="menu-label">{t.t('sidebar.filter.status')}</span>
-                </DropdownMenu.RadioItem>
+            <Sub label={t.t('sidebar.filter.grouping')} value={t.t(group?.label ?? 'sidebar.filter.updated')}>
+              <DropdownMenu.RadioGroup
+                value={view.grouping}
+                onValueChange={grouping => {
+                  if (isGrouping(grouping)) sessionView.update(v => ({ ...v, grouping }))
+                }}
+              >
+                {GROUP_ROWS.map(row => (
+                  <DropdownMenu.RadioItem
+                    key={row.id}
+                    className="menu-item"
+                    onSelect={keepOpen}
+                    value={row.id}
+                  >
+                    <Codicon className="menu-icon" name={row.icon} />
+                    <span className="menu-label">{t.t(row.label)}</span>
+                    <Check checked={view.grouping === row.id} />
+                  </DropdownMenu.RadioItem>
+                ))}
               </DropdownMenu.RadioGroup>
             </Sub>
             <Sub label={t.t('sidebar.filter.ordering')}>
@@ -141,10 +154,15 @@ export const FilterMenu = ({
                 ))}
               </DropdownMenu.RadioGroup>
             </Sub>
-            <DropdownMenu.CheckboxItem checked={false} className="menu-item" disabled>
+            <DropdownMenu.CheckboxItem
+              checked={view.cards}
+              className="menu-item"
+              onSelect={keepOpen}
+              onCheckedChange={value => sessionView.update(v => ({ ...v, cards: value === true }))}
+            >
               <Codicon className="menu-icon" name="inbox" />
               <span className="menu-label">{t.t('sidebar.filter.inboxStyle')}</span>
-              <Check checked={false} />
+              <Check checked={view.cards} />
             </DropdownMenu.CheckboxItem>
           </DropdownMenu.Group>
           <DropdownMenu.Separator className="menu-separator" />
@@ -153,17 +171,13 @@ export const FilterMenu = ({
             <Sub label={t.t('sidebar.filter.status')}>
               {STATUS_ROWS.map(row => {
                 const id = row.id
-                const live = id === 'unread' || id === 'draft' ? null : id
-                const checked = live !== null && view.status.includes(live)
+                const checked = view.status.includes(id)
                 return (
                   <DropdownMenu.CheckboxItem
                     checked={checked}
                     className="menu-item"
-                    disabled={live === null}
                     key={id}
-                    onCheckedChange={() => {
-                      if (live !== null) toggleStatus(live)
-                    }}
+                    onCheckedChange={() => toggleStatus(id)}
                     onSelect={keepOpen}
                   >
                     <span aria-hidden className="filter-menu-dot" data-state={id} />
@@ -174,6 +188,28 @@ export const FilterMenu = ({
               })}
             </Sub>
             <Sub label={t.t('sidebar.filter.profile')}>
+              {!scoped &&
+                profiles?.map(profile => (
+                  <DropdownMenu.CheckboxItem
+                    className="menu-item"
+                    key={profile.name}
+                    checked={view.profiles.includes(profile.name)}
+                    onCheckedChange={checked =>
+                      sessionView.update(v => ({
+                        ...v,
+                        profiles:
+                          checked === true
+                            ? [...v.profiles, profile.name]
+                            : v.profiles.filter(name => name !== profile.name),
+                      }))
+                    }
+                    onSelect={keepOpen}
+                  >
+                    <span className="menu-label">{profile.display_name || profile.name}</span>
+                    <Check checked={view.profiles.includes(profile.name)} />
+                  </DropdownMenu.CheckboxItem>
+                ))}
+              {!scoped && <DropdownMenu.Separator className="menu-separator" />}
               <DropdownMenu.Item
                 className="menu-item"
                 onSelect={() => navigate({ kind: 'page', page: 'profiles', query: { create: '1' } })}
@@ -213,7 +249,7 @@ export const FilterMenu = ({
             )}
           </DropdownMenu.Group>
           <DropdownMenu.Separator className="menu-separator" />
-          <DropdownMenu.Item className="menu-item" disabled>
+          <DropdownMenu.Item className="menu-item" onSelect={() => void markLoadedRead(services)}>
             <span className="menu-label">{t.t('sidebar.markAllRead')}</span>
           </DropdownMenu.Item>
         </DropdownMenu.Content>

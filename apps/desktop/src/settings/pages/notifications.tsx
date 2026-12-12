@@ -14,13 +14,18 @@ import { usePrefFlag, usePrefText } from '../machine'
 import { SettingRow } from '../row'
 import type { PageViewProps } from './views'
 
-const ALERTS_KEY = 'hermes.desktop.nativeNotifications.v1'
-const MUTED_KEY = 'hermes.desktop.hapticsMuted'
-const SOUND_KEY = 'hermes.desktop.completionSoundVariantId'
+import {
+  ALERTS_KEY,
+  LEGACY_ALERTS,
+  MUTED_KEY,
+  COMMON,
+  MORE,
+  readAlerts,
+  type Alerts,
+  type Kind,
+} from '../../notify/preferences'
 
-const COMMON = ['approval', 'input', 'turnDone', 'turnError'] as const
-const MORE = ['backgroundDone', 'inbox', 'credits', 'plugin'] as const
-type Kind = (typeof COMMON)[number] | (typeof MORE)[number]
+const SOUND_KEY = 'hermes.desktop.completionSoundVariantId'
 
 /** Main's completion-sound presets, by its English names (not in the catalog). */
 const SOUNDS = [
@@ -29,17 +34,10 @@ const SOUNDS = [
   ['bell', 'Bell'],
 ] as const
 
-type Alerts = Readonly<Partial<Record<Kind | 'all', boolean>>>
-
 const useAlerts = (): [Alerts, (change: Alerts) => void] => {
-  const { prefs, writePrefs } = useServices()
+  const { prefs, writePrefs, kv } = useServices()
   const raw = useStore(prefs, values => values[ALERTS_KEY])
-  let alerts: Alerts = {}
-  try {
-    alerts = raw === undefined ? {} : (JSON.parse(raw) as Alerts)
-  } catch {
-    alerts = {}
-  }
+  const alerts = readAlerts(raw, kv.get(LEGACY_ALERTS))
   return [alerts, change => void writePrefs({ [ALERTS_KEY]: JSON.stringify({ ...alerts, ...change }) })]
 }
 

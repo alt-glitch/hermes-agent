@@ -39,6 +39,8 @@ export interface Endpoint {
   readonly token: string
   /** The credential opens one handshake only (an `attach` ticket): every connect dials again. */
   readonly singleUse?: boolean
+  /** Optional proxy credentials. Never sent in the connection IPC result. */
+  readonly headers?: Readonly<Record<string, string>>
 }
 
 export type TargetKind = 'local' | 'remote' | 'cloud' | 'ssh'
@@ -64,7 +66,10 @@ export type Dialer = (
 /** Where a launch's backends live; `key` changes whenever dialing it would mean something else. */
 export interface Target {
   readonly key: string
+  readonly gateway: string
+  readonly generation: number
   readonly kind: TargetKind
+  readonly initialProfile?: ProfileId
   readonly dial: Dialer
 }
 
@@ -108,10 +113,14 @@ export function parseEnsure(stdout: string): Endpoint | BackendFailure {
 }
 
 /** True when the backend answers its health probe (`GET <base>/health`, no token needed). */
-export async function answers(endpoint: Pick<Endpoint, 'httpOrigin'>, timeoutMs = 1500): Promise<boolean> {
+export async function answers(
+  endpoint: Pick<Endpoint, 'httpOrigin' | 'headers'>,
+  timeoutMs = 1500,
+): Promise<boolean> {
   try {
     const base = endpoint.httpOrigin.endsWith('/') ? endpoint.httpOrigin : `${endpoint.httpOrigin}/`
     const response = await fetch(new URL('health', base), {
+      ...(endpoint.headers ? { headers: endpoint.headers } : {}),
       signal: AbortSignal.timeout(timeoutMs),
       redirect: 'manual',
     })
@@ -256,7 +265,10 @@ export class ProfileBackend {
   /** Resolves when the backend is ready (or has failed). Concurrent callers share one attempt. */
   connect(): Promise<ConnectResult> {
     if (this.#status.state === 'failed') return Promise.resolve({ ok: false, failure: this.#status.failure })
-    this.#inflight ??= this.#attempt().finally(() => {
+    // A second window can join a startup, but must receive its own single-use ticket.
+    if (this.#inflight !== null)
+      return this.#inflight.then(result => (result.ok && this.#endpoint?.singleUse ? this.connect() : result))
+    this.#inflight = this.#attempt().finally(() => {
       this.#inflight = null
     })
     return this.#inflight
@@ -312,7 +324,8 @@ export class ProfileBackend {
     this.#set({ state: 'ready', profile: this.profile, target: this.#deps.target.kind })
     this.#watchLiveness(endpoint)
     const { wsUrl, httpOrigin, token } = endpoint
-    const connection: Connection = { profile: this.profile, wsUrl, httpOrigin, token }
+    const { gateway, generation } = this.#deps.target
+    const connection: Connection = { gateway, generation, profile: this.profile, wsUrl, httpOrigin, token }
     return { ok: true, connection }
   }
 

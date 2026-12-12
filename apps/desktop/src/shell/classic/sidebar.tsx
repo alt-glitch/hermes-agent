@@ -10,38 +10,25 @@ import { useState } from 'react'
 import { profileTint } from '../../profiles/appearance'
 import { BotRoster } from '../../bots/roster'
 import { useCommands } from '../../commands/commands'
+import { InboxBadge, useHasInbox } from '../../inbox/context'
 import { useServices } from '../../app/services'
 import { useStore } from '../../core/react'
 import { NONE } from '../../core/store'
-import { useOpenSession, useRowLive } from '../../sessions/open'
+import { useOpenSession, useRowLive, useShown } from '../../sessions/open'
+import { ListMore } from '../../sessions/list-more'
 import { useListed } from '../../sessions/listed'
-import { showsState } from '../../sessions/view'
+import { useSessionColor } from '../../sessions/appearance'
 import { FilterMenu } from '../../menus/filter-menu'
 import { useSessionSearch } from '../../sessions/search'
 import { SearchMore } from '../../sessions/search-more'
 import { sessionTitle } from '../../sessions/title'
-import type { Translator } from '../../i18n/load'
-import { groupByRecency, weekStart, type Bucket } from '../../sessions/date-groups'
+import { useDivisions } from '../../sessions/grouped'
+import { useEveryProfileSessions, rowKey, profileScope } from '../../sessions/every-profile'
+import { SessionCard } from '../../sessions/card'
 import { SessionMenu } from '../../menus/session-menu'
 import { Codicon } from '../../ui/icon'
 import { rowAge } from '../../ui/time'
 import './sidebar.css'
-
-const BUCKET_KEYS = {
-  today: 'sidebar.dateDivider.today',
-  yesterday: 'sidebar.dateDivider.yesterday',
-  thisWeek: 'sidebar.dateDivider.thisWeek',
-  lastWeek: 'sidebar.dateDivider.lastWeek',
-  thisMonth: 'sidebar.dateDivider.thisMonth',
-} as const
-
-const bucketLabel = (t: Translator, bucket: Bucket): string => {
-  if (bucket.kind === 'month') return new Intl.DateTimeFormat(t.locale, { month: 'long' }).format(bucket.at)
-  if (bucket.kind === 'monthYear') {
-    return new Intl.DateTimeFormat(t.locale, { month: 'long', year: 'numeric' }).format(bucket.at)
-  }
-  return t.t(BUCKET_KEYS[bucket.kind])
-}
 
 const NAV = [
   { id: 'capabilities', key: 'sidebar.nav.capabilities', icon: 'symbol-misc' },
@@ -55,25 +42,31 @@ const SessionRow = ({
   session,
   now,
   reorder,
+  showOwner = false,
   profile,
 }: {
   readonly session: Session
   readonly now: number
   readonly reorder: boolean
+  readonly showOwner?: boolean
   /** The profile whose server holds the chat. */
   readonly profile: string
 }) => {
   const { t, sessionView } = useServices()
+  const card = useStore(sessionView, v => v.cards)
   const title = sessionTitle(session)
-  const open = useOpenSession(profile, session.id)
+  const open = useOpenSession(profile, session)
   const live = useRowLive(profile, session.id)
-  const shown = useStore(sessionView, view => showsState(view, live.state))
+  const shown = useShown(profile, session, live.state)
+  const color = useSessionColor(profile, session)
   if (!shown) return null
   return (
     <div
       aria-current={open.selected ? 'page' : undefined}
       className="classic-session-row"
       data-selected={open.selected}
+      data-unread={session.unread}
+      data-card={card}
     >
       {reorder && (
         <button
@@ -84,9 +77,10 @@ const SessionRow = ({
         />
       )}
       <span aria-hidden className="classic-session-dot" />
-      <button className="classic-session-title" onClick={open.go} type="button">
-        {title}
+      <button className="classic-session-title" style={{ color }} onClick={open.go} type="button">
+        {card ? <SessionCard row={session} profile={profile} title={title} /> : title}
       </button>
+      {showOwner && !card && <span className="classic-session-owner">{profile}</span>}
       <time className="classic-session-age" dateTime={new Date(session.last_active_at * 1000).toISOString()}>
         {rowAge(t, now, session.last_active_at * 1000)}
       </time>
@@ -94,7 +88,7 @@ const SessionRow = ({
         chat={{ profile, session: session.id }}
         className="classic-session-actions"
         label={t.t('sidebar.row.sessionActions')}
-        pinned={session.pinned}
+        row={session}
         title={title}
       >
         <Codicon name="ellipsis" />
@@ -103,44 +97,62 @@ const SessionRow = ({
   )
 }
 
-/** A search's rows in one "Results" section, in the order the search gave them. */
+/** Search each visible profile against its own index and continuation cursor. */
 const Results = ({
   now,
   query,
-  profile: home,
+  profile,
+  multi,
 }: {
   readonly now: number
   readonly query: string
   readonly profile: string
+  readonly multi: boolean
 }) => {
-  const services = useServices()
-  const { t } = services
-  const sessions = useListed(home)
-  const search = useSessionSearch(home, sessions, query)
+  const { t } = useServices()
+  const sessions = useListed(profile)
+  const search = useSessionSearch(profile, sessions, query)
+  const [folded, setFolded] = useState(false)
   return (
-    <div className="classic-sessions">
-      <div className="classic-section">
-        <button aria-expanded className="classic-section-title" type="button">
-          <Codicon name="search" />
-          {t.t('sidebar.results')}
-        </button>
-        {search.rows.map(session => (
-          <SessionRow key={session.id} now={now} profile={home} reorder={false} session={session} />
-        ))}
-        <SearchMore search={search} />
-      </div>
+    <div className="classic-section">
+      <button
+        aria-expanded={!folded}
+        onClick={() => setFolded(!folded)}
+        className="classic-section-title"
+        type="button"
+      >
+        <Codicon name="search" />
+        {t.t('sidebar.results')}
+        {multi ? ' · ' + profile : ''}
+      </button>
+      {!folded && (
+        <>
+          {search.rows.map(session => (
+            <SessionRow key={session.id} now={now} profile={profile} reorder={false} session={session} />
+          ))}
+          <SearchMore search={search} />
+        </>
+      )}
     </div>
   )
 }
 
-const Sessions = ({ now, profile: home }: { readonly now: number; readonly profile: string }) => {
-  const services = useServices()
-  const { t } = services
+const Sessions = ({
+  now,
+  profiles,
+  scoped,
+}: {
+  readonly now: number
+  readonly profiles: readonly string[]
+  readonly scoped: boolean
+}) => {
+  const { t, backends, workspace } = useServices()
   const { newChat } = useCommands()
-  const sessions = useListed(home)
-  const pinned = sessions.filter(session => session.pinned)
-  const rest = sessions.filter(session => !session.pinned)
-  const grouped = groupByRecency(rest, session => session.last_active_at * 1000, now, weekStart())
+  const sessions = useEveryProfileSessions(profiles)
+  const pinned = sessions.filter(row => row.session.pinned)
+  const rest = sessions.filter(row => !row.session.pinned)
+  const grouped = useDivisions(rest, profiles, now)
+  const multi = profiles.length > 1
   const [folded, setFolded] = useState<ReadonlySet<string>>(new Set())
   const fold = (id: string): void =>
     setFolded(current => {
@@ -163,8 +175,15 @@ const Sessions = ({ now, profile: home }: { readonly now: number; readonly profi
             <Codicon name="pinned" />
             {t.t('sidebar.pinned')}
           </button>
-          {(folded.has('pinned') ? [] : pinned).map(session => (
-            <SessionRow key={session.id} now={now} profile={home} reorder={false} session={session} />
+          {(folded.has('pinned') ? [] : pinned).map(row => (
+            <SessionRow
+              key={rowKey(backends.connection, row)}
+              now={now}
+              profile={row.profile}
+              showOwner={multi}
+              reorder={false}
+              session={row.session}
+            />
           ))}
         </div>
       )}
@@ -187,31 +206,42 @@ const Sessions = ({ now, profile: home }: { readonly now: number; readonly profi
           >
             <Codicon name="add" />
           </button>
-          <FilterMenu className="classic-section-tool">
+          <FilterMenu scoped={scoped} className="classic-section-tool">
             <Codicon name="filter" />
           </FilterMenu>
         </div>
         {(folded.has('sessions') ? [] : grouped).map(row => {
           if (row.kind === 'row')
             return hiddenBucket ? null : (
-              <SessionRow key={row.item.id} now={now} profile={home} reorder session={row.item} />
+              <SessionRow
+                key={rowKey(backends.connection, row.item)}
+                now={now}
+                profile={row.item.profile}
+                showOwner={multi}
+                reorder
+                session={row.item.session}
+              />
             )
-          hiddenBucket = folded.has(row.bucket.key)
+          hiddenBucket = folded.has(row.key)
           return (
-            <div className="classic-divider" key={row.bucket.key}>
+            <div className="classic-divider" key={row.key}>
               <button
                 aria-expanded={!hiddenBucket}
-                aria-label={`Hide ${bucketLabel(t, row.bucket)} sessions`}
+                aria-label={`Hide ${row.label} sessions`}
                 className="classic-divider-label"
-                onClick={() => fold(row.bucket.key)}
+                onClick={() => fold(row.key)}
                 type="button"
               >
-                {bucketLabel(t, row.bucket)}
+                {row.label}
               </button>
               <button
                 aria-label={t.t('sidebar.nav.new-session')}
                 className="classic-section-tool"
-                onClick={() => newChat()}
+                onClick={() =>
+                  row.directory && row.profile
+                    ? workspace.tabs.startIn(row.profile, row.directory)
+                    : newChat(row.profile)
+                }
                 type="button"
               >
                 <Codicon name="add" />
@@ -219,6 +249,8 @@ const Sessions = ({ now, profile: home }: { readonly now: number; readonly profi
             </div>
           )
         })}
+        {!folded.has('sessions') &&
+          profiles.map(profile => <ListMore key={profile} profile={profile} multi={multi} />)}
         <span aria-live="polite" className="sr-only" role="status" />
       </div>
     </div>
@@ -291,7 +323,7 @@ const ProfileRail = ({
       <button
         aria-label={t.t('profiles.connectGateway')}
         className="classic-section-tool"
-        disabled
+        onClick={() => navigate({ kind: 'page', page: 'settings', query: { tab: 'gateway' } })}
         type="button"
       >
         <Codicon name="plug" />
@@ -309,8 +341,11 @@ export const ClassicSidebar = () => {
   const draft = useStore(services.workspace.draftProfile)
   const selected = chat.kind === 'session' ? (chat.owner?.profile ?? null) : draft
   const [bots, setBots] = useState(false)
-  // "All profiles" lists the window's own agent's chats (one list per server today).
-  const shownProfile = selected ?? services.backends.home()
+  const showInbox = useHasInbox()
+  const known = useStore(services.profiles.state, state => state.value?.profiles)
+  const filter = useStore(services.sessionView, view => view.profiles)
+  const all = known?.length ? known.map(p => p.name) : [services.backends.home()]
+  const scope = profileScope(all, selected, filter)
   return (
     <div className="classic-sidebar">
       <div className="classic-sidebar-tabs">
@@ -354,7 +389,7 @@ export const ClassicSidebar = () => {
                 <kbd>N</kbd>
               </button>
             </li>
-            {NAV.map(item => (
+            {NAV.filter(item => item.id !== 'inbox' || showInbox).map(item => (
               <li key={item.id}>
                 <button
                   className="classic-nav-row"
@@ -363,6 +398,7 @@ export const ClassicSidebar = () => {
                 >
                   <Codicon name={item.icon} />
                   <span className="classic-nav-label">{t.t(item.key)}</span>
+                  {item.id === 'inbox' && <InboxBadge />}
                 </button>
               </li>
             ))}
@@ -394,9 +430,19 @@ export const ClassicSidebar = () => {
             )}
           </label>
           {query.trim() === '' ? (
-            <Sessions now={clock()} profile={shownProfile} />
+            <Sessions now={clock()} profiles={scope} scoped={selected !== null} />
           ) : (
-            <Results now={clock()} profile={shownProfile} query={query} />
+            <div className="classic-sessions">
+              {scope.map(profile => (
+                <Results
+                  key={profile}
+                  now={clock()}
+                  profile={profile}
+                  multi={scope.length > 1}
+                  query={query}
+                />
+              ))}
+            </div>
           )}
           <ProfileRail onSelect={newChat} selected={selected} />
         </>

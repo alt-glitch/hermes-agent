@@ -31,6 +31,7 @@ export type {
 } from './bridge.ts'
 export { DEFAULT_PROFILE, isProfileId, parseProfileId, PROFILE_ID_PATTERN } from './types.ts'
 export { BROWSER_PARTITION, browserPartition } from './features/browser.ts'
+export { PREVIEW_POLICY, previewDocument } from './features/fs.ts'
 export type * from './types.ts'
 export type * from './features/runtime.ts'
 export type * from './features/preferences.ts'

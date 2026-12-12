@@ -8,8 +8,12 @@ import type { ComponentType } from 'react'
 
 import type { Page, Route } from './routes'
 import { AgentsPage } from '../agents/agents-page'
+import { ArtifactsPage } from '../artifacts/artifacts-page'
+import { CapabilitiesPage, ConnectionsPage } from '../capabilities/capabilities-page'
 import { CronPage } from '../cron/cron-page'
+import { InboxPage } from '../inbox/inbox-page'
 import { KanbanPage } from '../kanban/kanban-page'
+import { MessagingPage } from '../messaging/messaging-page'
 import { ProfilesPage } from '../profiles/profiles-page'
 import { SessionImportPage } from '../session-import/session-import-page'
 import { CommandCenterPage } from '../settings/classic/command-center'
@@ -26,8 +30,13 @@ const VIEWS: Partial<Record<Page, ComponentType<PageProps>>> = {
   settings: SettingsPage,
   'command-center': CommandCenterPage,
   agents: AgentsPage,
+  artifacts: ArtifactsPage,
+  capabilities: CapabilitiesPage,
+  connections: ConnectionsPage,
   cron: CronPage,
+  inbox: InboxPage,
   kanban: KanbanPage,
+  messaging: MessagingPage,
   profiles: ProfilesPage,
   starmap: StarmapPage,
   webhooks: WebhooksPage,

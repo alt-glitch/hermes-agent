@@ -8,11 +8,15 @@ import { Codicon } from '../ui/icon'
 import { leaf, projectAt } from './state'
 import { useWorkspace } from './use-workspace'
 import '../menus/menu.css'
+import './folder-menu.css'
 
 export const FolderMenu = ({ className }: { readonly className: string }) => {
   const { workspace, t, bridge } = useServices()
   const { profile, local, busy, cwd, change, home } = useWorkspace()
   const projects = useStore(workspace.projects.state)
+  const checkout = useStore(workspace.checkout.state)
+  const repo = local && cwd && checkout.scope === cwd ? checkout.value : null
+  const branch = repo?.here ? (repo.here.branch ?? t.t('statusStack.coding.detached')) : null
   const available = projects.scope === profile ? (projects.value?.projects ?? NONE) : NONE
   const current = cwd ? projectAt(available, cwd) : null
   const label = cwd ? (current?.name ?? leaf(cwd)) : t.t('sidebar.projects.home')
@@ -20,11 +24,21 @@ export const FolderMenu = ({ className }: { readonly className: string }) => {
     if (local && cwd && workspace.projects.state.get().scope !== profile)
       void workspace.projects.load(profile)
   }, [local, cwd, profile, workspace])
+  useEffect(() => {
+    if (!local || !cwd) return
+    const refresh = () => void workspace.checkout.load(cwd)
+    if (!busy || workspace.checkout.state.get().scope !== cwd) refresh()
+    window.addEventListener('focus', refresh)
+    return () => window.removeEventListener('focus', refresh)
+  }, [workspace, cwd, local, busy])
   return (
     <DropdownMenu.Root
       key={profile}
       onOpenChange={open => {
-        if (open && local) void workspace.projects.load(profile)
+        if (open && local) {
+          void workspace.projects.load(profile)
+          if (cwd) void workspace.checkout.load(cwd)
+        }
       }}
     >
       <DropdownMenu.Trigger
@@ -34,7 +48,15 @@ export const FolderMenu = ({ className }: { readonly className: string }) => {
         type="button"
       >
         <Codicon name={cwd ? 'folder' : 'home'} />
-        <span>{label}</span>
+        <span className="folder-label">{label}</span>
+        {branch && (
+          <>
+            <Codicon name="git-branch" />
+            <span className="folder-label" data-branch={branch}>
+              {branch}
+            </span>
+          </>
+        )}
       </DropdownMenu.Trigger>
       <DropdownMenu.Portal>
         <DropdownMenu.Content
@@ -49,26 +71,60 @@ export const FolderMenu = ({ className }: { readonly className: string }) => {
             {t.t('sidebar.projects.home')}
             {!cwd && <Codicon name="check" />}
           </DropdownMenu.Item>
-          {local &&
-            available
-              .filter(p => p.primary_path)
-              .slice(0, 8)
-              .map(project => (
-                <DropdownMenu.Item
-                  className="menu-item"
-                  key={project.id}
-                  title={project.primary_path ?? ''}
-                  disabled={busy}
-                  onSelect={() => {
-                    if (project.primary_path) void change(project.primary_path)
-                  }}
-                >
-                  <Codicon className="menu-icon" name="folder-opened" />
-                  {project.name}
-                  {current?.id === project.id && <Codicon name="check" />}
-                </DropdownMenu.Item>
-              ))}
+          {local && available.length > 0 && (
+            <DropdownMenu.Group className="folder-choices">
+              {available.flatMap(project =>
+                project.folders.map(folder => (
+                  <DropdownMenu.Item
+                    className="menu-item"
+                    key={project.id + '/' + folder.path}
+                    title={folder.path}
+                    disabled={busy}
+                    onSelect={() => void change(folder.path)}
+                  >
+                    <Codicon className="menu-icon" name="folder-opened" />
+                    <span>
+                      {folder.is_primary
+                        ? project.name
+                        : project.name + ' · ' + (folder.label ?? leaf(folder.path))}
+                    </span>
+                    {cwd === folder.path && <Codicon name="check" />}
+                  </DropdownMenu.Item>
+                )),
+              )}
+            </DropdownMenu.Group>
+          )}
+          {repo && repo.trees.length > 0 && (
+            <>
+              <DropdownMenu.Separator className="menu-separator" />
+              <DropdownMenu.Label className="menu-heading">
+                {t.t('commandCenter.branches')}
+              </DropdownMenu.Label>
+              <DropdownMenu.Group className="folder-choices">
+                {repo.trees.map(tree => (
+                  <DropdownMenu.Item
+                    className="menu-item"
+                    key={tree.path}
+                    title={tree.path}
+                    onSelect={() => workspace.tabs.startIn(profile, tree.path)}
+                  >
+                    <Codicon className="menu-icon" name="git-branch" />
+                    <span>
+                      {t.t('commandCenter.startInBranch', { branch: tree.branch ?? leaf(tree.path) })}
+                    </span>
+                    {repo.here === tree && <Codicon name="check" />}
+                  </DropdownMenu.Item>
+                ))}
+              </DropdownMenu.Group>
+            </>
+          )}
           <DropdownMenu.Separator className="menu-separator" />
+          {local && (
+            <DropdownMenu.Item className="menu-item" onSelect={() => workspace.worktreeOpen.set(true)}>
+              <Codicon className="menu-icon" name="git-branch" />
+              {t.t('sidebar.projects.startWork')}
+            </DropdownMenu.Item>
+          )}
           {local && (
             <DropdownMenu.Item className="menu-item" disabled={busy} onSelect={() => void change()}>
               {t.t('rightSidebar.changeCwdTitle')}

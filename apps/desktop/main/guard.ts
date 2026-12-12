@@ -30,6 +30,12 @@ export function installGuard(deps: GuardDeps): void {
     // of untrusted artifact HTML can reach this handler with no gesture, so opening the URL here
     // would let it drive the system browser. Links the user clicks go through `shell.openExternal`.
     contents.setWindowOpenHandler(() => ({ action: 'deny' }))
+    // A sandboxed preview can still navigate its own frame. Keep it on its
+    // in-memory document, including when a script or a meta refresh redirects it.
+    contents.on('will-frame-navigate', event => {
+      if (event.isMainFrame || !deps.isOurs(contents)) return
+      if (event.url !== 'about:srcdoc' && event.url !== 'about:blank') event.preventDefault()
+    })
     contents.on('will-navigate', (event, url) => {
       if (deps.isAppUrl(url) || deps.mayBrowse(contents)) return
       event.preventDefault()

@@ -78,7 +78,7 @@ const Changes = ({
   readonly scope: Scope
   readonly refresh: () => Promise<void>
 }) => {
-  const { bridge, t } = useServices()
+  const { bridge, t, workspace } = useServices()
   const { repo, changes, status, branches } = review
   const [file, setFile] = useState<string | null>(null)
   const [message, setMessage] = useState('')
@@ -123,6 +123,8 @@ const Changes = ({
             void act(async () => {
               if (!(await bridge.invoke('git.switch', { repo, branch })))
                 throw new Error(t.t('statusStack.coding.switchFailed', { branch }))
+              const cwd = workspace.checkout.state.get().scope
+              if (cwd) void workspace.checkout.load(cwd)
             })
           }}
         >

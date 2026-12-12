@@ -1,11 +1,9 @@
 /**
- * The classic shell: titlebar tools, the sidebar, the workspace's tab strip over the open chat
- * (for now the new-chat intro and composer), the status bar, the window controls.
+ * Classic titlebar, sidebar, chat panes, workspace tools, status bar and window controls.
  */
 
 import {
   IconChevronDown,
-  IconHash,
   IconMicrophone,
   IconPlus,
   IconShield,
@@ -17,10 +15,11 @@ import { useEffect, useRef, useState } from 'react'
 
 import { ResizePane, LayoutControls } from '../../panes/layout-controls'
 import { WorkspaceToggle, WorkspacePanel } from '../../workspace/panel'
+import { VersionButton } from '../../updates/updates'
 import { FolderMenu } from '../../workspace/folder-menu'
 import introCopy from '../../assets/intro-copy.jsonl?raw'
 import { PageHost } from '../../app/pages'
-import { useNewChatDraft, useTabTitle } from '../../sessions/tab-title'
+import { ChatPanes } from '../../panes/chat-panes'
 import { AttachmentStrip, dropHandlers, useAttachments } from '../../composer/attachments'
 import type { BusyAction } from '../../composer/busy'
 import { useDictation } from '../../composer/dictation'
@@ -28,8 +27,9 @@ import { ComposerEditor } from '../../composer/editor'
 import { CompletionList, useComposer } from '../../composer/use-composer'
 import { CompletionHost } from '../../composer/completion'
 import { QueuePanel } from '../../composer/queue-panel'
-import { NewChat, OpenChat, type ComposerProps, type ComposerSlot } from '../../conversation/chat-view'
+import type { ComposerProps, ComposerSlot } from '../../conversation/chat-view'
 import { OVERLAY_PAGES } from '../../app/routes'
+import { useVoiceControls, VoiceStrip, VoiceOptionsMenu } from '../../voice/controls'
 import { useServices } from '../../app/services'
 import { useStore } from '../../core/react'
 import { effortShort, modelParts, providerName } from '../../model/labels'
@@ -190,11 +190,6 @@ const Composer = (props: ComposerProps) => {
   const effort = useEffort()
   const composer = useComposer(props, attachments)
   const { editor, text, route, submit, setText } = composer
-  // Take the keyboard only when nothing else has it (a list row the user just clicked keeps it).
-  useEffect(() => {
-    const active = document.activeElement
-    if (active === null || active === document.body) editor.current?.focus()
-  }, [editor])
   const [placeholder] = useState(() => {
     const pool = t.list('composer.newSessionPlaceholders')
     return pool[Math.floor(draw('composer.placeholder') * pool.length)] ?? ''
@@ -224,6 +219,13 @@ const Composer = (props: ComposerProps) => {
     text: words => setText(joined(words)),
     send: words => submit(route.enter, joined(words)),
   })
+  const voice = useVoiceControls(props, dictation)
+  if (voice.active)
+    return (
+      <div className="classic-composer">
+        <VoiceStrip />
+      </div>
+    )
   const micLabel =
     dictation.status === 'recording'
       ? t.t('composer.stopDictation')
@@ -322,11 +324,11 @@ const Composer = (props: ComposerProps) => {
           <Codicon name="arrow-up" />
         </button>
       ) : (
-        // Voice conversation waits on `voice.speak` (tools lead): drawn disabled.
         <button
           aria-label={t.t('composer.startVoice')}
           className="classic-composer-voice"
-          disabled
+          disabled={!voice.available}
+          onClick={voice.toggle}
           type="button"
         >
           <IconWaveSine size={14} />
@@ -334,14 +336,9 @@ const Composer = (props: ComposerProps) => {
       )}
       {/* Main draws the voice engine menu only beside Start voice (an empty composer). */}
       {!route.payload && !busy && (
-        <button
-          aria-label={t.t('composer.voiceEngine')}
-          className="classic-composer-icon"
-          disabled
-          type="button"
-        >
+        <VoiceOptionsMenu className="classic-composer-icon" engine>
           <IconChevronDown size={12} />
-        </button>
+        </VoiceOptionsMenu>
       )}
       <CompletionList anchor={composer.anchor} completion={composer.completion} />
     </div>
@@ -358,7 +355,7 @@ const APPROVAL_KEYS = {
 
 const StatusBar = () => {
   const { run } = useCommands()
-  const { t, bridge, config } = useServices()
+  const { t, config } = useServices()
   const mode = useStore(config.state, state => {
     const approvals = state.value?.values['approvals']
     const value =
@@ -384,10 +381,7 @@ const StatusBar = () => {
         <IconShield size={12} />
         {t.t(APPROVAL_KEYS[mode])}
       </ApprovalMenu>
-      <button className="classic-status-item" disabled type="button">
-        <IconHash size={12} />
-        {`v${bridge.boot.version}`}
-      </button>
+      <VersionButton className="classic-status-item" />
     </footer>
   )
 }
@@ -402,16 +396,11 @@ const ClassicFrame = () => {
   const { t, bridge, route: location } = useServices()
   const route = useStore(location)
   const overlay = route.kind === 'page' && OVERLAY_PAGES.has(route.page) ? route : null
-  const tabTitle = useTabTitle()
-  const typed = useNewChatDraft()
-  const draft = useStore(useCommands().draftProfile)
   const [completionHost, setCompletionHost] = useState<HTMLElement | null>(null)
   const { chatsOpen, workspace } = useServices()
   const flipped = useStore(workspace.layout.flipped)
   const style = { '--chat-width': useStore(workspace.layout.chatWidth) + 'px', minWidth: 0 }
-  const tabs = useStore(workspace.layout.tabs)
   const sidebarShown = useStore(chatsOpen)
-  const { newChat } = useCommands()
   return (
     <CompletionHost.Provider value={completionHost}>
       <div
@@ -424,61 +413,18 @@ const ClassicFrame = () => {
         {overlay === null && <Titlebar />}
         <ClassicSidebar />
         <ResizePane side="chat" />
-        <div className="classic-workspace">
-          <div className="classic-tabs" data-tabs={tabs}>
-            {tabs && (
-              <div role="tablist">
-                <div aria-label={tabTitle} aria-selected className="classic-tab" role="tab" tabIndex={0}>
-                  <span aria-hidden className="classic-tab-dot" />
-                  <span className="classic-tab-title">
-                    {route.kind === 'session' ? tabTitle : (typed ?? tabTitle)}
-                  </span>
-                  <button
-                    aria-label={t.t('common.close')}
-                    className="classic-tab-close"
-                    onClick={() => newChat()}
-                    tabIndex={-1}
-                    type="button"
-                  >
-                    <Codicon name="close" />
-                  </button>
-                </div>
-                <button
-                  aria-label={t.t('zones.newSessionTab')}
-                  className="classic-tab-new"
-                  onClick={() => newChat()}
-                  type="button"
-                >
-                  <Codicon name="add" />
-                </button>
-              </div>
-            )}
-          </div>
-          {route.kind === 'session' ? (
-            <div className="classic-stage classic-stage-chat">
-              <OpenChat composer={composer} key={route.session} route={route} />
-            </div>
-          ) : route.kind === 'page' && route.page !== 'session-import' ? (
-            <div className="classic-stage">{overlay === null && <PageHost route={route} />}</div>
-          ) : (
-            <div className="classic-stage">
-              <NewChat
-                composer={composer}
-                key={draft ?? ''}
-                profile={draft}
-                landing={
-                  <>
-                    <Intro />
-                    <section
-                      aria-label={t.t('notifications.native.approvalTitle')}
-                      className="classic-approval-region"
-                    />
-                  </>
-                }
+        <ChatPanes
+          composer={composer}
+          landing={
+            <>
+              <Intro />
+              <section
+                aria-label={t.t('notifications.native.approvalTitle')}
+                className="classic-approval-region"
               />
-            </div>
-          )}
-        </div>
+            </>
+          }
+        />
         <WorkspacePanel />
         <StatusBar />
         <WindowControls bridge={bridge} t={t} />

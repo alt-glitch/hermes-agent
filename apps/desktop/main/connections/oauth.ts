@@ -35,6 +35,7 @@ export interface AuthorizeRequest {
   /** The browser session the window uses, so one server's cookies never meet another's. */
   readonly partition: string
   readonly title: string
+  readonly headers?: Readonly<Record<string, string>>
 }
 
 /** Runs the authorization step; resolves with the redirect URL it captured, or null if the user closed it. */
@@ -60,10 +61,14 @@ export type SignInOutcome =
 
 const b64url = (raw: Buffer): string => raw.toString('base64url')
 
-export async function postJson(url: string, body: unknown): Promise<JsonRecord> {
+export async function postJson(
+  url: string,
+  body: unknown,
+  headers: Readonly<Record<string, string>> = {},
+): Promise<JsonRecord> {
   const response = await fetch(url, {
     method: 'POST',
-    headers: { 'content-type': 'application/json', accept: 'application/json' },
+    headers: { ...headers, 'content-type': 'application/json', accept: 'application/json' },
     body: JSON.stringify(body),
     redirect: 'error',
     signal: AbortSignal.timeout(TOKEN_TIMEOUT_MS),
@@ -130,7 +135,11 @@ export function portalSet(body: JsonRecord, now = Math.floor(Date.now() / 1000))
 
 const trim = (url: string): string => url.replace(/\/+$/, '')
 
-export function gatewayFlow(baseUrl: string, post = postJson): Flow {
+export function gatewayFlow(
+  baseUrl: string,
+  post = postJson,
+  headers: Readonly<Record<string, string>> = {},
+): Flow {
   const base = trim(baseUrl)
   return {
     authorizeUrl: ({ challenge, state, redirectUri }) =>
@@ -141,13 +150,17 @@ export function gatewayFlow(baseUrl: string, post = postJson): Flow {
         state,
       }).toString()}`,
     redeem: async ({ code, verifier }) =>
-      gatewaySet(await post(`${base}/auth/native/token`, { code, code_verifier: verifier })),
+      gatewaySet(await post(`${base}/auth/native/token`, { code, code_verifier: verifier }, headers)),
     rotate: async set =>
       gatewaySet(
-        await post(`${base}/auth/native/refresh`, {
-          refresh_token: set.refreshToken,
-          provider: set.provider,
-        }),
+        await post(
+          `${base}/auth/native/refresh`,
+          {
+            refresh_token: set.refreshToken,
+            provider: set.provider,
+          },
+          headers,
+        ),
       ),
   }
 }

@@ -4,12 +4,13 @@
  * a reasoning effort from the composer's pill (saved to the agent's config.yaml, shown on the pill).
  */
 
-import { afterEach, test } from 'bun:test'
-import { readFileSync } from 'node:fs'
+import { afterEach, expect, test } from 'bun:test'
+import { spawnSync } from 'node:child_process'
+import { copyFileSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 import { guard } from './conversation.e2e.test'
-import { until, World, type AppWindow } from './world'
+import { HERMES, until, World, type AppWindow } from './world'
 
 const SHELL_KEY = 'hermes.desktop.agentShell.v1'
 const SHELLS = ['portal', 'classic'] as const
@@ -75,3 +76,144 @@ for (const shell of SHELLS) {
     })
   }, 120_000)
 }
+
+for (const shell of SHELLS) {
+  test(`${shell}: mark, color, export and restore a chat from its row menu`, async () => {
+    const w = await World.create([{ text: 'Here are the handoff notes.' }])
+    world = w
+    w.seed('Where is the handoff?')
+    const entry = join(import.meta.dir, 'fixture', 'session-picker.mjs')
+    const first = await w.launch({ prefs: prefs(shell), entry })
+    const trigger = `[...document.querySelectorAll('.portal-chat-row-actions, .classic-session-actions')].find(b => b.parentElement.innerText.includes('Where is the handoff?'))`
+    const row = `(${trigger})?.parentElement`
+    const color = `${row}?.querySelector('.portal-chat-row-title, .classic-session-title')?.style.color`
+    const filter = `document.querySelector('button[aria-label="Filters"]')`
+    const closed = `!document.querySelector('[role="menu"]')`
+    await guard(w, first, `row-actions-${shell}`, async () => {
+      await openMenu(first, trigger, 'the stored chat')
+      await pick(first, 'menuitem', 'Mark as unread')
+      await first.waitFor(`${row}?.dataset.unread === 'true' && ${closed}`, 'unread flag')
+      await openMenu(first, trigger, 'the unread chat')
+      await pick(first, 'menuitem', 'Appearance')
+      await first.waitFor(`!!document.querySelector('.session-swatch')`, 'the chat colors')
+      await first.click('.session-swatch')
+      await first.waitFor(`${color} && ${closed}`, 'saved color')
+      await openMenu(first, trigger, 'the colored chat')
+      await pick(first, 'menuitem', 'Export')
+      const filename = await until(
+        async () => readdirSync(w.userData).find(name => /^session-.*\.json$/.test(name)) ?? null,
+        15000,
+        'the native JSON export',
+      )
+      const payload: unknown = JSON.parse(readFileSync(join(w.userData, filename), 'utf8'))
+      expect(payload).toMatchObject({
+        message_count: 2,
+        messages: [
+          { role: 'user', content: 'Where is the handoff?' },
+          { role: 'assistant', content: 'Here are the handoff notes.' },
+        ],
+      })
+    })
+    const reopened = await w.launch()
+    await guard(w, reopened, `row-restore-${shell}`, async () => {
+      await reopened.waitFor(`${color} && ${row}?.dataset.unread === 'true'`, 'unread chat with its color')
+      await openMenu(reopened, trigger, 'the unread chat')
+      await pick(reopened, 'menuitem', 'Open in new tab')
+      await reopened.waitFor(
+        `document.querySelector('.thread-scroll')?.innerText.includes('Here are the handoff notes.') && ${row}?.dataset.unread === 'false'`,
+        'read on open',
+      )
+      await openMenu(reopened, trigger, 'the open chat')
+      await pick(reopened, 'menuitem', 'Archive')
+      await reopened.waitFor(`!${row} && ${closed}`, 'the chat to leave the active list')
+      await openMenu(reopened, filter, 'filters')
+      await pick(reopened, 'menuitemcheckbox', 'Archived')
+      await reopened.press('Escape')
+      await reopened.waitFor(closed, 'the filters to close')
+      await openMenu(reopened, trigger, 'the archived chat')
+      await pick(reopened, 'menuitem', 'Unarchive')
+      await reopened.waitFor(closed, 'the actions to close')
+      await openMenu(reopened, filter, 'filters')
+      await pick(reopened, 'menuitemcheckbox', 'Archived')
+      await reopened.press('Escape')
+      await reopened.waitFor(`${closed} && !!${row}`, 'the restored active chat')
+      await openMenu(reopened, trigger, 'the active chat')
+      await pick(reopened, 'menuitem', 'Mark as unread')
+      await reopened.waitFor(`${row}?.dataset.unread === 'true'`, 're-mark unread')
+      await openMenu(reopened, filter, 'filters')
+      await pick(reopened, 'menuitem', 'Mark all as read')
+      await reopened.waitFor(`${row}?.dataset.unread === 'false'`, 'all chats marked read')
+    })
+  }, 120_000)
+}
+
+test('classic: show all profiles, group identical chat IDs and rename just the selected copy', async () => {
+  const w = await World.create([{ text: 'Original notes.' }])
+  world = w
+  w.seed('Same identifier in both profiles')
+  const env = { HOME: w.dir, USERPROFILE: w.dir, HERMES_HOME: w.home }
+  const created = spawnSync(HERMES, ['profile', 'create', 'work'], {
+    env: { ...process.env, ...env },
+    cwd: w.dir,
+    timeout: 60_000,
+  })
+  expect(created.status).toBe(0)
+  for (const file of ['state.db', 'config.yaml', '.env'])
+    copyFileSync(join(w.home, file), join(w.home, 'profiles', 'work', file))
+  const first = await w.launch({ prefs: prefs('classic'), env })
+  const rows = "Array.from(document.querySelectorAll('.classic-session-row'))"
+  const work = rows + ".find(row=>row.querySelector('.classic-session-owner')?.textContent==='work')"
+  const filter = "document.querySelector('button[aria-label=Filters]')"
+  await guard(w, first, 'all-profiles', async () => {
+    await first.waitFor(
+      `${rows}.filter(row=>row.innerText.includes('Same identifier')).length===2`,
+      'both same-id rows',
+    )
+    await openMenu(first, work + ".querySelector('.classic-session-actions')", 'work profile copy')
+    await pick(first, 'menuitem', 'Rename…')
+    await first.waitFor("document.activeElement?.classList.contains('app-dialog-input')", 'selected name')
+    await first.type('Only the work copy')
+    await first.press('Enter')
+    await first.waitFor(
+      `${work}?.innerText.includes('Only the work copy') && ${rows}.filter(row=>row.innerText.includes('Same identifier')).length===1`,
+      'only the work copy renamed',
+    )
+    await openMenu(first, filter, 'filters')
+    await first.eval(
+      `[...document.querySelectorAll('[role="menuitem"]')].find(item=>item.querySelector('.menu-label')?.textContent==='Grouping').click()`,
+    )
+    await pick(first, 'menuitemradio', 'Gateway & profile')
+    await first.waitFor("document.querySelectorAll('.classic-divider').length===2", 'two profile sections')
+    await first.press('Escape')
+    await first.waitFor("document.querySelectorAll('[role=menu]').length===1", 'top-level filters')
+    await pick(first, 'menuitemcheckbox', 'Inbox style')
+    await first.waitFor("document.querySelectorAll('.session-card').length===2", 'expanded rows')
+    await first.press('Escape')
+    await until(
+      async () =>
+        readFileSync(join(w.home, 'ui-preferences.json'), 'utf8').includes(
+          'hermes.desktop.sidebarCardRows',
+        ) || null,
+      15000,
+      'saved card preference',
+    )
+  })
+  const second = await w.launch({ env })
+  await guard(w, second, 'all-profiles-reopened', async () => {
+    await second.waitFor(
+      "document.querySelectorAll('.session-card').length===2 && document.querySelectorAll('.classic-divider').length===2",
+      'restored profile grouping and cards',
+    )
+    await second.eval("document.querySelector('.classic-search input').focus()")
+    await second.type('Only the work copy')
+    await second.waitFor(
+      `${rows}.length===1 && ${rows}[0]?.innerText.includes('Only the work copy')`,
+      'a result from another profile',
+    )
+    await second.click('.classic-session-title')
+    await second.waitFor(
+      "location.hash.includes('profile=work') && document.querySelector('.thread-scroll')?.innerText.includes('Original notes.')",
+      'the result on its owning backend',
+    )
+  })
+}, 120_000)

@@ -21,17 +21,21 @@ import type { PageOutcome } from '../overlay/panel'
 import { jobTitle } from './model'
 
 export interface CronPage {
+  readonly profile: string
+  client(): Promise<WireClient>
   readonly jobs: Resource<CronJobs>
   /** The jobs a write is running on (their controls wait). */
   readonly busy: ReadStore<ReadonlySet<CronJobId>>
   readonly outcome: ReadStore<PageOutcome | null>
   reload(): Promise<void>
+  watch(): () => void
   /** Create (`id: null`) or update a job; resolves with the server's job, rejects with its words. */
   save(job: SaveCronJob): Promise<CronJob>
   setEnabled(job: CronJob, enabled: boolean): Promise<void>
   remove(job: CronJob): Promise<void>
   /** Run now: the server queues it for the home's scheduler. */
   run(job: CronJob): Promise<void>
+  stop(job: CronJob, execution: string): Promise<void>
 }
 
 const SCOPE = 'cron'
@@ -41,14 +45,66 @@ const said = (error: unknown): string =>
   error instanceof RpcError || error instanceof Error ? error.message : ''
 
 export const createCronPage = (deps: {
+  readonly profile: string
   readonly client: () => Promise<WireClient>
   readonly t: Translator
 }): CronPage => {
   const { t } = deps
-  const jobs = createResource(async () => (await deps.client()).call('cron.list'))
+  const jobs = createResource<CronJobs>(async () => {
+    const list = await (await deps.client()).call('cron.list')
+    const running = new Set(list.live?.map(row => row.id))
+    return {
+      ...list,
+      jobs: list.jobs.map(job => (running.has(job.id) ? Object.assign({}, job, { last_status: 'running' }) : job)),
+    }
+  })
   const busy = createStore<ReadonlySet<CronJobId>>(new Set())
   const outcome = createStore<PageOutcome | null>(null)
-  const reload = () => jobs.load(SCOPE)
+  const stopping = new Map<CronJobId, { readonly execution: string; readonly job: CronJob }>()
+  let triggered = 0
+  const reload = async () => {
+    await jobs.load(SCOPE)
+    const current = jobs.state.get()
+    if (current.status !== 'ready') return
+    await Promise.all(Array.from(stopping, async ([id, target]) => {
+      if (current.value.live?.some(item => item.execution === target.execution)) return
+      try {
+        const { runs } = await (await deps.client()).call('cron.history', { id })
+        if (target !== stopping.get(id)) return
+        const attempt = runs.find(run => run.execution === target.execution)
+        if (attempt?.status === 'claimed' || attempt?.status === 'running') return
+        if (!attempt) return
+        const stopped = attempt.status === 'cancelled'
+        outcome.set({
+          tone: 'success',
+          title: t.t(stopped ? 'cron.control.stopped' : 'cron.control.finishedFirst'),
+          detail: jobTitle(target.job),
+        })
+        stopping.delete(id)
+      } catch {
+        // A disconnected gateway cannot confirm that the targeted attempt finished.
+      }
+    }))
+  }
+
+  const watch = () => {
+    let closed = false
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const schedule = () => {
+      clearTimeout(timer)
+      const current = jobs.state.get()
+      if (closed || current.status === 'loading') return
+      const fast = stopping.size || current.value?.live?.length || triggered > Date.now()
+      timer = setTimeout(() => void reload(), fast ? 1500 : 8000)
+    }
+    const unsubscribe = jobs.state.subscribe(schedule)
+    void reload()
+    return () => {
+      closed = true
+      unsubscribe()
+      clearTimeout(timer)
+    }
+  }
 
   const mark = (id: CronJobId, on: boolean): void =>
     busy.update(current => {
@@ -79,10 +135,13 @@ export const createCronPage = (deps: {
   }
 
   return {
+    profile: deps.profile,
+    client: deps.client,
     jobs,
     busy,
     outcome,
     reload,
+    watch,
     save: async job => {
       try {
         const saved = await (await deps.client()).call('cron.save', job)
@@ -121,9 +180,30 @@ export const createCronPage = (deps: {
     run: job =>
       write(
         job,
-        client => client.call('cron.run', { id: job.id }),
+        client => {
+          triggered = Date.now() + 12_000
+          return client.call('cron.run', { id: job.id })
+        },
         t.t('cron.triggered'),
         t.t('cron.failedTrigger'),
       ),
+    stop: async (job, execution) => {
+      if (busy.get().has(job.id)) return
+      mark(job.id, true)
+      try {
+        const result = await (await deps.client()).call('cron.cancel', { id: job.id, execution })
+        if (result.requested) stopping.set(job.id, { job, execution })
+        outcome.set({
+          tone: 'success',
+          title: t.t(result.requested ? 'cron.control.stopping' : 'cron.control.finishedFirst'),
+          detail: jobTitle(job),
+        })
+      } catch (error) {
+        outcome.set({ tone: 'error', title: t.t('cron.control.failedStop'), detail: said(error) })
+      } finally {
+        mark(job.id, false)
+        await reload()
+      }
+    },
   }
 }

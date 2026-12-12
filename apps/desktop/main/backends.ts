@@ -5,12 +5,13 @@
  */
 
 import type { BackendStatus, ProfileId } from '@hermes/desktop-ipc'
+import { DEFAULT_PROFILE } from '@hermes/desktop-ipc'
 import { ProfileBackend } from './backend.ts'
 import type { Target } from './backend.ts'
 import type { Logger } from './log.ts'
 
 export class Backends {
-  readonly primary: ProfileId
+  readonly #localProfile: ProfileId
   readonly #target: () => Target
   readonly #log: Logger
   readonly #onExit: (profile: ProfileId) => void
@@ -26,11 +27,17 @@ export class Backends {
     },
     onPrimaryStatus: (status: BackendStatus) => void,
   ) {
-    this.primary = primary
+    this.#localProfile = primary
     this.#target = deps.target
     this.#log = deps.log
     this.#onExit = deps.onExit
     this.#onPrimaryStatus = onPrimaryStatus
+  }
+
+  /** The active profile on this computer does not choose a profile on another one. */
+  get primary(): ProfileId {
+    const target = this.#target()
+    return target.kind === 'local' ? this.#localProfile : (target.initialProfile ?? DEFAULT_PROFILE)
   }
 
   /** Stops every liveness watch (the app quits). */

@@ -5,6 +5,7 @@
  */
 
 import { isId, type SessionId } from '@hermes/wire'
+import { derive, type ReadStore } from '../core/store'
 
 export const PAGES = [
   'settings',
@@ -120,3 +121,22 @@ export type Area = 'chat' | Page | 'extension'
 
 export const areaOf = (route: Route): Area =>
   route.kind === 'page' ? route.page : route.kind === 'extension' ? 'extension' : 'chat'
+
+interface Navigation {
+  readonly route: ReadStore<Route>
+  navigate(route: Route): void
+}
+
+/** An old window hash must never resume a session on another machine. An unqualified
+ * link opens on the current machine. New remote links always name their owner. */
+export const scopedNavigation = (window: Navigation, connection: string, home: string): Navigation => ({
+  route: derive(window.route, (route): Route =>
+    route.kind === 'session' && route.owner !== null && route.owner.connection !== connection
+      ? { kind: 'new-chat' }
+      : route,
+  ),
+  navigate: route => {
+    if (route.kind !== 'session' || connection === 'local') return window.navigate(route)
+    window.navigate({ ...route, owner: { connection, profile: route.owner?.profile ?? home } })
+  },
+})

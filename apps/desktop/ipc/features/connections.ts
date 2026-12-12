@@ -23,6 +23,7 @@ export interface SavedConnection {
   readonly authMode: 'token' | 'oauth' | null
   /** A token-auth remote has its token stored. */
   readonly tokenSet: boolean
+  readonly headerNames: readonly string[]
   /** An OAuth remote or cloud machine has a sign-in stored. */
   readonly signedIn: boolean
   readonly host: string | null
@@ -34,7 +35,10 @@ export interface SavedConnection {
 }
 
 export interface ConnectionsView {
-  /** The connection a window dials, unless `override` says this launch dials another. */
+  /** The current target can differ from the primary after “Save for next restart”. */
+  readonly active: string
+  readonly generation: number
+  readonly launchMode: 'primary' | 'last-used'
   readonly primary: string
   readonly connections: readonly SavedConnection[]
   /** `env`: `HERMES_DESKTOP_REMOTE_URL` decides; `local`: launched with `--local`. */
@@ -58,34 +62,38 @@ export type SignInResult =
 
 const text = (max: number) => s.optional(s.string({ max }))
 
+const draft = s.object({
+  id: s.optional(id),
+  kind: s.literal('local', 'remote', 'cloud', 'ssh'),
+  label: s.string({ max: 200 }),
+  url: text(2048),
+  authMode: s.optional(s.literal('token', 'oauth')),
+  token: text(8192),
+  headers: s.optional(
+    s.array(s.object({ name: s.string({ max: 256 }), value: s.string({ max: 8192 }) }), { max: 32 }),
+  ),
+  host: text(512),
+  user: text(256),
+  port: s.optional(s.number({ int: true, min: 1, max: 65_535 })),
+  keyPath: text(4096),
+  remoteHermesPath: text(4096),
+  remoteProfile: text(64),
+})
+
 export const connectionsChannels = {
   'connections.list': invoke(s.none, out<ConnectionsView>()),
   /** Creates (no `id`) or edits a connection; fields left out of an edit keep their value. */
-  'connections.save': invoke(
-    s.object({
-      id: s.optional(id),
-      kind: s.literal('local', 'remote', 'cloud', 'ssh'),
-      label: s.string({ max: 200 }),
-      url: text(2048),
-      authMode: s.optional(s.literal('token', 'oauth')),
-      token: text(8192),
-      host: text(512),
-      user: text(256),
-      port: s.optional(s.number({ int: true, min: 1, max: 65_535 })),
-      keyPath: text(4096),
-      remoteHermesPath: text(4096),
-      remoteProfile: text(64),
-    }),
-    out<ConnectionsResult>(),
-  ),
+  'connections.save': invoke(draft, out<ConnectionsResult>()),
+  'connections.select': invoke(s.object({ id }), out<ConnectionsResult>()),
+  'connections.launchMode': invoke(s.literal('last-used', 'primary'), out<ConnectionsResult>()),
   'connections.remove': invoke(s.object({ id }), out<ConnectionsResult>()),
   /**
    * Makes `id` the primary connection and re-dials. `now: false` ("Save for next restart") saves it and keeps this
    * launch on the target it has; the next launch starts on the new primary.
    */
   'connections.setPrimary': invoke(s.object({ id, now: s.optional(s.boolean) }), out<ConnectionsResult>()),
-  /** Dials a saved connection once without making it primary. */
-  'connections.test': invoke(s.object({ id }), out<ConnectionTest>()),
+  /** Tests a saved gateway or unsaved form. The draft never hits disk. */
+  'connections.test': invoke(s.union(s.object({ id }), s.object({ draft })), out<ConnectionTest>()),
   /** OAuth sign-in for a remote gateway (its own login page) or a cloud machine (Hermes Cloud). */
   'connections.signIn': invoke(s.object({ id }), out<SignInResult>()),
   'connections.signOut': invoke(s.object({ id }), out<ConnectionsView>()),

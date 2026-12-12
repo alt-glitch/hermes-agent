@@ -52,7 +52,7 @@ export const newer = (next: string, current: string): boolean => {
 export class FeedMechanism implements UpdateMechanism {
   readonly #deps: FeedDeps
   #available: { version: string; notes: string | null } | null = null
-  #downloaded = false
+  #downloaded: string | null = null
 
   constructor(deps: FeedDeps) {
     this.#deps = deps
@@ -87,7 +87,7 @@ export class FeedMechanism implements UpdateMechanism {
       }
       const notes = typeof info.releaseNotes === 'string' ? info.releaseNotes : null
       this.#available = { version: info.version, notes }
-      return this.#downloaded
+      return this.#downloaded === info.version
         ? { state: 'ready', current, next: info.version }
         : { state: 'available', current, next: info.version, notes }
     } catch (error) {
@@ -102,8 +102,10 @@ export class FeedMechanism implements UpdateMechanism {
     const available = this.#available
     if (available === null) return { state: 'idle', current, checkedAt: Date.now() }
     try {
-      if (!this.#downloaded) await this.#deps.client.downloadUpdate()
-      this.#downloaded = true
+      if (this.#downloaded !== available.version) {
+        await this.#deps.client.downloadUpdate()
+        this.#downloaded = available.version
+      }
       return { state: 'ready', current, next: available.version }
     } catch (error) {
       this.#deps.log.warn('updates', 'download failed', { error: String(error) })

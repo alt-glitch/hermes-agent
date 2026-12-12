@@ -1,5 +1,6 @@
 /** Persist the layout per shell. A template remembers placement and visibility,
  * never an open chat, a file path or a terminal process. */
+import { isSplit, type Split } from './split'
 import type { KeyValue } from '../core/kv'
 import { createStore, type ReadStore } from '../core/store'
 
@@ -14,6 +15,7 @@ interface Arrangement {
   readonly side: Side
   readonly chatWidth: number
   readonly fileWidth: number
+  readonly splits?: Split
 }
 interface Template {
   readonly name: string
@@ -52,7 +54,8 @@ const valid = (data: unknown): data is Arrangement =>
   data.chatWidth === bounded(data.chatWidth) &&
   'fileWidth' in data &&
   typeof data.fileWidth === 'number' &&
-  data.fileWidth === bounded(data.fileWidth)
+  data.fileWidth === bounded(data.fileWidth) &&
+  (!('splits' in data) || isSplit(data.splits))
 
 const template = (data: unknown): data is Template =>
   typeof data === 'object' &&
@@ -88,6 +91,7 @@ export const createLayout = (kv: KeyValue, look: ReadStore<{ readonly shell: She
   const flipped = createStore(initial.flipped)
   const chatWidth = createStore(initial.chatWidth)
   const fileWidth = createStore(initial.fileWidth)
+  const splits = createStore(initial.splits ?? null)
   const editing = createStore(false)
   const snapshot = (): Arrangement => ({
     chats: chats.get(),
@@ -97,6 +101,7 @@ export const createLayout = (kv: KeyValue, look: ReadStore<{ readonly shell: She
     flipped: flipped.get(),
     chatWidth: chatWidth.get(),
     fileWidth: fileWidth.get(),
+    splits: splits.get(),
   })
   const apply = (next: Arrangement) => {
     chats.set(next.chats)
@@ -106,6 +111,7 @@ export const createLayout = (kv: KeyValue, look: ReadStore<{ readonly shell: She
     flipped.set(next.flipped)
     chatWidth.set(next.chatWidth)
     fileWidth.set(next.fileWidth)
+    splits.set(next.splits ?? null)
   }
   // One write for a template or a whole synchronous group of changes.
   let pending = false
@@ -117,7 +123,8 @@ export const createLayout = (kv: KeyValue, look: ReadStore<{ readonly shell: She
       kv.set(key(), JSON.stringify(snapshot()))
     })
   }
-  for (const entry of [chats, status, tabs, side, flipped, chatWidth, fileWidth]) entry.subscribe(persist)
+  for (const entry of [chats, status, tabs, side, flipped, chatWidth, fileWidth, splits])
+    entry.subscribe(persist)
   look.subscribe(() => {
     if (shell === look.get().shell) return
     if (pending) kv.set(key(), JSON.stringify(snapshot()))
@@ -133,6 +140,7 @@ export const createLayout = (kv: KeyValue, look: ReadStore<{ readonly shell: She
     flipped,
     chatWidth,
     fileWidth,
+    splits,
     editing,
     templates,
     apply,

@@ -7,6 +7,7 @@ import { useState, type ReactNode } from 'react'
 import type { Translator } from '../i18n/load'
 import { Codicon } from '../ui/icon'
 import { Button } from './button'
+import { GatewayRecovery } from './gateway-recovery'
 import { explain, isRemote } from './cause'
 import wing from './images/wing-engraved.png'
 import './boot.css'
@@ -170,6 +171,7 @@ export const FailureScreen = ({
             </Button>
           </div>
           {hint !== '' && <p className="boot-hint">{hint}</p>}
+          {!retrying && <GatewayRecovery t={t} bridge={bridge} />}
         </div>
       </div>
     </Surface>
