@@ -208,6 +208,17 @@ SORT_ORDERS = {  # `hermes kanban list --sort`
 }
 
 
+@dataclass(frozen=True, slots=True)
+class EndedWorker:
+    """An ended run that still records the identity of its worker."""
+
+    run: int
+    task: str
+    pid: int
+    fingerprint: str
+    lock: str
+
+
 class KanbanStore:
     def __init__(self, db: Database) -> None:
         self.db = db
@@ -265,6 +276,12 @@ class KanbanStore:
                         _epoch(r["last_heartbeat_at"]), _epoch(r["started_at"]) or 0, _epoch(r["ended_at"]),
                         _text(r["outcome"]), _text(r["summary"]), _json(r["metadata"]), _text(r["error"]))
                 for r in self._rows("SELECT * FROM task_runs WHERE task_id = ? ORDER BY id", (task_id,))]
+
+    def ended_workers(self, before: int) -> list[EndedWorker]:
+        return [EndedWorker(*row) for row in self._rows(
+            "SELECT id, task_id, worker_pid, worker_started_at, claim_lock FROM task_runs "
+            "WHERE ended_at <= ? AND worker_pid IS NOT NULL AND worker_started_at IS NOT NULL "
+            "AND claim_lock IS NOT NULL", (before,))]
 
     def links(self) -> list[TaskLink]:
         return [TaskLink(r["parent_id"], r["child_id"])

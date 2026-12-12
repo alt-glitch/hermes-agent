@@ -7,7 +7,7 @@ Board identity, moves and worker identity live in `hermes.kanban`.
 - ``verbs``: the verbs that change a board (`create`, `comment`, `assign`, `link`, `unlink`, `archive`,
   `unblock`, `complete`, `block`, `reclaim`, `reassign`), `main`'s screens and exit codes.
 - ``board_verbs``: `kanban boards create|rm|switch|show|rename|set-default-workdir`.
-- ``dispatcher``: one dispatcher tick (renew, sweep, promote, claim, spawn) with processes passed in.
+- ``dispatch``: a dispatcher pass. ``worker``: the detached session for an adopted task.
 """
 
 import sqlite3
@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING, Protocol
 
 from hermes.kanban.boards import BoardError, Boards
 from hermes.services.kanban import board_verbs, verbs
+from hermes.services.kanban.dispatch import command as dispatch_command
 from hermes.services.kanban.listing import Request, list_boards, list_tasks, request_of, stats
 from hermes.store import StoreError
 
@@ -108,6 +109,7 @@ __all__ = [
     "comment_command",
     "complete_command",
     "create_command",
+    "dispatch_command",
     "link_command",
     "list_command",
     "point_board_at",
@@ -118,6 +120,3 @@ __all__ = [
     "unblock_command",
     "unlink_command",
 ]
-
-# The submodules other packages may import (scripts/lint/boundaries.py checks it).
-__all__ += ["dispatcher"]

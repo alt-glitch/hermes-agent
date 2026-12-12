@@ -27,7 +27,7 @@ from hypothesis.stateful import RuleBasedStateMachine, initialize, invariant, pr
 
 from hermes.core.ids import TaskId
 from hermes.core.units import EpochSeconds, epoch_seconds, seconds
-from hermes.services.kanban.dispatcher import Cap, Caps, Dispatcher, Worker
+from hermes.kanban.dispatcher import Cap, Caps, Dispatcher, Worker
 from hermes.store.kanban import Task, TaskStatus, open_board
 from hermes.store.kanban_workflow import ClaimLock
 from hermes.store.kanban_writes import BoardWriter, Claim, ClaimLost, KanbanRefused, Verdict

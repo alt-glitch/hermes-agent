@@ -4,4 +4,16 @@ Boards resolve a user's selection to one database. Moves apply the workflow thro
 the store and workers identify the process behind a live claim.
 """
 
-__all__ = ["attachments", "boards", "context", "moves", "tasks", "workers"]
+__all__ = [
+    "attachments",
+    "boards",
+    "context",
+    "dispatcher",
+    "guards",
+    "launch",
+    "moves",
+    "runner",
+    "tasks",
+    "workers",
+    "workspace",
+]

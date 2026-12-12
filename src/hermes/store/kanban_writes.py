@@ -22,7 +22,7 @@ from typing import Final, assert_never
 from hermes.core.ids import SessionId, TaskId, new_task_id
 from hermes.core.units import EpochSeconds, Seconds
 from hermes.store.db import Database
-from hermes.store.kanban import Task, TaskStatus
+from hermes.store.kanban import EndedWorker, Task, TaskStatus
 from hermes.store.kanban_workflow import (
     MANUAL,
     PARENT_DONE,
@@ -309,14 +309,17 @@ def _settle(tx: _Tx, task: TaskId, reopened_by: str | None = None) -> None:
         )
 
 
-def _assign(tx: _Tx, task: TaskId, row: sqlite3.Row, profile: str | None) -> None:
+def _assign(tx: _Tx, task: TaskId, row: sqlite3.Row, profile: str | None, *, default: bool = False) -> None:
     if row["claim_lock"] is not None and row["status"] == S.RUNNING:
         raise MoveRefused(
             f"cannot reassign {task}: currently running (claimed). Wait for completion or reclaim the stale lock first."
         )
     fresh = ", consecutive_failures = 0, last_failure_error = NULL" if row["assignee"] != profile else ""
     tx.conn.execute(f"UPDATE tasks SET assignee = ?{fresh} WHERE id = ?", (profile, task))
-    tx.event(task, "assigned", {"assignee": profile, "from": row["assignee"]})
+    payload: dict[str, object] = {"assignee": profile, "from": row["assignee"]}
+    if default:
+        payload["source"] = "kanban.default_assignee"
+    tx.event(task, "assigned", payload)
 
 
 @dataclass(frozen=True, slots=True)
@@ -361,6 +364,7 @@ class BoardWriter:
                 row = tx.row(TaskId(seen.id))
                 if (
                     row["status"] != seen.status
+                    or row["assignee"] != seen.assignee
                     or row["current_run_id"] != seen.current_run_id
                     or row["claim_lock"] != seen.claim_lock
                     or row["worker_pid"] != seen.worker_pid
@@ -506,14 +510,14 @@ class BoardWriter:
 
         return self._write(now, change)
 
-    def assign(self, task: TaskId, profile: str | None, now: EpochSeconds) -> bool:
+    def assign(self, task: TaskId, profile: str | None, now: EpochSeconds, *, default: bool = False) -> bool:
         """Assign or unassign; False for an unknown task. A new profile starts a fresh failure streak."""
 
         def change(tx: _Tx) -> bool:
             row = tx.find(task)
             if row is None:
                 return False
-            _assign(tx, task, row, profile)
+            _assign(tx, task, row, profile, default=default)
             return True
 
         return self._write(now, change)
@@ -1055,7 +1059,40 @@ class BoardWriter:
         except ClaimLost:
             return None
 
-    def expire(self, now: EpochSeconds, limit: int = DEFAULT_FAILURE_LIMIT) -> list[TaskId]:
+    def retire(self, worker: EndedWorker, now: EpochSeconds, *, stopped: bool) -> None:
+        """Forget a pid only if it still names the closed run we checked."""
+
+        def change(tx: _Tx) -> None:
+            cleared = tx.conn.execute(
+                "UPDATE task_runs SET worker_pid = NULL, worker_started_at = NULL WHERE id = ? AND ended_at IS NOT NULL"
+                " AND worker_pid = ? AND worker_started_at = ?",
+                (worker.run, worker.pid, worker.fingerprint),
+            )
+            if cleared.rowcount and stopped:
+                tx.event(
+                    TaskId(worker.task),
+                    "terminal_worker_reaped",
+                    {"pid": worker.pid, "worker_started_at": worker.fingerprint},
+                    RunId(worker.run),
+                )
+
+        self._write(now, change)
+
+    def deferred(self, task: TaskId, kind: str, payload: dict[str, object], now: EpochSeconds) -> None:
+        """Explain a dispatch skip without growing the event stream every tick."""
+
+        def change(tx: _Tx) -> None:
+            row = tx.conn.execute(
+                "SELECT kind, payload FROM task_events WHERE task_id = ? ORDER BY id DESC LIMIT 1", (task,)
+            ).fetchone()
+            if row is None or row[0] != kind or row[1] != json.dumps(payload, ensure_ascii=False):
+                tx.event(task, kind, payload)
+
+        self._write(now, change)
+
+    def expire(
+        self, now: EpochSeconds, limit: int = DEFAULT_FAILURE_LIMIT, *, live: frozenset[TaskId] = frozenset()
+    ) -> list[TaskId]:
         """End every claim past its expiry (the sweep); each counts as a failure toward the breaker."""
 
         def change(tx: _Tx) -> list[TaskId]:
@@ -1064,6 +1101,7 @@ class BoardWriter:
                 " AND claim_expires IS NOT NULL AND claim_expires <= ?",
                 (tx.now,),
             ).fetchall()
+            rows = [row for row in rows if row[0] not in live]
             for task, lock, pid, expires in rows:
                 payload = {"stale_lock": lock, "worker_pid": pid, "claim_expires": expires, "now": tx.now}
                 _fail(tx, TaskId(task), Move.EXPIRE, "reclaimed", f"claim expired (lock={lock})", limit, payload)
@@ -1223,6 +1261,19 @@ def _extend(tx: _Tx, claim: Claim, ttl: Seconds, *, beat: bool) -> Claim:
 
 def _fail(tx: _Tx, task: TaskId, move: Move, outcome: str, error: str, limit: int, extra: dict[str, object]) -> str:
     row = tx.row(task)
+    if outcome in ("rate_limited", "stale", "orphaned"):
+        retry = S(_land(tx, task, Landing.RETRY, None))
+        payload = {"retry_status": retry, **extra}
+        run = tx.end_run(task, outcome, error=error[:500], metadata=payload)
+        tx.move(
+            task,
+            move,
+            target=retry,
+            sets=", claim_lock = NULL, claim_expires = NULL,"
+            " worker_pid = NULL, worker_started_at = NULL, last_heartbeat_at = NULL",
+        )
+        tx.event(task, outcome, payload, run)
+        return retry
     failures = int(row["consecutive_failures"] or 0) + 1
     effective = int(row["max_retries"]) if row["max_retries"] is not None else limit
     trip = failures >= effective

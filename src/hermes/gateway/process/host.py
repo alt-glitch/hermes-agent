@@ -277,6 +277,10 @@ class Host:
                                       routing=routing, skip=self._duplicate(name),
                                       listener=ProfileListener(self.mounts, name, shared=not launch),
                                       peers=self._peer)
+                if name == self.launch.profile.name:
+                    from hermes.kanban.runner import serve as serve_kanban
+
+                    running.tasks.append(asyncio.create_task(serve_kanban(home, environ), name="kanban"))
             if self.restart is not None:
                 hook = self.restart
                 running.runtime.restart = lambda chat: hook(name, chat)

@@ -332,6 +332,7 @@ NODES = (
         A('--interval', default=1.0, type=float),
     )),
     C(('kanban', 'dispatch'),
+      handler='hermes.services.kanban:dispatch_command',
       help='One dispatcher pass: reclaim stale, promote ready, spawn workers',
       arguments=(
         A('--dry-run', action='store_true', help="Don't actually spawn processes; just print what would happen"),
