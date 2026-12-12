@@ -33,9 +33,10 @@ _MEMORY_FILES = {"memory": "MEMORY.md", "user": "USER.md"}
 
 
 def register(handlers: Handlers[Services]) -> None:
-    from hermes.rpc.handlers import mcp
+    from hermes.rpc.handlers import mcp, skill_hub
 
     mcp.register(handlers)
+    skill_hub.register(handlers)
     handlers.add(m.SKILLS_LIST)(skills_list)
     handlers.add(m.SKILLS_VIEW)(skills_view)
     handlers.add(m.SKILLS_EDIT)(skills_edit)
@@ -52,6 +53,7 @@ def register(handlers: Handlers[Services]) -> None:
     handlers.add(m.ATTACHMENTS_ADD_PATH)(attachments_add_path)
     handlers.add(m.VOICE_TRANSCRIBE)(voice_transcribe)
     handlers.add(m.VOICE_SPEAK)(voice_speak)
+    handlers.add(m.VOICE_RENDER)(voice.render)
     handlers.add(m.VOICE_LIVE_STATUS)(voice.status)
     handlers.add(m.VOICE_LIVE_SESSION)(voice.session)
 
@@ -73,9 +75,9 @@ def skill_catalog(home: Home) -> tuple[SkillSettings, Catalog]:
 
 def skills_list(call: Call[Services], params: m.Empty) -> m.Skills:
     settings, catalog = skill_catalog(call.services.home)
-    bundled = _bundled(settings)
+    bundled, installed = _sources(settings)
     keys = {entry.path: key for key, entry in _commands(settings, catalog).items()}
-    return m.Skills(skills=tuple(_skill(entry, settings, bundled, keys.get(entry.path))
+    return m.Skills(skills=tuple(_skill(entry, settings, bundled, installed, keys.get(entry.path))
                                  for entry in catalog.loadable()))
 
 
@@ -145,7 +147,7 @@ def skills_enable(call: Call[Services], params: m.EnableSkill) -> Skill:
     settings, catalog = skill_catalog(home)
     entry = _lookup(catalog, params.name)
     command = next((key for key, item in _commands(settings, catalog).items() if item == entry), None)
-    return _skill(entry, settings, _bundled(settings), command)
+    return _skill(entry, settings, *_sources(settings), command)
 
 
 def _lookup(catalog: Catalog, name: str) -> SkillEntry:
@@ -160,21 +162,30 @@ def _lookup(catalog: Catalog, name: str) -> SkillEntry:
     return found
 
 
-def _skill(entry: SkillEntry, settings: SkillSettings, bundled: frozenset[str], command: str | None) -> Skill:
+def _skill(entry: SkillEntry, settings: SkillSettings, bundled: frozenset[str], installed: frozenset[str],
+           command: str | None) -> Skill:
     from hermes.tools.knowledge.skills import TIER_LOCAL
 
     record = entry.record
+    local = entry.root.tier == TIER_LOCAL
     return Skill(name=entry.load_name or entry.name, category=entry.list_category or "",
                  description=record.index_description() or record.summary,
                  enabled=not entry.is_disabled(settings.disabled_for(None)),
-                 source="bundled" if entry.root.tier == TIER_LOCAL and entry.name in bundled else "user",
+                 source="hub" if local and entry.rel in installed else "bundled" if local and entry.name in bundled
+                 else "user",
                  available=entry.offerable(settings), command=command)
 
 
-def _bundled(settings: SkillSettings) -> frozenset[str]:
+def _sources(settings: SkillSettings) -> tuple[frozenset[str], frozenset[str]]:
+    from hermes.tools.knowledge.skills import hub
     from hermes.tools.knowledge.skills.sync import MANIFEST, read_manifest_file
 
-    return frozenset(read_manifest_file(settings.local / MANIFEST))
+    try:
+        installed = frozenset(str(r.get("install_path", "")) for r in hub.installed(settings.local).values())
+    except (OSError, ValueError):
+        # The Hub shows the lock error. The remaining skills stay usable.
+        installed = frozenset()
+    return frozenset(read_manifest_file(settings.local / MANIFEST)), installed
 
 
 # Toolsets.

@@ -7,7 +7,7 @@ from hermes.core.config import layers, schema
 from hermes.core.config.env import NAME, UNWRITABLE, write_denied
 from hermes.core.fs import LockTimeout
 from hermes.rpc import methods as m
-from hermes.rpc.handlers import command_center, config_files, providers
+from hermes.rpc.handlers import command_center, config_files, endpoints, providers
 from hermes.rpc.server import Call, Fail, Handlers
 from hermes.rpc.transport.codec import Json
 from hermes.rpc.types import ConfigField, Credential, ModelChoice, ModelEntry, ProviderEntry, SecretEntry
@@ -24,11 +24,12 @@ _ACCEPTS: Mapping[schema.Kind, tuple[type, ...]] = {
     schema.Kind.TEXT: (str,), schema.Kind.STR: (str,), schema.Kind.INT: (int,), schema.Kind.FLOAT: (int, float),
     schema.Kind.BOOL: (bool,), schema.Kind.LIST: (list,), schema.Kind.MAP: (dict,)}
 # Endpoint settings that belong to the provider being left (`hermes model` clears them too).
-_ENDPOINT_LEAVES = ("base_url", "api_key", "api_mode")
+_ENDPOINT_LEAVES = ("base_url", "api_key", "key_env", "api_mode", "default_headers", "extra_headers")
 
 
 def register(handlers: Handlers[Services]) -> None:
     command_center.register(handlers)
+    endpoints.register(handlers)
     providers.register(handlers)
     handlers.add(m.MODELS_LIST)(models_list)
     handlers.add(m.MODELS_SET_DEFAULT)(models_set_default)
@@ -96,7 +97,10 @@ def _catalog(home: Home, merged: Mapping[str, Any]) -> m.ModelCatalog:
             id=slug, name=str(entry.get("name") or slug.removeprefix("custom:")),
             configured=bool(entry.get("base_url")), models=_entry_models(entry)))
     if current_model and current_provider not in entries:
-        entries[current_provider] = ProviderEntry(id=current_provider, name=current_provider, configured=False,
+        from hermes.model.routing import fallback_ready
+
+        ready = bool(seen.route and fallback_ready(seen.route))
+        entries[current_provider] = ProviderEntry(id=current_provider, name=current_provider, configured=ready,
                                                   models=(ModelEntry(id=current_model, name=current_model),))
     hidden = set(_names(layers.get(merged, "model_catalog", "excluded_providers")))
     return m.ModelCatalog(

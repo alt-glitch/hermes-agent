@@ -25,6 +25,8 @@ def test_profile_voice_readiness_and_mode_change(tmp_path: Path, monkeypatch: py
             "mode": "chained", "available": False, "model": "gpt-live-1", "voice": "marin"}
         assert client.fails("voice.live_session", {"sdp": "v=0\r\n"}) == "unsupported"
         assert client.fails("voice.live_session", {"sdp": ""}) == "invalid_params"
+        assert client.ok("voice.render", {"text": "<think>unspoken"}) == {"text": ""}
+        assert client.ok("voice.render", {"text": "<think>private</think> **Hello**!"}) == {"text": "Hello!"}
         assert client.fails("voice.live_session", {"sdp": "v=0", "history": [
             {"role": "developer", "text": "not a past message"}]}) == "invalid_params"
         client.ok("config.set", {"changes": {"voice.voice_chat_mode": "gpt_live", "voice.gpt_live.voice": "cedar"}})

@@ -22,6 +22,51 @@ class SkillsDiff(Args):
     name: Annotated[str, A('name', help='Skill name to diff (e.g. google-workspace)')]
 
 
+class SkillsInstall(Args):
+    identifier: Annotated[str, A('identifier', help='Skill identifier (e.g. openai/skills/skill-creator) or a direct HTTP(S) URL to a SKILL.md file')]
+    category: Annotated[str, A('--category', default='', help='Category folder to install into')]
+    name: Annotated[str, A('--name', default='', help='Override the skill name (useful when installing from a URL whose SKILL.md has no `name:` frontmatter)')]
+    force: Annotated[bool, A('--force', action='store_true', help='Install despite blocked scan verdict')]
+    yes: Annotated[bool, A('--yes', '-y', action='store_true', help='Skip confirmation prompt (needed in TUI mode)')]
+
+
+class SkillsInspect(Args):
+    identifier: Annotated[str, A('identifier', help='Skill identifier')]
+
+
+class SkillsUninstall(Args):
+    name: Annotated[str, A('name', help='Skill name to remove')]
+    yes: Annotated[bool, A('--yes', '-y', action='store_true', help='Skip confirmation prompt')]
+
+
+class SkillsSearch(Args):
+    query: Annotated[str, A('query', help='Search query')]
+    source: Annotated[str, A('--source', default='all', choices=['all', 'official', 'skills-sh', 'well-known', 'github', 'clawhub', 'lobehub', 'browse-sh', 'nvidia', 'openai', 'anthropic', 'huggingface', 'voltagent', 'gstack', 'minimax'], help='Filter by source or provider (e.g. nvidia, openai)')]
+    limit: Annotated[int, A('--limit', default=25, type=int, help='Max results')]
+    json: Annotated[bool, A('--json', action='store_true', help='Output JSON instead of a table (full identifiers, scripting-friendly)')]
+
+
+class SkillsBrowse(Args):
+    page: Annotated[int, A('--page', default=1, type=int, help='Page number (default: 1)')]
+    size: Annotated[int, A('--size', default=20, type=int, help='Results per page (default: 20)')]
+    source: Annotated[str, A('--source', default='all', choices=['all', 'official', 'skills-sh', 'well-known', 'github', 'clawhub', 'lobehub', 'browse-sh', 'nvidia', 'openai', 'anthropic', 'huggingface', 'voltagent', 'gstack', 'minimax'], help='Filter by source or provider (e.g. nvidia, openai) (default: all)')]
+
+
+class SkillsReset(Args):
+    name: Annotated[str, A('name', help='Skill name to reset (e.g. google-workspace)')]
+    restore: Annotated[bool, A('--restore', action='store_true', help='Also delete the current copy and re-copy the bundled version')]
+    yes: Annotated[bool, A('--yes', '-y', action='store_true', help='Skip confirmation prompt when using --restore')]
+
+
+class SkillsOptOut(Args):
+    remove: Annotated[bool, A('--remove', action='store_true', help='Also delete already-present unmodified bundled skills')]
+    yes: Annotated[bool, A('--yes', '-y', action='store_true', help='Skip confirmation prompt when using --remove')]
+
+
+class SkillsOptIn(Args):
+    sync: Annotated[bool, A('--sync', action='store_true', help='Re-seed bundled skills immediately instead of waiting for update')]
+
+
 NODES = (
     C(('skills',),
       handler='hermes.cli.commands.skills:usage',
@@ -42,33 +87,20 @@ NODES = (
     )),
     C(('skills', 'browse'),
       help='Browse all available skills (paginated)',
-      arguments=(
-        A('--page', default=1, type=int, help='Page number (default: 1)'),
-        A('--size', default=20, type=int, help='Results per page (default: 20)'),
-        A('--source', default='all', choices=['all', 'official', 'skills-sh', 'well-known', 'github', 'clawhub', 'lobehub', 'browse-sh', 'nvidia', 'openai', 'anthropic', 'huggingface', 'voltagent', 'gstack', 'minimax'], help='Filter by source or provider (e.g. nvidia, openai) (default: all)'),
-    )),
+      handler='hermes.cli.commands.skills.hub:browse',
+      arguments=SkillsBrowse),
     C(('skills', 'search'),
       help='Search skill registries',
-      arguments=(
-        A('query', help='Search query'),
-        A('--source', default='all', choices=['all', 'official', 'skills-sh', 'well-known', 'github', 'clawhub', 'lobehub', 'browse-sh', 'nvidia', 'openai', 'anthropic', 'huggingface', 'voltagent', 'gstack', 'minimax'], help='Filter by source or provider (e.g. nvidia, openai)'),
-        A('--limit', default=25, type=int, help='Max results'),
-        A('--json', action='store_true', help='Output JSON instead of a table (full identifiers, scripting-friendly)'),
-    )),
+      handler='hermes.cli.commands.skills.hub:search',
+      arguments=SkillsSearch),
     C(('skills', 'install'),
       help='Install a skill',
-      arguments=(
-        A('identifier', help='Skill identifier (e.g. openai/skills/skill-creator) or a direct HTTP(S) URL to a SKILL.md file'),
-        A('--category', default='', help='Category folder to install into'),
-        A('--name', default='', help='Override the skill name (useful when installing from a URL whose SKILL.md has no `name:` frontmatter)'),
-        A('--force', action='store_true', help='Install despite blocked scan verdict'),
-        A('--yes', '-y', action='store_true', help='Skip confirmation prompt (needed in TUI mode)'),
-    )),
+      handler='hermes.cli.commands.skills.hub:install',
+      arguments=SkillsInstall),
     C(('skills', 'inspect'),
       help='Preview a skill without installing',
-      arguments=(
-        A('identifier', help='Skill identifier'),
-    )),
+      handler='hermes.cli.commands.skills.hub:inspect',
+      arguments=SkillsInspect),
     C(('skills', 'list'),
       help='List installed skills',
       handler='hermes.cli.commands.skills:list_skills',
@@ -91,18 +123,13 @@ NODES = (
     )),
     C(('skills', 'uninstall'),
       help='Remove a hub-installed skill',
-      arguments=(
-        A('name', help='Skill name to remove'),
-        A('--yes', '-y', action='store_true', help='Skip confirmation prompt'),
-    )),
+      handler='hermes.cli.commands.skills.hub:uninstall',
+      arguments=SkillsUninstall),
     C(('skills', 'reset'),
       help="Reset a bundled skill — clears 'user-modified' tracking so updates work again",
       description="Clear a bundled skill's entry from the sync manifest (~/.hermes/skills/.bundled_manifest) so future 'hermes update' runs stop marking it as user-modified. Pass --restore to also replace the current copy with the bundled version.",
-      arguments=(
-        A('name', help='Skill name to reset (e.g. google-workspace)'),
-        A('--restore', action='store_true', help='Also delete the current copy and re-copy the bundled version'),
-        A('--yes', '-y', action='store_true', help='Skip confirmation prompt when using --restore'),
-    )),
+      handler='hermes.cli.commands.skills.bundled:reset',
+      arguments=SkillsReset),
     C(('skills', 'list-modified'),
       handler='hermes.cli.commands.skills:list_modified',
       help="List bundled skills you've edited (which `hermes update` keeps)",
@@ -116,16 +143,13 @@ NODES = (
     C(('skills', 'opt-out'),
       help='Stop bundled skills from being seeded into this profile',
       description='Write the .no-bundled-skills marker so the installer, `hermes update`, and any direct sync stop seeding bundled skills into the active profile. By default nothing already on disk is touched. Pass --remove to ALSO delete bundled skills that are unmodified (user-edited and hub/local skills are never removed).',
-      arguments=(
-        A('--remove', action='store_true', help='Also delete already-present unmodified bundled skills'),
-        A('--yes', '-y', action='store_true', help='Skip confirmation prompt when using --remove'),
-    )),
+      handler='hermes.cli.commands.skills.bundled:opt_out',
+      arguments=SkillsOptOut),
     C(('skills', 'opt-in'),
       help='Re-enable bundled-skill seeding (undo opt-out)',
       description='Remove the .no-bundled-skills marker so bundled skills are seeded again on the next `hermes update`. Pass --sync to re-seed now.',
-      arguments=(
-        A('--sync', action='store_true', help='Re-seed bundled skills immediately instead of waiting for update'),
-    )),
+      handler='hermes.cli.commands.skills.bundled:opt_in',
+      arguments=SkillsOptIn),
     C(('skills', 'repair-official'),
       help='Backfill or restore official optional skills from repo source',
       description="Repair official optional skill provenance. By default, only backfills hub metadata for exact matches. Pass --restore to replace missing or mutated active copies from optional-skills/, moving existing copies to a restore backup first. Use name 'all' to repair every optional skill.",

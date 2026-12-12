@@ -10,7 +10,6 @@ private hermes.agent.setup -> hermes.plugins.bindings.hooks  # agent
 private hermes.agent.setup -> hermes.plugins.runtime.shared  # agent
 private hermes.cli.commands.cron -> hermes.cron.tool.executions  # cli
 private hermes.cli.commands.cron -> hermes.cron.tool.summary  # cli
-private hermes.cli.commands.skills.check -> hermes.tools.knowledge.skills.manifest  # cli
 private hermes.cli.entry -> hermes.plugins.bindings.cli  # cli
 private hermes.gateway.process.assembly -> hermes.plugins.bindings.gateway  # gateway
 private hermes.plugins.commands -> hermes.cli.box_table  # plugins

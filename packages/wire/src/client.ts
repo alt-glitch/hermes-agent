@@ -151,23 +151,45 @@ export class WireClient {
   hello: Hello | null = null
 
   constructor(
-    private readonly options: { client: string; version?: string; onError?: (error: Error) => void },
+    private readonly options: {
+      client: string
+      version?: string
+      onError?: (error: Error) => void
+      onDisconnect?: () => void
+    },
   ) {}
 
   /** Use `transport` from now on: say hello, then re-follow every stream from its cursor. */
-  async attach(transport: Transport): Promise<Hello> {
+  async attach(transport: Transport, expectedProfile?: string): Promise<Hello> {
     this.detach('replaced')
     this.transport = transport
     transport.listen(
-      (text) => this.receive(text),
-      (reason) => {
-        if (this.transport === transport) this.detach(reason)
+      text => {
+        if (this.transport === transport) this.receive(text)
+      },
+      reason => {
+        if (this.transport === transport) {
+          this.detach(reason)
+          this.options.onDisconnect?.()
+        }
       },
     )
-    const hello = await this.call('hello', { protocol: PROTOCOL, client: this.options.client, version: this.options.version ?? '' })
-    this.hello = hello
-    await Promise.all([...this.streams.keys()].map((key) => this.refollow(key)))
-    return hello
+    try {
+      const hello = await this.call('hello', {
+        protocol: PROTOCOL,
+        client: this.options.client,
+        version: this.options.version ?? '',
+      })
+      if (expectedProfile !== undefined && hello.profile !== expectedProfile) {
+        throw new RpcError('bad_response', `Expected profile ${expectedProfile}, got ${hello.profile}.`)
+      }
+      this.hello = hello
+      await Promise.all([...this.streams.keys()].map(key => this.refollow(key)))
+      return hello
+    } catch (error) {
+      if (this.transport === transport) this.detach()
+      throw error
+    }
   }
 
   /** Drop the transport; pending calls fail with `disconnected`. Stream cursors are kept. */

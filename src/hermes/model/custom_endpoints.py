@@ -121,7 +121,8 @@ def find(config: Mapping[str, object], requested: str, builtins: frozenset[str])
     return None
 
 
-def discover(base_url: str, key: str, mode: str, environ: Mapping[str, str]) -> tuple[str, tuple[str, ...]]:
+def discover(base_url: str, key: str, mode: str, environ: Mapping[str, str], *,
+             model: str = "") -> tuple[str, tuple[str, ...]]:
     """Check the typed base and its /v1 alternate. Only the supplied key goes to the server.
     A model list alone is insufficient when the selected generation route is missing.
     """
@@ -176,7 +177,7 @@ def discover(base_url: str, key: str, mode: str, environ: Mapping[str, str]) -> 
         models = tuple(dict.fromkeys(name.strip() for name in ids if isinstance(name, str) and name.strip()))
         if not models:
             raise ValueError("The endpoint advertised no models.")
-        model = models[0]
+        model = model.strip() or models[0]
         selected = ApiMode(mode) if mode else resolve(
             RouteRequest(provider="custom", model=model, base_url=candidate), {}).api_mode
         route = {ApiMode.CHAT: "/chat/completions", ApiMode.RESPONSES: "/responses",

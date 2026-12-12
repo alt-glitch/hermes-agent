@@ -69,6 +69,13 @@ def _resolve(home: Home, environ: dict[str, str]) -> _Live:
     return _Live(status, endpoint, key, f"{_PERSONA}\n\n{live.instructions.strip()}".rstrip())
 
 
+def render(call: Call[Services], params: m.Speak) -> m.Transcription:
+    """Apply the same reasoning, code and Markdown cleanup used by voice.speak to live commentary."""
+    from hermes.tools.media.tts import spoken_text
+
+    return m.Transcription(text=spoken_text(params.text))
+
+
 def status(call: Call[Services], params: m.Empty) -> vt.LiveVoiceStatus:
     home = call.services.home
     return _resolve(home, config_files.environ(home)).status

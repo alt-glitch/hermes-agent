@@ -20,10 +20,12 @@ from typing import Literal
 
 from hermes.core.background import Process, ProcId
 from hermes.core.delegation import ChildAction, Delegation
+from hermes.rpc import cron_types as ct
 from hermes.rpc import events as ev
 from hermes.rpc import mcp_types as mt
 from hermes.rpc import messaging as msg
 from hermes.rpc import plugin_types as pt
+from hermes.rpc import skill_types as st
 from hermes.rpc import voice_types as vt
 from hermes.rpc.artifacts import ArtifactFile, ArtifactPage, ReadArtifact
 from hermes.rpc.foreign import ForeignImport, ForeignPage, ForeignPreview, ForeignRef, ListForeign
@@ -669,6 +671,7 @@ class ProbeEndpoint:
     base_url: str
     api_key: str = field(default="", repr=False)
     api_mode: Literal["", "chat_completions", "codex_responses", "anthropic_messages"] = ""
+    model: str = ""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -685,6 +688,57 @@ PROVIDERS_POLL = Method("providers.poll", LoginRef, LoginProgress, "Check a prov
 PROVIDERS_ANSWER = Method("providers.answer", LoginAnswer, LoginProgress, "Submit a sign-in code.", Lane.WRITE)
 PROVIDERS_CANCEL = Method("providers.cancel", LoginRef, Ok, "Stop a provider sign-in.", Lane.WRITE)
 ENDPOINTS_PROBE = Method("endpoints.probe", ProbeEndpoint, EndpointModels, "Discover a custom endpoint's models.")
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class CustomEndpoint:
+    id: str
+    name: str
+    base_url: str
+    model: str
+    models: tuple[str, ...]
+    api_mode: str
+    context_length: int | None
+    discover_models: bool
+    has_key: bool
+    active: bool
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class EndpointList:
+    revision: str
+    endpoints: tuple[CustomEndpoint, ...]
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class SaveEndpoint:
+    revision: str
+    id: str
+    name: str
+    base_url: str
+    model: str
+    editing: bool = False
+    make_default: bool = False
+    discover_models: bool = True
+    models: tuple[str, ...] = ()
+    api_mode: Literal["", "chat_completions", "codex_responses", "anthropic_messages"] = ""
+    context_length: int | None = None
+    api_key: str | None = field(default=None, repr=False)  # keep unless explicitly set or cleared
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class EndpointRef:
+    revision: str
+    id: str
+
+
+ENDPOINTS_LIST = Method("endpoints.list", Empty, EndpointList, "List this profile's custom endpoints.")
+ENDPOINTS_SAVE = Method("endpoints.save", SaveEndpoint, EndpointList, "Save a custom endpoint and model.",
+                        Lane.WRITE, (ev.ConfigChanged,))
+ENDPOINTS_REMOVE = Method("endpoints.remove", EndpointRef, EndpointList, "Disconnect a custom endpoint.",
+                          Lane.WRITE, (ev.ConfigChanged,))
+ENDPOINTS_ACTIVATE = Method("endpoints.activate", EndpointRef, EndpointList, "Use this endpoint for new chats.",
+                            Lane.WRITE, (ev.ConfigChanged,))
 
 
 # Command Center.
@@ -980,6 +1034,12 @@ class SetMemory:
     content: str
 
 
+SKILLS_CATALOG = Method("skills.catalog", Empty, st.SkillOffers, "Optional skills available for this profile.")
+SKILLS_PREVIEW = Method("skills.preview", st.PreviewSkill, st.SkillPreview, "Inspect a skill package.", Lane.PLUGIN)
+SKILLS_INSTALL = Method("skills.install", st.InstallSkill, Ok, "Install the reviewed skill.", Lane.PLUGIN,
+                        (ev.ConfigChanged,))
+SKILLS_UNINSTALL = Method("skills.uninstall", st.UninstallSkill, Ok, "Remove a hub skill, keeping a backup.",
+                          Lane.WRITE, (ev.ConfigChanged,))
 SKILLS_LIST = Method("skills.list", Empty, Skills, "Installed skills.")
 SKILLS_VIEW = Method("skills.view", SkillRef, SkillDocument, "One skill's document.")
 SKILLS_EDIT = Method("skills.edit", EditSkill, SkillDocument, "Save an edited SKILL.md.", Lane.WRITE,
@@ -1000,6 +1060,8 @@ MEMORY_SET = Method("memory.set", SetMemory, Memory, "Replace one memory file.",
 @dataclass(frozen=True, slots=True, kw_only=True)
 class CronJobs:
     jobs: tuple[CronJob, ...]
+    live: tuple[ct.CronAttempt, ...] = ()
+    options: tuple[ct.CronOptions, ...] = ()
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -1011,6 +1073,11 @@ class SaveCronJob:
     prompt: str
     enabled: bool = True
     deliver: str = "local"
+    model: ModelChoice | None = None
+    """Select a job-specific model. None leaves the existing pin alone."""
+    reset_model: bool = False
+    catch_up: Literal["default", "run", "skip"] | None = None
+    """An omitted choice preserves the saved setting, default inherits the profile."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -1201,6 +1268,8 @@ class GatewayStatus:
 CRON_LIST = Method("cron.list", Empty, CronJobs, "Scheduled jobs.")
 CRON_SAVE = Method("cron.save", SaveCronJob, CronJob, "Create or change a scheduled job.", Lane.WRITE)
 CRON_DELETE = Method("cron.delete", CronJobRef, Deleted, "Delete a scheduled job.", Lane.WRITE)
+CRON_HISTORY = Method("cron.history", ct.CronRuns, ct.CronHistory, "A scheduled job's newest runs.")
+CRON_CANCEL = Method("cron.cancel", ct.CancelCron, ct.CronCancellation, "Stop this execution only.", Lane.WRITE)
 CRON_RUN = Method("cron.run", CronJobRef, CronRun, "Run a job now.", Lane.WRITE, (ev.SessionsChanged,))
 INBOX_LIST = Method("inbox.list", ListInbox, InboxPage, "Scheduled results delivered to this profile.")
 INBOX_READ = Method("inbox.read", ReadInbox, InboxReceipt, "Mark a scheduled result read or unread.",
@@ -1338,6 +1407,7 @@ ATTACHMENTS_ADD_PATH = Method("attachments.add_path", AttachPath, Attachment,
                               "Attach a file that is already on the server's machine.", Lane.WRITE)
 VOICE_TRANSCRIBE = Method("voice.transcribe", Transcribe, Transcription, "Speech to text.", Lane.WRITE)
 VOICE_SPEAK = Method("voice.speak", Speak, Speech, "Text to speech.", Lane.WRITE)
+VOICE_RENDER = Method("voice.render", Speak, Transcription, "The speakable text of a reply, without audio.")
 VOICE_LIVE_STATUS = Method("voice.live_status", Empty, vt.LiveVoiceStatus,
                            "The profile's live voice mode and credential readiness.")
 VOICE_LIVE_SESSION = Method("voice.live_session", vt.LiveVoiceOffer, vt.LiveVoiceAnswer,
@@ -1377,17 +1447,20 @@ METHODS: tuple[Method, ...] = (
     MODELS_LIST, MODELS_SET_DEFAULT,
     CONFIG_GET, CONFIG_SET, CONFIG_SCHEMA, SECRETS_LIST, SECRETS_SET,
     PROVIDERS_ACCOUNTS, PROVIDERS_DISCONNECT, PROVIDERS_LOGIN, PROVIDERS_POLL, PROVIDERS_ANSWER,
-    PROVIDERS_CANCEL, ENDPOINTS_PROBE, USAGE_SUMMARY, LOGS_READ, GATEWAY_RESTART,
+    PROVIDERS_CANCEL, ENDPOINTS_PROBE, ENDPOINTS_LIST, ENDPOINTS_SAVE, ENDPOINTS_REMOVE, ENDPOINTS_ACTIVATE,
+    USAGE_SUMMARY, LOGS_READ, GATEWAY_RESTART,
     BOTS_GET, BOTS_OPEN, GROUPS_SEND, GROUPS_STOP, GROUPS_LIST, GROUPS_CREATE, GROUPS_RENAME, GROUPS_LOG,
     PROFILES_LIST, PROFILES_CREATE, PROFILES_DELETE, PROFILES_RENAME, PROFILES_ACTIVATE,
     PROFILES_UPDATE, PROFILES_GET_SOUL, PROFILES_SET_SOUL, PROFILES_EXPORT, PROFILES_IMPORT,
+    SKILLS_CATALOG, SKILLS_PREVIEW, SKILLS_INSTALL, SKILLS_UNINSTALL,
     SKILLS_LIST, SKILLS_VIEW, SKILLS_EDIT, SKILLS_LOCK, SKILLS_ENABLE, TOOLS_LIST, TOOLS_ENABLE, MEMORY_GET, MEMORY_SET,
-    CRON_LIST, CRON_SAVE, CRON_DELETE, CRON_RUN, INBOX_LIST, INBOX_READ, GATEWAY_STATUS,
+    CRON_LIST, CRON_SAVE, CRON_DELETE, CRON_RUN, CRON_HISTORY, CRON_CANCEL,
+    INBOX_LIST, INBOX_READ, GATEWAY_STATUS,
     MESSAGING_LIST, MESSAGING_UPDATE, PAIRING_LIST, PAIRING_APPROVE, PAIRING_REVOKE,
     KANBAN_BOARDS, KANBAN_CREATE_BOARD, KANBAN_UPDATE_BOARD, KANBAN_ARCHIVE_BOARD,
     KANBAN_BOARD, KANBAN_MOVE, KANBAN_OPTIONS, KANBAN_CREATE, KANBAN_DETAIL, KANBAN_EDIT, KANBAN_COMMENT, KANBAN_DELETE,
     COMMANDS_LIST, COMMANDS_RUN, FILES_COMPLETE, ATTACHMENTS_PUT, ATTACHMENTS_ADD_PATH, VOICE_TRANSCRIBE, VOICE_SPEAK,
-    VOICE_LIVE_STATUS, VOICE_LIVE_SESSION,
+    VOICE_RENDER, VOICE_LIVE_STATUS, VOICE_LIVE_SESSION,
     MCP_LIST, MCP_ADD, MCP_ENABLE, MCP_FILTER, MCP_REMOVE, MCP_PROBE, MCP_LOGIN, MCP_LOGOUT,
     PLUGINS_LIST, PLUGINS_ENABLE, PLUGINS_SETTINGS, PLUGINS_REMOVE, PLUGINS_INSPECT, PLUGINS_INSTALL,
     PLUGIN_CALL,

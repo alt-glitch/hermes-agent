@@ -11,15 +11,18 @@ from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any, Literal
 
 from hermes.core import fs, ids
+from hermes.rpc import cron_types as ct
 from hermes.rpc import events as ev
 from hermes.rpc import methods as m
+from hermes.rpc.handlers import cron_runs
 from hermes.rpc.handlers.gateway_state import read as read_gateway
 from hermes.rpc.handlers.records import session_ref
 from hermes.rpc.server import Call, Fail, Handlers
-from hermes.rpc.types import CronJob, CronJobId, PlatformStatus
+from hermes.rpc.types import CronJob, CronJobId, ModelChoice, PlatformStatus
 from hermes.store import inbox
 
 if TYPE_CHECKING:
+    from hermes.cron.tool.manage import OperatorOptions
     from hermes.rpc.assembly import Services
 
 _PLATFORM_STATES: Mapping[str, Literal["connected", "connecting", "disconnected", "error", "disabled"]] = {
@@ -32,6 +35,8 @@ def register(handlers: Handlers[Services]) -> None:
     handlers.add(m.CRON_SAVE)(cron_save)
     handlers.add(m.CRON_DELETE)(cron_delete)
     handlers.add(m.CRON_RUN)(cron_run)
+    handlers.add(m.CRON_HISTORY)(cron_runs.history)
+    handlers.add(m.CRON_CANCEL)(cron_runs.cancel)
     handlers.add(m.INBOX_LIST)(inbox_list)
     handlers.add(m.INBOX_READ)(inbox_read)
     handlers.add(m.GATEWAY_STATUS)(gateway_status)
@@ -69,13 +74,27 @@ def cron_list(call: Call[Services], params: m.Empty) -> m.CronJobs:
     jobs = raw.get("jobs") if isinstance(raw, dict) else raw if isinstance(raw, list) else []
     if isinstance(jobs, dict):  # an id-keyed map some tools write
         jobs = [{"id": key, **value} for key, value in jobs.items() if isinstance(value, dict)]
-    return m.CronJobs(jobs=tuple(_job(job) for job in (jobs or ()) if isinstance(job, dict) and job.get("id")))
+    records = [job for job in (jobs or ()) if isinstance(job, dict) and job.get("id")]
+    return m.CronJobs(jobs=tuple(_job(job) for job in records), live=cron_runs.live(call.services),
+                      options=tuple(_options(job) for job in records))
+
+
+def _options(job: Mapping[str, Any]) -> ct.CronOptions:
+    model = str(job.get("model") or "")
+    choice = ModelChoice(provider=str(job.get("provider") or ""), model=model) if model else None
+    catch = job.get("catch_up")
+    return ct.CronOptions(id=CronJobId(str(job["id"])), model=choice,
+                          catch_up=catch if isinstance(catch, bool) else None)
 
 
 def cron_save(call: Call[Services], params: m.SaveCronJob) -> CronJob:
+    from hermes.cron.tool.manage import OperatorOptions
+
+    editor = OperatorOptions((params.model.provider, params.model.model) if params.model else None,
+                             params.reset_model, params.catch_up)
     if params.id is None:
-        made = _manage(call, action="create", name=params.name, schedule=params.schedule, prompt=params.prompt,
-                       deliver=params.deliver, paused=not params.enabled)
+        made = _manage(call, action="create", editor=editor, name=params.name, schedule=params.schedule,
+                       prompt=params.prompt, deliver=params.deliver, paused=not params.enabled)
         return _job(_stored(call, CronJobId(str(made["job_id"]))))
     job = _stored(call, params.id)
     shown = _job(job)
@@ -83,8 +102,8 @@ def cron_save(call: Call[Services], params: m.SaveCronJob) -> CronJob:
                                              ("deliver", params.deliver)) if getattr(shown, key) != value}
     if params.schedule.strip() != shown.schedule:
         changes["schedule"] = params.schedule
-    if changes:
-        _manage(call, action="update", job_id=params.id, **changes)
+    if changes or editor != OperatorOptions():
+        _manage(call, action="update", editor=editor, job_id=params.id, **changes)
     if params.enabled != shown.enabled:
         _manage(call, action="resume" if params.enabled else "pause", job_id=params.id)
     return _job(_stored(call, params.id))
@@ -125,7 +144,7 @@ def _stored(call: Call[Services], job_id: CronJobId) -> Mapping[str, Any]:
     return view(record)
 
 
-def _manage(call: Call[Services], **args: Any) -> dict[str, Any]:
+def _manage(call: Call[Services], *, editor: OperatorOptions | None = None, **args: Any) -> dict[str, Any]:
     """One `cronjob_manage` action as `hermes cron` runs it (`hermes.cli.commands.cron._api`); its
     refusal becomes the wire's error (no scheduler: `unsupported`)."""
     from hermes.core.config.store import ConfigStore
@@ -136,7 +155,7 @@ def _manage(call: Call[Services], **args: Any) -> dict[str, Any]:
     config = ConfigStore(home.path).load(lookup=environ.get)
     tool = ToolContext(home=home, cwd=home.path, environ=environ, config=config, session_id="rpc",
                        platform=call.connection.client or "rpc", state=ConversationState(), async_delivery=False)
-    answer = json.loads(cronjob_manage({k: v for k, v in args.items() if v is not None}, tool))
+    answer = json.loads(cronjob_manage({k: v for k, v in args.items() if v is not None}, tool, editor=editor))
     if answer.get("success") is False or (answer.get("error") and "job" not in answer):
         message = str(answer.get("error") or "the job could not be changed")
         raise Fail("unsupported" if message == NO_SCHEDULER else "not_found" if "not found" in message

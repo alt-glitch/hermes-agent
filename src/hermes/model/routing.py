@@ -13,7 +13,7 @@ from typing import Any
 
 from hermes.core import units
 from hermes.core.endpoint import Endpoint, ProviderId
-from hermes.model.credentials import AuthSnapshot, RowStatus, credential_for
+from hermes.model.credentials import AuthSnapshot, Binding, RowStatus, credential_for
 from hermes.model.custom_endpoints import NamedEndpoint
 from hermes.model.custom_endpoints import find as find_named
 from hermes.model.provider_table import Catalog, Provider, catalog
@@ -147,15 +147,25 @@ def _as_custom(request: RouteRequest, named: NamedEndpoint, environ: Mapping[str
     with the request, a row of the entry's own pool, its `api_key`, its `key_env` variable; an entry
     that declares a credential which resolves to nothing sends the keyless placeholder, never a key
     the environment holds for that host (another account's)."""
+    from hermes.model.credentials.pool import serves
     from hermes.model.credentials.singletons import usable_secret
 
+    try:
+        origin = Endpoint.parse(named.base_url).origin
+        target = Endpoint.parse(request.base_url or named.base_url)
+    except ValueError as error:
+        raise RouteError(RouteProblem.INVALID, str(error)) from error
+    binding = Binding(frozenset({origin}))
     rows = (row for pool in named.pools for row in (auth.rows(pool) if auth is not None else ())
-            if row.status is not RowStatus.DEAD)
+            if row.status is not RowStatus.DEAD and serves(row, target, binding))
     pooled = next((row.secret.reveal() for row in rows if usable_secret(row.secret.reveal())), "")
-    candidates = (request.api_key, pooled, named.api_key, environ.get(named.key_env, "") if named.key_env else "")
+    candidates = [request.api_key, pooled]
+    headers = request.headers
+    if target.origin == origin:
+        candidates.extend((named.api_key, environ.get(named.key_env, "") if named.key_env else ""))
+        own = {name.lower() for name, _ in headers}
+        headers = tuple(h for h in named.headers if h[0].lower() not in own) + headers
     key = next((c.strip() for c in candidates if usable_secret(c)), "") or (NO_KEY if named.declares_key else "")
-    own = {name.lower() for name, _ in request.headers}
-    headers = tuple(h for h in named.headers if h[0].lower() not in own) + request.headers
     return dataclasses.replace(request, provider="custom", base_url=request.base_url or named.base_url, api_key=key,
                                model=request.model or named.model, headers=headers)
 

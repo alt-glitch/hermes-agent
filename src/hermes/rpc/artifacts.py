@@ -44,6 +44,8 @@ class ReadArtifact:
     message: MessageId
     identity: str
     """Exactly one artifact of this message, resolved by the machine that wrote it."""
+    thumbnail: bool = False
+    """For an image grid, a small still instead of transferring the full original."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

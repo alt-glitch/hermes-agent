@@ -73,6 +73,12 @@ def record_created(skills_dir: Path, name: str) -> None:
     _mutate(skills_dir, name, reset)
 
 
+def record_installed(skills_dir: Path, name: str) -> None:
+    def installed(record: dict[str, Any], _data: dict[str, Any]) -> None:
+        record.update(created_by="installed", state="active", archived_at=None)
+    _mutate(skills_dir, name, installed)
+
+
 def record_patch(skills_dir: Path, name: str) -> None:
     def bump(record: dict[str, Any], _data: dict[str, Any]) -> None:
         record["patch_count"] = usage._count(record.get("patch_count")) + 1

@@ -13,7 +13,8 @@ import json
 import shutil
 import uuid
 from collections.abc import Mapping
-from typing import Any
+from dataclasses import dataclass
+from typing import Any, Literal
 
 from hermes.cron import jobs as _store
 from hermes.cron.jobs import AmbiguousReference, StoreError
@@ -44,13 +45,32 @@ def _refuse(message: str) -> str:
     return tool_error(message, success=False)
 
 
-def cronjob_manage(args: Mapping[str, Any], ctx: ToolContext) -> str:
+@dataclass(frozen=True, slots=True)
+class OperatorOptions:
+    """Explicit editor changes. A model calling the tool cannot supply a model or endpoint."""
+    pin: tuple[str, str] | None = None
+    reset_model: bool = False
+    catch_up: Literal["default", "run", "skip"] | None = None
+
+    def apply(self, record: dict[str, Any]) -> None:
+        if self.pin is not None:
+            provider, model = (part.strip() for part in self.pin)
+            if self.reset_model or not provider or not model:
+                raise ValueError("Select both a provider and model or use the profile default.")
+            record.update(provider=provider, model=model, base_url=None)
+        elif self.reset_model:
+            record.update(provider=None, model=None, base_url=None)
+        if self.catch_up is not None:
+            record["catch_up"] = {"default": None, "run": True, "skip": False}[self.catch_up]
+
+
+def cronjob_manage(args: Mapping[str, Any], ctx: ToolContext, *, editor: OperatorOptions | None = None) -> str:
     call = Call.of(args, ctx)
     action = str(args.get("action") or "")
     verb = action.strip().lower()
     try:
         if verb == "create":
-            return _create(call)
+            return _create(call, editor)
         if verb == "list":
             return _list(call)
         job_id = call.a["job_id"]
@@ -65,6 +85,8 @@ def cronjob_manage(args: Mapping[str, Any], ctx: ToolContext) -> str:
         if record is None:
             return _dumps({"success": False, "error": f"Job with ID or name '{job_id}' not found. Use "
                            "cronjob(action='list') to inspect jobs."})
+        if verb == "update":
+            return _update(call, _store.view(record), editor)
         handler = _ACTIONS.get(verb)
         if handler is None:
             return _refuse(f"Unknown cron action '{action}'")
@@ -94,13 +116,15 @@ def _create_refusal(c: Call, deliver: str | None, failure: str | None, skills: l
             or (a["context_from"] and c.missing_ref(a["context_from"])) or None)
 
 
-def _create(c: Call) -> str:
+def _create(c: Call, editor: OperatorOptions | None) -> str:
     a, environ = c.a, c.ctx.environ
     deliver, failure = arguments.deliver_param(a["deliver"]), arguments.deliver_param(a["failure_deliver"])
     skills = _store.skills(a["skill"], a["skills"])
     if refusal := _create_refusal(c, deliver, failure, skills):
         return _refuse(refusal)
     record = _new_record(c, deliver, failure, skills)
+    if editor is not None:
+        editor.apply(record)
     with c.store.editing() as jobs:
         jobs.add(record)
     message = " ".join(filter(None, (
@@ -281,10 +305,12 @@ def _cancel(c: Call, job: dict[str, Any]) -> str:
     return _dumps({"job": summary.summary(job), **outcome})
 
 
-def _update(c: Call, job: dict[str, Any]) -> str:
+def _update(c: Call, job: dict[str, Any], editor: OperatorOptions | None) -> str:
     updates = _update_mod.updates_for(c, job)
     if isinstance(updates, str):
         return _refuse(updates)
+    if editor is not None:
+        editor.apply(updates)
     if not updates:
         return _refuse("No updates provided.")
     effective = {**job, **updates}
@@ -298,5 +324,5 @@ def _update(c: Call, job: dict[str, Any]) -> str:
     return _dumps(result)
 
 
-_ACTIONS = {"remove": _remove, "update": _update, "run": _run, "run_now": _run, "trigger": _run,
+_ACTIONS = {"remove": _remove, "run": _run, "run_now": _run, "trigger": _run,
             "pause": _pause, "resume": _resume, "cancel": _cancel}

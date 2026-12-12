@@ -156,16 +156,21 @@ def _structure(skill_dir: Path) -> list[Finding]:
     return found
 
 
+def scan(skill_dir: Path) -> tuple[str, list[Finding]]:
+    findings = _structure(skill_dir) + [
+        f for p in skill_dir.rglob("*") if p.is_file() for f in scan_file(p, str(p.relative_to(skill_dir)))]
+    severities = {f.severity for f in findings}
+    verdict = "dangerous" if "critical" in severities else "caution" if "high" in severities else "safe"
+    return verdict, findings
+
+
 def blocked(skill_dir: Path) -> str | None:
     """The refusal for an agent-created skill with a critical finding, or None. A scan that cannot
     finish blocks too: a required scan never allows by default."""
     try:
-        findings = _structure(skill_dir) + [
-            f for p in skill_dir.rglob("*") if p.is_file() for f in scan_file(p, str(p.relative_to(skill_dir)))]
+        verdict, findings = scan(skill_dir)
     except OSError as e:
         return f"Security scan could not complete, so this skill was blocked: {e}"
-    severities = {f.severity for f in findings}
-    verdict = "dangerous" if "critical" in severities else "caution" if "high" in severities else "safe"
     if verdict != "dangerous":
         return None
     reason = f"Requires confirmation (agent-created source + dangerous verdict, {len(findings)} findings)"

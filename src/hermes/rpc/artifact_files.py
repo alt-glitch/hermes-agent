@@ -10,6 +10,7 @@ import mimetypes
 import os
 import stat
 from contextlib import ExitStack
+from io import BytesIO
 from pathlib import Path
 
 from hermes.core.home import Home
@@ -81,7 +82,31 @@ def _regular(path: Path) -> bytes:
         return data
 
 
-def read(home: Home, folder: str | None, value: str) -> ArtifactFile:
+def _thumbnail(mime: str, data: bytes) -> tuple[str, bytes]:
+    """Return a still without metadata. SVG stays an inert image in the renderer."""
+    from PIL import Image, ImageOps
+
+    if not mime.startswith("image/"):
+        raise PermissionError
+    if mime == "image/svg+xml":
+        if len(data) > 512 * 1024:
+            raise ValueError
+        return mime, data
+    try:
+        with Image.open(BytesIO(data), formats=("PNG", "JPEG", "GIF", "WEBP", "BMP", "AVIF")) as image:
+            if image.width * image.height > 24_000_000:
+                raise ValueError
+            image.thumbnail((384, 384))
+            still = ImageOps.exif_transpose(image).convert("RGBA")
+            still.info.clear()
+            out = BytesIO()
+            still.save(out, format="PNG")
+            return "image/png", out.getvalue()
+    except (Image.DecompressionBombError, SyntaxError, OverflowError) as error:
+        raise ValueError from error
+
+
+def read(home: Home, folder: str | None, value: str, *, thumbnail: bool = False) -> ArtifactFile:
     if any(part.replace("\\", "/").startswith(("//", "/??/")) for part in (value, folder or "")):
         raise PermissionError
     cwd = Path(folder) if folder else None
@@ -92,4 +117,7 @@ def read(home: Home, folder: str | None, value: str) -> ArtifactFile:
             or not _allowed(home, cwd, path) or path.resolve(strict=True) != path or _alias(home, path)):
         raise PermissionError
     mime = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
-    return ArtifactFile(mime=mime, data=base64.b64encode(_regular(path)).decode("ascii"))
+    data = _regular(path)
+    if thumbnail:
+        mime, data = _thumbnail(mime, data)
+    return ArtifactFile(mime=mime, data=base64.b64encode(data).decode("ascii"))

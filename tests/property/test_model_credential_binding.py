@@ -53,3 +53,23 @@ def test_a_key_only_goes_where_it_was_entered_for(rows: list[str | None], env_ke
     with Pool(AuthStore.at(home), PROVIDER, environ, binding=binding) as view:
         for row in view.rotation(endpoint):
             assert endpoint.origin in entered[row.secret.reveal()], (row.id, row.base_url, target)
+
+
+def test_custom_endpoint_override_leaves_keys_and_headers_on_their_original_origin(tmp_path: Path) -> None:
+    from hermes.model.routing import NO_KEY, RouteRequest, resolve
+
+    (tmp_path / "auth.json").write_text(json.dumps({"credential_pool": {"custom:lab": [
+        {"id": "earlier", "base_url": FOREIGN, "source": "manual", "access_token": "earlier-token"},
+        {"id": "current", "base_url": OWN, "source": "manual", "access_token": "current-token"}]}}))
+    entry = {"base_url": OWN, "key_env": "LAB_VAR", "extra_headers": {"X-Lab-Key": "secret"}}
+    auth = AuthStore.at(tmp_path).read()
+    config = {"providers": {"lab": entry}}
+
+    def route(base_url: str):
+        request = RouteRequest(provider="custom:lab", model="x", base_url=base_url, config=config)
+        return resolve(request, {"LAB_VAR": "profile-variable"}, auth=auth)
+
+    assert route("").api_key.reveal() == "current-token"
+    assert ("X-Lab-Key", "secret") in route(OWN + "/").headers
+    assert route(OVERRIDE).api_key.reveal() == NO_KEY
+    assert ("X-Lab-Key", "secret") not in route(OVERRIDE).headers

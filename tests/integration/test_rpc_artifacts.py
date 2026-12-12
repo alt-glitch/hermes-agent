@@ -1,8 +1,11 @@
 """Outputs from old and new chats through Desktop's RPC, on an isolated home."""
 
+import base64
 import json
+from io import BytesIO
 from pathlib import Path
 
+from PIL import Image
 from tests.integration.test_rpc_settings import Client
 
 from hermes.store.records import MessageRecord, SessionRecord
@@ -61,7 +64,7 @@ def test_only_visible_deliveries_of_this_chat_are_downloadable(tmp_path: Path) -
         handle.truncate(16 * 1024 * 1024 + 1)
     picture = home / "cache/generated/images/test.png"
     picture.parent.mkdir(parents=True)
-    picture.write_bytes(b"img")
+    Image.new("RGB", (1200, 600), "red").save(picture)
     foreign = home / "profiles/other/cache/generated/images/test.png"
     foreign.parent.mkdir(parents=True)
     foreign.write_bytes(b"other")
@@ -87,7 +90,14 @@ def test_only_visible_deliveries_of_this_chat_are_downloadable(tmp_path: Path) -
         params = {"session": "trip", "message": "delivery", "identity": "./delivered.md"}
         read = "sessions.read_artifact"
         assert client.ok(read, params)["data"] == "SGVsbG8="
-        assert client.ok(read, {**params, "identity": str(picture)}) == {"mime": "image/png", "data": "aW1n"}
+        image = {**params, "identity": str(picture)}
+        full = client.ok(read, image)
+        assert full["mime"] == "image/png" and base64.b64decode(full["data"]) == picture.read_bytes()
+        thumb = client.ok(read, {**image, "thumbnail": True})
+        with Image.open(BytesIO(base64.b64decode(thumb["data"]))) as small:
+            assert small.size == (384, 192)
+            assert small.getpixel((0, 0)) == (255, 0, 0, 255)
+        assert client.fails(read, {**params, "thumbnail": True}) == "not_found"
         assert client.fails(read, {**params, "session": "other"}) == "not_found"
         assert client.fails(read, {**params, "message": "trip-first"}) == "not_found"
         assert client.fails(read, {**params, "identity": str(large)}) == "invalid_params"

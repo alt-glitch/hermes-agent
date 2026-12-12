@@ -215,7 +215,8 @@ def probe(call: Call[Services], params: m.ProbeEndpoint) -> m.EndpointModels:
     from hermes.model.custom_endpoints import discover
 
     try:
-        url, models = discover(params.base_url, params.api_key.strip(), params.api_mode, config_files.environ())
+        url, models = discover(params.base_url, params.api_key.strip(), params.api_mode, config_files.environ(),
+                               model=params.model)
     except ValueError as error:
         raise Fail("invalid_params", str(error), path="$.base_url") from None
     return m.EndpointModels(base_url=url, models=models)

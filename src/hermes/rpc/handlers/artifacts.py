@@ -33,7 +33,7 @@ def read_artifact(call: Call[Services], params: ReadArtifact) -> ArtifactFile:
         for item in collect((message_of(message),)):
             if item.identity == params.identity and item.kind != "link":
                 try:
-                    return read(call.services.home, session.cwd, item.value)
+                    return read(call.services.home, session.cwd, item.value, thumbnail=params.thumbnail)
                 except (OSError, RuntimeError, ValueError):
                     break
     raise Fail("not_found", "This file is no longer available in this conversation.")
