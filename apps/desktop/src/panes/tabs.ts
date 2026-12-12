@@ -13,6 +13,7 @@ import { isEmptyDraft } from '../composer/draft'
 import { owner, ownerKey, refKey } from '../core/ids'
 import { createStore, derive, type Store } from '../core/store'
 import { createFileTabs } from '../workspace/file-tabs'
+import { createChatPanels } from './chat-panels'
 import { leaves, removeAt, splitAt, type Axis, type Split } from './split'
 
 type SessionRoute = Extract<Route, { kind: 'session' }>
@@ -81,7 +82,7 @@ interface Options {
   readonly running: (profile: string, session: SessionId) => boolean
 }
 
-interface Deck {
+export interface ChatDeck {
   readonly groups: readonly Group[]
   readonly active: Group
 }
@@ -93,6 +94,7 @@ export const createChatTabs = (
   const { kv, navigate, route } = window
   const drafts = createDrafts(kv)
   const storage = 'hermes.desktop.tabs.v1:' + ownerKey(owner(connection, home))
+  const panels = createChatPanels(persist ? { kv, key: storage + ':panels' } : undefined)
   const files = createFileTabs(
     persist && connection === 'local' ? { kv, key: storage + ':files', profiles } : undefined,
   )
@@ -127,7 +129,7 @@ export const createChatTabs = (
     }
   }
   const fresh = (profile = home) => make(profile, { kind: 'new-chat' })
-  const restore = (): Deck => {
+  const restore = (): ChatDeck => {
     const fallback = group(fresh())
     if (persist) {
       const saved = kv.get(storage)
@@ -163,7 +165,7 @@ export const createChatTabs = (
     }
     return { groups: [fallback], active: fallback }
   }
-  const state = createStore<Deck>(restore())
+  const state = createStore<ChatDeck>(restore())
   const active = derive(state, deck => deck.active.selected)
   const locate = (tab: ChatTab) => state.get().groups.find(strip => strip.tabs.includes(tab))
   const all = () => state.get().groups.flatMap(strip => strip.tabs)
@@ -298,6 +300,7 @@ export const createChatTabs = (
     const key = refKey({ owner: owner(connection, tab.profile), sessionId: session })
     tab.buffer.moved(key)
     const next = { ...tab, key, route: current }
+    panels.promote(tab, next)
     files.promote(tab, next)
     const strip = locate(tab)
     if (!strip) {
@@ -345,7 +348,9 @@ export const createChatTabs = (
     front()
   }
   const forget = (profile: string, session: SessionId) => {
-    files.forget({ profile, key: refKey({ owner: owner(connection, profile), sessionId: session }) })
+    const key = refKey({ owner: owner(connection, profile), sessionId: session })
+    files.forget({ profile, key })
+    panels.forget(key)
     const tab = find(profile, session)
     if (tab) close([tab], true)
     for (let i = closed.length - 1; i >= 0; i--) {
@@ -421,6 +426,7 @@ export const createChatTabs = (
     state,
     active,
     files,
+    panels,
     confirming,
     newChat,
     startIn,

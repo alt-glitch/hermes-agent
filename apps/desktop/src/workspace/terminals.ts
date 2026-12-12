@@ -126,6 +126,17 @@ export const createTerminals = (saved?: SavedTerminals) => {
     })
   }
   const hide = () => state.update(old => ({ ...old, visible: false }))
+  // Chat navigation can bring back a mounted console. Never launch a
+  // dormant shell, focus the keyboard, or reveal another chat's job monitor.
+  const restoreVisibility = (profile: string, show: boolean) => {
+    const mounted = (tab: TerminalTab) => tab.profile === profile && !tab.process && !!tab.focus
+    state.update(old => {
+      const current = show && (old.current && mounted(old.current) ? old.current : old.tabs.find(mounted))
+      if (!current) return old.visible ? { ...old, visible: false } : old
+      if (old.visible && old.current === current) return old
+      return { ...old, visible: true, current, opener: null, focusOnShow: false }
+    })
+  }
   const create = (profile: string, cwd: string | null, process?: ProcessTab) => {
     if (process) {
       const existing = state
@@ -164,7 +175,7 @@ export const createTerminals = (saved?: SavedTerminals) => {
     const next = choices.at((choices.indexOf(current) + step) % choices.length)
     if (next) select(next)
   }
-  return { state, create, close, select, hide, cycle, follow }
+  return { state, create, close, select, hide, cycle, follow, restoreVisibility }
 }
 
 export const readLines = (

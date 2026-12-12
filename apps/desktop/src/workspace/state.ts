@@ -39,6 +39,10 @@ export const createWorkspace = (
   })
   if (local) bridge.on('settings.changed', settings => defaultDir.push('desktop', settings.projectDir))
   const ready = local ? defaultDir.load('desktop') : Promise.resolve()
+  const terminals = createTerminals(
+    local && bridge.boot.window.kind === 'main' ? { ...saved, home: backends.home() } : undefined,
+  )
+  const toggleSidebar = tabs.panels.bind(tabs.state, layout, terminals)
   return {
     tabs,
     browser: createBrowserTabs(),
@@ -46,15 +50,14 @@ export const createWorkspace = (
     library: createLibrary(backends),
     artifacts: createShelves(),
     draftProfile: derive(tabs.active, tab => (tab.profile === backends.home() ? null : tab.profile)),
-    terminals: createTerminals(
-      local && bridge.boot.window.kind === 'main' ? { ...saved, home: backends.home() } : undefined,
-    ),
+    terminals,
     reviewTurns: createReviewTurns(local ? cwd => bridge.invoke('git.revParse', { repo: cwd }) : null),
     edits: createEdits(),
     fileDrag: createFileDrag(local),
     filePreferences: createFilePreferences(local ? saved.kv : undefined),
     layout,
     sidebar: layout.side,
+    toggleSidebar,
     defaultDir: defaultDir.state,
     projectsFor: projectLists(backends),
     checkout,

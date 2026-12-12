@@ -1,6 +1,7 @@
 /** Entering a second chat must not replace a first chat's draft or its attachments. */
 import { afterEach, expect, test } from 'bun:test'
 import { once } from 'node:events'
+import { join } from 'node:path'
 import { guard, sendPrompt } from './conversation.e2e.test'
 import { World, type AppWindow } from './world'
 
@@ -105,3 +106,50 @@ test(`portal: chat tabs keep unsent files, reopen, split and restore after resta
     await next.waitFor(`${count}===1 && !document.querySelector('.chat-split')`, 'empty split removed')
   })
 }, 120000)
+
+test('portal: each chat restores its files and live terminal without opening a new shell on restart', async () => {
+  const w = await World.create([{ text: 'First reply.' }, { text: 'Second reply.' }])
+  world = w
+  const app = await w.launch()
+  const first = '.portal-tab:nth-child(1)'
+  const second = '.portal-tab:nth-child(2)'
+  const files = "!!document.querySelector('.workspace-panel')"
+  const live = "!!document.querySelector('.workspace-terminal:not([hidden]) [data-terminal-status=live]')"
+  const hidden = "!document.querySelector('.workspace-panel, .workspace-terminal:not([hidden])')"
+  await guard(w, app, 'chat-panel', async () => {
+    await app.waitFor(`!!document.querySelector('${box}')`, 'new chat')
+    await app.click('button[aria-label="Show right sidebar"]')
+    await app.click('.workspace-panel button:has(.codicon-terminal)')
+    await app.waitFor(live, 'first terminal')
+    await sendPrompt(app, 'portal', 'Keep this project open')
+    await app.waitFor("document.body.innerText.includes('First reply.')", 'first chat')
+    await app.click('.portal-tab-new')
+    await app.waitFor(count + '===2 && ' + files + ' && ' + live, 'new chat inherits open tools')
+    await app.click('button[aria-label="Hide terminal"]')
+    await app.click('button[aria-label="Hide right sidebar"]')
+    await sendPrompt(app, 'portal', 'Keep this one closed')
+    await app.waitFor("document.body.innerText.includes('Second reply.') && " + hidden, 'second chat')
+    await app.click(first)
+    await app.waitFor(files + ' && ' + live, 'first chat tools')
+    expect(await app.eval("document.querySelectorAll('.workspace-terminal [role=tab]').length")).toBe(1)
+    await app.screenshot(join(w.dir, 'chat-panel.png'))
+    await app.click(second)
+    await app.waitFor(hidden, 'explicitly closed tools')
+    if (!app.process) throw new Error('Missing Electron process')
+    const exited = once(app.process, 'exit')
+    await app.eval("window.hermes.send('app.quit')")
+    expect((await exited)[0]).toBe(0)
+  })
+  const again = await w.launch()
+  await guard(w, again, 'chat-panel-restored', async () => {
+    await again.waitFor(
+      "document.body.innerText.includes('Second reply.') && " + hidden,
+      'closed after restart',
+    )
+    await again.click(first)
+    await again.waitFor(files, 'reopened files')
+    expect(await again.eval("!!document.querySelector('.workspace-xterm')")).toBe(false)
+    await again.click(second)
+    await again.waitFor(hidden, 'still closed after restart')
+  })
+}, 120_000)

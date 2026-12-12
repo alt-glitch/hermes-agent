@@ -2,13 +2,13 @@
  * never an open chat, a file path or a terminal process. */
 import { isSplit, type Split } from './split'
 import type { KeyValue } from '../core/kv'
-import { createStore, type ReadStore } from '../core/store'
+import { createStore, derive, type ReadStore } from '../core/store'
 
 export const MODE_KEY = 'hermes.desktop.interfaceMode.v1'
 export const RAIL_KEY = 'hermes.desktop.profileRailVisible'
 export const THEME_KEY = 'hermes-desktop-mode-v1'
 
-type Side = 'files' | 'review' | 'browser' | 'logs' | null
+export type Side = 'files' | 'review' | 'browser' | 'logs' | null
 
 interface Arrangement {
   readonly flipped: boolean
@@ -162,6 +162,7 @@ export const createLayout = (kv: KeyValue, look: ReadStore<{ readonly simple?: b
     apply(stored())
   })
   return {
+    simple: derive(look, value => !!value.simple),
     chats,
     bots,
     railOverride,

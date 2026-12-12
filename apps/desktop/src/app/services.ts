@@ -270,21 +270,6 @@ export const createServices = async (deps: AppDeps, basics?: WindowBasics): Prom
     profiles: profileNames,
   })
   await workspace.ready
-  let simple = window.look.get().simple
-  let restoreTerminal = false
-  window.look.subscribe(() => {
-    if (window.look.get().simple === simple) return
-    simple = !simple
-    const terminals = workspace.terminals
-    if (simple) {
-      restoreTerminal = terminals.state.get().visible
-      terminals.hide()
-    } else {
-      const active = terminals.state.get().current
-      if (restoreTerminal && active) terminals.select(active)
-      else terminals.hide()
-    }
-  })
   // The agent's saved language wins over the machine's, as in main (`display.language`).
   const display = config.state.get().value?.values['display']
   const saved =

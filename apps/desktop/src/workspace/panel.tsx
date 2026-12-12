@@ -53,10 +53,7 @@ export const WorkspaceToggle = ({ className }: { readonly className: string }) =
         aria-expanded={open}
         className={className}
         aria-label={t.t(open ? 'titlebar.hideRightSidebar' : 'titlebar.showRightSidebar')}
-        onClick={() => {
-          shelf?.selection.set(null)
-          workspace.sidebar.set(open ? null : 'files')
-        }}
+        onClick={workspace.toggleSidebar}
       >
         <Codicon name="layout-sidebar-right" />
       </button>

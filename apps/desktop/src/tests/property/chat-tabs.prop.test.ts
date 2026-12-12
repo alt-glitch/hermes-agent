@@ -9,6 +9,8 @@ import { createBrowserTabs } from '../../browser/tabs'
 import { emptyDraft, insertText, outgoing } from '../../composer/draft'
 import { memoryKeyValue } from '../../core/kv'
 import { createStore } from '../../core/store'
+import { createLayout } from '../../panes/layout'
+import { createTerminals } from '../../workspace/terminals'
 import { createChatTabs } from '../../panes/tabs'
 import { leaves, type Split } from '../../panes/split'
 import { fileStrip } from '../../workspace/file-tabs'
@@ -308,4 +310,141 @@ test('native preview close removes only the selected page of its chat, including
     }),
     200,
   )
+})
+
+const withTools = (kv = memoryKeyValue(), connection = 'local') => {
+  const { tabs, splits } = setup(kv, connection)
+  const look = createStore({ simple: false })
+  const layout = createLayout(kv, look)
+  const terminals = createTerminals()
+  const toggle = tabs.panels.bind(tabs.state, layout, terminals)
+  return { tabs, splits, side: layout.side, look, terminals, toggle }
+}
+
+test('each chat owns its tools even when first send finishes in the background and session ids collide', () => {
+  const kv = memoryKeyValue()
+  const { tabs, side } = withTools(kv)
+  const draft = tabs.active.get()
+  const id = newSessionId()
+  side.set('files')
+  tabs.open(session(id, 'other'))
+  expect(side.get()).toBe('files')
+  side.set(null)
+  tabs.promote(draft, id)
+  expect(side.get()).toBeNull()
+  tabs.open(session(id))
+  expect(side.get()).toBe('files')
+  side.set('review')
+  const again = withTools(kv)
+  expect(again.side.get()).toBe('review')
+  again.tabs.open(session(id, 'other'))
+  expect(again.side.get()).toBeNull()
+  again.tabs.forget('default', id)
+  again.tabs.open(session(id))
+  expect(again.side.get()).toBeNull()
+  const elsewhere = withTools(kv, 'lab')
+  elsewhere.side.set('files')
+  elsewhere.tabs.open({ kind: 'session', owner: { connection: 'lab', profile: 'other' }, session: id })
+  expect(elsewhere.side.get()).toBe('files')
+})
+
+test('switching between visible split chats keeps the shared side panel steady while preserving both choices', () => {
+  const { tabs, splits, side } = withTools()
+  const a = session(newSessionId())
+  const b = session(newSessionId())
+  tabs.open(a)
+  side.set('review')
+  tabs.open(b)
+  side.set(null)
+  tabs.open(a, 'columns')
+  for (let i = 0; i < 6; i++) {
+    tabs.open(i % 2 === 0 ? b : a)
+    expect(side.get()).toBeNull()
+  }
+  splits.set(null)
+  expect(side.get()).toBe('review')
+  tabs.open(b)
+  expect(side.get()).toBeNull()
+})
+
+test('switching modes or chats does not transfer a guest or start a dormant shell', () => {
+  const { tabs, look, side, terminals } = withTools()
+  const id = newSessionId()
+  const other = session(newSessionId())
+  side.set('browser')
+  terminals.create('default', '/work')
+  const original = terminals.state.get().current
+  if (!original) throw new Error('no terminal')
+  original.focus = () => {
+    throw new Error('focus stolen')
+  }
+  tabs.promote(tabs.active.get(), id)
+  tabs.open(other)
+  expect(side.get()).toBeNull()
+  expect(terminals.state.get().visible).toBe(true)
+  terminals.hide()
+  side.set('files')
+  look.set({ simple: true })
+  tabs.open(session(id))
+  side.set('review')
+  look.set({ simple: false })
+  expect(side.get()).toBe('browser')
+  expect(terminals.state.get().visible).toBe(true)
+  expect(terminals.state.get().focusOnShow).toBe(false)
+  tabs.open(other)
+  expect(side.get()).toBe('files')
+  expect(terminals.state.get().visible).toBe(false)
+  delete original.focus
+  tabs.open(session(id))
+  expect(terminals.state.get().visible).toBe(false)
+  expect(terminals.state.get().tabs).toEqual([original])
+})
+
+test('a visited chat keeps the layout it borrowed until the user changes it there', () => {
+  holds(
+    fc.property(
+      fc.array(fc.tuple(fc.nat(5), fc.constantFrom('files', 'review', 'close', 'visit')), {
+        minLength: 8,
+        maxLength: 45,
+      }),
+      steps => {
+        const { tabs, side } = withTools()
+        const chats = Array.from({ length: 6 }, () => session(newSessionId()))
+        const wanted = new Map<number, 'files' | 'review' | null>()
+        let shown: 'files' | 'review' | null = null
+        for (const [i, action] of steps) {
+          const chat = chats[i]
+          if (!chat) throw new Error('missing chat')
+          tabs.open(chat)
+          if (!wanted.has(i)) wanted.set(i, shown)
+          shown = wanted.get(i) ?? null
+          expect(side.get()).toBe(shown)
+          if (action === 'visit') continue
+          shown = action === 'close' ? null : action
+          side.set(shown)
+          wanted.set(i, shown)
+        }
+      },
+    ),
+    160,
+  )
+})
+
+test('Show returns to the tool hidden in this chat, even after first send', () => {
+  const { tabs, side, toggle } = withTools()
+  const id = newSessionId()
+  side.set('browser')
+  toggle()
+  expect(side.get()).toBeNull()
+  tabs.promote(tabs.active.get(), id)
+  tabs.open(session(newSessionId()))
+  toggle()
+  expect(side.get()).toBe('files')
+  tabs.open(session(id))
+  expect(side.get()).toBeNull()
+  toggle()
+  expect(side.get()).toBe('browser')
+  side.set(null)
+  toggle()
+  expect(side.get()).toBe('files')
 })

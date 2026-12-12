@@ -25,7 +25,7 @@ export const ViewMenu = ({ className }: { readonly className: string }) => {
         <DropdownMenu.CheckboxItem
           className="menu-item"
           checked={shown}
-          onCheckedChange={value => workspace.sidebar.set(value ? 'files' : null)}
+          onCheckedChange={workspace.toggleSidebar}
         >
           <Codicon className="menu-icon" name="layout-sidebar-right" />
           <span className="menu-label">{t.t('rightSidebar.aria')}</span>

@@ -259,7 +259,7 @@ export const RUNS: Readonly<Record<string, (ctx: CommandContext) => void>> = {
   'workspace.newWorktree': ctx => {
     if (ctx.services.backends.connection === 'local') ctx.services.workspace.worktreeOpen.set(true)
   },
-  'view.toggleRightSidebar': ctx => ctx.services.workspace.sidebar.update(panel => (panel ? null : 'files')),
+  'view.toggleRightSidebar': ctx => ctx.services.workspace.toggleSidebar(),
   'view.toggleReview': ctx =>
     ctx.services.workspace.sidebar.update(panel => (panel === 'review' ? null : 'review')),
   'view.showFiles': ctx => ctx.services.workspace.sidebar.set('files'),
