@@ -187,23 +187,23 @@ desktop	desktop.library.@assistant-ui/react.useMessagePartReasoning	@assistant-u
 desktop	desktop.library.@assistant-ui/react.useMessagePartText	@assistant-ui/react: useMessagePartText	apps/desktop/src/components/assistant-ui/markdown-text.tsx:3	absent		conversation	library		property
 desktop	desktop.library.@assistant-ui/react.useMessageRuntime	@assistant-ui/react: useMessageRuntime	apps/desktop/src/components/assistant-ui/thread/assistant-message.tsx:2	absent		conversation	library		property
 desktop	desktop.library.@assistant-ui/react.useThreadRuntime	@assistant-ui/react: useThreadRuntime	apps/desktop/src/components/assistant-ui/thread/assistant-message.tsx:2	absent		conversation	library		property
-desktop	desktop.library.@codemirror/commands.defaultKeymap	@codemirror/commands: defaultKeymap	apps/desktop/src/components/chat/code-editor.tsx:1	absent		conversation	library		property
-desktop	desktop.library.@codemirror/commands.history	@codemirror/commands: history	apps/desktop/src/components/chat/code-editor.tsx:1	absent		conversation	library		property
-desktop	desktop.library.@codemirror/commands.historyKeymap	@codemirror/commands: historyKeymap	apps/desktop/src/components/chat/code-editor.tsx:1	absent		conversation	library		property
-desktop	desktop.library.@codemirror/commands.indentWithTab	@codemirror/commands: indentWithTab	apps/desktop/src/components/chat/code-editor.tsx:1	absent		conversation	library		property
-desktop	desktop.library.@codemirror/language-data.languages	@codemirror/language-data: languages	apps/desktop/src/components/chat/code-editor.tsx:3	absent		conversation	library		property
-desktop	desktop.library.@codemirror/language.HighlightStyle	@codemirror/language: HighlightStyle	apps/desktop/src/components/chat/code-editor-theme.ts:1	absent		conversation	library		property
-desktop	desktop.library.@codemirror/language.LanguageDescription	@codemirror/language: LanguageDescription	apps/desktop/src/components/chat/code-editor.tsx:2	absent		conversation	library		property
-desktop	desktop.library.@codemirror/language.bracketMatching	@codemirror/language: bracketMatching	apps/desktop/src/components/chat/code-editor.tsx:2	absent		conversation	library		property
-desktop	desktop.library.@codemirror/language.indentOnInput	@codemirror/language: indentOnInput	apps/desktop/src/components/chat/code-editor.tsx:2	absent		conversation	library		property
-desktop	desktop.library.@codemirror/language.syntaxHighlighting	@codemirror/language: syntaxHighlighting	apps/desktop/src/components/chat/code-editor-theme.ts:1	absent		conversation	library		property
-desktop	desktop.library.@codemirror/state.Compartment	@codemirror/state: Compartment	apps/desktop/src/components/chat/code-editor.tsx:4	absent		conversation	library		property
-desktop	desktop.library.@codemirror/state.EditorState	@codemirror/state: EditorState	apps/desktop/src/components/chat/code-editor.tsx:4	absent		conversation	library		property
-desktop	desktop.library.@codemirror/view.Decoration	@codemirror/view: Decoration	apps/desktop/src/components/chat/code-editor.tsx:5	absent		conversation	library		property
-desktop	desktop.library.@codemirror/view.EditorView	@codemirror/view: EditorView	apps/desktop/src/components/chat/code-editor-theme.ts:3	absent		conversation	library		property
-desktop	desktop.library.@codemirror/view.drawSelection	@codemirror/view: drawSelection	apps/desktop/src/components/chat/code-editor.tsx:5	absent		conversation	library		property
-desktop	desktop.library.@codemirror/view.keymap	@codemirror/view: keymap	apps/desktop/src/components/chat/code-editor.tsx:5	absent		conversation	library		property
-desktop	desktop.library.@codemirror/view.lineNumbers	@codemirror/view: lineNumbers	apps/desktop/src/components/chat/code-editor.tsx:5	absent		conversation	library		property
+desktop	desktop.library.@codemirror/commands.defaultKeymap	@codemirror/commands: defaultKeymap	apps/desktop/src/components/chat/code-editor.tsx:1	built		conversation	library		property
+desktop	desktop.library.@codemirror/commands.history	@codemirror/commands: history	apps/desktop/src/components/chat/code-editor.tsx:1	built		conversation	library		property
+desktop	desktop.library.@codemirror/commands.historyKeymap	@codemirror/commands: historyKeymap	apps/desktop/src/components/chat/code-editor.tsx:1	built		conversation	library		property
+desktop	desktop.library.@codemirror/commands.indentWithTab	@codemirror/commands: indentWithTab	apps/desktop/src/components/chat/code-editor.tsx:1	built		conversation	library		property
+desktop	desktop.library.@codemirror/language-data.languages	@codemirror/language-data: languages	apps/desktop/src/components/chat/code-editor.tsx:3	built		conversation	library		property
+desktop	desktop.library.@codemirror/language.HighlightStyle	@codemirror/language: HighlightStyle	apps/desktop/src/components/chat/code-editor-theme.ts:1	built		conversation	library		property
+desktop	desktop.library.@codemirror/language.LanguageDescription	@codemirror/language: LanguageDescription	apps/desktop/src/components/chat/code-editor.tsx:2	built		conversation	library		property
+desktop	desktop.library.@codemirror/language.bracketMatching	@codemirror/language: bracketMatching	apps/desktop/src/components/chat/code-editor.tsx:2	built		conversation	library		property
+desktop	desktop.library.@codemirror/language.indentOnInput	@codemirror/language: indentOnInput	apps/desktop/src/components/chat/code-editor.tsx:2	built		conversation	library		property
+desktop	desktop.library.@codemirror/language.syntaxHighlighting	@codemirror/language: syntaxHighlighting	apps/desktop/src/components/chat/code-editor-theme.ts:1	built		conversation	library		property
+desktop	desktop.library.@codemirror/state.Compartment	@codemirror/state: Compartment	apps/desktop/src/components/chat/code-editor.tsx:4	built		conversation	library		property
+desktop	desktop.library.@codemirror/state.EditorState	@codemirror/state: EditorState	apps/desktop/src/components/chat/code-editor.tsx:4	built		conversation	library		property
+desktop	desktop.library.@codemirror/view.Decoration	@codemirror/view: Decoration	apps/desktop/src/components/chat/code-editor.tsx:5	built		conversation	library		property
+desktop	desktop.library.@codemirror/view.EditorView	@codemirror/view: EditorView	apps/desktop/src/components/chat/code-editor-theme.ts:3	built		conversation	library		property
+desktop	desktop.library.@codemirror/view.drawSelection	@codemirror/view: drawSelection	apps/desktop/src/components/chat/code-editor.tsx:5	built		conversation	library		property
+desktop	desktop.library.@codemirror/view.keymap	@codemirror/view: keymap	apps/desktop/src/components/chat/code-editor.tsx:5	built		conversation	library		property
+desktop	desktop.library.@codemirror/view.lineNumbers	@codemirror/view: lineNumbers	apps/desktop/src/components/chat/code-editor.tsx:5	built		conversation	library		property
 desktop	desktop.library.@lezer/highlight.tags	@lezer/highlight: tags	apps/desktop/src/components/chat/code-editor-theme.ts:4	absent		conversation	library		property
 desktop	desktop.library.@streamdown/code.(lazy)	@streamdown/code: (lazy)	apps/desktop/src/components/assistant-ui/markdown-text.tsx:108	absent		conversation	library		property
 desktop	desktop.library.@tabler/icons-react	@tabler/icons-react: 146 symbols in 5 files	apps/desktop/src/components/assistant-ui/github-pr-link.tsx:4	built		conversation	library		property
@@ -857,7 +857,7 @@ desktop	desktop.window.overlay	overlay window (?win=overlay)	apps/desktop/src/ap
 desktop	desktop.window.quick	quick window (?win=quick)	apps/desktop/src/app/quick-entry/quick-entry-root.tsx:11	proven	window-quick-classic/quick,window-quick-portal/quick	shell	window		screenshot:window-quick/quick
 desktop	desktop.window.secondary	secondary window (?win=secondary)	apps/desktop/src/store/windows.ts:177	built		shell	window	attachments,commands,hermes-bots,host-files,inbox,model,preview,processes,projects,prompts,session,subagents,turn,vault,voice	screenshot:window-secondary/secondary
 desktop	desktop.window.wake	wake window (?win=wake)	apps/desktop/src/main.tsx:127	proven	window-wake-classic/wake,window-wake-portal/wake	shell	window		screenshot:window-wake/wake
-desktop	desktop.route./design-system	design-system	apps/desktop/src/app/routes.ts:88	built		shell	route		screenshot:routes/design-system
+desktop	desktop.route./design-system	design-system	apps/desktop/src/app/routes.ts:88	absent		shell	route		screenshot:routes/design-system
 desktop	desktop.dialog.dialog.D1-confirm-generic-host	confirm (generic host)	apps/desktop/src/components/confirm-host.tsx:1	absent		shell	dialog		e2e
 desktop	desktop.dialog.dialog.D2-model-picker-model-visibility	model picker / model visibility	apps/desktop/src/components/model-picker.tsx:1	absent		shell	dialog	turn	e2e
 desktop	desktop.dialog.dialog.D3-language-switcher	language switcher	apps/desktop/src/components/language-switcher.tsx:1	absent		shell	dialog	i18n	e2e
@@ -871,8 +871,8 @@ desktop	desktop.setting.local.hermes-desktop-backend-themes-v1	remembered in loc
 desktop	desktop.setting.local.hermes-desktop-custom-css	remembered in localStorage: hermes-desktop-custom-css	apps/desktop/src/hooks/use-theme-epoch.ts:48	absent		shell	setting		property
 desktop	desktop.setting.local.hermes-desktop-metrics-coordination	remembered in localStorage: hermes-desktop-metrics-coordination	apps/desktop/src/store/desktop-metrics-frames.ts:68	absent		shell	setting		property
 desktop	desktop.setting.local.hermes-desktop-mode-v1	remembered in localStorage: hermes-desktop-mode-v1	apps/desktop/src/lib/ui-preferences/keys.ts:23	built		shell	setting		property
-desktop	desktop.setting.local.hermes-desktop-theme-v2	remembered in localStorage: hermes-desktop-theme-v2	apps/desktop/src/lib/ui-preferences/keys.ts:22	absent		shell	setting		property
-desktop	desktop.setting.local.hermes-desktop-user-themes-v1	remembered in localStorage: hermes-desktop-user-themes-v1	apps/desktop/src/lib/ui-preferences/keys.ts:26	absent		shell	setting		property
+desktop	desktop.setting.local.hermes-desktop-theme-v2	remembered in localStorage: hermes-desktop-theme-v2	apps/desktop/src/lib/ui-preferences/keys.ts:22	built		shell	setting		property
+desktop	desktop.setting.local.hermes-desktop-user-themes-v1	remembered in localStorage: hermes-desktop-user-themes-v1	apps/desktop/src/lib/ui-preferences/keys.ts:26	built		shell	setting		property
 desktop	desktop.setting.local.hermes.desktop.agentShell.v1	remembered in localStorage: hermes.desktop.agentShell.v1	apps/desktop/src/lib/boot-failure.ts:7	built		shell	setting		property
 desktop	desktop.setting.local.hermes.desktop.agentsGroupedByWorkspace	remembered in localStorage: hermes.desktop.agentsGroupedByWorkspace	apps/desktop/src/lib/ui-preferences/keys.ts:40	absent		shell	setting		property
 desktop	desktop.setting.local.hermes.desktop.alwaysExternalLinks.v1	remembered in localStorage: hermes.desktop.alwaysExternalLinks.v1	apps/desktop/src/lib/ui-preferences/keys.ts:67	built		shell	setting		property
@@ -912,11 +912,11 @@ desktop	desktop.setting.local.hermes.desktop.keepAwakeMode.v1	remembered in loca
 desktop	desktop.setting.local.hermes.desktop.keybinds	remembered in localStorage: hermes.desktop.keybinds	apps/desktop/src/lib/ui-preferences/keys.ts:72	built		shell	setting		property
 desktop	desktop.setting.local.hermes.desktop.known-models	remembered in localStorage: hermes.desktop.known-models	apps/desktop/src/lib/ui-preferences/keys.ts:96	absent		shell	setting		property
 desktop	desktop.setting.local.hermes.desktop.layoutModeScopes.v1	remembered in localStorage: hermes.desktop.layoutModeScopes.v1	apps/desktop/src/lib/layout-persistence.ts:52	absent		shell	setting		property
-desktop	desktop.setting.local.hermes.desktop.layoutPreset.active	remembered in localStorage: hermes.desktop.layoutPreset.active	apps/desktop/src/lib/layout-persistence.ts:27	absent		shell	setting		property
+desktop	desktop.setting.local.hermes.desktop.layoutPreset.active	remembered in localStorage: hermes.desktop.layoutPreset.active	apps/desktop/src/lib/layout-persistence.ts:27	built		shell	setting		property
 desktop	desktop.setting.local.hermes.desktop.layoutPresets.v1	remembered in localStorage: hermes.desktop.layoutPresets.v1	apps/desktop/src/components/pane-shell/tree/presets.ts:85	absent		shell	setting		property
 desktop	desktop.setting.local.hermes.desktop.layoutPresets.v2	remembered in localStorage: hermes.desktop.layoutPresets.v2	apps/desktop/src/components/pane-shell/tree/preset-tree.ts:9	absent		shell	setting		property
 desktop	desktop.setting.local.hermes.desktop.layoutTree.v1	remembered in localStorage: hermes.desktop.layoutTree.v1	apps/desktop/src/components/pane-shell/tree/store.ts:65	absent		shell	setting		property
-desktop	desktop.setting.local.hermes.desktop.layoutTree.v2	remembered in localStorage: hermes.desktop.layoutTree.v2	apps/desktop/src/components/pane-shell/tree/preset-tree.ts:9	absent		shell	setting		property
+desktop	desktop.setting.local.hermes.desktop.layoutTree.v2	remembered in localStorage: hermes.desktop.layoutTree.v2	apps/desktop/src/components/pane-shell/tree/preset-tree.ts:9	built		shell	setting		property
 desktop	desktop.setting.local.hermes.desktop.metrics.v1	remembered in localStorage: hermes.desktop.metrics.v1	apps/desktop/src/store/desktop-metrics.ts:397	absent		shell	setting		property
 desktop	desktop.setting.local.hermes.desktop.metrics.v1:	remembered in localStorage: hermes.desktop.metrics.v1:	apps/desktop/src/store/desktop-metrics.ts:24	absent		shell	setting		property
 desktop	desktop.setting.local.hermes.desktop.model-presets	remembered in localStorage: hermes.desktop.model-presets	apps/desktop/src/lib/ui-preferences/keys.ts:97	absent		shell	setting		property
@@ -1205,7 +1205,7 @@ desktop	desktop.feature.memory	memory: read, reset, memory providers (10 ops: DE
 desktop	desktop.feature.messaging	messaging platforms: setup, relay, pairing, webhooks, gateway restart (28 ops: gateway.ready, GET /api/gateway-connections, GET /api/webhooks, POST /api/gateway-connections, +24)	apps/desktop/electron/bootstrap-repair-guard.ts:12	absent		shell	feature	messaging	e2e
 desktop	desktop.feature.model	models: options, default, auxiliary, mixture of agents (12 ops: model.options, GET /api/model/auxiliary, GET /api/model/moa, GET /api/model/options, +8)	apps/desktop/src/app/chat/composer/model-pill.tsx:44	built		shell	feature	model	e2e
 desktop	desktop.feature.preview	the in-app browser preview: open, close, read, act, restart (9 ops: preview.act, preview.open, preview.read, preview.restart, +5)	apps/desktop/src/app/chat/right-rail/preview-typing-abort.ts:4	absent		shell	feature	preview	e2e
-desktop	desktop.feature.projects	projects: folders, repos, worktrees, the project tree (11 ops: projects.tree, projects.project_sessions, projects.changed, projects.list, +7)	apps/desktop/src/app/chat/sidebar/index.tsx:706	absent		shell	feature	projects	e2e
+desktop	desktop.feature.projects	projects: folders, repos, worktrees, the project tree (11 ops: projects.tree, projects.project_sessions, projects.changed, projects.list, +7)	apps/desktop/src/app/chat/sidebar/index.tsx:706	built		shell	feature	projects	e2e
 desktop	desktop.feature.telemetry	shared metrics the desktop reports (12 ops: shared_metrics.desktop_daily, shared_metrics.status, shared_metrics.desktop_onboarding, shared_metrics.startup_latency, +8)	apps/desktop/src/store/desktop-metrics-daily.ts:12	absent		shell	feature	telemetry	e2e
 desktop	desktop.feature.turn	send a message and watch the reply: submit, queue, steer, cancel, background, side question (32 ops: error, prompt.submit, message.complete, message.start, +28)	apps/desktop/electron/app-installer-file.ts:13	built		shell	feature	turn	e2e
 desktop	desktop.feature.updates	updating Hermes: check, apply, cancel, channel (5 ops: POST /api/hermes/update, * /api/hermes/update/check, GET /api/hermes/update/active-work, POST /api/hermes/update/cancel, +1)	apps/desktop/electron/main.ts:14400	absent		shell	feature	updates	e2e
@@ -1229,12 +1229,12 @@ desktop	desktop.library.@nanostores/react	@nanostores/react: 1 symbols in 442 fi
 desktop	desktop.library.@streamdown/math	@streamdown/math: 0 symbols in 0 files	apps/desktop/package.json:107	absent		shell	library		property
 desktop	desktop.library.@tailwindcss/typography.(css)	@tailwindcss/typography: (css)	apps/desktop/src/styles.css:2	built		shell	library		property
 desktop	desktop.library.@vscode/codicons/dist/codicon.css.(css)	@vscode/codicons/dist/codicon.css: (css)	apps/desktop/src/styles.css:5	built		shell	library		property
-desktop	desktop.library.@xterm/addon-fit.FitAddon	@xterm/addon-fit: FitAddon	apps/desktop/src/app/right-sidebar/terminal/use-agent-terminal.ts:1	absent		shell	library		property
+desktop	desktop.library.@xterm/addon-fit.FitAddon	@xterm/addon-fit: FitAddon	apps/desktop/src/app/right-sidebar/terminal/use-agent-terminal.ts:1	built		shell	library		property
 desktop	desktop.library.@xterm/addon-serialize.SerializeAddon	@xterm/addon-serialize: SerializeAddon	apps/desktop/src/app/right-sidebar/terminal/use-terminal-session.ts:2	absent		shell	library		property
 desktop	desktop.library.@xterm/addon-unicode11.Unicode11Addon	@xterm/addon-unicode11: Unicode11Addon	apps/desktop/src/app/right-sidebar/terminal/use-agent-terminal.ts:2	built		shell	library		property
 desktop	desktop.library.@xterm/addon-web-links.WebLinksAddon	@xterm/addon-web-links: WebLinksAddon	apps/desktop/src/app/right-sidebar/terminal/links.ts:1	absent		shell	library		property
 desktop	desktop.library.@xterm/addon-webgl.WebglAddon	@xterm/addon-webgl: WebglAddon	apps/desktop/src/app/right-sidebar/terminal/use-agent-terminal.ts:3	absent		shell	library		property
-desktop	desktop.library.@xterm/xterm.Terminal	@xterm/xterm: Terminal	apps/desktop/src/app/right-sidebar/terminal/use-agent-terminal.ts:4	absent		shell	library		property
+desktop	desktop.library.@xterm/xterm.Terminal	@xterm/xterm: Terminal	apps/desktop/src/app/right-sidebar/terminal/use-agent-terminal.ts:4	built		shell	library		property
 desktop	desktop.library.blobatar	blobatar: 0 symbols in 0 files	apps/desktop/package.json:120	absent		shell	library		property
 desktop	desktop.library.class-variance-authority	class-variance-authority: 1 symbols in 12 files	apps/desktop/src/components/ui/alert.tsx:1	built		shell	library		property
 desktop	desktop.library.clsx	clsx: 1 symbols in 1 files	apps/desktop/src/lib/utils.ts:1	built		shell	library		property
@@ -1261,7 +1261,7 @@ desktop	desktop.library.motion/react.useTransform	motion/react: useTransform	app
 desktop	desktop.library.nanostores	nanostores: 9 symbols in 331 files	apps/desktop/src/api/client.ts:14	absent		shell	library		property
 desktop	desktop.library.pixelarticons	pixelarticons: 191 symbols in 1 files	apps/desktop/src/lib/pixel-icon-registry.ts:1	built		shell	library		property
 desktop	desktop.library.radix-ui	radix-ui: 12 symbols in 21 files	apps/desktop/src/app/chat/sidebar/simplified-new-session.tsx:2	built		shell	library		property
-desktop	desktop.library.react-arborist.Tree	react-arborist: Tree	apps/desktop/src/app/right-sidebar/files/tree.tsx:4	absent		shell	library		property
+desktop	desktop.library.react-arborist.Tree	react-arborist: Tree	apps/desktop/src/app/right-sidebar/files/tree.tsx:4	built		shell	library		property
 desktop	desktop.library.react-dnd-html5-backend.HTML5Backend	react-dnd-html5-backend: HTML5Backend	apps/desktop/src/app/right-sidebar/files/dnd-manager.ts:2	absent		shell	library		property
 desktop	desktop.library.react-dom	react-dom: 3 symbols in 21 files	apps/desktop/src/app/chat/composer/directive-actions.tsx:14	built		shell	library		property
 desktop	desktop.library.react-router	react-router: 12 symbols in 93 files	apps/desktop/src/app/agent-settings/agent-dialogs.tsx:4	absent		shell	library		property
@@ -1279,8 +1279,8 @@ desktop	desktop.library.unist-util-visit-parents.visitParents	unist-util-visit-p
 desktop	desktop.library.vfile	vfile: 0 symbols in 1 files	apps/desktop/package.json:168	absent		shell	library		property
 desktop	desktop.library.virtual.file-tree	virtualized list in file-tree	apps/desktop/src/app/right-sidebar/review/file-tree.tsx:216	absent		shell	library		property
 desktop	desktop.library.yaml	yaml: 0 symbols in 0 files	apps/desktop/package.json:170	built		shell	library		property
-desktop	desktop.route./capabilities	capabilities	apps/desktop/src/app/routes.ts:79	built		capabilities	route	connections,connectors,mcp,notifications,plugins,prompts,provider,skills,turn	screenshot:routes/capabilities
-desktop	desktop.route./connections	connections	apps/desktop/src/app/routes.ts:78	built		capabilities	route	connections,connectors,mcp,notifications,provider,turn	screenshot:routes/connections
+desktop	desktop.route./capabilities	capabilities	apps/desktop/src/app/routes.ts:79	absent		capabilities	route	connections,connectors,mcp,notifications,plugins,prompts,provider,skills,turn	screenshot:routes/capabilities
+desktop	desktop.route./connections	connections	apps/desktop/src/app/routes.ts:78	absent		capabilities	route	connections,connectors,mcp,notifications,provider,turn	screenshot:routes/connections
 desktop	desktop.dialog.dialog.D19-connectors-add-connect-disconnect-sheets	connectors add / connect / disconnect / sheets	apps/desktop/src/app/capabilities/connectors:1	absent		capabilities	dialog	connections,connectors,mcp,notifications,provider,turn	e2e
 desktop	desktop.dialog.dialog.D20-catalog-detail	catalog detail	apps/desktop/src/app/capabilities/catalog/catalog-detail-dialog.tsx:1	absent		capabilities	dialog		e2e
 desktop	desktop.dialog.dialog.D21-toolset-config	toolset config	apps/desktop/src/app/capabilities/toolsets/toolsets-tab.tsx:1	absent		capabilities	dialog		e2e
@@ -1322,7 +1322,7 @@ desktop	desktop.command.nav-cron	nav cron	apps/desktop/src/app/command-palette/i
 desktop	desktop.shortcut.nav.cron	Open scheduled jobs	apps/desktop/src/lib/keybinds/actions.ts:256	built		cron	shortcut		property
 desktop	desktop.feature.cron	cron jobs: list, create, edit, pause, resume, trigger, delete, blueprints, runs (15 ops: GET /api/cron/jobs, POST /api/cron/jobs, cron.manage, DELETE /api/cron/jobs/{job_id}, +11)	apps/desktop/electron/profile-session-routing.ts:1691	built		cron	feature	cron	e2e
 desktop	desktop.scenario.webapp-sheet-motion.hadesk-408-routine-and-connections-sheets-slide-fade-reveal-	webapp-sheet-motion: HADESK-408: Routine and Connections sheets slide+fade, reveal line by line, sweep, draw/erase ×, interrupt smoothly, and respect reduced motion	apps/desktop/e2e/core/webapp-sheet-motion.spec.ts:378	absent		cron	scenario		e2e
-desktop	desktop.route./messaging	Team Gateway	apps/desktop/src/app/routes.ts:80	built		messaging	route	turn	screenshot:routes/messaging
+desktop	desktop.route./messaging	Team Gateway	apps/desktop/src/app/routes.ts:80	absent		messaging	route	turn	screenshot:routes/messaging
 desktop	desktop.route./webhooks	webhooks	apps/desktop/src/app/routes.ts:81	built		messaging	overlay	turn	screenshot:routes/webhooks
 desktop	desktop.dialog.dialog.D24-messaging-sheets	messaging sheets	apps/desktop/src/app/messaging/sheets.tsx:1	absent		messaging	dialog		e2e
 desktop	desktop.dialog.dialog.D26-webhooks	webhooks	apps/desktop/src/app/webhooks/index.tsx:1	absent		messaging	dialog	turn	e2e
@@ -1413,10 +1413,10 @@ desktop	desktop.route./profiles	Profiles	apps/desktop/src/app/routes.ts:85	built
 desktop	desktop.dialog.dialog.D18-profiles-create-rename-delete	profiles create / rename / delete	contracts/desktop/INVENTORY.md	absent		profiles	dialog		e2e
 desktop	desktop.dialog.dialog.D35-agent-settings-dialogs-new-agent-instruc	agent settings dialogs (new agent, instructions, overview sheets)	apps/desktop/src/app/agent-settings/:1	absent		profiles	dialog	cron,messaging,turn	e2e
 desktop	desktop.setting.local.hermes-desktop-active-profile-v1	remembered in localStorage: hermes-desktop-active-profile-v1	apps/desktop/src/themes/context.tsx:61	absent		profiles	setting		property
-desktop	desktop.setting.local.hermes-desktop-profile-modes-v1	remembered in localStorage: hermes-desktop-profile-modes-v1	apps/desktop/src/lib/ui-preferences/keys.ts:25	absent		profiles	setting		property
-desktop	desktop.setting.local.hermes-desktop-profile-themes-v1	remembered in localStorage: hermes-desktop-profile-themes-v1	apps/desktop/src/lib/ui-preferences/keys.ts:24	absent		profiles	setting		property
+desktop	desktop.setting.local.hermes-desktop-profile-modes-v1	remembered in localStorage: hermes-desktop-profile-modes-v1	apps/desktop/src/lib/ui-preferences/keys.ts:25	built		profiles	setting		property
+desktop	desktop.setting.local.hermes-desktop-profile-themes-v1	remembered in localStorage: hermes-desktop-profile-themes-v1	apps/desktop/src/lib/ui-preferences/keys.ts:24	built		profiles	setting		property
 desktop	desktop.setting.local.hermes.desktop.lastProfileByConnection	remembered in localStorage: hermes.desktop.lastProfileByConnection	apps/desktop/src/store/connections.ts:54	absent		profiles	setting		property
-desktop	desktop.setting.local.hermes.desktop.profileColors	remembered in localStorage: hermes.desktop.profileColors	apps/desktop/src/lib/ui-preferences/keys.ts:41	absent		profiles	setting		property
+desktop	desktop.setting.local.hermes.desktop.profileColors	remembered in localStorage: hermes.desktop.profileColors	apps/desktop/src/lib/ui-preferences/keys.ts:41	built		profiles	setting		property
 desktop	desktop.setting.local.hermes.desktop.profileOrder	remembered in localStorage: hermes.desktop.profileOrder	apps/desktop/src/lib/ui-preferences/keys.ts:42	absent		profiles	setting		property
 desktop	desktop.setting.local.hermes.desktop.profileRailVisible	remembered in localStorage: hermes.desktop.profileRailVisible	apps/desktop/src/lib/ui-preferences/keys.ts:43	absent		profiles	setting		property
 desktop	desktop.setting.local.hermes.desktop.real-profile-prompt-dismissed	remembered in localStorage: hermes.desktop.real-profile-prompt-dismissed	apps/desktop/src/store/real-profile-consent.ts:11	absent		profiles	setting		property
@@ -1558,8 +1558,8 @@ desktop	desktop.library.semver.eq	semver: eq	apps/desktop/electron/updater/canar
 desktop	desktop.library.semver.gt	semver: gt	apps/desktop/electron/updater/canary-version.ts:1	absent		main-process	library		property
 desktop	desktop.library.semver.parse	semver: parse	apps/desktop/electron/updater/canary-version.ts:1	absent		main-process	library		property
 desktop	desktop.library.simple-git.simpleGit	simple-git: simpleGit	apps/desktop/electron/git-review-ops.ts:12	absent		main-process	library		property
-desktop	desktop.route./artifacts	artifacts	apps/desktop/src/app/routes.ts:82	built		other	route		screenshot:routes/artifacts
-desktop	desktop.route./inbox	Inbox	apps/desktop/src/app/routes.ts:84	built		other	route		screenshot:routes/inbox
+desktop	desktop.route./artifacts	artifacts	apps/desktop/src/app/routes.ts:82	absent		other	route		screenshot:routes/artifacts
+desktop	desktop.route./inbox	Inbox	apps/desktop/src/app/routes.ts:84	absent		other	route		screenshot:routes/inbox
 desktop	desktop.route./command-center	Generate a pet	apps/desktop/src/app/routes.ts:77	built		other	overlay		screenshot:routes/command-center
 desktop	desktop.route./session-import	Continue from another app	apps/desktop/src/app/routes.ts:74	built		other	overlay		screenshot:routes/session-import
 desktop	desktop.route./starmap	Memory Graph	apps/desktop/src/app/routes.ts:87	built		other	overlay		screenshot:routes/starmap

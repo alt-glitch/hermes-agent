@@ -32,27 +32,27 @@ calls; `judge_rows` makes a row `proven` only when every judge capture mapped to
 e2e test here names it; a `setting` row is never `proven` by a screenshot alone (the page shows the
 control, not the value reaching config).
 
-Judge log: `/home/dev/workspaces/_refs/tmp/desktop/judge-b18f69a18a.log`.
+Recorded comparisons from `/home/dev/workspaces/_refs/tmp/desktop/judge-b18f69a18a.log`. They describe the captured revision only.
 Earlier runs (evidence of `built` only): `/home/dev/workspaces/_refs/tmp/desktop-ui/r3c/judge-full-f5bbbc52b1.log`.
 
-Rows: **1605**. Most rows are `absent`: this tree's app does not have them yet.
+Rows: **1605**. Unmatched rows are candidates for review. These include libraries, settings and individual IPC operations.
 
 ## Counts by area x state
 
 | area | proven | built | absent | total |
 |---|---|---|---|---|
-| conversation | 1 | 105 | 301 | 407 |
+| conversation | 1 | 122 | 284 | 407 |
 | sessions | 1 | 18 | 142 | 161 |
 | settings | 0 | 202 | 81 | 283 |
-| shell | 4 | 140 | 285 | 429 |
-| capabilities | 0 | 9 | 26 | 35 |
+| shell | 4 | 147 | 278 | 429 |
+| capabilities | 0 | 7 | 28 | 35 |
 | cron | 0 | 4 | 4 | 8 |
-| messaging | 0 | 6 | 41 | 47 |
+| messaging | 0 | 5 | 42 | 47 |
 | onboarding | 0 | 0 | 39 | 39 |
-| profiles | 0 | 11 | 59 | 70 |
+| profiles | 0 | 14 | 56 | 70 |
 | main-process | 0 | 23 | 57 | 80 |
-| other | 0 | 14 | 32 | 46 |
-| **total** | 6 | 532 | 1067 | 1605 |
+| other | 0 | 12 | 34 | 46 |
+| **total** | 6 | 554 | 1045 | 1605 |
 
 ## Counts by area x kind
 
@@ -73,7 +73,7 @@ Rows: **1605**. Most rows are `absent`: this tree's app does not have them yet.
 
 ## Operation groups
 
-Backend operations used by `main`'s desktop: **565** (rpc 224, server-request 20, event 72, rest 249) in **48 groups**; **17** groups have a counterpart on this tree's wire for at least one operation (86 operations). Main-process IPC: 307 channels in 124 namespaces.
+Backend operations used by `main`'s desktop: **565** (rpc 224, server-request 20, event 72, rest 249) in **48 groups**; **18** groups have a counterpart on this tree's wire for at least one operation (93 operations). Main-process IPC: 307 channels in 124 namespaces.
 
 | group | label | ops | with `new` | areas |
 |---|---|---|---|---|
@@ -109,13 +109,13 @@ Backend operations used by `main`'s desktop: **565** (rpc 224, server-request 20
 | `plugins` | plugins: catalog, install, manage, plugin pages and cards | 11 | 2 | capabilities, conversation, messaging, other, settings, shell |
 | `preview` | the in-app browser preview: open, close, read, act, restart | 9 | 0 | conversation, main-process, shell |
 | `processes` | background processes: list, stop, kill | 3 | 0 | conversation, shell |
-| `profiles` | profiles: list, create, rename, delete, export, import, soul, assets | 22 | 7 | conversation, main-process, messaging, profiles, sessions, shell |
-| `projects` | projects: folders, repos, worktrees, the project tree | 11 | 0 | conversation, sessions, shell |
+| `profiles` | profiles: list, create, rename, delete, export, import, soul, assets | 22 | 12 | conversation, main-process, messaging, profiles, sessions, shell |
+| `projects` | projects: folders, repos, worktrees, the project tree | 11 | 1 | conversation, sessions, shell |
 | `prompts` | the agent asks the user: approvals, clarify questions, sudo, secrets | 10 | 7 | capabilities, conversation, main-process, messaging, sessions, settings, shell |
 | `provider` |  | 13 | 0 | capabilities, settings |
 | `reload` |  | 1 | 0 | onboarding |
 | `review` |  | 1 | 0 | conversation, shell |
-| `session` | sessions: list, search, open, resume, history, title, archive, branch, compress, export, delete | 51 | 23 | conversation, main-process, messaging, other, sessions, settings, shell |
+| `session` | sessions: list, search, open, resume, history, title, archive, branch, compress, export, delete | 51 | 24 | conversation, main-process, messaging, other, sessions, settings, shell |
 | `skills` | skills: list, view, edit, toggle, hub search, install, update; curator | 18 | 3 | capabilities, conversation, shell |
 | `subagents` | subagents: spawn tree, progress, roster, tail | 12 | 0 | conversation, main-process, shell |
 | `telemetry` | shared metrics the desktop reports | 12 | 0 | conversation, main-process, messaging, onboarding, shell |
@@ -318,23 +318,23 @@ Backend operations used by `main`'s desktop: **565** (rpc 224, server-request 20
 | `desktop.library.@assistant-ui/react.useMessagePartText` | @assistant-ui/react: useMessagePartText | library | absent |  | property | `apps/desktop/src/components/assistant-ui/markdown-text.tsx:3` |
 | `desktop.library.@assistant-ui/react.useMessageRuntime` | @assistant-ui/react: useMessageRuntime | library | absent |  | property | `apps/desktop/src/components/assistant-ui/thread/assistant-message.tsx:2` |
 | `desktop.library.@assistant-ui/react.useThreadRuntime` | @assistant-ui/react: useThreadRuntime | library | absent |  | property | `apps/desktop/src/components/assistant-ui/thread/assistant-message.tsx:2` |
-| `desktop.library.@codemirror/commands.defaultKeymap` | @codemirror/commands: defaultKeymap | library | absent |  | property | `apps/desktop/src/components/chat/code-editor.tsx:1` |
-| `desktop.library.@codemirror/commands.history` | @codemirror/commands: history | library | absent |  | property | `apps/desktop/src/components/chat/code-editor.tsx:1` |
-| `desktop.library.@codemirror/commands.historyKeymap` | @codemirror/commands: historyKeymap | library | absent |  | property | `apps/desktop/src/components/chat/code-editor.tsx:1` |
-| `desktop.library.@codemirror/commands.indentWithTab` | @codemirror/commands: indentWithTab | library | absent |  | property | `apps/desktop/src/components/chat/code-editor.tsx:1` |
-| `desktop.library.@codemirror/language-data.languages` | @codemirror/language-data: languages | library | absent |  | property | `apps/desktop/src/components/chat/code-editor.tsx:3` |
-| `desktop.library.@codemirror/language.HighlightStyle` | @codemirror/language: HighlightStyle | library | absent |  | property | `apps/desktop/src/components/chat/code-editor-theme.ts:1` |
-| `desktop.library.@codemirror/language.LanguageDescription` | @codemirror/language: LanguageDescription | library | absent |  | property | `apps/desktop/src/components/chat/code-editor.tsx:2` |
-| `desktop.library.@codemirror/language.bracketMatching` | @codemirror/language: bracketMatching | library | absent |  | property | `apps/desktop/src/components/chat/code-editor.tsx:2` |
-| `desktop.library.@codemirror/language.indentOnInput` | @codemirror/language: indentOnInput | library | absent |  | property | `apps/desktop/src/components/chat/code-editor.tsx:2` |
-| `desktop.library.@codemirror/language.syntaxHighlighting` | @codemirror/language: syntaxHighlighting | library | absent |  | property | `apps/desktop/src/components/chat/code-editor-theme.ts:1` |
-| `desktop.library.@codemirror/state.Compartment` | @codemirror/state: Compartment | library | absent |  | property | `apps/desktop/src/components/chat/code-editor.tsx:4` |
-| `desktop.library.@codemirror/state.EditorState` | @codemirror/state: EditorState | library | absent |  | property | `apps/desktop/src/components/chat/code-editor.tsx:4` |
-| `desktop.library.@codemirror/view.Decoration` | @codemirror/view: Decoration | library | absent |  | property | `apps/desktop/src/components/chat/code-editor.tsx:5` |
-| `desktop.library.@codemirror/view.EditorView` | @codemirror/view: EditorView | library | absent |  | property | `apps/desktop/src/components/chat/code-editor-theme.ts:3` |
-| `desktop.library.@codemirror/view.drawSelection` | @codemirror/view: drawSelection | library | absent |  | property | `apps/desktop/src/components/chat/code-editor.tsx:5` |
-| `desktop.library.@codemirror/view.keymap` | @codemirror/view: keymap | library | absent |  | property | `apps/desktop/src/components/chat/code-editor.tsx:5` |
-| `desktop.library.@codemirror/view.lineNumbers` | @codemirror/view: lineNumbers | library | absent |  | property | `apps/desktop/src/components/chat/code-editor.tsx:5` |
+| `desktop.library.@codemirror/commands.defaultKeymap` | @codemirror/commands: defaultKeymap | library | built |  | property | `apps/desktop/src/components/chat/code-editor.tsx:1` |
+| `desktop.library.@codemirror/commands.history` | @codemirror/commands: history | library | built |  | property | `apps/desktop/src/components/chat/code-editor.tsx:1` |
+| `desktop.library.@codemirror/commands.historyKeymap` | @codemirror/commands: historyKeymap | library | built |  | property | `apps/desktop/src/components/chat/code-editor.tsx:1` |
+| `desktop.library.@codemirror/commands.indentWithTab` | @codemirror/commands: indentWithTab | library | built |  | property | `apps/desktop/src/components/chat/code-editor.tsx:1` |
+| `desktop.library.@codemirror/language-data.languages` | @codemirror/language-data: languages | library | built |  | property | `apps/desktop/src/components/chat/code-editor.tsx:3` |
+| `desktop.library.@codemirror/language.HighlightStyle` | @codemirror/language: HighlightStyle | library | built |  | property | `apps/desktop/src/components/chat/code-editor-theme.ts:1` |
+| `desktop.library.@codemirror/language.LanguageDescription` | @codemirror/language: LanguageDescription | library | built |  | property | `apps/desktop/src/components/chat/code-editor.tsx:2` |
+| `desktop.library.@codemirror/language.bracketMatching` | @codemirror/language: bracketMatching | library | built |  | property | `apps/desktop/src/components/chat/code-editor.tsx:2` |
+| `desktop.library.@codemirror/language.indentOnInput` | @codemirror/language: indentOnInput | library | built |  | property | `apps/desktop/src/components/chat/code-editor.tsx:2` |
+| `desktop.library.@codemirror/language.syntaxHighlighting` | @codemirror/language: syntaxHighlighting | library | built |  | property | `apps/desktop/src/components/chat/code-editor-theme.ts:1` |
+| `desktop.library.@codemirror/state.Compartment` | @codemirror/state: Compartment | library | built |  | property | `apps/desktop/src/components/chat/code-editor.tsx:4` |
+| `desktop.library.@codemirror/state.EditorState` | @codemirror/state: EditorState | library | built |  | property | `apps/desktop/src/components/chat/code-editor.tsx:4` |
+| `desktop.library.@codemirror/view.Decoration` | @codemirror/view: Decoration | library | built |  | property | `apps/desktop/src/components/chat/code-editor.tsx:5` |
+| `desktop.library.@codemirror/view.EditorView` | @codemirror/view: EditorView | library | built |  | property | `apps/desktop/src/components/chat/code-editor-theme.ts:3` |
+| `desktop.library.@codemirror/view.drawSelection` | @codemirror/view: drawSelection | library | built |  | property | `apps/desktop/src/components/chat/code-editor.tsx:5` |
+| `desktop.library.@codemirror/view.keymap` | @codemirror/view: keymap | library | built |  | property | `apps/desktop/src/components/chat/code-editor.tsx:5` |
+| `desktop.library.@codemirror/view.lineNumbers` | @codemirror/view: lineNumbers | library | built |  | property | `apps/desktop/src/components/chat/code-editor.tsx:5` |
 | `desktop.library.@lezer/highlight.tags` | @lezer/highlight: tags | library | absent |  | property | `apps/desktop/src/components/chat/code-editor-theme.ts:4` |
 | `desktop.library.@streamdown/code.(lazy)` | @streamdown/code: (lazy) | library | absent |  | property | `apps/desktop/src/components/assistant-ui/markdown-text.tsx:108` |
 | `desktop.library.@tabler/icons-react` | @tabler/icons-react: 146 symbols in 5 files | library | built |  | property | `apps/desktop/src/components/assistant-ui/github-pr-link.tsx:4` |
@@ -1003,7 +1003,7 @@ Backend operations used by `main`'s desktop: **565** (rpc 224, server-request 20
 | `desktop.window.quick` | quick window (?win=quick) | window | proven |  | screenshot:window-quick/quick | `apps/desktop/src/app/quick-entry/quick-entry-root.tsx:11` |
 | `desktop.window.secondary` | secondary window (?win=secondary) | window | built | attachments,commands,hermes-bots,host-files,inbox,model,preview,processes,projec | screenshot:window-secondary/secondary | `apps/desktop/src/store/windows.ts:177` |
 | `desktop.window.wake` | wake window (?win=wake) | window | proven |  | screenshot:window-wake/wake | `apps/desktop/src/main.tsx:127` |
-| `desktop.route./design-system` | design-system | route | built |  | screenshot:routes/design-system | `apps/desktop/src/app/routes.ts:88` |
+| `desktop.route./design-system` | design-system | route | absent |  | screenshot:routes/design-system | `apps/desktop/src/app/routes.ts:88` |
 | `desktop.dialog.dialog.D1-confirm-generic-host` | confirm (generic host) | dialog | absent |  | e2e | `apps/desktop/src/components/confirm-host.tsx:1` |
 | `desktop.dialog.dialog.D2-model-picker-model-visibility` | model picker / model visibility | dialog | absent | turn | e2e | `apps/desktop/src/components/model-picker.tsx:1` |
 | `desktop.dialog.dialog.D3-language-switcher` | language switcher | dialog | absent | i18n | e2e | `apps/desktop/src/components/language-switcher.tsx:1` |
@@ -1017,8 +1017,8 @@ Backend operations used by `main`'s desktop: **565** (rpc 224, server-request 20
 | `desktop.setting.local.hermes-desktop-custom-css` | remembered in localStorage: hermes-desktop-custom-css | setting | absent |  | property | `apps/desktop/src/hooks/use-theme-epoch.ts:48` |
 | `desktop.setting.local.hermes-desktop-metrics-coordination` | remembered in localStorage: hermes-desktop-metrics-coordination | setting | absent |  | property | `apps/desktop/src/store/desktop-metrics-frames.ts:68` |
 | `desktop.setting.local.hermes-desktop-mode-v1` | remembered in localStorage: hermes-desktop-mode-v1 | setting | built |  | property | `apps/desktop/src/lib/ui-preferences/keys.ts:23` |
-| `desktop.setting.local.hermes-desktop-theme-v2` | remembered in localStorage: hermes-desktop-theme-v2 | setting | absent |  | property | `apps/desktop/src/lib/ui-preferences/keys.ts:22` |
-| `desktop.setting.local.hermes-desktop-user-themes-v1` | remembered in localStorage: hermes-desktop-user-themes-v1 | setting | absent |  | property | `apps/desktop/src/lib/ui-preferences/keys.ts:26` |
+| `desktop.setting.local.hermes-desktop-theme-v2` | remembered in localStorage: hermes-desktop-theme-v2 | setting | built |  | property | `apps/desktop/src/lib/ui-preferences/keys.ts:22` |
+| `desktop.setting.local.hermes-desktop-user-themes-v1` | remembered in localStorage: hermes-desktop-user-themes-v1 | setting | built |  | property | `apps/desktop/src/lib/ui-preferences/keys.ts:26` |
 | `desktop.setting.local.hermes.desktop.agentShell.v1` | remembered in localStorage: hermes.desktop.agentShell.v1 | setting | built |  | property | `apps/desktop/src/lib/boot-failure.ts:7` |
 | `desktop.setting.local.hermes.desktop.agentsGroupedByWorkspace` | remembered in localStorage: hermes.desktop.agentsGroupedByWorkspace | setting | absent |  | property | `apps/desktop/src/lib/ui-preferences/keys.ts:40` |
 | `desktop.setting.local.hermes.desktop.alwaysExternalLinks.v1` | remembered in localStorage: hermes.desktop.alwaysExternalLinks.v1 | setting | built |  | property | `apps/desktop/src/lib/ui-preferences/keys.ts:67` |
@@ -1058,11 +1058,11 @@ Backend operations used by `main`'s desktop: **565** (rpc 224, server-request 20
 | `desktop.setting.local.hermes.desktop.keybinds` | remembered in localStorage: hermes.desktop.keybinds | setting | built |  | property | `apps/desktop/src/lib/ui-preferences/keys.ts:72` |
 | `desktop.setting.local.hermes.desktop.known-models` | remembered in localStorage: hermes.desktop.known-models | setting | absent |  | property | `apps/desktop/src/lib/ui-preferences/keys.ts:96` |
 | `desktop.setting.local.hermes.desktop.layoutModeScopes.v1` | remembered in localStorage: hermes.desktop.layoutModeScopes.v1 | setting | absent |  | property | `apps/desktop/src/lib/layout-persistence.ts:52` |
-| `desktop.setting.local.hermes.desktop.layoutPreset.active` | remembered in localStorage: hermes.desktop.layoutPreset.active | setting | absent |  | property | `apps/desktop/src/lib/layout-persistence.ts:27` |
+| `desktop.setting.local.hermes.desktop.layoutPreset.active` | remembered in localStorage: hermes.desktop.layoutPreset.active | setting | built |  | property | `apps/desktop/src/lib/layout-persistence.ts:27` |
 | `desktop.setting.local.hermes.desktop.layoutPresets.v1` | remembered in localStorage: hermes.desktop.layoutPresets.v1 | setting | absent |  | property | `apps/desktop/src/components/pane-shell/tree/presets.ts:85` |
 | `desktop.setting.local.hermes.desktop.layoutPresets.v2` | remembered in localStorage: hermes.desktop.layoutPresets.v2 | setting | absent |  | property | `apps/desktop/src/components/pane-shell/tree/preset-tree.ts:9` |
 | `desktop.setting.local.hermes.desktop.layoutTree.v1` | remembered in localStorage: hermes.desktop.layoutTree.v1 | setting | absent |  | property | `apps/desktop/src/components/pane-shell/tree/store.ts:65` |
-| `desktop.setting.local.hermes.desktop.layoutTree.v2` | remembered in localStorage: hermes.desktop.layoutTree.v2 | setting | absent |  | property | `apps/desktop/src/components/pane-shell/tree/preset-tree.ts:9` |
+| `desktop.setting.local.hermes.desktop.layoutTree.v2` | remembered in localStorage: hermes.desktop.layoutTree.v2 | setting | built |  | property | `apps/desktop/src/components/pane-shell/tree/preset-tree.ts:9` |
 | `desktop.setting.local.hermes.desktop.metrics.v1` | remembered in localStorage: hermes.desktop.metrics.v1 | setting | absent |  | property | `apps/desktop/src/store/desktop-metrics.ts:397` |
 | `desktop.setting.local.hermes.desktop.metrics.v1:` | remembered in localStorage: hermes.desktop.metrics.v1: | setting | absent |  | property | `apps/desktop/src/store/desktop-metrics.ts:24` |
 | `desktop.setting.local.hermes.desktop.model-presets` | remembered in localStorage: hermes.desktop.model-presets | setting | absent |  | property | `apps/desktop/src/lib/ui-preferences/keys.ts:97` |
@@ -1351,7 +1351,7 @@ Backend operations used by `main`'s desktop: **565** (rpc 224, server-request 20
 | `desktop.feature.messaging` | messaging platforms: setup, relay, pairing, webhooks, gateway restart (28 ops: gateway.ready, GET /a | feature | absent | messaging | e2e | `apps/desktop/electron/bootstrap-repair-guard.ts:12` |
 | `desktop.feature.model` | models: options, default, auxiliary, mixture of agents (12 ops: model.options, GET /api/model/auxili | feature | built | model | e2e | `apps/desktop/src/app/chat/composer/model-pill.tsx:44` |
 | `desktop.feature.preview` | the in-app browser preview: open, close, read, act, restart (9 ops: preview.act, preview.open, previ | feature | absent | preview | e2e | `apps/desktop/src/app/chat/right-rail/preview-typing-abort.ts:4` |
-| `desktop.feature.projects` | projects: folders, repos, worktrees, the project tree (11 ops: projects.tree, projects.project_sessi | feature | absent | projects | e2e | `apps/desktop/src/app/chat/sidebar/index.tsx:706` |
+| `desktop.feature.projects` | projects: folders, repos, worktrees, the project tree (11 ops: projects.tree, projects.project_sessi | feature | built | projects | e2e | `apps/desktop/src/app/chat/sidebar/index.tsx:706` |
 | `desktop.feature.telemetry` | shared metrics the desktop reports (12 ops: shared_metrics.desktop_daily, shared_metrics.status, sha | feature | absent | telemetry | e2e | `apps/desktop/src/store/desktop-metrics-daily.ts:12` |
 | `desktop.feature.turn` | send a message and watch the reply: submit, queue, steer, cancel, background, side question (32 ops: | feature | built | turn | e2e | `apps/desktop/electron/app-installer-file.ts:13` |
 | `desktop.feature.updates` | updating Hermes: check, apply, cancel, channel (5 ops: POST /api/hermes/update, * /api/hermes/update | feature | absent | updates | e2e | `apps/desktop/electron/main.ts:14400` |
@@ -1375,12 +1375,12 @@ Backend operations used by `main`'s desktop: **565** (rpc 224, server-request 20
 | `desktop.library.@streamdown/math` | @streamdown/math: 0 symbols in 0 files | library | absent |  | property | `apps/desktop/package.json:107` |
 | `desktop.library.@tailwindcss/typography.(css)` | @tailwindcss/typography: (css) | library | built |  | property | `apps/desktop/src/styles.css:2` |
 | `desktop.library.@vscode/codicons/dist/codicon.css.(css)` | @vscode/codicons/dist/codicon.css: (css) | library | built |  | property | `apps/desktop/src/styles.css:5` |
-| `desktop.library.@xterm/addon-fit.FitAddon` | @xterm/addon-fit: FitAddon | library | absent |  | property | `apps/desktop/src/app/right-sidebar/terminal/use-agent-terminal.ts:1` |
+| `desktop.library.@xterm/addon-fit.FitAddon` | @xterm/addon-fit: FitAddon | library | built |  | property | `apps/desktop/src/app/right-sidebar/terminal/use-agent-terminal.ts:1` |
 | `desktop.library.@xterm/addon-serialize.SerializeAddon` | @xterm/addon-serialize: SerializeAddon | library | absent |  | property | `apps/desktop/src/app/right-sidebar/terminal/use-terminal-session.ts:2` |
 | `desktop.library.@xterm/addon-unicode11.Unicode11Addon` | @xterm/addon-unicode11: Unicode11Addon | library | built |  | property | `apps/desktop/src/app/right-sidebar/terminal/use-agent-terminal.ts:2` |
 | `desktop.library.@xterm/addon-web-links.WebLinksAddon` | @xterm/addon-web-links: WebLinksAddon | library | absent |  | property | `apps/desktop/src/app/right-sidebar/terminal/links.ts:1` |
 | `desktop.library.@xterm/addon-webgl.WebglAddon` | @xterm/addon-webgl: WebglAddon | library | absent |  | property | `apps/desktop/src/app/right-sidebar/terminal/use-agent-terminal.ts:3` |
-| `desktop.library.@xterm/xterm.Terminal` | @xterm/xterm: Terminal | library | absent |  | property | `apps/desktop/src/app/right-sidebar/terminal/use-agent-terminal.ts:4` |
+| `desktop.library.@xterm/xterm.Terminal` | @xterm/xterm: Terminal | library | built |  | property | `apps/desktop/src/app/right-sidebar/terminal/use-agent-terminal.ts:4` |
 | `desktop.library.blobatar` | blobatar: 0 symbols in 0 files | library | absent |  | property | `apps/desktop/package.json:120` |
 | `desktop.library.class-variance-authority` | class-variance-authority: 1 symbols in 12 files | library | built |  | property | `apps/desktop/src/components/ui/alert.tsx:1` |
 | `desktop.library.clsx` | clsx: 1 symbols in 1 files | library | built |  | property | `apps/desktop/src/lib/utils.ts:1` |
@@ -1407,7 +1407,7 @@ Backend operations used by `main`'s desktop: **565** (rpc 224, server-request 20
 | `desktop.library.nanostores` | nanostores: 9 symbols in 331 files | library | absent |  | property | `apps/desktop/src/api/client.ts:14` |
 | `desktop.library.pixelarticons` | pixelarticons: 191 symbols in 1 files | library | built |  | property | `apps/desktop/src/lib/pixel-icon-registry.ts:1` |
 | `desktop.library.radix-ui` | radix-ui: 12 symbols in 21 files | library | built |  | property | `apps/desktop/src/app/chat/sidebar/simplified-new-session.tsx:2` |
-| `desktop.library.react-arborist.Tree` | react-arborist: Tree | library | absent |  | property | `apps/desktop/src/app/right-sidebar/files/tree.tsx:4` |
+| `desktop.library.react-arborist.Tree` | react-arborist: Tree | library | built |  | property | `apps/desktop/src/app/right-sidebar/files/tree.tsx:4` |
 | `desktop.library.react-dnd-html5-backend.HTML5Backend` | react-dnd-html5-backend: HTML5Backend | library | absent |  | property | `apps/desktop/src/app/right-sidebar/files/dnd-manager.ts:2` |
 | `desktop.library.react-dom` | react-dom: 3 symbols in 21 files | library | built |  | property | `apps/desktop/src/app/chat/composer/directive-actions.tsx:14` |
 | `desktop.library.react-router` | react-router: 12 symbols in 93 files | library | absent |  | property | `apps/desktop/src/app/agent-settings/agent-dialogs.tsx:4` |
@@ -1430,8 +1430,8 @@ Backend operations used by `main`'s desktop: **565** (rpc 224, server-request 20
 
 | id | label | kind | state | needs | judge | where |
 |---|---|---|---|---|---|---|
-| `desktop.route./capabilities` | capabilities | route | built | connections,connectors,mcp,notifications,plugins,prompts,provider,skills,turn | screenshot:routes/capabilities | `apps/desktop/src/app/routes.ts:79` |
-| `desktop.route./connections` | connections | route | built | connections,connectors,mcp,notifications,provider,turn | screenshot:routes/connections | `apps/desktop/src/app/routes.ts:78` |
+| `desktop.route./capabilities` | capabilities | route | absent | connections,connectors,mcp,notifications,plugins,prompts,provider,skills,turn | screenshot:routes/capabilities | `apps/desktop/src/app/routes.ts:79` |
+| `desktop.route./connections` | connections | route | absent | connections,connectors,mcp,notifications,provider,turn | screenshot:routes/connections | `apps/desktop/src/app/routes.ts:78` |
 | `desktop.dialog.dialog.D19-connectors-add-connect-disconnect-sheets` | connectors add / connect / disconnect / sheets | dialog | absent | connections,connectors,mcp,notifications,provider,turn | e2e | `apps/desktop/src/app/capabilities/connectors:1` |
 | `desktop.dialog.dialog.D20-catalog-detail` | catalog detail | dialog | absent |  | e2e | `apps/desktop/src/app/capabilities/catalog/catalog-detail-dialog.tsx:1` |
 | `desktop.dialog.dialog.D21-toolset-config` | toolset config | dialog | absent |  | e2e | `apps/desktop/src/app/capabilities/toolsets/toolsets-tab.tsx:1` |
@@ -1483,7 +1483,7 @@ Backend operations used by `main`'s desktop: **565** (rpc 224, server-request 20
 
 | id | label | kind | state | needs | judge | where |
 |---|---|---|---|---|---|---|
-| `desktop.route./messaging` | Team Gateway | route | built | turn | screenshot:routes/messaging | `apps/desktop/src/app/routes.ts:80` |
+| `desktop.route./messaging` | Team Gateway | route | absent | turn | screenshot:routes/messaging | `apps/desktop/src/app/routes.ts:80` |
 | `desktop.route./webhooks` | webhooks | overlay | built | turn | screenshot:routes/webhooks | `apps/desktop/src/app/routes.ts:81` |
 | `desktop.dialog.dialog.D24-messaging-sheets` | messaging sheets | dialog | absent |  | e2e | `apps/desktop/src/app/messaging/sheets.tsx:1` |
 | `desktop.dialog.dialog.D26-webhooks` | webhooks | dialog | absent | turn | e2e | `apps/desktop/src/app/webhooks/index.tsx:1` |
@@ -1584,10 +1584,10 @@ Backend operations used by `main`'s desktop: **565** (rpc 224, server-request 20
 | `desktop.dialog.dialog.D18-profiles-create-rename-delete` | profiles create / rename / delete | dialog | absent |  | e2e | `contracts/desktop/INVENTORY.md` |
 | `desktop.dialog.dialog.D35-agent-settings-dialogs-new-agent-instruc` | agent settings dialogs (new agent, instructions, overview sheets) | dialog | absent | cron,messaging,turn | e2e | `apps/desktop/src/app/agent-settings/:1` |
 | `desktop.setting.local.hermes-desktop-active-profile-v1` | remembered in localStorage: hermes-desktop-active-profile-v1 | setting | absent |  | property | `apps/desktop/src/themes/context.tsx:61` |
-| `desktop.setting.local.hermes-desktop-profile-modes-v1` | remembered in localStorage: hermes-desktop-profile-modes-v1 | setting | absent |  | property | `apps/desktop/src/lib/ui-preferences/keys.ts:25` |
-| `desktop.setting.local.hermes-desktop-profile-themes-v1` | remembered in localStorage: hermes-desktop-profile-themes-v1 | setting | absent |  | property | `apps/desktop/src/lib/ui-preferences/keys.ts:24` |
+| `desktop.setting.local.hermes-desktop-profile-modes-v1` | remembered in localStorage: hermes-desktop-profile-modes-v1 | setting | built |  | property | `apps/desktop/src/lib/ui-preferences/keys.ts:25` |
+| `desktop.setting.local.hermes-desktop-profile-themes-v1` | remembered in localStorage: hermes-desktop-profile-themes-v1 | setting | built |  | property | `apps/desktop/src/lib/ui-preferences/keys.ts:24` |
 | `desktop.setting.local.hermes.desktop.lastProfileByConnection` | remembered in localStorage: hermes.desktop.lastProfileByConnection | setting | absent |  | property | `apps/desktop/src/store/connections.ts:54` |
-| `desktop.setting.local.hermes.desktop.profileColors` | remembered in localStorage: hermes.desktop.profileColors | setting | absent |  | property | `apps/desktop/src/lib/ui-preferences/keys.ts:41` |
+| `desktop.setting.local.hermes.desktop.profileColors` | remembered in localStorage: hermes.desktop.profileColors | setting | built |  | property | `apps/desktop/src/lib/ui-preferences/keys.ts:41` |
 | `desktop.setting.local.hermes.desktop.profileOrder` | remembered in localStorage: hermes.desktop.profileOrder | setting | absent |  | property | `apps/desktop/src/lib/ui-preferences/keys.ts:42` |
 | `desktop.setting.local.hermes.desktop.profileRailVisible` | remembered in localStorage: hermes.desktop.profileRailVisible | setting | absent |  | property | `apps/desktop/src/lib/ui-preferences/keys.ts:43` |
 | `desktop.setting.local.hermes.desktop.real-profile-prompt-dismissed` | remembered in localStorage: hermes.desktop.real-profile-prompt-dismissed | setting | absent |  | property | `apps/desktop/src/store/real-profile-consent.ts:11` |
@@ -1739,8 +1739,8 @@ Backend operations used by `main`'s desktop: **565** (rpc 224, server-request 20
 
 | id | label | kind | state | needs | judge | where |
 |---|---|---|---|---|---|---|
-| `desktop.route./artifacts` | artifacts | route | built |  | screenshot:routes/artifacts | `apps/desktop/src/app/routes.ts:82` |
-| `desktop.route./inbox` | Inbox | route | built |  | screenshot:routes/inbox | `apps/desktop/src/app/routes.ts:84` |
+| `desktop.route./artifacts` | artifacts | route | absent |  | screenshot:routes/artifacts | `apps/desktop/src/app/routes.ts:82` |
+| `desktop.route./inbox` | Inbox | route | absent |  | screenshot:routes/inbox | `apps/desktop/src/app/routes.ts:84` |
 | `desktop.route./command-center` | Generate a pet | overlay | built |  | screenshot:routes/command-center | `apps/desktop/src/app/routes.ts:77` |
 | `desktop.route./session-import` | Continue from another app | overlay | built |  | screenshot:routes/session-import | `apps/desktop/src/app/routes.ts:74` |
 | `desktop.route./starmap` | Memory Graph | overlay | built |  | screenshot:routes/starmap | `apps/desktop/src/app/routes.ts:87` |

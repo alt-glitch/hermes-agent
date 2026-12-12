@@ -479,10 +479,10 @@ GET /api/portal	rest	cloud	shell	1
 GET /api/profiles	rest	profiles	main-process,messaging,profiles,shell	27	profiles.list
 GET /api/profiles/active	rest	profiles	main-process,profiles,shell	3	
 GET /api/profiles/projects/tree	rest	profiles	main-process,shell	3	
-GET /api/profiles/sessions	rest	profiles	main-process,sessions,shell	24	
+GET /api/profiles/sessions	rest	profiles	main-process,sessions,shell	24	sessions.list
 GET /api/profiles/sessions/sidebar	rest	profiles	main-process,sessions	11	
 GET /api/profiles/{name}/setup-command	rest	profiles	profiles	1	
-GET /api/profiles/{name}/soul	rest	profiles	profiles	2	
+GET /api/profiles/{name}/soul	rest	profiles	profiles	2	profiles.get_soul
 GET /api/providers/custom-endpoints	rest	provider	settings	2	
 GET /api/providers/oauth	rest	provider	capabilities,settings	2	
 GET /api/providers/oauth/nous/handoff	rest	provider	settings	1	
@@ -580,9 +580,9 @@ POST /api/pairing/approve	rest	messaging	messaging	1
 POST /api/pairing/revoke	rest	messaging	messaging	1	
 POST /api/profiles	rest	profiles	main-process,messaging,profiles,shell	27	profiles.create
 POST /api/profiles/active	rest	profiles	main-process,profiles,shell	3	profiles.activate
-POST /api/profiles/import	rest	profiles	profiles	1	
+POST /api/profiles/import	rest	profiles	profiles	1	profiles.import
 POST /api/profiles/sessions/pull-requests	rest	profiles	main-process,sessions	2	
-POST /api/profiles/{name}/export	rest	profiles	profiles	1	
+POST /api/profiles/{name}/export	rest	profiles	profiles	1	profiles.export
 POST /api/profiles/{name}/export/download	rest	profiles	profiles	3	
 POST /api/providers/custom-endpoints	rest	provider	settings	2	
 POST /api/providers/custom-endpoints/validate	rest	provider	settings	1	
@@ -618,7 +618,7 @@ PUT /api/mcp/servers/{name}/tools	rest	mcp	capabilities	1
 PUT /api/memory/providers/{name}/config	rest	memory	shell	2	
 PUT /api/messaging/platforms/{platform_id}	rest	messaging	messaging	1	
 PUT /api/model/moa	rest	model	shell	2	
-PUT /api/profiles/{name}/soul	rest	profiles	profiles	2	
+PUT /api/profiles/{name}/soul	rest	profiles	profiles	2	profiles.set_soul
 PUT /api/skills/content	rest	skills	capabilities	1	
 PUT /api/skills/lock	rest	skills	capabilities	1	
 PUT /api/skills/toggle	rest	skills	capabilities	1	skills.enable
@@ -763,7 +763,7 @@ projects.add_folder	rpc	projects	shell	2
 projects.create	rpc	projects	shell	4	
 projects.delete	rpc	projects	shell	2	
 projects.discover_repos	rpc	projects	shell	2	
-projects.list	rpc	projects	sessions,shell	8	
+projects.list	rpc	projects	sessions,shell	8	projects.list
 projects.project_sessions	rpc	projects	sessions,shell	15	
 projects.record_repos	rpc	projects	shell	1	
 projects.set_active	rpc	projects	shell	1	
@@ -795,7 +795,7 @@ session.context_breakdown	rpc	session	shell	2
 session.control	rpc	session	sessions	1	
 session.control.read	rpc	session	sessions	1	
 session.create	rpc	session	conversation,messaging,shell	37	
-session.cwd.set	rpc	session	conversation,shell	4	
+session.cwd.set	rpc	session	conversation,shell	4	sessions.update
 session.detach	rpc	session		1	
 session.events.since	rpc	session	conversation,shell	12	
 session.export	rpc	session	conversation	1	sessions.export

@@ -1,4 +1,5 @@
 main_op	new_op	note
+session.cwd.set	sessions.update	UpdateSession.cwd
 session.list	sessions.list	plan, The seam
 session.resume	session.follow	plan, The seam
 session.history	sessions.messages	plan, The seam
@@ -42,6 +43,11 @@ session.branch	sessions.branch
 session.export	sessions.export	
 session.info	session.info	
 session.close	session.unfollow	
+GET /api/profiles/{name}/soul	profiles.get_soul	Read identity and revision
+PUT /api/profiles/{name}/soul	profiles.set_soul	Revision checked
+POST /api/profiles/import	profiles.import	Portable profile
+POST /api/profiles/{name}/export	profiles.export	Portable profile
+GET /api/profiles/sessions	sessions.list	Per profile
 GET /api/profiles	profiles.list	
 POST /api/profiles	profiles.create	
 DELETE /api/profiles/{name}	profiles.delete	

@@ -377,7 +377,7 @@ def routes(m: Main, locale: Locale) -> list[Row]:
                 where=m.where(rel, i),
                 kind="overlay" if view in overlay else "route",
                 area=area_of_path(homes[0] + "/") if homes else "shell",
-                evidence=[path, rid] if path != "/" else ["/"],
+                evidence=[f"view:{view}"] if path != "/" else ["/"],
                 captures=[("routes", ROUTE_CAPTURE.get(rid, rid))],
                 homes=homes,
             )
@@ -1527,8 +1527,12 @@ LITERAL = re.compile(r"""['"`]([^'"`\n]{1,200})['"`]""")
 def tree_literals(tree: Path) -> set[str]:
     """Every quoted literal in this tree's desktop app source (renderer, main, preload, ipc), tests and the
     judge harness's fake backend left out."""
-    out: set[str] = set()
     app = tree / "apps/desktop"
+    # The route type includes reserved paths that still fall through to chat.
+    # Only credit a named page when PageHost has a component to render.
+    pages = (app / "src/app/pages.tsx").read_text()
+    views = pages.split("const VIEWS:", 1)[1].split("= {", 1)[1].split("\n}", 1)[0]
+    out = {f"view:{name}" for name in re.findall(r"^  '?([a-z-]+)'?:", views, re.M)}
     for sub in ("src", "main", "preload", "ipc"):
         for f in seam.source_files(app / sub):
             rel = f.as_posix()
@@ -1714,10 +1718,13 @@ def render(rows: list[Row], ops: list[Op], log: Path | None, earlier: list[Path]
         "e2e test here names it; a `setting` row is never `proven` by a screenshot alone (the page shows the",
         "control, not the value reaching config).",
         "",
-        f"Judge log: `{log}`." if log else "Judge log: none found (nothing is `proven`).",
+        f"Recorded comparisons from `{log}`. They describe the captured revision only."
+        if log
+        else "Judge log: none found (nothing is `proven`).",
         *([f"Earlier runs (evidence of `built` only): {', '.join(f'`{p}`' for p in earlier)}."] if earlier else []),
         "",
-        f"Rows: **{len(rows)}**. Most rows are `absent`: this tree's app does not have them yet.",
+        f"Rows: **{len(rows)}**. Unmatched rows are candidates for review. "
+        "These include libraries, settings and individual IPC operations.",
         "",
         "## Counts by area x state",
         "",
@@ -1801,12 +1808,13 @@ def main() -> int:
     seam_doc = json.loads((tree / "contracts/desktop/seam.json").read_text())
     index = json.loads((tree / "contracts/desktop/index.json").read_text())
     renderer = seam.read_all(seam.source_files(m.desktop / "src"))
-    channels = {c["channel"] for c in seam_doc["new"]["channels"]}
+    current = seam.new_tree(tree)
+    channels = {c["channel"] for c in current["channels"]}
     members = preload_members(m)
 
     ops = operations(seam_doc, members)
     labels = apply_groups(ops, tree / "contracts/desktop/groups.tsv")
-    apply_wire(ops, tree / "contracts/desktop/wire-map.tsv", seam_doc["new"])
+    apply_wire(ops, tree / "contracts/desktop/wire-map.tsv", current)
 
     lib_rows, lib_table = libraries(m)
     rows = (
