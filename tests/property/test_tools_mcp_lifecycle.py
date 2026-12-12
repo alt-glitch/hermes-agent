@@ -22,17 +22,19 @@ import itertools
 import json
 import tempfile
 import time
+from collections.abc import Mapping
 from pathlib import Path
 
 from hypothesis import settings
 from hypothesis import strategies as st
 from hypothesis.stateful import RuleBasedStateMachine, invariant, rule
-from tests.integration.mcp_servers.inprocess import World
+from tests.integration.mcp_servers.inprocess import InProcess, World
 
 from hermes.core.config.store import Config
 from hermes.core.home import Home
 from hermes.tools.mcp import calls
 from hermes.tools.mcp.client.connection import Connection, Hooks
+from hermes.tools.mcp.client.jsonrpc import Closed
 from hermes.tools.mcp.client.lifecycle import TABLE, Park, State
 from hermes.tools.mcp.config import ServerConfig, Transport
 from hermes.tools.registry.types import ConversationState, ToolContext
@@ -138,5 +140,52 @@ def test_a_recovered_parked_server_is_live_at_the_next_wake() -> None:
         assert conn.state is State.PARKED and conn.life.park is Park.TRANSIENT
         world.mode = "up"
         assert conn.ensure(1.0), "a parked server that recovered must not wait for its probe timer"
+    finally:
+        conn.close()
+
+
+def test_server_lost_with_discovery_reply_never_announces_ready() -> None:
+    """The transport can deliver the last handshake response and EOF together."""
+    class ClosingServer(InProcess):
+        def send(self, message: Mapping[str, object]) -> None:
+            if message.get("method") == "tools/list":
+                self.push({"jsonrpc": "2.0", "id": message["id"], "result": {"tools": []}})
+                self.die()
+            else:
+                super().send(message)
+
+    world = World()
+    ready = []
+    hooks = Hooks(server_request=lambda *_: {}, connected=lambda conn: ready.append(conn.generation))
+    conn = Connection(CONFIG, environ={}, cwd="/", stderr_log=None, hooks=hooks,
+                      transports=lambda _: ClosingServer(world))
+    try:
+        conn.start()
+        conn.settled(5)
+        assert world.attempts >= 1
+        assert not ready and not conn.life.ever_live
+    finally:
+        conn.close()
+
+
+def test_exited_before_write_retries_once_on_a_new_session(tmp_path: Path) -> None:
+    """The writer sees a dead child before the reader has reported EOF."""
+    class ExitedServer(InProcess):
+        def send(self, message: Mapping[str, object]) -> None:
+            if message.get("method") == "tools/call":
+                raise Closed("child already exited")
+            super().send(message)
+
+    world = World()
+    conn = Connection(CONFIG, environ={}, cwd="/", stderr_log=None, hooks=Hooks(server_request=lambda *_: {}),
+                      transports=lambda _: ExitedServer(world) if world.attempts == 0 else InProcess(world))
+    route = calls.Route(CONFIG, conn, calls.Breaker(), tmp_path)
+    ctx = ToolContext(home=Home.at(tmp_path), cwd=tmp_path, environ={}, config=Config({}),
+                      session_id="s", platform="cli", state=ConversationState())
+    try:
+        result = calls.call(calls.Target("s", "write"), route, {"nonce": 42}, ctx)
+        assert json.loads(result) == {"result": "ran write 42"}
+        assert world.executions == {42: 1}
+        assert world.attempts == 2
     finally:
         conn.close()

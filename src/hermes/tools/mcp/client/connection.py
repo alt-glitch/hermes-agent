@@ -149,6 +149,12 @@ class Connection:
                 self.callers.append(caller)
         try:
             return session.request(method, params, timeout=timeout, cancel=cancel)
+        except Closed:
+            # A writer can see EPIPE before the reader sees EOF. Retire this exact
+            # session before the caller decides whether a retry is safe.
+            if self.config.transport is Kind.STDIO:
+                session.close()
+            raise
         finally:
             with self._cond:
                 self._in_flight -= 1
@@ -285,18 +291,23 @@ class Connection:
             self._failed(exc)
             return
         with self._cond:
-            if self.life.state is not State.CONNECTING:  # closed while connecting
-                threading.Thread(target=session.close, daemon=True).start()
-                return
-            self._session, self.discovered = session, discovered
-            self.life.fire(Event.CONNECTED)
-            self.error, self.generation = "", self.generation + 1
-            self._live_since = self._last_used = time.monotonic()
-            self._cond.notify_all()
+            # The reader can deliver the last discovery reply and EOF together.
+            # Publish only a live session. After publication _on_closed owns the drop.
+            error = session.closed
+            publish = self.life.state is State.CONNECTING and error is None
+            if publish:
+                self._session, self.discovered = session, discovered
+                self.life.fire(Event.CONNECTED)
+                self.error, self.generation = "", self.generation + 1
+                self._live_since = self._last_used = time.monotonic()
+                self._cond.notify_all()
+        if not publish:
+            session.close()
+            if error is not None:
+                self._failed(error)
+            return
         self.hooks.connected(self)
         self.hooks.changed(self)
-        if session.closed is not None:                   # died between the handshake and now
-            self._on_closed(session, session.closed)
 
     def _failed(self, exc: BaseException) -> None:
         detail = describe(exc)
