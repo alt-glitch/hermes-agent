@@ -1,4 +1,10 @@
-# Plugin API 1 reference (1.2)
+# Plugin API 1 reference (1.3)
+
+API 1.3 adds a notification after a skill review writes both reports. Declare `api = "1.3"`
+and register a `[[hook]]` with `event = "curator.end"` to receive it. This is the typed
+equivalent of the original `post_curator_run` hook. The three paths are strings inside
+the selected profile's `logs/curator` directory. The flag `dry_run` identifies previews.
+A failed report write sends no notification. The observer cannot change the review.
 
 API 1.2 adds `prepare_messages = "module:function"` to a `[[provider]]` with `wire = "chat"`.
 Declare `api = "1.2"` to use it. The function takes a list of chat message dictionaries and
@@ -166,6 +172,7 @@ uncompressed transcript. An empty summary string is valid after a successful sav
 |---|---|---|
 | `session.start` | `SessionStart(session_id, platform, model, cwd, parent_id)` | notify |
 | `session.end` | `SessionEnd(session_id, reason)` | notify |
+| `curator.end` | `CuratorEnd(run_dir, run_json_path, report_md_path, dry_run)` | notify |
 | `turn.start` | `TurnStart(session_id, turn, message, platform, sender)` | contribute: return text |
 | `turn.end` | `TurnEnd(session_id, turn, reply, reason)` | notify |
 | `model.request` | `ModelRequest(session_id, request_id, provider, model, purpose, messages, tools)` | notify |

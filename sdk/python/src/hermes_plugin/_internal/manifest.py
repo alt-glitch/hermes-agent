@@ -37,7 +37,7 @@ _PIN = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*(\[[A-Za-z0-9._,-]+\])?==[A-Za-z0-
 # The events a hook may name; `hermes_plugin.hooks.EVENTS` maps each to its class and rule (kept equal by a
 # check there), named here so reading a manifest does not build the event classes.
 HOOK_EVENTS = frozenset({
-    "session.start", "session.end", "turn.start", "turn.end", "model.request", "model.response",
+    "session.start", "session.end", "curator.end", "turn.start", "turn.end", "model.request", "model.response",
     "tool.before", "tool.after", "subagent.start", "subagent.end", "approval.request", "approval.response"})
 SettingType = Literal["string", "integer", "number", "boolean", "list", "secret"]
 SlotType = Literal["time", "enum", "weekdays", "text"]
@@ -563,6 +563,10 @@ class _Reader:
             for index, provider in enumerate(fields["providers"]):
                 if provider.prepare_messages:
                     self.problem(f"provider[{index}].prepare_messages", 'requires api = "1.2" or later')
+        if api is not None and api < ApiVersion(1, 3):
+            for index, hook in enumerate(fields["hooks"]):
+                if hook.event == "curator.end":
+                    self.problem(f"hook[{index}].event", 'requires api = "1.3" or later')
         if api is None or self.problems:
             return None
         return Manifest(api=api, raw=data, **fields)

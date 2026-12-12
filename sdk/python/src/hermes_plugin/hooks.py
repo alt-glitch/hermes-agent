@@ -9,6 +9,7 @@ from hermes_plugin._internal.hooks import (
     ApprovalRequest,
     ApprovalResponse,
     Block,
+    CuratorEnd,
     ModelRequest,
     ModelResponse,
     Rewrite,
@@ -25,6 +26,6 @@ from hermes_plugin._internal.hooks import (
 
 __all__ = [
     "CONTRIBUTE", "EVENTS", "GATE", "NOTIFY", "TRANSFORM", "ApprovalRequest", "ApprovalResponse", "Block",
-    "ModelRequest", "ModelResponse", "Rewrite", "SessionEnd", "SessionStart", "SubagentEnd", "SubagentStart",
-    "ToolAfter", "ToolBefore", "TurnEnd", "TurnStart", "Usage",
+    "CuratorEnd", "ModelRequest", "ModelResponse", "Rewrite", "SessionEnd", "SessionStart", "SubagentEnd",
+    "SubagentStart", "ToolAfter", "ToolBefore", "TurnEnd", "TurnStart", "Usage",
 ]

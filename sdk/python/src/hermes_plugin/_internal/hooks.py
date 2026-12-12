@@ -3,7 +3,7 @@
 Each event has one composition rule, so a hook author knows what an answer does without reading Hermes:
 
 - notify (session.start, session.end, turn.end, model.request, model.response, subagent.start,
-  subagent.end, approval.request, approval.response): the answer is ignored; a hook that raises or
+  subagent.end, approval.request, approval.response, curator.end): the answer is ignored; a hook that raises or
   overruns its deadline is logged and the session goes on.
 - contribute (turn.start): returned text is added, in plugin order, as context to the model's copy of
   the user's message; a failing hook adds nothing.
@@ -38,6 +38,16 @@ class SessionEnd:
 
     session_id: str
     reason: str
+
+
+@dataclass(frozen=True, slots=True)
+class CuratorEnd:
+    """This profile's own completed review. Both report files exist before notification."""
+
+    run_dir: str
+    run_json_path: str
+    report_md_path: str
+    dry_run: bool
 
 
 @dataclass(frozen=True, slots=True)
@@ -178,6 +188,7 @@ NOTIFY, CONTRIBUTE, GATE, TRANSFORM = "notify", "contribute", "gate", "transform
 EVENTS: Mapping[str, tuple[type, str]] = {
     "session.start": (SessionStart, NOTIFY),
     "session.end": (SessionEnd, NOTIFY),
+    "curator.end": (CuratorEnd, NOTIFY),
     "turn.start": (TurnStart, CONTRIBUTE),
     "turn.end": (TurnEnd, NOTIFY),
     "model.request": (ModelRequest, NOTIFY),
