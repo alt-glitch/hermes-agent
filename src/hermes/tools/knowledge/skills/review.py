@@ -65,13 +65,16 @@ def _target(path: Path, action: str, args: Mapping[str, Any]) -> Path:
 
 
 def check(skills: edits.Skills, action: str, name: str, args: Mapping[str, Any],
-          viewed: set[str] | None) -> dict[str, Any] | None:
+          viewed: set[str] | None, *, curator: bool = False) -> dict[str, Any] | None:
     """Before staging or mutating. A foreground edit follows its normal lock and approval rules."""
     if viewed is None:
         return None
     try:
         contained(skills.settings.home, "skills/.usage.json")
         if action == "create":
+            if curator and (skills.settings.create_dir or name in ESSENTIAL_SKILLS
+                            or name in skills.settings.disabled_for("curator")):
+                raise ValueError("Curator reviews may create only enabled, local skills.")
             category = args.get("category")
             if error := edits.name_error(name) or edits.category_error(category):
                 raise ValueError(error)
@@ -85,12 +88,25 @@ def check(skills: edits.Skills, action: str, name: str, args: Mapping[str, Any],
             return None  # The handler reports a missing skill. It may also be created earlier in this batch.
         _folder(skills, path)
         _locked(rows, {name, Path(name).name, path.name})
+        if curator:
+            entry = load_catalog(skills.settings).lookup(name)
+            if not isinstance(entry, SkillEntry) or entry.skill_dir != path:
+                raise ValueError("Cannot verify this skill belongs to the current review.")
+            curator_library.require_candidate(skills.settings, entry)
         if action == "delete":
             umbrella = args.get("absorbed_into")
             if not isinstance(umbrella, str) or not umbrella.strip():
                 return edits.refuse(f"Refusing background curator delete of skill '{name}': pass absorbed_into with "
                                     "the existing umbrella skill to record a consolidation.", _fail_closed=True)
             _source(skills, name, umbrella.strip(), rows)
+            if curator:
+                target = load_catalog(skills.settings).lookup(umbrella.strip())
+                if not isinstance(target, SkillEntry):
+                    raise ValueError("Cannot verify the destination skill.")
+                curator_library.require_candidate(skills.settings, target)
+                if (document(path / "SKILL.md")[1] not in viewed or
+                        document(target.path)[1] not in viewed):
+                    raise ValueError("Read the current source and destination before archiving.")
             return None
         target = _target(path, action, args)
         if target.exists() and (not target.is_file() or document(target)[1] not in viewed):

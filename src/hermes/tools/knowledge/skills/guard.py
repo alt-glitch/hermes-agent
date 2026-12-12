@@ -4,8 +4,11 @@ agent-created skill; the report lists every finding so the model can retry witho
 
 The rules are data (`guard_rules.json`). Each rule is a case-insensitive regex tried on each line."""
 
+import hashlib
 import json
+import os
 import re
+from collections import Counter
 from dataclasses import dataclass
 from functools import cache
 from pathlib import Path
@@ -95,10 +98,10 @@ def _scan_text(text: str, rel: str, suffix: str) -> list[Finding]:
     return found + ([] if suffix in _PROSE else _padded(lines, rel))
 
 
-def scan_file(path: Path, rel: str, *, strict: bool = False) -> list[Finding]:
+def scan_file(path: Path, rel: str, *, strict: bool = False, payload: bytes | None = None) -> list[Finding]:
     suffix = path.suffix.lower()
     try:
-        raw = path.read_bytes()
+        raw = path.read_bytes() if payload is None else payload
     except OSError:
         if strict:
             raise
@@ -167,14 +170,65 @@ def scan(skill_dir: Path, *, strict: bool = False) -> tuple[str, list[Finding]]:
     return verdict, findings
 
 
-def blocked(skill_dir: Path) -> str | None:
+type _Key = tuple[str, str, str, bytes]
+
+
+def _keyed(path: Path, rel: str, data: bytes) -> list[tuple[_Key, Finding]]:
+    # Compare the entire line. The user-facing match may be truncated, and an
+    # unrelated insertion may have changed the line number.
+    lines = data.replace(b"\r\n", b"\n").replace(b"\r", b"\n").split(b"\n")
+    result = []
+    for item in scan_file(path, rel, strict=True, payload=data):
+        raw = lines[item.line - 1].strip() if 0 < item.line <= len(lines) else item.match.encode()
+        result.append(((rel, item.pattern_id, item.severity, hashlib.sha256(raw).digest()), item))
+    return result
+
+
+@dataclass(frozen=True, slots=True)
+class ReviewScan:
+    target: Path
+    original: bytes | None
+    proposed: bytes
+
+    def introduced(self, root: Path) -> list[Finding]:
+        """Scan the exact proposed bytes before publication, also under each alias's own rules."""
+        real = self.target.resolve()
+        if not real.is_relative_to(root.resolve()) or self.target.is_symlink():
+            raise ValueError("Unexpected review destination.")
+        original = self.target.stat() if self.original is not None else None
+        paths = [self.target]
+        for path in root.rglob("*"):
+            if path == self.target:
+                continue
+            if ((path.is_symlink() and path.resolve() == real)
+                    or (original and path.is_file() and os.path.samestat(path.stat(), original))):
+                paths.append(path)
+
+        new: list[Finding] = []
+        for path in paths:
+            rel = str(path.relative_to(root))
+            # A regular-file replacement cannot introduce a link. A new file
+            # can introduce a forbidden extension even with benign text.
+            if self.original is None and (ext := path.suffix.lower()) in _BINARY:
+                new.append(Finding("binary_file", "critical", "structural", rel, 0, f"binary: {ext}",
+                                   f"binary/executable file ({ext}) should not be in a skill"))
+            previous = Counter(key for key, _ in _keyed(path, rel, self.original)) if self.original is not None else {}
+            for key, item in _keyed(path, rel, self.proposed):
+                if previous.get(key):
+                    previous[key] -= 1
+                else:
+                    new.append(item)
+        return new
+
+
+def blocked(skill_dir: Path, review: ReviewScan | None = None) -> str | None:
     """The refusal for an agent-created skill with a critical finding, or None. A scan that cannot
     finish blocks too: a required scan never allows by default."""
     try:
-        verdict, findings = scan(skill_dir)
-    except OSError as e:
+        findings = review.introduced(skill_dir) if review else scan(skill_dir)[1]
+    except (OSError, ValueError, RuntimeError) as e:
         return f"Security scan could not complete, so this skill was blocked: {e}"
-    if verdict != "dangerous":
+    if not any(f.severity == "critical" for f in findings):
         return None
     reason = f"Requires confirmation (agent-created source + dangerous verdict, {len(findings)} findings)"
     lines = [f"Scan: {skill_dir.name} (agent-created/agent-created)  Verdict: DANGEROUS"]

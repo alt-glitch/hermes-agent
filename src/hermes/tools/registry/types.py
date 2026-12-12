@@ -9,7 +9,7 @@ import importlib
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING, Any, Literal, Protocol
 
 from hermes.model import Cancel
 
@@ -199,6 +199,9 @@ class ConversationState:
 
     reviewed_skills: set[str] | None = None
     """Revisions loaded by this autonomous review. None for foreground tools."""
+
+    curator: Literal["preview", "live"] | None = None
+    """An explicit preview must not save proposals or count reads as activity."""
 
     def on_close(self, teardown: Callable[[], None]) -> None:
         self.closers.append(teardown)

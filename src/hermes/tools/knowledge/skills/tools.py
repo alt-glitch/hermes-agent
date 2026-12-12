@@ -11,8 +11,8 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
+from hermes.tools.knowledge.skills import curator_library, view
 from hermes.tools.knowledge.skills import usage as usage
-from hermes.tools.knowledge.skills import view
 from hermes.tools.knowledge.skills.catalog import Ambiguous, Catalog, SkillEntry, load_catalog
 from hermes.tools.knowledge.skills.manifest import Manifest, ManifestError, parse_manifest, parse_tags
 from hermes.tools.knowledge.skills.settings import SkillSettings
@@ -134,6 +134,11 @@ def _view(name: Any, file_path: str | None, ctx: ToolContext) -> str:
     entry = _locate(catalog, settings, ctx.platform, name, alt)
     if isinstance(entry, str):
         return entry
+    if ctx.state.curator:
+        try:
+            curator_library.require_candidate(settings, entry)
+        except ValueError as error:
+            return view.fail(str(error))
     viewed = ctx.state.reviewed_skills
     revisions: set[str] = set()
     try:
@@ -182,7 +187,7 @@ def skill_view(args: Mapping[str, Any], ctx: ToolContext) -> str:
     except OSError as e:
         return _error(str(e))
     parsed = json.loads(result)
-    if not parsed.get("success"):
+    if not parsed.get("success") or ctx.state.curator == "preview":
         return result
     if (ctx.state.reviewed_skills is None
             and (stub := usage.repeat_view_stub(ctx.state, str(name), file_path, parsed, result)) is not None):

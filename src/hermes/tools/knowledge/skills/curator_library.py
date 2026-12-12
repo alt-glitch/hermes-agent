@@ -85,14 +85,34 @@ def archive_paths(local: Path) -> Iterator[tuple[str, Path]]:
             yield record.name, path.parent
 
 
-def rows(settings: SkillSettings) -> list[dict[str, Any]]:
+def require_candidate(settings: SkillSettings, entry: SkillEntry) -> None:
+    """Standalone curator hard rules. Recheck even for names supplied outside the candidate list."""
+    contained(settings.home, "skills/.usage.json")
+    stats = records._read_usage(settings.local)
+    names = {entry.name, entry.skill_dir.name}
+    kind = origin(entry, builtin_names(settings.local), hub.installed(settings.local))
+    row = stats.get(entry.name)
+    if (kind != "agent" or not isinstance(row, dict) or not managed(row) or names & ESSENTIAL_SKILLS
+            or entry.is_disabled(settings.disabled_for("curator"))):
+        raise ValueError(f"Skill '{entry.name}' is outside this review.")
+    for name in names:
+        current = stats.get(name, {})
+        if not isinstance(current, dict) or current.get("pinned") or current.get("locked"):
+            raise ValueError(f"Skill '{entry.name}' is protected.")
+    check_tree(contained(settings.local, entry.rel))
+
+
+def rows(settings: SkillSettings, *, platform: str | None = None) -> list[dict[str, Any]]:
     local = settings.local
     contained(local, ".usage.json")
     stats = records._read_usage(local)
     installed, builtins = hub.installed(local), builtin_names(local)
     result = {}
+    disabled = settings.disabled_for(platform)
     for entry in load_catalog(settings).entries:
         name = entry.name
+        if platform and entry.is_disabled(disabled):
+            continue
         if name in result:
             continue
         raw = stats.get(name)

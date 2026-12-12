@@ -44,7 +44,8 @@ def _skills(ctx: ToolContext) -> edit.Skills:
     settings = SkillSettings.parse(ctx.home, ctx.config, ctx.environ, cwd=ctx.cwd)
     section = ctx.config.get("skills")
     scan = parse_bool(section.get("guard_agent_created"), False) if isinstance(section, dict) else False
-    return edit.Skills(settings, Path(os.fspath(ctx.home.root)), ctx.home.profile.name, scan)
+    return edit.Skills(settings, Path(os.fspath(ctx.home.root)), ctx.home.profile.name, scan,
+                       autonomous=ctx.state.reviewed_skills is not None, owner=ctx.state.profile_owner)
 
 
 # --- locks ---------------------------------------------------------------------------------------
@@ -142,6 +143,8 @@ def _staged(ctx: ToolContext, payload: Mapping[str, Any], gist: str) -> str:
     ctx.check_profile()
     if ctx.state.reviewed_skills is not None:
         payload = {**payload, "_reviewed": sorted(ctx.state.reviewed_skills)}
+        if ctx.state.curator == "live":
+            payload["_curator"] = True
     try:
         pending_id = pending.stage(ctx, "skills", payload, gist)
     except (OSError, ValueError, TypeError, RecursionError):
@@ -155,7 +158,7 @@ def _single(ctx: ToolContext, skills: edit.Skills, action: str, name: str, a: Ma
     if (refusal := _lock_refusal(skills, name, action)) is not None:
         return _dumps(refusal)
     viewed = ctx.state.reviewed_skills
-    if (refusal := review.check(skills, action, name, a, viewed)) is not None:
+    if (refusal := review.check(skills, action, name, a, viewed, curator=bool(ctx.state.curator))) is not None:
         return _dumps(refusal)
     if gate and action in ACTIONS and pending.requires_review(ctx, "skills"):
         payload = {"action": action, "name": name, **{k: a[k] for k in _FLAT if a[k] is not None}}
@@ -171,7 +174,7 @@ def _single(ctx: ToolContext, skills: edit.Skills, action: str, name: str, a: Ma
         ctx.check_profile()
         if (refusal := _lock_refusal(skills, name, action)) is not None:
             return _dumps(refusal)
-        if (refusal := review.check(skills, action, name, a, viewed)) is not None:
+        if (refusal := review.check(skills, action, name, a, viewed, curator=bool(ctx.state.curator))) is not None:
             return _dumps(refusal)
         ledger = records.ledger_on(ctx.config)
         before = records.snapshot(home, skills.find(name)) if ledger else []
@@ -194,7 +197,7 @@ def _record(ctx: ToolContext, skills: edit.Skills, action: str, name: str, a: Ma
             after = records.snapshot(home, skills.find(name))
         except OSError:
             after = []
-        records.append_ledger(home, action, name, before, after, evidence)
+        records.append_ledger(home, action, name, before, after, evidence, actor="curator" if autonomous else "agent")
     if action == "create":
         records.record_created(skills.local, name, agent_created=autonomous)
     elif action == "delete":
@@ -229,7 +232,8 @@ def _batch(ctx: ToolContext, skills: edit.Skills, ops: Any, default_name: str | 
         return names if names.startswith("{") else _error(names)
     if ctx.state.reviewed_skills is not None:
         for op, name in zip(ops, names, strict=True):
-            if (refusal := review.check(skills, op["action"], name, op, ctx.state.reviewed_skills)) is not None:
+            if (refusal := review.check(skills, op["action"], name, op, ctx.state.reviewed_skills,
+                                        curator=bool(ctx.state.curator))) is not None:
                 return _dumps(refusal)
     if gate and pending.requires_review(ctx, "skills"):
         acts = ", ".join(op["action"] for op in ops)
@@ -247,6 +251,8 @@ def _batch(ctx: ToolContext, skills: edit.Skills, ops: Any, default_name: str | 
 
 def _apply(args: Mapping[str, Any], ctx: ToolContext, gate: bool) -> str:
     ctx.check_profile()
+    if ctx.state.curator == "preview":
+        return _error("The curator preview is read-only.")
     skills = _skills(ctx)
     if args.get("operations") is not None:
         return _batch(ctx, skills, args["operations"], args.get("name") or None, gate)
@@ -285,7 +291,8 @@ def replay(payload: Mapping[str, Any], ctx: ToolContext) -> str:
         revisions = payload["_reviewed"]
         if not isinstance(revisions, list) or any(not isinstance(v, str) for v in revisions):
             return _error("Invalid skill review revisions.")
-        ctx = replace(ctx, state=replace(ctx.state, reviewed_skills=set(revisions)))
+        ctx = replace(ctx, state=replace(ctx.state, reviewed_skills=set(revisions),
+                                         curator="live" if payload.get("_curator") is True else None))
     if payload.get("action") == "batch":
         return _apply({"operations": payload.get("operations")}, ctx, gate=False)
     return _apply(payload, ctx, gate=False)
