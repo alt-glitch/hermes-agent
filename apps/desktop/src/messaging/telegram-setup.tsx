@@ -4,6 +4,7 @@ import { useServices } from '../app/services'
 import { restartGateway } from '../settings/gateway'
 import { profileLabel } from '../settings/scope'
 import { Button } from '../ui/button'
+import { Qr } from './qr'
 import type { Channels } from './use-channels'
 
 interface Session {
@@ -13,31 +14,6 @@ interface Session {
 
 const discard = ({ client, invite }: Session) => {
   void client.call('messaging.telegramCancel', { pairing: invite.pairing }).catch(() => undefined)
-}
-
-const Qr = ({ invite }: { readonly invite: TelegramInvitation }) => {
-  const { t } = useServices()
-  const size = invite.qr.length
-  const path = invite.qr
-    .map((line, y) =>
-      Array.from(
-        line.matchAll(/1+/g),
-        run => 'M' + run.index + ' ' + y + 'h' + run[0].length + 'v1H' + run.index + 'z',
-      ).join(''),
-    )
-    .join('')
-  return (
-    <svg
-      className="msg-qr"
-      role="img"
-      aria-label={t.t('messaging.telegramQr.scanHint')}
-      viewBox={'0 0 ' + size + ' ' + size}
-      shapeRendering="crispEdges"
-    >
-      <rect width={size} height={size} fill="white" />
-      <path d={path} fill="black" />
-    </svg>
-  )
 }
 
 interface SetupProps {
@@ -194,7 +170,7 @@ export const TelegramSetup = ({ data, channel, blocked, editing }: SetupProps) =
       {session && !ready && (
         <>
           <div className="msg-subtitle">{t.t('messaging.telegramQr.scanHint')}</div>
-          <Qr invite={session.invite} />
+          <Qr rows={session.invite.qr} label={t.t('messaging.telegramQr.scanHint')} />
           <div role="status">
             {t.t('messaging.telegramQr.waiting')} ·{' '}
             {t.t('messaging.telegramQr.expiresIn', { remaining: time })}

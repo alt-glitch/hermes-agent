@@ -284,7 +284,8 @@
   }
 }
 
-.msg-telegram {
+.msg-telegram,
+.msg-relay {
   display: grid;
   justify-items: start;
   gap: 10px;
@@ -293,7 +294,8 @@
   border-radius: 12px;
 }
 
-.msg-telegram .msg-line {
+.msg-telegram .msg-line,
+.msg-relay .msg-line {
   width: 100%;
 }
 

@@ -245,3 +245,105 @@ test('Telegram QR setup cancels, reviews owners and restarts the selected profil
     server.stop(true)
   }
 }, 120000)
+
+test('Team Gateway lists, links, confirms unlink and defers Portal-managed accounts', async () => {
+  world = await World.create([])
+  const env = { HOME: world.dir, USERPROFILE: world.dir }
+  let managed = false
+  let linked = false
+  let issued = 0
+  let polls = 0
+  let unlinked = 0
+  const server = Bun.serve({
+    port: 0,
+    hostname: '127.0.0.1',
+    async fetch(request) {
+      if (!request.headers.get('Authorization')?.startsWith('Bearer '))
+        return new Response('', { status: 401 })
+      const path = new URL(request.url).pathname
+      if (path === '/manage/access/list')
+        return Response.json({ managedBy: managed ? 'portal' : 'connector' })
+      const body = await request.json()
+      if (path === '/manage/link-status') {
+        const accounts = linked ? [{ platformUserId: '1234', displayName: 'Test Person' }] : []
+        return Response.json({ statuses: [{ platform: 'telegram', accounts }] })
+      }
+      if (path === '/manage/link' && body.platform === 'telegram') {
+        issued++
+        return Response.json({ code: 'TEST123', expiresAt: new Date(Date.now() + 90_000).toISOString() })
+      }
+      if (path === '/manage/link/state' && body.code === 'TEST123') {
+        linked = ++polls >= 2
+        return Response.json({ state: linked ? 'inactive' : 'pending' })
+      }
+      if (path === '/manage/unlink' && body.platform === 'telegram' && body.platformUserId === '1234') {
+        unlinked++
+        linked = false
+        return Response.json({})
+      }
+      return new Response('', { status: 404 })
+    },
+  })
+  try {
+    const path = join(world.home, '.env')
+    const base = 'ws://127.0.0.1:' + server.port
+    writeFileSync(
+      path,
+      readFileSync(path, 'utf8') +
+        '\nGATEWAY_RELAY_URL=' +
+        base +
+        '/relay\n' +
+        'GATEWAY_RELAY_ID=fixture\nGATEWAY_RELAY_SECRET=private-connector-secret\nGATEWAY_RELAY_PLATFORMS=telegram\n' +
+        'GATEWAY_RELAY_BOT_IDS=\'{"telegram":{"username":"@fixture_bot"}}\'\n',
+    )
+    const app = await world.launch({ env })
+    await guard(world, app, 'team-gateway-accounts', async () => {
+      await app.waitFor("!!document.querySelector('[data-composer-input]')", 'chat')
+      await app.eval("location.hash='#/connections?tab=messaging&agentProfile=default&platform=telegram'")
+      const card = '.msg-relay[data-relay=telegram]'
+      await click(app, card, 'Link Telegram')
+      await app.waitFor(
+        "document.querySelector('.msg-relay code')?.innerText==='/link TEST123'",
+        'issued command',
+      )
+      expect(await app.text(card)).toContain('cannot relay messages')
+      expect(await app.eval("!!document.querySelector('.msg-relay .msg-qr')")).toBe(true)
+      expect(await app.eval("!!document.querySelector('[data-field=TELEGRAM_BOT_TOKEN]')")).toBe(false)
+      expect(await app.eval<string>("document.querySelector('.msg-editor').outerHTML")).not.toContain(
+        'private-connector-secret',
+      )
+      await app.waitFor(
+        "document.querySelector('.msg-relay')?.innerText.includes('Test Person')",
+        'linked account',
+        30000,
+      )
+      await click(app, card, 'Unlink')
+      await click(app, '.app-dialog', 'Cancel')
+      expect(unlinked).toBe(0)
+      await click(app, card, 'Unlink')
+      await app.waitFor(
+        "document.querySelector('.app-dialog')?.innerText.includes('Test Person')",
+        'named account',
+      )
+      await click(app, '.app-dialog', 'Unlink')
+      await app.waitFor(
+        "document.querySelector('.msg-relay')?.innerText.includes('Link Telegram')",
+        'unlinked',
+      )
+      expect(unlinked).toBe(1)
+      managed = true
+      linked = true
+      await click(app, card, 'Refresh')
+      await app.waitFor(
+        "document.querySelector('.msg-relay')?.innerText.includes('Link accounts in Nous Portal')",
+        'Portal management',
+      )
+      expect(await app.text(card)).toContain('Test Person')
+      expect(await app.text(card)).not.toContain('Unlink')
+      expect(issued).toBe(1)
+      expect(polls).toBe(2)
+    })
+  } finally {
+    await server.stop(true)
+  }
+}, 120_000)

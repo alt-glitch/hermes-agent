@@ -13,6 +13,7 @@ export const channelStatus = (
   readonly tone: Tone
   readonly text: string
 } => {
+  if (channel.relay === 'exclusive') return { tone: 'warn', text: t.t('messaging.relayLink.managed') }
   if (channel.blocked) return { tone: 'bad', text: t.t('messaging.states.disabled') }
   if (channel.enabled && !channel.ready) return { tone: 'warn', text: t.t('messaging.needsSetup') }
   if (channel.restart_required) return { tone: 'warn', text: t.t('messaging.states.pending_restart') }

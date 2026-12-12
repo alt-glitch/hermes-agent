@@ -6,6 +6,7 @@ import { Toggle } from '../settings/controls'
 import { Button } from '../ui/button'
 import { Access, Restart } from './access'
 import { changes, entries, fieldCopy, type Draft } from './channels'
+import { RelayLink } from './relay-link'
 import { TelegramSetup } from './telegram-setup'
 import type { Channels } from './use-channels'
 
@@ -131,8 +132,16 @@ export const ChannelEditor = ({ channel, data }: EditorProps) => {
     }
   }
   const key = clear ? fieldCopy(clear.field, t).label : ''
+  const relay = row.relay && <RelayLink channel={row} profile={data.profile} />
+  if (row.relay === 'exclusive')
+    return (
+      <div className="msg-editor" data-platform={row.platform}>
+        {relay}
+      </div>
+    )
   return (
     <div className="msg-editor" data-platform={row.platform}>
+      {relay}
       <div className="msg-line">
         <b>{t.t(row.enabled ? 'messaging.enabled' : 'messaging.disabled')}</b>
         <Toggle
