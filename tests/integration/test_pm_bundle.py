@@ -17,6 +17,16 @@ from pm.disk.store import EntryRecord, StoreState
 from pm.layout import PACKAGE_DIR
 
 
+def test_cli_and_package_manager_identify_the_same_source_checkout(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from hermes.cli import install
+    from pm.layout import Layout
+
+    monkeypatch.chdir(tmp_path)
+    checkout = Path(__file__).resolve().parents[2]
+    assert Path(install.executing_root()) == Layout.resolve({"HERMES_HOME": str(tmp_path)}).checkout == checkout
+
+
 @pytest.fixture
 def payload(tmp_path: Path) -> Path:
     root = tmp_path / "bundle"

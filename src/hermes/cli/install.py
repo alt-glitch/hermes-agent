@@ -25,6 +25,7 @@ import os
 import re
 import time
 from collections.abc import Mapping
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, NamedTuple
 
 from hermes.core import fs
@@ -91,23 +92,20 @@ class Install(NamedTuple):
     method: str
 
 
-def _executing_payload() -> str | None:
-    package = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
-    source = os.path.dirname(package)
-    if os.path.basename(source) == "site-packages":
-        from pathlib import Path
-
+def _executing_payload(package: Path) -> str | None:
+    if package.parent.name == "site-packages":
         from pm import Layout
 
         payload = Layout.resolve().payload
-        if payload and Path(package).is_relative_to(payload / "venv"):
+        if payload and package.is_relative_to(payload / "venv"):
             return str(payload)
     return None
 
 
 def executing_root() -> str:
     """The executing code's checkout, or its enclosing self-contained runtime."""
-    return _executing_payload() or os.path.dirname(os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
+    package = Path(__file__).resolve().parents[1]  # src/hermes/cli/install.py
+    return _executing_payload(package) or str(package.parent.parent)
 
 
 def install_id(root: str) -> str:
@@ -454,7 +452,7 @@ def _load(root: str, home: Home, environ: Mapping[str, str], force: bool) -> tup
     stamp = Stamp(stamp_path(root, home))
     root_is_checkout = os.path.exists(os.path.join(root, ".git"))
     repo = root if root_is_checkout else str(home / "hermes-agent")
-    runtime = not root_is_checkout and root == _executing_payload()
+    runtime = not root_is_checkout and root == _executing_payload(Path(__file__).resolve().parents[1])
     stamp_dir = root if runtime else environ.get("HERMES_INSTALL_ROOT") or root
     packaged = _runtime_stamp(root) if runtime else read_packaged(stamp_dir)
     checkout = None
