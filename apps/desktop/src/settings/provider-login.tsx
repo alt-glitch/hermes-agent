@@ -9,6 +9,7 @@ interface LoginProps {
   readonly profile: string
   readonly account: ProviderAccount
   readonly onClose: () => void
+  readonly onUseKey?: () => void
   readonly onDone: () => void
 }
 
@@ -196,6 +197,7 @@ const SignInAttempt = ({
   profile,
   account,
   onClose,
+  onUseKey,
   onDone,
   retry,
   transferred,
@@ -251,7 +253,11 @@ const SignInAttempt = ({
           else onComplete.current()
         } else if (next.step.kind === 'failure') {
           cancel = undefined
-          setFailed(next.step.message || t.t('onboarding.signInFailed'))
+          setFailed(
+            next.step.reason === 'expired'
+              ? t.t('onboarding.signInExpired')
+              : next.step.message || t.t('onboarding.signInDidNotFinish', { provider }),
+          )
         } else {
           timer = setTimeout(() => {
             void client.call('providers.poll', { attempt }).then(update, error => {
@@ -273,7 +279,7 @@ const SignInAttempt = ({
       clearTimeout(timer)
       cancel?.()
     }
-  }, [account.id, account.free_tier, backends, external, profile, transferred, t])
+  }, [account.id, account.free_tier, backends, external, profile, provider, transferred, t])
 
   const submit = async (): Promise<void> => {
     if (external) {
@@ -315,7 +321,7 @@ const SignInAttempt = ({
             {t.t('onboarding.signInWith', { provider })}
           </Dialog.Title>
           <Dialog.Description className="app-dialog-description">
-            {step?.kind === 'failure' ? t.t('freeTier.didNotComplete') : description}
+            {failed !== null ? t.t('freeTier.didNotComplete') : description}
           </Dialog.Description>
           {clipboard && (
             <div className="s-signin-command">
@@ -369,17 +375,22 @@ const SignInAttempt = ({
                   onClick={() =>
                     void bridge
                       .invoke('shell.openExternal', { url: link })
-                      .catch(error => setFailed(String(error)))
+                      .catch(() => setFailed(t.t('onboarding.signInFailed')))
                   }
                 >
                   {external ? t.t('onboarding.docs', { provider }) : t.t('onboarding.reopenAuthPage')}
                 </button>
               )}
               <button className="app-dialog-button" onClick={onClose} type="button">
-                {t.t('common.cancel')}
+                {t.t(failed !== null && onUseKey ? 'onboarding.pickDifferentProvider' : 'common.cancel')}
               </button>
+              {failed !== null && onUseKey && (
+                <button className="app-dialog-button s-signin-key" type="button" onClick={onUseKey}>
+                  {t.t('onboarding.useApiKeyInstead')}
+                </button>
+              )}
               {failed !== null && !external ? (
-                <button className="app-dialog-button" type="button" onClick={retry}>
+                <button className="app-dialog-button" data-variant="primary" type="button" onClick={retry}>
                   {t.t('common.retry')}
                 </button>
               ) : (

@@ -164,3 +164,46 @@ def test_the_desktop_device_flow_uses_its_own_portal(
     assert sent == ["/api/oauth/device/code", "/api/oauth/token"] + (["/api/anonymous/claim"] if guest else [])
     login = store.read().provider_state("nous")
     assert login and login["access_token"] == NOUS_TOKEN
+
+
+@pytest.mark.parametrize(("code", "reason", "hint"), [
+    ("access_denied", "denied", "declined"),
+    ("expired_token", "expired", "expired"),
+    ("invalid_client", "failed", "update"),
+    ("private response", "failed", "retry"),
+])
+def test_portal_refusal_never_forwards_provider_controlled_details(
+        call: Call, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, code: str, reason: str, hint: str) -> None:
+    before = (tmp_path / "auth.json").read_bytes()
+
+    def portal(request: TokenRequest) -> TokenReply:
+        if request.url.endswith("/code"):
+            return TokenReply(200, json.dumps(DEVICE).encode())
+        assert request.url.endswith("/token")
+        return TokenReply(400, json.dumps({"error": code, "error_description": "private response"}).encode())
+
+    monkeypatch.setattr(providers, "transport", lambda: portal)
+    step = _end(call, providers.login(call, UPGRADE).attempt)
+    assert isinstance(step, m.LoginFailure) and step.reason == reason
+    assert "Nous" in step.message and hint in step.message.lower()
+    assert (tmp_path / "auth.json").read_bytes() == before
+
+
+@pytest.mark.parametrize(("provider", "code", "hint"), [
+    ("openrouter", "openrouter_token_exchange_denied", "10 minutes"),
+    ("openrouter", "openrouter_token_exchange_failed", "new code"),
+    ("openai-codex", "codex_rate_limited", "wait"),
+    ("xai-oauth", "xai_discovery_untrusted", "trusted"),
+    ("minimax-oauth", "state_mismatch", "restart"),
+    ("anthropic", "unfinished", "paste"),
+])
+def test_desktop_provider_errors_preserve_the_remedy_without_echoing_a_reply(
+        call: Call, monkeypatch: pytest.MonkeyPatch, provider: str, code: str, hint: str) -> None:
+    from hermes.model.credentials.login import LoginFailed
+
+    def refusal(*_args, **_kwargs):
+        raise LoginFailed("private response", provider=provider, code=code)
+
+    monkeypatch.setattr(signin, "FLOWS", {provider: refusal})
+    step = _end(call, providers.login(call, m.LoginStart(id=provider)).attempt)
+    assert isinstance(step, m.LoginFailure) and hint in step.message.lower()

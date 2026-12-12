@@ -357,3 +357,73 @@ test('portal: provider settings upgrade the free tier only on confirmation and s
     world.close()
   }
 }, 120_000)
+
+test('portal: an expired sign-in can retry and return to an unfinished API key without exposing the reply', async () => {
+  const world = await World.create([{ text: 'unused' }], { configured: false })
+  let attempts = 0
+  let pending = true
+  const portal = Bun.serve({
+    hostname: '127.0.0.1',
+    port: 0,
+    fetch(request) {
+      const { origin, pathname } = new URL(request.url)
+      if (pathname === '/api/oauth/device/code') {
+        attempts++
+        return Response.json({
+          device_code: 'device-' + attempts,
+          user_code: 'CODE-' + attempts,
+          verification_uri: origin + '/device',
+          verification_uri_complete: origin + '/device?code=' + attempts,
+          expires_in: 60,
+          interval: 1,
+        })
+      }
+      if (pathname === '/api/oauth/token')
+        return Response.json(
+          {
+            error: pending ? 'authorization_pending' : attempts === 1 ? 'expired_token' : 'access_denied',
+            error_description: 'private response',
+          },
+          { status: 400 },
+        )
+      return new Response(null, { status: 404 })
+    },
+  })
+  try {
+    const window = await world.launch({
+      env: { HOME: world.dir, HERMES_PORTAL_BASE_URL: 'http://127.0.0.1:' + portal.port },
+      entry: join(import.meta.dir, 'fixture', 'provider-login.mjs'),
+    })
+    await window.waitFor('!!document.querySelector(".setup-key-link")', 'onboarding')
+    await window.click('.setup-key-link')
+    const input = '.setup-key input[type=password]'
+    await window.waitFor('!!document.querySelector(".setup-key input[type=password]")', 'API key entry')
+    await fill(window, input, 'unsaved-fixture')
+    await window.click('.setup-key-step .setup-featured')
+    const code = 'document.querySelector(".s-signin code")?.textContent'
+    const alert = 'document.querySelector(".s-signin [role=alert]")?.innerText'
+    await window.waitFor(code + ' === "CODE-1"', 'the first code')
+    await window.click('.s-signin-command button')
+    pending = false
+    await window.waitFor(alert + '?.includes("timed out")', 'an expired-code explanation')
+    expect(await window.eval<string>(alert)).not.toContain('private response')
+    pending = true
+    await window.click('.s-signin button[data-variant=primary]')
+    await window.waitFor(code + ' === "CODE-2"', 'a new attempt')
+    expect(await window.eval('document.querySelector(".s-signin-command button").innerText')).toBe('Copy')
+    pending = false
+    await window.waitFor(alert + '?.includes("declined")', 'a browser denial')
+    expect(await window.eval<string>(alert)).not.toContain('private response')
+    await window.click('.s-signin-key')
+    await window.waitFor('!document.querySelector(".s-signin")', 'return to the unfinished key')
+    expect(await window.eval('document.querySelector(".setup-key input[type=password]").value')).toBe(
+      'unsaved-fixture',
+    )
+    expect(existsSync(join(world.home, '.env'))).toBe(false)
+    expect(attempts).toBe(2)
+    window.close()
+  } finally {
+    await portal.stop(true)
+    world.close()
+  }
+}, 120_000)

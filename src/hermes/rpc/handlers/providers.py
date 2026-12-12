@@ -11,7 +11,6 @@ from typing import TYPE_CHECKING, Literal, assert_never
 
 from hermes.core import fs
 from hermes.core.home import Home, account_home
-from hermes.core.redact import Mode, Redactor
 from hermes.model.credentials import signin, singletons
 from hermes.model.credentials.login import Console, handoff, transport
 from hermes.model.credentials.oauth import system_keychain
@@ -154,7 +153,7 @@ def login(call: Call[Services], params: m.LoginStart) -> m.LoginProgress:
         else:
             attempt = signin.begin(params.id, AuthStore(home.path / "auth.json"), sources, options, console=console)
         connection.login = (token, attempt)
-    return _progress(token, attempt.progress())
+    return _progress(token, attempt)
 
 
 def _attempt(call: Call[Services], token: str) -> signin.Attempt:
@@ -165,7 +164,7 @@ def _attempt(call: Call[Services], token: str) -> signin.Attempt:
 
 
 def poll(call: Call[Services], params: m.LoginRef) -> m.LoginProgress:
-    return _progress(params.attempt, _attempt(call, params.attempt).progress())
+    return _progress(params.attempt, _attempt(call, params.attempt))
 
 
 def answer(call: Call[Services], params: m.LoginAnswer) -> m.LoginProgress:
@@ -184,7 +183,46 @@ def cancel(call: Call[Services], params: m.LoginRef) -> m.Ok:
     return m.Ok()
 
 
-def _progress(token: str, phase: signin.Progress) -> m.LoginProgress:
+# A terminal diagnostic can contain the whole response, including a service's
+# echo of the pasted code. Match on known reasons only. Even an unknown code
+# may itself be arbitrary text from the service.
+_REMEDIES = {
+    ("openai-codex", "codex_rate_limited"): "OpenAI is limiting requests. Wait a minute before trying again.",
+    ("openrouter", "openrouter_token_exchange_denied"):
+        "OpenRouter rejected that code. Request a new one and use it once within 10 minutes.",
+    ("openrouter", "openrouter_token_exchange_failed"):
+        "OpenRouter could not exchange the code for a key. Retry with a new code.",
+    ("openrouter", "openrouter_callback_bind_failed"):
+        "Hermes could not open a local callback for OpenRouter. Check local network permissions or use an API key.",
+    ("anthropic", "unfinished"):
+        "Start again and paste the full code from the new Anthropic sign-in page.",
+    ("xai-oauth", "xai_discovery_untrusted"):
+        "The sign-in address was outside the trusted xAI domains. Check your network before retrying.",
+    ("minimax-oauth", "state_mismatch"):
+        "The MiniMax response did not match this request. Close the old page and restart sign-in.",
+    ("nous", "invalid_client"): "Nous did not recognize this version of Hermes. Check for an update.",
+    ("nous", "invalid_grant"): "Nous did not accept that code. Retry with a new code.",
+    ("nous", "ValueError"):
+        "Check the Nous login and Portal in the profile that owns this account before retrying.",
+}
+
+
+def _failure(provider: str, phase: signin.Denied | signin.Expired | signin.Failed | signin.Cancelled) -> str:
+    name = _CARDS[provider][0]
+    if isinstance(phase, signin.Denied):
+        return f"{name} sign-in was declined. Retry and approve the request in your browser."
+    if isinstance(phase, signin.Expired):
+        return f"The {name} sign-in link expired. Retry and finish the browser step within a few minutes."
+    if isinstance(phase, signin.Cancelled):
+        return f"{name} sign-in was cancelled."
+    code = phase.failure.code
+    if code in ("not_saved", "CorruptFile", "LockTimeout", "PermissionError"):
+        return f"Hermes could not save the {name} login. Check this profile's auth.json and file permissions."
+    return _REMEDIES.get((provider, code), f"{name} sign-in did not finish. Check your connection and retry.")
+
+
+def _progress(token: str, attempt: signin.Attempt) -> m.LoginProgress:
+    phase = attempt.progress()
     step: m.LoginStep
     match phase:
         case signin.Working():
@@ -202,8 +240,7 @@ def _progress(token: str, phase: signin.Progress) -> m.LoginProgress:
                 probably_moved=outcome.probably_moved)
             step = m.LoginDone(label=phase.signed_in.label, transfer=transfer)
         case signin.Denied() | signin.Expired() | signin.Failed() | signin.Cancelled():
-            step = m.LoginFailure(reason=phase.kind.value,
-                                  message=Redactor().redact(phase.failure.message, Mode(force=True, urls=True)))
+            step = m.LoginFailure(reason=phase.kind.value, message=_failure(attempt.provider, phase))
         case _:
             assert_never(phase)
     return m.LoginProgress(attempt=token, step=step)

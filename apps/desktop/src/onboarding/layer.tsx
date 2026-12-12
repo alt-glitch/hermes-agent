@@ -333,6 +333,10 @@ const Card = ({ services, later }: { readonly services: Services; readonly later
               account={signIn}
               profile={profile}
               reuse
+              onUseKey={() => {
+                setSignIn(null)
+                if (flow.step === 'picker') dispatch({ type: 'open-key' })
+              }}
               onClose={() => {
                 setSignIn(null)
                 reload()

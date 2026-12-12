@@ -306,6 +306,7 @@ const Picker = ({
           profile={scope}
           account={signIn}
           reuse={reuse}
+          onUseKey={onKeys}
           onClose={() => {
             setSignIn(null)
             setReuse(false)
