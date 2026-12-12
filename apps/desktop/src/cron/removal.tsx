@@ -8,13 +8,14 @@ import { jobTitle } from './model'
 import type { CronPage } from './store'
 
 interface Hold {
+  readonly page: CronPage
   readonly job: CronJob
   readonly token: string
   readonly revision: string
   readonly expires: number
 }
 
-export const useRemoval = (page: CronPage) => {
+export const useRemoval = () => {
   const { t, toasts } = useServices()
   const [pending, setPending] = useState<Hold | null>(null)
   const settling = useRef(false)
@@ -25,6 +26,7 @@ export const useRemoval = (page: CronPage) => {
     settling.current = true
     setBusy(true)
     try {
+      const { page } = held
       const { id } = held.job
       const result = await (
         await page.client()
@@ -58,7 +60,7 @@ export const useRemoval = (page: CronPage) => {
     return () => clearTimeout(timer)
   }, [pending, busy])
 
-  const hold = async (job: CronJob, revision: string) => {
+  const hold = async (page: CronPage, job: CronJob, revision: string) => {
     if (pending) await settle(pending, 'commit')
     const token = newRequestId()
     const result = await (
@@ -70,7 +72,7 @@ export const useRemoval = (page: CronPage) => {
       revision,
     })
     if (result.status === 'held') {
-      setPending({ job, token, revision, expires: Date.now() + result.remaining_ms })
+      setPending({ page, job, token, revision, expires: Date.now() + result.remaining_ms })
     }
     await page.reload()
   }

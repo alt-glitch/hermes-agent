@@ -1,11 +1,12 @@
 /** Stop an active run in the real scheduler, then open its retained transcript. */
 
 import { afterEach, expect, test } from 'bun:test'
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
+import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 import { guard, sendPrompt } from './conversation.e2e.test'
-import { until, World } from './world'
+import { HERMES, until, World } from './world'
 
 let world: World | null = null
 afterEach(() => {
@@ -328,5 +329,69 @@ test('routines: portal starts a separate unsent setup chat and keeps the other d
       'the original unsent text',
     )
     expect(w.requests().length).toBe(0)
+  })
+})
+
+const storedJobs = (home: string) => JSON.parse(readFileSync(join(home, 'cron/jobs.json'), 'utf8')).jobs
+
+test('routines: portal keeps equal job IDs on separate agents', async () => {
+  const w = await World.create([])
+  world = w
+  const env = { ...process.env, HOME: w.dir, USERPROFILE: w.dir, HERMES_HOME: w.home }
+  const created = spawnSync(HERMES, ['profile', 'create', 'work'], { env, cwd: w.dir, timeout: 30000 })
+  expect(created.status).toBe(0)
+  const work = join(w.home, 'profiles', 'work')
+  for (const file of ['config.yaml', '.env']) copyFileSync(join(w.home, file), join(work, file))
+  for (const home of [w.home, work]) {
+    mkdirSync(join(home, 'cron'), { recursive: true })
+    const jobs = [
+      {
+        id: 'invoices',
+        name: 'Invoices',
+        prompt: home === work ? 'Review supplier bills' : 'Review household bills',
+        schedule: { kind: 'cron', expr: '0 15 * * 1', display: '0 15 * * 1' },
+        next_run_at: new Date(Date.now() + 3_600_000).toISOString(),
+        state: 'scheduled',
+        enabled: true,
+        deliver: 'inbox',
+      },
+    ]
+    writeFileSync(join(home, 'cron/jobs.json'), JSON.stringify({ jobs }))
+  }
+  const app = await w.launch()
+  await guard(w, app, 'routines-profiles', async () => {
+    await app.eval('location.hash="#/cron"')
+    await app.waitFor("document.querySelectorAll('.routines-card').length===2", 'both owners in one list')
+    await app.click('.routines-list input[type="search"]')
+    await app.type('work bills')
+    await app.waitFor(
+      "document.querySelectorAll('.routines-card').length===1",
+      'one match across agent and prompt',
+    )
+    await app.click('.routines-card h2 button')
+    await app.waitFor(
+      "document.querySelector('.routines-prompt')?.innerText.includes('supplier')",
+      'the work routine',
+    )
+    await app.eval(`(${action('Pause')}).click()`)
+    await app.waitFor(`!!(${action('Resume')})`, 'the work job paused')
+    expect(storedJobs(work)[0].enabled).toBe(false)
+    expect(storedJobs(w.home)[0].enabled).toBe(true)
+    await app.click('.routines-card [aria-label="Delete"]')
+    await app.waitFor(
+      "!!document.querySelector('.app-dialog-button[data-variant=danger]')",
+      'the delete question',
+    )
+    await app.click('.app-dialog-button[data-variant=danger]')
+    await app.waitFor(
+      "document.querySelector('.routines-prompt')?.innerText.includes('household')",
+      'the other agent selected after deletion',
+    )
+    expect(storedJobs(work)).toHaveLength(0)
+    expect(storedJobs(w.home)).toHaveLength(1)
+    await app.click('.routines-deleted button')
+    await app.waitFor("!document.querySelector('.routines-deleted')", 'undo on the original owner')
+    expect(storedJobs(work)[0].enabled).toBe(false)
+    expect(storedJobs(w.home)[0].enabled).toBe(true)
   })
 })

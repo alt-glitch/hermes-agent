@@ -36,7 +36,7 @@ import {
   PanelSectionLabel,
 } from '../overlay/panel'
 import { Codicon } from '../ui/icon'
-import { CronEditor, type EditorTarget } from './editor'
+import { CronEditor, type EditorTarget, type RoutineOwner } from './editor'
 import { History } from './history'
 import {
   ROUTINE_GROUPS,
@@ -51,6 +51,7 @@ import {
 } from './model'
 import { createCronPage, queued, type CronPage as CronPageState } from './store'
 import { useRemoval } from './removal'
+import { useRoutineSources } from './sources'
 import './cron.css'
 
 export const CronPage = () => {
@@ -63,7 +64,7 @@ export const CronPage = () => {
     value.kind === 'page' && value.page === 'cron' ? parseId('CronJobId', value.query['job'] ?? '') : null,
   )
   const profile = named ?? active
-  const key = profile + '\0' + (target ?? '')
+  const key = backends.connection + '\0' + profile + '\0' + (target ?? '')
   const page = useMemo(
     () => createCronPage({ client: () => backends.client(profile), t, profile }),
     [backends, profile, t],
@@ -78,22 +79,33 @@ export const CronPage = () => {
 }
 
 /** The dialogs both shells share: the editor and the delete question. */
-const useJobDialogs = (page: CronPageState, remove?: (job: CronJob, revision: string) => Promise<void>) => {
+const useJobDialogs = (
+  page: CronPageState,
+  remove?: (owner: CronPageState, job: CronJob, revision: string) => Promise<void>,
+  owners: readonly RoutineOwner[] = NONE,
+) => {
   const { t } = useServices()
-  const [editor, setEditor] = useState<EditorTarget>({ mode: 'closed' })
-  const [deleting, setDeleting] = useState<CronJob | null>(null)
-  const revision = useRef('')
-  const confirm = (job: CronJob) => {
-    revision.current = page.jobs.state.get().value?.options?.find(item => item.id === job.id)?.revision ?? ''
-    setDeleting(job)
+  const [editor, edit] = useState<{ target: EditorTarget; owner: CronPageState }>({
+    target: { mode: 'closed' },
+    owner: page,
+  })
+  const [deleting, setDeleting] = useState<{
+    owner: CronPageState
+    job: CronJob
+    revision: string
+  } | null>(null)
+  const setEditor = (target: EditorTarget, owner = page) => edit({ target, owner })
+  const confirm = (job: CronJob, owner = page) => {
+    const revision = owner.jobs.state.get().value?.options?.find(item => item.id === job.id)?.revision ?? ''
+    setDeleting({ owner, job, revision })
   }
   const dialogs = (
     <>
       <CronEditor
-        page={page}
+        page={editor.owner}
+        owners={owners}
         onClose={() => setEditor({ mode: 'closed' })}
-        onSave={job => page.save(job)}
-        target={editor}
+        target={editor.target}
       />
       <ConfirmDialog
         busyLabel={t.t('cron.deleting')}
@@ -101,11 +113,13 @@ const useJobDialogs = (page: CronPageState, remove?: (job: CronJob, revision: st
         description={
           deleting === null
             ? ''
-            : `${t.t('cron.deleteDescPrefix')}${jobTitle(deleting)}${t.t('cron.deleteDescSuffix')}`
+            : `${t.t('cron.deleteDescPrefix')}${jobTitle(deleting.job)}${t.t('cron.deleteDescSuffix')}`
         }
         failedLabel={t.t('cron.failedDelete')}
         onConfirm={async () => {
-          if (deleting !== null) await (remove ? remove(deleting, revision.current) : page.remove(deleting))
+          if (!deleting) return
+          const { owner, job, revision } = deleting
+          await (remove ? remove(owner, job, revision) : owner.remove(job))
         }}
         onOpenChange={open => !open && setDeleting(null)}
         open={deleting !== null}
@@ -355,32 +369,59 @@ const ScheduledJobs = ({ page, target }: JobsProps) => {
   )
 }
 
-/** Portal starts on the profile's routines grouped by state. An incoming link
- * opens its target directly. Returning to the list keeps the current search. */
+/** Portal combines the machine's agents by state. Job IDs are local to one
+ * owner, including while a neighbouring card is active during Undo. */
+const routineKey = (page: CronPageState, id: CronJobId) => page.profile + '\0' + id
+
 const Routines = ({ page, target }: JobsProps) => {
-  const { t, profiles, navigate } = useServices()
-  const agents = useStore(profiles.state).value?.profiles ?? NONE
-  const state = useStore(page.jobs.state)
-  const outcome = useStore(page.outcome)
-  const [selected, select] = useState<CronJobId | null>(target)
+  const { t } = useServices()
+  const { owners, snapshots, outcome, retry, failed, failureLabels, loading } = useRoutineSources(page)
+  const [selected, select] = useState<string | null>(target ? routineKey(page, target) : null)
   const [query, setQuery] = useState('')
-  const { banner, hold } = useRemoval(page)
-  const jobs = state.value?.jobs ?? NONE
-  const searching = jobs.length >= 9
-  const groups = routineGroups(jobs, state.value?.options ?? NONE, searching && !selected ? query : '')
-  const ordered = ROUTINE_GROUPS.flatMap(group => groups[group])
-  const current = ordered.find(row => row.job.id === selected)
+  const { banner, hold } = useRemoval()
+  const count = snapshots.reduce((sum, item) => sum + (item.state.value?.jobs.length ?? 0), 0)
+  const searching = count >= 9 || owners.length > 1
+  const when = (job: CronJob) =>
+    frequencyOf(job.schedule) === 'custom' ? job.schedule : scheduleSummary(job.schedule, t)
+  const now = Date.now()
+  const all = snapshots.map(({ page: owner, state, label }) => ({
+    owner,
+    label,
+    buckets: routineGroups(
+      state.value?.jobs ?? NONE,
+      state.value?.options ?? NONE,
+      searching && !selected ? query : '',
+      now,
+      label + ' ' + owner.profile,
+      when,
+    ),
+  }))
+  const groups = ROUTINE_GROUPS.map(group => ({
+    group,
+    rows: all
+      .flatMap(({ owner, label, buckets }) =>
+        buckets[group].map(item => ({ ...item, owner, label, key: routineKey(owner, item.job.id) })),
+      )
+      .toSorted((a, b) => jobTitle(a.job).localeCompare(jobTitle(b.job)) || a.label.localeCompare(b.label)),
+  }))
+  const ordered = groups.flatMap(group => group.rows)
+  const current = ordered.find(row => row.key === selected)
   const destination = useRef<HTMLElement>(null)
-  const id = current?.job.id
+  const id = current?.key
   useEffect(() => {
     if (id) destination.current?.focus()
   }, [id])
 
-  const { dialogs, setEditor, setDeleting } = useJobDialogs(page, async (job, revision) => {
-    const index = ordered.findIndex(row => row.job.id === job.id)
-    await hold(job, revision)
-    if (selected === job.id) select((ordered[index + 1] ?? ordered[index - 1])?.job.id ?? null)
-  })
+  const { dialogs, setEditor, setDeleting } = useJobDialogs(
+    page,
+    async (owner, job, revision) => {
+      const key = routineKey(owner, job.id)
+      const index = ordered.findIndex(row => row.key === key)
+      await hold(owner, job, revision)
+      if (selected === key) select((ordered[index + 1] ?? ordered[index - 1])?.key ?? null)
+    },
+    owners,
+  )
   const create = (
     <button
       className="routines-new"
@@ -391,23 +432,7 @@ const Routines = ({ page, target }: JobsProps) => {
       {t.t('cron.newCron')}
     </button>
   )
-  const agent = agents.length > 1 && (
-    <label className="routines-agent">
-      {t.t('features.routines.agent')}
-      <select
-        value={page.profile}
-        onChange={event => navigate({ kind: 'page', page: 'cron', query: { profile: event.target.value } })}
-      >
-        {agents.map(profile => (
-          <option key={profile.name} value={profile.name}>
-            {profile.name}
-          </option>
-        ))}
-      </select>
-    </label>
-  )
-
-  const card = ({ job, status }: (typeof ordered)[number], detail: boolean) => {
+  const card = ({ job, status, owner, key, label: agent }: (typeof ordered)[number], detail: boolean) => {
     const problem = status === 'overdue' || status === 'delivery'
     const label = problem
       ? t.t(`features.routines.status.${status}`)
@@ -416,10 +441,9 @@ const Routines = ({ page, target }: JobsProps) => {
         : t.t(STATE_LABEL[status])
     const tone = problem ? 'bad' : status === 'finished' ? 'good' : STATE_TONE[status]
     const title = jobTitle(job)
-    const when = frequencyOf(job.schedule) === 'custom' ? job.schedule : scheduleSummary(job.schedule, t)
     return (
       <article
-        key={job.id}
+        key={key}
         aria-label={title}
         className="routines-card"
         data-detail={detail}
@@ -432,20 +456,21 @@ const Routines = ({ page, target }: JobsProps) => {
               {detail ? (
                 title
               ) : (
-                <button type="button" onClick={() => select(job.id)}>
+                <button type="button" onClick={() => select(key)}>
                   {title}
                 </button>
               )}
             </h2>
-            {!detail && <span>{when}</span>}
+            {owners.length > 1 && <span className="routines-owner">{agent}</span>}
+            {!detail && <span>{when(job)}</span>}
           </div>
           <PanelPill tone={tone}>{label}</PanelPill>
-          <JobActions job={job} page={page} />
+          <JobActions job={job} page={owner} />
           <button
             aria-label={t.t('cron.edit')}
             title={t.t('cron.edit')}
             className="routines-icon"
-            onClick={() => setEditor({ mode: 'edit', job })}
+            onClick={() => setEditor({ mode: 'edit', job }, owner)}
             type="button"
           >
             <Codicon name="edit" />
@@ -454,7 +479,7 @@ const Routines = ({ page, target }: JobsProps) => {
             aria-label={t.t('common.delete')}
             title={t.t('common.delete')}
             className="routines-icon"
-            onClick={() => setDeleting(job)}
+            onClick={() => setDeleting(job, owner)}
             type="button"
           >
             <Codicon name="trash" />
@@ -463,7 +488,7 @@ const Routines = ({ page, target }: JobsProps) => {
             <button
               className="routines-icon"
               type="button"
-              onClick={() => select(job.id)}
+              onClick={() => select(key)}
               aria-label={t.t('features.routines.actions.view')}
             >
               <Codicon name="chevron-right" />
@@ -472,14 +497,14 @@ const Routines = ({ page, target }: JobsProps) => {
         </div>
         {detail && (
           <>
-            <JobFacts page={page} job={job} />
+            <JobFacts page={owner} job={job} />
             {job.prompt !== '' && <p className="routines-prompt">{job.prompt}</p>}
             {status === 'overdue' && (
               <p className="cron-last-error">{t.t('features.routines.banner.overdueHint')}</p>
             )}
           </>
         )}
-        <History page={page} id={job.id} expanded={detail} />
+        <History page={owner} id={job.id} expanded={detail} />
       </article>
     )
   }
@@ -496,43 +521,31 @@ const Routines = ({ page, target }: JobsProps) => {
             <span>{jobTitle(current.job)}</span>
           </nav>
         ) : (
-          <PageHeader
-            title={t.t('cron.title')}
-            actions={
-              <>
-                {agent}
-                {jobs.length > 0 && create}
-              </>
-            }
-          />
+          <PageHeader title={t.t('cron.title')} actions={count > 0 && create} />
         )}
         {banner}
         <Outcome outcome={outcome} />
-        {state.value === null ? (
-          state.status === 'failed' ? (
+        {failed && (
+          <div className="routines-deleted" role="alert">
+            <span>{[t.t('cron.failedLoad'), failureLabels].filter(Boolean).join(' · ')}</span>
+            <button type="button" onClick={retry}>
+              {t.t('common.retry')}
+            </button>
+          </div>
+        )}
+        {loading && <div role="status">{t.t('cron.loading')}</div>}
+        {current ? (
+          card(current, true)
+        ) : count === 0 ? (
+          failed || loading ? null : (
             <div className="panel-empty-card">
               <EmptyState
-                action={
-                  <button className="routines-new" onClick={() => void page.reload()} type="button">
-                    {t.t('common.retry')}
-                  </button>
-                }
-                title={t.t('cron.failedLoad')}
+                action={create}
+                description={t.t('features.routines.emptyDescription')}
+                title={t.t('cron.emptyTitleNew')}
               />
             </div>
-          ) : (
-            <div role="status">{t.t('cron.loading')}</div>
           )
-        ) : current ? (
-          card(current, true)
-        ) : jobs.length === 0 ? (
-          <div className="panel-empty-card">
-            <EmptyState
-              action={create}
-              description={t.t('features.routines.emptyDescription')}
-              title={t.t('cron.emptyTitleNew')}
-            />
-          </div>
         ) : (
           <div className="routines-list">
             {searching && (
@@ -546,15 +559,15 @@ const Routines = ({ page, target }: JobsProps) => {
               />
             )}
             {!ordered.length && <p>{t.t('features.routines.noMatchesDescription')}</p>}
-            {ROUTINE_GROUPS.map(
-              group =>
-                groups[group].length > 0 && (
+            {groups.map(
+              ({ group, rows }) =>
+                rows.length > 0 && (
                   <section key={group} className="routines-group">
                     <div className="routines-heading">
                       <span>{t.t(`features.routines.groups.${group}`)}</span>
-                      <span>{groups[group].length}</span>
+                      <span>{rows.length}</span>
                     </div>
-                    {groups[group].map(row => card(row, false))}
+                    {rows.map(row => card(row, false))}
                   </section>
                 ),
             )}

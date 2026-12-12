@@ -158,18 +158,24 @@ export const routineGroups = (
   options: readonly CronOptions[],
   search: string,
   now = Date.now(),
+  agent = '',
+  schedule: (job: CronJob) => string = job => job.schedule,
 ): Record<Group, Routine[]> => {
   const extras = new Map(options.map(row => [row.id, row]))
   const groups: Record<Group, Routine[]> = { attention: [], scheduled: [], paused: [], finished: [] }
   const needle = search.trim().toLocaleLowerCase()
+  const words = needle.split(/\s+/)
   for (const job of jobs) {
-    if (
-      needle &&
-      ![jobTitle(job), job.prompt, job.schedule, job.deliver].some(text =>
-        text.toLocaleLowerCase().includes(needle),
+    if (needle && !job.schedule.toLocaleLowerCase().includes(needle)) {
+      const text = [jobTitle(job), job.prompt, agent, schedule(job), job.deliver]
+        .join(' ')
+        .toLocaleLowerCase()
+      // Match a numeric word exactly so "0" in a name does not also match every clock ending in :00.
+      if (
+        !words.every(word => (/^\d+$/.test(word) ? text.match(/\d+/g)?.includes(word) : text.includes(word)))
       )
-    )
-      continue
+        continue
+    }
     const saved = extras.get(job.id)
     const live = job.last_status === 'running'
     const failed = !saved?.cancelled && (job.last_status === 'error' || saved?.last_error)

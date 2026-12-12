@@ -1,8 +1,9 @@
 import { expect, test } from 'bun:test'
-import { parseId, type CronJob } from '@hermes/wire'
+import { parseId, type CronJob, type CronJobs } from '@hermes/wire'
 
+import { createTranslator } from '../../i18n/load'
 import { routineGroups } from '../../cron/model'
-import { queued } from '../../cron/store'
+import { createCronPage, queued } from '../../cron/store'
 import { templatesByCategory } from '../../cron/template-picker'
 
 import { expression, timingFor } from '../../cron/timing'
@@ -56,6 +57,10 @@ test('routine groups put failures before schedules and leave room for a busy sch
   expect(groups({ ...job, last_status: 'error' }).attention[0]?.status).toBe('error')
   expect(groups({ ...job, last_status: 'running' }, 1900001).scheduled[0]?.status).toBe('running')
   expect(groups(job, 1900000, 'receipts').scheduled).toHaveLength(1)
+  expect(routineGroups([job], [], 'operations work Receipts', 1900000, 'Operations').scheduled).toHaveLength(
+    1,
+  )
+  expect(routineGroups([job], [], 'other Receipts', 1900000, 'Operations').scheduled).toHaveLength(0)
   expect(groups(job, 1900000, 'other').scheduled).toHaveLength(0)
 })
 
@@ -75,4 +80,41 @@ test('template searches intersect words across categories, tags, provider and co
   expect(templatesByCategory(catalog, 'RECAP weekly').map(([key]) => key)).toEqual(['weekly'])
   expect(templatesByCategory(catalog, 'work acme recent').map(([key]) => key)).toEqual(['ops'])
   expect(templatesByCategory(catalog, 'weekly daily')).toHaveLength(0)
+})
+
+test('listing a peer starts no agent, and a stale success cannot erase a read failure', async () => {
+  const stale = Promise.withResolvers<CronJobs>()
+  const empty = { jobs: [], options: [], live: [] }
+  let requests = 0
+  let dials = 0
+  const page = createCronPage({
+    profile: 'work',
+    t: createTranslator('en', [], 'portal'),
+    client: async () => {
+      dials += 1
+      throw new Error('agent unexpectedly attached')
+    },
+    overview: async () => {
+      requests += 1
+      if (requests === 1) return stale.promise
+      if (requests === 2) throw new Error('access refused')
+      return empty
+    },
+  })
+  const stop = page.watch()
+  try {
+    await page.reload()
+    expect(page.jobs.state.get().status).toBe('failed')
+    stale.resolve(empty)
+    await stale.promise
+    await new Promise(resolve => setTimeout(resolve, 0))
+    expect(page.jobs.state.get().status).toBe('failed')
+    expect(page.jobs.state.get().value).toBeNull()
+    await page.reload()
+    expect(page.jobs.state.get().status).toBe('ready')
+    expect(page.jobs.state.get().value).toEqual(empty)
+    expect(dials).toBe(0)
+  } finally {
+    stop()
+  }
 })

@@ -4,7 +4,7 @@
  * open while the write runs and shows the server's refusal in place.
  */
 
-import type { AutomationBlueprint, CronJob, ModelChoice, SaveCronJob } from '@hermes/wire'
+import type { AutomationBlueprint, CronJob, ModelChoice } from '@hermes/wire'
 import { useEffect, useState, type FormEvent } from 'react'
 
 import { useServices } from '../app/services'
@@ -94,18 +94,24 @@ const ModelSelect = ({
   )
 }
 
+export interface RoutineOwner {
+  readonly page: CronPage
+  readonly label: string
+}
+
 export const CronEditor = ({
-  page,
+  page: initial,
   target,
   onClose,
-  onSave,
+  owners = [],
 }: {
   readonly page: CronPage
   readonly target: EditorTarget
   readonly onClose: () => void
-  /** Saves the job; resolves when the server has it, rejects with its words. */
-  readonly onSave: (job: SaveCronJob) => Promise<unknown>
+  readonly owners?: readonly RoutineOwner[]
 }) => {
+  const [chosen, choose] = useState<CronPage | null>(null)
+  const page = target.mode === 'create' ? (chosen ?? initial) : initial
   const { t, workspace, look } = useServices()
   const shell = useStore(look, state => state.shell)
   const [draft, setDraft] = useState<Draft>(() => draftFor(target))
@@ -132,12 +138,17 @@ export const CronEditor = ({
   })
   const [error, setError] = useState<string | null>(null)
   useEffect(() => {
+    if (target.mode === 'create' && page.templates.state.get().status === 'idle') void page.loadTemplates()
+  }, [page, target])
+
+  useEffect(() => {
+    choose(null)
     setDraft(draftFor(target))
     setSlots({})
     setCustomized(false)
     const saved =
       target.mode === 'edit'
-        ? page.jobs.state.get().value?.options?.find(item => item.id === target.job.id)
+        ? initial.jobs.state.get().value?.options?.find(item => item.id === target.job.id)
         : null
     const current = saved?.model ?? null
     const missed = saved?.catch_up === true ? 'run' : saved?.catch_up === false ? 'skip' : 'default'
@@ -150,7 +161,7 @@ export const CronEditor = ({
     setRemember(continued)
     setOriginal({ model: current, catchUp: missed, runLimit: limit, remember: continued })
     setError(null)
-  }, [target, page])
+  }, [target, initial])
   const edit = (change: Partial<Draft>): void => setDraft(current => ({ ...current, ...change }))
   const editing = target.mode === 'edit'
   const schedule = expression(draft.timing)
@@ -200,7 +211,7 @@ export const CronEditor = ({
         )
         await page.instantiate({ key: form.key, values })
       } else
-        await onSave({
+        await page.save({
           id: target.mode === 'edit' ? target.job.id : null,
           name: draft.name.trim(),
           schedule,
@@ -231,6 +242,32 @@ export const CronEditor = ({
       title={editing ? t.t('cron.editTitle') : t.t('cron.createTitle')}
     >
       <form className="cron-form" onSubmit={event => void submit(event)}>
+        {owners.length > 1 && (
+          <label className="routines-agent">
+            {t.t('features.routines.agent')}
+            <select
+              value={page.profile}
+              disabled={busy || editing}
+              onChange={event => {
+                const owner = owners.find(item => item.page.profile === event.currentTarget.value)
+                if (!owner) return
+                choose(owner.page)
+                // Text and timing are portable. Models, templates and destinations belong to one agent.
+                setModel(null)
+                setError(null)
+                setSlots({})
+                setCustomized(false)
+                edit({ template: CUSTOM_TEMPLATE, deliver: draft.deliver === 'inbox' ? 'inbox' : 'local' })
+              }}
+            >
+              {owners.map(owner => (
+                <option key={owner.page.profile} value={owner.page.profile}>
+                  {owner.label}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
         {!editing && target.mode !== 'closed' && (
           <TemplatePicker
             catalog={templates.value?.blueprints ?? []}
@@ -251,7 +288,14 @@ export const CronEditor = ({
         )}
         {form ? (
           <>
-            <BlueprintFields page={page} template={form} values={slots} disabled={busy} change={setSlots} />
+            <BlueprintFields
+              key={page.profile}
+              page={page}
+              template={form}
+              values={slots}
+              disabled={busy}
+              change={setSlots}
+            />
             {form.prefill && !Object.keys(slots).length && (
               <button type="button" className="panel-action" disabled={busy} onClick={() => prefill(form)}>
                 {t.t('cron.editJob')}
@@ -294,6 +338,7 @@ export const CronEditor = ({
               <TimingFields value={draft.timing} disabled={busy} change={timing => edit({ timing })} />
               {target.mode !== 'closed' && (
                 <Destinations
+                  key={page.profile}
                   page={page}
                   value={draft.deliver}
                   disabled={busy}
@@ -327,7 +372,13 @@ export const CronEditor = ({
                       <span className="cron-field-optional">{t.t('cron.optional')}</span>
                     </span>
                     {target.mode !== 'closed' && (
-                      <ModelSelect page={page} value={model} change={setModel} disabled={busy} />
+                      <ModelSelect
+                        key={page.profile}
+                        page={page}
+                        value={model}
+                        change={setModel}
+                        disabled={busy}
+                      />
                     )}
                   </label>
                 )}

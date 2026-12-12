@@ -58,11 +58,13 @@ const said = (error: unknown): string =>
 export const createCronPage = (deps: {
   readonly profile: string
   readonly client: () => Promise<WireClient>
+  /** A peer can be listed through this machine's gateway before its own agent is started. */
+  readonly overview?: () => Promise<CronJobs>
   readonly t: Translator
 }): CronPage => {
   const { t } = deps
   const jobs = createResource<CronJobs>(async () => {
-    const list = await (await deps.client()).call('cron.list')
+    const list = deps.overview ? await deps.overview() : await (await deps.client()).call('cron.list')
     const running = new Set(list.live?.map(row => row.id))
     return {
       ...list,
@@ -120,7 +122,7 @@ export const createCronPage = (deps: {
     }
     const unsubscribe = jobs.state.subscribe(schedule)
     void reload()
-    void loadTemplates()
+    if (!deps.overview) void loadTemplates()
     return () => {
       closed = true
       unsubscribe()
