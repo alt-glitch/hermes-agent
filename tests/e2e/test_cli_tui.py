@@ -50,8 +50,8 @@ class World:
         (self.home / ".env").write_text("OPENAI_API_KEY=sk-fake-key-for-tests\n")
         self.env = {k: v for k, v in os.environ.items() if not k.startswith(("HERMES_", "PYTHON"))}
         # TMPDIR: the active-session file is made here, so the test can see it come and go.
-        self.env.update(HERMES_HOME=str(self.home), TMPDIR=str(self.tmp), TZ="UTC", LANG="C.UTF-8",
-                        LC_ALL="C.UTF-8", HERMES_NO_UPDATE_CHECK="1")
+        self.env.update(HERMES_HOME=str(self.home), TMPDIR=str(self.tmp), TERM="xterm-256color", TZ="UTC",
+                        LANG="C.UTF-8", LC_ALL="C.UTF-8", HERMES_NO_UPDATE_CHECK="1")
 
     def close(self) -> None:
         self.server.shutdown()
@@ -132,6 +132,20 @@ def test_without_a_terminal_the_ui_is_plain_lines(world: World) -> None:
                           capture_output=True, text=True, timeout=60, check=False)
     assert done.returncode == 0, done.stderr
     assert "Hello from the fake model." in done.stdout and "\x1b" not in done.stdout
+    assert world.leftovers() == []
+
+
+@needs_ui
+def test_a_dumb_terminal_keeps_the_line_prompt_even_with_a_pty(world: World) -> None:
+    env = {**world.env, "TERM": "dumb"}
+    with Terminal.spawn([str(NEW), "--tui"], env=env, cwd=world.work, columns=100, lines=30) as term:
+        term.wait_text(">", timeout=30)
+        term.type("Hi there")
+        term.press("enter")
+        term.wait_text("Hello from the fake model.", timeout=30)
+        assert ALT_SCREEN not in bytes(term.raw)
+        term.press("ctrl-d")
+        assert term.wait_exit(30) == 0
     assert world.leftovers() == []
 
 
