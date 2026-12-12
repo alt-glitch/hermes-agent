@@ -27,7 +27,7 @@ from functools import cache
 from pathlib import Path
 
 from hermes.store import ddl
-from hermes.store.migrate import Step
+from hermes.store.migrate import Step, UpgradeRefused
 from hermes.store.titles import next_title_in_lineage
 
 MAIN_VERSION = 35
@@ -42,8 +42,16 @@ def version(conn: sqlite3.Connection) -> int | None:
     """The version the file says it has; None when it says none (no row, or no table yet)."""
     if "schema_version" not in _present(conn, "table"):
         return None
-    row = conn.execute("SELECT version FROM schema_version LIMIT 1").fetchone()
-    return None if row is None else int(row[0])
+    # A conflicting stamp may be the newer one. Neither its row order nor
+    # coercion of a fractional SQLite value can authorize an upgrade.
+    rows = conn.execute("SELECT DISTINCT version FROM schema_version LIMIT 2").fetchall()
+    if not rows:
+        return None
+    stamp = rows[0][0]
+    if len(rows) != 1 or not isinstance(stamp, int):
+        path = conn.execute("PRAGMA database_list").fetchone()[2]
+        raise UpgradeRefused(f"{path} has an invalid or conflicting schema version. Check the file before retrying.")
+    return stamp
 
 
 def _behind(conn: sqlite3.Connection, n: int) -> bool:

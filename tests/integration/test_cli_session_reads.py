@@ -148,3 +148,26 @@ def test_a_newer_schema_committed_in_the_wal_blocks_history_export(tmp_path: Pat
         assert (path.read_bytes(), wal.read_bytes()) == before
         assert not (tmp_path / "state.db.upgrade.lock").exists()
         assert not (tmp_path / "backups").exists()
+
+
+@pytest.mark.parametrize("stamp", [
+    "UPDATE schema_version SET version = 'future'",
+    "UPDATE schema_version SET version = 35.5",
+    "INSERT INTO schema_version VALUES (99)",
+])
+def test_unreadable_or_conflicting_schema_stamps_block_history_access(tmp_path: Path, stamp: str) -> None:
+    from hermes.store import SchemaMismatch
+
+    path = _seed(tmp_path)
+    with closing(sqlite3.connect(path, isolation_level=None)) as owner:
+        owner.execute(stamp)
+    before = path.read_bytes()
+    result = run(tmp_path, "sessions", "list")
+    assert result.returncode == 1 and not result.stdout
+    assert len(result.stderr.splitlines()) == 1
+    assert str(path) in result.stderr and "schema version" in result.stderr
+    with pytest.raises(SchemaMismatch, match="schema version"):
+        open_state(tmp_path).close()
+    assert path.read_bytes() == before
+    assert not (tmp_path / "backups").exists()
+    assert not (tmp_path / "state.db.upgrade.lock").exists()
