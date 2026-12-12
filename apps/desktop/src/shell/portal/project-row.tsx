@@ -47,16 +47,15 @@ export const ProjectRow = ({
   const page = useProjectPage(profile, project.id, expanded && !searching, counts.revision)
   const { status, hideMessaging, archived } = useStore(services.sessionView)
   const filtered = archived || !!status.length || hideMessaging
-  const loaded = useShownRows(page.rows ?? [])
-  // A match from profile history may be older than this project's loaded pages.
-  // Expanding the project must not make that match disappear behind Load older.
-  const known = new Set(loaded.map(row => row.session.id))
-  const rows =
-    searching || !page.rows
-      ? listed
-      : filtered
-        ? [...loaded, ...listed.filter(row => !known.has(row.session.id))]
-        : loaded
+  // A matching chat may be older than this project's loaded pages. Combine
+  // both sources before ranking so older matches can still move to the top.
+  const loaded = searching ? [] : (page.rows ?? [])
+  const candidates =
+    filtered && !searching && page.rows
+      ? [...new Map([...loaded, ...listed].map(row => [row.session.id, row])).values()]
+      : loaded
+  const shown = useShownRows(candidates)
+  const rows = searching || !page.rows ? listed : shown
   const summary = useLiveSummary(profile, project.name, open ? null : rows.map(row => row.session))
   const setOpen = (next: boolean) =>
     void runAction(services, 'common.error', () => expandProject(services, profile, project.id, next))

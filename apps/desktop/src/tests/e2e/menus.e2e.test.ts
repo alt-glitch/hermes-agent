@@ -1303,3 +1303,84 @@ test('portal: focus or hover to inspect a running delegation without interruptin
     expect(await app.eval(`document.activeElement===${row}`)).toBe(true)
   })
 }, 120_000)
+
+test('portal: retry a failed first archive page while the agent was folded', async () => {
+  const w = await World.create([{ text: 'Current report.' }])
+  world = w
+  w.seed('Open report')
+  const db = new Database(join(w.home, 'state.db'))
+  try {
+    db.run(
+      "INSERT INTO sessions(id,title,source,started_at,archived) VALUES ('archived','Saved report','desktop',?,1)",
+      [Math.floor(Date.now() / 1000) - 600],
+    )
+  } finally {
+    db.close()
+  }
+  const app = await w.launch()
+  const toggle = '.portal-agent-card-toggle'
+  await guard(w, app, 'folded-archive', async () => {
+    await app.waitFor(has('Open report'), 'open agent')
+    await app.click(toggle)
+    await app.waitFor('!' + has('Open report'), 'agent folded')
+    await app.eval(`(() => {
+      const send = WebSocket.prototype.send
+      WebSocket.prototype.send = function (raw) {
+        const frame = JSON.parse(raw)
+        if (frame.method === 'sessions.list' && frame.params.archived) {
+          WebSocket.prototype.send = send
+          frame.params.profile = 'absent'
+          window.archiveFailed = true
+          return send.call(this, JSON.stringify(frame))
+        }
+        return send.call(this, raw)
+      }
+    })()`)
+    await openMenu(app, "document.querySelector('button[aria-label=Filters]')", 'filters')
+    await pick(app, 'menuitemcheckbox', 'Archived')
+    await app.press('Escape')
+    await app.waitFor(
+      `window.archiveFailed && !!document.querySelector('${toggle}')`,
+      'folded agent retains its disclosure',
+    )
+    await app.click(toggle)
+    await app.waitFor(
+      `document.querySelector('.session-search-more')?.innerText === 'Retry'`,
+      'retry archive',
+    )
+    await app.click('.session-search-more')
+    await app.waitFor(has('Saved report'), 'archived chat after retry')
+  })
+})
+
+test('portal: Idle excludes unread chats and drafts, and Status puts them above newer idle chats', async () => {
+  const w = await World.create([{ text: 'First reply.' }, { text: 'Second reply.' }, { text: 'Last reply.' }])
+  world = w
+  w.seed('Unread report')
+  w.seed('Draft report')
+  w.seed('Idle report')
+  const app = await w.launch({ prefs: { 'hermes.desktop.sidebarSortKey': 'status' } })
+  const reports = `[...document.querySelectorAll('.portal-chat-row')]`
+  const names = `${reports}.map(row=>row.querySelector('.portal-chat-row-title')?.innerText).filter(text=>text?.endsWith(' report'))`
+  const row = (title: string) => `${reports}.find(row=>row.innerText.includes('${title} report'))`
+  await guard(w, app, 'single-status', async () => {
+    await app.waitFor(`${names}.length===3`, 'three available chats')
+    await openMenu(app, `${row('Unread')}.querySelector('.portal-chat-row-actions')`, 'one chat')
+    await pick(app, 'menuitem', 'Mark as unread')
+    await app.waitFor(`${row('Unread')}?.dataset.unread==='true'`, 'one unread chat')
+    await app.eval(`${row('Draft')}.querySelector('.portal-chat-row-main').click()`)
+    await app.waitFor(has('Second reply.'), 'second chat')
+    const editor = "document.querySelector('[data-pane-active=true] [data-composer-input]')"
+    await app.eval(editor + '.focus()')
+    await app.type('Later')
+    await app.waitFor(editor + ".innerText.trim()==='Later'", 'saved draft')
+    await app.waitFor(`${names}.join('/')==='Unread report/Draft report/Idle report'`, 'ranked statuses')
+    await openMenu(app, "document.querySelector('button[aria-label=Filters]')", 'filter chats')
+    await app.eval(
+      `[...document.querySelectorAll('[role=menuitem]')].find(item=>item.querySelector('.menu-label')?.textContent==='Status').click()`,
+    )
+    await pick(app, 'menuitemcheckbox', 'Idle')
+    await app.press('Escape')
+    await app.waitFor(`${names}.join('/')==='Idle report'`, 'only idle chats')
+  })
+})

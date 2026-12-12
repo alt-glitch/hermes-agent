@@ -64,7 +64,7 @@ export const tokens = (session: Session): number => session.usage.input_tokens +
 const key: Readonly<Record<Ordering, (session: Session) => number>> = {
   updated: session => session.last_active_at,
   created: session => session.started_at,
-  // Status is live. Use recency for ties until divisions() reads the active owners.
+  // Status is live. Use recency for ties until useShownRows resolves each chat’s state.
   status: session => session.last_active_at,
   tokens,
   cost: session => session.usage.cost_usd ?? 0,
@@ -88,11 +88,22 @@ export const applyView = (
     .filter(session => onChatList(view, session) && !(view.hideMessaging && isMessaging(session, labels)))
     .toSorted((a, b) => compareSessions(view, a, b))
 
+/** A chat has one status. A running turn takes priority over an unread marker,
+ * and either takes priority over a draft waiting in the composer. */
+export const rowStatus = (state: LiveState, unread: boolean, draft: boolean): RowState => {
+  if (state === 'needs-input') return state
+  if (state !== 'idle') return 'working'
+  if (unread) return 'unread'
+  return draft ? 'draft' : 'idle'
+}
+
+const rank: Record<RowState, number> = { 'needs-input': 0, working: 1, unread: 2, draft: 3, idle: 4 }
+
+export const statusRank = (state: LiveState, unread = false, draft = false) =>
+  rank[rowStatus(state, unread, draft)]
+
 export const showsState = (view: SessionView, state: LiveState, unread = false, draft = false): boolean =>
-  view.status.length === 0 ||
-  view.status.includes(state === 'running' ? 'working' : state) ||
-  (unread && view.status.includes('unread')) ||
-  (draft && view.status.includes('draft'))
+  view.status.length === 0 || view.status.includes(rowStatus(state, unread, draft))
 
 type Preferences = Readonly<Record<string, string>>
 const PREFIX = 'hermes.desktop.sidebar'

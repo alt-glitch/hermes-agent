@@ -318,7 +318,9 @@ const AgentGroup = ({
   const liveMore = useStore(services.sessions(profile).state, page => !!page.value?.next)
   const archiveMore = useStore(services.archivedSessions(profile).state, page => !!page.value?.next)
   const more = searching ? !!search.more : archived ? archiveMore : liveMore
-  const empty = !more && count === 0 && (searching || (!showDraft && !groups.size))
+  // A failed first page has no rows or cursor, but its Retry button still needs a disclosure.
+  const empty =
+    !more && count === 0 && (searching || (!showDraft && !groups.size && !history.incomplete.has(profile)))
   if (searching && empty && !search.more) return null
   return (
     <div aria-label={`${name} · ${machine}`} className="portal-agent-group" role="group">

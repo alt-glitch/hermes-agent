@@ -21,7 +21,15 @@ import { historyRows, profileScope, rowKey } from '../../sessions/every-profile'
 import { figures } from '../../sessions/card'
 import { divisions } from '../../sessions/grouped'
 import { branchGroups, branchLabel, collapsedBranches } from '../../sessions/branches'
-import { applyView, DEFAULT_VIEW, onChatList, readView, showsState, viewSettings } from '../../sessions/view'
+import {
+  applyView,
+  DEFAULT_VIEW,
+  onChatList,
+  readView,
+  showsState,
+  statusRank,
+  viewSettings,
+} from '../../sessions/view'
 import { holds } from './support/holds'
 import { sessionAt } from './support/server-model'
 
@@ -370,4 +378,26 @@ test('a saved question distinguishes a fork until a user or model supplies a dis
   expect(branchLabel(legacy, parent)).toBe('Explore')
   expect(branchLabel(legacy)).toBeNull()
   expect(branchLabel({ ...legacy, parent: null }, parent)).toBeNull()
+})
+
+test('each chat matches exactly one sidebar status, in the same priority as the Status sort', () => {
+  const priority = ['needs-input', 'working', 'unread', 'draft', 'idle'] as const
+  // Columns are (unread, draft), unread only, draft only, neither.
+  const cases = [
+    ['needs-input', [0, 0, 0, 0]],
+    ['working', [1, 1, 1, 1]],
+    ['running', [1, 1, 1, 1]],
+    ['idle', [2, 2, 3, 4]],
+  ] as const
+  for (const [live, ranks] of cases) {
+    ranks.forEach((expected, column) => {
+      const unread = column < 2
+      const draft = column % 2 === 0
+      const matches = priority.filter(state =>
+        showsState({ ...DEFAULT_VIEW, status: [state] }, live, unread, draft),
+      )
+      expect(matches).toEqual([priority[expected]])
+      expect(statusRank(live, unread, draft)).toBe(expected)
+    })
+  }
 })

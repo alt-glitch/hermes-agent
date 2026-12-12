@@ -118,6 +118,7 @@ export const useSessionOrder = <T extends Entry>(rows: readonly T[], profile: st
   const { backends, prefs, clock } = services
   const connection = backends.connection
   const agent = profile ?? backends.home()
+  const manual = useStore(services.sessionView, view => view.ordering === 'updated')
   const saved = orderFor(useStore(prefs), connection, agent)
   const { entries, sections, positionsById } = arrangeRows(rows, connection, saved)
   const move = (from: string, to: string | undefined) => {
@@ -136,10 +137,11 @@ export const useSessionOrder = <T extends Entry>(rows: readonly T[], profile: st
   }
   const handlers = useReorder(TYPE, id => sections.get(id), move)
   const order = (item: ProfileSession) => {
+    if (!manual) return undefined
     const key = rowKey(connection, item)
     return handlers(key, positionsById.get(key) ?? -1)
   }
-  return { entries, order }
+  return { entries: manual ? entries : rows, order }
 }
 
 /** The source takes the target's slot. Dragging down lands after the target. */
