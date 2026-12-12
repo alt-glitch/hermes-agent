@@ -68,7 +68,12 @@ export const useComposer = (props: ComposerProps, attachments: Attachments): Com
     session: live?.id ?? null,
     apply: edit => editor.current?.replace(edit.from, edit.to, edit.insert),
   })
-  const route = useSendRoute({ busy, card, text, files: attachments.list.length })
+  const route = useSendRoute({
+    busy,
+    card,
+    text,
+    files: attachments.list.length + attachments.pending.length,
+  })
 
   // When a split mounts, only the focused pane may claim an unowned keyboard.
   useEffect(() => {
@@ -100,6 +105,10 @@ export const useComposer = (props: ComposerProps, attachments: Attachments): Com
   const submit = (mode: BusyAction | null, words?: string): void => {
     if (mode === 'stop') {
       onStop()
+      return
+    }
+    if (buffer.uploads.state.get().length) {
+      if (words !== undefined) show(textDraft(words))
       return
     }
     if (preparing.current) return

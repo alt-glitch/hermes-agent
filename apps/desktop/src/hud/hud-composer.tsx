@@ -129,7 +129,7 @@ export const HudComposer = ({
   const portal = t.shell === 'portal'
   const picker = useModelPicker(profile, live)
   const { current, effort } = picker
-  const attachments = useAttachments(null)
+  const attachments = useAttachments()
   const placeholder = usePlaceholder(inConversation)
   const box = useRef<HTMLDivElement>(null)
   const [typed, setTyped] = useState('')
@@ -137,7 +137,12 @@ export const HudComposer = ({
   // The HUD is summoned to type into: the box takes the keyboard as it opens.
   useEffect(() => box.current?.focus(), [])
 
-  const route = useSendRoute({ busy, card, text: typed, files: attachments.list.length })
+  const route = useSendRoute({
+    busy,
+    card,
+    text: typed,
+    files: attachments.list.length + attachments.pending.length,
+  })
   const payload = route.payload
   const send = (mode: BusyAction | null): void => {
     if (mode === 'stop') {
@@ -145,7 +150,7 @@ export const HudComposer = ({
       return
     }
     const element = box.current
-    if (element === null) return
+    if (element === null || attachments.uploads.state.get().length) return
     const outgoing = (element.innerText ?? '').trim()
     const files: readonly Attachment[] = attachments.list
     if (outgoing === '' && files.length === 0) return
@@ -155,9 +160,9 @@ export const HudComposer = ({
       preparing.current = false
       if (element.innerText.trim() !== outgoing)
         throw new Error('The draft changed. Review it before sending.')
+      attachments.clear()
       element.textContent = ''
       setTyped('')
-      attachments.clear()
     }
     void onSend({
       text: outgoing,
@@ -276,7 +281,7 @@ export const HudComposer = ({
               <button
                 aria-label={t.t('composer.send')}
                 className={portal ? 'hud-icon hud-send' : 'hud-primary'}
-                disabled={!payload}
+                disabled={!payload || attachments.pending.length > 0}
                 onClick={() => send(route.enter)}
                 onMouseDown={event => event.preventDefault()}
                 type="button"

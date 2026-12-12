@@ -6,8 +6,11 @@
  */
 
 import { afterEach, expect, test } from 'bun:test'
+import { writeFileSync } from 'node:fs'
+import { join } from 'node:path'
 
 import { guard } from './conversation.e2e.test'
+import { dropFile } from './flows.e2e.test'
 import { AppWindow, Page, until, World } from './world'
 
 let world: World | null = null
@@ -78,6 +81,10 @@ test(`portal: HUD mode on an open chat: send from the HUD, then back to the main
     await window.waitFor(has('The stored answer.'), 'the stored reply')
     const route = await window.eval<string>('location.hash')
     expect(route).toMatch(/^#\/[^/?]+$/)
+    const file = join(w.dir, 'hud-notes.txt')
+    writeFileSync(file, 'HUD notes')
+    await window.eval('document.querySelector("[data-composer-input]").focus()')
+    await window.type('Unsent main window draft')
 
     await enterHud(window)
     const hud = await hudWindow(window.port)
@@ -90,6 +97,8 @@ test(`portal: HUD mode on an open chat: send from the HUD, then back to the main
         `document.activeElement?.getAttribute('aria-label') === 'Message'`,
         'the HUD composer focused',
       )
+      await dropFile(hud, file)
+      await hud.eval('document.querySelector("[data-composer-input]").focus()')
       await hud.type('Asked from the HUD')
       await hud.press('Enter')
       await hud.waitFor(has('Asked from the HUD'), 'the prompt in the HUD')
@@ -115,7 +124,14 @@ test(`portal: HUD mode on an open chat: send from the HUD, then back to the main
     await window.waitFor(`document.visibilityState === 'visible'`, 'the main window back')
     expect(await window.eval<string>('location.hash')).toBe(route)
     await window.waitFor(has('Streamed into the HUD and the main window.'), 'the chat in the main window')
+    await window.waitFor(
+      `document.querySelector('button.prompt-attachment')?.textContent.includes('hud-notes.txt')`,
+      'the sent HUD attachment in the original chat',
+    )
+    expect(await window.text('[data-composer-input]')).toContain('Unsent main window draft')
+    expect(await window.eval('!!document.querySelector(".composer-attachment")')).toBe(false)
     const sent = w.requests().filter(request => JSON.stringify(request.body).includes('Asked from the HUD'))
     expect(sent.length).toBeGreaterThan(0)
+    expect(JSON.stringify(sent)).not.toContain('Unsent main window draft')
   })
 }, 120_000)

@@ -4,6 +4,7 @@ import type { Attachment } from '@hermes/wire'
 import { createStore, NONE } from '../core/store'
 import { emptyDraft, isEmptyDraft, type Draft } from './draft'
 import { draftStorageKey, type Drafts } from './drafts'
+import { createUploads } from './uploads'
 
 export const createBuffer = (drafts: Drafts, initialKey: string) => {
   let key = initialKey
@@ -12,6 +13,7 @@ export const createBuffer = (drafts: Drafts, initialKey: string) => {
     return { draft: saved?.draft ?? emptyDraft, files: saved?.files ?? NONE }
   }
   const state = createStore(read())
+  const uploads = createUploads()
   const write = (draft: Draft, files: readonly Attachment[]) => {
     state.set({ draft, files })
     if (isEmptyDraft(draft) && !files.length) drafts.discard(key)
@@ -19,11 +21,33 @@ export const createBuffer = (drafts: Drafts, initialKey: string) => {
   }
   return {
     state,
+    uploads,
     edit: (draft: Draft) => write(draft, state.get().files),
-    files: (update: (files: readonly Attachment[]) => readonly Attachment[]) =>
-      write(state.get().draft, update(state.get().files)),
+    files: (update: (files: readonly Attachment[]) => readonly Attachment[]) => {
+      // An upload may finish before a storage event for another window's edit.
+      const latest = read()
+      const files = update(latest.files)
+      if (isEmptyDraft(latest.draft) && !files.length) drafts.discard(key)
+      else drafts.write(key, latest.draft, files)
+      state.set({ draft: latest.draft, files })
+    },
+    clearFiles: (sent: readonly Attachment[]) => {
+      const latest = read()
+      if (
+        uploads.state.get().length ||
+        latest.files.length !== sent.length ||
+        sent.some((file, index) => latest.files[index]?.id !== file.id)
+      ) {
+        state.set(latest)
+        throw new Error('The draft changed. Review it before sending.')
+      }
+      if (!sent.length) return
+      drafts.write(key, latest.draft)
+      state.set({ draft: latest.draft, files: NONE })
+    },
     clear: () => {
       // A failed send preparation leaves the visible prompt available for retry.
+      if (uploads.state.get().length) throw new Error('The draft changed. Review it before sending.')
       const current = state.get()
       if (!drafts.discardIfCurrent(key, current.draft, current.files)) {
         state.set(read())

@@ -259,6 +259,7 @@ export const createChatTabs = (
       tab.route.kind === 'new-chat' &&
       isEmptyDraft(draft) &&
       !attachments.length &&
+      !tab.buffer.uploads.state.get().length &&
       !files.state.get().tabs.some(file => file.key === tab.key) &&
       tab.folder.get() === undefined &&
       !tab.project

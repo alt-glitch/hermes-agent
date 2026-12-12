@@ -43,7 +43,8 @@ export const PortalComposer = (props: ComposerProps) => {
   const { t } = useServices()
   const picker = useModelPicker(props.profile, live)
   const { current, effort } = picker
-  const attachments = useAttachments(null)
+  const attachments = useAttachments()
+  const uploading = attachments.pending.length > 0
   const composer = useComposer(props, attachments)
   const { editor, text, route, submit, setText } = composer
   const agent = agentName(props.profile)
@@ -132,6 +133,7 @@ export const PortalComposer = (props: ComposerProps) => {
         {route.steer && (
           <button
             aria-label={t.t('composer.steer')}
+            disabled={uploading}
             className="portal-composer-icon"
             onClick={() => submit('steer')}
             title={t.t('composer.steer')}
@@ -143,6 +145,7 @@ export const PortalComposer = (props: ComposerProps) => {
         {route.queue && (
           <button
             aria-label={t.t('composer.queueMessage')}
+            disabled={uploading}
             className="portal-composer-icon portal-composer-queue"
             onClick={() => submit('queue')}
             title={t.t('composer.queueMessage')}
@@ -163,6 +166,7 @@ export const PortalComposer = (props: ComposerProps) => {
         ) : route.payload ? (
           <button
             aria-label={t.t('composer.send')}
+            disabled={uploading}
             className="portal-composer-voice portal-composer-send"
             onClick={() => submit(null)}
             type="button"

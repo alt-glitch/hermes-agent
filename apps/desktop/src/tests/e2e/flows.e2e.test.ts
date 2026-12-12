@@ -334,7 +334,7 @@ run('a failed turn shows why', [{ status: 401, error: 'invalid api key' }], asyn
   await window.screenshot(`${world?.dir}/failed-portal.png`)
 })
 
-export const dropFile = async (window: AppWindow, file: string) => {
+const dragFile = async (window: AppWindow, file: string) => {
   const target = '[data-composer-input]'
   await window.waitFor(`!!document.querySelector(${JSON.stringify(target)})`, 'the composer')
   const box = await window.eval<{ x: number; y: number }>(
@@ -344,8 +344,55 @@ export const dropFile = async (window: AppWindow, file: string) => {
   for (const type of ['dragEnter', 'dragOver', 'drop'])
     // oxlint-disable-next-line no-await-in-loop -- one drag, in order
     await window.page.call('Input.dispatchDragEvent', { type, x: box.x, y: box.y, data })
+}
+
+export const dropFile = async (window: AppWindow, file: string) => {
+  await dragFile(window, file)
   await window.waitFor(`!!document.querySelector('.composer-attachment')`, 'the attachment tile')
 }
+
+run(
+  'a pending or failed upload holds the draft until explicit retry or removal',
+  [{ text: 'Notes received.' }],
+  async (w, window) => {
+    const file = join(w.dir, 'notes.txt')
+    const moved = join(w.dir, 'elsewhere.txt')
+    writeFileSync(file, 'My notes')
+    await window.eval(`(() => {
+    const send = WebSocket.prototype.send
+    WebSocket.prototype.send = function(raw) {
+      const frame = JSON.parse(raw)
+      if (frame.method === 'attachments.add_path' && !window.resumeUpload) {
+        window.resumeUpload = () => send.call(this, raw)
+        return
+      }
+      return send.call(this, raw)
+    }
+  })()`)
+    await dragFile(window, file)
+    await window.waitFor('!!window.resumeUpload', 'upload in progress')
+    await sendPrompt(window, 'Keep the file')
+    const blocked = `document.querySelector('[data-composer-input]').innerText.trim()==='Keep the file'
+    && document.querySelector('.portal-composer-send')?.disabled`
+    await window.waitFor(blocked, 'Enter preserves the draft during upload', 5000)
+    renameSync(file, moved)
+    await window.eval('window.resumeUpload()')
+    await window.waitFor('!!document.querySelector(".composer-upload [role=alert]")', 'file not found')
+    await window.press('Enter')
+    expect(await window.eval(blocked)).toBe(true)
+    expect(w.requests()).toHaveLength(0)
+    renameSync(moved, file)
+    await window.click('.composer-upload button:first-child')
+    await window.waitFor(
+      '!!document.querySelector(".composer-attachment") && !document.querySelector(".composer-upload")',
+      'retry stages the file',
+    )
+    await window.click('.portal-composer-send')
+    await window.waitFor(has('Notes received.'), 'answer after explicit send')
+    expect(await window.eval('document.querySelectorAll("button.prompt-attachment").length')).toBe(1)
+    expect(w.requests().filter(({ body }) => body['stream'] === true)).toHaveLength(1)
+  },
+)
 
 run('attach a file by dropping it on the composer', [{ text: 'I read your file.' }], async (w, window) => {
   const file = join(w.dir, 'notes.txt')

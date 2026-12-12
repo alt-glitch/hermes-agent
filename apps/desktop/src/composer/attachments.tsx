@@ -7,25 +7,18 @@
 
 import type { Attachment } from '@hermes/wire'
 import { Dialog, DropdownMenu } from 'radix-ui'
-import { useCallback, useRef, useState } from 'react'
+import { useCallback, useState } from 'react'
 
 import { useStore } from '../core/react'
 import { useChatTab } from '../app/chat-profile'
 import { useServices } from '../app/services'
+import { leaf } from '../workspace/state'
 import { FILE_DRAG } from '../workspace/file-refs'
 import { unwrap } from '../workspace/watch'
 import { Codicon } from '../ui/icon'
 import './attachments.css'
 
-export interface Attachments {
-  readonly list: readonly Attachment[]
-  /** Files the user dropped or pasted, attached in order. */
-  add(files: readonly File[]): Promise<void>
-  reference(token: string): boolean
-  pick(): Promise<void>
-  remove(id: Attachment['id']): void
-  clear(): void
-}
+export type Attachments = ReturnType<typeof useAttachments>
 
 /** A URL the window can draw an attached image from: its file on this machine, or its bytes. */
 const previewOf = (path: string, file: File | null): string =>
@@ -35,10 +28,9 @@ const previewOf = (path: string, file: File | null): string =>
       ? ''
       : URL.createObjectURL(file)
 
-export const useAttachments = (owner: string | null): Attachments => {
+export const useAttachments = () => {
   const tab = useChatTab()
-  const { buffer, profile: active } = tab
-  const profile = owner ?? active
+  const { buffer, profile } = tab
   const { backends, bridge, previews, workspace, toasts, t } = useServices()
   // The gateway accepts one 64 MiB WebSocket frame. Base64 expands the
   // bytes by a third and the envelope also carries the filename and MIME.
@@ -60,45 +52,42 @@ export const useAttachments = (owner: string | null): Attachments => {
     [toasts, t],
   )
   const list = useStore(buffer.state, s => s.files)
-  // Adds run one after another so the tiles keep the order the files came in.
-  const queue = useRef<Promise<void>>(Promise.resolve())
+  const pending = useStore(buffer.uploads.state)
   const enqueue = useCallback(
     (path: string, file: File | null): void => {
-      queue.current = queue.current
-        .then(async () => {
-          const client = await backends.client(profile)
-          let added: Attachment
-          if (path && backends.connection === 'local') {
-            added = await client.call('attachments.add_path', { path })
-          } else if (file) {
-            checkSize(file.size, file.name)
-            added = await client.call('attachments.put', {
-              name: file.name || 'pasted',
-              mime: file.type || 'application/octet-stream',
-              data: new Uint8Array(await file.arrayBuffer()).toBase64(),
-            })
-          } else {
-            const { name, mime, dataUrl, size } = unwrap(await bridge.invoke('fs.readDataUrl', { path }))
-            checkSize(size, name)
-            added = await client.call('attachments.put', {
-              name,
-              mime,
-              data: dataUrl.slice(dataUrl.indexOf(',') + 1),
-            })
-          }
+      buffer.uploads.add(file?.name || leaf(path) || 'pasted', async () => {
+        const client = await backends.client(profile)
+        let added: Attachment
+        if (path && backends.connection === 'local') {
+          added = await client.call('attachments.add_path', { path })
+        } else if (file) {
+          checkSize(file.size, file.name)
+          added = await client.call('attachments.put', {
+            name: file.name || 'pasted',
+            mime: file.type || 'application/octet-stream',
+            data: new Uint8Array(await file.arrayBuffer()).toBase64(),
+          })
+        } else {
+          const { name, mime, dataUrl, size } = unwrap(await bridge.invoke('fs.readDataUrl', { path }))
+          checkSize(size, name)
+          added = await client.call('attachments.put', {
+            name,
+            mime,
+            data: dataUrl.slice(dataUrl.indexOf(',') + 1),
+          })
+        }
+        return () => {
           buffer.files(current => [...current, added])
           const url = added.mime.startsWith('image/') ? previewOf(path, file) : ''
           if (url !== '') previews.update(held => new Map(held).set(added.id, url))
-          return undefined
-        })
-        .catch(report)
+        }
+      })
     },
-    [backends, bridge, buffer, previews, profile, report, checkSize],
+    [backends, bridge, buffer, previews, profile, checkSize],
   )
   const add = useCallback(
-    async (files: readonly File[]): Promise<void> => {
+    (files: readonly File[]): void => {
       for (const file of files) enqueue(bridge.pathForFile(file), file)
-      await queue.current
     },
     [bridge, enqueue],
   )
@@ -106,18 +95,19 @@ export const useAttachments = (owner: string | null): Attachments => {
     try {
       const picked = await bridge.invoke('dialog.open', { mode: 'files', multiple: true, filters: [] })
       for (const file of picked) enqueue(file.path, null)
-      await queue.current
     } catch (error) {
       report(error)
     }
   }, [bridge, enqueue, report])
   return {
     list,
-    reference: token => workspace.fileDrag.take(token, tab),
+    pending,
+    uploads: buffer.uploads,
+    reference: (token: string) => workspace.fileDrag.take(token, tab),
     add,
     pick,
-    remove: id => buffer.files(current => current.filter(a => a.id !== id)),
-    clear: () => buffer.files(() => []),
+    remove: (id: Attachment['id']) => buffer.files(current => current.filter(a => a.id !== id)),
+    clear: () => buffer.clearFiles(list),
   }
 }
 
@@ -126,7 +116,7 @@ const iconFor = (mime: string): string =>
 
 export const AttachmentStrip = ({ attachments }: { readonly attachments: Attachments }) => {
   const { t } = useServices()
-  if (attachments.list.length === 0) return null
+  if (!attachments.list.length && !attachments.pending.length) return null
   return (
     <div className="composer-attachments">
       {attachments.list.map(attachment => (
@@ -146,6 +136,31 @@ export const AttachmentStrip = ({ attachments }: { readonly attachments: Attachm
             className="composer-attachment-remove"
             onClick={() => attachments.remove(attachment.id)}
             type="button"
+          >
+            <Codicon name="close" />
+          </button>
+        </div>
+      ))}
+      {attachments.pending.map(file => (
+        <div
+          className="composer-upload composer-attachment-tile"
+          key={file.id}
+          title={file.error ?? file.name}
+        >
+          {file.error === undefined ? (
+            <Codicon name="loading" />
+          ) : (
+            <button type="button" onClick={() => attachments.uploads.retry(file)}>
+              {t.t('common.retry')}
+            </button>
+          )}
+          <span className="composer-attachment-label" role={file.error === undefined ? 'status' : 'alert'}>
+            {file.error === undefined ? t.t('common.loading') : t.t('desktop.attachFailed')} {file.name}
+          </span>
+          <button
+            type="button"
+            aria-label={t.t('composer.removeAttachment', { label: file.name })}
+            onClick={() => attachments.uploads.remove(file)}
           >
             <Codicon name="close" />
           </button>
@@ -251,11 +266,11 @@ export const dropHandlers = (attachments: Attachments) => ({
     }
     if (event.dataTransfer.files.length === 0) return
     event.preventDefault()
-    void attachments.add([...event.dataTransfer.files])
+    attachments.add([...event.dataTransfer.files])
   },
   onPaste: (event: React.ClipboardEvent) => {
     if (event.clipboardData.files.length === 0) return
     event.preventDefault()
-    void attachments.add([...event.clipboardData.files])
+    attachments.add([...event.clipboardData.files])
   },
 })
