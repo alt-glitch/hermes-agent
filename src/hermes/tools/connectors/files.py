@@ -146,13 +146,19 @@ class _File:
             raise Failure(_MISSING, code="FILE_NOT_FOUND")
         return cls(path, info)
 
+    def _check(self, current: os.stat_result) -> None:
+        before = self.identity
+        if (not os.path.samestat(before, current) or before.st_size != current.st_size
+                or before.st_mtime_ns != current.st_mtime_ns or before.st_ctime_ns != current.st_ctime_ns):
+            raise Failure("The attachment changed before upload.", code="FILE_NOT_ALLOWED")
+
     def read(self) -> bytes:
         try:
             flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
             with os.fdopen(os.open(self.path, flags), "rb") as stream:
-                if not os.path.samestat(self.identity, os.fstat(stream.fileno())):
-                    raise Failure(_DENIED, code="FILE_NOT_ALLOWED")
+                self._check(os.fstat(stream.fileno()))
                 data = stream.read(UPLOAD_LIMIT + 1)
+                self._check(os.fstat(stream.fileno()))
         except OSError as exc:
             raise Failure(_MISSING, code="FILE_NOT_FOUND") from exc
         if len(data) != self.identity.st_size:
@@ -206,6 +212,7 @@ def _upload(client: Client, ctx: ToolContext, app: str, tool: str, file: _File) 
         if not _HEADER.fullmatch(key) or not isinstance(value, str) or not value.isascii() or not value.isprintable():
             raise invalid
         headers[key] = value
+    ctx.cancel.check()
     try:
         _storage(ctx).request("PUT", url, body=data, headers=headers, redirects=0, max_bytes=65536)
     except (HTTPException, HttpError, TooLarge, OSError, ValueError) as exc:
@@ -234,6 +241,7 @@ def stage(client: Client, ctx: ToolContext, app: str, tool: str, arguments: Json
 
 def _publish(ctx: ToolContext, name: str, data: bytes) -> Path:
     """A closed, owner-only temporary file becomes visible at a new name. Never replace a user's file."""
+    ctx.cancel.check()
     folder = ctx.home / layout.CONNECTOR_DOWNLOADS
     if folder.resolve() != ctx.home.path.resolve() / layout.CONNECTOR_DOWNLOADS:
         raise ValueError("download directory is a link")
@@ -245,6 +253,7 @@ def _publish(ctx: ToolContext, name: str, data: bytes) -> Path:
         tmp.write(data)
         tmp.close()
         for index in range(1000):
+            ctx.cancel.check()
             suffix = f"-{index}" if index else ""
             target = folder / f"{stamp}{suffix}-{safe}"
             try:
