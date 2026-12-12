@@ -8,9 +8,10 @@ import sys
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from hermes.cli.commands.profile import names as names
+from hermes.cli.commands.profile.names import Refused, initialize_home, read_meta, write_meta, write_wrapper
 from hermes.cli.context import NotBuilt
 from hermes.core import home as homes
+from hermes.core.profiles import names
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -24,14 +25,14 @@ def use_profile(ctx: Context) -> int:
     try:
         profile = names.parse(raw)
         if not names.is_live(store, profile):
-            raise names.Refused(f"Error: {names.missing(store, profile)}")
+            raise Refused(f"Error: {names.missing(store, profile)}")
         store.write_sticky(profile)
     except homes.InvalidProfileName as refused:
-        return names.Refused(f"Error: {refused}").report()
-    except names.Refused as refused:
+        return Refused(f"Error: {refused}").report()
+    except Refused as refused:
         return refused.report()
     except OSError as error:
-        return names.Refused(f"Error: {error}").report()
+        return Refused(f"Error: {error}").report()
     # The old message names the platform default whatever the root is, and echoes the name as typed.
     sys.stdout.write("Switched to: default (~/.hermes)\n" if raw == "default" else f"Switched to: {raw}\n")
     return 0
@@ -217,7 +218,7 @@ def delete_profile(ctx: Context) -> int:
     try:
         profile = _existing(ctx.args.profile_name, store, default_refusal=(
             "Cannot delete the default profile (~/.hermes).\nTo remove everything, use: hermes uninstall"))
-    except names.Refused as refused:
+    except Refused as refused:
         return refused.report()
     home = store.home(profile).path
     _stop_needed(ctx, profile, home)
@@ -251,12 +252,12 @@ def delete_profile(ctx: Context) -> int:
     except OSError as error:
         print(f"⚠ Could not remove {home}: {error}")
         left = names.half_deleted(store, profile)
-        return names.Refused(f"Error: Could not remove profile directory {home}: {error}"
+        return Refused(f"Error: Could not remove profile directory {home}: {error}"
                              + (f". {left}" if left else "")).report()
     print(f"✓ Removed {home}")
     print(f"\nProfile '{profile}' deleted.")
     if not settled[0]:
-        return names.Refused(f"Error: Profile '{profile}' was deleted, but its session/routing identity settlement "
+        return Refused(f"Error: Profile '{profile}' was deleted, but its session/routing identity settlement "
                              f"is still pending — run: hermes profile purge-identity {profile}").report()
     return 0
 
@@ -265,12 +266,12 @@ def _existing(raw: str, store: homes.ProfileStore, *, default_refusal: str) -> h
     """A named profile whose directory exists (live, half deleted or a shell), refused in the old words."""
     try:
         if names.canonical(raw) == "default":
-            raise names.Refused(f"Error: {default_refusal}")
+            raise Refused(f"Error: {default_refusal}")
         profile = names.parse(raw)
     except homes.InvalidProfileName as refused:
-        raise names.Refused(f"Error: {refused}") from None
+        raise Refused(f"Error: {refused}") from None
     if not store.home(profile).path.is_dir():
-        raise names.Refused(f"Error: {names.unknown(profile)}")
+        raise Refused(f"Error: {names.unknown(profile)}")
     return profile
 
 
@@ -300,13 +301,13 @@ def show_profile(ctx: Context) -> int:
     raw, store = ctx.args.profile_name, ctx.home.store
     profile = _live(raw, store)
     if profile is None:
-        return names.Refused(_no_profile(raw, store)).report()
+        return Refused(_no_profile(raw, store)).report()
     home = store.home(profile).path
     model, provider = model_of(home)
     running = gateway_running(ctx, profile, home)
     dist, version, source = distribution_of(home)
     alias = names.alias_map(ctx.environ).get(profile.name)
-    display = str(names.read_meta(home).get("display_name") or "").strip()
+    display = str(read_meta(home).get("display_name") or "").strip()
     out = [f"\nProfile: {f'{display} ({raw})' if display and display != raw else raw}", f"Path:    {home}"]
     if model:
         out.append(f"Model:   {model}" + (f" ({provider})" if provider else ""))
@@ -351,11 +352,11 @@ def alias_profile(ctx: Context) -> int:
     alias = custom or raw
     refusal = names.alias_refusal(alias)
     if refusal is not None:
-        return names.Refused(f"Error: {refusal}").report()
+        return Refused(f"Error: {refusal}").report()
     exists = _live(raw, store) is not None
     if ctx.args.remove:  # runs without the profile: an orphan alias outlives it
         if custom and not exists:  # orphan cleanup is `alias <alias> --remove`
-            return names.Refused(_no_profile(raw, store)).report()
+            return Refused(_no_profile(raw, store)).report()
         wrapper = names.our_wrapper(environ, names.canonical(alias))
         removed = False
         if wrapper is not None:
@@ -365,17 +366,17 @@ def alias_profile(ctx: Context) -> int:
         if removed:
             print(f"✓ Removed alias '{alias}'")
         elif not exists:
-            return names.Refused(f"Error: No alias '{alias}' and no profile '{raw}'. `hermes doctor` lists orphan "
+            return Refused(f"Error: No alias '{alias}' and no profile '{raw}'. `hermes doctor` lists orphan "
                                  "aliases.").report()
         else:
             print(f"No alias '{alias}' found to remove.")
         return 0
     if not exists:
-        return names.Refused(_no_profile(raw, store)).report()
+        return Refused(_no_profile(raw, store)).report()
     collision = names.alias_collision(alias, ctx.home, environ)
     if collision:
-        return names.Refused(f"Error: {collision}").report()
-    path = names.write_wrapper(names.canonical(alias), names.canonical(raw), environ)
+        return Refused(f"Error: {collision}").report()
+    path = write_wrapper(names.canonical(alias), names.canonical(raw), environ)
     if path is not None:
         print(f"✓ Alias created: {path}")
         if not names.wrapper_dir_on_path(environ):
@@ -395,29 +396,29 @@ def describe_profile(ctx: Context) -> int:
               (text and args.auto, "--text is mutually exclusive with --auto"))
     for broken, message in checks:
         if broken:
-            return names.Refused(f"profile describe: {message}", code=2, stderr=True).report()
+            return Refused(f"profile describe: {message}", code=2, stderr=True).report()
     if args.auto:
         raise NotBuilt("hermes profile describe --auto")
     try:
         home = ctx.home.path if names.canonical(raw) == "default" else ctx.home.store.home(names.parse(
             raw, reserved_ok=True)).path
     except homes.InvalidProfileName as refused:
-        return names.Refused(f"Error: {refused}", stderr=True).report()
-    meta = names.read_meta(home)
+        return Refused(f"Error: {refused}", stderr=True).report()
+    meta = read_meta(home)
     if not text:
         if not home.is_dir():
-            return names.Refused(f"Error: profile '{raw}' not found", stderr=True).report()
+            return Refused(f"Error: profile '{raw}' not found", stderr=True).report()
         description = str(meta.get("description") or "").strip()
         tag = "[auto] " if meta.get("description_auto") else ""
         print(f"{tag}{description}" if description else f"(no description set for '{raw}')")
         return 0
     if not home.is_dir():
-        return names.Refused(f"Error: profile directory does not exist: {home}", stderr=True).report()
+        return Refused(f"Error: profile directory does not exist: {home}", stderr=True).report()
     meta.update(description=text.strip(), description_auto=False)
     try:
-        names.write_meta(home, meta)
+        write_meta(home, meta)
     except OSError as error:
-        return names.Refused(f"Error: {error}", stderr=True).report()
+        return Refused(f"Error: {error}", stderr=True).report()
     print(f"Description updated for '{raw}'.")
     return 0
 
@@ -433,24 +434,24 @@ def rename_profile(ctx: Context) -> int:
             return _name_default(store, args.new_name)
         new = names.parse(args.new_name)
         if new.is_default:
-            raise names.Refused("Error: Cannot rename to 'default' — it is reserved.")
+            raise Refused("Error: Cannot rename to 'default' — it is reserved.")
         source, target = store.home(old).path, store.home(new).path
         if not source.is_dir():
-            raise names.Refused(f"Error: {names.unknown(old)}")
+            raise Refused(f"Error: {names.unknown(old)}")
         if os.path.lexists(target):
-            raise names.Refused(f"Error: {names.half_deleted(store, new) or _taken(new)}")
+            raise Refused(f"Error: {names.half_deleted(store, new) or _taken(new)}")
     except homes.InvalidProfileName as refused:
-        return names.Refused(f"Error: {refused}").report()
-    except names.Refused as refused:
+        return Refused(f"Error: {refused}").report()
+    except Refused as refused:
         return refused.report()
     _stop_needed(ctx, old, source)
     sticky, live = store.read_sticky(), store.state(old) is homes.ProfileState.LIVE
     try:
         store.rename(old, new)
     except (homes.ProfileExists, OSError) as error:
-        return names.Refused(f"Error: {error}").report()
+        return Refused(f"Error: {error}").report()
     if live:  # the old rename ran the moved home's first-run setup on the way (a half-deleted one refused it)
-        names.initialize_home(target)
+        initialize_home(target)
     print(f"✓ Renamed {old} → {new}")
     _record_previous_name(target, old)
     _move_wrapper(ctx, old, new)
@@ -472,26 +473,26 @@ def _name_default(store: homes.ProfileStore, shown: str) -> int:
     """`rename default X` sets a display name: the default profile's home is the root itself."""
     cleaned = (shown or "").strip()
     if not cleaned:
-        return names.Refused("Error: Display name cannot be empty.").report()
+        return Refused("Error: Display name cannot be empty.").report()
     if len(cleaned) > 64:
-        return names.Refused(f"Error: Display name too long ({len(cleaned)} chars, max 64).").report()
-    meta = names.read_meta(store.root)
+        return Refused(f"Error: Display name too long ({len(cleaned)} chars, max 64).").report()
+    meta = read_meta(store.root)
     meta["display_name"] = cleaned
-    names.write_meta(store.root, meta)
+    write_meta(store.root, meta)
     print(f"✓ Display name set: {cleaned} (canonical id remains 'default')")
     return 0
 
 
 def _record_previous_name(home: Path, old: homes.ProfileId) -> None:
     """Append the old name to `previous_names` (group chats re-link members by it); advisory."""
-    meta = names.read_meta(home)
+    meta = read_meta(home)
     raw = meta.get("previous_names")
     history = list(dict.fromkeys(s for s in (str(i or "").strip() for i in raw) if s)) if isinstance(raw, list) else []
     if old.name not in history:
         history.append(old.name)
     meta["previous_names"] = history
     with contextlib.suppress(OSError, NotBuilt):
-        names.write_meta(home, meta)
+        write_meta(home, meta)
 
 
 def _move_wrapper(ctx: Context, old: homes.ProfileId, new: homes.ProfileId) -> None:
@@ -503,5 +504,5 @@ def _move_wrapper(ctx: Context, old: homes.ProfileId, new: homes.ProfileId) -> N
     if collision:
         print(f"⚠ Cannot create alias '{new}' — {collision}")
         return
-    names.write_wrapper(new.name, new.name, ctx.environ)
+    write_wrapper(new.name, new.name, ctx.environ)
     print(f"✓ Alias updated: {new}")

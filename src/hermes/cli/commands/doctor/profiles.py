@@ -20,7 +20,7 @@ HEAD = 8192  # characters: a wrapper names its profile near the top, and ~/.loca
 
 def profiles(r: Report, f: Facts) -> None:
     from hermes.cli.commands.profile import _gateways, _yaml
-    from hermes.cli.commands.profile import names as names
+    from hermes.core.profiles import names
 
     store = f.home.store
     try:
@@ -58,8 +58,8 @@ def _model(tree: Mapping[str, Any] | None) -> str:
 
 def _orphans(r: Report, f: Facts) -> None:
     """A `hermes -p NAME` wrapper whose profile is gone."""
-    from hermes.cli.commands.profile import names as names
     from hermes.core import home as homes
+    from hermes.core.profiles import names
 
     folder = names.wrapper_dir(f.environ)
     try:

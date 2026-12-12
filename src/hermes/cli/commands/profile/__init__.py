@@ -23,10 +23,10 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any
 
-from hermes.cli.commands.profile import names as names
 from hermes.cli.context import NotBuilt
 from hermes.core import home as homes
 from hermes.core import paths, proc
+from hermes.core.profiles.names import alias_map
 
 if TYPE_CHECKING:
     from hermes.cli.context import Context
@@ -66,7 +66,7 @@ def list_profiles(ctx: Context) -> int:
     trees = {name: _yaml(path / "config.yaml") for name, path in homes_by_name.items()}
     active = active_name(home)
     _warn_if_broken(home.path / "config.yaml")
-    aliases = names.alias_map(environ) if named else {}
+    aliases = alias_map(environ) if named else {}
     running = _gateways(home.root, [p.name for p in named], trees["default"], environ)
     lines = ["", f" {'Profile':<16} {'Model':<28} {'Gateway':<12} {'Alias':<12} {'Distribution'}",
              f" {'─' * 15}    {'─' * 27}    {'─' * 11}    {'─' * 11}    {'─' * 20}"]
@@ -117,7 +117,7 @@ def profile_status(ctx: Context) -> int:
     running = _gateways(home.root, [n for n in named if n == active], root_tree, environ)[active]
     lines += [f"Gateway:        {'running' if running else 'stopped'}",
               f"Skills:         {skill_count(home.path)} installed"]
-    alias = (names.alias_map(environ) if named or active != "default" else {}).get(active)
+    alias = (alias_map(environ) if named or active != "default" else {}).get(active)
     if alias:
         lines.append(f"Alias:          {alias} → hermes -p {active}")
     sys.stdout.write("\n".join(lines) + "\n\n")

@@ -28,7 +28,10 @@ import posixpath
 import sys
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from typing import Final
+from typing import TYPE_CHECKING, Final
+
+if TYPE_CHECKING:
+    from hermes.core.home import Home
 
 _NT: Final = os.name == "nt"
 
@@ -43,6 +46,15 @@ def read_host_text(path: str, limit: int = 65536) -> str:
             return handle.read(limit)
     except OSError:
         return ""
+
+
+def managed_system(home: Home, environ: Mapping[str, str]) -> str | None:
+    marker: str | None = environ.get("HERMES_MANAGED", "").strip().lower() or None
+    if marker is None and os.path.exists(home / ".managed"):
+        marker = read_host_text(str(home / ".managed")).strip().lower()
+    if marker is None or marker in ("brew", "homebrew", "false", "0", "no", "off"):
+        return None
+    return "nixos" if marker in ("", "true", "1", "yes") else marker
 
 
 def sysctl(name: bytes) -> bytes | None:
@@ -208,7 +220,8 @@ def interactive_session() -> bool:
         return (active != 0xFFFFFFFF and active == session_id) or bool(kernel32.GetProcessWindowStation())
     if sys.platform.startswith("linux"):
         session = read_host_text("/proc/self/sessionid", 64).strip()
-        return bool(session and session != "4294967295" and os.path.isdir(f"/run/user/{os.getuid()}"))  # windows-footgun: ok — Linux branch
+        runtime = f"/run/user/{os.getuid()}"  # windows-footgun: ok — Linux branch
+        return bool(session and session != "4294967295" and os.path.isdir(runtime))
     return True
 
 

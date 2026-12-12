@@ -8,10 +8,11 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from hermes.cli.commands.profile import names as names
+from hermes.cli.commands.profile.names import Refused, write_meta
 from hermes.cli.context import NotBuilt
 from hermes.core import home as homes
 from hermes.core.profiles import clone as cloning
+from hermes.core.profiles import names
 
 if TYPE_CHECKING:
     from hermes.cli.context import Context
@@ -48,7 +49,7 @@ def prepare(ctx: Context) -> Source:
         try:
             profile = names.parse(raw)
         except homes.InvalidProfileName as refused:
-            raise names.Refused(f"Error: {refused}") from None
+            raise Refused(f"Error: {refused}") from None
         source, label = ctx.home.store.home(profile), raw
     request = cloning.CloneRequest(
         source=source, launch=ctx.home, mode=cloning.CloneMode.CLONE_ALL if args.clone_all else cloning.CloneMode.CLONE,
@@ -58,7 +59,7 @@ def prepare(ctx: Context) -> Source:
         return Source(label, cloning.prepare(request))
     except cloning.CloneRefused as refused:
         if refused.reason is cloning.Refusal.SOURCE_MISSING:
-            raise names.Refused(f"Error: Source profile '{source.profile}' does not exist at {source.path}") from None
+            raise Refused(f"Error: Source profile '{source.profile}' does not exist at {source.path}") from None
         raise _not_built(ctx, refused) from None
 
 
@@ -69,7 +70,7 @@ def build(staging: Path, ctx: Context, source: Source) -> bool:
     except cloning.CloneRefused as refused:
         raise _not_built(ctx, refused) from None
     if ctx.args.description and ctx.args.description.strip():
-        names.write_meta(staging, {"description": ctx.args.description.strip(), "description_auto": False})
+        write_meta(staging, {"description": ctx.args.description.strip(), "description_auto": False})
     return copied
 
 

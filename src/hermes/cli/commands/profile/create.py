@@ -20,10 +20,10 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from hermes.cli.commands.profile import names as names
+from hermes.cli.commands.profile.names import Refused, initialize_home, write_meta, write_wrapper
 from hermes.cli.context import NotBuilt
 from hermes.core import home as homes
-from hermes.core.profiles import channels
+from hermes.core.profiles import channels, names
 from hermes.core.profiles.clone import PLACEHOLDER_ENV, PROFILE_DIRS
 
 if TYPE_CHECKING:
@@ -50,7 +50,7 @@ def create_profile(ctx: Context) -> int:
     args, store = ctx.args, ctx.home.store
     try:
         profile = _refuse(ctx)
-    except names.Refused as refused:
+    except Refused as refused:
         return refused.report()
     _not_built_anywhere(ctx)
     if args.clone or args.clone_from is not None or args.clone_all:
@@ -62,7 +62,7 @@ def create_profile(ctx: Context) -> int:
         made = _Made(store.home(profile).path)
         store.create(profile, lambda staging: _build(staging, ctx, seed, made))
     except (homes.ProfileExists, OSError, ValueError) as error:
-        return names.Refused(f"Error: {error}").report()
+        return Refused(f"Error: {error}").report()
     _announce(ctx, profile, made)
     return 0
 
@@ -83,10 +83,10 @@ def _create_clone(ctx: Context, profile: homes.ProfileId) -> int:
             made.env_copied = clone.build(staging, ctx, source)
 
         store.create(profile, build)
-    except names.Refused as refused:
+    except Refused as refused:
         return refused.report()
     except (homes.ProfileExists, OSError, ValueError) as error:
-        return names.Refused(f"Error: {error}").report()
+        return Refused(f"Error: {error}").report()
     assert source is not None
     made.cloned = clone.lines(ctx, source, made.path)
     _announce(ctx, profile, made)
@@ -98,26 +98,26 @@ def _refuse(ctx: Context) -> homes.ProfileId:
     args, store = ctx.args, ctx.home.store
     cloned = bool(args.clone or args.clone_from is not None or args.clone_all)
     if args.clone_from is not None and not args.clone_from.strip():
-        raise names.Refused("Error: profile name cannot be empty")
+        raise Refused("Error: profile name cannot be empty")
     if cloned and args.no_credentials:
-        raise names.Refused("Error: --no-credentials cannot be combined with --clone / --clone-from / --clone-all "
+        raise Refused("Error: --no-credentials cannot be combined with --clone / --clone-from / --clone-all "
                             "(a clone copies the source's keys); create without cloning instead.", stderr=True)
     if args.no_skills and cloned:
-        raise names.Refused("Error: --no-skills is mutually exclusive with --clone / --clone-from / --clone-all "
+        raise Refused("Error: --no-skills is mutually exclusive with --clone / --clone-from / --clone-all "
                             "(cloning explicitly copies skills from the source profile).")
     if args.sync_imports and not (args.clone or args.clone_from is not None or args.clone_all):
-        raise names.Refused("Error: --sync-imports requires --clone or --clone-from (there is no import manifest "
+        raise Refused("Error: --sync-imports requires --clone or --clone-from (there is no import manifest "
                             "to carry over without a source profile).")
     if args.clone_channels and not cloned:
-        raise names.Refused("Error: --clone-channels only applies to a clone (--clone, --clone-from or --clone-all).")
+        raise Refused("Error: --clone-channels only applies to a clone (--clone, --clone-from or --clone-all).")
     try:
         profile = names.parse(args.profile_name)
     except homes.InvalidProfileName as refused:
-        raise names.Refused(f"Error: {refused}") from None
+        raise Refused(f"Error: {refused}") from None
     if profile.is_default:
-        raise names.Refused("Error: Cannot create a profile named 'default' — it is the built-in profile (~/.hermes).")
+        raise Refused("Error: Cannot create a profile named 'default' — it is the built-in profile (~/.hermes).")
     if store.state(profile) is homes.ProfileState.RETIRED_SHELL and _lock_held(store.home(profile).path):
-        raise names.Refused(f"Error: Cannot create profile '{profile}': a running gateway still owns "
+        raise Refused(f"Error: Cannot create profile '{profile}': a running gateway still owns "
                             f"{store.home(profile).path}")
     return profile
 
@@ -205,10 +205,10 @@ def _build(staging: Path, ctx: Context, seed: dict[str, Any] | None, made: _Made
     if args.no_skills:
         (staging / ".no-bundled-skills").write_text(_NO_SKILLS_NOTE, encoding="utf-8")
     if args.description and args.description.strip():
-        names.write_meta(staging, {"description": args.description.strip(), "description_auto": False})
+        write_meta(staging, {"description": args.description.strip(), "description_auto": False})
     made.skills = _seed_skills(staging, ctx.environ, made)
     if seed is not None:  # the old create reached the home skeleton only by loading the seeded config
-        names.initialize_home(staging)
+        initialize_home(staging)
 
 
 def _write_config(path: Path, seed: dict[str, Any]) -> None:
@@ -303,7 +303,7 @@ def _alias_lines(ctx: Context, profile: homes.ProfileId) -> list[str]:
                 f"  Choose a custom alias:  hermes profile alias {raw} --name <custom>",
                 f"  Or access via flag:     hermes -p {raw} chat"]
     lines: list[str] = []
-    path = names.write_wrapper(profile.name, profile.name, environ)
+    path = write_wrapper(profile.name, profile.name, environ)
     if path is not None:
         lines.append(f"Wrapper created: {path}")
         if not names.wrapper_dir_on_path(environ):

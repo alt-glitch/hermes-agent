@@ -28,6 +28,7 @@ from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any, NamedTuple
 
 from hermes.core import fs
+from hermes.core.platform import managed_system as managed_system
 
 if TYPE_CHECKING:
     from hermes.core.home import Home
@@ -384,15 +385,6 @@ def read_packaged(stamp_dir: str) -> dict[str, Any]:
 def _method_file(path: str) -> str | None:
     method = (_read(path) or "").lstrip("\ufeff").strip().lower()
     return method if method in _METHODS else None
-
-
-def managed_system(home: Home, environ: Mapping[str, str]) -> str | None:
-    marker: str | None = environ.get("HERMES_MANAGED", "").strip().lower() or None
-    if marker is None and os.path.exists(home / ".managed"):
-        marker = (_read(str(home / ".managed")) or "").strip().lower()
-    if marker is None or marker in ("brew", "homebrew", "false", "0", "no", "off"):
-        return None
-    return "nixos" if marker in ("", "true", "1", "yes") else marker
 
 
 def install_method(root: str, home: Home, environ: Mapping[str, str]) -> str:
