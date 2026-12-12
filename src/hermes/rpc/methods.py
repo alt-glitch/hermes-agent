@@ -1660,6 +1660,10 @@ class CompletePath:
     prefix: str
     cwd: str | None = None
     limit: int = 50
+    reference: Literal["any", "file", "folder"] | None = None
+    """For @references, search the workspace and filter by kind before the limit."""
+    session: SessionId | None = None
+    """The chat whose terminal owns the paths. A draft uses the chosen workspace."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
