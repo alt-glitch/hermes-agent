@@ -2,11 +2,12 @@
  * The command palette: a top-centre HUD holding a search field and the ranked rows under it, on
  * the kit's cmdk list (`ui/command.tsx`) as `main`'s palette is. The field keeps the keyboard; cmdk
  * moves the highlight (arrows wrap, Home/End), Enter or a click runs the row, Escape or Backspace
- * in an empty field steps back from the settings page, Escape on the root page closes. Ranking is
+ * in an empty field steps back from a nested page, Escape on the root page closes. Ranking is
  * ours (`rank.ts`), so cmdk's own filter is off.
  */
 
 import { IconChevronLeft, IconChevronRight } from '@tabler/icons-react'
+import { useCommandState } from 'cmdk'
 import { Dialog } from 'radix-ui'
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 
@@ -26,6 +27,10 @@ import {
 } from '../ui/floating-hud'
 import { Codicon } from '../ui/icon'
 import { KbdGroup } from '../ui/kbd'
+import { useServices } from '../app/services'
+import { useStore } from '../core/react'
+import { usePetRows } from './pet-rows'
+import { useThemeRows } from './theme-rows'
 import { rank } from './rank'
 import { runnable, type Glyph, type PaletteGroup, type PalettePage, type PaletteRow } from './table'
 
@@ -63,11 +68,56 @@ export interface PaletteProps {
 
 export const Palette = (props: PaletteProps) => (
   <Dialog.Root onOpenChange={open => !open && props.onClose()} open={props.open}>
-    {props.open && <PaletteBody {...props} />}
+    {props.open &&
+      (props.page === 'theme' || props.page === 'mode' ? (
+        <ThemeBody {...props} />
+      ) : props.page === 'pets' ? (
+        <PetBody {...props} />
+      ) : (
+        <PaletteBody {...props} />
+      ))}
   </Dialog.Root>
 )
 
-const PaletteBody = ({ t, platform, page, groups, chordOf, onRun, onBack }: PaletteProps) => {
+const ThemeBody = (props: PaletteProps) => {
+  const { groups, highlight } = useThemeRows(props.page === 'theme')
+  return <PaletteBody {...props} groups={groups} highlight={highlight} />
+}
+
+const PetBody = (props: PaletteProps) => {
+  const profile = useStore(useServices().workspace.tabs.active, tab => tab.profile)
+  return <ProfilePets key={profile} {...props} profile={profile} />
+}
+
+const ProfilePets = ({ profile, ...props }: PaletteProps & { readonly profile: string }) => {
+  const groups = usePetRows(profile)
+  return <PaletteBody {...props} groups={groups} />
+}
+
+/** cmdk owns the selected row, including when typing replaces all the results. */
+const Highlight = ({ onChange }: { readonly onChange: (id: string) => void }) => {
+  const selected = useCommandState(state => state.value)
+  useEffect(() => onChange(selected), [onChange, selected])
+  return null
+}
+
+const titles = {
+  settings: ['commandCenter.nav.settings.title', 'settings.search.placeholder'],
+  mode: ['settings.appearance.colorMode', 'settings.appearance.colorModeDesc'],
+  theme: ['settings.appearance.themeTitle', 'settings.appearance.themeDesc'],
+  pets: ['commandCenter.pets.title', 'commandCenter.pets.placeholder'],
+} as const
+
+const PaletteBody = ({
+  t,
+  platform,
+  page,
+  groups,
+  chordOf,
+  onRun,
+  onBack,
+  highlight,
+}: PaletteProps & { readonly highlight?: (id: string) => void }) => {
   const [query, setQuery] = useState('')
   const input = useRef<HTMLInputElement>(null)
   const shown = useMemo(() => {
@@ -93,6 +143,9 @@ const PaletteBody = ({ t, platform, page, groups, chordOf, onRun, onBack }: Pale
     }
     return results
   }, [groups, query, page, t])
+  useEffect(() => {
+    if (!shown.length) highlight?.('')
+  }, [shown, highlight])
   // Landing on a page leaves the field typeable, even after the back button took a click.
   useEffect(() => input.current?.focus(), [page])
 
@@ -103,7 +156,7 @@ const PaletteBody = ({ t, platform, page, groups, chordOf, onRun, onBack }: Pale
 
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
     if (page === 'root' || event.nativeEvent.isComposing) return
-    if (event.key === 'Escape' || (event.key === 'Backspace' && query === '')) {
+    if (event.key === 'Backspace' && query === '') {
       event.preventDefault()
       event.stopPropagation()
       back()
@@ -121,6 +174,12 @@ const PaletteBody = ({ t, platform, page, groups, chordOf, onRun, onBack }: Pale
           HUD_SURFACE,
           'z-(--z-over-modal-content) w-[min(34rem,calc(100vw-2rem))] overflow-hidden duration-150 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:slide-in-from-top-2 data-[state=open]:zoom-in-95',
         )}
+        onEscapeKeyDown={event => {
+          if (page !== 'root' && page !== 'settings' && !event.isComposing) {
+            event.preventDefault()
+            back()
+          }
+        }}
         onOpenAutoFocus={event => {
           event.preventDefault()
           input.current?.focus()
@@ -128,7 +187,8 @@ const PaletteBody = ({ t, platform, page, groups, chordOf, onRun, onBack }: Pale
       >
         <Dialog.Title className="sr-only">{t.t('commandCenter.paletteTitle')}</Dialog.Title>
         <Command className="bg-transparent" loop shouldFilter={false}>
-          {page === 'settings' && (
+          {highlight && shown.length > 0 && <Highlight onChange={highlight} />}
+          {page !== 'root' && (
             <button
               className="flex w-full items-center gap-1.5 border-b border-border px-3 py-1.5 text-left text-xs text-muted-foreground transition-colors hover:text-foreground"
               onClick={back}
@@ -137,18 +197,14 @@ const PaletteBody = ({ t, platform, page, groups, chordOf, onRun, onBack }: Pale
               <RowGlyph className="size-3.5" glyph={{ kind: 'glyph', icon: IconChevronLeft }} />
               <span>{t.t('commandCenter.back')}</span>
               <span className="text-muted-foreground/50">/</span>
-              <span className="font-medium text-foreground">{t.t('commandCenter.nav.settings.title')}</span>
+              <span className="font-medium text-foreground">{t.t(titles[page][0])}</span>
             </button>
           )}
           <CommandInput
             className={HUD_TEXT}
             onKeyDown={onKeyDown}
             onValueChange={setQuery}
-            placeholder={
-              page === 'settings'
-                ? t.t('settings.search.placeholder')
-                : t.t('commandCenter.searchPlaceholder')
-            }
+            placeholder={page !== 'root' ? t.t(titles[page][1]) : t.t('commandCenter.searchPlaceholder')}
             ref={input}
             value={query}
           />
@@ -192,6 +248,7 @@ const Row = ({
 }) => (
   // A row no command backs yet is listed as main lists it, not runnable.
   <CommandItem
+    aria-current={row.current}
     className={cn(HUD_ITEM, HUD_TEXT)}
     disabled={!runnable(row)}
     onSelect={() => onRun(row)}
@@ -210,7 +267,7 @@ const Row = ({
     {chord !== undefined && (
       <KbdGroup className="ml-auto opacity-55" keys={showChord(chord, platform)} size="sm" />
     )}
-    {row.more === true && (
+    {row.to !== undefined && (
       <RowGlyph
         className={cn('size-3.5 shrink-0 text-muted-foreground/70', chord === undefined && 'ml-auto')}
         glyph={{ kind: 'glyph', icon: IconChevronRight }}

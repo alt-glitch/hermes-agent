@@ -152,3 +152,13 @@ export const paintSkin = (root: HTMLElement, palette?: Colors) => {
   set(5, '--ui-bg-sidebar')
   set(6, '--dt-ring', '--dt-midground', '--dt-composer-ring')
 }
+
+/** Keep previews and the committed window appearance in sync, including native controls. */
+export const paintAppearance = (
+  root: HTMLElement,
+  look: { readonly palette?: Colors; readonly theme: 'light' | 'dark' },
+) => {
+  paintSkin(root, look.palette)
+  root.classList.toggle('dark', look.theme === 'dark')
+  root.style.colorScheme = look.theme
+}

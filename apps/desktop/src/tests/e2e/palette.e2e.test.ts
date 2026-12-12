@@ -6,8 +6,10 @@
  * with the agent picked.
  */
 
-import { afterEach, test } from 'bun:test'
+import { afterEach, expect, test } from 'bun:test'
 import { spawnSync } from 'node:child_process'
+import { mkdirSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
 
 import { guard, sendPrompt } from './conversation.e2e.test'
 import { HERMES, World, type AppWindow } from './world'
@@ -162,3 +164,101 @@ test('portal: the palette takes familiar names to their new destinations', async
     )
   })
 })
+
+const saved = (key: string) =>
+  `window.hermes.invoke("prefs.read").then(({values})=>values["hermes-desktop-${key}"] ?? null)`
+
+const drill = async (app: AppWindow, query: string, first: string) => {
+  await app.type(query)
+  await app.waitFor(`(${highlighted}).startsWith(${JSON.stringify(query)})`, query)
+  await app.press('Enter')
+  await app.waitFor(
+    `document.activeElement === ${PALETTE} && ${PALETTE}.value === '' && document.querySelector('[role=dialog]')?.innerText.includes(${JSON.stringify(first)})`,
+    'nested choices for ' + query,
+  )
+}
+
+test('portal: palette previews never save until a theme or mode is chosen', async () => {
+  const w = await World.create([])
+  world = w
+  const app = await w.launch({ prefs: { 'hermes-desktop-mode-v1': 'light' } })
+  await guard(w, app, 'palette-preview', async () => {
+    await app.waitFor("!!document.querySelector('[data-composer-input]')", 'the composer')
+    const paint = "document.documentElement.style.getPropertyValue('--theme-background-seed').toLowerCase()"
+    await openPalette(app)
+    await drill(app, 'Change theme', 'Catppuccin')
+    await app.type('catppuccin')
+    await app.waitFor(`${paint} === '#eff1f5'`, 'a temporary Catppuccin preview')
+    expect(await app.eval(saved('theme-v2'))).toBeNull()
+    await app.press('Escape')
+    await app.waitFor(
+      `document.activeElement === ${PALETTE} && ${paint} === ''`,
+      'back to palette and original skin',
+    )
+    await drill(app, 'Change theme', 'Catppuccin')
+    await app.type('catppuccin')
+    await app.waitFor(`(${highlighted}).startsWith("Catppuccin")`, 'the selected skin')
+    await app.press('Enter')
+    await app.waitFor(
+      `${PALETTE} && ${paint} === '#eff1f5' && document.querySelector('[role=option][aria-current=true]')?.innerText.includes('Catppuccin')`,
+      'theme choice stays open',
+    )
+    expect(await app.eval(saved('theme-v2'))).toBe('catppuccin')
+    await app.press('Escape')
+    await app.waitFor(
+      `document.activeElement === ${PALETTE} && ${PALETTE}.value === '' && ${paint} === '#eff1f5'`,
+      'saved skin on the root page',
+    )
+    await drill(app, 'Change color mode', 'Dark')
+    await app.type('dark')
+    await app.waitFor(`${paint} === '#1e1e2e'`, 'preview the dark variant')
+    expect(await app.eval(saved('mode-v1'))).toBe('light')
+    await app.press('Enter')
+    await app.waitFor(
+      "document.querySelector('[role=option][aria-current=true]')?.innerText.includes('Dark')",
+      'dark mode saved',
+    )
+    expect(await app.eval(saved('mode-v1'))).toBe('dark')
+    await app.press('Escape')
+    await app.waitFor(`document.activeElement === ${PALETTE} && ${PALETTE}.value === ''`, 'back to root')
+    await app.press('Escape')
+    await app.waitFor(`!${PALETTE} && ${paint} === '#1e1e2e'`, 'the dark skin after dismissal')
+    expect(await app.eval("!!document.querySelector('[data-composer-input]')")).toBe(true)
+  })
+}, 120_000)
+
+test('portal: palette chooses an installed pet and switches it off while staying in chat', async () => {
+  const w = await World.create([])
+  world = w
+  const app = await w.launch()
+  await guard(w, app, 'palette-pets', async () => {
+    await app.waitFor("!!document.querySelector('[data-composer-input]')", 'the composer')
+    const folder = join(w.home, 'pets', 'local')
+    mkdirSync(folder, { recursive: true })
+    const sheet = await app.eval<string>(`(()=>{
+      const canvas=document.createElement('canvas')
+      canvas.width=192
+      canvas.height=208
+      canvas.getContext('2d').fillRect(0,0,192,208)
+      return canvas.toDataURL().split(',')[1]
+    })()`)
+    writeFileSync(join(folder, 'sprite.png'), Buffer.from(sheet, 'base64'))
+    writeFileSync(join(folder, 'pet.json'), JSON.stringify({ displayName: 'Local companion' }))
+    await openPalette(app)
+    await drill(app, 'Pets', 'Local companion')
+    await app.type('Local companion')
+    await app.waitFor(`(${highlighted}).startsWith('Local companion')`, 'installed pet in the palette')
+    await app.press('Enter')
+    await app.waitFor("!!document.querySelector('.pet-companion .pet-sprite')", 'the pet in chat')
+    await app.press('Escape')
+    await app.waitFor(`document.activeElement === ${PALETTE} && ${PALETTE}.value === ''`, 'back to root')
+    await drill(app, 'Pets', 'Turn off')
+    await app.type('Turn off')
+    await app.waitFor(`(${highlighted}).startsWith('Turn off')`, 'pet toggle')
+    await app.press('Enter')
+    await app.waitFor(
+      "!document.querySelector('.pet-companion') && !!document.querySelector('[data-composer-input]')",
+      'the pet hidden, chat still open',
+    )
+  })
+}, 120_000)

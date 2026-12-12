@@ -57,12 +57,12 @@ export type Glyph =
 const glyph = (icon: Icon): Glyph => ({ kind: 'glyph', icon })
 const codicon = (name: string): Glyph => ({ kind: 'codicon', name })
 
-/** The palette's pages: the whole list, or only settings (opened from the Settings page). */
-export type PalettePage = 'root' | 'settings'
+/** A command can open a nested page without leaving the current chat. */
+export type PalettePage = 'root' | 'settings' | 'theme' | 'mode' | 'pets'
 
 /** A row does something: its own run, or a `RUNS` entry. Others are drawn disabled. */
 export const runnable = (row: PaletteRow): boolean =>
-  row.run !== undefined || RUNS[row.runs ?? row.id] !== undefined
+  !row.disabled && (row.to !== undefined || row.run !== undefined || RUNS[row.runs ?? row.id] !== undefined)
 
 /** One palette row. */
 export interface PaletteRow {
@@ -77,7 +77,10 @@ export interface PaletteRow {
   /** A passive fact (a version) rather than a state the row changes. */
   readonly detailTone?: 'muted'
   /** Drills into a further list (drawn with a chevron). */
-  readonly more?: true
+  readonly to?: Exclude<PalettePage, 'root'>
+  readonly disabled?: boolean
+  /** A saved choice, independent of the current keyboard highlight. */
+  readonly current?: boolean
   /** Running it keeps the palette open (a toggle whose note updates in place). */
   readonly keepOpen?: true
   /** The `RUNS` entry; absent: the row runs `id`. */
@@ -298,15 +301,15 @@ const appearanceGroup = ({ t }: RowFacts): PaletteGroup => ({
   heading: t.t('commandCenter.appearance'),
   items: [
     row('appearance.theme', t.t('commandCenter.changeTheme'), glyph(IconPalette), {
-      more: true,
+      to: 'theme',
       keywords: ['theme', 'appearance', 'color', 'palette', 'skin', 'dark', 'light', 'look'],
     }),
     row('appearance.mode', t.t('commandCenter.changeColorMode'), glyph(IconSun), {
-      more: true,
+      to: 'mode',
       keywords: ['appearance', 'color mode', 'brightness', 'dark', 'light', 'system'],
     }),
     row('appearance.pets', t.t('commandCenter.pets.title'), glyph(IconPaw), {
-      more: true,
+      to: 'pets',
       keywords: ['pet', 'petdex', 'mascot', 'pets', 'paw'],
     }),
     row(

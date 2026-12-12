@@ -122,6 +122,7 @@ export const createCommandLayer = (services: Services): CommandLayer => {
     context,
     run,
     runRow: row => {
+      if (row.to) return palette.set({ open: true, page: row.to })
       if (!runnable(row)) return
       if (row.keepOpen !== true) closePalette()
       if (row.run !== undefined) row.run(context)
