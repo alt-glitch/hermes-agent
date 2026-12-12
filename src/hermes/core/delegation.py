@@ -27,6 +27,20 @@ type Mode = Literal["sync", "background"]
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
+class StopChild:
+    kind: Literal["stop"] = "stop"
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class SteerChild:
+    kind: Literal["steer"] = "steer"
+    message: str
+
+
+type ChildAction = StopChild | SteerChild
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
 class ChildQueued:
     kind: Literal["queued"] = "queued"
 

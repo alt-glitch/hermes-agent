@@ -27,6 +27,7 @@ from hermes.agent.delegation.watch import STALE_GRACE, Activity, Clock, Ending, 
 from hermes.agent.events import EndReason, Event, SteersLanded, TurnResult, UsageReported
 from hermes.agent.images import load
 from hermes.core.config.store import Config
+from hermes.core.delegation import ChildAction, StopChild
 from hermes.core.home import Home
 from hermes.core.scalars import parse_bool
 from hermes.model import Cancel, Catalog, Route
@@ -192,6 +193,11 @@ class Child:
     clock: Clock = field(default_factory=Monotonic)
     cancel: Cancel = field(default_factory=Cancel)  # Includes startup and the gap before a schema retry.
     _steers: dict[str, str] = field(default_factory=dict)   # uid -> text, until it lands
+
+    def apply(self, action: ChildAction) -> bool:
+        if isinstance(action, StopChild):
+            return self.cancel.set("stopped by the parent")
+        return not self.cancel.is_set and self.steer(action.message)
 
     def steer(self, text_: str) -> bool:
         """Queue *text_* for the child's next boundary (the parent's steer, the budget warning)."""

@@ -96,7 +96,7 @@ from hermes.tools.exec import process_history, process_values, stop_process
 
 if TYPE_CHECKING:
     from hermes.core.home import Home
-    from hermes.rpc.methods import NewSession
+    from hermes.rpc.methods import ControlChild, NewSession
     from hermes.store.catalog import Catalog
 
 log = logging.getLogger("hermes.rpc.agent")
@@ -184,6 +184,11 @@ class AgentEngine:
         if opened is not None:
             trees.update(opened.session.tool_state.delegations)
         return tuple(sorted(trees.values(), key=lambda tree: tree.started_at))
+
+    def control_child(self, params: ControlChild) -> bool:
+        opened = self._opened(params.session)
+        return opened is not None and opened.session.control_child(
+            params.delegation, params.subagent, params.action, params.request)
 
     def stop_process(self, key: SessionId, process: ProcId) -> Process | None:
         """Stop one running process for a person (`stopped_by: user`); None when this server has no such process."""

@@ -187,6 +187,9 @@ class _Engine:
     def delegations(self, key: SessionId) -> tuple[Delegation, ...]:
         return self._loaded().delegations(key)
 
+    def control_child(self, params: methods.ControlChild) -> bool:
+        return self._engine is not None and self._engine.control_child(params)
+
     def _loaded(self) -> Any:
         self.modules.load()
         with self._lock:

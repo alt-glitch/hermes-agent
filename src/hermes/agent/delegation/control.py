@@ -12,6 +12,7 @@ from hermes.agent.delegation.live import TaskLog
 from hermes.agent.delegation.routing import Unroutable
 from hermes.agent.delegation.tasks import Task
 from hermes.agent.delegation.texts import text
+from hermes.core.delegation import SteerChild, StopChild
 from hermes.tools import ToolContext
 
 if TYPE_CHECKING:
@@ -31,18 +32,17 @@ def handle(owner: Delegations, action: str, args: Mapping[str, Any]) -> str:
     sid = str(args.get("subagent_id") or "").strip()
     if not sid:
         return _error(text("control", "needs_id").format(action=action))
-    with owner.lock:
-        child = owner.live.get(sid)
+    child = owner.active_child(sid)
     if child is None:
         return _error(text("control", "not_found").format(sid=sid))
     if action == "stop":
-        if child.cancel.set("stopped by the parent"):
+        if child.apply(StopChild()):
             return _done(action, sid, "interrupt_requested", text("control", "stop_note"))
         return _error(text("control", "stop_failed").format(sid=sid))
     message = str(args.get("message") or "").strip()
     if not message:
         return _error(text("control", "steer_empty"))
-    if child.steer(message):
+    if child.apply(SteerChild(message=message)):
         return _done(action, sid, "queued", text("control", "steer_note"))
     return _error(text("control", "steer_failed").format(sid=sid))
 
@@ -53,7 +53,7 @@ def _done(action: str, sid: str, status: str, note: str) -> str:
 
 def _listing(owner: Delegations) -> dict[str, Any]:
     with owner.lock:
-        children = list(owner.live.values())
+        children = [child for _, child in owner.live.values()]
     now = time.time()
     rows = [{"subagent_id": c.subagent_id, "parent_id": None, "goal": c.task.goal, "model": c.session.route.model,
              "status": "running", "running_seconds": round(now - c.started_at, 1), "accepting_steer": c.running,

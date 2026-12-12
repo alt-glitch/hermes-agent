@@ -1,5 +1,5 @@
 """Background work of a session, as values: its processes (`hermes.core.background.Process`: list, stop) and
-its delegations (`hermes.core.delegation.Delegation`: list).
+its delegations (`hermes.core.delegation.Delegation`, including live stop and steer).
 
 Only the server running a process can stop it. Completed commands also appear from the profile's
 retained receipts. Only live changes reach the session stream as `process.changed`.
@@ -19,6 +19,11 @@ def register(handlers: Handlers[Services]) -> None:
     handlers.add(m.PROCESSES_LIST)(processes)
     handlers.add(m.PROCESSES_STOP)(stop)
     handlers.add(m.DELEGATIONS_LIST)(delegations)
+    handlers.add(m.DELEGATIONS_CONTROL)(control_child)
+
+
+def control_child(call: Call[Services], params: m.ControlChild) -> m.ChildReceipt:
+    return m.ChildReceipt(accepted=call.services.engine.control_child(params))
 
 
 def delegations(call: Call[Services], params: m.SessionRef) -> m.DelegationList:

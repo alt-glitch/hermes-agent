@@ -2,7 +2,8 @@
  * Follow its stream before listing. Each reset starts a new snapshot. Events
  * received during a read win over the same id in a late list response. */
 import type { WireClient } from './client'
-import type { Delegation, Event, Process, ProcId, SessionId } from './contract'
+import type { ChildAction, Delegation, Event, Process, ProcId, SessionId } from './contract'
+import { newRequestId } from './ids'
 
 export interface Activity {
   readonly processes: readonly Process[]
@@ -55,6 +56,24 @@ export class SessionActivity {
     this.publish()
     if (processes.status === 'rejected') throw processes.reason
     if (delegations.status === 'rejected') throw delegations.reason
+  }
+
+  async control(
+    client: WireClient,
+    delegation: string,
+    subagent: string,
+    action: ChildAction,
+    request = newRequestId(),
+  ): Promise<boolean> {
+    // The receipt acknowledges the command. Only a stream event can end a child.
+    const result = await client.call('delegations.control', {
+      session: this.session,
+      delegation,
+      subagent,
+      action,
+      request,
+    })
+    return result.accepted
   }
 
   async stop(client: WireClient, process: ProcId): Promise<void> {

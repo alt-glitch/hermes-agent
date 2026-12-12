@@ -66,6 +66,7 @@ from hermes.agent.titles import Source
 from hermes.agent.transcript import RowMeta, Transcript
 from hermes.agent.turn import Turn, run_turn
 from hermes.core import ids
+from hermes.core.delegation import ChildAction
 from hermes.core.home import Home
 from hermes.core.proc import Lease, acquire
 from hermes.model import Cancel, ChatRequest, Reason, Route
@@ -722,6 +723,10 @@ class Session:
                            child.depth if child else 0, setup.packages, self._fired, setup.memory, setup.providers),
                     setup.store.db, self._completion_ready)
             return self._built
+
+    def control_child(self, delegation: str, subagent: str, action: ChildAction, request: str) -> bool:
+        """Stop or steer a worker in this live conversation. Never reopen a stored session."""
+        return self._built is not None and self._built.control(delegation, subagent, action, request)
 
     def _completion_ready(self, delegation_id: str) -> None:
         event = CompletionReady(delegation_id)

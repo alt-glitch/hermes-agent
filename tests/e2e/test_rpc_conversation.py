@@ -524,6 +524,37 @@ def test_a_delegation_reaches_the_stream_as_one_tree_from_queued_to_each_childs_
     assert history[-1]["parts"][0]["text"] == child["state"]["summary"]
 
 
+@pytest.mark.parametrize("action", ["stop", "steer"])
+def test_control_names_the_live_child_in_the_owning_chat(stdio: Any, action: str) -> None:
+    # The parent and its child race for the second and third model requests.
+    pause = {"tool_calls": [{"name": "terminal", "arguments": {"command": "sleep 2"}}]}
+    peer, log = stdio([DELEGATION_TURN[0], pause, pause, *[{"text": "Finished."}] * 3])
+    peer.call("session.follow", {"session": "owner"})
+    peer.call("turn.send", {"session": "owner", "request": "req-1", "text": "Delegate the count.",
+                            "create": {"source": "tui"}})
+
+    def latest() -> dict[str, Any]:
+        return next((e["event"]["delegation"] for e in reversed(peer.events)
+                     if e["event"]["kind"] == "delegation.changed"), {})
+
+    peer.pump(lambda: bool(latest()) and latest()["children"][0]["state"].get("activity") == "terminal")
+    command = {"kind": "stop"} if action == "stop" else {"kind": "steer", "message": "Check the totals too."}
+    target = {"session": "owner", "delegation": latest()["id"], "subagent": latest()["children"][0]["subagent"],
+              "action": command, "request": "child-1"}
+    for wrong in ("session", "delegation", "subagent"):
+        assert not peer.call("delegations.control", {**target, wrong: "other"})["accepted"]
+    for _ in range(2):
+        assert peer.call("delegations.control", target)["accepted"]
+    peer.pump(lambda: latest()["children"][0]["state"]["kind"] not in ("queued", "running"))
+    assert latest()["children"][0]["state"]["kind"] == ("interrupted" if action == "stop" else "succeeded")
+    assert peer.call("delegations.control", target)["accepted"]  # the receipt survives child completion
+    assert not peer.call("delegations.control", {**target, "request": "child-2"})["accepted"]
+    if action == "steer":
+        requests = [json.loads(line)["body"] for line in log.read_text().splitlines()]
+        messages = [body["messages"] for body in requests if "Check the totals too." in str(body["messages"])]
+        assert messages and all(str(rows).count("Check the totals too.") == 1 for rows in messages)
+
+
 def test_a_refused_tool_stays_refused_in_history_on_a_fresh_server(stdio: Any) -> None:
     """A refusal followed by a successful retry must not turn into two successes on reload."""
     missing = {"tool_calls": [{"name": "unavailable_tool", "arguments": {}}]}

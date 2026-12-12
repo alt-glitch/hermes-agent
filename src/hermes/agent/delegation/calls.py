@@ -26,6 +26,7 @@ from hermes.agent.delegation.tree import Tree, queued
 from hermes.agent.delegation.watch import Clock, Monotonic, window_of
 from hermes.agent.images import Mode, decide
 from hermes.agent.notices import Notice
+from hermes.core.delegation import ChildAction, ChildQueued, ChildRunning
 from hermes.core.proc import ProcessId
 from hermes.core.scalars import parse_bool
 from hermes.model import Cancel
@@ -81,8 +82,10 @@ class Delegations:
         self.ledger = DelegationLedger(db)
         self.notify = notify
         self.lock = threading.Lock()
-        self.live: dict[str, Child] = {}
+        self.live: dict[str, tuple[Tree, Child]] = {}
         self.units: dict[threading.Thread, Unit] = {}
+        self._control = threading.Lock()
+        self._accepted: dict[str, tuple[str, str, str]] = {}
         self._spent = 0
         self._owner = ProcessId.current()
         self.clock: Clock = Monotonic()    # what a child's quiet window is measured on
@@ -192,6 +195,33 @@ class Delegations:
 
     # --- running children ---------------------------------------------------------------------
 
+    def control(self, delegation: str, subagent: str, action: ChildAction, request: str) -> bool:
+        """A reply can be lost even after a child exits. Remember its receipt in
+        the parent, without retaining steering text or holding the registry lock over cancellation."""
+        target = (delegation, subagent, action.kind)
+        with self._control:
+            if request in self._accepted:
+                return self._accepted[request] == target
+            child = self.active_child(subagent, delegation)
+            if child is None or not child.apply(action):
+                return False
+            self._accepted[request] = target
+            return True
+
+    def active_child(self, subagent: str, delegation: str | None = None) -> Child | None:
+        """A continued child reuses its subagent id. A previous run cannot control it."""
+        with self.lock:
+            found = self.live.get(subagent)
+            if found is None:
+                return None
+            tree, child = found
+            value = tree.value
+            if delegation is not None and value.id != delegation:
+                return None
+            if any(c.subagent == subagent and isinstance(c.state, ChildQueued | ChildRunning) for c in value.children):
+                return child
+            return None
+
     def _run(self, unit: Unit, cancel: Cancel, started: float, *,
              finished: Callable[[list[dict[str, Any]]], None] | None = None) -> dict[str, Any]:
         """Run the unit's children (one inline, several on a pool of `max_concurrent_children`) and
@@ -199,7 +229,7 @@ class Delegations:
         the parent-interrupted entry."""
         children = unit.children
         with self.lock:
-            self.live.update((c.subagent_id, c) for c in children)
+            self.live.update((c.subagent_id, (unit.tree, c)) for c in children)
 
         def stop_all() -> None:
             for child in children:
@@ -332,7 +362,7 @@ class Delegations:
         with self.lock:
             worker.start()
             self.units[worker] = unit
-            self.live.update((c.subagent_id, c) for c in unit.children)
+            self.live.update((c.subagent_id, (unit.tree, c)) for c in unit.children)
 
     def _run_unit(self, unit: Unit) -> None:
         started = time.monotonic()

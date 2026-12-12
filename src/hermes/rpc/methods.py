@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from typing import Literal
 
 from hermes.core.background import Process, ProcId
-from hermes.core.delegation import Delegation
+from hermes.core.delegation import ChildAction, Delegation
 from hermes.rpc import events as ev
 from hermes.rpc.transport.codec import Json
 from hermes.rpc.types import (
@@ -197,6 +197,21 @@ class DelegationList:
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
+class ControlChild:
+    session: SessionId
+    delegation: str
+    subagent: str
+    request: RequestId
+    action: ChildAction
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ChildReceipt:
+    accepted: bool
+    """The live child accepted the request. Its final outcome follows on the session stream."""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
 class StopProcess:
     session: SessionId
     process: ProcId
@@ -269,6 +284,9 @@ PROCESSES_STOP = Method("processes.stop", StopProcess, Process,
                         Lane.CONTROL, (ev.ProcessChanged,))
 DELEGATIONS_LIST = Method("delegations.list", SessionRef, DelegationList,
                            "The session's delegations as trees of typed children (state, activity, result).")
+DELEGATIONS_CONTROL = Method("delegations.control", ControlChild, ChildReceipt,
+                             "Stop or steer a child in this live delegation. Retries use the same request id.",
+                             Lane.CONTROL, (ev.DelegationChanged,))
 SESSIONS_QUERY = Method("sessions.query", SessionQuery, ConversationPage,
                         "Conversations by text, filters and sort, a page at a time: the one query behind every"
                         " session list, switcher and search.")
@@ -791,6 +809,7 @@ METHODS: tuple[Method, ...] = (
     HELLO, PING,
     SESSIONS_LIST, SESSIONS_QUERY, SESSIONS_SEARCH, SESSIONS_GET, SESSIONS_MESSAGES, SESSIONS_UPDATE, SESSIONS_DELETE,
     SESSIONS_BRANCH, SESSIONS_EXPORT, SESSIONS_REWIND, PROCESSES_LIST, PROCESSES_STOP, DELEGATIONS_LIST,
+    DELEGATIONS_CONTROL,
     SESSION_INFO, SESSION_FOLLOW, SESSION_UNFOLLOW, TURN_SEND, TURN_INTERRUPT, TURN_UNQUEUE, TURN_RESPOND,
     MODELS_LIST, MODELS_SET_DEFAULT,
     CONFIG_GET, CONFIG_SET, CONFIG_SCHEMA, SECRETS_LIST, SECRETS_SET,

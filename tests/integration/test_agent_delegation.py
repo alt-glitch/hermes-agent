@@ -222,21 +222,23 @@ def test_a_unit_whose_owner_died_is_recovered_as_unknown_on_the_next_open(tmp_pa
 def test_interrupt_at_child_start_never_reaches_the_provider(tmp_path: Path) -> None:
     """Stop in the gap between announcing a running child and entering its turn."""
     queues = {"": [delegate(goal="NO-REQUEST: report the date")], "NO-REQUEST": [{"text": "Too late."}]}
-    with provider(tmp_path, queues) as (home, environ, work, log):
-        with Session.open(home, environ=environ, cwd=work, options=ONE_SHOT) as session:
-            seen: list[Delegation] = []
+    with (
+        provider(tmp_path, queues) as (home, environ, work, log),
+        Session.open(home, environ=environ, cwd=work, options=ONE_SHOT) as session,
+    ):
+        seen: list[Delegation] = []
 
-            def observe(tree: Delegation) -> None:
-                seen.append(tree)
-                if isinstance(tree.children[0].state, ChildRunning):
-                    session.interrupt()
+        def observe(tree: Delegation) -> None:
+            seen.append(tree)
+            if isinstance(tree.children[0].state, ChildRunning):
+                session.interrupt()
 
-            session.tool_state.observe_delegation = observe
-            result = session.run_turn("Delegate the date check.")
-            assert result.reason is EndReason.INTERRUPTED
-            assert any(isinstance(tree.children[0].state, ChildRunning) for tree in seen)
-            assert "NO-REQUEST" not in log.read_text()
-            assert isinstance(seen[-1].children[0].state, ChildInterrupted)
+        session.tool_state.observe_delegation = observe
+        result = session.run_turn("Delegate the date check.")
+        assert result.reason is EndReason.INTERRUPTED
+        assert any(isinstance(tree.children[0].state, ChildRunning) for tree in seen)
+        assert "NO-REQUEST" not in log.read_text()
+        assert isinstance(seen[-1].children[0].state, ChildInterrupted)
 
 
 def test_interrupting_a_joining_parent_interrupts_its_children(tmp_path: Path) -> None:
