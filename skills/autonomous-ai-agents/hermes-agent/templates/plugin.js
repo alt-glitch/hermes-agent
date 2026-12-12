@@ -1,97 +1,59 @@
 /**
- * Hermes desktop plugin template. Save as:
- *   <hermes home>/desktop-plugins/<id>/plugin.js   (folder name == id)
- * where <hermes home> is ~/.hermes by default, or ~/.hermes/profiles/<name>
- * when running a named profile (`hermes -p <name>`). Run `hermes doctor` (or
- * check the app's Settings → Plugins folder path) if unsure which is active.
- * Then run "Reload desktop plugins" from ⌘K in the desktop app.
- *
- * Plain ESM, loaded uncompiled — UI is jsx() calls, not JSX syntax.
- * Only these imports resolve: @hermes/plugin-sdk, react, react/jsx-runtime.
+ * Save as $HERMES_HOME/desktop-plugins/my-plugin/plugin.js on the desktop
+ * computer. Open Settings → Plugins → Desktop plugins. Choose Reload desktop
+ * plugins, Review code, then Enable this version. Try Record walk in the
+ * command palette. The app asks for another review after edits.
  */
-
-import { cn, haptic, host, Tip, usePluginI18n, useValue } from '@hermes/plugin-sdk'
+import { atom, host, ListRow, Tip, ToggleRow, useValue } from '@hermes/plugin-sdk'
 import { jsx, jsxs } from 'react/jsx-runtime'
 
-// Ship your OWN strings (never edit core en.ts). `usePluginI18n` resolves them
-// against the app's active locale, falling back to `en`, then the raw key.
-const ID = 'my-plugin'
-
-function MyPane() {
-  const t = usePluginI18n(ID)
-  const gateway = useValue(host.state.gateway)
-
-  return jsxs('div', {
-    className: 'flex h-full flex-col gap-2 p-3 text-sm',
-    children: [
-      jsx('div', { className: 'font-medium', children: t('paneTitle') }),
-      jsx('div', {
-        className: 'text-(--ui-text-tertiary)',
-        children: t('gateway', gateway)
-      })
-    ]
-  })
-}
-
-function MyChip() {
-  const t = usePluginI18n(ID)
-
-  return jsx(Tip, {
-    label: t('chipTip'),
-    children: jsx('button', {
-      className: cn(
-        'inline-flex h-full items-center gap-1 px-1.5 text-[0.6875rem] transition-colors',
-        'text-(--ui-text-tertiary) hover:bg-(--chrome-action-hover) hover:text-foreground'
-      ),
-      type: 'button',
-      onClick: () => {
-        haptic('tap')
-        host.notify({ kind: 'info', message: t('hello') })
-      },
-      children: 'my-plugin'
-    })
-  })
-}
-
 export default {
-  id: ID, // must match the folder name
-  name: 'My Plugin',
+  id: 'my-plugin',
+  name: 'Walk journal',
   register(ctx) {
-    // Register locale bundles — scoped to this plugin, torn down on reload.
-    // Values are literals or interpolators (`arg => `…${arg}…``).
-    ctx.i18n.register({
-      en: {
-        paneTitle: 'My Plugin Pane',
-        gateway: state => `gateway: ${state}`,
-        chipTip: 'My plugin — click me',
-        hello: 'Hello from my plugin!'
-      },
-      ja: {
-        paneTitle: 'マイプラグイン',
-        gateway: state => `ゲートウェイ: ${state}`,
-        chipTip: 'マイプラグイン — クリック',
-        hello: 'マイプラグインからこんにちは！'
-      }
-    })
+    const count = atom(ctx.storage.get('count', 0))
+    const compact = atom(ctx.storage.get('compact', false))
 
-    // A layout pane — auto-placed by the placement hint; user can drag it.
-    // To land on a specific edge instead of stacking, add a dock gesture,
-    // e.g. below the conversation:
-    //   data: { placement: 'bottom', dock: { pane: 'workspace', pos: 'bottom' }, height: '200px' }
-    ctx.register({
-      id: 'pane',
-      area: 'panes',
-      title: 'my plugin',
-      data: { placement: 'right', width: '237px' },
-      render: () => jsx(MyPane, {})
-    })
+    function record() {
+      count.set(count.get() + 1)
+      ctx.storage.set('count', count.get())
+    }
 
-    // A statusbar chip.
-    ctx.register({
-      id: 'chip',
-      area: 'statusBar.right',
-      order: 130,
-      render: () => jsx(MyChip, {})
-    })
-  }
+    function Chip() {
+      const total = useValue(count)
+      const short = useValue(compact)
+      return jsx(Tip, {
+        label: 'Walks recorded',
+        children: jsx('span', { children: short ? String(total) : 'Walks ' + total }),
+      })
+    }
+
+    function Journal() {
+      const gateway = useValue(host.state.gateway)
+      return jsxs('main', {
+        children: [
+          jsx(ListRow, { title: 'Walk journal', description: 'Gateway ' + gateway, action: jsx(Chip, {}) }),
+          jsx('button', { type: 'button', onClick: record, children: 'Record walk' }),
+        ],
+      })
+    }
+
+    function Preferences() {
+      return jsx(ToggleRow, {
+        label: 'Compact counter',
+        checked: useValue(compact),
+        onChange(value) {
+          compact.set(value)
+          ctx.storage.set('compact', value)
+        },
+      })
+    }
+
+    ctx.registerMany([
+      { id: 'count', area: 'statusBar.right', render: Chip },
+      { id: 'journal', area: 'routes', data: { path: '/journal', label: 'Walk journal' }, render: Journal },
+      { id: 'record', area: 'palette', data: { label: 'Record walk', run: record } },
+    ])
+    ctx.registerSettingsPage({ id: 'settings', title: 'Walk preferences', render: Preferences })
+  },
 }

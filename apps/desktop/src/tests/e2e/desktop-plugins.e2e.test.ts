@@ -1,7 +1,7 @@
 /** A real ES module in a disposable local desktop home. Its contributions
  * and its private preference survive a restart, and an edit revokes consent. */
 import { afterEach, expect, test } from 'bun:test'
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { copyFileSync, mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 import { guard } from './conversation.e2e.test'
@@ -65,10 +65,10 @@ const palette = async (app: AppWindow, name: string) => {
   )
   await app.press('Enter')
 }
-const inventory = async (app: AppWindow) => {
+const inventory = async (app: AppWindow, target = row) => {
   await app.eval('location.hash="#/capabilities?tab=plugins"')
-  await app.waitFor(`!!document.querySelector('${row}')`, 'local plugin')
-  await app.eval(`document.querySelector('${row}').closest('details').open=true`)
+  await app.waitFor(`!!document.querySelector('${target}')`, 'local plugin')
+  await app.eval(`document.querySelector('${target}').closest('details').open=true`)
 }
 let world: World | null = null
 afterEach(() => {
@@ -161,3 +161,38 @@ for (const shell of ['portal', 'classic'] as const) {
     })
   }, 120_000)
 }
+
+test('desktop plugin SDK template offers a working palette command and settings page', async () => {
+  const w = await World.create([])
+  world = w
+  const folder = join(w.home, 'desktop-plugins', 'my-plugin')
+  mkdirSync(folder, { recursive: true })
+  copyFileSync(
+    join(import.meta.dir, '../../../../../skills/autonomous-ai-agents/hermes-agent/templates/plugin.js'),
+    join(folder, 'plugin.js'),
+  )
+  const app = await w.launch()
+  await guard(w, app, 'desktop-plugin-template', async () => {
+    const target = '[data-desktop-plugin="my-plugin"]'
+    await inventory(app, target)
+    await action(app, 'Review code')
+    await action(app, 'Enable this version')
+    await app.waitFor(
+      `document.querySelector('${target}').innerText.includes('Walk journal')`,
+      'loaded the actual author template',
+    )
+    await palette(app, 'Record walk')
+    await app.waitFor(
+      `window.hermes.invoke("prefs.read").then(({values})=>JSON.parse(values["hermes.desktop.plugin.values.v1/my-plugin"]??"null")?.count===1)`,
+      'saved a walk',
+    )
+    await action(app, 'Walk preferences')
+    await app.waitFor(
+      `location.hash==='#/plugins/my-plugin/settings' && !!document.querySelector('[data-extension=my-plugin][data-view=settings] iframe')`,
+      'template settings',
+    )
+    expect(await app.eval(`document.querySelector('iframe[title="my-plugin"]').contentDocument===null`)).toBe(
+      true,
+    )
+  })
+}, 120_000)
