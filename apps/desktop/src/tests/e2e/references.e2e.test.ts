@@ -75,14 +75,14 @@ test('portal: sent references preserve edit source, preview quoted files and ope
   })
 })
 
-test('classic: scoped references find nested filenames and walk quoted folders with Tab', async () => {
+test('portal: scoped references find nested filenames and walk quoted folders with Tab', async () => {
   const w = await World.create([{ text: 'Included both files.' }], { aux: 'Source review' })
   world = w
   const root = project(w, 'workspace')
   mkdirSync(join(root, 'design notes'), { recursive: true })
   writeFileSync(join(root, 'design notes', 'appChrome.ts'), 'export const ok = 42')
   writeFileSync(join(root, 'design notes', 'brief notes.md'), '## A draft')
-  const app = await w.launch({ prefs: { 'hermes.desktop.agentShell.v1': 'false' } })
+  const app = await w.launch()
   await guard(w, app, 'reference-picker', async () => {
     await app.waitFor('!!document.querySelector("[data-composer-input]")', 'composer')
     await app.waitFor(

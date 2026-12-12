@@ -10,16 +10,16 @@ afterEach(() => {
   world = null
 })
 
-test('classic: embedded media asks for a retry after a player error and fits a social post', async () => {
+test('portal: embedded media asks for a retry after a player error and fits a social post', async () => {
   const w = await World.create([{ text: 'https://www.instagram.com/p/abcd/' }], { aux: 'Post' })
   world = w
   const app = await w.launch({
     entry: join(import.meta.dir, 'fixture', 'media-player.mjs'),
-    prefs: { 'hermes.desktop.agentShell.v1': 'false', 'hermes.desktop.embed-mode': 'always' },
+    prefs: { 'hermes.desktop.embed-mode': 'always' },
     env: { TEST_PLAYER: 'social' },
   })
   await guard(w, app, 'media-social', async () => {
-    await sendPrompt(app, 'classic', 'Show a post')
+    await sendPrompt(app, 'portal', 'Show a post')
     const card = '.media-card[data-media="instagram"] '
     await app.waitFor(`!!document.querySelector('${card}[role=alert] button')`, 'offline error')
     await app.click(card + '[role=alert] button')
