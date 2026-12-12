@@ -3,14 +3,14 @@
  * also holds config export/import/reset and links to the pages that moved out of Advanced.
  */
 
-import { IconSearch } from '@tabler/icons-react'
+import { useState } from 'react'
 
 import { useServices } from '../../app/services'
 import { Button, Card, LinkRow, Section } from '../blocks'
-import { subpageOf, tabDef } from '../catalog'
+import { say, subpageOf, tabDef } from '../catalog'
 import { Rows, type RowDef } from '../fields'
 import { PortalTabs } from '../portal/portal-tabs'
-import { SettingRow } from '../row'
+import { RowSearch, SearchBox, SettingRow } from '../row'
 import { AppliesTo } from '../scope'
 import { settingsRoute } from '../tabs'
 import { CONFIG_ROWS } from './config-rows'
@@ -24,17 +24,6 @@ const MORE = {
   keys: 'Tool credentials, provider keys, and custom environment variables',
   plugins: 'Configure installed desktop and agent plugins',
 } as const
-
-const Search = ({ shell }: { readonly shell: 'portal' | 'classic' }) => {
-  const { t } = useServices()
-  const placeholder = t.t('settings.search.advancedPlaceholder')
-  return (
-    <label className="s-search-box">
-      {shell === 'portal' ? <IconSearch aria-hidden size={16} /> : <IconSearch size={16} />}
-      <input aria-label={placeholder} placeholder={placeholder} type="text" />
-    </label>
-  )
-}
 
 const PortalDesktopExtras = ({ rows }: { readonly rows: readonly RowDef[] }) => {
   const { t, navigate } = useServices()
@@ -101,36 +90,47 @@ const PortalDesktopExtras = ({ rows }: { readonly rows: readonly RowDef[] }) => 
   )
 }
 
-export const AdvancedPage = ({ page, shell }: PageViewProps) => {
+export const AdvancedPage = ({ page }: PageViewProps) => {
   const { t } = useServices()
+  const [query, setQuery] = useState('')
+  const needle = query.trim().toLocaleLowerCase()
   const def = tabDef('config:advanced')
   const current = subpageOf(def, page)?.id ?? 'desktop'
-  const rows = CONFIG_ROWS['config:advanced']?.[current] ?? []
-  if (shell === 'classic')
-    return (
-      <>
-        <AppliesTo />
-        <Search shell="classic" />
-        <div className="sc-rows">
-          <Rows rows={rows} />
-        </div>
-      </>
-    )
+  const sections = CONFIG_ROWS['config:advanced'] ?? {}
   return (
     <>
       <AppliesTo />
       <PortalTabs def={def} page={page} title={t.t('settings.sections.advanced')} />
-      <div className="s-stack">
+      <div className="s-stack s-advanced" data-searching={!!needle}>
         <div className="s-search-wrap">
-          <Search shell="portal" />
+          <SearchBox
+            placeholder={t.t('settings.search.advancedPlaceholder')}
+            value={query}
+            onChange={setQuery}
+          />
         </div>
-        {current === 'desktop' ? (
-          <PortalDesktopExtras rows={rows} />
-        ) : (
-          <Card>
-            <Rows rows={rows} />
-          </Card>
-        )}
+        <RowSearch value={needle}>
+          {def.subpages.map(({ id, label }) => {
+            if (!needle && current !== id) return null
+            const rows = sections[id] ?? []
+            const content =
+              id === 'desktop' ? (
+                <PortalDesktopExtras key={id} rows={rows} />
+              ) : (
+                <Card key={id}>
+                  <Rows rows={rows} />
+                </Card>
+              )
+            return needle ? (
+              <Section key={id} title={say(t, label)}>
+                {content}
+              </Section>
+            ) : (
+              content
+            )
+          })}
+        </RowSearch>
+        {needle && <p className="s-advanced-empty s-note">{t.t('settings.search.noResults', { query })}</p>}
       </div>
     </>
   )

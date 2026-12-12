@@ -4,7 +4,6 @@
  * `display.language` as in main.
  */
 
-import { IconSearch } from '@tabler/icons-react'
 import { Popover } from 'radix-ui'
 import { useId, useMemo, useState, type KeyboardEvent, type ReactNode } from 'react'
 
@@ -15,7 +14,7 @@ import type { MessageKey } from '../../i18n/types'
 import { Card, Disclosure, Section } from '../blocks'
 import { Toggle } from '../controls'
 import { usePrefFlag, usePrefText } from '../machine'
-import { RowSearch, SettingRow } from '../row'
+import { RowSearch, SearchBox, SettingRow } from '../row'
 import { EmbedSettings } from '../../media/embed-settings'
 import { ChatDisplay, ChatSize, Typography, WindowLayout } from './reading'
 import { OpenPets, PetSettings } from './pet-settings'
@@ -221,27 +220,6 @@ const FlagRow = ({
     />
   )
 }
-
-const SearchBox = ({
-  value,
-  onChange,
-  placeholder,
-}: {
-  readonly value: string
-  readonly onChange: (value: string) => void
-  readonly placeholder: string
-}) => (
-  <label className="s-search-box">
-    <IconSearch aria-hidden size={16} />
-    <input
-      aria-label={placeholder}
-      value={value}
-      onChange={event => onChange(event.target.value)}
-      placeholder={placeholder}
-      type="search"
-    />
-  </label>
-)
 
 /** A labelled group of radios; each radio is named, its visible caption is optional. */
 const RadioGroup = ({

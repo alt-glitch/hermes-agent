@@ -1,11 +1,7 @@
-/**
- * Building blocks pages share: a titled section, a card of rows, a row that opens another page,
- * buttons. Each shell's stylesheet draws them; the elements are the same, so a page is written
- * once for both shells wherever main shows the same content.
- */
-
 import { IconChevronDown } from '@tabler/icons-react'
 import type { ReactNode } from 'react'
+
+import { useRowMatches } from './row'
 
 export const Section = ({
   title,
@@ -60,16 +56,19 @@ export const LinkRow = ({
   readonly value?: string
   readonly icon?: ReactNode
   readonly onClick: () => void
-}) => (
-  <button className="s-link-row" onClick={onClick} type="button">
-    {icon}
-    <span className="s-link-copy">
-      <span className="s-link-label">{label}</span>
-      <span className="s-link-desc">{description}</span>
-    </span>
-    {value !== undefined && <span className="s-link-value">{value}</span>}
-  </button>
-)
+}) => {
+  if (!useRowMatches(label, description)) return null
+  return (
+    <button className="s-link-row" onClick={onClick} type="button">
+      {icon}
+      <span className="s-link-copy">
+        <span className="s-link-label">{label}</span>
+        <span className="s-link-desc">{description}</span>
+      </span>
+      {value !== undefined && <span className="s-link-value">{value}</span>}
+    </button>
+  )
+}
 
 export const Button = ({
   children,

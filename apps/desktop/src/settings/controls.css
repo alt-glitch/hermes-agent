@@ -947,14 +947,6 @@
 
 /* Key bindings */
 
-.s-keybinds-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding-bottom: 12px;
-}
-
 .s-text-button {
   display: flex;
   align-items: center;
@@ -964,13 +956,9 @@
   color: var(--color-muted-foreground);
 }
 
-.s-keybinds-list {
-  margin-top: 16px;
-  padding: 6px 8px;
-}
-
 .s-bind-group-head {
-  display: flex;
+  display: list-item;
+  cursor: pointer;
   align-items: center;
   gap: 4px;
   padding: 12px 10px 4px;
@@ -980,11 +968,6 @@
   letter-spacing: 1.2288px;
   text-transform: uppercase;
   color: color-mix(in oklab, var(--color-muted-foreground) 70%, transparent);
-}
-
-.s-bind-group-head .codicon {
-  font-size: 11px;
-  opacity: 0;
 }
 
 .s-bind-row {
@@ -2216,4 +2199,9 @@
 .s-vault-form .app-dialog-input {
   width: 100%;
   margin-top: 4px;
+}
+
+.s-advanced[data-searching='true'] :is(.s-section, .s-card):not(:has(.s-row, .s-link-row)),
+.s-advanced:has(.s-row, .s-link-row) .s-advanced-empty {
+  display: none;
 }

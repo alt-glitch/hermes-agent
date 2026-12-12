@@ -1,9 +1,36 @@
 /** The one settings row: a name and an optional description on the left, the control on the right. */
 
+import { IconSearch } from '@tabler/icons-react'
 import { createContext, useContext, type ReactNode } from 'react'
 
 /** A local page search matches translated setting names and descriptions. */
 export const RowSearch = createContext('')
+
+export const SearchBox = ({
+  value,
+  onChange,
+  placeholder,
+}: {
+  readonly value: string
+  readonly onChange: (value: string) => void
+  readonly placeholder: string
+}) => (
+  <label className="s-search-box">
+    <IconSearch aria-hidden size={16} />
+    <input
+      aria-label={placeholder}
+      value={value}
+      onChange={event => onChange(event.target.value)}
+      placeholder={placeholder}
+      type="search"
+    />
+  </label>
+)
+
+export const useRowMatches = (...fields: readonly ReactNode[]) => {
+  const needle = useContext(RowSearch)
+  return !needle || fields.some(text => typeof text === 'string' && text.toLocaleLowerCase().includes(needle))
+}
 
 export const SettingRow = ({
   label,
@@ -23,12 +50,7 @@ export const SettingRow = ({
   /** A second line under the description (whether a shortcut took). */
   readonly status?: ReactNode
 }) => {
-  const needle = useContext(RowSearch)
-  if (
-    needle &&
-    ![label, description].some(text => typeof text === 'string' && text.toLocaleLowerCase().includes(needle))
-  )
-    return null
+  if (!useRowMatches(label, description)) return null
   return (
     <div className="s-row" data-kind={kind}>
       <div className="s-row-copy">

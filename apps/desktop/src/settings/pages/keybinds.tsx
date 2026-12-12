@@ -4,7 +4,6 @@
  * machine preference (`hermes.desktop.keybinds`), stored as the user's changes over the defaults.
  */
 
-import { IconSearch } from '@tabler/icons-react'
 import { Fragment, useState, type KeyboardEvent } from 'react'
 
 import { useServices } from '../../app/services'
@@ -22,7 +21,7 @@ import {
   type Chord,
   type KeyAction,
 } from '../keymap'
-import type { PageViewProps } from './views'
+import { SearchBox } from '../row'
 
 const useBindings = () => {
   const { prefs, writePrefs } = useServices()
@@ -142,105 +141,32 @@ const FixedRows = ({ actions }: { readonly actions: readonly KeyAction[] }) => {
   )
 }
 
-const ClassicKeybinds = () => {
-  const { t } = useServices()
+export const KeybindsPage = () => {
+  const { t, bridge } = useServices()
   const { chordsOf, set, reset } = useBindings()
   const [query, setQuery] = useState('')
-  const [closed, setClosed] = useState<ReadonlySet<string>>(new Set())
-  const match = (action: KeyAction) =>
-    action.hidden !== true && (query === '' || label(t, action).toLowerCase().includes(query.toLowerCase()))
-  return (
-    <div className="s-keybinds">
-      <div className="s-keybinds-head">
-        <p className="s-note">{t.t('keybinds.subtitle', { open: 'Ctrl+/' })}</p>
-        <button className="s-text-button" onClick={reset} type="button">
-          <Codicon name="discard" />
-          {t.t('keybinds.resetAll')}
-        </button>
-      </div>
-      <label className="s-search-box">
-        <IconSearch size={16} />
-        <input
-          aria-label={t.t('keybinds.search')}
-          onChange={event => setQuery(event.target.value)}
-          placeholder={t.t('keybinds.search')}
-          type="text"
-          value={query}
-        />
-      </label>
-      <div className="s-keybinds-list">
-        {KEY_GROUPS.map(group => {
-          const actions = KEY_ACTIONS.filter(action => action.group === group && match(action))
-          const open = !closed.has(group)
-          return (
-            <section className="s-bind-group" key={group}>
-              <button
-                aria-label={t.t(`keybinds.categories.${group}`)}
-                className="s-bind-group-head"
-                onClick={() =>
-                  setClosed(current => {
-                    const next = new Set(current)
-                    if (open) next.add(group)
-                    else next.delete(group)
-                    return next
-                  })
-                }
-                type="button"
-              >
-                <span>{t.t(`keybinds.categories.${group}`)}</span>
-                <Codicon name="chevron-down" />
-              </button>
-              {open && (
-                <>
-                  {actions
-                    .filter(action => action.fixed !== true)
-                    .map(action => (
-                      <BindingRow
-                        action={action}
-                        chords={chordsOf(action)}
-                        key={action.id}
-                        onSet={chords => set(action.id, chords)}
-                      />
-                    ))}
-                  <FixedRows actions={actions.filter(action => action.fixed === true)} />
-                </>
-              )}
-            </section>
-          )
-        })}
-      </div>
-    </div>
-  )
-}
-
-const PortalKeybinds = () => {
-  const { t } = useServices()
-  const { chordsOf, set, reset } = useBindings()
-  const palette = KEY_ACTIONS.find(action => action.id === 'nav.commandPalette')
-  const bindable = KEY_ACTIONS.filter(action => action.fixed !== true)
-  const saved = <span className="s-muted">{t.t('features.settingsPages.savedHere.device')}</span>
-  return (
-    <div className="s-stack">
-      <label className="s-search-box">
-        <IconSearch aria-hidden size={16} />
-        <input aria-label={t.t('keybinds.search')} placeholder={t.t('keybinds.search')} type="text" />
-      </label>
-      <Section aside={saved} title={t.t('features.settingsPages.keybinds.bindings')}>
-        <Card>
-          {palette !== undefined && (
-            <BindingRow
-              action={palette}
-              chords={chordsOf(palette)}
-              onSet={chords => set(palette.id, chords)}
-            />
-          )}
-        </Card>
-        <Disclosure
-          count={bindable.length}
-          description={t.t('features.settingsPages.keybinds.allDesc')}
-          title={t.t('features.settingsPages.keybinds.all')}
-        >
-          {bindable.map(action => (
+  const needle = query.trim().toLocaleLowerCase()
+  const matches = KEY_ACTIONS.filter(action => {
+    if (action.hidden) return false
+    if (!needle) return true
+    const keys = action.fixed ? action.chords : chordsOf(action)
+    return [
+      label(t, action),
+      t.t(`keybinds.categories.${action.group}`),
+      ...keys.map(chord => showChord(chord, bridge.boot.platform).join('+')),
+    ].some(text => text.toLocaleLowerCase().includes(needle))
+  })
+  const palette = !needle && matches.find(action => action.id === 'nav.commandPalette')
+  const groups = KEY_GROUPS.map(group => {
+    const actions = matches.filter(action => action.group === group && action !== palette)
+    if (!actions.length) return null
+    const fixed = actions.filter(action => action.fixed)
+    return (
+      <details key={group} open>
+        <summary className="s-bind-group-head">{t.t(`keybinds.categories.${group}`)}</summary>
+        {actions
+          .filter(action => !action.fixed)
+          .map(action => (
             <BindingRow
               action={action}
               chords={chordsOf(action)}
@@ -248,16 +174,43 @@ const PortalKeybinds = () => {
               onSet={chords => set(action.id, chords)}
             />
           ))}
-        </Disclosure>
+        {!!fixed.length && <FixedRows actions={fixed} />}
+      </details>
+    )
+  })
+  const saved = <span className="s-muted">{t.t('features.settingsPages.savedHere.device')}</span>
+  return (
+    <div className="s-stack">
+      <SearchBox placeholder={t.t('keybinds.search')} value={query} onChange={setQuery} />
+      <Section aside={saved} title={t.t('features.settingsPages.keybinds.bindings')}>
+        {palette && (
+          <Card>
+            <BindingRow
+              action={palette}
+              chords={chordsOf(palette)}
+              onSet={chords => set(palette.id, chords)}
+            />
+          </Card>
+        )}
+        {needle ? (
+          matches.length ? (
+            <Card>{groups}</Card>
+          ) : (
+            <p className="s-note">{t.t('settings.search.noResults', { query })}</p>
+          )
+        ) : (
+          <Disclosure
+            count={matches.length - (palette ? 1 : 0)}
+            description={t.t('features.settingsPages.keybinds.allDesc')}
+            title={t.t('features.settingsPages.keybinds.all')}
+          >
+            {groups}
+          </Disclosure>
+        )}
       </Section>
       <div>
         <Button onClick={reset}>{t.t('features.settingsPages.keybinds.reset')}</Button>
       </div>
     </div>
   )
-}
-
-export const KeybindsPage = ({ shell, page }: PageViewProps) => {
-  if (shell === 'portal') return <PortalKeybinds />
-  return page === null || page === 'shortcuts' ? <ClassicKeybinds /> : null
 }

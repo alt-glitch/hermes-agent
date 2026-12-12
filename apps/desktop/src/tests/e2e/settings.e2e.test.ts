@@ -208,3 +208,40 @@ test('portal: a Command Center link opens searchable chat management in Chats & 
     )
   })
 }, 180_000)
+
+test('portal: Advanced and Shortcuts search across sections and reveal fixed shortcuts', async () => {
+  const window = await world.launch()
+  await run(window, 'settings-search', async () => {
+    const field = '.sp-body .s-search-box input'
+    const search = async (query: string) => {
+      await window.waitFor(`!!document.querySelector('${field}')`, 'local settings search')
+      await window.eval(`document.querySelector('${field}').select()`)
+      await window.type(query)
+    }
+    await window.eval('location.hash = "#/settings?tab=config:advanced"')
+    await search('docker image')
+    await window.waitFor(
+      "document.querySelector('.s-advanced .s-row-title')?.innerText === 'Docker Image'",
+      'terminal settings match from Desktop',
+    )
+    expect(await window.eval("document.querySelectorAll('.s-advanced .s-row').length")).toBe(1)
+    await search('impossible setting name')
+    await window.waitFor(
+      "document.querySelector('.s-advanced-empty')?.checkVisibility()",
+      'empty search message',
+    )
+    await window.eval('location.hash = "#/settings?tab=keybinds"')
+    await window.waitFor("!!document.querySelector('.s-bind-row')", 'bindings')
+    await search('reference files')
+    await window.waitFor(
+      "document.querySelector('.s-bind-fixed .s-bind-keys')?.innerText === '@'",
+      'fixed composer shortcut',
+    )
+    expect(await window.eval("!!document.querySelector('button.s-bind-keys')")).toBe(false)
+    await search('Ctrl+K')
+    await window.waitFor(
+      "document.querySelector('.s-bind-label')?.innerText === 'Open command palette'",
+      'shortcut chord match',
+    )
+  })
+}, 180_000)
