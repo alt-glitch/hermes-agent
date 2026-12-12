@@ -25,10 +25,12 @@ from hermes.tools.exec.backends import BackendError
 from hermes.tools.exec.code import calls as _calls
 from hermes.tools.exec.code import kernel as _kernel
 from hermes.tools.exec.code import output, remote, remote_kernel
+from hermes.tools.exec.code.capacity import Capacity, Limits, Owner
 from hermes.tools.registry.dispatch import tool_error
 from hermes.tools.registry.types import ToolContext
 
-_KERNEL, _CLOSER = "code.kernel", "code.closer"
+_KERNEL = "code.kernel"
+_LOCAL = Capacity[_kernel.Kernel]()
 _MODES = ("project", "strict")
 
 
@@ -44,7 +46,7 @@ class Settings:
     timeout: Seconds
     max_tool_calls: int
     mode: str
-    idle_timeout: Seconds
+    limits: Limits
 
     @classmethod
     def parse(cls, config: Config) -> Settings:
@@ -61,7 +63,7 @@ class Settings:
         mode = section.mode.strip().lower()
         return cls(timeout=seconds(number("timeout", 300)), max_tool_calls=int(number("max_tool_calls", 50)),
                    mode=mode if mode in _MODES else "project",
-                   idle_timeout=seconds(max(1, section.kernel_idle_timeout)))
+                   limits=Limits(max(1, section.max_session_kernels), seconds(max(1, section.kernel_idle_timeout))))
 
 
 def guard(args: Mapping[str, object], ctx: ToolContext) -> Request | None:
@@ -136,33 +138,20 @@ def _environ(ctx: ToolContext, passthrough: tuple[str, ...]) -> dict[str, str]:
     return env
 
 
-def _kernel_for(ctx: ToolContext, spec: _kernel.Spec, settings: Settings,
+def _kernel_for(ctx: ToolContext, spec: _kernel.Spec, owner: Owner[_kernel.Kernel],
                 reset: bool) -> tuple[_kernel.Kernel, bool, bool]:
     """(kernel, reused, state_reset): the conversation's kernel for *spec*, replaced when asked, dead,
     idle past `kernel_idle_timeout`, or started for another spec."""
 
-    current: _kernel.Kernel | None = ctx.state.extra.get(_KERNEL)
+    current = owner.current
     state_reset = current is not None and current.spec == spec and (reset or not current.alive)
-    stale = current is not None and (
-        current.spec != spec or time.monotonic() - current.last_used > settings.idle_timeout)
-    if current is not None and (state_reset or stale):
-        ctx.state.extra.pop(_KERNEL, None)
-        current.close()
-        current = None
-    if current is not None:
+    if current is not None and not state_reset and current.spec == spec:
         return current, True, False
-    if _CLOSER not in ctx.state.extra:
-        ctx.state.extra[_CLOSER] = True
-        ctx.state.on_close(lambda: _close(ctx))
+    owner.discard()
     scratch = ctx.environ.get("TMPDIR") or None
     kernel = _kernel.Kernel(spec, _environ(ctx, policy(ctx.config, ctx.environ).env_passthrough), scratch)
-    ctx.state.extra[_KERNEL] = kernel
+    owner.current = kernel
     return kernel, False, state_reset
-
-
-def _close(ctx: ToolContext) -> None:
-    if (kernel := ctx.state.extra.pop(_KERNEL, None)) is not None:
-        kernel.close()
 
 
 def _run_local(code: str, ctx: ToolContext, settings: Settings, calls: _calls.Calls, *, reset: bool) -> JsonObject:
@@ -170,18 +159,26 @@ def _run_local(code: str, ctx: ToolContext, settings: Settings, calls: _calls.Ca
     mode = settings.mode
     cwd, missing = _directory(ctx, mode)
     spec = _kernel.Spec(_python(mode, ctx.environ), cwd, mode, calls.tools)
-    try:
-        kernel, reused, state_reset = _kernel_for(ctx, spec, settings, reset)
-        settled = kernel.run(code, timeout=settings.timeout, cancelled=lambda: ctx.cancel.is_set,
-                             dispatch=calls, skill_env=ctx.state.skill_env.copy())
-    except OSError as exc:
-        _close(ctx)
-        return json.loads(_failure(str(exc), made=calls.made, duration=round(time.monotonic() - started, 2)))
-    kernel.last_used = time.monotonic()
-    if settled.status in ("timeout", "interrupted", "error") or settled.payload.get("status") == "exit":
-        _close(ctx)
-    result = _cell_result(ctx, settled, settings, calls, started, kernel={
-        "mode": "session", "reused": reused, "execution_count": kernel.count, "state_reset": state_reset})
+    candidate = Owner[_kernel.Kernel](ctx.home.key, ctx.delegated)
+    owner: Owner[_kernel.Kernel] = ctx.state.extra.setdefault(_KERNEL, candidate)
+    if owner is candidate:
+        ctx.state.on_close(owner.close)
+    with _LOCAL.attach(owner, settings.limits):
+        try:
+            kernel, reused, state_reset = _kernel_for(ctx, spec, owner, reset)
+            settled = kernel.run(code, timeout=settings.timeout, cancelled=lambda: ctx.cancel.is_set,
+                                 dispatch=calls, skill_env=ctx.state.skill_env.copy())
+        except OSError as exc:
+            owner.discard()
+            return json.loads(_failure(str(exc), made=calls.made, duration=round(time.monotonic() - started, 2)))
+        if settled.status != "success" or settled.payload.get("status") == "exit":
+            owner.discard()
+        meta: JsonObject = {"mode": "session", "reused": reused, "execution_count": kernel.count,
+                            "state_reset": state_reset}
+        if owner.lost:
+            meta.update(state_lost=True, note="The previous Python session ended. Starting fresh.")
+            owner.lost = False
+    result = _cell_result(ctx, settled, settings, calls, started, kernel=meta)
     if missing:
         used = settled.payload.get("cwd") or cwd or kernel.staging
         result["cwd_fallback"] = (f"Working directory {missing} no longer exists or is not accessible; this script ran "
@@ -245,12 +242,12 @@ def _run_remote(code: str, ctx: ToolContext, terminal: TerminalPolicy, settings:
         with env.lock:
             session: remote_kernel.Session | None = ctx.state.extra.get("code.remote")
             if session is None or session.backend is not env.backend:
-                session = remote_kernel.Session(env.backend)
+                session = remote_kernel.Session(env.backend, Owner(ctx.home.key, ctx.delegated))
                 ctx.state.extra["code.remote"] = session
                 env.on_close(session.close)
             cwd = env.cwd or env.default_cwd
-        spec = remote_kernel.Spec(cwd, calls.tools, settings.idle_timeout)
-        cell = session.execute(spec, code, timeout=settings.timeout, reset=reset,
+        spec = remote_kernel.Spec(cwd, calls.tools, settings.limits.idle)
+        cell = session.execute(spec, code, timeout=settings.timeout, reset=reset, limits=settings.limits,
                                cancelled=lambda: ctx.cancel.is_set, dispatch=calls)
         if cell is not None:
             settled, meta = cell

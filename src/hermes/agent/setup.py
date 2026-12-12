@@ -392,6 +392,7 @@ def tool_context(setup: Setup, session_id: SessionId, cwd: Path) -> ToolContext:
     return ToolContext(home=setup.home, cwd=cwd, environ={**setup.environ, "TMPDIR": str(scratch(setup.home))},
                        config=setup.config, session_id=session_id, platform=options.platform,
                        plugin_skills=skill_dirs(setup.plugins),
+                       delegated=options.child is not None,
                        state=state, packages=setup.packages, oneshot=options.oneshot, mcp=setup.mcp,
                        hooks=_tool_hooks(setup), guardian=guardian(setup), sampler=sampler(setup),
                        async_delivery=not options.oneshot and options.detached_results and options.child is None)

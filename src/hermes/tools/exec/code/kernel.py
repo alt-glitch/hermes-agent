@@ -60,7 +60,6 @@ class Kernel:
         self.child = spawn.spawn([spec.python, os.path.join(self.staging, "hermes_kernel.py")],
                                   cwd=spec.cwd or self.staging, env=env, stdin=spawn.Stdin.PIPE, merge=False)
         self.count = 0
-        self.last_used = time.monotonic()
         self._out = bytearray()        # unparsed stdout: raw output and frames
 
     @property

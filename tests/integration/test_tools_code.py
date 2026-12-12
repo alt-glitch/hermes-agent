@@ -8,6 +8,8 @@ import os
 import shutil
 import subprocess
 import time
+from contextlib import ExitStack
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -15,6 +17,8 @@ import pytest
 
 from hermes.core.config.store import ConfigStore
 from hermes.core.home import Home
+from hermes.core.units import seconds
+from hermes.tools.exec.code.capacity import Capacity, Limits, Owner
 from hermes.tools.exec.code.handler import execute_code
 from hermes.tools.registry.types import ConversationState, ToolContext
 
@@ -58,6 +62,50 @@ def test_the_kernel_keeps_state_and_ends_with_the_conversation(tmp_path: Path) -
     assert not Path(f"/proc/{pid}").exists() and not any(p.exists() for p in staging)
     ctx.state.close()
     assert not any(p.name.startswith("hermes_kernel_") for p in tmp_path.iterdir())
+
+
+def test_kernel_cap_respects_profile_and_delegated_children(tmp_path: Path) -> None:
+    config = "code_execution:\n  max_session_kernels: 2\n"
+    base = _ctx(tmp_path, config)
+    sibling = replace(base, state=ConversationState(), session_id="sibling")
+    third = replace(base, state=ConversationState(), session_id="third")
+    child = replace(base, state=ConversationState(), session_id="child", delegated=True)
+    other = replace(base, home=Home.at(tmp_path / "second-profile"), state=ConversationState())
+    with ExitStack() as stack:
+        for ctx in (base, sibling, third, child, other):
+            stack.callback(ctx.state.close)
+        assert _run(base, "a=1")["status"] == "success"
+        pid = int(_run(sibling, "import os\nb=2\nprint(os.getpid())")["output"])
+        assert _run(child, "d=4")["status"] == _run(other, "e=5")["status"] == "success"
+        assert _run(base, "print(a)")["output"] == "1\n"
+        assert _run(third, "c=3")["status"] == "success"
+        assert not Path(f"/proc/{pid}").exists()
+        for ctx, name, value in ((base, "a", 1), (third, "c", 3), (child, "d", 4), (other, "e", 5)):
+            assert _run(ctx, f"print({name})")["output"] == f"{value}\n"
+        fresh = _run(sibling, "print('b' in globals())")
+        assert fresh["kernel"]["state_lost"] and fresh["output"] == "False\n"
+    assert not list(tmp_path.glob("hermes_kernel_*"))
+
+
+def test_capacity_protects_attached_cells_and_reaps_idle_owners() -> None:
+    pool = Capacity[ExitStack]()
+    limit = Limits(1, seconds(10))
+    active = Owner[ExitStack]("profile", False)
+    newcomer = Owner[ExitStack]("profile", False)
+    closed = []
+    with pool.attach(active, limit):
+        active.current = ExitStack()
+        active.current.callback(closed.append, "active")
+    with pool.attach(active, limit):
+        with pool.attach(newcomer, limit):
+            newcomer.current = ExitStack()
+            newcomer.current.callback(closed.append, "newcomer")
+        assert not closed
+    assert closed == ["newcomer"]
+    active.last_used -= 20
+    with pool.attach(newcomer, limit):
+        pass
+    assert closed == ["newcomer", "active"] and active.lost
 
 
 def test_tool_calls_run_the_real_handlers_under_the_budget(tmp_path: Path) -> None:
@@ -154,8 +202,6 @@ def test_the_docker_backend_runs_the_script_in_its_container(tmp_path: Path, ima
 
 
 def test_skill_key_reaches_running_shell_and_kernel_only_in_this_conversation(tmp_path: Path) -> None:
-    from dataclasses import replace
-
     from hermes.tools import SecretReply
     from hermes.tools.exec.terminal import terminal
     from hermes.tools.knowledge.skills.tools import skill_view

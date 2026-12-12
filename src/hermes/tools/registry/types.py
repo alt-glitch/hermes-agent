@@ -301,6 +301,7 @@ class ToolContext:
     plugin_skills: tuple[tuple[str, Path], ...] = ()  # (namespace, read-only skill root) from enabled manifests
     pictures: bool = False             # the model reads pictures in a tool result: return them in `ToolOutcome.parts`
     turn_images: tuple[str, ...] = ()  # where the images the user attached natively to this turn's message live
+    delegated: bool = False            # a child keeps its interpreter between cells until its task ends
 
 
 class Handler(Protocol):

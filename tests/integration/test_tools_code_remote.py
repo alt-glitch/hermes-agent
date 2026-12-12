@@ -5,6 +5,7 @@ import os
 import select
 import stat
 from collections.abc import Callable, Iterator
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -137,6 +138,27 @@ def test_different_conversations_do_not_share_a_session(context: tuple[ToolConte
     finally:
         other.state.close()
     assert _run(ctx, "print(value)")["output"] == "7\n"
+
+
+def test_remote_limit_preserves_state_when_another_chat_cannot_detach(
+    context: tuple[ToolContext, Guest], tmp_path: Path,
+) -> None:
+    ctx, guest = context
+    config = Config({"code_execution": {"max_session_kernels": 1}})
+    ctx = replace(ctx, config=config)
+    peer = Guest(Path(guest.home))
+    other = replace(_ctx(tmp_path, peer, "peer"), home=ctx.home, config=config)
+    try:
+        assert _run(ctx, "value = 27")["status"] == "success"
+        peer.background = False
+        assert _run(other, "print(1)")["output"] == "1\n"
+        assert _run(ctx, "print(value)")["output"] == "27\n"
+        peer.background = True
+        assert _run(other, "value = 28")["kernel"]["remote"]
+        fresh = _run(ctx, "print('value' in globals())")
+        assert fresh["kernel"]["state_lost"] and fresh["output"] == "False\n"
+    finally:
+        other.state.close()
 
 
 def test_no_detach_falls_back_to_foreground_with_nested_tools(context: tuple[ToolContext, Guest]) -> None:

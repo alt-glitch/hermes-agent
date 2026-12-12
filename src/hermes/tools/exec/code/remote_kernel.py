@@ -9,15 +9,15 @@ import contextlib
 import json
 import secrets
 import shlex
-import threading
 import time
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 from hermes.core.json import JsonObject, NotJson, parse_object
 from hermes.core.units import Seconds
 from hermes.tools.exec.backends import Backend, BackendError, Job
 from hermes.tools.exec.code import remote, runner
+from hermes.tools.exec.code.capacity import Capacity, Limits, Owner
 from hermes.tools.exec.code.kernel import Settled
 
 _POLL_S = 0.1
@@ -127,38 +127,43 @@ def _result(raw: bytes) -> Settled:
     return Settled("success", payload)
 
 
+_CAPACITY = Capacity[Kernel]()
+
+
 @dataclass(slots=True)
 class Session:
     """One owner and one terminal. A different tool grant requires a fresh set of stubs."""
 
     backend: Backend
-    kernel: Kernel | None = None
-    lock: threading.Lock = field(default_factory=threading.Lock)
+    owner: Owner[Kernel]
 
     def close(self) -> None:
-        if self.kernel is not None:
-            kernel, self.kernel = self.kernel, None
-            kernel.close()
+        self.owner.close()
 
-    def execute(self, spec: Spec, code: str, *, timeout: Seconds, reset: bool, cancelled: Callable[[], bool],
-                dispatch: Callable[[str, object], str]) -> tuple[Settled, JsonObject] | None:
-        with self.lock:
+    def execute(
+        self, spec: Spec, code: str, *, limits: Limits, timeout: Seconds, reset: bool,
+        cancelled: Callable[[], bool], dispatch: Callable[[str, object], str],
+    ) -> tuple[Settled, JsonObject] | None:
+        with _CAPACITY.attach(self.owner, limits):
             meta: JsonObject = {"remote": True, "reused": False}
-            if self.kernel is not None:
-                if reset or self.kernel.spec != spec:
+            if self.owner.current is not None:
+                if reset or self.owner.current.spec != spec:
                     meta["state_reset"] = True
-                    self.close()
-                elif not self.kernel.alive():
-                    meta.update(state_lost=True, note="The previous remote Python session ended. Starting fresh.")
-                    self.close()
+                    self.owner.discard()
+                elif not self.owner.current.alive():
+                    self.owner.lost = True
+                    self.owner.discard()
                 else:
                     meta["reused"] = True
-            if self.kernel is None:
+            if self.owner.current is None:
                 try:
-                    self.kernel = Kernel.start(self.backend, spec, cancelled)
+                    self.owner.current = Kernel.start(self.backend, spec, cancelled)
                 except (*_TRANSPORT, NotImplementedError):
                     return None
-            kernel = self.kernel
+            if self.owner.lost:
+                meta.update(state_lost=True, note="The previous remote Python session ended. Starting fresh.")
+                self.owner.lost = False
+            kernel = self.owner.current
             try:
                 settled = kernel.run(code, timeout, cancelled, dispatch)
             except _TRANSPORT as exc:
@@ -168,5 +173,5 @@ class Session:
                 meta["ended"] = True
                 if settled.status != "success":
                     meta["state_lost"] = True
-                self.close()
+                self.owner.discard()
             return settled, meta
