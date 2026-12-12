@@ -17,6 +17,7 @@ served turn runs, unless the platform's `typing_indicator` is off.
 
 import asyncio
 import contextlib
+import enum
 import logging
 import re
 import time
@@ -71,6 +72,32 @@ class Retarget:
     target: ReplyTarget
 
 
+class Drafts(enum.Enum):
+    """The first preview decides the transport for this turn."""
+    UNTRIED = enum.auto()
+    ACCEPTED = enum.auto()
+    REFUSED = enum.auto()
+
+
+@dataclass(slots=True)
+class Reactions:
+    """Updates to the same message must land in order, even on a slow connection."""
+
+    source: PlatformMessageId
+    working: str
+    done: str
+    failed: str
+    lock: asyncio.Lock = field(default_factory=asyncio.Lock, init=False)
+
+
+@dataclass(slots=True)
+class Progress:
+    lines: Lines | None = None
+    bubble: Reply | None = None
+    due: bool = False
+    updated: float = 0.0
+
+
 @dataclass(slots=True)
 class Served:
     """One served turn."""
@@ -83,13 +110,9 @@ class Served:
     buffers: dict[str, str] = field(default_factory=dict)
     flushed_at: float = 0.0
     shown: bool = False
-    drafting: bool | None = None    # None: not tried yet; False: the chat shows no drafts, edit instead
-    progress: Lines | None = None
-    bubble: Reply | None = None     # the one progress message (grouping `accumulate`)
-    progress_due: bool = False
-    progress_at: float = 0.0
-    reacted: tuple[str, str, str] | None = None   # the reactions set on `source` (working, done, failed)
-    source: PlatformMessageId | None = None       # the platform message the turn answers
+    drafts: Drafts = Drafts.UNTRIED
+    progress: Progress = field(default_factory=Progress)
+    reactions: Reactions | None = None
 
 
 def text_of(message: Message) -> str:
@@ -108,7 +131,7 @@ class Feed:
         self.prompts: dict[str, tuple[Prompt, ReplyTarget]] = {}
         self.listeners: list[Callable[[ev.Event], None]] = []
         self.task: asyncio.Task[None] | None = None
-        self.reacting: asyncio.Task[None] | None = None
+        self.reacting: set[asyncio.Task[None]] = set()
         self.last: Served | None = None         # the chat the latest turn answered (None: not a chat's)
         self.held: list[str] = []               # review lines waiting for the running turn's answer
         self.pushed = 0                         # items ever pushed / handled: what `follow` waits on
@@ -214,9 +237,9 @@ class Feed:
             served.typing = asyncio.get_running_loop().create_task(self._typing(lane, target))
         reactions, source = self.runtime.reactions(target.chat.platform), self.runtime.source_of(request)
         if reactions is not None and source:
-            served.reacted, served.source = reactions, source
-            if reactions[0]:
-                self._react(served, reactions[0])
+            served.reactions = Reactions(source, *reactions)
+            if served.reactions.working:
+                self._react(served, served.reactions.working)
 
     def _served_by_message(self, message: str) -> Served | None:
         turn = self.messages.get(message)
@@ -233,25 +256,29 @@ class Feed:
         if display.tool_progress == "log":
             log.info("tool %s %s", name, arguments[:200])
             return
-        lines = served.progress = served.progress or Lines(display.tool_progress, display.preview_length)
+        progress = served.progress
+        if progress.lines is None:
+            progress.lines = Lines(display.tool_progress, display.preview_length)
+        lines = progress.lines
         if not lines.add(name, parse_arguments(arguments)):
             return
         if display.grouping == "separate":
             await Reply(served.lane, served.target, key=f"tool:{time.monotonic_ns()}", silent=True).show(
                 lines.lines[-1], final=True)
             return
-        served.progress_due = True
-        if time.monotonic() - served.progress_at >= PROGRESS_EVERY:
+        progress.due = True
+        if time.monotonic() - progress.updated >= PROGRESS_EVERY:
             await self._show_progress(served)
 
     async def _show_progress(self, served: Served) -> None:
-        if served.progress is None or not served.progress_due:
+        progress = served.progress
+        if progress.lines is None or not progress.due:
             return
-        served.progress_due, served.progress_at = False, time.monotonic()
-        if served.bubble is None:
-            served.bubble = Reply(served.lane, ReplyTarget(served.target.chat), key=f"progress:{served.turn}",
+        progress.due, progress.updated = False, time.monotonic()
+        if progress.bubble is None:
+            progress.bubble = Reply(served.lane, ReplyTarget(served.target.chat), key=f"progress:{served.turn}",
                                   silent=True)
-        await served.bubble.show(served.progress.text(), final=True)
+        await progress.bubble.show(progress.lines.text(), final=True)
 
     async def _committed(self, message: Message, turn: str | None) -> None:
         if message.role != "assistant" or turn is None or turn not in self.turns:
@@ -318,28 +345,26 @@ class Feed:
     def _react(self, served: Served, emoji: str | None) -> None:
         """Set (None: clear) the bot's reaction on the message the turn answers; never waited for,
         never in the way of the reply (`main`'s processing hooks swallowed failures too)."""
-        if served.source is None:
+        reactions = served.reactions
+        if reactions is None:
             return
+        chat = served.target.chat
 
-        async def react(chat=served.target.chat, message=served.source) -> None:
-            with contextlib.suppress(Exception):
-                await asyncio.wait_for(served.lane.adapter.react(chat, message, emoji), 10)
+        async def react() -> None:
+            async with reactions.lock:
+                with contextlib.suppress(Exception):
+                    await asyncio.wait_for(served.lane.adapter.react(chat, reactions.source, emoji), 10)
 
-        task = asyncio.get_running_loop().create_task(react())
-        self.reacting = task if self.reacting is None or self.reacting.done() else self._chain(self.reacting, task)
-
-    @staticmethod
-    def _chain(first: asyncio.Task[None], second: asyncio.Task[None]) -> asyncio.Task[None]:
-        async def both() -> None:
-            await asyncio.gather(first, second, return_exceptions=True)
-        return asyncio.get_running_loop().create_task(both())
+        task = asyncio.create_task(react())
+        self.reacting.add(task)
+        task.add_done_callback(self.reacting.discard)
 
     def _fence(self, turn: str) -> None:
         self.fenced.add(turn)
         served = self.turns.pop(turn, None)
         if served is not None and served.typing is not None:
             served.typing.cancel()
-        if served is not None and served.reacted is not None:
+        if served is not None and served.reactions is not None:
             self._react(served, None)   # stopped: neither done nor failed (`main`: CANCELLED clears it)
 
     async def _finished(self, turn: str, outcome: str, error: str | None) -> None:
@@ -351,15 +376,16 @@ class Feed:
         if served.typing is not None:
             served.typing.cancel()
         await self._show_progress(served)
-        if outcome == "answered" and served.bubble is not None and \
-                self.runtime.display(served.target.chat.platform).cleanup_progress:
-            await served.bubble.retract()
+        bubble = served.progress.bubble
+        if (outcome == "answered" and bubble is not None
+                and self.runtime.display(served.target.chat.platform).cleanup_progress):
+            await bubble.retract()
         if outcome == "failed":
             await self._say(served, texts.turn_failed(error))
         elif outcome == "answered" and not served.shown:
             await self._say(served, texts.EMPTY_REPLY)
-        if served.reacted is not None:
-            done = {"answered": served.reacted[1], "failed": served.reacted[2]}.get(outcome)
+        if served.reactions is not None:
+            done = {"answered": served.reactions.done, "failed": served.reactions.failed}.get(outcome)
             self._react(served, done)
         held, self.held = self.held, []
         for line in held:
@@ -397,7 +423,7 @@ class Feed:
                                                                                                         final=True)
 
     def _next_flush(self) -> float | None:
-        dues = [s.progress_at + PROGRESS_EVERY for s in self.turns.values() if s.progress_due]
+        dues = [s.progress.updated + PROGRESS_EVERY for s in self.turns.values() if s.progress.due]
         if self.streaming.enabled:
             dues += [s.flushed_at + self.streaming.edit_interval for s in self.turns.values() if s.buffers]
         return max(0.0, min(dues) - time.monotonic()) if dues else None
@@ -405,7 +431,8 @@ class Feed:
     async def _flush_due(self) -> None:
         now = time.monotonic()
         for served in list(self.turns.values()):
-            if served.progress_due and now - served.progress_at >= PROGRESS_EVERY:
+            progress = served.progress
+            if progress.due and now - progress.updated >= PROGRESS_EVERY:
                 await self._show_progress(served)
         if not self.streaming.enabled:
             return
@@ -425,14 +452,14 @@ class Feed:
         """Preview as a draft where the platform and chat show one (Telegram DMs); the committed
         message is then sent once, fresh."""
         caps = served.lane.caps
-        if served.drafting is False or not caps.drafts or self.streaming.transport == "edit":
+        if served.drafts is Drafts.REFUSED or not caps.drafts or self.streaming.transport == "edit":
             return False
         fit = served.lane.cut(text, indicators=False)[-1]
         result = await served.lane.write(lambda: served.lane.adapter.draft(served.target, message, fit),
                                          served.target.chat, patient=False)
-        if served.drafting is None:   # the first frame decides; a later refused frame is only skipped
-            served.drafting = result.outcome is Outcome.OK
-        return served.drafting
+        if served.drafts is Drafts.UNTRIED:   # the first frame decides; a later refused frame is only skipped
+            served.drafts = Drafts.ACCEPTED if result.outcome is Outcome.OK else Drafts.REFUSED
+        return served.drafts is Drafts.ACCEPTED
 
     async def _typing(self, lane: Lane, target: ReplyTarget) -> None:
         every = max(1.0, lane.caps.typing_every)

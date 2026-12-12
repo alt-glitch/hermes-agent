@@ -16,6 +16,7 @@ from hermes.core.home import Home
 from hermes.gateway import ChatRef, ChatType, Inbound, Sender
 from hermes.gateway.platforms.loopback import LoopbackAdapter
 from hermes.gateway.process.assembly import start, stop
+from hermes.gateway.types import PlatformMessageId
 from hermes.rpc.host import Ended, Host, Job
 from hermes.rpc.types import Message, MessageId, TextPart
 from hermes.store.records import MessageRecord, SessionRecord
@@ -56,7 +57,15 @@ async def _until(check: Any, timeout: float = 10) -> None:
 
 def _run(tmp_path: Path, environ: dict[str, str], texts: list[str], *, reactions: bool = True) -> list[Any]:
     async def scenario() -> list[Any]:
-        adapter = LoopbackAdapter(bot="bot", reactions=reactions)
+        release = asyncio.Event()
+
+        class SlowChat(LoopbackAdapter):
+            async def react(self, chat: ChatRef, message_id: PlatformMessageId, emoji: str | None) -> None:
+                if emoji == "👀":
+                    await release.wait()
+                await super().react(chat, message_id, emoji)
+
+        adapter = SlowChat(bot="bot", reactions=reactions)
         engine = Agent(tmp_path)
         running = await start(Home.at(tmp_path), {"LOOPBACK_ALLOW_ALL_USERS": "true",
                                                   "HERMES_GATEWAY_LOCK_DIR": str(tmp_path / "locks"), **environ},
@@ -65,11 +74,15 @@ def _run(tmp_path: Path, environ: dict[str, str], texts: list[str], *, reactions
         try:
             await _until(lambda: running.runtime.platforms["loopback"].identity is not None)
             for n, text in enumerate(texts):
+                release.clear()
                 shown = len(adapter.chat.texts("c1"))
                 adapter.deliver(Inbound(chat=ChatRef("loopback", "c1", ChatType.DM), sender=Sender(id="u"),
                                         message_id=f"m{n}", text=text, at=0.0))
                 await _until(lambda shown=shown: len(adapter.chat.texts("c1")) > shown)   # its reply or failure
-                await asyncio.sleep(0.2)
+                # A late "working" update must never overwrite the final reaction.
+                release.set()
+                if reactions and environ.get("LOOPBACK_REACTIONS") != "false":
+                    await _until(lambda n=n: len(adapter.chat.reactions) >= (n + 1) * 2)
             return list(adapter.chat.reactions)
         finally:
             await stop(running)
