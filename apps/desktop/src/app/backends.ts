@@ -32,6 +32,7 @@ export const createBackends = async (
   const connected = createStore(false)
 
   const open = async (profile: string | null) => {
+    const online = profile === null ? connected : createStore(false)
     const endpoint = profile === null ? first : await dial(profile, { recycle: false, retry: true })
     const accept = (next: typeof first) => {
       if ((next.connection ?? 'local') !== connection) {
@@ -48,7 +49,7 @@ export const createBackends = async (
       if (connection === 'local' || timer !== undefined || delay > 16_000) return
       timer = setTimeout(() => {
         timer = undefined
-        void attach(false).catch(() => retry(delay * 2))
+        void attach(false, delay * 2).catch(() => undefined)
       }, delay)
     }
     const client = new WireClient({
@@ -56,24 +57,30 @@ export const createBackends = async (
       ...(desktop && connection === 'local' ? { desktop: desktop(endpoint.profile) } : {}),
       version,
       onDisconnect: () => {
-        if (profile === null) connected.set(false)
+        online.set(false)
         if (client.hello !== null && pending === null) retry(500)
       },
     })
     const owner = await client.attach(accept(endpoint), profile ?? endpoint.profile)
-    if (profile === null) connected.set(true)
-    const attach = (recycle: boolean): Promise<void> => {
+    online.set(true)
+    const attach = (recycle: boolean, delay = 500): Promise<void> => {
+      if (pending) return pending
       clearTimeout(timer)
       timer = undefined
-      pending ??= dial(owner.profile, { recycle, retry: true })
+      pending = dial(owner.profile, { recycle, retry: true })
         .then(async next => {
-          if (profile === null) connected.set(false)
-          await client.attach(accept(next), owner.profile)
-          if (profile === null) connected.set(true)
+          // A different gateway cannot replace a still healthy socket.
+          const transport = accept(next)
+          online.set(false)
+          await client.attach(transport, owner.profile)
+          online.set(true)
           return undefined
         })
         .finally(() => {
           pending = null
+          // A manual attempt supersedes any pending timer. If it failed
+          // while offline, keep the automatic recovery path alive.
+          if (!online.get()) retry(delay)
         })
       return pending
     }

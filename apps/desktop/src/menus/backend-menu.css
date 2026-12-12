@@ -3,6 +3,10 @@
   border-radius: 4px;
 }
 
+.portal-machine-state[data-online='false'] {
+  color: var(--ui-red);
+}
+
 .backend-menu {
   z-index: 60;
   width: 288px;
@@ -51,6 +55,10 @@
   background: var(--theme-primary);
 }
 
+.backend-menu-dot[data-ready='false'] {
+  background: var(--ui-red);
+}
+
 .backend-menu-tools {
   display: flex;
   align-items: center;
@@ -66,7 +74,11 @@
   color: var(--dt-muted-foreground);
 }
 
-.backend-menu-tool:hover {
+.backend-menu-tool:disabled {
+  opacity: 0.45;
+}
+
+.backend-menu-tool:enabled:hover {
   background: var(--ui-row-hover-background);
 }
 

@@ -214,7 +214,12 @@ const accessProxy = async (origin: string) => {
   const remote = new URL(origin)
   const requests: string[] = []
   const sockets = new Set<Socket>()
+  let offline = false
   const server = createServer(socket => {
+    if (offline) {
+      socket.destroy()
+      return
+    }
     sockets.add(socket)
     socket.on('close', () => sockets.delete(socket))
     socket.on('error', () => socket.destroy())
@@ -251,6 +256,13 @@ const accessProxy = async (origin: string) => {
   return {
     url: 'http://127.0.0.1:' + address.port + '/access',
     requests,
+    drop: () => {
+      offline = true
+      for (const socket of sockets) socket.destroy()
+    },
+    resume: () => {
+      offline = false
+    },
     close: () => {
       for (const socket of sockets) socket.destroy()
       server.close()
@@ -261,7 +273,7 @@ const accessProxy = async (origin: string) => {
 test('a gateway access header reaches the test, ticket issuer and live WebSocket and stays masked after save', async () => {
   const local = await World.create([])
   worlds.push(local)
-  const remote = await World.create([{ text: 'connected through lab' }])
+  const remote = await World.create([{ text: 'connected through lab' }, { text: 'still on lab' }])
   worlds.push(remote)
   const endpoint = launchGateway(remote)
   const proxy = await accessProxy(endpoint.http_origin)
@@ -286,7 +298,43 @@ test('a gateway access header reaches the test, ticket issuer and live WebSocket
       await app.waitFor("document.body.innerText.includes('connected through lab')", 'remote response')
       expect(proxy.requests).toContain('/access/health')
       expect(proxy.requests).toContain('/access/api/ticket')
-      expect(proxy.requests.filter(url => url === '/access/api/ws').length).toBeGreaterThanOrEqual(2)
+      const upgrades = () => proxy.requests.filter(url => url === '/access/api/ws').length
+      const initial = upgrades()
+      expect(initial).toBeGreaterThanOrEqual(2)
+      const chat = await app.eval<string>('location.hash')
+      expect(chat).toContain('connection=lab')
+      proxy.drop()
+      await app.waitFor(
+        "document.querySelector('.portal-machine-state')?.innerText==='Offline'",
+        'offline status',
+      )
+      await app.eval("document.querySelector('.portal-machine-state').focus()")
+      await app.press('Enter')
+      await app.waitFor(
+        "document.querySelector('.backend-menu-state')?.innerText.includes('Inference not ready')",
+        'inference unavailable',
+      )
+      expect(
+        await app.eval(`document.querySelector('.backend-menu-tool[aria-label="Restart Hermes"]').disabled`),
+      ).toBe(true)
+      await app.screenshot(join(local.dir, 'gateway-offline.png'))
+      await app.click('.backend-menu-tool[aria-label="Reconnect machine"]')
+      await app.waitFor(
+        "document.body.innerText.includes('Couldn’t reconnect the machine')",
+        'failed manual reconnect',
+      )
+      await app.press('Escape')
+      proxy.resume()
+      await app.waitFor(
+        "document.querySelector('.portal-machine-state')?.innerText==='Connected'",
+        'automatic recovery after failed reconnect',
+      )
+      expect(upgrades()).toBeGreaterThan(initial)
+      expect(await app.eval<string>('location.hash')).toBe(chat)
+      await sendPrompt(app, 'Can you still hear me?')
+      await app.waitFor("document.body.innerText.includes('still on lab')", 'reply on the recovered gateway')
+      expect(local.requests()).toHaveLength(0)
+      expect(proxy.requests.filter(path => path.startsWith('refused '))).toEqual([])
       await open(app)
       await click(app, '[data-gateway=lab]', 'Edit')
       await app.waitFor("!!document.querySelector('input[name=headerValue]')", 'saved proxy header')

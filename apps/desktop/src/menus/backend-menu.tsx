@@ -2,20 +2,24 @@
 
 import { IconCommand, IconPower, IconRefresh } from '@tabler/icons-react'
 import { DropdownMenu } from 'radix-ui'
+import { useState } from 'react'
 
 import { useServices } from '../app/services'
-import { useStore } from '../core/react'
+import { useMachineStatus } from '../gateways/machine-status'
 import { checked, reachable, useGateways } from '../gateways/use-gateways'
 import { MenuEntries } from './menu'
 import './backend-menu.css'
 
 export const BackendMenu = () => {
   const services = useServices()
-  const { t, bridge, navigate, models, backends, toasts } = services
+  const { t, bridge, navigate, backends, toasts } = services
   const { view } = useGateways(bridge)
+  const { online, connection, inference, ready } = useMachineStatus()
+  const [reconnecting, setReconnecting] = useState(false)
   const switchTo = async (id: string) => {
     try {
       if (id === backends.connection) {
+        setReconnecting(true)
         await backends.reconnect(backends.home())
         toasts.show({ kind: 'success', message: t.t('shell.gatewayMenu.connected') })
       } else {
@@ -25,17 +29,26 @@ export const BackendMenu = () => {
     } catch (error) {
       toasts.show({
         kind: 'error',
-        title: t.t('settings.gateway.applyFailed'),
+        title: t.t(
+          id === backends.connection
+            ? 'features.cloudMachines.reconnectFailed'
+            : 'settings.gateway.applyFailed',
+        ),
         message: error instanceof Error ? error.message : String(error),
       })
+    } finally {
+      setReconnecting(false)
     }
   }
-  // The shell draws only over a backend it reached; whether a model is set decides inference.
-  const inference = useStore(models.state, state => (state.value?.current ?? null) !== null)
   return (
     <DropdownMenu.Root>
-      <DropdownMenu.Trigger aria-live="polite" className="portal-machine-state" type="button">
-        {t.t('connectors.connected')}
+      <DropdownMenu.Trigger
+        aria-live="polite"
+        className="portal-machine-state"
+        data-online={online}
+        type="button"
+      >
+        {connection}
       </DropdownMenu.Trigger>
       <DropdownMenu.Portal>
         <DropdownMenu.Content
@@ -48,18 +61,19 @@ export const BackendMenu = () => {
           <div className="backend-menu-row">
             <div className="backend-menu-state">
               <span className="backend-menu-line">
-                <span aria-hidden className="backend-menu-dot" />
-                {t.t('shell.gatewayMenu.connected')}
+                <span aria-hidden className="backend-menu-dot" data-ready={online} />
+                {connection}
               </span>
               <span className="backend-menu-line backend-menu-quiet">
-                <span aria-hidden className="backend-menu-dot" />
-                {t.t(inference ? 'shell.gatewayMenu.inferenceReady' : 'shell.gatewayMenu.inferenceNotReady')}
+                <span aria-hidden className="backend-menu-dot" data-ready={ready} />
+                {inference}
               </span>
             </div>
             <div className="backend-menu-tools">
               <button
                 aria-label={t.t('shell.gatewayMenu.reconnectGateway')}
                 className="backend-menu-tool"
+                disabled={reconnecting}
                 onClick={() => void switchTo(backends.connection)}
                 type="button"
               >
@@ -79,6 +93,7 @@ export const BackendMenu = () => {
               <button
                 aria-label={t.t('commandCenter.restartGateway')}
                 className="backend-menu-tool"
+                disabled={!online || reconnecting}
                 onClick={() => services.confirmRestart.set(true)}
                 type="button"
               >

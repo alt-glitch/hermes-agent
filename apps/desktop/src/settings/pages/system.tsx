@@ -8,6 +8,7 @@ import { useEffect, useState } from 'react'
 
 import { useServices } from '../../app/services'
 import { useStore } from '../../core/react'
+import { useMachineStatus } from '../../gateways/machine-status'
 import { Button, Card, Section } from '../blocks'
 import { Logs } from '../logs'
 import { Startup } from '../startup'
@@ -37,7 +38,8 @@ export const useGateway = () => {
   const services = useServices()
   const busy = useStore(services.confirmRestart)
   const [gateway, setGateway] = useState<GatewayStatus | null>(null)
-  const online = useStore(services.backends.connected)
+  const machine = useMachineStatus()
+  const { online } = machine
   useEffect(() => {
     if (!online || busy) return
     let active = true
@@ -58,12 +60,7 @@ export const useGateway = () => {
     const since = services.clock() / 1000 - 300
     return page.sessions.filter(session => !session.ended && session.last_active_at > since).length
   })
-  const inference = useStore(services.models.state, state => {
-    const catalog = state.value
-    if (catalog === null) return null
-    return catalog.providers.some(row => row.id === catalog.current?.provider && row.configured)
-  })
-  return { gateway: online ? gateway : null, busy, restart, count, inference }
+  return { gateway: online ? gateway : null, busy, restart, count, machine }
 }
 
 /** The version the window's backend said hello with. */
@@ -74,7 +71,7 @@ export const useServerVersion = (): string | null => {
 
 export const SystemPage = () => {
   const { t } = useServices()
-  const { gateway, busy, restart, count, inference } = useGateway()
+  const { gateway, busy, restart, count, machine } = useGateway()
   const { backends, navigate } = useServices()
   const recent = useWire(async () =>
     (await backends.client()).call('logs.read', { file: 'gateway', lines: 5 }),
@@ -94,32 +91,24 @@ export const SystemPage = () => {
             <dl className="s-facts">
               <div>
                 <dt>{t.t('shell.gatewayMenu.connectionLabel')}</dt>
-                <dd>
+                <dd style={{ color: machine.online ? undefined : 'var(--ui-red)' }}>
                   <span aria-hidden className="s-fact-dot" />
-                  {t.t(
-                    busy || gateway === null ? 'shell.gatewayMenu.connecting' : 'shell.gatewayMenu.connected',
-                  )}
+                  {machine.connection}
                 </dd>
               </div>
               <div>
                 <dt>{t.t('shell.gatewayMenu.inferenceLabel')}</dt>
-                <dd>
+                <dd style={{ color: machine.ready ? undefined : 'var(--ui-red)' }}>
                   <span aria-hidden className="s-fact-dot" />
-                  {t.t(
-                    inference === null
-                      ? 'shell.gatewayMenu.checkingInference'
-                      : inference
-                        ? 'shell.gatewayMenu.inferenceReady'
-                        : 'shell.gatewayMenu.inferenceNotReady',
-                  )}
+                  {machine.inference}
                 </dd>
               </div>
             </dl>
-            <div className="s-sys-line">
-              {t.t(
-                gateway?.running === true ? 'commandCenter.gatewayRunning' : 'commandCenter.gatewayStopped',
-              )}
-            </div>{' '}
+            {gateway && (
+              <div className="s-sys-line">
+                {t.t(gateway.running ? 'commandCenter.gatewayRunning' : 'commandCenter.gatewayStopped')}
+              </div>
+            )}
             <div className="s-sys-meta">{`${t.t('commandCenter.versionLabel')} ${version ?? 'unknown'} · ${t.t('commandCenter.activeChats')} ${count ?? '…'}`}</div>{' '}
             <section className="s-sys-activity">
               <div className="s-sys-label">{t.t('shell.gatewayMenu.recentActivity')}</div>
