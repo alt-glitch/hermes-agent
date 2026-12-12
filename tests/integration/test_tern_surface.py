@@ -93,6 +93,10 @@ def _pane(home: Path, work: Path, *args: str, resumed: str = "", native: bool = 
                 _until(master, b'["text","dock.draft","replace",""]')
                 _editor_event(master, "send", text="Second prompt")
             else:
+                os.write(master, b"/model other-local --provider custom\r")
+                _until(master, "other-local · custom from the next turn.".encode())
+                os.write(master, b"/effort high\r")
+                _until(master, "Reasoning · high from the next turn.".encode())
                 os.write(master, b"/trail-map Second prompt\r")
             second = _until(master, b"Second reply")
             if native:
@@ -162,6 +166,7 @@ def test_hermes_tern_streams_quits_and_resumes(tmp_path: Path, worktree: bool) -
             (Path(row.cwd) / "edits.txt").write_text("keep these changes")
         else:
             assert Path(row.cwd) == work
+        defaults = (home / "config.yaml").read_bytes()
         _pane(home, work, "-r", session, resumed=session, native=not worktree)
         if worktree:
             assert (Path(row.cwd) / "edits.txt").read_text() == "keep these changes"
@@ -172,6 +177,9 @@ def test_hermes_tern_streams_quits_and_resumes(tmp_path: Path, worktree: bool) -
         assert "Second prompt" in json.dumps(requests[-1]["messages"])
         assert _DRAFT not in json.dumps(calls)
         if worktree:
+            assert requests[0]["model"] == "fake-model"
+            assert requests[-1]["model"] == "other-local" and requests[-1]["reasoning_effort"] == "high"
+            assert (home / "config.yaml").read_bytes() == defaults
             assert "Locate the trailhead." not in json.dumps(requests[0]["messages"])
             assert "Locate the trailhead." in json.dumps(requests[-1]["messages"])
         else:

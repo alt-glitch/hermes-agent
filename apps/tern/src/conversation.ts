@@ -4,6 +4,7 @@ import type {
   Attachment,
   Event,
   MessageId,
+  NewSession,
   QueuedInput,
   Send,
   Session,
@@ -16,11 +17,13 @@ import { Activity } from './activity'
 import { Composer } from './draft/composer'
 import { problems } from './figures'
 import { Questions } from './questions'
+import type { Picker } from './model'
 import { Reviews } from './reviews'
 
 export class Conversation {
   readonly transcript = new Transcript()
   readonly activity = new Activity()
+  picker: Picker | null = null
   info: SessionInfo | null = null
   header: Session | null = null
   older: MessageId | null = null
@@ -36,6 +39,7 @@ export class Conversation {
   constructor(
     readonly id: SessionId,
     history: History,
+    public create: NewSession,
   ) {
     this.draft = new Composer(history)
     this.reviews = new Reviews(id)

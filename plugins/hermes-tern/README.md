@@ -17,6 +17,12 @@ Use `/steer`, `/queue` or `/interrupt` to choose how a running turn handles the 
 Press `Alt+Up` to edit the oldest queued prompt or `Alt+Enter` to steer once with your
 draft. With an empty draft, `Alt+Enter` uses the oldest queued text prompt. Use `Tab`
 to complete a slash command, including a skill available in the active workspace.
+
+Open `/model` or `/effort` to choose settings for the next turn. You can also type
+`/model id --provider name` or `/effort high`. Press `Shift+Tab` to cycle supported
+efforts, or use `/effort inherit` to follow your profile again. Add `--global` to
+a model or effort command to also save the choice for new conversations.
+
 Set `enterprise_hosts` through `hermes plugins config hermes-tern` to allow links to a GitHub
 Enterprise host.
 

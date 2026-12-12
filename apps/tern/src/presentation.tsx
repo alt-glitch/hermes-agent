@@ -2,6 +2,7 @@
 import type { Row } from '@hermes/terminal-model/transcript'
 import { field, isJsonArray, type Json } from '@hermes/wire'
 import type { EditEvent, SendEvent, ViewInput } from '@stencil-hq/tern'
+import { changeModel, currentEffort } from './model'
 import type { Pane } from './pane'
 import { activity } from './activity'
 import { replyParts } from './replyParts'
@@ -206,6 +207,54 @@ function links(app: Pane) {
   )
 }
 
+function modelPicker(app: Pane) {
+  const { chat } = app
+  const { picker } = chat
+  if (!picker) return null
+  const { choices, kind, offset, global } = picker
+  const page = 6
+  const title = kind === 'model' ? 'Model' : 'Reasoning effort'
+  const move = (next: number) => {
+    picker.offset = next
+    app.draw()
+  }
+  return (
+    <card
+      key={kind + '-picker'}
+      head={title}
+      meta={global ? 'Also save as default' : 'This conversation'}
+      end={
+        <button
+          keys={['esc']}
+          onClick={() => {
+            chat.picker = null
+            app.draw()
+          }}
+        >
+          Close
+        </button>
+      }
+    >
+      {choices.slice(offset, offset + page).map(({ label, selected, change }, index) => (
+        <button
+          key={'pick-' + (offset + index)}
+          on={selected}
+          onClick={() =>
+            app.run(async () => {
+              if (app.chat === chat && chat.picker === picker)
+                await changeModel(app.client, chat, change, global)
+            })
+          }
+        >
+          {label}
+        </button>
+      ))}
+      {offset > 0 && <button onClick={() => move(offset - page)}>Previous</button>}
+      {offset + page < choices.length && <button onClick={() => move(offset + page)}>More</button>}
+    </card>
+  )
+}
+
 export function view(app: Pane): ViewInput {
   const { chat, results } = app
   const { form, info, header } = chat
@@ -260,6 +309,7 @@ export function view(app: Pane): ViewInput {
     ],
     dock: [
       results && choices,
+      !form && modelPicker(app),
       app.error !== '' && (
         <text key="error" tone="error">
           {app.error}
@@ -332,6 +382,7 @@ export function view(app: Pane): ViewInput {
       <status key="status">
         <seg icon="activity">{app.online ? chat.phase : 'Connecting…'}</seg>
         <seg icon="cpu">{header?.model || info?.model || ''}</seg>
+        {currentEffort(chat) && <seg>{currentEffort(chat)}</seg>}
         {header && (
           <seg side="right" icon="gauge">
             {header.usage.context_tokens.toLocaleString() + ' tokens'}

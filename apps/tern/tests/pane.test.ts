@@ -39,6 +39,7 @@ function setup(lostReply?: 'accepted' | 'refused', jobCharts?: boolean) {
   })
   const sent: Json[] = []
   const reviews: { linked: Json } = { linked: {} }
+  const refused = new Set<string>()
   let lost: Json | null = null
   const client = new WireClient({ client: 'hermes-tern' })
   function respond(method: Json | undefined, params: Json | undefined): Json {
@@ -64,16 +65,37 @@ function setup(lostReply?: 'accepted' | 'refused', jobCharts?: boolean) {
         return { epoch: 'epoch', head: 0 }
       case 'session.unfollow':
         return { ok: true }
+      case 'models.list':
+      case 'models.set_default':
+        return {
+          current: { provider: 'provider', model: 'M' },
+          providers: [
+            {
+              id: 'provider',
+              name: 'Provider',
+              configured: true,
+              auth_type: '',
+              key_env: '',
+              aliases: [],
+              credential: null,
+              models: [
+                { id: 'New', name: 'New', context_length: null, reasoning_levels: ['none', 'low', 'high'] },
+              ],
+            },
+          ],
+        }
+      case 'config.set':
+        return { values: {}, revision: 'new', auxiliary_pins: {}, explicit: [] }
       case 'session.info':
         return {
           session: field(params, 'session') ?? '',
-          model: 'M',
+          model: field(field(field(params, 'create'), 'model'), 'model') ?? 'M',
           provider: 'provider',
           tools: [],
           cwd: home,
           context_window: 1024,
-          reasoning: null,
-          reasoning_levels: [],
+          reasoning: field(field(params, 'create'), 'reasoning') ?? null,
+          reasoning_levels: ['none', 'low', 'high'],
         }
       case 'plugin.call':
         if (field(params, 'method') === 'pull_requests.linked') return { result: reviews.linked }
@@ -88,13 +110,14 @@ function setup(lostReply?: 'accepted' | 'refused', jobCharts?: boolean) {
         return { processes: [] }
       case 'delegations.list':
         return { delegations: [] }
+      case 'sessions.update':
       case 'sessions.get':
         return {
           id: field(params, 'session') ?? null,
           title: null,
           source: 'tui',
-          model: null,
-          provider: null,
+          model: field(field(params, 'model'), 'model') ?? 'M',
+          provider: 'provider',
           started_at: 1,
           last_active_at: 3,
           message_count: 2,
@@ -107,7 +130,7 @@ function setup(lostReply?: 'accepted' | 'refused', jobCharts?: boolean) {
           cwd: home,
           ended: false,
           system_prompt_chars: null,
-          reasoning: null,
+          reasoning: field(params, 'reasoning') ?? null,
           usage: {
             input_tokens: 4,
             output_tokens: 4,
@@ -157,7 +180,8 @@ function setup(lostReply?: 'accepted' | 'refused', jobCharts?: boolean) {
       return
     }
     const result =
-      method === 'turn.send' && lostReply !== 'accepted'
+      (method === 'turn.send' && lostReply !== 'accepted') ||
+      (typeof method === 'string' && refused.has(method))
         ? { error: { message: 'Refused', code: -32602, data: { kind: 'invalid_params' } } }
         : method === 'sessions.get' && lostReply === 'refused'
           ? { error: { message: 'Not saved', code: -32001, data: { kind: 'not_found' } } }
@@ -166,7 +190,7 @@ function setup(lostReply?: 'accepted' | 'refused', jobCharts?: boolean) {
   })
   const display = () => View.from(view(app))
   const app = new Pane(client, spec, display, () => client.detach())
-  return { home, spec, client, io, sent, app, display, reviews }
+  return { home, spec, client, io, sent, app, display, reviews, refused }
 }
 
 for (const outcome of ['accepted', 'refused'] as const) {
@@ -501,5 +525,86 @@ test('queue editing retains draft and files, lost races leave the draft untouche
   expect(app.mode).toBe('queue')
   expect(chat.draft.text).toBe('Adjust course')
   expect(chat.queue).toHaveLength(0)
+  await app.close()
+})
+
+test('draft options reach the first send and never change a later new conversation', async () => {
+  const { app, client, io, sent, display } = setup()
+  await client.attach(io.transport)
+  await app.start()
+  await app.command('/model')
+  expect(display().find('dock.model-picker')?.kind).toBe('card')
+  await app.command('/model New --provider provider')
+  await app.command('/effort')
+  expect(display().find('dock.effort-picker')?.kind).toBe('card')
+  await app.command('/reasoning high')
+  app.chat.draft.set('Hello')
+  await app.run(() => app.submit())
+  const create = () => field(field(sent.at(-1), 'params'), 'create')
+  expect(create()).toEqual({
+    ...app.spec.create,
+    model: { model: 'New', provider: 'provider' },
+    reasoning: 'high',
+  })
+  expect(sent.map(call => field(call, 'method'))).not.toContain('sessions.update')
+  expect(sent.map(call => field(call, 'method'))).not.toContain('config.set')
+  await app.command('/new')
+  app.chat.draft.set('Later')
+  await app.run(() => app.submit())
+  expect(decode('NewSession', create())).toEqual(app.spec.create)
+  await app.close()
+})
+
+test('the stored chat owns its next-turn settings and only --global changes its profile', async () => {
+  const { app, client, io, sent, refused } = setup()
+  await client.attach(io.transport)
+  await app.start()
+  const session = app.chat.id
+  app.chat.header = await client.call('sessions.get', { session })
+  const calls = (method: string) =>
+    sent.filter(frame => field(frame, 'method') === method).map(frame => field(frame, 'params'))
+  await app.command('/model New --provider provider --reasoning low --session')
+  expect(calls('sessions.update')).toEqual([
+    { session, model: { provider: 'provider', model: 'New' }, reasoning: 'low' },
+  ])
+  expect(calls('models.set_default')).toHaveLength(0)
+  await app.key({ name: 'tab', shift: true, meta: false, ctrl: false, alt: false })
+  expect(calls('sessions.update').at(-1)).toEqual({ session, reasoning: 'high' })
+  expect(calls('config.set')).toHaveLength(0)
+  await app.command('/model New --global')
+  expect(calls('models.set_default')).toEqual([{ choice: { provider: 'provider', model: 'New' } }])
+  await app.command('/effort off --global')
+  expect(calls('config.set')).toEqual([{ changes: { 'agent.reasoning_effort': 'none' } }])
+  refused.add('config.set')
+  await app.command('/effort low --global')
+  expect(app.chat.header.reasoning).toBe('low')
+  expect(app.chat.transcript.rows().at(-1)?.text).toContain('saving the default failed')
+  await app.close()
+})
+
+test('bad flags, unsupported settings and failed writes preserve the command and previous selection', async () => {
+  const { app, client, io, sent, refused } = setup()
+  await client.attach(io.transport)
+  await app.start()
+  const command = async (line: string) => {
+    app.chat.draft.set(line)
+    await app.run(() => app.submit())
+    expect(app.error).not.toBe('')
+    expect(app.chat.draft.text).toBe(line)
+  }
+  await command('/model New --bogus')
+  await command('/model New --global --session')
+  await command('/model New --provider unknown --global')
+  await command('/effort ultra --global')
+  refused.add('session.info')
+  await command('/model New --global')
+  expect(app.chat.create).toEqual(app.spec.create)
+  const header = await client.call('sessions.get', { session: app.chat.id })
+  app.chat.header = header
+  refused.add('sessions.update')
+  await command('/effort low --global')
+  expect(app.chat.header).toBe(header)
+  expect(sent.map(call => field(call, 'method'))).not.toContain('models.set_default')
+  expect(sent.map(call => field(call, 'method'))).not.toContain('config.set')
   await app.close()
 })

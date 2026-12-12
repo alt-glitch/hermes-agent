@@ -23,6 +23,7 @@ import {
 } from '@hermes/wire'
 import type { Key } from '@stencil-hq/tern'
 import { forget, remember, type Launch } from './launch'
+import { effortCommand, modelCommand } from './model'
 import type { Questions } from './questions'
 
 const PLUGIN = 'hermes-tern'
@@ -57,7 +58,7 @@ export class Pane {
   ) {
     this.progress = spec.toolProgress
     this.history = new History(join(spec.home, '.hermes_history'))
-    this.chat = new Conversation(newSessionId(), this.history)
+    this.chat = new Conversation(newSessionId(), this.history, spec.create)
   }
 
   report(error: unknown) {
@@ -90,6 +91,8 @@ export class Pane {
     if (chat !== this.chat) return
     const local: Command[] = [
       ['attach', 'Include a local file'],
+      ['model', 'Choose a model for this conversation'],
+      ['effort', 'Choose a reasoning effort for this conversation'],
       ['older', 'Read earlier messages'],
       ['sessions', 'Switch conversations'],
       ['agents', 'Show delegated work'],
@@ -190,7 +193,7 @@ export class Pane {
       this.results = null
       return
     }
-    const chat = new Conversation(id ?? newSessionId(), this.history)
+    const chat = new Conversation(id ?? newSessionId(), this.history, this.spec.create)
     const session = chat.id
     if (id) chat.header = await this.client.call('sessions.get', { session })
     await this.viewer(chat, true)
@@ -222,7 +225,7 @@ export class Pane {
       })
       if (id) await Promise.all([this.refresh(chat), chat.activity.load(this.client, session)])
       try {
-        chat.info = await this.client.call('session.info', { session, create: id ? null : this.spec.create })
+        chat.info = await this.client.call('session.info', { session, create: id ? null : chat.create })
       } catch (error) {
         // Configuration can be fixed from the command line in this pane.
         chat.transcript.note('warn', error instanceof Error ? error.message : 'Session settings unavailable')
@@ -281,6 +284,7 @@ export class Pane {
   }
 
   async search(query: string, after: Cursor | null = null) {
+    this.chat.picker = null
     this.results = { query, page: await this.client.call('sessions.query', { text: query, after, limit: 8 }) }
   }
 
@@ -297,6 +301,15 @@ export class Pane {
     const verb = line.split(/\s/, 1)[0] ?? ''
     const args = line.slice(verb.length).trim()
     switch (verb) {
+      case '/model':
+        this.results = null
+        return modelCommand(this.client, this.chat, args)
+      case '/reasoning':
+        if (!args || ['show', 'hide', 'full', 'clamp', 'status'].includes(args)) break
+        return effortCommand(this.client, this.chat, args)
+      case '/effort':
+        this.results = null
+        return effortCommand(this.client, this.chat, args)
       case '/q':
       case '/quit':
       case '/exit':
@@ -371,7 +384,7 @@ export class Pane {
     if (verb === '/help')
       this.chat.transcript.note(
         'panel',
-        '**Tern** · /sessions [search] · /older · /attach path · /queue · /steer · /interrupt · /stop · /new · /quit',
+        '**Tern** · /model · /effort · /sessions [search] · /older · /attach path · /queue · /steer · /interrupt · /stop · /new · /quit',
       )
   }
 
@@ -422,7 +435,7 @@ export class Pane {
       mode: skill && mode === 'steer' ? 'queue' : mode,
       skill,
       attachments: chat.attachments.map(item => item.id),
-      create: chat.header ? null : this.spec.create,
+      create: chat.header ? null : chat.create,
     })
   }
 
@@ -488,6 +501,8 @@ export class Pane {
       if (key.name === 'j' || key.name === 'a')
         return this.run(() => this.command(key.name === 'j' ? '/ps' : '/agents'))
     }
+    if (!form && key.shift && key.name === 'tab')
+      return this.run(() => effortCommand(this.client, this.chat, '', true))
     const choices = this.suggestions
     if (choices.length) {
       if (key.name === 'escape') {
@@ -505,6 +520,11 @@ export class Pane {
       if (selected && key.name === 'tab') return this.complete(selected.name)
     }
     if (key.name === 'escape') {
+      if (this.chat.picker) {
+        this.chat.picker = null
+        this.draw()
+        return
+      }
       if (this.results) {
         this.results = null
         this.draw()
