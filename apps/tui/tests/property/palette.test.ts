@@ -13,7 +13,7 @@
 import { describe, expect, test } from 'bun:test'
 import fc from 'fast-check'
 import type { Command, Skill } from '@hermes/wire'
-import { offered, paletteItems, score } from '../../src/app/palette'
+import { offered, paletteItems, score } from '@hermes/terminal-model/palette'
 
 const word = fc.constantFrom('mo', 'model', 'moa', 'queue', 'q', 'status', 'sb', 'memory', 'new', 'x', 'goal')
 const nameArb = fc
@@ -49,6 +49,9 @@ const skillsFor = (commands: readonly Command[]): Skill[] =>
     .map((c, i) => ({
       name: c.name,
       command: '/' + c.name,
+      usage: 0,
+      locked: false,
+      essential: false,
       category: 'x',
       description: c.description,
       enabled: true,

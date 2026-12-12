@@ -60,9 +60,9 @@ not offered (and `hermes plugins doctor` says so).
 | `ToolCall` | `name`, `plugin`, `session_id`, `call_id`, `cwd`, `platform`, `progress(text)` |
 | `CommandCall` | `name`, `args`, `plugin`, `session_id`, `platform` |
 | `RpcCall` | `method`, `plugin`, `session_id`, `client` |
-| `CliContext` | `plugin`, `hermes` (argv that runs this Hermes for this profile), `environ`, `home` |
+| `CliContext` | `plugin`, `hermes` (argv that runs this Hermes for this profile), `environ`, `home`, `new_worktree(cwd) -> Path` when the launcher supports isolated checkouts |
 | `PromptFacts` | `session_id`, `platform`, `source`, `client`, `cwd`, `model` |
-| `Sessions` | `get(id) -> SessionFacts`, `lineage(id)`, `delegator(id)`, `resolve(name_or_id)`, `latest(sources)` |
+| `Sessions` | `get(id) -> SessionFacts`, `lineage(id)`, `delegator(id)`, `resolve(name_or_id)`, `latest(sources, *, workspace=None)` to restrict a search to one Git checkout or folder |
 | `SessionFacts` | `id`, `source`, `title`, `cwd`, `parent`, `delegated`, `client`, `started_at` |
 | `Completion` | `text`, `model`, `data` (the JSON object when `json=True` and the answer is one) |
 | `PluginError`, `ToolError`, `RpcError`, `NoModel` | what handlers raise / what `complete` raises |

@@ -3,6 +3,7 @@
  * list pickers (`INVENTORY.md` §6.1, §7). Each is a pure function of its state and width.
  */
 
+import type { PaletteRow } from '@hermes/terminal-model/palette'
 import type { ApprovalDecision, ApprovalPrompt, ClarifyPrompt, SessionId } from '@hermes/wire'
 import type { Line, Span, Style } from '../text/styled'
 import { padEnd, textWidth, truncate } from '../text/width'
@@ -167,11 +168,6 @@ export function clarifyPanel(theme: Theme, state: ClarifyState, width: number): 
       : `${state.answers.size}/${count} answered · ↑/↓ select · Enter ${last ? 'confirm and continue' : 'lock answer'} · Tab/Shift+Tab switch question · Esc/Ctrl+C cancel`
   out.push(...wrap([s(hint, { fg: theme.muted })], width).map(w => w.spans.slice()))
   return out
-}
-
-export interface PaletteRow {
-  readonly name: string
-  readonly description: string
 }
 
 /** The slash palette: up to 16 rows around the selection, names padded to the widest shown. */

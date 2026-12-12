@@ -3,10 +3,26 @@
 The old contract was `plugin.yaml` plus a `register(ctx)` function that called `ctx.register_*` and, in 24 of
 the 28 official plugins, imported Hermes' own modules (`hermes_cli`, `agent`, `gateway`, `tools`,
 `hermes_state`, ...). Under API 1 a plugin is `plugin.toml` plus functions it names, and it imports only
-`hermes_plugin`. Three plugins are ported in the Hermes repository as worked examples, each with a
+`hermes_plugin`. Four plugins are ported in the Hermes repository as worked examples, each with a
 `PORTING.md` of its own: `plugins/hermes-tern` (CLI command, tools, RPC methods and events, prompt sections,
 session environment, side-task model), `plugins/homeassistant` (a chat platform and tools),
-`plugins/spotify` (tools, a CLI command with a browser login, a slash command).
+`plugins/spotify` (tools, a CLI command with a browser login, a slash command), and
+`plugins/claude-subscription-directsdk-experimental` (a model provider and authentication).
+
+## Recognizing an existing installation
+
+Run `hermes plugins list` in the profile that owns the plugin. A shipped port with the same id
+can serve the existing profile without changing its old plugin folder. If no port exists, Hermes
+lists the previous API plugin as incompatible and leaves its Python code unloaded. Use a separate
+directory for the port while testing. A distinct disposable profile lets you confirm activation
+without replacing the original installation.
+
+```sh
+hermes profile create port-test
+hermes -p port-test plugins validate ./my-plugin
+hermes -p port-test plugins install ./my-plugin --enable
+hermes -p port-test plugins doctor my-plugin --ci
+```
 
 ## Steps
 

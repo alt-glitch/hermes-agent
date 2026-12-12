@@ -1,13 +1,13 @@
 """Checks the figures of a finished reply the way Tern will draw them.
 
-The frontend (frontend/src/figures.ts) calls ``plugin.call {plugin: "hermes-tern", method: "figures.check",
+The frontend (apps/tern/src/figures.ts) calls ``plugin.call {plugin: "hermes-tern", method: "figures.check",
 session, params}`` after a turn whose reply has a ```mermaid or ```svg fence::
 
     {"reply": "<hash of the reply>", "figures": [{"lang": "mermaid", "source": "..."}, ...]}
 
 The first call for a reply answers ``{"claimed": true}``; a second pane showing the same session gets
-``{"claimed": false}`` and stays quiet, so the agent is asked once. The check runs in a thread here (a
-first run downloads merman, and the gateway serves one connection's requests in order), and its result
+``{"claimed": false}`` and stays quiet, so each reply is checked once. The check runs in a thread here (a
+first use can load a cached merman, and the gateway serves one connection's requests in order), and its result
 goes to the session's viewers as the event ``figures.checked`` (``plugin.event``): ``reply`` and
 ``{"results": [{"ok": true} | {"ok": false, "error": "...", "line": 3}, ...]}`` in the request's order,
 or ``{"unavailable": "<why>"}`` when mermaid cannot be checked here.
@@ -16,8 +16,7 @@ Tern draws mermaid with merman (merman-render 0.9.2 against Mermaid 12 in Tern 0
 check is merman's own parser. merman is not a dependency of the plugin: it has wheels for macOS
 arm64, Linux x86_64 (glibc 2.35+) and Windows only, and a dependency the platform has no wheel for
 would fail Hermes' whole dependency sync. Without it in Hermes' interpreter, this file runs as a script
-through the uv Hermes provisions (``plugin.program("uv")``) with merman pinned, which uv caches after the
-first run::
+through the uv Hermes provisions (``plugin.program("uv")``) when the pinned wheel is already cached::
 
     python figure_check.py < {"figures": [...]}
 """
@@ -111,7 +110,7 @@ def _through_uv(request: str, uv: str | None) -> dict:
         return {"unavailable": "merman is not installed and uv was not found"}
     try:
         done = subprocess.run(
-            [uv, "run", "--quiet", "--no-project", "--with", MERMAN, "python", "-I", __file__],
+            [uv, "run", "--offline", "--quiet", "--no-project", "--with", MERMAN, "python", "-I", __file__],
             input=request, capture_output=True, text=True, timeout=UV_TIMEOUT_S,
             env={**os.environ, REEXEC: "1"}, check=False)
         return json.loads(done.stdout.strip().splitlines()[-1])

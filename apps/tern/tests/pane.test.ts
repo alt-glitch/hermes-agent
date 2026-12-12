@@ -40,6 +40,8 @@ function setup() {
     switch (method) {
       case 'hello':
         return { protocol: 1, server_version: 'test', home, profile: 'test', pid: 7, epoch: 'epoch' }
+      case 'commands.list':
+        return { commands: [] }
       case 'session.follow':
         return { epoch: 'epoch', head: 0 }
       case 'session.unfollow':
@@ -151,5 +153,73 @@ test('secret and multiple choice prompts leave the draft and history private', a
   expect(app.chat.draft.text).toBe('unsubmitted message')
   expect(existsSync(join(home, '.hermes_history'))).toBe(false)
   expect(JSON.stringify(display().regions)).not.toContain('sensitive')
+  await app.close()
+})
+
+test('palette completion, background controls and a live review guide share one surface', async () => {
+  const { app, display, client, io } = setup()
+  await client.attach(io.transport)
+  await app.start()
+  app.chat.draft.set('/att')
+  expect(app.suggestions[0]?.name).toBe('/attach')
+  await app.key({ name: 'tab', shift: false, meta: false, ctrl: false, alt: false })
+  expect(app.chat.draft.text).toBe('/attach ')
+  const delegation = {
+    id: 'deleg_test',
+    parent: app.chat.id,
+    mode: 'background',
+    started_at: 1,
+    children: [
+      {
+        index: 0,
+        goal: 'Inspect changes',
+        subagent: 'sa-1',
+        session: 'child',
+        model: 'm',
+        state: { kind: 'running', since: 1, activity: 'Reading', tools: 2 },
+      },
+    ],
+  }
+  app.chat.apply(decode('Event', { kind: 'delegation.changed', delegation }))
+  const process = {
+    id: 'job1',
+    command: 'check',
+    cwd: '/work',
+    backend: 'local',
+    pty: false,
+    started_by: { session: app.chat.id, turn: 1, via: 'terminal' },
+    started_at: 1,
+    notify: true,
+    heartbeat_s: 0,
+    persist: false,
+    state: { kind: 'running', since: 1 },
+    watch: { patterns: [], hits: 0, off: null },
+    output: {
+      seen: 1,
+      kept: 1,
+      tail: 'Checking files',
+      tail_cut: 0,
+      truncated: false,
+      receipt: null,
+      read: false,
+    },
+  }
+  app.chat.apply(decode('Event', { kind: 'process.changed', process }))
+  const payload = {
+    linked: [{ url: 'https://github.com/owner/repo/pull/2', repository: 'Owner/repo', number: 2 }],
+    guides: {
+      'owner/repo#2': {
+        summary: 'Review together',
+        stops: [{ title: 'Start here', notes: 'Read this', files: ['file.ts'], questions: ['Why?'] }],
+      },
+    },
+  }
+  app.chat.apply(
+    decode('Event', { kind: 'plugin.event', plugin: 'hermes-tern', event: 'pull_requests.changed', payload }),
+  )
+  const text = JSON.stringify(display().regions[0]?.wire())
+  for (const label of ['Stop process', 'Send draft to agent', 'View chat', 'Review together', 'Start here'])
+    expect(text).toContain(label)
+  expect(display().find('main.activity')?.children).toHaveLength(2)
   await app.close()
 })

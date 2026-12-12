@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./palette": "./src/palette.ts",
     "./history": "./src/history.ts",
     "./transcript": "./src/transcript.ts"
   },

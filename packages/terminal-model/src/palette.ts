@@ -13,7 +13,11 @@
  */
 
 import type { Command, Skill } from '@hermes/wire'
-import type { PaletteRow } from '../view/overlays'
+
+export interface PaletteRow {
+  readonly name: string
+  readonly description: string
+}
 
 export interface Item {
   readonly row: PaletteRow

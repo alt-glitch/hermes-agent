@@ -3,35 +3,49 @@ import type { Row } from '@hermes/terminal-model/transcript'
 import { field, isJsonArray, type Json } from '@hermes/wire'
 import type { EditEvent, SendEvent, ViewInput } from '@stencil-hq/tern'
 import type { Pane } from './pane'
+import { activity } from './activity'
+import { replyParts } from './replyParts'
 import type { Questions } from './questions'
 
-function message(row: Row, progress: string) {
+function message(row: Row, progress: string, showReasoning: boolean) {
   if (row.kind === 'user')
     return (
-      <message key={row.id} author="You" side="end" tone={row.pending ? 'pending' : 'user'}>
+      <message key={'message-' + row.id} author="You" side="end" tone={row.pending ? 'pending' : 'user'}>
         <text>{row.text}</text>
       </message>
     )
   if (row.kind === 'note')
     return row.tone === 'panel' ? (
-      <md key={row.id}>{row.text}</md>
+      <md key={'message-' + row.id}>{row.text}</md>
     ) : (
-      <text key={row.id} tone={row.tone === 'error' ? 'error' : row.tone === 'warn' ? 'warning' : 'muted'}>
+      <text
+        key={'message-' + row.id}
+        tone={row.tone === 'error' ? 'error' : row.tone === 'warn' ? 'warning' : 'muted'}
+      >
         {row.text}
       </text>
     )
   return (
-    <message key={row.id} author="Hermes">
-      {row.reasoning !== '' && (
+    <message key={'message-' + row.id} author="Hermes">
+      {showReasoning && row.reasoning !== '' && (
         <card head="Reasoning" collapsible collapsed icon="bulb">
           <md>{row.reasoning}</md>
         </card>
       )}
-      {row.text !== '' && <md stream={!row.stored}>{row.text}</md>}
+      {row.text !== '' &&
+        replyParts(row.text, !row.stored).map((part, index, parts) =>
+          part.kind === 'media' ? (
+            <media key={'media-' + index} path={part.path} />
+          ) : (
+            <md key={'md-' + index} stream={!row.stored && index === parts.length - 1}>
+              {part.text}
+            </md>
+          ),
+        )}
       {row.tools.map(tool =>
         progress === 'off' && tool.status !== 'error' ? null : (
           <tool
-            key={tool.call}
+            key={'call-' + tool.call}
             name={tool.name}
             status={tool.status}
             collapsible
@@ -90,7 +104,7 @@ function question(app: Pane, form: Questions) {
         >
           {form.current?.choices.map((choice, index) => (
             <button
-              key={index}
+              key={'answer-' + index}
               on={form.selected.has(choice)}
               onClick={() => app.run(() => app.answer(form, form.pick(choice)))}
             >
@@ -127,15 +141,16 @@ function editor(app: Pane) {
     },
     onSend: (event: SendEvent) =>
       app.run(() => {
+        if ((app.chat.form?.editor ?? app.chat.draft) !== composer) return Promise.resolve()
         composer.set(event.text)
         return app.submit()
       }),
   }
   if (form?.prompt.kind === 'secret')
-    return <input key={form.prompt.id} secret {...props} placeholder="Enter securely" />
+    return <input key={'secret-' + form.prompt.id} secret {...props} placeholder="Enter securely" />
   return (
     <editor
-      key={form?.prompt.id ?? 'draft'}
+      key={form ? 'answer-' + form.prompt.id : 'draft'}
       {...props}
       decor={composer.decor}
       maxLines={12}
@@ -177,7 +192,7 @@ function links(data: Json) {
             {guide && <md>{value(guide, 'summary')}</md>}
             {isJsonArray(stops) &&
               stops.map((stop, index) => (
-                <card key={index} collapsible collapsed head={value(stop, 'title')}>
+                <card key={'stop-' + index} collapsible collapsed head={value(stop, 'title')}>
                   <code>{lines(field(stop, 'files'))}</code>
                   <md>{value(stop, 'notes')}</md>
                   <text>{lines(field(stop, 'questions'))}</text>
@@ -214,7 +229,7 @@ export function view(app: Pane): ViewInput {
       {!results.page.rows.length && <text tone="muted">No sessions found</text>}
       {results.page.rows.map(({ session, live }) => (
         <button
-          key={session.id}
+          key={'session-' + session.id}
           icon={live ? 'activity' : 'message'}
           onClick={() => app.run(() => app.open(session.id))}
         >
@@ -238,7 +253,8 @@ export function view(app: Pane): ViewInput {
           <text tone="muted">Use /attach to add a file or /sessions to resume a conversation.</text>
         </card>
       ),
-      rows.map(row => message(row, app.spec.toolProgress)),
+      rows.map(row => message(row, app.progress, app.showReasoning)),
+      activity(app),
       links(chat.links),
     ],
     dock: [
@@ -249,7 +265,7 @@ export function view(app: Pane): ViewInput {
         </text>
       ),
       chat.queue.map(input => (
-        <row key={input.request}>
+        <row key={'queued-' + input.request}>
           <text tone="pending">{input.text}</text>
           <button
             icon="x"
@@ -265,7 +281,7 @@ export function view(app: Pane): ViewInput {
       )),
       chat.attachments.map((attachment, index) => (
         <attachment
-          key={index}
+          key={'file-' + index}
           name={attachment.name}
           mime={attachment.mime}
           removable
@@ -276,6 +292,14 @@ export function view(app: Pane): ViewInput {
             },
           }}
         />
+      )),
+      app.suggestions.map((item, index) => (
+        <row key={'choice-' + index}>
+          <button on={index === app.selected} onClick={() => app.complete(item.name)}>
+            {item.name}
+          </button>
+          <text tone="muted">{item.description}</text>
+        </row>
       )),
       form && question(app, form),
       editor(app),

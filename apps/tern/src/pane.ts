@@ -1,4 +1,8 @@
+import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
+import { offered, paletteItems, type Item } from '@hermes/terminal-model/palette'
+import { Activity } from './activity'
+import { checkFigures, problems } from './figures'
 import { History } from '@hermes/terminal-model/history'
 import { Transcript } from '@hermes/terminal-model/transcript'
 import {
@@ -9,6 +13,7 @@ import {
   type Answer,
   type Attachment,
   type BusyMode,
+  type Command,
   type ConversationPage,
   type Cursor,
   type Event,
@@ -30,6 +35,7 @@ const PLUGIN = 'hermes-tern'
 
 class Conversation {
   readonly transcript = new Transcript()
+  readonly activity = new Activity()
   info: SessionInfo | null = null
   header: Session | null = null
   older: MessageId | null = null
@@ -99,14 +105,22 @@ class Conversation {
         this.header = event.session
         break
       case 'plugin.event':
-        if (event.plugin === PLUGIN && event.event === 'pull_requests.changed') this.links = event.payload
+        if (event.plugin !== PLUGIN) break
+        if (event.event === 'pull_requests.changed') this.links = event.payload
+        if (event.event === 'figures.checked') {
+          for (const issue of problems(event.payload)) this.transcript.note('warn', issue)
+        }
+        break
+      case 'delegation.changed':
+        this.activity.delegations.set(event.delegation.id, event.delegation)
+        break
+      case 'process.changed':
+        this.activity.processes.set(event.process.id, event.process)
         break
       case 'config.changed':
-      case 'delegation.changed':
       case 'history.rewound':
       case 'message.committed':
       case 'message.started':
-      case 'process.changed':
       case 'reasoning.delta':
       case 'sessions.changed':
       case 'text.delta':
@@ -125,6 +139,13 @@ interface Results {
 
 export class Pane {
   private readonly history: History
+  private items: Item[] = []
+  private readonly drafts = new Map<SessionId, { text: string; attachments: Attachment[] }>()
+  private hiddenPalette = ''
+  private selectedIndex = 0
+  private previousQuery = ''
+  progress: string
+  showReasoning = true
   chat: Conversation
   results: Results | null = null
   mode: BusyMode = 'queue'
@@ -139,12 +160,49 @@ export class Pane {
     readonly draw: () => void,
     readonly quit: () => void,
   ) {
+    this.progress = spec.toolProgress
     this.history = new History(join(spec.home, '.hermes_history'))
     this.chat = new Conversation(newSessionId(), this.history)
   }
 
   report(error: unknown) {
     this.error = error instanceof Error ? error.message : String(error)
+    this.draw()
+  }
+
+  get suggestions() {
+    const { form, draft } = this.chat
+    if (form || !/^\/[^\s]*$/.test(draft.text) || this.hiddenPalette === draft.text) return []
+    return offered(this.items, draft.text).slice(0, 6)
+  }
+
+  get selected() {
+    return this.chat.draft.text === this.previousQuery ? this.selectedIndex : 0
+  }
+
+  complete(name: string) {
+    this.chat.draft.set(name + ' ')
+    this.hiddenPalette = ''
+    this.draw()
+  }
+
+  private async commands() {
+    const { commands } = await this.client.call('commands.list')
+    const local: Command[] = [
+      ['attach', 'Include a local file'],
+      ['older', 'Read earlier messages'],
+      ['sessions', 'Switch conversations'],
+      ['agents', 'Show delegated work'],
+      ['ps', 'Show background processes'],
+      ['steer', 'Send further prompts at the next tool boundary'],
+      ['queue', 'Wait for this turn to finish before sending further prompts'],
+      ['interrupt', 'Stop the active turn when sending further prompts'],
+    ].flatMap(([name, description]) =>
+      name && description && !commands.some(item => item.name === name)
+        ? [{ name, description, runs: 'client', shared: false, aliases: [], args: '', category: 'Tern' }]
+        : [],
+    )
+    this.items = paletteItems([...commands, ...local], [], command => command.shared)
     this.draw()
   }
 
@@ -169,8 +227,12 @@ export class Pane {
       this.chat.transcript.note('system', 'Restored this pane’s conversation.')
     this.chat.draft.set(this.spec.query)
     this.draw()
-    if (this.spec.image) await this.attachPath(this.spec.image)
-    if (this.spec.query) await this.submit()
+    void this.commands().catch((error: unknown) => this.report(error))
+    if (this.spec.image || this.spec.query)
+      await this.run(async () => {
+        if (this.spec.image) await this.attachPath(this.spec.image)
+        if (this.spec.query) await this.submit()
+      })
   }
 
   private viewer(chat: Conversation, show: boolean) {
@@ -202,7 +264,7 @@ export class Pane {
   async reconnected() {
     const chat = this.chat
     await this.viewer(chat, true)
-    if (chat.header) await this.refresh(chat)
+    if (chat.header) await Promise.all([this.refresh(chat), chat.activity.load(this.client, chat.id)])
     await this.linked(chat)
     this.online = true
     this.error = ''
@@ -222,6 +284,10 @@ export class Pane {
       // Follow first so messages committed during the history read are deduplicated by id.
       chat.leave = await this.client.follow(session, event => {
         chat.apply(event)
+        if (event.kind === 'message.committed' && event.message.role === 'assistant') {
+          const text = event.message.parts.map(p => (p.kind === 'text' ? p.text : '')).join('')
+          void checkFigures(this.client, session, text)?.catch((error: unknown) => this.report(error))
+        }
         if (event.kind === 'history.rewound') {
           chat.transcript.clear()
           void this.refresh(chat)
@@ -230,7 +296,7 @@ export class Pane {
         }
         if (chat === this.chat) this.draw()
       })
-      if (id) await this.refresh(chat)
+      if (id) await Promise.all([this.refresh(chat), chat.activity.load(this.client, session)])
       try {
         chat.info = await this.client.call('session.info', { session, create: id ? null : this.spec.create })
       } catch (error) {
@@ -244,6 +310,15 @@ export class Pane {
       throw error
     }
     const old = this.chat
+    if (old.header && (old.draft.text || old.attachments.length)) {
+      this.drafts.set(old.id, { text: old.draft.text, attachments: [...old.attachments] })
+    }
+    const saved = this.drafts.get(session)
+    if (saved) {
+      chat.draft.set(saved.text)
+      chat.attachments.push(...saved.attachments)
+      this.drafts.delete(session)
+    }
     this.chat = chat
     this.results = null
     if (old.leave) {
@@ -285,7 +360,7 @@ export class Pane {
   async attachPath(path: string) {
     const chat = this.chat
     const attachment = await this.client.call('attachments.add_path', {
-      path: resolve(chat.info?.cwd ?? this.spec.paneCwd, path),
+      path: resolve(chat.info?.cwd ?? this.spec.paneCwd, path.replace(/^~(?=\/)/, homedir())),
     })
     chat.attachments.push(attachment)
     this.draw()
@@ -295,14 +370,30 @@ export class Pane {
     const verb = line.split(/\s/, 1)[0] ?? ''
     const args = line.slice(verb.length).trim()
     switch (verb) {
+      case '/q':
       case '/quit':
       case '/exit':
         return this.close()
+      case '/ps':
+      case '/agents':
+        await this.chat.activity.load(this.client, this.chat.id)
+        if (!this.chat.activity.delegations.size && !this.chat.activity.processes.size)
+          this.chat.transcript.note('system', 'No background work in this conversation.')
+        return
+      case '/details':
+        this.progress =
+          args === 'off' || args === 'none' ? 'off' : args === 'all' || args === 'verbose' ? 'verbose' : ''
+        return
+      case '/redraw':
+        this.draw()
+        return
+      case '/clear':
       case '/new':
         return this.open(null)
       case '/sessions':
       case '/search':
         return this.search(args)
+      case '/image':
       case '/attach':
         if (!args) throw new Error('Usage: /attach path')
         return this.attachPath(args)
@@ -326,6 +417,7 @@ export class Pane {
     })
     if (reply.session) await this.open(reply.session)
     if (reply.output) this.chat.transcript.note('panel', reply.output)
+    if (verb === '/reasoning' && (args === 'show' || args === 'hide')) this.showReasoning = args === 'show'
     if (verb === '/help')
       this.chat.transcript.note(
         'panel',
@@ -396,6 +488,22 @@ export class Pane {
       return this.close()
     }
     if (key.ctrl && key.name === 'd' && !draft.text && !form) return this.close()
+    const choices = this.suggestions
+    if (choices.length) {
+      if (key.name === 'escape') {
+        this.hiddenPalette = draft.text
+        this.draw()
+        return
+      }
+      if (key.name === 'up' || key.name === 'down') {
+        this.selectedIndex = (this.selected + (key.name === 'up' ? -1 : 1) + choices.length) % choices.length
+        this.previousQuery = draft.text
+        this.draw()
+        return
+      }
+      const selected = choices[this.selected]
+      if (selected && key.name === 'tab') return this.complete(selected.name)
+    }
     if (key.name === 'escape') {
       if (this.results) {
         this.results = null
