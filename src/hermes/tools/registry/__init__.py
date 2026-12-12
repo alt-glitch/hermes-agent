@@ -34,6 +34,9 @@ def _words(text: str) -> frozenset[str]:
 
 
 ARG_RULES: Mapping[str, ArgRules] = MappingProxyType({
+    "a2a_call": ArgRules(_words("agent_name name text task contextId")),
+    "a2a_orchestrate": ArgRules(_words("task")),
+    "a2a_history": ArgRules(_words("contextId")),
     "write_file": ArgRules(_words("cross_profile"), _words("content path")),
     "patch": ArgRules(_words("cross_profile mode patch")),
     "search_files": ArgRules(self_checked=_words("pattern")),

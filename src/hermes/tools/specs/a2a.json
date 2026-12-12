@@ -1,0 +1,105 @@
+{
+ "a2a_discover": {
+  "name": "a2a_discover",
+  "description": "Fetch a remote agent's A2A Agent Card (name, capabilities, skills) from a URL. Use this to find out what a remote agent can do before calling it.",
+  "parameters": {
+   "type": "object",
+   "properties": {
+    "url": {
+     "type": "string",
+     "description": "Base URL of the remote A2A agent, e.g. http://localhost:9999"
+    }
+   },
+   "required": [
+    "url"
+   ]
+  }
+ },
+ "a2a_call": {
+  "name": "a2a_call",
+  "description": "Send a natural-language task to a remote A2A agent and return its reply. The agent is a peer (any A2A-compliant framework), not a sub-agent you control. Pass 'context_id' from a previous reply to continue a multi-turn exchange.",
+  "parameters": {
+   "type": "object",
+   "properties": {
+    "agent": {
+     "type": "string",
+     "description": "Configured peer name (from a2a_agents) or a full http(s):// URL."
+    },
+    "message": {
+     "type": "string",
+     "description": "The task / message to send the peer, in natural language."
+    },
+    "context_id": {
+     "type": "string",
+     "description": "Optional: context id from a prior reply, to continue the conversation."
+    }
+   },
+   "required": [
+    "agent",
+    "message"
+   ]
+  }
+ },
+ "a2a_list": {
+  "name": "a2a_list",
+  "description": "List configured A2A peer agents, persisted A2A conversations, and metrics.",
+  "parameters": {
+   "type": "object",
+   "properties": {}
+  }
+ },
+ "a2a_history": {
+  "name": "a2a_history",
+  "description": "Recall a persisted A2A conversation transcript by context_id. It survives restarts and context compaction; use a2a_list to see known context ids.",
+  "parameters": {
+   "type": "object",
+   "properties": {
+    "context_id": {
+     "type": "string",
+     "description": "Context id of the conversation to recall."
+    },
+    "limit": {
+     "type": "integer",
+     "description": "Max messages to return (default 50, max 200)."
+    }
+   },
+   "required": [
+    "context_id"
+   ]
+  }
+ },
+ "a2a_orchestrate": {
+  "name": "a2a_orchestrate",
+  "description": "Fan-out a task to multiple peer agents by capability. Peers are matched from config.yaml a2a_agents.*.capabilities. Modes: 'all' (return all replies), 'first' (first successful), 'best' (longest successful reply).",
+  "parameters": {
+   "type": "object",
+   "properties": {
+    "capability": {
+     "type": "string",
+     "description": "Capability to match (e.g. 'research', 'code') or '*' for all peers."
+    },
+    "message": {
+     "type": "string",
+     "description": "The task to send to all matching peers."
+    },
+    "mode": {
+     "type": "string",
+     "enum": [
+      "all",
+      "first",
+      "best"
+     ],
+     "description": "How to aggregate results. Default: 'all'."
+    },
+    "context_id": {
+     "type": "string",
+     "description": "Optional: shared context id for all peers."
+    }
+   },
+   "required": [
+    "capability",
+    "message"
+   ]
+  }
+ }
+}

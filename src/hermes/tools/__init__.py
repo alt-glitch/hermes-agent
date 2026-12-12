@@ -87,6 +87,7 @@ __all__ = [
 
 # The submodules other packages may import (scripts/lint/boundaries.py checks it).
 __all__ += [
+    "a2a",
     "approval",
     "browser",
     "delegation",

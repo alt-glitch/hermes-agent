@@ -15,6 +15,7 @@ and the data-file readers. Nothing here imports a handler module.
     web             web_search, web_extract, x_search
     skills          skills_list, skill_view, skill_manage
     media           image_generate, text_to_speech, video_generate, xai_video_edit, xai_video_extend
+    a2a             a2a_discover, a2a_call, a2a_list, a2a_history, a2a_orchestrate
     agent           clarify, cronjob_manage, delegate_task, memory, session_search, todo_list
     connections     manage_connections
     kanban          worker and orchestrator tools
@@ -27,6 +28,7 @@ __all__ = ["FAMILIES", "RenderContext", "family_schemas", "fragments"]
 
 # The submodules other packages may import (scripts/lint/boundaries.py checks it).
 __all__ += [
+    "a2a",
     "agent",
     "browser",
     "code_execution",
