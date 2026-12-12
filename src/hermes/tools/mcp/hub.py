@@ -90,7 +90,7 @@ class Hub:
         self._breakers: dict[str, calls.Breaker] = {}
         self._samplers: dict[str, Sampler] = {}
         self._warned: set[str] = set()
-        self._specs: dict[str, tuple[int, tuple[ToolSpec, ...]]] = {}
+        self._specs: dict[str, tuple[Discovered, tuple[ToolSpec, ...]]] = {}
         self._refreshed = False
 
     # --- configuration --------------------------------------------------------------------------
@@ -109,6 +109,8 @@ class Hub:
     def _reconcile(self, settings: Settings) -> None:
         stale: list[Connection] = []
         with self._lock:
+            if settings != self.settings:
+                self._specs.clear()  # Filters, parallel calls and result limits can change in place.
             wanted = {name: cfg for name, cfg in settings.servers.items() if cfg.enabled}
             for name, conn in list(self._conns.items()):
                 cfg = wanted.get(name)
@@ -244,22 +246,24 @@ class Hub:
         return tuple(out)
 
     def _server_specs(self, name: str, *, cached: bool) -> tuple[ToolSpec, ...]:
-        conn = self.connection(name)
-        if conn is None:
-            return ()
         with self._lock:
+            conn = self._conns.get(name)
+            if conn is None:
+                return ()
+            cfg = conn.config
+            discovered = conn.discovered if conn.state is State.LIVE else None
             hit = self._specs.get(name)
-            if hit is not None and hit[0] == conn.generation and conn.state is State.LIVE:
+            if hit is not None and hit[0] is discovered:
                 return hit[1]
-        discovered = conn.discovered if conn.state is State.LIVE else None
         if discovered is None and cached:
-            discovered = self._read_cache(conn.config)
+            discovered = self._read_cache(cfg)
         if discovered is None:
             return ()
-        specs = self._build(conn.config, discovered)
-        if conn.state is State.LIVE:
-            with self._lock:
-                self._specs[name] = (conn.generation, specs)
+        specs = self._build(cfg, discovered)
+        with self._lock:
+            # A relist or reload can finish while schemas are being converted.
+            if self._conns.get(name) is conn and conn.config is cfg and conn.discovered is discovered:
+                self._specs[name] = (discovered, specs)
         return specs
 
     def _build(self, cfg: ServerConfig, discovered: Discovered) -> tuple[ToolSpec, ...]:

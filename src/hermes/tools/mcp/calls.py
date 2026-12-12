@@ -224,6 +224,19 @@ def _send(target: Target, conn: Connection, args: Mapping[str, Any], route: Rout
 def call(target: Target, route: Route, args: Mapping[str, Any], ctx: ToolContext) -> str | ToolOutcome:
     """The handler body for every MCP tool."""
     server = target.server
+    # A conversation can still carry the original schema after a config reload.
+    tools = route.config.tools
+    match target.op:
+        case "tools/call":
+            enabled = tools.allows(target.tool)
+        case "resources/list" | "resources/read":
+            enabled = tools.resources
+        case "prompts/list" | "prompts/get":
+            enabled = tools.prompts
+        case _:
+            raise ValueError(f"Unsupported MCP operation {target.op!r}")
+    if not enabled:
+        return error(f"MCP tool '{target.tool}' is disabled for server '{server}'")
     required = {"resources/read": "uri", "prompts/get": "name"}.get(target.op)
     if required and not args.get(required):
         return error(f"Missing required parameter '{required}'")

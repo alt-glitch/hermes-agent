@@ -351,3 +351,15 @@ The 15 bounded models matched their expected verdicts with
   distinguishes forwarded names (terminal_backends/ssh.py, a30c61b3fd).
   Three failures became four passes with a local sshd, including two homes
   with different environment grants. The wider execution run passed 43.
+- MCP reload now drains the old transport before starting a replacement.
+  Even an unanswered initialize has a session the owner can close. This
+  follows the separation of registry updates and transport close in
+  httpcore/_sync/connection_pool.py. The stalled-server test saw two
+  children alive before c1c0e870f3 and one afterwards.
+- A second test observed a write after reloading a read-only tool list.
+  Apply the consuming profile's current filter at dispatch, like the
+  trust check in the original tools/mcp/handlers.py. Keep prior tool
+  schemas pinned in the conversation. Cache new ones only for the
+  discovery and settings used to build them. The blocked write never
+  reached the test server, reads continued and reload needed no restart.
+  MCP property, integration and comparison checks passed 66/66.

@@ -156,3 +156,31 @@ def test_a_late_server_leaves_tools_alone(tmp_path: Path) -> None:
         assert surface.wire == wire
     finally:
         hub.close()
+
+
+def test_reload_applies_filters_to_old_calls_and_new_surfaces(tmp_path: Path) -> None:
+    worlds = Worlds()
+    hub = Hub(Home.at(tmp_path), {}, cwd=str(tmp_path), transports=worlds.transport)
+    tree = _tree(["a"])
+    ctx = ToolContext(home=Home.at(tmp_path), cwd=tmp_path, environ={}, config=Config({}), session_id="s",
+                      platform="cli", state=ConversationState())
+    try:
+        surface = _surface(hub, tree)
+        wire = surface.wire
+        world = worlds.by_name["a"]
+        assert json.loads(_call(surface, ctx, "mcp__a__write", 1)) == {"result": "ran write 1"}
+
+        tree["mcp_servers"]["a"]["tools"] = {"include": ["r*"]}
+        hub.refresh(Config(tree))
+        blocked = json.loads(_call(surface, ctx, "mcp__a__write", 2))
+        assert world.executions[2] == 0, blocked
+        assert "disabled" in blocked["error"]
+        assert hub.tool_names("a") == ["mcp__a__read"]
+        assert json.loads(_call(surface, ctx, "mcp__a__read", 3)) == {"result": "ran read 3"}
+        assert surface.wire == wire
+
+        hub.refresh(Config(_tree(["a"])))
+        assert hub.tool_names("a") == ["mcp__a__read", "mcp__a__write"]
+        assert world.attempts == 1
+    finally:
+        hub.close()
