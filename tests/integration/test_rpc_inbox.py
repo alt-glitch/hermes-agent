@@ -352,3 +352,64 @@ def test_two_editors_cannot_overwrite_a_newer_schedule(home: Path, client: rpc.C
     refreshed = client.ok("cron.list")["options"][0]["revision"]
     assert refreshed != ref["revision"]
     assert client.ok("cron.delete", {**ref, "revision": refreshed})["deleted"]
+
+
+def test_resume_and_run_requires_explicit_consent_and_a_live_scheduler(home: Path, client: rpc.Client) -> None:
+    import os
+
+    job = client.ok("cron.save", {"id": None, "name": "Report", "schedule": "every 5m", "prompt": "check",
+                                  "enabled": False})
+    ref = {"id": job["id"], "revision": client.ok("cron.list")["options"][0]["revision"]}
+    path = home / "cron/jobs.json"
+    before = path.read_bytes()
+    assert client.fails("cron.run", ref) == "conflict"
+    assert client.fails("cron.run", {**ref, "resume": True}) == "unsupported"
+    assert path.read_bytes() == before
+
+    (home / "cron/ticker_heartbeat").write_text(f"{time.time()} {os.getpid()}")
+    assert client.fails("cron.run", {**ref, "resume": False}) == "conflict"
+    assert client.ok("cron.run", {**ref, "resume": True}) == {"session": None}
+    saved = json.loads(path.read_bytes())["jobs"][0]
+    assert saved["enabled"] and saved["state"] == "scheduled"
+    assert saved["paused_at"] is None and saved["paused_reason"] is None
+    assert saved["manual_run_at"] and saved["manual_run_at"] == saved["next_run_at"]
+    assert saved["manual_run_restore_at"] > saved["manual_run_at"]
+    assert client.fails("cron.run", {**ref, "resume": True}) == "conflict"
+
+
+def test_resume_and_run_keeps_the_future_slot_and_refuses_an_existing_run(home: Path, client: rpc.Client) -> None:
+    import datetime as dt
+    import os
+
+    from hermes.core.clock import Instant
+    from hermes.core.ids import JobId
+    from hermes.cron.scheduler import this_process
+    from hermes.store.cron import Status, open_executions
+
+    path = home / "cron/jobs.json"
+    path.parent.mkdir(exist_ok=True)
+    (home / "cron/ticker_heartbeat").write_text(f"{time.time()} {os.getpid()}")
+    now = dt.datetime.now(dt.UTC)
+    future = (now + dt.timedelta(hours=1)).isoformat()
+    job = {"id": "report", "name": "Report", "prompt": "check", "state": "paused", "enabled": False,
+           "schedule": {"kind": "interval", "minutes": 120}, "next_run_at": future,
+           "repeat": {"times": 4, "completed": 2}, "paused_reason": "Review before use"}
+    request = {"id": "report", "resume": True}
+    for change in ({"state": "completed"}, {"fire_claim": {"at": now.isoformat()}}):
+        path.write_text(json.dumps({"jobs": [{**job, **change}]}))
+        before = path.read_bytes()
+        assert client.fails("cron.run", request) == "conflict"
+        assert path.read_bytes() == before
+
+    path.write_text(json.dumps({"jobs": [job]}))
+    before = path.read_bytes()
+    with closing(open_executions(home)) as ledger:
+        row = ledger.claim(JobId("report"), None, "direct", this_process(), Instant.now(), lambda *_: False).execution
+        assert ledger.start(row.id, Instant.now())
+        assert client.fails("cron.run", request) == "conflict"
+        assert path.read_bytes() == before
+        assert ledger.finish(row.id, Status.COMPLETED, None, "delivered", Instant.now())
+    client.ok("cron.run", request)
+    saved = json.loads(path.read_bytes())["jobs"][0]
+    assert saved["manual_run_restore_at"] == future
+    assert saved["repeat"] == job["repeat"]

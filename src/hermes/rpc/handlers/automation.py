@@ -219,9 +219,12 @@ def cron_delete(call: Call[Services], params: m.CronJobRef) -> m.Deleted:
     return m.Deleted(deleted=True)
 
 
-def cron_run(call: Call[Services], params: m.CronJobRef) -> m.CronRun:
+def cron_run(call: Call[Services], params: m.RunCronJob) -> m.CronRun:
+    from hermes.tools.scheduling.tool.manage import OperatorOptions
+
     raw = _stored(call, params.id, params.revision)
-    answer = _manage(call, action="run", job_id=params.id, expected=jobs.revision(raw))
+    answer = _manage(call, action="run", job_id=params.id, expected=jobs.revision(raw),
+                     editor=OperatorOptions(resume=params.resume))
     job = answer.get("job")
     if isinstance(job, dict) and job.get("executed") is False and job.get("execution_skipped"):
         raise Fail("conflict", str(job["execution_skipped"]))
@@ -272,7 +275,7 @@ def _job(job: JsonMapping) -> CronJob:
     deliver = job.get("deliver")
     return CronJob(
         id=CronJobId(str(job["id"])), name=str(job.get("name") or job["id"]), schedule=str(shown or ""),
-        prompt=str(job.get("prompt") or ""), enabled=job.get("enabled", True) is not False,
+        prompt=str(job.get("prompt") or ""), enabled=jobs.runnable(job),
         next_run_at=_instant(job.get("next_run_at")), last_run_at=_instant(job.get("last_run_at")),
         last_status=None if status in (None, "cancelled") else "running" if status == "running"
         else "ok" if status == "ok" else "error",

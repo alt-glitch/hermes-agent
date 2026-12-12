@@ -1466,6 +1466,12 @@ class CronJobRef:
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
+class RunCronJob(CronJobRef):
+    resume: bool = False
+    """Resume a paused job and queue the run in one write."""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
 class CronRun:
     session: SessionId | None
     """The session the run writes to, once it starts."""
@@ -1664,7 +1670,7 @@ CRON_INSTANTIATE = Method("cron.instantiate", ct.ScheduleBlueprint, CronJob, "Sc
 CRON_TARGETS = Method("cron.targets", Empty, ct.CronTargets, "Configured destinations for scheduled results.")
 CRON_HISTORY = Method("cron.history", ct.CronRuns, ct.CronHistory, "A scheduled job's newest runs.")
 CRON_CANCEL = Method("cron.cancel", ct.CancelCron, ct.CronCancellation, "Stop this execution only.", Lane.WRITE)
-CRON_RUN = Method("cron.run", CronJobRef, CronRun, "Run a job now.", Lane.WRITE, (ev.SessionsChanged,))
+CRON_RUN = Method("cron.run", RunCronJob, CronRun, "Run a job now.", Lane.WRITE, (ev.SessionsChanged,))
 INBOX_LIST = Method("inbox.list", ListInbox, InboxPage, "Scheduled results delivered to this profile.")
 INBOX_READ = Method("inbox.read", ReadInbox, InboxReceipt, "Mark a scheduled result read or unread.",
                     Lane.WRITE, (ev.SessionsChanged,))

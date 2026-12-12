@@ -55,6 +55,7 @@ class OperatorOptions:
     catch_up: Literal["default", "run", "skip"] | None = None
     suggestion: str = ""
     enabled: bool | None = None
+    resume: bool = False
 
     def apply(self, record: JsonObject) -> None:
         if self.pin is not None:
@@ -94,6 +95,8 @@ def cronjob_manage(args: JsonMapping, ctx: ToolContext, *, editor: OperatorOptio
                            "cronjob(action='list') to inspect jobs."})
         if verb == "update":
             return _update(call, _store.view(record), editor)
+        if verb in ("run", "run_now", "trigger"):
+            return _run(call, ids.job_id(record["id"]), resume=editor is not None and editor.resume)
         handler = _ACTIONS.get(verb)
         if handler is None:
             return _refuse(f"Unknown cron action '{action}'")
@@ -296,31 +299,51 @@ def _claim_live(job: JsonObject, c: Call) -> bool:
     return at is not None and 0 <= (c.now() - at).total_seconds() < _CLAIM_TTL_SECONDS
 
 
-def _run(c: Call, job: JsonObject) -> str:
-    """Stamp the job due now for the scheduler serving this home, as `main`'s `trigger_job` does: the
-    slot it replaces is kept in `manual_run_restore_at`, and `manual_run_prompt` rides one fire."""
+def _run(c: Call, key: ids.JobId, *, resume: bool) -> str:
+    """Queue one run in the same locked edit that approves the paused job, if requested.
+    Only the operator may opt in to resume. A tool argument cannot grant that permission."""
     extra = c.a["prompt"] or None
     if extra and (blocked := scan.scan_prompt(str(extra))):
         return _refuse(blocked)
-    raw = c.store.read().find(ids.job_id(job["id"])) or job  # the stored flags, not the derived state
-    skipped = (NOT_RUNNABLE if not _store.runnable(raw) or (_store.terminal(raw) and not _store.recoverable_error(raw))
-               else "Job is already being fired by the scheduler; not run again." if _claim_live(raw, c) else None)
-    if skipped:
-        shown = {**summary.summary(job), "executed": False, "execution_success": False, "execution_skipped": skipped}
-        return _dumps({"success": True, "job": shown})
-    if not summary.scheduler_alive(c.ctx.home):
-        return _dumps({"success": False, "error": NO_SCHEDULER})
-    stamp = c.now().isoformat()
-    queued = job.get("manual_run_at") is not None and job.get("manual_run_at") == job.get("next_run_at") and \
-        _RESTORE in job
-    updates: JsonObject = {"enabled": True, "state": "scheduled", "paused_at": None, "paused_reason": None,
-                           "next_run_at": stamp, "manual_run_at": stamp,
-                           _RESTORE: job.get(_RESTORE) if queued else job.get("next_run_at"),
-                           "manual_run_prompt": extra}
-    if job.get(_SKIP_MISSED):
-        updates[_SKIP_MISSED] = None
-    changed = c.change(ids.job_id(job["id"]), updates)
-    return _dumps({"success": True, "job": summary.summary(changed), "note": QUEUED_NOTE})
+    with c.store.editing() as jobs:
+        job = jobs.find(key, expected=c.expected)
+        if job is None:
+            raise ValueError(f"Job '{key}' not found.")
+        paused = not _store.runnable(job)
+        if (paused and not resume) or (_store.terminal(job) and not _store.recoverable_error(job)):
+            skipped = NOT_RUNNABLE
+        elif _claim_live(job, c) or executions.live_execution(c.store.cron_dir, key):
+            skipped = "Job is already being fired by the scheduler; not run again."
+        else:
+            skipped = None
+        if skipped:
+            shown = {**summary.summary(_store.view(job)), "executed": False, "execution_success": False,
+                     "execution_skipped": skipped}
+            return _dumps({"success": True, "job": shown})
+        if not summary.scheduler_alive(c.ctx.home):
+            return _dumps({"success": False, "error": NO_SCHEDULER})
+
+        now = c.now()
+        queued = job.get("manual_run_at") is not None and job["manual_run_at"] == job.get("next_run_at")
+        restore = job.get(_RESTORE, job.get("next_run_at")) if queued else job.get("next_run_at")
+        if paused:
+            # A manual fire keeps the next future occurrence. Never replay missed slots
+            # alongside it or leave a job created paused without its first scheduled run.
+            zone = c.job_zone(job.get("timezone"))
+            due = _schedule.instant(restore, zone)
+            if due is None or due <= now:
+                schedule = _schedule.from_json(job.get("schedule"), zone)
+                restore = _schedule.next_run(schedule, zone, now) if schedule else None
+                if restore is None:
+                    return _refuse("Cannot resume: review the schedule and choose a future run time.")
+        stamp = now.isoformat()
+        job.update(enabled=True, state="scheduled", paused_at=None, paused_reason=None,
+                   next_run_at=stamp, manual_run_at=stamp, manual_run_restore_at=restore, manual_run_prompt=extra)
+        if job.get(_SKIP_MISSED):
+            job[_SKIP_MISSED] = None
+        job.pop("pending_slot", None)
+        jobs.put(job)
+    return _dumps({"success": True, "job": summary.summary(_store.view(job)), "note": QUEUED_NOTE})
 
 
 def _cancel(c: Call, job: JsonObject) -> str:
@@ -368,5 +391,4 @@ def _update(c: Call, job: JsonObject, editor: OperatorOptions | None) -> str:
     return _dumps(result)
 
 
-_ACTIONS = {"remove": _remove, "run": _run, "run_now": _run, "trigger": _run,
-            "pause": _pause, "resume": _resume, "cancel": _cancel}
+_ACTIONS = {"remove": _remove, "pause": _pause, "resume": _resume, "cancel": _cancel}
