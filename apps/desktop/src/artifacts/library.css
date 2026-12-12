@@ -337,6 +337,11 @@
   height: 100%;
   background: transparent;
 }
+.library-image-view > span {
+  display: grid;
+  height: 100%;
+  place-items: center;
+}
 .library-image-view > button {
   display: grid;
   place-items: center;

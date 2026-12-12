@@ -40,32 +40,48 @@ export const ImageSteps = ({
   )
 }
 
+const librarySteps = [0.5, 0.75, 1, 1.5, 2, 3]
+
 export const ImageZoom = ({
   scale,
   setScale,
+  fit,
 }: {
-  readonly scale: number
+  readonly scale: number | null
   readonly setScale: (scale: number) => void
+  readonly fit?: () => void
 }) => {
   const { t } = useServices()
+  const current = scale ?? 1
+  const smaller = fit
+    ? librarySteps.findLast(step => step < current)
+    : current > 0.25
+      ? current - 0.25
+      : undefined
+  const larger = fit ? librarySteps.find(step => step > current) : current < 5 ? current + 0.25 : undefined
   return (
     <>
       <button
         type="button"
         aria-label={t.t('features.library.zoomOut')}
-        disabled={scale <= 0.25}
-        onClick={() => setScale(scale - 0.25)}
+        disabled={smaller === undefined}
+        onClick={() => smaller !== undefined && setScale(smaller)}
       >
         <Codicon name="zoom-out" />
       </button>
-      <button type="button" aria-label={t.t('features.library.fit')} onClick={() => setScale(1)}>
-        {Math.round(scale * 100)}%
+      <button
+        type="button"
+        aria-label={t.t('features.library.fit')}
+        aria-pressed={fit ? scale === null : undefined}
+        onClick={fit ?? (() => setScale(1))}
+      >
+        {fit && scale === null ? t.t('features.library.fit') : Math.round(current * 100) + '%'}
       </button>
       <button
         type="button"
         aria-label={t.t('features.library.zoomIn')}
-        disabled={scale >= 5}
-        onClick={() => setScale(scale + 0.25)}
+        disabled={larger === undefined}
+        onClick={() => larger !== undefined && setScale(larger)}
       >
         <Codicon name="zoom-in" />
       </button>

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
+import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { useServices, type Services } from '../app/services'
 import { Codicon } from '../ui/icon'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '../ui/dialog'
@@ -53,18 +53,24 @@ export const Copy = ({ item }: { readonly item: LibraryItem }) => {
   )
 }
 
+interface PictureProps {
+  readonly item: LibraryItem
+  readonly full?: boolean
+  readonly wrap?: (image: ReactNode) => ReactNode
+}
+
 /** Never turn imported or remote file paths into a browser URL. Network
  * images are requested only when the user explicitly opens one. */
-export const Picture = ({ item, full = false }: { readonly item: LibraryItem; readonly full?: boolean }) => {
+export const Picture = (props: PictureProps) => {
   const { t } = useServices()
-  return useAvailable(item) ? (
-    <LoadedPicture item={item} full={full} />
+  return useAvailable(props.item) ? (
+    <LoadedPicture {...props} />
   ) : (
     <span>{t.t('features.library.imageUnavailable')}</span>
   )
 }
 
-const LoadedPicture = ({ item, full }: { readonly item: LibraryItem; readonly full: boolean }) => {
+const LoadedPicture = ({ item, full = false, wrap }: PictureProps) => {
   const { bridge, backends, t } = useServices()
   const [failed, setFailed] = useState(false)
   const [image, setImage] = useState<string | null>(null)
@@ -101,7 +107,7 @@ const LoadedPicture = ({ item, full }: { readonly item: LibraryItem; readonly fu
   if (failed || (src === null && full && path === null && !target))
     return <span>{t.t('features.library.imageUnavailable')}</span>
   if (!src) return <Codicon name="file-media" size="24px" />
-  return (
+  const imageElement = (
     <img
       src={src}
       alt={item.label}
@@ -111,6 +117,7 @@ const LoadedPicture = ({ item, full }: { readonly item: LibraryItem; readonly fu
       onError={() => setFailed(true)}
     />
   )
+  return wrap ? wrap(imageElement) : imageElement
 }
 
 export const download = async (services: Services, item: LibraryItem) => {
@@ -151,14 +158,14 @@ export const ItemPreview = ({
 }) => {
   const services = useServices()
   const { t, bridge } = services
-  const [scale, setScale] = useState(1)
+  const [scale, setScale] = useState<number | null>(null)
   const [enlarged, enlarge] = useState(false)
   const title = useRef<HTMLHeadingElement>(null)
   const trigger = useRef<HTMLButtonElement>(null)
   useEffect(() => {
     title.current?.focus({ preventScroll: true })
   }, [])
-  useEffect(() => setScale(1), [item.key])
+  useEffect(() => setScale(null), [item.key])
   const close = () => select(null)
   const ready = useAvailable(item)
   const path = ready ? localPath(item) : null
@@ -180,24 +187,34 @@ export const ItemPreview = ({
     change(getComputedStyle(event.currentTarget).direction === 'rtl' ? -step : step)
   }
   const description = isUpload(item) || item.value.startsWith('data:') ? item.title : item.value
-  const size = { width: scale * 100 + '%', height: scale * 100 + '%' }
+  const dimension = (scale ?? 1) * 100 + '%'
+  const size = { width: dimension, height: dimension }
   const steps = <ImageSteps count={images.length} index={index} change={change} />
-  const zoom = <ImageZoom scale={scale} setScale={setScale} />
+  const zoom = (
+    <ImageZoom scale={scale} setScale={setScale} {...(inline ? { fit: () => setScale(null) } : {})} />
+  )
   const body = (
     <>
       {image ? (
         inline ? (
           <div className="library-stage">
             <div className="library-image-view">
-              <button
-                ref={trigger}
-                type="button"
-                aria-label={t.t('features.library.enlarge')}
-                style={size}
-                onClick={() => enlarge(true)}
-              >
-                <Picture key={item.key} item={item} full />
-              </button>
+              <Picture
+                key={item.key}
+                item={item}
+                full
+                wrap={photo => (
+                  <button
+                    ref={trigger}
+                    type="button"
+                    aria-label={t.t('features.library.enlarge')}
+                    style={size}
+                    onClick={() => enlarge(true)}
+                  >
+                    {photo}
+                  </button>
+                )}
+              />
             </div>
             <div className="library-zoom">{zoom}</div>
           </div>
@@ -312,7 +329,7 @@ export const ItemPreview = ({
             item={item}
             images={images}
             select={key => (key === null ? enlarge(false) : select(key))}
-            restore={() => trigger.current?.focus()}
+            restore={() => (trigger.current ?? title.current)?.focus()}
           />
         )}
       </div>

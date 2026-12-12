@@ -111,8 +111,12 @@ test(`portal: artifact library finds deliveries, previews a document and resumes
       'document.querySelector(".library-image-view img")?.naturalWidth===20 && document.querySelector(".library-image-view img").getBoundingClientRect().height > 40',
       'image lightbox',
     )
+    const fit = '.library-preview [aria-label="Fit"]'
+    expect(await app.text(fit + '[aria-pressed=true]')).toBe('Fit')
     await app.click('.library-preview [aria-label="Zoom in"]')
-    expect(await app.text('.library-preview [aria-label="Fit"]')).toBe('125%')
+    expect(await app.text(fit + '[aria-pressed=false]')).toBe('150%')
+    await app.click(fit)
+    expect(await app.text(fit + '[aria-pressed=true]')).toBe('Fit')
     await app.press('Escape')
     await app.waitFor('!document.querySelector(".library-preview")', 'closed image')
     await app.eval('document.querySelector(".library-filter input").focus()')
@@ -249,9 +253,11 @@ test('portal: artifact library pages and zooms without losing the active collect
         const file = join(dir, 'drawing-' + i + '.svg')
         writeFileSync(
           file,
-          '<svg xmlns="http://www.w3.org/2000/svg" width="30" height="30"><text x="1" y="16">' +
-            i +
-            '</text></svg>',
+          i === 23
+            ? '<malformed>'
+            : '<svg xmlns="http://www.w3.org/2000/svg" width="30" height="30"><text x="1" y="16">' +
+                i +
+                '</text></svg>',
         )
         return 'MEDIA:' + file
       })
@@ -303,6 +309,16 @@ test('portal: artifact library pages and zooms without losing the active collect
     await app.waitFor(
       '!document.querySelector("[role=dialog]") && document.activeElement?.getAttribute("aria-label")==="Open full size"',
       'focus restored to drawing',
+    )
+    await app.click('.library-strip [aria-label="drawing-23.svg"]')
+    await app.waitFor(
+      `document.querySelector(".library-image-view")?.innerText.includes("Image unavailable") && !document.querySelector('[aria-label="Open full size"]')`,
+      'a failed drawing cannot open full size',
+    )
+    await app.click('.library-strip [aria-label="drawing-25.svg"]')
+    await app.waitFor(
+      `document.querySelector('[aria-label="Open full size"] img')?.naturalWidth === 30`,
+      'moving to a working image enables enlargement again',
     )
     await app.press('Escape')
     await app.waitFor(
