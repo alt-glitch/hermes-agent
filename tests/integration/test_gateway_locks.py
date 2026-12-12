@@ -9,10 +9,15 @@ so two bots on one server, or every WhatsApp profile, shared one lock.
 """
 
 import asyncio
+import threading
 from pathlib import Path
 
+import pytest
+
+from hermes.core.proc import Lease, acquire, lease_holder
 from hermes.core.secret import Secret
 from hermes.gateway.platforms.loopback import LoopbackAdapter
+from hermes.gateway.process import supervisor
 from hermes.gateway.process.supervisor import supervise
 
 TOKEN = Secret("irc.example:6667")
@@ -20,6 +25,53 @@ TOKEN = Secret("irc.example:6667")
 
 async def _sink(_inbound: object) -> None:
     return None
+
+
+@pytest.mark.parametrize("mode", ["token", "identity"])
+def test_stop_during_acquisition_releases_the_late_lease(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mode: str,
+) -> None:
+    take = supervisor.take_token
+    acquired, finish = threading.Event(), threading.Event()
+    held: list[Lease] = []
+
+    def delayed(*args) -> Lease:
+        lease = take(*args)
+        held.append(lease)
+        acquired.set()
+        assert finish.wait(5)
+        return lease
+
+    monkeypatch.setattr(supervisor, "take_token", delayed)
+
+    async def scenario() -> None:
+        adapter = LoopbackAdapter(bot="late")
+        task = asyncio.create_task(supervise("irc", adapter, _sink, token=TOKEN, locks=tmp_path,
+                                             commands=(), connected=lambda _i: None, lock=mode))
+        try:
+            assert await asyncio.to_thread(acquired.wait, 5)
+            assert lease_holder(held[0].path) is not None
+            task.cancel()
+            await asyncio.sleep(0)
+            task.cancel()
+            await asyncio.sleep(0)
+            finish.set()
+            with pytest.raises(asyncio.CancelledError):
+                await task
+            assert lease_holder(held[0].path) is None
+        finally:
+            finish.set()
+            await adapter.close()
+
+    try:
+        asyncio.run(scenario())
+        assert len(held) == 1
+        successor = acquire(held[0].path)
+        assert isinstance(successor, Lease)
+        successor.release()
+    finally:
+        for lease in held:
+            lease.release()
 
 
 def _contend(tmp_path: Path, first: str, second: str, lock: str) -> str | None:

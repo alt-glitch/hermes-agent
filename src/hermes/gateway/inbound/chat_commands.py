@@ -4,7 +4,7 @@
 `/stop`, `/new` (`/reset`) with `main`'s confirmation (`approvals.destructive_slash_confirm`,
 default on; skipped while a turn runs; buttons where the platform has them), `/queue`, `/steer`,
 `/approve` and `/deny` (a pending exec approval, else a pending confirmation), `/busy`, `/sethome`,
-`/status`, `/restart`. Button presses arrive as the button's data: `sc:<choice>:<id>` answers a
+`/status`, `/platforms`, `/restart`. Button presses arrive as the button's data: `sc:<choice>:<id>` answers a
 confirmation, `ea:<choice>:<id>` an exec approval. A typed name is read through the shared slash
 registry (`hermes.slash`: aliases, `_` for `-`, retired names); every command the gateway does not
 answer itself runs there (`inbound.slash_host`), except mid-turn when its busy policy is `reject`, which `main`
@@ -121,6 +121,8 @@ class Commands:
                              await asyncio.to_thread(self._sethome, served, inbound))
             case "status":
                 await rt.say(session, target, await asyncio.to_thread(self._status, route, running))
+            case "platforms":
+                await rt.say(session, target, self._platforms(rest))
             case "restart":
                 await rt.say(session, target, texts.RESTARTING)
                 rt.request_restart(inbound.chat)
@@ -262,6 +264,42 @@ class Commands:
         served.settings = replace(served.settings, home_channel=HomeChannel(chat.chat_id, chat.thread_id, name))
         return texts.SETHOME_OK.format(name=name, chat_id=chat.chat_id)
 
+    def _platforms(self, rest: str) -> str:
+        """The owning runtime's live links only. A borrowed bot or a shared relay is not ours to stop."""
+        from hermes.gateway.platforms import BY_NAME
+        from hermes.gateway.process.supervisor import LinkState
+
+        t = self.runtime.labels
+        links = {key: served.link for key, served in self.runtime.platforms.items()}
+        parts = rest.lower().split(maxsplit=1)
+        action = parts[0] if parts else "list"
+        if action == "list":
+            online = ", ".join(sorted(key for key, link in links.items() if link.up))
+            lines = [t("gateway.platform.header"),
+                     t("gateway.platform.connected", platforms=online or t("gateway.shared.none_marker"))]
+            for key, link in links.items():
+                if link.state is LinkState.PAUSED:
+                    lines.append(t("gateway.platform.item_paused", name=key, reason=link.reason))
+                elif link.state is LinkState.RETRYING:
+                    lines.append(t("gateway.platform.item_retrying", name=key, attempts=link.attempts))
+            if len(lines) == 2:
+                lines.append(t("gateway.platform.none_failed"))
+            return "\n".join(lines)
+        if action not in {"pause", "resume"}:
+            return t("gateway.platform.usage")
+        if len(parts) == 1:
+            return t("gateway.platform.usage_action", action=action)
+        key = parts[1]
+        link = links.get(key)
+        if link is None and key not in BY_NAME:
+            return t("gateway.platform.unknown", name=key)
+        if link is None or link.shared or link.state not in {LinkState.RETRYING, LinkState.PAUSED}:
+            return t(f"gateway.platform.not_queued_{action}", name=key)
+        if action == "pause":
+            paused = link.pause(t("gateway.platform.reason_manual"))
+            return t("gateway.platform.paused" if paused else "gateway.platform.already_paused", name=key)
+        return t("gateway.platform.resumed" if link.resume() else "gateway.platform.already_retrying", name=key)
+
     def _status(self, route: Route, running: bool) -> str:
         rt = self.runtime
         row = rt.app.services.catalog.get(route.session)
@@ -278,7 +316,7 @@ class Commands:
                   f"**Model:** `{model}` ({provider})" if provider else f"**Model:** `{model}`",
                   f"**Lifetime tokens billed:** {tokens:,} _(not your current context size; use `/context`)_",
                   f"**Agent Running:** {'Yes ⚡' if running else 'No'}"]
-        connected = sorted(name for name, served in rt.platforms.items() if served.identity is not None)
+        connected = sorted(name for name, served in rt.platforms.items() if served.link.up)
         if connected:
             lines.append("**Connected Platforms:** " + ", ".join(connected))
         return "\n".join(lines)

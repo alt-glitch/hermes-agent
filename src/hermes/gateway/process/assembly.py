@@ -124,7 +124,7 @@ async def start(home: Home, environ: Mapping[str, str], tree: Mapping[str, Any],
         running.start_task("rpc", _rpc(runtime, home, port, peer if home.profile.is_default else None))
     for name, why in down.items():   # configured, but its adapter could not be built
         report(name, PlatformState(LinkState.FATAL, why))
-    labels = Strings.for_profile(home.path, tree, environ)
+    labels = runtime.labels
     for name, served in list(runtime.platforms.items()):
         why = skip(name, served.settings)
         if why is not None:
@@ -185,6 +185,7 @@ async def _build(home: Home, environ: Mapping[str, str], tree: Mapping[str, Any]
                     KeyPolicy(settings.group_sessions_per_user, settings.thread_sessions_per_user),
                     mirror=Path(scope) / "sessions.json" if settings.write_sessions_json else None)
     runtime = Runtime(home=home, settings=settings, ledger=Ledger.at_home(home.path), router=router, app=app,
+                      labels=Strings.for_profile(home.path, tree, environ),
                       tree=tree, transcribe=_transcriber(home, environ), speaker=partial(speech, home, environ))
     forward.bind(runtime)
     specs = (*platforms.SPECS, *_plugin_platforms(home, environ, runtime))
@@ -303,7 +304,7 @@ def _team(running: Running, links: RelayLinks, environ: Mapping[str, str], label
     """One supervised socket, with a distinct bot, ledger namespace and write lane per platform."""
     from hermes.gateway.platforms.relay import Relay
 
-    runtime, link = running.runtime, Link()
+    runtime, link = running.runtime, Link(shared=True)
     relay = Relay(links, runtime.home.profile.name)
     for name in links.identities:
         spec = platforms.BY_NAME[name]

@@ -140,6 +140,7 @@ class Runtime:
     ledger: Ledger
     router: Router
     app: App
+    labels: Strings
     platforms: dict[str, Platform] = field(default_factory=dict)
     feeds: dict[str, Feed] = field(default_factory=dict)
     targets: dict[str, ReplyTarget] = field(default_factory=dict)

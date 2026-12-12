@@ -32,6 +32,7 @@ import hashlib
 import logging
 import random
 from collections.abc import Awaitable, Callable, Mapping, Sequence
+from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -67,6 +68,7 @@ class LinkState(enum.StrEnum):
     CONNECTING = "connecting"
     CONNECTED = "connected"
     RETRYING = "retrying"
+    PAUSED = "paused"
     FATAL = "fatal"
 
 
@@ -84,12 +86,15 @@ class PlatformState:
 
 
 class Link:
-    """One adapter's connection as the gateway knows it (written by `supervise` only)."""
+    """The supervisor and chat commands share this connection on the owning event loop."""
 
-    def __init__(self, *, up: bool = False) -> None:
+    def __init__(self, *, up: bool = False, shared: bool = False) -> None:
         self.state = LinkState.CONNECTED if up else LinkState.CONNECTING
         self.reason: str | None = None
         self.generation = 0
+        self.shared = shared
+        self.attempts = 0
+        self.publish: Callable[[LinkState, str | None], None] | None = None
         self._changed = asyncio.Event()
 
     @property
@@ -101,11 +106,39 @@ class Link:
         return not self.up or self.generation != generation
 
     def change(self, state: LinkState, reason: str | None = None) -> None:
+        if state == self.state and reason == self.reason:
+            return
         if state is LinkState.CONNECTED and self.state is not LinkState.CONNECTED:
             self.generation += 1
         self.state, self.reason = state, reason
         self._changed.set()
         self._changed = asyncio.Event()
+        if self.publish:
+            self.publish(state, reason)
+
+    def pause(self, reason: str) -> bool:
+        if self.shared or self.state is not LinkState.RETRYING:
+            return False
+        self.change(LinkState.PAUSED, reason)
+        return True
+
+    def resume(self) -> bool:
+        if self.state is not LinkState.PAUSED:
+            return False
+        self.attempts = 0
+        self.change(LinkState.RETRYING)
+        return True
+
+    async def wait_retry(self, delay: float) -> None:
+        """Pause cancels the deadline. Resume wakes this loop without spawning another connector."""
+        if self.state is LinkState.RETRYING and self.attempts:
+            try:
+                async with asyncio.timeout(delay):
+                    await self._changed.wait()
+            except TimeoutError:
+                pass
+        while self.state is LinkState.PAUSED:
+            await self._changed.wait()
 
     async def wait_up(self, timeout: float) -> bool:
         """Until the link is up (True), down for good or *timeout* seconds pass (False)."""
@@ -142,6 +175,22 @@ def take_token(directory: Path, platform: str, token: Secret, what: str = "bot t
                 "or give this profile its own bot")
 
 
+async def _claim(directory: Path, name: str, token: Secret, what: str = "bot token") -> Lease:
+    """The thread cannot be cancelled. Settle its bounded acquisition before the profile stops."""
+    pending = asyncio.get_running_loop().run_in_executor(None, take_token, directory, name, token, what)
+    try:
+        return await asyncio.shield(pending)
+    except asyncio.CancelledError:
+        # A second stop must not orphan the lease either. Wait without forwarding cancellation
+        # or replacing the original cancellation with a late "bot already in use".
+        while not pending.done():
+            with suppress(asyncio.CancelledError):
+                await asyncio.wait({pending})
+        if not pending.cancelled() and pending.exception() is None:
+            pending.result().release()
+        raise
+
+
 def why(error: BaseException, hidden: Sequence[Secret] = ()) -> str:
     """One line naming what failed (an exception's text alone can be empty), *hidden* masked."""
     text = masked(str(error), hidden).strip()
@@ -161,7 +210,7 @@ def masked(text: str, hidden: Sequence[Secret]) -> str:
 async def supervise(name: str, adapter: Adapter, sink: Sink, *, token: Secret | None, locks: Path,
                     hidden: Sequence[Secret] = (),
                     commands: Sequence[Command], connected: Callable[[Identity], None],
-                    sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+                    sleep: Callable[[float], Awaitable[None]] | None = None,
                     lock: str = "token", link: Link | None = None, backoff: Backoff = BACKOFF,
                     draw: Callable[[], float] = random.random,
                     changed: Callable[[LinkState, str | None], None] = lambda _state, _reason: None) -> str | None:
@@ -172,12 +221,9 @@ async def supervise(name: str, adapter: Adapter, sink: Sink, *, token: Secret | 
     link = link if link is not None else Link()
     lease: Lease | None = None
 
-    def move(state: LinkState, reason: str | None = None) -> None:
-        if state is not link.state or reason != link.reason:
-            link.change(state, reason)
-            changed(state, reason)
-
-    move(LinkState.CONNECTING)
+    link.publish = changed
+    link.attempts = 0
+    link.change(LinkState.CONNECTING)
     loop = asyncio.get_running_loop()
     # `failures` counts the attempts of one outage; a connection that drops before `stable` (an
     # adapter whose connect asks the server nothing, ntfy) does not end the outage, so the log has
@@ -185,16 +231,16 @@ async def supervise(name: str, adapter: Adapter, sink: Sink, *, token: Secret | 
     wait, failures, began, told_back = backoff.first, 0, loop.time(), False
     try:
         if token and lock == "token":
-            lease = await asyncio.to_thread(take_token, locks, name, token)
+            lease = await _claim(locks, name, token)
         while True:
             up_at: float | None = None
             try:
                 identity = await adapter.connect()
                 if lock == "identity" and lease is None:
-                    lease = await asyncio.to_thread(take_token, locks, name, Secret(f"identity:{identity.id}"), "bot")
+                    lease = await _claim(locks, name, Secret(f"identity:{identity.id}"), "bot")
                 connected(identity)
                 up_at = loop.time()
-                move(LinkState.CONNECTED)   # the state first: a reader that saw the log line finds it
+                link.change(LinkState.CONNECTED)   # the state first: a reader that saw the log line finds it
                 if not failures:
                     log.info("%s connected as %s", name, identity.name or identity.id)
                 elif not told_back:
@@ -214,20 +260,23 @@ async def supervise(name: str, adapter: Adapter, sink: Sink, *, token: Secret | 
                     wait, failures, told_back = backoff.first, 0, False   # it held: this is a new outage
                 pause = backoff.spread(wait, draw())
                 reason = why(error, hidden)
-                move(LinkState.RETRYING, reason)   # publish before the log, as for connected and fatal
+                link.attempts = failures + 1
+                link.change(LinkState.RETRYING, reason)   # publish before the log, as for connected and fatal
                 if failures == 0:
                     began = loop.time()
                     log.warning("%s disconnected (%s); reconnecting in %.0f s", name, reason, pause)
                 else:
                     log.debug("%s: attempt %d failed (%s); next in %.1f s", name, failures + 1, reason, pause)
-                failures += 1
-                await sleep(pause)
-                wait = min(wait * 2, backoff.ceiling)
+                await (sleep or link.wait_retry)(pause)
+                failures = link.attempts
+                wait = min(wait * 2, backoff.ceiling) if failures else backoff.first
+                link.change(LinkState.CONNECTING)
     except Fatal as fatal:
         reason = masked(str(fatal), hidden)
-        move(LinkState.FATAL, reason)   # the state first: a reader that saw the log line finds it
+        link.change(LinkState.FATAL, reason)   # the state first: a reader that saw the log line finds it
         log.error("%s stays down: %s", name, reason)
         return reason
     finally:
+        link.publish = None
         if lease is not None:
             lease.release()
