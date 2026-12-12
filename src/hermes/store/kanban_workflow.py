@@ -8,12 +8,15 @@ dashboard, the desktop and `kanban.move` offer.
 """
 
 import enum
+import re
 from dataclasses import dataclass
 from pathlib import Path
 from types import MappingProxyType
 from typing import Literal, NewType, assert_never
 
+from hermes.core.ids import TaskId
 from hermes.store.kanban import Task, TaskStatus
+from hermes.store.projects import Project
 
 RunId = NewType("RunId", int)  # `task_runs.id`
 ClaimLock = NewType("ClaimLock", str)  # `<host>:<pid>` of the claimer
@@ -227,13 +230,25 @@ class Goal:
     max_turns: int | None = None
 
 
-def workspace_columns(workspace: Workspace) -> tuple[str, str | None, str | None]:
+def workspace_columns(
+    workspace: Workspace,
+    project: Project | None,
+    task: TaskId,
+    title: str,
+) -> tuple[str, str | None, str | None]:
+    """Record a distinct checkout per task without creating a directory before dispatch."""
     match workspace:
         case Scratch():
             return "scratch", None, None
         case Directory(path=path):
             return "dir", str(path), None
         case Worktree(path=path, branch=branch):
+            if project:
+                if path is None and project.primary_path:
+                    path = Path(project.primary_path) / ".worktrees" / task
+                if not branch:
+                    suffix = re.sub(r"[^a-z0-9._-]+", "-", title.strip().lower()).strip("-")[:40].strip("-")
+                    branch = f"{project.slug}/{task}" + (f"-{suffix}" if suffix else "")
             return "worktree", str(path) if path is not None else None, branch
         case _:
             assert_never(workspace)

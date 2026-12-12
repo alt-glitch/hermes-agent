@@ -159,6 +159,8 @@ def create(call: Call[Services], params: m.CreateTask) -> KanbanTask:
         if not params.request.strip():
             raise Fail("invalid_params", "a creation request id is required")
         directory = (params.directory or "").strip()
+        choice = tasks.workspace(selected, params.workspace, Path(directory).expanduser() if directory else None)
+        workspace, project = tasks.resolve_workspace(call.services.home.path, selected, choice)
         task = BoardWriter(store.db).create(
             fields.title,
             epoch_seconds(time.time()),
@@ -170,7 +172,8 @@ def create(call: Call[Services], params: m.CreateTask) -> KanbanTask:
             start={"queue": Start.LAND, "triage": Start.TRIAGE, "blocked": Start.BLOCKED}[params.start],
             idempotency_key=f"desktop:{params.request}",
             skills=tasks.skill_names(params.skills),
-            workspace=tasks.workspace(selected, params.workspace, Path(directory).expanduser() if directory else None),
+            workspace=workspace,
+            project=project,
             pin=fields.model,
             effort=None if fields.effort == "inherit" else fields.effort,
             goal=Goal() if params.goal else None,

@@ -41,6 +41,7 @@ from hermes.store.kanban_workflow import (
     waiting,
     workspace_columns,
 )
+from hermes.store.projects import Project
 
 S = TaskStatus
 DEFAULT_CLAIM_TTL: Final = Seconds(15 * 60)  # `main`'s DEFAULT_CLAIM_TTL_SECONDS
@@ -366,6 +367,7 @@ class BoardWriter:
         max_retries: int | None = None,
         skills: Sequence[str] | None = None,
         workspace: Workspace = SCRATCH,
+        project: Project | None = None,
         pin: ModelPin | None = None,
         effort: str | None = None,
         goal: Goal | None = None,
@@ -376,7 +378,8 @@ class BoardWriter:
         returned instead of a duplicate)."""
         if not title.strip():
             raise KanbanRefused("title is required")
-        kind, path, branch = workspace_columns(workspace)
+        task = new_task_id()
+        kind, path, branch = workspace_columns(workspace, project, task, title)
         columns: dict[str, object] = {
             "title": title.strip(),
             "body": body,
@@ -386,6 +389,7 @@ class BoardWriter:
             "workspace_kind": kind,
             "workspace_path": path,
             "branch_name": branch,
+            "project_id": project.id if project else None,
             "tenant": tenant,
             "idempotency_key": idempotency_key,
             "max_runtime_seconds": None if max_runtime is None else int(max_runtime),
@@ -409,7 +413,7 @@ class BoardWriter:
                 ).fetchone()
                 if found:
                     return TaskId(found[0])
-            return _insert(tx, columns, tuple(dict.fromkeys(parents)), start)
+            return _insert(tx, task, columns, tuple(dict.fromkeys(parents)), start)
 
         return self._write(now, change)
 
@@ -924,7 +928,7 @@ class BoardWriter:
         return self._write(now, change)
 
 
-def _insert(tx: _Tx, columns: dict[str, object], parents: tuple[TaskId, ...], start: Start) -> TaskId:
+def _insert(tx: _Tx, task: TaskId, columns: dict[str, object], parents: tuple[TaskId, ...], start: Start) -> TaskId:
     found = {parent: tx.find(parent) for parent in parents}
     missing = [parent for parent, row in found.items() if row is None]
     if missing:
@@ -942,7 +946,6 @@ def _insert(tx: _Tx, columns: dict[str, object], parents: tuple[TaskId, ...], st
             status = S.BLOCKED
         case _:
             assert_never(start)
-    task = new_task_id()
     row = {**columns, "id": task, "status": status, "tenant": tenant, "created_at": tx.now}
     names = ", ".join(row)
     tx.conn.execute(f"INSERT INTO tasks ({names}) VALUES ({_marks(row)})", tuple(row.values()))
@@ -961,7 +964,7 @@ def _insert(tx: _Tx, columns: dict[str, object], parents: tuple[TaskId, ...], st
             "workspace_kind": columns["workspace_kind"],
             "workspace_path": columns["workspace_path"],
             "branch_name": columns["branch_name"],
-            "project_id": None,
+            "project_id": columns["project_id"],
             "skills": json.loads(skills) or None if isinstance(skills, str) else None,
             "goal_mode": True if columns["goal_mode"] else None,
             "model_override": columns["model_override"],

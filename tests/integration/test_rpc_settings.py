@@ -580,3 +580,22 @@ def test_kanban_board_lifecycle_and_stale_writers(client: Client, home: Path) ->
     with sqlite3.connect(archive / "kanban.db") as db:
         assert db.execute("SELECT id FROM tasks").fetchall() == [(task["id"],)]
     db.close()
+
+
+def test_kanban_project_worktree_is_distinct_per_card(client: Client, home: Path) -> None:
+    repo = home / "repo"
+    (repo / ".git").mkdir(parents=True)
+    (repo / ".git" / "HEAD").write_text("ref: refs/heads/main\n")
+    project = client.ok("projects.open", {"cwd": str(repo)})
+    client.ok("kanban.create_board", {"slug": "dev", "name": "Development", "project": project["id"]})
+    assert client.ok("kanban.options", {"board": "dev"})["workspace"] == "worktree"
+    fields = {"title": "Plan", "body": "", "priority": 0, "assignee": None, "model": None, "effort": "inherit"}
+    for key in ("one", "two", "scratch"):
+        kind = "scratch" if key == "scratch" else "worktree"
+        draft = {"board": "dev", "request": key, "fields": fields, "workspace": kind}
+        task = client.ok("kanban.create", draft)
+        assert client.ok("kanban.create", draft) == task
+        detail = client.ok("kanban.detail", {"board": "dev", "task": task["id"]})
+        expected = "scratch" if kind == "scratch" else str(repo / ".worktrees" / task["id"])
+        assert detail["workspace"] == expected
+    assert not (repo / ".worktrees").exists()

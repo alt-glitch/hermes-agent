@@ -91,3 +91,37 @@ def test_stats(tmp_path: Path) -> None:
     assert data["by_status"] == {"ready": 2, "todo": 1}
     assert data["by_assignee"] == {"alice": {"ready": 1}, "bob": {"ready": 1}}
     assert data["oldest_ready_age_seconds"] == data["now"] - 1_700_000_000
+
+
+def test_project_worktree_and_explicit_scratch(tmp_path: Path) -> None:
+    from contextlib import closing
+
+    from hermes.kanban.boards import Boards
+    from hermes.store.projects import FolderPath, NewProject, ProjectSlug, open_projects
+
+    project = tmp_path / "source"
+    project.mkdir()
+    primary = FolderPath(str(project))
+    with closing(open_projects(tmp_path)) as projects:
+        pid = projects.create(NewProject("Support", ProjectSlug("help"), (primary,), primary))
+    Boards.at(tmp_path, {}).write_meta("ops", {"project_id": pid, "default_workdir": primary})
+    create = ("--board", "ops", "create", "Triage / AT 7!", "--json")
+    first = _run(tmp_path, *create)
+    assert first.returncode == 0, first.stderr
+    linked = json.loads(first.stdout)
+    assert linked["project_id"] == pid
+    assert linked["workspace_kind"] == "worktree"
+    assert linked["workspace_path"] == str(project / ".worktrees" / linked["id"])
+    assert linked["branch_name"] == f"help/{linked['id']}-triage-at-7"
+    explicit = json.loads(_run(tmp_path, *create, "--workspace", "scratch").stdout)
+    assert explicit["workspace_kind"] == "scratch"
+    assert explicit["workspace_path"] is explicit["branch_name"] is explicit["project_id"] is None
+    override = json.loads(
+        _run(
+            tmp_path, "create", "Task", "--project", "help", "--workspace", "worktree", "--branch", "override", "--json"
+        ).stdout
+    )
+    assert override["project_id"] == pid
+    assert override["branch_name"] == "override"
+    assert override["workspace_path"] == str(project / ".worktrees" / override["id"])
+    assert not list(project.iterdir())

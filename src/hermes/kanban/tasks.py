@@ -1,6 +1,7 @@
 """Validate a person's task draft before entering the board transaction."""
 
 from collections.abc import Sequence
+from contextlib import closing
 from dataclasses import replace
 from pathlib import Path
 from typing import Literal
@@ -9,6 +10,7 @@ from hermes.core.home import ProfileId
 from hermes.kanban.boards import Board
 from hermes.store.kanban_workflow import SCRATCH, Directory, ModelPin, TaskFields, Workspace, Worktree
 from hermes.store.kanban_writes import KanbanRefused
+from hermes.store.projects import Project, open_projects
 
 EFFORTS = ("inherit", "none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra")
 
@@ -74,7 +76,7 @@ def workspace(board: Board, kind: WorkspaceKind, directory: Path | None) -> Work
         if directory:
             raise KanbanRefused("a scratch task cannot use a project directory")
         return SCRATCH
-    path = directory or default_directory(board)
+    path = directory if kind == "worktree" else directory or default_directory(board)
     if path is None:
         if kind == "worktree":
             return Worktree()
@@ -82,3 +84,31 @@ def workspace(board: Board, kind: WorkspaceKind, directory: Path | None) -> Work
     if not path.is_absolute():
         raise KanbanRefused("workspace path must be absolute")
     return Directory(path) if kind == "dir" else Worktree(path)
+
+
+def resolve_workspace(
+    home: Path,
+    board: Board,
+    choice: Workspace | None,
+    requested: str | None = None,
+) -> tuple[Workspace, Project | None]:
+    """An omitted workspace follows the board project. Explicit scratch opts out (#106342).
+
+    Read projects in the creator's profile. The worker may live in a different one.
+    """
+    link = requested
+    if link is None and choice != SCRATCH:
+        inherited = board.meta.get("project_id")
+        if isinstance(inherited, str):
+            link = inherited
+    project = None
+    if link and link.strip():
+        with closing(open_projects(home)) as store:
+            project = store.project(link.strip())
+    workspace = choice or SCRATCH
+    if project and project.primary_path:
+        if workspace == SCRATCH:
+            workspace = Worktree()
+    elif isinstance(workspace, Worktree) and workspace.path is None:
+        workspace = replace(workspace, path=default_directory(board))
+    return workspace, project

@@ -17,8 +17,9 @@ from typing import assert_never
 
 from hermes.core.ids import InvalidId, TaskId, task_id
 from hermes.core.units import EpochSeconds, Seconds, epoch_seconds, seconds
+from hermes.kanban.boards import Board as BoardEntry
 from hermes.kanban.boards import BoardError
-from hermes.kanban.tasks import model_pin, skill_names
+from hermes.kanban.tasks import model_pin, resolve_workspace, skill_names
 from hermes.kanban.workers import still_running, terminate
 from hermes.services.kanban.listing import Request, _open, task_dict
 from hermes.store.kanban import KanbanStore, TaskStatus
@@ -61,14 +62,15 @@ def _now() -> EpochSeconds:
 class Board:
     """The board a command means, open for reading and writing."""
 
-    def __init__(self, store: KanbanStore) -> None:
+    def __init__(self, entry: BoardEntry, store: KanbanStore) -> None:
+        self.entry = entry
         self.store = store
         self.writer = BoardWriter(store.db)
 
     @classmethod
     def open(cls, request: Request) -> Board:
-        _, store = _open(request)
-        return cls(store)
+        slug, store = _open(request)
+        return cls(request.boards.board(slug), store)
 
     def close(self) -> None:
         self.store.close()
@@ -116,13 +118,13 @@ def _bulk(
 # --- create ------------------------------------------------------------------------------------------
 
 
-def _workspace(value: str | None, branch: str | None) -> Workspace:
+def _workspace(value: str | None, branch: str | None) -> Workspace | None:
     """`--workspace`: scratch | worktree | worktree:<path> | dir:<path> (`main`'s `_parse_workspace_flag`)."""
     text = (value or "").strip()
     if not text or text == "scratch":
         if branch:
             raise ValueError("--branch is only valid with --workspace worktree")
-        return Scratch()
+        return Scratch() if text else None
     if text == "worktree":
         return Worktree(None, branch)
     for prefix in ("dir:", "worktree:"):
@@ -230,6 +232,7 @@ def _create(board: Board, flags: Flags, profile: str, home: Path) -> int:
         return _err(f"kanban: --max-retries must be >= 1 (got {retries}); use 1 to trip on the first failure.", 2)
     assignee = flags.text("assignee")
     goal_turns = flags.number("goal_max_turns")
+    workspace, project = resolve_workspace(home, board.entry, workspace, flags.text("project"))
     created = board.writer.create(
         flags.text("title") or "",
         _now(),
@@ -249,6 +252,7 @@ def _create(board: Board, flags: Flags, profile: str, home: Path) -> int:
         max_retries=retries,
         skills=skill_names(flags.words("skills")),
         workspace=workspace,
+        project=project,
         pin=model_pin(flags.text("model_override"), flags.text("provider_override")),
         goal=Goal(goal_turns) if flags.flag("goal_mode") else None,
         completion_contract=_contract(flags.text("completion_contract")),
