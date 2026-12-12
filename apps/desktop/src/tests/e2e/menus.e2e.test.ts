@@ -830,7 +830,7 @@ test('portal: start a private agent Screen, take control and hand it back', asyn
   const window = await w.launch()
   const trigger = "document.querySelector('.portal-agent-card-action[aria-haspopup=menu]')"
   const auto =
-    "[...document.querySelectorAll('[role=menuitemcheckbox]')].find(el=>/^Open Screen when/i.test(el.innerText.trim()))"
+    "[...document.querySelectorAll('[role=menuitemcheckbox]')].find(el=>el.innerText.trim()==='Auto-open Screen')"
   const picture = "document.querySelector('.screen-stage img')"
   const active = `${picture}?.naturalWidth>0`
   await guard(w, window, 'agent-screen', async () => {
