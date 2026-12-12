@@ -9,6 +9,7 @@
 
 import { afterAll, describe, expect, test } from 'bun:test'
 import {
+  existsSync,
   lstatSync,
   mkdirSync,
   readFileSync,
@@ -99,6 +100,20 @@ describe('file channels', () => {
     expect(value(await files.readText(join(root, 'escape', 'secret.txt'))).text).toBe('secret')
     expect(kind(await files.readText(join(root, 'nope.txt')))).toBe('missing')
     expect(kind(await files.readText(join(root, 'src')))).toBe('not-a-file')
+  })
+
+  test('editing refuses changed, deleted or partially read files and serializes overlapping saves', async () => {
+    const path = join(root, 'edited.txt')
+    writeFileSync(path, 'before')
+    expect(kind(await files.writeText(path, 'replacement', 'bef'))).toBe('changed')
+    expect(kind(await files.writeText(path, 'replacement', 'BEFORE'))).toBe('changed')
+    const writes = await Promise.all(['A', 'B'].map(text => files.writeText(path, text, 'before')))
+    expect(writes.filter(result => result.ok)).toHaveLength(1)
+    const saved = readFileSync(path, 'utf8')
+    expect(['A', 'B']).toContain(saved)
+    unlinkSync(path)
+    expect(kind(await files.writeText(path, 'new', saved))).toBe('changed')
+    expect(existsSync(path)).toBe(false)
   })
 
   test('writing text: new files, in place for existing ones, through a symlink keeping it', async () => {

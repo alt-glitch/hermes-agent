@@ -4,6 +4,7 @@
  * in `main`; each is made canonical first (`paths.ts`) and the operation runs on that path.
  */
 
+import { randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { lstat, open, readdir, readFile, rename, stat, unlink, writeFile } from 'node:fs/promises'
 import { basename, dirname, extname, join } from 'node:path'
@@ -104,6 +105,7 @@ export interface FileOpsDeps {
 
 export class FileOps {
   readonly #deps: FileOpsDeps
+  readonly #writing = new Set<string>()
 
   constructor(deps: FileOpsDeps) {
     this.#deps = deps
@@ -191,23 +193,37 @@ export class FileOps {
    * leaves the old text; an existing file is then written in place, so its links, permissions
    * and attributes stay.
    */
-  writeText(input: string, text: string): Promise<FsResult<string>> {
+  writeText(input: string, text: string, expected?: string): Promise<FsResult<string>> {
     return attempt(async () => {
       const { path, shown } = await resolvePath(input, this.#deps.home)
-      if ((await stat(dirname(path)).catch(() => null))?.isDirectory() !== true) {
+      if (!(await stat(dirname(path)).catch(() => null))?.isDirectory()) {
         throw new Refusal('missing', 'The folder for that file does not exist.')
       }
-      const existing = await lstat(path).catch(() => null)
-      if (existing !== null && !existing.isFile()) throw new Refusal('not-a-file', 'That is not a file.')
-      const staged = join(dirname(path), `.${basename(path)}.${process.pid}.${Date.now()}.tmp`)
-      await writeFile(staged, text, 'utf8')
-      if (existing === null) await rename(staged, path)
-      else {
+      if (this.#writing.has(path)) throw new Refusal('changed', 'A save is already in progress.')
+      this.#writing.add(path)
+      try {
+        const existing = await lstat(path).catch(() => null)
+        if (existing !== null && !existing.isFile()) throw new Refusal('not-a-file', 'That is not a file.')
+        const staged = join(dirname(path), `.hermes-${randomUUID()}.tmp`)
+        const temporary = await open(staged, 'wx', 0o600)
         try {
-          await writeFile(path, text, 'utf8')
+          try {
+            await temporary.writeFile(text, 'utf8')
+          } finally {
+            await temporary.close()
+          }
+          if (expected !== undefined) {
+            const previous = Buffer.from(expected)
+            if (existing?.size !== previous.byteLength || !(await readFile(path)).equals(previous))
+              throw new Refusal('changed', 'This file changed on disk.')
+          }
+          if (existing === null) await rename(staged, path)
+          else await writeFile(path, text, 'utf8')
         } finally {
           await unlink(staged).catch(() => undefined)
         }
+      } finally {
+        this.#writing.delete(path)
       }
       return shown
     })

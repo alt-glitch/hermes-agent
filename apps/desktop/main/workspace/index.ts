@@ -130,7 +130,7 @@ export function workspaceFeatures(deps: WorkspaceDeps): WorkspaceFeatures {
     'fs.gitRoot': ({ path }) => files.gitRoot(path),
     'fs.readText': ({ path }) => files.readText(path),
     'fs.readDataUrl': ({ path }) => files.readDataUrl(path),
-    'fs.writeText': ({ path, text }) => files.writeText(path, text),
+    'fs.writeText': ({ path, text, expected }) => files.writeText(path, text, expected),
     'fs.rename': ({ path, name }) => files.rename(path, name),
     'fs.trash': ({ path }) => files.trash(path),
     'watch.start': ({ path }, caller) => watches.start(caller.windowId, path),

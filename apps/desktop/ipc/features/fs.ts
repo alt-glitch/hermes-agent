@@ -8,7 +8,14 @@
 import * as s from '../schema.ts'
 import { invoke, out, path, push, send } from '../define.ts'
 
-export type FsErrorKind = 'missing' | 'not-a-file' | 'not-a-directory' | 'too-large' | 'exists' | 'failed'
+export type FsErrorKind =
+  | 'missing'
+  | 'not-a-file'
+  | 'not-a-directory'
+  | 'too-large'
+  | 'exists'
+  | 'changed'
+  | 'failed'
 
 export interface FsError {
   readonly kind: FsErrorKind
@@ -62,8 +69,15 @@ export const fsChannels = {
   'fs.readText': invoke(s.object({ path }), out<FsResult<TextPreview>>()),
   /** Up to the size Settings > Chat allows (`settings.dataUrlReadMaxMb`, 16 MB by default, as `main`). */
   'fs.readDataUrl': invoke(s.object({ path }), out<FsResult<DataUrlFile>>()),
-  /** Writes UTF-8 text into an existing folder; a symlink keeps its link. Resolves with the path. */
-  'fs.writeText': invoke(s.object({ path, text: s.string({ max: 1_000_000 }) }), out<FsResult<string>>()),
+  /** Existing edits carry the exact text that was opened. A conflicting write returns 'changed'. */
+  'fs.writeText': invoke(
+    s.object({
+      path,
+      text: s.string({ max: 1_000_000 }),
+      expected: s.optional(s.string({ max: 1_000_000 })),
+    }),
+    out<FsResult<string>>(),
+  ),
   /** Renames in place (same folder); refuses to replace. Resolves with the new path. */
   'fs.rename': invoke(s.object({ path, name: s.string({ pattern: FILE_NAME }) }), out<FsResult<string>>()),
   /** Moves to the system trash. */
