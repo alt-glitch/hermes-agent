@@ -72,6 +72,24 @@ def test_messaging_edits_are_scoped_locked_and_write_only(tmp_path: Path) -> Non
     assert after.store.env().get("OPENAI_API_KEY") == "unrelated"
 
 
+def test_deleting_profile_override_reveals_only_the_inherited_environment(tmp_path: Path) -> None:
+    key = "TELEGRAM_BOT_TOKEN"
+    (tmp_path / ".env").write_text(f"{key}={TOKEN}\n")
+    inherited = {key: TOKEN + "a"}
+    host = Messaging(tmp_path, SPECS, {key: TOKEN}, {}, inherited=inherited)
+    inherited.clear()
+    row = _channel(host)
+    remove = msg.ChannelEdit(key, None)
+    saved = host.update(msg.UpdateChannel(row.platform, row.revision, edits=(remove,)))
+    field = next(f for f in saved.fields if f.name == key)
+    assert field.source == "environment" and field.value is None
+    assert saved.ready and saved.restart_required and saved == _channel(host)
+    assert any(target.id == "telegram" for target in host.cron_targets())
+    with pytest.raises(Fail, match="inherited"):
+        host.update(msg.UpdateChannel(row.platform, saved.revision, edits=(remove,)))
+    assert TOKEN not in repr(saved)
+
+
 def test_pairings_require_listed_request_id_and_never_accept_a_code(tmp_path: Path) -> None:
     host = _start(tmp_path)
     pairing = PairingStore(tmp_path)

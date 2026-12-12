@@ -7,12 +7,11 @@ optional `args` option. An invocation becomes the text `/name value ...`, as `ma
 templates, and the deferred "thinking..." reply is then edited to `main`'s follow-up or deleted.
 """
 
-import functools
 from collections.abc import Sequence
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Any
 
+from hermes.core.i18n import Strings
 from hermes.core.text import utf16_len
 from hermes.gateway.adapter import Command
 
@@ -20,6 +19,7 @@ STRING, INTEGER = 3, 4
 TEXT_LIMIT = 100     # Discord refuses a whole sync when one description is longer
 MAX_COMMANDS = 100
 _P = "platform.discord.command."
+_ENGLISH = Strings()
 
 
 @dataclass(frozen=True, slots=True)
@@ -79,22 +79,9 @@ NATIVE: dict[str, tuple[str, tuple[Option, ...], str | None]] = {
 }
 
 
-@functools.cache
-def _catalog() -> dict[str, Any]:
-    """The English locale texts shipped beside the package (empty when they cannot be read)."""
-    from hermes.core.config.yaml import parse
-
-    try:
-        return parse((Path(__file__).resolve().parents[5] / "locales" / "en.yaml").read_text(encoding="utf-8"))
-    except Exception:
-        return {}
-
-
 def text(key: str, fallback: str = "") -> str:
-    node: Any = _catalog()
-    for part in key.split("."):
-        node = node.get(part) if isinstance(node, dict) else None
-    return str(node) if isinstance(node, str | int | float) else fallback
+    label = _ENGLISH.get(key)
+    return fallback if label is None else label
 
 
 def _cut(value: str) -> str:

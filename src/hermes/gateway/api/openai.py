@@ -34,6 +34,7 @@ if TYPE_CHECKING:
 log = logging.getLogger("hermes.gateway.platforms.api_server")
 
 KEEPALIVE = 10.0
+TOOL_PROGRESS = "hermes.tool.progress"
 SECURITY = (("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'"),
             ("Permissions-Policy", "camera=(), microphone=(), geolocation=()"),
             ("Strict-Transport-Security", "max-age=31536000; includeSubDomains"),
@@ -270,11 +271,11 @@ class Api:
                         yield chunk({"content": prefix + text})
                     case ev.ToolStarted(name=name, call=call, arguments=arguments) if not name.startswith("_"):
                         turn.after_tool = True
-                        yield _named("hermes.tool.progress", {"tool": name, "emoji": "⚙️", "label": _label(arguments),
-                                                              "toolCallId": call, "status": "running"})
+                        yield _named(TOOL_PROGRESS, {"tool": name, "emoji": "⚙️", "label": _label(arguments),
+                                                     "toolCallId": call, "status": "running"})
                     case ev.ToolFinished(call=call) if not turn.tools.get(call, "_").startswith("_"):
-                        yield _named("hermes.tool.progress", {"tool": turn.tools[call], "toolCallId": call,
-                                                              "status": "completed"})
+                        yield _named(TOOL_PROGRESS, {"tool": turn.tools[call], "toolCallId": call,
+                                                     "status": "completed"})
                     case ev.TurnFinished(outcome=outcome, error=error, usage=usage):
                         extra: dict[str, Any] = {"usage": _usage(usage)}
                         if outcome == "failed":

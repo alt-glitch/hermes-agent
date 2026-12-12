@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 
 from hermes.core.config.store import Unreadable
 from hermes.core.config.views import KanbanSection
+from hermes.gateway import KANBAN_WORKER
 from hermes.kanban.dispatcher import TickResult
 from hermes.kanban.runner import Runner
 from hermes.store import StoreError
@@ -44,7 +45,7 @@ def _json(res: TickResult) -> str:
 
 def command(ctx: Invocation) -> int:
     args = ctx.args
-    runner = Runner(ctx.home, ctx.environ)
+    runner = Runner(ctx.home, ctx.environ, worker=KANBAN_WORKER)
     try:
         config = runner.config()
         res = runner.once(config, args.board, maximum=args.max, limit=args.failure_limit, dry_run=args.dry_run)

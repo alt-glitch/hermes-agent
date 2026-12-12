@@ -16,6 +16,7 @@ from hermes.core.config.views import KanbanSection
 from hermes.core.estop import Estop, Gate
 from hermes.core.fs import FileLock, LockTimeout
 from hermes.core.home import Home, ProfileId
+from hermes.core.owner import Background
 from hermes.core.units import epoch_seconds
 from hermes.kanban.boards import Boards
 from hermes.kanban.dispatcher import Cap, Caps, Dispatcher, TickResult, claimer, dispatch_lock
@@ -90,8 +91,12 @@ def _others(boards: Boards, current: Path) -> int:
 
 
 class Runner:
-    def __init__(self, home: Home, environ: Mapping[str, str], *, ask: Ask | None = None) -> None:
+    def __init__(
+        self, home: Home, environ: Mapping[str, str], *, worker: tuple[str, ...], ask: Ask | None = None,
+    ) -> None:
         self.ask = ask
+        self.worker = worker
+        self.reapers = Background("kanban reaper")
         self.home = home
         self.boards = Boards.at(home.root, environ)
         self.gate = Gate(Estop.of(home), "kanban", log)
@@ -124,7 +129,10 @@ class Runner:
                 with FileLock(dispatch_lock(path), timeout=0), closing(open_board(path)) as store:
                     writer = BoardWriter(store.db)
                     failures = _positive(limit) or _positive(settings.failure_limit) or 2
-                    spawner = Launch(self.home, boards, boards.board(slug), writer, settings, explicit, failures)
+                    spawner = Launch(
+                        self.home, boards, boards.board(slug), writer, settings, explicit, failures,
+                        self.worker, self.reapers,
+                    )
                     tick = Dispatcher(
                         store, writer, Local(), spawner, claimer(), failure_limit=failures, pause=self.gate
                     )
@@ -227,9 +235,9 @@ class Runner:
         return max(section.dispatch_interval_seconds, 1)
 
 
-async def serve(home: Home, environ: Mapping[str, str], *, ask: Ask) -> None:
+async def serve(home: Home, environ: Mapping[str, str], *, worker: tuple[str, ...], ask: Ask) -> None:
     """One loop for the root. Each tick reloads dispatch policy before looking for work."""
-    runner = Runner(home, environ, ask=ask)
+    runner = Runner(home, environ, worker=worker, ask=ask)
     while True:
         try:
             interval = await asyncio.to_thread(runner.gateway_tick)

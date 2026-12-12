@@ -16,6 +16,7 @@ from tests.differential import routed_provider
 from hermes.core.estop import Estop
 from hermes.core.home import Home
 from hermes.core.units import epoch_seconds, seconds
+from hermes.gateway.process import KANBAN_WORKER
 from hermes.kanban import workers, workspace
 from hermes.kanban.boards import Board
 from hermes.kanban.dispatcher import claimer
@@ -102,7 +103,7 @@ def test_gateway_dispatches_named_board_goal_and_requires_explicit_handoff(tmp_p
             f"  base_url: http://127.0.0.1:{server.server_address[1]}/v1\nplatform_toolsets:\n  cli: [kanban]\n"
             "kanban:\n  dispatch_interval_seconds: 7\n  default_assignee: default\n"
         )
-        runner = Runner(Home.at(home), _env(home))
+        runner = Runner(Home.at(home), _env(home), worker=KANBAN_WORKER)
         boards = runner.boards
         boards.write_meta("one", {"name": "One"})
         with closing(open_board(boards.database("one", explicit=True))) as store:
@@ -130,7 +131,7 @@ def test_policy_dry_run_and_profile_isolation(tmp_path: Path) -> None:
     assert "CREDENTIAL" not in clean and "LANG" not in clean and "HERMES_KANBAN_TASK" not in clean
     assert clean["HERMES_HOME"] == str(target)
     cfg = home / "config.yaml"
-    runner = Runner(Home.at(home), _env(home))
+    runner = Runner(Home.at(home), _env(home), worker=KANBAN_WORKER)
     with closing(open_board(home / "kanban.db")) as store:
         writer = BoardWriter(store.db)
         now = epoch_seconds(time.time())
@@ -154,7 +155,7 @@ def test_policy_dry_run_and_profile_isolation(tmp_path: Path) -> None:
 
 def test_crash_timeout_and_expired_unverifiable_worker(tmp_path: Path) -> None:
     env = _env(tmp_path)
-    runner = Runner(Home.at(tmp_path), env)
+    runner = Runner(Home.at(tmp_path), env, worker=KANBAN_WORKER)
     with closing(open_board(tmp_path / "kanban.db")) as store:
         writer = BoardWriter(store.db)
         past = epoch_seconds(time.time() - 10)
@@ -215,7 +216,7 @@ def test_worktree_reuses_dirty_checkout_and_rejects_branch_switch(tmp_path: Path
 
 def test_cooldown_and_active_pr_hold_until_expiry_or_handoff(tmp_path: Path) -> None:
     home = Home.at(tmp_path)
-    runner = Runner(home, _env(tmp_path))
+    runner = Runner(home, _env(tmp_path), worker=KANBAN_WORKER)
     with closing(open_board(tmp_path / "kanban.db")) as store:
         writer = BoardWriter(store.db)
         now = epoch_seconds(time.time())
@@ -238,14 +239,16 @@ def test_cooldown_and_active_pr_hold_until_expiry_or_handoff(tmp_path: Path) -> 
         assert (active, "active_pr") in runner.once(runner.config(), dry_run=True).guarded
         writer.assign(active, "reviewer", now)
         writer.assign(active, "default", now)
-        available = Runner(home, {**_env(tmp_path), "HERMES_KANBAN_RATE_LIMIT_COOLDOWN_SECONDS": "0"})
+        available = Runner(
+            home, {**_env(tmp_path), "HERMES_KANBAN_RATE_LIMIT_COOLDOWN_SECONDS": "0"}, worker=KANBAN_WORKER,
+        )
         preview = available.once(available.config(), dry_run=True)
         assert {tid for tid, _, _ in preview.spawned} == {active, quota}
 
 
 def test_reap_worker_after_closed_run_and_rollback_failed_spawn(tmp_path: Path) -> None:
     env = _env(tmp_path)
-    runner = Runner(Home.at(tmp_path), env)
+    runner = Runner(Home.at(tmp_path), env, worker=KANBAN_WORKER)
     with closing(open_board(tmp_path / "kanban.db")) as store:
         writer = BoardWriter(store.db)
         past = epoch_seconds(time.time() - 180)
@@ -384,7 +387,7 @@ def test_gateway_triage_cap_toggle_and_pause_are_read_each_tick(tmp_path: Path) 
         return '{"fanout":false,"title":"Assigned","body":"Spec","assignee":"not-installed"}'
 
     configure(True)
-    runner = Runner(home, _env(tmp_path), ask=respond)
+    runner = Runner(home, _env(tmp_path), worker=KANBAN_WORKER, ask=respond)
     runner.boards.create("ops", {})
     for slug in ("default", "ops"):
         with closing(open_board(runner.boards.database(slug, explicit=True))) as store:
@@ -438,3 +441,44 @@ def test_triage_rejects_cycles_and_inflight_edits_without_blocking_board_writes(
         [current] = store.tasks()
         assert current.title == "human correction" and current.status == "triage"
         assert not store.comments(key) and not store.links()
+
+
+def test_desktop_estimation_and_specification_use_local_auxiliary_routes(tmp_path: Path) -> None:
+    from tests.integration.test_rpc_settings import Client
+
+    home = tmp_path / "home"
+    home.mkdir()
+    spec = routed_provider.serve(
+        {}, tmp_path / "spec.jsonl", aux_text='{"title":"Reviewed design","body":"Build the prototype."}',
+    )
+    estimate = routed_provider.serve(
+        {}, tmp_path / "estimate.jsonl", aux_text='Estimate: {"est_tokens":3200,"complexity":"s","rationale":"Local"}',
+    )
+    try:
+        (home / "config.yaml").write_text(
+            "model:\n  provider: custom\n  default: fake\n"
+            f"  base_url: http://127.0.0.1:{estimate.server_address[1]}/v1\n"
+            "auxiliary:\n  triage_specifier:\n    model: local-spec\n"
+            f"    base_url: http://127.0.0.1:{spec.server_address[1]}/v1\n"
+            "  kanban_estimator:\n    model: local-estimate\n"
+        )
+        with closing(Client(home)) as client:
+            fields = {"title": "Design", "body": "Prototype", "priority": 1, "assignee": "default",
+                      "model": None, "effort": "inherit"}
+            draft = {"board": "default", "title": "Draft", "body": "rough description"}
+            result = {"est_tokens": 3200, "complexity": "S", "rationale": "Local"}
+            assert client.ok("kanban.estimate", draft) == result
+            card = client.ok("kanban.create", {"board": "default", "request": "spec", "fields": fields,
+                                               "workspace": "scratch", "start": "triage"})
+            assert client.ok("kanban.estimate", {**draft, "task": card["id"]}) == result
+            updated = client.ok("kanban.plan", {"board": "default", "task": card["id"], "decompose": False})
+            assert updated["status"] == "ready" and updated["title"] == "Reviewed design"
+            assert updated["body"] == "Build the prototype."
+            assert "local-spec" in (tmp_path / "spec.jsonl").read_text()
+            requests = (tmp_path / "estimate.jsonl").read_text()
+            assert "local-estimate" in requests and "rough description" in requests and "Prototype" in requests
+    finally:
+        spec.shutdown()
+        spec.server_close()
+        estimate.shutdown()
+        estimate.server_close()

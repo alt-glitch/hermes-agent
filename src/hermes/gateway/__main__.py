@@ -24,7 +24,8 @@ def main(argv: list[str] | None = None) -> int:
     from hermes.core.home import resolve, set_process_home
     from hermes.gateway.process.serve import Options, planned_stop, run
 
-    home = resolve(os.environ, args.profile)
+    environ = dict(os.environ)
+    home = resolve(environ, args.profile)
     if args.planned_stop:  # the service unit's ExecStop: the SIGTERM that follows was asked for
         from hermes.gateway.commands import running
 
@@ -38,10 +39,10 @@ def main(argv: list[str] | None = None) -> int:
 
         from hermes.gateway.commands import restart
 
-        return restart(SimpleNamespace(home=home, environ=os.environ,
+        return restart(SimpleNamespace(home=home, environ=environ,
                                        args=SimpleNamespace(detach=True, interrupt=True)))
-    code = run(home, os.environ, Options(replace=args.replace, verbosity=args.verbose, quiet=args.quiet,
-                                         force=args.force, ensure=args.ensure))
+    code = run(home, environ, Options(replace=args.replace, verbosity=args.verbose, quiet=args.quiet,
+                                      force=args.force, ensure=args.ensure))
     # launchd and Task Scheduler cannot be told "do not restart on 78": report it as a clean stop.
     return 0 if code == 78 and args.park_on_config_error else code
 

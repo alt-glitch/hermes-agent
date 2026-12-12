@@ -19,11 +19,10 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from hermes.core.home import account_home
+from hermes.gateway.service import DESCRIPTION, gateway_argv
 
 if TYPE_CHECKING:
     from hermes.core.home import Home
-
-DESCRIPTION = "Hermes Agent Gateway - Messaging Platform Integration"
 
 
 def unit_name(home: Home, environ: Mapping[str, str]) -> str:
@@ -54,7 +53,7 @@ def hermes_argv(environ: Mapping[str, str]) -> list[str]:
 def unit_text(home: Home, environ: Mapping[str, str], *, watchdog: int = 0) -> str:
     profile = [] if home.profile.is_default else ["--profile", home.profile.name]
     start = _quoted([*hermes_argv(environ), *profile, "gateway", "run"])
-    stop = _quoted([sys.executable, "-m", "hermes.gateway", "--planned-stop"])
+    stop = _quoted(gateway_argv("--planned-stop"))
     kind = (f"Type=notify\nNotifyAccess=main\nWatchdogSec={watchdog}s" if watchdog > 0 else "Type=simple")
     return (
         "[Unit]\n"

@@ -20,10 +20,12 @@ import time
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
 
+from hermes.core.config.store import ConfigStore, Unreadable
 from hermes.gateway import texts as texts
+from hermes.gateway.config import HomeChannel
 from hermes.gateway.types import Button, Inbound, ReplyTarget
 from hermes.rpc.types import SessionId, TurnId
-from hermes.slash import Busy
+from hermes.slash import Busy, registry
 
 if TYPE_CHECKING:
     from hermes.gateway.config import GatewaySettings
@@ -73,7 +75,7 @@ class Commands:
         prefix = served.adapter.caps.command_prefix
         name, _, rest = text[len(prefix):].partition(" ") if text.startswith(prefix) else text[1:].partition(" ")
         name, rest = name.split("@", 1)[0].lower().replace("_", "-"), rest.strip()
-        command = _registry().resolve(name)
+        command = registry().resolve(name)
         typed, name = name, command.name if command is not None else name
         if command is not None and name != "start" and (refused := self._refused(served, inbound, name, rest)):
             await rt.say(rt.router.route(inbound.chat, inbound.sender, inbound.message_id).session, target, refused)
@@ -119,7 +121,7 @@ class Commands:
             case "restart":
                 await rt.say(session, target, texts.RESTARTING)
                 rt.request_restart(inbound.chat)
-            case _ if command is None and _registry().replacement(typed) is None:
+            case _ if command is None and registry().replacement(typed) is None:
                 await rt.say(session, target, texts.UNKNOWN_COMMAND.format(command=typed))
             case _ if running and command is not None and command.busy is Busy.REJECT:
                 await rt.say(session, target, texts.SLASH_REJECTED.format(command=typed))
@@ -231,9 +233,6 @@ class Commands:
 
     def _sethome(self, served: Platform, inbound: Inbound) -> str:
         """`platforms.<p>.home_channel` in config.yaml (canonical) and `<P>_HOME_CHANNEL` in `.env`."""
-        from hermes.core.config.store import ConfigStore
-        from hermes.gateway.config import HomeChannel
-
         chat = inbound.chat
         name = chat.name or chat.chat_id
         home = {"platform": chat.platform, "chat_id": chat.chat_id, "name": name}
@@ -242,11 +241,12 @@ class Commands:
         store = ConfigStore(self.runtime.home.path)
         try:
             store.set(("platforms", chat.platform, "home_channel"), home)
-        except Exception as error:
+        except (OSError, Unreadable, ValueError) as error:
             return texts.SETHOME_FAILED.format(error=error)
         prefix = served.settings.name.upper()
         variable = served.home_env or f"{prefix}_HOME_CHANNEL"
-        with contextlib.suppress(Exception):   # config.yaml holds it; the variables serve older readers
+        # Config.yaml holds the channel. The variables serve older readers.
+        with contextlib.suppress(OSError, Unreadable, ValueError):
             store.update_env(lambda env: (env.set(variable, chat.chat_id),
                                           env.set(f"{variable}_THREAD_ID", chat.thread_id or "")))
         served.settings = replace(served.settings, home_channel=HomeChannel(chat.chat_id, chat.thread_id, name))
@@ -288,21 +288,13 @@ def is_command(text: str, prefix: str) -> bool:
     name = text[len(prefix):].split(" ", 1)[0].split("@", 1)[0].lower().replace("_", "-")
     if not name:
         return False
-    return name in _OWN or _registry().resolve(name) is not None or _registry().replacement(name) is not None
-
-
-def _registry() -> Any:
-    from hermes.slash import registry
-
-    return registry()
+    return name in _OWN or registry().resolve(name) is not None or registry().replacement(name) is not None
 
 
 def _save(runtime: Runtime, path: tuple[str, ...], value: Any) -> bool:
-    from hermes.core.config.store import ConfigStore
-
     try:
         ConfigStore(runtime.home.path).set(path, value)
-    except Exception:
+    except (OSError, Unreadable, ValueError):
         return False
     return True
 

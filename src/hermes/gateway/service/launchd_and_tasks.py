@@ -15,18 +15,16 @@ minute, has no time limit, and runs the same command (exit 78 likewise reported 
 
 import os
 import subprocess
-import sys
 from collections.abc import Mapping
 from html import escape
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 from hermes.core.home import account_home
+from hermes.gateway.service import DESCRIPTION, gateway_argv
 
 if TYPE_CHECKING:
     from hermes.core.home import Home
-
-DESCRIPTION = "Hermes Agent Gateway - Messaging Platform Integration"
 
 
 def _suffix(home: Home, environ: Mapping[str, str]) -> str:
@@ -37,8 +35,8 @@ def _suffix(home: Home, environ: Mapping[str, str]) -> str:
 
 
 def command(home: Home) -> list[str]:
-    return [sys.executable, "-m", "hermes.gateway", "--park-on-config-error", *(
-        [] if home.profile.is_default else ["--profile", home.profile.name])]
+    profile = [] if home.profile.is_default else ["--profile", home.profile.name]
+    return gateway_argv("--park-on-config-error", *profile)
 
 
 # --- launchd ------------------------------------------------------------------------------------------

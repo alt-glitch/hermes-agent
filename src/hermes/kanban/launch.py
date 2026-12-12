@@ -3,8 +3,6 @@
 import json
 import os
 import subprocess
-import sys
-import threading
 import time
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -14,6 +12,7 @@ from typing import BinaryIO
 from hermes.core.config.store import ConfigStore
 from hermes.core.config.views import KanbanSection
 from hermes.core.home import Home, ProfileId, ProfileState
+from hermes.core.owner import Background
 from hermes.core.units import epoch_seconds
 from hermes.kanban import workers, workspace
 from hermes.kanban.boards import Board, Boards
@@ -99,6 +98,8 @@ class Launch:
     settings: KanbanSection
     explicit: bool
     failure_limit: int
+    command: tuple[str, ...]
+    reapers: Background
 
     def spawn(self, task: Task, claim: Claim) -> Worker:
         profile = ProfileId.parse(task.assignee)
@@ -134,7 +135,7 @@ class Launch:
         payload = json.dumps({"run": claim.run, "skills": task.skills, "limit": self.failure_limit}).encode() + b"\n"
         with _log(self.boards.files(slug) / "logs" / f"{claim.task}.log", self.settings) as log:
             child = subprocess.Popen(
-                [sys.executable, "-P", "-u", "-m", "hermes.services.kanban.worker"],
+                self.command,
                 env=env,
                 cwd=path,
                 stdin=subprocess.PIPE,
@@ -151,5 +152,5 @@ class Launch:
                 pipe.write(payload)
 
         # A long-lived gateway reaps workers. A CLI exits without waiting for detached work.
-        threading.Thread(target=child.wait, daemon=True, name=f"kanban:{claim.task}").start()
+        self.reapers.thread(str(claim.task), lambda _: child.wait())
         return Worker(child.pid, workers.fingerprint(child.pid), str(path), activate, pipe.close)

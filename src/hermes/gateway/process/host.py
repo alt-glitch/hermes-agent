@@ -31,6 +31,7 @@ from typing import TYPE_CHECKING, Any
 
 from hermes.gateway.inbound.profile_routes import ProfileRoute
 from hermes.gateway.listener.platform_routes import Ingress, ProfileListener
+from hermes.gateway.process import KANBAN_WORKER
 
 if TYPE_CHECKING:
     from hermes.core.home import Home
@@ -276,20 +277,19 @@ class Host:
                 running = await start(home, environ, tree, user, port=self.port if launch else 0, report=report,
                                       routing=routing, skip=self._duplicate(name),
                                       listener=ProfileListener(self.mounts, name, shared=not launch),
-                                      peers=self._peer, launch=launch)
+                                      peers=self._peer, launch=launch, inherited=self.environ)
                 from hermes.gateway.process.maintenance import serve as serve_maintenance
 
-                running.tasks.append(asyncio.create_task(serve_maintenance(home, environ), name="maintenance"))
+                running.start_task("maintenance", serve_maintenance(home, environ))
                 from hermes.gateway.process.kanban import notify
 
                 owner = name == self.launch.profile.name
-                running.tasks.append(asyncio.create_task(
-                    notify(running.runtime, environ, legacy=owner), name="kanban-notify"))
+                running.start_task("kanban-notify", notify(running.runtime, environ, legacy=owner))
                 if owner:
                     from hermes.kanban.runner import serve as serve_kanban
                     from hermes.model.auxiliary import ask
 
-                    running.tasks.append(asyncio.create_task(serve_kanban(home, environ, ask=ask), name="kanban"))
+                    running.start_task("kanban", serve_kanban(home, environ, worker=KANBAN_WORKER, ask=ask))
             if self.restart is not None:
                 hook = self.restart
                 running.runtime.restart = lambda chat: hook(name, chat)

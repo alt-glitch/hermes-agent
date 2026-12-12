@@ -2,7 +2,6 @@
 
 import asyncio
 import logging
-import os
 import sys
 from collections.abc import Mapping
 from typing import TYPE_CHECKING
@@ -21,7 +20,7 @@ async def serve(home: Home, environ: Mapping[str, str]) -> None:
                 command = [sys.executable, "-I", "-m", "hermes.services.maintenance", "tick"]
                 process = await asyncio.create_subprocess_exec(
                     *command,
-                    env={**os.environ, **environ, "HERMES_HOME": str(home.path)},
+                    env={**environ, "HERMES_HOME": str(home.path)},
                     stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.DEVNULL,
                     stderr=asyncio.subprocess.DEVNULL)
                 if await process.wait():

@@ -11,6 +11,7 @@ reads nothing ambient (GD-16).
 
 import asyncio
 import logging
+import sqlite3
 import time
 from collections.abc import Callable, Coroutine, Mapping
 from dataclasses import dataclass, field, replace
@@ -43,6 +44,8 @@ from hermes.rpc.types import (
     RequestId,
     SessionId,
 )
+from hermes.slash import registry
+from hermes.store.db import StoreError
 
 if TYPE_CHECKING:
     from hermes.core.home import Home
@@ -59,8 +62,6 @@ ACK_EVERY = 30.0
 def command_menu(platform: str, config: Mapping[str, object], labels: Strings) -> tuple[Command, ...]:
     """Canonical commands for menus. Slack uses this list to recognize typed names in threads
     and after `/hermes`, including aliases and old names that should return a rename notice."""
-    from hermes.slash import registry
-
     commands = registry()
     rows = []
     for entry in commands.gateway(config):
@@ -220,7 +221,7 @@ class Runtime:
         if pending is not None:
             try:
                 self.router.stamp(session, pending.key, pending.chat, pending.sender, pending.message_id)
-            except Exception:
+            except (OSError, ValueError, sqlite3.Error, StoreError):
                 log.exception("could not record the chat of session %s", session)
 
     # --- inbound ------------------------------------------------------------------------------

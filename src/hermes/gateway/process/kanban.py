@@ -5,6 +5,7 @@ import hashlib
 import json
 import logging
 import re
+import sqlite3
 import time
 from collections.abc import Mapping
 from contextlib import closing
@@ -20,6 +21,7 @@ from hermes.gateway.types import ChatRef, ChatType, Inbound, ReplyTarget, Sender
 from hermes.kanban.boards import Boards
 from hermes.rpc.methods import Send
 from hermes.rpc.types import RequestId, SessionId
+from hermes.store.db import StoreError
 from hermes.store.kanban import open_board
 from hermes.store.kanban_notifications import Delivery, Subscriptions, Target
 
@@ -172,7 +174,7 @@ async def notify(runtime: Runtime, env: Mapping[str, str], *, legacy: bool) -> N
                     continue
                 try:
                     queue = await asyncio.to_thread(_pending, path, runtime.home.profile.name, legacy, before)
-                except Exception:
+                except (OSError, ValueError, sqlite3.Error, StoreError):
                     log.exception("kanban: could not read %s notifications", board.slug)
                     continue
                 for delivery in queue:
@@ -180,6 +182,6 @@ async def notify(runtime: Runtime, env: Mapping[str, str], *, legacy: bool) -> N
                         await _deliver(runtime, board.slug, path, delivery)
                     except Exception:
                         log.exception("kanban: could not deliver %s event %d", board.slug, delivery.event.id)
-        except Exception:
+        except (OSError, ValueError):
             log.exception("kanban: could not list boards")
         await asyncio.sleep(2)

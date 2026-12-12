@@ -36,8 +36,10 @@ if TYPE_CHECKING:
 
 class Messaging:
     def __init__(self, path: Path, specs: tuple[PlatformSpec, ...], startup: Mapping[str, str],
-                 user: Mapping[str, object], *, launch: bool = True) -> None:
+                 user: Mapping[str, object], *, launch: bool = True,
+                 inherited: Mapping[str, str] | None = None) -> None:
         self.store = ConfigStore(path)
+        self._inherited = dict(os.environ if inherited is None else inherited)
         self.relay = RelayLinks(path, startup, user, launch=launch)
         self._telegram = TelegramSetup(startup.get("TELEGRAM_ONBOARDING_URL"))
         self.pairing = PairingStore(path)
@@ -80,10 +82,14 @@ class Messaging:
         return msg.MessagingChannel(spec.name, spec.label, enabled, configured, ready, blocked,
                                     restart, revision, fields, mode)
 
+    def _values(self, env: EnvFile) -> dict[str, str]:
+        """Resolve edits over the original process environment, excluding stale profile overrides."""
+        return {**self._inherited, **env.resolve(self._inherited)}
+
     def channels(self) -> msg.MessagingChannels:
         try:
             user, env = self.store.user(), self.store.env()
-            raw, values = env.raw, {**os.environ, **env.resolve(os.environ)}
+            raw, values = env.raw, self._values(env)
             return msg.MessagingChannels(tuple(self._channel(spec, user, raw, values) for spec in self.specs.values()))
         except Unreadable:
             raise Fail("internal", "The profile settings cannot be read.") from None
@@ -92,7 +98,7 @@ class Messaging:
         """Use the adapter's own activation and home-channel rules. Never return an address."""
         try:
             tree = self.store.user()
-            values = {**os.environ, **self.store.env().resolve(os.environ)}
+            values = self._values(self.store.env())
         except Unreadable:
             raise Fail("internal", "The profile settings cannot be read.") from None
         targets = []
@@ -115,7 +121,7 @@ class Messaging:
             raise Fail("invalid_params", "Change the switch or save fields in separate requests.")
 
         def read(user: Mapping[str, object], env: EnvFile) -> msg.MessagingChannel:
-            return self._channel(spec, user, env.raw, {**os.environ, **env.resolve(os.environ)})
+            return self._channel(spec, user, env.raw, self._values(env))
 
         def check(user: Mapping[str, object], env: EnvFile) -> msg.MessagingChannel:
             current = read(user, env)

@@ -7,6 +7,9 @@ is read here (not yet: English only).
 import functools
 from collections.abc import Sequence
 
+from hermes.core.config import yaml
+from hermes.core.i18n import LOCALES
+
 STOPPED = "⚡ Stopped. You can continue this session."                          # gateway.stop.stopped
 NO_ACTIVE = "No active task to stop."                                            # gateway.stop.no_active
 RESET_EXISTING = "✨ Session reset! Starting fresh."                             # gateway.reset.header_default
@@ -121,13 +124,8 @@ def reset_tip() -> str:
 @functools.cache
 def _tips() -> tuple[str, ...]:
     """The English tips, read once from the locale catalog shipped beside the package."""
-    from pathlib import Path
-
-    catalog = Path(__file__).resolve().parents[3] / "locales" / "en.yaml"
     try:
-        from hermes.core.config.yaml import parse
-
-        tips = parse(catalog.read_text(encoding="utf-8")).get("tips")
-    except Exception:
+        tips = yaml.parse((LOCALES / "en.yaml").read_text(encoding="utf-8")).get("tips")
+    except (OSError, UnicodeDecodeError, yaml.YamlError):
         return ()
     return tuple(str(v) for v in tips.values()) if isinstance(tips, dict) else ()
