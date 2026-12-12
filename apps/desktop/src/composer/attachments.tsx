@@ -44,6 +44,7 @@ export const useAttachments = () => {
     [toasts, t],
   )
   const list = useStore(buffer.state, s => s.files)
+  const unsaved = useStore(buffer.unsaved)
   const pending = useStore(buffer.uploads.state)
   const enqueue = useCallback(
     (path: string, file: File | null): void => {
@@ -93,12 +94,20 @@ export const useAttachments = () => {
   }, [bridge, enqueue, report])
   return {
     list,
+    unsaved,
+    retrySave: buffer.retrySave,
     pending,
     uploads: buffer.uploads,
     reference: (token: string) => workspace.fileDrag.take(token, tab),
     add,
     pick,
-    remove: (id: Attachment['id']) => buffer.files(current => current.filter(a => a.id !== id)),
+    remove: (id: Attachment['id']) => {
+      try {
+        buffer.files(current => current.filter(a => a.id !== id))
+      } catch (error) {
+        report(error)
+      }
+    },
     clear: () => buffer.clearFiles(list),
   }
 }
@@ -108,9 +117,18 @@ const iconFor = (mime: string): string =>
 
 export const AttachmentStrip = ({ attachments }: { readonly attachments: Attachments }) => {
   const { t } = useServices()
-  if (!attachments.list.length && !attachments.pending.length) return null
+  const { unsaved } = attachments
+  if (!unsaved && !attachments.list.length && !attachments.pending.length) return null
   return (
     <div className="composer-attachments">
+      {unsaved && (
+        <div className="composer-unsaved" role="alert" title={unsaved.error}>
+          {t.t('profiles.unsavedChanges')}
+          <button type="button" onClick={() => attachments.retrySave(unsaved)}>
+            {t.t(unsaved.conflict ? 'connectorsPage.tools.conflictSave' : 'common.retry')}
+          </button>
+        </div>
+      )}
       {attachments.list.map(attachment => (
         <div className="composer-attachment" key={attachment.id}>
           <button

@@ -117,6 +117,21 @@ const sameSegment = (shown: Segment, saved: Segment | undefined): boolean => {
   )
 }
 
+export const matchesDraft = (
+  saved: Pick<SavedDraft, 'draft' | 'files'> | null,
+  draft: Draft,
+  files: readonly Attachment[],
+): boolean => {
+  const segments = saved?.draft?.segments ?? []
+  const attachments = saved?.files ?? []
+  return (
+    segments.length === draft.segments.length &&
+    draft.segments.every((segment, i) => sameSegment(segment, segments[i])) &&
+    files.length === attachments.length &&
+    files.every((file, i) => file.id === attachments[i]?.id)
+  )
+}
+
 export const createDrafts = (kv: KeyValue): Drafts => {
   const read = (key: string): SavedDraft | null => parseSaved(kv.get(draftStorageKey(key)))
   const put = (key: string, saved: SavedDraft): void =>
@@ -137,15 +152,7 @@ export const createDrafts = (kv: KeyValue): Drafts => {
     discard: key => put(key, { draft: null, restored: restoredOf(key) }),
     discardIfCurrent: (key, draft, files) => {
       const latest = read(key)
-      const saved = latest?.draft?.segments ?? []
-      const attachments = latest?.files ?? []
-      if (
-        saved.length !== draft.segments.length ||
-        !draft.segments.every((segment, i) => sameSegment(segment, saved[i])) ||
-        files.length !== attachments.length ||
-        !files.every((file, i) => file.id === attachments[i]?.id)
-      )
-        return false
+      if (!matchesDraft(latest, draft, files)) return false
       put(key, { draft: null, restored: latest?.restored ?? [] })
       return true
     },

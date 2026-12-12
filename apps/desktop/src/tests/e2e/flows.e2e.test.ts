@@ -352,6 +352,40 @@ export const dropFile = async (window: AppWindow, file: string) => {
 }
 
 run(
+  'a failed draft save cannot lose the latest words when a file arrives',
+  [{ text: 'Draft received.' }],
+  async (w, window) => {
+    const file = join(w.dir, 'notes.txt')
+    writeFileSync(file, 'Keep this file')
+    await window.eval(`(() => {
+      const set = Storage.prototype.setItem
+      window.storageFull = true
+      Storage.prototype.setItem = function(key, value) {
+        if (window.storageFull && key.startsWith('hermes.desktop.draft.v1:'))
+          throw new DOMException('Full', 'QuotaExceededError')
+        return set.call(this, key, value)
+      }
+    })()`)
+    await sendPrompt(window, 'Keep these words')
+    const held = `document.querySelector('[data-composer-input]').innerText.trim()==='Keep these words'`
+    await window.waitFor(
+      `${held} && !!document.querySelector('.composer-unsaved') && document.querySelector('.portal-composer-send')?.disabled`,
+      'unsaved draft stays visible',
+    )
+    expect(w.requests()).toHaveLength(0)
+    await window.eval('window.storageFull = false')
+    await dropFile(window, file)
+    await window.waitFor(
+      `${held} && !document.querySelector('.composer-unsaved')`,
+      'the upload saves the latest words with the file',
+    )
+    await window.click('.portal-composer-send')
+    await window.waitFor(has('Draft received.'), 'a single explicit send')
+    expect(w.requests().filter(({ body }) => body['stream'] === true)).toHaveLength(1)
+  },
+)
+
+run(
   'a pending or failed upload holds the draft until explicit retry or removal',
   [{ text: 'Notes received.' }],
   async (w, window) => {

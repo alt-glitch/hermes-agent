@@ -14,6 +14,20 @@
   min-width: 0;
 }
 
+.composer-unsaved {
+  display: flex;
+  align-items: center;
+  flex-basis: 100%;
+  gap: 8px;
+  color: var(--ui-text-secondary);
+  font-size: 13px;
+}
+
+.composer-unsaved button {
+  color: var(--ui-text-primary);
+  text-decoration: underline;
+}
+
 .composer-attachment-tile {
   display: flex;
   align-items: center;

@@ -3,7 +3,7 @@
 import type { Attachment } from '@hermes/wire'
 import { createStore, NONE } from '../core/store'
 import { emptyDraft, isEmptyDraft, type Draft } from './draft'
-import { draftStorageKey, type Drafts } from './drafts'
+import { draftStorageKey, matchesDraft, type Drafts } from './drafts'
 import { createUploads } from './uploads'
 
 export const createBuffer = (drafts: Drafts, initialKey: string) => {
@@ -14,24 +14,61 @@ export const createBuffer = (drafts: Drafts, initialKey: string) => {
   }
   const state = createStore(read())
   const uploads = createUploads()
-  const write = (draft: Draft, files: readonly Attachment[]) => {
-    state.set({ draft, files })
+  type Content = ReturnType<typeof read>
+  type Unsaved = { base: Content; error: string; conflict?: Content }
+  const unsaved = createStore<Unsaved | null>(null)
+  const persist = ({ draft, files }: Content) => {
     if (isEmptyDraft(draft) && !files.length) drafts.discard(key)
     else drafts.write(key, draft, files)
+  }
+  // A storage failure leaves the editor ahead of disk. Never adopt an older
+  // draft on a late storage event, upload completion or send preparation.
+  const save = (base: Content, expected = base) => {
+    try {
+      if (unsaved.get()) {
+        const latest = read()
+        if (!matchesDraft(latest, expected.draft, expected.files)) {
+          unsaved.set({ base, conflict: latest, error: 'Another window changed this draft.' })
+          return
+        }
+      }
+      persist(state.get())
+      unsaved.set(null)
+    } catch (error) {
+      unsaved.set({ base, error: error instanceof Error ? error.message : String(error) })
+    }
+  }
+  const write = (draft: Draft, files: readonly Attachment[]) => {
+    const base = unsaved.get()?.base ?? state.get()
+    state.set({ draft, files })
+    save(base)
+  }
+  const ensureSaved = () => {
+    const pending = unsaved.get()
+    if (!pending) return
+    save(pending.base)
+    const failed = unsaved.get()
+    if (failed) throw new Error(failed.error)
   }
   return {
     state,
     uploads,
+    unsaved,
+    ensureSaved,
+    retrySave: (pending: Unsaved) => {
+      if (pending === unsaved.get()) save(pending.base, pending.conflict)
+    },
     edit: (draft: Draft) => write(draft, state.get().files),
     files: (update: (files: readonly Attachment[]) => readonly Attachment[]) => {
       // An upload may finish before a storage event for another window's edit.
+      ensureSaved()
       const latest = read()
       const files = update(latest.files)
-      if (isEmptyDraft(latest.draft) && !files.length) drafts.discard(key)
-      else drafts.write(key, latest.draft, files)
+      persist({ draft: latest.draft, files })
       state.set({ draft: latest.draft, files })
     },
     clearFiles: (sent: readonly Attachment[]) => {
+      ensureSaved()
       const latest = read()
       if (
         uploads.state.get().length ||
@@ -48,6 +85,7 @@ export const createBuffer = (drafts: Drafts, initialKey: string) => {
     clear: () => {
       // A failed send preparation leaves the visible prompt available for retry.
       if (uploads.state.get().length) throw new Error('The draft changed. Review it before sending.')
+      ensureSaved()
       const current = state.get()
       if (!drafts.discardIfCurrent(key, current.draft, current.files)) {
         state.set(read())
@@ -61,16 +99,18 @@ export const createBuffer = (drafts: Drafts, initialKey: string) => {
     },
     restoreOnce: (scope: string, request: string, draft: Draft, files: readonly Attachment[]) => {
       if (scope !== key) return false
+      ensureSaved()
       drafts.restore(key, request, draft, files)
       state.set(read())
       return true
     },
     moved: (next: string) => {
+      ensureSaved()
       drafts.move(key, next)
       key = next
     },
     refresh: (changed: string) => {
-      if (changed === draftStorageKey(key)) state.set(read())
+      if (changed === draftStorageKey(key) && !unsaved.get()) state.set(read())
     },
   }
 }

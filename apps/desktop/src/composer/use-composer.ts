@@ -107,7 +107,7 @@ export const useComposer = (props: ComposerProps, attachments: Attachments): Com
       onStop()
       return
     }
-    if (buffer.uploads.state.get().length) {
+    if (buffer.uploads.state.get().length || buffer.unsaved.get()) {
       if (words !== undefined) show(textDraft(words))
       return
     }

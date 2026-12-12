@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test'
 import { decode } from '@hermes/wire'
 import { createBuffer } from '../../composer/buffer'
 import { emptyDraft, insertText } from '../../composer/draft'
-import { createDrafts } from '../../composer/drafts'
+import { createDrafts, draftStorageKey } from '../../composer/drafts'
 import { UploadSourceLost } from '../../composer/uploads'
 import { sharedStorage } from './support/shared-storage'
 
@@ -98,4 +98,75 @@ test('a HUD clear cannot erase a late attachment or overwrite a newer draft befo
     draft: newer,
     files: [],
   })
+})
+
+const interruptedDraft = () => {
+  const storage = sharedStorage()
+  const kv = storage.view('main')
+  let full = false
+  const drafts = createDrafts({
+    ...kv,
+    set: (key, value) => {
+      if (full) throw new Error('Quota exceeded')
+      kv.set(key, value)
+    },
+  })
+  const buffer = createBuffer(drafts, 'chat')
+  const original = insertText(emptyDraft, 0, 'Original')
+  const typed = insertText(original, 8, ' and more')
+  buffer.edit(original)
+  full = true
+  buffer.edit(typed)
+  return {
+    storage,
+    drafts,
+    buffer,
+    typed,
+    original,
+    recover: () => {
+      full = false
+    },
+  }
+}
+
+test('a failed keystroke save stays visible through upload, recovery, storage and promotion', () => {
+  const { drafts, buffer, typed, original, recover } = interruptedDraft()
+  expect(buffer.unsaved.get()?.error).toBe('Quota exceeded')
+  expect(drafts.read('chat')?.draft).toEqual(original)
+  expect(() => buffer.files(() => [first])).toThrow('Quota exceeded')
+  expect(() => buffer.clearFiles([])).toThrow('Quota exceeded')
+  expect(() => buffer.moved('other')).toThrow('Quota exceeded')
+  expect(() => buffer.restoreOnce('chat', 'request', original, [])).toThrow('Quota exceeded')
+  expect(buffer.clear).toThrow('Quota exceeded')
+  buffer.refresh(draftStorageKey('chat'))
+  expect(buffer.state.get().draft).toEqual(typed)
+  recover()
+  buffer.files(() => [first])
+  expect(buffer.unsaved.get()).toBeNull()
+  expect(buffer.state.get()).toEqual({ draft: typed, files: [first] })
+  buffer.moved('other')
+  expect(drafts.read('other')).toMatchObject({ draft: typed, files: [first] })
+})
+
+test('a stale save confirmation cannot overwrite a newer peer draft or silently discard its files', () => {
+  const { buffer, storage, typed, recover } = interruptedDraft()
+  const peer = createDrafts(storage.view('other'))
+  const theirs = insertText(emptyDraft, 0, 'Other')
+  peer.write('chat', theirs, [first])
+  recover()
+  buffer.refresh(draftStorageKey('chat'))
+  expect(() => buffer.files(() => [next])).toThrow()
+  const conflict = buffer.unsaved.get()
+  if (!conflict?.conflict) throw new Error('Expected an explicit conflict')
+  expect(buffer.state.get().draft).toEqual(typed)
+  peer.write('chat', theirs, [next])
+  buffer.retrySave(conflict)
+  expect(peer.read('chat')).toMatchObject({ draft: theirs, files: [next] })
+  buffer.retrySave(conflict)
+  expect(peer.read('chat')?.draft).toEqual(theirs)
+  const confirmed = buffer.unsaved.get()
+  if (!confirmed?.conflict) throw new Error('Expected the newer conflict')
+  buffer.retrySave(confirmed)
+  expect(buffer.unsaved.get()).toBeNull()
+  expect(peer.read('chat')?.draft).toEqual(typed)
 })
