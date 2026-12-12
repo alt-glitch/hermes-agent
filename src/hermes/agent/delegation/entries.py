@@ -90,7 +90,7 @@ def _ending(outcome: Outcome) -> tuple[str, str, str, str]:
     result = outcome.result
     match result.reason:
         case EndReason.INTERRUPTED:
-            partial = last_assistant_text(outcome.rows)
+            partial = result.interrupted_text
             return partial or text("errors", "interrupted"), "interrupted", "interrupted", ""
         case EndReason.MODEL_ERROR | EndReason.TRUNCATED:
             failure = result.failure
@@ -115,13 +115,6 @@ def resume_mode(entry: Mapping[str, Any]) -> str | None:
     if status == "unknown":
         return "AUTO_ON_BOOT"
     return _RESUME_MODES.get(str(entry.get("failure_reason") or ""), "ON_FIX")
-
-
-def last_assistant_text(rows: Sequence[Mapping[str, Any]]) -> str:
-    for row in reversed(rows):
-        if row.get("role") == "assistant" and isinstance(row.get("content"), str) and row["content"].strip():
-            return row["content"].strip()
-    return ""
 
 
 @dataclass(frozen=True, slots=True)

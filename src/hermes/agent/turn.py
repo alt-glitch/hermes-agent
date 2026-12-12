@@ -34,7 +34,7 @@ from hermes.agent.notices import Kind, neutralise, render
 from hermes.agent.notices import Notice as Note
 from hermes.agent.plugin_hooks import Fired
 from hermes.agent.questions import Asking
-from hermes.agent.redirect import LOOP, PLACEHOLDER, Correction, Live
+from hermes.agent.redirect import LOOP, PLACEHOLDER, Correction, Live, checkpoint
 from hermes.agent.transcript import Transcript
 from hermes.core import ids, units
 from hermes.model import (
@@ -225,6 +225,7 @@ class Turn:
 class _State:
     start: int = 0                     # the turn's user row in the transcript
     api_calls: int = 0
+    last_text: str = ""               # last nonempty reply before a stop, possibly followed by tools
     truncation_retried: bool = False
     parts: list[tuple[str, bool]] = field(default_factory=list)   # a stopped-short reply's text, dropped?
     continued: int = 0                 # replies of this turn that stopped short
@@ -260,6 +261,7 @@ def run_turn(turn: Turn, message: UserMessage, uid: str | None = None) -> TurnRe
         for call, outcome in turn.transcript.close_open(reason):
             turn.emit(ToolFinished(call, outcome.status, outcome.content))
         if result is not None and result.reason is EndReason.INTERRUPTED:
+            result = replace(result, interrupted_text=checkpoint(state.last_text) or "")
             messages = turn.transcript.messages
             if messages and messages[-1].get("role") == "tool":
                 turn.transcript.append_interrupted()
@@ -300,6 +302,7 @@ def _request(turn: Turn, state: _State) -> Outcome:
             turn.transcript.append_interrupted(uid=uid)
             return replace(_interrupted(turn, state), notice=LOOP)
         if partial:
+            state.last_text = partial
             turn.transcript.append_interrupted(partial, uid=uid)
         raise
     except ModelError as error:
@@ -320,6 +323,8 @@ def _request(turn: Turn, state: _State) -> Outcome:
     state.api_calls += 1
     state.redirects = 0
     outcome = _intake(turn, state, reply, uid)
+    if reply.text.strip() and not isinstance(outcome, Restart):
+        state.last_text = reply.text
     if reply.usage is not None:
         if turn.compactor is not None:  # the count covers the request and the reply `_intake` appended
             turn.compactor.observe(reply.usage, len(turn.transcript.messages))
@@ -370,6 +375,7 @@ def _redirected(turn: Turn, state: _State, correction: Correction, uid: ids.Mess
         visible = correction.visible
         turn.transcript.append_assistant(AssistantTurn(visible or PLACEHOLDER, (), Finish.OTHER), uid=uid,
                                          shown=None if visible else "", display_kind=None if visible else "hidden")
+    state.last_text = correction.visible or ""
     turn.transcript.append_user(correction.message(), uid=correction.uid)
     return Continue(Phase.REQUEST)
 

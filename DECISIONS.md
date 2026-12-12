@@ -467,3 +467,10 @@ The 15 bounded models matched their expected verdicts with
   comparisons failed and resumed requests lost partial work. Verified the
   stored SQLite rows and the next provider request, including the hidden
   marker after cancellation. Both terminal scenarios passed twice.
+
+- The full run at 0ff1a85f found two delegated stops where the parent
+  received the provider's hidden marker. A turn now returns its own last
+  visible work on interruption. A child no longer guesses it by reading
+  backwards through replay rows, which could also include an older turn.
+  Verified both stop paths and session resume. 44 passed, with the known
+  difference in child budget warnings still open.

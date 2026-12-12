@@ -497,6 +497,7 @@ def test_a_stopped_stream_keeps_the_visible_prefix_and_uid_on_resume(tmp_path: P
             partial = "".join(e.text for e in events if isinstance(e, TextDelta)).strip()
             uid, = [e.uid for e in events if isinstance(e, MessageStarted)]
             assert partial and steps[0]["text"].startswith(partial)
+            assert result.interrupted_text == partial
         with sqlite3.connect(home.path / "state.db") as db:
             saved = db.execute("SELECT content, message_uid, finish_reason, display_metadata FROM messages"
                                " WHERE session_id=? AND role='assistant'", (session.id,)).fetchall()

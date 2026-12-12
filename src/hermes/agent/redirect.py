@@ -28,7 +28,7 @@ _THINK = re.compile(
 )
 
 
-def _checkpoint(raw: str) -> str | None:
+def checkpoint(raw: str) -> str | None:
     """Only visible words. Replaying a repetition loop could restart it (#112764)."""
     text = _THINK.sub("", raw).strip()
     return None if runaway(text) else text
@@ -97,7 +97,7 @@ class Live:
         """Only visible words from the request that just stopped, never reasoning deltas."""
         with self._lock:
             partial = "".join(self._partial)
-        return _checkpoint(partial)
+        return checkpoint(partial)
 
     def redirect(self, text: str, uid: str | None, steer: Callable[[str, str | None], bool]) -> bool:
         """True when the turn took *text*: as a correction of the request in flight, or as a steer
@@ -127,4 +127,4 @@ class Live:
                 return None
             partial = "".join(self._partial)
         text = pending[0][0] + "".join(ADDITIONAL + more for more, _uid in pending[1:])
-        return Correction(text, pending[0][1], _checkpoint(partial))
+        return Correction(text, pending[0][1], checkpoint(partial))

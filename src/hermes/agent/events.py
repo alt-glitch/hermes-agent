@@ -45,6 +45,7 @@ class TurnResult:
     # `main`'s `turn_exit_reason` ("text_response(finish_reason=stop)", "max_iterations_reached(3/3)",
     # "interrupted_by_user", ...; "" for a failed call): the `-z --usage-file` report and the explainer.
     exit_reason: str = ""
+    interrupted_text: str = ""        # last visible work from this turn, excluding provider-only rows
 
 
 @dataclass(frozen=True, slots=True)
