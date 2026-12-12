@@ -15,6 +15,7 @@ import type {
   ConnectionsView,
   ConnectionTest,
   HandlersOf,
+  ParamsOf,
   ProfileId,
   SavedConnection,
   SignInResult,
@@ -283,10 +284,34 @@ export class Connections {
     }
   }
 
+  /** A repair supplies a replacement secret, never a new address. Compare
+   * the active endpoint and credentials with the on-disk row before dialing
+   * and again under the writer lock. The registry watcher can lag behind. */
+  #draft(registry: Registry, input: ParamsOf<'connections.save'>) {
+    if (input.repairGeneration === undefined) return input
+    const target = this.#current()
+    const saved = input.id && findEntry(registry, input.id)
+    if (
+      this.#generation !== input.repairGeneration ||
+      target.kind !== 'remote' ||
+      target.auth !== 'token' ||
+      target.id !== input.id ||
+      !saved ||
+      saved.kind !== 'remote' ||
+      saved.label !== input.label ||
+      JSON.stringify(target) !== JSON.stringify(this.#current(registry))
+    ) {
+      throw new Refusal('The active gateway changed. Check the connection and enter the token again.')
+    }
+    if (!input.token?.trim()) throw new Refusal('Remote gateway session token is required.')
+    return { kind: saved.kind, id: saved.id, label: saved.label, token: input.token }
+  }
+
   async #update(
     change: (registry: Registry) => Registry,
     id: () => string,
     selected?: string | null,
+    mode?: 'edit' | 'repair',
   ): Promise<ConnectionsResult> {
     try {
       const updated = await this.#deps.store.update(registry => {
@@ -294,7 +319,7 @@ export class Connections {
         if (this.#leaveWithEdits(next, selected))
           throw new Refusal('Resolve unsaved file edits before switching gateways.')
         return next
-      })
+      }, mode)
       this.#changed(updated, selected)
       return { ok: true, id: id(), view: this.view() }
     } catch (error) {
@@ -381,11 +406,13 @@ export class Connections {
         let saved = ''
         return this.#update(
           registry => {
-            const result = saveEntry(registry, input)
+            const result = saveEntry(registry, this.#draft(registry, input))
             saved = result.id
             return result.registry
           },
           () => saved,
+          undefined,
+          input.repairGeneration === undefined ? 'edit' : 'repair',
         )
       },
       'connections.select': ({ id }) =>
@@ -427,7 +454,11 @@ export class Connections {
         ),
       'connections.test': async input => {
         try {
-          const draft = 'draft' in input ? saveEntry(this.#registry, input.draft) : null
+          const registry =
+            'draft' in input && input.draft.repairGeneration !== undefined
+              ? await this.#deps.store.update(current => current, 'repair')
+              : this.#registry
+          const draft = 'draft' in input ? saveEntry(registry, this.#draft(registry, input.draft)) : null
           const entry = 'id' in input ? entryOf(input.id) : draft && findEntry(draft.registry, draft.id)
           if (!entry) throw new Refusal('That connection is no longer saved.')
           return await this.#test(entry)

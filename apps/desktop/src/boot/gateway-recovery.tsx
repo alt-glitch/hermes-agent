@@ -1,24 +1,52 @@
 /** A saved gateway can fail before Settings exists. Offer a replacement credential
  * or a local launch without deleting that gateway or changing the user's primary. */
 import { useState } from 'react'
-import type { Bridge } from '@hermes/desktop-ipc'
+import type { Bridge, SavedConnection } from '@hermes/desktop-ipc'
 import { checked, reachable, useGatewayAction, useGateways } from '../gateways/use-gateways'
 import type { Translator } from '../i18n/load'
 import { Button } from './button'
 
 export const GatewayRecovery = ({ bridge, t }: { readonly bridge: Bridge; readonly t: Translator }) => {
   const { view } = useGateways(bridge)
-  const [token, setToken] = useState('')
-  const { run, busy, action } = useGatewayAction()
   if (!view || view.active === 'local') return null
   if (view.override !== null) return <p className="boot-hint">{t.t('settings.gateway.envOverrideTitle')}</p>
   const saved = view.connections.find(row => row.id === view.active)
   if (!saved) return null
+  return (
+    <RecoveryForm
+      key={JSON.stringify([view.generation, saved.id, saved.label])}
+      saved={saved}
+      generation={view.generation}
+      bridge={bridge}
+      t={t}
+    />
+  )
+}
+
+const RecoveryForm = ({
+  saved,
+  generation,
+  bridge,
+  t,
+}: {
+  readonly saved: SavedConnection
+  readonly generation: number
+  readonly bridge: Bridge
+  readonly t: Translator
+}) => {
+  const [token, setToken] = useState('')
+  const { run, busy, action } = useGatewayAction()
   const repair = () =>
     run(async () => {
       if (saved.authMode === 'oauth') checked(await bridge.invoke('connections.signIn', { id: saved.id }))
       else {
-        const draft = { id: saved.id, kind: saved.kind, label: saved.label, token }
+        const draft = {
+          id: saved.id,
+          kind: saved.kind,
+          label: saved.label,
+          token,
+          repairGeneration: generation,
+        }
         reachable(await bridge.invoke('connections.test', { draft }))
         checked(await bridge.invoke('connections.save', draft))
       }

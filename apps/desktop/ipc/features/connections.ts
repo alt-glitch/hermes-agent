@@ -116,6 +116,8 @@ export type SignInResult =
 const text = (max: number) => s.optional(s.string({ max }))
 
 const draft = s.object({
+  /** Boot recovery can replace only the active saved token it displayed. */
+  repairGeneration: s.optional(s.number({ int: true, min: 0 })),
   id: s.optional(id),
   kind: s.literal('local', 'remote', 'cloud', 'ssh'),
   label: s.string({ max: 200 }),

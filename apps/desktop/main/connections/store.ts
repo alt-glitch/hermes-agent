@@ -19,7 +19,7 @@ import { isObject, LOCK_TIMING, readDoc, replaceDoc, revisionOf, stampOf, withLo
 import type { Decrypt, Notice } from './legacy.ts'
 import { mergeRegistries, openSecrets, readLegacyRegistry, readLegacyTokens } from './legacy.ts'
 import type { Registry } from './registry.ts'
-import { encodeRegistry, parseRegistry } from './registry.ts'
+import { encodeRegistry, parseRegistry, Refusal } from './registry.ts'
 import { TokenStore } from './tokens.ts'
 import { errorMessage } from '../errors.ts'
 
@@ -120,12 +120,19 @@ export class ConnectionStore {
    * Applies `change` to the list as it is on disk, under the lock, and writes the result.
    * Throws what `change` throws (a `Refusal`), or `StoreBusy` / a read error: nothing is written.
    */
-  async update(change: (registry: Registry) => Registry): Promise<Registry> {
-    await this.#readFresh()
+  async update(
+    change: (registry: Registry) => Registry,
+    mode: 'edit' | 'repair' = 'edit',
+  ): Promise<Registry> {
+    // A credential repair already has a saved target. If another writer
+    // replaces the document, validation must never re-import old credentials.
+    if (mode === 'edit') await this.#readFresh()
     const { registry, gone } = await withLock(
       this.file,
       stillOurs => {
         const { doc, corrupt } = readDoc(this.file)
+        if (mode === 'repair' && (corrupt || !doc || !this.#imported(doc)))
+          throw new Refusal('The connection list changed. Check the active gateway again.')
         const before = parseRegistry(doc)
         const after = change(before)
         if (after === before) return { registry: before, gone: [] }

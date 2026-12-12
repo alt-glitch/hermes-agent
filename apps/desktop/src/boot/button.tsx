@@ -11,15 +11,16 @@ export const Button = ({
   variant = 'default',
   size = 'default',
   className,
-  type = 'button',
   ...rest
-}: ButtonHTMLAttributes<HTMLButtonElement> & { readonly variant?: Variant; readonly size?: Size }) => (
+}: Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'type'> & {
+  readonly variant?: Variant
+  readonly size?: Size
+}) => (
   <button
     {...rest}
     className={className === undefined ? 'setup-button' : `setup-button ${className}`}
     data-size={size}
     data-variant={variant}
-    // oxlint-disable-next-line react/button-has-type -- the caller's type, `button` by default
-    type={type}
+    type="button"
   />
 )

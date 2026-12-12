@@ -938,3 +938,46 @@ describe('SSH with the stand-in client', () => {
     expect(sshDefaults(dir, '-invalid')).toEqual({ user: null, port: null, keyPath: null })
   })
 })
+
+test('startup repair cannot import or rewrite a changed gateway document before validation', async () => {
+  const { root, userData } = scratch()
+  let opened = 0
+  const store = new ConnectionStore({
+    root,
+    userData,
+    log: () => {},
+    decrypt: secret => {
+      opened++
+      return decrypt(secret)
+    },
+  })
+  await store.read()
+  writeJson(join(userData, 'connections.json'), {
+    version: 2,
+    primary: 'saved',
+    connections: [
+      {
+        id: 'saved',
+        kind: 'remote',
+        label: 'Prior',
+        authMode: 'token',
+        url: 'https://prior.example',
+        token: sealed('legacy'),
+      },
+    ],
+  })
+  const file = join(root, 'gateway-connections.json')
+  for (const replacement of ['{incomplete', '{"version":2,"connections":[]}']) {
+    writeFileSync(file, replacement)
+    let checked = false
+    await expect(
+      store.update(registry => {
+        checked = true
+        return registry
+      }, 'repair'),
+    ).rejects.toThrow('connection list')
+    expect(checked).toBe(false)
+    expect(opened).toBe(0)
+    expect(readFileSync(file, 'utf8')).toBe(replacement)
+  }
+})

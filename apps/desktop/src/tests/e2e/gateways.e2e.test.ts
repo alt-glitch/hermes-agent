@@ -284,7 +284,7 @@ test('recover a rejected remote gateway at startup, return locally and repair th
 
 /** A private loopback proxy in front of the test gateway. It requires the same
  * access header on HTTP and the renderer's socket upgrade. */
-const accessProxy = async (origin: string) => {
+const accessProxy = async (origin: string, onRequest?: () => void) => {
   const remote = new URL(origin)
   const requests: string[] = []
   const sockets = new Set<Socket>()
@@ -308,6 +308,7 @@ const accessProxy = async (origin: string) => {
         return
       }
       requests.push(new URL(head.split(' ')[1] ?? '', remote).pathname)
+      onRequest?.()
       const target = connect(Number(remote.port), '127.0.0.1')
       target.on('error', () => socket.destroy())
       socket.on('close', () => target.destroy())
@@ -1765,5 +1766,120 @@ test('portal: saved remote agent stays with its gateway and removal clears its s
       defaultRoute: null,
       connectionProfiles: { other: 'work' },
     })
+  })
+}, 120_000)
+
+test('portal: startup repair refuses to move a tested token onto a replacement gateway', async () => {
+  const local = await World.create([])
+  const remote = await World.create([])
+  worlds.push(local, remote)
+  const endpoint = launchGateway(remote)
+  let replace: (() => void) | null = null
+  const proxy = await accessProxy(endpoint.http_origin, () => replace?.())
+  try {
+    useLab(local, { ...endpoint, token: 'expired' }, proxy.url)
+    const file = join(local.home, 'gateway-connections.json')
+    const app = await local.launch({ env: { HOME: local.dir, USERPROFILE: local.dir } })
+    await guard(local, app, 'repair-changed', async () => {
+      const input = '.boot-failure input[type=password]'
+      await app.waitFor(`!!document.querySelector('${input}')`, 'credential repair')
+      await app.eval(`document.querySelector('${input}').focus()`)
+      await app.type(endpoint.token)
+      await app.waitFor(`document.querySelector('${input}').value.length>0`, 'a replacement token')
+      // Another process edits this same ID as the original server receives
+      // the connection test. The write lock must see that newer identity.
+      const generation = await app.eval<number>(
+        "window.hermes.invoke('connections.list').then(view => view.generation)",
+      )
+      let replaced = false
+      replace = () => {
+        replace = null
+        const before = readFileSync(file, 'utf8')
+        writeFileSync(
+          file,
+          before.replace(proxy.url, proxy.url + '/replacement').replace('expired', 'replacement-only'),
+        )
+        replaced = true
+      }
+      await click(app, '.boot-failure', 'Save and reconnect')
+      await until(() => replaced || null, 5000, 'the external edit')
+      await app.waitFor(
+        `!!document.querySelector('.boot-refused') || window.hermes.invoke('connections.list').then(view => view.generation!==${generation})`,
+        'refusal or a changed gateway',
+      )
+      const saved = readFileSync(file, 'utf8')
+      expect(saved.includes(proxy.url + '/replacement')).toBe(true)
+      expect(saved.includes('replacement-only')).toBe(true)
+      expect(saved.includes(endpoint.token)).toBe(false)
+      await app.waitFor(
+        `window.hermes.invoke('connections.list').then(view => view.generation!==${generation})`,
+        'gateway replacement observed',
+      )
+      await app.waitFor(
+        `document.querySelector('${input}')?.value===''`,
+        'the replacement has an empty credential field',
+      )
+      const tested = await app.eval(
+        `window.hermes.invoke('connections.test',{draft:{kind:'remote',id:'lab',label:'Lab',token:'stale-test-only',repairGeneration:${generation}}})`,
+      )
+      expect(tested).toMatchObject({
+        ok: false,
+        failure: { message: 'The active gateway changed. Check the connection and enter the token again.' },
+      })
+      expect(readFileSync(file, 'utf8') === saved).toBe(true)
+      expect(remote.requests()).toHaveLength(0)
+    })
+  } finally {
+    proxy.close()
+  }
+}, 120_000)
+
+test('portal: first-run remote setup requires a test for the current address and token', async () => {
+  const local = await World.create([])
+  const remote = await World.create([{ text: 'Remote setup complete.' }])
+  worlds.push(local, remote)
+  const endpoint = launchGateway(remote)
+  const app = await local.launch({
+    env: {
+      HOME: local.dir,
+      USERPROFILE: local.dir,
+      HERMES_DESKTOP_HERMES: '',
+      HERMES_DESKTOP_IGNORE_EXISTING: '1',
+      HERMES_DESKTOP_INSTALLER: join(import.meta.dir, 'fixture', 'install.sh'),
+    },
+  })
+  await guard(local, app, 'first-remote', async () => {
+    await app.waitFor("!!document.querySelector('.boot-choice-card')", 'first-run choices')
+    await app.click('.boot-choice-card')
+    const url = '.boot-remote input:not([type=password])'
+    const token = '.boot-remote input[type=password]'
+    const disabled = "document.querySelector('.boot-remote-actions button:last-child')?.disabled"
+    await app.waitFor(`!!document.querySelector('${url}')`, 'gateway address')
+    const type = async (selector: string, value: string) => {
+      await app.eval(`document.querySelector('${selector}').select()`)
+      await app.type(value)
+    }
+    await type(url, endpoint.http_origin)
+    await type(token, endpoint.token)
+    expect(await app.eval(disabled)).toBe(true)
+    const testAndCheck = async () => {
+      await click(app, '.boot-remote-actions', 'Test connection')
+      await app.waitFor("!!document.querySelector('.boot-remote .boot-ok')", 'successful connection test')
+      expect(await app.eval(disabled)).toBe(false)
+      expect(await app.text('.boot-remote .boot-ok')).toBe('Connected to ' + endpoint.http_origin + '.')
+    }
+    await testAndCheck()
+    await type(token, 'edited')
+    expect(await app.eval(disabled)).toBe(true)
+    await type(url, endpoint.http_origin + '/other')
+    expect(await app.eval(`document.querySelector('${token}').value`)).toBe('')
+    await type(url, endpoint.http_origin)
+    await type(token, endpoint.token)
+    await testAndCheck()
+    await app.screenshot(join(local.dir, 'first-remote-tested.png'))
+    await click(app, '.boot-remote-actions', 'Apply and reconnect')
+    await sendPrompt(app, 'Which machine?')
+    await app.waitFor("document.body.innerText.includes('Remote setup complete.')", 'new primary connected')
+    expect(local.requests()).toHaveLength(0)
   })
 }, 120_000)

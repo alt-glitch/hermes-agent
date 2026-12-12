@@ -16,7 +16,7 @@ import { Surface } from './screens'
 type Step =
   | { readonly kind: 'editing' }
   | { readonly kind: 'busy'; readonly what: 'test' | 'apply' | 'signin' }
-  | { readonly kind: 'tested'; readonly message: string }
+  | { readonly kind: 'tested' | 'signed-in'; readonly message: string }
   | { readonly kind: 'refused'; readonly message: string }
 
 const labelOf = (url: string): string => {
@@ -43,6 +43,7 @@ export const RemoteSetup = ({
   const busy = step.kind === 'busy'
 
   const submit = async (what: 'test' | 'apply' | 'signin'): Promise<void> => {
+    if (busy || (what === 'apply' && step.kind !== 'tested')) return
     setStep({ kind: 'busy', what })
     try {
       const trimmed = url.trim()
@@ -61,7 +62,7 @@ export const RemoteSetup = ({
         setId(saved.id)
         checked(await bridge.invoke('connections.signIn', { id: saved.id }))
         setToken('')
-        setStep({ kind: 'tested', message: t.t('install.authSignedIn') })
+        setStep({ kind: 'signed-in', message: t.t('install.authSignedIn') })
         return
       }
       // A test never writes the user's credential. Apply tests the current fields
@@ -70,7 +71,7 @@ export const RemoteSetup = ({
       if (what === 'test') {
         setStep({
           kind: 'tested',
-          message: t.t('install.testSucceeded', { baseUrl: trimmed, version: 'empty' }),
+          message: t.t('install.testSucceeded', { baseUrl: trimmed, version: '' }),
         })
         return
       }
@@ -88,7 +89,7 @@ export const RemoteSetup = ({
   return (
     <Surface className="boot-dimmed">
       <div className="boot-card boot-remote">
-        <button className="boot-back" onClick={onBack} type="button">
+        <button className="boot-back" disabled={busy} onClick={onBack} type="button">
           <ChevronLeft />
           {t.t('install.backToSetup')}
         </button>
@@ -101,6 +102,10 @@ export const RemoteSetup = ({
             autoComplete="off"
             disabled={busy}
             onChange={event => {
+              if (url.trim() !== event.target.value.trim()) {
+                setToken('')
+                setId(null)
+              }
               setUrl(event.target.value)
               setStep({ kind: 'editing' })
             }}
@@ -123,7 +128,7 @@ export const RemoteSetup = ({
             value={token}
           />
         </label>
-        {step.kind === 'tested' && (
+        {(step.kind === 'tested' || step.kind === 'signed-in') && (
           <p className="boot-ok" role="status">
             {step.message}
           </p>
@@ -144,7 +149,7 @@ export const RemoteSetup = ({
             {spin('test')}
             {t.t('install.testConnection')}
           </Button>
-          <Button disabled={busy} onClick={() => void submit('apply')}>
+          <Button disabled={step.kind !== 'tested'} onClick={() => void submit('apply')}>
             {spin('apply')}
             {t.t('install.applyRemote')}
           </Button>
