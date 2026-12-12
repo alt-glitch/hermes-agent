@@ -211,7 +211,9 @@ def test_full_distinguishes_the_host_manager_from_a_registered_gateway(
     trap.chmod(0o755)
     (home / ".env").write_text(f"PATH={home}:/usr/bin\n")
     tool = tmp_path / "systemctl"
-    tool.write_text('#!/bin/sh\n[ "$*" = is-system-running ] && echo degraded\n')
+    # systemctl distinguishes an inactive unit (3) from a failed query (1).
+    tool.write_text('#!/bin/sh\n[ "$*" = is-system-running ] && { echo degraded; exit 0; }\n'
+                    'case "$*" in "--user is-active --quiet "*) exit 3 ;; *) exit 1 ;; esac\n')
     tool.chmod(0o755)
 
     def run() -> str:
@@ -226,6 +228,9 @@ def test_full_distinguishes_the_host_manager_from_a_registered_gateway(
     unit.parent.mkdir(parents=True)
     unit.touch()
     assert "Service:      installed but stopped" in run()
+    tool.write_text('#!/bin/sh\n[ "$*" = is-system-running ] && echo degraded\n')
+    unavailable = run()
+    assert "Service:      unknown" in unavailable and "installed but stopped" not in unavailable
     assert not (tmp_path / "wrong-tool-called").exists()
     monkeypatch.setitem(env, "PATH", "")
     assert "Manager:      manual process" in run()

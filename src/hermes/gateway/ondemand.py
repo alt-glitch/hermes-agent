@@ -19,6 +19,8 @@ stops its gateways for the swap and leaves them stopped for "the next `hermes` c
 import contextlib
 import os
 import signal
+import subprocess
+import sys
 import time
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -32,6 +34,7 @@ from hermes.core.profiles.ownership import marker
 if TYPE_CHECKING:
     from hermes.core.proc import ProcessId
 
+SYSTEM_UNITS = Path("/etc/systemd/system")
 STOP_WAIT = 60.0
 NO_SERVICE_NOTE = ("Hermes won't run in the background: open Hermes after you log in to use routines and phone "
                    "connections. Turn it on anytime: hermes gateway install")
@@ -60,37 +63,61 @@ class GatewayStart:
         return self.outcome in (StartOutcome.RUNNING, StartOutcome.STARTED, StartOutcome.RESTARTED)
 
 
+class ServiceState(StrEnum):
+    ABSENT = "absent"
+    ACTIVE = "active"
+    STOPPED = "stopped"
+    UNKNOWN = "unknown"
+
+
 @dataclass(frozen=True, slots=True)
 class GatewayStatus:
-    """An observation of the running process, independent of installation and autostart."""
+    """A supervisor can confirm liveness without a PID. A lease can outlive a stopped service."""
 
-    running: bool
+    manager: str
+    service: ServiceState
+    leased: bool
     pid: int | None = None
     via_default: bool = False
     served: tuple[str, ...] = ()
 
     @property
+    def running(self) -> bool:
+        return self.leased or self.service is ServiceState.ACTIVE
+
+    @property
     def description(self) -> str:
         if self.via_default:
             return "running (via the default-profile multiplexer)"
-        return "running" if self.running else "stopped"
+        if self.running:
+            return "running"
+        return "unknown" if self.service is ServiceState.UNKNOWN else "stopped"
+
+    @property
+    def manual(self) -> bool:
+        return self.leased and not self.via_default and self.service is ServiceState.STOPPED
 
 
-def observe(home: Home) -> GatewayStatus:
-    """The lock proves liveness. A named profile served by the host can lack its own lock
-    (older gateways), or publish a second lease held by the same process."""
+def observe(home: Home, environ: Mapping[str, str]) -> GatewayStatus:
+    """For diagnostics only. Never use a supervisor report as a lease for process control."""
     from hermes.core.liveness import gateway
     from hermes.gateway.process import fleet
 
+    # A service query may block. Read leases afterwards so a stopped process is not reported.
+    manager, service = _service(home, environ)
     local = gateway(home.path)
-    host = fleet.serving(home)
-    if host is not None:
-        if home.profile.is_default:
-            served = tuple(name for name in host.served if isinstance(name, str) and name and name != "default")
-            return GatewayStatus(True, host.pid, served=served)
-        if home.profile.name in host.served and (local is None or local.pid == host.pid):
-            return GatewayStatus(True, host.pid, via_default=True)
-    return GatewayStatus(True, local.pid) if local is not None else GatewayStatus(False)
+    try:
+        host = fleet.serving(home)
+    except OSError:
+        # An unreadable roster cannot establish which satellites are served.
+        host = None
+    if host is not None and home.profile.is_default:
+        served = tuple(name for name in host.served if name != "default")
+        return GatewayStatus(manager, service, True, host.pid, served=served)
+    if host is not None and home.profile.name in host.served and (local is None or local.pid == host.pid):
+        return GatewayStatus("via the default-profile multiplexer", ServiceState.ABSENT,
+                             True, host.pid, via_default=True)
+    return GatewayStatus(manager, service, local is not None, local.pid if local else None)
 
 
 def wait_for_adoption(home: Home, environ: Mapping[str, str], owner: ProcessId, *, timeout: float = 5) -> bool | None:
@@ -124,8 +151,6 @@ def wait_for_adoption(home: Home, environ: Mapping[str, str], owner: ProcessId, 
 def systemd_available(environ: Mapping[str, str]) -> bool:
     """WSL can ship systemctl without running systemd. Probe only the host's manager,
     never a gateway unit. Use the launch environment, before a profile's .env is applied."""
-    import subprocess
-
     from hermes.core.platform import Search, is_wsl, which
 
     systemctl = which("systemctl", Search.for_child(environ))
@@ -141,30 +166,43 @@ def systemd_available(environ: Mapping[str, str]) -> bool:
     return done.stdout.strip().lower() in {"running", "degraded", "starting", "initializing"}
 
 
-def service_manager(home: Home, environ: Mapping[str, str]) -> tuple[str, bool]:
-    """Host service manager and whether it has a unit for this profile."""
-    import sys
-
+def _service(home: Home, environ: Mapping[str, str]) -> tuple[str, ServiceState]:
+    """Inspect only the selected profile's service, using the launch environment."""
     from hermes.core.platform import is_container, is_termux
-    from hermes.gateway.service import systemd
+    from hermes.gateway.service import s6, systemd
 
+    absent = ServiceState.ABSENT
     if is_termux(environ):
-        return "Termux / manual process", False
-    if sys.platform.startswith("linux"):
-        if is_container():
-            return "docker (foreground)", False
-        if systemd_available(environ):
+        return "Termux / manual process", absent
+    manager = "manual process"
+    try:
+        if sys.platform.startswith("linux") and is_container():
+            if not s6.managed(home):
+                return "docker (foreground)", absent
+            manager = "s6 (container supervisor)"
+            active = s6.active(home)
+            if active is None:
+                return manager, absent
+        elif sys.platform.startswith("linux") and systemd_available(environ):
             unit = systemd.unit_path(home, environ)
-            if unit.exists():
-                return "systemd (user)", True
-            if (Path("/etc/systemd/system") / unit.name).exists():
-                return "systemd (system)", True
-            return "systemd (user)", False
-    elif sys.platform == "darwin":
-        return "launchd", systemd.installed(home, environ)
-    elif sys.platform == "win32" and systemd.installed(home, environ):
-        return "windows", True
-    return "manual process", False
+            user = unit.exists()
+            system = not user and (SYSTEM_UNITS / unit.name).exists()
+            manager = "systemd (system)" if system else "systemd (user)"
+            if not system and not user:
+                return manager, absent
+            active = systemd.query(home, environ, system=system, timeout=5)
+        elif sys.platform in {"darwin", "win32"}:
+            if not systemd.installed(home, environ):
+                return "launchd" if sys.platform == "darwin" else manager, absent
+            manager = systemd.manager()
+            active = systemd.query(home, environ, timeout=5)
+        else:
+            return manager, absent
+        if active is None:
+            return manager, ServiceState.UNKNOWN
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return manager, ServiceState.UNKNOWN
+    return manager, ServiceState.ACTIVE if active else ServiceState.STOPPED
 
 
 def start_if_installed(home: Home, environ: Mapping[str, str]) -> GatewayStart:
@@ -335,7 +373,6 @@ def _recheck(home: Home, environ: Mapping[str, str], expected: Home) -> GatewayS
 
 def _supported(environ: Mapping[str, str]) -> bool:
     import shutil
-    import sys
 
     return sys.platform in ("darwin", "win32") or (
         sys.platform.startswith("linux") and bool(shutil.which("systemctl", path=environ.get("PATH"))))

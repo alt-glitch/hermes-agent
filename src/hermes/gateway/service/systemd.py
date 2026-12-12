@@ -75,12 +75,14 @@ def unit_text(home: Home, environ: Mapping[str, str], *, watchdog: int = 0) -> s
     )
 
 
-def systemctl(environ: Mapping[str, str], *args: str) -> subprocess.CompletedProcess[str]:
+def systemctl(environ: Mapping[str, str], *args: str, system: bool = False,
+              timeout: float | None = None) -> subprocess.CompletedProcess[str]:
     tool = shutil.which("systemctl", path=environ.get("PATH"))
     if tool is None:
         return subprocess.CompletedProcess(["systemctl", *args], 127, "", "systemctl not found")
-    return subprocess.run([tool, "--user", *args], env=dict(environ), capture_output=True, text=True,
-                          check=False)
+    scope = "--system" if system else "--user"
+    return subprocess.run([tool, scope, *args], env=dict(environ), capture_output=True, text=True,
+                          check=False, timeout=timeout)
 
 
 def manager() -> str:
@@ -99,16 +101,30 @@ def installed(home: Home, environ: Mapping[str, str]) -> bool:
 
 
 def active(home: Home, environ: Mapping[str, str]) -> bool:
+    return query(home, environ) is True
+
+
+def query(home: Home, environ: Mapping[str, str], *, system: bool = False,
+          timeout: float | None = None) -> bool | None:
+    """An unavailable manager gives no evidence that an installed unit is stopped."""
     from hermes.gateway.service import launchd_and_tasks as other
 
     match manager():
         case "launchd":
-            shown = other.launchctl(environ, "print", f"{other.launchd_domain()}/{other.launchd_label(home, environ)}")
-            return shown.returncode == 0 and "state = running" in shown.stdout
+            label = f"{other.launchd_domain()}/{other.launchd_label(home, environ)}"
+            shown = other.launchctl(environ, "print", label, timeout=timeout)
+            if shown.returncode == 0:
+                return "state = running" in shown.stdout
+            # The service can be unloaded while its plist is still installed.
+            return False if shown.returncode in {3, 113, 125} else None
         case "windows":
-            shown = other.schtasks(environ, "/Query", "/TN", other.task_name(home, environ), "/FO", "LIST")
-            return shown.returncode == 0 and "Running" in shown.stdout
-    return systemctl(environ, "is-active", "--quiet", unit_name(home, environ)).returncode == 0
+            shown = other.schtasks(environ, "/Query", "/TN", other.task_name(home, environ),
+                                   "/FO", "LIST", timeout=timeout)
+            return "Running" in shown.stdout if shown.returncode == 0 else None
+    shown = systemctl(environ, "is-active", "--quiet", unit_name(home, environ), system=system, timeout=timeout)
+    if shown.returncode == 0:
+        return True
+    return False if shown.returncode == 3 else None
 
 
 def control(home: Home, environ: Mapping[str, str], verb: str) -> subprocess.CompletedProcess[str]:

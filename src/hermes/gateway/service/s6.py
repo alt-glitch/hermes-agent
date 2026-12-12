@@ -105,6 +105,14 @@ def _call(tool: str, *args: str, timeout: int = 5) -> str:
     return result.stdout.strip()
 
 
+def active(home: Home) -> bool | None:
+    """Query the private scanner's slot without changing its wanted state."""
+    slot = SCANDIR / f"gateway-{home.profile.name}"
+    if slot.is_symlink() or not slot.is_dir():
+        return None
+    return int(_call("s6-svstat", "-o", "pid", str(slot))) > 0
+
+
 def _record(home: Home, up: bool) -> None:
     path = home.path / "gateway_state.json"
     state = fs.read_json(path, follow_symlinks=False)

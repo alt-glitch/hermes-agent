@@ -143,6 +143,7 @@ def _unloaded_plugin(home: Home, environ: Mapping[str, str], provider: str) -> s
 
 def main(ctx: Context) -> int:
     from hermes.cli.commands.status import facts as facts
+    from hermes.gateway.ondemand import observe
 
     view = turn_view(ctx.home, ctx.environ, ignore_user_config=ctx.ignores_user_config)
     paint = _painter(ctx.environ)
@@ -162,8 +163,8 @@ def main(ctx: Context) -> int:
     rows = [("Model:", model_line(view)), ("Provider:", provider_line(view, ctx.home)),
             ("Providers:", ", ".join(facts.connected_providers(ctx.home, view.config, view.environ, current))
              or "none connected")]
-    running, words = facts.gateway(ctx.home)
-    rows.append(("Gateway:", f"{paint('✓', GREEN) if running else paint('✗', RED)} {words}"))
+    gateway = observe(ctx.home, ctx.environ)
+    rows.append(("Gateway:", f"{paint('✓', GREEN) if gateway.running else paint('✗', RED)} {gateway.description}"))
     if (web := facts.web_row(ctx.home, view.config, view.environ)) is not None:
         rows.append(("Web:", web))
     rows.append(("Platforms:", ", ".join(facts.platforms(view.config, view.environ)) or "none configured"))

@@ -64,13 +64,6 @@ def connected_providers(home: Home, config: Config, environ: Mapping[str, str], 
     return list(dict.fromkeys(name for name in names if name))
 
 
-def gateway(home: Home) -> tuple[bool, str]:
-    from hermes.gateway.ondemand import observe
-
-    status = observe(home)
-    return status.running, status.description
-
-
 def platforms(config: Config, environ: Mapping[str, str]) -> list[str]:
     """The platforms this build's gateway would start for the profile, by the gateway's own reading
     of the settings (`platform_settings`), in `main`'s order (by platform id), connected as `main`

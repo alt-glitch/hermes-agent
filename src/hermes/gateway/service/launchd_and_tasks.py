@@ -112,8 +112,9 @@ def plist(home: Home, environ: Mapping[str, str]) -> str:
 """
 
 
-def launchctl(environ: Mapping[str, str], *args: str) -> subprocess.CompletedProcess[str]:
-    return _tool(environ, "launchctl", *args)
+def launchctl(environ: Mapping[str, str], *args: str,
+              timeout: float | None = None) -> subprocess.CompletedProcess[str]:
+    return _tool(environ, "launchctl", *args, timeout=timeout)
 
 
 def launchd_domain() -> str:
@@ -188,8 +189,9 @@ def task_xml(home: Home, user: str | None = None) -> str:
 """
 
 
-def schtasks(environ: Mapping[str, str], *args: str) -> subprocess.CompletedProcess[str]:
-    return _tool(environ, "schtasks", *args)
+def schtasks(environ: Mapping[str, str], *args: str,
+              timeout: float | None = None) -> subprocess.CompletedProcess[str]:
+    return _tool(environ, "schtasks", *args, timeout=timeout)
 
 
 def task_control(home: Home, environ: Mapping[str, str], verb: str) -> subprocess.CompletedProcess[str]:
@@ -206,10 +208,12 @@ def task_path(home: Home) -> Path:
     return home.path / "gateway" / "service-task.xml"
 
 
-def _tool(environ: Mapping[str, str], name: str, *args: str) -> subprocess.CompletedProcess[str]:
+def _tool(environ: Mapping[str, str], name: str, *args: str,
+          timeout: float | None) -> subprocess.CompletedProcess[str]:
     import shutil
 
     found = shutil.which(name, path=environ.get("PATH"))
     if found is None:
         return subprocess.CompletedProcess([name, *args], 127, "", f"{name} not found")
-    return subprocess.run([found, *args], env=dict(environ), capture_output=True, text=True, check=False, timeout=60)
+    return subprocess.run([found, *args], env=dict(environ), capture_output=True, text=True, check=False,
+                          timeout=60 if timeout is None else timeout)

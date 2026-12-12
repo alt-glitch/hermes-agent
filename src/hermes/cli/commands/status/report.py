@@ -21,7 +21,7 @@ from hermes.core import proc
 from hermes.core.config.migration_table import DEFAULT_SANDBOX_IMAGE
 from hermes.core.config.views import ConfigRoot, TerminalSection
 from hermes.core.scalars import parse_bool
-from hermes.gateway.ondemand import observe, service_manager
+from hermes.gateway.ondemand import ServiceState, observe
 from hermes.slash.session import relative_time
 from hermes.store import SchemaMismatch
 from hermes.store.sessions import inspect_history
@@ -138,19 +138,22 @@ def _vercel_auth(out: Report, view: TurnView) -> None:
 def _gateway(out: Report, ctx: Context, view: TurnView) -> None:
     home = ctx.home
     out.section("Gateway Service")
-    gateway = observe(home)
+    gateway = observe(home, ctx.environ)
     out.flag("Status:", gateway.running, gateway.description)
     if gateway.via_default:
         out.field("Manage with:", "hermes gateway status   # from the default profile")
     else:
-        manager, installed = service_manager(home, ctx.environ)
-        out.field("Manager:", manager)
+        out.field("Manager:", gateway.manager)
         if gateway.pid is not None:
             out.field("PID(s):", gateway.pid)
         if gateway.served:
             out.field("Serves:", ", ".join(gateway.served))
-        if not gateway.running and installed:
+        if gateway.manual:
+            out.field("Service:", "installed but not managing the current running gateway")
+        elif gateway.service is ServiceState.STOPPED:
             out.field("Service:", "installed but stopped")
+        elif gateway.service is ServiceState.UNKNOWN:
+            out.field("Service:", "unknown")
     if web := facts.web_row(home, view.config, view.environ):
         out.field("Web:", web)
 

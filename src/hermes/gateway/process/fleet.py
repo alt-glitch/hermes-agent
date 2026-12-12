@@ -36,16 +36,18 @@ def root_home(home: Home) -> Home:
 def serving(home: Home) -> Serving | None:
     """The root's live gateway and what it serves, or None when none runs."""
     from hermes.core.fs import read_json
+    from hermes.core.home import ProfileId
     from hermes.gateway.commands import running
 
     root = root_home(home)
     owner = running(root)
     if owner is None:
         return None
-    state = read_json(root.path / "gateway_state.json")
+    state = read_json(root.path / "gateway_state.json", follow_symlinks=False)
     served = state.get("served_profiles") if isinstance(state, dict) else None
-    names = tuple(served) if isinstance(served, list) and served else ("default",)
-    return Serving(owner.pid, "default", names)
+    rows = served if isinstance(served, list) else []
+    names = (name for name in rows if isinstance(name, str) and ProfileId.entry(name))
+    return Serving(owner.pid, "default", tuple(dict.fromkeys(names)) or ("default",))
 
 
 def attach_text(name: str, host: Serving) -> str:

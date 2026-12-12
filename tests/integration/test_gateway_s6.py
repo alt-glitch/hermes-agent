@@ -241,3 +241,29 @@ def test_named_force_is_limited_to_the_explicit_service_request(
     assert commands.stop(ctx) == 0
     assert "--force" not in run.read_text()
     assert commands.start(ctx) == 78
+
+
+def test_supervised_gateway_can_be_running_without_a_scannable_pid(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from types import SimpleNamespace
+
+    from hermes.cli.argv import scan
+    from hermes.cli.commands.dump import _gateway
+    from hermes.cli.context import Context
+    from hermes.core import platform
+    from hermes.core.home import Home
+
+    home = tmp_path / "data"
+    _state(home, "running")
+    scan_dir = _start(tmp_path, "--version")
+    tools = _manager(tmp_path, scan_dir, monkeypatch)
+    monkeypatch.setattr(platform, "is_container", lambda: True)
+    ctx = Context(scan(["dump"]), Home.at(home), {"HOME": str(tmp_path), "PATH": ""}, SimpleNamespace())
+    (tools / "pid").write_text("2718")
+    assert _gateway(ctx) == "running (s6 (container supervisor))"
+    (tools / "pid").write_text("-1")
+    assert _gateway(ctx) == "stopped (s6 (container supervisor))"
+    (scan_dir / ".root").write_text(str(tmp_path / "unrelated"))
+    assert _gateway(ctx) == "stopped (docker (foreground))"
+    assert not (tools / "events").exists()

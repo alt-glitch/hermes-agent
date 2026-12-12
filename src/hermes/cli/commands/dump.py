@@ -3,10 +3,8 @@ the profile and its model, which API keys are set (never their values unless `--
 masked), and a few feature counts and settings that differ from the defaults.
 
 It reads only. A key the credential pool holds (`hermes auth add`, a sign-in) reads `set (auth pool)`;
-`fallback_providers` is shown as `main` projects it for support (route fields only, redacted). Forms
-whose lines this build cannot state yet raise `NotBuilt` before any output: a running gateway
-(its manager and pid), a gateway service unit (its scope),
-containers, macOS and Windows.
+`fallback_providers` is shown as `main` projects it for support (route fields only, redacted).
+It shares profile-scoped supervisor and process observations with both status views.
 """
 
 import os
@@ -18,8 +16,6 @@ import sys
 from collections.abc import Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
-
-from hermes.cli.context import NotBuilt
 
 if TYPE_CHECKING:
     from hermes.cli.commands.config.read import Profile
@@ -158,27 +154,14 @@ def _pooled(snapshot: Any, var: str, environ: Mapping[str, str]) -> bool:
 
 
 def _gateway(ctx: Context) -> str:
-    from hermes.cli.commands.status import facts as _status_facts
-    from hermes.core.platform import is_container, is_termux
-    from hermes.gateway.ondemand import systemd_available
+    from hermes.gateway.ondemand import ServiceState, observe
 
-    try:
-        running, _ = _status_facts.gateway(ctx.home)
-    except NotBuilt:
-        raise NotBuilt("hermes dump (a gateway this build cannot identify)") from None
-    if running:
-        raise NotBuilt("hermes dump (with a running gateway: its manager and pid)")
-    if is_termux(ctx.environ):
-        return "stopped (Termux / manual process)"
-    if sys.platform != "linux" or is_container():
-        raise NotBuilt("hermes dump (the gateway line here: launchd, Windows tasks, containers)")
-    if not systemd_available(ctx.environ):
-        return "stopped (manual process)"
-    account = Path(_account(ctx))
-    units = [account / ".config" / "systemd" / "user", Path("/etc/systemd/system")]
-    if any(any(folder.glob("hermes-gateway*.service")) for folder in units if folder.is_dir()):
-        raise NotBuilt("hermes dump (with a gateway service unit installed: its scope)")
-    return "stopped (systemd (user))"
+    gateway = observe(ctx.home, ctx.environ)
+    if not gateway.running:
+        return "unknown" if gateway.service is ServiceState.UNKNOWN else f"stopped ({gateway.manager})"
+    mode = "manual" if gateway.manual else gateway.manager
+    pid = f", pid {gateway.pid}" if gateway.pid is not None else ""
+    return f"running ({mode}{pid})"
 
 
 def _cron(home: Path) -> str:
