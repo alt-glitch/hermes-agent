@@ -158,6 +158,24 @@ class EnvFile:
                 out[a.name] = a.value if a.literal else _VARIABLE.sub(lookup, a.value)
         return out
 
+    def local_values(self) -> dict[str, str]:
+        """Assignments independent of the process environment, including through earlier aliases.
+
+        Even a reference with a fallback can take a different value if the process sets the name.
+        Check at the point of use, before a later line can replace that name.
+        """
+        local: dict[str, str] = {}
+        for a in self._assignments:
+            if a.value is None:
+                continue
+            if a.literal:
+                local[a.name] = a.value
+            elif all(m["name"] in local for m in _VARIABLE.finditer(a.value)):
+                local[a.name] = _VARIABLE.sub(lambda m: local[m["name"]], a.value)
+            else:
+                local.pop(a.name, None)
+        return local
+
     def normalize(self) -> None:
         """Trim outside assignments on explicit migration. Keep quoted values
         intact, including indentation and line breaks in multiline secrets.

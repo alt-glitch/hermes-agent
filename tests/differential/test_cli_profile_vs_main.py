@@ -211,10 +211,22 @@ def test_profile_list_matches_original(seed: int, tmp_path: Path) -> None:
             proc.wait()
 
 
+def test_profile_list_with_an_unbound_bot_reference_matches_original(tmp_path: Path) -> None:
+    for home in ("h", "h/profiles/work"):
+        write(tmp_path / home / ".env", "TELEGRAM_BOT_TOKEN=1:a\n")
+    write(tmp_path / "h/profiles/work/.env", "TELEGRAM_BOT_TOKEN=${T}\n")
+    env = dict(CAPTURE, HOME=str(tmp_path / "u"), HERMES_HOME=str(tmp_path / "h"))
+    before = snapshot(tmp_path)
+    new = run(["profile", "list"], env, new=True)
+    assert snapshot(tmp_path) == before
+    restore(tmp_path, before)
+    assert new == run(["profile", "list"], env, new=False)
+    assert new[2] == 0
+
+
 NOT_BUILT = {  # forms of `profile list` this build does not have yet, and the file that brings each about
     "duplicate key in the own config.yaml": ("h/config.yaml", "a: 1\na: 2\n"),
     "live host-gateway record": ("u/.local/state/hermes/gateway-locks/host-gateway.json", None),
-    "${VAR} in a bot token": ("h/profiles/work/.env", "TELEGRAM_BOT_TOKEN=${T}\n"),
     "profile plugins and a shared token": ("h/profiles/work/plugins/p/plugin.yaml", "name: p\n"),
     "inline-source gateway": ("h/gateway.pid", None),
 }
@@ -1268,6 +1280,8 @@ CLONE = {
     "--clone-from inheriting launch voice settings": (
         home_where(home_with("coder", root_config="tts:\n  provider: edge\n")),
         ["profile", "create", "work", "--clone-from", "coder"]),
+    "--clone of a .env naming another variable": (home_where(home_with(), env_file("A=${B}\n")),
+                                                  ["profile", "create", "work", "--clone"]),
     "--clone of the launch profile": (home_where(home_with(), files("h", SOURCE)),
                                       ["profile", "create", "work", "--clone"]),
     "--clone-all of the launch profile": (home_where(home_with(), files("h", SOURCE)),
@@ -1347,7 +1361,10 @@ def test_profile_clone_matches_original(case: str, tmp_path: Path) -> None:
     launch = argv[argv.index("-p") + 1] if "-p" in argv else "default"
     source = named or launch
     where = "h" if source == "default" else f"h/profiles/{source}"
-    both(tmp_path, prepare, argv, normalize=without_main_internals, copies=(where, "h/profiles/work"))
+    out, entries = both(tmp_path, prepare, argv, normalize=without_main_internals, copies=(where, "h/profiles/work"))
+    if case == "--clone of a .env naming another variable":
+        assert out[2] == 0
+        assert entries["h/profiles/work/.env"][2] == b"A=${B}\n"
 
 
 def test_profile_clone_all_of_logins_matches_original_except_for_private_mode(tmp_path: Path) -> None:
@@ -1382,8 +1399,7 @@ CLONE_NOT_BUILT = {  # each says so on stderr, exits 69 and writes nothing
                            ["profile", "create", "work", "--clone"]),
     "--clone of a memory provider": (home_with(root_config="memory:\n  provider: honcho\n"),
                                      ["profile", "create", "work", "--clone"]),
-    "--clone of a .env naming another variable": (home_where(home_with(), env_file("A=${B}\n")),
-                                                  ["profile", "create", "work", "--clone"]),
+
 }
 
 
@@ -1398,3 +1414,48 @@ def test_clone_forms_not_built_say_so_and_write_nothing(name: str, tmp_path: Pat
     _, err, code = run_in(case, argv, True)
     assert (code, "not in this build" in err) == (69, True)
     assert tree(case) == before
+
+
+@pytest.mark.parametrize(("launch", "peer", "shared"), [
+    ("default", "T=1:a\nTELEGRAM_BOT_TOKEN=${T}\n", True),
+    ("default", "TELEGRAM_BOT_TOKEN=${MY_LOCAL_TOKEN}\n", False),
+    ("work", "TELEGRAM_BOT_TOKEN=${MY_LOCAL_TOKEN}\n", True),
+    ("default", 'TELEGRAM_BOT_TOKEN="${UNSET:-1:a}"\n', True),
+    ("default", "T=1:a\nT\nTELEGRAM_BOT_TOKEN=${T}\nT=other\n", True),
+    ("default", "TELEGRAM_BOT_TOKEN=${HERMES_TELEGRAM_TUNING}\n", True),
+])
+def test_shared_channel_warnings_resolve_references_in_each_profile(
+        tmp_path: Path, launch: str, peer: str, shared: bool) -> None:
+    write(tmp_path / "h/.env", "TELEGRAM_BOT_TOKEN=1:a\n")
+    write(tmp_path / "h/profiles/work/.env", peer)
+    env = dict(CAPTURE, HOME=str(tmp_path / "u"), HERMES_HOME=str(tmp_path / "h"),
+               MY_LOCAL_TOKEN="1:a", HERMES_TELEGRAM_TUNING="1:a")
+    argv = ([] if launch == "default" else ["-p", launch]) + ["profile", "list"]
+    before = snapshot(tmp_path)
+    new = run(argv, env, new=True)
+    assert snapshot(tmp_path) == before
+    restore(tmp_path, before)
+    assert new == run(argv, env, new=False)
+    output, error, status = new
+    assert status == 0 and ("shares its telegram credential" in output) is shared
+    assert "1:a" not in output + error
+
+
+@pytest.mark.parametrize(("keep", "source", "running"), [
+    (False, "HASS_TOKEN=${PRIVATE_TOKEN}\n", False),
+    (False, "T=synthetic\nHASS_TOKEN=${T}\n", True),
+    (True, "T=synthetic\nTELEGRAM_BOT_TOKEN=${T}\n", True),
+])
+def test_clone_resolves_channel_activity_without_expanding_copied_files(
+        tmp_path: Path, keep: bool, source: str, running: bool) -> None:
+    raw = "EXTRA=${HOME}\n" + source
+    prepare = home_where(home_with("lab"), env_file(raw, "h/profiles/lab"))
+    argv = ["profile", "create", "work", "--clone-from", "lab", "--no-alias"]
+    if keep:
+        argv.append("--clone-channels")
+    out, changes = both(tmp_path, prepare, argv, env={"PRIVATE_TOKEN": "parent"},
+                        normalize=without_main_internals, copies=("h/profiles/lab", "h/profiles/work"))
+    assert out[2] == 0 and "synthetic" not in out[0] + out[1]
+    copied = changes["h/profiles/work/.env"][2]
+    expected = raw if keep or not running else raw.replace("HASS_TOKEN=${T}\n", "")
+    assert copied == expected.encode()

@@ -172,8 +172,8 @@ def build_clone(staging: Path, prepared: clone.Prepared, environ: Mapping[str, s
     if row and not claims:
         model = wire_model(row.models, model, provider)
 
-    keys = store.env().resolve(environ)
-    local = {**environ, **keys}.get
+    dotenv = store.env()
+    local = {**environ, **dotenv.resolve(environ)}.get
     existing = dict(current) if isinstance(current, dict) else {}
     if not _same_route(existing.get("base_url"), source.get("base_url"), local):
         for key in _BOUND:
@@ -184,7 +184,9 @@ def build_clone(staging: Path, prepared: clone.Prepared, environ: Mapping[str, s
     existing.update(default=model, provider=provider)
     existing.update({k: v for k, v in source.items() if k not in _BOUND and k not in ("default", "provider")})
     if claims:
-        key = _bind_endpoint(selected, provider, lookup, local, {} if copied else keys)
+        # Process-only aliases can resolve differently when this profile starts on its own.
+        keys = dotenv.local_values()
+        key = _bind_endpoint(selected, provider, lookup, keys.get, {} if copied else keys)
         if key is not None:
             existing["api_key"] = key
     if not target:

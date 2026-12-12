@@ -177,3 +177,38 @@ def test_a_dynamic_endpoint_never_moves_its_login_to_a_different_origin(
                                      "base_url": "https://second.example/v1", "make_default": True,
                                      "revision": result["revision"], "api_key": "fresh-local"})
     assert "api_key" not in store.user()["model"]
+
+
+@pytest.mark.parametrize(("bindings", "key"), [
+    ("ALIAS=${PARENT_SECRET}\nLAB_TOKEN=prefix-${ALIAS}\n", None),
+    ("LAB_TOKEN=${ALIAS:-fallback}\nALIAS=too-late\n", None),
+    ("ALIAS=local\nLAB_TOKEN=prefix-${ALIAS}\n", "prefix-local"),
+    ("LAB_TOKEN=local\nLAB_TOKEN=${PARENT_SECRET}\n", None),
+    ("LAB_TOKEN=${PARENT_SECRET}\nLAB_TOKEN=local\n", "local"),
+    ("ALIAS=${PARENT_SECRET}\nLAB_TOKEN=${ALIAS}\nALIAS=local\n", None),
+])
+def test_clone_uses_only_file_local_aliases_for_a_changed_endpoint(
+        tmp_path: Path, bindings: str, key: str | None, monkeypatch: pytest.MonkeyPatch) -> None:
+    from hermes.model.routing import NO_KEY, RouteRequest, resolve
+
+    (tmp_path / "config.yaml").write_text(yaml.render({
+        "model": {"provider": "custom:lab", "default": "demo"},
+        "providers": {"lab": {"base_url": "${LAB_URL}", "api_key": "${LAB_TOKEN}"}},
+    }))
+    (tmp_path / ".env").write_text("LAB_URL=https://account.example/v1\n")
+    other = tmp_path / "profiles/other"
+    other.mkdir(parents=True)
+    (other / "config.yaml").write_text("agent: {}\n")
+    raw = "LAB_URL=https://other.example/v1\n" + bindings
+    (other / ".env").write_text(raw)
+    inherited = {"PARENT_SECRET": "private-process", "ALIAS": "private-sibling"}
+    for name, value in inherited.items():
+        monkeypatch.setenv(name, value)
+    with closing(Client(tmp_path)) as client:
+        client.ok("profiles.create", {"name": "clone", "clone_from": "other", "share_auth": True})
+    store = ConfigStore(tmp_path / "profiles/clone")
+    assert (store.root / ".env").read_text() == raw
+    env = {**inherited, **store.env().resolve(inherited)}
+    config = store.load(lookup=env.get)
+    request = RouteRequest.from_section(config.data["model"], config=config.data)
+    assert resolve(request, env).api_key.reveal() == (key or NO_KEY)

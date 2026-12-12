@@ -78,6 +78,33 @@ def env_keys(raw: bytes) -> Iterator[str]:
             yield match.group(1)
 
 
+# Non-secret deployment settings consulted by main's profile_env.is_global_env.
+# All other process values belong only to the profile running this command.
+_GLOBAL = frozenset({
+    "HERMES_PROFILE", "HERMES_GATEWAY_LOCK_DIR", "HERMES_MAX_ITERATIONS", "HERMES_API_TIMEOUT",
+    "HERMES_REDACT_SECRETS", "HERMES_NOUS_TIMEOUT_SECONDS", "_HERMES_GATEWAY", "HERMES_MANAGED_DIR",
+    "PATH", "HOME", "USER", "LANG", "LC_ALL", "TZ", "PWD", "SHELL", "TMPDIR", "VIRTUAL_ENV",
+    "PYTHONPATH", "SSL_CERT_FILE", "API_SERVER_ENABLED", "API_SERVER_HOST", "API_SERVER_PORT",
+    "API_SERVER_CORS_ORIGINS", "GATEWAY_RELAY_URL", "GATEWAY_RELAY_ENDPOINT",
+    "GATEWAY_RELAY_ALLOW_DIRECT_PLATFORMS", "GATEWAY_RELAY_PLATFORMS", "GATEWAY_RELAY_BOT_IDS",
+    "GATEWAY_RELAY_ROUTE_KEYS", "GATEWAY_RELAY_INSTANCE_ID", "GATEWAY_RELAY_WAKE_URL",
+    "GATEWAY_RELAY_DISPLAY_NAME",
+})
+_GLOBAL_PREFIXES = ("HERMES_KANBAN_", "HERMES_TELEGRAM_", "TERMINAL_")
+
+
+def values(raw: bytes, home: Path, launch: Path, environ: Mapping[str, str]) -> dict[str, str]:
+    """Resolve the home's own assignments for bot detection, without changing the file being copied."""
+    from hermes.core.config.env import EnvFile
+    from hermes.core.home import home_key
+
+    if home_key(str(home)) != home_key(str(launch)):
+        environ = {k: v for k, v in environ.items() if k in _GLOBAL or k.startswith(_GLOBAL_PREFIXES)}
+        environ["HERMES_HOME"] = str(home)
+    resolved = EnvFile.parse(raw).resolve(environ)
+    return {k: v.strip() for k, v in resolved.items() if v.strip()}
+
+
 def running(tree: Tree, env: Mapping[str, str]) -> frozenset[str]:
     """The shared-prefix platforms a home runs: switched on in its config.yaml (either nesting), or,
     with no switch there, every enabling key set (non-blank) in its `.env`."""
@@ -110,9 +137,8 @@ def config_paths(tree: Tree) -> list[tuple[str, ...]]:
     return paths
 
 
-def configured(tree: Tree, env_raw: bytes, env: Mapping[str, str]) -> list[str]:
+def configured(tree: Tree, env_raw: bytes, active: frozenset[str]) -> list[str]:
     """The platforms a home has any channel setting for (what a channel-less clone leaves behind)."""
-    active = running(tree, env)
     found = {p for k in env_keys(env_raw) if (p := platform_of(k, active)) not in (None, GATEWAY)}
     for path in config_paths(tree):
         node = tree.get(path[0]) if len(path) == 1 else _section(tree, path[0]).get(path[1])

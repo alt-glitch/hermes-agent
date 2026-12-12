@@ -20,7 +20,6 @@ if TYPE_CHECKING:
     from hermes.cli.context import Context
 
 _WORDS = {
-    cloning.Refusal.ENV_REFERENCE: "a .env value naming another variable",
     cloning.Refusal.UNREADABLE_CONFIG: "a config.yaml this build cannot read",
     cloning.Refusal.SOURCE_LOGINS: "logins and vaults of the source",
     cloning.Refusal.SOURCE_PLUGINS: "plugins of the source",
@@ -57,7 +56,7 @@ def prepare(ctx: Context, *, copy_logins: Callable[[Path, Path], None]) -> Sourc
         recover_incomplete=raw is not None, copy_logins=copy_logins,
         sync_imports=bool(args.sync_imports), soul=DEFAULT_IDENTITY, seeded_souls=SEEDED_SOULS)
     try:
-        return Source(label, cloning.prepare(request))
+        return Source(label, cloning.prepare(request, ctx.environ))
     except cloning.CloneRefused as refused:
         if refused.reason is cloning.Refusal.SOURCE_MISSING:
             raise Refused(f"Error: Source profile '{source.profile}' does not exist at {source.path}") from None
@@ -108,7 +107,7 @@ def lines(ctx: Context, source: Source, path: Path) -> list[str]:
     from hermes.cli.commands import profile as listing
 
     origin = source.prepared.request.source.path
-    shared = listing.shared_credentials(path, origin, ctx.home.root)
+    shared = listing.shared_credentials(ctx, path, origin)
     if shared:
         out.append(f"⚠ Profile '{raw}' shares its {', '.join(shared)} credential with {source.label}: the bot can "
                    f"only belong to one profile. Give '{raw}' its own bot (hermes -p {raw} setup, or the dashboard "

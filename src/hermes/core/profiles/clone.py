@@ -61,7 +61,6 @@ class Refusal(enum.Enum):
 
     SOURCE_MISSING = "the source home does not exist"
     SOURCE_CHANGED = "the source profile changed during creation"
-    ENV_REFERENCE = "a .env value naming another variable"
     UNREADABLE_CONFIG = "a config.yaml this build cannot read"
     SOURCE_LOGINS = "logins and vaults of the source"  # CLONE_ALL
     SOURCE_PLUGINS = "plugins of the source"  # CLONE
@@ -118,7 +117,7 @@ class Prepared:
         """The platforms whose settings the clone leaves behind, sorted; [] when they are kept."""
         if self.request.keep_channels:
             return []
-        return channels.configured(self.config, self.env, _env_values(self.env))
+        return channels.configured(self.config, self.env, self.running)
 
 
 def _voice(launch: Tree, *, new_file: bool) -> dict[str, object]:
@@ -148,7 +147,7 @@ def source_identity(home: Home, *, expected: ProfileState = ProfileState.LIVE) -
     raise CloneRefused(Refusal.SOURCE_CHANGED, home.path)
 
 
-def prepare(request: CloneRequest) -> Prepared:
+def prepare(request: CloneRequest, environ: Mapping[str, str] | None = None) -> Prepared:
     """Read the source and refuse, before anything is written, what this build cannot clone."""
     source = request.source.path
     if not _same(source, request.launch.path) and not source.is_dir():
@@ -162,7 +161,8 @@ def prepare(request: CloneRequest) -> Prepared:
     env = _read(source / ".env")
     config = _tree(source / "config.yaml")
     launch = config if _same(request.launch.path, source) else _tree(request.launch.path / "config.yaml")
-    prepared = Prepared(request, config, env, channels.running(config, _env_values(env)), launch,
+    values = channels.values(env, source, request.launch.path, environ or {})
+    prepared = Prepared(request, config, env, channels.running(config, values), launch,
                         state, identity, launch_identity)
     reason = _refusal(prepared)
     if reason is not None:
@@ -172,10 +172,7 @@ def prepare(request: CloneRequest) -> Prepared:
 
 def _refusal(prepared: Prepared) -> Refusal | None:
     request, source = prepared.request, prepared.request.source.path
-    launch, root = request.launch.path, request.launch.root
-    for env in (prepared.env, _read(launch / ".env")):  # the launch keys may fill an empty .env
-        if any("${" in value for value in _env_values(env).values()):
-            return Refusal.ENV_REFERENCE
+    root = request.launch.root
     if (source / "config.yaml").exists() and not prepared.config and _read(source / "config.yaml").strip():
         return Refusal.UNREADABLE_CONFIG
     if request.mode is CloneMode.CLONE_ALL:
@@ -424,13 +421,6 @@ def _tree(path: Path) -> Tree:
         return yaml.parse(path.read_bytes().decode("utf-8-sig"))
     except (OSError, UnicodeDecodeError, yaml.YamlError):
         return {}
-
-
-def _env_values(raw: bytes) -> Mapping[str, str]:
-    from hermes.core.config.env import EnvFile
-
-    last = {a.name: a.value for a in EnvFile.parse(raw).assignments}
-    return {k: v.strip() for k, v in last.items() if v and v.strip()}
 
 
 def _write_private(path: Path, data: bytes) -> None:

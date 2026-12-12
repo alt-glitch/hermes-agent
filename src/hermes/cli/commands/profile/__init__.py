@@ -8,8 +8,7 @@ gateway; else `gateway_state.json` says running for such a process; else, for a 
 the live default gateway lists it in `served_profiles` (or, with no such list, `multiplex_profiles`
 is on). Cases not built yet raise `NotBuilt` before any output: a machine-wide host-gateway record
 that may name a live owner (its served set comes from its control socket), a `profiles/` this process
-may not list, a launcher shape not handled, and a `${VAR}` in a bot
-credential.
+may not list, or a launcher shape not handled.
 """
 
 import contextlib
@@ -81,7 +80,7 @@ def list_profiles(ctx: Context) -> int:
     lines.append("")
     lines += [homes.delete_incomplete_message(p, store.profiles_dir / p.name) for p in unfinished]
     lines += [""] if unfinished else []
-    lines += _shared_credential_warnings(home.root, homes_by_name, trees)
+    lines += _shared_credential_warnings(ctx, homes_by_name, trees)
     sys.stdout.write("\n".join(lines) + "\n")
     return 0
 
@@ -587,19 +586,19 @@ def _bootstrap_argv(tokens: list[str]) -> list[str] | None:
 # --- shared bot credentials ----------------------------------------------------------------------
 
 
-def _shared_credential_warnings(root: Path, homes_by_name: dict[str, Path],
+def _shared_credential_warnings(ctx: Context, homes_by_name: dict[str, Path],
                                 trees: dict[str, Mapping[str, Any] | None]) -> list[str]:
     """One warning per named profile whose bot credential equals the default's, byte for byte."""
     if len(homes_by_name) == 1:
         return []
-    marked = _run_elsewhere(root)
-    theirs, theirs_cfg = _env_credentials(root, marked), _platform_tokens(trees["default"])
+    marked = _run_elsewhere(ctx.home.root)
+    theirs, theirs_cfg = _env_credentials(ctx, ctx.home.root, marked), _platform_tokens(trees["default"])
     lines = []
     for name, path in homes_by_name.items():
         mine_cfg = _platform_tokens(trees[name])
         if name == "default" or mine_cfg is None or theirs_cfg is None:
             continue  # an unreadable config.yaml skips the check, as the old reader's error did
-        shared = {_CREDENTIALS[k] for k, v in _env_credentials(path, marked).items() if theirs.get(k) == v}
+        shared = {_CREDENTIALS[k] for k, v in _env_credentials(ctx, path, marked).items() if theirs.get(k) == v}
         shared |= {pid for pid, token in mine_cfg.items() if theirs_cfg.get(pid) == token}
         # main loads both profiles' plugins here, for platforms a plugin declares shareable
         # (`credential_exclusive=False`). Plugins written for main's old contract are not loaded by
@@ -616,11 +615,11 @@ def _shared_credential_warnings(root: Path, homes_by_name: dict[str, Path],
     return lines + ([""] if lines else [])
 
 
-def shared_credentials(home: Path, source: Path, root: Path) -> list[str]:
+def shared_credentials(ctx: Context, home: Path, source: Path) -> list[str]:
     """The platforms whose bot credential in *home* (`.env` key or config.yaml token) equals
     *source*'s, byte for byte: the bots the two would fight over."""
-    marked = _run_elsewhere(root)
-    mine, theirs = _env_credentials(home, marked), _env_credentials(source, marked)
+    marked = _run_elsewhere(ctx.home.root)
+    mine, theirs = _env_credentials(ctx, home, marked), _env_credentials(ctx, source, marked)
     shared = {_CREDENTIALS[k] for k, v in mine.items() if theirs.get(k) == v}
     mine_cfg = _platform_tokens(_yaml(home / "config.yaml")) or {}
     theirs_cfg = _platform_tokens(_yaml(source / "config.yaml")) or {}
@@ -654,22 +653,17 @@ def _run_elsewhere(root: Path):
     return covers
 
 
-def _env_credentials(home: Path, marked) -> dict[str, str]:
-    from hermes.core.config.env import EnvFile
+def _env_credentials(ctx: Context, home: Path, marked) -> dict[str, str]:
+    from hermes.core.profiles import channels
 
     path = home / ".env"
     if marked(home) or not path.is_file():
         return {}
     try:
-        assignments = EnvFile.parse(path.read_bytes()).assignments
+        values = channels.values(path.read_bytes(), home, ctx.home.path, ctx.environ)
     except OSError:
         return {}
-    last = {a.name: a.value for a in assignments}  # a later bare `NAME` line unsets it
-    values = {k: v.strip() for k, v in last.items() if k in _CREDENTIALS and v and v.strip()}
-    if any("${" in v for v in values.values()):
-        # The old reader expands it against a per-home environment not ported here.
-        raise NotBuilt("hermes profile list (this home's case)")
-    return values
+    return {k: v for k, v in values.items() if k in _CREDENTIALS}
 
 
 def _platform_tokens(tree: Mapping[str, Any] | None) -> dict[str, str] | None:

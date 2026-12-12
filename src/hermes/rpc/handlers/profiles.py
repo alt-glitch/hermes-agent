@@ -155,7 +155,7 @@ def _prepare_clone(home: Home, raw_source: str, share_auth: bool | None) -> clon
     request = clone.CloneRequest(source=source, launch=home, soul=DEFAULT_IDENTITY, seeded_souls=SEEDED_SOULS,
                                  isolated_auth=share_auth is False,
                                  copy_logins=_copy_logins if share_auth is not None else None)
-    return clone.prepare(request)
+    return clone.prepare(request, config_files.environ())
 
 
 def live_profile(store: ProfileStore, name: str, path: str = "$.name") -> Home:
