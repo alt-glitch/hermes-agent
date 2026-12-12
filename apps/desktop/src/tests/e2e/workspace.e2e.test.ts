@@ -710,7 +710,8 @@ test(`portal: workspace files copy relative paths, add references and drag into 
   world = w
   const root = project(w, 'Reference project')
   mkdirSync(join(root, 'notes'))
-  writeFileSync(join(root, 'notes', 'draft #1.md'), 'private-unread-file-text')
+  writeFileSync(join(root, 'notes', 'draft #1.md'), 'explicitly-selected-draft')
+  writeFileSync(join(root, 'notes', 'sibling.md'), 'private-unread-file-text')
   const app = await w.launch()
   await guard(w, app, 'file-refs-portal', async () => {
     await folderShown(app, 'Home')
@@ -762,6 +763,7 @@ test(`portal: workspace files copy relative paths, add references and drag into 
     await app.waitFor(box + ".querySelectorAll('.composer-chip').length===2", 'single-use file drop')
     expect(await app.eval(box + ".querySelector('[data-ref=file]').textContent")).toBe('notes/draft #1.md')
     expect(await app.eval("!!document.querySelector('.composer-attachment')")).toBe(false)
+    expect(w.requests().some(request => request.body['stream'] === true)).toBe(false)
     await app.press('Enter')
     await app.waitFor(
       "document.querySelector('.response-text')?.textContent.includes('I received the paths.')",
@@ -769,6 +771,11 @@ test(`portal: workspace files copy relative paths, add references and drag into 
     )
     const body = JSON.stringify(w.requests().find(request => request.body['stream'] === true)?.body)
     expect(body).toContain('Look at @folder:notes/ @file:`notes/draft #1.md`')
+    const attached = body.split('--- Attached Context ---')
+    expect(attached).toHaveLength(2)
+    expect(attached[0]).not.toContain('explicitly-selected-draft')
+    expect(attached[1]).toContain('sibling.md')
+    expect(attached[1]?.match(/explicitly-selected-draft/g)).toHaveLength(1)
     expect(body).not.toContain('private-unread-file-text')
   })
 }, 120000)
