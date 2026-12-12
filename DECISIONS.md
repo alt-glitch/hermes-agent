@@ -774,7 +774,8 @@ The rows are separate immutable builds. Python counts exclude skips and expected
 |---|---|---|---|
 | `c68d902b49` | 6,444 passed, 3 failed, 17 skipped, 5 expected failures in 32m57s | 955 passed | 484 / 0 / 1 |
 | `a8aef90494` | 6,642 passed, 13 failed, 2 errors, 16 skipped, 5 expected failures in 36m15s | 973 passed | 491 / 1 / 1 |
-| `2ebeb9ec2c` | In progress at this checkpoint | 997 passed | 500 / 2 / 1 |
+| `2ebeb9ec2c` | 6,804 passed, 9 failed, 16 skipped, 4 expected failures in 37m22s | 997 passed | 500 / 2 / 1 |
+| `d0796bf666` | 6,996 passed, 7 failed, 16 skipped, 4 expected failures in 32m39s | 1,040 passed | 508 / 1 / 1 |
 
 Each build passed eight of eleven quality checks including the 15 model runs. At `2ebeb9ec2c`, 23 Python type counters and 20 structure counters were high. The TS check reported 32 host suppressions against 20 and 16 renderer suppressions against 12. The thresholds remain unchanged. The reporting repair in `846b5b50a1` preserved all 286 measured values. The process boundary detector still misses dynamically constructed launch arguments.
 
@@ -790,3 +791,22 @@ The provider list can report explicit SDK configuration without contacting a met
 The relocated bundle correctly reported its own Git revision after `9cdcde309f`. The source path used the wrong parent and identified the src directory as the project. Fourteen status comparisons and a direct test of the CLI and package manager from another working directory caught the error. After `83104aca5f` the combined bundle, publishing, version, status and dump tests passed 180 cases, with the existing automatic DeepSeek resolver difference still expected to fail.
 
 At `d0796bf666` the host, terminal, Tern, Desktop differential and renderer suites passed 563, 99, 24, 16 and 338 checks respectively. Eight of eleven quality checks passed, including the 15 models in 83 seconds. The terminal also triggered the large-file warning. All 140 offline comparisons completed with the same 14 status differences and one memory difference as above. The scratch copies had six additional backups and six recovery files. No real profile was modified.
+
+### Launches, interrupted writes and message boundaries
+
+Two failures at `d0796bf666` were the Python type and structure limits. The other five also occurred at `2ebeb9ec2c`. The two more on the earlier checkout were the profile argument in takeover and a message split whose escape and numbering exceeded the limit.
+
+- Session maintenance refused two prunes because overlapping launches briefly made another process unreadable. In a local launch stress run, 5,540 of 51,634 reads failed. With short retries of that same process, zero of 31,178 failed. Persistent uncertainty still blocks maintenance. See `8fce8f3c17`. The approval write test had stopped at an obsolete helper signature. It now interrupts the actual replacement and verifies the prior bytes and retry in `86353a525d`.
+- Two Nous comparisons aged their login into the refresh interval before reaching the plan check. `1395b1a7bd` gives plan cases a fresh login. Separate expiry tests in `af8dc765b9` and `7b754ac7ac` require refresh before inference and bind a borrowed login to its owner's issuer. A replaced login cannot continue a request to the prior endpoint.
+- The message splitter used to remove a genuine final line such as `(3/4)` that resembled a generated counter. `a4009793ce` lets transports request plain chunks directly. See original `60b4d2ffd1` and pi-mono's `apps/p2/plugins/discord/relay.ts`. A 4,089-unit reply now fits one 4,096-unit part. In a seven-run synthetic comparison, a mixed input with 9,000 emoji and 54,000 UTF-16 units still took 14 parts and median splitting time fell from 2.79 to 2.49 ms. WhatsApp's original link conversion joined backticks across a removed bracket. `4d2a7cb2ee` preserved code in all 28,000 generated samples, up from 27,919. Deleting, swapping or substituting a code span each failed the new assertion.
+- The one native failure at `d0796bf666` passed on immediate retry. The shell had shown a marker in echoed input while losing the first character of the command. `3fdf3d1fee` uses isolated Bash history, observes reverse search and waits for the prompt after cancellation. Three focused repeats passed.
+
+### A passing Desktop test must release its own gateway
+
+Three tests passed with 21 assertions and left three gateways running. Two switches retired the prior window or download before local attach finished. Scout restored the draft before its new socket greeted the agent. A repeat exposed the latter race after the first cleanup change. `35a360e64a` awaits those positive signals. The fixture uses `core.liveness.gateway` and `core.proc.send_signal` to close only a test home's live owners. A deliberately crossed endpoint and linked profile initially left the intended gateway alive. The four cases then passed with 30 assertions. Three additional Scout runs left zero gateways. Closing the product normally still leaves the service running.
+
+### Show the routing decision without publishing the model reply
+
+Original `4d85429c3a`, `66cbb58a6f`, `a48cf6537c` and `b4b00fb833` distinguish a member id, a mention handle and a routing mode. Portal can identify a lead whose profile is named `everyone`. A lead's first assignment wins even inside prose with braces. If it names no current member only the lead answers. The automated router accepts a strict answer and falls back to everyone. These results survive reopening the room. Of twelve routing cases three initially picked the wrong members. All passed after `4866381702`.
+
+In `e01469ebd3` the reader projects the recorded recipients and fallback flag from the existing event. The renderer chooses the localized notice, as OpenCode's `packages/session-ui/src/tools/tool-renderer.tsx` presents structured tool parts. The gateway keeps the private answer out of the shared transcript. Review against `canonical-group-routed.test.tsx` caught a departed agent's id appearing in the list. The regression first showed “Assigned to gone, Ada” and now shows only Ada. Three native workflows passed with 30 assertions, including assignment and fallback in the same room. This covers local seats. Remote seats and attachment transfer still need separate evidence.
