@@ -17,7 +17,7 @@ from pathlib import Path, PurePath, PurePosixPath
 from typing import BinaryIO, NamedTuple
 
 from hermes.core.home import Home
-from hermes.rpc.artifacts import ArtifactFile
+from hermes.rpc.artifacts import ArtifactFile, ArtifactSource, TerminalSource
 from hermes.rpc.handlers.attachments import valid_name
 from hermes.rpc.server import Fail
 from hermes.rpc.types import AttachmentPart
@@ -42,6 +42,28 @@ def _sensitive(path: PurePath) -> bool:
             or any("/" in store and f"/{store}/" in f"/{'/'.join(parts)}/" for store in _STORES)
             or path.name.casefold().startswith(("config.yaml.", "auth.json.", "state.db", "vault."))
             or path.suffix.casefold() in {".pem", ".key", ".p12", ".pfx", ".sqlite", ".db"})
+
+
+def artifact_source(home: Home, cwd: str | None, value: str, guest: str | None) -> ArtifactSource | None:
+    """Classify without probing the filesystem. Only absolute profile paths override a guest."""
+    if value.startswith(("https://", "http://", "data:")):
+        return None
+    path = Path(value)
+    if path.is_absolute() and path.is_relative_to(home.root):
+        return "profile"
+    if guest is not None:
+        return TerminalSource(token=guest)
+    # Desktop can open local exports outside a project, including chats with no cwd.
+    # Keep profile files and suspicious paths behind the restricted server read.
+    if value.replace("\\", "/").startswith(("//", "/??/")):
+        return None
+    if value.startswith(("~/", "~\\")):
+        path = Path.home() / value[2:]
+    elif not path.is_absolute() and cwd:
+        path = Path(cwd) / path
+    if path.is_relative_to(home.root) or _sensitive(path):
+        return None
+    return "host"
 
 
 def _allowed(home: Home, cwd: Path | None, path: Path) -> bool:
@@ -215,11 +237,11 @@ def read(home: Home, folder: str | None, value: str, *, thumbnail: bool = False,
 
 
 def read_reference(ctx: ToolContext, selected: TerminalPolicy, folder: str | None, value: str, *,
-                   thumbnail: bool) -> ArtifactFile:
+                   thumbnail: bool, source: str | None = None) -> ArtifactFile:
     """A terminal-relative reference must not read a same-named file on a different machine."""
     if selected.backend != "local" and _sensitive(PurePosixPath(value)):
         raise PermissionError
-    data = preview_remote(ctx, selected, value, _LIMIT)
+    data = preview_remote(ctx, selected, value, _LIMIT, source=source)
     if data is None:
         return read(ctx.home, folder, value, thumbnail=thumbnail)
     return _file(mimetypes.guess_type(value)[0] or "application/octet-stream", data, thumbnail)

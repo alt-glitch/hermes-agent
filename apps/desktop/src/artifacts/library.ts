@@ -74,12 +74,14 @@ const flatten = (entries: Iterable<Indexed>): readonly LibraryItem[] =>
     })
     .toSorted((a, b) => b.at - a.at)
 
-/** Classic shows every chat's outputs. Portal merges mentions of the same
- * file or link across chats on the same machine, keeping the latest owner. */
+/** Keep the latest chat for each location. A terminal's paths are private
+ * to its own conversation even when two guests use the same project path. */
 export const distinct = (items: readonly LibraryItem[]): readonly LibraryItem[] => {
   const seen = new Set<string>()
   return items.filter(item => {
-    const key = item.chat.owner.connection + '\0' + item.identity
+    const scope =
+      item.source && typeof item.source === 'object' ? refKey(item.chat) : item.chat.owner.connection
+    const key = scope + '\0' + item.identity
     if (seen.has(key)) return false
     seen.add(key)
     return true
@@ -150,7 +152,9 @@ export const createLibrary = (backends: Backends) => {
       if (
         previous &&
         previous.chat.session.last_active_at === chat.session.last_active_at &&
-        previous.chat.session.message_count === chat.session.message_count
+        previous.chat.session.message_count === chat.session.message_count &&
+        previous.chat.session.cwd === chat.session.cwd &&
+        !previous.items.some(item => item.source && typeof item.source === 'object')
       ) {
         held.set(key, { chat, items: previous.items })
         continue
@@ -205,13 +209,11 @@ export const createLibrary = (backends: Backends) => {
 }
 
 export const isUpload = (item: Pick<LibraryItem, 'identity'>) => item.identity.startsWith('upload:')
-export const serverOnly = (item: Pick<LibraryItem, 'identity'>) =>
-  isUpload(item) || item.identity.startsWith('reference:') || item.identity.startsWith('prompt:')
 
 export const localPath = (item: LibraryItem): string | null => {
   const value = item.value
   if (
-    serverOnly(item) ||
+    item.source !== 'host' ||
     item.chat.owner.connection !== 'local' ||
     /^(?:https?:|data:|\\\\|\/\/)/i.test(value)
   )

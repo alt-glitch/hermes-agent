@@ -147,6 +147,7 @@ const LinkedFile = ({
       value: path,
       kind: 'file',
       key: identity,
+      source: null,
       cwd: null,
       at: 0,
       title: header ? sessionTitle(header) : label,

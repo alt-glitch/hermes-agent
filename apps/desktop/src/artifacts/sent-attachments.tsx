@@ -41,6 +41,7 @@ export const SentAttachments = ({
       value: file.id,
       identity: 'upload:' + file.id,
       kind: file.mime.startsWith('image/') ? 'image' : 'file',
+      source: null,
       cwd: null,
       at: 0,
       title: header ? sessionTitle(header) : file.name,

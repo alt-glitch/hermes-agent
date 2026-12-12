@@ -1,6 +1,7 @@
 """Select the file service at each call. A failed remote backend cannot fall through to host I/O."""
 
 import base64
+import hashlib
 from collections.abc import Mapping
 from typing import TYPE_CHECKING
 
@@ -42,8 +43,18 @@ def route(action: str, args: Mapping[str, object], ctx: ToolContext) -> str | No
 
 def host_files(ctx: ToolContext) -> bool:
     """May a workspace reader use this host without opening or replacing a terminal?"""
+    return terminal_source(ctx, policy(ctx.config, ctx.environ)) is None
+
+
+def terminal_source(ctx: ToolContext, selected: TerminalPolicy) -> str | None:
+    """Keep a listed file with its live environment. An unattached guest never means host."""
     env = active(ctx.state)
-    return policy(ctx.config, ctx.environ).backend == "local" and (env is None or env.backend.caps.host_files)
+    if selected.backend == "local" and (env is None or env.backend.caps.host_files):
+        return None
+    if env is None or env.key != (selected.backend, selected.image):
+        return "unavailable"
+    identity = "\0".join((ctx.session_id, env.snapshot, env.cwd or env.default_cwd))
+    return hashlib.sha256(identity.encode()).hexdigest()
 
 
 def _attached(ctx: ToolContext, selected: TerminalPolicy) -> Peer | None:
@@ -73,14 +84,19 @@ def complete_remote(ctx: ToolContext, selected: TerminalPolicy, prefix: str, kin
     return tuple(item for item in items[:limit] if isinstance(item, str) and item.isprintable())
 
 
-def preview_remote(ctx: ToolContext, selected: TerminalPolicy, path: str, limit: int) -> bytes | None:
+def preview_remote(ctx: ToolContext, selected: TerminalPolicy, path: str, limit: int, *,
+                   source: str | None = None) -> bytes | None:
     peer = _attached(ctx, selected)
+    if source is not None and (peer is None or source != terminal_source(ctx, selected)):
+        raise PermissionError
     if peer is None:
         return None
     try:
         data = peer.request("preview", path, limit=limit).get("data")
     except BackendError as error:
         raise PermissionError from error
+    if source is not None and source != terminal_source(ctx, selected):
+        raise PermissionError
     if not isinstance(data, str) or len(data) > 4 * ((limit + 2) // 3):
         raise PermissionError
     decoded = base64.b64decode(data, validate=True)

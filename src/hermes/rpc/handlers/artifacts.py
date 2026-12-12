@@ -1,15 +1,25 @@
 """One page of a conversation's outputs, including history archived by compaction."""
 
+from dataclasses import replace
 from typing import TYPE_CHECKING
 
 from hermes.rpc import methods as m
-from hermes.rpc.artifact_files import read, read_embedded, read_reference, read_upload
-from hermes.rpc.artifacts import ArtifactFile, ArtifactPage, ReadArtifact, collect, linked_file, prompt_file
+from hermes.rpc.artifact_files import artifact_source, read, read_embedded, read_reference, read_upload
+from hermes.rpc.artifacts import (
+    ArtifactFile,
+    ArtifactPage,
+    ReadArtifact,
+    TerminalSource,
+    collect,
+    linked_file,
+    prompt_file,
+)
 from hermes.rpc.handlers.completion import terminal
 from hermes.rpc.handlers.records import message_of
 from hermes.rpc.handlers.sessions import messages
 from hermes.rpc.server import Call, Fail, Handlers
 from hermes.rpc.types import AttachmentPart
+from hermes.tools.files.routing import terminal_source
 
 if TYPE_CHECKING:
     from hermes.rpc.assembly import Services
@@ -22,7 +32,15 @@ def register(handlers: Handlers[Services]) -> None:
 
 def artifacts(call: Call[Services], params: m.ReadMessages) -> ArtifactPage:
     page = messages(call, params)
-    return ArtifactPage(items=collect(page.messages), before=page.messages[0].id if page.more else None)
+    items = collect(page.messages)
+    if items:
+        session = call.services.catalog.get(params.session)
+        if not session:
+            raise Fail("not_found", "This conversation is unavailable.")
+        guest = terminal_source(*terminal(call.services, session))
+        items = tuple(replace(item, source=artifact_source(call.services.home, session.cwd, item.value, guest))
+                      for item in items)
+    return ArtifactPage(items=items, before=page.messages[0].id if page.more else None)
 
 
 def read_artifact(call: Call[Services], params: ReadArtifact) -> ArtifactFile:
@@ -44,14 +62,21 @@ def read_artifact(call: Call[Services], params: ReadArtifact) -> ArtifactFile:
                 if path := prompt_file(record, params.identity.removeprefix("prompt:")):
                     ctx, selected = terminal(call.services, session)
                     return read_reference(ctx, selected, session.cwd, path, thumbnail=params.thumbnail)
-            elif params.identity.startswith("reference:"):
-                if path := linked_file(record, params.identity.removeprefix("reference:")):
-                    ctx, selected = terminal(call.services, session)
-                    return read_reference(ctx, selected, session.cwd, path, thumbnail=params.thumbnail)
             else:
-                for item in collect((record,)):
-                    if item.identity == params.identity and item.kind != "link":
-                        return read(call.services.home, session.cwd, item.value, thumbnail=params.thumbnail)
+                if params.identity.startswith("reference:"):
+                    path = linked_file(record, params.identity.removeprefix("reference:"))
+                else:
+                    path = next((item.value for item in collect((record,))
+                                 if item.identity == params.identity and item.kind != "link"), None)
+                if path:
+                    ctx, selected = terminal(call.services, session)
+                    source = artifact_source(ctx.home, session.cwd, path, terminal_source(ctx, selected))
+                    if params.source is not None and params.source != source:
+                        raise Fail("conflict", "The terminal changed. Refresh the library.")
+                    if source == "profile":
+                        return read(ctx.home, None, path, thumbnail=params.thumbnail)
+                    return read_reference(ctx, selected, session.cwd, path, thumbnail=params.thumbnail,
+                                          source=source.token if isinstance(source, TerminalSource) else None)
         except (OSError, RuntimeError, ValueError):
             pass
     raise Fail("not_found", "This file is no longer available in this conversation.")

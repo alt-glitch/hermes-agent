@@ -19,6 +19,15 @@ from hermes.rpc.types import Message, MessageId, SessionId, TextPart, ToolResult
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
+class TerminalSource:
+    token: str
+    """Opaque identity of the attached terminal and its working directory."""
+
+
+type ArtifactSource = Literal["host", "profile"] | TerminalSource
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
 class Artifact:
     kind: Literal["image", "file", "link"]
     value: str
@@ -29,6 +38,8 @@ class Artifact:
     message: MessageId
     at: float
     """When the chat first delivered it, in Unix seconds."""
+    source: ArtifactSource | None = None
+    """Only host paths on a local connection can open directly on Desktop."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -53,6 +64,8 @@ class ReadArtifact:
     """Exactly one artifact of this message, resolved by the machine that wrote it."""
     thumbnail: bool = False
     """For an image grid, a small still instead of transferring the full original."""
+    source: ArtifactSource | None = None
+    """The listed source. Reject a stale click if the terminal has changed."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

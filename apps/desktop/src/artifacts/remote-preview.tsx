@@ -9,13 +9,13 @@ import { Diagram } from './embeds'
 
 export const RemotePreview = ({ item }: { readonly item: LibraryItem }) => {
   const { backends, t } = useServices()
-  const { chat, identity, message, value } = item
+  const { chat, identity, message, value, source } = item
   const content = useMemo(
     () =>
       createResource(async () =>
-        remotePreview(await readRemote(backends, { chat, identity, message, value })),
+        remotePreview(await readRemote(backends, { chat, identity, message, value, source })),
       ),
-    [backends, chat, identity, message, value],
+    [backends, chat, identity, message, value, source],
   )
   const state = useStore(content.state)
   useEffect(() => {

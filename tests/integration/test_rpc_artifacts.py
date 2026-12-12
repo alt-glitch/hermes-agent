@@ -5,11 +5,19 @@ import json
 from io import BytesIO
 from pathlib import Path
 
+import pytest
 from PIL import Image
 from tests.integration.test_rpc_settings import Client
+from tests.integration.test_tools_remote_files import _context, _mount
 
 from hermes.agent.conversation import codec, wire
 from hermes.agent.conversation.parts import Upload, UserMessage
+from hermes.core.home import Home
+from hermes.rpc import assembly, methods
+from hermes.rpc.artifacts import Artifact, ReadArtifact, TerminalSource
+from hermes.rpc.handlers.artifacts import artifacts, read_artifact
+from hermes.rpc.server import Call, Connection, Fail
+from hermes.rpc.types import SessionId
 from hermes.store.records import MessageRecord, SessionRecord
 from hermes.store.sessions import SessionStore, open_state
 
@@ -96,6 +104,10 @@ def test_only_visible_deliveries_of_this_chat_are_downloadable(tmp_path: Path) -
         items = client.ok("sessions.artifacts", {"session": "trip"})["items"]
         assert {i["value"] for i in items} == set(values)
         assert all(i["message"] == "delivery" for i in items)
+        sources = {i["value"]: i["source"] for i in items}
+        assert sources[str(picture)] == sources[str(foreign)] == "profile"
+        assert sources[str(outside)] == sources["./delivered.md"] == "host"
+        assert sources["./config.yaml"] is None
         params = {"session": "trip", "message": "delivery", "identity": "./delivered.md"}
         read = "sessions.read_artifact"
         assert client.ok(read, params)["data"] == "SGVsbG8="
@@ -205,3 +217,68 @@ def test_staged_uploads_open_only_from_the_verified_chat_and_row(tmp_path: Path)
         assert client.fails(read, params) == "not_found"
     finally:
         client.close()
+
+
+@pytest.mark.platforms("posix")
+def test_guest_deliveries_keep_their_terminal_across_compaction(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    ctx = _context(tmp_path)
+    host, guest = ctx.cwd, tmp_path / "sandbox"
+    home = tmp_path / "hermes"
+    output = home / "cache/generated/images/note.md"
+    output.parent.mkdir(parents=True)
+    output.write_bytes(b"generated")
+    (home / "config.yaml").write_text("terminal:\n  backend: ssh\n")
+    (host / "log.md").write_bytes(b"host only")
+    (guest / "log.md").write_bytes(b"guest")
+    (guest / "plan.md").write_bytes(b"tool")
+    store = SessionStore(open_state(home))
+    store.create(SessionRecord(id="trip", source="desktop", model="m", started_at=1.0, cwd=str(host),
+                               profile_name="default", user_id=None, system_prompt="p", tool_surface="[]",
+                               billing_provider="custom", billing_base_url="http://x"),
+                 MessageRecord(role="user", content="export", timestamp=1.0))
+    store.append("trip", MessageRecord(role="assistant", content=f"MEDIA:./log.md\nMEDIA:{output}",
+                                      timestamp=2.0, uid="delivery"))
+    store.replace_active("trip", [MessageRecord(role="assistant", summary=True, timestamp=3.0,
+                                                 content="summary")], "next", "[]")
+    store.end("trip", "compression", 3.5)
+    store.db.write(lambda conn: conn.execute("INSERT INTO sessions(id, source, started_at, parent_session_id, cwd)"
+                                             " VALUES('next', 'desktop', 3.6, 'trip', ?)", (str(host),)))
+    plan = str(guest / "plan.md")
+    store.append("next", MessageRecord(role="tool", timestamp=4.0, tool_name="write_file", tool_call_id="a",
+                                      content=json.dumps({"files_modified": [plan]}), uid="tool"))
+    store.db.close()
+    app = assembly.start(Home.at(home))
+    try:
+        call = Call(Connection(send=lambda _: None), app.services)
+        monkeypatch.setattr(app.services.engine, "active_tools", lambda key: ctx.state if key == "trip" else None)
+        tip = SessionId("next")
+        params = methods.ReadMessages(session=tip)
+        items = {item.value: item for item in artifacts(call, params).items}
+        log = items["./log.md"]
+        query = ReadArtifact(session=tip, message=log.message, identity=log.identity)
+        assert base64.b64decode(read_artifact(call, query).data) == b"guest"
+
+        def delivered(item: Artifact) -> bytes:
+            read = ReadArtifact(session=tip, message=item.message, identity=item.identity, source=item.source)
+            return base64.b64decode(read_artifact(call, read).data)
+
+        assert log.source == items[plan].source and isinstance(log.source, TerminalSource)
+        assert delivered(items[plan]) == b"tool"
+        assert delivered(items[str(output)]) == b"generated"
+        _mount(ctx, guest)
+        with pytest.raises(Fail):
+            delivered(log)
+        refreshed = next(item for item in artifacts(call, params).items if item.value == "./log.md")
+        assert delivered(refreshed) == b"guest"
+        (home / "config.yaml").write_text("terminal:\n  backend: local\n")
+        with pytest.raises(Fail):
+            delivered(refreshed)
+        ctx.state.extra.clear()
+        with pytest.raises(Fail):
+            delivered(refreshed)
+        assert delivered(items[str(output)]) == b"generated"
+        (home / "config.yaml").write_text("terminal:\n  backend: ssh\n")
+        with pytest.raises(Fail):
+            read_artifact(call, query)
+    finally:
+        app.close()

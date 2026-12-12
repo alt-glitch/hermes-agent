@@ -3,7 +3,7 @@ import { expect, test } from 'bun:test'
 import { parseId, type Artifact, type Transport } from '@hermes/wire'
 import fc from 'fast-check'
 import { createLibrary, distinct, localPath, readOutputs, type LibraryItem } from '../../artifacts/library'
-import { readRemote, remotePreview } from '../../artifacts/remote'
+import { readRemote, remotePreview, served } from '../../artifacts/remote'
 import { fileReference, mediaPath, renderDeliveries, widgetHeight } from '../../artifacts/media'
 import { widgetEvent } from '../../artifacts/widget-runtime'
 import { parseListings } from '../../artifacts/listings'
@@ -129,6 +129,7 @@ test('assistant deliveries round-trip paths while Markdown examples and unsuppor
 
 const file = (index: number, at: number): Artifact => ({
   kind: 'file',
+  source: 'host',
   message,
   value: '/tmp/' + index + '.md',
   identity: String(index),
@@ -230,7 +231,7 @@ test('short snippets and custom renderers stay inline, a generated script has a 
   }
 })
 
-const connected = (respond: (method: string, params: unknown) => unknown) => {
+const connected = (respond: (method: string, params: unknown) => unknown, connection = 'away') => {
   let deliver: (text: string) => void
   const transport: Transport = {
     listen: next => {
@@ -248,8 +249,30 @@ const connected = (respond: (method: string, params: unknown) => unknown) => {
       )
     },
   }
-  return createBackends(async () => ({ profile: 'a', connection: 'away', transport }), '0')
+  return createBackends(async () => ({ profile: 'a', connection, transport }), '0')
 }
+
+test('a guest on a local connection stays on its listed terminal for every preview', async () => {
+  const requests: unknown[] = []
+  const backends = await connected((method, params) => {
+    requests.push({ method, params })
+    return { mime: 'text/plain', data: btoa('guest') }
+  }, 'local')
+  const local = row('local', 'a')
+  const guest = { ...local, source: { token: 'first' } }
+  expect(localPath(guest)).toBeNull()
+  expect(served(guest)).toBe(true)
+  expect(localPath({ ...local, source: 'profile' })).toBeNull()
+  expect(localPath({ ...local, source: null })).toBeNull()
+  expect(distinct([guest, local])).toEqual([guest, local])
+  await readRemote(backends, guest, true)
+  expect(requests).toEqual([
+    {
+      method: 'sessions.read_artifact',
+      params: { session: 'chat', message, identity: '1', source: guest.source, thumbnail: true },
+    },
+  ])
+})
 
 test('remote previews ask only the owning machine for that exact delivery', async () => {
   const requests: unknown[] = []

@@ -46,6 +46,7 @@ const PromptFile = ({ part, message }: { readonly part: Reference; readonly mess
       value,
       identity: 'prompt:' + value,
       kind: photo ? 'image' : 'file',
+      source: null,
       cwd: null,
       at: 0,
       title: header ? sessionTitle(header) : label,
