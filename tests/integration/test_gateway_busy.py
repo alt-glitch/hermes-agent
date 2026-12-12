@@ -129,3 +129,29 @@ def test_queue_command_does_not_confirm_a_rejection_when_the_running_turn_change
             assert adapter.chat.texts("c1") == [texts.BUSY_ELSEWHERE]
             assert not runtime.ledger.unsent()
     asyncio.run(scenario())
+
+
+def test_invalid_stored_route_refuses_the_message_once_and_preserves_the_record(tmp_path: Path) -> None:
+    async def scenario() -> None:
+        incoming = message(1)
+        damaged = "legacy\x00session"
+        async with gateway(tmp_path) as (runtime, _adapter):
+            router = runtime.router
+            route = router.route(incoming.chat, incoming.sender, incoming.message_id)
+            row = router.routes.get(router.scope, route.key)
+            assert row is not None
+            router.routes.put(router.scope, route.key, {**row, "session_id": damaged}, 1)
+        for first in (True, False):
+            async with gateway(tmp_path) as (runtime, adapter):
+                await runtime.receive("loopback", incoming)
+                await runtime.drain(3)
+                assert runtime.ledger.unsent() == []
+                assert not runtime.app.services.live.ledger.queued()
+                assert bool(adapter.chat.texts("c1")) == first
+                if first:
+                    assert "invalid session" in adapter.chat.texts("c1")[0].lower()
+                router = runtime.router
+                current = router.routes.get(router.scope, route.key)
+                assert current is not None and current["session_id"] == damaged
+
+    asyncio.run(scenario())

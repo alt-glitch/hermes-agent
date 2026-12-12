@@ -51,6 +51,8 @@ UNKNOWN_COMMAND = ("Unknown command `/{command}`. Type /help to see what's avail
                    "leading slash to send as a regular message.")
 SLASH_REJECTED = ("⏳ Agent is running — `/{command}` can't run mid-turn. Wait for the current response or "
                   "`/stop` first.")
+INVALID_SESSION = ("This chat has an invalid session ID. Your message was not processed. "
+                   "Ask the gateway administrator to repair the chat route, then resend it.")
 BUSY_ELSEWHERE = ("⏳ Another turn is still running on this session. To protect the transcript, this message was "
                   "not processed. Wait for the active turn to finish, then resend it.")  # busy.another_turn_running
 EMPTY_REPLY = ("⚠️ Processing completed but no response was generated. This may be a transient error — try "

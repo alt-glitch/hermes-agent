@@ -35,9 +35,11 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from hermes.core.ids import InvalidId, stored_session_id
 from hermes.core.json import JsonObject
 from hermes.gateway.keys import Address, KeyPolicy, address, stored_addresses
 from hermes.gateway.types import ChatRef, PlatformMessageId, Sender
+from hermes.rpc.types import SessionId
 from hermes.store.routes import Peer, Routes
 
 log = logging.getLogger("hermes.gateway")
@@ -56,6 +58,15 @@ class Route:
     key: str
     session: str
     created: bool   # the conversation's row is not stamped yet: its first turn will stamp it
+
+    @property
+    def live_session(self) -> SessionId:
+        return live_session(self.session)
+
+
+def live_session(stored: str) -> SessionId:
+    """Validate a stored route before using its conversation as a live RPC target."""
+    return SessionId(stored_session_id(stored))
 
 
 def new_session_id(now: datetime.datetime | None = None) -> str:
@@ -133,10 +144,15 @@ class Router:
         # A probe (e.g. thread following) cannot reserve a label. Cache only admitted chats.
         return label
 
-    def current(self, key: str) -> str | None:
+    def current(self, key: str) -> SessionId | None:
         """An already routed chat. A stop must never open a new session."""
         with self._lock:
-            return self._current.get(key)
+            session = self._current.get(key)
+        try:
+            return live_session(session) if session is not None else None
+        except InvalidId:
+            # Do not pass an invalid imported route into a live session or change the stored route.
+            return None
 
     def exists(self, chat: ChatRef, sender: Sender) -> bool:
         """Whether the chat already has a conversation that has not ended (nothing is made)."""

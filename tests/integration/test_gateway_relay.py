@@ -511,3 +511,24 @@ def test_unconfirmed_buffer_switch_still_closes_socket_and_settles_writes(
             assert socket.closed and socket.outgoing.empty()
 
     asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("stored", ["-legacy imported chat", "corrupt\x00name", ""])
+def test_interrupt_uses_only_valid_stored_session_identifiers(stored: str) -> None:
+    from tests.property.routes_world import router, store_as_main
+
+    from hermes.gateway.keys import KeyPolicy
+    from hermes.gateway.types import Sender
+
+    chat = _out("telegram", "").target.chat
+    sender = Sender(ids.user_id("u"))
+    with router(KeyPolicy()) as routes:
+        key, _ = store_as_main(routes, chat, sender)
+        original = routes.routes.get(routes.scope, key)
+        assert original is not None
+        routes.routes.put(routes.scope, key, {**original, "session_id": stored}, time.time())
+        assert routes.current(key) is None
+        routes.route(chat, sender, None)
+        assert routes.current(key) == (stored if stored.startswith("-") else None)
+        current = routes.routes.get(routes.scope, key)
+        assert current is not None and current["session_id"] == stored

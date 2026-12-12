@@ -50,7 +50,6 @@ from hermes.gateway.process.runtime import Forward, Platform, Runtime, command_m
 from hermes.gateway.process.supervisor import Link, LinkState, PlatformState, lock_dir, supervise
 from hermes.gateway.relay_chat import RelayChat
 from hermes.gateway.types import Identity, Inbound
-from hermes.rpc.types import SessionId
 from hermes.store.routes import Routes
 
 if TYPE_CHECKING:
@@ -335,7 +334,7 @@ def _team(running: Running, links: RelayLinks, environ: Mapping[str, str], label
         if session is None:
             return
         services = destination.app.services
-        running = services.live.running_request(SessionId(session))
+        running = services.live.running_request(session)
         if running is None:
             return
         turn, request = running
@@ -343,7 +342,7 @@ def _team(running: Running, links: RelayLinks, environ: Mapping[str, str], label
         if (target and isinstance(target.chat, RelayChat) and destination.for_chat(target.chat) is served
                 and destination.ledger.received(request, session, platform, served.identity.id, chat)
                 and not services.profile_owner.problem()):
-            services.live.interrupt(SessionId(session), turn)
+            services.live.interrupt(session, turn)
 
     relay = Relay(links, runtime.home.profile.name, interrupt=interrupt, multiplex=multiplex)
     running.relay = relay

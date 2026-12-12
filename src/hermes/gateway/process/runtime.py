@@ -17,6 +17,7 @@ from collections.abc import Callable, Coroutine, Mapping
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any
 
+from hermes.core.ids import InvalidId
 from hermes.gateway import texts as texts
 from hermes.gateway.adapter import Command
 from hermes.gateway.config import GatewaySettings, PlatformSettings
@@ -29,7 +30,7 @@ from hermes.gateway.inbound.burst import Burst, Bursts
 from hermes.gateway.inbound.chat_commands import Commands, is_command
 from hermes.gateway.inbound.ledger import Ledger
 from hermes.gateway.inbound.media import Transcriber
-from hermes.gateway.inbound.routing import Route, Router
+from hermes.gateway.inbound.routing import Route, Router, live_session
 from hermes.gateway.process.supervisor import Link
 from hermes.gateway.relay_chat import RelayChat, Unserved
 from hermes.gateway.types import Buttons, ChatRef, Identity, Inbound, PlatformMessageId, ReplyTarget, Sender
@@ -344,9 +345,21 @@ class Runtime:
         for task in pending:
             task.cancel()
 
+    async def _accept_route(self, route: Route, requests: list[str], target: ReplyTarget) -> bool:
+        """Refuse an unusable legacy route before live lookup. Keep its original record for repair."""
+        try:
+            live_session(route.session)
+        except InvalidId:
+            self.ledger.bind(requests, route.session, None)
+            await self.say(None, target, texts.INVALID_SESSION)
+            return False
+        return True
+
     async def _process(self, served: Platform, inbound: Inbound, target: ReplyTarget, request: str, text: str,
                        command: bool) -> None:
         route = self.router.route(inbound.chat, inbound.sender, inbound.message_id)
+        if not await self._accept_route(route, [request], target):
+            return
         events = served.access.trusted   # an event source's text: never a press, a command or an answer
         pressed = None if events else _pressed(text)
         if pressed is not None:
@@ -376,7 +389,7 @@ class Runtime:
         attachments = tuple(await asyncio.to_thread(self._attach, prepared.images))
         text = prepared.text
         settle = served.adapter.caps.settle
-        running = self.app.services.live.running(SessionId(route.session)) is not None
+        running = self.app.services.live.running(route.live_session) is not None
         busy = self.settings.busy_window if running and self.settings.busy_mode == "queue" else None
         if settle is None and busy is None:
             await self.bursts.release(route.session)
@@ -454,6 +467,8 @@ class Runtime:
         into it), in the session's order. Return the receipt if the live session accepted it."""
         from hermes.rpc.host import Busy, BusyElsewhere
 
+        if not await self._accept_route(route, requests, target):
+            return None
         app = self._app()
         lock = self.order.setdefault(route.session, asyncio.Lock())
         async with lock:
@@ -466,7 +481,7 @@ class Runtime:
                     await self.say(route.session, target, texts.NO_HOME.format(
                         platform=served.label or inbound.chat.platform, sethome_cmd=f"{prefix}sethome"))
             self.feed(route.session)
-            send = Send(session=SessionId(route.session), request=RequestId(requests[0]), text=text, mode=mode,
+            send = Send(session=route.live_session, request=RequestId(requests[0]), text=text, mode=mode,
                         create=NewSession(source=inbound.chat.platform), skill=skill,
                         attachments=tuple(AttachmentId(a) for a in attachments))
             live, catalog = app.services.live, app.services.catalog
@@ -537,7 +552,7 @@ class Runtime:
             answer = ClarifyAnswer(answers=answers)
         else:
             return False
-        await asyncio.to_thread(live.respond, SessionId(session), PromptId(prompt_id), answer)
+        await asyncio.to_thread(live.respond, live_session(session), PromptId(prompt_id), answer)
         return True
 
     # --- buttons -------------------------------------------------------------------------------

@@ -24,7 +24,7 @@ from hermes.core.config.store import ConfigStore, Unreadable
 from hermes.gateway import texts as texts
 from hermes.gateway.config import HomeChannel
 from hermes.gateway.types import Button, Inbound, ReplyTarget
-from hermes.rpc.types import SessionId, TurnId
+from hermes.rpc.types import TurnId
 from hermes.slash import Busy, registry
 
 if TYPE_CHECKING:
@@ -81,7 +81,7 @@ class Commands:
             await rt.say(rt.router.route(inbound.chat, inbound.sender, inbound.message_id).session, target, refused)
             return
         route = rt.router.route(inbound.chat, inbound.sender, inbound.message_id)
-        turn = rt.app.services.live.running(SessionId(route.session))
+        turn = rt.app.services.live.running(route.live_session)
         session = route.session
         if turn != self.stopping.get(session):
             self.stopping.pop(session, None)   # that turn is over
@@ -94,7 +94,7 @@ class Commands:
             case "start":
                 return
             case "stop":
-                stopped = await asyncio.to_thread(rt.app.services.live.interrupt, SessionId(session), None)
+                stopped = await asyncio.to_thread(rt.app.services.live.interrupt, route.live_session, None)
                 if stopped is not None:
                     self.stopping[session] = stopped
                 await rt.say(session, target, texts.STOPPED if stopped else texts.NO_ACTIVE)
@@ -198,7 +198,7 @@ class Commands:
     async def _reset(self, inbound: Inbound, target: ReplyTarget, route: Route, title: str, *,
                      suffix: str = "") -> None:
         rt = self.runtime
-        await asyncio.to_thread(rt.app.services.live.interrupt, SessionId(route.session), None)
+        await asyncio.to_thread(rt.app.services.live.interrupt, route.live_session, None)
         old, new = rt.router.reset(inbound.chat, inbound.sender, inbound.message_id, time.time())
         header = (texts.RESET_TITLED.format(title=title) if title else
                   texts.RESET_EXISTING if old else texts.RESET_NEW)
