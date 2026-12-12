@@ -71,7 +71,7 @@ class OperatorOptions:
 
 def cronjob_manage(args: JsonMapping, ctx: ToolContext, *, editor: OperatorOptions | None = None,
                    expected: str | None = None) -> str:
-    call = Call.of(args, ctx, expected=expected)
+    call = Call.of(args, ctx, expected=expected, resume_on_run=editor is not None and editor.resume)
     action = str(args.get("action") or "")
     verb = action.strip().lower()
     try:
@@ -95,8 +95,6 @@ def cronjob_manage(args: JsonMapping, ctx: ToolContext, *, editor: OperatorOptio
                            "cronjob(action='list') to inspect jobs."})
         if verb == "update":
             return _update(call, _store.view(record), editor)
-        if verb in ("run", "run_now", "trigger"):
-            return _run(call, ids.job_id(record["id"]), resume=editor is not None and editor.resume)
         handler = _ACTIONS.get(verb)
         if handler is None:
             return _refuse(f"Unknown cron action '{action}'")
@@ -299,18 +297,19 @@ def _claim_live(job: JsonObject, c: Call) -> bool:
     return at is not None and 0 <= (c.now() - at).total_seconds() < _CLAIM_TTL_SECONDS
 
 
-def _run(c: Call, key: ids.JobId, *, resume: bool) -> str:
+def _run(c: Call, displayed: JsonObject) -> str:
     """Queue one run in the same locked edit that approves the paused job, if requested.
     Only the operator may opt in to resume. A tool argument cannot grant that permission."""
     extra = c.a["prompt"] or None
     if extra and (blocked := scan.scan_prompt(str(extra))):
         return _refuse(blocked)
+    key = ids.job_id(displayed["id"])
     with c.store.editing() as jobs:
         job = jobs.find(key, expected=c.expected)
         if job is None:
             raise ValueError(f"Job '{key}' not found.")
         paused = not _store.runnable(job)
-        if (paused and not resume) or (_store.terminal(job) and not _store.recoverable_error(job)):
+        if (paused and not c.resume_on_run) or (_store.terminal(job) and not _store.recoverable_error(job)):
             skipped = NOT_RUNNABLE
         elif _claim_live(job, c) or executions.live_execution(c.store.cron_dir, key):
             skipped = "Job is already being fired by the scheduler; not run again."
@@ -391,4 +390,5 @@ def _update(c: Call, job: JsonObject, editor: OperatorOptions | None) -> str:
     return _dumps(result)
 
 
-_ACTIONS = {"remove": _remove, "pause": _pause, "resume": _resume, "cancel": _cancel}
+_ACTIONS = {"remove": _remove, "run": _run, "run_now": _run, "trigger": _run,
+            "pause": _pause, "resume": _resume, "cancel": _cancel}

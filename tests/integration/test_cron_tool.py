@@ -183,6 +183,16 @@ time.sleep(60)
 """
 
 
+@pytest.mark.parametrize("action", ["run", "run_now", "trigger"])
+def test_run_aliases_cannot_supply_operator_approval(home: Path, action: str) -> None:
+    ctx = _ctx(home)
+    job_id = _call(ctx, action="create", schedule="every 1h", prompt="x", paused=True)["job_id"]
+    before = _jobs(home)
+    result = _call(ctx, action=action, job_id=job_id, resume=True, resume_on_run=True)
+    assert result["job"]["executed"] is False and result["job"]["execution_skipped"]
+    assert _jobs(home) == before
+
+
 def test_run_queues_only_for_a_live_scheduler(home: Path) -> None:
     ctx = _ctx(home)
     job_id = _call(ctx, action="create", schedule="every 1h", prompt="x")["job_id"]

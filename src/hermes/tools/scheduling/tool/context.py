@@ -37,16 +37,18 @@ class Call:
     store: Store
     zone: tzinfo
     expected: str | None = None
+    resume_on_run: bool = False  # Operator approval belongs to the call, never the tool arguments.
 
     @classmethod
-    def of(cls, args: JsonMapping, ctx: ToolContext, *, expected: str | None = None) -> Call:
+    def of(cls, args: JsonMapping, ctx: ToolContext, *, expected: str | None = None,
+           resume_on_run: bool = False) -> Call:
         a = {key: args.get(key) for key in _FORWARDED}
         a["monitor_script"], a["monitor_url"] = _split_monitor(args)
         a["include_disabled"] = args.get("include_disabled", True)
         a["paused"] = args.get("paused", False)
         configured = ctx.environ.get("HERMES_TIMEZONE") or ctx.config.view(ConfigRoot).timezone
         zone = clock.zone_or_host(configured or None, environ=ctx.environ)[0]
-        return cls(a, ctx, Store(ctx.home, lambda: datetime.now(zone)), zone, expected)
+        return cls(a, ctx, Store(ctx.home, lambda: datetime.now(zone)), zone, expected, resume_on_run)
 
     def now(self) -> datetime:
         return self.store.now()
