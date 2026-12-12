@@ -1,13 +1,13 @@
 /**
  * An agent's actions menu in the portal's chat list (main's agent row menu, with Bot Mode's rows):
  * manage the agent, start work with it, its Screen and notifications, its place in the list.
- * Rows whose feature the app does not have yet are listed as main lists them and do nothing.
  */
 
 import type { Profile } from '@hermes/wire'
 import { DropdownMenu } from 'radix-ui'
 import { useRef, useState, type ReactNode } from 'react'
 
+import { openScreen } from '../workspace/screen'
 import { AgentGroups } from '../bots/agent-groups'
 import { useActivityPreference } from '../bots/activity-notifications'
 import { owner } from '../core/ids'
@@ -73,7 +73,29 @@ export const AgentMenu = ({ agent, label, className, order, hidden, menu, childr
     sessions(profile).state,
     state => state.value?.sessions.toSorted((a, b) => b.last_active_at - a.last_active_at)[0],
   )
-  const [autoOpen, setAutoOpen] = useState(false)
+  const setAutoOpen = (enabled: boolean) =>
+    void runAction(services, 'plugins.hermesBots.bot.metadataLoadFailed', async () => {
+      try {
+        await (
+          await backends.client()
+        ).call('profiles.update', {
+          name: profile,
+          revision: agent.revision,
+          screen_auto_open: enabled,
+        })
+        services.toasts.show({
+          kind: 'info',
+          message: t.t(
+            enabled
+              ? 'plugins.hermesBots.screen.autoOpenOnToast'
+              : 'plugins.hermesBots.screen.autoOpenOffToast',
+            { name: profileLabel(agent) },
+          ),
+        })
+      } finally {
+        await profiles.load(backends.home())
+      }
+    })
   const notify = useActivityPreference()
   const [project, setProject] = useState(false)
   const [groups, setGroups] = useState(false)
@@ -161,12 +183,14 @@ export const AgentMenu = ({ agent, label, className, order, hidden, menu, childr
       ),
     },
     { kind: 'separator', key: 's2' },
-    item('screen', t.t('plugins.hermesBots.screen.menu'), 'device-desktop'),
+    item('screen', t.t('plugins.hermesBots.screen.menu'), 'device-desktop', {
+      onSelect: () => openScreen(services, profile),
+    }),
     {
       kind: 'check',
       key: 'auto',
       label: t.t('plugins.hermesBots.screen.autoOpenMenu'),
-      checked: autoOpen,
+      checked: agent.screen_auto_open,
       onChange: setAutoOpen,
     },
     { kind: 'check', key: 'notify', label: 'Activity notifications', ...notify },

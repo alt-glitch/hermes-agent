@@ -60,6 +60,7 @@ import { openHud } from '../hud/handoff'
 import type { Translator } from '../i18n/load'
 import type { MessageKey } from '../i18n/types'
 import { openProject } from '../workspace/project'
+import { openScreen } from '../workspace/screen'
 import { terminalAction } from '../workspace/terminals'
 import { toggleMode, toggleRail, toggleTheme } from '../panes/visibility'
 import { GROUPINGS } from '../sessions/view'
@@ -256,6 +257,7 @@ export const RUNS: Readonly<Record<string, (ctx: CommandContext) => void>> = {
     } else sidebar.update(side => (side === 'logs' ? null : 'logs'))
   },
   'view.toggleStatusbar': ctx => flip(ctx, 'statusBarOpen'),
+  'screen.open': ({ services }) => openScreen(services, services.backends.home()),
   'workspace.openFolder': ctx => void openProject(ctx.services),
   'workspace.newWorktree': ctx => {
     if (ctx.services.backends.connection === 'local') ctx.services.workspace.worktreeOpen.set(true)

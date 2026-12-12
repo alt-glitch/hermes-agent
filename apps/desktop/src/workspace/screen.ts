@@ -1,0 +1,197 @@
+/** A Screen viewer belongs to a single machine and agent. The same connection
+ * must receive inputs in order, including hand-back, close and a quick reopen. */
+import type { DisplayEvent, DisplayFrame, DisplayStatus, WireClient } from '@hermes/wire'
+import type { Backends } from '../app/backends'
+import type { Services } from '../app/services'
+import { createStore } from '../core/store'
+import type { Transcript } from '../transcript/types'
+
+interface View {
+  readonly profile: string
+  readonly frame: DisplayFrame | null
+  readonly busy: boolean
+  readonly error: string | null
+}
+
+type Action = 'display.start' | 'display.stop' | 'display.lease.acquire' | 'display.lease.release'
+
+export const startedScreenTool = (before: Transcript, after: Transcript) => {
+  const turn = after.turn
+  if (!turn || turn.id !== before.turn?.id || before.generation !== after.generation) return false
+  const next = turn.tools.at(-1)
+  return (
+    !!next &&
+    next.status === 'running' &&
+    turn.tools.length > before.turn.tools.length &&
+    (next.name === 'computer_use' || next.name.startsWith('browser_'))
+  )
+}
+
+export const screenPanel = (backends: Pick<Backends, 'client'>) => {
+  const view = createStore<View | null>(null)
+  const lastClosed = new Map<string, number>()
+  let queue: Promise<void> = Promise.resolve()
+  let timer: ReturnType<typeof setTimeout> | undefined
+  let viewer = 0
+  let attached: WireClient | undefined
+  let pending: DisplayEvent[] = []
+  let sending = false
+
+  const update = (change: Partial<View>) =>
+    view.update(current => (current ? { ...current, ...change } : null))
+
+  const close = () => {
+    const current = view.get()
+    if (!current) return
+    viewer++
+    lastClosed.set(current.profile, Date.now())
+    clearTimeout(timer)
+    pending = []
+    sending = false
+    view.set(null)
+    const previous = attached
+    attached = undefined
+    if (!previous) return
+    // Queue behind any pending start, so even closing while starting tears down the seat.
+    queue = queue
+      .then(async () => {
+        await previous.call('display.detach')
+        return undefined
+      })
+      .catch(() => undefined) // The gateway also detaches disconnected viewers.
+  }
+
+  const run = (operation: (client: WireClient) => Promise<() => void>) => {
+    const current = view.get()
+    if (!current) return
+    const mine = viewer
+    queue = queue
+      .then(async () => {
+        if (mine !== viewer) return undefined
+        const client = await backends.client(current.profile)
+        if (mine !== viewer) return undefined
+        attached = client
+        const commit = await operation(client)
+        if (mine === viewer) commit()
+        return undefined
+      })
+      .catch((error: unknown) => {
+        if (mine !== viewer) return undefined
+        clearTimeout(timer)
+        pending = []
+        sending = false
+        update({ frame: null, busy: false, error: error instanceof Error ? error.message : String(error) })
+      })
+  }
+
+  const watch = () => {
+    clearTimeout(timer)
+    run(async client => {
+      const frame = await client.call('display.frame')
+      return () => {
+        const current = view.get()
+        if (current?.busy && current.frame) return
+        update({ frame, busy: false, error: null })
+        if (frame.status.running) timer = setTimeout(watch, frame.jpeg ? 200 : 1000)
+      }
+    })
+  }
+
+  const open = (profile: string, automatic = false) => {
+    if (view.get()?.profile === profile) return
+    if (automatic && (view.get() || Date.now() - (lastClosed.get(profile) ?? 0) < 30000)) return
+    close()
+    view.set({ profile, frame: null, busy: true, error: null })
+    watch()
+  }
+
+  const act = (action: Action) => {
+    const current = view.get()
+    if (current?.busy || !current?.frame) return
+    const { generation } = current.frame.status
+    clearTimeout(timer)
+    pending = []
+    update({ busy: true })
+    run(async client => {
+      const status =
+        action === 'display.start' ? await client.call(action) : await client.call(action, { generation })
+      return () => {
+        update({ frame: { status, jpeg: null }, busy: false })
+        if (status.running) watch()
+      }
+    })
+  }
+
+  const flush = (generation: string) => {
+    if (sending || !pending.length) return
+    sending = true
+    const events = pending.splice(0, 24)
+    run(async client => {
+      await client.call('display.input', { generation, events })
+      return () => {
+        sending = false
+        flush(generation)
+      }
+    })
+  }
+  const input = (event: DisplayEvent) => {
+    const current = view.get()
+    const status = current?.frame?.status
+    if (!status || current?.busy || status.control !== 'self') return
+    // Coalesce pointer motion only. Button transitions and keys keep their exact order.
+    const last = pending.at(-1)
+    if (last && !event.key && !last.key && !event.scroll && !last.scroll && last.buttons === event.buttons)
+      pending.pop()
+    pending.push(event)
+    if (pending.length > 256) {
+      act('display.lease.release')
+      pending = []
+      return
+    }
+    flush(status.generation)
+  }
+  return { view, open, close, act, input, watch }
+}
+
+export const openScreen = (services: Services, profile: string) => {
+  const { workspace, route, backends, t, toasts } = services
+  if (backends.connection !== 'local') {
+    toasts.show({ kind: 'info', message: t.t('plugins.hermesBots.screen.portalUnsupported') })
+    return
+  }
+  if (route.get().kind === 'page') workspace.tabs.select(workspace.tabs.active.get())
+  workspace.screen.open(profile)
+}
+
+export const screenPoint = (status: DisplayStatus, rectangle: DOMRect, x: number, y: number) => ({
+  x: Math.max(
+    0,
+    Math.min(status.width - 1, Math.floor(((x - rectangle.left) * status.width) / rectangle.width)),
+  ),
+  y: Math.max(
+    0,
+    Math.min(status.height - 1, Math.floor(((y - rectangle.top) * status.height) / rectangle.height)),
+  ),
+})
+
+const named: Readonly<Record<string, string>> = {
+  ArrowLeft: 'Left',
+  ArrowRight: 'Right',
+  ArrowUp: 'Up',
+  ArrowDown: 'Down',
+  Enter: 'Return',
+  Backspace: 'BackSpace',
+  Shift: 'Shift_L',
+  Control: 'Control_L',
+  Meta: 'Super_L',
+  Alt: 'Alt_L',
+  PageUp: 'Page_Up',
+  PageDown: 'Page_Down',
+}
+
+export const screenKey = (key: string) =>
+  Object.hasOwn(named, key)
+    ? named[key]
+    : /^[ -~]$|^(?:Tab|Escape|Delete|Home|End|Insert|F(?:[1-9]|1[0-2]))$/.test(key)
+      ? key
+      : undefined

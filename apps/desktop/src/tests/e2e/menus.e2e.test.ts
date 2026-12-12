@@ -823,3 +823,38 @@ test('portal: activity notifications survive restart and open a fresh CLI delive
     await again.waitFor(`${check}?.ariaChecked==='false'`, 'notifications disabled')
   })
 }, 120_000)
+
+test('portal: start a private agent Screen, take control and hand it back', async () => {
+  const w = await World.create([])
+  world = w
+  const window = await w.launch()
+  const trigger = "document.querySelector('.portal-agent-card-action[aria-haspopup=menu]')"
+  const auto =
+    "[...document.querySelectorAll('[role=menuitemcheckbox]')].find(el=>/^Open Screen when/i.test(el.innerText.trim()))"
+  const picture = "document.querySelector('.screen-stage img')"
+  const active = `${picture}?.naturalWidth>0`
+  await guard(w, window, 'agent-screen', async () => {
+    await openMenu(window, trigger, 'agent menu')
+    await window.waitFor(`${auto}?.ariaChecked==='false'`, 'auto-open disabled by default')
+    await window.eval(`${auto}.click()`)
+    await window.waitFor(`${auto}?.ariaChecked==='true'`, 'enabled auto-open')
+    await pick(window, 'menuitem', 'Open Screen')
+    await window.waitFor(has('Screen is off'), 'screen starts only on request')
+    expect(await window.eval(`!!${picture}`)).toBe(false)
+    await window.click('.screen-panel .workspace-empty button')
+    await window.waitFor(`${active} && ${has('Take over')}`, 'authenticated private frame')
+    await window.click('.screen-toolbar button:first-child')
+    await window.waitFor(`${active} && ${has('Hand back')}`, 'took control')
+    await window.eval(`${picture}.focus()`)
+    await window.press('Enter')
+    await window.screenshot(join(w.dir, 'agent-screen.png'))
+    await window.click('.screen-toolbar button:first-child')
+    await window.waitFor(`${active} && ${has('Take over')}`, 'handed back')
+    await window.click('.screen-toolbar button:last-child')
+    await window.waitFor(has('Screen is off'), 'screen stopped')
+    await window.click('.screen-panel .workspace-heading button:last-child')
+    await window.waitFor("!document.querySelector('.screen-panel')", 'viewer closed')
+    await openMenu(window, trigger, 'agent after closing screen')
+    await window.waitFor(`${auto}?.ariaChecked==='true'`, 'saved auto-open')
+  })
+}, 120_000)

@@ -12,6 +12,7 @@ import { Codicon } from '../ui/icon'
 import { ResizePane } from '../panes/layout-controls'
 import { useWorkspace } from './use-workspace'
 import { openProject } from './project'
+import { ScreenPanel, useScreenTools } from './screen-panel'
 import './panel.css'
 
 const GitReview = lazy(async () => ({ default: (await import('./review')).GitReview }))
@@ -29,7 +30,9 @@ export const WorkspaceToggle = ({ className }: { readonly className: string }) =
   const chatting = useStore(route, current => current.kind === 'session')
   const shelf = chatting && live ? workspace.artifacts(live) : null
   const selection = useStore(shelf?.selection ?? noSelection)
-  const open = useStore(workspace.sidebar) !== null
+  const side = useStore(workspace.sidebar)
+  const screen = useStore(workspace.screen.view, view => view !== null)
+  const open = screen || side !== null
   const itemsOpen = open && selection === 'items'
   return (
     <>
@@ -199,12 +202,15 @@ export const WorkspacePanel = () => {
   const tabs = useStore(workspace.tabs.state)
   const showingPage = useStore(route, value => value.kind === 'page')
   const local = backends.connection === 'local'
-  const browser = local && open === 'browser'
+  const screen = useStore(workspace.screen.view, view => view !== null)
+  useScreenTools()
+  const browser = local && !screen && open === 'browser'
   // A hidden guest stays mounted while its chat exists. Assigning a new URL
   // on each tab switch would discard forms and the page's navigation history.
   return (
     <>
-      {open && !browser && !showingPage && <Body />}
+      {screen && <ScreenPanel />}
+      {!screen && open && !browser && !showingPage && <Body />}
       {local &&
         tabs.groups.flatMap(group =>
           group.tabs.map(tab => {

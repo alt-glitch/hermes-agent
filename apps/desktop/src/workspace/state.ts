@@ -19,6 +19,7 @@ import { createReviewTurns } from './review-turns'
 import { createTerminals } from './terminals'
 import { createFileDrag } from './file-refs'
 import { createEdits } from './edits'
+import { screenPanel } from './screen'
 
 export const createWorkspace = (
   bridge: Bridge,
@@ -43,6 +44,14 @@ export const createWorkspace = (
     local && bridge.boot.window.kind === 'main' ? { ...saved, home: backends.home() } : undefined,
   )
   const toggleSidebar = tabs.panels.bind(tabs.state, layout, terminals)
+  const screen = screenPanel(backends)
+  layout.side.subscribe(screen.close)
+  let active = tabs.active.get()
+  tabs.active.subscribe(() => {
+    const next = tabs.active.get()
+    if (next !== active) screen.close()
+    active = next
+  })
   return {
     tabs,
     browser: createBrowserTabs(),
@@ -57,7 +66,8 @@ export const createWorkspace = (
     filePreferences: createFilePreferences(local ? saved.kv : undefined),
     layout,
     sidebar: layout.side,
-    toggleSidebar,
+    screen,
+    toggleSidebar: () => (screen.view.get() ? screen.close() : toggleSidebar()),
     defaultDir: defaultDir.state,
     projectsFor: projectLists(backends),
     checkout,
