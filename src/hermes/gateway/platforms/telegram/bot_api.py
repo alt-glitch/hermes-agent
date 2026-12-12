@@ -1,4 +1,4 @@
-"""The Telegram Bot API over HTTPS, with the standard library: one call, one parsed answer.
+"""The Telegram Bot API over HTTPS. A long poll owns a cancellable socket.
 
 `call` sends `POST <base>/bot<token>/<method>` with a JSON body (or, with *files*, a
 `multipart/form-data` upload) and returns the API's envelope.
@@ -17,6 +17,8 @@ import urllib.parse
 import uuid
 from dataclasses import dataclass
 from typing import Any
+
+import aiohttp
 
 from hermes.core import tls
 from hermes.core.secret import Secret
@@ -45,6 +47,8 @@ class Bot:
         self.token = token
         self.base = urllib.parse.urlsplit(base_url.rstrip("/"))
         self.proxy = urllib.parse.urlsplit(proxy) if proxy else None
+        if self.proxy and self.proxy.hostname and self.proxy.port is None:
+            self.proxy = self.proxy._replace(netloc=self.proxy.netloc.rstrip(":") + ":8080")
         self._context: ssl.SSLContext | None = None
 
     async def call(self, method: str, params: dict[str, Any] | None = None, *, timeout: float = 20.0,
@@ -54,15 +58,34 @@ class Bot:
     async def download(self, file_path: str, limit: int, *, timeout: float = 60.0) -> bytes:
         return await asyncio.to_thread(self._download, file_path, limit, timeout)
 
+    async def updates(self, params: dict[str, Any], timeout: float) -> Any:
+        """Cancelling to_thread leaves getUpdates active until the server replies.
+        The next gateway must be able to poll immediately, even during an outage.
+        """
+        path = f"{self.base.path}/bot{self.token.reveal()}/getUpdates"
+        url = self.base._replace(path=path, query="", fragment="").geturl()
+        via = self.proxy.geturl() if self.proxy and self.proxy.hostname else None
+        try:
+            async with (
+                aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=timeout)) as client,
+                client.post(url, json=params, proxy=via, allow_redirects=False,
+                            ssl=self._ssl() if self.base.scheme == "https" else True) as response,
+            ):
+                return self._result(response.status, await response.read())
+        except aiohttp.ClientConnectorError as error:
+            raise NotSent(f"getUpdates: {type(error).__name__}") from None
+        except (aiohttp.ClientError, OSError) as error:
+            raise Lost(f"getUpdates: {type(error).__name__}") from None
+
     def _connection(self, timeout: float) -> http.client.HTTPConnection:
         host = self.base.hostname or "api.telegram.org"
         secure = self.base.scheme == "https"
         port = self.base.port or (443 if secure else 80)
         if self.proxy is not None and self.proxy.hostname:
             conn: http.client.HTTPConnection = (
-                http.client.HTTPSConnection(self.proxy.hostname, self.proxy.port or 8080, timeout=timeout,
+                http.client.HTTPSConnection(self.proxy.hostname, self.proxy.port, timeout=timeout,
                                             context=self._ssl()) if secure else
-                http.client.HTTPConnection(self.proxy.hostname, self.proxy.port or 8080, timeout=timeout))
+                http.client.HTTPConnection(self.proxy.hostname, self.proxy.port, timeout=timeout))
             if secure:
                 conn.set_tunnel(host, port)
             return conn
@@ -94,13 +117,17 @@ class Bot:
             raise Lost(f"{method}: {type(error).__name__}") from None
         finally:
             conn.close()
+        return self._result(response.status, raw)
+
+    @staticmethod
+    def _result(status: int, raw: bytes) -> Any:
         try:
             envelope = json.loads(raw)
         except ValueError:
-            raise Refused(response.status, f"not JSON (HTTP {response.status})") from None
+            raise Refused(status, f"not JSON (HTTP {status})") from None
         if not envelope.get("ok"):
             parameters = envelope.get("parameters") or {}
-            raise Refused(int(envelope.get("error_code") or response.status), str(envelope.get("description", "")),
+            raise Refused(int(envelope.get("error_code") or status), str(envelope.get("description", "")),
                           parameters.get("retry_after"))
         return envelope.get("result")
 

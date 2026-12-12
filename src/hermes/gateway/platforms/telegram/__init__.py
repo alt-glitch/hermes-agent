@@ -95,13 +95,17 @@ class TelegramAdapter:
                                       "allowed_updates": ["message", "edited_message", "callback_query"]}
             if self.offset is not None:
                 params["offset"] = self.offset
-            poll = asyncio.ensure_future(self.bot.call("getUpdates", params, timeout=POLL_SECONDS + 10))
-            closed = asyncio.ensure_future(self._closed.wait())
-            done, _ = await asyncio.wait({poll, closed}, return_when=asyncio.FIRST_COMPLETED)
-            if closed in done:
+            poll = asyncio.create_task(self.bot.updates(params, POLL_SECONDS + 10))
+            closed = asyncio.create_task(self._closed.wait())
+            try:
+                await asyncio.wait({poll, closed}, return_when=asyncio.FIRST_COMPLETED)
+            finally:
+                # A supervisor can cancel listen() directly, without calling close first.
+                closed.cancel()
                 poll.cancel()
+                await asyncio.gather(closed, poll, return_exceptions=True)
+            if self._closed.is_set():
                 return
-            closed.cancel()
             for update in poll.result() or ():
                 inbound = await self._inbound(update)
                 if inbound is not None:
