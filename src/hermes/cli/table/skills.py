@@ -5,6 +5,23 @@ from typing import Annotated
 from hermes.cli.spec import A, Args, C, S
 
 
+class SkillsExport(Args):
+    output: Annotated[str, A('output', help='Output JSON file path (use - for stdout)')]
+
+
+class SkillsImport(Args):
+    input: Annotated[str, A('input', help='Input JSON file path')]
+    force: Annotated[bool, A('--force', action='store_true', help='Force install despite caution verdict')]
+
+
+class SkillsTapAdd(Args):
+    repo: Annotated[str, A('repo', help='GitHub repo (e.g. owner/repo)')]
+
+
+class SkillsTapRemove(Args):
+    name: Annotated[str, A('name', help='Tap name to remove')]
+
+
 class SkillsProject(Args):
     path: Annotated[str | None, A('path', nargs='?', help='Project root to trust (default: enclosing git checkout of cwd)')]
 
@@ -68,6 +85,12 @@ class SkillsBrowse(Args):
     page: Annotated[int, A('--page', default=1, type=int, help='Page number (default: 1)')]
     size: Annotated[int, A('--size', default=20, type=int, help='Results per page (default: 20)')]
     source: Annotated[str, A('--source', default='all', choices=['all', 'official', 'skills-sh', 'well-known', 'github', 'clawhub', 'lobehub', 'browse-sh', 'nvidia', 'openai', 'anthropic', 'huggingface', 'voltagent', 'gstack', 'minimax'], help='Filter by source or provider (e.g. nvidia, openai) (default: all)')]
+
+
+class SkillsRepair(Args):
+    name: Annotated[str, A('name', help="Official optional skill folder/frontmatter name, or 'all'")]
+    restore: Annotated[bool, A('--restore', action='store_true', help='Restore from official optional source, backing up existing matching copies')]
+    yes: Annotated[bool, A('--yes', '-y', action='store_true', help='Skip confirmation prompt when using --restore')]
 
 
 class SkillsReset(Args):
@@ -165,11 +188,8 @@ NODES = (
     C(('skills', 'repair-official'),
       help='Backfill or restore official optional skills from repo source',
       description="Repair official optional skill provenance. By default, only backfills hub metadata for exact matches. Pass --restore to replace missing or mutated active copies from optional-skills/, moving existing copies to a restore backup first. Use name 'all' to repair every optional skill.",
-      arguments=(
-        A('name', help="Official optional skill folder/frontmatter name, or 'all'"),
-        A('--restore', action='store_true', help='Restore from official optional source, backing up existing matching copies'),
-        A('--yes', '-y', action='store_true', help='Skip confirmation prompt when using --restore'),
-    )),
+      handler='hermes.cli.commands.skills.bundled:repair_official',
+      arguments=SkillsRepair),
     C(('skills', 'publish'),
       help='Publish a skill to a registry',
       arguments=(
@@ -184,15 +204,12 @@ NODES = (
     )),
     C(('skills', 'snapshot', 'export'),
       help='Export installed skills to a file',
-      arguments=(
-        A('output', help='Output JSON file path (use - for stdout)'),
-    )),
+      handler='hermes.cli.commands.skills.transfer:export',
+      arguments=SkillsExport),
     C(('skills', 'snapshot', 'import'),
       help='Import and install skills from a file',
-      arguments=(
-        A('input', help='Input JSON file path'),
-        A('--force', action='store_true', help='Force install despite caution verdict'),
-    )),
+      handler='hermes.cli.commands.skills.transfer:restore',
+      arguments=SkillsImport),
     C(('skills', 'tap'),
       help='Manage skill sources',
       arguments=(
@@ -203,14 +220,12 @@ NODES = (
       help='List configured taps'),
     C(('skills', 'tap', 'add'),
       help='Add a GitHub repo as skill source',
-      arguments=(
-        A('repo', help='GitHub repo (e.g. owner/repo)'),
-    )),
+      handler='hermes.cli.commands.skills.transfer:add',
+      arguments=SkillsTapAdd),
     C(('skills', 'tap', 'remove'),
       help='Remove a tap',
-      arguments=(
-        A('name', help='Tap name to remove'),
-    )),
+      handler='hermes.cli.commands.skills.transfer:remove',
+      arguments=SkillsTapRemove),
     C(('skills', 'config'),
       help='Interactive skill configuration — enable/disable individual skills'),
 )

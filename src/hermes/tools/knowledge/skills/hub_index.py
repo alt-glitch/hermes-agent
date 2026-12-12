@@ -2,16 +2,27 @@
 The active profile's cache is shared with the CLI and usable when a refresh fails.
 """
 
+import hashlib
+import io
 import json
 import time
-from collections.abc import Iterable, Mapping
+import zipfile
+from collections.abc import Callable, Iterable, Mapping
 from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from hermes.core.fs import atomic_write
-from hermes.tools.knowledge.skills.hub_sources import Offer, catalog, contained, github_offer, optional_skills_dir
+from hermes.core.fs import FileLock, atomic_write, write_json
+from hermes.tools.knowledge.skills.hub_sources import (
+    Offer,
+    catalog,
+    contained,
+    github_offer,
+    optional_skills_dir,
+    relative_path,
+)
+from hermes.tools.knowledge.skills.manifest import Manifest, parse_manifest
 from hermes.tools.net import DIRECT, Blocked, Endpoints, Http, HttpError, TooLarge, UrlPolicy
 
 _URL = "https://hermes-agent.nousresearch.com/docs/api/skills-index.json"
@@ -31,17 +42,16 @@ def _rows(data: bytes) -> list[Any]:
     return value["skills"]
 
 
-def _read(local: Path, http: Http, endpoints: Endpoints) -> tuple[list[Any], bool]:
-    cache = contained(local, ".hub/index-cache/hermes-index.json")
+def _read(cache: Path, fetch: Callable[[], bytes]) -> tuple[list[Any], bool]:
     cached = None
     with suppress(OSError, ValueError):
         cached = _rows(cache.read_bytes())
         if time.time() - cache.stat().st_mtime <= _TTL:
             return cached, False
     try:
-        data = http.get(endpoints.url(_URL), headers={"Accept-Encoding": "identity"}, timeout=15).body
+        data = fetch()
         rows = _rows(data)
-    except (Blocked, HttpError, TooLarge, ValueError, OSError) as error:
+    except (Blocked, HttpError, TooLarge, ValueError, OSError, zipfile.BadZipFile, RuntimeError) as error:
         if cached is not None:
             return cached, True
         raise ValueError(f"Could not read the Skills Hub index: {error}") from None
@@ -49,6 +59,69 @@ def _read(local: Path, http: Http, endpoints: Endpoints) -> tuple[list[Any], boo
         cache.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         atomic_write(cache, data)
     return rows, False
+
+
+def taps(local: Path) -> list[dict[str, str]]:
+    try:
+        data = json.loads(contained(local, ".hub/taps.json").read_text(encoding="utf-8-sig"))
+    except FileNotFoundError:
+        return []
+    found = data.get("taps") if isinstance(data, dict) else None
+    if not isinstance(found, list) or not all(isinstance(t, dict) and isinstance(t.get("repo"), str) for t in found):
+        raise ValueError("Unrecognized skills/.hub/taps.json format.")
+    return found
+
+
+def _tap(repo: str, path: str) -> str:
+    if github_offer("github/" + repo).path:
+        raise ValueError("Enter a GitHub repository as owner/repo.")
+    return relative_path(path) + "/" if path else ""
+
+
+def change_tap(local: Path, repo: str, *, path: str = "skills/", remove: bool = False) -> bool:
+    prefix = _tap(repo, path)
+    target = contained(local, ".hub/taps.json")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with FileLock.beside(target):
+        current = taps(local)
+        kept = [t for t in current if t["repo"].casefold() != repo.casefold()]
+        if remove == (len(kept) == len(current)):
+            return False
+        if not remove:
+            kept.append({"repo": repo, "path": prefix})
+        write_json(target, {"taps": kept})
+        return True
+
+
+def _tap_index(repo: str, prefix: str, http: Http, endpoints: Endpoints) -> bytes:
+    archive = http.get(endpoints.url(f"https://codeload.github.com/{repo}/zip/HEAD"), timeout=15).body
+    rows = []
+    size = 0
+    with zipfile.ZipFile(io.BytesIO(archive)) as package:
+        for item in package.infolist():
+            path = item.filename.partition("/")[2]
+            if not path.startswith(prefix) or path.rpartition("/")[2] != "SKILL.md":
+                continue
+            folder = path.rpartition("/")[0]
+            if folder and relative_path(folder) != folder:
+                continue
+            size += item.file_size
+            if size > 64 * 1024 * 1024:
+                raise ValueError("Tap exceeds 64 MiB of skill descriptions.")
+            entry = parse_manifest(package.read(item), lenient=True)
+            if isinstance(entry, Manifest):
+                identifier = f"{repo}/{folder}" if folder else repo
+                rows.append({"source": "github", "name": entry.name or identifier.rsplit("/", 1)[-1],
+                             "description": entry.description, "identifier": identifier})
+    return json.dumps({"skills": rows}).encode()
+
+
+def _read_tap(local: Path, tap: Mapping[str, str], http: Http, endpoints: Endpoints) -> tuple[list[Any], bool]:
+    repo = tap["repo"]
+    prefix = _tap(repo, tap.get("path", "skills/"))
+    digest = hashlib.sha256(f"{repo}/{prefix}".encode()).hexdigest()
+    cache = contained(local, f".hub/index-cache/tap-{digest}.json")
+    return _read(cache, lambda: _tap_index(repo, prefix, http, endpoints))
 
 
 def _remote(rows: Iterable[Any], source: str, query: str) -> Iterable[Offer]:
@@ -92,15 +165,29 @@ def search(local: Path, environ: Mapping[str, str], query: str, *, source: str =
             if text in f"{offer.identifier} {offer.name} {offer.description}".casefold():
                 matches[offer.identifier] = offer
     if source != "official":
+        http = Http(environ, policy=policy or UrlPolicy())
+        issues = []
         try:
-            rows, stale = _read(local, Http(environ, policy=policy or UrlPolicy()), endpoints)
-        except ValueError:
-            if not matches:
-                raise
-            stale = True
+            cache = contained(local, ".hub/index-cache/hermes-index.json")
+            rows, stale = _read(cache, lambda: http.get(endpoints.url(_URL), timeout=15).body)
+        except ValueError as error:
+            issues.append(str(error))
         else:
             for entry in _remote(rows, source, text):
                 matches.setdefault(entry.identifier, entry)
+        if source in ("all", "github"):
+            for tap in taps(local):
+                try:
+                    rows, old = _read_tap(local, tap, http, endpoints)
+                except ValueError as error:
+                    issues.append(str(error))
+                    continue
+                stale |= old
+                for entry in _remote(rows, source, text):
+                    matches.setdefault(entry.identifier, entry)
+        if issues and not matches:
+            raise ValueError("; ".join(issues))
+        stale |= bool(issues)
 
     def rank(row: Offer) -> int:
         name = row.name.casefold()

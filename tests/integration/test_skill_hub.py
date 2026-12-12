@@ -301,3 +301,132 @@ def test_updates_pin_source_and_rollback_failed_lock_write(tmp_path: Path, monke
     assert result.status == "unavailable" and result.package is None
     assert cli(tmp_path, "update", NAME, "--force").returncode != 0
     assert target.read_text() == CONTENT
+
+
+def test_snapshot_round_trip_preserves_category_and_refuses_partial_import(tmp_path: Path) -> None:
+    original, restored = tmp_path / "original", tmp_path / "restored"
+    source(original)
+    source(restored)
+    assert cli(original, "install", NAME, "-y", "--category", "my/hikes").returncode == 0
+    assert cli(original, "tap", "add", "provider/catalog").returncode == 0
+    assert "already exists" in cli(original, "tap", "add", "provider/catalog").stdout
+    assert cli(original, "tap", "add", "../redirect").returncode != 0
+    exported = json.loads(cli(original, "snapshot", "export", "-").stdout)
+    assert exported["skills"] == [{"identifier": IDENT, "category": "my/hikes", "name": NAME, "source": "official"}]
+    assert exported["taps"] == [{"repo": "provider/catalog", "path": "skills/"}]
+    path = tmp_path / "travel.json"
+    assert cli(original, "snapshot", "export", str(path)).returncode == 0
+    payload = json.loads(path.read_text())
+    payload["skills"].append({"source": "unavailable", "identifier": NAME, "name": "missing"})
+    path.write_text(json.dumps(payload))
+    denied = cli(restored, "snapshot", "import", str(path), reply="n\n")
+    folder = restored / "skills" / "my/hikes" / NAME
+    assert denied.returncode != 0 and not folder.exists()
+    partial = cli(restored, "snapshot", "import", str(path), reply="y\n")
+    assert partial.returncode != 0 and "Not installed: missing" in partial.stderr
+    assert (folder / "SKILL.md").read_text() == CONTENT
+    assert "provider/catalog" in cli(restored, "tap", "list").stdout
+    assert cli(restored, "tap", "remove", "provider/catalog").returncode == 0
+    assert "provider/catalog" not in cli(restored, "tap", "list").stdout
+    (restored / "skills/.hub/taps.json").write_text('{"taps":')
+    assert cli(restored, "tap", "add", "provider/catalog").returncode != 0
+    assert (restored / "skills/.hub/taps.json").read_text() == '{"taps":'
+
+
+def test_snapshot_export_never_serializes_url_credentials(tmp_path: Path) -> None:
+    source(tmp_path)
+    target = tmp_path / "skills/.hub/lock.json"
+    row = {"source": "url", "identifier": "https://user:private@example.test/SKILL.md", "install_path": NAME}
+    target.write_text(json.dumps({"installed": {NAME: row}}))
+    result = cli(tmp_path, "snapshot", "export", "-")
+    assert result.returncode == 1
+    assert "private" not in result.stderr + result.stdout
+
+
+def test_tap_search_uses_local_archive_then_cache(tmp_path: Path) -> None:
+    import threading
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+    from hermes.tools.knowledge.skills import hub_index
+    from hermes.tools.net import Endpoints, UrlPolicy
+
+    source(tmp_path)
+    local = tmp_path / "skills"
+    hub_index.change_tap(local, "examples/notes")
+    archive = io.BytesIO()
+    with zipfile.ZipFile(archive, "w") as output:
+        output.writestr("notes-abc/skills/travel/river-walk/SKILL.md", CONTENT)
+        output.writestr("notes-abc/other/else/SKILL.md", CONTENT)
+    calls = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            calls.append(self.path)
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(archive.getvalue())
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    origin = f"http://127.0.0.1:{server.server_port}"
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        result = hub_index.search(local, {}, "weather", source="github", policy=UrlPolicy(allow_private=True),
+                                  endpoints=Endpoints({"https://codeload.github.com": origin}))
+        assert not result.rows
+        assert calls == ["/examples/notes/zip/HEAD"]
+    finally:
+        server.shutdown()
+        server.server_close()
+    results = hub_index.search(local, {}, "walk", source="github")
+    skill, = results.rows
+    assert skill.identifier == "github/examples/notes/skills/travel/river-walk"
+    assert skill.trust == "community"
+    hub_index.change_tap(local, "examples/notes", remove=True)
+    assert not hub_index.search(local, {}, "walk", source="github").rows
+
+
+def test_official_repair_only_adopts_identical_copies_and_saves_edits(tmp_path: Path) -> None:
+    import shutil
+
+    folder = source(tmp_path)
+    local = tmp_path / "skills"
+    active = local / "personal" / NAME
+    canonical = local / IDENT.removeprefix("official/")
+    shutil.copytree(folder, active)
+    lock = local / ".hub/lock.json"
+    (active / "mine").write_text("personal notes")
+    assert cli(tmp_path, "repair-official", NAME).returncode == 0
+    assert not lock.exists() and (active / "mine").read_text() == "personal notes"
+    (active / "mine").unlink()
+    result = cli(tmp_path, "repair-official", "all")
+    assert result.returncode == 0 and "Backfilled provenance" in result.stdout
+    entry = json.loads(lock.read_bytes())["installed"][NAME]
+    assert entry["install_path"] == "personal/river-walk" and entry["identifier"] == IDENT
+    assert entry["files"] == [".hidden", "SKILL.md", "scripts/note.py"]
+    (active / "SKILL.md").write_text(CONTENT + "Personal notes.")
+    assert cli(tmp_path, "repair-official", NAME, "--restore", reply="n\n").returncode == 1
+    assert active.exists() and not canonical.exists()
+    restored = cli(tmp_path, "repair-official", NAME, "--restore", "--yes")
+    assert restored.returncode == 0 and "Restored" in restored.stdout
+    backup, = (local / ".hub/removed").rglob("SKILL.md")
+    assert backup.read_text().endswith("Personal notes.")
+    assert not active.exists() and (canonical / "SKILL.md").read_text() == CONTENT
+    assert json.loads(lock.read_bytes())["installed"][NAME]["install_path"] == "travel/notes/river-walk"
+
+
+def test_repair_will_not_adopt_symlinks_or_a_foreign_hub_skill(tmp_path: Path) -> None:
+    folder = source(tmp_path)
+    local = tmp_path / "skills"
+    canonical = local / IDENT.removeprefix("official/")
+    canonical.parent.mkdir(parents=True)
+    canonical.symlink_to(folder, target_is_directory=True)
+    assert cli(tmp_path, "repair-official", NAME, "--restore", "--yes").returncode == 1
+    assert canonical.is_symlink() and (folder / "SKILL.md").read_text() == CONTENT
+    canonical.unlink()
+    canonical.mkdir()
+    (canonical / "SKILL.md").write_text("Original.")
+    lock = local / ".hub/lock.json"
+    lock.write_text(json.dumps({"installed": {NAME: {"source": "github", "identifier": "another/repo"}}}))
+    before = lock.read_bytes()
+    assert cli(tmp_path, "repair-official", NAME, "--restore", "--yes").returncode == 0
+    assert lock.read_bytes() == before and (canonical / "SKILL.md").read_text() == "Original."
