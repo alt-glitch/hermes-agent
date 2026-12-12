@@ -30,6 +30,7 @@ import { ArtifactCard, AssistantMessage } from '../artifacts/card'
 import { documentSource } from '../artifacts/documents'
 import { ThreadSession } from './thread-session'
 import { alertQuote, writtenNumbers } from './markdown-structure'
+import { MarkdownHeading, MarkdownTable } from './markdown-table'
 import { cn } from '../ui/cn'
 import { Codicon } from '../ui/icon'
 import type { CodeHighlighter, Highlighted as HighlightedCode } from './highlighter'
@@ -224,6 +225,8 @@ const elementsOf = (live: boolean): Components => ({
   li: ({ className, node: _node, ...props }) => (
     <li className={cn('leading-(--dt-line-height)', className)} {...props} />
   ),
+  table: MarkdownTable,
+  th: MarkdownHeading,
   thead: ({ className, node: _node, ...props }) => (
     <thead className={cn('m-0 bg-muted/35 text-muted-foreground', className)} {...props} />
   ),
