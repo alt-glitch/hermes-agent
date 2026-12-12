@@ -4,7 +4,7 @@
  */
 
 import type { CreateProfile, Profile } from '@hermes/wire'
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useId, useState, type FormEvent } from 'react'
 
 import { useServices } from '../app/services'
 import { useStore } from '../core/react'
@@ -107,8 +107,10 @@ export const CreateProfileDialog = ({
   onOpenChange,
   onCreate,
   initialCloneFrom,
+  remoteTarget,
 }: {
   readonly initialCloneFrom?: string | undefined
+  readonly remoteTarget?: string | undefined
   readonly open: boolean
   readonly onOpenChange: (open: boolean) => void
   /** Creates the profile; resolves when the server has it. */
@@ -116,6 +118,8 @@ export const CreateProfileDialog = ({
 }) => {
   const { t, profiles } = useServices()
   const options = useStore(profiles.state, state => state.value?.profiles ?? NONE)
+  const sharingHint = useId()
+  const [shareAuth, setShareAuth] = useState(true)
   const [cloneFrom, setCloneFrom] = useState(initialCloneFrom ?? '')
   const [soul, setSoul] = useState('')
   const [name, setName] = useState('')
@@ -124,6 +128,7 @@ export const CreateProfileDialog = ({
   useEffect(() => {
     if (!open) return
     setName('')
+    setShareAuth(true)
     setCloneFrom(initialCloneFrom ?? '')
     setSoul('')
     setError(null)
@@ -146,6 +151,7 @@ export const CreateProfileDialog = ({
     try {
       await onCreate({
         name: trimmed,
+        share_auth: shareAuth,
         ...identity(event.currentTarget),
         ...(cloneFrom ? { clone_from: cloneFrom } : {}),
         ...(soul.trim() ? { soul } : {}),
@@ -181,7 +187,9 @@ export const CreateProfileDialog = ({
             {t.t('profiles.nameHint')}
           </span>
         </label>
-        <IdentityFields busy={busy} />
+        <div className="profile-create-identity">
+          <IdentityFields busy={busy} />
+        </div>
         <label className="profile-field">
           <span className="profile-field-label">{t.t('profiles.cloneFrom')}</span>
           <select
@@ -200,6 +208,24 @@ export const CreateProfileDialog = ({
           </select>
           <span className="profile-field-hint">{t.t('profiles.cloneFromDesc')}</span>
         </label>
+        <div className="profile-field">
+          <label className="profile-field-label profile-share-accounts">
+            <input
+              type="checkbox"
+              name="share_auth"
+              checked={shareAuth}
+              disabled={busy}
+              aria-describedby={sharingHint}
+              onChange={event => setShareAuth(event.currentTarget.checked)}
+            />
+            {remoteTarget === undefined
+              ? t.t('plugins.hermesBots.editor.shareKeys')
+              : t.t('plugins.hermesBots.editor.shareKeysOn', { target: remoteTarget })}
+          </label>
+          <span className="profile-field-hint" id={sharingHint}>
+            {t.t('plugins.hermesBots.editor.shareKeysHint')}
+          </span>
+        </div>
         <label className="profile-field">
           <span className="profile-field-label">
             SOUL.md <span className="profile-field-optional">{t.t('profiles.soulOptional')}</span>

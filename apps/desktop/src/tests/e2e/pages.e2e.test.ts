@@ -6,7 +6,7 @@
  */
 
 import { afterEach, expect, test } from 'bun:test'
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 import { field as wireField, isJsonArray, parseJson } from '@hermes/wire'
@@ -189,3 +189,47 @@ test(`pages: portal: a profile is created, renamed, made the default and deleted
     )
   })
 }, 240_000)
+
+test('pages: portal: account sharing resets on each create and keeps rotating logins with their owner', async () => {
+  const w = await World.create([{ text: 'unused' }])
+  world = w
+  const auth = join(w.home, 'auth.json')
+  const original = JSON.stringify({
+    version: 1,
+    providers: {},
+    credential_pool: {
+      openrouter: [{ id: 'static', auth_type: 'api_key', access_token: 'test-reusable', request_count: 7 }],
+      anthropic: [{ id: 'subscription', auth_type: 'oauth', refresh_token: 'test-rotating' }],
+    },
+  })
+  writeFileSync(auth, original)
+  const window = await w.launch()
+  await guard(w, window, 'profile-accounts-portal', async () => {
+    await window.eval('location.hash = "#/profiles"')
+    const checkbox = '.profile-form input[name="share_auth"]'
+    for (const name of ['snapshot', 'shared']) {
+      await clickText(window, '.agent-directory-button', 'Create agent')
+      await fill(window, `document.querySelector('.profile-form input[name="name"]')`, name, 'the name field')
+      await window.waitFor(`document.querySelector('${checkbox}')?.checked`, 'sharing on by default')
+      await window.waitFor(has('API keys are copied either way'), 'the credential scope')
+      expect(await window.eval(`${has('test-reusable')} || ${has('test-rotating')}`)).toBe(false)
+      if (name === 'snapshot') {
+        await window.click(checkbox)
+        await window.waitFor(`!document.querySelector('${checkbox}').checked`, 'sharing off')
+        await window.screenshot(join(w.dir, 'profile-sharing-portal.png'))
+      }
+      await window.click('.profile-form .app-dialog-button[data-variant="primary"]')
+      await window.waitFor(`!document.querySelector('.profile-form')`, 'the create dialog to close')
+      await window.waitFor(listed(name), 'the agent in the directory')
+      const profile = join(w.home, 'profiles', name)
+      expect(readFileSync(join(profile, '.env'), 'utf8')).toContain('sk-fake-key-for-tests')
+      const destination = join(profile, 'auth.json')
+      if (name === 'snapshot') {
+        const copy = readFileSync(destination, 'utf8')
+        expect(copy).toContain('test-reusable')
+        expect(copy).not.toContain('test-rotating')
+      } else expect(existsSync(destination)).toBe(false)
+      expect(readFileSync(auth, 'utf8')).toBe(original)
+    }
+  })
+}, 180_000)

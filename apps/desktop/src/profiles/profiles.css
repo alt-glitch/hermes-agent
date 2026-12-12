@@ -40,6 +40,31 @@
   gap: 16px;
 }
 
+.app-dialog:has(.profile-share-accounts) {
+  width: min(560px, calc(100vw - 32px));
+}
+
+.profile-form:has(.profile-share-accounts) {
+  gap: 12px;
+}
+
+.profile-create-identity {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+}
+
+.profile-share-accounts {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.profile-share-accounts input {
+  margin: 0;
+  accent-color: var(--ui-accent);
+}
+
 .profile-field {
   display: grid;
   gap: 6px;

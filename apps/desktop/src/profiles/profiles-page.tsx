@@ -97,7 +97,7 @@ const useProfileActions = () => {
   }
 }
 
-const useProfileDialogs = (actions: ReturnType<typeof useProfileActions>) => {
+const useProfileDialogs = (actions: ReturnType<typeof useProfileActions>, machine: string) => {
   const { t, profiles, route, navigate, backends } = useServices()
   const { bots } = useCommands()
   const query = useStore(route, value => (value.kind === 'page' ? value.query : null))
@@ -114,6 +114,8 @@ const useProfileDialogs = (actions: ReturnType<typeof useProfileActions>) => {
   const dialogs = (
     <>
       <CreateProfileDialog
+        key={backends.connection}
+        remoteTarget={backends.connection === 'local' ? undefined : machine}
         initialCloneFrom={query?.['clone'] ?? (bot ? backends.home() : undefined)}
         onCreate={bot ? bots.create : actions.create}
         onOpenChange={open => {
@@ -335,7 +337,7 @@ export const ProfilesPage = () => {
     view?.connections.find(row => row.id === backends.connection)?.label ??
     (backends.connection === 'local' ? t.t('settings.gateway.webappHostTitle') : backends.connection)
   const actions = useProfileActions()
-  const dialogs = useProfileDialogs(actions)
+  const dialogs = useProfileDialogs(actions, machine)
   const filing = useAgentSections()
   const groups = sectionGroups(list, filing.sections, profile => profile)
   const drag = useRef<Profile | null>(null)
