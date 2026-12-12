@@ -113,6 +113,7 @@ NODES = (
         A('-y', '--yes', action='store_true', help='Skip confirmation prompt'),
     )),
     C(('curator', 'ledger'),
+      handler=_CURATOR,
       help='List the per-mutation skill audit ledger (all actors: curator/agent/user)',
       arguments=(
         A('--skill', help='Only show entries for this skill'),

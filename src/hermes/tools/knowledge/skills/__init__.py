@@ -71,6 +71,7 @@ __all__ += [
     "bundled",
     "curator",
     "curator_backup",
+    "curator_ledger",
     "curator_library",
     "curator_restore",
     "guard",

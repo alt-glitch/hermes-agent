@@ -4,6 +4,7 @@ import json
 import subprocess
 import sys
 from datetime import UTC, datetime
+from itertools import islice
 from typing import Any
 
 from hermes.agent.checkpoints.maintenance import format_bytes
@@ -12,7 +13,14 @@ from hermes.core.config.store import Config, ConfigStore, Unreadable
 from hermes.core.config.views import CuratorSection, SkillsSection
 from hermes.core.profiles.ownership import ProfileOwner
 from hermes.services import maintenance
-from hermes.tools.knowledge.skills import ESSENTIAL_SKILLS, SkillSettings, curator, curator_backup, curator_restore
+from hermes.tools.knowledge.skills import (
+    ESSENTIAL_SKILLS,
+    SkillSettings,
+    curator,
+    curator_backup,
+    curator_ledger,
+    curator_restore,
+)
 from hermes.tools.knowledge.skills import curator_library as library
 
 
@@ -95,8 +103,6 @@ def _snapshots(ctx: Context, options: CuratorSection) -> int:
             return 1
         print(f"curator: snapshot created at ~/.hermes/skills/.curator_backups/{path.name}")
         return 0
-    if args.entry_id:
-        raise NotBuilt("hermes curator rollback")
     rows = curator_backup.available(owner)
     if not rows:
         if args.list:
@@ -139,6 +145,71 @@ def _restore(ctx: Context, options: CuratorSection, owner: ProfileOwner, row: cu
     return 0
 
 
+def _when(timestamp: object) -> str:
+    if not timestamp:
+        return "never"
+    if (stamp := library.date(timestamp)) is None:
+        return str(timestamp)
+    seconds = int((datetime.now(UTC) - stamp).total_seconds())
+    for unit, divisor, limit in (("s", 1, 60), ("m", 60, 3600), ("h", 3600, 86400)):
+        if seconds < limit:
+            return f"{seconds // divisor}{unit} ago"
+    return f"{seconds // 86400}d ago"
+
+
+def _ledger(ctx: Context) -> int:
+    args = ctx.args
+    if args.compact:
+        rows, before, after, blobs, freed = curator_ledger.compact(ProfileOwner.bind(ctx.home.path))
+        print(f"curator: ledger compacted — {rows} entries, {before / 2**20:.1f} MB → {after / 2**20:.1f} MB; "
+              f"{blobs} unreferenced blob(s) removed ({freed / 2**20:.1f} MB)")
+        return 0
+    limit = args.limit or 20
+    items = list(islice(curator_ledger.entries(ctx.home.path, args.skill), None if limit < 0 else limit))
+    if not items:
+        print("curator: ledger is empty (or skills.ledger is disabled).")
+        return 0
+    print(f"{'id':<14} {'when':<12} {'actor':<8} {'action':<12} skill")
+    for row in items:
+        evidence = row.get("evidence")
+        note = ""
+        if isinstance(evidence, dict):
+            if target := evidence.get("absorbed_into"):
+                note = f"  → absorbed into '{target}'"
+            elif target := evidence.get("rollback_target"):
+                note = f"  → rollback of {target}"
+        print(f"{row.get('id', '?')!s:<14} {_when(row.get('ts')):<12} {row.get('actor', '?')!s:<8} "
+              f"{row.get('action', '?')!s:<12} {row.get('skill', '?')}{note}")
+    print("\nRoll back a single mutation with `hermes curator rollback <id>`; whole-tree snapshots remain available "
+          "via `hermes curator rollback --list`.")
+    return 0
+
+
+def _undo(ctx: Context, config: Config) -> int:
+    key = ctx.args.entry_id
+    owner = ProfileOwner.bind(ctx.home.path)
+    entry = curator_ledger.find(owner.path, key)
+    if entry is None:
+        print(f"curator: no ledger entry '{key}'. See `hermes curator ledger` for entry ids, or use "
+              "`--id <snapshot>` for whole-tree snapshot rollback.")
+        return 1
+    print(f"Rollback target: ledger entry {key}")
+    for label, field in (("action", "action"), ("skill", "skill"), ("actor", "actor"), ("when", "ts")):
+        print(f"  {label + ':':7s} {entry.get(field, '?')}")
+    try:
+        print(f"  files:  {curator_ledger.touched(entry)}")
+        if not ctx.args.yes and not _confirm("Restore this mutation's before-state?"):
+            return 1
+        if not config.view(SkillsSection).ledger:
+            raise ValueError("pre-rollback safety capture failed (ledger disabled).")
+        result = curator_ledger.rollback(ctx.home, owner, entry)
+    except (ValueError, OSError) as error:
+        print(f"curator: rollback failed — {error}")
+        return 1
+    print(f"curator: {result}")
+    return 0
+
+
 def _command(ctx: Context) -> int:
     args = ctx.args
     action = args.curator_command or "status"
@@ -149,6 +220,10 @@ def _command(ctx: Context) -> int:
     store = ConfigStore(ctx.home.path)
     config = Config({}) if ctx.ignores_user_config else store.load(lookup=ctx.environ.get)
     options = config.view(CuratorSection)
+    if action == "ledger":
+        return _ledger(ctx)
+    if action == "rollback" and args.entry_id:
+        return _undo(ctx, config)
     if action in ("backup", "rollback"):
         return _snapshots(ctx, options)
     if action == "run":
