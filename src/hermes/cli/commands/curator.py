@@ -6,12 +6,13 @@ import sys
 from datetime import UTC, datetime
 from typing import Any
 
+from hermes.agent.checkpoints.maintenance import format_bytes
 from hermes.cli.context import Context, NotBuilt
 from hermes.core.config.store import Config, ConfigStore, Unreadable
 from hermes.core.config.views import CuratorSection, SkillsSection
 from hermes.core.profiles.ownership import ProfileOwner
 from hermes.services import maintenance
-from hermes.tools.knowledge.skills import ESSENTIAL_SKILLS, SkillSettings, curator
+from hermes.tools.knowledge.skills import ESSENTIAL_SKILLS, SkillSettings, curator, curator_backup
 from hermes.tools.knowledge.skills import curator_library as library
 
 
@@ -80,6 +81,34 @@ def _run(ctx: Context, options: CuratorSection) -> int:
     return 0
 
 
+def _snapshots(ctx: Context, options: CuratorSection) -> int:
+    args = ctx.args
+    owner = ProfileOwner.bind(ctx.home.path)
+    if args.curator_command == "backup":
+        if not options.backup.enabled:
+            print("curator: backups are disabled via config (`curator.backup.enabled: false`); re-enable to snapshot")
+            return 1
+        try:
+            path = curator_backup.snapshot(owner, options.backup, args.reason or "manual")
+        except OSError:
+            print("curator: snapshot failed — check logs (backup disabled or IO error)")
+            return 1
+        print(f"curator: snapshot created at ~/.hermes/skills/.curator_backups/{path.name}")
+        return 0
+    if args.entry_id or not args.list:
+        raise NotBuilt("hermes curator rollback")
+    rows = curator_backup.available(owner)
+    if not rows:
+        print("No curator snapshots yet.")
+        return 0
+    header = f"{'id':<24}  {'reason':<40}  {'skills':>6}  {'size':>8}"
+    print(header)
+    print("─" * len(header))
+    for row in rows:
+        print(f"{row.path.name:<24}  {(row.reason or '?')[:40]:<40}  {row.skills:>6}  {format_bytes(row.size):>8}")
+    return 0
+
+
 def _command(ctx: Context) -> int:
     args = ctx.args
     action = args.curator_command or "status"
@@ -90,6 +119,8 @@ def _command(ctx: Context) -> int:
     store = ConfigStore(ctx.home.path)
     config = Config({}) if ctx.ignores_user_config else store.load(lookup=ctx.environ.get)
     options = config.view(CuratorSection)
+    if action in ("backup", "rollback"):
+        return _snapshots(ctx, options)
     if action == "run":
         return _run(ctx, options)
     settings = SkillSettings.parse(ctx.home, config, ctx.environ)

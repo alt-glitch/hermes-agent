@@ -98,11 +98,13 @@ NODES = (
         A('--dry-run', action='store_true', help='Show what would be archived without doing it'),
     )),
     C(('curator', 'backup'),
+      handler=_CURATOR,
       help='Take a manual tar.gz snapshot of ~/.hermes/skills/ (curator also does this automatically before every real run)',
       arguments=(
         A('--reason', help="Free-text label stored in manifest.json (default: 'manual')"),
     )),
     C(('curator', 'rollback'),
+      handler=_CURATOR,
       help='Restore ~/.hermes/skills/ from a curator snapshot, or a single mutation by ledger entry id (see `hermes curator ledger`)',
       arguments=(
         A('entry_id', nargs='?', help='Ledger entry id for single-mutation rollback (from `hermes curator ledger`). Omit for whole-tree snapshot rollback.'),
