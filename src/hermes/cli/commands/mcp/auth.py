@@ -8,9 +8,10 @@ from typing import TYPE_CHECKING, Any
 from hermes.cli.commands.config import effective
 from hermes.cli.commands.mcp import _hide, detail
 from hermes.core.config.store import ConfigStore
+from hermes.core.profiles.ownership import ProfileOwner
 from hermes.core.redact import Redactor
 from hermes.core.text import sanitize_display_text
-from hermes.tools.mcp import Owner, commands
+from hermes.tools.mcp import commands
 from hermes.tools.mcp.config import section
 
 if TYPE_CHECKING:
@@ -33,7 +34,7 @@ def display(link: str, code: str) -> None:
 
 def sign_in(ctx: Context[object], name: str, entry: Mapping[str, Any], *, flow: str | None = None,
             plugin: bool = False) -> bool:
-    owner = Owner(ctx.home.path)
+    owner = ProfileOwner.bind(ctx.home.path)
     if reason := owner.problem():
         print(f"  ✗ {reason}")
         return False

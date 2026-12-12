@@ -14,9 +14,9 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlparse
 
+from hermes.core.profiles.ownership import ProfileOwner
 from hermes.tools.connectors import gateway, managed
 from hermes.tools.mcp import commands
-from hermes.tools.mcp.owner import Owner
 from hermes.tools.mcp.screening import problems
 from hermes.tools.questions.types import Approval, ApprovalReply, Secret, SecretReply
 
@@ -486,7 +486,7 @@ Plan = tuple[dict[str, Any], bool, list[dict[str, Any]]]
 
 
 def _run(action: str, mcp: list[McpTarget], ctx: ToolContext) -> str:
-    owner = Owner(ctx.home.path)
+    owner = ProfileOwner.bind(ctx.home.path)
     plans = {t.name: _plan(t, ctx) for t in mcp} if action == "install" else {}
     op = _Operation([_Target(t.name, action, detail=f"Updates existing server '{t.name}'" if plans.get(
         t.name, ({}, False, []))[1] else "", required_env=list(plans[t.name][2]) if t.name in plans else [])
@@ -520,7 +520,7 @@ def _fail(op: _Operation, target: _Target, detail: str) -> None:
     op.move(target, "failed", detail=scrub(detail) or "error")
 
 
-def _install(op: _Operation, target: _Target, plan: Plan, ctx: ToolContext, owner: Owner) -> None:
+def _install(op: _Operation, target: _Target, plan: Plan, ctx: ToolContext, owner: ProfileOwner) -> None:
     entry, update, fields = plan
     assert ctx.ask is not None
     secrets: dict[str, str] = {}

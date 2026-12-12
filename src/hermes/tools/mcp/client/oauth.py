@@ -28,7 +28,7 @@ from pathlib import Path
 from typing import Any
 
 from hermes.core.fs import FileLock, write_secret
-from hermes.tools.mcp.owner import Owner
+from hermes.core.profiles.ownership import ProfileOwner
 
 logger = logging.getLogger(__name__)
 
@@ -62,7 +62,7 @@ def _write(path: Path, data: dict[str, Any]) -> None:
 class Tokens:
     def __init__(self, home: Path, server: str, url: str = "") -> None:
         self.home, self.server, self.url = home, server, url
-        self.owner = Owner(home)
+        self.owner = ProfileOwner.bind(home)
 
     def _path(self, suffix: str) -> Path:
         return token_dir(self.home) / f"{safe_name(self.server)}{suffix}"
@@ -234,7 +234,7 @@ def _get_json(url: str) -> dict[str, Any] | None:
     return data if isinstance(data, dict) else None
 
 
-def discover(server_url: str, owner: Owner) -> dict[str, Any] | None:
+def discover(server_url: str, owner: ProfileOwner) -> dict[str, Any] | None:
     """The authorization server metadata for an MCP server: its protected-resource document names
     the authorization server; without one, the server's own origin is tried."""
     def read(url: str) -> dict[str, Any] | None:

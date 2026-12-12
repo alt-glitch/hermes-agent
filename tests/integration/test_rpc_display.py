@@ -469,3 +469,51 @@ def test_thumbnail_cannot_acquire_a_lease_extend_idle_or_follow_a_handoff(tmp_pa
         display.detach(viewer, Empty())
         assert display.thumbnail(sidebar, resumed).jpeg is None
         assert private.process is None
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="renames a directory with open SQLite handles")
+def test_first_screen_read_rejects_a_reused_profile_folder(tmp_path: Path) -> None:
+    folder = tmp_path / "profile"
+    with closing(assembly.start(Home.at(folder))) as old:
+        folder.rename(tmp_path / "retired")
+        folder.mkdir()
+        with pytest.raises(Fail, match="profile folder changed"):
+            display.status(_desktop(old), Empty())
+        assert old.services.screen is None
+
+
+@pytest.mark.skipif(sys.platform != "linux" or not shutil.which("Xvfb"), reason="needs private Xvfb")
+@pytest.mark.parametrize("handoff", ["marker", "rename"])
+def test_viewers_and_agent_lose_the_private_display_on_profile_handoff(tmp_path: Path, handoff: str) -> None:
+    folder = tmp_path / "profile"
+    folder.mkdir()
+    (folder / "config.yaml").write_text("bot_desktop:\n  geometry: 640x480\n  min_free_memory_mb: 0\n")
+    home = Home.at(folder)
+    ctx = ToolContext(home=home, cwd=folder, environ={}, config=Config({}), session_id="old", platform="desktop",
+                      state=ConversationState())
+    with closing(assembly.start(home)) as app, closing(ctx.state):
+        viewer = _desktop(app)
+        opened = display.start(viewer, Empty())
+        assert app.services.screen and app.services.screen.process
+        process = app.services.screen.process
+        with agent_action(ctx, "computer_use") as target:
+            assert target.environ["DISPLAY"] == process.environment["DISPLAY"]
+        if handoff == "marker":
+            marker = folder / "profiles_run_elsewhere/default.json"
+            marker.parent.mkdir()
+            marker.write_text("{}")
+            reason = "runs elsewhere"
+        else:
+            folder.rename(tmp_path / "retired")
+            folder.mkdir()
+            reason = "profile folder changed"
+            with closing(assembly.start(Home.at(folder))) as new:
+                status = display.status(_desktop(new), Empty())
+                assert not status.running and status.generation != opened.generation
+        with pytest.raises(Fail, match=reason):
+            display.frame(viewer, Empty())
+        with pytest.raises(Fail, match=reason):
+            display.thumbnail(viewer, DisplayChange(generation=opened.generation))
+        assert process.worker.poll() is not None
+        with pytest.raises(DisplayError, match=reason), agent_action(ctx, "computer_use"):
+            pytest.fail("old tools should not follow the replacement")

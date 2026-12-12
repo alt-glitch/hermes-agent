@@ -25,13 +25,13 @@ from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from hermes.core.profiles.ownership import ProfileOwner
 from hermes.tools.mcp import calls, schema
 from hermes.tools.mcp.client.connection import Connection, Discovered, Hooks, Transports
 from hermes.tools.mcp.client.elicitation import Sampler, elicit
 from hermes.tools.mcp.client.jsonrpc import METHOD_NOT_FOUND, RpcError
 from hermes.tools.mcp.client.lifecycle import Park, State
 from hermes.tools.mcp.config import Context, ServerConfig, Settings, parse
-from hermes.tools.mcp.owner import Owner
 
 if TYPE_CHECKING:
     from hermes.core.home import Home
@@ -83,7 +83,7 @@ class Hub:
                  transports: Transports | None = None,
                  plugins: Mapping[str, Mapping[str, object]] | None = None) -> None:
         self.home, self.environ = home, {**environ, "HERMES_HOME": str(home.path)}
-        self._owner = Owner(home.path)
+        self._owner = ProfileOwner.bind(home.path)
         self._transports = transports
         self._plugins = plugins or {}
         self.cwd = cwd or environ.get("TERMINAL_CWD") or os.getcwd()

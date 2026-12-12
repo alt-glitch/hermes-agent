@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from hermes.core.config.store import Config
+from hermes.core.profiles.ownership import ProfileOwner
 from hermes.tools.desktop.screen.process import DisplayError, Process
 
 if TYPE_CHECKING:
@@ -29,7 +30,7 @@ if TYPE_CHECKING:
 
 __all__ = ["Display", "DisplayError", "agent_action", "options"]
 
-_profiles: weakref.WeakValueDictionary[str, Display] = weakref.WeakValueDictionary()
+_profiles: weakref.WeakValueDictionary[ProfileOwner, Display] = weakref.WeakValueDictionary()
 _registry = threading.Lock()
 
 
@@ -90,7 +91,7 @@ def options(config: Config, environ: Mapping[str, str]) -> tuple[int, int, float
 
 
 class Display:
-    def __init__(self, key: str) -> None:
+    def __init__(self, key: ProfileOwner) -> None:
         self.key = key
         self.lock = threading.RLock()
         self.process: Process | None = None
@@ -106,7 +107,7 @@ class Display:
         self._timer: threading.Timer | None = None
 
     @classmethod
-    def for_profile(cls, key: str) -> Display:
+    def for_profile(cls, key: ProfileOwner) -> Display:
         # A status probe and a tool may arrive in either order. Creating this
         # handle never starts a display or a timer.
         with _registry:
@@ -167,6 +168,11 @@ class Display:
             self._last = time.monotonic()
             if viewer is not None:
                 self.viewers.add(viewer)
+
+    def check_owner(self) -> None:
+        if problem := self.key.problem():
+            self.close()
+            raise DisplayError(problem)
 
     def reap(self) -> None:
         if self.process and self.process.worker.poll() is not None:
@@ -292,8 +298,12 @@ def agent_action(ctx: ToolContext, tool: str) -> Generator[ToolContext]:
     # Resolve policy before considering liveness. A stopped Screen cannot make the
     # user's terminal boundary disappear.
     _placement(ctx.config, ctx.environ)
-    screen = Display.for_profile(ctx.home.key)
+    owner = ctx.state.extra.setdefault("screen.profile", ProfileOwner.bind(ctx.home.path))
+    if owner.path != ctx.home.path:
+        raise DisplayError("The screen belongs to another profile.")
+    screen = Display.for_profile(owner)
     with screen.lock:
+        screen.check_owner()
         process = screen._prepare(ctx, tool)
     if process is None:
         yield ctx
@@ -313,6 +323,8 @@ def agent_action(ctx: ToolContext, tool: str) -> Generator[ToolContext]:
                 raise DisplayError("Check the browser section in config.yaml before using Screen.")
             section["headed"] = True
         yield replace(ctx, environ=env, config=Config(config, user=ctx.config.user))
+        with screen.lock:
+            screen.check_owner()
     finally:
         with screen.lock:
             screen.busy -= 1

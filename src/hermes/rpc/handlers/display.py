@@ -40,7 +40,9 @@ def _access(call: Call[Services]) -> Generator[screen.Display]:
         raise Fail("unsupported", "Screen requires an authenticated gateway on loopback or through a secure tunnel.")
     with services.screen_lock:
         if services.screen is None:
-            services.screen = screen.Display.for_profile(services.home.key)
+            if problem := services.profile_owner.problem():
+                raise Fail("conflict", problem)
+            services.screen = screen.Display.for_profile(services.profile_owner)
         display = services.screen
     with display.lock:
         with conn.lock:
@@ -48,8 +50,10 @@ def _access(call: Call[Services]) -> Generator[screen.Display]:
                 raise Fail("conflict", "This viewer has disconnected.")
             conn.detach_screen = lambda: display.detach(conn)
         try:
+            display.check_owner()
             display.reap()
             yield display
+            display.check_owner()
         except Unreadable:
             raise Fail("conflict", "Check config.yaml before choosing the Screen host.") from None
         except screen.DisplayError as error:

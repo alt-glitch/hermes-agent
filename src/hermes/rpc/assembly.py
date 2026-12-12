@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING
 
 from hermes.core.background import Process, ProcId
 from hermes.core.delegation import Delegation
+from hermes.core.profiles.ownership import ProfileOwner
 from hermes.rpc import events as ev
 from hermes.rpc import methods
 from hermes.rpc.handlers.records import session_of
@@ -43,6 +44,7 @@ if TYPE_CHECKING:
 @dataclass
 class Services:
     home: Home
+    profile_owner: ProfileOwner
     epoch: Epoch
     streams: Streams
     state: Database
@@ -148,6 +150,7 @@ def start(home: Home, *, engine: Engine | None = None, observer: Observer | None
 
     epoch = Epoch(uuid.uuid4().hex[:16])
     state = open_state(home.path)
+    profile_owner = ProfileOwner.bind(home.path)
     profile_moves.recover(home, state, checkpoints.move_profile)
     catalog, modules = Catalog(state), Modules(home)
     streams = Streams(epoch, observer=observer, seed=lambda key: newest_message(catalog, key))
@@ -171,7 +174,8 @@ def start(home: Home, *, engine: Engine | None = None, observer: Observer | None
 
     live = Live(streams, Admissions(state), engine or agent, epoch=int(epoch[:8], 16), attachments=attachments.resolve,
                 leases=SessionLeases(home.path), describe=describe)
-    services = Services(home=home, epoch=epoch, streams=streams, state=state, catalog=catalog, live=live,
+    services = Services(home=home, profile_owner=profile_owner, epoch=epoch, streams=streams,
+                        state=state, catalog=catalog, live=live,
                         engine=agent, attachments=attachments, version=_version())
     # Finish loading the handlers before recovered turns start using them on worker threads.
     handlers: Handlers[Services] = table()

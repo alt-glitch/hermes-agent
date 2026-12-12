@@ -16,13 +16,13 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from hermes.core.profiles.ownership import ProfileOwner
 from hermes.model import Cancel
 from hermes.tools.mcp.client.jsonrpc import Closed, HttpRefused, RpcError, Session, Transport
 from hermes.tools.mcp.client.lifecycle import Event, Lifecycle, Park, State
 from hermes.tools.mcp.client.transports import PROTOCOL, HttpOptions, LegacySse, Stdio, StreamableHttp
 from hermes.tools.mcp.config import ServerConfig, section
 from hermes.tools.mcp.config import Transport as Kind
-from hermes.tools.mcp.owner import Owner
 
 if TYPE_CHECKING:
     from hermes.tools.registry.types import ToolContext
@@ -76,9 +76,9 @@ Transports = Callable[[ServerConfig], Transport]
 class Connection:
     def __init__(self, config: ServerConfig, *, environ: Mapping[str, str], cwd: str, stderr_log: Path | None,
                  hooks: Hooks, sampling: bool = False, transports: Transports | None = None,
-                 owner: Owner | None = None) -> None:
+                 owner: ProfileOwner | None = None) -> None:
         home = environ.get("HERMES_HOME")
-        self._owner = owner or (Owner(Path(home)) if home else None)
+        self._owner = owner or (ProfileOwner.bind(Path(home)) if home else None)
         self.config, self.environ, self.cwd, self.stderr_log = config, environ, cwd, stderr_log
         self.hooks, self.sampling, self._transports = hooks, sampling, transports
         self.life = Lifecycle()

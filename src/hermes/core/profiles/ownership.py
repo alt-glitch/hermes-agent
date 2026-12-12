@@ -129,3 +129,34 @@ class RunsElsewhere(RuntimeError):
 def require_local(home: Home | Path) -> None:
     if claimed := marker(home):
         raise RunsElsewhere(claimed.message())
+
+
+def _directory(path: Path) -> tuple[int, int] | None:
+    try:
+        info = path.stat()
+    except OSError:
+        return None
+    return (info.st_dev, info.st_ino) if stat.S_ISDIR(info.st_mode) and info.st_ino else None
+
+
+@dataclass(frozen=True, slots=True)
+class ProfileOwner:
+    """Bind work that outlives one call to the original profile directory and local backend."""
+
+    path: Path
+    identity: tuple[int, int] | None
+
+    @classmethod
+    def bind(cls, path: Path) -> ProfileOwner:
+        return cls(path, _directory(path))
+
+    def problem(self) -> str | None:
+        if claimed := marker(self.path):
+            return claimed.message()
+        if self.identity is None or _directory(self.path) != self.identity:
+            return "The profile folder changed. Reopen the profile and try again."
+        return None
+
+    def check(self) -> None:
+        if reason := self.problem():
+            raise ValueError(reason)
