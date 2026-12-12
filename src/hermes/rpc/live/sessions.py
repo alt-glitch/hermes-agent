@@ -354,14 +354,13 @@ class Live:
 
     def _commit_note(self, admission: Admission) -> ev.MessageCommitted | None:
         from hermes.agent import Relayed, UserMessage
-        from hermes.agent.conversation import codec, wire
+        from hermes.agent.conversation import codec
         from hermes.rpc.handlers.records import message_of
         from hermes.store.catalog import Catalog
         from hermes.store.records import MessageRecord
 
         message = UserMessage((Relayed(admission.payload["text"]),))
-        row = wire.stored(message)
-        metadata = codec.encode(message, row) or {}
+        row, metadata = codec.encode_message(message)
         metadata["completion_admission"] = admission.id
         if admission.payload["diagnostic"]:
             metadata["notification_category"] = "diagnostic"

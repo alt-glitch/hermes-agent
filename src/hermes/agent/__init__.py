@@ -40,7 +40,7 @@ if TYPE_CHECKING:
     from hermes.agent.context_usage import CATEGORIES as CONTEXT_CATEGORIES
     from hermes.agent.context_usage import ContextBreakdown, ContextCategory, ContextOccupancy
     from hermes.agent.conversation.legacy import Recognised, find, parse, recognise, user_typed
-    from hermes.agent.conversation.parts import Relayed, Typed, UserMessage
+    from hermes.agent.conversation.parts import Relayed, Typed, Upload, UserMessage
     from hermes.agent.events import (
         Compacted,
         CompactionNotice,
@@ -117,7 +117,7 @@ _EXPORTS = {
         "CONTEXT_CATEGORIES", "ContextBreakdown", "ContextCategory", "ContextOccupancy",
     ),
     "hermes.agent.conversation.legacy": ("Recognised", "find", "parse", "recognise", "user_typed"),
-    "hermes.agent.conversation.parts": ("Relayed", "Typed", "UserMessage"),
+    "hermes.agent.conversation.parts": ("Relayed", "Typed", "Upload", "UserMessage"),
     "hermes.agent.events": (
         "Compacted", "CompactionNotice", "CompactionReport", "CompactionStarted", "CompactionWarning",
         "CompletionReady", "EndReason", "Event", "EventSink", "ImageNote", "ImageNoted", "ImagesAttached",
@@ -240,6 +240,7 @@ __all__ = [
     "TurnResult",
     "Typed",
     "UnknownPersonality",
+    "Upload",
     "Urgency",
     "UsageReported",
     "UserMessage",

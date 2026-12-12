@@ -376,7 +376,7 @@ class Session:
             self.surface = turn.surface
             self._route = self._caller.route
             self._review.turn_ended(result.reason in (EndReason.ANSWER, EndReason.BUDGET)
-                                    and result.exit_reason != turn_hooks.VETO and bool(result.text),
+                                    and not result.withheld and bool(result.text),
                                     self.transcript.wire(), surface=self.surface, tools=self._tools,
                                     request=lambda rows, tools: ChatRequest(rows, tools, session_id=self.id,
                                                                             system_prefix=self._system_prefix))
@@ -389,7 +389,7 @@ class Session:
                 lease.release()
             self._lock.release()
         result = replace(result, unsent_steers=(*returned, *result_steers))
-        if self._memory is not None and result.reason is EndReason.ANSWER and result.exit_reason != turn_hooks.VETO:
+        if self._memory is not None and result.reason is EndReason.ANSWER and not result.withheld:
             self._memory.turn_answered(typed, result.text)
         result = replace(result, text=fence_reply(result.text))
         emit(TurnEnded(result, context))
@@ -793,8 +793,9 @@ class Session:
     def __exit__(self, *_exc: object) -> None:
         self.close()
 
-    def _stored(self, row: Mapping[str, object], message_id: int, uid: str, message: Message | None) -> None:
-        self._emit(RowStored(row, message_id, uid, message))
+    def _stored(self, row: Mapping[str, object], message_id: int, uid: str, message: Message | None,
+                withheld: bool) -> None:
+        self._emit(RowStored(row, message_id, uid, message, withheld))
 
 
 class _Inbox:

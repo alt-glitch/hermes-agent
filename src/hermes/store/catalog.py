@@ -219,7 +219,9 @@ _VERIFY_USER = """m.role = 'user' AND (instr(m.display_metadata, '"uploads"') > 
                   (m.display_kind = 'hidden' AND instr(m.display_metadata, '"widget"') > 0))"""
 _MESSAGE_COLUMNS = ("m.id, m.message_uid, m.session_id, m.role, m.content, m.tool_calls, m.tool_call_id, m.tool_name,"
                     " m.reasoning, m.finish_reason, m.timestamp, m.display_kind,"
-                    f" CASE WHEN m.role = 'tool' OR ({_VERIFY_USER}) THEN m.display_metadata END,"
+                    f" CASE WHEN m.role = 'tool' OR ({_VERIFY_USER})"
+                    " OR (m.role = 'user' AND instr(m.display_metadata, '\"withheld_prompt\"') > 0)"
+                    " THEN m.display_metadata END,"
                     f" CASE WHEN {_VERIFY_USER} THEN m.api_content END")
 
 

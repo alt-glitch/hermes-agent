@@ -4,8 +4,11 @@ import json
 import os
 import sqlite3
 import sys
+from contextlib import closing
 from dataclasses import replace
 from pathlib import Path
+
+from tests.integration.test_rpc_settings import Client
 
 from hermes.agent import Session, SessionOptions, TextDelta
 from hermes.core.config.store import ConfigStore
@@ -125,3 +128,9 @@ def test_veto_is_display_only_across_a_restart(tmp_path: Path) -> None:
     with Session.resume(home, sid, environ=env) as resumed:
         assert secret not in str(resumed.transcript.wire())
         assert record in str(resumed.transcript.wire())
+    with closing(Client(home.path)) as client:
+        messages = client.ok("sessions.messages", {"session": sid})["messages"]
+        assert messages[0]["parts"] == [{"kind": "text", "text": secret}]
+        for fmt in ("json", "markdown"):
+            out = client.ok("sessions.export", {"session": sid, "format": fmt})["content"]
+            assert secret not in out and record in out

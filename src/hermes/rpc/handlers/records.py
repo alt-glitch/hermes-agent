@@ -2,8 +2,8 @@
 
 from typing import TYPE_CHECKING, Any, assert_never
 
+from hermes.agent import Typed
 from hermes.agent.conversation import codec
-from hermes.agent.conversation.parts import Typed
 from hermes.rpc.types import (
     AttachmentId,
     AttachmentPart,
@@ -47,6 +47,16 @@ def session_of(row: SessionRow) -> Session:
         usage=Usage(input_tokens=row.input_tokens, output_tokens=row.output_tokens,
                     cache_read_tokens=row.cache_read_tokens, reasoning_tokens=row.reasoning_tokens,
                     api_calls=row.api_calls, cost_usd=row.cost_usd))
+
+
+def transcript_message(row: StoredMessage) -> Message:
+    """Only a conversation view shows the original prompt. Exports, reuse and indexing use message_of."""
+    if row.role == "user" and row.content == codec.WITHHELD and row.display_metadata:
+        original = row.display_metadata.get("withheld_prompt")
+        if isinstance(original, str) and original:
+            return Message(id=message_ref(row.uid), role="user", parts=(TextPart(text=original),),
+                           created_at=row.timestamp, display_kind=row.display_kind)
+    return message_of(row)
 
 
 def message_of(row: StoredMessage) -> Message:

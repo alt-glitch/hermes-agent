@@ -3,6 +3,7 @@
 import uuid
 from typing import TYPE_CHECKING
 
+from hermes.agent.conversation.codec import WITHHELD
 from hermes.agent.conversation.parts import UserMessage
 from hermes.agent.events import EndReason, MessageStarted, TurnResult
 from hermes.core import ids
@@ -12,7 +13,6 @@ from hermes.tools.shell_hooks import Block, Context
 if TYPE_CHECKING:
     from hermes.agent.turn import Turn
 
-WITHHELD = "[Message withheld: a pre_llm_call policy hook blocked it.]"
 VETO = "blocked_by_plugin_pre_llm_call"
 
 
@@ -38,10 +38,10 @@ def prepare(turn: Turn, text: str, uid: str | None) -> str | TurnResult:
             turn.transcript.append_user(UserMessage.typed(WITHHELD), uid=uid, withheld=text)
             reply = ids.message_uid(uuid.uuid4().hex)
             turn.emit(MessageStarted(reply))
-            turn.transcript.append_assistant(AssistantTurn(response.message, (), Finish.STOP), uid=reply)
             if turn.displayed:
                 turn.emit(TextDelta(response.message))
-            return TurnResult(EndReason.ANSWER, response.message, exit_reason=VETO)
+            turn.transcript.append_assistant(AssistantTurn(response.message, (), Finish.STOP), uid=reply)
+            return TurnResult(EndReason.ANSWER, response.message, exit_reason=VETO, withheld=True)
     return "\n\n".join(reply.text for reply in responses if isinstance(reply, Context))
 
 

@@ -56,19 +56,19 @@ from hermes.agent import (
     ToolProgress,
     ToolStarted,
     TurnEnded,
+    Upload,
     UsageReported,
     UserMessage,
     local_chat,
     titles,
 )
-from hermes.agent.conversation.parts import Upload
 from hermes.core import ids
 from hermes.core.background import Process, ProcId
 from hermes.core.delegation import Delegation
 from hermes.model import context_window
 from hermes.rpc.events import TurnOutcome, WithdrawReason
 from hermes.rpc.handlers import capabilities, config_files
-from hermes.rpc.handlers.records import message_of, tool_end
+from hermes.rpc.handlers.records import tool_end, transcript_message
 from hermes.rpc.live.sessions import Ended, Host, Job, Unanswered
 from hermes.rpc.methods import NewSession
 from hermes.rpc.types import (
@@ -441,8 +441,8 @@ class _Relay:
                 self.host.text(self.streaming, text)
             case ReasoningDelta(text) if self.streaming is not None:
                 self.host.reasoning(self.streaming, text)
-            case RowStored(row, message_id, uid):
-                self._stored(row, message_id, MessageId(uid))
+            case RowStored(row, message_id, uid, withheld=withheld):
+                self._stored(row, message_id, MessageId(uid), withheld=withheld)
             case ToolStarted(call):
                 caller = self.callers.get(call.id) or self.streaming or MessageId("")
                 self.host.tool_started(caller, ToolCallId(call.id), call.name, call.arguments, *_line(call.name,
@@ -479,11 +479,12 @@ class _Relay:
             case _:
                 pass
 
-    def _stored(self, row: Mapping[str, object], rowid: int, uid: MessageId) -> None:
+    def _stored(self, row: Mapping[str, object], rowid: int, uid: MessageId, *, withheld: bool) -> None:
         role = row.get("role")
         if role == "user" and not self.began:
             self.began = True
-            self._name()
+            if not withheld:
+                self._name()
             self.host.begin(self._message(rowid), self.created)
         elif role == "user":  # steers (under the first one's request id) and a redirect's correction
             self.host.committed(self._message(rowid))
@@ -539,7 +540,7 @@ class _Relay:
         stored = self.catalog.message(rowid)
         if stored is None:
             raise LookupError(f"message {rowid} vanished under its turn")
-        return message_of(stored)
+        return transcript_message(stored)
 
 
 def _line(name: str, arguments: str) -> tuple[str | None, tuple[ToolLabel, ...]]:

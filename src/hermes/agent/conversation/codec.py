@@ -9,7 +9,6 @@ write is `Undecodable`, and the row falls back to its text.
 """
 
 import hashlib
-import re
 from collections.abc import Mapping
 from pathlib import Path
 from typing import assert_never
@@ -37,12 +36,13 @@ from hermes.agent.conversation.parts import (
     Upload,
     UserMessage,
 )
-from hermes.agent.conversation.wire import Stored
+from hermes.agent.conversation.wire import Stored, stored
 from hermes.agent.notices import Intent, Kind, Notice, notice_ref
 from hermes.core.ids import InvalidId
 from hermes.core.json import JsonObject, JsonValue
 from hermes.tools import Status
 
+WITHHELD = "[Message withheld: a pre_llm_call policy hook blocked it.]"
 KEY = "hermes_parts"
 VERSION = 1
 
@@ -54,6 +54,12 @@ class Undecodable(ValueError):
 def digest(content: str | None, api_content: str | None) -> str:
     raw = f"{content or ''}\x00{'' if api_content is None else api_content}"
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+
+def encode_message(message: UserMessage) -> tuple[Stored, JsonObject]:
+    """Build the text columns and parts metadata from the same message."""
+    row = stored(message)
+    return row, encode(message, row) or {}
 
 
 def encode(message: UserMessage, row: Stored) -> JsonObject | None:
@@ -282,7 +288,10 @@ def _uploads(value: object) -> tuple[Upload, ...]:
         raise Undecodable("uploads is not a list")
     files = []
     for item in value:
-        if not isinstance(item, Mapping) or not re.fullmatch("[0-9a-f]{32}", ident := _str(item, "id")):
+        if not isinstance(item, Mapping):
+            raise Undecodable("invalid upload")
+        ident = _str(item, "id")
+        if len(ident) != 32 or any(char not in "0123456789abcdef" for char in ident):
             raise Undecodable("invalid upload id")
         files.append(Upload(ident, _str(item, "name"), _str(item, "mime")))
     return tuple(files)

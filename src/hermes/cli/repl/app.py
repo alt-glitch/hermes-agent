@@ -749,7 +749,8 @@ class Repl:
         elif isinstance(event, RowStored):
             if not turn.titled and self.host is not None:   # the conversation's row exists now
                 turn.titled = True
-                self.titler.started(self.host.session.id, turn.text)
+                if not event.withheld:
+                    self.titler.started(self.host.session.id, turn.text)
         elif isinstance(event, TurnEnded):
             self.prompts.on_event(event)
             self._sync_focus()
@@ -824,7 +825,8 @@ class Repl:
         meter.answered_at = now
         self._store_pending_title()
         if result.reason is EndReason.ANSWER and self.host is not None and turn.text:
-            self.titler.answered(self.host.session, turn.text)
+            if not result.withheld:
+                self.titler.answered(self.host.session, turn.text)
             if not self.host.pending:
                 self.speech.answered(result.text, spoken=turn.spoken)
         elif not self.speech.interjecting:

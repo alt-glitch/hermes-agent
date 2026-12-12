@@ -1,6 +1,7 @@
 """Only a local operator at the terminal can accept an unseen hook interactively."""
 
 import json
+import sqlite3
 import sys
 from pathlib import Path
 
@@ -33,7 +34,7 @@ def test_decline_then_approve_and_reuse_a_hook_without_a_provider_request(tmp_pa
                 assert "pre_llm_call" in term.transcript()
                 term.type(answer)
                 term.press("enter")
-            term.wait_text("❯", timeout=30, screen_only=True)
+            term.wait_text("\u276f", timeout=30, screen_only=True)
             term.wait_idle(300)
             if answer == "n":
                 assert not grants.exists()
@@ -46,3 +47,5 @@ def test_decline_then_approve_and_reuse_a_hook_without_a_provider_request(tmp_pa
                 term.wait_idle(300)
             term.press("ctrl-d")
             term.wait_exit(20)
+    with sqlite3.connect(home / "state.db") as db:
+        assert db.execute("SELECT count(*) FROM sessions WHERE title LIKE '%send me%'").fetchone() == (0,)

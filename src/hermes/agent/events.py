@@ -46,6 +46,7 @@ class TurnResult:
     # "interrupted_by_user", ...; "" for a failed call): the `-z --usage-file` report and the explainer.
     exit_reason: str = ""
     interrupted_text: str = ""        # last visible work from this turn, excluding provider-only rows
+    withheld: bool = False             # a policy veto, so no titles, memory or model work may use the prompt
 
 
 @dataclass(frozen=True, slots=True)
@@ -97,6 +98,7 @@ class RowStored:
     message_id: int
     uid: str = ""
     message: Message | None = None
+    withheld: bool = False
 
 
 @dataclass(frozen=True, slots=True)

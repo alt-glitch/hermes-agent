@@ -510,7 +510,7 @@ class Sink:
     per row."""
 
     def __init__(self, store: SessionStore, session: SessionRecord, *, created: bool,
-                 stored: Callable[[Mapping[str, Any], int, str, Message | None], None]) -> None:
+                 stored: Callable[[Mapping[str, Any], int, str, Message | None, bool], None]) -> None:
         self.store, self.session, self.created, self.stored = store, session, created, stored
 
     def __call__(self, row: Mapping[str, Any], meta: RowMeta) -> None:
@@ -522,4 +522,5 @@ class Sink:
         else:
             message_id = self.store.create(self.session, message)
             self.created = True
-        self.stored(row, message_id, message.uid or "", meta.message)
+        withheld = "withheld_prompt" in (meta.metadata or {})
+        self.stored(row, message_id, message.uid or "", meta.message, withheld)

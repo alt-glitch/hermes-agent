@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, assert_never
 from hermes.rpc import events as ev
 from hermes.rpc import methods as m
 from hermes.rpc.handlers.projects import directory
-from hermes.rpc.handlers.records import message_of, message_ref, session_of, session_ref
+from hermes.rpc.handlers.records import message_of, message_ref, session_of, session_ref, transcript_message
 from hermes.rpc.live.sessions import Busy, BusyElsewhere
 from hermes.rpc.server import Call, Fail, Handlers
 from hermes.rpc.transport.codec import encode
@@ -139,7 +139,7 @@ def messages(call: Call[Services], params: m.ReadMessages) -> m.MessagePage:
         rows, more = catalog.messages(params.session, before=params.before, limit=_limit(params.limit))
     except KeyError:
         raise Fail("not_found", f"no message {params.before} in {params.session}", path="$.before") from None
-    return m.MessagePage(messages=tuple(message_of(row) for row in rows), more=more)
+    return m.MessagePage(messages=tuple(transcript_message(row) for row in rows), more=more)
 
 
 def update(call: Call[Services], params: m.UpdateSession) -> Session:
