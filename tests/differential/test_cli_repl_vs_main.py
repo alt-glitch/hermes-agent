@@ -310,6 +310,23 @@ def test_only_the_complete_slow_reply_footer_can_vary(tmp_path: Path) -> None:
         assert clean(end + changed + title) != fast
 
 
+@pytest.mark.parametrize("command", ["status", "usage"])
+def test_timed_footer_before_a_slash_command_preserves_the_command_boundary(tmp_path: Path, command: str) -> None:
+    clean = normalizer(BASE, tmp_path)
+    strict = normalizer((*BASE, "require-footer"), tmp_path)
+    answer = "Hello\n" + "─" * 40 + "\n"
+    timer = "\n─ 2.0s · 7:02 AM\n"
+    marker = f"\n⚙️  /{command}\n"
+    fast = answer + marker
+    timed = answer + timer + marker
+    assert clean(timed) == clean(fast)
+    assert strict(timed) != strict(fast)
+    for wrong in (marker[1:], "\n" + marker, marker.replace("⚙️", "⚠️"), "\nnormal text\n"):
+        assert clean(answer + timer + wrong) != clean(answer + wrong)
+    assert clean(answer + timer.replace("2.0", "1.9") + marker) != clean(fast)
+    assert clean(answer + timer.replace(" · ", " · called 1 tool · ") + marker) != clean(fast)
+
+
 def normalizer(names: tuple[str, ...], run: Path) -> Callable[[str], str]:
     """A function that applies the named normalizations to a frame's text."""
     placeholders = sorted(_placeholders(), key=len, reverse=True)
@@ -355,9 +372,10 @@ def normalizer(names: tuple[str, ...], run: Path) -> Callable[[str], str]:
     def apply(text: str) -> str:
         if "durations" in names and "times" in names and "require-footer" not in names:
             # At two seconds a tool-free answer gains a timed row. The row *starts* with a
-            # blank after the 40-cell rule. Keep every other blank, tool count and short timer.
+            # blank after the 40-cell rule. A slash echo owns the following blank.
+            # Keep every other blank, tool count and short timer.
             text = re.sub(r"(?m)^(─{40}\n)\n─ (?:(?:[2-9]|[1-5][0-9])\.[0-9]|60\.0)s"
-                          r" · (?:[1-9]|1[0-2]):[0-5][0-9] [AP]M\n(?=─)", r"\1", text)
+                          r" · (?:[1-9]|1[0-2]):[0-5][0-9] [AP]M\n(?=─|\n⚙️  /)", r"\1", text)
         if "durations" in names:
             text = re.sub(r"^ ☤ .*", timed_bar, text, flags=re.M)
         for pattern, replacement in subs:
