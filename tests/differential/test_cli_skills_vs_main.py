@@ -183,3 +183,22 @@ def test_skills_read_forms_match_original(seed: int, tmp_path: Path) -> None:
         trees.append(files(case / "h" / "skills") if (case / "h" / "skills").exists() else {})
     assert outputs[0] == outputs[1]
     assert trees[0] == trees[1]
+
+
+@pytest.mark.parametrize(("config", "offered"), [
+    ({"platform_toolsets": {"telegram": ["kanban"], "cli": ["file"]}}, True),
+    ({"platform_toolsets": {"telegram": ["kanban"]}, "agent": {"disabled_toolsets": ["kanban"]}}, False),
+    ({"platform_toolsets": {"cli": ["file"]}}, False),
+    ({"toolsets": ["kanban"]}, True),
+])
+def test_kanban_skill_follows_the_profiles_saved_toolsets(tmp_path: Path, config: dict, offered: bool) -> None:
+    outputs = []
+    for new in (False, True):
+        case = tmp_path / ("new" if new else "old")
+        (case / "u").mkdir(parents=True)
+        write(case / "h/config.yaml", json.dumps(config))
+        write(case / "h/skills/demo/SKILL.md", "---\nname: demo\ndescription: Demo\nenvironments: [kanban]\n---\n")
+        env = case_env(random.Random(4), case)
+        outputs.append(run(["skills", "list"], env, new))
+    assert ("demo" in outputs[0][0]) is offered
+    assert outputs[0] == outputs[1]

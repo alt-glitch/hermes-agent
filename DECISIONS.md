@@ -562,3 +562,11 @@ The 15 bounded models matched their expected verdicts with
   The resumed MCP photo test now compares all requests and stored rows,
   and 2,136 text and picture cases match main's wrapper including its
   warning about incomplete results.
+
+- A saved Kanban opt-in makes board skills discoverable across a profile.
+  Resolve saved platform lists through the existing toolset table, as in
+  main tools/kanban_tools.py:36. Leave actual tool permissions scoped to
+  the selected platform. Two skill listings on the offline profile copies
+  omitted entries before this change. All 60 checks across 15 profiles
+  now match, covering skills, gateways, boards and limited session lists.
+  All 44 generated and targeted CLI comparisons passed.

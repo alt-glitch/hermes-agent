@@ -198,6 +198,18 @@ def _kanban_opt_in(config: Mapping[str, Any]) -> bool:
     return isinstance(legacy, str | list | tuple) and "kanban" in legacy
 
 
+def profile_uses_kanban(config: Mapping[str, Any]) -> bool:
+    """A saved opt-in on any platform makes the board skills relevant to the
+    profile. It does not enable board tools on another platform."""
+    if _kanban_opt_in(config):
+        return True
+    saved = [str(key) for key, names in section(config, "platform_toolsets").items() if isinstance(names, list)]
+    if not saved:
+        return False
+    table = Table.load()
+    return any("kanban" in platform_toolsets(table, config, key, include_default_mcp=False) for key in saved)
+
+
 def _saved_names(table: Table, config: Mapping[str, Any], platform: str) -> tuple[list[str], bool, set[str]]:
     """(the names the platform's row stands for, whether a list was saved, the names outside the table)."""
     saved = saved_list(section(config, "platform_toolsets").get(platform))

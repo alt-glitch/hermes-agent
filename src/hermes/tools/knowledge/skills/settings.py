@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Any
 
 from hermes.core import paths
 from hermes.core.platform import container_in
+from hermes.tools.toolsets.platforms import profile_uses_kanban
 
 if TYPE_CHECKING:
     from hermes.core.config.store import Config
@@ -67,9 +68,7 @@ def _desc_limit(value: Any) -> int:
 def _environments(config: Config, environ: Mapping[str, str]) -> frozenset[str]:
     """Runtime environments that are active. Unknown tags are treated as active by the gate."""
     active = set()
-    toolsets = config.get("toolsets")
-    if environ.get("HERMES_KANBAN_TASK") or environ.get("HERMES_KANBAN_BOARD") or (
-            isinstance(toolsets, list) and "kanban" in toolsets):
+    if environ.get("HERMES_KANBAN_TASK") or environ.get("HERMES_KANBAN_BOARD") or profile_uses_kanban(config.data):
         active.add("kanban")
     if container_in(environ):
         active.add("docker")
