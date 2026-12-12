@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from hermes.rpc import methods as m
+from hermes.rpc.handlers.records import session_of
 from hermes.rpc.server import Call, Fail, Handlers
 from hermes.store.projects import (
     DuplicateName,
@@ -20,6 +21,7 @@ from hermes.store.projects import (
     open_projects,
     slug_from_name,
 )
+from hermes.store.queries import MAX_LIMIT, BadCursor, project_members, project_page
 
 if TYPE_CHECKING:
     from hermes.rpc.assembly import Services
@@ -27,6 +29,8 @@ if TYPE_CHECKING:
 
 def register(handlers: Handlers[Services]) -> None:
     handlers.add(m.PROJECTS_LIST)(projects)
+    handlers.add(m.PROJECTS_COUNTS)(counts)
+    handlers.add(m.PROJECTS_SESSIONS)(sessions)
     handlers.add(m.PROJECTS_OPEN)(open_folder)
     handlers.add(m.PROJECTS_CREATE)(create)
     handlers.add(m.PROJECTS_UPDATE)(update)
@@ -52,6 +56,28 @@ def require_project(home: Path, project: str, *, path: str = "$.project") -> Non
 def projects(call: Call[Services], params: m.Empty) -> m.Projects:
     with closing(open_projects(call.services.home.path)) as store:
         return m.Projects(projects=tuple(store.projects()), active_id=store.active_id())
+
+
+def counts(call: Call[Services], params: m.ProjectScope) -> m.ProjectCounts:
+    with closing(open_projects(call.services.home.path)) as store:
+        visible = store.projects()
+    groups = call.services.state.read(lambda c: project_members(c, visible, include_archived=params.include_archived))
+    return m.ProjectCounts(counts=tuple(m.ProjectCount(id=pid, count=len(ids)) for pid, ids in groups.items()))
+
+
+def sessions(call: Call[Services], params: m.ProjectSessions) -> m.SessionPage:
+    with closing(open_projects(call.services.home.path)) as store:
+        visible = store.projects()
+    if not any(project.id == params.id for project in visible):
+        raise Fail("not_found", "The project no longer exists in this profile.", path="$.id")
+    if not 1 <= params.limit <= MAX_LIMIT:
+        raise Fail("invalid_params", f"Choose a page size between 1 and {MAX_LIMIT}.", path="$.limit")
+    try:
+        rows, after = call.services.state.read(lambda c: project_page(
+            c, visible, params.id, include_archived=params.include_archived, limit=params.limit, before=params.before))
+    except BadCursor:
+        raise Fail("invalid_params", "The cursor was not issued for this project.", path="$.before") from None
+    return m.SessionPage(sessions=tuple(session_of(row) for row in rows), next=after)
 
 
 @contextmanager

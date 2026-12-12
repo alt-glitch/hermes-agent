@@ -155,6 +155,73 @@ def test_project_edits_reject_stale_snapshots_without_clobbering_later_work(tmp_
         assert client.fails("projects.add_folder", {**ref, "path": str(tmp_path)}) == "not_found"
 
 
+def test_project_pages_survive_new_arrivals_and_keep_pins_and_archives_separate(tmp_path: Path) -> None:
+    with closing(Client(tmp_path)) as client:
+        pid = client.ok("projects.create", {"name": "Launch"})["id"]
+        empty = client.ok("projects.create", {"name": "Empty"})["id"]
+
+        def seed(conn: sqlite3.Connection) -> None:
+            conn.executemany("INSERT INTO sessions(id,source,started_at,project_id,pinned,archived,hidden)"
+                             " VALUES(?,?,1,?,?,?,?)", [
+                                 ("a", "desktop", pid, 0, 0, 0), ("b", "desktop", pid, 0, 0, 0),
+                                 ("c", "desktop", pid, 0, 0, 0), ("pin", "desktop", pid, 1, 0, 0),
+                                 ("old", "desktop", pid, 1, 1, 0), ("hidden", "desktop", pid, 0, 0, 1),
+                                 ("worker", "subagent", pid, 0, 0, 0)])
+
+        with closing(open_state(tmp_path)) as db:
+            db.write(seed)
+        archived = {"include_archived": True}
+        for scope, count in [({}, 3), (archived, 4)]:
+            rows = client.ok("projects.counts", scope)["counts"]
+            assert {row["id"]: row["count"] for row in rows} == {pid: count, empty: 0}
+        page = client.ok("projects.sessions", {"id": pid, "limit": 2})
+        assert [row["id"] for row in page["sessions"]] == ["c", "b"]
+        assert page["next"]
+        with closing(open_state(tmp_path)) as db:
+            db.write(lambda c: c.execute("INSERT INTO sessions(id,source,started_at,project_id)"
+                                         " VALUES('new','desktop',3,?)", (pid,)))
+        rest = {"id": pid, "before": page["next"]}
+        last = client.ok("projects.sessions", rest)
+        assert [row["id"] for row in last["sessions"]] == ["a"]
+        assert last["next"] is None
+        assert client.fails("projects.sessions", {**rest, "id": empty}) == "invalid_params"
+        assert client.fails("projects.sessions", {**rest, **archived}) == "invalid_params"
+        assert client.fails("projects.sessions", {"id": pid, "limit": 0}) == "invalid_params"
+        assert client.fails("projects.sessions", {"id": "missing"}) == "not_found"
+        all_rows = client.ok("projects.sessions", {"id": pid, **archived})["sessions"]
+        assert [row["id"] for row in all_rows] == ["new", "old", "c", "b", "a"]
+
+
+def test_project_membership_uses_the_latest_segment_and_offline_folders(tmp_path: Path) -> None:
+    work = tmp_path / "work"
+    nested = work / "app"
+    nested.mkdir(parents=True)
+    with closing(Client(tmp_path)) as client:
+        outer = client.ok("projects.create", {"name": "Work", "folder": str(work)})["id"]
+        inner = client.ok("projects.create", {"name": "App", "folder": str(nested)})["id"]
+        work.rename(tmp_path / "offline")
+
+        def seed(conn: sqlite3.Connection) -> None:
+            _chat(conn)
+            conn.execute("UPDATE sessions SET project_id = ? WHERE id = 'continued'", (outer,))
+            conn.executemany("INSERT INTO sessions(id,source,started_at,parent_session_id,cwd,project_id)"
+                             " VALUES(?,'desktop',6,?,?,?)", [
+                                 ("fork", "continued", None, None), ("child", "fork", None, None),
+                                 ("nested", "continued", str(nested / "src"), None),
+                                 ("sibling", None, str(work / "apple"), None),
+                                 ("detached", "continued", str(nested), ""),
+                                 ("missing", "continued", str(nested), "deleted")])
+
+        with closing(open_state(tmp_path)) as db:
+            db.write(seed)
+        for pid, expected in [(outer, {"original1", "fork", "child", "sibling"}), (inner, {"nested"})]:
+            rows = client.ok("projects.sessions", {"id": pid})["sessions"]
+            assert {row["id"] for row in rows} == expected
+        client.ok("sessions.update", {**TIP, "pinned": True})
+        counts = client.ok("projects.counts")["counts"]
+        assert {row["id"]: row["count"] for row in counts} == {outer: 3, inner: 1}
+
+
 def test_export_keeps_the_complete_display_history_without_replay_metadata(tmp_path: Path) -> None:
     def seed(conn: sqlite3.Connection) -> None:
         _chat(conn)

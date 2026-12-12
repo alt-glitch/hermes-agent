@@ -19,12 +19,15 @@ import unicodedata
 from collections.abc import Generator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
-from typing import Final, Literal, NewType, assert_never
+from typing import TYPE_CHECKING, Final, Literal, NewType, assert_never
 
 from hermes.core.ids import MessageId, MessageUid, SessionId
 from hermes.core.units import EpochSeconds
 from hermes.store import lineage
 from hermes.store.catalog import DISCOVERABLE_MESSAGE, HIDDEN_SOURCES, SessionRow, fts_query, rows_by_id, text_sql
+
+if TYPE_CHECKING:
+    from hermes.store.projects import Project
 
 Cursor = NewType("Cursor", str)
 """Where the next page starts: opaque to callers, valid only for the query that issued it."""
@@ -369,11 +372,15 @@ _KEYS: Final = {
 }
 
 
-def _page_sql(q: SessionQuery, table: str | None, *, count: bool = False) -> tuple[str, list[object]]:
+def _page_sql(q: SessionQuery, table: str | None, *, count: bool = False,
+              project: tuple[str, list[str]] | None = None) -> tuple[str, list[object]]:
     # With text but no FTS table, _scan has already read the message hits. Seek the remaining
     # titles with the original search cursor and sort key (0, activity, id), before LIMIT.
     listing = replace(q, filters=(*q.filters, Title(q.text))) if q.text and table is None else q
     root_sql, root_params, late_sql, late_params = _where(listing)
+    if project is not None:
+        root_sql += " AND r.id IN (SELECT value FROM json_each(?))"
+        root_params.append(json.dumps(project[1]))
     sort = "matched" if q.text and q.sort == "activity" else q.sort
     if sort == "discovery":  # without text
         sort = "activity"
@@ -408,7 +415,7 @@ def _page_sql(q: SessionQuery, table: str | None, *, count: bool = False) -> tup
     if count:
         return f"{head} SELECT COUNT(*) FROM {source} WHERE {' AND '.join(where)}", params
     if q.after is not None:
-        k1, k2, ident = _decode(q.after, q)
+        k1, k2, ident = _decode(q.after, q, project[0] if project else None)
         where.append(f"({first}, {second}, c.id) < (?, ?, ?)")
         params += [k1, k2, ident]
     sql = (f"{head} SELECT c.id, {first}, {second}, h.message, h.n FROM {source} WHERE {' AND '.join(where)}"
@@ -437,23 +444,27 @@ def _like(text: str) -> str:
     return "%" + text.strip().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
 
 
-def _fingerprint(q: SessionQuery) -> str:
+def _fingerprint(q: SessionQuery, project: str | None = None) -> str:
     raw = json.dumps([q.text, q.roles, repr(q.filters), q.sort], separators=(",", ":"))
+    if project is not None:
+        # Bind the cursor to the project, independent of new arrivals since the first page.
+        raw += "/project/" + project
     return hashlib.sha256(raw.encode()).hexdigest()[:12]
 
 
-def _encode(k1: float, k2: float, ident: str, q: SessionQuery) -> Cursor:
-    raw = json.dumps([k1, k2, ident, _fingerprint(q)], separators=(",", ":"))
+def _encode(k1: float, k2: float, ident: str, q: SessionQuery, project: str | None = None) -> Cursor:
+    raw = json.dumps([k1, k2, ident, _fingerprint(q, project)], separators=(",", ":"))
     return Cursor(base64.urlsafe_b64encode(raw.encode()).decode().rstrip("="))
 
 
-def _decode(cursor: Cursor, q: SessionQuery) -> tuple[float, float, str]:
+def _decode(cursor: Cursor, q: SessionQuery, project: str | None = None) -> tuple[float, float, str]:
     try:
         value = json.loads(base64.urlsafe_b64decode(cursor + "=" * (-len(cursor) % 4)))
     except (binascii.Error, ValueError) as error:
         raise BadCursor(cursor) from error
     match value:
-        case [int() | float() as k1, int() | float() as k2, str() as ident, str() as mark] if mark == _fingerprint(q):
+        case [int() | float() as k1, int() | float() as k2, str() as ident, str() as mark] \
+                if mark == _fingerprint(q, project):
             return float(k1), float(k2), ident
     raise BadCursor(cursor)
 
@@ -771,6 +782,73 @@ def pinned_first(conn: sqlite3.Connection, q: SessionQuery) -> tuple[list[Sessio
         rest = select(conn, replace(q, filters=(*q.filters, Pinned(False))))
         rows = rows_by_id(conn, [*pinned, *rest.ids])
     return [rows[ident] for ident in (*pinned, *rest.ids) if ident in rows], rest.next
+
+
+def project_members(conn: sqlite3.Connection, projects: Sequence[Project], *,
+                    include_archived: bool) -> dict[str, list[str]]:
+    """Index the visible roots once for all projects. Only filing metadata is needed,
+    even when an entire project falls outside the profile's first history page."""
+    groups: dict[str, list[str]] = {project.id: [] for project in projects}
+    if not groups:
+        return groups
+    # A folder can be offline. Compare the saved paths lexically like Desktop's projectAt.
+    folders = sorted(((folder.path, project.id) for project in projects for folder in project.folders
+                      if folder.path), key=lambda pair: -len(pair[0]))
+    where, params, _, _ = _where(SessionQuery(filters=(Archived(None),)))
+    sql = f"""WITH RECURSIVE {lineage.WALK},
+        tips AS (SELECT w.root, w.id,
+                        ROW_NUMBER() OVER (PARTITION BY w.root ORDER BY s.started_at DESC, s.rowid DESC) AS pos
+                 FROM lineage_walk w JOIN sessions s ON s.id = w.id)
+        SELECT r.id, tip.project_id, COALESCE(tip.cwd, r.cwd), {lineage.branch_parent("r")}, r.archived, r.pinned
+        FROM sessions r LEFT JOIN tips t ON t.root = r.id AND t.pos = 1
+        JOIN sessions tip ON tip.id = COALESCE(t.id, r.id) WHERE {where}"""
+    filed: dict[str, str | None] = {}
+    parents: dict[str, str] = {}
+    visible: list[str] = []
+    for root, project, cwd, parent, archived, pinned in conn.execute(sql, params):
+        if (archived and include_archived) or (not archived and not pinned):
+            visible.append(root)
+        if project is not None:
+            filed[root] = project if project in groups else None  # includes explicit detachment ("")
+            continue
+        if isinstance(cwd, str):
+            for folder, pid in folders:
+                if cwd == folder or (cwd.startswith(folder) and (
+                        folder.endswith(("/", "\\")) or cwd[len(folder)] in "/\\")):
+                    filed[root] = pid
+                    break
+        if parent and root not in filed:
+            parents[root] = parent
+
+    for root in visible:
+        path: set[str] = set()
+        current = root
+        while current in parents and current not in path and current not in filed:
+            path.add(current)
+            current = parents[current]
+        destination = filed.get(current)
+        for branch in path:
+            filed[branch] = destination
+        if destination is not None:
+            groups[destination].append(root)
+    return groups
+
+
+def project_page(conn: sqlite3.Connection, projects: Sequence[Project], pid: str, *,
+                 include_archived: bool, limit: int, before: Cursor | None) -> tuple[list[SessionRow], Cursor | None]:
+    """Use the history seek order and read previews only for the selected project page."""
+    q = SessionQuery(limit=limit, after=before, filters=(Archived(None if include_archived else False),))
+    with _snapshot(conn):
+        groups = project_members(conn, projects, include_archived=include_archived)
+        sql, params = _page_sql(q, None, project=(pid, groups[pid]))
+        selected = [_hit(tuple(row)) for row in conn.execute(sql, params)]
+        ids = [hit.root for hit in selected[:limit]]
+        rows = rows_by_id(conn, ids)
+        after = None
+        if len(selected) > limit:
+            tail = selected[limit - 1]
+            after = _encode(tail.first, tail.second, tail.root, q, pid)
+        return [rows[key] for key in ids], after
 
 
 def count(conn: sqlite3.Connection, q: SessionQuery) -> int:

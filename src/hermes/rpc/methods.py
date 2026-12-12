@@ -348,6 +348,32 @@ class Projects:
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
+class ProjectScope:
+    include_archived: bool = False
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ProjectCount:
+    id: str
+    count: int
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ProjectCounts:
+    counts: tuple[ProjectCount, ...]
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ProjectSessions:
+    """The project's chats other than those already in the pinned section."""
+
+    id: str
+    include_archived: bool = False
+    before: Cursor | None = None
+    limit: int = 25
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
 class OpenProject:
     cwd: str
     """The absolute local folder selected by the user."""
@@ -401,6 +427,8 @@ PROJECTS_DELETE = Method("projects.delete", DeleteProject, Deleted, "Remove a pr
                          Lane.WRITE)
 PROJECTS_OPEN = Method("projects.open", OpenProject, Project, "Enter or create the project for a folder.", Lane.WRITE)
 PROJECTS_LIST = Method("projects.list", Empty, Projects, "This profile's unarchived projects and their folders.")
+PROJECTS_COUNTS = Method("projects.counts", ProjectScope, ProjectCounts, "Chat counts without loading previews.")
+PROJECTS_SESSIONS = Method("projects.sessions", ProjectSessions, SessionPage, "One project's chats by activity.")
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -1910,6 +1938,7 @@ METHODS: tuple[Method, ...] = (
     SESSIONS_BRANCH, SESSIONS_EXPORT, SESSIONS_REWIND, PROCESSES_LIST, PROCESSES_STOP, DELEGATIONS_LIST,
     DELEGATIONS_CONTROL, PROJECTS_LIST, PROJECTS_OPEN, PROJECTS_CREATE, PROJECTS_DELETE,
     PROJECTS_UPDATE, PROJECTS_ADD_FOLDER, PROJECTS_SET_ACTIVE,
+    PROJECTS_COUNTS, PROJECTS_SESSIONS,
     SESSION_INFO, SESSION_FOLLOW, SESSION_UNFOLLOW, TURN_SEND, TURN_INTERRUPT, TURN_UNQUEUE, TURN_RESPOND,
     MODELS_LIST, MODELS_SET_DEFAULT, MODELS_PRESET, MODELS_FALLBACKS,
     PETS_LIST, PETS_SELECT, PETS_READ,
