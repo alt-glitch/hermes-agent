@@ -12,7 +12,7 @@ from hermes.tools import Status
 
 
 def test_legacy_preview_rides_the_result_without_becoming_model_text() -> None:
-    diff = "Review\n\x1b[31m-old\x1b[0m\n\x1b[32m+new\x1b[0m\n+more"
+    diff = "Review\n\x1b[31m-old\x1b[0m\n\x1b[32m+new\x1b[0m\n\x1b]8;;file:///work/test.py\x07+more\x1b]8;;\x07"
     text = json.dumps({"bytes_written": 9, "files_modified": ["/work/test.py"]})
     row = StoredMessage(1, "id", "chat", "tool", text, (), (), "call", "write_file", None, None, 1,
                         display_metadata={"tool_result_metadata": {"inline_diff": diff}})

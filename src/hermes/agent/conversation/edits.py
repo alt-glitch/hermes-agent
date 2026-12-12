@@ -1,10 +1,10 @@
 """Restore verified line counts, or derive them from an old edit preview."""
 
 import json
-import re
 from collections.abc import Mapping
 
 from hermes.core.edits import FileEdit
+from hermes.core.text import strip_ansi
 
 
 def restore(raw: object) -> tuple[FileEdit, ...]:
@@ -45,7 +45,7 @@ def historical(name: str, content: str, metadata: Mapping[str, object] | None) -
         path = paths[0]
     if not path:
         return ()
-    lines = re.sub(r"\x1b\[[0-9;]*m", "", diff).splitlines()
+    lines = strip_ansi(diff).splitlines()
     added = sum(line.startswith("+") and not line.startswith("+++ ") for line in lines)
     removed = sum(line.startswith("-") and not line.startswith("--- ") for line in lines)
     # Main captured write_file previews from local snapshots only. A patch
