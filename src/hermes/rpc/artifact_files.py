@@ -14,7 +14,7 @@ from collections.abc import Generator, Iterator
 from contextlib import ExitStack, contextmanager
 from io import BytesIO
 from pathlib import Path, PurePath, PurePosixPath
-from typing import BinaryIO
+from typing import BinaryIO, NamedTuple
 
 from hermes.core.home import Home
 from hermes.rpc.artifacts import ArtifactFile
@@ -64,25 +64,42 @@ def _aliases(home: Home) -> Iterator[Path]:
                 yield store.resolve()
 
 
-def _directory(stack: ExitStack, path: Path) -> int | None:
+class DirectoryIdentity(NamedTuple):
+    path: Path
+    info: os.stat_result
+
+    def verify(self, opened: int | None = None) -> None:
+        current = os.fstat(opened) if opened is not None else self.path.lstat()
+        if not os.path.samestat(self.info, current):
+            raise Fail("conflict", "The workspace changed. Refresh the project files.")
+
+
+def _directory(stack: ExitStack, path: Path, root: DirectoryIdentity | None) -> int | None:
+    if root and not path.is_relative_to(root.path):
+        raise PermissionError
     if os.open not in os.supports_dir_fd or not hasattr(os, "O_NOFOLLOW"):
+        if root:
+            root.verify()
+            stack.callback(root.verify)
         return None
     at: int | None = None
-    for part in path.parts:
+    for depth, part in enumerate(path.parts, 1):
         at = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=at)
         stack.callback(os.close, at)
+        if root and depth == len(root.path.parts):
+            root.verify(at)
     return at
 
 
 @contextmanager
-def open_regular(path: Path) -> Generator[BinaryIO]:
+def open_regular(path: Path, *, root: DirectoryIdentity | None = None) -> Generator[BinaryIO]:
     with ExitStack() as stack:
         # Walk the absolute path via open directories on POSIX. Renaming an ancestor between
         # checks cannot redirect the next open. Check file identity on every platform.
         before = path.lstat()
         if not stat.S_ISREG(before.st_mode) or before.st_nlink != 1:
             raise PermissionError
-        if (at := _directory(stack, path.parent)) is not None:
+        if (at := _directory(stack, path.parent, root)) is not None:
             fd = os.open(path.name, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW, dir_fd=at)
         else:
             fd = os.open(path, os.O_RDONLY | getattr(os, "O_BINARY", 0))
@@ -93,8 +110,8 @@ def open_regular(path: Path) -> Generator[BinaryIO]:
         yield file
 
 
-def _regular(path: Path) -> bytes:
-    with open_regular(path) as file:
+def _regular(path: Path, *, root: DirectoryIdentity | None = None) -> bytes:
+    with open_regular(path, root=root) as file:
         data = file.read(_LIMIT + 1) if os.fstat(file.fileno()).st_size <= _LIMIT else None
         if data is None or len(data) > _LIMIT:
             raise Fail("invalid_params", "This file exceeds the 16 MiB remote preview limit.")
@@ -169,10 +186,11 @@ def checked_path(home: Home, folder: str | None, value: str) -> Path:
     return path
 
 
-def folder_entries(home: Home, path: Path, *, scan_limit: int | None = None) -> Iterator[str]:
+def folder_entries(home: Home, path: Path, *, scan_limit: int | None = None,
+                   root: DirectoryIdentity | None = None) -> Iterator[str]:
     """Direct children only. No file contents, links or hidden entries."""
     with ExitStack() as stack:
-        fd = _directory(stack, path)
+        fd = _directory(stack, path, root)
         entries = stack.enter_context(os.scandir(fd if fd is not None and os.scandir in os.supports_fd else path))
         aliases = set(_aliases(home))
         for index, entry in enumerate(entries):
@@ -189,10 +207,11 @@ def folder_entries(home: Home, path: Path, *, scan_limit: int | None = None) -> 
                 yield entry.name
 
 
-def read(home: Home, folder: str | None, value: str, *, thumbnail: bool = False) -> ArtifactFile:
+def read(home: Home, folder: str | None, value: str, *, thumbnail: bool = False,
+         root: DirectoryIdentity | None = None) -> ArtifactFile:
     path = checked_path(home, folder, value)
     mime = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
-    return _file(mime, _regular(path), thumbnail)
+    return _file(mime, _regular(path, root=root), thumbnail)
 
 
 def read_reference(ctx: ToolContext, selected: TerminalPolicy, folder: str | None, value: str, *,

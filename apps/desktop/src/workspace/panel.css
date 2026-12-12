@@ -87,6 +87,16 @@
   height: 100%;
   text-align: start;
 }
+.workspace-tree.workspace-remote {
+  overflow: auto;
+}
+.workspace-remote .workspace-entry {
+  height: auto;
+  min-height: 26px;
+}
+.workspace-remote-children {
+  padding-inline-start: 12px;
+}
 .workspace-panel p {
   padding: 6px 12px;
   overflow-wrap: anywhere;

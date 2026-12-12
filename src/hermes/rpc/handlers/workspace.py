@@ -7,11 +7,11 @@ preview so a reconnect or a different workspace cannot retarget an old click.
 
 import hashlib
 import heapq
-from pathlib import Path
+import stat
 from typing import TYPE_CHECKING
 
 from hermes.rpc import methods as m
-from hermes.rpc.artifact_files import checked_path, folder_entries, read
+from hermes.rpc.artifact_files import DirectoryIdentity, checked_path, folder_entries, read
 from hermes.rpc.artifacts import ArtifactFile
 from hermes.rpc.handlers.completion import terminal
 from hermes.rpc.server import Call, Fail, Handlers
@@ -29,7 +29,7 @@ def register(handlers: Handlers[Services]) -> None:
     handlers.add(m.FILES_PREVIEW)(preview_file)
 
 
-def _workspace(call: Call[Services], params: m.ListWorkspace | m.PreviewWorkspace) -> tuple[Path, str]:
+def _workspace(call: Call[Services], params: m.ListWorkspace | m.PreviewWorkspace) -> tuple[DirectoryIdentity, str]:
     services = call.services
     row = services.catalog.get(params.session)
     if row is None:
@@ -42,28 +42,29 @@ def _workspace(call: Call[Services], params: m.ListWorkspace | m.PreviewWorkspac
     ctx, _ = terminal(services, row)
     if not host_files(ctx):
         raise Fail("unsupported", "The session's terminal has a separate filesystem.")
-    identity = "\0".join((services.epoch, params.session, row.cwd, "host"))
+    root = checked_path(services.home, row.cwd, row.cwd)
+    if root.is_relative_to(services.home.root) or root.as_posix() in {"/boot", "/dev", "/etc", "/proc", "/sys"}:
+        raise PermissionError
+    info = root.lstat()
+    if not stat.S_ISDIR(info.st_mode):
+        raise PermissionError
+    identity = "\0".join((services.epoch, params.session, row.cwd, "host", str(info.st_dev), str(info.st_ino)))
     source = hashlib.sha256(identity.encode()).hexdigest()
     if params.source != source and (params.source is not None or params.path):
         raise Fail("conflict", "The workspace changed. Refresh the project files.")
-    root = Path(row.cwd)
-    path = root / params.path
-    if (not root.name or not root.is_absolute() or path.is_relative_to(services.home.root)
-            or root.as_posix() in {"/boot", "/dev", "/etc", "/proc", "/sys"}):
-        raise PermissionError
-    return path, source
+    return DirectoryIdentity(root, info), source
 
 
 def list_files(call: Call[Services], params: m.ListWorkspace) -> m.WorkspaceDirectory:
     if params.after is not None and not params.source:
         raise Fail("invalid_params", "Refresh the directory before requesting another page.")
     try:
-        path, source = _workspace(call, params)
+        root, source = _workspace(call, params)
         home = call.services.home
-        directory = checked_path(home, params.cwd, str(path))
+        directory = checked_path(home, params.cwd, str(root.path / params.path)) if params.path else root.path
         entries = (
             m.WorkspaceEntry(name=name, directory=item.endswith("/"))
-            for item in folder_entries(home, directory)
+            for item in folder_entries(home, directory, root=root)
             if (name := item.removesuffix("/")) > (params.after or "")
             and name not in _SKIP and ":" not in name and "\\" not in name
         )
@@ -75,7 +76,7 @@ def list_files(call: Call[Services], params: m.ListWorkspace) -> m.WorkspaceDire
 
 def preview_file(call: Call[Services], params: m.PreviewWorkspace) -> ArtifactFile:
     try:
-        path, _ = _workspace(call, params)
-        return read(call.services.home, params.cwd, str(path))
+        root, _ = _workspace(call, params)
+        return read(call.services.home, params.cwd, str(root.path / params.path), root=root)
     except (OSError, RuntimeError, ValueError):
         raise Fail("not_found", "This workspace file is unavailable.") from None

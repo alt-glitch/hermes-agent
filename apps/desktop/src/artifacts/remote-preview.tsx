@@ -9,7 +9,6 @@ import { Diagram } from './embeds'
 
 export const RemotePreview = ({ item }: { readonly item: LibraryItem }) => {
   const { backends, t } = useServices()
-  const [source, setSource] = useState(false)
   const { chat, identity, message, value } = item
   const content = useMemo(
     () =>
@@ -22,8 +21,6 @@ export const RemotePreview = ({ item }: { readonly item: LibraryItem }) => {
   useEffect(() => {
     void content.load(item.key)
   }, [content, item.key])
-  const file = state.value
-  const diagram = file?.kind === 'text' && !file.truncated && /\.(?:mmd|mermaid)$/i.test(item.label)
   return (
     <div className="workspace-source">
       {state.status === 'failed' ? (
@@ -37,33 +34,48 @@ export const RemotePreview = ({ item }: { readonly item: LibraryItem }) => {
             {t.t('common.retry')}
           </button>
         </>
-      ) : !file ? (
+      ) : !state.value ? (
         t.t('preview.loading')
-      ) : file.kind === 'text' ? (
-        <>
-          {file.truncated && <p>{t.t('preview.truncated')}</p>}
-          {(file.markdown || diagram) && (
-            <button type="button" onClick={() => setSource(!source)}>
-              {t.t(source ? 'preview.renderedPreview' : 'preview.source')}
-            </button>
-          )}
-          {file.markdown && !source ? (
-            <PreviewMarkdown text={file.text} />
-          ) : diagram && !source ? (
-            <Diagram key={file.text} code={file.text} fallback={<pre>{file.text}</pre>} />
-          ) : (
-            <pre>{file.text}</pre>
-          )}
-        </>
-      ) : file.kind === 'image' ? (
-        <img src={file.src} alt={item.label} />
-      ) : file.kind === 'audio' ? (
-        <audio controls src={file.src} />
-      ) : file.kind === 'video' ? (
-        <video controls src={file.src} />
       ) : (
-        t.t('preview.binaryTitle')
+        <RemoteFileContent file={state.value} name={item.label} />
       )}
     </div>
+  )
+}
+
+export const RemoteFileContent = ({
+  file,
+  name,
+}: {
+  readonly file: ReturnType<typeof remotePreview>
+  readonly name: string
+}) => {
+  const { t } = useServices()
+  const [source, setSource] = useState(false)
+  const diagram = file.kind === 'text' && !file.truncated && /\.(?:mmd|mermaid)$/i.test(name)
+  return file.kind === 'text' ? (
+    <>
+      {file.truncated && <p>{t.t('preview.truncated')}</p>}
+      {(file.markdown || diagram) && (
+        <button type="button" onClick={() => setSource(!source)}>
+          {t.t(source ? 'preview.renderedPreview' : 'preview.source')}
+        </button>
+      )}
+      {file.markdown && !source ? (
+        <PreviewMarkdown text={file.text} />
+      ) : diagram && !source ? (
+        <Diagram key={file.text} code={file.text} fallback={<pre>{file.text}</pre>} />
+      ) : (
+        <pre>{file.text}</pre>
+      )}
+    </>
+  ) : file.kind === 'image' ? (
+    <img src={file.src} alt={name} />
+  ) : file.kind === 'audio' ? (
+    <audio controls src={file.src} />
+  ) : file.kind === 'video' ? (
+    <video controls src={file.src} />
+  ) : (
+    t.t('preview.binaryTitle')
   )
 }

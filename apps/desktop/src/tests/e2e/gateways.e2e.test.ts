@@ -1,8 +1,17 @@
 /** The two real gateways and model providers have separate private homes. A reply
  * from the wrong one is a failure even if the UI looked connected. */
+import { Database } from 'bun:sqlite'
 import { afterEach, expect, test } from 'bun:test'
 import { spawnSync } from 'node:child_process'
-import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs'
 import { join } from 'node:path'
 import { connect, createServer, type Socket } from 'node:net'
 import { startOAuthStandin } from '../../../tests/e2e/fixture/oauth-standin'
@@ -288,6 +297,89 @@ test('a gateway access header reaches the test, ticket issuer and live WebSocket
   }
 }, 120_000)
 
+const useLab = (local: World, endpoint: ReturnType<typeof launchGateway>) => {
+  writeFileSync(
+    join(local.home, 'gateway-connections.json'),
+    JSON.stringify({
+      version: 2,
+      primary: 'lab',
+      lastUsed: 'lab',
+      launchMode: 'primary',
+      connections: [
+        { id: 'local', kind: 'local', label: 'This device' },
+        {
+          id: 'lab',
+          kind: 'remote',
+          label: 'Lab',
+          url: endpoint.http_origin,
+          authMode: 'token',
+          token: { encoding: 'plain', value: endpoint.token },
+        },
+      ],
+    }),
+  )
+}
+
+test('portal: browse the remote project, reject a stale file and refresh a replaced folder', async () => {
+  const local = await World.create([])
+  worlds.push(local)
+  const remote = await World.create([{ text: 'Project on the lab machine.' }])
+  worlds.push(remote)
+  remote.seed('Browse lab notes')
+  const project = join(remote.dir, 'Project')
+  const notes = join(project, 'My notes')
+  const path = join(notes, 'plan.md')
+  const privateFile = join(local.dir, 'private.txt')
+  mkdirSync(notes, { recursive: true })
+  writeFileSync(privateFile, 'Private local text')
+  writeFileSync(path, '**Lab plan**')
+  writeFileSync(join(project, '.env'), 'Hidden text')
+  const db = new Database(join(remote.home, 'state.db'))
+  db.run('UPDATE sessions SET cwd=?', [project])
+  db.close()
+  useLab(local, launchGateway(remote))
+  const app = await local.launch({ env: { HOME: local.dir, USERPROFILE: local.dir } })
+  await guard(local, app, 'remote-project', async () => {
+    const title = `[...document.querySelectorAll('.portal-chat-row-main')].find(el=>el.innerText.trim()==='Browse lab notes')`
+    await app.waitFor(`!!(${title})`, 'the remote project chat')
+    await app.eval(`(${title}).click()`)
+    await app.waitFor("document.body.innerText.includes('Project on the lab machine.')", 'project transcript')
+    expect(await app.eval<string>('location.hash')).toContain('connection=lab')
+    await app.click('button[aria-label="Show right sidebar"]')
+    const preview = async () => {
+      const folder = '.workspace-remote button[title="My notes"]'
+      const note = '.workspace-remote button[title="My notes/plan.md"]'
+      await app.waitFor(`!!document.querySelector('${folder}')`, 'remote folder')
+      expect(await app.text('.workspace-remote')).not.toContain('.env')
+      await app.click(folder)
+      await app.waitFor(`!!document.querySelector('${note}')`, 'nested file')
+      await app.click(note)
+    }
+    const markdown = 'document.querySelector(".workspace-preview [data-streamdown=strong]")?.textContent'
+    const error = 'document.querySelector(".workspace-preview [role=alert]")?.innerText'
+    await preview()
+    await app.waitFor(markdown + '==="Lab plan"', 'remote Markdown')
+    await app.screenshot(join(local.dir, 'remote-project.png'))
+    await app.click('.workspace-preview button:has(.codicon-close)')
+    renameSync(path, join(notes, 'saved.md'))
+    symlinkSync(privateFile, path)
+    await app.click('.workspace-remote button[title="My notes/plan.md"]')
+    await app.waitFor(error + '?.includes("unavailable")', 'stale link blocked')
+    expect(await app.text('.workspace-panel')).not.toContain('Private local text')
+
+    renameSync(project, join(remote.dir, 'retired'))
+    mkdirSync(notes, { recursive: true })
+    writeFileSync(path, '**Reopened project**')
+    await click(app, '.workspace-source', 'Retry')
+    await app.waitFor(error + '?.includes("workspace changed")', 'a stale directory must be refreshed')
+    expect(await app.text('.workspace-panel')).not.toContain('Reopened project')
+    await app.click('.workspace-panel button[aria-label="Refresh tree"]')
+    await preview()
+    await app.waitFor(markdown + '==="Reopened project"', 'new preview after refresh')
+    expect(local.requests()).toHaveLength(0)
+  })
+}, 120_000)
+
 test('remote artifact library uses the delivering profile for thumbnails, Markdown and access checks', async () => {
   const local = await World.create([])
   worlds.push(local)
@@ -320,26 +412,7 @@ test('remote artifact library uses the delivering profile for thumbnails, Markdo
     join(outputs, 'brief.md'),
     '**Gateway document**\n\n[remote link](https://example.org/hidden)',
   )
-  writeFileSync(
-    join(local.home, 'gateway-connections.json'),
-    JSON.stringify({
-      version: 2,
-      primary: 'lab',
-      lastUsed: 'lab',
-      launchMode: 'primary',
-      connections: [
-        { id: 'local', kind: 'local', label: 'This device' },
-        {
-          id: 'lab',
-          kind: 'remote',
-          label: 'Lab',
-          url: endpoint.http_origin,
-          authMode: 'token',
-          token: { encoding: 'plain', value: endpoint.token },
-        },
-      ],
-    }),
-  )
+  useLab(local, endpoint)
   const app = await local.launch({ env: { HOME: local.dir, USERPROFILE: local.dir } })
   await guard(local, app, 'artifact-remote', async () => {
     const work = '.portal-agent-group[aria-label^=Work] button:has(.codicon-add)'
@@ -526,26 +599,7 @@ test('agent overview: a remote routine cannot follow a same-name profile to anot
     }
     writeFileSync(join(home, 'cron/jobs.json'), JSON.stringify({ jobs: [job] }))
   }
-  writeFileSync(
-    join(local.home, 'gateway-connections.json'),
-    JSON.stringify({
-      version: 2,
-      primary: 'lab',
-      lastUsed: 'lab',
-      launchMode: 'primary',
-      connections: [
-        { id: 'local', kind: 'local', label: 'This device' },
-        {
-          id: 'lab',
-          kind: 'remote',
-          label: 'Lab',
-          url: endpoint.http_origin,
-          authMode: 'token',
-          token: { encoding: 'plain', value: endpoint.token },
-        },
-      ],
-    }),
-  )
+  useLab(local, endpoint)
   const app = await local.launch({ env: { HOME: local.dir, USERPROFILE: local.dir } })
   await guard(local, app, 'agent-overview-remote', async () => {
     await app.eval('location.hash = "#/profiles"')

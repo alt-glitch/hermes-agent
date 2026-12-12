@@ -10,6 +10,7 @@ from tests.integration.test_rpc_settings import Client
 
 from hermes.core.home import Home
 from hermes.rpc import assembly, methods
+from hermes.rpc.artifact_files import DirectoryIdentity, folder_entries, read
 from hermes.rpc.handlers import workspace
 from hermes.rpc.handlers.completion import Files
 from hermes.rpc.server import Call, Connection, Fail
@@ -137,3 +138,45 @@ def test_guest_owns_compressed_session_paths(tmp_path: Path, monkeypatch: pytest
         assert Files().complete(call, params).items == ()
     finally:
         app.close()
+
+
+def test_workspace_replaced_at_the_same_path_requires_refresh(tmp_path: Path) -> None:
+    home, root = tmp_path / "agent", tmp_path / "project"
+    home.mkdir()
+    (root / "docs").mkdir(parents=True)
+    note = root / "docs" / "plan.txt"
+    note.write_bytes(b"first")
+    _chat(home, "draft", root)
+    params = {"session": "draft", "cwd": str(root)}
+    client = Client(home)
+    try:
+        source = client.ok("files.list", params)["source"]
+        preview = {**params, "source": source, "path": "docs/plan.txt"}
+        assert base64.b64decode(client.ok("files.preview", preview)["data"]) == b"first"
+
+        root.rename(tmp_path / "retired")
+        (root / "docs").mkdir(parents=True)
+        note.write_bytes(b"second")
+        assert client.fails("files.preview", preview) == "conflict"
+        assert client.fails("files.list", {**params, "path": "docs", "source": source}) == "conflict"
+
+        refreshed = client.ok("files.list", params)["source"]
+        assert refreshed != source
+        assert base64.b64decode(client.ok("files.preview", {**preview, "source": refreshed})["data"]) == b"second"
+    finally:
+        client.close()
+
+
+def test_directory_replaced_between_workspace_validation_and_open(tmp_path: Path) -> None:
+    home = Home.at(tmp_path / "agent")
+    root = tmp_path / "project"
+    docs = root / "docs"
+    docs.mkdir(parents=True)
+    selected = DirectoryIdentity(root, root.lstat())
+    root.rename(tmp_path / "retired")
+    docs.mkdir(parents=True)
+    (docs / "plan.txt").write_bytes(b"another project")
+    with pytest.raises(Fail, match="workspace changed"):
+        list(folder_entries(home, docs, root=selected))
+    with pytest.raises(Fail, match="workspace changed"):
+        read(home, str(root), "docs/plan.txt", root=selected)

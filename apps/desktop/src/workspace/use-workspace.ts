@@ -16,6 +16,8 @@ export const useWorkspace = () => {
   const owner = current.kind === 'session' ? current.owner : null
   const session = current.kind === 'session' ? current.session : null
   const local = backends.connection === 'local' && (owner === null || owner.connection === 'local')
+  const remote =
+    backends.connection !== 'local' && owner?.connection === backends.connection && owner.profile === profile
   const live = useLive(profile, session)
   const stream = live?.transcript ?? EMPTY
   const busy = useStore(stream, value => value !== null && shownStatus(value).running)
@@ -60,5 +62,5 @@ export const useWorkspace = () => {
     if (busy || !cwd) return
     workspace.tabs.startIn(profile, null)
   }
-  return { profile, busy, cwd, local, change, home, live }
+  return { profile, busy, cwd, local, remote, change, home, live }
 }

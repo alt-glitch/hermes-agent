@@ -16,6 +16,7 @@ import './panel.css'
 
 const GitReview = lazy(async () => ({ default: (await import('./review')).GitReview }))
 const FileTree = lazy(async () => ({ default: (await import('./file-tree')).FileTree }))
+const RemoteFiles = lazy(async () => ({ default: (await import('./remote-files')).RemoteFiles }))
 const ChatItems = lazy(async () => ({ default: (await import('../artifacts/chat-items')).ChatItems }))
 const noSelection: ReadStore<Selection | 'items' | null> = {
   get: () => null,
@@ -66,9 +67,9 @@ export const WorkspaceToggle = ({ className }: { readonly className: string }) =
 const Body = () => {
   const services = useServices()
   const { workspace, t } = services
-  const { profile, cwd, local, live } = useWorkspace()
+  const { profile, cwd, local, remote, live } = useWorkspace()
   const side = useStore(workspace.sidebar)
-  const review = side === 'review'
+  const review = local && side === 'review'
   const shelf = live && !review ? workspace.artifacts(live) : null
   const selection = useStore(shelf?.selection ?? noSelection)
   const { run } = useCommands()
@@ -161,8 +162,17 @@ const Body = () => {
               <Codicon name="close" />
             </button>
           </header>
-          {!local ? (
-            <p>{t.t('fileMenu.revealUnavailable')}</p>
+          {remote && live && cwd ? (
+            <Suspense fallback={t.t('rightSidebar.loadingTree')}>
+              <RemoteFiles
+                key={profile + '\0' + live.id + '\0' + cwd}
+                profile={profile}
+                session={live.id}
+                cwd={cwd}
+              />
+            </Suspense>
+          ) : !local ? (
+            <p>{t.t(remote ? 'rightSidebar.noProjectOpen' : 'fileMenu.revealUnavailable')}</p>
           ) : cwd ? (
             <Suspense fallback={t.t('rightSidebar.loadingTree')}>
               {review ? (
