@@ -14,6 +14,8 @@ export interface LibraryItem extends Artifact {
   readonly chat: SessionRef
   /** The serving gateway can inspect a dormant sibling without starting it. */
   readonly reader?: string | undefined
+  /** A failed refresh can keep the label but cannot vouch for a host path. */
+  readonly stale?: boolean
   readonly title: string
   readonly cwd: string | null
 }
@@ -29,6 +31,7 @@ interface Chat {
 interface Indexed {
   readonly chat: Chat
   readonly items: readonly Artifact[]
+  readonly stale?: boolean
 }
 
 interface Snapshot {
@@ -66,15 +69,17 @@ const reason = (error: unknown) => (error instanceof Error ? error.message : Str
 
 const flatten = (entries: Iterable<Indexed>): readonly LibraryItem[] =>
   Array.from(entries)
-    .flatMap(({ chat: { ref, session, reader }, items }) => {
+    .flatMap(({ chat: { ref, session, reader }, items, stale = false }) => {
       const title = sessionTitle(session)
       return items.map(item => ({
         ...item,
         chat: ref,
         reader,
+        stale,
         title,
         cwd: session.cwd,
-        key: refKey(ref) + '/' + item.identity,
+        // A preview is of this delivery, even if the same name reappears.
+        key: JSON.stringify([refKey(ref), item.message, session.cwd, item.source, item.identity]),
       }))
     })
     .toSorted((a, b) => b.at - a.at)
@@ -176,7 +181,8 @@ export const createLibrary = (backends: Backends) => {
       .slice(0, recent)
     const keys = new Set(chats.map(chat => refKey(chat.ref)))
     for (const [key, entry] of held) {
-      if (!keys.has(key) && !keep.has(entry.chat.ref.owner.profile)) held.delete(key)
+      if (keep.has(entry.chat.ref.owner.profile)) held.set(key, { ...entry, stale: true })
+      else if (!keys.has(key)) held.delete(key)
     }
     for (const chat of chats) {
       const key = refKey(chat.ref)
@@ -200,6 +206,7 @@ export const createLibrary = (backends: Backends) => {
         held.set(key, { chat, items })
       } catch (error) {
         if (signal.aborted) return
+        if (previous) held.set(key, { ...previous, stale: true })
         errors.push(sessionTitle(chat.session) + ' · ' + reason(error))
       }
       publish(true)
@@ -267,7 +274,7 @@ export const localHost = (item: Pick<LibraryItem, 'reader' | 'chat' | 'source'>)
 
 export const localPath = (item: LibraryItem): string | null => {
   const value = item.value
-  if (!localHost(item) || /^(?:https?:|data:|\\\\|\/\/)/i.test(value)) return null
+  if (item.stale || !localHost(item) || /^(?:https?:|data:|\\\\|\/\/)/i.test(value)) return null
   if (/^\.\.?[\\/]/.test(value)) return item.cwd ? item.cwd + '/' + value : null
   return value
 }
@@ -276,4 +283,6 @@ export const available = (
   item: LibraryItem,
   backends: Backends,
   online = backends.attached(item.reader ?? item.chat.owner.profile).get(),
-) => /^(?:https?:|data:)/i.test(item.value) || (item.chat.owner.connection === backends.connection && online)
+) =>
+  /^(?:https?:|data:)/i.test(item.value) ||
+  (item.chat.owner.connection === backends.connection && online && !(item.stale && localHost(item)))

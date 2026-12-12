@@ -469,6 +469,108 @@ test('refresh rechecks the terminal for a host delivery even when history stayed
   expect((await refresh()).source).toEqual(current.source)
 })
 
+test('a preview selection never moves to the same name in another folder, terminal or message', async () => {
+  let session = { ...sessionAt(1, 1), cwd: '/one' }
+  let item: Artifact = { ...file(1, 1), identity: './brief.md', value: './brief.md' }
+  const backends = await connected(method => {
+    if (method === 'sessions.query')
+      return { rows: [{ session, match: null, live: false }], used: 'none', took_ms: 1, next: null }
+    if (method === 'sessions.artifacts') return { items: [item], before: null }
+    throw new Error(method)
+  }, 'local')
+  const library = createLibrary(backends)
+  const selected = async () => {
+    await library.refresh(['a'], () => 0)
+    const first = library.state.get().rows[0]
+    if (!first) throw new Error('Missing output')
+    return first.key
+  }
+  const key = await selected()
+  expect(await selected()).toBe(key)
+  session = { ...session, cwd: '/two' }
+  const moved = await selected()
+  item = { ...item, source: { token: 'one' } }
+  const firstGuest = await selected()
+  item = { ...item, source: { token: 'two' } }
+  const otherGuest = await selected()
+  const next = parseId('MessageId', 'next')
+  if (!next) throw new Error('Missing message')
+  item = { ...item, message: next }
+  expect(new Set([key, moved, firstGuest, otherGuest, await selected()]).size).toBe(5)
+})
+
+test('a failed recheck keeps labels but revokes host reads until a successful retry', async () => {
+  let fail = ''
+  const session = sessionAt(1, 1)
+  const backends = await connected(method => {
+    if (method === fail) return null
+    if (method === 'sessions.query')
+      return { rows: [{ session, match: null, live: false }], used: 'none', took_ms: 1, next: null }
+    if (method === 'sessions.artifacts') return { items: [file(1, 1)], before: null }
+    throw new Error(method)
+  }, 'local')
+  const library = createLibrary(backends)
+  const refresh = async (failure = '') => {
+    fail = failure
+    await library.refresh(['a'], () => 0)
+    const first = library.state.get().rows[0]
+    if (!first) throw new Error('Missing output')
+    expect(first.label).toBe('1.md')
+    return first
+  }
+  expect(localPath(await refresh())).toBe('/tmp/1.md')
+  for (const method of ['sessions.query', 'sessions.artifacts']) {
+    const unavailable = await refresh(method)
+    expect(available(unavailable, backends)).toBe(false)
+    expect(localPath(unavailable)).toBeNull()
+    expect(localPath(await refresh())).toBe('/tmp/1.md')
+  }
+})
+
+test('a delayed peer refresh cannot take over the same session and filename on another profile', async () => {
+  const session = sessionAt(1, 1)
+  const item = { ...file(1, 1), source: 'profile' }
+  const pending = Promise.withResolvers<unknown>()
+  const requested = Promise.withResolvers<void>()
+  const backends = await connected((method, params) => {
+    const peer =
+      typeof params === 'object' && params !== null && 'profile' in params && params.profile === 'work'
+    if (method === 'sessions.query')
+      return { rows: [{ session, match: null, live: false }], used: 'none', took_ms: 1, next: null }
+    if (method === 'sessions.artifacts') {
+      if (!peer) return { items: [item], before: null }
+      requested.resolve()
+      return pending.promise
+    }
+    if (method === 'sessions.read_artifact') return { mime: 'text/plain', data: btoa(peer ? 'work' : 'a') }
+    throw new Error(method)
+  }, 'local')
+  const library = createLibrary(backends)
+  const changing = library.refresh(['work'], () => 1)
+  await requested.promise
+  await library.refresh(['a'], () => 2)
+  pending.resolve({ items: [item], before: null })
+  await changing
+  const preview = async () => {
+    const rows = library.state.get().rows
+    expect(rows).toHaveLength(1)
+    const output = rows[0]
+    if (!output) throw new Error('Missing output')
+    return {
+      key: output.key,
+      profile: output.chat.owner.profile,
+      bytes: atob((await readRemote(backends, output)).data),
+    }
+  }
+  const own = await preview()
+  expect(own).toMatchObject({ profile: 'a', bytes: 'a' })
+  await library.refresh(['work'], () => 3)
+  const peer = await preview()
+  expect(peer).toMatchObject({ profile: 'work', bytes: 'work' })
+  expect(peer.key).not.toBe(own.key)
+  expect(backends.attached('work').get()).toBe(false)
+})
+
 test('Library inspects a dormant profile through the serving gateway and keeps its owner for previews', async () => {
   const lost = new AbortController()
   const dials: string[] = []
