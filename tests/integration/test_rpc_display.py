@@ -1,7 +1,9 @@
 """Private Screen: its owner may watch, take over and hand back. No ambient display is touched."""
 
+import asyncio
 import base64
 import io
+import json
 import os
 import shutil
 import subprocess
@@ -11,6 +13,9 @@ from contextlib import closing
 from pathlib import Path
 
 import pytest
+from websockets.asyncio.client import connect
+from websockets.exceptions import ConnectionClosedError, InvalidStatus
+from websockets.typing import Subprotocol
 
 from hermes.core.config.store import Config
 from hermes.core.home import Home
@@ -18,7 +23,8 @@ from hermes.rpc import assembly
 from hermes.rpc.display_types import DisplayChange, DisplayEvent, DisplayInput
 from hermes.rpc.handlers import display
 from hermes.rpc.methods import Empty
-from hermes.rpc.server import Call, Connection, Fail
+from hermes.rpc.server import Call, Connection, Dispatcher, Fail
+from hermes.rpc.transport import websocket
 from hermes.tools import ConversationState, ToolContext
 from hermes.tools.desktop.screen import DisplayError, agent_action, options
 
@@ -29,12 +35,21 @@ def _desktop(app: assembly.App, *, local: bool = True) -> Call[assembly.Services
     return Call(conn, app.services)
 
 
-def test_display_requires_a_local_authenticated_desktop_and_respects_sandbox_placement(tmp_path: Path) -> None:
+def test_display_checks_authentication_transport_and_sandbox_placement(tmp_path: Path) -> None:
     with closing(assembly.start(Home.at(tmp_path))) as app:
-        for caller in (_desktop(app, local=False), Call(Connection(send=lambda _: None), app.services)):
-            with pytest.raises(Fail, match="authenticated local desktop"):
+        claimed = Connection(send=lambda _: None, client="desktop", loopback=True)
+        claimed.advertise(("preview.open",))
+        for caller in (_desktop(app, local=False), Call(Connection(send=lambda _: None), app.services),
+                       Call(claimed, app.services)):
+            with pytest.raises(Fail, match="authenticated gateway"):
                 display.start(caller, Empty())
         assert app.services.screen is None
+        remote = Connection(send=lambda _: None, authenticated_socket=True, client="remote", loopback=True)
+        assert not display.status(Call(remote, app.services), Empty()).running
+        assert remote.desktop is None
+        app.dispatcher.closed(remote)
+        with pytest.raises(Fail, match="disconnected"):
+            display.start(Call(remote, app.services), Empty())
         local = _desktop(app)
         assert not display.status(local, Empty()).running
         assert display.frame(local, Empty()).jpeg is None
@@ -44,6 +59,42 @@ def test_display_requires_a_local_authenticated_desktop_and_respects_sandbox_pla
         with pytest.raises(DisplayError, match="inside the sandbox"):
             options(Config({}), {"TERMINAL_ENV": "docker"})
         assert not display.status(local, Empty()).running
+
+
+def test_profile_grant_cannot_jump_to_a_replacement_during_handshake(tmp_path: Path) -> None:
+    async def exercise(first: assembly.App, replacement: assembly.App) -> None:
+        ready = asyncio.get_running_loop().create_future()
+        profiles = iter((first, replacement))
+
+        def route(name: str) -> Dispatcher[assembly.Services] | None:
+            return next(profiles, replacement).dispatcher if name == "work" else None
+
+        protocols = [Subprotocol("hermes.wire.v1"), Subprotocol("hermes.token.test")]
+        hello = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "hello",
+                            "params": {"protocol": 1, "client": "remote"}})
+        async with asyncio.TaskGroup() as group:
+            server = group.create_task(websocket.run(first.dispatcher, "127.0.0.1", 0, "test",
+                                                      ready.set_result, routed=route))
+            url = json.loads(await ready)["url"] + "api/ws?profile="
+            with pytest.raises(InvalidStatus):
+                async with connect(url + "absent", subprotocols=protocols):
+                    pytest.fail("unknown profile fell back to the main gateway")
+            async with connect(url + "work", subprotocols=protocols) as stale:
+                with pytest.raises(ConnectionClosedError):
+                    await stale.send(hello)
+                    await stale.recv()
+                assert stale.close_code == 1012
+            async with connect(url + "work", subprotocols=protocols) as fresh:
+                await fresh.send(hello)
+                assert "result" in json.loads(await fresh.recv())
+                await fresh.send(json.dumps({"jsonrpc": "2.0", "id": 2, "method": "display.status", "params": {}}))
+                assert not json.loads(await fresh.recv())["result"]["running"]
+                assert replacement.services.screen and first.services.screen is None
+            server.cancel()
+
+    with (closing(assembly.start(Home.at(tmp_path / "old"))) as old,
+          closing(assembly.start(Home.at(tmp_path / "new"))) as new):
+        asyncio.run(exercise(old, new))
 
 
 @pytest.mark.skipif(sys.platform != "linux" or not shutil.which("Xvfb"), reason="needs private Xvfb")

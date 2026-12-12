@@ -33,8 +33,8 @@ def _access(call: Call[Services]) -> Generator[screen.Display]:
     conn, services = call.connection, call.services
     # The socket's profile binding grants access. Loopback constrains transport,
     # never identity: an authenticated user may also reach it through a tunnel.
-    if not (conn.authenticated_socket and conn.loopback and conn.client == "desktop" and conn.desktop):
-        raise Fail("unsupported", "Screen requires an authenticated local desktop connection.")
+    if not (conn.authenticated_socket and conn.loopback):
+        raise Fail("unsupported", "Screen requires an authenticated gateway on loopback or through a secure tunnel.")
     with services.screen_lock:
         if services.screen is None:
             services.screen = screen.Display(services.home.key)

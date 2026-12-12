@@ -22,6 +22,7 @@ import time
 from collections.abc import Callable, Sequence
 from http import HTTPStatus
 from urllib.parse import parse_qs
+from weakref import WeakKeyDictionary
 
 from websockets.asyncio.server import Server, ServerConnection, serve
 from websockets.datastructures import Headers
@@ -64,9 +65,11 @@ def _offered(request: Request) -> list[str]:
 
 
 type Route = Callable[[str], Dispatcher | None]
+type Grants = WeakKeyDictionary[ServerConnection, Dispatcher]
 
 
-def _authorize(token: str, tickets: Tickets, route: Route) -> Callable[[ServerConnection, Request], Response | None]:
+def _authorize(token: str, tickets: Tickets, route: Route,
+               grants: Grants) -> Callable[[ServerConnection, Request], Response | None]:
     refused = Response(HTTPStatus.UNAUTHORIZED.value, "Unauthorized", Headers(), b"missing or wrong token\n")
 
     def check(connection: ServerConnection, request: Request) -> Response | None:
@@ -94,6 +97,9 @@ def _authorize(token: str, tickets: Tickets, route: Route) -> Callable[[ServerCo
         owner = route(request.path)
         if owner is None or not (hmac.compare_digest(given.encode(), token.encode()) or tickets.redeem(given, owner)):
             return refused
+        # An incomplete upgrade must not retain the profile. A completed one may
+        # only use the dispatcher for which we accepted the credential.
+        grants[connection] = owner
         return None
 
     return check
@@ -103,11 +109,11 @@ def _select(connection: ServerConnection, offered: Sequence[Subprotocol]) -> Sub
     return Subprotocol(SUBPROTOCOL)
 
 
-async def _session(socket: ServerConnection, route: Route) -> None:
+async def _session(socket: ServerConnection, route: Route, grants: Grants) -> None:
     assert socket.request is not None
     path = socket.request.path
-    dispatcher = route(path)
-    if dispatcher is None:
+    dispatcher = grants.pop(socket, None)
+    if dispatcher is None or route(path) is not dispatcher:
         await socket.close(1012, "profile unavailable")
         return
     loop = asyncio.get_running_loop()
@@ -158,8 +164,9 @@ async def run(dispatcher: Dispatcher, host: str, port: int, token: str, ready: C
         return routed(names[0]) if routed is not None and len(names) == 1 else None
 
     server: Server
-    check = _authorize(token, Tickets(), route)
-    async with serve(lambda socket: _session(socket, route), host, port, process_request=check,
+    grants: Grants = WeakKeyDictionary()
+    check = _authorize(token, Tickets(), route, grants)
+    async with serve(lambda socket: _session(socket, route, grants), host, port, process_request=check,
                      select_subprotocol=_select, max_size=MAX_FRAME, ping_interval=20, ping_timeout=60) as server:
         bound = next(iter(server.sockets)).getsockname()
         ready(json.dumps({"url": f"ws://{bound[0]}:{bound[1]}/", "token": token, "subprotocol": SUBPROTOCOL}))
