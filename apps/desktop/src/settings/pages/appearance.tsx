@@ -9,6 +9,7 @@ import { IconChevronDown, IconSearch, IconWorld } from '@tabler/icons-react'
 import { Popover } from 'radix-ui'
 import { useId, useMemo, useState, type KeyboardEvent, type ReactNode } from 'react'
 
+import { THEME_KEY, MODE_KEY } from '../../panes/layout'
 import { useServices } from '../../app/services'
 import { useStore } from '../../core/react'
 import { BUNDLED_LOCALES } from '../../i18n/load'
@@ -21,12 +22,10 @@ import type { PageViewProps } from './views'
 import './appearance.css'
 
 const SHELL_KEY = 'hermes.desktop.agentShell.v1'
-const THEME_KEY = 'hermes-desktop-mode-v1'
 const ACCENT_KEY = 'hermes.desktop.portalAccent.v1'
 const SIDEBAR_STYLE_KEY = 'hermes.desktop.portalSidebarStyle.v1'
 const ARTWORK_KEY = 'hermes.desktop.portalArtwork.v1'
 const BACKDROP_KEY = 'hermes.desktop.backdrop.v1'
-const MODE_KEY = 'hermes.desktop.interfaceMode.v1'
 const SCALE_KEY = 'hermes.desktop.chat-text-scale.v1'
 const TOURS_KEY = 'hermes.desktop.tours.v1'
 const TIPS_KEY = 'hermes.desktop.tips.rotation.v1'
@@ -437,9 +436,34 @@ const PortalTheme = () => {
   )
 }
 
-const PortalReading = () => {
+const InterfaceModeRow = () => {
   const { t } = useServices()
   const [mode, setMode] = usePrefText(MODE_KEY, 'advanced')
+  return (
+    <SettingRow
+      control={
+        <div className="s-segments">
+          {(['simple', 'advanced'] as const).map(id => (
+            <button
+              aria-pressed={mode === id}
+              className="s-segment"
+              key={id}
+              onClick={() => setMode(id)}
+              type="button"
+            >
+              {t.t(`interfaceMode.${id}.label`)}
+            </button>
+          ))}
+        </div>
+      }
+      description={t.t('interfaceMode.hint')}
+      label={t.t('interfaceMode.title')}
+    />
+  )
+}
+
+const PortalReading = () => {
+  const { t } = useServices()
   const [scale, setScale] = usePrefText(SCALE_KEY, '1.1')
   const [tours, setTours] = usePrefFlag(TOURS_KEY, true)
   const [backdrop, setBackdrop] = usePrefFlag(BACKDROP_KEY, false)
@@ -449,25 +473,7 @@ const PortalReading = () => {
   return (
     <Section aside={saved} title={t.t('features.appearanceOverview.reading')}>
       <Card>
-        <SettingRow
-          control={
-            <div className="s-segments">
-              {(['simple', 'advanced'] as const).map(id => (
-                <button
-                  aria-pressed={mode === id}
-                  className="s-segment"
-                  key={id}
-                  onClick={() => setMode(id)}
-                  type="button"
-                >
-                  {t.t(`interfaceMode.${id}.label`)}
-                </button>
-              ))}
-            </div>
-          }
-          description={t.t('interfaceMode.hint')}
-          label={t.t('interfaceMode.title')}
-        />
+        <InterfaceModeRow />
         <ShellRow />
         <SettingRow
           control={
@@ -575,6 +581,7 @@ const ClassicGeneral = () => {
       <SearchBox placeholder={t.t('settings.search.appearancePlaceholder')} shell="classic" />
       <div className="sc-rows" data-flush>
         <ShellRow />
+        <InterfaceModeRow />
         <LanguageRow shell="classic" />
         <PreferenceRows />
       </div>

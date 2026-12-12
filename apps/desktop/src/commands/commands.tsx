@@ -12,6 +12,7 @@ import { RenameProfileDialog } from '../profiles/profile-dialogs'
 import { createBotChats, type BotChats } from '../bots/chats'
 import type { Route } from '../app/routes'
 import { useServices, type Services } from '../app/services'
+import { useProfileRail } from '../panes/visibility'
 import { useStore } from '../core/react'
 import { createStore, type ReadStore, type Store } from '../core/store'
 import {
@@ -99,7 +100,7 @@ export const createCommandLayer = (services: Services): CommandLayer => {
     find: createStore<FindRequest | null>(null),
     transfer: createProfileTransfer(services, newChat),
     services,
-    newChat: () => newChat(),
+    newChat,
     focusComposer,
     togglePalette: () =>
       palette.update(state => {
@@ -151,7 +152,16 @@ const useKeyboard = (layer: CommandLayer, services: Services): void => {
       // keyboard (a field, a button); it runs a command only when nothing does.
       if (typesInFields(chord) && event.target !== globalThis.document.body) return
       const user = bindingsFrom(services.prefs.get()[KEYBINDS_PREF])
-      const id = actionsPressedBy(chord, user).find(action => RUNS[action] !== undefined)
+      const actions = actionsPressedBy(chord, user).filter(
+        action =>
+          RUNS[action] !== undefined && !(action === 'nav.commandCenter' && services.t.shell === 'portal'),
+      )
+      // Number keys overlap in the shipped map. Explicit bindings win, followed
+      // by a visible tab strip. With tabs hidden the chord picks a profile.
+      const id =
+        actions.find(action => Object.hasOwn(user, action)) ??
+        actions.find(action => action.startsWith('view.tabSlot.') && services.workspace.layout.tabs.get()) ??
+        actions[0]
       if (id === undefined) return
       // While the palette is open its field has the keyboard; only its own chord closes it.
       if (layer.palette.get().open && id !== 'nav.commandPalette') return
@@ -215,6 +225,10 @@ const PaletteHost = ({ layer }: { readonly layer: CommandLayer }) => {
     if (state.open && state.page === 'root' && services.backends.connection === 'local')
       void services.workspace.projects.load(profile)
   }, [state, services, profile])
+  const simple = useStore(services.look, value => value.simple)
+  const rail = useProfileRail()
+  const bots = useStore(services.workspace.layout.bots)
+  const logs = useStore(services.workspace.sidebar, side => side === 'logs')
   const statusBar = useStore(services.statusBarOpen)
   const chatsTab = useStore(services.chatsOpen)
   const tabs = useStore(services.workspace.layout.tabs)
@@ -227,6 +241,10 @@ const PaletteHost = ({ layer }: { readonly layer: CommandLayer }) => {
       t,
       version: bridge.boot.version,
       statusBar,
+      simple,
+      rail,
+      bots,
+      logs,
       chatsTab,
       tabs,
       editing,
@@ -235,7 +253,22 @@ const PaletteHost = ({ layer }: { readonly layer: CommandLayer }) => {
       local: services.backends.connection === 'local',
       ...(projects.scope === profile && projects.value && { projects: projects.value.projects }),
     }),
-    [t, bridge, statusBar, chatsTab, tabs, editing, terminal, services, projects, profile],
+    [
+      t,
+      bridge,
+      statusBar,
+      simple,
+      rail,
+      bots,
+      logs,
+      chatsTab,
+      tabs,
+      editing,
+      terminal,
+      services,
+      projects,
+      profile,
+    ],
   )
   const groups = useCallback(
     (query: string): readonly PaletteGroup[] => {

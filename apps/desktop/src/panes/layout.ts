@@ -4,8 +4,12 @@ import { isSplit, type Split } from './split'
 import type { KeyValue } from '../core/kv'
 import { createStore, type ReadStore } from '../core/store'
 
+export const MODE_KEY = 'hermes.desktop.interfaceMode.v1'
+export const RAIL_KEY = 'hermes.desktop.profileRailVisible'
+export const THEME_KEY = 'hermes-desktop-mode-v1'
+
 type Shell = 'classic' | 'portal'
-type Side = 'files' | 'review' | 'browser' | null
+type Side = 'files' | 'review' | 'browser' | 'logs' | null
 
 interface Arrangement {
   readonly flipped: boolean
@@ -48,7 +52,11 @@ const valid = (data: unknown): data is Arrangement =>
   'status' in data &&
   typeof data.status === 'boolean' &&
   'side' in data &&
-  (data.side === null || data.side === 'files' || data.side === 'review' || data.side === 'browser') &&
+  (data.side === null ||
+    data.side === 'files' ||
+    data.side === 'review' ||
+    data.side === 'browser' ||
+    data.side === 'logs') &&
   'chatWidth' in data &&
   typeof data.chatWidth === 'number' &&
   data.chatWidth === bounded(data.chatWidth) &&
@@ -73,17 +81,28 @@ const read = (kv: KeyValue, key: string): unknown => {
   }
 }
 
-export const createLayout = (kv: KeyValue, look: ReadStore<{ readonly shell: Shell }>) => {
+export const createLayout = (
+  kv: KeyValue,
+  look: ReadStore<{ readonly shell: Shell; readonly simple?: boolean }>,
+) => {
   let shell = look.get().shell
-  const key = () => 'hermes.desktop.layout.' + shell + '.v1'
+  let simple = !!look.get().simple
+  const key = () => 'hermes.desktop.layout.' + shell + (simple ? '.simple.v1' : '.v1')
+  // A pane summoned in Simple lasts for this session. Advanced retains all
+  // its positions, split geometry, visibility and panel preferences.
+  const resting = (value: Arrangement): Arrangement =>
+    simple ? { ...value, status: false, side: null } : value
+  const persistNow = () => kv.set(key(), JSON.stringify(resting(snapshot())))
   const stored = () => {
     const value = read(kv, key())
-    return valid(value) ? value : defaults(shell)
+    return resting(valid(value) ? value : defaults(shell))
   }
   const initial = stored()
   const saved = read(kv, 'hermes.desktop.templates.v1')
   const templates = createStore<readonly Template[]>(Array.isArray(saved) ? saved.filter(template) : [])
   templates.subscribe(() => kv.set('hermes.desktop.templates.v1', JSON.stringify(templates.get())))
+  const bots = createStore(false)
+  const railOverride = createStore<boolean | null>(null)
   const chats = createStore(initial.chats)
   const tabs = createStore(initial.tabs)
   const status = createStore(initial.status)
@@ -120,20 +139,24 @@ export const createLayout = (kv: KeyValue, look: ReadStore<{ readonly shell: She
     pending = true
     queueMicrotask(() => {
       pending = false
-      kv.set(key(), JSON.stringify(snapshot()))
+      persistNow()
     })
   }
   for (const entry of [chats, status, tabs, side, flipped, chatWidth, fileWidth, splits])
     entry.subscribe(persist)
   look.subscribe(() => {
-    if (shell === look.get().shell) return
-    if (pending) kv.set(key(), JSON.stringify(snapshot()))
+    if (shell === look.get().shell && simple === !!look.get().simple) return
+    if (pending) persistNow()
     shell = look.get().shell
+    simple = !!look.get().simple
+    railOverride.set(null)
     editing.set(false)
     apply(stored())
   })
   return {
     chats,
+    bots,
+    railOverride,
     status,
     tabs,
     side,
@@ -144,7 +167,7 @@ export const createLayout = (kv: KeyValue, look: ReadStore<{ readonly shell: She
     editing,
     templates,
     apply,
-    reset: () => apply(defaults(shell)),
+    reset: () => apply(resting(defaults(shell))),
     save: (name: string) =>
       templates.update(list => [
         ...list.filter(item => item.name !== name),

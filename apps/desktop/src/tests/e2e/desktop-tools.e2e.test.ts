@@ -64,3 +64,62 @@ for (const shell of ['portal', 'classic'] as const) {
     })
   }, 120000)
 }
+
+test('Desktop tool can read a visible terminal, cannot read a hidden shell, and the job view never stops its process', async () => {
+  const w = await World.create(
+    [
+      { tool_calls: [{ name: 'focus_pane', arguments: { pane: 'terminal' } }] },
+      { text: 'Terminal is open.' },
+      { tool_calls: [{ name: 'read_terminal', arguments: {} }] },
+      { text: 'Read the visible terminal.' },
+      { tool_calls: [{ name: 'read_terminal', arguments: {} }] },
+      { text: 'No terminal is visible.' },
+      {
+        tool_calls: [
+          { name: 'terminal', arguments: { command: 'echo ongoing-job; sleep 60', background: true } },
+        ],
+      },
+      { text: 'Started the task.' },
+    ],
+    { aux: 'Terminal test' },
+  )
+  world = w
+  const app = await w.launch()
+  await guard(w, app, 'desktop-terminal', async () => {
+    await sendPrompt(app, 'portal', 'Show the terminal')
+    await app.waitFor(answered('Terminal is open.'), 'terminal tool')
+    await app.waitFor(
+      `!!document.querySelector('.workspace-console:not([hidden]) [data-terminal-status="live"] textarea')`,
+      'shell started',
+    )
+    await app.eval(`document.querySelector('.workspace-console textarea').focus()`)
+    await app.type('echo visible-$((10+13))-marker')
+    await app.press('Enter')
+    await app.waitFor(
+      `document.querySelector('.xterm-rows')?.textContent.includes('visible-23-marker')`,
+      'terminal output',
+    )
+    await sendPrompt(app, 'portal', 'Read the terminal')
+    await app.waitFor(answered('Read the visible terminal.'), 'terminal read')
+    const visible = w.requests().findLast(entry => entry.body['stream'] === true)
+    expect(JSON.stringify(visible?.body['messages'])).toContain('visible-23-marker')
+    await app.click('button[aria-label="Hide terminal"]')
+    await sendPrompt(app, 'portal', 'Read again')
+    await app.waitFor(answered('No terminal is visible.'), 'hidden terminal refusal')
+    const hidden = w.requests().findLast(entry => entry.body['stream'] === true)
+    expect(JSON.stringify(hidden?.body['messages'])).toContain('There is no active terminal')
+    await sendPrompt(app, 'portal', 'Run a background task')
+    const job = '[data-process-state="running"]'
+    await app.waitFor(`!!document.querySelector('${job} button[aria-label="Stop"]')`, 'live job')
+    await app.click(job + ' button:not([aria-label])')
+    await app.waitFor(
+      "document.querySelector('.workspace-job-output')?.textContent.includes('ongoing-job')",
+      'live output',
+    )
+    await app.click('.workspace-terminal-tab:has([aria-selected="true"]) [aria-label="Close terminal"]')
+    await app.waitFor("!document.querySelector('.workspace-job-output')", 'job tab closed')
+    expect(await app.eval(`!!document.querySelector('${job}')`)).toBe(true)
+    await app.click(job + ' button[aria-label="Stop"]')
+    await app.waitFor(`!document.querySelector('${job}')`, 'user stopped task')
+  })
+}, 120000)

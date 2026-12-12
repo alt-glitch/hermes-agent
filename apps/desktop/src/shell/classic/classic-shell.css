@@ -248,3 +248,15 @@
   visibility: hidden;
   overflow: hidden;
 }
+
+.classic-shell[data-status='false'] {
+  grid-template-rows: minmax(0, 1fr);
+}
+
+.classic-status-profile {
+  border: none;
+  color: inherit;
+  max-width: 150px;
+  background: var(--ui-bg-chrome);
+  font: inherit;
+}

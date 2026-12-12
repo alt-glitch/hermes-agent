@@ -19,6 +19,7 @@ import { VersionButton } from '../../updates/updates'
 import { FolderMenu } from '../../workspace/folder-menu'
 import introCopy from '../../assets/intro-copy.jsonl?raw'
 import { PageHost } from '../../app/pages'
+import { useProfileRail } from '../../panes/visibility'
 import { ChatPanes } from '../../panes/chat-panes'
 import { AttachmentStrip, dropHandlers, useAttachments } from '../../composer/attachments'
 import type { BusyAction } from '../../composer/busy'
@@ -356,7 +357,11 @@ const APPROVAL_KEYS = {
 
 const StatusBar = () => {
   const { run } = useCommands()
-  const { t, config } = useServices()
+  const { t, config, profiles, workspace } = useServices()
+  const { newChat } = useCommands()
+  const rail = useProfileRail()
+  const profile = useStore(workspace.tabs.active, tab => tab.profile)
+  const list = useStore(profiles.state, state => state.value?.profiles)
   const mode = useStore(config.state, state => {
     const approvals = state.value?.values['approvals']
     const value =
@@ -376,6 +381,20 @@ const StatusBar = () => {
         <IconTerminal2 size={12} />
       </button>
       <BackendMenu className="classic-status-item" label="Backend ready" />
+      {!rail && !!list?.length && (
+        <select
+          className="classic-status-profile"
+          aria-label={t.t('profiles.title')}
+          value={profile}
+          onChange={event => newChat(event.currentTarget.value)}
+        >
+          {list.map(item => (
+            <option key={item.name} value={item.name}>
+              {item.name}
+            </option>
+          ))}
+        </select>
+      )}
       <FolderMenu className="classic-status-item" />
       <span className="classic-status-spacer" />
       <ApprovalMenu className="classic-status-item" mode={mode}>
@@ -398,10 +417,12 @@ const ClassicFrame = () => {
   const route = useStore(location)
   const overlay = route.kind === 'page' && OVERLAY_PAGES.has(route.page) ? route : null
   const [completionHost, setCompletionHost] = useState<HTMLElement | null>(null)
-  const { chatsOpen, workspace } = useServices()
+  const services = useServices()
+  const { chatsOpen, workspace } = services
   const flipped = useStore(workspace.layout.flipped)
   const style = { '--chat-width': useStore(workspace.layout.chatWidth) + 'px', minWidth: 0 }
   const sidebarShown = useStore(chatsOpen)
+  const statusShown = useStore(services.statusBarOpen)
   return (
     <CompletionHost.Provider value={completionHost}>
       <div
@@ -409,6 +430,7 @@ const ClassicFrame = () => {
         data-shell="classic"
         style={style}
         data-flipped={flipped}
+        data-status={statusShown}
         data-sidebar={sidebarShown ? undefined : 'hidden'}
       >
         {overlay === null && <Titlebar />}
@@ -427,7 +449,7 @@ const ClassicFrame = () => {
           }
         />
         <WorkspacePanel />
-        <StatusBar />
+        {statusShown && <StatusBar />}
         <WindowControls bridge={bridge} t={t} />
         <div className="completion-host" ref={setCompletionHost} />
         <SetupLayer />

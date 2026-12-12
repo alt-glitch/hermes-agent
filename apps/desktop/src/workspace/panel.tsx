@@ -13,6 +13,7 @@ import { useWorkspace } from './use-workspace'
 import { openProject } from './project'
 import './panel.css'
 
+const Logs = lazy(async () => ({ default: (await import('../settings/logs')).Logs }))
 const GitReview = lazy(async () => ({ default: (await import('./review')).GitReview }))
 const FileTree = lazy(async () => ({ default: (await import('./file-tree')).FileTree }))
 const ChatItems = lazy(async () => ({ default: (await import('../artifacts/chat-items')).ChatItems }))
@@ -66,11 +67,31 @@ const Body = () => {
   const services = useServices()
   const { workspace, t } = services
   const { profile, cwd, local, live } = useWorkspace()
-  const review = useStore(workspace.sidebar) === 'review'
+  const side = useStore(workspace.sidebar)
+  const review = side === 'review'
   const shelf = live && !review ? workspace.artifacts(live) : null
   const selection = useStore(shelf?.selection ?? noSelection)
   const { run } = useCommands()
   const width = useStore(workspace.layout.fileWidth)
+  if (side === 'logs')
+    return (
+      <aside
+        className="workspace-panel workspace-logs"
+        aria-label={t.t('commandCenter.logs')}
+        style={{ width }}
+      >
+        <ResizePane side="files" />
+        <header className="workspace-heading">
+          <span>{t.t('commandCenter.logs')}</span>
+          <button type="button" aria-label={t.t('common.close')} onClick={() => workspace.sidebar.set(null)}>
+            <Codicon name="close" />
+          </button>
+        </header>
+        <Suspense fallback={t.t('common.loading')}>
+          <Logs />
+        </Suspense>
+      </aside>
+    )
   return (
     <aside className="workspace-panel" aria-label={t.t('rightSidebar.aria')} style={{ width }}>
       <ResizePane side="files" />

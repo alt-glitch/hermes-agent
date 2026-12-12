@@ -58,7 +58,7 @@ const page = (name: Area): Route =>
   name === 'chat' || name === 'extension' ? { kind: 'new-chat' } : { kind: 'page', page: name, query: {} }
 
 export const Rail = () => {
-  const { t, route, navigate, chatsOpen } = useServices()
+  const { t, route, navigate, chatsOpen, chat } = useServices()
   const showInbox = useHasInbox()
   const area = useStore(route, areaOf)
   const chatsShown = useStore(chatsOpen)
@@ -144,7 +144,11 @@ export const Rail = () => {
               icon={destination.icon}
               key={destination.area}
               label={destination.label}
-              onClick={() => (panel ? chatsOpen.set(!chatsShown) : navigate(destination.route))}
+              onClick={() =>
+                panel
+                  ? chatsOpen.set(!chatsShown)
+                  : navigate(destination.area === 'chat' ? chat.get() : destination.route)
+              }
             />
           )
         })}

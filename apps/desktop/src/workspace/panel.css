@@ -123,3 +123,28 @@
 :root[data-shell='portal'] .workspace-entry {
   font-size: 13px;
 }
+
+.workspace-logs .cc-logs {
+  flex: 1;
+  min-height: 0;
+  padding: 8px;
+}
+.workspace-logs .cc-logs-head,
+.workspace-logs .cc-logs-tools {
+  align-items: flex-start;
+  flex-direction: column;
+  gap: 7px;
+  min-width: 0;
+}
+.workspace-logs .cc-tabs {
+  flex-wrap: wrap;
+}
+.workspace-logs .cc-search,
+.workspace-logs .cc-logs-tools {
+  width: 100%;
+}
+.workspace-logs .cc-log {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}

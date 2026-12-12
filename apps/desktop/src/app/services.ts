@@ -10,7 +10,7 @@ import { createContext, useContext } from 'react'
 
 import { createChatTabs } from '../panes/tabs'
 import { shownStatus } from '../transcript/view'
-import { createLayout } from '../panes/layout'
+import { createLayout, THEME_KEY, MODE_KEY } from '../panes/layout'
 import { createUpdates, type Updates } from '../updates/state'
 import { desktopRequests } from '../workspace/desktop-requests'
 import { createWorkspace, type Workspace } from '../workspace/state'
@@ -57,6 +57,7 @@ export type PickSite = 'composer.placeholder' | 'intro.seed' | 'search.hint'
 export interface Look {
   readonly shell: Shell
   readonly theme: 'light' | 'dark'
+  readonly simple: boolean
 }
 
 /** What a window has before its backend answers: enough to paint the boot screens. */
@@ -127,7 +128,6 @@ export interface Services extends WindowBasics {
 }
 
 const SHELL_KEY = 'hermes.desktop.agentShell.v1'
-const THEME_KEY = 'hermes-desktop-mode-v1'
 
 /**
  * The browser window keeps the classic look and wording whichever shell the user chose. The theme
@@ -138,6 +138,7 @@ const lookFrom = (values: Readonly<Record<string, string>>, kind: string, system
   const saved = values[THEME_KEY]
   return {
     shell: kind === 'browser' || values[SHELL_KEY] === 'false' ? 'classic' : 'portal',
+    simple: values[MODE_KEY] === 'simple',
     theme: saved === 'light' || saved === 'dark' ? saved : systemDark ? 'dark' : 'light',
   }
 }
@@ -256,6 +257,21 @@ export const createServices = async (deps: AppDeps, basics?: WindowBasics): Prom
   const chat = derive(tabs.active, tab => tab.route)
   const workspace = createWorkspace(window.bridge, backends, layout, tabs)
   await workspace.ready
+  let simple = window.look.get().simple
+  let restoreTerminal = false
+  window.look.subscribe(() => {
+    if (window.look.get().simple === simple) return
+    simple = !simple
+    const terminals = workspace.terminals
+    if (simple) {
+      restoreTerminal = terminals.state.get().visible
+      terminals.hide()
+    } else {
+      const active = terminals.state.get().current
+      if (restoreTerminal && active) terminals.select(active)
+      else terminals.hide()
+    }
+  })
   // The agent's saved language wins over the machine's, as in main (`display.language`).
   const display = config.state.get().value?.values['display']
   const saved =

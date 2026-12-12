@@ -412,8 +412,11 @@ export const ClassicSidebar = () => {
                 <kbd>N</kbd>
               </button>
             </li>
-            {NAV.filter(item =>
-              (item.id !== 'inbox' || showInbox) && (!simple || (item.id !== 'artifacts' && item.id !== 'cron'))).map(item => (
+            {NAV.filter(
+              item =>
+                (item.id !== 'inbox' || showInbox) &&
+                (!simple || (item.id !== 'artifacts' && item.id !== 'cron')),
+            ).map(item => (
               <li key={item.id}>
                 <button
                   className="classic-nav-row"

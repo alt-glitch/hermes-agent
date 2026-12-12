@@ -60,6 +60,8 @@ import type { MessageKey } from '../i18n/types'
 import { restartGateway } from '../settings/gateway'
 import { openProject } from '../workspace/project'
 import { terminalAction } from '../workspace/terminals'
+import { toggleMode, toggleRail, toggleTheme } from '../panes/visibility'
+import { GROUPINGS } from '../sessions/view'
 import { settingsRoute } from '../settings/tabs'
 
 /**
@@ -82,7 +84,7 @@ export interface CommandContext {
   readonly transfer: ProfileTransfer
   readonly services: Services
   /** Start an empty chat and put the keyboard in its composer. */
-  newChat(): void
+  newChat(profile?: string | null): void
   togglePalette(): void
   focusComposer(): void
 }
@@ -97,10 +99,71 @@ const go = (route: Route) => (ctx: CommandContext) => ctx.services.navigate(rout
 const flip = (ctx: CommandContext, store: 'statusBarOpen' | 'chatsOpen'): void =>
   ctx.services[store].update(open => !open)
 
+const profilesOf = ({ services }: CommandContext) =>
+  services.profiles.state.get().value?.profiles.map(profile => profile.name) ?? []
+
+const cycleProfile = (ctx: CommandContext, delta: number) => {
+  const names = profilesOf(ctx)
+  const current = names.indexOf(ctx.services.workspace.tabs.active.get().profile)
+  const next = names.at((current + delta) % names.length)
+  if (next) ctx.newChat(next)
+}
+
+const strip = ({ services }: CommandContext, bots: boolean) => {
+  const { layout } = services.workspace
+  if (layout.bots.get() === bots && services.chatsOpen.get()) services.chatsOpen.set(false)
+  else {
+    layout.bots.set(bots)
+    services.chatsOpen.set(true)
+  }
+}
+
+const search = ({ services }: CommandContext) => {
+  const { tabs, layout } = services.workspace
+  tabs.select(tabs.active.get())
+  layout.bots.set(false)
+  services.chatsOpen.set(true)
+  requestAnimationFrame(() => {
+    const input = document.querySelector<HTMLInputElement>('.classic-search input, .portal-chat-search input')
+    if (input) {
+      input.focus()
+      input.select()
+    } else document.querySelector<HTMLButtonElement>('[data-open-chat-search]')?.click()
+  })
+}
+
 /** What each command does. A palette row with no entry here is listed as main lists it and only closes the palette. */
 export const RUNS: Readonly<Record<string, (ctx: CommandContext) => void>> = {
   'profile.export': ctx => void ctx.transfer.pickExport(),
   'profile.import': ctx => void ctx.transfer.pickImport(),
+  'profile.default': ctx => ctx.newChat(null),
+  'profile.next': ctx => cycleProfile(ctx, 1),
+  'profile.prev': ctx => cycleProfile(ctx, -1),
+  'profile.create': page('profiles', { create: '1' }),
+  'profile.toggleAll': ctx => {
+    const { workspace, sessionView, backends } = ctx.services
+    const profile = workspace.tabs.active.get().profile
+    const all = profile !== backends.home() || !!sessionView.get().profiles.length
+    sessionView.update(view => ({ ...view, profiles: all ? [] : [profile] }))
+    if (all) ctx.newChat(null)
+    ctx.services.chatsOpen.set(true)
+  },
+  ...Object.fromEntries(
+    Array.from({ length: 18 }, (_, index) => [
+      'profile.switch.' + (index + 1),
+      (ctx: CommandContext) => {
+        const profile = profilesOf(ctx)[index]
+        if (profile) ctx.newChat(profile)
+      },
+    ]),
+  ),
+  'bots.new': ctx =>
+    ctx.services.navigate({
+      kind: 'page',
+      page: 'profiles',
+      query: { create: 'bot', clone: ctx.services.backends.home() },
+    }),
+  'session.focusSearch': search,
   'session.new': ctx => ctx.newChat(),
   'session.newTab': ctx => {
     ctx.services.workspace.tabs.newTab()
@@ -123,6 +186,15 @@ export const RUNS: Readonly<Record<string, (ctx: CommandContext) => void>> = {
   'session.newWindow': ctx =>
     void ctx.services.bridge.invoke('window.openInstance', {}).catch(() => undefined),
   'nav.commandPalette': ctx => ctx.togglePalette(),
+  'nav.commandCenter': ctx => {
+    const { route, chat, navigate } = ctx.services
+    const here = route.get()
+    navigate(
+      here.kind === 'page' && here.page === 'command-center'
+        ? chat.get()
+        : { kind: 'page', page: 'command-center', query: {} },
+    )
+  },
   'nav.settings': go(settingsRoute('home')),
   'keybinds.openPanel': go(settingsRoute('keybinds')),
   'nav.connections': page('connections'),
@@ -141,6 +213,14 @@ export const RUNS: Readonly<Record<string, (ctx: CommandContext) => void>> = {
   'cc.reloadWindow': () => globalThis.location.reload(),
   'appearance.theme': go(settingsRoute('config:appearance')),
   'appearance.mode': go(settingsRoute('config:appearance')),
+  'appearance.toggleMode': ctx => toggleTheme(ctx.services),
+  'view.toggleSimpleMode': ctx => toggleMode(ctx.services),
+  'view.toggleProfileRail': ctx => toggleRail(ctx.services),
+  'view.cycleSidebarGrouping': ctx =>
+    ctx.services.sessionView.update(view => ({
+      ...view,
+      grouping: GROUPINGS[(GROUPINGS.indexOf(view.grouping) + 1) % GROUPINGS.length] ?? 'date',
+    })),
   'view.toggleTabStrip': ctx => ctx.services.workspace.layout.tabs.update(value => !value),
   'view.findInPage': ctx => ctx.find.set({ action: 'focus' }),
   'view.findNext': ctx => ctx.find.set({ action: ctx.find.get() ? 'next' : 'focus' }),
@@ -149,7 +229,15 @@ export const RUNS: Readonly<Record<string, (ctx: CommandContext) => void>> = {
   'view.flipPanes': ctx => ctx.services.workspace.layout.flipped.update(value => !value),
   'layout.toggleEdit': ctx => ctx.services.workspace.layout.editing.update(value => !value),
   'layout.reset': ctx => ctx.services.workspace.layout.reset(),
-  'strip.sessions': ctx => flip(ctx, 'chatsOpen'),
+  'strip.sessions': ctx => strip(ctx, false),
+  'strip.bots': ctx => strip(ctx, true),
+  'logs.toggle': ({ services }) => {
+    const { tabs, sidebar } = services.workspace
+    if (services.route.get().kind === 'page') {
+      tabs.select(tabs.active.get())
+      sidebar.set('logs')
+    } else sidebar.update(side => (side === 'logs' ? null : 'logs'))
+  },
   'view.toggleStatusbar': ctx => flip(ctx, 'statusBarOpen'),
   'workspace.openFolder': ctx => void openProject(ctx.services),
   'workspace.newWorktree': ctx => {
@@ -219,6 +307,10 @@ export interface RowFacts {
   readonly tabs: boolean
   readonly editing: boolean
   readonly terminal: boolean
+  readonly simple?: boolean
+  readonly logs?: boolean
+  readonly bots?: boolean
+  readonly rail?: boolean
   readonly homeProfile: string
   readonly local?: boolean
   readonly projects?: readonly Project[]
@@ -318,10 +410,21 @@ const commandsGroup = (facts: RowFacts, portal: boolean): PaletteGroup => {
     id: 'commands',
     heading: t.t('commandCenter.commands'),
     items: [
-      row('mode.simple', t.t('interfaceMode.actions.switchToSimple'), glyph(IconAdjustmentsHorizontal), {
-        detail: t.t('interfaceMode.actions.currentlyAdvanced'),
-        keywords: ['interface', 'mode', 'simple', 'advanced'],
-      }),
+      row(
+        'mode.simple',
+        t.t(facts.simple ? 'interfaceMode.actions.switchToAdvanced' : 'interfaceMode.actions.switchToSimple'),
+        glyph(IconAdjustmentsHorizontal),
+        {
+          runs: 'view.toggleSimpleMode',
+          action: 'view.toggleSimpleMode',
+          detail: t.t(
+            facts.simple
+              ? 'interfaceMode.actions.currentlySimple'
+              : 'interfaceMode.actions.currentlyAdvanced',
+          ),
+          keywords: ['interface', 'mode', 'simple', 'advanced'],
+        },
+      ),
       toggle('layout.toggleEdit', 'Toggle layout edit mode', LAYOUT, facts.editing, 'layout.toggleEdit'),
       row('view.findInPage', t.t('keybinds.actions.view.findInPage'), codicon('search'), {
         action: 'view.findInPage',
@@ -349,7 +452,8 @@ const commandsGroup = (facts: RowFacts, portal: boolean): PaletteGroup => {
               'view.toggleProfileRail',
               t.t('keybinds.actions.view.toggleProfileRail'),
               glyph(IconUsers),
-              true,
+              facts.rail ?? true,
+              'view.toggleProfileRail',
             ),
           ]),
       toggle(
@@ -378,9 +482,11 @@ const commandsGroup = (facts: RowFacts, portal: boolean): PaletteGroup => {
         facts.terminal,
         'view.showTerminal',
       ),
-      toggle('logs.toggle', 'Toggle logs', glyph(IconFileText), false),
-      toggle('strip.sessions', stripTab(t.t('sidebar.sessions')), LAYOUT, facts.chatsTab),
-      ...(portal ? [] : [toggle('strip.bots', stripTab(t.t('common.bots')), LAYOUT, false)]),
+      toggle('logs.toggle', 'Toggle logs', glyph(IconFileText), !!facts.logs),
+      toggle('strip.sessions', stripTab(t.t('sidebar.sessions')), LAYOUT, facts.chatsTab && !facts.bots),
+      ...(portal
+        ? []
+        : [toggle('strip.bots', stripTab(t.t('common.bots')), LAYOUT, facts.chatsTab && !!facts.bots)]),
       toggle('yolo.toggle', 'Toggle yolo', BOLT, false),
       ...(portal
         ? [

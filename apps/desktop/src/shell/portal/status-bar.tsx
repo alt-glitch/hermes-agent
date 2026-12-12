@@ -23,7 +23,7 @@ export const StatusBar = () => {
   })
   const modeKey = APPROVAL_MODES[mode] ?? 'shell.approvalMode.smart'
   return (
-    <div className="portal-status-bar">
+    <div className="portal-status-bar" data-expanded={open}>
       <div className="portal-status-item">
         <FolderMenu className="portal-status-chip" />
       </div>
