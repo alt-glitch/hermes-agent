@@ -26,6 +26,7 @@ from typing import Any
 from hermes.core.fs import MISSING, FileLock, read_json, write_secret
 from hermes.core.home import Home, ProfileRetired
 from hermes.core.proc import ProcessId, Verdict, verdict
+from hermes.core.profiles.ownership import marker
 
 START_TIMEOUT = 30.0
 EXIT_CODES = {"ready": 0, "starting": 5, "inaccessible": 7}
@@ -71,11 +72,15 @@ def attach(home: Home, *, start: bool, timeout: float = START_TIMEOUT) -> dict[s
 
 def _ensure(home: Home, timeout: float, *, start: bool) -> dict[str, Any]:
     """The live record (with its token), or a failed verdict."""
+    if owner := marker(home):
+        return _failed("inaccessible", "profile_runs_elsewhere", owner.message()[:500])
     try:
         path = _prepare_endpoint(home)
     except ProfileRetired:
         return _failed("inaccessible", "absent", f"profile {home.profile.name!r} no longer exists at {home.path}")
     with FileLock.beside(path, timeout=timeout + 5):
+        if owner := marker(home):
+            return _failed("inaccessible", "profile_runs_elsewhere", owner.message()[:500])
         current = _live(path)
         if current is not None:
             return current
@@ -84,6 +89,8 @@ def _ensure(home: Home, timeout: float, *, start: bool) -> dict[str, Any]:
         child = _spawn(home)
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
+            if owner := marker(home):
+                return _failed("inaccessible", "profile_runs_elsewhere", owner.message()[:500])
             # A starter may hand off to a running host before that host publishes
             # this new profile's endpoint. Its process and health still need proof.
             code = child.poll()

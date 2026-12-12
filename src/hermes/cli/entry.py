@@ -21,6 +21,10 @@ if TYPE_CHECKING:
 
 _TRUE = frozenset({"1", "true", "yes", "on"})
 _VERSION_ARGV = (("--version",), ("-V",))
+# Inspecting profiles and reading stored history remain available. These commands
+# start the profile or use its adapters, so refuse before discovery or migration.
+_LOCAL_RUNS = {(), ("chat",), ("acp",), ("send",), ("cron", "run"), ("cron", "tick"), ("curator", "run")}
+_GATEWAY_RUNS = {("gateway",), ("gateway", "run"), ("serve",)}
 
 
 class _Exit(Exception):
@@ -66,6 +70,12 @@ def run(invocation: Invocation, environ: Mapping[str, str]) -> int:
     namespace, path = parse(list(invocation.rest), lambda: placeholders(home, environ),
                             lambda prog, value: _unknown_hint(prog, value, home))
     spec = node(path)
+    if path in _LOCAL_RUNS or path in _GATEWAY_RUNS:
+        from hermes.core.profiles.ownership import marker
+
+        if owner := marker(home):
+            print(owner.message(), file=sys.stderr)
+            return 78 if path in _GATEWAY_RUNS else 1
     if profile := getattr(namespace, "cpu_profile", None):
         return _profiled(profile, invocation, home, environ, spec, namespace)
     return _dispatch(invocation, home, environ, spec, namespace)

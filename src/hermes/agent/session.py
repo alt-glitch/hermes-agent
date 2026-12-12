@@ -69,6 +69,7 @@ from hermes.core import ids
 from hermes.core.delegation import ChildAction
 from hermes.core.home import Home
 from hermes.core.proc import Lease, acquire
+from hermes.core.profiles.ownership import require_local
 from hermes.model import Cancel, ChatRequest, Reason, Route
 from hermes.store import ChatColumns, MessageRecord, SessionRecord, SessionStore, open_state
 from hermes.store.delegations import DelegationLedger
@@ -223,6 +224,7 @@ class Session:
         answers for optional packages (None: none is installed or installable). *session_id* lets
         a client that minted the id keep it (default `YYYYmmdd_HHMMSS_xxxxxx`). *ask* receives the
         questions tools put to the user (None: nobody can answer)."""
+        require_local(home)
         started = time.time()
         with ExitStack() as opening:
             cwd = cwd.resolve()
@@ -262,6 +264,7 @@ class Session:
         the directory it was started in (or the process's, when that one is gone). For a one-time
         change of surface, *adopt* commits a fresh launch snapshot over the existing history.
         Inspection alone (`reopen=False`) preserves the session's end mark."""
+        require_local(home)
         try:
             sid = ids.session_id(session_id)
         except ids.InvalidId:
@@ -329,6 +332,7 @@ class Session:
         (`ImagesAttached`, `ImageNoted` say which). *ahead*: notices that ride in front of the
         message (a cron run's), sent and stored with it. A caller that owns the work before the
         turn begins can supply its stop signal, including a stop already requested."""
+        require_local(self._setup.home)
         base = text if isinstance(text, UserMessage) else \
             UserMessage.notice(text) if isinstance(text, Notice) else UserMessage.typed(text)
         if ahead:
@@ -496,6 +500,7 @@ class Session:
         """`/compress`: summarize the older rows now, whatever the automatic gates say. *focus*
         (`/compress <topic>`) is what the summary should keep in full. Raises `SessionBusy` while a
         turn runs."""
+        require_local(self._setup.home)
         if not self._lock.acquire(blocking=False):
             raise SessionBusy(self.id)
         try:
@@ -594,6 +599,7 @@ class Session:
         `derived` for the greeting placeholder). None when titling is off or the reply is no title.
         Raises `ModelError`/`RouteError`. Safe from any thread; `titles.derive` is the instant
         title, without a model."""
+        require_local(self._setup.home)
         return _open.title(self._setup, text, self.id)
 
     def interrupt(self, reason: str = "interrupted") -> bool:
