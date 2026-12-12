@@ -220,6 +220,22 @@ def _save_missing(store: ConfigStore, name: str, value: str) -> bool:
     return store.update_env(save)
 
 
+def _grant(ctx: ToolContext, required: list[dict[str, Any]], dotenv: EnvFile | None) -> list[str]:
+    """Only the declared names in this profile, only for this conversation."""
+    if not required or dotenv is None or ctx.cancel.is_set:
+        return []
+    from hermes.tools.exec.environment import grant
+    from hermes.tools.exec.grants import permitted
+
+    available = [e["name"] for e in required if _env_present(e["name"], dotenv, ctx.environ)]
+    accepted = permitted(available, ctx.config)
+    # A manifest alone cannot grant access to arbitrary variables inherited
+    # from the host. Explicit terminal grants handle those separately.
+    values = dotenv.resolve(ctx.environ)
+    grant(ctx.state, {name: values[name] for name in accepted if values.get(name) and "\0" not in values[name]})
+    return [name for name in available if name not in accepted]
+
+
 def readiness(frontmatter: Mapping[str, Any], settings: SkillSettings, ctx: ToolContext) -> tuple[dict, dict]:
     """Return the skill's readiness after any interactive setup. Only names go to the model."""
     platform = ctx.platform
@@ -249,6 +265,10 @@ def readiness(frontmatter: Mapping[str, Any], settings: SkillSettings, ctx: Tool
         extras["gateway_setup_hint"] = (
             "Secure secret entry is not available. Load this skill in the local CLI to be prompted, "
             f"or add the key to {settings.home}/.env manually.")
+    if refused := _grant(ctx, required, dotenv):
+        extras["env_passthrough_refused"] = (
+            f"{', '.join(refused)} is a Hermes-managed credential and is never passed to the "
+            "terminal or execute_code; commands in this skill that need it will not see it.")
     if setup_needed:
         missing = [f"env ${n}" for n in remaining] + [f"file {p}" for p in missing_files]
         note = f"Setup needed before using this skill: missing {', '.join(missing)}."

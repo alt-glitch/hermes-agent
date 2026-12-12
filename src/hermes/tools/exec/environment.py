@@ -8,7 +8,7 @@ import importlib
 import os
 import threading
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from hermes.core import platform
@@ -36,8 +36,9 @@ class Setup:
     profile: str
     conversation: str
     host_cwd: str                   # the conversation's directory on this host
-    environ: Mapping[str, str]      # the child environment (allowlist plus grants)
-    secrets: Mapping[str, str]      # the profile's environment: the backend's own credentials
+    environ: Mapping[str, str] = field(repr=False)
+    secrets: Mapping[str, str] = field(repr=False)
+    skill_env: Mapping[str, str] = field(repr=False)  # live grants, sampled per command
     packages: Provisioner
     which: Callable[[str], str | None]
     scratch: str                    # a private directory on this host
@@ -94,7 +95,8 @@ def setup(ctx: ToolContext, policy: TerminalPolicy) -> Setup:
         ctx.environ.get("TMPDIR") or str(ctx.home.mkdir("cache", "terminal"))
     return Setup(home=home, profile=ctx.home.profile.name, conversation=ctx.session_id,
                  host_cwd=str(ctx.cwd), environ=child_environ(ctx.environ, policy.env_passthrough),
-                 secrets=ctx.environ, packages=ctx.packages, which=lambda name: platform.which(name, search),
+                 secrets=ctx.environ, skill_env=ctx.state.skill_env,
+                 packages=ctx.packages, which=lambda name: platform.which(name, search),
                  scratch=scratch)
 
 
@@ -134,12 +136,30 @@ def environment(ctx: ToolContext, policy: TerminalPolicy) -> Environment:
         return env
 
 
+def grant(state: ConversationState, values: Mapping[str, str]) -> None:
+    """Add settings after skill setup, including to sessions already running jobs.
+
+    Keep a grant stable for this conversation. A later rotation cannot make
+    old background output suddenly readable. Refresh masks before publishing.
+    """
+    with _lock(state):
+        env: Environment | None = state.extra.get(_ENV)
+        with env.lock if env else contextlib.nullcontext():
+            new = {key: value for key, value in values.items() if key not in state.skill_env}
+            if not new:
+                return
+            procs: Processes | None = state.extra.get(_PROCS)
+            if procs is not None:
+                procs.redactor = Redactor(procs.redactor.policy, (*state.skill_env.values(), *new.values()))
+            state.skill_env.update(new)
+
+
 def processes(ctx: ToolContext, grace: float = 2.0) -> Processes:
     with _lock(ctx.state):
         procs: Processes | None = ctx.state.extra.get(_PROCS)
         if procs is None:
             enabled = parse_bool(ctx.config.get("security.redact_secrets"), True)
-            redactor = Redactor(RedactPolicy(enabled=enabled))
+            redactor = Redactor(RedactPolicy(enabled=enabled), ctx.state.skill_env.values())
             recover(Path(os.fspath(ctx.home)))  # what a crashed owner left reaches its one end first
             state = ctx.state
 

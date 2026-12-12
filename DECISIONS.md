@@ -588,3 +588,14 @@ The 15 bounded models matched their expected verdicts with
   terminal policy construction, including config key pointers, references,
   case variants and numbered pool entries. Config commands and the filter
   share the same environment settings catalog in core.config.
+
+- Keep skill grants with the conversation. A manifest can request
+  third-party keys from the active profile's .env. Forwarding arbitrary
+  inherited shell variables requires an explicit terminal grant. The
+  loaded values stay stable until the conversation closes, including
+  the masks for an earlier job's output. Local shells, live Python
+  kernels, Docker and SSH pick up new grants without losing working
+  state. SSH fixes SendEnv on connect, so the next grant uses another
+  private socket. The first loopback test reproduced a missing key
+  when it reused the original connection. Other remote backends still
+  require provisioning their own settings.

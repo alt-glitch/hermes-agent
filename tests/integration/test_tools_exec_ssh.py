@@ -41,7 +41,7 @@ def server(tmp_path_factory: pytest.TempPathFactory) -> Iterator[tuple[Path, int
     (base / "sshd_config").write_text(
         f"Port {port}\nListenAddress 127.0.0.1\nHostKey {base / 'host_key'}\nPidFile {base / 'sshd.pid'}\n"
         f"AuthorizedKeysFile {base / 'authorized_keys'}\nStrictModes no\nPasswordAuthentication no\n"
-        "KbdInteractiveAuthentication no\nAcceptEnv DEMO_STAGE\nUsePAM no\n")
+        "KbdInteractiveAuthentication no\nAcceptEnv DEMO_STAGE DEMO_SECRET\nUsePAM no\n")
     daemon = subprocess.Popen([SSHD, "-D", "-e", "-f", str(base / "sshd_config")], stderr=subprocess.PIPE)
     bindir = base / "bin"
     bindir.mkdir()
@@ -136,5 +136,17 @@ def test_an_unreachable_host_is_degraded(server: tuple[Path, int], tmp_path: Pat
         answer = run(ctx, command="true")
         assert answer["status"] == "degraded"
         assert answer["error"].startswith("Terminal backend degraded: SSH connection")
+    finally:
+        ctx.state.close()
+
+def test_skill_loaded_after_connect_forwards_only_to_its_conversation(server: tuple[Path, int],
+                                                                      tmp_path: Path) -> None:
+    from hermes.tools.exec.environment import grant
+
+    ctx = _context(tmp_path, *server)
+    try:
+        assert run(ctx, command='echo "${DEMO_SECRET-unset}"')["output"] == "unset"
+        grant(ctx.state, {"DEMO_SECRET": "synthetic-demo"})
+        assert run(ctx, command='echo "$DEMO_SECRET"')["output"] == "«redacted-secret»"
     finally:
         ctx.state.close()

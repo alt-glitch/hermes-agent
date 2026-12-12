@@ -130,3 +130,11 @@ def test_mounting_the_work_directory_is_host_access(tmp_path: Path) -> None:
         assert not isolated(ctx.config, ctx.environ)
     finally:
         ctx.state.close()
+
+
+def test_skill_grant_reaches_an_existing_container(throwaway: ToolContext) -> None:
+    from hermes.tools.exec.environment import grant
+
+    assert run(throwaway, command='echo "${DEMO_SECRET-unset}"')["output"] == "unset"
+    grant(throwaway.state, {"DEMO_SECRET": "synthetic-demo"})
+    assert run(throwaway, command='echo "$DEMO_SECRET"')["output"] == "«redacted-secret»"

@@ -172,3 +172,16 @@ def test_auto_notify_after_two_quiet_checks(ctx: ToolContext) -> None:
     manage(ctx, action="poll", session_id=sid)
     second = manage(ctx, action="poll", session_id=sid)
     assert second["notify_on_complete"] is True and "Do NOT call process_manage wait or poll" in second["note"]
+
+
+def test_running_process_manager_masks_new_skill_grants(ctx: ToolContext) -> None:
+    from hermes.tools.exec.environment import grant
+
+    def event() -> dict:
+        started = run(ctx, command='echo "${DEMO_SECRET-unset}"', background=True)
+        return manage(ctx, action="wait", session_id=started["session_id"], timeout=10)
+
+    assert event()["output"] == "unset\n"
+    grant(ctx.state, {"DEMO_SECRET": "synthetic-private"})
+    assert event()["output"] == "«redacted-secret»\n"
+    assert "synthetic-private" not in repr(ctx.state)

@@ -137,7 +137,7 @@ def _spill(text: str, ctx: ToolContext) -> str | None:
 
 
 def shown(raw: str, command: str, suffix: str, ctx: ToolContext, *, limit: int, enabled: bool) -> Shown:
-    redactor = Redactor(RedactPolicy(enabled=enabled))
+    redactor = Redactor(RedactPolicy(enabled=enabled), ctx.state.skill_env.values())
     text, source = strip_ansi(raw), redaction_source(command)
     masked = redactor.redact(text, Mode(source=source))
     spill = None

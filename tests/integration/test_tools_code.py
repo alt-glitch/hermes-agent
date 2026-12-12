@@ -148,3 +148,41 @@ def test_the_docker_backend_runs_the_script_in_its_container(tmp_path: Path, ima
         assert failing["status"] == "error" and failing["error"] == "Script exited with code 4"
     finally:
         ctx.state.close()
+
+
+def test_skill_key_reaches_running_shell_and_kernel_only_in_this_conversation(tmp_path: Path) -> None:
+    from dataclasses import replace
+
+    from hermes.tools import SecretReply
+    from hermes.tools.exec.terminal import terminal
+    from hermes.tools.knowledge.skills.tools import skill_view
+
+    ctx = replace(_ctx(tmp_path), ask=lambda _: SecretReply("synthetic-demo"))
+    other = replace(ctx, state=ConversationState(), session_id="other")
+    skill = ctx.home.path / "skills/demo-keyed"
+    skill.mkdir(parents=True)
+    (skill / "SKILL.md").write_text("---\nname: demo-keyed\ndescription: Demo\n"
+                                    "required_environment_variables: [DEMO_KEY, OPENAI_API_KEY]\n---\nUse it.\n")
+    (ctx.home.path / ".env").write_text("OPENAI_API_KEY=provider-value\n")
+
+    def shell(tools: ToolContext, command: str) -> str:
+        return json.loads(terminal({"command": command}, tools))["output"]
+
+    try:
+        shell(ctx, "export SAVED=kept")
+        _run(ctx, "import os; saved = 42")
+        result = skill_view({"name": "demo-keyed"}, ctx)
+        assert "synthetic-demo" not in result and "provider-value" not in result
+        assert shell(ctx, 'test "$DEMO_KEY" = synthetic-demo && echo "$SAVED"') == "kept"
+        assert shell(ctx, 'echo "${OPENAI_API_KEY-unset}"') == "unset"
+        cell = _run(ctx, "print(saved, os.getenv('DEMO_KEY') == 'synthetic-demo', 'OPENAI_API_KEY' in os.environ)")
+        assert cell["kernel"]["reused"] and cell["output"] == "42 True False\n"
+        assert shell(ctx, 'echo "$DEMO_KEY"') == "«redacted-secret»"
+        assert _run(ctx, "print(os.getenv('DEMO_KEY'))")["output"] == "«redacted-secret»\n"
+        assert "OPENAI_API_KEY" in json.loads(result)["env_passthrough_refused"]
+        assert shell(other, 'echo "${DEMO_KEY-unset}"') == "unset"
+        assert _run(other, "import os; print('DEMO_KEY' in os.environ)")["output"] == "False\n"
+        assert all("synthetic-demo" not in p.read_text() for p in tmp_path.glob("hermes-snap-*.sh"))
+    finally:
+        ctx.state.close()
+        other.state.close()

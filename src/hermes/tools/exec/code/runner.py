@@ -198,6 +198,7 @@ def _run(code):
 def main():
     threading.Thread(target=_read, daemon=True).start()
     while (cell := _cells.get()) is not None:
+        os.environ.update(cell.get("skill_env", {}))
         result = _run(cell.get("code", ""))
         result["execution_count"] = cell.get("n", 0)
         _frame(result)

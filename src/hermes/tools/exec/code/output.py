@@ -23,7 +23,8 @@ def redactor(ctx: ToolContext) -> Redact:
     from hermes.core.scalars import parse_bool
     from hermes.core.text import strip_ansi
 
-    engine = Redactor(RedactPolicy(enabled=parse_bool(ctx.config.get("security.redact_secrets"), True)))
+    enabled = parse_bool(ctx.config.get("security.redact_secrets"), True)
+    engine = Redactor(RedactPolicy(enabled=enabled), ctx.state.skill_env.values())
     return lambda text: str(engine.redact(strip_ansi(text), Mode(source=Source.CODE_OUTPUT)))
 
 

@@ -225,8 +225,9 @@ def _foreground(ctx: ToolContext, env: environment.Environment, request: Request
                 fallback: dict[str, str] | None) -> str:
     timeout = request.timeout or env.policy.timeout
     marker = shell.new_marker()
-    script = shell.foreground(request.command, cwd, marker, env.snapshot, save=env.policy.persists_env)
     with env.lock:
+        script = shell.foreground(request.command, cwd, marker, env.snapshot, save=env.policy.persists_env,
+                                  transient=tuple(ctx.state.skill_env))
         done = env.backend.run(script, cwd=cwd, timeout=timeout, stop=lambda: ctx.cancel.is_set)
         ended, raw = shell.split_marker(done.output.decode("utf-8", errors="replace"), marker)
         if ended and not request.workdir:

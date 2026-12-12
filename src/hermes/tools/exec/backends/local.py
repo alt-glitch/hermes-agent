@@ -51,16 +51,18 @@ class Local:
     name = "local"
     caps = CAPS
 
-    def __init__(self, *, bash: str, env: Mapping[str, str], scratch: str, home: str) -> None:
+    def __init__(self, *, bash: str, env: Mapping[str, str], skill_env: Mapping[str, str],
+                 scratch: str, home: str) -> None:
+        self._skill_env = skill_env
         self._bash, self._env, self.scratch, self.home = bash, dict(env), scratch, home
 
     def run(self, script: str, *, cwd: str, timeout: float, stop: Callable[[], bool],
             stdin: bytes | None = None) -> spawn.Finished:
-        return spawn.run([self._bash, "-c", script], cwd=cwd if os.path.isdir(cwd) else "/", env=self._env,
-                          timeout=timeout, stop=stop, stdin=stdin)
+        return spawn.run([self._bash, "-c", script], cwd=cwd if os.path.isdir(cwd) else "/",
+                          env={**self._env, **self._skill_env}, timeout=timeout, stop=stop, stdin=stdin)
 
     def start(self, script: str, *, cwd: str, pty: bool) -> LocalJob:
-        env = {**self._env, "PYTHONUNBUFFERED": "1"}
+        env = {**self._env, **self._skill_env, "PYTHONUNBUFFERED": "1"}
         if pty:
             env.setdefault("GIT_PAGER", "cat")
             env.setdefault("PAGER", "cat")
@@ -73,4 +75,5 @@ class Local:
 
 def create(_policy: TerminalPolicy, setup: Setup) -> Local:
     bash = setup.which("bash") or "/bin/bash"
-    return Local(bash=bash, env=setup.environ, scratch=setup.scratch, home=setup.environ.get("HOME") or "/")
+    return Local(bash=bash, env=setup.environ, skill_env=setup.skill_env, scratch=setup.scratch,
+                 home=setup.environ.get("HOME") or "/")

@@ -30,17 +30,21 @@ class Docker:
     scratch = "/tmp"
 
     def __init__(self, binary: str, container: str, *, client_env: Mapping[str, str], forward: tuple[str, ...],
-                 keep: bool, isolated: bool, home: str = "/root") -> None:
+                 skill_env: Mapping[str, str], keep: bool, isolated: bool, home: str = "/root") -> None:
         self._docker, self.container, self._env, self._forward, self._keep = binary, container, dict(client_env), \
             forward, keep
+        self._skill_env = skill_env
         self.caps = Capabilities(isolated=isolated, host_files=False, pty=False, stdin=False)
         self.home = home
 
     def _exec(self, script: str, timeout: float, stop: Callable[[], bool], stdin: bytes | None) -> spawn.Finished:
-        forwarded = [a for name in self._forward if name in self._env for a in ("-e", name)]
+        skills = dict(self._skill_env)
+        env = {**self._env, **skills}
+        names = dict.fromkeys((*self._forward, *skills))
+        forwarded = [a for name in names if name in env for a in ("-e", name)]
         argv = [self._docker, "exec", *(["-i"] if stdin is not None else []), *forwarded, self.container,
                 "bash", "-c", shell.under_deadline(script, timeout)]
-        return spawn.run(argv, cwd="/", env=self._env, timeout=timeout + 5, stop=stop, stdin=stdin)
+        return spawn.run(argv, cwd="/", env=env, timeout=timeout + 5, stop=stop, stdin=stdin)
 
     def run(self, script: str, *, cwd: str, timeout: float, stop: Callable[[], bool],
             stdin: bytes | None = None) -> spawn.Finished:
@@ -160,5 +164,5 @@ def create(policy: TerminalPolicy, setup: Setup) -> Docker:
             raise BackendError(f"docker run failed: {out[-800:]}")
         container = out.splitlines()[-1].strip()
     Path(setup.scratch).mkdir(parents=True, exist_ok=True)
-    return Docker(binary, container, client_env=env, forward=forward, keep=policy.container_persistent,
-                  isolated=not docker_host_access(policy))
+    return Docker(binary, container, client_env=env, forward=forward, skill_env=setup.skill_env,
+                  keep=policy.container_persistent, isolated=not docker_host_access(policy))

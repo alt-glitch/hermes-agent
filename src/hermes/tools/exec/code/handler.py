@@ -171,7 +171,8 @@ def _run_local(code: str, ctx: ToolContext, settings: Settings, calls: _calls.Ca
     spec = _kernel.Spec(_python(mode, ctx.environ), cwd, mode, calls.tools)
     try:
         kernel, reused, state_reset = _kernel_for(ctx, spec, settings, reset)
-        settled = kernel.run(code, timeout=settings.timeout, cancelled=lambda: ctx.cancel.is_set, dispatch=calls)
+        settled = kernel.run(code, timeout=settings.timeout, cancelled=lambda: ctx.cancel.is_set,
+                             dispatch=calls, skill_env=ctx.state.skill_env.copy())
     except OSError as exc:
         _close(ctx.state.extra)
         return json.loads(_failure(str(exc), made=calls.made, duration=round(time.monotonic() - started, 2)))

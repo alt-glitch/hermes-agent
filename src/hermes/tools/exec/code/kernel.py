@@ -129,10 +129,10 @@ class Kernel:
             del self._out[:end]
 
     def run(self, code: str, *, timeout: float, cancelled: Callable[[], bool],
-            dispatch: Callable[[str, Any], str]) -> Settled:
+            dispatch: Callable[[str, Any], str], skill_env: Mapping[str, str]) -> Settled:
         self.drain()
         self.count += 1
-        self._send({"t": "cell", "n": self.count, "code": code})
+        self._send({"t": "cell", "n": self.count, "code": code, "skill_env": skill_env})
         return self._await(time.monotonic() + timeout if timeout else None, cancelled, dispatch)
 
     def _await(self, deadline: float | None, cancelled: Callable[[], bool],

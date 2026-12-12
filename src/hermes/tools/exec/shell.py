@@ -31,10 +31,14 @@ def _eval(command: str) -> str:
     return "eval '" + command.replace("'", "'\\''") + "'"
 
 
-def foreground(command: str, cwd: str, marker: str, snap: str, *, save: bool = True) -> str:
+def foreground(command: str, cwd: str, marker: str, snap: str, *, save: bool = True,
+               transient: tuple[str, ...] = ()) -> str:
     """*save* False: exports do not carry to the next command (the directory still does)."""
     q = shlex.quote(snap)
-    keep = f"export -p > {q}.tmp 2>/dev/null && mv -f {q}.tmp {q} 2>/dev/null || rm -f {q}.tmp 2>/dev/null"
+    # Grants are supplied independently on every invocation. Keep them out of
+    # the export snapshot, including when a setting was changed mid-session.
+    hide = "export -n " + shlex.join(transient) + " 2>/dev/null || true\n" if transient else ""
+    keep = hide + f"export -p > {q}.tmp 2>/dev/null && mv -f {q}.tmp {q} 2>/dev/null || rm -f {q}.tmp 2>/dev/null"
     return "\n".join((
         *_restore(snap, cwd),
         _eval(command),

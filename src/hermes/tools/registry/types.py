@@ -177,6 +177,8 @@ class ConversationState:
 
     read_stamps: dict[str, Any] = field(default_factory=dict)
     extra: dict[str, Any] = field(default_factory=dict)
+    skill_env: dict[str, str] = field(default_factory=dict, repr=False)
+    """Only the third-party settings granted by skills loaded in this conversation."""
     approvals: ApprovalState = field(default_factory=ApprovalState)
     closers: list[Callable[[], None]] = field(default_factory=list)
     observe_process: Callable[[Process], None] | None = None
@@ -192,6 +194,7 @@ class ConversationState:
 
     def close(self) -> None:
         """Run every registered teardown, newest first. Idempotent."""
+        self.skill_env.clear()
         while self.closers:
             teardown = self.closers.pop()
             try:
