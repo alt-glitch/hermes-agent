@@ -17,6 +17,7 @@ import {
   useMemo,
   useState,
   type ComponentType,
+  type MouseEventHandler,
   type ReactNode,
 } from 'react'
 import { Streamdown, defaultRemarkPlugins, type Components } from 'streamdown'
@@ -31,6 +32,8 @@ import { documentSource } from '../artifacts/documents'
 import { ThreadSession } from './thread-session'
 import { alertQuote, writtenNumbers } from './markdown-structure'
 import { MarkdownHeading, MarkdownTable } from './markdown-table'
+import { TrackedLink } from './tracked-link'
+import { trackedLink } from './tracked-links'
 import { cn } from '../ui/cn'
 import { Codicon } from '../ui/icon'
 import type { CodeHighlighter, Highlighted as HighlightedCode } from './highlighter'
@@ -161,24 +164,42 @@ const CodeCard = ({
   return <RichFence code={code} language={language.toLowerCase()} fallback={fallback} />
 }
 
-const Link = ({ href, children }: { readonly href: string | undefined; readonly children?: ReactNode }) => {
+const Link = ({
+  href,
+  children,
+  label,
+}: {
+  readonly href: string | undefined
+  readonly children?: ReactNode
+  readonly label?: string | undefined
+}) => {
   const { bridge, workspace, backends, t } = useServices()
   const tab = useChatTab()
   const canPreview = backends.connection === 'local' && !!href && /^https?:\/\//i.test(href)
+  const open: MouseEventHandler<HTMLAnchorElement> = event => {
+    event.preventDefault()
+    if ((event.ctrlKey || event.metaKey) && canPreview && workspace.browser.preview(tab, href)) {
+      workspace.tabs.select(tab)
+      workspace.sidebar.set('browser')
+      return
+    }
+    if (href !== undefined) void bridge.invoke('shell.openExternal', { url: href }).catch(() => false)
+  }
+  if (label && href) {
+    const target = trackedLink(href)
+    if (target)
+      return (
+        <TrackedLink target={target} href={href} label={label} onClick={open}>
+          {children}
+        </TrackedLink>
+      )
+  }
   return (
     <a
       className="text-primary underline-offset-2 hover:underline"
       title={canPreview ? t.t('preview.linkHint') : undefined}
       href={href}
-      onClick={event => {
-        event.preventDefault()
-        if ((event.ctrlKey || event.metaKey) && canPreview && workspace.browser.preview(tab, href)) {
-          workspace.tabs.select(tab)
-          workspace.sidebar.set('browser')
-          return
-        }
-        if (href !== undefined) void bridge.invoke('shell.openExternal', { url: href }).catch(() => false)
-      }}
+      onClick={open}
     >
       {children}
     </a>
@@ -268,7 +289,11 @@ export const withDeliveries = (
   ...SETTLED,
   a: ({ href, children, node }) => {
     if (href?.startsWith('#media:')) return <InlineDelivery href={href}>{children}</InlineDelivery>
-    const link = <Link href={href}>{children}</Link>
+    const link = (
+      <Link href={href} label={node && toText(node)}>
+        {children}
+      </Link>
+    )
     if (
       !href ||
       !node ||

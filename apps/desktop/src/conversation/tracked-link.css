@@ -1,0 +1,63 @@
+.tracked-state {
+  display: inline-flex;
+  vertical-align: -0.12em;
+  color: var(--ui-text-secondary);
+}
+[data-tracked-link] .tracked-state {
+  margin-inline-end: 0.25em;
+}
+.tracked-state[data-status='open'],
+.tracked-add {
+  color: var(--ui-text-success, #228343);
+}
+.tracked-state[data-status='closed'],
+.tracked-remove {
+  color: var(--ui-text-danger, #d43c3c);
+}
+.tracked-state[data-status='merged'] {
+  color: #9954db;
+}
+.tracked-details {
+  display: grid;
+  gap: 8px;
+  width: min(360px, calc(100vw - 24px));
+  padding: 14px;
+  border: 1px solid var(--ui-stroke-secondary);
+  border-radius: 12px;
+  box-shadow: 0 8px 26px rgb(0 0 0 / 12%);
+  background: var(--ui-bg-elevated);
+  color: var(--foreground);
+  font-size: 13px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.tracked-details p {
+  margin: 0;
+}
+.tracked-details strong,
+.tracked-details p {
+  display: -webkit-box;
+  -webkit-line-clamp: 4;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.tracked-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px 9px;
+  font-size: 12px;
+  color: var(--ui-text-secondary);
+}
+.tracked-meta:empty {
+  display: none;
+}
+.tracked-meta time {
+  margin-inline-start: auto;
+}
+.tracked-meta code,
+.tracked-tag {
+  padding: 1px 5px;
+  border-radius: 6px;
+  background: var(--ui-bg-quinary);
+}
