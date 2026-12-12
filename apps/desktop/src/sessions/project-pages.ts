@@ -4,6 +4,7 @@ import type { Project } from '@hermes/wire'
 import { useEffect, useMemo } from 'react'
 import { useServices } from '../app/services'
 import { createResource } from '../core/latest'
+import { useSources } from '../messaging/source-directory'
 import { useStore } from '../core/react'
 import { sessionPages } from './pages'
 import { applyView } from './view'
@@ -39,6 +40,7 @@ export const useProjectPage = (
 ) => {
   const { backends, sessionView } = useServices()
   const view = useStore(sessionView)
+  const { labels } = useSources()
   const archived = view.archived
   const pages = useMemo(
     () =>
@@ -54,7 +56,9 @@ export const useProjectPage = (
   const page = useStore(pages.state)
   const failed = page.status === 'failed'
   return {
-    rows: page.value ? applyView(view, page.value.sessions).map(session => ({ session, profile })) : null,
+    rows: page.value
+      ? applyView(view, page.value.sessions, labels).map(session => ({ session, profile }))
+      : null,
     loading: page.status === 'idle' || page.status === 'loading',
     failed,
     more: failed ? pages.retry : page.value?.next ? pages.more : null,

@@ -34,6 +34,9 @@ import { fileProjects } from '../../sessions/project-groups'
 import { useProjectCounts } from '../../sessions/project-pages'
 import { ProjectRow } from './project-row'
 import { useLiveSummary } from './live-summary'
+import { SourceDirectory, useSources } from '../../messaging/source-directory'
+import { messagingSource } from '../../messaging/sources'
+import { SourceBadge } from './source-badge'
 import { WorkerDetails } from './worker-details'
 import { GroupRows } from '../../bots/group-rows'
 import { SessionCard, figures, highlighted } from '../../sessions/card'
@@ -86,6 +89,7 @@ const ChatRow = ({
   const numbers = figures(session, details)
   const ownerName = agent ?? (details.includes('profile') && profile !== 'default' ? profile : null)
   const open = useOpenSession(profile, session)
+  const source = messagingSource(session.source, useSources().labels)
   const live = useRowLive(profile, session.id)
   const color = useSessionColor(profile, session)
   const context = useRowMenu()
@@ -127,9 +131,15 @@ const ChatRow = ({
       <WorkerDetails profile={profile} session={session.id} state={live.state}>
         <button
           aria-label={
-            live.state === 'idle'
-              ? undefined
-              : `${title}, ${live.state === 'needs-input' ? t.t('sidebar.row.needsInput') : stateLabel}`
+            source || stateLabel
+              ? [
+                  title,
+                  source?.label,
+                  live.state === 'needs-input' ? t.t('sidebar.row.needsInput') : stateLabel,
+                ]
+                  .filter(Boolean)
+                  .join(', ')
+              : undefined
           }
           className="portal-chat-row-main"
           onClick={open.go}
@@ -153,6 +163,7 @@ const ChatRow = ({
           </span>
         )}
         {numbers && <span className="session-figures">{numbers}</span>}
+        {source && <SourceBadge source={source} open={open.go} />}
         {stateLabel === null ? (
           details.includes('updated') && (
             <time dateTime={new Date(session.last_active_at * 1000).toISOString()}>
@@ -442,7 +453,13 @@ const AgentGroup = ({
   )
 }
 
-export const ChatsPanel = ({ now }: { readonly now: number }) => {
+export const ChatsPanel = ({ now }: { readonly now: number }) => (
+  <SourceDirectory>
+    <ChatList now={now} />
+  </SourceDirectory>
+)
+
+const ChatList = ({ now }: { readonly now: number }) => {
   const services = useServices()
   const { t, backends } = services
   const all = useStore(services.profiles.state, state => state.value?.profiles ?? NONE)
@@ -461,6 +478,10 @@ export const ChatsPanel = ({ now }: { readonly now: number }) => {
   const home = backends.home()
   const history = useListed(profiles.map(profile => profile.name))
   const { pinned } = history
+  const { labels } = useSources()
+  const messaging = [...history.listed.values()].some(rows =>
+    rows.some(({ session }) => messagingSource(session.source, labels)),
+  )
   const [announcement, setAnnouncement] = useState<string | null>(null)
   const { bots, newChat, draftProfile } = useCommands()
   const draft = useStore(draftProfile) ?? home
@@ -496,7 +517,7 @@ export const ChatsPanel = ({ now }: { readonly now: number }) => {
       <section className="portal-chats-panel">
         <div className="portal-chats-header">
           <span className="portal-chats-title">{t.t('simplifiedAgents.chats')}</span>
-          <FilterMenu className="portal-icon-button">
+          <FilterMenu className="portal-icon-button" hasMessaging={messaging}>
             <Codicon name="filter" />
           </FilterMenu>
           <button

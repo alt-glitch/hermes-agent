@@ -6,6 +6,8 @@ import { useServices } from '../app/services'
 import { owner, refKey } from '../core/ids'
 import { useStore } from '../core/react'
 import { combine, derive, NONE } from '../core/store'
+import { useSources } from '../messaging/source-directory'
+import type { PlatformLabels } from '../messaging/sources'
 import { compareSessions, isMessaging, type SessionView } from './view'
 
 export interface ProfileSession {
@@ -26,10 +28,12 @@ export const historyRows = (
   connection: string,
   rows: readonly ProfileSession[],
   view: SessionView,
+  labels?: PlatformLabels,
 ): ProfileSession[] => {
   const byOwner = new Map<string, ProfileSession>()
   for (const row of rows) {
-    if ((row.session.archived && !view.archived) || (view.hideMessaging && isMessaging(row.session))) continue
+    if ((row.session.archived && !view.archived) || (view.hideMessaging && isMessaging(row.session, labels)))
+      continue
     const key = rowKey(connection, row)
     if (!byOwner.has(key) || !row.session.archived) byOwner.set(key, row)
   }
@@ -39,6 +43,7 @@ export const historyRows = (
 export const useEveryProfileSessions = (profiles: readonly string[], includeArchived = true) => {
   const services = useServices()
   const view = useStore(services.sessionView)
+  const { labels } = useSources()
   const archived = includeArchived && view.archived
   const key = profiles.join('\n')
   const names = useMemo(() => (key === '' ? NONE : key.split('\n')), [key])
@@ -66,10 +71,11 @@ export const useEveryProfileSessions = (profiles: readonly string[], includeArch
         services.backends.connection,
         pages.flatMap(page => page.rows),
         view,
+        labels,
       ),
       // Keep an agent's Load older or Retry reachable, even when no loaded row matches.
       incomplete: new Set(pages.filter(page => page.incomplete).map(page => page.profile)),
     }),
-    [pages, services, view],
+    [pages, services, view, labels],
   )
 }

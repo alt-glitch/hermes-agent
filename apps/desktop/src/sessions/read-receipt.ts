@@ -6,7 +6,8 @@ import { useServices } from '../app/services'
 import { useStore } from '../core/react'
 import type { LiveSession } from '../session/live'
 import type { Transcript } from '../transcript/types'
-import { isMessaging } from './view'
+// A missing platform icon does not establish that a session was created locally.
+const receiptSources = new Set(['desktop', 'cli', 'claude-code', 'codex-cli', 'tui', 'acp', 'api', ''])
 
 const focused = () => !document.hidden && document.hasFocus()
 const subscribe = (change: () => void) => {
@@ -42,7 +43,7 @@ export const useReadReceipt = (live: LiveSession, profile: string) => {
   )
   const row = header ?? listed
   // The inbox owns scheduled runs. Incoming messaging traffic has a separate acknowledgement policy.
-  const eligible = !!row && row.source !== 'cron' && !isMessaging(row)
+  const eligible = !!row && receiptSources.has(row.source)
   const seen = useStore(live.transcript, visibleThrough)
   const last = useRef<{ chat: LiveSession; message: MessageId } | null>(null)
   useEffect(() => {

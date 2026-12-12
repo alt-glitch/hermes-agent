@@ -10,6 +10,7 @@ import {
 } from '@hermes/wire'
 import fc from 'fast-check'
 
+import { messagingSource, platformDirectory } from '../../messaging/sources'
 import { owner, sessionRef } from '../../core/ids'
 import { changeColor, override } from '../../sessions/appearance'
 import { createBackends } from '../../app/backends'
@@ -150,6 +151,39 @@ test('grouping, sorting, card style and filters round-trip through an existing h
   expect(profileScope(['a', 'b'], null, ['deleted'])).toEqual(['a', 'b'])
   expect(profileScope(['a', 'b'], null, ['b'])).toEqual(['b'])
   expect(profileScope(['a', 'b'], 'a', ['b'])).toEqual(['a'])
+})
+
+test('the messaging filter recognizes known and reported adapters, leaving local and unregistered sources alone', () => {
+  const { labels, enabled } = platformDirectory([
+    { name: 'local', enabled: true },
+    { name: 'plugin:notes', enabled: true },
+    { name: 'wire-chat', label: 'Wire Chat', enabled: false },
+  ])
+  expect(enabled).toBe(false)
+  expect(messagingSource(' Telegram ', labels)?.label).toBe('Telegram')
+  expect(messagingSource('wire-chat', labels)?.label).toBe('Wire Chat')
+  expect(messagingSource('wire-chat')).toBeNull()
+  const names = [
+    'telegram',
+    'webhook',
+    'api_server',
+    'wire-chat',
+    'local',
+    'plugin:notes',
+    'unknown',
+    'codex',
+  ]
+  const rows = names.map((source, index) => ({ ...chat(index), source }))
+  const hidden = { ...DEFAULT_VIEW, hideMessaging: true }
+  const expected = new Set(names.slice(4))
+  expect(new Set(applyView(hidden, rows, labels).map(row => row.source))).toEqual(expected)
+  const history = historyRows(
+    'machine',
+    rows.map(session => ({ profile: 'home', session })),
+    hidden,
+    labels,
+  )
+  expect(new Set(history.map(row => row.session.source))).toEqual(expected)
 })
 
 test('Portal keeps the archive distinct and reserves unpinned routine runs for Routines and search', () => {

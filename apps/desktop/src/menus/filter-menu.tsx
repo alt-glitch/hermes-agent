@@ -2,6 +2,7 @@
 import { DropdownMenu } from 'radix-ui'
 import type { ReactNode } from 'react'
 
+import { useSources } from '../messaging/source-directory'
 import { useCommands } from '../commands/commands'
 import { useServices } from '../app/services'
 import { useStore } from '../core/react'
@@ -130,13 +131,16 @@ const Sub = ({
 export const FilterMenu = ({
   className,
   scoped = false,
+  hasMessaging,
   children,
 }: {
   readonly className: string
   readonly scoped?: boolean
+  readonly hasMessaging: boolean
   readonly children: ReactNode
 }) => {
   const { run } = useCommands()
+  const sources = useSources()
   const services = useServices()
   const { t, sessionView, navigate } = services
   const view = useStore(sessionView)
@@ -155,7 +159,11 @@ export const FilterMenu = ({
       status: v.status.includes(state) ? v.status.filter(s => s !== state) : [...v.status, state],
     }))
   return (
-    <DropdownMenu.Root>
+    <DropdownMenu.Root
+      onOpenChange={open => {
+        if (open) sources.inspect()
+      }}
+    >
       <DropdownMenu.Trigger asChild>
         <button
           aria-label={t.t('sidebar.filter.filters')}
@@ -312,18 +320,25 @@ export const FilterMenu = ({
               <span className="menu-label">{t.t('sidebar.filter.archived')}</span>
               <Check checked={view.archived} />
             </DropdownMenu.CheckboxItem>
-            <DropdownMenu.CheckboxItem
-              checked={view.hideMessaging}
-              className="menu-item"
-              onCheckedChange={checked =>
-                sessionView.update(v => ({ ...v, hideMessaging: checked === true }))
-              }
-              onSelect={keepOpen}
-            >
-              <span aria-hidden className="menu-icon" />
-              <span className="menu-label">{t.t('sidebar.filter.hideMessagingChats')}</span>
-              <Check checked={view.hideMessaging} />
-            </DropdownMenu.CheckboxItem>
+            {(hasMessaging || view.hideMessaging || sources.enabled) && (
+              <>
+                <DropdownMenu.Label className="menu-heading">
+                  {t.t('sidebar.filter.source')}
+                </DropdownMenu.Label>
+                <DropdownMenu.CheckboxItem
+                  checked={view.hideMessaging}
+                  className="menu-item"
+                  onCheckedChange={checked =>
+                    sessionView.update(v => ({ ...v, hideMessaging: checked === true }))
+                  }
+                  onSelect={keepOpen}
+                >
+                  <span aria-hidden className="menu-icon" />
+                  <span className="menu-label">{t.t('sidebar.filter.hideMessagingChats')}</span>
+                  <Check checked={view.hideMessaging} />
+                </DropdownMenu.CheckboxItem>
+              </>
+            )}
             {customized && (
               <DropdownMenu.Item
                 className="menu-item"

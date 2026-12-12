@@ -42,6 +42,56 @@ const projectHeading = (name: string) =>
 const dragProject = (name: string, event: string) =>
   `${projectHeading(name)}.dispatchEvent(new DragEvent('${event}',{bubbles:true,cancelable:true,dataTransfer:window.transfer}))`
 
+test('portal: identify a messaging chat by keyboard and hide only messaging sources', async () => {
+  const w = await World.create([{ text: 'The train leaves at noon.' }])
+  world = w
+  w.seed('Northbound trains')
+  const db = new Database(join(w.home, 'state.db'))
+  try {
+    db.run("UPDATE sessions SET source='telegram'")
+    const insert = db.prepare('INSERT INTO sessions(id,title,source,started_at) VALUES (?,?,?,?)')
+    const when = Math.floor(Date.now() / 1000) - 300
+    insert.run('local-note', 'Local notes', 'local', when)
+    insert.run('custom', 'Imported notes', 'plugin:notes', when + 1)
+    insert.run('webhook', 'Signal report', 'webhook', when + 2)
+  } finally {
+    db.close()
+  }
+  const app = await w.launch()
+  const filter = "document.querySelector('button[aria-label=Filters]')"
+  const badge = "document.querySelector('[data-messaging-source=telegram]')"
+  const row = `${badge}?.closest('.portal-chat-row')`
+  const count = "document.querySelector('.portal-agent-card-count')?.innerText"
+  await guard(w, app, 'messaging-filter', async () => {
+    await app.waitFor(`${count}==='4 chats'`, 'all sources loaded')
+    expect(await app.eval("document.querySelectorAll('[data-messaging-source]').length")).toBe(2)
+    await app.waitFor(
+      `${badge}?.nextElementSibling?.matches('time') && ${row}?.querySelector('.portal-chat-row-main')?.ariaLabel.includes('Telegram')`,
+      'messaging source before time and in the chat label',
+    )
+    await app.eval(`${badge}.focus()`)
+    await app.waitFor(
+      "document.querySelector('[role=tooltip]')?.textContent==='Telegram'",
+      'keyboard source tooltip',
+    )
+    await app.screenshot(join(w.dir, 'source-tooltip.png'))
+    await app.press('Enter')
+    await app.waitFor(
+      "document.querySelector('.thread-scroll')?.innerText.includes('The train leaves at noon.')",
+      'open from the source icon',
+    )
+    await openMenu(app, filter, 'filters')
+    await pick(app, 'menuitemcheckbox', 'Hide messaging chats')
+    await app.press('Escape')
+    await app.waitFor(
+      `${count}==='2 chats' && ${has('Local notes')} && ${has('Imported notes')} && !document.querySelector('[data-messaging-source]') && ${has('Messaging chats hidden')}`,
+      'keep local and plugin notes available',
+    )
+    await app.click('.portal-sidebar-filter-bar button')
+    await app.waitFor(`${count}==='4 chats' && !!${badge}`, 'show messaging chats again')
+  })
+}, 120_000)
+
 test('portal: archived history pages and search stay distinct from active chats and routine runs', async () => {
   const w = await World.create([{ text: 'Current work.' }])
   world = w

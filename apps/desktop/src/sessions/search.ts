@@ -4,6 +4,7 @@ import type { ConversationHit, ConversationPage, Cursor, SearchMatch, Session } 
 import { useEffect, useMemo } from 'react'
 
 import { useServices } from '../app/services'
+import { useSources } from '../messaging/source-directory'
 import { useStore } from '../core/react'
 import { derive, NONE } from '../core/store'
 import { sessionPages } from './pages'
@@ -73,6 +74,7 @@ export const useSessionSearch = (
   { archived = false, hideMessaging = false }: { archived?: boolean | null; hideMessaging?: boolean } = {},
 ) => {
   const { backends, sessions, archivedSessions } = useServices()
+  const { labels } = useSources()
   const text = query.trim()
   // A change outside the loaded window must still invalidate older server hits.
   const revision = useStore(sessions(profile).state, state => (text ? state.value : null))
@@ -104,7 +106,7 @@ export const useSessionSearch = (
   const rows = mergeSearch(loaded, text, page.rows)
   return {
     rows: rows.filter(
-      row => (archived === null || row.archived === archived) && !(hideMessaging && isMessaging(row)),
+      row => (archived === null || row.archived === archived) && !(hideMessaging && isMessaging(row, labels)),
     ),
     loading: page.status === 'loading',
     failed: page.status === 'failed',

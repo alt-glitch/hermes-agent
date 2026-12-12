@@ -7,6 +7,7 @@
 
 import { isJsonArray, parseJson, type Session } from '@hermes/wire'
 import { createStore, type ReadStore } from '../core/store'
+import { messagingSource, type PlatformLabels } from '../messaging/sources'
 import type { ActiveState } from '../session/statuses'
 
 export type Grouping = 'date' | 'profile' | 'project' | 'status'
@@ -55,21 +56,8 @@ export const isCustomized = (view: SessionView): boolean =>
   !!view.profiles.length ||
   view.grouping !== DEFAULT_VIEW.grouping
 
-/** Sources a person reaches Hermes through on this machine; any other is a messaging platform. */
-const LOCAL_SOURCES: ReadonlySet<string> = new Set([
-  'desktop',
-  'cli',
-  'claude-code',
-  'codex-cli',
-  'tui',
-  'acp',
-  'api',
-  'cron',
-  'webhook',
-  '',
-])
-
-export const isMessaging = (session: Session): boolean => !LOCAL_SOURCES.has(session.source)
+export const isMessaging = (session: Session, labels?: PlatformLabels) =>
+  !!messagingSource(session.source, labels)
 
 export const tokens = (session: Session): number => session.usage.input_tokens + session.usage.output_tokens
 
@@ -91,9 +79,13 @@ export const onChatList = (view: SessionView, session: Session) =>
   view.archived ? session.archived : !session.archived && session.source.trim().toLowerCase() !== 'cron'
 
 /** `sessions` in the view's order (largest first, then newest activity) without the ones it hides. */
-export const applyView = (view: SessionView, sessions: readonly Session[]): Session[] =>
+export const applyView = (
+  view: SessionView,
+  sessions: readonly Session[],
+  labels?: PlatformLabels,
+): Session[] =>
   sessions
-    .filter(session => onChatList(view, session) && !(view.hideMessaging && isMessaging(session)))
+    .filter(session => onChatList(view, session) && !(view.hideMessaging && isMessaging(session, labels)))
     .toSorted((a, b) => compareSessions(view, a, b))
 
 export const showsState = (view: SessionView, state: LiveState, unread = false, draft = false): boolean =>

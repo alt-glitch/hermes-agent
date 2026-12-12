@@ -1,13 +1,4 @@
-import {
-  IconBrandDiscord,
-  IconBrandSlack,
-  IconBrandTelegram,
-  IconBrandWhatsapp,
-  IconMail,
-  IconMessageCircle,
-  IconMessages,
-  IconPhone,
-} from '@tabler/icons-react'
+import { PlatformIcon } from './platform-icon'
 import { Dialog } from 'radix-ui'
 import { useState } from 'react'
 import { useChatProfile } from '../app/chat-profile'
@@ -23,16 +14,6 @@ import { channelStatus, type Filter } from './channels'
 import { useChannels } from './use-channels'
 import './messaging.css'
 
-const icons: Readonly<Record<string, typeof IconMail>> = {
-  telegram: IconBrandTelegram,
-  slack: IconBrandSlack,
-  discord: IconBrandDiscord,
-  whatsapp: IconBrandWhatsapp,
-  whatsapp_cloud: IconBrandWhatsapp,
-  email: IconMail,
-  sms: IconPhone,
-  signal: IconMessageCircle,
-}
 const filters: readonly Filter[] = ['all', 'good', 'warn', 'bad', 'muted']
 
 type Props = PageProps & { readonly embedded?: boolean }
@@ -180,7 +161,6 @@ const Platforms = ({
                 </h3>
                 <div className="msg-grid">
                   {group.map(({ channel, waiting, tone, text }) => {
-                    const Icon = icons[channel.platform] ?? IconMessages
                     return (
                       <button
                         className="msg-row"
@@ -191,7 +171,7 @@ const Platforms = ({
                         onClick={() => show(channel.platform)}
                       >
                         <span className="msg-logo">
-                          <Icon size={21} />
+                          <PlatformIcon platform={channel.platform} size={21} />
                         </span>
                         <span className="msg-label">
                           {channel.label}
