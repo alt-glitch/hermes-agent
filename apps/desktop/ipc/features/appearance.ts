@@ -16,7 +16,7 @@
  */
 
 import * as s from '../schema.ts'
-import { send } from '../define.ts'
+import { invoke, out, send } from '../define.ts'
 
 export type TranslucencyMode = 'clear' | 'glass'
 
@@ -71,7 +71,33 @@ export const translucencyBoot = s.looseObject({
   state: s.looseObject(translucencyFields),
 }) satisfies s.Schema<TranslucencySupport & { readonly state: Translucency }>
 
+export interface MarketplaceEntry {
+  readonly id: string
+  readonly label: string
+}
+
+export interface PaletteColors {
+  readonly background: string
+  readonly foreground: string
+  readonly primary: string
+  readonly sidebarBackground: string
+  readonly popover: string
+}
+
+export interface MarketplaceTheme extends MarketplaceEntry {
+  readonly colors: PaletteColors
+  readonly darkColors: PaletteColors
+}
+
 export const appearanceChannels = {
+  'appearance.searchThemes': invoke(
+    s.object({ query: s.string({ max: 256 }) }),
+    out<readonly MarketplaceEntry[]>(),
+  ),
+  'appearance.fetchTheme': invoke(
+    s.object({ id: s.string({ max: 256, pattern: /^[\w-]+\.[\w-]+$/ }) }),
+    out<MarketplaceTheme>(),
+  ),
   /** The state for the appearance on screen, whenever it changes (a slider sends many). */
   'appearance.translucency': send(s.object(translucencyFields)),
 } as const

@@ -31,6 +31,7 @@ import { desktopPluginHandlers } from './desktop-plugins.ts'
 import { installGuard } from './guard.ts'
 import { browserFeatures } from './browser.ts'
 import { resumeInTerminal } from './session-terminal.ts'
+import { ThemeMarketplace } from './themes/marketplace.ts'
 import { buildHandlers } from './handlers.ts'
 import type { DesktopConfig } from './desktop-config.ts'
 import type { Identity } from './identity.ts'
@@ -191,6 +192,7 @@ export async function start(
   })
 
   const preferences = new Preferences(startup.hermesHome)
+  const marketplace = new ThemeMarketplace()
   await preferences.migrateShell().catch(() => {
     // A locked or read-only home still opens in Portal. Retry on the next launch.
     log.warn('preferences', 'Could not update the saved desktop layout.')
@@ -354,6 +356,7 @@ export async function start(
   }
 
   lifecycle.onTeardown('windows', () => windows.destroyAll())
+  lifecycle.onTeardown('marketplace', () => marketplace.close())
   lifecycle.onTeardown('look', () => look.flush())
   lifecycle.onTeardown('backends', () => backends.stop())
   lifecycle.onTeardown(
@@ -434,6 +437,8 @@ export async function start(
           ...workspace.handlers,
           ...gatewayService.handlers(),
           ...browser.handlers,
+          'appearance.searchThemes': ({ query }, caller) => marketplace.search(query, caller.windowId),
+          'appearance.fetchTheme': ({ id }) => marketplace.fetchTheme(id),
           'appearance.translucency': state => look.set(state),
         },
       ),

@@ -50,6 +50,7 @@ export function valid(node: Node): fc.Arbitrary<unknown> {
 }
 
 const SAMPLES: readonly (readonly [RegExp, readonly string[]])[] = [
+  [/^[\w-]+\.[\w-]+$/, ['local.theme', 'paint-night.solar-v2', 'dev_1.color_2']],
   [/^[^\s\p{Cc}]+$/u, ['s1', '20260101_153025_a2f601cf534a', 'work:release.2', "client's-chat", '作業']],
   [
     /^hermes-transfer-\d{4}-\d{2}-\d{2}-\d{6}-[a-f0-9]{16}\.zip$/,
