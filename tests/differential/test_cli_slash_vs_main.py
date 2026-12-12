@@ -32,9 +32,12 @@ SCENARIOS: dict[str, Scenario] = {
                                  *slash("/platforms pause telegram"), ("snap", "pause")), script=SCRIPT),
     "slash-usage": Scenario((*TURN, *slash("/usage"), ("snap", "usage")), script=SCRIPT),
     "slash-context": Scenario((*TURN, *slash("/context"), ("snap", "context")), script=SCRIPT),
+    # Fast synthetic turns can cross the 2 s accounting threshold on just one side under load.
+    # Require every footer, including the first one before the second prompt.
     "slash-rewind": Scenario((*TWO_TURNS, *slash("/undo"), ("snap", "undo"), ("keys", ("ctrl-u",)),
                               *slash("/retry"), ("wait", "Third answer."), ("idle", 800), ("snap", "retry"),
-                              ("sent", None)), script=SCRIPT, config=NO_CONFIRM, normalize=BASE),
+                              ("sent", None)), script=tuple(dict(step, delay=2.2) for step in SCRIPT),
+                             config=NO_CONFIRM, normalize=(*BASE, "require-footer")),
 }
 
 
@@ -55,6 +58,16 @@ def _settled(name: str, screen: str) -> tuple[str, int]:
     return pattern.subn("", screen) if pattern else (screen, 0)
 
 
+def test_toolless_reply_timing_boundary() -> None:
+    from hermes.cli.repl.display.toolrows import Tally
+
+    turn = Tally()
+    assert turn.summary(0) == turn.summary(1.999) == ""
+    assert turn.summary(2) == "2.0s"
+    turn.record("read_file", failed=False)
+    assert turn.summary(0.1) == "0.1s · read 1 file"
+
+
 @pytest.mark.parametrize("name", [pytest.param(name, marks=pytest.mark.xfail(reason=WAITING[name], strict=True))
                                   if name in WAITING else name for name in SCENARIOS])
 def test_slash_matches_main(name: str, record: Path, tmp_path: Path) -> None:
@@ -65,6 +78,11 @@ def test_slash_matches_main(name: str, record: Path, tmp_path: Path) -> None:
         shutil.rmtree(root / name)
     theirs = run_side(True, name, scenario, root, record)
     ours = run_side(False, name, scenario, root, record)
+    if name == "slash-rewind":
+        footer = "\n" + "─" * 40 + "\n\n─ $T · $TIME\n"
+        for screen in (theirs, ours):
+            undo, retry = screen.split("=== retry\n")
+            assert undo.count(footer) == 2 and retry.count(footer) == 3
     if name == "slash-platforms":
         # The installed package has no top-level cli.py. Verify the exact old and new instructions
         # in both snapshots before comparing the rest of the report and the messaging-only notice.
