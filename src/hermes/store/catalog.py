@@ -39,6 +39,18 @@ class SessionExists(StoreError):
     """The id asked for a new session belongs to an unrelated session."""
 
 
+class ProjectChanged(StoreError):
+    """A session was moved since this window read its project."""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ProjectMove:
+    """Move only from the membership this window saw. Null follows the folder, empty detaches."""
+
+    expected: str | None
+    target: str | None
+
+
 type TitleSource = Literal["derived", "llm"]
 _TITLE_RANK: Final = {"derived": 1, "llm": 2, "user": 3}
 
@@ -360,9 +372,14 @@ class Catalog:
 
         return self.db.read(query)
 
+    def project_in_use(self, project: str) -> bool:
+        """Whether a conversation has been explicitly filed under this project."""
+        return self.db.read(lambda c: c.execute("SELECT 1 FROM sessions WHERE project_id = ? LIMIT 1",
+                                               (project,)).fetchone() is not None)
+
     def update(self, session_id: str, *, title: str | Unset | None = UNSET, pinned: bool | None = None,
                archived: bool | None = None, model: str | None = None, provider: str | None = None,
-               cwd: str | None = None, unread: bool | None = None, project: str | None = None,
+               cwd: str | None = None, unread: bool | None = None, project: ProjectMove | str | None = None,
                seen_through: str | None = None) -> SessionRow:
         """Change a conversation's title, lineage-wide flags, or the model and folder of its next turn."""
         def change(conn: sqlite3.Connection) -> SessionRow:
@@ -381,6 +398,12 @@ class Catalog:
             _set(conn, root, on_root)
             members = lineage.members(conn, root)
             tip = members[-1]
+            assignment = project
+            if isinstance(project, ProjectMove):
+                current = conn.execute("SELECT project_id FROM sessions WHERE id = ?", (tip,)).fetchone()[0]
+                if current != project.expected:
+                    raise ProjectChanged("This chat's project changed in another window.")
+                assignment = project.target
             flags = {key: int(value) for key, value in (("pinned", pinned), ("archived", archived))
                      if value is not None}
             for member in members:
@@ -406,7 +429,8 @@ class Catalog:
                              " project_id = NULL, git_metadata_generation = git_metadata_generation + 1"
                              " WHERE id = ? AND cwd IS NOT ?", (cwd, tip, cwd))
             if project is not None:
-                conn.executemany("UPDATE sessions SET project_id = ? WHERE id = ?", [(project, key) for key in members])
+                conn.executemany("UPDATE sessions SET project_id = ? WHERE id = ?",
+                                 [(assignment, key) for key in members])
             return _row(conn, root)
 
         return self.db.write(change)

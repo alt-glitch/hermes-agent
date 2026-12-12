@@ -6,7 +6,17 @@ from typing import TYPE_CHECKING
 
 from hermes.rpc import methods as m
 from hermes.rpc.server import Call, Fail, Handlers
-from hermes.store.projects import DuplicatePrimary, FolderPath, NewProject, Project, open_projects, slug_from_name
+from hermes.store.projects import (
+    DuplicateName,
+    DuplicatePrimary,
+    FolderPath,
+    NewProject,
+    Project,
+    ProjectId,
+    ProjectModified,
+    open_projects,
+    slug_from_name,
+)
 
 if TYPE_CHECKING:
     from hermes.rpc.assembly import Services
@@ -15,6 +25,8 @@ if TYPE_CHECKING:
 def register(handlers: Handlers[Services]) -> None:
     handlers.add(m.PROJECTS_LIST)(projects)
     handlers.add(m.PROJECTS_OPEN)(open_folder)
+    handlers.add(m.PROJECTS_CREATE)(create)
+    handlers.add(m.PROJECTS_DELETE)(delete)
 
 
 def directory(raw: str, *, path: str = "$.cwd") -> Path:
@@ -27,6 +39,36 @@ def directory(raw: str, *, path: str = "$.cwd") -> Path:
 def projects(call: Call[Services], params: m.Empty) -> m.Projects:
     with closing(open_projects(call.services.home.path)) as store:
         return m.Projects(projects=tuple(store.projects()))
+
+
+def create(call: Call[Services], params: m.CreateProject) -> Project:
+    """Creating a named project leaves the active folder and active project alone."""
+    name = params.name.strip()
+    if not name:
+        raise Fail("invalid_params", "Enter a project name.", path="$.name")
+    folder = None if params.folder is None else FolderPath(str(directory(params.folder, path="$.folder").resolve()))
+    new = NewProject(name, slug_from_name(name), () if folder is None else (folder,), folder)
+    with closing(open_projects(call.services.home.path)) as store:
+        try:
+            pid = store.create(new, unique_name=True)
+        except DuplicateName:
+            raise Fail("conflict", f"A project named “{name}” already exists for this agent.", path="$.name") from None
+        except DuplicatePrimary as error:
+            raise Fail("conflict", f"This folder belongs to “{error.existing.name}”.", path="$.folder") from None
+        project = store.project(pid)
+        if project is None:
+            raise Fail("conflict", "The project was removed while creating it.")
+        return project
+
+
+def delete(call: Call[Services], params: m.DeleteProject) -> m.Deleted:
+    if call.services.catalog.project_in_use(params.id):
+        raise Fail("conflict", "Move the project's chats before removing it.", path="$.id")
+    with closing(open_projects(call.services.home.path)) as store:
+        try:
+            return m.Deleted(deleted=store.delete(ProjectId(params.id), expected=params.expected))
+        except ProjectModified:
+            raise Fail("conflict", "The project changed in another window.", path="$.id") from None
 
 
 def open_folder(call: Call[Services], params: m.OpenProject) -> Project:

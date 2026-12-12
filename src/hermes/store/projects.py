@@ -56,6 +56,14 @@ class DuplicatePrimary(Exception):
         self.existing = existing
 
 
+class DuplicateName(Exception):
+    """Desktop names must be unique within an agent's visible projects."""
+
+
+class ProjectModified(Exception):
+    """The project changed after creation. Undo must preserve the newer edits."""
+
+
 @dataclass(frozen=True, slots=True)
 class Project:
     id: ProjectId
@@ -137,13 +145,16 @@ class ProjectStore:
 
     # --- writes: one transaction each ----------------------------------------------------------
 
-    def create(self, new: NewProject, *, now: int | None = None) -> ProjectId:
+    def create(self, new: NewProject, *, now: int | None = None, unique_name: bool = False) -> ProjectId:
         """Write *new* with a fresh id and its slug made unique; `DuplicatePrimary` when an unarchived
         project already has its primary folder (checked inside the same transaction)."""
         pid = ProjectId("p_" + secrets.token_hex(4))
         stamp = int(time.time()) if now is None else now
 
         def insert(c: sqlite3.Connection) -> ProjectId:
+            if unique_name and any(name.strip().lower() == new.name.lower() for (name,) in
+                                   c.execute("SELECT name FROM projects WHERE archived = 0")):
+                raise DuplicateName(new.name)
             if new.primary is not None and (existing := _with_primary(c, new.primary)) is not None:
                 raise DuplicatePrimary(existing)
             c.execute("INSERT INTO projects (id, slug, name, description, icon, color, board_slug, primary_path, "
@@ -155,6 +166,19 @@ class ProjectStore:
                           [(pid, path, int(path == new.primary), stamp) for path in new.folders])
             return pid
         return self.db.write(insert)
+
+    def delete(self, pid: ProjectId, *, expected: Project | None = None) -> bool:
+        """Drop the project and its folder links. Neither the folders nor their contents are touched."""
+        def remove(c: sqlite3.Connection) -> bool:
+            current = _find(c, pid)
+            if current is None or current.id != pid:
+                return False
+            if expected is not None and current != expected:
+                raise ProjectModified(pid)
+            c.execute("DELETE FROM project_meta WHERE key = ? AND value = ?", (_ACTIVE, pid))
+            c.execute("DELETE FROM projects WHERE id = ?", (pid,))
+            return True
+        return self.db.write(remove)
 
     def rename(self, pid: ProjectId, name: str) -> bool:
         return self._update(pid, "name", name)

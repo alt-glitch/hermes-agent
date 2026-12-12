@@ -143,17 +143,18 @@ def messages(call: Call[Services], params: m.ReadMessages) -> m.MessagePage:
 
 
 def update(call: Call[Services], params: m.UpdateSession) -> Session:
-    from hermes.store.catalog import UNSET, BotChatProtected, TitleTaken
+    from hermes.store.catalog import UNSET, BotChatProtected, ProjectChanged, ProjectMove, TitleTaken
 
     title = UNSET if params.title is None else (params.title.strip() or None)
     services = call.services
 
     if params.seen_through is not None and params.unread is not False:
         raise Fail("invalid_params", "A read receipt requires unread=false.", path="$.seen_through")
-    if params.project:
+    project = params.project.target if isinstance(params.project, ProjectMove) else params.project
+    if project:
         with closing(open_projects(services.home.path)) as projects:
-            target = projects.project(params.project)
-        if target is None or target.archived or target.id != params.project:
+            target = projects.project(project)
+        if target is None or target.archived or target.id != project:
             raise Fail("not_found", "The project no longer exists in this profile.", path="$.project")
 
     def write() -> Session:
@@ -186,6 +187,8 @@ def update(call: Call[Services], params: m.UpdateSession) -> Session:
         raise Fail("not_found", f"no session {params.session}") from None
     except BotChatProtected as error:
         raise Fail("conflict", str(error), path="$.title") from None
+    except ProjectChanged as error:
+        raise Fail("conflict", str(error), path="$.project") from None
     except TitleTaken:
         raise Fail("conflict", f"another session is titled {params.title!r}", path="$.title") from None
 

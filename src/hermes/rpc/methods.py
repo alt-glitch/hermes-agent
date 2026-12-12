@@ -62,6 +62,7 @@ from hermes.rpc.types import (
     Toolset,
     TurnId,
 )
+from hermes.store.catalog import ProjectMove
 from hermes.store.kanban import TaskComment
 from hermes.store.kanban_workflow import TaskFields
 from hermes.store.projects import Project
@@ -261,8 +262,8 @@ class UpdateSession:
     """True marks the conversation unread. False marks it read through its latest activity."""
     seen_through: MessageId | None = None
     """With unread=false, acknowledge only if this is still the newest visible message."""
-    project: str | None = None
-    """Move into the profile's project without changing the working directory. Empty detaches."""
+    project: ProjectMove | str | None = None
+    """Move by id, empty detaches. A guarded move can also restore automatic folder membership."""
     model: ModelChoice | None = None
     """Switch this session's model from its next turn."""
     reasoning: str | None = None
@@ -347,6 +348,21 @@ class OpenProject:
     """The absolute local folder selected by the user."""
 
 
+@dataclass(frozen=True, slots=True, kw_only=True)
+class CreateProject:
+    name: str
+    folder: str | None = None
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class DeleteProject:
+    id: str
+    expected: Project | None = None
+    """When undoing creation, only delete the unchanged project."""
+
+
+PROJECTS_CREATE = Method("projects.create", CreateProject, Project, "Create a named project.", Lane.WRITE)
+PROJECTS_DELETE = Method("projects.delete", DeleteProject, Deleted, "Remove a project and its folder links.", Lane.WRITE)
 PROJECTS_OPEN = Method("projects.open", OpenProject, Project, "Enter or create the project for a folder.", Lane.WRITE)
 PROJECTS_LIST = Method("projects.list", Empty, Projects, "This profile's unarchived projects and their folders.")
 
@@ -1669,7 +1685,7 @@ METHODS: tuple[Method, ...] = (
     SESSIONS_ARTIFACTS, SESSIONS_READ_ARTIFACT, FOREIGN_LIST, FOREIGN_PREVIEW, FOREIGN_IMPORT,
     SESSIONS_LIST, SESSIONS_QUERY, SESSIONS_SEARCH, SESSIONS_GET, SESSIONS_MESSAGES, SESSIONS_UPDATE, SESSIONS_DELETE,
     SESSIONS_BRANCH, SESSIONS_EXPORT, SESSIONS_REWIND, PROCESSES_LIST, PROCESSES_STOP, DELEGATIONS_LIST,
-    DELEGATIONS_CONTROL, PROJECTS_LIST, PROJECTS_OPEN,
+    DELEGATIONS_CONTROL, PROJECTS_LIST, PROJECTS_OPEN, PROJECTS_CREATE, PROJECTS_DELETE,
     SESSION_INFO, SESSION_FOLLOW, SESSION_UNFOLLOW, TURN_SEND, TURN_INTERRUPT, TURN_UNQUEUE, TURN_RESPOND,
     MODELS_LIST, MODELS_SET_DEFAULT,
     CONFIG_GET, CONFIG_SET, CONFIG_SCHEMA, SECRETS_LIST, SECRETS_SET,

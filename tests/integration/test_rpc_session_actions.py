@@ -58,6 +58,42 @@ def test_actions_survive_reopening_and_address_both_segments(tmp_path: Path) -> 
         assert not client.ok("sessions.update", {**TIP, "unread": False})["unread"]
 
 
+def test_move_undo_restores_automatic_or_detached_membership_and_preserves_later_moves(tmp_path: Path) -> None:
+    with closing(open_state(tmp_path)) as db:
+        db.write(_chat)
+    work = tmp_path / "work"
+    work.mkdir()
+    with closing(Client(tmp_path)) as client:
+        project = client.ok("projects.create", {"name": "Launch", "folder": str(work)})
+        other = client.ok("projects.create", {"name": "Notes"})
+        assert client.fails("projects.create", {"name": "  launch  "}) == "conflict"
+        assert client.fails("projects.create", {"name": "Code", "folder": str(work)}) == "conflict"
+        assert client.fails("projects.create", {"name": "  "}) == "invalid_params"
+        assert client.fails("projects.create", {"name": "X", "folder": "relative"}) == "invalid_params"
+        remove = {"id": project["id"], "expected": project}
+        assign = {"expected": None, "target": project["id"]}
+        undo = {"expected": project["id"], "target": None}
+        assert client.ok("sessions.update", {**ROOT, "project": assign})["project"] == project["id"]
+        assert client.fails("projects.delete", remove) == "conflict"
+        assert client.ok("sessions.update", {**TIP, "project": undo})["project"] is None
+        client.ok("sessions.update", {**ROOT, "project": ""})
+        assert client.fails("sessions.update", {**TIP, "project": assign, "pinned": True}) == "conflict"
+        assert not client.ok("sessions.get", ROOT)["pinned"]
+        client.ok("sessions.update", {**TIP, "project": {**assign, "expected": ""}})
+        assert client.ok("sessions.update", {**ROOT, "project": {**undo, "target": ""}})["project"] == ""
+        client.ok("sessions.update", {**ROOT, "project": other["id"]})
+        assert client.fails("sessions.update", {**ROOT, "project": undo}) == "conflict"
+        assert client.fails("projects.delete", {**remove, "expected": other}) == "conflict"
+        assert client.ok("projects.delete", remove)["deleted"]
+        assert not client.ok("projects.delete", remove)["deleted"]
+    with closing(Client(tmp_path)) as client:
+        assert client.ok("projects.list")["projects"] == [other]
+        assert client.ok("sessions.get", TIP)["project"] == other["id"]
+    with closing(sqlite3.connect(tmp_path / "projects.db")) as db:
+        assert db.execute("SELECT COUNT(*) FROM project_folders").fetchone()[0] == 0
+    assert work.is_dir()
+
+
 def test_export_keeps_the_complete_display_history_without_replay_metadata(tmp_path: Path) -> None:
     def seed(conn: sqlite3.Connection) -> None:
         _chat(conn)
