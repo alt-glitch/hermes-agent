@@ -20,14 +20,6 @@ import './attachments.css'
 
 export type Attachments = ReturnType<typeof useAttachments>
 
-/** A URL the window can draw an attached image from: its file on this machine, or its bytes. */
-const previewOf = (path: string, file: File | null): string =>
-  path !== ''
-    ? `hermes-media://stream/${encodeURIComponent(path)}`
-    : file === null
-      ? ''
-      : URL.createObjectURL(file)
-
 export const useAttachments = () => {
   const tab = useChatTab()
   const { buffer, profile } = tab
@@ -55,20 +47,24 @@ export const useAttachments = () => {
   const pending = useStore(buffer.uploads.state)
   const enqueue = useCallback(
     (path: string, file: File | null): void => {
-      buffer.uploads.add(file?.name || leaf(path) || 'pasted', async () => {
+      buffer.uploads.add(file?.name || leaf(path) || 'pasted', async signal => {
         const client = await backends.client(profile)
+        signal.throwIfAborted()
         let added: Attachment
         if (path && backends.connection === 'local') {
           added = await client.call('attachments.add_path', { path })
         } else if (file) {
           checkSize(file.size, file.name)
+          const bytes = await file.arrayBuffer()
+          signal.throwIfAborted()
           added = await client.call('attachments.put', {
             name: file.name || 'pasted',
             mime: file.type || 'application/octet-stream',
-            data: new Uint8Array(await file.arrayBuffer()).toBase64(),
+            data: new Uint8Array(bytes).toBase64(),
           })
         } else {
           const { name, mime, dataUrl, size } = unwrap(await bridge.invoke('fs.readDataUrl', { path }))
+          signal.throwIfAborted()
           checkSize(size, name)
           added = await client.call('attachments.put', {
             name,
@@ -78,8 +74,10 @@ export const useAttachments = () => {
         }
         return () => {
           buffer.files(current => [...current, added])
-          const url = added.mime.startsWith('image/') ? previewOf(path, file) : ''
-          if (url !== '') previews.update(held => new Map(held).set(added.id, url))
+          if (!path && file && added.mime.startsWith('image/')) {
+            const url = URL.createObjectURL(file)
+            previews.update(held => new Map(held).set(added.id, url))
+          }
         }
       })
     },

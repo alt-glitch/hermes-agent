@@ -53,7 +53,7 @@ export const SentAttachments = ({
       {attachments.map((file, index) => {
         const item = items[index]
         const image = file.mime.startsWith('image/')
-        const src = image ? held.get(file.id) : undefined
+        const src = image && !item ? held.get(file.id) : undefined
         return (
           <button
             type="button"

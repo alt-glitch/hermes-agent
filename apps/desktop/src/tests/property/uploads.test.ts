@@ -41,13 +41,21 @@ test('a failed upload holds later files in order and retries once, even across t
 test('removing a stalled file lets the next one finish and ignores a late completion', async () => {
   const buffer = createBuffer(createDrafts(sharedStorage().view('window')), 'chat')
   const delayed = Promise.withResolvers<() => void>()
-  buffer.uploads.add(first.name, () => delayed.promise)
-  buffer.uploads.add(next.name, async () => () => buffer.files(files => [...files, next]))
+  const reads: AbortSignal[] = []
+  buffer.uploads.add(first.name, signal => {
+    reads.push(signal)
+    return delayed.promise
+  })
+  buffer.uploads.add(next.name, async signal => {
+    reads.push(signal)
+    return () => buffer.files(files => [...files, next])
+  })
   const held = buffer.uploads.state.get()[0]
   if (!held) throw new Error('Expected pending file')
   expect(() => buffer.clearFiles([])).toThrow()
   buffer.uploads.remove(held)
   await Promise.resolve()
+  expect(reads.map(signal => signal.aborted)).toEqual([true, false])
   expect(buffer.state.get().files).toEqual([next])
   delayed.resolve(() => buffer.files(files => [...files, first]))
   await Promise.resolve()

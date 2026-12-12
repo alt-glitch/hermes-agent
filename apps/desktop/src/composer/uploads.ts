@@ -5,23 +5,27 @@ import { createStore } from '../core/store'
 interface Upload {
   readonly id: number
   readonly name: string
-  readonly stage: () => Promise<() => void>
+  readonly stage: (signal: AbortSignal) => Promise<() => void>
   readonly error?: string
 }
 
 export const createUploads = () => {
   const state = createStore<readonly Upload[]>([])
   let serial = 0
+  let active: AbortController | undefined
 
   const run = async (item: Upload) => {
     try {
-      const publish = await item.stage()
+      active = new AbortController()
+      const publish = await item.stage(active.signal)
       if (state.get()[0] !== item) return
+      active = undefined
       publish()
       remove(item)
     } catch (error) {
       const current = state.get()
       if (current[0] !== item) return
+      active = undefined
       state.set([
         { ...item, error: error instanceof Error ? error.message : String(error) },
         ...current.slice(1),
@@ -31,8 +35,12 @@ export const createUploads = () => {
   const remove = (item: Upload) => {
     const current = state.get()
     if (!current.includes(item)) return
+    if (current[0] === item) {
+      active?.abort()
+      active = undefined
+    }
     state.set(current.filter(other => other !== item))
-    if (current[0] === item && current[1]) void run(current[1])
+    if (current[0] === item && current[1] && state.get()[0] === current[1]) void run(current[1])
   }
   const retry = (item: Upload) => {
     if (item.error === undefined || state.get()[0] !== item) return

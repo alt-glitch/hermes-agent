@@ -334,7 +334,7 @@ run('a failed turn shows why', [{ status: 401, error: 'invalid api key' }], asyn
   await window.screenshot(`${world?.dir}/failed-portal.png`)
 })
 
-const dragFile = async (window: AppWindow, file: string) => {
+export const dragFile = async (window: AppWindow, file: string) => {
   const target = '[data-composer-input]'
   await window.waitFor(`!!document.querySelector(${JSON.stringify(target)})`, 'the composer')
   const box = await window.eval<{ x: number; y: number }>(
@@ -711,8 +711,14 @@ test(`portal: edit a photo prompt after restart and recover a missing staged fil
   const first = await w.launch()
   await guard(w, first, 'photo-first-portal', async () => {
     await dropFile(first, photo)
+    writeFileSync(photo, 'replacement bytes')
     await sendPrompt(first, 'What shape?')
     await first.waitFor(has('First picture answer.'), 'first photo answer')
+    await first.waitFor(
+      'document.querySelector(".prompt-attachment img")?.naturalWidth > 0',
+      'staged sent photo despite changed original',
+      4000,
+    )
     await first.waitFor(
       `!document.querySelector('[aria-label="Stop"]') && ${has('Photo notes')}`,
       'a named chat',

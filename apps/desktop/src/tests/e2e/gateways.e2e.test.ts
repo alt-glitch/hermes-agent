@@ -18,7 +18,7 @@ import { connect, createServer, type Socket } from 'node:net'
 import { startOAuthStandin } from '../../../tests/e2e/fixture/oauth-standin'
 import { alive, eventually, script } from '../../../tests/integration/fixtures/workspace'
 import { guard, sendPrompt } from './conversation.e2e.test'
-import { dropFile } from './flows.e2e.test'
+import { dropFile, dragFile } from './flows.e2e.test'
 import { choose as chooseProject, project as createProject } from './workspace.e2e.test'
 import { HERMES, World, type AppWindow } from './world'
 
@@ -441,6 +441,19 @@ test('portal: an OS drop uploads the file to a remote chat and a picker adds byt
         return send.call(this, raw)
       }
     })()`)
+    await app.eval(`(() => {
+      const read = File.prototype.arrayBuffer
+      File.prototype.arrayBuffer = async function () {
+        File.prototype.arrayBuffer = read
+        const bytes = await read.call(this)
+        await new Promise(resolve => window.completeRead = resolve)
+        return bytes
+      }
+    })()`)
+    await dragFile(app, file)
+    await app.waitFor('!!window.completeRead', 'held device bytes')
+    await app.click('.composer-upload button')
+    await app.eval('window.completeRead()')
     await dropFile(app, file)
     await app.eval(`document.querySelector('button[aria-label="Add files or links"]').focus()`)
     await app.press('Enter')
