@@ -9,8 +9,7 @@ logins unless isolation is requested or a named source has its own store.
 
 The clones (`--clone`, `--clone-from`, `--clone-all`) are built by `hermes.core.profiles.clone`
 (through `profile.clone`) and announced here. Forms not built yet raise `NotBuilt` before anything
-is written: a legacy gateway that would create it instead, plugins of the launch profile, and homes a plugin
-runs elsewhere.
+is written: a legacy gateway that would create it instead, and homes a plugin runs elsewhere.
 """
 
 import os
@@ -60,8 +59,6 @@ def create_profile(ctx: Context) -> int:
     _not_built_anywhere(ctx)
     if args.clone or args.clone_from is not None or args.clone_all:
         return _create_clone(ctx, profile)
-    if _has_entries(ctx.home.path / "plugins"):
-        raise NotBuilt("hermes profile create (plugins of the launch profile)")
     from hermes.model.profile_seed import fresh
 
     launch = ctx.home
@@ -156,13 +153,6 @@ def _not_built_anywhere(ctx: Context) -> None:
         raise NotBuilt("hermes profile create (with a running gateway)")
     if (root / "profiles_run_elsewhere").exists():
         raise NotBuilt("hermes profile create (plugins of the launch profile)")
-
-
-def _has_entries(folder: Path) -> bool:
-    try:
-        return any(os.scandir(folder))
-    except OSError:
-        return False
 
 
 def _lock_held(home: Path) -> bool:

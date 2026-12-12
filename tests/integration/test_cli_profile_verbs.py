@@ -437,3 +437,25 @@ def test_channel_filter_cannot_turn_embedded_text_into_an_assignment(separator: 
     raw = f"# heading{separator}DISCORD_BOT_TOKEN=embedded\nNOTE={value}\nSLACK_BOT_TOKEN=private\n".encode()
     assert EnvFile.parse(raw).raw == {"NOTE": value, "SLACK_BOT_TOKEN": "private"}
     assert EnvFile.parse(channels.strip_env(raw)).raw == {"NOTE": value}
+
+
+@pytest.mark.parametrize("launch", ["default", "coder"])
+def test_fresh_creation_does_not_copy_or_load_the_launch_plugins(tmp_path: Path, launch: str) -> None:
+    root = tmp_path / "h"
+    source = root if launch == "default" else root / "profiles/coder"
+    installed = source / "plugins/example"
+    installed.mkdir(parents=True)
+    (installed / "plugin.yaml").write_text("name: example\n")
+    marker = tmp_path / "imported"
+    (installed / "__init__.py").write_text(f"from pathlib import Path\nPath({str(marker)!r}).touch()\n")
+    (source / "plugins/.install-metadata.json").write_text("{}")
+    (source / "config.yaml").write_text("model: m\nplugins:\n  enabled: [example]\n")
+    (source / ".env").write_text("LAB=synthetic\nTELEGRAM_BOT_TOKEN=unused\n")
+    args = [] if launch == "default" else ["-p", launch]
+    result = _create(tmp_path, *args, "profile", "create", "fresh", "--no-skills")
+    assert result.returncode == 0, result.stderr
+    created = root / "profiles/fresh"
+    assert not (created / "plugins/example").exists()
+    assert not marker.exists()
+    assert (created / ".env").read_text() == "LAB=synthetic\n"
+    assert (installed / "plugin.yaml").read_text() == "name: example\n"
