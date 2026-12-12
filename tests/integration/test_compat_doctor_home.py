@@ -157,3 +157,20 @@ def test_a_checkpoint_store_over_its_cap_is_named(tmp_path: Path) -> None:
     assert ("⚠ Filesystem checkpoints (/rollback) are on: 2.0 MB across 1 project(s), above the 1 MB cap (one "
             "snapshot per project is always kept). Not using /rollback? `hermes config set checkpoints.enabled false` "
             "then `hermes checkpoints clear`; or lower `checkpoints.retention_days`.") in rows
+
+
+def test_doctor_checks_each_profiles_own_bot_aliases_without_printing_values(tmp_path: Path) -> None:
+    home = tmp_path / "h"
+    for folder in (home, home / "profiles/alpha", home / "profiles/beta"):
+        write(folder / "config.yaml", "model: local\n")
+    token = "private-synthetic-bot"
+    write(home / ".env", f"OWNER={token}\nTELEGRAM_BOT_TOKEN=${{OWNER}}\n")
+    write(home / "profiles/alpha/.env", f"LOCAL={token}\nTELEGRAM_BOT_TOKEN=${{LOCAL}}\n")
+    write(home / "profiles/beta/.env", "TELEGRAM_BOT_TOKEN=${OWNER}\n")
+    before = files(home)
+    done = doctor(tmp_path)
+    assert files(home) == before
+    assert token not in done.stdout + done.stderr
+    reports = [row for row in section(done.stdout, "Profiles") if row.startswith("⚠ Duplicate platform credential")]
+    assert len(reports) == 1
+    assert "Profiles 'default' and 'alpha' both hold the same telegram credential" in reports[0]

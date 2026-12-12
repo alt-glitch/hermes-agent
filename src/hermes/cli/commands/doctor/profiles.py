@@ -11,7 +11,6 @@ from typing import Any
 
 from hermes.cli.commands.doctor.facts import Facts
 from hermes.cli.commands.doctor.report import Report
-from hermes.cli.context import NotBuilt
 
 WRAPPER = re.compile(r"hermes -p (\S+)")
 MIGRATE = "hermes gateway migrate --multiplex"
@@ -98,15 +97,12 @@ def _duplicates(f: Facts, names: list[str]) -> list[str]:
     from hermes.cli.commands import profile as listing
 
     store = f.home.store
-    marked = listing._run_elsewhere(store.root)
+    credentials = listing.credential_reader(f.home, f.environ)
     holders: dict[tuple[str, tuple[tuple[str, str], ...]], str] = {}
     lines = []
     for name in names:
         home = store.root if name == "default" else store.profiles_dir / name
-        try:
-            env = listing._env_credentials(home, marked)
-        except NotBuilt:
-            continue  # a `${VAR}` value is expanded by a reader this build does not have
+        env = credentials(home)
         tree = listing._yaml(home / "config.yaml")
         claims: dict[str, list[tuple[str, str]]] = {}
         for key, value in env.items():

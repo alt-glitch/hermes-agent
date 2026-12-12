@@ -18,7 +18,7 @@ import os
 import re
 import shlex
 import sys
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any
@@ -591,14 +591,14 @@ def _shared_credential_warnings(ctx: Context, homes_by_name: dict[str, Path],
     """One warning per named profile whose bot credential equals the default's, byte for byte."""
     if len(homes_by_name) == 1:
         return []
-    marked = _run_elsewhere(ctx.home.root)
-    theirs, theirs_cfg = _env_credentials(ctx, ctx.home.root, marked), _platform_tokens(trees["default"])
+    credentials = credential_reader(ctx.home, ctx.environ)
+    theirs, theirs_cfg = credentials(ctx.home.root), _platform_tokens(trees["default"])
     lines = []
     for name, path in homes_by_name.items():
         mine_cfg = _platform_tokens(trees[name])
         if name == "default" or mine_cfg is None or theirs_cfg is None:
             continue  # an unreadable config.yaml skips the check, as the old reader's error did
-        shared = {_CREDENTIALS[k] for k, v in _env_credentials(ctx, path, marked).items() if theirs.get(k) == v}
+        shared = {_CREDENTIALS[k] for k, v in credentials(path).items() if theirs.get(k) == v}
         shared |= {pid for pid, token in mine_cfg.items() if theirs_cfg.get(pid) == token}
         # main loads both profiles' plugins here, for platforms a plugin declares shareable
         # (`credential_exclusive=False`). Plugins written for main's old contract are not loaded by
@@ -618,8 +618,8 @@ def _shared_credential_warnings(ctx: Context, homes_by_name: dict[str, Path],
 def shared_credentials(ctx: Context, home: Path, source: Path) -> list[str]:
     """The platforms whose bot credential in *home* (`.env` key or config.yaml token) equals
     *source*'s, byte for byte: the bots the two would fight over."""
-    marked = _run_elsewhere(ctx.home.root)
-    mine, theirs = _env_credentials(ctx, home, marked), _env_credentials(ctx, source, marked)
+    credentials = credential_reader(ctx.home, ctx.environ)
+    mine, theirs = credentials(home), credentials(source)
     shared = {_CREDENTIALS[k] for k, v in mine.items() if theirs.get(k) == v}
     mine_cfg = _platform_tokens(_yaml(home / "config.yaml")) or {}
     theirs_cfg = _platform_tokens(_yaml(source / "config.yaml")) or {}
@@ -653,17 +653,23 @@ def _run_elsewhere(root: Path):
     return covers
 
 
-def _env_credentials(ctx: Context, home: Path, marked) -> dict[str, str]:
+def credential_reader(launch: homes.Home, environ: Mapping[str, str]) -> Callable[[Path], dict[str, str]]:
+    """Read local bot credentials with the same ownership rules for list, clone and doctor."""
     from hermes.core.profiles import channels
 
-    path = home / ".env"
-    if marked(home) or not path.is_file():
-        return {}
-    try:
-        values = channels.values(path.read_bytes(), home, ctx.home.path, ctx.environ)
-    except OSError:
-        return {}
-    return {k: v for k, v in values.items() if k in _CREDENTIALS}
+    marked = _run_elsewhere(launch.root)
+
+    def read(home: Path) -> dict[str, str]:
+        path = home / ".env"
+        if marked(home) or not path.is_file():
+            return {}
+        try:
+            values = channels.values(path.read_bytes(), home, launch.path, environ)
+        except OSError:
+            return {}
+        return {k: v for k, v in values.items() if k in _CREDENTIALS}
+
+    return read
 
 
 def _platform_tokens(tree: Mapping[str, Any] | None) -> dict[str, str] | None:
