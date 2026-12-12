@@ -578,6 +578,9 @@ class CreateProfile:
     name: str
     clone_from: str | None = None
     """Copy config, `.env` and skills from this profile."""
+    soul: str | None = None
+    description: str = ""
+    display_name: str = ""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -591,6 +594,66 @@ class RenameProfile:
     to: str
 
 
+@dataclass(frozen=True, slots=True, kw_only=True)
+class UpdateProfile:
+    name: str
+    description: str | None = None
+    display_name: str | None = None
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ProfileSoul:
+    exists: bool
+    content: str
+    revision: str
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class SetProfileSoul:
+    name: str
+    content: str
+    revision: str
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ProfileAppearance:
+    """The version 1 desktop.json overlay. Layout and theme definitions belong to Desktop."""
+    skin: str
+    mode: Literal["light", "dark", "system"]
+    profile_color: str | None
+    layout_tree: Json
+    themes: Mapping[str, Json]
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ExportProfile:
+    name: str
+    destination: str
+    desktop: ProfileAppearance
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ProfileArchive:
+    archive: str
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ImportProfile:
+    archive: str
+    name: str | None = None
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ImportedProfile:
+    name: str
+    desktop: ProfileAppearance | None
+
+
+PROFILES_UPDATE = Method("profiles.update", UpdateProfile, Profile, "Change profile presentation.", Lane.WRITE)
+PROFILES_GET_SOUL = Method("profiles.get_soul", ProfileRef, ProfileSoul, "Read SOUL.md and its revision.")
+PROFILES_SET_SOUL = Method("profiles.set_soul", SetProfileSoul, ProfileSoul, "Replace a profile's SOUL.md.", Lane.WRITE)
+PROFILES_EXPORT = Method("profiles.export", ExportProfile, ProfileArchive, "Export a portable profile.", Lane.WRITE)
+PROFILES_IMPORT = Method("profiles.import", ImportProfile, ImportedProfile, "Import as a new profile.", Lane.WRITE)
 PROFILES_LIST = Method("profiles.list", Empty, Profiles, "Every profile on this machine.")
 PROFILES_CREATE = Method("profiles.create", CreateProfile, Profile, "Create a profile.", Lane.WRITE)
 PROFILES_DELETE = Method("profiles.delete", ProfileRef, Deleted, "Delete a profile and its home.", Lane.WRITE)
@@ -840,6 +903,7 @@ METHODS: tuple[Method, ...] = (
     CONFIG_GET, CONFIG_SET, CONFIG_SCHEMA, SECRETS_LIST, SECRETS_SET,
     BOTS_GET, BOTS_OPEN,
     PROFILES_LIST, PROFILES_CREATE, PROFILES_DELETE, PROFILES_RENAME, PROFILES_ACTIVATE,
+    PROFILES_UPDATE, PROFILES_GET_SOUL, PROFILES_SET_SOUL, PROFILES_EXPORT, PROFILES_IMPORT,
     SKILLS_LIST, SKILLS_VIEW, SKILLS_ENABLE, TOOLS_LIST, TOOLS_ENABLE, MEMORY_GET, MEMORY_SET,
     CRON_LIST, CRON_SAVE, CRON_DELETE, CRON_RUN, KANBAN_BOARD, KANBAN_MOVE, GATEWAY_STATUS,
     COMMANDS_LIST, COMMANDS_RUN, FILES_COMPLETE, ATTACHMENTS_PUT, ATTACHMENTS_ADD_PATH, VOICE_TRANSCRIBE, VOICE_SPEAK,

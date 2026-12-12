@@ -1,0 +1,331 @@
+"""One profile directory per agent. Every create, clone, import and rename uses ProfileStore.
+
+The editor and archive verbs operate on the selected profile without starting its agent.
+"""
+
+import json
+import os
+import tarfile
+from contextlib import suppress
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+from hermes.core import fs
+from hermes.core.config import yaml
+from hermes.core.config.store import ConfigStore, Unreadable, copy_tree
+from hermes.core.home import (
+    RESERVED_NAMES,
+    Home,
+    InvalidProfileName,
+    ProfileExists,
+    ProfileId,
+    ProfileMissing,
+    ProfileState,
+    ProfileStore,
+)
+from hermes.core.profiles import archive, clone, names
+from hermes.rpc import methods as m
+from hermes.rpc.handlers import config_files
+from hermes.rpc.handlers.gateway_state import read as read_gateway
+from hermes.rpc.server import Call, Fail, Handlers
+from hermes.rpc.transport import codec
+from hermes.rpc.types import Profile
+
+if TYPE_CHECKING:
+    from hermes.rpc.assembly import Services
+
+_PROFILE_DIRS = ("memories", "sessions", "skills", "skins", "logs", "plans", "workspace", "cron", "home")
+_PLACEHOLDER_ENV = ("# Per-profile secrets for this Hermes profile.\n"
+                    "# API keys and tokens set here override the shell environment.\n"
+                    "# Behavioral settings belong in config.yaml, not here.\n")
+
+
+def register(handlers: Handlers[Services]) -> None:
+    handlers.add(m.PROFILES_LIST)(profiles_list)
+    handlers.add(m.PROFILES_CREATE)(profiles_create)
+    handlers.add(m.PROFILES_DELETE)(profiles_delete)
+    handlers.add(m.PROFILES_RENAME)(profiles_rename)
+    handlers.add(m.PROFILES_ACTIVATE)(profiles_activate)
+    handlers.add(m.PROFILES_GET_SOUL)(get_soul)
+    handlers.add(m.PROFILES_SET_SOUL)(set_soul)
+    handlers.add(m.PROFILES_UPDATE)(update)
+    handlers.add(m.PROFILES_IMPORT)(import_profile)
+    handlers.add(m.PROFILES_EXPORT)(export_profile)
+
+
+def profiles_list(call: Call[Services], params: m.Empty) -> m.Profiles:
+    home = call.services.home
+    store = home.store
+    try:
+        named = store.profiles()
+    except PermissionError:
+        raise Fail("unsupported", f"{store.profiles_dir} cannot be listed by this process") from None
+    active = _active(store)
+    return m.Profiles(profiles=tuple(_profile(store, profile, active) for profile in [ProfileId.DEFAULT, *named]),
+                      serving=home.profile.name)
+
+
+def profiles_create(call: Call[Services], params: m.CreateProfile) -> Profile:
+    profile = _profile_id(params.name, "$.name")
+    if profile.name in RESERVED_NAMES:
+        raise Fail("invalid_params", f"{profile.name!r} is reserved; choose another name", path="$.name")
+    home = call.services.home
+    prepared = _prepare_clone(home, params.clone_from) if params.clone_from is not None else None
+    seed = config_files.read(home).user.get("model") if prepared is None else None
+
+    def build(staging: Path) -> None:
+        if prepared is not None:
+            clone.build(staging, prepared)
+        else:
+            for name in _PROFILE_DIRS:
+                (staging / name).mkdir()
+            fs.write_secret(staging / ".env", _PLACEHOLDER_ENV)
+            if seed:
+                ConfigStore(staging).set(("model",), copy_tree(seed))
+        # Finish the identity before publication, including any override of a cloned SOUL.
+        if params.soul is not None:
+            soul = staging / "SOUL.md"
+            soul.unlink(missing_ok=True)
+            fs.atomic_write(soul, params.soul)
+        _edit_meta(staging, m.UpdateProfile(name=profile.name, description=params.description or None,
+                                            display_name=params.display_name or None))
+
+    try:
+        home.store.create(profile, build)
+    except ProfileExists as error:
+        raise Fail("conflict", str(error), path="$.name") from None
+    return _profile(home.store, profile, _active(home.store))
+
+
+def _prepare_clone(home: Home, raw_source: str) -> clone.Prepared:
+    """A clone leaves the source's bot tokens, allowlists and platform sections behind."""
+    from hermes.agent.prompt import DEFAULT_IDENTITY, SEEDED_SOULS
+
+    source = _live(home.store, raw_source, "$.clone_from")
+    request = clone.CloneRequest(source=source, launch=home, soul=DEFAULT_IDENTITY, seeded_souls=SEEDED_SOULS)
+    try:
+        return clone.prepare(request)
+    except clone.CloneRefused as refused:
+        if refused.reason is clone.Refusal.SOURCE_MISSING:
+            raise Fail("not_found", f"no profile named {raw_source!r}", path="$.clone_from") from None
+        raise Fail("unsupported", f"Cannot clone {raw_source!r}: {refused.reason.value}", path="$.clone_from") from None
+
+
+def _live(store: ProfileStore, name: str, path: str = "$.name") -> Home:
+    profile = _profile_id(name, path)
+    if store.state(profile) is not ProfileState.LIVE:
+        raise Fail("not_found", f"no profile named {name!r}", path=path)
+    return store.home(profile)
+
+
+def profiles_delete(call: Call[Services], params: m.ProfileRef) -> m.Deleted:
+    home = call.services.home
+    profile = _other_profile(home, params.name, "deleted")
+    if home.store.state(profile) not in (ProfileState.LIVE, ProfileState.SHELL, ProfileState.DELETE_INCOMPLETE):
+        return m.Deleted(deleted=False)
+    _refuse_running_gateway(home.store, profile)
+    try:
+        home.store.delete(profile)
+    except ProfileMissing:
+        return m.Deleted(deleted=False)
+    return m.Deleted(deleted=True)
+
+
+def profiles_rename(call: Call[Services], params: m.RenameProfile) -> Profile:
+    home = call.services.home
+    old = _other_profile(home, params.name, "renamed")
+    new = _profile_id(params.to, "$.to")
+    if new.is_default or new.name in RESERVED_NAMES:
+        raise Fail("invalid_params", f"{new.name!r} is reserved; choose another name", path="$.to")
+    _refuse_running_gateway(home.store, old)
+    try:
+        home.store.rename(old, new)
+    except ProfileMissing:
+        raise Fail("not_found", f"no profile named {old.name!r}", path="$.name") from None
+    except ProfileExists as error:
+        raise Fail("conflict", str(error), path="$.to") from None
+    return _profile(home.store, new, _active(home.store))
+
+
+def profiles_activate(call: Call[Services], params: m.ProfileRef) -> Profile:
+    store = call.services.home.store
+    profile = _profile_id(params.name, "$.name")
+    if store.state(profile) is not ProfileState.LIVE:
+        raise Fail("not_found", f"no profile named {profile.name!r}", path="$.name")
+    store.write_sticky(profile)
+    return _profile(store, profile, profile.name)
+
+
+def _profile_id(raw: str, path: str) -> ProfileId:
+    try:
+        return ProfileId.parse(raw)
+    except InvalidProfileName as error:
+        raise Fail("invalid_params", str(error), path=path) from None
+
+
+def _other_profile(home: Home, raw: str, verb: str) -> ProfileId:
+    profile = _profile_id(raw, "$.name")
+    if profile.is_default:
+        raise Fail("invalid_params", f"the default profile cannot be {verb}", path="$.name")
+    if profile == home.profile:
+        raise Fail("conflict", f"this server serves {profile.name!r}; it cannot be {verb} while it runs",
+                   path="$.name")
+    return profile
+
+
+def _refuse_running_gateway(store: ProfileStore, profile: ProfileId) -> None:
+    if read_gateway(store.home(profile).path).pid is not None:
+        raise Fail("busy", f"the gateway of {profile.name!r} is running; stop it first (`hermes -p {profile.name} "
+                   "gateway stop`)")
+
+
+def _active(store: ProfileStore) -> str:
+    sticky = store.read_sticky()
+    try:
+        profile = ProfileId.parse(sticky) if sticky else ProfileId.DEFAULT
+    except InvalidProfileName:
+        return "default"
+    return profile.name if store.state(profile) is ProfileState.LIVE else "default"
+
+
+def _profile(store: ProfileStore, profile: ProfileId, active: str) -> Profile:
+    path = store.home(profile).path
+    try:
+        model: object = ConfigStore(path).user().get("model")
+    except Unreadable:
+        model = None
+    name = model.get("default") if isinstance(model, dict) else model
+    meta = _meta(path)
+    return Profile(name=profile.name, path=os.fspath(path), active=active == profile.name,
+                   model=str(name) if isinstance(name, str) and name.strip() else None,
+                   display_name=meta.get("display_name"), description=meta.get("description"))
+
+
+def _meta(path: Path) -> dict[str, str]:
+    """`profile.yaml`'s presentation fields, non-empty ones only; a missing or unreadable file
+    names nothing (it must never break the profile list)."""
+
+    try:
+        data = yaml.parse((path / "profile.yaml").read_bytes().decode("utf-8-sig"))
+    except (OSError, ValueError):  # YamlError is a ValueError
+        return {}
+    return {key: str(data[key]).strip() for key in ("display_name", "description")
+            if isinstance(data, dict) and isinstance(data.get(key), str | int | float) and str(data[key]).strip()}
+
+
+def _edit_meta(folder: Path, change: m.UpdateProfile) -> None:
+    """Leave unrelated distribution metadata and handwritten comments in place."""
+    if change.description is None and change.display_name is None:
+        return
+    path = folder / "profile.yaml"
+    try:
+        source = path.read_text(encoding="utf-8-sig")
+    except FileNotFoundError:
+        source = ""
+    doc = yaml.Document(source)
+    if change.display_name is not None:
+        doc.set(("display_name",), change.display_name.strip())
+    if change.description is not None:
+        doc.set(("description",), change.description.strip())
+        doc.set(("description_auto",), False)
+    fs.atomic_write(path, doc.text)
+
+
+def update(call: Call[Services], params: m.UpdateProfile) -> Profile:
+    home = _live(call.services.home.store, params.name)
+    try:
+        with fs.FileLock.beside(home.path / "profile.yaml"):
+            _edit_meta(home.path, params)
+    except fs.LockTimeout:
+        raise Fail("busy", "The profile is being edited. Try again.") from None
+    except (ValueError, OSError) as error:
+        raise Fail("conflict", f"Could not edit profile.yaml: {error}") from None
+    return _profile(home.store, home.profile, _active(home.store))
+
+
+def _soul(path: Path) -> m.ProfileSoul:
+    try:
+        content = path.read_text(encoding="utf-8-sig")
+    except FileNotFoundError:
+        return m.ProfileSoul(exists=False, content="", revision="missing")
+    except (OSError, UnicodeError) as error:
+        raise Fail("conflict", f"Could not read SOUL.md: {error}") from None
+    return m.ProfileSoul(exists=True, content=content, revision=config_files.revision_of(content))
+
+
+def get_soul(call: Call[Services], params: m.ProfileRef) -> m.ProfileSoul:
+    return _soul(_live(call.services.home.store, params.name).path / "SOUL.md")
+
+
+def set_soul(call: Call[Services], params: m.SetProfileSoul) -> m.ProfileSoul:
+    path = _live(call.services.home.store, params.name).path / "SOUL.md"
+    try:
+        with fs.FileLock.beside(path):
+            if _soul(path).revision != params.revision:
+                raise Fail("conflict", "SOUL.md changed since it was opened. Reopen it before saving.")
+            fs.atomic_write(path, params.content)
+            return _soul(path)
+    except fs.LockTimeout:
+        raise Fail("busy", "SOUL.md is being edited. Try again.") from None
+    except OSError as error:
+        raise Fail("conflict", f"Could not save SOUL.md: {error}") from None
+
+
+def _appearance(home: Home) -> m.ProfileAppearance | None:
+    """A CLI export has no overlay. A malformed one never invalidates a successful import."""
+    path = home.path / "desktop.json"
+    try:
+        if path.is_symlink() or not path.is_file():
+            return None
+        data = json.loads(path.read_text(encoding="utf-8-sig"))
+        if not isinstance(data, dict) or data.get("version", 1) != 1:
+            return None
+        skin, mode, color = data.get("skin"), data.get("mode"), data.get("profileColor")
+        themes = data.get("themes")
+        return codec.decode(m.ProfileAppearance, {
+            "skin": skin if isinstance(skin, str) else "",
+            "mode": mode if mode in ("dark", "light") else "system",
+            "profile_color": color if isinstance(color, str) else None,
+            "layout_tree": data.get("layoutTree"),
+            "themes": themes if isinstance(themes, dict) else {},
+        })
+    except (OSError, ValueError, RecursionError):
+        return None
+
+
+def export_profile(call: Call[Services], params: m.ExportProfile) -> m.ProfileArchive:
+    source = _live(call.services.home.store, params.name)
+    target = Path(params.destination)
+    if not target.is_absolute() or not target.name.lower().endswith((".tar.gz", ".tgz")):
+        raise Fail("invalid_params", "Choose a .tar.gz or .tgz archive.", path="$.destination")
+    desktop = params.desktop
+    overlay = json.dumps({
+        "version": 1, "skin": desktop.skin, "mode": desktop.mode, "profileColor": desktop.profile_color,
+        "layoutTree": desktop.layout_tree, **({"themes": desktop.themes} if desktop.themes else {}),
+    }, ensure_ascii=False, indent=2)
+    try:
+        archive.export_profile(source.store, source.profile, str(target), desktop=overlay)
+    except (OSError, ValueError, tarfile.TarError) as error:
+        raise Fail("invalid_params", str(error), path="$.destination") from None
+    return m.ProfileArchive(archive=str(target))
+
+
+def import_profile(call: Call[Services], params: m.ImportProfile) -> m.ImportedProfile:
+    home = call.services.home
+    source = Path(params.archive)
+    if not source.is_absolute() or not source.is_file():
+        raise Fail("invalid_params", "Choose a profile archive.", path="$.archive")
+    environ = config_files.environ()
+    try:
+        imported = archive.import_profile(home, source, environ, name=params.name)
+    except (FileExistsError, archive.NameRequired) as error:
+        raise Fail("conflict", str(error), path="$.name") from None
+    except (OSError, ValueError, EOFError, tarfile.TarError) as error:
+        raise Fail("invalid_params", str(error), path="$.archive") from None
+    name = imported.profile.name
+    # Like the CLI, install the optional alias only when it cannot shadow an existing command.
+    with suppress(names.WrapperError, OSError):
+        if names.alias_collision(name, home, environ) is None and not os.path.lexists(
+                names.wrapper_path(environ, name)):
+            names.write_wrapper(name, name, environ)
+    return m.ImportedProfile(name=name, desktop=_appearance(imported))

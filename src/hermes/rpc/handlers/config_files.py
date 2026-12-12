@@ -86,9 +86,11 @@ def changed(services: Services, *keys: str) -> None:
     services.streams.emit(None, ev.ConfigChanged(keys=tuple(keys)))
 
 
-def environ(home: Home) -> dict[str, str]:
-    """The process environment with the profile's `.env` on top, as a turn sees it."""
+def environ(home: Home | None = None) -> dict[str, str]:
+    """Process settings for the host, overlaid with the profile's `.env` only for profile actions."""
     base = dict(os.environ)
+    if home is None:
+        return base
     return {**base, **store(home).env().resolve(base)}
 
 
