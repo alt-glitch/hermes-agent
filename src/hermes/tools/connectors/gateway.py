@@ -75,24 +75,6 @@ def public_catalog(ctx: ToolContext) -> list[JsonObject]:
         raise Failure("The app directory could not be loaded.") from exc
 
 
-def _origin(ctx: ToolContext) -> str:
-    env = ctx.environ
-    scheme = env.get("TOOL_GATEWAY_SCHEME", "").strip().lower() or "https"
-    domain = env.get("TOOL_GATEWAY_DOMAIN", "").strip().strip("/") or "nousresearch.com"
-    explicit = env.get("CONNECTOR_GATEWAY_URL", "").strip().rstrip("/")
-    origin = explicit or f"{scheme}://connector-gateway.{domain}"
-    try:
-        target = urlsplit(origin)
-        local = target.hostname in {"localhost", "127.0.0.1", "::1"}
-        if ((target.scheme == "https" or (target.scheme == "http" and local)) and target.hostname
-                and target.username is None and not target.path and not target.query and not target.fragment
-                and target.port != 0):
-            return origin
-    except ValueError:
-        pass
-    raise Failure("The connector gateway origin is invalid.")
-
-
 def rows(document: JsonObject, key: str) -> list[JsonObject]:
     value = document.get(key)
     if not isinstance(value, list) or not all(isinstance(row, dict) for row in value):
@@ -186,7 +168,6 @@ class Client:
     def open(cls, ctx: ToolContext, *, claim: bool = False) -> Client:
         if not enabled(ctx):
             raise Failure(_DISABLED)
-        origin = _origin(ctx)
         try:
             access = _identity(ctx).access(claim=claim and pending(ctx))
         except (Unavailable, ValueError, OSError) as exc:
@@ -194,7 +175,7 @@ class Client:
         target = ""
         if ctx.platform == "desktop":
             target = "hermes-desktop-dev" if ctx.environ.get("HERMES_DESKTOP_DEV_SERVER") else "hermes-desktop"
-        return cls(origin, access, Http(ctx.environ, cancel=ctx.cancel), target)
+        return cls(access.gateway, access, Http(ctx.environ, cancel=ctx.cancel), target)
 
     def request(self, method: str, resource: str, body: JsonObject | None = None, *,
                 portal: bool = False, key: str = "", timeout: float | None = None) -> JsonObject:

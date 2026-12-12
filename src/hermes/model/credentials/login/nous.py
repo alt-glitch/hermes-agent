@@ -237,12 +237,13 @@ def portal_of(home: Mapping[str, Any], environ: Mapping[str, str]) -> str:
 
 
 def refresh_requests(
-    spec: RefreshSpec, home: Mapping[str, Any], refresh_token: str, user_agent: str, timeout: Seconds, post: Post
+    spec: RefreshSpec, home: Mapping[str, Any], refresh_token: str, user_agent: str, timeout: Seconds, post: Post,
+    *, origin: str = "",
 ) -> tuple[TokenRequest, ...]:
     import os
 
     environ = dict(os.environ)
-    url = f"{portal_of(home, environ)}/api/oauth/token"
+    url = f"{origin or portal_of(home, environ)}/api/oauth/token"
     base = {"grant_type": "refresh_token", "client_id": str(home.get("client_id") or CLIENT_ID)}
     header = {"x-nous-refresh-token": refresh_token}
     scope = refresh_scope(home.get("scope"), environ)

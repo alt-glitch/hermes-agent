@@ -282,3 +282,127 @@ def test_disabled_guests_cannot_redeem_or_use_a_previously_issued_key(
     script.login({"access_token": script.bearer})
     assert gateway.available(ctx)
     assert gateway.Client.open(ctx).access.token.reveal() == script.bearer
+
+
+@pytest.mark.parametrize("setting", ["CONNECTOR_GATEWAY_URL", "TOOL_GATEWAY_DOMAIN", "HERMES_PORTAL_BASE_URL",
+                                      "NOUS_PORTAL_BASE_URL"])
+@pytest.mark.parametrize("guest", [False, True])
+def test_a_borrower_cannot_redirect_the_owners_connector_key(
+        script: Script, setting: str, guest: bool) -> None:
+    from hermes.model.credentials.connectors import Unavailable
+
+    root = script.ctx.home.path
+    profile = root / "profiles/work"
+    profile.mkdir(parents=True)
+    if guest:
+        script.login({"auth_method": "anonymous", "anon_token": "anon_scripted",
+                      "connectors_token": {"access_token": script.bearer}})
+    before = (root / "auth.json").read_bytes()
+    env = {setting: "different.example" if setting.endswith("DOMAIN") else "https://different.example"}
+    with pytest.raises(Unavailable):
+        Identity(profile, env, "desktop").access(post=lambda _: pytest.fail("unexpected exchange"))
+    assert not (profile / "auth.json").exists() and (root / "auth.json").read_bytes() == before
+
+
+@pytest.mark.parametrize("override", [False, True])
+def test_operator_gateway_and_dedicated_gateway_token_work_for_a_borrower(script: Script, override: bool) -> None:
+    root = script.ctx.home.path
+    profile = root / "profiles/work"
+    profile.mkdir(parents=True)
+    domain = "scripted.example"
+    env = {"CONNECTOR_GATEWAY_URL": f"https://connector-gateway.{domain}"}
+    if override:
+        script.bearer = "dedicated-scripted"
+        env["TOOL_GATEWAY_USER_TOKEN"] = script.bearer
+    else:
+        (root / ".env").write_text(f"ROOT_DOMAIN={domain}\nTOOL_GATEWAY_DOMAIN=${{ROOT_DOMAIN}}\n")
+    script.ctx = replace(script.ctx, home=Home.at(profile), environ=env)
+    script.queue(env["CONNECTOR_GATEWAY_URL"] + "/v1/connectors/search", {"results": []})
+    script.call("tool_search", queries=["find a document"])
+    assert not script.routes and not (profile / "auth.json").exists()
+
+
+def test_owner_gateway_cannot_be_overridden_by_an_alias_in_the_borrowing_environment(script: Script) -> None:
+    from hermes.model.credentials.connectors import Unavailable
+
+    root = script.ctx.home.path
+    profile = root / "profiles/work"
+    profile.mkdir(parents=True)
+    (root / ".env").write_text("CONNECTOR_GATEWAY_URL=${RUNTIME_GATEWAY}\n")
+    address = "https://different.example"
+    env = {"CONNECTOR_GATEWAY_URL": address, "RUNTIME_GATEWAY": address}
+    with pytest.raises(Unavailable):
+        Identity(profile, env, "desktop").access(post=lambda _: pytest.fail("unexpected exchange"))
+
+
+def test_refresh_of_a_borrowed_paid_login_uses_the_issuers_endpoint_and_storage(
+        script: Script, monkeypatch: pytest.MonkeyPatch) -> None:
+    root = script.ctx.home.path
+    profile = root / "profiles/work"
+    profile.mkdir(parents=True)
+    issuer = "https://accounts.example"
+    (root / ".env").write_text(f"HERMES_SHARED_AUTH_DIR={root / 'owner-directory'}\n")
+    borrowed_directory = profile / "borrower-copy"
+    env = {"HERMES_PORTAL_BASE_URL": issuer, "HERMES_SHARED_AUTH_DIR": str(borrowed_directory)}
+    monkeypatch.setenv("HERMES_PORTAL_BASE_URL", "https://changed.example")
+    script.login({"access_token": _jwt(managed_tools=True, exp=1), "refresh_token": "synthetic-refresh",
+                  "portal_base_url": issuer, "scope": "inference:invoke"})
+    token = _jwt(managed_tools=True, exp=time.time() + 900, scope="inference:invoke")
+    sent = []
+
+    def post(request: TokenRequest) -> TokenReply:
+        sent.append(request.url)
+        assert dict(request.headers)["x-nous-refresh-token"] == "synthetic-refresh"
+        return TokenReply(200, json.dumps({"access_token": token, "refresh_token": "rotated",
+                                           "expires_in": 900}).encode())
+
+    access = Identity(profile, env, "desktop").access(post=post)
+    assert sent == [issuer + "/api/oauth/token"]
+    assert access.token.reveal() == token
+    assert token in (root / "owner-directory/nous_auth.json").read_text()
+    assert token in (root / "auth.json").read_text()
+    assert not borrowed_directory.exists() and not (profile / "auth.json").exists()
+
+
+@pytest.mark.parametrize("kind", ["link", "folder", "alias"])
+def test_an_unreadable_owner_route_never_implicitly_approves_a_borrowed_key(
+        script: Script, kind: str) -> None:
+    from hermes.model.credentials.connectors import Unavailable
+
+    root = script.ctx.home.path
+    profile = root / "profiles/work"
+    profile.mkdir(parents=True)
+    settings = profile / ".env"
+    settings.write_text("CONNECTOR_GATEWAY_URL=https://different.example\n")
+    target = root / ".env"
+    env = {"CONNECTOR_GATEWAY_URL": "https://different.example"}
+    if kind == "link":
+        target.symlink_to(settings)
+    elif kind == "folder":
+        target.mkdir()
+        env = {}
+    else:
+        target.hardlink_to(settings)
+    with pytest.raises(Unavailable):
+        Identity(profile, env, "desktop").access(post=lambda _: pytest.fail("unexpected exchange"))
+
+
+def test_a_simultaneous_root_setup_cannot_lend_to_an_unrelated_gateway(
+        script: Script, monkeypatch: pytest.MonkeyPatch) -> None:
+    from hermes.model.credentials.connectors import Unavailable
+    from hermes.model.credentials.login import free_tier
+
+    root = script.ctx.home.path
+    profile = root / "profiles/work"
+    profile.mkdir(parents=True)
+    AuthStore.at(root).clear_login("nous")
+
+    def claim(*args, **kwargs):
+        state = {"access_token": script.bearer}
+        script.login(state)
+        return state
+
+    monkeypatch.setattr(free_tier, "claim", claim)
+    with pytest.raises(Unavailable):
+        Identity(profile, {"TOOL_GATEWAY_DOMAIN": "different.example"}, "desktop").access(
+            claim=True, post=lambda _: pytest.fail("unexpected exchange"))
