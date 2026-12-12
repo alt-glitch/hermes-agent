@@ -7,7 +7,6 @@ a context length and a display name. Written: the key to `.env` under the endpoi
 `api_key: ${VAR}`, and a `custom_providers` row (one per base URL) so the endpoint is offered again.
 """
 
-import hashlib
 import json
 import re
 import urllib.error
@@ -15,6 +14,7 @@ import urllib.parse
 import urllib.request
 from dataclasses import dataclass
 
+from hermes.core.config.secret_refs import endpoint_key_env
 from hermes.core.endpoint import provider_id
 from hermes.core.ids import model_id
 from hermes.core.secret import Secret
@@ -42,22 +42,6 @@ _LOCAL = ("localhost", "127.0.0.1", "0.0.0.0", ":11434", ":8080", ":5000")
 
 class Stop(Exception):
     """The flow ends here (a cancel or a refusal already said why)."""
-
-
-def key_env(base_url: str) -> str:
-    """The `.env` name of an endpoint's key (`main`'s `endpoint_api_key_env`)."""
-    parsed = urllib.parse.urlparse(base_url.strip())
-    if not parsed.hostname:
-        return "HERMES_MODEL_API_KEY"
-    identity = parsed.hostname + (f"_{parsed.port}" if parsed.port else "")
-    path = parsed.path.strip("/")
-    if path and path.lower() != "v1":
-        identity = f"{identity}_{path}"
-    port = parsed.port or {"http": 80, "https": 443}.get(parsed.scheme.lower(), "")
-    canonical = f"{parsed.scheme.lower()}://{parsed.hostname.lower()}:{port}{parsed.path.rstrip('/')}"
-    identity = f"{identity}_{hashlib.sha256(canonical.encode()).hexdigest()[:8].upper()}"
-    slug = re.sub(r"[^A-Z0-9]+", "_", identity.upper()).strip("_")
-    return f"HERMES_CUSTOM_{slug}_API_KEY" if slug else "HERMES_CUSTOM_API_KEY"
 
 
 def display_name(base_url: str) -> str:
@@ -179,7 +163,7 @@ def _flow(ctx: Ctx, files: Files, now: current.Current) -> Flow[bool]:
         _say_context(ctx, name, url)
     variable = ""
     if key:
-        variable = key_env(url)
+        variable = endpoint_key_env(url)
         files.apply(SetKey(env_name(variable), Secret(key)))
         ctx.say(f"  API key saved to .env as {variable}")
     if name:

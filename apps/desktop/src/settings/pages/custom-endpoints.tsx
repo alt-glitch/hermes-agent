@@ -281,7 +281,16 @@ export const CustomEndpoints = ({ shell }: { readonly shell: Shell }) => {
         {error !== null && (
           <p className="s-ce-status" role="alert">
             {error}{' '}
-            <button type="button" className="s-text-button" onClick={() => setRefresh(value => value + 1)}>
+            <button
+              type="button"
+              className="s-text-button"
+              onClick={() => {
+                // Refresh invalidates the draft too. It was based on the old revision.
+                edit(null)
+                setList(null)
+                setRefresh(value => value + 1)
+              }}
+            >
               {t.t('common.retry')}
             </button>
           </p>

@@ -216,10 +216,11 @@ def _managed_key(record: Record | None) -> str | None:
     candidates = [provider_key_env(record.key), _legacy_env_name(record.key)]
     with suppress(Fail):  # Malformed entries can still be removed.
         candidates.append(endpoint_key_env(_endpoint(record.url).url))
-    return next((name for name in candidates if _used(record.entry, name)), None)
+    return next((name for name in candidates
+                 if any(_used(record.entry.get(field), name) for field in _CREDENTIAL)), None)
 
 
-def _save(home: Home, doc: Document, params: m.SaveEndpoint) -> None:
+def _save(home: Home, doc: Document, params: m.SaveEndpoint) -> tuple[str, str] | None:
     name, model = params.name.strip(), params.model.strip()
     if not name or not model:
         raise Fail("invalid_params", "Provide an endpoint name and model.")
@@ -289,15 +290,32 @@ def _save(home: Home, doc: Document, params: m.SaveEndpoint) -> None:
         if _used(doc.data, env_name):
             raise Fail("conflict", "Another setting uses that credential name. Choose a different provider ID.")
         store = config_files.store(home)
-        if (not before or not _used(before.entry, env_name)) and env_name in config_files.environ(home):
+        # After an abrupt exit a staged, unreferenced key may already be present.
+        # Only the same submitted value can resume that operation.
+        if env_name in config_files.environ(home) and not (
+            env_name == _managed_key(before) or store.env().get(env_name) == submitted
+        ):
             raise Fail("conflict", "A credential with this ID already exists. Choose another provider ID.")
         doc.set((*target, "key_env"), env_name)
-        store.set_secret(env_name, submitted)
+        return env_name, submitted
+    return None
 
 
-def _publish(call: Call[Services], params: Mutation, change: Callable[[Document], None]) -> m.EndpointList:
+def _publish(call: Call[Services], params: Mutation,
+             change: Callable[[Document], tuple[str, str] | None]) -> m.EndpointList:
     home = call.services.home
     store = config_files.store(home)
+    staged: bytes | None = None
+    original: bytes | None = None
+
+    def prepare(doc: Document) -> None:
+        nonlocal staged, original
+        pending = change(doc)
+        if pending:
+            original = store.env_path.read_bytes() if store.env_path.exists() else None
+            store.set_secret(*pending)
+            staged = store.env_path.read_bytes()
+
     try:
         # Use the same lock order as ConfigStore. Retire an old key only after
         # the new route is durable. Restore staged bytes if publication fails.
@@ -306,17 +324,26 @@ def _publish(call: Call[Services], params: Mutation, change: Callable[[Document]
             if params.revision != _revision(home, current):
                 raise Fail("conflict", "Settings changed. Reload the endpoint before saving.")
             previous = _managed_key(_records(current.user).get(params.id))
-            env = store.env_path.read_bytes() if store.env_path.exists() else None
             try:
-                snapshot = config_files.write(home, change, revision=current.revision)
+                snapshot = config_files.write(home, prepare, revision=current.revision)
+                if previous and not _used(snapshot.user, previous):
+                    store.delete_secret(previous)
             except (Fail, OSError, CorruptFile, LockTimeout):
-                if env is None:
-                    store.env_path.unlink(missing_ok=True)
-                elif store.env_path.read_bytes() != env:
-                    atomic_write(store.env_path, env)
+                # A failed directory sync or old-key cleanup can follow a successful
+                # atomic replace. Never roll back the key the published route reads.
+                published = config_files.read(home)
+                if published.revision != current.revision:
+                    config_files.changed(call.services, "providers", "custom_providers", "model")
+                    detail = "The endpoint changed but the save did not finish. Reload to verify it."
+                    if previous and not _used(published.user, previous):
+                        detail += f" Check Keys for the previous credential {previous}."
+                    raise Fail("conflict", detail) from None
+                if staged is not None and staged != original and store.env_path.read_bytes() == staged:
+                    if original is None:
+                        store.env_path.resolve().unlink()
+                    else:
+                        atomic_write(store.env_path, original)
                 raise
-            if previous and not _used(snapshot.user, previous):
-                store.delete_secret(previous)
             result = _describe(home, snapshot)
     except (OSError, CorruptFile, LockTimeout):
         raise Fail("conflict", "Unable to update the endpoint's credentials. Check this profile and retry.") from None

@@ -1,6 +1,9 @@
 """Named provider edits on an isolated profile through the real RPC service."""
 
 import json
+import os
+import subprocess
+import sys
 from collections.abc import Iterator
 from dataclasses import replace
 from pathlib import Path
@@ -121,7 +124,6 @@ def test_legacy_and_shared_endpoint_keys_survive_removal(backend: Client, tmp_pa
     assert "shared-value" in env.read_text()
 
 
-
 def test_context_rename_keeps_model_scope_and_clear_removes_every_active_pin(
     backend: Client, tmp_path: Path,
 ) -> None:
@@ -193,8 +195,9 @@ def test_slug_collisions_use_separate_keys_and_preserve_legacy_names(backend: Cl
     assert ConfigStore(tmp_path).env().get(keys["local_lab"]) == "local_lab-private"
 
 
-def test_interrupted_endpoint_move_preserves_old_key_and_is_retryable(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+@pytest.mark.parametrize("boundary", ["before", "after", "cleanup"])
+def test_interrupted_endpoint_move_reports_what_was_published(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, boundary: str,
 ) -> None:
     from hermes.core.config import store
     from hermes.core.home import Home
@@ -222,19 +225,118 @@ def test_interrupted_endpoint_move_preserves_old_key_and_is_retryable(
         def interrupted(path: Path, data: bytes | str) -> Path:
             if path == storage.config_path:
                 assert storage.env().get(old) == "old-key"
-                raise OSError("interrupted before config publish")
+                if boundary == "before":
+                    raise OSError("interrupted before config publish")
+                if boundary == "after":
+                    write(path, data)
+                    raise OSError("could not confirm durability after replace")
+            if path == storage.env_path and boundary == "cleanup" and storage.config_path.read_bytes() != config:
+                raise OSError("could not retire previous key")
             return write(path, data)
 
         with monkeypatch.context() as edit:
             edit.setattr(store, "atomic_write", interrupted)
-            with pytest.raises(Fail):
+            with pytest.raises(Fail) as error:
                 endpoints.save(call, move)
-        assert storage.config_path.read_bytes() == config
-        assert storage.env_path.read_bytes() == env
-        refreshed = endpoints.list_endpoints(call, methods.Empty())
-        endpoints.save(call, replace(move, revision=refreshed.revision))
-        assert storage.env().get(old) is None
-        current = storage.document().get(("providers", "lab", "key_env"))
-        assert storage.env().get(current) == "new-key"
+        if boundary == "before":
+            assert storage.config_path.read_bytes() == config
+            assert storage.env_path.read_bytes() == env
+        else:
+            doc = storage.document()
+            assert doc.get(("providers", "lab", "base_url")) == move.base_url
+            assert storage.env().get(doc.get(("providers", "lab", "key_env"))) == "new-key"
+            assert storage.env().get(old) == "old-key"
+            assert "Reload" in str(error.value)
+            assert old in str(error.value)
+            assert "old-key" not in str(error.value) and "new-key" not in str(error.value)
     finally:
         app.close()
+
+
+def test_endpoint_restart_after_process_death_between_secret_and_config(tmp_path: Path) -> None:
+    storage = ConfigStore(tmp_path)
+    initial = Client(tmp_path)
+    try:
+        first = initial.ok("endpoints.list")
+        saved = initial.ok("endpoints.save", {**BASE, "revision": first["revision"], "api_key": "old-key"})
+    finally:
+        initial.close()
+    config = storage.config_path.read_bytes()
+    old = storage.document().get(("providers", "lab", "key_env"))
+    move = {**BASE, "editing": True, "base_url": "https://other.example/api", "api_key": "new-key"}
+    # Kill a disposable interpreter while both locks are held, just before replacing the YAML.
+    interrupted = subprocess.run(
+        [sys.executable, "-I", "-c", """
+import json, os, sys
+from pathlib import Path
+from hermes.core.config import store
+from hermes.core.home import Home
+from hermes.rpc import assembly, methods
+from hermes.rpc.handlers import endpoints
+from hermes.rpc.server import Call, Connection
+app = assembly.start(Home.at(Path.cwd()))
+call = Call(Connection(send=lambda _: None), app.services)
+write = store.atomic_write
+
+def interrupt(path, data):
+    if path == Path.cwd() / "config.yaml":
+        os._exit(73)
+    return write(path, data)
+
+store.atomic_write = interrupt
+endpoints.save(call, methods.SaveEndpoint(**json.load(sys.stdin)))
+"""],
+        cwd=tmp_path, env={**os.environ, "HOME": str(tmp_path), "HERMES_HOME": str(tmp_path)},
+        capture_output=True, text=True, timeout=20, input=json.dumps({**move, "revision": saved["revision"]}),
+    )
+    assert interrupted.returncode == 73, interrupted.stderr
+    assert storage.config_path.read_bytes() == config
+    assert storage.env().get(old) == "old-key"
+    assert "new-key" in storage.env().raw.values()
+    restarted = Client(tmp_path)
+    try:
+        current = restarted.ok("endpoints.list")
+        assert current["endpoints"][0]["base_url"] == BASE["base_url"]
+        assert restarted.fails("endpoints.save", {**move, "revision": saved["revision"]}) == "conflict"
+        assert restarted.fails("endpoints.save", {
+            **move, "revision": current["revision"], "api_key": "unrelated",
+        }) == "conflict"
+        restarted.ok("endpoints.save", {**move, "revision": current["revision"]})
+        assert storage.env().get(old) is None
+        key = storage.document().get(("providers", "lab", "key_env"))
+        assert storage.env().get(key) == "new-key"
+        request = RouteRequest(provider="custom:lab", model="one", config=storage.document().data)
+        assert resolve(request, storage.env().resolve({})).api_key.reveal() == "new-key"
+    finally:
+        restarted.close()
+
+
+def test_config_set_keeps_custom_provider_keys_separate(tmp_path: Path) -> None:
+    storage = ConfigStore(tmp_path)
+    storage.config_path.write_text(
+        "custom_providers:\n"
+        "  - {name: lab, base_url: http://127.0.0.1:8888/v1}\n"
+        "  - {name: lab, base_url: http://127.0.0.1:8888/other}\n"
+    )
+
+    def change(index: int, value: str, *, code: int = 0) -> None:
+        result = subprocess.run(
+            [sys.executable, "-I", "-m", "hermes.cli", "config", "set", f"custom_providers.{index}.api_key", value],
+            cwd=tmp_path, env={**os.environ, "HOME": str(tmp_path), "HERMES_HOME": str(tmp_path)},
+            capture_output=True, text=True, timeout=15,
+        )
+        assert result.returncode == code, result.stderr
+        assert value not in result.stdout + result.stderr + storage.document().text
+
+    first = "HERMES_CUSTOM_127_0_0_1_8888_5C7EF3E0_API_KEY"
+    second = "HERMES_CUSTOM_127_0_0_1_8888_OTHER_63C1DEDF_API_KEY"
+    change(0, "first-private")
+    change(1, "second-private")
+    assert storage.env().get(first) == "first-private"
+    assert storage.env().get(second) == "second-private"
+    storage.set(("model",), {"base_url": "http://127.0.0.1:8888/v1", "key_env": first})
+    change(0, "rotated-private")
+    storage.set(("model", "base_url"), "https://other.example/api")
+    before = storage.config_path.read_bytes(), storage.env_path.read_bytes()
+    change(0, "refused-private", code=1)
+    assert (storage.config_path.read_bytes(), storage.env_path.read_bytes()) == before

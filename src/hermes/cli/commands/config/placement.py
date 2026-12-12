@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Any
 from hermes.cli.commands.config.keys import DISPLAY_KEYS, MISSING, nested, split_key, validate
 from hermes.core.config import schema
 from hermes.core.config.env import NAME, write_denied
+from hermes.core.config.secret_refs import endpoint_key_env, provider_key_env
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -479,10 +480,6 @@ def _digest(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()[:8].upper()
 
 
-def _slug(text: str) -> str:
-    return re.sub(r"[^A-Z0-9]+", "_", text.upper()).strip("_")
-
-
 def secret_env_name(path: Path, user: dict[str, Any]) -> str | None:
     """The `.env` name a literal credential at *path* is stored under, or None for a path that
     stores its value as given."""
@@ -498,11 +495,20 @@ def secret_env_name(path: Path, user: dict[str, Any]) -> str | None:
         plain = re.fullmatch(r"[a-z0-9_]+", task) is not None
         return f"AUXILIARY_{re.sub(r'[^A-Z0-9_]+', '_', task.upper())}{'' if plain else '_' + _digest(task)}_API_KEY"
     if len(head) == 2 and head[0] == "providers":
-        return f"HERMES_PROVIDER_{_slug(head[1]) or 'CUSTOM'}_{_digest(head[1])}_API_KEY"
+        return provider_key_env(head[1])
     if len(head) == 2 and head[0] == "custom_providers":
-        from hermes.cli.context import NotBuilt
-
-        raise NotBuilt("hermes config set custom_providers.<n>.api_key")
+        entry = nested(user, list(head))
+        if not isinstance(entry, dict):
+            raise Refused("Select an existing custom provider.")
+        url = entry.get("base_url") or entry.get("url") or entry.get("api")
+        if url:
+            try:
+                name = endpoint_key_env(str(url))
+            except ValueError:
+                raise Refused("Fix the custom provider's URL before setting its key.") from None
+            if name != "HERMES_MODEL_API_KEY":
+                return name
+        return provider_key_env(str(entry.get("name") or "").strip() or f"custom_providers_{head[1]}")
     return None
 
 

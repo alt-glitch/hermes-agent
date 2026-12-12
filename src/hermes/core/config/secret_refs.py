@@ -32,3 +32,32 @@ def endpoint_key_env(base_url: str) -> str:
     port = parsed.port or {"http": 80, "https": 443}.get(parsed.scheme.lower(), "")
     canonical = f"{parsed.scheme.lower()}://{parsed.hostname.lower()}:{port}{parsed.path.rstrip('/')}"
     return f"HERMES_CUSTOM_{_slug(identity + '_' + _digest(canonical))}_API_KEY"
+
+
+def other_endpoint_reads(tree: object, name: str, owner: object) -> bool:
+    """An old model mirror may share this credential but point at a different host or path."""
+    from hermes.core.config import layers
+    from hermes.core.endpoint import Endpoint
+
+    def address(block: object) -> str:
+        if not isinstance(block, dict):
+            return ""
+        return str(block.get("base_url") or block.get("url") or block.get("api") or "").strip()
+
+    def shared(value: object) -> bool:
+        if isinstance(value, list):
+            return any(shared(row) for row in value)
+        if not isinstance(value, dict) or value is owner:
+            return False
+        url = address(value)
+        if url and (
+            name in (value.get("key_env"), value.get("api_key_env")) or name in layers.refs(value.get("api_key"))
+        ):
+            try:
+                if Endpoint.parse(url) != Endpoint.parse(address(owner)):
+                    return True
+            except ValueError:
+                return True
+        return any(shared(item) for item in value.values())
+
+    return shared(tree)

@@ -20,6 +20,7 @@ from hermes.cli.commands.config.keys import (
     is_secret_key,
     mask_secret,
     maskable,
+    nested,
     redact_value,
     split_key,
     validate,
@@ -27,7 +28,9 @@ from hermes.cli.commands.config.keys import (
 from hermes.cli.commands.config.placement import Refused
 from hermes.cli.commands.config.read import DIM, RED, YELLOW, Profile, install_root, load
 from hermes.cli.context import NotBuilt
+from hermes.core.config.secret_refs import other_endpoint_reads
 from hermes.core.config.store import ConfigStore, Unreadable
+from hermes.core.fs import FileLock
 
 TYPE_CHECKING = False
 if TYPE_CHECKING:
@@ -119,22 +122,25 @@ def _set(p: Profile, key: str, text: str, *, force: bool) -> None:
         raise Refused(_unknown_refusal(p, key, suggestion))
     if key == "display.language":
         raise NotBuilt("hermes config set display.language")
-    user = _readable(store)
-    value = paths.coerce(key, segs, text)
-    writes = paths.plan_set(user, segs, value, force=force, legacy=legacy, say=print)
-    for line in (*_route_secret(store, writes, user).notes, *writes.notes):
-        print(line)
+    # Resolve indexed providers under the same lock as the write. A concurrent
+    # reorder must never redirect a credential to a different row.
+    with FileLock.beside(store.config_path):
+        user = _readable(store)
+        value = paths.coerce(key, segs, text)
+        writes = paths.plan_set(user, segs, value, force=force, legacy=legacy, say=print)
+        for line in (*_route_secret(store, writes, user).notes, *writes.notes):
+            print(line)
 
-    def change(doc: Document) -> None:
-        for path in writes.deletes:
-            paths.delete(doc, path)
-        for path, item in writes.sets:
-            doc.set(path, item)
+        def change(doc: Document) -> None:
+            for path in writes.deletes:
+                paths.delete(doc, path)
+            for path, item in writes.sets:
+                doc.set(path, item)
 
-    try:
-        store.update(change)
-    except ValueError as error:
-        raise Refused(f"✗ {error}") from None
+        try:
+            store.update(change)
+        except ValueError as error:
+            raise Refused(f"✗ {error}") from None
     if list(writes.final) != segs:
         key = ".".join(writes.final)
     terminal = paths.terminal_env(writes.final)
@@ -171,7 +177,12 @@ def _route_secret(store: ConfigStore, writes: paths.Writes, user: dict[str, Any]
     """A literal credential at a path `config set` stores by reference goes to `.env` first."""
     stored = paths.secret_reference(writes.final, writes.value, user)
     if stored.env_name is not None:
-        _save_env(store, stored.env_name, str(writes.value).strip())
+        name, value = stored.env_name, str(writes.value).strip()
+        owner = nested(user, list(writes.final[:-1]))
+        with FileLock.beside(store.env_path):
+            if store.env().get(name) != value and other_endpoint_reads(user, name, owner):
+                raise Refused(f"✗ Refusing to overwrite {name}. Another endpoint reads that key.")
+            _save_env(store, name, value)
         writes.sets[-1] = (writes.sets[-1][0], stored.value)
         writes.value = stored.value
     return stored
