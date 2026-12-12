@@ -1,6 +1,8 @@
 """One log per hosting profile, shared by Desktop, the driver and cron."""
 
+import asyncio
 import json
+import threading
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from dataclasses import replace
@@ -9,6 +11,7 @@ from pathlib import Path
 import pytest
 
 from hermes.gateway import bots
+from hermes.gateway.bots import discussion
 from hermes.store import open_state
 from hermes.store.rooms import (
     Discussion,
@@ -26,6 +29,70 @@ from hermes.store.rooms import (
 TEAM = (GroupMember("default", "dawn", "Dawn"), GroupMember("eve", "dusk", "Eve"))
 ROOM = RoomId("design")
 AUTHORITY = "install:" + "a" * 32
+
+
+def test_two_drivers_make_one_router_call_and_stop_discards_the_answer(tmp_path: Path, monkeypatch) -> None:
+    entered = threading.Event()
+    resume = threading.Event()
+    calls = []
+
+    def choose(host, turn):
+        calls.append(turn.request)
+        entered.set()
+        if len(calls) == 1:
+            assert resume.wait(10)
+        return '{"members":["dawn"]}'
+
+    class Host:
+        def peers(self, profile):
+            return None
+
+    monkeypatch.setattr(discussion, "_auto_route", choose)
+    with closing(open_state(tmp_path)) as first, closing(open_state(tmp_path)) as second:
+        a, b = (RoomBook(db, "uid:8", AUTHORITY) for db in (first, second))
+        group = a.create(ROOM, "Design", TEAM)
+        room = a.configure(group.version, "config", GroupSettings("", "", "auto", ""))
+        a.post(ROOM, room.epoch, room.revision, "ask", "What next?")
+        turn = b.next_turn(ROOM)
+        assert isinstance(turn, Routing)
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            running = pool.submit(asyncio.run, discussion._discuss(Host(), a, ROOM, str(tmp_path)))
+            try:
+                assert entered.wait(5)
+                asyncio.run(discussion._discuss(Host(), b, ROOM, str(tmp_path)))
+                assert calls == [turn.request]
+                assert b.finish(turn, cancelled=True)
+            finally:
+                resume.set()
+                running.result(timeout=5)
+        assert not a.active()
+        assert a.history(ROOM, 0, room.epoch)[1][-1].kind == "turn.cancelled"
+
+
+def test_router_crash_recovery_rejects_the_previous_owners_answer(tmp_path: Path) -> None:
+    with closing(open_state(tmp_path)) as db:
+        book = RoomBook(db, "uid:8", AUTHORITY)
+        group = book.create(ROOM, "Design", TEAM)
+        room = book.configure(group.version, "config", GroupSettings("", "", "auto", ""))
+        book.post(ROOM, room.epoch, room.revision, "ask", "What next?")
+        turn = book.next_turn(ROOM)
+        assert isinstance(turn, Routing)
+        assert not book.finish(turn, text='{"members":"everyone"}')
+        lost = book.claim_router(turn)
+        assert lost is not None
+
+    with closing(open_state(tmp_path)) as db:
+        book = RoomBook(db, "uid:8", AUTHORITY)
+        assert book.claim_router(turn) is None
+        db.write(lambda conn: conn.execute("UPDATE hosted_room_router_claims SET expires_at = 0"))
+        assert not book.finish(lost, text='{"members":"everyone"}')
+        replacement = book.claim_router(turn)
+        assert replacement and replacement.claim != lost.claim
+        assert not book.finish(lost, text='{"members":["dawn"]}')
+        assert book.finish(replacement, text='{"members":["dusk"]}')
+        assert book.claim_router(turn) is None
+        reply = book.next_turn(ROOM)
+        assert isinstance(reply, Discussion) and reply.member == TEAM[1] and reply.last
 
 
 def test_room_has_one_owner_and_one_cursor_across_reopens(tmp_path: Path) -> None:
@@ -219,6 +286,9 @@ def test_routing_survives_reopen_without_broadcasting_a_private_answer(
         book.post(ROOM, room.epoch, room.revision, "question", "What next?")
         route = book.next_turn(ROOM)
         assert isinstance(route, Routing) and (route.lead == TEAM[0]) == (mode == "lead")
+        if mode == "auto":
+            route = book.claim_router(route)
+            assert route is not None
         assert book.finish(route, text=answer)
         assert not book.finish(route, text="late")
     with closing(open_state(tmp_path)) as db:

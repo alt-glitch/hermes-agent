@@ -87,11 +87,14 @@ def _reply(app: App, session: SessionId, request: str) -> tuple[str, str]:
 async def _discuss(host: LocalGroups, book: RoomBook, room: RoomId, cwd: str) -> None:
     while turn := await asyncio.to_thread(book.next_turn, room):
         if isinstance(turn, Routing) and turn.lead is None:
+            claimed = await asyncio.to_thread(book.claim_router, turn)
+            if claimed is None:
+                return
             try:
-                answer = await asyncio.to_thread(_auto_route, host, turn)
+                answer = await asyncio.to_thread(_auto_route, host, claimed)
             except (OSError, ValueError, Unreadable):
                 answer = ""
-            await asyncio.to_thread(book.finish, turn, text=answer)
+            await asyncio.to_thread(book.finish, claimed, text=answer)
             continue
         member = turn.lead if isinstance(turn, Routing) else turn.member
         if member is None:

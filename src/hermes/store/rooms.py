@@ -9,7 +9,8 @@ import json
 import re
 import sqlite3
 import time
-from dataclasses import asdict, dataclass
+import uuid
+from dataclasses import asdict, dataclass, replace
 from typing import TYPE_CHECKING, Literal, NewType
 
 if TYPE_CHECKING:
@@ -24,6 +25,11 @@ MAX_EVENTS_PER_ROOM = 50_000
 MAX_ROOM_EVENT_BYTES = 256 * 1024 * 1024
 MAX_GATEWAY_EVENT_BYTES = 16 * 1024 * 1024
 _IDENTIFIER = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,127}")
+# Shared with main. Homes that have never used auto-routing don't have this table yet.
+_ROUTER_CLAIMS = """CREATE TABLE IF NOT EXISTS hosted_room_router_claims (
+    room_id TEXT NOT NULL, discussion_event_id TEXT NOT NULL, owner TEXT NOT NULL, expires_at REAL NOT NULL,
+    PRIMARY KEY(room_id, discussion_event_id))"""
+_ROUTER_LEASE_SECONDS = 120
 
 
 class Refused(Exception):
@@ -252,6 +258,7 @@ class Routing:
     thread: str
     context: tuple[GroupEvent, ...]
     lead: GroupMember | None
+    claim: str | None = None
 
     @property
     def request(self) -> str:
@@ -581,6 +588,27 @@ class RoomBook:
     def next_turn(self, room: RoomId) -> Discussion | Routing | None:
         return self.db.read(lambda conn: self._next(conn, room))
 
+    def claim_router(self, turn: Routing) -> Routing | None:
+        """Reserve a paid auto-routing call across gateway processes, without holding a write lock during it."""
+        if turn.lead is not None:
+            raise ValueError("Lead requests use their conversation receipt.")
+        room = turn.group.room_id
+
+        def write(conn: sqlite3.Connection) -> Routing | None:
+            current = self._next(conn, room)
+            if current is None or current.request != turn.request:
+                return None
+            conn.execute(_ROUTER_CLAIMS)
+            owner = uuid.uuid4().hex
+            now = time.time()
+            won = conn.execute(
+                "INSERT INTO hosted_room_router_claims(room_id, discussion_event_id, owner, expires_at)"
+                " VALUES (?, ?, ?, ?) ON CONFLICT(room_id, discussion_event_id) DO UPDATE SET"
+                " owner = excluded.owner, expires_at = excluded.expires_at WHERE expires_at <= ?",
+                (room, turn.post.event_id, owner, now + _ROUTER_LEASE_SECONDS, now))
+            return replace(turn, claim=owner) if won.rowcount else None
+        return self.db.write(write)
+
     def finish(self, turn: Discussion | Routing, *, text: str = "", error: str = "",
                cancelled: bool = False) -> bool:
         """Publish the reply and its terminal record together, only while this seat still owns the turn."""
@@ -591,6 +619,8 @@ class RoomBook:
             if current is None or current.request != turn.request:
                 return False
             if isinstance(turn, Routing):
+                if turn.lead is None and not _release_router(conn, turn, cancelled):
+                    return False
                 if cancelled:
                     kind = "turn.cancelled"
                     body = compact({"discussion_event_id": turn.post.event_id, "thread_id": turn.thread,
@@ -630,6 +660,19 @@ class RoomBook:
                 _advance(conn, room)
             return True
         return self.db.write(write)
+
+
+def _release_router(conn: sqlite3.Connection, turn: Routing, cancelled: bool) -> bool:
+    key = turn.group.room_id, turn.post.event_id
+    delete = "DELETE FROM hosted_room_router_claims WHERE room_id = ? AND discussion_event_id = ?"
+    if cancelled:
+        # Stop can precede the first claim. It must also invalidate an in-flight answer.
+        conn.execute(_ROUTER_CLAIMS)
+        conn.execute(delete, key)
+        return True
+    if turn.claim is None:
+        return False
+    return conn.execute(delete + " AND owner = ? AND expires_at > ?", (*key, turn.claim, time.time())).rowcount == 1
 
 
 def _advance(conn: sqlite3.Connection, room: RoomId) -> None:
