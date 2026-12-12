@@ -1,6 +1,6 @@
 /** A window owns one speech output. Switching chats, hitting Stop or starting another
  * reply invalidates both a pending synthesis and any audio already playing. */
-import type { Speech, SpeechPart } from '@hermes/wire'
+import { RpcError, type Speech, type SpeechPart } from '@hermes/wire'
 
 import { createStore, type ReadStore } from '../core/store'
 
@@ -79,20 +79,38 @@ export const createPlayback = (
       stop()
       owner = new AbortController()
       const { signal } = owner
-      state.set({ ...reply, status: 'preparing' })
-      const audible = () => {
-        if (!signal.aborted) state.set({ ...reply, status: 'speaking' })
-      }
+      const preparing = { ...reply, text: '', status: 'preparing' } as const
+      state.set(preparing)
       try {
         const first = await synthesize(reply.profile, reply.text)
         for (const part of [first, ...first.remaining]) {
           if (signal.aborted) return false
-          // oxlint-disable-next-line no-await-in-loop -- each clip follows the end of the preceding one
-          await output(part, signal, audible)
+          state.set(preparing)
+          if (signal.aborted) return false
+          let pending = true
+          const audible = () => {
+            if (!pending || signal.aborted) return
+            pending = false
+            state.set({ ...reply, text: part.text, status: 'speaking' })
+          }
+          try {
+            // oxlint-disable-next-line no-await-in-loop -- each clip follows the end of the preceding one
+            await output(part, signal, audible)
+          } finally {
+            pending = false
+          }
         }
         return !signal.aborted
       } catch (error) {
         if (signal.aborted) return false
+        if (
+          error instanceof RpcError &&
+          error.kind === 'bad_response' &&
+          error.message.endsWith('.text: missing')
+        )
+          throw new Error('Update and restart the gateway to play speech with this version of Desktop.', {
+            cause: error,
+          })
         throw error
       } finally {
         if (!signal.aborted) stop()

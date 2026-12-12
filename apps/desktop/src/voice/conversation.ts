@@ -11,6 +11,7 @@ import type { MessageKey } from '../i18n/types'
 import type { Toasts } from '../notify/toasts'
 import type { LiveSession } from '../session/live'
 import { messageOf } from '../transcript/order'
+import { recentSpeech } from './audible'
 import { spokenTurn } from './commentary'
 import { liveVoice } from './live'
 import { detectInterruption } from './interrupt'
@@ -77,20 +78,17 @@ export const createVoice = (backends: Backends, playback: Playback, toasts: Toas
     let response: AbortController | null = null
     let admitted: Receipt | null = null
     let finish: (() => void) | null = null
-    let audible: { text: string; from: number; until: number } | null = null
+    const audible = recentSpeech(profile)
     const phase = (next: Phase) => {
       const active = state.get()
       if (active && !lifetime.signal.aborted) state.set({ ...active, phase: next, partial: '' })
     }
     const onPlayback = playback.state.subscribe(() => {
       const playing = playback.state.get()
-      if (playing?.source === 'conversation' && playing.status === 'speaking') {
-        if (audible?.until !== Infinity) audible = { text: playing.text, from: Date.now(), until: Infinity }
-        phase('speaking')
-      } else if (audible?.until === Infinity) audible.until = Date.now()
+      audible.observe(playing, Date.now())
+      if (playing?.source === 'conversation' && playing.profile === profile)
+        phase(playing.status === 'speaking' ? 'speaking' : 'preparingAudio')
     })
-    const echoAt = (time: number): string | null =>
-      audible && audible.from <= time && time - audible.until <= 3000 ? audible.text : null
     const fail = (title: MessageKey, error: unknown) => {
       if (lifetime.signal.aborted) return
       toasts.show({
@@ -151,6 +149,7 @@ export const createVoice = (backends: Backends, playback: Playback, toasts: Toas
 
     const watch = (take: Take, monitor: boolean, signal: AbortSignal) => {
       let onset: number | null = null
+      let echo: string | null = null
       let lastSound = take.startedAt
       let limitAt = take.startedAt + options.limitMs
       const monitorSpeech = detectInterruption(options, take.startedAt)
@@ -158,19 +157,20 @@ export const createVoice = (backends: Backends, playback: Playback, toasts: Toas
         finish = null
         clearInterval(timer)
         phase('transcribing')
-        void hear(take, signal, echoAt(onset ?? Date.now()))
+        void hear(take, signal, onset === null ? audible.echoAt(Date.now(), false) : echo)
       }
       const timer = setInterval(() => {
         const now = Date.now()
         const level = take.level()
         if (monitor) {
-          const action = monitorSpeech(now, level, audible?.until === Infinity ? audible.from : null)
+          const action = monitorSpeech(now, level, audible.startedAt())
           if (action === 'wait') return
           // A quiet pre-roll is discarded locally. Keep the triggering take from
           // its beginning so a spelling correction never loses its first words.
           if (action === 'rotate') return void listen(true)
           monitor = false
           onset = now
+          echo = audible.echoAt(now, true)
           limitAt = now + Math.min(30_000, options.limitMs)
           lastSound = now
           interrupt()
@@ -178,7 +178,10 @@ export const createVoice = (backends: Backends, playback: Playback, toasts: Toas
           finish = submit
         }
         if (level !== null && level >= options.threshold) {
-          onset ??= now
+          if (onset === null) {
+            onset = now
+            echo = audible.echoAt(now, false)
+          }
           lastSound = now
         }
         if (onset !== null && now - lastSound >= options.silenceMs) submit()
