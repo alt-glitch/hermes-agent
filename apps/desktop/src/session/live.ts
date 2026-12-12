@@ -194,8 +194,8 @@ export const openSession = (
     const current = store.get().header
     if (!known || closed || (current && current.source !== 'cron')) return
     const header = await client.call('sessions.get', { session: id })
-    if (closed || store.get().header !== current || header.source !== 'cron') return
-    if (current) await read(null)
+    if (closed || store.get().header !== current) return
+    if (header.source === 'cron' && current) await read(null)
     store.update(t => (t.header === current ? { ...t, header } : t))
   }
 

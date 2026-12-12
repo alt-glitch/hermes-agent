@@ -14,6 +14,7 @@ import { useServices } from '../app/services'
 import { useScheduledResult } from '../inbox/context'
 import { derive } from '../core/store'
 import { useStore } from '../core/react'
+import { useReadReceipt } from '../sessions/read-receipt'
 import type { LiveSession } from '../session/live'
 import { prompts, shownStatus } from '../transcript/view'
 import { Thread, type ThreadDensity } from './thread'
@@ -163,6 +164,7 @@ const SessionChat = ({
   const card = useStore(live.transcript, t => prompts(t).length > 0)
   const { navigate } = useServices()
   const tab = useChatTab()
+  useReadReceipt(live, tab.profile)
   const onCommand = async (line: string): Promise<void> => {
     const opened = await live.command(line)
     const here = tab.route

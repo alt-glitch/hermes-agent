@@ -4,7 +4,7 @@
  * stayed followed), and a new chat keeps the session it was given at its first Enter.
  *
  * Also the window's server stream per profile: `sessions.changed` reloads that profile's chat list,
- * and `session.updated` (a title, a pin) does too, so the list never waits for a poll.
+ * and a turn settling in a followed chat does too, even if its title did not change.
  */
 
 import { newSessionId, type Delegation, type SessionId } from '@hermes/wire'
@@ -74,6 +74,12 @@ export const createConversations = (
     if (again !== undefined) return again
     const live = openSession(client, session, { clock: deps.clock, fresh, cwd })
     open.set(key, live)
+    let running = false
+    live.transcript.subscribe(() => {
+      const next = live.transcript.get().turn !== null
+      if (running && !next) deps.listChanged(owner)
+      running = next
+    })
     const store = delegations(owner)
     const publish = () => {
       const next = live.activity.get().delegations
