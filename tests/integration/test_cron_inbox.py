@@ -30,9 +30,10 @@ from hermes.store.sessions import SessionStore, open_state
 from hermes.tools.registry.types import ConversationState, ToolContext
 
 
-def _create(store: SessionStore, key: str, *, parent: str | None = None, source: str = "desktop") -> None:
+def _create(store: SessionStore, key: str, *, parent: str | None = None, source: str = "desktop",
+            cron: tuple[str, str] | None = None) -> None:
     record = SessionRecord(key, source, "model", 10 if not parent else 11, None, "default", None,
-                           "prompt", "[]", "provider", "", parent_session_id=parent)
+                           "prompt", "[]", "provider", "", parent_session_id=parent, cron=cron)
     store.create(record, MessageRecord("user", f"prompt for {key}", 12))
 
 
@@ -103,8 +104,8 @@ def test_recovered_delivery_still_identifies_its_own_run(home: Home) -> None:
         with closing(open_state(home.path)) as db:
             store = SessionStore(db)
             for key, execution in [("a", env["HERMES_CRON_EXECUTION_ID"]), ("b", "later")]:
-                _create(store, key, source="cron")
-                store.end(key, "cron_complete", 16, cron=(job.id, execution))
+                _create(store, key, source="cron", cron=(job.id, execution))
+                store.end(key, "cron_complete", 16)
             assert run_session(db, job.id, "later") == "b"
         return Result("original digest", session="a")
 
@@ -165,3 +166,51 @@ def test_a_local_notice_follows_the_running_turn_and_survives_retry_and_restart(
             again.services.live.note(key, RequestId("queued"), "different", diagnostic=False)
     finally:
         again.close()
+
+
+@pytest.mark.parametrize("before", [True, False])
+def test_cancel_fences_the_named_attempt_without_sending_or_increasing_failures(home: Home, before: bool) -> None:
+    from hermes.cron import cancellation
+    from hermes.cron.jobs import Store
+    from hermes.cron.ledger import Delivery
+    from hermes.cron.scheduler import Fire, Outcome, Scheduler, this_process
+    from hermes.store.cron import open_executions
+
+    now = Instant.now()
+    store = Store(home, lambda: now.at(UTC))
+    path = home.path / "cron" / "jobs.json"
+    path.parent.mkdir(exist_ok=True)
+    path.write_text(json.dumps({"jobs": [{"id": "job", "prompt": "check", "deliver": "inbox", "failure_streak": 2,
+                                          "schedule": {"kind": "interval", "minutes": 5}}]}))
+    owner = this_process()
+    sent = []
+
+    def deliver(job, outcome):
+        sent.append(outcome.result.text)
+        return Delivery.DELIVERED, ()
+
+    def run(job, row, lost):
+        assert not before
+        cancellation.request_cancel(store.cron_dir, row.id, "stop requested")
+        assert lost.wait(4)
+        return Outcome(Result("ignored"))
+
+    with closing(open_executions(home.path)) as ledger:
+        scheduler = Scheduler(store, ledger, owner, UTC)
+        job = _job()
+        row = ledger.claim(job.id, None, Source.MANUAL, owner, now, lambda *_: False).execution
+        if before:
+            cancellation.request_cancel(store.cron_dir, row.id, "stop requested")
+            cancellation.request_cancel(store.cron_dir, row.id, "another")
+        assert scheduler.execute(Fire(job, row), run, deliver) is None
+        cancelled = ledger.get(row.id)
+        assert cancelled and cancelled.status == Status.CANCELLED and cancelled.error == "stop requested"
+        assert cancellation.reason(store.cron_dir, row.id) is None
+        assert sent == []
+        stored = json.loads(path.read_text())["jobs"][0]
+        assert stored["last_status"] == "cancelled" and stored["failure_streak"] == 2
+        # A late Stop racing a completed run can never reach a later attempt.
+        cancellation.request_cancel(store.cron_dir, row.id, "late")
+        next_row = ledger.claim(job.id, None, Source.MANUAL, owner, now, lambda *_: False).execution
+        scheduler.execute(Fire(job, next_row), lambda *_: Outcome(Result("next")), deliver)
+        assert sent == ["next"]

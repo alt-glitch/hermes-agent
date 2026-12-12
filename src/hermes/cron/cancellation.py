@@ -1,0 +1,55 @@
+"""One execution's cancellation marker shared by the tool, Desktop and scheduler."""
+
+import contextlib
+import os
+import stat
+import tempfile
+from pathlib import Path
+
+DEFAULT_REASON = "cancelled on request (hermes cron cancel)"
+
+
+def marker(cron_dir: Path, execution_id: str) -> Path:
+    """Requests name an execution, never a job. A newer run must not inherit a Stop."""
+    if not execution_id or any(sep in execution_id for sep in "/\\") or execution_id in (".", ".."):
+        raise ValueError(f"Not a usable execution id: {execution_id!r}")
+    return cron_dir / "cancels" / f"{execution_id}.cancel"
+
+
+def request_cancel(cron_dir: Path, execution_id: str, reason: str | None) -> None:
+    """Idempotent: the first request's reason stays."""
+    path = marker(cron_dir, execution_id)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    body = (reason or DEFAULT_REASON).strip().encode("utf-8")
+    # Publish the whole reason at once. An exclusive create is still possible
+    # on filesystems without links, where racing readers may see a blank file.
+    with tempfile.NamedTemporaryFile(dir=path.parent, delete_on_close=False) as temp:
+        temp.write(body)
+        temp.close()
+        try:
+            os.link(temp.name, path)
+        except FileExistsError:
+            return
+        except OSError:
+            with contextlib.suppress(FileExistsError):
+                fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+                with os.fdopen(fd, "wb") as handle:
+                    handle.write(body)
+
+
+def reason(cron_dir: Path, execution_id: str) -> str | None:
+    """Even a writer interrupted after creating the file has requested cancellation."""
+    path = marker(cron_dir, execution_id)
+    try:
+        if not stat.S_ISREG(path.lstat().st_mode):
+            return None
+        fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0))
+        with os.fdopen(fd, "rb") as handle:
+            return handle.read(4096).decode("utf-8", errors="replace").strip() or DEFAULT_REASON
+    except OSError:
+        return None
+
+
+def clear(cron_dir: Path, execution_id: str) -> None:
+    with contextlib.suppress(OSError):
+        marker(cron_dir, execution_id).unlink(missing_ok=True)

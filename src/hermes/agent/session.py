@@ -140,6 +140,7 @@ class SessionOptions:
     # `sessions.cwd` is stamped with *cwd* (tools run there either way). False: the row has none, as `main`
     # leaves a `/new` conversation's (e504e030e3: a bare `--continue` skips it, scoped to a directory).
     record_cwd: bool = True
+    cron: tuple[str, str] | None = None   # scheduler job and execution id, present only on an agent run
     # An external memory provider (`memory.provider`, loaded by the plugin host); a delegated child
     # never gets one, as in `main`.
     memory: MemoryProvider | None = None
@@ -234,7 +235,8 @@ class Session:
                 tool_surface=pinned.tools_document, billing_provider=setup.route.provider,
                 billing_base_url=setup.route.endpoint.url,
                 model_config=options.child.model_config if options.child else {},
-                parent_session_id=options.child.parent_id if options.child else None, chat=options.chat)
+                parent_session_id=options.child.parent_id if options.child else None, chat=options.chat,
+                cron=options.cron)
             transcript = Transcript(pinned.prompt)
             compaction = Compaction(setup, sid, cwd, started, transcript, compacting.policy(setup))
             session = cls(setup, sid, cwd, pinned.surface, transcript, ask, compaction)

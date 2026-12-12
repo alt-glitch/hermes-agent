@@ -7,7 +7,6 @@ nobody to answer questions. The document goes
 to `cron/output/<job>/<YYYY-mm-dd_HH-MM-SS>.md` in `main`'s layout, which `context_from` and
 `hermes cron` read back.
 """
-import hashlib
 import logging
 import threading
 from collections.abc import Callable, Mapping
@@ -19,6 +18,7 @@ from hermes.core import fs
 from hermes.core.clock import Instant
 from hermes.core.home import Home
 from hermes.core.owner import Background, Stop
+from hermes.core.units import seconds
 from hermes.cron import deliver as delivery
 from hermes.cron.failure import Cause, Failure
 from hermes.cron.ledger import Delivery
@@ -52,11 +52,6 @@ Turn = Callable[[Job, Message, Mapping[str, str], threading.Event], Result]
 """(job, the run's message, the session's environment, lost) -> the turn's result."""
 
 
-def execution_session(job: Job, execution: str) -> str:
-    """The same execution always names the same run, including after gateway recovery."""
-    return "cron_" + hashlib.sha256(f"{job.id}\0{execution}".encode()).hexdigest()
-
-
 def session_environ(environ: Mapping[str, str], job: Job, targets: list[delivery.Target],
                     execution: str = "") -> dict[str, str]:
     """`main`'s variables for a cron session: tools (send_message, cronjob) and the prompt's delivery
@@ -79,23 +74,25 @@ def agent_turn(home: Home, cwd: Path) -> Turn:
     def turn(job: Job, message: Message, environ: Mapping[str, str], lost: threading.Event) -> Result:
         from hermes.agent import EndReason, Session, SessionOptions
 
+        execution = environ.get("HERMES_CRON_EXECUTION_ID")
         options = SessionOptions(
             source="cron", platform="cron", oneshot=True, detached_results=False,
+            cron=(job.id, execution) if execution else None,
             model=job.pin.model or None, provider=job.pin.provider or None, reasoning=job.pin.reasoning or None,
             toolsets=job.toolsets)
         where = Path(job.workdir) if job.workdir and Path(job.workdir).is_dir() else cwd
         if job.workdir and where == cwd:
             log.warning("Job '%s': configured workdir '%s' no longer exists — running without it", job.id, job.workdir)
-        execution = environ.get("HERMES_CRON_EXECUTION_ID")
-        session_id = execution_session(job, execution) if execution else None
-        with Session.open(home, environ=environ, cwd=where, options=options, session_id=session_id) as session, \
+        with Session.open(home, environ=environ, cwd=where, options=options) as session, \
                 Background("cron-run") as watch:  # the watcher ends with the run (it used to wait forever)
+            if lost.is_set():
+                return Result("", Failure(Cause.ERROR, "Run stopped before the first turn"))
             watch.thread("claim-watch", _interrupt_when, lost, session)
             try:
                 result = session.run_turn(message.text, ahead=(message.notice,))
             finally:
-                session.end("cron_complete")
-            ran = session.id
+                stored = session.end("cron_complete")
+            ran = session.id if stored else None
         if result.reason is EndReason.ANSWER:
             text = result.text or ""
             if text.lstrip().startswith("[CRON_FAILURE]"):
@@ -127,7 +124,9 @@ def _interrupt_when(stop: Stop, lost: threading.Event, session: Any) -> None:
     while not lost.wait(_WATCH_EVERY):
         if stop.stopped:
             return
-    session.interrupt("cron claim lost")
+    while not stop.stopped and not session.interrupt("cron run stopped"):
+        # Cancellation may have raced the turn installing its interrupt handle.
+        stop.wait(seconds(0.05))
 
 
 _WATCH_EVERY: Final = 0.5  # seconds between looks at whether the run itself is over

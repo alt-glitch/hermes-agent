@@ -27,6 +27,7 @@ from hermes.core.clock import Instant
 from hermes.core.json import JsonObject
 from hermes.core.owner import Background, Stop
 from hermes.core.units import seconds
+from hermes.cron import cancellation
 from hermes.cron import jobs as jobfile
 from hermes.cron.failure import Cause, Failure
 from hermes.cron.ledger import Claimed, Delivery, Execution, Ledger, Owner, Source, Status
@@ -313,6 +314,8 @@ class Scheduler:
         row = fire.execution
         now = self.clock()
         current = self.load().jobs.get(fire.job.id)
+        if self._cancelled(current or fire.job, row):
+            return None
         if current is None or not current.runnable:
             self.ledger.cancel(row.id, "job paused or removed before the run started", now)
             return None
@@ -328,7 +331,10 @@ class Scheduler:
                 log.exception("cron: job %s crashed", fire.job.id)
                 failure = Failure(Cause.ERROR, f"{type(error).__name__}: {error}")
                 outcome = Outcome(Result("", failure), manual=row.scheduled is None, execution=row.id)
+        if self._cancelled(current, row):
+            return None
         finished = self.ledger.finish(row.id, outcome.status, outcome.result.error, None, self.clock())
+        cancellation.clear(self.store.cron_dir, row.id)
         if not finished:
             log.warning("cron: execution %s of job %s lost its claim while running", row.id, fire.job.id)
         delivered = self._deliver(current, row, outcome, deliverer) if finished and deliverer else None
@@ -350,11 +356,31 @@ class Scheduler:
         self.ledger.set_delivery(row.id, Delivery.QUEUED.value, got[0].value)
         return got
 
+    def _cancelled(self, job: Job, row: Execution) -> bool:
+        reason = cancellation.reason(self.store.cron_dir, row.id)
+        if reason is None:
+            return False
+        now = self.clock()
+        if self.ledger.cancel(row.id, reason, now):
+            self._stamp(job, row, {"last_run_at": now.at(job.zone).isoformat(), "last_status": "cancelled",
+                                   "last_error": f"Cancelled: {reason}"})
+        cancellation.clear(self.store.cron_dir, row.id)
+        return True
+
     def _renew(self, stop: Stop, execution_id: str, lost: threading.Event) -> None:
-        while not stop.wait(seconds(self.settings.beat_every)):
+        # The cancellation file is cheap to poll. Keep the original, slower
+        # cadence for SQLite writes and wait interruptibly on shutdown.
+        beat = time.monotonic() + self.settings.beat_every
+        while not stop.wait(seconds(max(0.0, min(0.25, beat - time.monotonic())))):
+            if cancellation.reason(self.store.cron_dir, execution_id) is not None:
+                lost.set()
+                return
+            if time.monotonic() < beat:
+                continue
             if not self.ledger.beat(execution_id, self.clock()):
                 lost.set()
                 return
+            beat = time.monotonic() + self.settings.beat_every
 
     def _record(self, job: Job, row: Execution, outcome: Outcome,
                 delivered: tuple[Delivery, tuple[str, ...]] | None = None) -> None:
@@ -370,6 +396,9 @@ class Scheduler:
         updates["failure_streak"] = 0 if ok else job.failure_streak + 1
         if not ok:
             updates["last_failure"] = {"at": updates["last_run_at"], "detail": outcome.result.error}
+        self._stamp(job, row, updates)
+
+    def _stamp(self, job: Job, row: Execution, updates: JsonObject) -> None:
         if row.scheduled is None and job.manual_prompt:
             updates["manual_run_prompt"] = None
         if row.scheduled is not None and row.source != Source.RETRY:   # a re-run spends no `repeat` (c84ef16384)
