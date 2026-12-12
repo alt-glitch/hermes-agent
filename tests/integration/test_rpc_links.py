@@ -9,17 +9,20 @@ from pathlib import Path
 
 import httpx
 import pytest
+from tests.integration.test_tools_connectors import GATEWAY, Script
 
 from hermes.core.home import Home
 from hermes.rpc import assembly
 from hermes.rpc.handlers import table
 from hermes.rpc.links import LinkPreview, LinkRef
 from hermes.rpc.server import Call, Connection, Fail
+from hermes.tools.net import Http
+
+type Previews = tuple[Path, Callable[[LinkRef], LinkPreview], list[httpx.Request], list[httpx.Response]]
 
 
 @pytest.fixture
-def previews(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[
-        tuple[Path, Callable[[LinkRef], LinkPreview], list[httpx.Request], list[httpx.Response]]]:
+def previews(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Previews]:
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setenv("GH_TOKEN", "other-profile")
     monkeypatch.setenv("LINEAR_API_KEY", "other-profile")
@@ -56,7 +59,7 @@ def issue(key: str) -> LinkRef:
     return LinkRef(provider="linear", scope="research", identifier=key)
 
 
-def test_profile_bound_credentials_and_coalescing(previews) -> None:
+def test_profile_bound_credentials_and_coalescing(previews: Previews) -> None:
     env, preview, requests, responses = previews
     responses.append(httpx.Response(200, json={
         "title": "Scoped", "state": "closed", "merged": True, "body": "## Intro\n**ready** <!-- truncated",
@@ -84,7 +87,7 @@ def test_profile_bound_credentials_and_coalescing(previews) -> None:
     assert len(requests) == 2
 
 
-def test_rejects_redirects_untrusted_references_and_cross_workspace_linear(previews) -> None:
+def test_rejects_redirects_untrusted_references_and_cross_workspace_linear(previews: Previews) -> None:
     _, preview, requests, responses = previews
     for invalid in (git("01"), git("2147483648"), issue("A-0"), issue("../"),
                     LinkRef(provider="github", scope="owner/..", identifier="1"),
@@ -116,7 +119,7 @@ def test_rejects_redirects_untrusted_references_and_cross_workspace_linear(previ
         assert json.loads(request.content)["variables"] == {"id": key}
 
 
-def test_quota_reserve_and_no_anonymous_budget_after_rate_limit(previews) -> None:
+def test_quota_reserve_and_no_anonymous_budget_after_rate_limit(previews: Previews) -> None:
     _, preview, requests, responses = previews
     responses.append(httpx.Response(200, headers={"x-ratelimit-remaining": "2", "x-ratelimit-limit": "100"},
                                    json={"title": "ok"}))
@@ -133,7 +136,7 @@ def test_quota_reserve_and_no_anonymous_budget_after_rate_limit(previews) -> Non
 
 
 @pytest.mark.skipif(os.name == "nt", reason="POSIX gh fixture")
-def test_gh_credential_environment_and_anonymous_retry(previews, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_gh_credential_environment_and_anonymous_retry(previews: Previews, monkeypatch: pytest.MonkeyPatch) -> None:
     env, preview, requests, responses = previews
     env.write_text("GH_CONFIG_DIR=/test\n")
     gh = env.parent / "gh"
@@ -145,3 +148,42 @@ def test_gh_credential_environment_and_anonymous_retry(previews, monkeypatch: py
     assert preview(git("1")).title == "Public"
     assert requests[0].headers["authorization"] == "Bearer fixture-token"
     assert "authorization" not in requests[1].headers
+
+
+def test_hosted_linear_checks_account_workspace_policy_and_schema_before_execution(
+        previews: Previews, monkeypatch: pytest.MonkeyPatch) -> None:
+    env, preview, requests, responses = previews
+    script = Script(env.parent)
+    monkeypatch.setattr(Http, "request", script.send)
+    slug = "LINEAR_RUN_QUERY_OR_MUTATION"
+    schema = {"schemas": {slug: {"connector": "linear", "tool": slug}}}
+    result = {"data": {"organization": {"urlKey": "research"},
+                       "issue": {"identifier": "TEAM-7", "title": "Confirmed"}}}
+    responses.append(httpx.Response(200, json={"data": {"organization": {"urlKey": "other"},
+                                                        "issue": {"identifier": "TEAM-7", "title": "Wrong"}}}))
+    script.queue(GATEWAY + "/schemas", schema)
+    script.queue(GATEWAY + "/execute", {"result": {"error": {"code": "TOOL_NOT_FOUND"}}})
+    script.queue(GATEWAY + "/execute", {"result": {"data": {"data": json.dumps(result)}}})
+    assert preview(issue("TEAM-7")).title == "Confirmed"
+    assert [payload["call"]["tool"] for payload in script.payloads[1:]] == [slug, "RUN_QUERY_OR_MUTATION"]
+    for request in script.payloads[1:]:
+        arguments = request["call"]["arguments"]
+        assert arguments["query_or_mutation"].startswith("query ")
+        assert arguments["variables"] == {"id": "TEAM-7"}
+    assert len(set(script.keys)) == 2
+    # Quota failures never trigger extra account lookups.
+    responses.append(httpx.Response(429))
+    with pytest.raises(Fail, match="rate limited"):
+        preview(issue("TEAM-8"))
+    env.write_text("")
+    policy = {"dataUse": {"requires": ["no_training"]}}
+    script.queue(GATEWAY + "/schemas", {**schema, **policy})
+    with pytest.raises(Fail):
+        preview(issue("TEAM-9"))
+    assert len(script.keys) == 2
+    script.queue(GATEWAY + "/schemas", schema)
+    script.queue(GATEWAY + "/execute", {"result": {**policy, "data": result}})
+    with pytest.raises(Fail):
+        preview(issue("TEAM-7"))
+    assert len(requests) == 2 and len(script.keys) == 3 and not script.routes
+    assert not (env.parent / "cache" / "connectors").exists()

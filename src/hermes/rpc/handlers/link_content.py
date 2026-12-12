@@ -66,18 +66,21 @@ def linear(ref: LinkRef, payload: object) -> LinkPreview:
     if errors:
         for error in errors if isinstance(errors, list) else ():
             code = _record(_record(error).get("extensions")).get("code")
-            if code == "RATELIMITED":
+            message = _text(_record(error).get("message")).lower()
+            if code == "RATELIMITED" or "rate limit" in message:
                 raise Fail("busy", "Linear rate limit reached.", limited=True)
-            if code in ("UNAUTHENTICATED", "FORBIDDEN", "NOT_FOUND"):
-                raise Fail("not_found", "No access to this issue.")
+            if code in ("UNAUTHENTICATED", "AUTHENTICATION_ERROR", "FORBIDDEN", "NOT_FOUND") or (
+                    "authentication" in message or "not found" in message or "could not find" in message):
+                raise Fail("not_found", "No access to this issue.", credentials=True)
         raise Fail("busy", "Linear is unavailable.")
     data = _record(response.get("data"))
     org = _record(data.get("organization"))
     issue = _record(data.get("issue"))
     # Identical identifiers can belong to different Linear workspaces. Check
     # the authenticated organization even if the issue looks complete.
-    if (_text(org.get("urlKey")).lower() != ref.scope
-            or _text(issue.get("identifier")).upper() != ref.identifier):
+    if _text(org.get("urlKey")).lower() != ref.scope:
+        raise Fail("not_found", "No matching issue in this workspace.", credentials=True)
+    if _text(issue.get("identifier")).upper() != ref.identifier:
         raise Fail("not_found", "No matching issue in this workspace.")
     state = _record(issue.get("state"))
     kind = _text(state.get("type"))

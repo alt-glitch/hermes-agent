@@ -36,6 +36,8 @@ _LINEAR = """query IssuePreview($id: String!) {
 _MAX_BYTES = 2 * 1024 * 1024
 _GITHUB_ENV = {"GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN",
                "GH_CONFIG_DIR", "GH_HOST", "GH_DEBUG"}
+_LINEAR_ENV = {"LINEAR_API_KEY", "TOOL_GATEWAY_USER_TOKEN", "TOOL_GATEWAY_DOMAIN",
+               "TOOL_GATEWAY_SCHEME", "CONNECTOR_GATEWAY_URL"}
 
 
 def register(handlers: Handlers[Services]) -> None:
@@ -107,12 +109,26 @@ def _gh(home: Path, env: dict[str, str], *args: str) -> bytes:
     return result.stdout if result.returncode == 0 and len(result.stdout) <= _MAX_BYTES else b""
 
 
+def _cache_scope(home: Home, ref: LinkRef, token: str, env: dict[str, str]) -> bytes:
+    if ref.provider == "github":
+        return hashlib.sha256((token or env.get("GH_CONFIG_DIR", "")).encode()).digest()
+    # Drop cached connector data on logout, scope change or disabling connectors.
+    identity = [token, env.get("TOOL_GATEWAY_USER_TOKEN", "")]
+    for name in ("auth.json", "config.yaml", ".env"):
+        try:
+            identity.append(str((home.path / name).stat().st_mtime_ns))
+        except FileNotFoundError:
+            identity.append("")
+    return hashlib.sha256(json.dumps(identity).encode()).digest()
+
+
 class _Previews:
     def __init__(self) -> None:
         self._lock = Lock()
         self._gh_lock = Lock()
         self._token: tuple[str, float, str] | None = None
-        self._budgets = {"github": _Budget(30, 6), "public": _Budget(10, 120), "linear": _Budget(30, 6)}
+        self._budgets = {"github": _Budget(30, 6), "public": _Budget(10, 120), "linear": _Budget(30, 6),
+                         "connector": _Budget(30, 6)}
         self._saved: OrderedDict[tuple[LinkRef, bytes], tuple[float, LinkPreview | Fail]] = OrderedDict()
         self._pending: dict[tuple[LinkRef, bytes], Future[LinkPreview | Fail]] = {}
 
@@ -121,10 +137,11 @@ class _Previews:
         # Named profiles get credentials from their own .env, never the
         # launch profile. gh itself must not inherit a GitHub secret or host.
         env = {key: value for key, value in base.items()
-               if key.upper() not in _GITHUB_ENV and key.upper() != "LINEAR_API_KEY"}
+               if key.upper() not in _GITHUB_ENV and key.upper() not in _LINEAR_ENV}
         scoped = config_files.store(home).env().resolve(env)
         values = {**base, **scoped} if home.profile.is_default else scoped
         if ref.provider == "linear":
+            env.update({k: v for k, v in values.items() if k.upper() in _LINEAR_ENV})
             return values.get("LINEAR_API_KEY", "").strip(), env
         token = values.get("GH_TOKEN", "").strip() or values.get("GITHUB_TOKEN", "").strip()
         if token:
@@ -168,6 +185,8 @@ class _Previews:
                 if len(raw) > _MAX_BYTES:
                     raise Fail("busy", "The preview provider returned too much data.")
             data = json.loads(raw)
+            if token and token in json.dumps(data, ensure_ascii=False):
+                raise Fail("busy", "The preview provider echoed a credential.")
             if ref.provider == "github":
                 return link_content.github(data)
             try:
@@ -178,13 +197,36 @@ class _Previews:
                         budget.paused = time.monotonic() + _pause(response.headers, "x-ratelimit-requests-")
                 raise
 
+    def _hosted(self, home: Home, ref: LinkRef, env: dict[str, str]) -> LinkPreview | None:
+        # Load the tool stack only once the RPC dispatcher has initialized it.
+        from hermes.rpc.handlers import linear_connector
+
+        budget = self._budgets["connector"]
+        with self._lock:
+            budget.take()
+        try:
+            return linear_connector.fetch(home, env, ref, _LINEAR)
+        except Fail as error:
+            if error.data.get("limited"):
+                delay = max(60, min(3600, float(str(error.data.get("retry_after", 60)))))
+                with self._lock:
+                    budget.paused = time.monotonic() + delay
+            raise
+
     def _fetch(self, home: Home, ref: LinkRef, token: str, env: dict[str, str]) -> LinkPreview:
         if ref.provider == "linear" and not token:
+            if hosted := self._hosted(home, ref, env):
+                return hosted
             raise Fail("unsupported", "Linear is not connected.")
         try:
             return self._request(ref, token, env)
         except Fail as error:
-            if ref.provider != "github" or error.kind != "not_found":
+            if error.kind != "not_found":
+                raise
+            if ref.provider == "linear":
+                rejected = error.data.get("credentials") or error.data.get("status") in (401, 403)
+                if rejected and (hosted := self._hosted(home, ref, env)):
+                    return hosted
                 raise
             if token:
                 if error.data.get("status") == 404:
@@ -206,8 +248,7 @@ class _Previews:
         home = call.services.home
         try:
             token, env = self._credentials(home, ref)
-            context = token or env.get("GH_CONFIG_DIR", "")
-            key = (ref, hashlib.sha256(context.encode()).digest())
+            key = (ref, _cache_scope(home, ref, token, env))
             with self._lock:
                 expires, stale = self._saved.get(key, (0, None))
                 if expires > time.monotonic() and stale is not None:

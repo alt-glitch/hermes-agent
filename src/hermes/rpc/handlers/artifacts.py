@@ -3,10 +3,12 @@
 from typing import TYPE_CHECKING
 
 from hermes.rpc import methods as m
+from hermes.rpc.artifact_files import read, read_embedded, read_upload
 from hermes.rpc.artifacts import ArtifactFile, ArtifactPage, ReadArtifact, collect, linked_file
 from hermes.rpc.handlers.records import message_of
 from hermes.rpc.handlers.sessions import messages
 from hermes.rpc.server import Call, Fail, Handlers
+from hermes.rpc.types import AttachmentPart
 
 if TYPE_CHECKING:
     from hermes.rpc.assembly import Services
@@ -24,9 +26,6 @@ def artifacts(call: Call[Services], params: m.ReadMessages) -> ArtifactPage:
 
 def read_artifact(call: Call[Services], params: ReadArtifact) -> ArtifactFile:
     """The request names a delivery. Only the stored message supplies a path."""
-    from hermes.rpc.artifact_files import read, read_embedded, read_upload
-    from hermes.rpc.types import AttachmentPart
-
     catalog = call.services.catalog
     session = catalog.get(params.session)
     message = catalog.visible_message(params.session, params.message)
