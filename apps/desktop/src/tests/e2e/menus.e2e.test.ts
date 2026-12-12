@@ -1025,3 +1025,47 @@ test('portal: a worker link in an unfocused split keeps its own agent', async ()
     ).toBe(true)
   })
 }, 120_000)
+
+test('portal: focus or hover to inspect a running delegation without interrupting it', async () => {
+  const w = await World.create([
+    { tool_calls: [{ name: 'delegate_task', arguments: { goal: 'Check the shipping date' } }] },
+    { text: 'Scheduled for Friday.', delay: 4 },
+    { text: 'Scheduled for Friday.', delay: 4 },
+    { text: 'The date is confirmed.' },
+  ])
+  world = w
+  const app = await w.launch()
+  await guard(w, app, 'worker-details', async () => {
+    await sendPrompt(app, 'Check our shipping date')
+    await app.waitFor("!!document.querySelector('[data-child-state=running]')", 'a running worker')
+    const row = "document.querySelector('.portal-chat-row[data-selected=true] .portal-chat-row-main')"
+    await app.waitFor(`!!${row}`, 'chat row')
+    await app.eval(`${row}.focus()`)
+    const tip = "document.querySelector('.portal-worker-details')"
+    await app.waitFor(
+      `${tip}?.innerText.includes('Check the shipping date')`,
+      'worker details on keyboard focus',
+      3200,
+    )
+    expect(await app.eval(`${row}.getAttribute('aria-describedby')===${tip}.id`)).toBe(true)
+    await app.screenshot(join(w.dir, 'worker-details.png'))
+    // A short viewport clips a task. Page keys belong to this list only while it overflows.
+    const list = tip + ".querySelector('ul')"
+    await app.eval(`${list}.style.maxHeight='24px'`)
+    await app.page.call('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'PageDown' })
+    await app.waitFor(`${list}.scrollTop>0`, 'page through worker details', 1200)
+    await app.page.call('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'PageUp' })
+    await app.waitFor(`${list}.scrollTop===0`, 'return to first worker', 1200)
+    await app.press('Escape')
+    await app.waitFor(`!${tip} && document.activeElement===${row}`, 'dismissed without leaving the chat row')
+    const point = await app.eval<{ x: number; y: number }>(`(() => {
+      const rect = ${row}.getBoundingClientRect()
+      return {x:rect.x + rect.width/2, y:rect.y + rect.height/2}
+    })()`)
+    await app.page.call('Input.dispatchMouseEvent', { type: 'mouseMoved', ...point })
+    await app.waitFor(`!!${tip}`, 'details on hover', 2400)
+    await app.waitFor("!!document.querySelector('[data-child-state=succeeded]')", 'worker completed')
+    await app.waitFor(`!${tip}`, 'no stale details after completion')
+    expect(await app.eval(`document.activeElement===${row}`)).toBe(true)
+  })
+}, 120_000)

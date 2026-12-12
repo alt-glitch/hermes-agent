@@ -33,6 +33,7 @@ import { fileProjects } from '../../sessions/project-groups'
 import { useProjectCounts } from '../../sessions/project-pages'
 import { ProjectRow } from './project-row'
 import { useLiveSummary } from './live-summary'
+import { WorkerDetails } from './worker-details'
 import { GroupRows } from '../../bots/group-rows'
 import { SessionCard, figures, highlighted } from '../../sessions/card'
 import {
@@ -129,25 +130,27 @@ const ChatRow = ({
         <span aria-hidden className="portal-chat-row-mark" data-state={live.state} />
       )}
       <BranchMarker profile={profile} session={session} parent={parent} />
-      <button
-        aria-label={
-          live.state === 'idle'
-            ? undefined
-            : `${title}, ${live.state === 'needs-input' ? t.t('sidebar.row.needsInput') : stateLabel}`
-        }
-        className="portal-chat-row-main"
-        onClick={open.go}
-        title={session.match?.snippet}
-        type="button"
-      >
-        <span className="portal-chat-row-title" style={{ color }}>
-          {card ? (
-            <SessionCard row={session} title={title} profile={profile} />
-          ) : (
-            highlighted(title, session.match)
-          )}
-        </span>
-      </button>
+      <WorkerDetails profile={profile} session={session.id} state={live.state}>
+        <button
+          aria-label={
+            live.state === 'idle'
+              ? undefined
+              : `${title}, ${live.state === 'needs-input' ? t.t('sidebar.row.needsInput') : stateLabel}`
+          }
+          className="portal-chat-row-main"
+          onClick={open.go}
+          title={session.match?.snippet}
+          type="button"
+        >
+          <span className="portal-chat-row-title" style={{ color }}>
+            {card ? (
+              <SessionCard row={session} title={title} profile={profile} />
+            ) : (
+              highlighted(title, session.match)
+            )}
+          </span>
+        </button>
+      </WorkerDetails>
       <span className="portal-chat-row-meta">
         {ownerName !== null && <span className="portal-chat-row-agent">{ownerName}</span>}
         {ownerName !== null && (numbers || details.includes('updated') || stateLabel) && (
