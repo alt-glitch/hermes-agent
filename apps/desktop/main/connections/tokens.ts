@@ -20,8 +20,8 @@ import { createHash } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import type { Doc, LockTiming } from '../shared-file.ts'
 import { isObject, LOCK_TIMING, readDoc, replaceDoc, revisionOf, withLock } from '../shared-file.ts'
-import type { LegacyTokens, TokenSet } from './legacy.ts'
-import { parseTokenSet } from './legacy.ts'
+import type { Decrypt, LegacyTokens, TokenSet } from './legacy.ts'
+import { openSignIn, parseTokenSet } from './legacy.ts'
 import type { ConnectionId, Registry } from './registry.ts'
 import { normalizeUrl } from './registry.ts'
 import { errorMessage } from '../errors.ts'
@@ -87,6 +87,32 @@ const urlKey = (url: string): string | null => {
 const fingerprint = (refreshToken: string): string =>
   createHash('sha256').update(refreshToken).digest('hex').slice(0, 32)
 
+/** A URL-keyed legacy sign-in can only be restored to the portal or one unambiguous
+ * saved OAuth gateway. Do not revive removed entries or replace newer credentials. */
+function pending(doc: TokensDoc, registry: Registry, portal: string) {
+  const candidates = new Map<string, { key: TokenKey; envelope: Doc }>()
+  const byUrl = new Map<string, number>()
+  for (const raw of Object.keys(doc.undecrypted)) {
+    const url = urlKey(raw)
+    if (url) byUrl.set(url, (byUrl.get(url) ?? 0) + 1)
+  }
+  for (const [name, envelope] of Object.entries(doc.undecrypted)) {
+    if (envelope['encoding'] !== 'safeStorage') continue
+    const url = urlKey(name)
+    if (!url || byUrl.get(url) !== 1) continue
+    const matches = registry.connections.filter(
+      row => row.kind === 'remote' && row.authMode === 'oauth' && urlKey(row.url) === url,
+    )
+    const isPortal = url === urlKey(portal)
+    if (isPortal ? matches.length !== 0 : matches.length !== 1) continue
+    const key = { id: matches[0]?.id ?? null, url }
+    if ((key.id !== null && doc.tokens[key.id]) || Object.keys(doc.unbound).some(raw => urlKey(raw) === url))
+      continue
+    candidates.set(name, { key, envelope })
+  }
+  return candidates
+}
+
 /** Where `key`'s set lives in the doc, and the raw record. */
 function locate(
   doc: TokensDoc,
@@ -116,6 +142,40 @@ export class TokenStore {
   get(key: TokenKey): TokenSet | null {
     const found = locate(parseDoc(this.#readOrNull()), key)
     return found === null ? null : parseTokenSet(found.raw)
+  }
+
+  hasLockedSignIn(registry: Registry, portal: string): boolean {
+    return pending(parseDoc(this.#readOrNull()), registry, portal).size > 0
+  }
+
+  /** Prompt before either file lock. The caller holds the registry stable during the commit.
+   * A sign-in, sign-out or refresh by a peer while the keychain was open wins. */
+  prepareRecovery(registry: Registry, portal: string, decrypt: Decrypt) {
+    const candidates = pending(parseDoc(this.#readOrNull()), registry, portal)
+    const opened = new Map<string, TokenSet>()
+    for (const [name, { envelope }] of candidates) {
+      const set = openSignIn(envelope, decrypt)
+      if (set) opened.set(name, set)
+    }
+    return async (ownsRegistry: () => boolean) => {
+      const recovered = new Set<ConnectionId | null>()
+      if (!opened.size) return recovered
+      await this.#change(doc => {
+        if (!ownsRegistry()) throw new Error('The connection list changed during recovery.')
+        const current = pending(doc, registry, portal)
+        for (const [name, set] of opened) {
+          const row = current.get(name)
+          if (!row || JSON.stringify(row.envelope) !== JSON.stringify(candidates.get(name)?.envelope))
+            continue
+          const { id, url } = row.key
+          if (id === null) doc.unbound[url] = { ...set }
+          else doc.tokens[id] = { ...set, baseUrl: url }
+          delete doc.undecrypted[name]
+          recovered.add(id)
+        }
+      })
+      return recovered
+    }
   }
 
   async put(key: TokenKey, set: TokenSet): Promise<void> {

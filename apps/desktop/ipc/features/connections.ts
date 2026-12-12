@@ -54,6 +54,8 @@ export interface ConnectionsView {
   readonly cloud: { readonly signedIn: boolean; readonly portal: string }
   /** Entries the list kept but could not use, and secrets this machine could not open. */
   readonly notices: readonly string[]
+  /** An imported gateway secret can be retried on this machine. */
+  readonly canRecover: boolean
 }
 
 /** A change to the list: the list after it, or why it was refused (a message to show). */
@@ -133,6 +135,8 @@ const draft = s.object({
 
 export const connectionsChannels = {
   'connections.list': invoke(s.none, out<ConnectionsView>()),
+  /** User-requested keychain retry for legacy imports only. No renderer-provided secrets. */
+  'connections.recover': invoke(s.none, out<ConnectionsResult>()),
   /** Creates (no `id`) or edits a connection; fields left out of an edit keep their value. */
   'connections.save': invoke(draft, out<ConnectionsResult>()),
   'connections.select': invoke(s.object({ id }), out<ConnectionsResult>()),

@@ -90,6 +90,123 @@ const storeFor = (root: string, userData: string): ConnectionStore =>
   new ConnectionStore({ root, userData, decrypt, log: () => undefined })
 
 describe('existing users’ files', () => {
+  test('retry cannot restore over another sign-in or move a secret onto an edited gateway', async () => {
+    const { root, userData } = scratch()
+    const url = 'https://old.example'
+    const portal = 'https://portal.example'
+    const connections = join(root, 'gateway-connections.json')
+    const tokens = join(root, 'gateway-connection-tokens.json')
+    const entry = { id: 'saved', kind: 'remote', label: 'Saved', authMode: 'oauth', url }
+    const original = sealed(JSON.stringify(tokenSet('old')))
+    writeJson(join(userData, 'connections.json'), { version: 2, primary: 'local', connections: [entry] })
+    writeJson(join(userData, 'native-oauth-tokens.json'), { [url]: original })
+    const first = new ConnectionStore({ root, userData, decrypt: () => '', log: () => {} })
+    const imported = await first.read()
+    expect(first.canRecover(imported, portal)).toBe(true)
+    let peer: () => void
+    const next = new ConnectionStore({
+      root,
+      userData,
+      log: () => {},
+      decrypt: secret => {
+        peer()
+        return decrypt(secret)
+      },
+    })
+    const before = readFileSync(tokens)
+    const saved = readJson(connections)
+    peer = () => writeJson(connections, { ...saved, connections: [{ ...entry, url: 'https://new.example' }] })
+    await expect(next.recover(portal)).rejects.toThrow('connection list changed')
+    expect(readFileSync(tokens)).toEqual(before)
+    expect(next.canRecover(await next.read(), portal)).toBe(false)
+    writeJson(connections, saved)
+    const replacement = { ...tokenSet('new'), baseUrl: url }
+    peer = () => writeJson(tokens, { ...readJson(tokens), tokens: { saved: replacement } })
+    expect((await next.recover(portal)).recovered.size).toBe(0)
+    expect(readJson(tokens)['tokens']).toEqual({ saved: replacement })
+    expect(readJson(tokens)['undecrypted']).toEqual({ [url]: original })
+    expect(next.canRecover(await next.read(), portal)).toBe(false)
+  })
+
+  test('locked imports survive a failed retry and restart, then reopen without rereading legacy files', async () => {
+    const { root, userData } = scratch()
+    const url = 'https://locked.example'
+    const portal = 'https://portal.example'
+    const logs: string[] = []
+    const registry = join(root, 'gateway-connections.json')
+    const tokens = join(root, 'gateway-connection-tokens.json')
+    const old = join(userData, 'native-oauth-tokens.json')
+    const legacy = join(userData, 'connections.json')
+    writeJson(legacy, {
+      version: 2,
+      primary: 'local',
+      connections: [
+        {
+          kind: 'remote',
+          id: 'saved',
+          label: 'Saved',
+          authMode: 'oauth',
+          url,
+          headers: { 'X-Auth': sealed('private-header') },
+        },
+      ],
+    })
+    writeJson(old, {
+      [url]: sealed(JSON.stringify(tokenSet('private-access'))),
+      [portal]: sealed(JSON.stringify(tokenSet('private-portal'))),
+    })
+    let calls = 0
+    let unlocked = false
+    const start = () =>
+      new ConnectionStore({
+        root,
+        userData,
+        decrypt: secret => {
+          calls++
+          if (!unlocked) throw new Error('private-keychain-diagnostic')
+          return decrypt(secret)
+        },
+        log: line => logs.push(line),
+      })
+    const first = start()
+    const imported = await first.read()
+    const entry = imported.connections.find(c => c.id === 'saved')
+    if (!entry) throw new Error('The saved gateway was not imported.')
+    const key = { id: entry.id, url }
+    expect(first.tokens.get(key)).toBeNull()
+    expect(first.canRecover(imported, portal)).toBe(true)
+    const persisted = () => [readFileSync(tokens), readFileSync(registry)]
+    const lockedFiles = persisted()
+    const retry = await first.recover(portal)
+    expect(retry.recovered.size).toBe(0)
+    expect(persisted()).toEqual(lockedFiles)
+    expect(first.notices()).toContainEqual({
+      connectionId: 'saved',
+      field: 'headers.X-Auth',
+      reason: 'undecryptable',
+    })
+    writeJson(old, {})
+    writeJson(legacy, {})
+    unlocked = true
+    calls = 0
+    const next = start()
+    expect(next.canRecover(await next.read(), portal)).toBe(true)
+    await next.update(current => ({ ...current, lastUsed: entry.id }))
+    expect(calls).toBe(0)
+    const result = await next.recover(portal)
+    expect(result.recovered).toEqual(new Set([entry.id, null]))
+    expect(next.canRecover(result.registry, portal)).toBe(false)
+    expect(next.notices()).toEqual([])
+    expect(calls).toBe(3)
+    const restarted = start()
+    const reopened = (await restarted.read()).connections.find(c => c.id === entry.id)
+    expect(reopened?.rest['headers']).toEqual({ 'X-Auth': plain('private-header') })
+    expect(restarted.tokens.get(key)).toEqual(tokenSet('private-access'))
+    expect(restarted.tokens.get({ id: null, url: portal })).toEqual(tokenSet('private-portal'))
+    expect(calls).toBe(3)
+    expect(logs.join('')).not.toContain('private-')
+  })
+
   test('a v1 connection.json (global remote, per-profile SSH) imports with its token opened', async () => {
     const { root, userData } = scratch()
     writeJson(join(userData, 'connection.json'), {

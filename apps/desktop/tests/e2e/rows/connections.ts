@@ -25,6 +25,12 @@ export const connectionsRows = (d: () => Driver): Rows => ({
     expect(view.connections.map(c => [c.id, c.kind, c.label])).toEqual([['local', 'local', 'This device']])
     expect(view.cloud.signedIn).toBe(false)
   },
+  'connections.recover': async () => {
+    const before = await d().invoke<ConnectionsView>('connections.list')
+    expect(before.canRecover).toBe(false)
+    expect(ok(await d().invoke<ConnectionsResult>('connections.recover'))).toEqual(before)
+    expect(await d().refused('connections.recover', { secret: 'not accepted' })).toBeTruthy()
+  },
   'connections.save': async () => {
     const view = ok(await d().invoke<ConnectionsResult>('connections.save', GATEWAY))
     expect(view.connections.find(c => c.id === 'row-gateway')).toMatchObject({

@@ -137,6 +137,7 @@ export class Connections {
       ),
       override: this.#deps.override?.kind ?? null,
       cloud: { signedIn: cloudSignedIn, portal: this.#deps.portalUrl },
+      canRecover: this.#deps.store.canRecover(this.#registry, this.#deps.portalUrl),
       notices: this.#deps.store
         .notices()
         .map(
@@ -327,6 +328,23 @@ export class Connections {
     const entryOf = (id: string): Entry | undefined => findEntry(this.#registry, id)
     return {
       'connections.list': () => this.view(),
+      'connections.recover': async () => {
+        try {
+          const { registry, recovered } = await this.#deps.store.recover(this.#deps.portalUrl)
+          const active = this.#current()
+          if (recovered.has(null)) this.#cloud.clear()
+          const reauthorize = usesCloudPortal(active)
+            ? recovered.has(null)
+            : active.kind === 'remote' && active.id !== null && recovered.has(active.id)
+          this.#changed(registry, this.#selected, reauthorize)
+          return { ok: true, id: registry.primary, view: this.view() }
+        } catch {
+          return {
+            ok: false,
+            message: 'Could not recover the saved credentials. Refresh the list and try again.',
+          }
+        }
+      },
       'connections.save': input => {
         let saved = ''
         return this.#update(

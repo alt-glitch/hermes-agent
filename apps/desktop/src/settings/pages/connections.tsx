@@ -223,6 +223,27 @@ export const GatewayPage = () => {
       {view.notices.map(notice => (
         <Note key={notice}>{notice}</Note>
       ))}
+      {view.canRecover && (
+        <SettingRow
+          kind="gateway-recovery"
+          label={t.t('settings.gateway.recoverGatewayTitle')}
+          description={t.t('settings.gateway.recoverGatewayDesc')}
+          control={
+            <Button
+              disabled={busy}
+              onClick={() =>
+                run(async () => {
+                  const result = checked(await bridge.invoke('connections.recover'))
+                  if (result.view.canRecover) throw new Error(t.t('settings.gateway.recoverGatewayLocked'))
+                  return t.t('settings.gateway.savedTitle')
+                })
+              }
+            >
+              {t.t('common.retry')}
+            </Button>
+          }
+        />
+      )}
       <Registry view={view} edit={edit} />
       <SettingRow
         control={

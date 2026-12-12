@@ -34,6 +34,17 @@ import { textOf } from '../json-file.ts'
 /** Opens a keychain-sealed secret; '' when it cannot. */
 export type Decrypt = (secret: Doc) => string
 
+function openEnvelope(secret: Doc, decrypt: Decrypt): string {
+  if (secret['encoding'] === 'plain') return textOf(secret['value'])
+  if (secret['encoding'] !== 'safeStorage') return ''
+  try {
+    return decrypt(secret)
+  } catch {
+    // OS diagnostics can include private data. Leave the original envelope intact for a retry.
+    return ''
+  }
+}
+
 export interface Notice {
   readonly connectionId: string
   readonly field: string
@@ -151,7 +162,7 @@ export function openSecrets(registry: Registry, decrypt: Decrypt): { registry: R
   const notices: Notice[] = []
   const openDoc = (secret: Doc, id: string, field: string): Doc => {
     if (secret['encoding'] === 'plain') return secret
-    const value = decrypt(secret)
+    const value = openEnvelope(secret, decrypt)
     if (value !== '') return { encoding: 'plain', value }
     notices.push({ connectionId: id, field, reason: 'undecryptable' })
     return secret
@@ -200,12 +211,15 @@ export function readLegacyTokens(userData: string, decrypt: Decrypt): LegacyToke
   const sealed: Record<string, Doc> = {}
   for (const [url, envelope] of Object.entries(doc)) {
     if (!isObject(envelope)) continue
-    const text = envelope['encoding'] === 'plain' ? textOf(envelope['value']) : decrypt(envelope)
-    const set = parseTokenSet(safeJson(text))
+    const set = openSignIn(envelope, decrypt)
     if (set === null) sealed[url] = envelope
     else sets[url] = set
   }
   return { sets, sealed }
+}
+
+export function openSignIn(envelope: Doc, decrypt: Decrypt): TokenSet | null {
+  return parseTokenSet(safeJson(openEnvelope(envelope, decrypt)))
 }
 
 const safeJson = (text: string): unknown => {

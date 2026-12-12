@@ -83,6 +83,39 @@ export class ConnectionStore {
     return this.#cache?.notices ?? []
   }
 
+  canRecover(registry: Registry, portal: string): boolean {
+    return (
+      this.notices().some(n => n.reason === 'undecryptable') || this.tokens.hasLockedSignIn(registry, portal)
+    )
+  }
+
+  /** Explicit retry. Keychain prompts may block for minutes, so open the snapshot first,
+   * then take the locks in import order and verify that no gateway moved in the meantime. */
+  async recover(portal: string) {
+    await this.#readFresh()
+    const before = readDoc(this.file)
+    if (!before.doc || before.corrupt) throw new Error('The connection list is unavailable.')
+    const registry = parseRegistry(before.doc)
+    const opened = openSecrets(registry, this.#deps.decrypt)
+    const commit = this.tokens.prepareRecovery(registry, portal, this.#deps.decrypt)
+    return withLock(
+      this.file,
+      async stillOurs => {
+        const { doc, corrupt } = readDoc(this.file)
+        if (corrupt || !doc || JSON.stringify(doc) !== JSON.stringify(before.doc)) {
+          throw new Error('The connection list changed during recovery.')
+        }
+        const recovered = await commit(stillOurs)
+        const next =
+          JSON.stringify(opened.registry) === JSON.stringify(registry)
+            ? this.#remember(registry, doc)
+            : this.#land(doc, false, stillOurs, opened.registry)
+        return { registry: next, recovered }
+      },
+      this.#timing,
+    )
+  }
+
   /**
    * Applies `change` to the list as it is on disk, under the lock, and writes the result.
    * Throws what `change` throws (a `Refusal`), or `StoreBusy` / a read error: nothing is written.
@@ -155,8 +188,8 @@ export class ConnectionStore {
     registry: Registry,
     imported: Doc = {},
   ): Registry {
-    // Every write retries the secrets still sealed, so the notices are the whole current set.
-    const opened = openSecrets(registry, this.#deps.decrypt)
+    // Recompute notices without prompting on a routine edit or while holding the file lock.
+    const opened = openSecrets(registry, () => '')
     const notices = [...opened.notices, ...quarantineNotices(opened.registry)]
     const from = isObject(doc?.['importedFrom']) ? doc['importedFrom'] : {}
     const { importNotices: _old, ...rest } = encodeRegistry(opened.registry)

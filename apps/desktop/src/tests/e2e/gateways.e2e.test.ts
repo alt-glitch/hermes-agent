@@ -152,6 +152,45 @@ test('portal: manage remote gateways, reject a bad token and route only to the c
   })
 }, 120_000)
 
+test('portal: imported gateway credentials can be retried without exposing them to the renderer', async () => {
+  const local = await World.create([])
+  worlds.push(local)
+  const url = 'https://locked.example'
+  writeFileSync(
+    join(local.home, 'gateway-connections.json'),
+    JSON.stringify({
+      version: 2,
+      primary: 'local',
+      connections: [
+        { id: 'local', kind: 'local', label: 'This device' },
+        { id: 'lab', kind: 'remote', label: 'Lab', url, authMode: 'oauth' },
+      ],
+    }),
+  )
+  // An invalid value is rejected before Electron safeStorage is called.
+  const tokens = join(local.home, 'gateway-connection-tokens.json')
+  const raw = JSON.stringify({
+    version: 1,
+    revision: 1,
+    tokens: {},
+    unbound: {},
+    undecrypted: { [url]: { encoding: 'safeStorage', value: { marker: 'private-keychain-fixture' } } },
+  })
+  writeFileSync(tokens, raw)
+  const app = await local.launch({ env: { HOME: local.dir, USERPROFILE: local.dir } })
+  await guard(local, app, 'gateway-recovery', async () => {
+    await open(app)
+    const button = '.s-row[data-kind=gateway-recovery] button'
+    await app.waitFor(`!!document.querySelector('${button}')`, 'retry locked import')
+    await app.click(button)
+    await app.waitFor("document.body.innerText.includes('still locked')", 'failed keychain retry')
+    expect(
+      await app.eval("window.hermes.invoke('connections.list').then(view=>JSON.stringify(view))"),
+    ).not.toContain('private-keychain-fixture')
+    expect(readFileSync(tokens, 'utf8')).toBe(raw)
+  })
+}, 90_000)
+
 test('recover a rejected remote gateway at startup, return locally and repair the saved primary', async () => {
   const local = await World.create([{ text: 'on the local machine' }])
   worlds.push(local)
