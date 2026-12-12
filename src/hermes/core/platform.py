@@ -59,15 +59,18 @@ def managed_system(home: Home, environ: Mapping[str, str]) -> str | None:
 
 def sysctl(name: bytes) -> bytes | None:
     """macOS/BSD `sysctlbyname` value as raw bytes; None when the name does not exist here."""
-    import ctypes
-    import ctypes.util
+    try:
+        import ctypes.util
 
-    libc = ctypes.CDLL(ctypes.util.find_library("c"))
+        libc = ctypes.CDLL(ctypes.util.find_library("c"))
+        read = libc.sysctlbyname
+    except (ImportError, AttributeError, OSError):
+        return None
     size = ctypes.c_size_t(0)
-    if libc.sysctlbyname(name, None, ctypes.byref(size), None, 0) != 0:
+    if read(name, None, ctypes.byref(size), None, 0) != 0:
         return None
     buffer = ctypes.create_string_buffer(size.value)
-    if libc.sysctlbyname(name, buffer, ctypes.byref(size), None, 0) != 0:
+    if read(name, buffer, ctypes.byref(size), None, 0) != 0:
         return None
     return buffer.raw[: size.value]
 
