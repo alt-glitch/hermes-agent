@@ -18,7 +18,7 @@ from dataclasses import dataclass
 from hermes.core import fs
 from hermes.core.home import home_key
 from hermes.core.json import JsonObject, as_int, as_object, as_str, to_json
-from hermes.core.units import EpochSeconds, seconds
+from hermes.core.units import EpochSeconds, Seconds, seconds
 from hermes.model.credentials.login import free_tier, nous
 from hermes.model.credentials.login.flow import reply_json, retry_after
 from hermes.model.credentials.oauth import Places, Post, TokenRequest, jwt_claims
@@ -120,7 +120,7 @@ def save[T](store: AuthStore, places: Places, prior: AuthSnapshot, account: Logi
                     records[key] = {"state": "pending", "anon_token": token, "attempts": 0, "profiles": [home],
                                     "created_at": nous.iso(now), "updated_at": nous.iso(now),
                                     "account": _account(account), "portal": portal}
-                elif not _matches(old, home, account):
+                elif not _matches(old, places, account):
                     raise ValueError("Another sign-in already started moving these free-tier apps.")
                 elif old.get("state") in _ACTIVE:
                     _pending(old, key)
@@ -129,7 +129,8 @@ def save[T](store: AuthStore, places: Places, prior: AuthSnapshot, account: Logi
         return persist()
 
 
-def _matches(record: Login, home: str, account: Login) -> bool:
+def _matches(record: Login, places: Places, account: Login) -> bool:
+    home = home_key(str(places.home))
     return (record.get("profiles") == [home] and record.get("account") == _account(account)
             and record.get("portal") == account.get("portal_base_url"))
 
@@ -220,7 +221,7 @@ def _result(status: int, payload: JsonObject, attempt: int, excluded: tuple[str,
     return Outcome("retrying")
 
 
-def _apply(record: JsonObject, result: Outcome, delay: float | None, now: EpochSeconds, count: int) -> None:
+def _apply(record: JsonObject, result: Outcome, delay: Seconds | None, now: EpochSeconds, count: int) -> None:
     record.update(updated_at=nous.iso(now), next_attempt_at=None, state=result.state, error=result.error or None)
     if result.state == "claimed":
         record["result"] = to_json({"account_email": result.email or None, "connectors_kind": result.kind,
@@ -229,7 +230,7 @@ def _apply(record: JsonObject, result: Outcome, delay: float | None, now: EpochS
     elif result.state == "gone":
         record["probably_moved"] = result.probably_moved
     elif result.state == "retrying":
-        wait = delay if delay and math.isfinite(delay) else _DELAYS[count]
+        wait = delay or _DELAYS[count]
         record["next_attempt_at"] = now + wait
     if result.state in ("claimed", "gone"):
         record.pop("anon_token", None)
@@ -244,20 +245,18 @@ def transfer(store: AuthStore, places: Places, post: Post, clock: Callable[[], E
     account = snapshot.provider_state("nous")
     if not account or snapshot.borrows("nous") or free_tier.is_guest(account):
         return []
-    home = home_key(str(places.home))
     with _records(places) as records:
-        due = [key for key, row in records.items() if row.get("state") in _ACTIVE and _matches(row, home, account)]
-    return [_attempt(store, places, post, home, key, clock) for key in due]
+        due = [key for key, row in records.items() if row.get("state") in _ACTIVE and _matches(row, places, account)]
+    return [_attempt(store, places, post, key, clock) for key in due]
 
 
 def transfer_guest(store: AuthStore, places: Places, previous: Login, post: Post,
                    clock: Callable[[], EpochSeconds]) -> Outcome:
     """Desktop only moves the guest just upgraded. Leave any unrelated pending transfers alone."""
-    return _attempt(store, places, post, home_key(str(places.home)), _digest(_token(previous)), clock,
-                    surface="desktop")
+    return _attempt(store, places, post, _digest(_token(previous)), clock, surface="desktop")
 
 
-def _attempt(store: AuthStore, places: Places, post: Post, home: str, key: str,
+def _attempt(store: AuthStore, places: Places, post: Post, key: str,
              clock: Callable[[], EpochSeconds], *, surface: str = "cli") -> Outcome:
     with store.lock(), _records(places) as records:
         now = clock()
@@ -266,7 +265,7 @@ def _attempt(store: AuthStore, places: Places, post: Post, home: str, key: str,
         if not account or snapshot.borrows("nous") or free_tier.is_guest(account):
             return Outcome("idle")
         row = records.get(key)
-        if not row or row.get("state") not in _ACTIVE or not _matches(row, home, account):
+        if not row or row.get("state") not in _ACTIVE or not _matches(row, places, account):
             return Outcome("idle")
         origin = free_tier.portal(account, places.environ)
         bearer = account.get("access_token")
@@ -281,16 +280,18 @@ def _attempt(store: AuthStore, places: Places, post: Post, home: str, key: str,
     request = TokenRequest(f"{origin}/api/anonymous/claim", headers, json.dumps({"token": token}).encode(), seconds(10))
     try:
         reply = post(request)
-        status, payload, delay = reply.status, reply_json(reply), retry_after(reply)
+        received = clock()
+        status, payload, delay = reply.status, reply_json(reply), retry_after(reply, now=received)
     except (OSError, ValueError, RecursionError):
+        received = clock()
         status, payload, delay = 0, {}, None
     with _records(places) as records:
         row = records.get(key)
         if (not row or row.get("state") not in _ACTIVE or as_int(row.get("attempts")) != count + 1
-                or not _matches(row, home, account) or row.get("anon_token") != token):
+                or not _matches(row, places, account) or row.get("anon_token") != token):
             return Outcome("idle")
         excluded = (token, bearer, str(account.get("refresh_token") or ""),
                     places.environ.get(free_tier.SECRET_ENV, ""))
         result = _result(status, as_object(payload) or {}, count + 1, excluded)
-        _apply(row, result, delay, clock(), count)
+        _apply(row, result, delay, received, count)
         return result

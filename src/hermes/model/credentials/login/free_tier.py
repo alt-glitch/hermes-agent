@@ -171,7 +171,7 @@ def _verdict(reply: TokenReply, overrides: Mapping[tuple[int, str | None], str] 
             or (POW_REQUIRED if error == "pow_" else SERVER_ERROR))
     wait = retry_after(reply)
     message = str(payload.get("message") or "") if code == SIGNIN_REQUIRED else ""
-    raise Refused(code, None if wait is None else seconds(wait), message)
+    raise Refused(code, wait, message)
 
 
 def portal(state: Mapping[str, object], environ: Mapping[str, str]) -> str:

@@ -10,7 +10,6 @@ package's lazy table, so httpx is paid at the first model call, not at start-up.
 import contextlib
 import datetime
 import json
-import math
 import socket
 import time
 from collections.abc import Callable, Generator, Iterable, Iterator, Mapping
@@ -24,7 +23,7 @@ from hermes.core.endpoint import Endpoint
 from hermes.core.units import EpochSeconds, Seconds
 from hermes.model import wire
 from hermes.model.cancel import Cancel
-from hermes.model.errors import Classified, ModelError, Reason, classify, limit_resets_at, rejected_window
+from hermes.model.errors import Classified, ModelError, Reason, classify, limit_resets_at, rejected_window, wait_seconds
 from hermes.model.repetition import StreamWatch
 from hermes.model.types import (
     ApiMode,
@@ -205,7 +204,7 @@ def _http_error(response: httpx.Response, route: Route | None = None) -> Classif
         reset = _allowance_reset(headers, now) or reset
         return Classified(Reason.billing, status, _allowance_message(parsed, message), code=code,
                           resets_at=reset, fallback=False, usage_window=True)
-    return classify(status, message, _retry_after(headers.get("retry-after"), parsed), code=code,
+    return classify(status, message, _retry_after(headers.get("retry-after"), parsed, now), code=code,
                     resets_at=reset, window_at=window,
                     plan_window=rejected_window(headers) if status == 429 else "")
 
@@ -257,27 +256,18 @@ def _allowance_reset(headers: Mapping[str, str], now: EpochSeconds) -> EpochSeco
     return units.epoch_seconds(latest / 1000) if latest else None
 
 
-def _retry_after(header: str | None, body: object) -> Seconds | None:
+def _retry_after(header: str | None, body: object, now: EpochSeconds) -> Seconds | None:
     """The provider's own cooldown in seconds: the `Retry-After` header (seconds or an HTTP date),
     else a `retry_after` field in the body (under `error` or at the top). None when absent or not
     in the future: a zero wait would hot-loop the provider."""
-    value: float | None = None
-    if header:
-        try:
-            value = float(header)
-        except ValueError:
-            with contextlib.suppress(TypeError, ValueError, IndexError):
-                from email.utils import parsedate_to_datetime
-
-                value = parsedate_to_datetime(header).timestamp() - datetime.datetime.now(datetime.UTC).timestamp()
+    value = wait_seconds(header, now)
     if value is None and isinstance(body, dict):
         nested = body.get("error")
-        for holder in (nested if isinstance(nested, dict) else {}, body):
-            field = holder.get("retry_after")
-            if isinstance(field, int | float) and not isinstance(field, bool):
-                value = float(field)
-                break
-    return units.seconds(value) if value is not None and value > 0 and math.isfinite(value) else None
+        if isinstance(nested, dict):
+            value = wait_seconds(nested.get("retry_after"), now)
+        if value is None:
+            value = wait_seconds(body.get("retry_after"), now)
+    return value if value else None
 
 
 class _Stream(httpx_sse.EventSource):

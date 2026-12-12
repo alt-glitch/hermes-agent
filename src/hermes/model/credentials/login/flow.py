@@ -23,6 +23,7 @@ from hermes.core.units import EpochSeconds, Seconds, epoch_seconds, seconds
 from hermes.model.credentials.login.callback_page import HEADERS as PAGE_HEADERS
 from hermes.model.credentials.login.callback_page import provider_page
 from hermes.model.credentials.oauth import NotSent, Post, TokenReply, TokenRequest
+from hermes.model.errors import wait_seconds
 
 DEVICE_GRANT = "urn:ietf:params:oauth:grant-type:device_code"
 REMOTE_VARS = (
@@ -247,12 +248,8 @@ def status_text(reply: TokenReply, url: str) -> str:
     )
 
 
-def retry_after(reply: TokenReply) -> float | None:
-    raw = reply.header("Retry-After").strip()
-    try:
-        return max(0.0, float(raw)) if raw else None
-    except ValueError:
-        return None
+def retry_after(reply: TokenReply, *, now: EpochSeconds | None = None) -> Seconds | None:
+    return wait_seconds(reply.header("Retry-After"), epoch_seconds(time.time()) if now is None else now)
 
 
 # PKCE -----------------------------------------------------------------------------------------

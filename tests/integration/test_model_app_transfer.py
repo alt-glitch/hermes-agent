@@ -227,3 +227,17 @@ def test_an_echoed_credential_cannot_be_a_display_name(tmp_path: Path) -> None:
     result, = handoff.transfer(store, site, lambda _: TokenReply(200, json.dumps(response).encode()), lambda: NOW)
     assert app_transfer.lines(result) == ["There were no free-tier apps to move."]
     assert "scripted" not in repr(result) + path.read_text()
+
+
+def test_pending_transfer_uses_the_portal_date_against_its_own_clock(tmp_path: Path) -> None:
+    from email.utils import formatdate
+
+    store, site, path = _setup(tmp_path)
+    _save(store, site)
+
+    def slow_down(request: TokenRequest) -> TokenReply:
+        return TokenReply(503, b"{}", {"Retry-After": formatdate(NOW + 90, usegmt=True)})
+
+    assert handoff.transfer(store, site, slow_down, lambda: NOW)[0].state == "retrying"
+    assert _record(path)["next_attempt_at"] == NOW + 90
+    assert _record(path)["anon_token"] == GUEST["anon_token"]
