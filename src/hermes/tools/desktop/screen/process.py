@@ -1,7 +1,7 @@
 """Bounded request/reply pipe to a private X server worker. No network listener."""
 
 import os
-import re
+import secrets
 import selectors
 import signal
 import subprocess
@@ -9,6 +9,8 @@ import sys
 import tempfile
 import time
 from pathlib import Path
+
+from hermes.tools.desktop.screen.worker import seat_environment, worker_environment
 
 
 class DisplayError(RuntimeError):
@@ -19,21 +21,21 @@ class Process:
     def __init__(self, width: int, height: int) -> None:
         self.width, self.height = width, height
         self.directory = tempfile.TemporaryDirectory(prefix="hermes-screen-")
-        self.root = Path(self.directory.name)
+        self.root = Path(self.directory.name).resolve()
+        # Choose a random high number for this attempt. Only accept it after Xvfb confirms the bind.
+        display = f":{10000 + secrets.randbelow(40000)}"
         try:
             self.worker = subprocess.Popen(
-                [sys.executable, "-I", str(Path(__file__).with_name("worker.py")), f"{width}x{height}"],
+                [sys.executable, "-I", str(Path(__file__).with_name("worker.py")), f"{width}x{height}", display],
                 cwd=self.root, start_new_session=True, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                stderr=subprocess.DEVNULL, env={"PATH": os.defpath}, bufsize=0)
+                stderr=subprocess.DEVNULL, env=worker_environment(self.root, display), bufsize=0)
         except OSError:
             self.directory.cleanup()
             raise
         try:
-            number = self._reply()
-            if not re.fullmatch(r":[0-9]{5}", number):
+            if self._reply() != display:
                 raise DisplayError("The private display did not start.")
-            self.environment = {"DISPLAY": number, "XAUTHORITY": str(self.root / "Xauthority"),
-                                "HOME": str(self.root), "XDG_RUNTIME_DIR": str(self.root), "XDG_SESSION_TYPE": "x11"}
+            self.environment = seat_environment(self.root, display)
         except BaseException:
             self.close()
             raise

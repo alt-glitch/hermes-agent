@@ -1,4 +1,4 @@
-"""The private display child. It starts its own X server and never accepts a display address.
+"""The private display child. It connects only to the X server it started for this gateway.
 
 Only this child needs Xlib. It has a disposable HOME, no inherited desktop bus and a pipe to its
 owner. EOF (including a gateway crash) closes the display. Never pass display pixels to stdout
@@ -10,6 +10,7 @@ import ctypes
 import io
 import json
 import os
+import re
 import secrets
 import select
 import shutil
@@ -22,6 +23,15 @@ from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from tkinter import Tk
+
+
+def seat_environment(root: Path, display: str) -> dict[str, str]:
+    return {"DISPLAY": display, "XAUTHORITY": str(root / "Xauthority"),
+            "HOME": str(root), "XDG_RUNTIME_DIR": str(root), "XDG_SESSION_TYPE": "x11"}
+
+
+def worker_environment(root: Path, display: str) -> dict[str, str]:
+    return {"PATH": os.defpath, "LANG": "C.UTF-8", **seat_environment(root, display)}
 
 
 def _authority(path: Path) -> None:
@@ -168,14 +178,12 @@ def main() -> None:
     os.umask(0o077)
     # Never let an inherited session select the destination of a tool, viewer or input event.
     root = Path.cwd()
+    display = sys.argv[2]
+    if not sys.flags.isolated or not re.fullmatch(r":[1-4][0-9]{4}", display) or (
+            dict(os.environ) != worker_environment(root, display)):
+        raise OSError("The private display must start in an isolated worker environment.")
     auth = root / "Xauthority"
     _authority(auth)
-    os.environ.clear()
-    os.environ.update(PATH=os.defpath, HOME=str(root), XDG_RUNTIME_DIR=str(root), XAUTHORITY=str(auth),
-                      LANG="C.UTF-8", XDG_SESSION_TYPE="x11")
-    # Avoid existing seats. An explicit high number also works on systems without
-    # writable /tmp/.X11-unix where Xvfb must use its abstract local socket.
-    requested = str(10000 + secrets.randbelow(40000))
     # This worker is single threaded. Bind the server lifetime to it in the kernel
     # too: SIGKILL or a native Xlib failure cannot run our Python finally block.
     parent = os.getpid()
@@ -185,17 +193,15 @@ def main() -> None:
         if libc.prctl(1, signal.SIGTERM, 0, 0, 0) != 0 or os.getppid() != parent:  # PR_SET_PDEATHSIG
             os._exit(1)
 
-    server = subprocess.Popen(["Xvfb", ":" + requested, "-displayfd", "1", "-screen", "0", sys.argv[1] + "x24",
+    server = subprocess.Popen(["Xvfb", display, "-displayfd", "1", "-screen", "0", sys.argv[1] + "x24",
                                "-auth", str(auth), "-nolisten", "tcp", "-noreset"],
                               stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, preexec_fn=die_with_worker)
     desktop = None
     try:
         assert server.stdout is not None
         number = server.stdout.readline(16).strip()
-        if number != requested.encode("ascii") or server.poll() is not None:
+        if number != display[1:].encode("ascii") or server.poll() is not None:
             raise OSError("Xvfb did not publish a display")
-        display = ":" + number.decode("ascii")
-        os.environ["DISPLAY"] = display
         if shutil.which("xfce4-session") and shutil.which("dbus-run-session"):
             desktop = subprocess.Popen(["dbus-run-session", "--", "xfce4-session"],
                                        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, preexec_fn=die_with_worker)

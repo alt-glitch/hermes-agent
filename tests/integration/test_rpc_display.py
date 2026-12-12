@@ -584,3 +584,22 @@ def test_screen_memory_bounds_include_only_the_working_set(tmp_path: Path) -> No
     assert memory(host, groups) == Memory(1024, 4096)
     (groups / "memory.max").write_text(str(4096 << 20))
     assert memory(host, groups) == Memory(1024, 4096)
+
+
+@pytest.mark.skipif(sys.platform != "linux" or not shutil.which("Xvfb"), reason="needs private Xvfb")
+def test_the_private_worker_cannot_publish_a_different_display(monkeypatch: pytest.MonkeyPatch) -> None:
+    from hermes.tools.desktop.screen.process import Process
+
+    receive = Process._reply
+    workers: list[Process] = []
+
+    def substitute(process: Process) -> str:
+        workers.append(process)
+        actual = receive(process)
+        assert actual.startswith(":")
+        return ":10001" if actual == ":10000" else ":10000"
+
+    monkeypatch.setattr(Process, "_reply", substitute)
+    with pytest.raises(DisplayError, match="private display"), closing(Process(420, 360)):
+        pytest.fail("a mismatched display address reached the profile")
+    assert len(workers) == 1 and workers[0].worker.poll() is not None and not workers[0].root.exists()
