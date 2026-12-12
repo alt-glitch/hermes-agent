@@ -5,7 +5,7 @@ overlay, tools[], the session id and the stable prefix) plus the review prompt a
 so the provider's prompt cache serves it. tools[] stays as advertised; only the review's tools run
 (`memory` when memory is under review, the skill tools, `read_file`, `search_files`, and any named
 in `auxiliary.background_review.extra_tools`); any other call is refused in `main`'s words. An
-unattended review may add to memory but never patch or remove an entry. At most 16 requests and,
+unattended review may add to memory. The memory tool stages any patch or removal for review. At most 16 requests and,
 over all of them, an input-token budget. Nothing is stored: the fork's rows exist only in its result.
 """
 
@@ -23,7 +23,6 @@ from hermes.tools import ConversationState, Status, ToolContext, ToolOutcome, To
 
 MAX_REQUESTS = 16
 READ_AND_SKILLS = frozenset({"skills_list", "skill_view", "skill_manage", "read_file", "search_files"})
-_DELETES = frozenset({"patch", "remove"})      # `replace` is refused by the tool itself, first
 _BUDGET_CAP, _BUDGET_SHARE, _BUDGET_UNKNOWN = 600_000, 0.75, 120_000
 
 Complete = Callable[[ChatRequest, Cancel], AssistantTurn]
@@ -106,22 +105,4 @@ def run(snapshot: Sequence[Mapping[str, Any]], plan: Plan, *, surface: ToolSurfa
 def _dispatch(call: ToolCall, plan: Plan, surface: ToolSurface, context: ToolContext) -> ToolOutcome:
     if call.name not in plan.allowed:
         return ToolOutcome(json.dumps({"error": plan.refusal(call.name)}, ensure_ascii=False), Status.ERROR)
-    if call.name == "memory" and _deletes(call.arguments):
-        return ToolOutcome(json.dumps({"error": text("no_deletes"), "success": False}, ensure_ascii=False),
-                           Status.ERROR)
     return run_tool(call, surface, context)
-
-
-def _deletes(arguments: str) -> bool:
-    """A memory call that would patch or remove an entry (alone or inside a batch)."""
-    try:
-        args = json.loads(arguments or "{}")
-    except ValueError:
-        return False
-    if not isinstance(args, dict) or args.get("target") not in ("memory", "user"):
-        return False
-    ops = args.get("operations")
-    if isinstance(ops, list) and ops:
-        actions = [op.get("action") for op in ops if isinstance(op, dict)]
-        return "replace" not in actions and any(action in _DELETES for action in actions)
-    return args.get("action") in _DELETES

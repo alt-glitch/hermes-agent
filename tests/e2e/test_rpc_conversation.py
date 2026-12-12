@@ -16,6 +16,7 @@ from typing import Any
 
 import pytest
 from websockets.sync.client import ClientConnection, connect
+from websockets.typing import Subprotocol
 
 REPO = Path(__file__).resolve().parents[2]
 _spec = importlib.util.spec_from_file_location("fake_provider_rpc", REPO / "tests" / "e2e" / "fake_provider.py")
@@ -204,8 +205,8 @@ def websocket(world: Any) -> Iterator[Callable[[list[dict[str, Any]]], tuple[Dia
         ready = json.loads(proc.stdout.readline())
 
         def dial() -> tuple[Peer, ClientConnection]:
-            socket = connect(ready["url"], subprotocols=["hermes.wire.v1", f"hermes.token.{ready['token']}"],  # type: ignore[list-item]
-                             open_timeout=5)
+            protocols = [Subprotocol("hermes.wire.v1"), Subprotocol(f"hermes.token.{ready['token']}")]
+            socket = connect(ready["url"], subprotocols=protocols, open_timeout=5)
             peer = Peer(socket.send, lambda timeout: str(socket.recv(timeout=timeout)))
             peer.call("hello", {"protocol": 1, "client": "e2e"})
             return peer, socket
@@ -660,3 +661,31 @@ def test_protected_file_prompt_accepts_only_offered_choices(stdio: Any, tmp_path
     assert peer.call("turn.respond", {"session": session, "prompt": second["id"], "answer": answer})["accepted"]
     assert peer.until("turn.finished", since=start)["event"]["outcome"] == "answered"
     assert not paths[1].exists()
+
+
+def test_memory_approval_toggled_in_chat_prompts_for_each_new_edit(stdio: Any) -> None:
+    steps = [{"tool_calls": [{"name": "memory", "arguments": {"target": "user", "operations": [
+        {"action": "add", "content": text}]}}]} for text in ("Likes tea.", "Likes coffee.")]
+    peer, log = stdio([{"text": "Ready."}, *steps, {"text": "Reviewed both."}])
+    path = log.parent / "home/memories/USER.md"
+    session = "chat-memory"
+    peer.call("session.follow", {"session": session})
+    peer.call("turn.send", {"session": session, "request": "first", "text": "Start.", "create": {}})
+    assert peer.until("turn.finished")["event"]["outcome"] == "answered"
+    toggle = peer.call("commands.run", {"session": session, "request": "gate", "line": "/memory approval on"})
+    assert "set to 'on'" in toggle["output"]
+    start = len(peer.events)
+    peer.call("turn.send", {"session": session, "request": "second", "text": "Save my preferences."})
+    first = peer.until("prompt.opened", since=start)["event"]["prompt"]
+    assert first["choices"] == ["once", "deny"] and "Likes tea." in first["detail"]
+    assert not path.exists() or not path.read_text().strip()
+    start = len(peer.events)
+    answer = {"kind": "approval", "decision": "once"}
+    assert peer.call("turn.respond", {"session": session, "prompt": first["id"], "answer": answer})["accepted"]
+    second = peer.until("prompt.opened", since=start)["event"]["prompt"]
+    assert second["id"] != first["id"] and "Likes coffee." in second["detail"]
+    assert path.read_text().strip() == "Likes tea."
+    answer = {"kind": "approval", "decision": "deny"}
+    assert peer.call("turn.respond", {"session": session, "prompt": second["id"], "answer": answer})["accepted"]
+    assert peer.until("turn.finished", since=start)["event"]["outcome"] == "answered"
+    assert path.read_text().strip() == "Likes tea."

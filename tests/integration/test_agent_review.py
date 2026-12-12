@@ -152,17 +152,28 @@ def test_skill_review_counts_model_requests(rig) -> None:
                            "— do not attempt them.")
 
 
-def test_an_unattended_review_may_not_remove_memory(rig) -> None:
+@pytest.mark.parametrize("blocked", [False, True], ids=["waiting-for-review", "stage-failed"])
+def test_an_unattended_review_may_not_remove_memory(rig, blocked: bool) -> None:
     remove = {"tool_calls": [{"name": "memory", "arguments": {"target": "memory", "operations": [
         {"action": "remove", "old_text": "green tea"}]}}]}
     r = rig([{"text": "Noted."}, remove, {"text": "Done."}])
     (r.home / "memories").mkdir()
     (r.home / "memories" / "MEMORY.md").write_text("User likes green tea.")
+    if blocked:
+        (r.home / "pending").write_text("unavailable")
     with r.open() as session:
         session.run_turn("I like green tea.")
         _settle()
     assert (r.home / "memories" / "MEMORY.md").read_text() == "User likes green tea."
     result = json.loads(r.forks()[-1]["messages"][-1]["content"])
+    if not blocked:
+        assert result["success"] and result["staged"] and result["proposal_staged"]
+        proposal = r.home / "pending" / "memory" / f"{result['pending_id']}.json"
+        data = json.loads(proposal.read_text())
+        assert data["origin"] == "background_review"
+        assert data["payload"]["operations"][0]["matched_entry"] == "User likes green tea."
+        assert len(r.lines) == 1 and "/memory pending" in r.lines[0]
+        return
     assert result == {"error": "Background review may not delete memory entries ('patch'/'remove', including in a "
                                "batch); 'add' is still available.", "success": False}
     assert r.lines == []

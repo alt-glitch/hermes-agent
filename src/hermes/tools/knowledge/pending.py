@@ -9,6 +9,7 @@ import time
 import uuid
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 from typing import Literal
 
@@ -65,9 +66,12 @@ def stage(ctx: ToolContext, subsystem: Subsystem, payload: Mapping[str, object],
     path = folder(owner, subsystem, create=True)
     identity = path.lstat()
 
-    def check() -> None:
+    def check(key: str) -> None:
         if not os.path.samestat(identity, folder(owner, subsystem).lstat()):
             raise ValueError("The pending folder changed.")
+        # A reviewer moves .json to .applying and may need to put it back on refusal.
+        if os.path.lexists(path / f"{key}.json") or os.path.lexists(path / f"{key}.applying"):
+            raise FileExistsError("This proposal ID is in use.")
 
     origin = "background_review" if ctx.state.reviewed_skills is not None else "foreground"
     for _ in range(8):
@@ -76,7 +80,7 @@ def stage(ctx: ToolContext, subsystem: Subsystem, payload: Mapping[str, object],
                   "origin": origin, "created_at": time.time(), "payload": dict(payload)}
         try:
             fs.atomic_write(path / f"{key}.json", json.dumps(record, indent=2, ensure_ascii=False), mode=0o600,
-                            create_only=True, before_replace=check)
+                            create_only=True, before_replace=partial(check, key))
         except FileExistsError:
             continue
         return key
@@ -128,6 +132,12 @@ def proposals(owner: ProfileOwner, subsystem: Subsystem) -> list[Proposal]:
     rows = [_read(file, subsystem, file.stem) for file in path.glob("*.json") if _IDENTIFIER.fullmatch(file.stem)]
     owner.check()
     return sorted((row for row in rows if row is not None), key=lambda row: (row.created_at, row.key))
+
+
+def interrupted(owner: ProfileOwner, subsystem: Subsystem) -> list[str]:
+    """Claims have unknown outcomes. Show their names without replaying or deleting them."""
+    base = folder(owner, subsystem)
+    return sorted(file.name for file in base.glob("*.applying") if _IDENTIFIER.fullmatch(file.stem))
 
 
 def decide(owner: ProfileOwner, subsystem: Subsystem, proposal: Proposal, apply: Callable[[], bool]) -> None:

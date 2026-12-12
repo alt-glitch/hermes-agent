@@ -9,4 +9,4 @@ were when the session started; writes here reach the disk at once and the prompt
 - `store_file`: reading, writing and snapshotting a store file.
 """
 
-__all__ = ["handler"]
+__all__ = ["approval", "handler"]

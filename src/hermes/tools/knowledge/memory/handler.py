@@ -7,13 +7,14 @@ never lost. A file that exists but cannot be read refuses the write instead of r
 
 import json
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import partial
 from pathlib import Path
-from typing import Any
 
 from hermes.core import fs, scalars
-from hermes.tools.knowledge.memory import edits, store_file
+from hermes.core.config.store import ConfigStore, Unreadable
+from hermes.tools.knowledge import pending
+from hermes.tools.knowledge.memory import approval, edits, store_file
 from hermes.tools.knowledge.memory.edits import Change, Refusal
 from hermes.tools.registry.dispatch import tool_error
 from hermes.tools.registry.types import ToolContext
@@ -37,6 +38,7 @@ Edit = Callable[[list[str], int], Change | Refusal]
 class _Store:
     target: str
     ctx: ToolContext
+    approved: Mapping[str, object] | None = None
 
     @property
     def filename(self) -> str:
@@ -55,15 +57,35 @@ class _Store:
         return directory / self.filename
 
 
-def memory(args: Mapping[str, Any], ctx: ToolContext) -> str:
+def memory(args: Mapping[str, object], ctx: ToolContext) -> str:
     """One store per call: the `operations` batch, or the flat single-op shape older transcripts
     replay (`action`, `content` or its alias `new_text`, `old_text`)."""
+    return _run(args, ctx, approved=None)
+
+
+def replay(payload: Mapping[str, object], ctx: ToolContext) -> str:
+    """Only the review handler enters here. Model-supplied fields can never grant approval."""
+    if (payload.get("action") == "batch") != bool(payload.get("operations")):
+        return _invalid("Invalid pending memory operation.")
+    if not all(approval.matches(payload)):
+        return _invalid(approval.UNPINNED)
+    if payload.get("action") == "batch":
+        ops = payload.get("operations")
+        if not isinstance(ops, list) or not all(isinstance(op, dict) for op in ops):
+            return _invalid("Invalid pending memory batch.")
+        args = {**payload, "operations": [approval.legacy_operation(op) for op in ops]}
+    else:
+        args = approval.legacy_operation(payload)
+    return _run(args, ctx, approved=payload)
+
+
+def _run(args: Mapping[str, object], ctx: ToolContext, *, approved: Mapping[str, object] | None) -> str:
     if not any(_Store(t, ctx).enabled() for t in _FILES):
         return _invalid("Memory is not available. It may be disabled in config or this environment.")
     target, operations, action = args.get("target"), args.get("operations"), args.get("action")
     if (refused := _target_refusal(target, operations, ctx)) is not None:
         return refused
-    store = _Store(str(target), ctx)
+    store = _Store(str(target), ctx, approved)
     if operations:
         return _batch(store, operations)
     if not action:
@@ -76,7 +98,7 @@ def _invalid(message: str) -> str:
     return tool_error(message, success=False)
 
 
-def _target_refusal(target: Any, operations: Any, ctx: ToolContext) -> str | None:
+def _target_refusal(target: object, operations: object, ctx: ToolContext) -> str | None:
     """These bodies are ASCII-escaped JSON, as the model has always read them."""
     if target is None:
         return json.dumps({"success": False, "error": (
@@ -101,7 +123,7 @@ def _target_refusal(target: Any, operations: Any, ctx: ToolContext) -> str | Non
                        "target": target})
 
 
-def _batch(store: _Store, operations: Any) -> str:
+def _batch(store: _Store, operations: object) -> str:
     if not isinstance(operations, list):
         return _invalid("operations must be a list of {action, content?, old_text?} objects.")
     ops = [op if isinstance(op, dict) else {} for op in operations]
@@ -112,13 +134,14 @@ def _batch(store: _Store, operations: Any) -> str:
         text = op.get("content") or op.get("new_text")
         if op.get("action") == "add" and text and (blocked := edits.threat(str(text))):
             return _answer(Refusal(f"Operation {n}: {blocked}"))
-    return _commit(store, partial(edits.batch, ops=ops, filename=store.filename))
+    payload = {"action": "batch", "target": store.target, "operations": ops}
+    return _commit(store, partial(edits.batch, ops=ops, filename=store.filename), payload)
 
 
-def _single(store: _Store, action: Any, content: Any, old_text: Any) -> str:
+def _single(store: _Store, action: object, content: object, old_text: object) -> str:
     if action == "replace":
         return _invalid(_REPLACE_REMOVED)
-    if action not in ("add", "patch", "remove"):
+    if not isinstance(action, str) or action not in ("add", "patch", "remove"):
         return _invalid(f"Unknown action '{action}'. Use: add, patch, remove")
     if action == "add" and not content:
         return _invalid("Content is required for 'add' action.")
@@ -127,19 +150,21 @@ def _single(store: _Store, action: Any, content: Any, old_text: Any) -> str:
     if action == "patch" and not content:
         return _invalid("content (the new text for the old_text span) is required for 'patch' action. "
                         f"{edits.PATCH_DROP_HINT}")
+    payload = {"action": action, "target": store.target, "content": content, "old_text": old_text}
     if action == "add":
         content = str(content).strip()
         refusal = None if content else Refusal("Content cannot be empty.")
         refusal = refusal or (Refusal(blocked) if (blocked := edits.threat(content)) else None)
         # Appending never clobbers foreign text, so an oversized entry does not block an add.
-        return _answer(refusal) if refusal else _commit(store, partial(edits.add, content=content), drift_guard=False)
+        return _answer(refusal) if refusal else _commit(store, partial(edits.add, content=content), payload,
+                                                          drift_guard=False)
     if not str(old_text).strip():
         return _answer(Refusal("old_text cannot be empty."))
     if action == "remove":
-        return _commit(store, partial(edits.remove, old_text=str(old_text).strip()))
+        return _commit(store, partial(edits.remove, old_text=str(old_text).strip()), payload)
     if not str(content).strip():
         return _answer(Refusal(f"new_text cannot be empty. {edits.PATCH_DROP_HINT}"))
-    return _commit(store, partial(edits.patch, old_text=str(old_text), new_text=str(content)))
+    return _commit(store, partial(edits.patch, old_text=str(old_text), new_text=str(content)), payload)
 
 
 def _missing_old_text(store: _Store, action: str) -> str:
@@ -155,17 +180,41 @@ def _missing_old_text(store: _Store, action: str) -> str:
         "current_entries": entries, "usage": edits.usage(entries, store.limit)}, ensure_ascii=False)
 
 
-def _answer(result: Refusal | Mapping[str, Any]) -> str:
+def _answer(result: Refusal | Mapping[str, object]) -> str:
     return json.dumps(result.body() if isinstance(result, Refusal) else result, ensure_ascii=False)
 
 
-def _commit(store: _Store, edit: Edit, *, drift_guard: bool = True) -> str:
+def _commit(store: _Store, edit: Edit, payload: Mapping[str, object], *, drift_guard: bool = True) -> str:
     """Lock, re-read, apply *edit* to the entries on disk now, save. With *drift_guard*, an entry
     longer than the whole store's limit (free text appended without `§`, or an entry from before
     the limit was lowered) blocks any write that adds or rewrites text: saving the parsed view could
     lose what that text meant. A delete may still drop it, after a snapshot."""
+    ctx = store.ctx
+    ctx.check_profile()
+    grant = store.approved
+    if grant is None and (pending.requires_review(ctx, "memory") or (
+            ctx.state.reviewed_skills is not None and approval.matches(payload))):
+        try:
+            preview = edit(store_file.entries(store_file.read_raw(store.path())), store.limit)
+        except store_file.Unreadable:
+            return _invalid("Memory could not be read for review. Nothing was changed.")
+        if isinstance(preview, Refusal):
+            return _answer(preview)
+        grant = approval.pin(payload, preview)
+        if (decision := approval.authorize(ctx, grant)) is not None:
+            return _answer(decision)
+    ctx.check_profile()
     path = store.path(create=True)
     with fs.FileLock.beside(path):
+        ctx.check_profile()
+        if grant is not None:
+            try:
+                current = ConfigStore(ctx.home.path).load(lookup=ctx.environ.get)
+            except (OSError, ValueError, Unreadable):
+                return _invalid("Could not recheck memory settings. Nothing was changed.")
+            store = replace(store, ctx=replace(ctx, config=current))
+            if not store.enabled():
+                return _invalid(f"Built-in {store.filename} writes are disabled in memory config.")
         try:
             raw = store_file.read_raw(path)
         except store_file.Unreadable:
@@ -181,6 +230,8 @@ def _commit(store: _Store, edit: Edit, *, drift_guard: bool = True) -> str:
             if result.counted and (capped := _count_failure(store.ctx)) is not None:
                 return _answer(capped)
             return _answer(_drift(path, raw) if oversized and result.over_budget else result)
+        if grant is not None and (changed := approval.verify(grant, result)):
+            return _answer(changed)
         fields = dict(result.fields)
         if oversized and result.write:
             if not set(result.entries) <= set(before):
@@ -191,6 +242,7 @@ def _commit(store: _Store, edit: Edit, *, drift_guard: bool = True) -> str:
                     return _answer(_drift(path, raw, snapshot))
                 fields["drift_backup"] = snapshot
         if result.write:
+            ctx.check_profile()
             store_file.save(path, result.entries)
     store.ctx.state.extra.pop(_FAILURES_KEY, None)  # progress: the cap counts consecutive failures
     return _answer({
@@ -206,7 +258,7 @@ def _percent(entries: list[str], limit: int) -> str:
     return f"{pct}% — {current:,}/{limit:,} chars"
 
 
-def _count_failure(ctx: ToolContext) -> dict[str, Any] | None:
+def _count_failure(ctx: ToolContext) -> dict[str, object] | None:
     """Count a failed consolidation; past the cap, the terminal answer. The count starts over each
     turn."""
     turn, count = ctx.state.extra.get(_FAILURES_KEY) or (None, 0)
