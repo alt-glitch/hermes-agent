@@ -107,15 +107,36 @@
 
 .agent-directory-section-head {
   display: flex;
-  align-items: baseline;
-  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
   margin-bottom: 12px;
 }
 
 .agent-directory-section-head h2 {
-  margin: 0;
+  min-width: 0;
+  margin: 0 auto 0 0;
   font-size: 14px;
   font-weight: 600;
+}
+
+.agent-directory-toggle,
+.agent-directory-options {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  font: inherit;
+  color: inherit;
+  overflow-wrap: anywhere;
+  text-align: start;
+}
+
+.agent-directory-options:hover,
+.agent-directory-options[data-state='open'] {
+  background: var(--ui-bg-tertiary);
 }
 
 .agent-directory-section-head span {
@@ -209,7 +230,7 @@
   gap: 12px;
 }
 
-.agent-directory-section[data-drop-hover='true'] .agent-directory-card {
+.agent-directory-section[data-drop-hover='true'] {
   outline: 2px solid var(--color-primary);
 }
 

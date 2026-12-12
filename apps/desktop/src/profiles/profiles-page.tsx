@@ -14,14 +14,14 @@ import { OverlayFrame } from '../overlay/frame'
 import { Outcome, PageHeader, type PageOutcome } from '../overlay/panel'
 import { useGateways } from '../gateways/use-gateways'
 import { Codicon } from '../ui/icon'
-import { agentChanges } from '../sessions/agent-list'
+import { agentChanges, expandedSidebarRow, expandSidebarRow } from '../sessions/agent-list'
 import { runAction } from '../menus/session-actions'
 import { SoulEditor } from './soul-editor'
 import { CreateProfileDialog, ProfileIdentity, RenameProfileDialog } from './profile-dialogs'
 import { DEFAULT_PROFILE, profileLabel } from './label'
 import './profiles.css'
 import { AgentOrb } from '../ui/agent-orb'
-import { useAgentSections } from './sections'
+import { SectionOptions, useAgentSections } from './sections'
 import { sectionGroups } from './section-model'
 
 /** The page's writes: each re-reads the profile list and reports in main's words. */
@@ -315,7 +315,9 @@ const DirectoryAgent = ({
 
 export const ProfilesPage = () => {
   useFreshProfiles()
-  const { t, profiles, navigate, backends, bridge } = useServices()
+  const services = useServices()
+  const { t, profiles, navigate, backends, bridge } = services
+  const prefs = useStore(services.prefs)
   const state = useStore(profiles.state)
   const [query, search] = useState('')
   const needle = query.trim().toLocaleLowerCase()
@@ -397,6 +399,13 @@ export const ProfilesPage = () => {
             section?.name ??
             (filing.sections.length ? t.t('plugins.hermesBots.sections.unassigned') : machine)
           const key = section?.id ?? ''
+          const disclosure = JSON.stringify([
+            'agents-page-section',
+            section?.id ?? null,
+            ...(backends.connection === 'local' ? [] : [backends.connection]),
+          ])
+          const grouped = filing.sections.length > 0
+          const open = !grouped || !!needle || expandedSidebarRow(prefs, disclosure)
           return (
             <section
               aria-label={title}
@@ -427,31 +436,50 @@ export const ProfilesPage = () => {
               }}
             >
               <div className="agent-directory-section-head">
-                <h2>{title}</h2>
-                <span>{items.length}</span>
-              </div>
-              <div className="agent-directory-card">
-                <div className="agent-directory-grid">
-                  {!items.length && (
-                    <span className="agent-directory-empty">
-                      {t.t('plugins.hermesBots.sections.emptyHint')}
-                    </span>
+                <h2>
+                  {grouped ? (
+                    <button
+                      type="button"
+                      className="agent-directory-toggle"
+                      aria-expanded={open}
+                      aria-label={`${open ? t.t('common.collapse') : t.t('common.expand')}: ${title}`}
+                      disabled={!!needle}
+                      onClick={() => expandSidebarRow(services, disclosure, !open)}
+                    >
+                      {title}
+                      <Codicon name={open ? 'chevron-down' : 'chevron-right'} />
+                    </button>
+                  ) : (
+                    title
                   )}
-                  {items.map(profile => (
-                    <DirectoryAgent
-                      key={profile.name}
-                      profile={profile}
-                      machine={machine}
-                      entries={profileMenu(t, profile, actions, dialogs)}
-                      filing={filing}
-                      start={() => {
-                        drag.current = profile
-                      }}
-                      finish={finish}
-                    />
-                  ))}
-                </div>
+                </h2>
+                <span>{items.length}</span>
+                {section && <SectionOptions filing={filing} section={section} />}
               </div>
+              {open && (
+                <div className="agent-directory-card">
+                  <div className="agent-directory-grid">
+                    {!items.length && (
+                      <span className="agent-directory-empty">
+                        {t.t('plugins.hermesBots.sections.emptyHint')}
+                      </span>
+                    )}
+                    {items.map(profile => (
+                      <DirectoryAgent
+                        key={profile.name}
+                        profile={profile}
+                        machine={machine}
+                        entries={profileMenu(t, profile, actions, dialogs)}
+                        filing={filing}
+                        start={() => {
+                          drag.current = profile
+                        }}
+                        finish={finish}
+                      />
+                    ))}
+                  </div>
+                </div>
+              )}
             </section>
           )
         })}

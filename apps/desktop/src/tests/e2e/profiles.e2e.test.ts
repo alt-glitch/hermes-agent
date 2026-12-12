@@ -140,14 +140,60 @@ test('portal: organize agents in sections from the directory, then unfile after 
     await first.eval(`(${move}).click()`)
     await first.waitFor(`${group('Clients')}?.contains(${card})`, 'the agent under Clients')
     expect(readFileSync(meta, 'utf8')).toContain('Clients')
+    await first.click('[aria-label="Clients"] .agent-directory-toggle')
+    await first.waitFor(`!${card}`, 'collapse the populated section')
   })
   const second = await w.launch()
   await guard(w, second, 'directory-unfile', async () => {
     await second.eval('location.hash="#/profiles"')
     await second.waitFor(
-      `${group('Clients')}?.contains(${card}) && !!${group('Research')}`,
-      'both headings and membership after restart',
+      `!!${group('Clients')}?.querySelector('[aria-expanded=false]') && !!${group('Research')}`,
+      'both headings and the folded state after restart',
     )
+    const search = "document.querySelector('.agent-directory input[type=search]')"
+    await second.eval(`${search}.focus()`)
+    await second.type('default')
+    await second.waitFor(
+      `${group('Clients')}?.contains(${card}) && !${group('Research')}`,
+      'search opens matching sections',
+    )
+    await second.eval(`${search}.select()`)
+    await second.type(' ')
+    await second.waitFor(`!${card} && !!${group('Research')}`, 'clearing search restores the collapsed state')
+    await second.click('[aria-label="Clients"] .agent-directory-toggle')
+    await second.waitFor(`${group('Clients')}?.contains(${card})`, 'reopen Clients')
+    const option = async (section: string, icon: string) => {
+      const trigger = `${group(section)}?.querySelector('.agent-directory-options:enabled')`
+      await second.waitFor(`!!${trigger}`, 'section controls')
+      await second.eval(`${trigger}.focus()`)
+      await second.press('Enter')
+      const item = `.agent-section-menu [role=menuitem]:has(.codicon-${icon})`
+      await second.waitFor(`!!document.querySelector('${item}')`, icon)
+      await second.click(item)
+    }
+    await option('Clients', 'arrow-up')
+    await second.waitFor(
+      `document.querySelector('.agent-directory [role=group]') === ${group('Clients')}`,
+      'clients first',
+    )
+    await option('Clients', 'edit')
+    await second.waitFor("!!document.activeElement?.closest('.agent-section-form')", 'rename Clients')
+    await second.eval("document.querySelector('.agent-section-form input').select()")
+    await second.type('Partners')
+    await second.press('Enter')
+    await second.waitFor(
+      `${group('Partners')}?.contains(${card}) && !document.querySelector('.agent-section-form')`,
+      'renamed the section and its membership',
+    )
+    expect(readFileSync(meta, 'utf8')).toContain('Partners')
+    await option('Partners', 'trash')
+    await second.waitFor(
+      `${group('Unassigned')}?.contains(${card}) && !${group('Partners')} && !!document.querySelector('.toast-action')`,
+      'section deleted without deleting members',
+    )
+    expect(readFileSync(meta, 'utf8')).not.toContain('Partners')
+    await second.click('.toast-action')
+    await second.waitFor(`${group('Partners')}?.contains(${card})`, 'undo restores members')
     await second.eval(`${card}.dispatchEvent(new MouseEvent('contextmenu', { bubbles:true, button:2 }))`)
     await second.waitFor(
       "!!document.querySelector('.agent-directory-menu [aria-haspopup=menu]')",
@@ -163,6 +209,7 @@ test('portal: organize agents in sections from the directory, then unfile after 
     expect(content).toContain('pinned: true')
     expect(content).toContain('# keep me')
     expect(content).not.toContain('Clients')
+    expect(content).not.toContain('Partners')
     expect(w.requests()).toHaveLength(0)
   })
 })
