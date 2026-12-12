@@ -21,25 +21,18 @@ from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
 
 from hermes.core.config.store import ConfigStore, Unreadable
-from hermes.gateway import texts as texts
 from hermes.gateway.config import HomeChannel
 from hermes.gateway.types import Button, Inbound, ReplyTarget
 from hermes.rpc.types import TurnId
 from hermes.slash import Busy, registry
 
 if TYPE_CHECKING:
+    from hermes.core.i18n import Strings
     from hermes.gateway.config import GatewaySettings
     from hermes.gateway.inbound.routing import Route
     from hermes.gateway.process.runtime import Platform, Runtime
 
 log = logging.getLogger("hermes.gateway.commands")
-
-CONFIRM_DETAIL = "This starts a fresh session and discards the current conversation history."
-_BEHAVIOR = {"queue": ("queues for next turn", "Messages will be queued for the next turn while Hermes is busy."),
-             "steer": ("steers into current run (after next tool call)",
-                       "Messages will be steered into the current run (after the next tool call)."),
-             "interrupt": ("interrupts current run", "Messages will interrupt the current run while Hermes is busy.")}
-
 
 @dataclass(frozen=True, slots=True)
 class Confirm:
@@ -50,16 +43,10 @@ class Confirm:
     title: str
 
 
-def confirm_buttons(confirm_id: str) -> tuple[tuple[Button, ...], ...]:
-    return ((Button("✅ Approve Once", f"sc:once:{confirm_id}"),
-             Button("🔒 Always Approve", f"sc:always:{confirm_id}")),
-            (Button("❌ Cancel", f"sc:cancel:{confirm_id}"),))
-
-
-def confirm_text(command: str, prefix: str) -> str:
-    return (f"⚠️ **Confirm /{command}**\n\n{CONFIRM_DETAIL}\n\nChoose:\n• **Approve Once** — proceed this time only\n"
-            "• **Always Approve** — proceed and silence this prompt permanently\n• **Cancel** — keep current "
-            f"conversation\n\n_Text fallback: reply `{prefix}approve`, `{prefix}always`, or `{prefix}cancel`._")
+def confirm_buttons(confirm_id: str, labels: Strings) -> tuple[tuple[Button, ...], ...]:
+    return ((Button(labels("platform.telegram.slash_confirm.approve_once"), f"sc:once:{confirm_id}"),
+             Button(labels("platform.telegram.slash_confirm.always_approve"), f"sc:always:{confirm_id}")),
+            (Button(labels("platform.telegram.slash_confirm.cancel"), f"sc:cancel:{confirm_id}"),))
 
 
 class Commands:
@@ -97,7 +84,8 @@ class Commands:
                 stopped = await asyncio.to_thread(rt.app.services.live.interrupt, route.live_session, None)
                 if stopped is not None:
                     self.stopping[session] = stopped
-                await rt.say(session, target, texts.STOPPED if stopped else texts.NO_ACTIVE)
+                key = "gateway.stop.stopped" if stopped else "gateway.stop.no_active"
+                await rt.say(session, target, rt.labels(key))
             case "new":
                 await self._new(served, inbound, target, route, typed, rest, running=running)
             case "queue":
@@ -109,34 +97,34 @@ class Commands:
                 if rest.lower() in ("session", "always") and name == "approve":
                     word = rest.lower()
                 if not await rt._answer_prompt(session, target, word):
-                    await rt.say(session, target, texts.NO_PENDING_APPROVE if name == "approve" else
-                                 texts.NO_PENDING_DENY)
+                    key = "gateway.approve.no_pending" if name == "approve" else "gateway.deny.no_pending"
+                    await rt.say(session, target, rt.labels(key))
             case "voice" if served.voice is not None:
                 reply = await asyncio.to_thread(served.voice.command, inbound.chat, rest)
                 await rt.say(session, target, reply)
             case "busy":
                 await rt.say(session, target, self._busy(rest))
             case "sethome":
-                await rt.say(session, target, texts.SLASH_REJECTED.format(command=typed) if running else
+                await rt.say(session, target, rt.labels("gateway.busy.slash_rejected", command=typed) if running else
                              await asyncio.to_thread(self._sethome, served, inbound))
             case "status":
                 await rt.say(session, target, await asyncio.to_thread(self._status, route, running))
             case "platforms":
                 await rt.say(session, target, self._platforms(rest))
             case "restart":
-                await rt.say(session, target, texts.RESTARTING)
+                await rt.say(session, target, rt.labels("gateway.restart.restarting"))
                 rt.request_restart(inbound.chat)
             case _ if command is None and registry().replacement(typed) is None:
                 from hermes.gateway.inbound import slash_host
 
                 if not await asyncio.to_thread(slash_host.is_skill, rt, inbound.chat.platform, session, typed):
-                    await rt.say(session, target, texts.UNKNOWN_COMMAND.format(command=typed))
+                    await rt.say(session, target, rt.labels("gateway.unknown_command", command=typed))
                 elif refused := self._refused(served, inbound, typed, rest):
                     await rt.say(session, target, refused)
                 else:
                     await rt._send(route, inbound, target, [request], f"/{typed} {rest}".rstrip(), "queue", skill=True)
             case _ if running and command is not None and command.busy is Busy.REJECT:
-                await rt.say(session, target, texts.SLASH_REJECTED.format(command=typed))
+                await rt.say(session, target, rt.labels("gateway.busy.slash_rejected", command=typed))
             case _:
                 from hermes.gateway.inbound import slash_host
 
@@ -170,9 +158,11 @@ class Commands:
         if not running and self.runtime.settings.confirm_new:
             confirm = Confirm(secrets.token_hex(4), name, title)
             self.confirms[route.session] = confirm
-            buttons = confirm_buttons(confirm.id) if served.adapter.caps.buttons else ()
-            await self.runtime.say(route.session, target, confirm_text(name, served.adapter.caps.command_prefix),
-                                   buttons=buttons)
+            labels = self.runtime.labels
+            buttons = confirm_buttons(confirm.id, labels) if served.adapter.caps.buttons else ()
+            prompt = labels("gateway.confirm.destructive_prompt", command=name,
+                            detail=labels("gateway.confirm.detail_new"), prefix=served.adapter.caps.command_prefix)
+            await self.runtime.say(route.session, target, prompt, buttons=buttons)
             return
         await self._reset(inbound, target, route, title)
 
@@ -182,17 +172,17 @@ class Commands:
         route = rt.router.route(inbound.chat, inbound.sender, inbound.message_id)
         confirm = self.confirms.get(route.session)
         if confirm is None or (confirm_id is not None and confirm.id != confirm_id):
-            await rt.say(route.session, target, "This prompt has already been resolved.")
+            await rt.say(route.session, target, rt.labels("platform.telegram.slash_confirm.already_resolved"))
             return
         del self.confirms[route.session]
         if choice == "cancel":
-            await rt.say(route.session, target, f"🟡 /{confirm.command} cancelled. Conversation unchanged.")
+            await rt.say(route.session, target, rt.labels("gateway.confirm.cancelled", command=confirm.command))
             return
         suffix = ""
         if choice == "always":
-            suffix = texts.DESTRUCTIVE_OPTOUT if await asyncio.to_thread(_save, rt, ("approvals",
-                                                                                     "destructive_slash_confirm"),
-                                                                         False) else texts.DESTRUCTIVE_OPTOUT_FAILED
+            saved = await asyncio.to_thread(_save, rt, ("approvals", "destructive_slash_confirm"), False)
+            suffix = rt.labels("gateway.confirm.destructive_optout" if saved else
+                               "gateway.confirm.destructive_optout_save_failed")
         await self._reset(inbound, target, route, confirm.title, suffix=suffix)
 
     async def _reset(self, inbound: Inbound, target: ReplyTarget, route: Route, title: str, *,
@@ -200,11 +190,15 @@ class Commands:
         rt = self.runtime
         await asyncio.to_thread(rt.app.services.live.interrupt, route.live_session, None)
         old, new = rt.router.reset(inbound.chat, inbound.sender, inbound.message_id, time.time())
-        header = (texts.RESET_TITLED.format(title=title) if title else
-                  texts.RESET_EXISTING if old else texts.RESET_NEW)
-        info = _session_info(rt.settings)
+        labels = rt.labels
+        header = (labels("gateway.reset.header_titled", title=title) if title else
+                  labels("gateway.reset.header_default" if old else "gateway.reset.header_new"))
+        info = _session_info(rt.settings, labels)
         body = f"{header}\n\n{info}" if info else header
-        await rt.say(route.session, target, body + texts.reset_tip() + suffix)
+        tip = labels.random_tip()
+        if tip:
+            body += labels("gateway.reset.tip", tip=tip)
+        await rt.say(route.session, target, body + suffix)
         # the old conversation's answer may still be on the wire: the new one's writes come after it
         rt.feed(new.session).follow(rt.feed(route.session))   # (the new row is stored with its first turn)
 
@@ -214,17 +208,17 @@ class Commands:
                      rest: str, *, running: bool) -> None:
         rt = self.runtime
         if not rest:
-            await rt.say(route.session, target, texts.QUEUE_USAGE)
+            await rt.say(route.session, target, rt.labels("gateway.queue.usage"))
             return
         receipt = await rt._send(route, inbound, target, [request], rest, "queue")
         if running and receipt is not None and receipt.status == "queued" and not receipt.duplicate:
-            await rt.say(route.session, target, texts.QUEUED_CMD)
+            await rt.say(route.session, target, rt.labels("gateway.queue.queued"))
 
     async def _steer(self, served: Platform, inbound: Inbound, target: ReplyTarget, route: Route, request: str,
                      rest: str, *, running: bool) -> None:
         rt = self.runtime
         if not rest:
-            await rt.say(route.session, target, texts.STEER_USAGE)
+            await rt.say(route.session, target, rt.labels("gateway.steer.usage_idle"))
             return
         await rt._send(route, inbound, target, [request], rest, "steer" if running else "queue")
 
@@ -235,13 +229,14 @@ class Commands:
         arg = rest.strip().lower()
         if not arg or arg == "status":
             mode = rt.settings.busy_mode
-            return texts.BUSY_STATUS.format(mode=mode, behavior=_BEHAVIOR[mode][0])
-        if arg not in _BEHAVIOR:
-            return texts.BUSY_UNKNOWN.format(arg=rest.strip())
+            behavior = rt.labels(f"gateway.busy.behavior_{mode}_short")
+            return rt.labels("gateway.busy.status", mode=mode, behavior=behavior)
+        if arg not in ("queue", "steer", "interrupt"):
+            return rt.labels("gateway.busy.unknown_mode", arg=rest.strip())
         if not _save(rt, ("display", "busy_input_mode"), arg):
-            return texts.BUSY_SAVE_FAILED
-        rt.settings = replace(rt.settings, busy_mode=arg)  # type: ignore[arg-type]
-        return texts.BUSY_SET.format(mode=arg, behavior=_BEHAVIOR[arg][1])
+            return rt.labels("gateway.busy.save_failed")
+        rt.settings = replace(rt.settings, busy_mode=arg)
+        return rt.labels("gateway.busy.set", mode=arg, behavior=rt.labels(f"gateway.busy.behavior_{arg}_long"))
 
     def _sethome(self, served: Platform, inbound: Inbound) -> str:
         """`platforms.<p>.home_channel` in config.yaml (canonical) and `<P>_HOME_CHANNEL` in `.env`."""
@@ -254,7 +249,7 @@ class Commands:
         try:
             store.set(("platforms", chat.platform, "home_channel"), home)
         except (OSError, Unreadable, ValueError) as error:
-            return texts.SETHOME_FAILED.format(error=error)
+            return self.runtime.labels("gateway.set_home.save_failed", error=str(error))
         prefix = served.settings.name.upper()
         variable = served.home_env or f"{prefix}_HOME_CHANNEL"
         # Config.yaml holds the channel. The variables serve older readers.
@@ -262,7 +257,7 @@ class Commands:
             store.update_env(lambda env: (env.set(variable, chat.chat_id),
                                           env.set(f"{variable}_THREAD_ID", chat.thread_id or "")))
         served.settings = replace(served.settings, home_channel=HomeChannel(chat.chat_id, chat.thread_id, name))
-        return texts.SETHOME_OK.format(name=name, chat_id=chat.chat_id)
+        return self.runtime.labels("gateway.set_home.success", name=name, chat_id=chat.chat_id)
 
     def _platforms(self, rest: str) -> str:
         """The owning runtime's live links only. A borrowed bot or a shared relay is not ours to stop."""
@@ -308,17 +303,20 @@ class Commands:
         updated = _stamp(entry.get("updated_at"))
         model, provider = rt.settings.model, rt.settings.provider
         tokens = (row.input_tokens + row.output_tokens + row.cache_read_tokens + row.reasoning_tokens) if row else 0
-        lines = [texts.STATUS_HEADER, "", f"**Session ID:** `{route.session}`"]
-        title = row.title if row is not None else None
-        if title:
-            lines.append(f"**Title:** {title}")
-        lines += [f"**Created:** {created}", f"**Last Activity:** {updated}",
-                  f"**Model:** `{model}` ({provider})" if provider else f"**Model:** `{model}`",
-                  f"**Lifetime tokens billed:** {tokens:,} _(not your current context size; use `/context`)_",
-                  f"**Agent Running:** {'Yes ⚡' if running else 'No'}"]
+        labels = rt.labels
+        lines = [labels("gateway.status.header"), "", labels("gateway.status.session_id", session_id=route.session)]
+        if row is not None and row.title:
+            lines.append(labels("gateway.status.title", title=row.title))
+        lines += [labels("gateway.status.created", timestamp=created),
+                  labels("gateway.status.last_activity", timestamp=updated),
+                  labels("gateway.status.model_provider", model=model, provider=provider) if provider else
+                  labels("gateway.status.model", model=model),
+                  labels("gateway.status.tokens", tokens=f"{tokens:,}"),
+                  labels("gateway.status.agent_running",
+                         state=labels("gateway.status.state_yes" if running else "gateway.status.state_no"))]
         connected = sorted(name for name, served in rt.platforms.items() if served.link.up)
         if connected:
-            lines.append("**Connected Platforms:** " + ", ".join(connected))
+            lines.append(labels("gateway.status.platforms", platforms=", ".join(connected)))
         return "\n".join(lines)
 
 
@@ -347,10 +345,11 @@ def _save(runtime: Runtime, path: tuple[str, ...], value: Any) -> bool:
     return True
 
 
-def _session_info(settings: GatewaySettings) -> str:
+def _session_info(settings: GatewaySettings, labels: Strings) -> str:
     if not settings.model:
         return ""
-    return f"◆ Model: `{settings.model}`\n◆ Provider: {settings.provider or 'openrouter'}"
+    return "\n".join((labels("gateway.session.info_model", model=settings.model),
+                      labels("gateway.session.info_provider", provider=settings.provider or "openrouter")))
 
 
 def _stamp(raw: object) -> str:

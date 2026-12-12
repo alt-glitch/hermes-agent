@@ -574,3 +574,33 @@ def test_handoff_blocks_forwarding_between_gateway_scans(tmp_path: Path) -> None
     assert host._peer("studio") is None
     host._persist_flag()
     assert not (tmp_path / "config.yaml").exists()
+
+
+def test_simultaneous_chat_commands_use_the_serving_profiles_language_and_catalog(
+        root: tuple[Path, Callable[[], subprocess.Popen[str]]]) -> None:
+    path, start = root
+    work = path / "profiles" / "work"
+    for home in (path, work):
+        with (home / "config.yaml").open("a") as out:
+            out.write("display:\n  language: de-DE\n")
+    with (path / ".env").open("a") as out:
+        out.write("HERMES_LANGUAGE=en\n")
+    (work / "locales").mkdir()
+    (work / "locales/de.yaml").write_text("gateway:\n  queue:\n    usage: Arbeit /queue <Text>\n")
+
+    start()
+    default, peer = Chat(path), Chat(work)
+    try:
+        for command, english, german in (
+            ("/stop", "No active task to stop.", "Keine aktive Aufgabe zum Stoppen."),
+            ("/queue", "Usage: /queue <prompt>", "Arbeit /queue <Text>"),
+        ):
+            default.frames.clear()
+            peer.frames.clear()
+            default.send(command, command[1:])
+            peer.send(command, command[1:])
+            assert peer.answer() == german
+            assert default.answer() == english
+    finally:
+        default.sock.close()
+        peer.sock.close()

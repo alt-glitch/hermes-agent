@@ -6,6 +6,7 @@ profile's own `<home>/locales/<lang>.yaml` overlay, over English, over the bare 
 `pt-BR`) names the catalog it means. A catalog is read once, when its first string is asked for.
 """
 
+import random
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
@@ -79,6 +80,20 @@ class Strings:
         if text is None and self.language != DEFAULT:
             text = self._catalog(DEFAULT).get(key)
         return text
+
+    def random_numbered(self, prefix: str, width: int, rng: random.Random | None = None) -> str:
+        """Choose from contiguous numbered messages. Partial translations use English per item."""
+        english = self if self.language == DEFAULT else Strings()
+        keys = []
+        for index in range(1, 10_000):
+            key = f"{prefix}{index:0{width}d}"
+            if english.get(key) is None:
+                break
+            keys.append(key)
+        return self((rng or random).choice(keys)) if keys else ""
+
+    def random_tip(self, rng: random.Random | None = None) -> str:
+        return self.random_numbered("tips.t", 3, rng)
 
     def _catalog(self, lang: str) -> dict[str, str]:
         if lang not in self._catalogs:

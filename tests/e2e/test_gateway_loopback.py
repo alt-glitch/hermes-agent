@@ -234,6 +234,41 @@ def test_steer_reaches_the_running_turn_after_its_tool_call(gateway) -> None:
     assert len(model_calls(log)) == 2
 
 
+def test_localized_commands_confirm_the_same_actions_and_keep_their_wire_ids(gateway: Gateway) -> None:
+    from hermes.core.i18n import Strings
+
+    german = Strings("de")
+    chat, log = gateway([], "display:\n  language: de\n")
+
+    def send(command: str) -> dict[str, Any]:
+        chat.frames.clear()
+        chat.send(command)
+        return chat.until(lambda frame: frame["op"] == "send")
+
+    status = send("/status")["text"]
+    assert status.startswith("📊 **Hermes-Gateway-Status**\n")
+    assert german("gateway.status.model_provider", model="fake-model", provider="custom") in status
+    assert german("gateway.status.agent_running", state=german("gateway.status.state_no")) in status
+    assert send("/busy queue")["text"] == german(
+        "gateway.busy.set", mode="queue", behavior=german("gateway.busy.behavior_queue_long"))
+    assert send("/busy")["text"] == german(
+        "gateway.busy.status", mode="queue", behavior=german("gateway.busy.behavior_queue_short"))
+    assert send("/steer")["text"] == german("gateway.steer.usage_idle")
+    assert send("/deny")["text"] == german("gateway.deny.no_pending")
+    card = send("/new")
+    assert card["text"] == german("gateway.confirm.destructive_prompt", command="new",
+                                  detail=german("gateway.confirm.detail_new"), prefix="/")
+    buttons = [item for row in card["buttons"] for item in row]
+    assert [label for label, _ in buttons] == ["✅ Einmalig genehmigen", "🔒 Immer genehmigen", "❌ Abbrechen"]
+    assert [data.split(":")[1] for _, data in buttons] == ["once", "always", "cancel"]
+    assert send("/cancel")["text"] == german("gateway.confirm.cancelled", command="new")
+    send("/new")
+    reply = send("/approve")["text"]
+    assert german("gateway.session.info_model", model="fake-model") in reply
+    assert "\n✦ Tipp: " in reply
+    assert not model_calls(log)
+
+
 def test_stop_then_new(gateway, tmp_path: Path) -> None:
     chat, log = gateway([{"text": "never shown", "delay": 3}, {"text": "after new"}])
     chat.send("long task")
