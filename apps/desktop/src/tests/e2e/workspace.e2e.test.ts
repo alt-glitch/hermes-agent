@@ -747,3 +747,84 @@ for (const shell of ['classic', 'portal'] as const) {
     120000,
   )
 }
+
+const publish = (label: string) =>
+  "[...document.querySelectorAll('.review-publish button')].find(e=>e.textContent.trim()===" +
+  JSON.stringify(label) +
+  ')'
+
+for (const shell of ['classic', 'portal'] as const) {
+  test(
+    shell + ': workspace review publishes only on confirmation and retries an incomplete lookup',
+    async () => {
+      const w = await World.create([])
+      world = w
+      const { root, git } = gitProject(w, 'Publish folder')
+      git('switch', 'other')
+      const remote = join(w.dir, 'local.git')
+      git('init', '--bare', '-q', remote)
+      git('remote', 'add', 'origin', remote)
+      const gh = join(w.dir, 'fake-gh')
+      const answer = join(w.dir, 'answer')
+      const receipt = join(w.dir, 'created')
+      writeFileSync(answer, '{"data":{"repository":null},"errors":[{"message":"retry"}]}')
+      writeFileSync(
+        gh,
+        `#!/bin/sh
+set -eu
+dir=$(dirname "$0")
+case "$1 $2" in
+  'repo view') echo sample/example ;;
+  'api graphql') cat "$dir/answer" ;;
+  'pr create')
+    printf '%s\\n' "$*" >> "$dir/created"
+    echo https://example.invalid/sample/example/pull/7
+    ;;
+  *) exit 1 ;;
+esac
+`,
+        { mode: 0o700 },
+      )
+      const app = await w.launch({
+        prefs: shell === 'classic' ? { 'hermes.desktop.agentShell.v1': 'false' } : {},
+        env: { HERMES_DESKTOP_GH: gh, HOME: w.dir },
+      })
+      await guard(w, app, 'review-publish-' + shell, async () => {
+        await folderShown(app, 'Home')
+        await choose(app, 'Publish folder')
+        await folderShown(app, root)
+        const key = { key: 'g', code: 'KeyG', modifiers: 2, windowsVirtualKeyCode: 71 }
+        await app.page.call('Input.dispatchKeyEvent', { type: 'rawKeyDown', ...key })
+        await app.page.call('Input.dispatchKeyEvent', { type: 'keyUp', ...key })
+        await pressButton(app, publish('Pull request'))
+        await app.waitFor(
+          "document.querySelector('.workspace-panel [role=alert]')?.textContent.includes('Could not check')",
+          'lookup incomplete',
+        )
+        writeFileSync(answer, '{"data":{"repository":{"b0":{"nodes":[]}}}}')
+        await pressButton(app, publish('Pull request'))
+        await app.waitFor(
+          "document.querySelector('.app-dialog')?.textContent.includes('draft pull request')",
+          'create confirmation',
+        )
+        await pressButton(app, button('Cancel'))
+        expect(git('branch', '--remotes')).toBe('')
+        await pressButton(app, publish('Push'))
+        await pressButton(app, button('Push'))
+        await app.waitFor(
+          '!' + publish('Push') + "?.disabled && !document.querySelector('.app-dialog')",
+          'local push',
+        )
+        expect(git('rev-parse', 'origin/other')).toBe(git('rev-parse', 'HEAD'))
+        await pressButton(app, publish('Pull request'))
+        await pressButton(app, button('Create PR'))
+        await app.waitFor(
+          publish('Open PR') + "?.title==='https://example.invalid/sample/example/pull/7'",
+          'draft link available',
+        )
+        expect(readFileSync(receipt, 'utf8')).toBe('pr create --fill --draft --head other\n')
+      })
+    },
+    120000,
+  )
+}

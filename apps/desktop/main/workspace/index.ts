@@ -165,7 +165,7 @@ export function workspaceFeatures(deps: WorkspaceDeps): WorkspaceFeatures {
     },
     'git.commit': async ({ repo: path, message, push: andPush, stagedOnly }) =>
       commit(git, await repo(path), message, andPush, stagedOnly),
-    'git.push': async ({ repo: path }) => push(git, await repo(path)),
+    'git.push': async ({ repo: path, branch }) => push(git, await repo(path), branch),
     'git.commitContext': ({ repo: path }) => repo(path).then(root => commitContext(git, root)),
     'git.revParse': ({ repo: path, ref }) => repo(path).then(root => revParse(git, root, ref)),
     'git.branches': ({ repo: path }) => repo(path).then(root => branches(git, root)),
@@ -177,7 +177,7 @@ export function workspaceFeatures(deps: WorkspaceDeps): WorkspaceFeatures {
     'git.scan': ({ roots, depth }) => scanRepos(roots, depth ?? 3, home, platform),
     'git.prs': ({ repo: path, branches: names, numbers }) =>
       repo(path).then(root => pullRequests(git, root, names, numbers)),
-    'git.createPr': async ({ repo: path }) => createPullRequest(git, await repo(path)),
+    'git.createPr': async ({ repo: path, branch }) => createPullRequest(git, await repo(path), branch),
   }
 
   return {

@@ -18,7 +18,7 @@ import {
   switchBranch,
   worktrees,
 } from '../../main/workspace/git/branches.ts'
-import { pullRequests } from '../../main/workspace/git/github.ts'
+import { createPullRequest, pullRequests } from '../../main/workspace/git/github.ts'
 import {
   commit,
   commitContext,
@@ -253,6 +253,72 @@ describe('branches and worktrees', () => {
   test('pull requests without a GitHub remote: not ready', async () => {
     const repo = join(dir, 'status')
     expect(await pullRequests(git, repo, ['main'], [])).toEqual({ ghReady: false, prs: [] })
+  })
+  test('the selected branch cannot publish a second matching branch', async () => {
+    const repo = repository('one-branch')
+    const remote = join(dir, 'one-branch.git')
+    sh(dir, 'init', '-q', '--bare', remote)
+    sh(repo, 'remote', 'add', 'origin', remote)
+    sh(repo, 'push', '-qu', 'origin', 'main')
+    const first = sh(remote, 'rev-parse', 'main')
+    sh(repo, 'commit', '--allow-empty', '-qm', 'unpublished work')
+    sh(repo, 'switch', '-qc', 'selected', 'origin/main')
+    sh(repo, 'push', '-qu', 'origin', 'selected')
+    sh(repo, 'commit', '--allow-empty', '-qm', 'publish this')
+    sh(repo, 'config', 'push.default', 'matching')
+    await push(git, repo, 'selected')
+    expect(sh(remote, 'rev-parse', 'selected')).toBe(sh(repo, 'rev-parse', 'selected'))
+    expect(sh(remote, 'rev-parse', 'main')).toBe(first)
+    // A triangular workflow fetches from origin but publishes to the fork.
+    const fork = join(dir, 'one-branch-fork.git')
+    sh(dir, 'init', '-q', '--bare', fork)
+    sh(repo, 'remote', 'add', 'fork', fork)
+    sh(repo, 'config', 'branch.selected.pushRemote', 'fork')
+    const published = sh(remote, 'rev-parse', 'selected')
+    sh(repo, 'commit', '--allow-empty', '-qm', 'for the fork')
+    await push(git, repo, 'selected')
+    expect(sh(remote, 'rev-parse', 'selected')).toBe(published)
+    expect(sh(fork, 'rev-parse', 'selected')).toBe(sh(repo, 'rev-parse', 'selected'))
+  })
+  test('a partial GitHub answer cannot establish that a branch has no pull request', async () => {
+    const repo = repository('incomplete')
+    const gh = script(
+      join(dir, 'gh-partial'),
+      [
+        'if [ "$1" = repo ]; then echo example/repo; exit 0; fi',
+        'echo \'{"data":{"repository":{"b0":{"nodes":[]}}},"errors":[{"message":"not ready"}]}\'',
+      ].join('\n'),
+    )
+    const client = new Git({ children, env: () => env, git: 'git', gh })
+    expect(await pullRequests(client, repo, ['main'], [])).toEqual({
+      ghReady: true,
+      incomplete: true,
+      prs: [],
+    })
+  })
+  test('a changed branch or a rejected push leaves the pull request untouched until a successful retry', async () => {
+    const repo = repository('publish')
+    const remote = join(dir, 'publish.git')
+    sh(dir, 'init', '-q', '--bare', remote)
+    sh(repo, 'remote', 'add', 'origin', remote)
+    const calls = join(dir, 'pr-calls')
+    const gh = script(
+      join(dir, 'gh-publish'),
+      'echo "$*" >> "$HOME/pr-calls"\necho https://example.invalid/owner/repo/pull/4',
+    )
+    const client = new Git({ children, env: () => ({ ...env, HOME: dir }), git: 'git', gh })
+    expect(createPullRequest(client, repo, 'other')).rejects.toThrow(/branch changed/)
+    expect(existsSync(calls)).toBe(false)
+    expect(sh(remote, 'branch', '--list')).toBe('')
+    sh(repo, 'switch', '-qc', 'other')
+    const hook = script(join(repo, '.git', 'hooks', 'pre-push'), 'echo declined >&2; exit 1')
+    expect(createPullRequest(client, repo, 'other')).rejects.toThrow(/declined/)
+    expect(existsSync(calls)).toBe(false)
+    expect(sh(remote, 'branch', '--list')).toBe('')
+    script(hook, 'exit 0')
+    expect(await createPullRequest(client, repo, 'other')).toBe('https://example.invalid/owner/repo/pull/4')
+    expect(readFileSync(calls, 'utf8')).toBe('pr create --fill --draft --head other\n')
+    expect(sh(remote, 'rev-parse', 'other')).toBe(sh(repo, 'rev-parse', 'HEAD'))
   })
 })
 

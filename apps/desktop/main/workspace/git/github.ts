@@ -65,6 +65,7 @@ export async function pullRequests(
   for (let i = 0; i < branches.length; i += CHUNK) chunks.push([branches.slice(i, i + CHUNK), []])
   for (let i = 0; i < numbers.length; i += CHUNK) chunks.push([[], numbers.slice(i, i + CHUNK)])
   const prs: PullRequest[] = []
+  let incomplete = false
   for (const [someBranches, someNumbers] of chunks) {
     // oxlint-disable-next-line no-await-in-loop -- one request at a time against GitHub's rate limit
     const ran = await git.gh(repo, [
@@ -73,32 +74,54 @@ export async function pullRequests(
       '-f',
       `query=${query(owner, name, someBranches, someNumbers)}`,
     ])
-    if (ran.code !== 0) continue
+    if (ran.code !== 0 || ran.cut) {
+      incomplete = true
+      continue
+    }
     // A malformed answer drops its chunk; the others still count.
     const answer = s.parseJsonText(s.jsonObject, ran.stdout)
     const data = answer.ok ? answer.value['data'] : undefined
     const repository = s.isRecord(data) && s.isRecord(data['repository']) ? data['repository'] : {}
+    if (
+      !answer.ok ||
+      answer.value['errors'] ||
+      someBranches.some((_, i) => !('b' + i in repository)) ||
+      someNumbers.some((_, i) => !('n' + i in repository))
+    )
+      incomplete = true
     for (const [key, value] of Object.entries(repository)) {
       // Asked by number, it is ours; asked by branch, a fork's PR shares our branch names, so it must not count.
       const node = key.startsWith('n') ? (s.isRecord(value) ? value : null) : ownNode(value)
+      if (
+        key.startsWith('b') &&
+        (!s.isRecord(value) ||
+          !Array.isArray(value['nodes']) ||
+          value['nodes'].some(item => !s.isRecord(item)))
+      )
+        incomplete = true
       const found = node === null ? null : pr(node)
-      if (found !== null) prs.push(found)
+      if (
+        found &&
+        found.url.startsWith('https://') &&
+        found.state &&
+        (!key.startsWith('b') || found.branch === someBranches[Number(key.slice(1))])
+      )
+        prs.push(found)
+      else if (node) incomplete = true
     }
   }
-  return { ghReady: true, prs }
+  return { ghReady: true, prs, ...(incomplete ? { incomplete } : {}) }
 }
 
-/** Pushes the branch, then `gh pr create --fill`; resolves with the new pull request's URL. */
-export async function createPullRequest(git: Git, repo: string): Promise<string> {
-  await push(git, repo).catch(() => undefined)
-  const ran = await git.gh(repo, ['pr', 'create', '--fill'])
-  if (ran.code !== 0) {
+/** A failed push must never open a PR against an earlier remote commit. */
+export async function createPullRequest(git: Git, repo: string, branch?: string): Promise<string> {
+  await push(git, repo, branch)
+  const ran = await git.gh(repo, ['pr', 'create', '--fill', '--draft', ...(branch ? ['--head', branch] : [])])
+  if (ran.code !== 0 || ran.cut) {
     throw new Error(`gh pr create failed: ${ran.stderr.trim() || 'is gh installed and signed in?'}`)
   }
-  return (
-    ran.stdout
-      .trim()
-      .split('\n')
-      .findLast(line => line !== '') ?? ''
-  )
+  const url = ran.stdout.trim().split('\n').at(-1)
+  if (!url?.startsWith('https://'))
+    throw new Error('GitHub CLI returned no pull request link. Check again before retrying.')
+  return url
 }

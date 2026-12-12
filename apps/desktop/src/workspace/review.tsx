@@ -32,6 +32,78 @@ const readReview = async (bridge: Bridge, cwd: string, scope: Scope, base: strin
 }
 type Review = NonNullable<Awaited<ReturnType<typeof readReview>>>
 
+// Looking up a PR contacts GitHub. Only do it when the user asks. Keep
+// lookup, publication and opening an external URL as separate decisions.
+const Publish = ({
+  repo,
+  branch,
+  busy,
+  act,
+}: {
+  readonly repo: string
+  readonly branch: string
+  readonly busy: boolean
+  readonly act: (run: () => Promise<unknown>) => Promise<void>
+}) => {
+  const { bridge, t, toasts } = useServices()
+  const [confirm, ask] = useState<'push' | 'create' | null>(null)
+  const [link, showLink] = useState<string | null>(null)
+  const lookup = async () => {
+    const result = await bridge.invoke('git.prs', { repo, branches: [branch], numbers: [] })
+    if (!result.ghReady) throw new Error(t.t('statusStack.coding.ghMissing'))
+    const existing = result.prs.find(pr => pr.branch === branch && pr.state === 'open')
+    if (existing) showLink(existing.url)
+    else if (result.incomplete) throw new Error('Could not check for an existing pull request. Try again.')
+    else ask('create')
+  }
+  const publish = async () => {
+    if (confirm === 'create') showLink(await bridge.invoke('git.createPr', { repo, branch }))
+    else if (confirm === 'push') {
+      await bridge.invoke('git.push', { repo, branch })
+      toasts.show({ kind: 'success', message: 'Pushed ' + branch })
+    }
+  }
+  const open = async () => {
+    if (!link || !link.startsWith('https://') || !(await bridge.invoke('shell.openExternal', { url: link })))
+      throw new Error('Could not open the pull request.')
+  }
+  return (
+    <div className="review-publish">
+      <button type="button" disabled={busy} onClick={() => ask('push')}>
+        <Codicon name="cloud-upload" /> Push
+      </button>
+      <button
+        type="button"
+        disabled={busy}
+        title={link ?? undefined}
+        onClick={() => void act(link ? open : lookup)}
+      >
+        <Codicon name="git-pull-request" />
+        {link ? t.t('statusStack.coding.openPr') : t.t('sidebar.filter.pullRequest')}
+      </button>
+      {confirm && !busy && (
+        <ConfirmDialog
+          open
+          onOpenChange={() => ask(null)}
+          title={(confirm === 'push' ? 'Push' : t.t('statusStack.coding.createPr')) + ' · ' + branch}
+          description={
+            confirm === 'push'
+              ? 'Push the committed changes on this branch to its remote?'
+              : 'Push this branch and create a draft pull request from its commits? Uncommitted changes stay local.'
+          }
+          confirmLabel={confirm === 'push' ? 'Push' : t.t('statusStack.coding.createPr')}
+          busyLabel={t.t('common.loading')}
+          failedLabel={t.t('common.error')}
+          onConfirm={() => {
+            ask(null)
+            return act(publish)
+          }}
+        />
+      )}
+    </div>
+  )
+}
+
 const Diff = ({
   review,
   file,
@@ -142,7 +214,7 @@ const Changes = ({
       await bridge.invoke('git.commit', { repo, message: message.trim(), push: false, stagedOnly: true })
       setMessage('')
       // A push can fail after a successful commit. Keep the draft cleared.
-      if (push) await bridge.invoke('git.push', { repo })
+      if (push && status.branch) await bridge.invoke('git.push', { repo, branch: status.branch })
     })
   }
   const current = changes.files.find(f => f.path === file)
@@ -332,6 +404,9 @@ const Changes = ({
             </button>
           </div>
         </div>
+      )}
+      {scope === 'uncommitted' && status.branch && !status.detached && (
+        <Publish key={status.branch} repo={repo} branch={status.branch} busy={busy} act={act} />
       )}
       {revert !== null && (
         <ConfirmDialog

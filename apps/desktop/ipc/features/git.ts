@@ -101,6 +101,8 @@ export interface PullRequest {
 export interface PrList {
   /** False when `gh` is missing, not signed in, or the repository has no GitHub remote. */
   readonly ghReady: boolean
+  /** A partial reply may support badges but cannot establish that a branch has no PR. */
+  readonly incomplete?: boolean
   readonly prs: readonly PullRequest[]
 }
 
@@ -150,7 +152,7 @@ export const gitChannels = {
     out<void>(),
   ),
   /** Sets the upstream on a branch's first push. */
-  'git.push': invoke(s.object({ repo }), out<void>()),
+  'git.push': invoke(s.object({ repo, branch: s.optional(branch) }), out<void>()),
   'git.commitContext': invoke(s.object({ repo }), out<CommitContext>()),
   /** The commit `ref` (default HEAD) names, or null. */
   'git.revParse': invoke(s.object({ repo, ref: s.optional(revision) }), out<string | null>()),
@@ -191,6 +193,6 @@ export const gitChannels = {
     }),
     out<PrList>(),
   ),
-  /** Pushes, then `gh pr create --fill`; resolves with the new pull request's URL. */
-  'git.createPr': invoke(s.object({ repo }), out<string>()),
+  /** Pushes the selected branch, then creates a draft pull request. */
+  'git.createPr': invoke(s.object({ repo, branch: s.optional(branch) }), out<string>()),
 } as const

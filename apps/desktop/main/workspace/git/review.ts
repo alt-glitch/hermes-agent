@@ -61,20 +61,30 @@ export async function commit(
 }
 
 /** Pushes the current branch, setting its upstream on `origin` the first time. */
-export async function push(git: Git, repo: string): Promise<void> {
+export async function push(git: Git, repo: string, expectedBranch?: string): Promise<void> {
   const upstream = await git.readOk(repo, [
     'rev-parse',
     '--abbrev-ref',
     '--symbolic-full-name',
     '@{upstream}',
   ])
-  if (upstream !== null) {
-    await git.change(repo, ['push'])
-    return
-  }
   const branch = (await git.readOk(repo, ['symbolic-ref', '--quiet', '--short', 'HEAD']))?.trim()
   if (branch === undefined || branch === '') throw new Error('There is no branch to push (HEAD is detached).')
-  await git.change(repo, ['push', '--set-upstream', 'origin', branch])
+  if (expectedBranch !== undefined && expectedBranch !== branch)
+    throw new Error('The checked-out branch changed. Refresh the review and try again.')
+  // Honor the configured push remote but never delegate the selection of
+  // refs to push.default=matching or a multi-branch push refspec.
+  const ref = 'refs/heads/' + branch
+  const remote = await git.readOk(repo, ['for-each-ref', '--count=1', '--format=%(push:remotename)', ref])
+  if (remote === null) throw new Error('Could not resolve the push remote.')
+  await git.change(repo, [
+    'push',
+    '--no-follow-tags',
+    ...(upstream === null ? ['--set-upstream'] : []),
+    '--',
+    remote.trim() || 'origin',
+    ref + ':' + ref,
+  ])
 }
 
 /** What a commit would take (the staged diff, or everything against HEAD), for drafting its message. */

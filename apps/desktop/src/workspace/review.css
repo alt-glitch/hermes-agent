@@ -74,6 +74,13 @@
 .review-commit button {
   border: 1px solid var(--ui-stroke-secondary);
 }
+.review-publish {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  padding: 4px 8px;
+  border-top: 1px solid var(--ui-stroke-secondary);
+}
 .workspace-heading.review-scopes,
 .workspace-heading.review-parts {
   flex-wrap: wrap;
