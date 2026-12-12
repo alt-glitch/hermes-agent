@@ -557,6 +557,11 @@ export class FakeBackend {
             deliver: 'local',
           })),
         }
+      case 'kanban.boards':
+        return {
+          current: 'default',
+          boards: [{ slug: 'default', name: 'Default', directory: null, project: null }],
+        }
       case 'kanban.board':
         return {
           board: 'default',

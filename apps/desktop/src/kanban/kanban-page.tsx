@@ -6,6 +6,8 @@ import { useState } from 'react'
 import { useServices } from '../app/services'
 import { NONE } from '../core/store'
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuTrigger } from '../ui/context-menu'
+import { BoardSwitcher } from './board-switcher'
+import { Orchestration } from './orchestration'
 import { TaskEditor, type Target } from './task-editor'
 import { useBoard } from './use-board'
 import { Codicon } from '../ui/icon'
@@ -47,12 +49,13 @@ interface Drag {
 
 export const KanbanPage = () => {
   const { t } = useServices()
-  const { board, moving, move, error, archived, setArchived, reload } = useBoard()
+  const { board, moving, move, error, archived, setArchived, reload, list, select } = useBoard()
   const [editor, setEditor] = useState<{ board: KanbanBoard; target: Target } | null>(null)
   const open = (target: Target) => {
     if (board !== null) setEditor({ board, target })
   }
   const [drag, setDrag] = useState<Drag | null>(null)
+  const [settings, setSettings] = useState(false)
   const [search, setSearch] = useState('')
   const [unfolded, setUnfolded] = useState<ReadonlySet<string>>(new Set())
   const needle = search.trim().toLowerCase()
@@ -81,7 +84,18 @@ export const KanbanPage = () => {
       <header className="kanban-header">
         <h1>{t.t('plugins.kanban.title')}</h1>
         <span className="kanban-count">{shown.length}</span>
-        {board !== null && <span className="kanban-board-name">{board.board}</span>}
+        {board !== null && list !== null && (
+          <BoardSwitcher
+            list={list}
+            slug={board.board}
+            disabled={moving !== null}
+            choose={slug => {
+              setSearch('')
+              setUnfolded(new Set())
+              select(slug)
+            }}
+          />
+        )}
         <div className="kanban-search">
           <Codicon name="search" />
           <input
@@ -104,7 +118,8 @@ export const KanbanPage = () => {
           <button
             aria-label={t.t('plugins.kanban.orchestrationSettings')}
             className="kanban-icon-button"
-            disabled
+            aria-expanded={settings}
+            onClick={() => setSettings(current => !current)}
             type="button"
           >
             <Codicon name="organization" />
@@ -120,6 +135,7 @@ export const KanbanPage = () => {
           </button>
         </div>
       </header>
+      {settings && <Orchestration />}
       {editor !== null && (
         <TaskEditor
           {...editor}

@@ -2,6 +2,7 @@
 
 import { expect, test } from 'bun:test'
 import { execFileSync } from 'node:child_process'
+import { once } from 'node:events'
 
 import { guard } from './conversation.e2e.test'
 import { HERMES, World, type AppWindow } from './world'
@@ -134,6 +135,91 @@ for (const shell of ['classic', 'portal']) {
           'the comment after restart',
         )
         expect(await next.eval(`document.querySelector('${title}').value`)).toBe('Updated from Desktop')
+      })
+    } finally {
+      w.close()
+    }
+  }, 180_000)
+}
+
+const boardMenu = async (app: AppWindow, action: string) => {
+  await app.waitFor("!!document.querySelector('.kanban-switch')", 'board switcher')
+  await app.eval("document.querySelector('.kanban-switch').focus()")
+  await app.press('Enter')
+  const item = `[...document.querySelectorAll('[role="menuitem"]')].find(el => el.textContent.trim() === ${JSON.stringify(action)})`
+  await app.waitFor(`!!(${item})`, 'board menu ' + action)
+  await app.eval(`(${item}).click()`)
+}
+
+for (const shell of ['classic', 'portal']) {
+  test(`kanban: ${shell}: board switcher, pins, settings, restart and archive`, async () => {
+    const w = await World.create([])
+    try {
+      const prefs = { 'hermes.desktop.agentShell.v1': String(shell === 'portal') }
+      const cli = (...args: string[]) =>
+        execFileSync(HERMES, args, {
+          cwd: w.home,
+          env: { ...process.env, HERMES_HOME: w.home },
+          encoding: 'utf8',
+        })
+      cli('profile', 'create', 'scout', '--no-alias', '--no-skills')
+      const first = await w.launch({ prefs })
+      const name = '.kanban-board-editor input'
+      const submit = '.kanban-board-editor button[type="submit"]'
+      const title = "document.querySelector('.kanban-switch')?.textContent.trim()"
+      const settings = '.kanban-tools .kanban-icon-button'
+      const assignee = 'document.querySelector(\'[name="kanban.default_assignee"]\')'
+      await guard(w, first, `board-${shell}`, async () => {
+        await first.eval('location.hash = "#/kanban"')
+        await boardMenu(first, 'New board…')
+        await input(first, name, 'On Call')
+        await first.click(submit)
+        await first.waitFor(`${title} === 'On Call'`, 'new board')
+        await boardMenu(first, 'Pin board')
+        await first.waitFor("!!document.querySelector('.kanban-pins button')", 'pinned board')
+        await boardMenu(first, 'Rename…')
+        await input(first, name, 'Operations')
+        await first.click(submit)
+        await first.waitFor(`${title} === 'Operations'`, 'board renamed')
+        await first.click(settings)
+        await first.waitFor(`!!${assignee}`, 'routing settings')
+        await first.eval(
+          `${assignee}.value = 'scout'; ${assignee}.dispatchEvent(new Event('change', {bubbles: true}))`,
+        )
+        await first.waitFor(
+          `${assignee}?.value === 'scout' && ${assignee}.matches(':enabled')`,
+          'saved default assignee',
+        )
+        await first.click('.kanban-button')
+        await input(first, '.kanban-fields [name="title"]', 'Respond to alert')
+        await first.click('.kanban-editor [data-variant="primary"]')
+        await first.waitFor(
+          `${card('ready')}?.textContent.includes('scout')`,
+          'configured assignee on new task',
+        )
+        expect(cli('kanban', 'boards', 'show')).toContain('Current board: default')
+        expect(cli('kanban', '--board', 'on-call', 'list')).toContain('Respond to alert')
+        // Let Electron flush localStorage before guard's fallback process kill.
+        if (!first.process) throw new Error('Missing Electron process')
+        const exited = once(first.process, 'exit')
+        await first.eval("window.hermes.send('app.quit')")
+        expect((await exited)[0]).toBe(0)
+      })
+      const next = await w.launch()
+      await guard(w, next, `board-reopen-${shell}`, async () => {
+        await next.eval('location.hash = "#/kanban"')
+        await next.waitFor(`${title} === 'Operations'`, 'stored board')
+        await next.waitFor(
+          "document.querySelector('.kanban-pins button')?.textContent === 'Operations'",
+          'stored pin',
+        )
+        await next.click(settings)
+        await next.waitFor(`${assignee}?.value === 'scout'`, 'routing setting after restart')
+        await boardMenu(next, 'Delete')
+        await next.waitFor(`!!document.querySelector('${submit}')`, 'archive confirmation')
+        await next.click(submit)
+        await next.waitFor(`${title} === 'Default'`, 'current board after archive')
+        expect(cli('kanban', 'boards', 'list', '--all')).toContain('Operations [archived]')
       })
     } finally {
       w.close()
