@@ -48,4 +48,7 @@ def historical(name: str, content: str, metadata: Mapping[str, object] | None) -
     lines = re.sub(r"\x1b\[[0-9;]*m", "", diff).splitlines()
     added = sum(line.startswith("+") and not line.startswith("+++ ") for line in lines)
     removed = sum(line.startswith("-") and not line.startswith("--- ") for line in lines)
-    return (FileEdit(path, added, removed, True),) if added or removed else ()
+    # Main captured write_file previews from local snapshots only. A patch
+    # supplied its own diff even on a guest with the same absolute paths.
+    host = name == "write_file" and inline == diff
+    return (FileEdit(path, added, removed, host),) if added or removed else ()

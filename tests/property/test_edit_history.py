@@ -33,7 +33,7 @@ def test_patches_need_landed_edits_and_exclude_unified_diff_headers() -> None:
                             display_metadata=codec.tool_parts(status, None, text))
         result, = message_of(row).parts
         assert isinstance(result, ToolResultPart)
-        assert result.edits == ((FileEdit("a", 1, 1, True),) if status is Status.OK else ())
+        assert result.edits == ((FileEdit("a", 1, 1, False),) if status is Status.OK else ())
 
 
 def test_changed_or_malformed_metadata_cannot_claim_another_edits_counts() -> None:
@@ -46,3 +46,13 @@ def test_changed_or_malformed_metadata_cannot_claim_another_edits_counts() -> No
     for invalid in (True, -1, 2**63, None, "3"):
         damaged[codec.KEY]["parts"][0]["edits"][0]["added"] = invalid
         assert codec.file_edits("write_file", "{}", damaged, Status.OK) == ()
+
+
+def test_legacy_guest_patch_cannot_select_an_identical_host_path() -> None:
+    diff = "-local-looking\n+from guest"
+    text = json.dumps({"diff": diff, "resolved_path": "/work/test.py"})
+    row = StoredMessage(1, "id", "chat", "tool", text, (), (), "call", "patch", None, None, 1,
+                        display_metadata={"tool_result_metadata": {"inline_diff": diff}})
+    result, = message_of(row).parts
+    assert isinstance(result, ToolResultPart)
+    assert result.edits == (FileEdit("/work/test.py", 1, 1, False),)

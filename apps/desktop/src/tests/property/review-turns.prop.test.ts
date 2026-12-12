@@ -61,3 +61,17 @@ test('only the eight most recently active folders survive after outstanding prob
     300,
   )
 })
+
+test('opening a guest edit never requests host review, even at the same absolute path', () => {
+  const local = createReviewTurns(async () => 'HEAD')
+  const remote = createReviewTurns(null)
+  const host = { path: '/work/test.py', host_path: true, added: 1, removed: 1 }
+  const guest = { ...host, host_path: false }
+  expect(remote.request('other', '/work', host)).toBe(false)
+  expect(remote.reveal.get()).toBeNull()
+  expect(local.request('guest', '/work', guest)).toBe(false)
+  expect(local.reveal.get()).toBeNull()
+  expect(local.request('owner', '/work', host)).toBe(true)
+  expect(local.request('guest', '/work', guest)).toBe(false)
+  expect(local.reveal.get()).toEqual({ tab: 'owner', cwd: '/work', path: host.path })
+})

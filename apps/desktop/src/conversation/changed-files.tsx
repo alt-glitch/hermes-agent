@@ -15,12 +15,11 @@ export const ChangedFiles = ({ edits }: { readonly edits: readonly FileEdit[] })
     backends.connection === 'local' &&
     tab.route.kind === 'session' &&
     (tab.route.owner === null || tab.route.owner.connection === 'local')
-  const review = (path: string | null) => {
+  const review = (edit: FileEdit | null) => {
     if (!local) return
     workspace.tabs.select(tab)
     if (workspace.tabs.active.get() !== tab) return
-    workspace.reviewTurns.reveal.set({ tab: tab.key, cwd, path })
-    workspace.sidebar.set('review')
+    if (workspace.reviewTurns.request(tab.key, cwd, edit)) workspace.sidebar.set('review')
   }
   return (
     <div className="changed-files" data-slot="aui_changed-files">
@@ -39,7 +38,7 @@ export const ChangedFiles = ({ edits }: { readonly edits: readonly FileEdit[] })
             key={JSON.stringify([edit.host_path, edit.path])}
             disabled={!local || !edit.host_path}
             title={edit.path}
-            onClick={() => review(edit.path)}
+            onClick={() => review(edit)}
           >
             <Codicon name="file-text" size="0.875rem" />
             <span>{edit.path.split(/[\\/]/).at(-1)}</span>

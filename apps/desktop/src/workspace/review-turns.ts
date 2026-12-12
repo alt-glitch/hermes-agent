@@ -1,6 +1,7 @@
 /** Last turn compares the checkout to HEAD when a turn began. Background
  * chats and split panes capture their own folders even with Review closed.
  * Reading Git never blocks a turn. Keep only the last eight roots, as on main. */
+import type { FileEdit } from '@hermes/wire'
 import { createStore } from '../core/store'
 
 interface Turn {
@@ -18,6 +19,11 @@ export const createReviewTurns = (head: ((cwd: string) => Promise<string | null>
     readonly cwd: string
     readonly path: string | null
   } | null>(null)
+  const request = (tab: string, cwd: string, edit: FileEdit | null) => {
+    if (!head || !cwd || (edit && !edit.host_path)) return false
+    reveal.set({ tab, cwd, path: edit?.path ?? null })
+    return true
+  }
   const state = createStore<ReadonlyMap<string, Turn>>(new Map())
   let serial = 0
   const started = (profile: string, cwd: string) => {
@@ -41,5 +47,5 @@ export const createReviewTurns = (head: ((cwd: string) => Promise<string | null>
     )
     return () => update({ running: false })
   }
-  return { state, started, keyOf, reveal }
+  return { state, started, keyOf, reveal, request }
 }
