@@ -27,6 +27,7 @@ class CredentialKind(enum.StrEnum):
     ENV = "env"        # an environment variable not (yet) in the pool
     POOL = "pool"      # a pool row (manual, seeded from the environment, or an OAuth login's row)
     OAUTH = "oauth"    # the provider's own OAuth login
+    WELCOME = "welcome"  # a short-lived inference key for the welcome host only
 
 
 @dataclass(frozen=True, slots=True)
@@ -95,7 +96,8 @@ def credential_for(source: AuthStore | AuthSnapshot, provider_id: str, endpoint:
         return None
     spec = specs().get(provider_id)
     mirrored = spec is not None and any(r.source == spec.mirror for r in rows)
-    if spec is not None and not mirrored:
+    guest = provider_id == "nous" and (snapshot.provider_state("nous") or {}).get("auth_method") == "anonymous"
+    if spec is not None and not mirrored and not guest:
         ref = GrantRef(provider_id)
         state = _grant_state(snapshot, ref, now, places)
         if state in (GrantState.LIVE, GrantState.DUE, GrantState.INTERRUPTED):

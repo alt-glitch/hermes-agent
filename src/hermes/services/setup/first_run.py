@@ -45,7 +45,13 @@ def provider_configured(home: Home, environ: Mapping[str, str]) -> bool:
     active = snapshot.active_provider
     if active and (snapshot.provider_state(active) or snapshot.rows(active)):
         return True
-    section = store.user().get("model")
+    config = store.user()
+    if snapshot.provider_state("nous"):
+        from hermes.model.credentials import welcome
+
+        if welcome.credential(snapshot, config) is not None:
+            return True
+    section = config.get("model")
     if isinstance(section, dict):
         provider = str(section.get("provider") or "").strip().lower()
         return provider not in ("", "auto") or any(str(section.get(k) or "").strip() for k in ("base_url", "api_key"))

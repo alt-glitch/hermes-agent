@@ -177,4 +177,5 @@ __all__ += [
     "singletons",
     "specs",
     "store",
+    "welcome",
 ]

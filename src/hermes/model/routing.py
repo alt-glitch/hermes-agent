@@ -109,6 +109,16 @@ def resolve(request: RouteRequest, environ: Mapping[str, str], *, table: Catalog
         raise RouteError(RouteProblem.INVALID, f"base_url {base_url!r}: {error}") from error
     if not row.id:
         row = table.endpoint_for(endpoint.host) or Provider(id="", wire=ApiMode.CHAT)
+    found = None
+    if auth is not None and row.id not in ("", "custom") and not request.api_key:
+        found = credential_for(auth, row.id, endpoint, environ, table=table)
+        if (row.id == "nous" and not found and not request.base_url and not request.headers
+                and not environ.get("NOUS_INFERENCE_BASE_URL") and auth.provider_state("nous")):
+            from hermes.model.credentials import welcome
+
+            if found := welcome.credential(auth, request.config):
+                endpoint = welcome.ENDPOINT
+                request = dataclasses.replace(request, model=welcome.MODEL)
     if not request.model:
         raise RouteError(RouteProblem.MISSING, f"provider {row.id or endpoint.host!r} needs model.default")
     model = wire_model(row.models, request.model, row.id)
@@ -132,8 +142,6 @@ def resolve(request: RouteRequest, environ: Mapping[str, str], *, table: Catalog
     if row.id == "bedrock" and purpose is Purpose.MAIN:  # main's side tasks on Bedrock send none
         quirks, headers = _guardrail(quirks, headers, request.config)
     local = is_local(endpoint)
-    named = row.id not in ("", "custom")
-    found = credential_for(auth, row.id, endpoint, environ, table=table) if auth is not None and named else None
     return Route(provider=row.id, model=model, endpoint=endpoint, api_mode=quirks.wire,
                  api_key=Secret(request.api_key or (found.secret.reveal() if found else _env_key(row, endpoint, environ)
                                                     if auth is None or _own_endpoint(row, endpoint) else "")),
@@ -182,7 +190,7 @@ def _provider(request: RouteRequest, environ: Mapping[str, str], table: Catalog,
         return Provider(id="", wire=ApiMode.CHAT), request.base_url
     provider = str(ProviderId.parse(name))
     if provider == "auto":
-        provider = "custom" if request.base_url else _auto(environ, table, auth)
+        provider = "custom" if request.base_url else _auto(environ, table, auth, request.config)
     row = table.providers.get(provider)
     if row is None:
         raise RouteError(RouteProblem.UNSUPPORTED, f"provider {provider!r} is not served by this build",
@@ -281,7 +289,8 @@ def _own_endpoint(quirks: Provider, endpoint: Endpoint) -> bool:
     return endpoint.path in ("", base) or endpoint.path.startswith(base + "/")
 
 
-def _auto(environ: Mapping[str, str], table: Catalog, auth: AuthSnapshot | None) -> str:
+def _auto(environ: Mapping[str, str], table: Catalog, auth: AuthSnapshot | None,
+          config: Mapping[str, object]) -> str:
     """No provider named: OpenRouter when its key is set, else the first provider whose key is, else the
     login `auth.json` marks active (a stale login never overrides a key the user exported)."""
     if environ.get("OPENROUTER_API_KEY", "").strip() or (
@@ -292,6 +301,11 @@ def _auto(environ: Mapping[str, str], table: Catalog, auth: AuthSnapshot | None)
             return row.id
     if auth is not None and auth.active_provider and auth.active_provider in table.providers:
         return auth.active_provider
+    if auth is not None and auth.provider_state("nous") and "nous" in table.providers:
+        from hermes.model.credentials import welcome
+
+        if welcome.credential(auth, config) is not None:
+            return "nous"
     raise RouteError(RouteProblem.MISSING, "no provider is configured: run `hermes model`")
 
 

@@ -18,6 +18,7 @@ from types import MappingProxyType
 from typing import Any
 from urllib.parse import urlsplit
 
+from hermes.core.endpoint import Endpoint
 from hermes.core.units import EpochSeconds, Seconds, seconds
 from hermes.model.credentials.login import nous
 from hermes.model.credentials.login.flow import Console, Tls, device_instructions, poll_device, reply_json, retry_after
@@ -181,6 +182,12 @@ def portal(state: Mapping[str, object], environ: Mapping[str, str]) -> str:
     if (parsed.username is not None or not parsed.hostname or parsed.path.rstrip("/") or parsed.query or parsed.fragment
             or (parsed.scheme != "https" and not local)):
         raise ValueError("The Nous Portal origin is invalid.")
+    if is_guest(state):
+        # The profile holding a borrowed claim can set its own Portal variables.
+        # It cannot use them to move an existing claim between account services.
+        issued = state.get("portal_base_url") or nous.PORTAL
+        if not isinstance(issued, str) or Endpoint.parse(issued).origin != Endpoint.parse(origin).origin:
+            raise ValueError("The Nous Portal origin changed.")
     return origin
 
 

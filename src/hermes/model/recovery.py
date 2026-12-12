@@ -326,6 +326,8 @@ class Caller:
         see every key the conversation may use, and a key gone from the environment loses its row. Not for a
         key given on the command line (`main`'s explicit path) or an endpoint known only by its URL."""
         route, credential = self.primary, self.primary.credential
+        if credential is not None and credential.kind is CredentialKind.WELCOME:
+            return
         if self.store is None or credential is None or route.provider in ("", "custom") \
                 or route.provider != credential.provider or route.quirks.transport is not None:
             return
@@ -381,8 +383,32 @@ class Caller:
             if delay and self.wait(cancel, units.seconds(delay)):
                 cancel.check()
 
+    def _welcome(self, credential: Credential, *, rejected: str = "") -> None:
+        from hermes.model.credentials import welcome
+        from hermes.model.credentials.login import free_tier
+
+        if (self.store is None or self.route.endpoint != welcome.ENDPOINT
+                or self.route.provider != "nous" or self.route.model != welcome.MODEL):
+            raise ModelError(Classified(R.auth, message="Sign in to Nous Portal to continue.", fallback=False))
+        try:
+            bearer = welcome.access(self.store, credential, self.config, self.environ, self.post,
+                                    now=units.epoch_seconds(self.wall()), rejected=rejected)
+        except free_tier.Refused as error:
+            reason = free_tier.words(error.code, error.retry_after)
+            raise ModelError(Classified(R.auth, message=reason, fallback=False)) from None
+        except (OSError, ValueError):
+            raise ModelError(Classified(R.auth, message="Could not access the free tier.", fallback=False)) from None
+        fresh = dataclasses.replace(credential, secret=bearer)
+        self.route = dataclasses.replace(self.route, api_key=bearer, credential=fresh)
+        if self.primary.credential == credential:
+            self.primary = dataclasses.replace(self.primary, api_key=bearer, credential=fresh)
+
     def _send(self, request: ChatRequest, delta: Callable[[Delta], None], cancel: Cancel,
               attempt: _Attempt) -> AssistantTurn:
+        if self.route.credential and self.route.credential.kind is CredentialKind.WELCOME:
+            cancel.check()
+            self._welcome(self.route.credential)
+            cancel.check()
         route = self.route
         try:
             return self.send(route, request, self.environ, on_delta=delta, cancel=cancel)
@@ -554,6 +580,8 @@ class Caller:
         loaded as `main` loads it before a turn: each source (environment keys, the provider's own
         login) has its row, so a bench lands on the row the next conversation reads."""
         route, credential = self.route, self.route.credential
+        if credential is not None and credential.kind is CredentialKind.WELCOME:
+            return
         if self.store is None or credential is None or route.provider in ("", "custom") \
                 or route.provider != credential.provider:
             return None
@@ -641,6 +669,13 @@ class Caller:
     def _refresh(self, attempt: _Attempt, found: Classified, row: PoolRow | None = None) -> bool:
         """Spend the grant's refresh token for a new access token (once per call per grant)."""
         credential = self.route.credential
+        if credential is not None and credential.kind is CredentialKind.WELCOME:
+            marker = GrantRef(credential.provider)
+            if marker in attempt.refreshed:
+                return False
+            attempt.refreshed.add(marker)
+            self._welcome(credential, rejected=self.route.api_key.reveal())
+            return True
         ref = credential.grant if credential is not None else None
         if self.store is None or ref is None or ref in attempt.refreshed:
             return False

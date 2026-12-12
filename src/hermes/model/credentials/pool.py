@@ -206,6 +206,10 @@ def hydrate(row: PoolRow, snapshot: AuthSnapshot, environ: Mapping[str, str]) ->
     """The row with the secret it refers to: `env:VAR` reads the environment (a variable that now
     holds another key than the one the row's status was earned by starts clean), a `device_code`
     row reads its provider's one login."""
+    # A guest has a separate inference host and token exchange. Neither a
+    # persisted row nor its live mirror may enter ordinary key rotation.
+    if row.provider == "nous" and row.raw.get("auth_method") == "anonymous":
+        return row.with_secret(Secret(""))
     if row.source.startswith("env:"):
         value = environ.get(row.source[4:], "").strip()
         if value and row.secret_fingerprint and fingerprint(value) != row.secret_fingerprint:
@@ -213,6 +217,8 @@ def hydrate(row: PoolRow, snapshot: AuthSnapshot, environ: Mapping[str, str]) ->
         return row.with_secret(Secret(value))
     if row.source == "device_code":
         state = snapshot.provider_state(row.provider) or {}
+        if row.provider == "nous" and state.get("auth_method") == "anonymous":
+            return row.with_secret(Secret(""))
         tokens = state.get("tokens")
         token = tokens.get("access_token") if isinstance(tokens, Mapping) else state.get("access_token")
         return row.with_secret(Secret(token.strip() if isinstance(token, str) else ""))
