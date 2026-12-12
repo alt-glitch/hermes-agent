@@ -22,7 +22,7 @@ import threading
 import time
 from collections.abc import Callable
 from contextlib import suppress
-from functools import cache
+from functools import cache, partial
 from pathlib import Path
 from typing import Any, Final, NamedTuple
 
@@ -114,12 +114,12 @@ def read_text_tolerant(path: str | os.PathLike[str]) -> str:
         return decode_text(handle.read())
 
 
-def _open_regular(path: str, flags: int) -> int:
-    """Open an application-owned file, refusing devices, pipes and links even if it changes."""
-    before = os.lstat(path)
+def _open_regular(path: str, flags: int, *, follow_symlinks: bool = False) -> int:
+    """Refuse devices and pipes even if the file changes. App-owned files also refuse links."""
+    before = os.stat(path, follow_symlinks=follow_symlinks)
     if not stat.S_ISREG(before.st_mode):
         raise OSError(errno.EINVAL, "Expected a regular file", path)
-    fd = os.open(path, flags | _O_NOFOLLOW | getattr(os, "O_NONBLOCK", 0))
+    fd = os.open(path, flags | (0 if follow_symlinks else _O_NOFOLLOW) | getattr(os, "O_NONBLOCK", 0))
     try:
         if not os.path.samestat(before, os.fstat(fd)):
             raise OSError(errno.EINVAL, "File changed while opening", path)
@@ -127,6 +127,12 @@ def _open_regular(path: str, flags: int) -> int:
     except BaseException:
         os.close(fd)
         raise
+
+
+def read_regular_bytes(path: Path) -> bytes:
+    """Read a user file. A link to a regular file is valid, a stream is never a document."""
+    with open(path, "rb", opener=partial(_open_regular, follow_symlinks=True)) as handle:
+        return handle.read()
 
 
 def read_json(path: str | os.PathLike[str], *, follow_symlinks: bool = True) -> Any:

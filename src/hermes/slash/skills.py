@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING
 
 from hermes.core.config import yaml
 from hermes.core.config.store import Config
+from hermes.core.fs import read_regular_bytes
 from hermes.plugins import profile_skill_dirs
 from hermes.slash.registry import Surface, normalize, registry
 from hermes.slash.reply import Call, Reply
@@ -184,7 +185,7 @@ def bundles(home: Path, environ: Mapping[str, str]) -> dict[str, Bundle]:
 
 def _bundle(path: Path) -> Bundle | None:
     try:
-        data = yaml.parse(path.read_text(encoding="utf-8-sig"))
+        data = yaml.parse(read_regular_bytes(path).decode("utf-8-sig"))
     except (OSError, UnicodeDecodeError, yaml.YamlError):
         return None
     name = str(data.get("name") or path.stem).strip()

@@ -11,6 +11,7 @@ from typing import Any
 
 from hermes.core.config.env import NAME, EnvFile, write_denied
 from hermes.core.config.store import ConfigStore, Unreadable
+from hermes.core.fs import read_regular_bytes
 from hermes.core.paths import is_within
 from hermes.tools.exec.environment import grant
 from hermes.tools.exec.grants import permitted
@@ -54,8 +55,9 @@ def read_text(path: Path, reviewed: set[str] | None = None) -> str:
     if reviewed is not None:
         text, revision = document(path, errors="replace")
         reviewed.add(revision)
-        return text.replace("\r\n", "\n").replace("\r", "\n")
-    return path.read_text(encoding="utf-8-sig", errors="replace")
+    else:
+        text = read_regular_bytes(path).decode("utf-8-sig", errors="replace")
+    return text.replace("\r\n", "\n").replace("\r", "\n")
 
 
 def lookup_path_error(name: object) -> str | None:
@@ -330,7 +332,7 @@ def _community_hub_skill(skill_dir: Path, skills_root: Path) -> bool:
     if not lock.is_file() or not target.is_relative_to(skills_root.resolve()):
         return False
     try:
-        installed = json.loads(lock.read_text(encoding="utf-8-sig"))["installed"]
+        installed = json.loads(read_regular_bytes(lock).decode("utf-8-sig"))["installed"]
         entries = [e for e in installed.values() if isinstance(e, dict)]
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return True

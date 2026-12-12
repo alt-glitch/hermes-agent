@@ -14,6 +14,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path, PurePath
 from typing import Literal
 
+from hermes.core.fs import read_regular_bytes
 from hermes.tools.knowledge.skills import project
 from hermes.tools.knowledge.skills.manifest import Manifest, ManifestError, read_manifest, strings
 from hermes.tools.knowledge.skills.settings import SkillSettings
@@ -287,7 +288,7 @@ def _provably_same(paths: list[Path]) -> bool:
     """One file seen twice, or byte-identical copies: anything else is two skills sharing a name."""
     try:
         return len({os.path.realpath(p) for p in paths}) == 1 or len(
-            {hashlib.sha256(Path(p).read_bytes()).hexdigest() for p in paths}) == 1
+            {hashlib.sha256(read_regular_bytes(p)).hexdigest() for p in paths}) == 1
     except OSError:
         return False
 

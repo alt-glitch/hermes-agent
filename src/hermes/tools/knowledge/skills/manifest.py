@@ -11,6 +11,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from hermes.core.fs import read_regular_bytes
+
 
 @dataclass(frozen=True, slots=True)
 class ManifestError:
@@ -113,7 +115,7 @@ def parse_manifest(data: bytes | str, *, lenient: bool = False) -> Manifest | Ma
 
 def read_manifest(path: Path, *, lenient: bool = False) -> Manifest | ManifestError:
     try:
-        return parse_manifest(Path(path).read_bytes(), lenient=lenient)
+        return parse_manifest(read_regular_bytes(path), lenient=lenient)
     except OSError as e:
         return ManifestError(f"cannot read {path}: {e.strerror or e}")
 

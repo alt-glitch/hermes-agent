@@ -7,7 +7,7 @@ from contextlib import ExitStack, contextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from hermes.core.fs import FileLock
+from hermes.core.fs import FileLock, read_regular_bytes
 
 if TYPE_CHECKING:
     from hermes.tools.knowledge.skills import edits
@@ -55,5 +55,8 @@ def revision(path: Path, data: bytes) -> str:
 
 def document(path: Path, *, errors: str = "strict") -> tuple[str, str]:
     """The editor text and a revision bound to the original bytes and resolved location."""
-    data = path.read_bytes()
-    return data.decode("utf-8-sig", errors=errors), revision(path, data)
+    resolved = path.resolve(strict=True)
+    data = read_regular_bytes(resolved)
+    if path.resolve(strict=True) != resolved:
+        raise OSError("The skill source changed while reading.")
+    return data.decode("utf-8-sig", errors=errors), revision(resolved, data)
