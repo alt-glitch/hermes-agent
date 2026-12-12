@@ -168,3 +168,27 @@ def test_passive_read_retries_changes_during_copy_and_releases_each_snapshot(
         assert len(copied) == 2 and not copied[0].exists() and copied[1].is_file()
     assert not copied[1].exists()
     assert list(tmp_path.iterdir()) == [path]
+
+
+def test_status_distinguishes_a_shared_gateway_from_an_old_lock_record(tmp_path: Path) -> None:
+    from hermes.core import proc
+
+    root = tmp_path / "h"
+    child = root / "profiles" / "lab"
+    child.mkdir(parents=True)
+    (root / "gateway_state.json").write_text('{"served_profiles":["default","lab"]}')
+    lease = proc.acquire(root / "gateway.lock")
+    assert isinstance(lease, proc.Lease)
+    with lease:
+        host = full(root, "--full")
+        assert "Serves:       lab" in host
+        assert f"PID(s):       {lease.record.owner.pid}" in host
+        assert "✓ running (via the default-profile multiplexer)" in full(child)
+        before = {p: p.read_bytes() for p in root.rglob("*") if p.is_file()}
+        detail = full(child, "--full")
+        assert "✓ running (via the default-profile multiplexer)" in detail
+        assert "Manage with:  hermes gateway status" in detail
+        assert before == {p: p.read_bytes() for p in root.rglob("*") if p.is_file()}
+    # The holder of the old record is still alive, but has dropped the lease.
+    assert "✗ stopped" in full(root)
+    assert "✗ stopped" in full(child, "--full")

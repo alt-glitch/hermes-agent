@@ -17,11 +17,11 @@ from hermes.cli.commands.config.read import install_root
 from hermes.cli.commands.doctor.network import OPENROUTER_MODELS
 from hermes.cli.commands.status import BOLD, CYAN, DIM, GREEN, RED, YELLOW, TurnView, facts, model_line, provider_line
 from hermes.cli.commands.status.accounts import accounts
-from hermes.core import fs, proc
+from hermes.core import proc
 from hermes.core.config.migration_table import DEFAULT_SANDBOX_IMAGE
 from hermes.core.config.views import ConfigRoot, TerminalSection
 from hermes.core.scalars import parse_bool
-from hermes.gateway.service import systemd
+from hermes.gateway.ondemand import installed_manager, observe
 from hermes.slash.session import relative_time
 from hermes.store import SchemaMismatch
 from hermes.store.sessions import inspect_history
@@ -135,16 +135,19 @@ def _vercel_auth(out: Report, view: TurnView) -> None:
 
 def _gateway(out: Report, home: Home, view: TurnView) -> None:
     out.section("Gateway Service")
-    running, text = facts.gateway(home)
-    out.flag("Status:", running, text)
-    installed = systemd.installed(home, view.environ)
-    out.field("Manager:", systemd.manager() if installed else "manual process")
-    if running:
-        lease = fs.read_state(home.path / "gateway.lock", proc.LeaseRecord.parse)
-        if isinstance(lease, proc.LeaseRecord):
-            out.field("PID(s):", lease.owner.pid)
-    elif installed:
-        out.field("Service:", "installed but stopped")
+    gateway = observe(home)
+    out.flag("Status:", gateway.running, gateway.description)
+    if gateway.via_default:
+        out.field("Manage with:", "hermes gateway status   # from the default profile")
+    else:
+        manager = installed_manager(home, view.environ)
+        out.field("Manager:", manager or "manual process")
+        if gateway.pid is not None:
+            out.field("PID(s):", gateway.pid)
+        if gateway.served:
+            out.field("Serves:", ", ".join(gateway.served))
+        if not gateway.running and manager:
+            out.field("Service:", "installed but stopped")
     if web := facts.web_row(home, view.config, view.environ):
         out.field("Web:", web)
 

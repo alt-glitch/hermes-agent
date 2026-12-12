@@ -56,6 +56,46 @@ class GatewayStart:
         return self.outcome in (StartOutcome.RUNNING, StartOutcome.STARTED, StartOutcome.RESTARTED)
 
 
+@dataclass(frozen=True, slots=True)
+class GatewayStatus:
+    """An observation of the running process, independent of installation and autostart."""
+
+    running: bool
+    pid: int | None = None
+    via_default: bool = False
+    served: tuple[str, ...] = ()
+
+    @property
+    def description(self) -> str:
+        if self.via_default:
+            return "running (via the default-profile multiplexer)"
+        return "running" if self.running else "stopped"
+
+
+def observe(home: Home) -> GatewayStatus:
+    """The lock proves liveness. A named profile served by the host can lack its own lock
+    (older gateways), or publish a second lease held by the same process."""
+    from hermes.core.liveness import gateway
+    from hermes.gateway.process import fleet
+
+    local = gateway(home.path)
+    host = fleet.serving(home)
+    if host is not None:
+        if home.profile.is_default:
+            served = tuple(name for name in host.served if isinstance(name, str) and name and name != "default")
+            return GatewayStatus(True, host.pid, served=served)
+        if home.profile.name in host.served and (local is None or local.pid == host.pid):
+            return GatewayStatus(True, host.pid, via_default=True)
+    return GatewayStatus(True, local.pid) if local is not None else GatewayStatus(False)
+
+
+def installed_manager(home: Home, environ: Mapping[str, str]) -> str | None:
+    """The profile's registered service manager, without starting or contacting it."""
+    from hermes.gateway.service import systemd
+
+    return systemd.manager() if systemd.installed(home, environ) else None
+
+
 def start_if_installed(home: Home, environ: Mapping[str, str]) -> GatewayStart:
     """Start the gateway that serves *home* if a login service for it is installed (never install,
     never start an unmanaged process)."""

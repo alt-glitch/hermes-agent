@@ -81,28 +81,10 @@ def refuse_cloud(environ: Mapping[str, str]) -> None:
 
 
 def gateway(home: Home) -> tuple[bool, str]:
-    """Whether this profile's gateway runs, from the record its holder published in `gateway.lock`
-    and that process's identity (pid and start time): no lock is taken to ask."""
-    if _live(home.path / "gateway.lock"):
-        return True, "running"
-    if not home.profile.is_default:
-        from hermes.core.home import ProfileId
+    from hermes.gateway.ondemand import observe
 
-        if _live(home.store.home(ProfileId.DEFAULT).path / "gateway.lock"):
-            raise NotBuilt("hermes status (a profile the default profile's gateway may serve)")
-    return False, "stopped"
-
-
-def _live(lock: Path) -> bool:
-    from hermes.core import fs, proc
-
-    record = fs.read_state(lock, proc.LeaseRecord.parse)
-    if not isinstance(record, proc.LeaseRecord):
-        return False
-    verdict = proc.verdict(record.owner)
-    if verdict is proc.Verdict.UNKNOWN:
-        raise NotBuilt("hermes status (a gateway this process cannot identify)")
-    return verdict is proc.Verdict.SAME
+    status = observe(home)
+    return status.running, status.description
 
 
 def platforms(config: Config, environ: Mapping[str, str]) -> list[str]:
