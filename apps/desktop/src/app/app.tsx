@@ -12,7 +12,7 @@ import { useStore } from '../core/react'
 import { ClassicShell } from '../shell/classic/classic-shell'
 import { PortalShell } from '../shell/portal/portal-shell'
 import { BrowserWindow } from '../windows/browser'
-import { PetWindow } from '../windows/pet'
+import { PetCompanion, PetWindow } from '../windows/pet'
 import { QuickEntry } from '../windows/quick-entry'
 import { WakeCue } from '../windows/wake'
 
@@ -25,6 +25,7 @@ const MainWindow = () => {
       {bridge.boot.window.kind === 'main' && <DeepLinkRelay />}
       <PluginRuntime />
       {bridge.boot.window.kind === 'main' && <HudHandoff />}
+      {bridge.boot.window.kind === 'main' && <PetCompanion />}
       {shell === 'portal' ? <PortalShell /> : <ClassicShell />}
       <TerminalDock />
     </>

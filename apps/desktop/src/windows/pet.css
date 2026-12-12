@@ -5,3 +5,56 @@
   background: transparent;
   overflow: hidden;
 }
+
+.pet-companion {
+  position: fixed;
+  z-index: 35;
+  inset: auto 22px 120px auto;
+  width: max-content;
+  height: max-content;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: grab;
+  touch-action: none;
+  -webkit-app-region: no-drag;
+}
+.pet-companion:active {
+  cursor: grabbing;
+}
+.pet-window .pet-companion {
+  inset: 0;
+  margin: auto;
+}
+.pet-sprite {
+  display: block;
+  background-repeat: no-repeat;
+  image-rendering: pixelated;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .pet-sprite {
+    animation: pet-frames 1.1s infinite;
+  }
+  .pet-companion[data-roam='true'] {
+    animation: pet-roam 16s ease-in-out infinite alternate;
+  }
+}
+@keyframes pet-frames {
+  from {
+    background-position-x: 0;
+  }
+  to {
+    background-position-x: var(--pet-end);
+  }
+}
+@keyframes pet-roam {
+  from {
+    left: max(0px, calc(100% - var(--pet-width) - 20px));
+  }
+  to {
+    left: 20px;
+  }
+}
+.pet-companion[data-roam='true']:hover {
+  animation-play-state: paused;
+}

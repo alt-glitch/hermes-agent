@@ -119,7 +119,22 @@ def test_pets_cli_and_rpc_share_installation_and_enabled_state(tmp_path: Path) -
     assert "scale set to 3" in run("scale", "12")
     state = pets.Pets(tmp_path)
     assert state.settings()["enabled"] and state.settings()["scale"] == 3
+    state.config.set(("display", "pet", "enabled"), "false")
+    doctor = run("doctor")
+    assert "pet display is disabled" in doctor and "ready" not in doctor
+    state.config.set(("display", "pet", "enabled"), "true")
+    assert "ready" in run("doctor")
     assert "disabled" in run("off")
     assert not state.settings()["enabled"]
     assert "removed local" in run("remove", "local")
     assert "not installed" in run("remove", "local", code=1)
+
+def test_short_pet_rows_skip_transparent_padding() -> None:
+    from hermes.cli.commands.pets import _frames
+
+    sheet = Image.new("RGBA", (1536, 1872), (1, 2, 3, 0))
+    sheet.paste((1, 2, 3, 255), (0, 0, 1536, 208))
+    sheet.paste((1, 2, 3, 255), (0, 3 * 208, 4 * 192, 4 * 208))
+    assert len(_frames(sheet, 0)) == 6
+    assert len(_frames(sheet, 3)) == 4
+    assert not _frames(sheet, 4)

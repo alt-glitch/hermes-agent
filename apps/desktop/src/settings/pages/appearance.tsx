@@ -20,6 +20,7 @@ import { usePrefFlag, usePrefText } from '../machine'
 import { RowSearch, SettingRow } from '../row'
 import { EmbedSettings } from '../../media/embed-settings'
 import { ChatDisplay, ChatSize, Typography, WindowLayout } from './reading'
+import { OpenPets, PetSettings } from './pet-settings'
 import { ACCENT_KEY, ARTWORK_KEY, BACKDROP_KEY, SIDEBAR_STYLE_KEY } from '../presentation'
 import type { PageViewProps } from './views'
 import './appearance.css'
@@ -106,7 +107,7 @@ const NO_ARTWORK = 'No background'
 const ARTWORKS = ['ascend', 'vanilla'] as const
 
 /** Main's own English copy on this page that the catalog does not carry. */
-const ADVANCED_COUNT = 21
+const ADVANCED_COUNT = 22
 
 const ShellRow = () => {
   const { t, look, writePrefs } = useServices()
@@ -563,6 +564,7 @@ const AdvancedRows = () => (
     <WindowLayout />
     <ChatDisplay />
     <EmbedSettings />
+    <OpenPets />
   </>
 )
 
@@ -580,6 +582,7 @@ const ClassicRows = ({ page, search }: { readonly page: string | null; readonly 
         </>
       )}
       {(search || page === 'theme') && <Theme classic />}
+      {search && <OpenPets />}
       {(search || page === 'typography') && <Typography />}
       {(search || page === 'window-layout') && <WindowLayout />}
       {(search || page === 'chat-display') && (
@@ -601,6 +604,7 @@ export const AppearancePage = ({ page, shell }: PageViewProps) => {
   const { t } = useServices()
   const [query, setQuery] = useState('')
   const needle = query.trim().toLocaleLowerCase()
+  if (page === 'pet') return <PetSettings />
   const box = (
     <SearchBox
       placeholder={t.t('settings.search.appearancePlaceholder')}

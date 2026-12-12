@@ -11,6 +11,7 @@ import httpx
 
 from hermes.cli.context import Context
 from hermes.core.config.store import Unreadable
+from hermes.core.scalars import parse_bool
 from hermes.store import pets
 from hermes.tools.media import petdex
 
@@ -93,6 +94,19 @@ def _frame(frame: Image.Image, mode: str, cols: int) -> str:
     return "".join(parts)
 
 
+def _frames(sheet: Image.Image, row: int) -> list[Image.Image]:
+    """Petdex rows are left-packed. Stop at the first transparent cell."""
+    frames = []
+    y = row * 208
+    for index in range(min(sheet.width // 192, 6)):
+        x = 192 * index
+        frame = sheet.crop((x, y, x + 192, y + 208))
+        if max(frame.getchannel("A").tobytes()) <= 8:
+            break
+        frames.append(frame)
+    return frames
+
+
 def _show(ctx: Context, store: pets.Pets) -> None:
     from PIL import Image
 
@@ -112,18 +126,19 @@ def _show(ctx: Context, store: pets.Pets) -> None:
     with Image.open(io.BytesIO(pet.read_sheet())) as image:
         sheet = image.convert("RGBA")
     rows = _CURRENT if sheet.height >= 9 * 208 else _LEGACY
-    frames = min(sheet.width // 192, 6)
     names = rows if args.cycle else (args.state or "idle",)
+    idle = _frames(sheet, 0)
+    if not idle:
+        raise pets.PetError("Pet sprite has no visible idle frames.")
+    poses = [_frames(sheet, rows.index(state)) or idle if state in rows else idle for state in names]
     print("\x1b[?25l\x1b[s", end="", flush=True)
     try:
         while True:
-            for state in names:
-                y = 208 * (rows.index(state) if state in rows and rows.index(state) < sheet.height // 208 else 0)
-                for index in range(frames):
-                    x = 192 * index
-                    output = _frame(sheet.crop((x, y, x + 192, y + 208)), mode, cols)
+            for frames in poses:
+                for frame in frames:
+                    output = _frame(frame, mode, cols)
                     print("\x1b[u" + output, end="", flush=True)
-                    time.sleep(1.1 / frames)
+                    time.sleep(1.1 / len(frames))
             if args.once:
                 break
     except KeyboardInterrupt:
@@ -137,10 +152,11 @@ def _doctor(ctx: Context, store: pets.Pets) -> None:
     name = str(cfg.get("slug") or "")
     active = next((p.slug for p in rows if p.slug == name), rows[0].slug if rows else "")
     configured = cfg.get("render_mode") or "auto"
+    enabled = parse_bool(cfg.get("enabled"))
     print("petdex doctor")
     print(f"  pets dir:        {store.root}")
     print(f"  installed:       {len(rows)} ({', '.join(p.slug for p in rows) or 'none'})")
-    print(f"  display.pet.enabled:     {bool(cfg.get('enabled'))}")
+    print(f"  display.pet.enabled:     {enabled}")
     print(f"  display.pet.slug:        {name or '(unset)'}")
     print(f"  active (resolved):       {active or '(none)'}")
     print(f"  display.pet.render_mode: {configured}")
@@ -148,9 +164,9 @@ def _doctor(ctx: Context, store: pets.Pets) -> None:
     print(f"  effective mode (TTY):    {_mode(ctx, configured)}")
     if not active:
         print("  → no pets installed. Run: hermes pets install boba")
-    elif not cfg.get("enabled"):
+    elif not enabled:
         print("  → pet display is disabled. Run: hermes pets select " + active)
-    print("  ✓ ready" if active and cfg.get("enabled") else "  (run the suggestions above to finish setup)")
+    print("  ✓ ready" if active and enabled else "  (run the suggestions above to finish setup)")
 
 
 def _command(ctx: Context) -> None:
