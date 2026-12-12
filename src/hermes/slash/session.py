@@ -7,7 +7,7 @@ The destructive ones (`/new`, `/reset`, `/clear`, `/undo`) ask first unless
 from collections.abc import Callable, Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
-from hermes.slash.reply import Call, Choice, Confirm, Effect, Line, Reply, Rewinds, Span, Tone, indent
+from hermes.slash.reply import Call, Choice, Confirm, Effect, Line, Reply, Rewinds, SkillLine, Span, Tone, indent
 
 if TYPE_CHECKING:
     from hermes.slash.reply import Host
@@ -326,13 +326,13 @@ def retry(call: Call[Rewinds]) -> Reply:
     if call.host.busy:
         return Reply.indented(t("cli.commands.shared.agent_busy", command="/retry"))
     host = call.host
-    target = host.retry_target()
-    if target is None:
-        return Reply.say(t("cli.session.retry_no_user_message"))
     try:
+        target = host.retry_target()
+        if target is None:
+            return Reply.say(t("cli.session.retry_no_user_message"))
         if target.attachments:
             raise ValueError("retry does not support media or unknown content parts")
-        text = _retry_text(target.content)
+        text = target.content if isinstance(target.content, SkillLine) else _retry_text(target.content)
     except ValueError as error:
         return Reply.say(t("cli.session.retry_unsafe", error=error))
     if host.rewind(1) is None:

@@ -99,7 +99,9 @@ def _part(part: Part) -> JsonObject:
             return out
         case Recalled(text):
             return {"t": "recalled", "text": text}
-        case PluginContext(text):
+        case PluginContext(text, revision):
+            if revision:
+                return {"t": "plugin", "text": text, "skill_revision": revision}
             return {"t": "plugin", "text": text}
         case Image():
             image: JsonObject = {"t": "image"}
@@ -337,7 +339,7 @@ def _decode_part(value: object) -> Part:
             case "recalled":
                 return Recalled(_str(value, "text"))
             case "plugin":
-                return PluginContext(_str(value, "text"))
+                return PluginContext(_str(value, "text"), _opt(value, "skill_revision"))
             case "image":
                 return Image(_source(value), None, Detail(_opt(value, "detail") or ""), _opt(value, "shown_as"))
             case "image_text":

@@ -276,8 +276,7 @@ def _resolve(settings: SkillSettings, platform: str, tokens: list[str]) -> _Sele
     return _Selection((entry,), admin_only=True)
 
 
-def invocation(line: str, ctx: ToolContext, *, revision: str = "") -> str:
-    """Expand once when a queued turn starts. Discovery, admission and retries have no side effects."""
+def _selection(line: str, ctx: ToolContext) -> tuple[SkillSettings, str, _Selection]:
     platform = "cli" if ctx.platform in {"cli", "desktop", "tui"} else ctx.platform
     settings = SkillSettings.parse(ctx.home, ctx.config, ctx.environ, cwd=ctx.cwd,
                                    plugin_dirs=ctx.plugin_skills if platform == "cli" else ())
@@ -285,13 +284,32 @@ def invocation(line: str, ctx: ToolContext, *, revision: str = "") -> str:
     if not tokens:
         raise ValueError("A skill needs a /command.")
     key = "/" + normalize(tokens[0])
-    selected = _resolve(settings, platform, tokens)
-    documents: list[str] = []
+    return settings, key, _resolve(settings, platform, tokens)
+
+
+def skill_revision(line: str, ctx: ToolContext) -> str:
+    """Check identity before queuing or rewinding without running or counting a skill."""
+    _, _, selected = _selection(line, ctx)
+    revision, _ = selected.snapshot()
+    return revision
+
+
+def invocation(line: str, ctx: ToolContext, *, revision: str = "", replay: str | None = None) -> str:
+    """Expand a single skill command for a client that needs only the model's context."""
+    return load_invocation(line, ctx, revision=revision, replay=replay)[0]
+
+
+def load_invocation(line: str, ctx: ToolContext, *, revision: str = "", replay: str | None = None) -> tuple[str, str]:
+    """Return the expanded context and the identity of the source that produced it."""
+    settings, key, selected = _selection(line, ctx)
+    actual, documents = selected.snapshot()
     if revision:
-        actual, documents = selected.snapshot()
         if actual != revision:
             raise ValueError("The selected skills changed while queued.")
-    elif platform != "cli" and (selected.also or selected.admin_only):
+        if replay is not None:
+            # The prior grant covered these exact bytes. Never execute inline shell a second time.
+            return replay, actual
+    elif ctx.platform not in {"cli", "desktop", "tui"} and (selected.also or selected.admin_only):
         # Older chats never authorized multiple commands independently or an explicit selector.
         raise ValueError("Resend this skill selection to confirm its permissions.")
     intro: list[str] = []
@@ -305,7 +323,7 @@ def invocation(line: str, ctx: ToolContext, *, revision: str = "") -> str:
     for index, entry in enumerate(selected.entries):
         heading = f'[The user invoked the "{entry.name}" skill. Follow its instructions.]'
         try:
-            block = preload.render_block(entry, settings, ctx, heading, raw=documents[index] if documents else None)
+            block = preload.render_block(entry, settings, ctx, heading, raw=documents[index])
         except (OSError, ValueError):
             block = ""
         if block:
@@ -318,4 +336,4 @@ def invocation(line: str, ctx: ToolContext, *, revision: str = "") -> str:
         intro.append(f"Missing skills (skipped): {', '.join(missing)}")
     if disabled:
         intro.append(f"Disabled skills (skipped): {', '.join(disabled)}")
-    return "\n\n".join([*intro, *blocks])
+    return "\n\n".join([*intro, *blocks]), actual

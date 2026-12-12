@@ -82,6 +82,7 @@ class PluginContext:
     """A skill or plugin's context for the model's copy of this user message only."""
 
     text: str
+    skill_revision: str | None = None
 
 
 class Detail(enum.StrEnum):
@@ -243,9 +244,14 @@ class UserMessage:
     def notice(cls, notice: Notice) -> UserMessage:
         return cls((notice,))
 
-    def with_context(self, text: str) -> UserMessage:
-        """Attach a skill to the person's message without changing the words read back from history."""
-        return self.plus(PluginContext(text))
+    def with_context(self, text: str, *, skill_revision: str | None = None) -> UserMessage:
+        """Attach context without changing the person's words read back from history."""
+        return self.plus(PluginContext(text, skill_revision))
+
+    @property
+    def skill(self) -> PluginContext | None:
+        """Only a dispatched skill carries a revision. Plain slash text and plugin notes do not."""
+        return next((p for p in self.parts if isinstance(p, PluginContext) and p.skill_revision), None)
 
     def plus(self, *parts: Part) -> UserMessage:
         return UserMessage((*self.parts, *parts))

@@ -16,6 +16,8 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from hermes.slash.reply import SkillLine
+
 if TYPE_CHECKING:  # the agent loads with the session, after the prompt is up
     from pathlib import Path
 
@@ -90,10 +92,6 @@ class Stats:
     tool_calls: int
 
 
-class SkillLine(str):
-    """A dispatched command in the editable text queue. A plain prompt can begin with a slash too."""
-
-
 class Host:
     """Drive *session* one turn at a time. Calls from the surface's thread; `inbox` fills from the
     worker's."""
@@ -103,6 +101,7 @@ class Host:
         self.state = TurnState.IDLE
         self.inbox: queue.SimpleQueue[Event] = queue.SimpleQueue()
         self.pending: deque[str] = deque()
+        self.unsent_skill: str | None = None
         self.started = clock()
         self.last_result: TurnResult | None = None
         self.questions: dict[str, OpenQuestion] = {}   # opened by the agent and not yet closed by it
@@ -126,6 +125,7 @@ class Host:
     def submit(self, text: str, *, images: tuple[Path, ...] = (), instructions: str = "") -> None:
         """Start a turn with *text* on the worker thread."""
         self._move(Move.SUBMIT)
+        self.unsent_skill = None
         self._turn_started = self._clock()
         self._worker = threading.Thread(target=self._run, args=(text, images, instructions),
                                         name="hermes-turn", daemon=True)
@@ -138,12 +138,14 @@ class Host:
         try:
             if isinstance(text, SkillLine):
                 from hermes.core.config.store import Unreadable
+                from hermes.core.profiles.ownership import RunsElsewhere
                 from hermes.slash.skills import invocation
 
                 try:
-                    context = invocation(text, self.session.skill_context())
-                    message = UserMessage.typed(str(text)).with_context(context)
-                except (ValueError, OSError, Unreadable) as error:
+                    context = invocation(text, self.session.skill_context(), revision=text.revision, replay=text.replay)
+                    message = UserMessage.typed(str(text)).with_context(context, skill_revision=text.revision)
+                except (ValueError, OSError, Unreadable, RunsElsewhere) as error:
+                    self.unsent_skill = str(text)
                     self.inbox.put(TurnEnded(TurnResult(EndReason.MODEL_ERROR, error=str(error))))
                     return
             self.session.run_turn(message, self.inbox.put, images=images, instructions=instructions)

@@ -9,7 +9,7 @@ from hermes.agent import Typed
 from hermes.cli.repl.paste import expand
 from hermes.core.config.views import AgentSection
 from hermes.slash.registry import Surface
-from hermes.slash.reply import RetryTarget
+from hermes.slash.reply import RetryTarget, SkillLine
 from hermes.slash.reports import Facts
 
 if TYPE_CHECKING:
@@ -59,7 +59,21 @@ class SlashHost:
         for message in reversed(host.session.transcript.users):
             if message.user_typed:
                 uploads = any(isinstance(p, Typed) and p.uploads for p in message.parts)
-                return RetryTarget(message.words, bool(message.images) or uploads)
+                if message.images or uploads:
+                    return RetryTarget(message.words, attachments=True)
+                if skill := message.skill:
+                    from hermes.core.config.store import Unreadable
+                    from hermes.core.profiles.ownership import RunsElsewhere
+                    from hermes.slash.skills import skill_revision
+
+                    try:
+                        revision = skill_revision(message.words, host.session.skill_context())
+                    except (OSError, ValueError, Unreadable, RunsElsewhere) as error:
+                        raise ValueError("The original skill is unavailable.") from error
+                    if revision != skill.skill_revision:
+                        raise ValueError("The original skill changed. Run the command again to use its new version.")
+                    return RetryTarget(SkillLine(message.words, revision, skill.text))
+                return RetryTarget(message.words)
         return None
 
     def rewind(self, turns: int) -> tuple[int, str, int] | None:

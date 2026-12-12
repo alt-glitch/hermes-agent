@@ -31,7 +31,7 @@ from hermes.cli.repl.completion import SlashCompleter
 from hermes.cli.repl.display import chrome, markdown
 from hermes.cli.repl.display.tips import random_placeholder, random_tip
 from hermes.cli.repl.display.toolrows import Tally, failure, rows
-from hermes.cli.repl.host import BusyInput, Disposition, Host, SkillLine, TurnState
+from hermes.cli.repl.host import BusyInput, Disposition, Host, TurnState
 from hermes.cli.repl.launch import new_session_id
 from hermes.cli.repl.modals import KEYS
 from hermes.cli.repl.paste import Pastes, expand, normalize
@@ -39,7 +39,7 @@ from hermes.cli.repl.prompts import Prompts
 from hermes.cli.repl.settings import Settings
 from hermes.cli.repl.titling import Titler
 from hermes.cli.repl.voice import Voice
-from hermes.slash.reply import Confirm, Effect, Reply
+from hermes.slash.reply import Confirm, Effect, Reply, SkillLine
 
 if TYPE_CHECKING:
     from prompt_toolkit.formatted_text import StyleAndTextTuples
@@ -516,10 +516,8 @@ class Repl:
             return
         if not spoken:
             self.speech.interrupt()
-        full = text if spoken else expand(text)
-        if isinstance(text, SkillLine):
-            full = SkillLine(full)  # already echoed by _slash
-        else:
+        full = text if spoken or isinstance(text, SkillLine) else expand(text)
+        if not isinstance(text, SkillLine):  # skill commands were already echoed by _slash
             self.view.write(self.view.user_echo(full))
         self._gap = not self.view.classic
         now = self._clock()
@@ -565,7 +563,16 @@ class Repl:
             if self.app is not None:
                 self.app.exit(result=0)
         elif effect is Effect.SKILL:
-            line = SkillLine(reply.payload)
+            from hermes.core.config.store import Unreadable
+            from hermes.core.profiles.ownership import RunsElsewhere
+            from hermes.slash.skills import skill_revision
+
+            prompt = expand(reply.payload)
+            try:
+                line = SkillLine(prompt, skill_revision(prompt, host.session.skill_context()))
+            except (OSError, ValueError, Unreadable, RunsElsewhere) as error:
+                self.view.write(self.view.reply(Reply.say(str(error))))
+                return
             self._submit(line) if not host.busy else host.pending.append(line)
         elif effect in (Effect.SUBMIT, Effect.QUEUE):  # a queued prompt goes at once when nothing runs
             self._submit(reply.payload) if not host.busy else host.pending.append(reply.payload)
@@ -819,6 +826,8 @@ class Repl:
             self._gap = False
         elif result.reason not in (EndReason.ANSWER, EndReason.INTERRUPTED) and result.error:
             self.view.write(self.view.error_line(result.error))
+            if self.host and self.host.unsent_skill and not self.input.buffer.text:
+                self._apply(Reply(effect=Effect.DRAFT, payload=self.host.unsent_skill))
         now = self._clock()
         if summary := turn.tally.summary(now - turn.started):
             self._print(self.view.turn_footer(summary), pay_gap=True)

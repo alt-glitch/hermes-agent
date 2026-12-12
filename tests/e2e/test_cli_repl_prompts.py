@@ -12,6 +12,7 @@ import time
 from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
+from threading import Event
 
 import pytest
 from tests.e2e import fake_provider
@@ -142,3 +143,71 @@ def test_slash_skills_stack_once_in_a_real_turn_without_echoing_their_contents(t
         assert last.count("Record each halt.") == last.count("File the map.") == 1
         assert "/trip-log /night-map Walk the coast." in last
         assert "Record each halt." not in "\n".join(active.term.screen_lines())
+
+
+def test_retry_keeps_the_reviewed_skill_and_rejects_a_changed_one_before_rewind(tmp_path: Path) -> None:
+    with_steps = [{"text": text} for text in ("Initial route.", "Route checked.", "Still here.")]
+    for active in chat(tmp_path, with_steps):
+        path = tmp_path / "home/skills/route-log/SKILL.md"
+        path.parent.mkdir(parents=True)
+        source = "---\nname: route-log\ndescription: Travel\n---\nRecord each halt."
+        path.write_text(source)
+        active.send("/route-log Walk the coast.")
+        active.term.wait_text("Initial route.", timeout=45, screen_only=True)
+        active.send("/retry")
+        active.term.wait_text("Route checked.", timeout=45, screen_only=True)
+        first, second = active.requests()
+        original = first["messages"][-1]["content"]
+        assert "Record each halt." in str(original)
+        assert second["messages"][-1]["content"] == original
+        path.write_text(source.replace("halt", "mile"))
+        active.send("/retry")
+        active.term.wait_idle(600, timeout=10)
+        assert len(active.requests()) == 2
+        assert "Record each halt." not in "\n".join(active.term.screen_lines())
+        active.send("Continue.")
+        active.term.wait_text("Still here.", timeout=45, screen_only=True)
+        follow_up = str(active.requests()[-1]["messages"])
+        assert "Route checked." in follow_up and "Record each halt." in follow_up
+        assert "Record each mile." not in follow_up
+
+
+@pytest.mark.parametrize("draft", ["", "My newer draft"])
+def test_changed_queued_skill_is_never_sent_and_preserves_the_composer(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                                    draft: str) -> None:
+    waiting, release = Event(), Event()
+    original = fake_provider.Script.next_step
+
+    def hold(script: fake_provider.Script, body: dict) -> tuple[dict, int]:
+        if body.get("tools") and not waiting.is_set():
+            waiting.set()
+            assert release.wait(30)
+        return original(script, body)
+
+    monkeypatch.setattr(fake_provider.Script, "next_step", hold)
+    for active in chat(tmp_path, [{"text": "Done."}, {"text": "Next."}]):
+        path = tmp_path / "home/skills/route-log/SKILL.md"
+        path.parent.mkdir(parents=True)
+        source = "---\nname: route-log\ndescription: Travel\n---\nRecord each halt."
+        path.write_text(source)
+        line = "/route-log Walk the coast."
+        active.send("Please wait.")
+        try:
+            assert waiting.wait(15)
+            active.send(line)
+            active.send("/queue")
+            active.term.wait_text(f"1. {line}", timeout=10, screen_only=True)
+            path.write_text(source.replace("halt", "mile"))
+            if draft:
+                active.term.type(draft)
+        finally:
+            release.set()
+        active.term.wait_text("changed while queued", timeout=20, screen_only=True)
+        assert len(active.requests()) == 1
+        active.term.press("enter")
+        active.term.wait_text("Next.", timeout=8, screen_only=True)
+        last = str(active.requests()[-1]["messages"][-1]["content"])
+        if draft:
+            assert last == draft
+        else:
+            assert line in last and "Record each mile." in last

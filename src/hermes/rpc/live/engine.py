@@ -97,7 +97,7 @@ from hermes.rpc.types import (
     TurnId,
     Usage,
 )
-from hermes.slash.skills import invocation
+from hermes.slash.skills import load_invocation
 from hermes.store import inbox, lineage
 from hermes.store.delegations import DelegationLedger
 from hermes.tools.exec import process_history, process_values, stop_process
@@ -177,10 +177,11 @@ class AgentEngine:
             opened, created = self._session(job.session, job.create, for_turn=True)
             if job.skill:
                 try:
-                    context = invocation(job.text, opened.session.skill_context(), revision=job.skill_revision)
+                    context, revision = load_invocation(job.text, opened.session.skill_context(),
+                                                        revision=job.skill_revision)
                 except (ValueError, OSError):
                     return Ended("failed", "The selected skill changed or is unavailable. Check enabled skills.")
-                message = message.with_context(context)
+                message = message.with_context(context, skill_revision=revision)
             if job.context_paths and not (job.notice or job.widget or job.instructions):
                 try:
                     job.cancel.check()

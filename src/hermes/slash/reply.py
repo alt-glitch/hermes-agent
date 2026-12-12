@@ -38,6 +38,19 @@ class Span:
 Line = tuple[Span, ...]
 
 
+class SkillLine(str):
+    """A dispatched skill in the editable text queue. Only a verified retry carries its previous context."""
+
+    revision: str
+    replay: str | None
+
+    def __new__(cls, text: str, revision: str, replay: str | None = None) -> SkillLine:
+        line = super().__new__(cls, text)
+        line.revision = revision
+        line.replay = replay
+        return line
+
+
 class Effect(enum.Enum):
     NONE = "none"
     EXIT = "exit"                  # leave the chat (`payload` "delete" also deletes the session)

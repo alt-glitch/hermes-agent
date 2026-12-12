@@ -220,3 +220,35 @@ def test_queued_bundle_or_explicit_operation_cannot_be_retargeted(tmp_path: Path
           pytest.raises(ValueError, match="changed while queued")):
         invocation(f"{key} {args}", session.skill_context(), revision=checked.revision)
     assert not (tmp_path / "skills/.usage.json").exists()
+
+
+def test_a_stored_skill_retry_reuses_the_original_context_without_rendering_twice(tmp_path: Path,
+                                                                               monkeypatch: pytest.MonkeyPatch) -> None:
+    from hermes.agent import UserMessage
+    from hermes.agent.conversation import codec
+    from hermes.slash.skills import load_invocation
+    from hermes.tools.knowledge.skills import preload
+
+    home, env = profile(tmp_path)
+    skill(home, "plain", "Original.")
+    prompt = "/plain check"
+    with Session.open(home, environ=env, cwd=tmp_path) as session:
+        ctx = session.skill_context()
+        context, revision = load_invocation(prompt, ctx)
+        plain = UserMessage.typed(prompt)
+        for unbound in (plain, plain.with_context(context), UserMessage.literal(prompt, context)):
+            assert unbound.skill is None
+        row, metadata = codec.encode_message(plain.with_context(context, skill_revision=revision))
+        assert row.content == prompt
+        restored = codec.decode(metadata, row.content, row.api_content)
+        assert restored and restored.skill and restored.skill.skill_revision == revision
+
+        def unexpected(*args: object, **kwargs: object) -> None:
+            pytest.fail("A retry must not repeat inline shell or setup actions.")
+
+        monkeypatch.setattr(preload, "render_block", unexpected)
+        again = load_invocation(restored.words, ctx, revision=revision, replay=restored.skill.text)
+        assert again == (context, revision)
+        skill(home, "plain", "New source.")
+        with pytest.raises(ValueError, match="changed"):
+            load_invocation(restored.words, ctx, revision=revision, replay=restored.skill.text)
