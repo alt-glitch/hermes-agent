@@ -73,6 +73,14 @@ export const RemoteFolderPicker = ({ profile, session, cwd, close, choose }: Pro
       const current = await client.call('folders.list', { path, source, session })
       if (await choose(current)) close()
     })
+  const cancel = () => {
+    if (writing) return
+    if (name === null) close()
+    else {
+      setName(null)
+      setFailure(null)
+    }
+  }
   const problem = !connected
     ? t.t('shell.gatewayMenu.offline')
     : (failure ?? (state.status === 'failed' ? String(state.error) : null))
@@ -80,7 +88,7 @@ export const RemoteFolderPicker = ({ profile, session, cwd, close, choose }: Pro
     <DialogFrame
       open
       onOpenChange={open => {
-        if (!open && !writing) close()
+        if (!open) cancel()
       }}
       title={t.t('rightSidebar.remotePickerTitle')}
       description={t.t('rightSidebar.remotePickerDescription')}
@@ -167,18 +175,7 @@ export const RemoteFolderPicker = ({ profile, session, cwd, close, choose }: Pro
               {t.t('rightSidebar.remotePickerNewFolder')}
             </button>
           )}
-          <button
-            type="button"
-            className="app-dialog-button"
-            disabled={writing}
-            onClick={() => {
-              if (name === null) close()
-              else {
-                setName(null)
-                setFailure(null)
-              }
-            }}
-          >
+          <button type="button" className="app-dialog-button" disabled={writing} onClick={cancel}>
             {t.t('common.cancel')}
           </button>
           <button

@@ -810,6 +810,15 @@ test('portal: browse and create a working folder on the gateway without a local 
     await app.waitFor(path + '===' + JSON.stringify(root), 'remote parent')
     await click(app, picker, 'New folder')
     await app.waitFor(`document.activeElement.matches('${input}')`, 'focus name')
+    await app.type('Abandoned')
+    await app.press('Escape')
+    await app.waitFor(
+      `!document.querySelector('${input}') && ${path}===${JSON.stringify(root)}`,
+      'cancel name only',
+    )
+    expect(existsSync(join(root, 'Abandoned'))).toBe(false)
+    await click(app, picker, 'New folder')
+    await app.waitFor(`document.activeElement.matches('${input}')`, 'name a new folder')
     await app.type('Existing')
     await app.press('Enter')
     await app.waitFor(

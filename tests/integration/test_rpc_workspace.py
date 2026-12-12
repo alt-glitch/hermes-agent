@@ -201,8 +201,16 @@ def test_picker_lists_gateway_folders_and_creates_one_child(tmp_path: Path, monk
         page = client.ok("folders.list", {"path": str(repo)})
         assert page["parent"] == str(tmp_path)
         params = {"path": str(repo), "source": page["source"], "name": "New folder"}
-        for invalid in ("", ".", "..", "../escape", "nested/name", "file\\alias", "a:stream", ".hidden", "bad\0"):
+        bad = ("", ".", "..", "...", "../escape", "nested/name", "file\\alias", "a:stream", ".hidden", "bad\0")
+        for invalid in bad:
             assert client.fails("folders.create", {**params, "name": invalid}) == "invalid_params"
+        matrix = repo / "matrix"
+        matrix.mkdir()
+        parent = client.ok("folders.list", {"path": str(matrix)})
+        nested = {"path": str(matrix), "source": parent["source"], "name": "store"}
+        assert client.fails("folders.create", nested) == "invalid_params"
+        assert not (matrix / "store").exists()
+        matrix.rename(tmp_path / "matrix")
         assert client.fails("folders.create", {**params, "session": "chat"}) == "conflict"
         assert client.fails("folders.create", {**params, "session": "missing"}) == "not_found"
         if not page["can_create"]:

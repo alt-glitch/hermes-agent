@@ -81,7 +81,7 @@ def browse(call: Call[Services], params: m.BrowseFolders) -> m.FolderPage:
 def create(call: Call[Services], params: m.CreateFolder) -> m.FolderPage:
     name = params.name
     if (not name.strip() or not name.isprintable() or any(char in name for char in "/\\:")
-            or sensitive(Path(name)) or name in (".", "..")):
+            or name.startswith(".") or sensitive(Path(params.path) / name)):
         raise Fail("invalid_params", "Enter one visible folder name.", path="$.name")
     try:
         directory, _, _ = _directory(call.services, params)
