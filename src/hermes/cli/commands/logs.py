@@ -4,6 +4,7 @@ A record is a stamped line plus the unstamped lines under it (a traceback, a lon
 filter decides on the stamped line and its continuation lines go with it.
 """
 
+import io
 import re
 import sys
 import time
@@ -11,10 +12,11 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from hermes.core.log_tail import FILES, LEVELS, ROOT_LOGS, SMALL, Filters, Records, path_of, tail
+from hermes.core.log_tail import FILES, LEVELS, ROOT_LOGS, SMALL, Filters, Records, open_log, path_of, read_tail
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
+    from typing import BinaryIO
 
     from hermes.cli.context import Context
     from hermes.cli.table.logs import Logs
@@ -41,11 +43,6 @@ def main(ctx: Context[Logs]) -> int:
     if problem:
         print(problem)
         return 1
-    try:
-        lines = tail(path, args.lines, filters)
-    except PermissionError:
-        print(f"Permission denied: {path}")
-        return 1
     described = [
         f"{label}={value}"
         for label, value in (
@@ -58,12 +55,23 @@ def main(ctx: Context[Logs]) -> int:
     ]
     suffix = f" [{', '.join(described)}]" if described else ""
     mode = "Ctrl+C to stop" if args.follow else f"last {args.lines}"
-    sys.stdout.write(f"--- {shown_home(ctx)}/logs/{FILES[name]}{suffix} ({mode}) ---\n" + "".join(lines))
-    if args.follow:
-        try:
-            _follow(path, Records(filters))
-        except KeyboardInterrupt:
-            print("\n--- stopped ---")
+    try:
+        # The local command, unlike remote log reads, also accepts a user's
+        # linked log. Resolve it once, then follow only that regular file.
+        with open_log(path.resolve(strict=True)) as handle:
+            lines = read_tail(handle, args.lines, filters)
+            sys.stdout.write(f"--- {shown_home(ctx)}/logs/{FILES[name]}{suffix} ({mode}) ---\n" + "".join(lines))
+            if args.follow:
+                try:
+                    _follow(handle, Records(filters))
+                except KeyboardInterrupt:
+                    print("\n--- stopped ---")
+    except PermissionError:
+        print(f"Permission denied: {path}")
+        return 1
+    except OSError:
+        print(f"Cannot read log: {path}")
+        return 1
     return 0
 
 
@@ -91,9 +99,8 @@ def _filters(args: Logs) -> tuple[Filters, str | None]:
     return Filters(level, args.session, since, components), None
 
 
-def _follow(path: Path, keep: Records) -> None:
-    with open(path, encoding="utf-8-sig", errors="replace") as handle:
-        handle.seek(0, 2)
+def _follow(stream: BinaryIO, keep: Records) -> None:
+    with io.TextIOWrapper(stream, encoding="utf-8-sig", errors="replace") as handle:
         while True:
             line = handle.readline()
             if not line:

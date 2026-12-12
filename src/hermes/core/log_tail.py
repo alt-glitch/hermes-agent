@@ -4,10 +4,20 @@ A record is a stamped line plus the unstamped lines under it (a traceback, a lon
 filter decides on the stamped line and its continuation lines go with it.
 """
 
+import errno
+import io
+import os
 import re
+import stat
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from collections.abc import Generator
+    from typing import BinaryIO
 
 from hermes.core.home import Home
 
@@ -85,33 +95,71 @@ def path_of(name: str, home: Home) -> Path:
     return (home.root if name in ROOT_LOGS else home.path) / "logs" / FILES[name]
 
 
+@contextmanager
+def open_log(path: Path) -> Generator[BinaryIO]:
+    """Bind the selected log and its directory before touching any log bytes.
+
+    Pin the folder where dir_fd is available. Also check both identities on
+    open for platforms without descriptor-relative or no-follow support.
+    """
+    folder = path.parent.lstat()
+    if not stat.S_ISDIR(folder.st_mode):
+        raise OSError(errno.ENOTDIR, "Expected a logs directory")
+    selected = path.lstat()
+    if not stat.S_ISREG(selected.st_mode):
+        raise OSError(errno.EINVAL, "Expected a regular log")
+
+    def acquire(name: str, flags: int) -> int:
+        nofollow = getattr(os, "O_NOFOLLOW", 0)
+        flags |= nofollow | getattr(os, "O_NONBLOCK", 0)
+        if os.open not in os.supports_dir_fd:
+            return os.open(name, flags)
+        directory = os.open(path.parent, getattr(os, "O_PATH", os.O_RDONLY) | os.O_DIRECTORY | nofollow)
+        try:
+            if not os.path.samestat(folder, os.fstat(directory)):
+                raise OSError(errno.EINVAL, "Logs directory changed during read")
+            return os.open(path.name, flags, dir_fd=directory)
+        finally:
+            os.close(directory)
+
+    with open(path, "rb", opener=acquire) as handle:
+        if not os.path.samestat(selected, os.fstat(handle.fileno())) or not os.path.samestat(
+                folder, path.parent.lstat()):
+            raise OSError(errno.EINVAL, "Log changed during read")
+        yield handle
+
+
 def tail(path: Path, count: int, filters: Filters) -> list[str]:
-    if not filters.active:
-        return _last_lines(path, count)
-    keep = Records(filters)
-    return [line for line in _last_lines(path, max(count * 20, 2000)) if keep(line)][-count:]
+    with open_log(path) as handle:
+        return read_tail(handle, count, filters)
 
 
-def _last_lines(path: Path, count: int) -> list[str]:
-    """The last *count* lines; a file over 1 MB is read backwards in growing chunks."""
-    size = path.stat().st_size
-    if size == 0:
+def read_tail(handle: BinaryIO, count: int, filters: Filters) -> list[str]:
+    """Read a single snapshot, leaving the stream at its end for --follow."""
+    size = os.fstat(handle.fileno()).st_size
+    if not size:
         return []
+    limit = max(count * 20, 2000) if filters.active else count
+    lines = _last_lines(handle, size, limit)
+    handle.seek(size)
+    if not filters.active:
+        return lines
+    keep = Records(filters)
+    return [line for line in lines if keep(line)][-count:]
+
+
+def _last_lines(handle: BinaryIO, size: int, count: int) -> list[str]:
+    """The last *count* lines. Read a file over 1 MB backwards in growing chunks."""
     if size <= SMALL:
-        return _all_lines(path)[-count:]
+        text = handle.read(size).decode("utf-8-sig", errors="replace")
+        return io.StringIO(text, newline=None).readlines()[-count:]
     lines: list[bytes] = []
-    with open(path, "rb") as handle:
-        position, chunk = size, 8192
-        while position > 0 and len(lines) <= count + 1:
-            step = min(chunk, position)
-            position -= step
-            handle.seek(position)
-            pieces = handle.read(step).split(b"\n")
-            lines = [*pieces[:-1], pieces[-1] + lines[0], *lines[1:]] if lines else pieces
-            chunk = min(chunk * 2, 65536)
+    position, chunk = size, 8192
+    while position > 0 and len(lines) <= count + 1:
+        step = min(chunk, position)
+        position -= step
+        handle.seek(position)
+        pieces = handle.read(step).split(b"\n")
+        lines = [*pieces[:-1], pieces[-1] + lines[0], *lines[1:]] if lines else pieces
+        chunk = min(chunk * 2, 65536)
     return [raw.decode("utf-8", errors="replace") + "\n" for raw in lines if raw.strip()][-count:]
-
-
-def _all_lines(path: Path) -> list[str]:
-    with open(path, encoding="utf-8-sig", errors="replace") as handle:
-        return handle.readlines()

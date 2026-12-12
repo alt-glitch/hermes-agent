@@ -27,9 +27,12 @@ def summary(home: Home, version: str) -> str:
     counts = {}
     for name in ("agent", "gateway", "errors"):
         path = path_of(name, home)
-        if path.is_file() and not path.is_symlink() and not path.parent.is_symlink():
+        try:
             lines = tail(path, 200, Filters())
-            counts[name] = {level: sum(f" {level} " in line for line in lines) for level in ("WARNING", "ERROR")}
+        except OSError:
+            # A missing or rotating log must not prevent the rest of the report.
+            continue
+        counts[name] = {level: sum(f" {level} " in line for line in lines) for level in ("WARNING", "ERROR")}
     sections = {field.path[0] for field in schema.fields()}
     return json.dumps({"hermes": version, "python": platform.python_version(), "os": platform.system(),
                        "config_sections": sorted(sections.intersection(config)), "recent_counts": counts}, indent=2)

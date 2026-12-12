@@ -36,7 +36,7 @@ def home(tmp_path: Path) -> Path:
     (("--session", "sess_abc"), "[session=sess_abc] (last 50)", LOG.splitlines(keepends=True)[4:5]),
     (("--component", "tools"), "[component=tools] (last 50)", LOG.splitlines(keepends=True)[1:4]),
 ])
-def test_filters_keep_whole_records(home: Path, argv: tuple[str, ...], header: str, body: object) -> None:
+def test_filters_keep_whole_records(home: Path, argv: tuple[str, ...], header: str, body: str | list[str]) -> None:
     code, out = run(home, "logs", *argv)
     assert code == 0
     assert out == f"--- ~/h/logs/agent.log {header} ---\n" + "".join(body)
@@ -58,3 +58,15 @@ def test_list_and_missing(home: Path) -> None:
     code, out = run(home, "logs", "gateway")
     assert (code, out) == (1, f"Log file not found: {home}/logs/gateway.log\n"
                               "(Logs are created when Hermes runs — try 'hermes chat' first)\n")
+
+
+def test_explicit_cli_log_supports_a_stable_link_but_not_a_directory(home: Path) -> None:
+    log = home / "logs" / "gui.log"
+    log.symlink_to(home / "logs" / "agent.log")
+    assert run(home, "logs", "gui", "-n", "1") == (
+        0, "--- ~/h/logs/gui.log (last 1) ---\n" + LOG.splitlines(keepends=True)[-1]
+    )
+    log.unlink()
+    log.mkdir()
+    code, message = run(home, "logs", "gui")
+    assert code == 1 and "Cannot read log" in message
