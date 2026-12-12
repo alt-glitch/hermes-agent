@@ -24,6 +24,7 @@ def table() -> Handlers[Services]:
         foreign,
         groups,
         kanban,
+        links,
         messaging,
         plugins,
         processes,
@@ -37,6 +38,7 @@ def table() -> Handlers[Services]:
 
     handlers: Handlers[Services] = Handlers()
     artifacts.register(handlers)
+    links.register(handlers)
     sessions.register(handlers)
     foreign.register(handlers)
     bots.register(handlers)
