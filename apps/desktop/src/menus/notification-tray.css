@@ -1,6 +1,7 @@
 /* The portal's notification tray. Values from main's resolved styles. */
 
 .tray {
+  max-height: var(--radix-popover-content-available-height);
   z-index: 60;
   display: flex;
   flex-direction: column;
@@ -39,6 +40,7 @@
 }
 
 .tray-items {
+  overflow-y: auto;
   padding: 4px 12px;
   border-radius: 15px;
   background: rgb(255 255 255 / 0.85);
@@ -73,6 +75,7 @@
 }
 
 .tray-card-text {
+  overflow-wrap: anywhere;
   display: flex;
   flex: 1;
   flex-direction: column;

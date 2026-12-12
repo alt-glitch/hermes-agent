@@ -649,3 +649,52 @@ test('routines: scrolling the run history keeps the newest attempts and loads ol
     )
   })
 })
+
+test('notifications: portal opens the owning agent’s report and dismisses only that run', async () => {
+  const w = await World.create([])
+  world = w
+  const work = createWorkAgent(w)
+  const seed = (home: string, at: number, silent: boolean) => {
+    const job = {
+      id: 'briefing',
+      name: home === work ? 'Team briefing' : 'Personal briefing',
+      prompt: home === work ? 'Summarize work news' : 'Personal digest',
+      schedule: { kind: 'cron', expr: '0 8 * * *', display: '0 8 * * *' },
+      state: 'paused',
+      enabled: false,
+      deliver: 'local',
+      last_run_at: new Date(at).toISOString(),
+      last_status: 'ok',
+      last_run_silent: silent,
+    }
+    mkdirSync(join(home, 'cron'), { recursive: true })
+    writeFileSync(join(home, 'cron/jobs.json'), JSON.stringify({ jobs: [job] }))
+  }
+  const now = Date.now()
+  seed(w.home, now, true)
+  seed(work, now - 60000, false)
+  const app = await w.launch()
+  await guard(w, app, 'routine-notice', async () => {
+    const bell = '.portal-nav-row[aria-label="Notifications"]'
+    const card = '.tray-card[data-routine=true]'
+    const shown = `document.querySelector('${card}')`
+    await app.waitFor(`!!document.querySelector('${bell}')`, 'the notification bell')
+    await app.click(bell)
+    await app.waitFor(`${shown}?.innerText.includes('Team briefing')`, 'the most recent non-silent result')
+    await app.screenshot(join(w.dir, 'routine-notice.png'))
+    await app.click(card + ' .tray-card-action')
+    await app.waitFor(
+      "document.querySelector('.routines-prompt')?.innerText.includes('Summarize work news')",
+      'the correct owner despite duplicate job IDs',
+    )
+    await app.click(bell)
+    await app.waitFor(`!!${shown} && !${shown}.querySelector('.tray-badge')`, 'the result now read')
+    await app.click(card + ' .tray-card-clear')
+    await app.waitFor(`!${shown}`, 'this run dismissed')
+    await app.press('Escape')
+    await app.waitFor("!document.querySelector('.tray')", 'the closed tray')
+    seed(work, now, false)
+    await app.click(bell)
+    await app.waitFor(`!!${shown}?.querySelector('.tray-badge')`, 'a new report from the same routine')
+  })
+})

@@ -1,6 +1,6 @@
 /**
  * The portal's notification tray behind the rail's Notifications row: the app's own notices
- * (main's introduction cards), each with Open and Dismiss. A notice is new until the tray has
+ * and the latest finished routine with a result, each with Open and Dismiss. A notice is new until the tray has
  * been opened once with it listed; the rail counts the new ones. What was seen and dismissed is
  * kept in this machine's storage, so it stays read across restarts and windows.
  */
@@ -11,8 +11,11 @@ import { useEffect, useMemo, useState } from 'react'
 import { useServices } from '../app/services'
 import { useCommands } from '../commands/commands'
 import { useStore } from '../core/react'
-import { createStore, type ReadStore } from '../core/store'
-import type { KeyValue } from '../core/kv'
+import { createResource } from '../core/latest'
+import { NONE } from '../core/store'
+import { profileLabel } from '../profiles/label'
+import { clockTime } from '../ui/time'
+import { latestResult, trayStore } from './tray'
 import type { MessageKey } from '../i18n/types'
 import { Codicon } from '../ui/icon'
 import './notification-tray.css'
@@ -50,64 +53,85 @@ const NOTICES: readonly Notice[] = [
   },
 ]
 
-const KEY = 'hermes.desktop.notificationTray.v1'
-
-interface TrayRecord {
-  readonly seen: readonly string[]
-  readonly cleared: readonly string[]
-}
-
-const EMPTY: TrayRecord = { seen: [], cleared: [] }
-
-const strings = (value: unknown): readonly string[] =>
-  Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : []
-
-const parse = (raw: string | null): TrayRecord => {
-  if (raw === null) return EMPTY
-  try {
-    const value = JSON.parse(raw) as Record<string, unknown>
-    return { seen: strings(value['seen']), cleared: strings(value['cleared']) }
-  } catch {
-    return EMPTY
-  }
-}
-
-/** The tray's record on this machine; `follow` keeps it in step with other windows' writes. */
-const trayStore = (
-  kv: KeyValue,
-): ReadStore<TrayRecord> & { write(next: TrayRecord): void; follow(): () => void } => {
-  const store = createStore(parse(kv.get(KEY)))
-  return {
-    get: store.get,
-    subscribe: store.subscribe,
-    write: next => {
-      kv.set(KEY, JSON.stringify(next))
-      store.set(next)
-    },
-    follow: () => kv.subscribe(key => key === KEY && store.set(parse(kv.get(KEY)))),
-  }
+// The scheduler can run outside this process, without a wire event. Read
+// each agent's snapshot through the active gateway, never start its peer.
+const useRoutineResult = () => {
+  const { profiles, backends } = useServices()
+  const agents = useStore(profiles.state, state => state.value?.profiles ?? NONE)
+  const results = useMemo(
+    () =>
+      createResource(async () => {
+        const client = await backends.client()
+        const names = new Set([backends.home(), ...agents.map(agent => agent.name)])
+        const rows = await Promise.allSettled(
+          [...names].map(async profile => ({
+            profile,
+            data: await client.call('cron.profile', { name: profile }),
+          })),
+        )
+        return latestResult(
+          backends.connection,
+          rows.flatMap(row => (row.status === 'fulfilled' ? [row.value] : [])),
+        )
+      }),
+    [agents, backends],
+  )
+  useEffect(() => {
+    const refresh = () => void results.load(backends.connection)
+    refresh()
+    const timer = setInterval(refresh, 60_000)
+    return () => clearInterval(timer)
+  }, [results, backends])
+  const result = useStore(results.state, state => state.value)
+  const profile = result?.query.profile ?? ''
+  const agent = profileLabel(
+    agents.find(item => item.name === profile) ?? { name: profile, display_name: null },
+  )
+  return { result, agent, refresh: () => void results.load(backends.connection) }
 }
 
 export const NotificationTray = () => {
-  const { t, kv } = useServices()
+  const { t, kv, navigate, clock } = useServices()
+  const { result, agent, refresh } = useRoutineResult()
   const { newChat } = useCommands()
   const tray = useMemo(() => trayStore(kv), [kv])
   useEffect(() => tray.follow(), [tray])
   const record = useStore(tray)
-  const listed = NOTICES.filter(notice => !record.cleared.includes(notice.id))
+  const notices = NOTICES.map(item => ({
+    id: item.id,
+    glyph: item.glyph,
+    title: t.t(item.title),
+    description: t.t(item.description),
+    action: t.t(item.action),
+    open: () => newChat(),
+  }))
+  if (result)
+    notices.unshift({
+      id: result.id,
+      title: result.title,
+      glyph: 'clock',
+      description: t.t('features.discovery.routineResult.description', {
+        agent,
+        when: clockTime(result.at, t.locale, clock()),
+      }),
+      action: t.t('features.discovery.routineResult.action'),
+      open: () => navigate({ kind: 'page', page: 'cron', query: result.query }),
+    })
+  const listed = notices.filter(notice => !record.cleared.includes(notice.id))
   const unseen = listed.filter(notice => !record.seen.includes(notice.id))
   const [open, setOpen] = useState(false)
   // The notices that were new when the tray opened keep their badge until it closes.
   const [newOnOpen, setNewOnOpen] = useState<ReadonlySet<string>>(new Set())
   const title = t.t('features.discovery.tray.title')
+  const isNew = (id: string) => newOnOpen.has(id) || !record.seen.includes(id)
   const onOpenChange = (next: boolean) => {
     if (next) {
       setNewOnOpen(new Set(unseen.map(notice => notice.id)))
-      tray.write({ ...record, seen: [...new Set([...record.seen, ...listed.map(notice => notice.id)])] })
+      refresh()
     }
+    if (unseen.length) tray.see(unseen.map(notice => notice.id))
     setOpen(next)
   }
-  const clear = (id: string) => tray.write({ ...record, cleared: [...record.cleared, id] })
   const openNotice = () => {
     setOpen(false)
     newChat()
@@ -139,25 +163,32 @@ export const NotificationTray = () => {
             <ul className="tray-items">
               {listed.map(notice => (
                 <li key={notice.id}>
-                  <article className="tray-card">
+                  <article className="tray-card" data-routine={notice.id === result?.id || undefined}>
                     <Codicon className="tray-glyph" name={notice.glyph} />
                     <div className="tray-card-text">
                       <h3 className="tray-card-title">
-                        {t.t(notice.title)}
-                        {newOnOpen.has(notice.id) && (
+                        {notice.title}
+                        {isNew(notice.id) && (
                           <span className="tray-badge">{t.t('features.discovery.tray.newBadge')}</span>
                         )}
                       </h3>
-                      <p className="tray-card-line">{t.t(notice.description)}</p>
+                      <p className="tray-card-line">{notice.description}</p>
                     </div>
-                    <button className="tray-card-action" onClick={openNotice} type="button">
-                      {t.t(notice.action)}
+                    <button
+                      className="tray-card-action"
+                      onClick={() => {
+                        onOpenChange(false)
+                        notice.open()
+                      }}
+                      type="button"
+                    >
+                      {notice.action}
                       <Codicon name="chevron-right" />
                     </button>
                     <button
                       aria-label={t.t('features.discovery.tray.dismiss')}
                       className="tray-card-clear"
-                      onClick={() => clear(notice.id)}
+                      onClick={() => tray.clear(notice.id)}
                       type="button"
                     >
                       <Codicon name="close" />
@@ -171,8 +202,15 @@ export const NotificationTray = () => {
             <button className="tray-primary" onClick={openNotice} type="button">
               {t.t('features.discovery.tray.openIntroduction')}
             </button>
-            {listed.some(notice => newOnOpen.has(notice.id)) && (
-              <button className="tray-secondary" onClick={() => setNewOnOpen(new Set())} type="button">
+            {listed.some(notice => isNew(notice.id)) && (
+              <button
+                className="tray-secondary"
+                onClick={() => {
+                  tray.see(listed.map(notice => notice.id))
+                  setNewOnOpen(new Set())
+                }}
+                type="button"
+              >
                 {t.t('features.discovery.tray.markAllRead')}
               </button>
             )}
