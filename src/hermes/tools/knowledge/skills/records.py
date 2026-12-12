@@ -12,16 +12,19 @@ import json
 import logging
 import os
 import re
+import stat
 import time
 import uuid
 from collections.abc import Mapping
+from contextlib import suppress
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from hermes.core.fs import FileLock, atomic_write
+from hermes.core.fs import FileLock, atomic_write, fsync_dir
 from hermes.core.scalars import parse_bool
 from hermes.tools.knowledge.skills import usage as usage
+from hermes.tools.knowledge.skills.hub_sources import contained
 
 logger = logging.getLogger(__name__)
 
@@ -108,37 +111,60 @@ def snapshot(home: Path, root: Path | None) -> list[dict[str, str]]:
         return []
     files = sorted(p for p in root.rglob("*") if p.is_file()
                    and not any(part in _TRANSIENT for part in p.relative_to(root).parts[:-1]))
-    return [{"path": str(f), "sha256": _blob(home, f.read_bytes())} for f in files]
+    return [{"path": str(f), "sha256": store_blob(home, f.read_bytes())} for f in files]
 
 
-def _blob(home: Path, data: bytes) -> str:
+def store_blob(home: Path, data: bytes) -> str:
     digest = hashlib.sha256(data).hexdigest()
-    dest = home / ".curator_backups" / "blobs" / digest
+    dest = contained(home, f".curator_backups/blobs/{digest}")
+    dest.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     if not dest.exists():
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        tmp = dest.with_name(f".tmp-{uuid.uuid4().hex[:8]}-{digest}")
-        tmp.write_bytes(data)
-        os.replace(tmp, dest)
+        with suppress(FileExistsError):  # another capture may have stored the same digest
+            atomic_write(dest, data, mode=0o600, create_only=True)
     return digest
 
 
+def ledger_lock(home: Path) -> FileLock:
+    lock = contained(home, "skills/.locks/ledger.lock")
+    lock.parent.mkdir(parents=True, exist_ok=True)
+    return FileLock(lock)
+
+
 def append_ledger(home: Path, action: str, skill: str, before: list[dict[str, str]], after: list[dict[str, str]],
-                  evidence: Mapping[str, Any], *, actor: str = "agent") -> None:
-    """One JSONL row. Files whose hash is the same on both sides are dropped: rollback writes every
-    *before* path and removes *after*-only ones, so unchanged files are dead weight."""
-    same = {i["path"] for i in after if i in before}
-    row = {"id": uuid.uuid4().hex[:12], "ts": datetime.now(UTC).isoformat(), "actor": actor, "action": action,
+                  evidence: Mapping[str, Any], *, actor: str = "agent", durable: bool = False) -> str | None:
+    """Keep only changed files, except when capturing a complete safety row for explicit undo."""
+    previous = {item["path"]: item["sha256"] for item in before}
+    same = set() if action == "pre-rollback" else {
+        item["path"] for item in after if previous.get(item["path"]) == item["sha256"]}
+    key = uuid.uuid4().hex[:12]
+    row = {"id": key, "ts": datetime.now(UTC).isoformat(), "actor": actor, "action": action,
            "skill": skill, "evidence": dict(evidence), "before": [i for i in before if i["path"] not in same],
            "after": [i for i in after if i["path"] not in same]}
-    skills = home / "skills"
     try:
-        skills.mkdir(parents=True, exist_ok=True)
-        (skills / ".locks").mkdir(exist_ok=True)
-        with FileLock(skills / ".locks" / "ledger.lock"), open(skills / ".curator_ledger.jsonl", "a",
-                                                                  encoding="utf-8") as fh:
-            fh.write(json.dumps(row, ensure_ascii=False) + "\n")
-    except OSError as e:
-        logger.warning("skill ledger append failed (%s); the mutation stands", e)
+        with ledger_lock(home):
+            path = contained(home, "skills/.curator_ledger.jsonl")
+            flags = os.O_RDWR | os.O_APPEND | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+            with os.fdopen(os.open(path, flags, 0o600), "a+b") as file:
+                info = os.fstat(file.fileno())
+                if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+                    raise ValueError("Expected a regular skill ledger.")
+                if info.st_size:
+                    # A prior interrupted append must not swallow the next undo record.
+                    file.seek(-1, os.SEEK_END)
+                    if file.read(1) != b"\n":
+                        file.write(b"\n")
+                file.write((json.dumps(row, ensure_ascii=False) + "\n").encode())
+                if durable:
+                    file.flush()
+                    os.fsync(file.fileno())
+            if durable:
+                fsync_dir(path.parent)
+        return key
+    except (OSError, ValueError) as error:
+        if durable:
+            raise
+        logger.warning("skill ledger append failed (%s); the mutation stands", error)
+        return None
 
 
 # --- skills.write_approval -----------------------------------------------------------------------
