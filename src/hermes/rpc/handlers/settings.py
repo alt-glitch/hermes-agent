@@ -9,6 +9,7 @@ from hermes.core.endpoint import ALIASES
 from hermes.core.fs import LockTimeout
 from hermes.model import catalog, inventory, supported_efforts, turn_request
 from hermes.model.credentials import AuthStore
+from hermes.model.credentials.login import free_tier
 from hermes.model.fallback import fallback_chain
 from hermes.model.routing import RouteError, fallback_ready, resolve
 from hermes.rpc import methods as m
@@ -71,11 +72,17 @@ def runtime_check(call: Call[Services], params: m.Empty) -> m.RuntimeCheck:
     environ = config_files.environ(home)
     snapshot = config_files.read(home)
     config = layers.effective(snapshot.user, lookup=environ.get)
-    auth = AuthStore.at(home.path).read()
+    # A named agent can borrow the root login for a turn. Setup checks its own credentials.
+    auth = AuthStore(home.path / "auth.json").read()
+    nous = auth.provider_state("nous")
     for request in (turn_request(config), *fallback_chain(config, environ)):
         try:
             route = resolve(request, environ, auth=auth)
         except (RouteError, ValueError):
+            continue
+        credential = route.credential
+        if (credential and credential.provider == "nous" and credential.grant and credential.grant.row_id is None
+                and free_tier.is_guest(nous) and not free_tier.free_inference_active(nous, config)):
             continue
         if fallback_ready(route):
             # An environment expansion can contain a secret, even in a model name.
