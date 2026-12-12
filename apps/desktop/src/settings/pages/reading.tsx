@@ -126,12 +126,16 @@ export const WindowLayout = () => {
   const { layout } = services.workspace
   const visible = useProfileRail()
   const tabs = useStore(layout.tabs)
-  const chats = useStore(layout.chats)
+  const chats = useStore(layout.dockedChats)
   const flipped = useStore(layout.flipped)
   const status = useStore(layout.status)
   return (
     <>
-      <LayoutRow label="keybinds.actions.view.toggleSidebar" checked={chats} change={layout.chats.set} />
+      <LayoutRow
+        label="keybinds.actions.view.toggleSidebar"
+        checked={chats}
+        change={layout.dockedChats.set}
+      />
       <LayoutRow label="keybinds.actions.view.toggleTabStrip" checked={tabs} change={layout.tabs.set} />
       <LayoutRow label="keybinds.actions.view.toggleStatusbar" checked={status} change={layout.status.set} />
       <LayoutRow

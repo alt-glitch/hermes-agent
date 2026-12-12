@@ -161,6 +161,8 @@ export const createLayout = (kv: KeyValue, look: ReadStore<{ readonly simple?: b
   return {
     simple: derive(look, value => !!value.simple),
     ...navigation(chats),
+    // Settings and templates edit the saved arrangement even when navigation is a sheet.
+    dockedChats: chats,
     status,
     tabs,
     side,

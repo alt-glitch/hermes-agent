@@ -160,3 +160,49 @@ test('portal: narrow chat search handles Escape before dismissing navigation', a
     w.close()
   }
 }, 120_000)
+
+test('portal: narrow Settings and the layout editor change the docked chats preference', async () => {
+  const w = await World.create([])
+  try {
+    const app = await w.launch()
+    await guard(w, app, 'narrow-layout', async () => {
+      const panel = "document.querySelector('.portal-chats-panel')"
+      await resize(app, 1280)
+      await app.waitFor(`!!${composer} && !!${panel}`, 'chats docked')
+      const chat = await app.eval('location.hash')
+      await resize(app, 400)
+      await app.waitFor(`!!${compact} && !${panel}`, 'compact navigation')
+      await app.eval("location.hash='#/settings?tab=config:appearance'")
+      const summary = '.s-appearance .s-disclosure:has(.s-theme-gallery) > summary'
+      await app.waitFor(`!!document.querySelector('${summary}')`, 'advanced appearance')
+      await app.click(summary)
+      const setting = `document.querySelector('.s-appearance [role=switch][aria-label$=" sidebar"]')`
+      await app.waitFor(`!!${setting}`, 'the sidebar setting')
+      expect(await app.eval(`${setting}.getAttribute('aria-checked')`)).toBe('true')
+      await app.eval(`${setting}.click()`)
+      await app.waitFor(
+        `${setting}.getAttribute('aria-checked') === 'false' && !${sheet}`,
+        'hide docked chats',
+      )
+      await app.eval(`location.hash=${JSON.stringify(chat)}`)
+      await resize(app, 1280)
+      await app.waitFor(`!!${composer} && !${compact} && !${panel}`, 'saved hidden sidebar')
+
+      await resize(app, 400)
+      await app.waitFor(`!!${compact}`, 'the compact composer')
+      const key = { key: '|', code: 'Backslash', modifiers: 10, windowsVirtualKeyCode: 220 }
+      await app.page.call('Input.dispatchKeyEvent', { type: 'rawKeyDown', ...key })
+      await app.page.call('Input.dispatchKeyEvent', { type: 'keyUp', ...key })
+      const box = "document.querySelector('.layout-customize input[type=checkbox]')"
+      await app.waitFor(`${box}?.checked === false`, 'hidden chats in the layout editor')
+      await app.eval(`${box}.click()`)
+      await app.waitFor(`${box}.checked && !${sheet}`, 'the layout changes without opening navigation')
+      await app.press('Escape')
+      await app.waitFor(`!${box} && !${sheet}`, 'the compact composer alone')
+      await resize(app, 1280)
+      await app.waitFor(`!!${composer} && !!${panel}`, 'chats docked again')
+    })
+  } finally {
+    w.close()
+  }
+}, 120_000)

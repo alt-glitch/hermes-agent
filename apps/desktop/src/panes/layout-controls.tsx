@@ -58,7 +58,7 @@ export const LayoutControls = () => {
   const [name, setName] = useState('')
   const open = useStore(layout.editing)
   const templates = useStore(layout.templates)
-  const chats = useStore(layout.chats)
+  const chats = useStore(layout.dockedChats)
   const tabs = useStore(layout.tabs)
   const status = useStore(layout.status)
   const flipped = useStore(layout.flipped)
@@ -83,7 +83,7 @@ export const LayoutControls = () => {
           )}
         </div>
         <label>
-          <input type="checkbox" checked={chats} onChange={() => layout.chats.set(!chats)} />
+          <input type="checkbox" checked={chats} onChange={() => layout.dockedChats.set(!chats)} />
           {t.t('sidebar.sessions')}
         </label>
         <label>
