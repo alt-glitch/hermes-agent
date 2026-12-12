@@ -246,6 +246,57 @@ const pressButton = async (app: AppWindow, button: string) => {
   await app.eval(`(${button}).click()`)
 }
 
+test('portal: a relative delivery and its workspace file share the unsaved edit', async () => {
+  const w = await World.create([{ text: 'Your notes.\nMEDIA:./marker.txt' }], { aux: 'Notes' })
+  world = w
+  const root = project(w, 'Notes')
+  const path = join(root, 'marker.txt')
+  const app = await w.launch()
+  await guard(w, app, 'delivery-draft', async () => {
+    await folderShown(app, 'Home')
+    await choose(app, 'Notes')
+    await folderShown(app, root)
+    await sendPrompt(app, 'Prepare my notes')
+    const delivered = '.inline-delivery button[title="marker.txt"]'
+    await app.waitFor(`!!document.querySelector('${delivered}')`, 'delivered workspace text')
+    await app.click(delivered)
+    await pressButton(app, previewButton('Edit'))
+    await app.waitFor("document.activeElement.matches('.cm-content')", 'delivery editor')
+    await app.type('Revised ')
+    await app.click('.workspace-preview [aria-label="Close preview pane"]')
+    await app.waitFor('!document.querySelector(".library-preview")', 'closed delivery')
+    expect(readFileSync(path, 'utf8')).toBe('Notes file contents')
+    await app.click('button[aria-label="Show right sidebar"]')
+    await pressButton(app, fileButton('marker.txt'))
+    await app.waitFor(
+      `document.querySelector('.workspace-preview .cm-content')?.textContent.includes('Revised Notes file contents')`,
+      'same unsaved text in the workspace tree',
+      8000,
+    )
+    await app.click(delivered)
+    await app.waitFor(
+      "document.activeElement.matches('.library-preview .cm-content')",
+      'shared editor in delivery',
+    )
+    await app.type('More ')
+    await app.click('.library-preview .workspace-preview [aria-label="Close preview pane"]')
+    await app.waitFor(
+      `!document.querySelector(".library-preview") && document.querySelector('.workspace-preview .cm-content')?.textContent.includes('More Revised Notes file contents')`,
+      'the mounted workspace editor follows the delivery edit',
+      8000,
+    )
+    await pressButton(app, previewButton('Save'))
+    await app.waitFor('!document.querySelector(".cm-editor")', 'saved delivery')
+    expect(readFileSync(path, 'utf8')).toBe('More Revised Notes file contents')
+    await app.click(delivered)
+    await app.waitFor(
+      `document.querySelector('.library-preview .workspace-source')?.textContent.includes('More Revised Notes file contents')`,
+      'delivery reopens the saved version',
+    )
+    expect(await app.eval('!!document.querySelector(".library-preview .cm-editor")')).toBe(false)
+  })
+}, 120_000)
+
 test(`portal: workspace tree watches edits and protects a conflicting save`, async () => {
   const w = await World.create([])
   world = w

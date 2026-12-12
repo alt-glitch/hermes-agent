@@ -42,8 +42,6 @@ export const FilePreview = ({
     markdown,
     toasts,
   } = useServices()
-  const key = edits.key(profile, path)
-  const edit = useStore(edits.drafts, values => values.get(key))
   const [source, setSource] = useState(false)
   const content = useMemo(() => createResource((file: string) => read(bridge, file)), [bridge])
   const result = useStore(content.state)
@@ -51,7 +49,12 @@ export const FilePreview = ({
     void content.load(path)
   }, [content, path])
   useWatch(bridge, path, reload)
-  const preview = result.value
+  const preview = result.scope === path ? result.value : null
+  // Main expands ~ and dot segments while retaining the name of a symlink.
+  // A relative delivery and the same workspace file must share one draft.
+  const target = preview?.file.path ?? path
+  const key = edits.key(profile, target)
+  const edit = useStore(edits.drafts, values => values.get(key))
   const file = preview?.kind === 'text' ? preview.file : null
   const name = leaf(path)
   const diagram = file && !file.truncated && !file.binary && /\.(?:mmd|mermaid)$/i.test(name)
@@ -63,12 +66,12 @@ export const FilePreview = ({
     try {
       await edits.save(key, async current => {
         const response = await bridge.invoke('fs.writeText', {
-          path,
+          path: target,
           text: current.text,
           expected: force ? (current.observed ?? current.original) : current.original,
         })
         if (!response.ok && response.error.kind === 'changed') {
-          const latest = unwrap(await bridge.invoke('fs.readText', { path }))
+          const latest = unwrap(await bridge.invoke('fs.readText', { path: target }))
           if (latest.binary || latest.truncated || latest.text.includes('\uFFFD'))
             throw new Error(response.error.message)
           return latest.text
@@ -141,8 +144,9 @@ export const FilePreview = ({
       {edit ? (
         <Suspense fallback={t.t('preview.loading')}>
           <CodeEditor
+            key={key}
             filename={name}
-            initial={edit.text}
+            value={edit.text}
             onChange={text => edits.change(key, text)}
             readOnly={false}
             onSave={() => void save()}

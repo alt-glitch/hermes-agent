@@ -9,22 +9,24 @@ import {
   syntaxHighlighting,
 } from '@codemirror/language'
 import { languages } from '@codemirror/language-data'
-import { Compartment, EditorState } from '@codemirror/state'
+import { Compartment, EditorState, Transaction } from '@codemirror/state'
 import { drawSelection, EditorView, keymap, lineNumbers } from '@codemirror/view'
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
 
-interface Props {
+type Props = {
   readonly filename: string
-  readonly initial: string
   readonly onChange: (next: string) => void
   readonly onSave: () => void
   readonly readOnly: boolean
-}
+} & (
+  | { readonly initial: string; readonly value?: never }
+  | { readonly value: string; readonly initial?: never }
+)
 
-export const CodeEditor = ({ filename, initial, onChange, onSave, readOnly }: Props) => {
+export const CodeEditor = ({ filename, initial, value, onChange, onSave, readOnly }: Props) => {
   const host = useRef<HTMLDivElement>(null)
   const current = useRef<EditorView | null>(null)
-  const [original] = useState(initial)
+  const [original] = useState(value ?? initial)
   const [mode] = useState(() => new Compartment())
   const changed = useEffectEvent(onChange)
   const save = useEffectEvent(() => {
@@ -66,7 +68,8 @@ export const CodeEditor = ({ filename, initial, onChange, onSave, readOnly }: Pr
         syntaxHighlighting(defaultHighlightStyle),
         mode.of(EditorState.readOnly.of(false)),
         EditorView.updateListener.of(update => {
-          if (update.docChanged) changed(update.state.sliceDoc())
+          if (update.docChanged && !update.transactions.some(tx => tx.annotation(Transaction.remote)))
+            changed(update.state.sliceDoc())
         }),
         EditorView.theme({
           '&': { height: '100%', color: 'var(--foreground)' },
@@ -98,6 +101,16 @@ export const CodeEditor = ({ filename, initial, onChange, onSave, readOnly }: Pr
       view.destroy()
     }
   }, [filename, original, mode])
+  // A file can be open in the workspace and in a delivery dialog at once.
+  // Reflect the other view's edits without echoing a change or stealing focus.
+  useEffect(() => {
+    const view = current.current
+    if (!view || value === undefined || view.state.sliceDoc() === value) return
+    view.dispatch({
+      changes: { from: 0, to: view.state.doc.length, insert: value },
+      annotations: [Transaction.remote.of(true), Transaction.addToHistory.of(false)],
+    })
+  }, [value, filename])
   useEffect(() => {
     current.current?.dispatch({ effects: mode.reconfigure(EditorState.readOnly.of(readOnly)) })
   }, [readOnly, mode, filename])
