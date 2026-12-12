@@ -59,13 +59,25 @@ def call(fn: Callable[..., Any], *args: Any, deadline: float | None = None, stuc
     if stuck is not None and stuck.count() >= MAX_STUCK:
         return Failed(f"{MAX_STUCK} earlier calls into it never returned; restart Hermes to use it again")
     if deadline is None or deadline <= 0:
-        try:
-            return fn(*args)
-        except KeyboardInterrupt:
-            raise
-        except BaseException as error:
-            return Failed(describe(error), error=error)
+        return _invoke(fn, args, inline=True)
     return _with_deadline(fn, args, deadline, stuck, name)
+
+
+def _invoke(fn: Callable[..., Any], args: tuple[Any, ...], *, inline: bool) -> Any:
+    try:
+        return fn(*args)
+    except BaseException as error:
+        if inline and isinstance(error, KeyboardInterrupt):
+            raise
+        # __str__ and SystemExit.code.__repr__ are plugin code too. Keep them
+        # inside the same worker and deadline, even on the error path.
+        try:
+            reason = describe(error)
+        except BaseException as formatting:
+            if inline and isinstance(formatting, KeyboardInterrupt):
+                raise
+            reason = "Plugin raised an exception with an unreadable message"
+        return Failed(reason, error=error)
 
 
 def _with_deadline(fn: Callable[..., Any], args: tuple[Any, ...], deadline: float, stuck: Stuck | None,
@@ -74,10 +86,7 @@ def _with_deadline(fn: Callable[..., Any], args: tuple[Any, ...], deadline: floa
     context = contextvars.copy_context()
 
     def run() -> None:
-        try:
-            box.append(("ok", context.run(fn, *args)))
-        except BaseException as error:
-            box.append(("error", error))
+        box.append(context.run(_invoke, fn, args, inline=False))
 
     worker = threading.Thread(target=run, name=f"hermes-plugin:{name}", daemon=True)
     started = time.monotonic()
@@ -87,5 +96,4 @@ def _with_deadline(fn: Callable[..., Any], args: tuple[Any, ...], deadline: floa
         if stuck is not None:
             stuck.add(worker)
         return Failed(f"timed out after {time.monotonic() - started:.0f} s", timed_out=True)
-    kind, value = box[0]
-    return value if kind == "ok" else Failed(describe(value), error=value)
+    return box[0]

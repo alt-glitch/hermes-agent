@@ -212,7 +212,7 @@ class PluginHandle:
             closer = self._closers.pop()
             result = call(closer, deadline=10.0, name=f"{self.id}:close")
             if isinstance(result, Failed):
-                self.log.warning("plugin %s: a close callback failed: %s", self.id, result.reason)
+                self.log.warning("plugin %s: a close callback failed", self.id)
 
 
 def _thaw(value: Any) -> Any:

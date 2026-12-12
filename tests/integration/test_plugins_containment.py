@@ -91,3 +91,79 @@ def test_a_plugin_that_overruns_its_deadline_is_refused_after_three_stuck_calls(
     assert all(isinstance(r, Failed) and r.timed_out for r in results)
     refused = plugins.call("slow", Ref("code", "echo"), deadline=0.2)
     assert isinstance(refused, Failed) and "never returned" in refused.reason
+
+
+@pytest.mark.parametrize("deadline", [None, 1.0])
+def test_throwing_error_formatters_cannot_escape_the_plugin_boundary(deadline: float | None) -> None:
+    from hermes.plugins.runtime.call import call
+
+    class Unprintable(RuntimeError):
+        def __str__(self) -> str:
+            raise SystemExit("private message")
+
+    def fail() -> None:
+        raise Unprintable
+
+    result = call(fail, deadline=deadline)
+    assert isinstance(result, Failed) and isinstance(result.error, Unprintable)
+    assert "private message" not in result.reason
+
+
+def test_blocking_error_formatters_stay_inside_the_deadline() -> None:
+    from threading import Event
+
+    from hermes.plugins.runtime.call import Stuck, call
+
+    release = Event()
+    entered = Event()
+
+    class Blocking(RuntimeError):
+        def __str__(self) -> str:
+            entered.set()
+            release.wait(3)
+            return "private message"
+
+    def fail() -> None:
+        raise Blocking
+
+    stuck = Stuck()
+    try:
+        result = call(fail, deadline=0.25, stuck=stuck)
+        assert entered.is_set()
+        assert isinstance(result, Failed) and result.timed_out
+        assert stuck.count() == 1
+    finally:
+        release.set()
+
+
+def test_inline_interrupt_reaches_the_caller_even_during_error_reporting() -> None:
+    from hermes.plugins.runtime.call import call
+
+    class Interrupted(RuntimeError):
+        def __str__(self) -> str:
+            raise KeyboardInterrupt
+
+    def interrupt(error: BaseException) -> None:
+        raise error
+
+    for error in (Interrupted(), KeyboardInterrupt()):
+        with pytest.raises(KeyboardInterrupt):
+            call(interrupt, error)
+        assert isinstance(call(interrupt, error, deadline=1), Failed)
+
+
+def test_close_failure_does_not_log_plugin_credentials(home: Home, caplog: pytest.LogCaptureFixture) -> None:
+    plugins = Plugins.open(home, {})
+    handle = plugins.activation("good").handle
+    assert plugins.call("good", Ref("code", "echo")) == "good ok"
+    completed = []
+
+    def fail() -> None:
+        raise ValueError("secret credential from shutdown")
+
+    handle.on_close(lambda: completed.append(True))
+    handle.on_close(fail)
+    plugins.close()
+    assert completed == [True]
+    assert "a close callback failed" in caplog.text
+    assert "secret credential" not in caplog.text

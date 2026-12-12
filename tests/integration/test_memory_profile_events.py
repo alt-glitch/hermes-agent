@@ -187,3 +187,27 @@ def test_nested_factory_cannot_execute_a_redirected_parent_module_on_publish(tmp
     with closing(Client(tmp_path)) as client:
         client.ok("profiles.create", {"name": "work", "clone_from": "source"})
     assert not (tmp_path / "profiles/work/plugins/local-notes/nested/ran").exists()
+
+
+def test_published_profile_survives_a_late_plugin_host_exit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture,
+) -> None:
+    from hermes.core.home import Home, ProfileId
+    from hermes.plugins import Plugins, create_with_memory
+
+    target = Home.at(tmp_path).store.home(ProfileId.parse("work"))
+    close = Plugins.close
+
+    def late_exit(plugins: Plugins) -> None:
+        close(plugins)
+        raise SystemExit("private plugin teardown")
+
+    def build(staging: Path) -> None:
+        install(staging, EVENTS)
+        (staging / "config.yaml").write_text(CONFIG)
+
+    monkeypatch.setattr(Plugins, "close", late_exit)
+    assert create_with_memory(target, build).path == target.path
+    assert _read(target.path)[-1] == "closed"
+    assert "Could not notify the memory provider" in caplog.text
+    assert "private plugin teardown" not in caplog.text
