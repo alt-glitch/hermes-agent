@@ -2,7 +2,16 @@
 
 import type { ProviderAccount } from '@hermes/wire'
 import { ChevronLeft, ChevronRight, ExternalLink, KeyRound, Loader2 } from 'lucide-react'
-import { useEffect, useLayoutEffect, useReducer, useRef, useState, type ReactNode } from 'react'
+import {
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useReducer,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react'
 
 import { useServices, type Services } from '../app/services'
 import { Button } from '../boot/button'
@@ -13,7 +22,9 @@ import { ProviderLogin } from '../settings/provider-login'
 import { Chevron } from './chevron'
 import {
   canSave,
-  KEY_OPTIONS,
+  keyOptions,
+  sameOption,
+  type KeyOption,
   needsRouteCheck,
   reduceFlow,
   SHOW_ALL_KEY,
@@ -70,7 +81,7 @@ const Picker = ({
   showAll,
   accounts,
   connect,
-  dispatch,
+  openKey,
   onLater,
   onToggle,
 }: {
@@ -78,7 +89,7 @@ const Picker = ({
   readonly showAll: boolean
   readonly accounts: readonly ProviderAccount[]
   readonly connect: (account: ProviderAccount) => void
-  readonly dispatch: Dispatch
+  readonly openKey: (id?: 'fireworks' | 'openrouter') => void
   readonly onLater: () => void
   readonly onToggle: () => void
 }) => (
@@ -106,12 +117,12 @@ const Picker = ({
               />
             ))}
           <KeyRow
-            onClick={() => dispatch({ type: 'open-key', option: 'fireworks' })}
+            onClick={() => openKey('fireworks')}
             pitch={t.t('onboarding.fireworksPitch')}
             title="Fireworks AI"
           />
           <KeyRow
-            onClick={() => dispatch({ type: 'open-key', option: 'openrouter' })}
+            onClick={() => openKey('openrouter')}
             pitch={t.t('onboarding.openRouterPitch')}
             title="OpenRouter"
           />
@@ -132,12 +143,7 @@ const Picker = ({
       <Button onClick={onLater} size="xs" variant="text">
         {t.t('onboarding.chooseLater')}
       </Button>
-      <Button
-        className="setup-key-link"
-        onClick={() => dispatch({ type: 'open-key' })}
-        size="xs"
-        variant="text"
-      >
+      <Button className="setup-key-link" onClick={() => openKey()} size="xs" variant="text">
         {t.t('onboarding.haveApiKey')}
       </Button>
     </div>
@@ -165,6 +171,7 @@ const DocsLink = ({
 
 const KeyForm = ({
   flow,
+  options,
   dispatch,
   services,
   onSave,
@@ -173,6 +180,7 @@ const KeyForm = ({
   onBack,
 }: {
   readonly flow: Extract<Flow, { step: 'key' }>
+  readonly options: readonly KeyOption[]
   readonly dispatch: Dispatch
   readonly services: Services
   readonly onSave: () => void
@@ -188,8 +196,9 @@ const KeyForm = ({
     input?.focus({ preventScroll: true })
   }
   useLayoutEffect(focusEntry, [flow.option])
-  const option = KEY_OPTIONS.find(candidate => candidate.id === flow.option) ?? KEY_OPTIONS[0]
-  if (option === undefined) return null
+  const list = useId()
+  const option = flow.option
+  const suggestion = option.models[0]
   const local = option.id === 'local'
   const submitOnEnter = (event: { readonly key: string; readonly nativeEvent: KeyboardEvent }): void => {
     if (event.key === 'Enter' && !event.nativeEvent.isComposing) onSave()
@@ -203,29 +212,39 @@ const KeyForm = ({
           {t.t('onboarding.backToSignIn')}
         </Button>
         <div className="setup-options">
-          {KEY_OPTIONS.map(candidate => (
+          {options.map(candidate => (
             <button
               className="setup-option"
-              data-selected={candidate.id === option.id || undefined}
-              key={candidate.id}
-              aria-pressed={candidate.id === option.id}
+              data-selected={sameOption(candidate, option) || undefined}
+              key={candidate.envKey}
+              aria-pressed={sameOption(candidate, option)}
               disabled={flow.saving}
               onClick={() =>
-                candidate.id === flow.option ? focusEntry() : dispatch({ type: 'pick', option: candidate.id })
+                sameOption(candidate, option) ? focusEntry() : dispatch({ type: 'pick', option: candidate })
               }
               type="button"
             >
               <span className="setup-option-name">{candidate.name}</span>
-              <p className="setup-option-short">{t.t(`onboarding.apiKeyOptions.${candidate.id}.short`)}</p>
+              <p className="setup-option-short">
+                {candidate.id === 'catalog'
+                  ? candidate.envKey
+                  : t.t(`onboarding.apiKeyOptions.${candidate.id}.short`)}
+              </p>
             </button>
           ))}
         </div>
-        <div className="setup-entry" key={option.id}>
+        <div className="setup-entry" key={option.envKey}>
           <div className="setup-entry-head">
-            <p>{t.t(`onboarding.apiKeyOptions.${option.id}.description`)}</p>
-            <DocsLink href={option.docsUrl} services={services}>
-              {t.t('onboarding.getKey')}
-            </DocsLink>
+            <p>
+              {option.id === 'catalog'
+                ? t.t('settings.credentials.pasteLabelKey', { label: option.name })
+                : t.t(`onboarding.apiKeyOptions.${option.id}.description`)}
+            </p>
+            {option.docsUrl && (
+              <DocsLink href={option.docsUrl} services={services}>
+                {t.t('onboarding.getKey')}
+              </DocsLink>
+            )}
           </div>
           <input
             autoComplete="off"
@@ -257,8 +276,16 @@ const KeyForm = ({
               value={flow.draft.endpointKey}
             />
           )}
+          {suggestion && (
+            <datalist id={list}>
+              {option.models.map(model => (
+                <option value={model} key={model} />
+              ))}
+            </datalist>
+          )}
           <input
             autoComplete="off"
+            list={suggestion ? list : undefined}
             aria-label={t.t('onboarding.defaultModel')}
             disabled={flow.saving}
             className="setup-input"
@@ -267,6 +294,11 @@ const KeyForm = ({
             placeholder={t.t('onboarding.localModelNamePlaceholder')}
             value={flow.draft.model}
           />
+          {suggestion && !flow.draft.model.trim() && (
+            <small>
+              {t.t('onboarding.defaultModel')} · {suggestion}
+            </small>
+          )}
           {flow.error !== null && (
             <p role="alert" className="setup-error">
               {flow.error}
@@ -298,6 +330,12 @@ const Card = ({ services, later }: { readonly services: Services; readonly later
   const showAll = (): boolean => kv.get(SHOW_ALL_KEY) === '1'
   const [flow, dispatch] = useReducer(reduceFlow, null, (): Flow => ({ step: 'picker', showAll: showAll() }))
   const profile = services.backends.home()
+  const catalog = useStore(services.models.state, state => state.value)
+  const options = useMemo(() => keyOptions(catalog?.providers ?? []), [catalog])
+  const openKey = (id: 'fireworks' | 'openrouter' = 'fireworks') => {
+    const option = options.find(candidate => candidate.id === id)
+    if (option) dispatch({ type: 'open-key', option })
+  }
   const { accounts, failed, reload } = useProviderAccounts(profile)
   const [signIn, setSignIn] = useState<ProviderAccount | null>(null)
   const nous = accounts?.find(account => account.id === 'nous')
@@ -320,6 +358,9 @@ const Card = ({ services, later }: { readonly services: Services; readonly later
         const client = await services.backends.client(profile)
         const current = () =>
           active.current &&
+          keyOptions(services.models.state.get().value?.providers ?? []).some(option =>
+            sameOption(flow.option, option, flow.draft),
+          ) &&
           services.backends.connected.get() &&
           services.backends.home() === profile &&
           client.hello?.profile === profile
@@ -352,7 +393,7 @@ const Card = ({ services, later }: { readonly services: Services; readonly later
             <Picker
               accounts={accounts ?? []}
               connect={setSignIn}
-              dispatch={dispatch}
+              openKey={openKey}
               onLater={later}
               onToggle={toggle}
               showAll={flow.showAll}
@@ -363,6 +404,7 @@ const Card = ({ services, later }: { readonly services: Services; readonly later
             <KeyForm
               dispatch={dispatch}
               flow={flow}
+              options={options}
               onBack={() => dispatch({ type: 'back', showAll: showAll() })}
               onLater={later}
               onSave={save}
@@ -377,7 +419,7 @@ const Card = ({ services, later }: { readonly services: Services; readonly later
               reuse
               onUseKey={() => {
                 setSignIn(null)
-                if (flow.step === 'picker') dispatch({ type: 'open-key' })
+                if (flow.step === 'picker') openKey()
               }}
               onClose={() => {
                 setSignIn(null)

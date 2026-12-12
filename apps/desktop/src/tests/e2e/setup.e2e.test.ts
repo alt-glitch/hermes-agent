@@ -317,3 +317,64 @@ test('portal: setup saves the selected API key and route without probing a provi
     expect(local.requests()).toEqual([])
   })
 }, 120_000)
+
+test('portal: first run offers catalog keys and only the selected provider’s suggested models', async () => {
+  const local = await World.create([], { configured: false })
+  world = local
+  const session = await local.launch()
+  await inspect(session, 'catalog-key', async () => {
+    await session.waitFor(portalSetup, 'first run')
+    await press(session, 'I have an API key')
+    await session.waitFor('!!document.querySelector(".setup-options")', 'provider keys')
+    const labels = await session.eval<string[]>(
+      '[...document.querySelectorAll(".setup-option-name")].map(el=>el.textContent.trim())',
+    )
+    expect(labels.slice(0, 6)).toEqual([
+      'Fireworks AI',
+      'OpenRouter',
+      'OpenAI',
+      'Google Gemini',
+      'xAI Grok',
+      'Local / custom endpoint',
+    ])
+    expect(labels).toContain('DeepSeek')
+    expect(labels.filter(label => label === 'OpenRouter')).toHaveLength(1)
+    expect(labels).not.toContain('Nous Portal')
+    expect(labels).not.toContain('OpenAI Codex')
+    await session.page.call('Emulation.setDeviceMetricsOverride', {
+      width: 405,
+      height: 720,
+      deviceScaleFactor: 1,
+      mobile: false,
+    })
+    await session.waitFor('innerWidth === 405', 'narrow setup viewport')
+    const grid = 'document.querySelector(".setup-options")'
+    await session.screenshot(join(local.dir, 'api-narrow-portal.png'))
+    expect(await session.eval(grid + '.scrollWidth<=' + grid + '.clientWidth')).toBe(true)
+    expect(await session.eval('getComputedStyle(' + grid + ').gridTemplateColumns.split(" ").length')).toBe(1)
+    expect(
+      await session.eval(
+        'document.querySelector(".setup-card").scrollWidth<=document.querySelector(".setup-card").clientWidth',
+      ),
+    ).toBe(true)
+    await session.page.call('Emulation.clearDeviceMetricsOverride', {})
+    await session.waitFor('innerWidth > 640', 'restored setup viewport')
+    await pickProvider(session, 'DeepSeek')
+    const model = 'document.querySelector(".setup-entry input[aria-label=\\"Default model\\"]")'
+    await session.waitFor(model + '?.list?.options.length>0', 'DeepSeek models')
+    expect(
+      await session.eval('[...' + model + '.list.options].every(row=>row.value.startsWith("deepseek-"))'),
+    ).toBe(true)
+    const selected = await session.eval<string>(model + '.list.options[0].value')
+    await session.screenshot(join(local.dir, 'api-catalog-portal.png'))
+    await session.type('synthetic-catalog-key')
+    await session.click('.setup-save button')
+    await session.waitFor('!document.querySelector(".setup-card")', 'saved suggested route')
+    const config = readFileSync(join(local.home, 'config.yaml'), 'utf8')
+    expect(config).toContain('provider: deepseek')
+    expect(config).toContain(selected)
+    expect(config).not.toContain('synthetic-catalog-key')
+    expect(readFileSync(join(local.home, '.env'), 'utf8')).toContain('DEEPSEEK_API_KEY')
+    expect(local.requests()).toEqual([])
+  })
+}, 120_000)

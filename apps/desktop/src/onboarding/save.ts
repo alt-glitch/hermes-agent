@@ -6,7 +6,7 @@
 
 import type { WireClient } from '@hermes/wire'
 
-import { KEY_OPTIONS, type KeyDraft, type OptionId } from './flow'
+import type { KeyDraft, KeyOption } from './flow'
 
 const discoveredBase = (input: URL, resolved: string) => {
   const next = URL.parse(resolved)
@@ -27,7 +27,7 @@ const discoveredBase = (input: URL, resolved: string) => {
 
 export const saveKey = async (
   client: WireClient,
-  option: OptionId,
+  option: KeyOption,
   draft: KeyDraft,
   current: () => boolean,
 ): Promise<void> => {
@@ -39,7 +39,7 @@ export const saveKey = async (
   checkOwner()
   const { revision } = await client.call('config.get', { keys: ['model.provider'] })
   checkOwner()
-  const model = draft.model.trim()
+  const model = draft.model.trim() || option.models[0] || ''
   const value = draft.value.trim()
   // Legacy route names are still accepted on load. None belong to a new origin.
   const clearEndpoint = {
@@ -63,7 +63,7 @@ export const saveKey = async (
     'model.extra_headers': null,
     'model.default_headers': null,
   }
-  if (option === 'local') {
+  if (option.id === 'local') {
     if (!URL.canParse(value)) throw new Error('Enter a valid HTTP or HTTPS endpoint URL.')
     const url = new URL(value)
     if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.search || url.hash)
@@ -87,16 +87,15 @@ export const saveKey = async (
     checkOwner()
     return
   }
-  const entry = KEY_OPTIONS.find(candidate => candidate.id === option)
-  if (entry === undefined) throw new Error(`no provider ${option}`)
-  await client.call('secrets.set', { name: entry.envKey, value })
+  if (!model) throw new Error('Enter the model name to continue.')
+  await client.call('secrets.set', { name: option.envKey, value })
   checkOwner()
   // An endpoint left from another provider would send this one's requests elsewhere.
   await client.call('config.set', {
     revision,
     changes: {
       ...clearEndpoint,
-      'model.provider': option === 'openai' ? 'openai-api' : option,
+      'model.provider': option.provider,
       'model.default': model,
       'model.base_url': null,
       'model.api_key': null,

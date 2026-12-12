@@ -1,7 +1,13 @@
 import { expect, test } from 'bun:test'
-import { field, lineTransport, parseJson, WireClient } from '@hermes/wire'
+import { field, lineTransport, parseJson, type ProviderEntry, WireClient } from '@hermes/wire'
 import { saveKey } from '../../onboarding/save'
+import { keyOptions, sameOption } from '../../onboarding/flow'
 
+const fixtureOption = (id: 'openai' | 'local') => {
+  const option = keyOptions([]).find(item => item.id === id)
+  if (!option) throw new Error('Missing test provider')
+  return option
+}
 const key = 'synthetic'
 const base = 'https://example.test/service'
 const draft = { value: base, endpointKey: key, model: '' }
@@ -57,8 +63,14 @@ const setup = async (resolved = base + '/v1') => {
   await client.attach(io.transport)
   return {
     calls,
-    save: () => saveKey(client, 'local', draft, () => current),
-    named: () => saveKey(client, 'openai', { value: key, model: 'chosen', endpointKey: '' }, () => current),
+    save: () => saveKey(client, fixtureOption('local'), draft, () => current),
+    named: () =>
+      saveKey(
+        client,
+        fixtureOption('openai'),
+        { value: key, model: 'chosen', endpointKey: '' },
+        () => current,
+      ),
     retire: () => {
       retire = true
     },
@@ -97,4 +109,49 @@ test('a form retired during setup must not finish saving its settings', async ()
   other.retire()
   await expect(other.named()).rejects.toThrow('connection changed')
   expect(other.calls).toEqual(['config.get', 'secrets.set'])
+})
+
+const entry = (id: string, key_env: string, auth_type = 'api_key'): ProviderEntry => ({
+  id,
+  name: id,
+  auth_type,
+  key_env,
+  aliases: [],
+  credential: null,
+  configured: false,
+  models: [{ id: id + '-model', name: id + '-model', context_length: null, reasoning_levels: [] }],
+})
+
+test('onboarding offers unique API-key mappings without leaking another route’s model list', () => {
+  const rows = [
+    entry('openai-api', 'OPENAI_API_KEY'),
+    entry('zulu', 'ZULU_API_KEY'),
+    entry('beta', 'BETA_API_KEY'),
+    entry('beta-alias', 'BETA_API_KEY'),
+    entry('custom:alt', 'CUSTOM_API_KEY'),
+    entry('service', 'SERVICE_API_KEY', 'oauth_device_code'),
+    entry('invalid', 'OTHER_BASE_URL'),
+    entry('adapter', 'ADAPTER_API_KEY', 'external'),
+    entry('trick', 'GEMINI_API_KEY'),
+  ]
+  const options = keyOptions(rows)
+  expect(options.slice(6).map(option => option.provider)).toEqual(['beta', 'zulu'])
+  expect(options.find(option => option.id === 'gemini')?.models).toEqual([])
+  expect(options.find(option => option.id === 'openai')?.models).toEqual(['openai-api-model'])
+  expect(options.find(option => option.provider === 'beta')?.models).toEqual(['beta-model'])
+})
+
+test('a refreshed API catalog validates the selected suggestion without rejecting an explicit override', () => {
+  const provider = entry('beta', 'BETA_API_KEY')
+  const chosen = keyOptions([provider]).find(row => row.provider === provider.id)
+  if (!chosen) throw new Error('Missing fixture')
+  const current = keyOptions([{ ...provider, models: [] }])
+  const latest = current.find(row => row.provider === provider.id)
+  if (!latest) throw new Error('Missing refreshed fixture')
+  expect(sameOption(chosen, latest, draft)).toBe(false)
+  expect(sameOption(chosen, latest, { ...draft, model: 'manual' })).toBe(true)
+  expect(sameOption(chosen, chosen, draft)).toBe(true)
+  expect(sameOption(chosen, { ...latest, envKey: 'OTHER_API_KEY' }, { ...draft, model: 'manual' })).toBe(
+    false,
+  )
 })
