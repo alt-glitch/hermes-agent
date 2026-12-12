@@ -154,3 +154,49 @@ def test_artifact_preservation_retry_attachments_and_url_refusal(tmp_path: Path)
         stored = [Path(a["stored_path"]) for a in reply["attachments"]]
         assert [f.read_text() for f in stored] == ["abc", "new check"]
         assert store.runs(key)[0].metadata["artifacts"] == [str(stored[1])]
+
+
+def test_chat_notification_cursor_retries_wake_without_repeating_ping(tmp_path: Path) -> None:
+    from hermes.store import open_state
+    from hermes.store.kanban_notifications import Subscriptions
+    from hermes.store.routes import Peer, Routes
+
+    home = tmp_path / "profiles" / "agent"
+    home.mkdir(parents=True)
+    (home / "config.yaml").write_text("{}")
+    with closing(open_state(home)) as db:
+
+        def seed(conn):
+            conn.execute("INSERT INTO sessions(id,source,started_at) VALUES('s-agent','loopback',1)")
+
+        db.write(seed)
+        origin = dict(platform="loopback", chat_id="chat", thread_id="one", chat_type="group", user_id="u1")
+        assert Routes(db).stamp(
+            "s-agent", Peer("loopback", "origin", "chat", "group", "one", "u1", None, json.dumps(origin))
+        )
+    agent = Agent(home)
+    parent = agent.ok("create", title="notify", assignee="default")
+    assert parent["subscribed"] is True
+    tid = task_id(parent["task_id"])
+    with closing(open_board(tmp_path / "kanban.db")) as store:
+        subs = Subscriptions(store.db)
+        (route,) = subs.subscriptions(tid)
+        assert route.target.notifier_profile == "agent" and route.target.delivery_mode == "notify+wake"
+        assert route.target.thread_id == "one" and route.target.user_id == "u1"
+        assert not subs.pending("agent")
+        writer = BoardWriter(store.db)
+        now = epoch_seconds(time.time())
+        child = writer.create("inherited", now, parents=[tid])
+        assert subs.subscriptions(child)[0].target == route.target
+        agent.ok("complete", task_id=tid, summary="closed")
+        assert not subs.pending("default", legacy=True)
+        (notice,) = subs.pending("agent")
+        assert notice.event.kind == "completed" and notice.title == "notify"
+        assert subs.reserve(notice) and not subs.reserve(notice)
+        subs.acknowledge_ping(notice)
+        subs.retry(notice)
+        (retry,) = subs.pending("agent")
+        assert retry.sub.last_ping_event_id == retry.event.id and retry.sub.last_event_id == route.last_event_id
+        assert subs.reserve(retry)
+        assert not subs.pending("agent")
+        assert subs.purge(int(time.time() + 100)) == 1 and subs.subscriptions(child)

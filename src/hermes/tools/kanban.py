@@ -2,6 +2,7 @@
 
 import base64
 import json
+import logging
 import sqlite3
 import time
 from collections.abc import Callable, Mapping
@@ -13,6 +14,7 @@ from typing import Any, Protocol
 from urllib.parse import unquote, urlsplit
 
 from hermes.core import clock
+from hermes.core.config.views import KanbanSection
 from hermes.core.home import ProfileId, ProfileState
 from hermes.core.ids import SessionId, TaskId, stored_session_id, task_id
 from hermes.core.redact import Redactor
@@ -23,8 +25,10 @@ from hermes.kanban.workers import still_running
 from hermes.store import StoreError, open_existing_state
 from hermes.store.catalog import Catalog
 from hermes.store.kanban import KanbanStore, Task, TaskStatus, open_board
+from hermes.store.kanban_notifications import Subscriptions, Target
 from hermes.store.kanban_workflow import Goal, Start
 from hermes.store.kanban_writes import BoardWriter, ClaimLost, KanbanRefused, Verdict
+from hermes.store.routes import Routes
 from hermes.tools.net import Http, HttpError, TooLarge, UrlPolicy, held_secrets, url_carries_secret
 from hermes.tools.registry import ARG_RULES, ArgRules
 from hermes.tools.registry.dispatch import tool_error
@@ -210,6 +214,48 @@ def _session(call: Call, source: Task | None) -> SessionId | None:
     return None
 
 
+def _subscribe(call: Call, name: TaskId) -> bool:
+    """Use the calling session's trusted source, never a model-supplied session id."""
+    ctx = call.ctx
+    if (
+        call.writer.holder
+        or ctx.environ.get("HERMES_CRON_SESSION")
+        or not ctx.config.view(KanbanSection).auto_subscribe_on_create
+    ):
+        return False
+    try:
+        db = open_existing_state(ctx.home.path)
+        if db is None:
+            return False
+        with closing(db):
+            session = Catalog(db).get(ctx.session_id)
+            if not session:
+                return False
+            origin = Routes(db).origin(session.tip) or Routes(db).origin(session.id)
+        profile = ctx.home.profile.name
+        if origin and origin.get("platform") and origin.get("chat_id"):
+            fields = {k: origin[k] for k in ("guild_id", "scope_id", "parent_chat_id", "thread_id") if origin.get(k)}
+            target = Target(
+                str(origin["platform"]),
+                str(origin["chat_id"]),
+                str(origin.get("thread_id") or ""),
+                user_id=origin.get("user_id"),
+                user_id_alt=origin.get("user_id_alt"),
+                chat_type=origin.get("chat_type"),
+                notifier_profile=profile,
+                delivery_mode="notify+wake",
+                delivery_metadata=fields,
+            )
+        elif ctx.platform in ("tui", "desktop"):
+            target = Target("tui", session.id, notifier_profile=profile)
+        else:
+            return False
+        return Subscriptions(call.store.db).add(name, target, int(_now()), automatic=True)
+    except OSError, ValueError, sqlite3.Error, StoreError:
+        logging.getLogger(__name__).warning("could not subscribe the originating chat to %s", name)
+        return False
+
+
 @_operation
 def kanban_create(call: Call) -> Reply:
     source = call.task(call.writer.holder.task) if call.writer.holder else None
@@ -259,7 +305,7 @@ def kanban_create(call: Call) -> Reply:
         workspace_path=task.workspace_path,
         project_id=task.project_id,
         gated=task.status == TaskStatus.TODO,
-        subscribed=False,
+        subscribed=_subscribe(call, name),
     )
     if task.status == TaskStatus.TODO and (parents := call.writer.open_parents(name)):
         result["gated_by"] = parents[0][0]

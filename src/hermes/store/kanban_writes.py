@@ -23,6 +23,7 @@ from hermes.core.ids import SessionId, TaskId, new_task_id
 from hermes.core.units import EpochSeconds, Seconds
 from hermes.store.db import Database
 from hermes.store.kanban import EndedWorker, Task, TaskStatus
+from hermes.store.kanban_notifications import inherit
 from hermes.store.kanban_workflow import (
     MANUAL,
     PARENT_DONE,
@@ -476,6 +477,7 @@ class BoardWriter:
                 tx.move(child, Move.DEMOTE)
                 tx.event(child, "dependency_wait", {"reason": "parent_not_done", "demoted": True, "parent": parent})
             tx.event(child, "linked", {"parent": parent, "child": child})
+            inherit(tx.conn, child, [parent], tx.now)
             return gated
 
         return self._write(now, change)
@@ -1312,6 +1314,7 @@ def _insert(
         tx.event(task, "blocked", {"reason": "initial_status", "status": "blocked", "actor": actor})
     if status == S.TODO:
         tx.event(task, "dependency_wait", {"reason": "parent_not_done", "parent": open_parents[0]})
+    inherit(tx.conn, task, ([holder.task, *parents] if holder else parents), tx.now)
     return task
 
 

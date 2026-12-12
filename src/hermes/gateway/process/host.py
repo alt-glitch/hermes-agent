@@ -277,7 +277,12 @@ class Host:
                                       routing=routing, skip=self._duplicate(name),
                                       listener=ProfileListener(self.mounts, name, shared=not launch),
                                       peers=self._peer)
-                if name == self.launch.profile.name:
+                from hermes.gateway.process.kanban import notify
+
+                owner = name == self.launch.profile.name
+                running.tasks.append(asyncio.create_task(
+                    notify(running.runtime, environ, legacy=owner), name="kanban-notify"))
+                if owner:
                     from hermes.kanban.runner import serve as serve_kanban
 
                     running.tasks.append(asyncio.create_task(serve_kanban(home, environ), name="kanban"))

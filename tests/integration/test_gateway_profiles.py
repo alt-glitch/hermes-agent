@@ -326,3 +326,40 @@ def test_group_discussion_survives_client_disconnect_and_routes_by_handle(root) 
     _until(lambda: not call("groups.log", room_id="studio")["pending"])
     more = call("groups.log", room_id="studio", epoch=group["epoch"], after=3)["events"]
     assert [event["author"] for event in more if event["kind"] == "message.member"] == ["default", "work"]
+
+
+def test_kanban_notify_and_wake_stay_in_subscribing_profile(root) -> None:
+    """A terminal card event reaches the named profile and wakes the original chat exactly once."""
+    path, start = root
+    created = hermes(path, "kanban", "create", "review report", "--json")
+    assert created.returncode == 0, created.stderr
+    tid = json.loads(created.stdout)["id"]
+    sub = hermes(path, "kanban", "notify-subscribe", tid, "--platform", "loopback", "--chat-id", "c1",
+                 "--user-id", "u1", "--notifier-profile", "work", "--delivery-mode", "notify+wake")
+    assert sub.returncode == 0, sub.stderr
+    start()
+    chat = Chat(path / "profiles" / "work")
+    try:
+        chat.send("hello", "m1")
+        assert chat.answer() == "from default"
+        chat.frames.clear()
+        done = hermes(path, "kanban", "complete", tid, "--summary", "verification passed")
+        assert done.returncode == 0, done.stderr
+        chat.answer()
+        pings = [f["text"] for f in chat.frames if f["op"] == "send"]
+        assert tid in pings[0] and "verification passed" in pings[0]
+        if len(pings) == 1:
+            chat.frames.clear()
+            assert chat.answer() == "from work"
+        else:
+            assert pings[1:] == ["from work"]
+        with sqlite3.connect(path / "kanban.db") as db:
+            cursor, ping = db.execute("SELECT last_event_id,last_ping_event_id FROM kanban_notify_subs").fetchone()
+            assert cursor == ping == db.execute("SELECT MAX(id) FROM task_events").fetchone()[0]
+        with sqlite3.connect(path / "profiles" / "work" / "state.db") as db:
+            assert db.execute("SELECT session_key FROM sessions").fetchall() == [("agent:work:loopback:dm:c1",)]
+            assert db.execute("SELECT COUNT(*) FROM messages WHERE role='user'").fetchone() == (2,)
+        with sqlite3.connect(path / "state.db") as db:
+            assert db.execute("SELECT COUNT(*) FROM sessions WHERE source='loopback'").fetchone() == (0,)
+    finally:
+        chat.sock.close()

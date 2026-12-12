@@ -39,6 +39,7 @@ __all__ += [
     "identity",
     "inbox",
     "kanban",
+    "kanban_notifications",
     "kanban_workflow",
     "kanban_writes",
     "lineage",

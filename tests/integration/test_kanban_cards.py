@@ -80,3 +80,38 @@ def test_named_board_attachments_review_and_wake(tmp_path: Path) -> None:
     entry = json.loads(_call(home, "show", tid, "--json"))["task"]
     assert entry["assignee"] == "default" and entry["status"] == "ready"
     assert "CHANGES REQUESTED: revise" in _call(home, "context", tid)
+
+
+def test_notification_cli_preserves_anchors_and_thread_scope(tmp_path: Path) -> None:
+    home = tmp_path / "root"
+    tid = json.loads(_call(home, "create", "watch", "--json"))["id"]
+    address = ["--platform", "loopback", "--chat-id", "chat"]
+    _call(
+        home,
+        "notify-subscribe",
+        tid,
+        *address,
+        "--thread-id",
+        "one",
+        "--chat-type",
+        "thread",
+        "--user-id",
+        "u1",
+        "--guild-id",
+        "guild",
+        "--notifier-profile",
+        "maker",
+        "--delivery-mode",
+        "wake",
+    )
+    _call(home, "notify-subscribe", tid, *address, "--parent-chat-id", "root")
+    rows = json.loads(_call(home, "notify-list", tid, "--json"))
+    assert len(rows) == 1
+    row = rows[0]
+    assert row["thread_id"] == "one" and row["notifier_profile"] == "maker" and row["delivery_mode"] == "wake"
+    assert row["delivery_metadata"] == {"guild_id": "guild", "chat_type": "thread", "parent_chat_id": "root"}
+    _call(home, "notify-subscribe", tid, *address, "--thread-id", "two")
+    _call(home, "notify-unsubscribe", tid, *address, code=1)
+    _call(home, "notify-unsubscribe", tid, *address, "--thread-id", "two")
+    _call(home, "notify-unsubscribe", tid, *address)
+    assert _call(home, "notify-list", tid) == "(no subscriptions)\n"

@@ -110,6 +110,20 @@ class Routes:
 
         return self.sessions.read(query)
 
+    def origin(self, session_id: str) -> dict[str, Any] | None:
+        """The recorded gateway source of the invoking conversation, scoped to this profile's state."""
+
+        def query(conn: sqlite3.Connection) -> dict[str, Any] | None:
+            row = conn.execute("SELECT origin_json FROM sessions WHERE id=? AND chat_id IS NOT NULL",
+                               (session_id,)).fetchone()
+            try:
+                data = json.loads(row[0]) if row and row[0] else None
+            except (ValueError, TypeError):
+                return None
+            return data if isinstance(data, dict) else None
+
+        return self.sessions.read(query)
+
     def stamp(self, session_id: str, peer: Peer) -> bool:
         def change(conn: sqlite3.Connection) -> bool:
             cursor = conn.execute(

@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING, Protocol
 
 from hermes.core.config.store import Unreadable
 from hermes.kanban.boards import BoardError, Boards
-from hermes.services.kanban import board_verbs, cards, lifecycle, verbs
+from hermes.services.kanban import board_verbs, cards, lifecycle, notify, verbs
 from hermes.services.kanban.dispatch import command as dispatch_command
 from hermes.services.kanban.listing import Request, list_boards, list_tasks, request_of, stats
 from hermes.store import StoreError
@@ -72,6 +72,7 @@ assignees_command = _command(cards.action(cards.assignees))
 show_command = _command(cards.action(cards.show))
 context_command = _command(cards.action(cards.show))
 log_command = _command(cards.action(cards.log))
+notify_command = _command(cards.action(notify.command))
 attach_command = _command(cards.action(cards.files))
 attachments_command = _command(cards.action(cards.files))
 attach_rm_command = _command(cards.action(cards.files))
@@ -140,6 +141,7 @@ __all__ = [
     "link_command",
     "list_command",
     "log_command",
+    "notify_command",
     "point_board_at",
     "promote_command",
     "reassign_command",

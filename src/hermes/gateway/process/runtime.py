@@ -254,6 +254,23 @@ class Runtime:
         self.sources[request] = inbound.message_id
         self._later(inbound.chat, self._process(served, inbound, target, request, text, command))
 
+    def wake(self, served: Platform, inbound: Inbound) -> None:
+        """Queue an authorized event in the subscribed chat. It cannot answer prompts or issue chat commands."""
+        if served.identity is None:
+            raise RuntimeError("subscription adapter is unavailable")
+        target = ReplyTarget(inbound.chat)
+        request = self.ledger.admit(inbound.chat.platform, served.identity.id, inbound, target, keep=True)
+        if request is None:
+            return
+        self.targets[request] = target
+
+        async def enqueue() -> None:
+            route = self.router.route(inbound.chat, inbound.sender, None)
+            await self.bursts.release(route.session)
+            await self._send(route, inbound, target, [request], inbound.text, "queue")
+
+        self._later(inbound.chat, enqueue())
+
     def _later(self, chat: ChatRef, work: Coroutine[Any, Any, None]) -> None:
         """Run *work* after everything already admitted from *chat*, on the loop."""
         key = (chat.platform, chat.chat_id, chat.thread_id)
