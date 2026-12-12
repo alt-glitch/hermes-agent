@@ -1,6 +1,7 @@
 """`hermes chat` and a bare `hermes`: talk to the agent, in the terminal UI, the classic prompt (`--cli`) or
 for one query."""
 
+import os
 import sys
 from typing import TYPE_CHECKING
 
@@ -25,8 +26,17 @@ def _chat(ctx: Context, stream: Stream | None = None) -> int:
     if getattr(ctx.args, "oneshot", False) is not True and not ctx.ignores_user_config \
             and (code := _first_run(ctx)) is not None:  # `-z` goes straight to its query, as main
         return 1 if stream else code
+    if getattr(ctx.args, "create_if_missing", False) and getattr(ctx.args, "continue_last", None) is True:
+        print("--create-if-missing requires a session name: `-c <name> --create-if-missing`", file=sys.stderr)
     if tui.wanted(ctx):
         return tui.main(ctx)
+    if in_dir := getattr(ctx.args, "in_dir", None):
+        if not tui.enter(in_dir):
+            if stream:
+                stream.error = f"Cannot enter --in directory: {in_dir}"
+            return 1
+        if ctx.environ.get("TERMINAL_CWD"):
+            ctx = ctx._replace(environ={**ctx.environ, "TERMINAL_CWD": os.getcwd()})
     from hermes.cli.repl.conversation import Conversation
     from hermes.cli.repl.launch import Mode, QueryError, parse
 
@@ -37,8 +47,6 @@ def _chat(ctx: Context, stream: Stream | None = None) -> int:
         if stream:
             stream.error = str(error)
         return 2
-    if launch.create_if_missing and isinstance(launch.continue_name, str):
-        raise NotBuilt("hermes chat --continue NAME --create-if-missing")
     conversation = Conversation(ctx.home, ctx.environ, launch)
     if (refusal := conversation.refusal()) is not None:
         if stream:

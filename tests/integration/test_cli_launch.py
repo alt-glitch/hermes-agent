@@ -47,3 +47,47 @@ def test_oneshot_query_on_a_terminal_never_enters_the_repl(tmp_path: Path, monke
     monkeypatch.setattr(sys.stdout, "isatty", lambda: True)
     assert launch.parse(_context(tmp_path, "-q", "hello")).mode == launch.Mode.REPL
     assert launch.parse(_context(tmp_path, "-q", "hello", "--oneshot")).mode == launch.Mode.SINGLE
+
+
+def test_title_reservation_survives_failure_before_first_turn(tmp_path: Path) -> None:
+    first = _context(tmp_path, "--tui", "-c", "Study", "--create-if-missing")
+    ok, sid = tui._session(first)
+    assert ok and sid
+    assert tui._session(first) == (True, sid)
+    retry = launch.parse(_context(tmp_path, "-c", "Study", "-q", "one"))
+    found = launch.resolve(tmp_path, retry, tmp_path)
+    assert found == launch.Resolved(launch.Target.FOUND, sid, "Study", reserved=True)
+
+
+def test_bare_continue_warns_but_still_attempts_to_continue(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    from hermes.cli.commands import chat
+
+    ctx = _context(tmp_path, "--safe-mode", "-c", "--create-if-missing", "-q", "one")
+    assert chat.main(ctx) == 1
+    err = capsys.readouterr().err
+    assert "--create-if-missing requires a session name" in err and "No previous CLI session" in err
+    assert not (tmp_path / "state.db").exists()
+
+
+def test_leading_image_and_explicit_flag_preserve_order_and_collapse_duplicates(tmp_path: Path) -> None:
+    png, jpg = tmp_path / "file name.PNG", tmp_path / "also.jpg"
+    png.touch()
+    jpg.touch()
+    for token in (str(png), f'"{png}"', png.as_uri(), "~/file\\ name.PNG"):
+        pair = launch.parse(_context(tmp_path, "-q", f"{token} describe both", "--image", "$HOME/also.jpg"))
+        assert pair.query == "describe both" and pair.images == (png, jpg)
+    repeated = launch.parse(_context(tmp_path, "-q", str(png), "--image", png.as_uri()))
+    assert repeated.query == "[User attached image: file name.PNG]" and repeated.images == (png,)
+    only = launch.parse(_context(tmp_path, "--image", png.as_uri()))
+    assert only.query == "[image attached]" and only.images == (png,)
+
+
+def test_missing_drop_is_text_but_explicit_bad_attachment_fails(tmp_path: Path) -> None:
+    prose = "/goal see if /missing.png exists"
+    assert launch.parse(_context(tmp_path, "-q", prose)).query == prose
+    with pytest.raises(launch.QueryError, match="Image file not found"):
+        launch.parse(_context(tmp_path, "-q", "one", "--image", "https://example.invalid/missing.png"))
+    text = tmp_path / "words.txt"
+    text.touch()
+    with pytest.raises(launch.QueryError, match="Not a supported image file"):
+        launch.parse(_context(tmp_path, "-q", "one", "--image", str(text)))

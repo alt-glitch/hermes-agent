@@ -129,7 +129,7 @@ class Repl:
         self.view.write(self.view.welcome(random_tip(self.strings)))
         self.app = self._build()
         if self.launch.query:
-            self._submit(self.launch.query)
+            self._submit(self.launch.query, images=self.launch.images)
         with patch_stdout(raw=True):
             self.app.run(pre_run=self._start)
         self._finish()
@@ -501,7 +501,7 @@ class Repl:
             self.view.write(self.view.busy_tip(disposition))
         self._invalidate()
 
-    def _submit(self, text: str) -> None:
+    def _submit(self, text: str, *, images: tuple[Path, ...] = ()) -> None:
         host = self._ready(wait=True)
         if host is None:
             return
@@ -511,7 +511,7 @@ class Repl:
         now = self._clock()
         self._turn = _Turn(started=now, asked=now, text=full)
         self._meter.prompt_started = now
-        host.submit(full)
+        host.submit(full, images=images)
         self._invalidate()
 
     def _slash(self, line: str) -> None:

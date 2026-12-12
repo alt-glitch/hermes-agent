@@ -17,6 +17,8 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:  # the agent loads with the session, after the prompt is up
+    from pathlib import Path
+
     from hermes.agent import Event, OpenQuestion, Session, TurnResult
 
 
@@ -117,16 +119,16 @@ class Host:
     def busy(self) -> bool:
         return self.state is not TurnState.IDLE
 
-    def submit(self, text: str) -> None:
+    def submit(self, text: str, *, images: tuple[Path, ...] = ()) -> None:
         """Start a turn with *text* on the worker thread."""
         self._move(Move.SUBMIT)
         self._turn_started = self._clock()
-        self._worker = threading.Thread(target=self._run, args=(text,), name="hermes-turn", daemon=True)
+        self._worker = threading.Thread(target=self._run, args=(text, images), name="hermes-turn", daemon=True)
         self._worker.start()
 
-    def _run(self, text: str) -> None:
+    def _run(self, text: str, images: tuple[Path, ...]) -> None:
         try:
-            self.session.run_turn(text, self.inbox.put)
+            self.session.run_turn(text, self.inbox.put, images=images)
         except BaseException as error:  # the surface must still hear the turn end
             from hermes.agent import EndReason, TurnEnded, TurnResult
 

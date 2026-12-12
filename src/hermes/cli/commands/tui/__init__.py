@@ -90,15 +90,13 @@ def main(ctx: Context) -> int:
     unbuilt = next((flag for dest, flag in _NOT_CARRIED.items() if getattr(args, dest, None)), None)
     if unbuilt:
         raise NotBuilt(f"hermes --tui {unbuilt}")
-    if getattr(args, "create_if_missing", False) and isinstance(getattr(args, "continue_last", None), str):
-        raise NotBuilt("hermes --tui --continue NAME --create-if-missing")
     tui_dir = ctx.environ.get("HERMES_TUI_DIR")
     if getattr(args, "tui_dev", False) and tui_dir:
         sys.stderr.write(f"Error: --dev is incompatible with HERMES_TUI_DIR={tui_dir}\n"
                          "The prebuilt TUI has no source code to hot-reload.\n"
                          "Unset HERMES_TUI_DIR (e.g. `unset HERMES_TUI_DIR`) to use --dev from a checkout.\n")
         return 1
-    if (in_dir := getattr(args, "in_dir", None)) and not _enter(in_dir):
+    if (in_dir := getattr(args, "in_dir", None)) and not enter(in_dir):
         return 1
     go, session = _session(ctx)
     if not go:
@@ -121,7 +119,7 @@ def _bypass(environ: Mapping[str, str], args: Any) -> bool:
                for name in ("HERMES_SAFE_MODE", "HERMES_IGNORE_USER_CONFIG"))
 
 
-def _enter(in_dir: str) -> bool:
+def enter(in_dir: str) -> bool:
     """`--in DIR`: the launch starts there, and `latest`/`-c` look for DIR's sessions."""
     target = os.path.abspath(os.path.expanduser(in_dir))
     if not os.path.isdir(target):
@@ -142,8 +140,6 @@ def _session(ctx: Context) -> tuple[bool, str | None]:
     named = getattr(args, "continue_last", None)
     if not resume and not named:
         return True, None
-    if resume is None and named is True and getattr(args, "create_if_missing", False):
-        sys.stderr.write("--create-if-missing requires a session name: `-c <name> --create-if-missing`\n")
     from hermes.cli.commands.tui import sessions as sessions
 
     latest = resume is not None and resume.strip().lower() == "latest"
@@ -157,6 +153,13 @@ def _session(ctx: Context) -> tuple[bool, str | None]:
     else:
         asked = resume if resume is not None else str(named)
         found = sessions.named(ctx.home.path, asked)
+        if found is None and resume is None and getattr(args, "create_if_missing", False):
+            from hermes.cli.repl.named import claim, failure
+
+            if created := claim(ctx.home.path, asked, "tui"):
+                return True, created
+            print(failure(asked), file=sys.stderr)
+            return False, None
         if found is None and resume is None:
             sys.stderr.write(f"No session found matching '{asked}'.\nUse 'hermes sessions list' to see available "
                              "sessions, or pass --create-if-missing to start a new session with that title.\n")

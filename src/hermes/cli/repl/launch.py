@@ -6,10 +6,13 @@ name a stored session; resolving them reads `state.db` and never creates it.
 """
 
 import enum
+import os
+import re
 import sys
 from collections.abc import Mapping
 from dataclasses import asdict, dataclass, replace
 from pathlib import Path
+from string import Template
 from typing import TYPE_CHECKING, Any
 
 from hermes.cli.context import Context, NotBuilt
@@ -20,7 +23,7 @@ if TYPE_CHECKING:
 
 # Flags that select another program around the chat (the terminal UI, a worktree, a profiler).
 _OTHER_LAUNCH = {"tui": "--tui", "tui_native": "--native", "tui_dev": "--dev", "worktree": "--worktree",
-                 "in_dir": "--in", "cpu_profile": "--cpu-profile", "image": "--image",
+                 "cpu_profile": "--cpu-profile",
                  "base_url": "--base-url", "api_key": "--api-key",
                  "run_budget": "--run-budget"}
 
@@ -39,6 +42,8 @@ class Launch:
     continue_name: str | bool       # `--continue [NAME]`: False when absent, True for the most recent
     create_if_missing: bool
     options: Options
+    images: tuple[Path, ...] = ()
+    no_restore_cwd: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -83,7 +88,7 @@ def parse(ctx: Context) -> Launch:
     command = "hermes chat" if ctx.invocation.command_word == "chat" else "hermes"
     if other:
         raise NotBuilt(f"{command} {other}")
-    query = _query(args)
+    query, images = _attachments(_query(args), getattr(args, "image", None), ctx.environ)
     streaming = getattr(args, "output_format", None) == "stream-json"
     quiet = bool(getattr(args, "quiet", False)) or streaming
     oneshot = getattr(args, "oneshot_exit", False) is True
@@ -101,7 +106,8 @@ def parse(ctx: Context) -> Launch:
     chosen = options(args, ctx.environ, source=getattr(args, "source", None) or ("oneshot" if single else "cli"))
     return Launch(mode=mode, query=query, resume=getattr(args, "resume", None),
                   continue_name=getattr(args, "continue_last", False) or False,
-                  create_if_missing=bool(getattr(args, "create_if_missing", False)),
+                  create_if_missing=bool(getattr(args, "create_if_missing", False)), images=images,
+                  no_restore_cwd=bool(getattr(args, "in_dir", None) or getattr(args, "no_restore_cwd", False)),
                   options=replace(chosen, oneshot=True, stream_deltas=streaming) if single else chosen)
 
 
@@ -138,6 +144,58 @@ def _query(args: Any) -> str | None:
     return text
 
 
+_IMAGES = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".tiff", ".tif", ".svg", ".ico"}
+_IMAGE_END = re.compile("(?:" + "|".join(re.escape(ext) for ext in _IMAGES) + r""")["']?(?=\s|$)""", re.I)
+
+
+def _attachments(query: str | None, image: str | None,
+                 environ: Mapping[str, str]) -> tuple[str | None, tuple[Path, ...]]:
+    """A pasted image may precede the prompt. Unlike --image, a miss is ordinary prose."""
+    paths: list[Path] = []
+    prompt = (query or "").strip()
+    if re.match(r"""^["']?(?:/|~|\.\.?/|[a-zA-Z]:[/\\])|^file://""", prompt):
+        # Try complete filenames, including spaces, without stat'ing every word in a long prompt.
+        for match in _IMAGE_END.finditer(prompt):
+            try:
+                path = _image(prompt[:match.end()], environ)
+            except QueryError:
+                continue
+            paths.append(path)
+            query = prompt[match.end():].strip() or f"[User attached image: {path.name}]"
+            break
+    if image:
+        paths.append(_image(image, environ))
+        query = query or "[image attached]"
+    return query, tuple(dict.fromkeys(paths))
+
+
+def _image(raw: str, environ: Mapping[str, str]) -> Path:
+    """An explicit local --image. Never turn a remote URL into a download."""
+    token = raw.strip()
+    if token[:1] in ('"', "'") and token[:1] == token[-1:]:
+        token = token[1:-1].strip()
+    token = Template(token.replace("\\ ", " ")).safe_substitute(environ)
+    try:
+        if token.startswith("file://"):
+            path = Path.from_uri(token)
+        else:
+            if token.startswith("~/") and "HOME" in environ:
+                token = str(Path(environ["HOME"]) / token[2:])
+            if os.name != "nt" and len(token) > 2 and token[1:3] in (":/", ":\\") and token[0].isalpha():
+                token = f"/mnt/{token[0].lower()}/" + token[3:].replace("\\", "/")
+            path = Path(token).expanduser()
+        if not path.is_absolute():
+            path = Path(environ.get("TERMINAL_CWD") or Path.cwd()) / path
+        path = path.resolve(strict=True)
+        if not path.is_file():
+            raise FileNotFoundError
+    except (OSError, ValueError, RuntimeError):
+        raise QueryError(f"Image file not found: {raw}") from None
+    if path.suffix.lower() not in _IMAGES:
+        raise QueryError(f"Not a supported image file: {path}")
+    return path
+
+
 def _isatty(stream: object) -> bool:
     isatty = getattr(stream, "isatty", None)
     try:
@@ -163,6 +221,7 @@ class Resolved:
     target: Target
     session_id: str | None = None
     asked: str = ""                 # what the user named, for the not-found message
+    reserved: bool = False
 
 
 # A finite `hermes -z` / `chat -q` run is chat history too: `--continue` chains on it.
@@ -176,6 +235,8 @@ def resolve(home: Path, launch: Launch, cwd: Path) -> Resolved:
         launch.continue_name if isinstance(launch.continue_name, str) and launch.resume is None else None)
     if launch.resume is None and launch.continue_name is False:
         return Resolved(Target.NEW)
+    from hermes.core.ids import stored_session_id
+    from hermes.store.session_rows import is_reserved
     from hermes.store.sessions import SessionReader, open_state_reader
 
     db = open_state_reader(home)
@@ -184,10 +245,10 @@ def resolve(home: Path, launch: Launch, cwd: Path) -> Resolved:
         try:
             reader = SessionReader(db)
             found = _by_name(reader, named) if named is not None else _latest(reader, cwd)
+            if found:
+                return Resolved(Target.FOUND, found, named or "", is_reserved(db, stored_session_id(found)))
         finally:
             db.close()
-    if found:
-        return Resolved(Target.FOUND, found, named or "")
     if named is None:
         return Resolved(Target.NO_PREVIOUS)
     return Resolved(Target.MISSING if launch.resume is not None else Target.NO_MATCH, asked=named)

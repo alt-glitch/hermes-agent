@@ -32,6 +32,11 @@ class Conversation:
         self.strings = Strings.for_profile(home.path, self.config, environ)
         self.view = view or View.for_terminal(self.config, self.strings, environ, home.path)
         self.target: Resolved = resolve(home.path, launch, Path.cwd())
+        if self.target.target is Target.NO_MATCH and launch.create_if_missing:
+            from hermes.cli.repl.named import claim
+
+            if sid := claim(home.path, self.target.asked, launch.options.source):
+                self.target = Resolved(Target.FOUND, sid, self.target.asked, reserved=True)
         self._clock = clock
         self._started = clock()
         self.session: Session | None = None
@@ -45,6 +50,10 @@ class Conversation:
     def refusal(self) -> str | None:
         """Why `--continue` cannot start at all (printed on stderr, exit 1), or None."""
         if self.target.target is Target.NO_MATCH:
+            if self.launch.create_if_missing:
+                from hermes.cli.repl.named import failure
+
+                return failure(self.target.asked)
             return (f"No session found matching '{self.target.asked}'.\nUse 'hermes sessions list' to see available "
                     "sessions, or pass --create-if-missing to start a new session with that title.")
         if self.target.target is Target.NO_PREVIOUS:
@@ -94,13 +103,16 @@ class Conversation:
 
         initialize(self.home.path, DEFAULT_IDENTITY, seeded=SEEDED_SOULS)
         options = self.launch.options.session()
-        if self.target.target is Target.FOUND and self.target.session_id:
+        if self.target.target is Target.FOUND and self.target.session_id and not self.target.reserved:
+            cwd = Path.cwd() if self.launch.no_restore_cwd else None
             self.session = Session.resume(self.home, self.target.session_id, environ=self.environ, options=options,
-                                          ask=ask)
+                                          cwd=cwd, ask=ask)
         else:
             from hermes.cli.repl.launch import new_session_id
             from hermes.core.ids import session_id as parse_session_id
 
+            if self.target.reserved:
+                session_id = self.target.session_id
             session_id = parse_session_id(session_id) if session_id else new_session_id()
             local = replace(local_chat(options), record_cwd=self.record_cwd)
             self.session = Session.open(self.home, environ=self.environ, cwd=Path.cwd(), options=local,
@@ -109,7 +121,7 @@ class Conversation:
 
     def resumed_line(self) -> Styled | None:
         """`↻ Resumed session ID "title" (N user messages, M total messages)`."""
-        if self.session is None or not self.resumed:
+        if self.session is None or not self.resumed or self.target.reserved:
             return None
         rows = self.session.transcript.messages
         users = sum(1 for row in rows if row.get("role") == "user")

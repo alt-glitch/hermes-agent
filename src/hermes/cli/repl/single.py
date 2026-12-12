@@ -40,7 +40,7 @@ def run(conversation: Conversation, launch: Launch, stream: Stream | None = None
         else:
             view.write(line.styled)
     try:
-        host.submit(launch.query or "")
+        host.submit(launch.query or "", images=launch.images)
         try:
             result = _drain(host, conversation, quiet, stream)
         except KeyboardInterrupt:

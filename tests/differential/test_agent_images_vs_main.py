@@ -1,9 +1,9 @@
 """Images a user attaches reach the model as `main` sends them, judged by the bytes `main` sends.
 
 `main` runs `hermes chat -Q -q "<png path> describe these" --image <jpeg>` (a leading path is a dropped
-image, `--image` another), then `--resume`s the session for one more turn; this tree runs
-`Session.run_turn("describe these", images=[png, jpeg])`, then `Session.resume` and one more turn.
-Both talk to the scripted provider. Compared: every chat request (the system prompt and tools[] are
+image, `--image` another), then `--resume`s the session for one more turn. This tree runs both the
+same commands and the equivalent pair of `Session` calls against the scripted provider.
+Compared: every chat request (the system prompt and tools[] are
 the prompt slice's and dropped), and every stored `messages` row (role, content, api_content).
 
 - `native`: `model.supports_vision: true`, so the pictures go as `image_url` parts after a text part
@@ -20,6 +20,7 @@ import os
 import re
 import sqlite3
 import subprocess
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -59,13 +60,15 @@ def converse(side: str, root: Path, config: str, pictures: tuple[Path, Path]) ->
         env = dict(os.environ, HERMES_HOME=str(home), BENCH_HOME=str(home), BENCH_CWD=str(work), TZ="UTC",
                    NO_COLOR="1", TERM="dumb")
         png, jpeg = pictures
-        if side == "main":
-            main = [str(oneshot.BSH), str(oneshot.MAIN_BIN), "chat", "-Q"]
-            first = subprocess.run([*main, "-q", f"{png} describe these", "--image", str(jpeg)], env=env, cwd=work,
+        if side in {"main", "cli"}:
+            exe = [str(oneshot.BSH), str(oneshot.MAIN_BIN)] if side == "main" else [
+                str(Path(sys.executable).with_name("hermes"))]
+            chat = [*exe, "chat", "-Q"]
+            first = subprocess.run([*chat, "-q", f"{png} describe these", "--image", str(jpeg)], env=env, cwd=work,
                                    capture_output=True, text=True, timeout=600, stdin=subprocess.DEVNULL)
             assert first.returncode == 0, first.stderr[-2000:]
             session_id = sqlite3.connect(home / "state.db").execute("SELECT id FROM sessions").fetchone()[0]
-            second = subprocess.run([*main, "--resume", session_id, "-q", "and now?"], env=env, cwd=work,
+            second = subprocess.run([*chat, "--resume", session_id, "-q", "and now?"], env=env, cwd=work,
                                     capture_output=True, text=True, timeout=600, stdin=subprocess.DEVNULL)
             assert second.returncode == 0, second.stderr[-2000:]
         else:
@@ -124,3 +127,6 @@ def test_attached_images_reach_the_model_as_main_sends_them(tmp_path: Path, case
     assert our_rows == their_rows, _diff(their_rows, our_rows)
     if case == "native":  # the resumed turn sent the pictures again
         assert sum(p.get("type") == "image_url" for p in our_requests[-1]["messages"][0]["content"]) == 2
+    cli_requests, cli_rows = converse("cli", tmp_path, CASES[case], pictures)
+    assert cli_requests == their_requests, _diff(their_requests, cli_requests)
+    assert cli_rows == their_rows, _diff(their_rows, cli_rows)
