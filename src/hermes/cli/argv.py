@@ -47,6 +47,7 @@ class Invocation(NamedTuple):
     rest: tuple[str, ...]
     root_options: tuple[str, ...]
     help: bool
+    command_index: int | None  # in rest, after any root option values (which may themselves name a command)
 
 
 def _root_arity() -> dict[str, str]:
@@ -188,4 +189,4 @@ def scan(argv: list[str] | tuple[str, ...]) -> Invocation:
     dashes = rest.index("--") if "--" in rest else len(rest)
     command = _top_words().get(word) if word is not None else None
     return Invocation(tuple(args), profile, refused, (command,) if command else (), word, tuple(rest),
-                      tuple(options), any(_help_token(t) for t in rest[:dashes]))
+                      tuple(options), any(_help_token(t) for t in rest[:dashes]), i if word is not None else None)

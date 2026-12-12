@@ -137,8 +137,15 @@ def _plugin_command(invocation: Invocation, home: Home, environ: Mapping[str, st
     from hermes.plugins.bindings.cli import route
 
     assert invocation.command_word is not None
+    position = invocation.command_index
+    assert position is not None
     words = list(invocation.rest)
-    return route(home, environ, invocation.command_word, words[words.index(invocation.command_word) + 1:])
+    # Preserve launch options on either side of the verb. Its own parser owns
+    # defaults and repeated flags just as when all flags follow the verb.
+    leading = words[:position]
+    if leading and leading[-1] == "--":
+        leading.pop()
+    return route(home, environ, invocation.command_word, leading + words[position + 1:])
 
 
 def _handler(spec: CommandSpec, namespace: argparse.Namespace) -> tuple[str | None, str]:
@@ -189,9 +196,9 @@ def _home(invocation: Invocation, environ: Mapping[str, str]) -> Home:
 def _recovers_from_stale_sticky(invocation: Invocation) -> bool:
     """The ways out of a sticky profile that was deleted, which must still run (in the default
     profile): `profile list`, `profile use default`, and an `uninstall` that keeps user data."""
-    if invocation.command_word is None:
+    if invocation.command_index is None:
         return False
-    words = list(invocation.rest[invocation.rest.index(invocation.command_word):])
+    words = list(invocation.rest[invocation.command_index:])
     if words[:2] == ["profile", "list"]:
         return True
     if words[:2] == ["profile", "use"]:

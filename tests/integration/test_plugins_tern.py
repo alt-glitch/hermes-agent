@@ -178,3 +178,18 @@ def test_hermes_tern_launches_the_frontend_and_explains_a_non_tern_terminal(worl
     assert Path(spec["hermes"][0]).name in ("hermes", "python", Path(sys.executable).name)
     help_text = hermes(home, "tern", "--help", cwd=work).stdout
     assert "usage: hermes tern" in help_text and "--continue" in help_text
+
+
+@pytest.mark.parametrize(("args", "model"), [
+    (["-m", "before", "tern"], "before"),
+    (["-m", "tern", "tern"], "tern"),
+    (["--model=first", "tern", "-m", "last"], "last"),
+])
+def test_tern_launch_accepts_model_flags_before_or_after_the_command(
+    world: tuple[Path, Path, Any], tmp_path: Path, args: list[str], model: str,
+) -> None:
+    home, work, _ = world
+    out = tmp_path / "launch.json"
+    done = hermes(home, *args, "--provider", "custom", cwd=work, STUB_OUT=str(out))
+    assert "did not answer the Tern Surface Protocol" in done.stderr
+    assert json.loads(out.read_text())["create"]["model"] == {"provider": "custom", "model": model}
