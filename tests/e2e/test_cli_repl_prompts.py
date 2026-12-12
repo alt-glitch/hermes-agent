@@ -127,3 +127,18 @@ def test_a_destructive_command_asks_in_mains_panel(tmp_path: Path) -> None:
         term.wait_text("[1] Approve Once", timeout=30)
         term.press("down", "up", "enter", gap=0.15)
         term.wait_text("New session started", timeout=30)
+
+
+def test_slash_skills_stack_once_in_a_real_turn_without_echoing_their_contents(tmp_path: Path) -> None:
+    for active in chat(tmp_path, [{"text": "Travel saved."}]):
+        for name, note in (("trip-log", "Record each halt."), ("night-map", "File the map.")):
+            folder = tmp_path / "home" / "skills" / name
+            folder.mkdir(parents=True)
+            (folder / "SKILL.md").write_text(f"---\nname: {name}\ndescription: Travel\n---\n{note}")
+        active.send("/trip-log /night-map Walk the coast.")
+        active.term.wait_text("Travel saved.", timeout=45, screen_only=True)
+        request, = active.requests()
+        last = json.dumps(request["messages"][-1]["content"])
+        assert last.count("Record each halt.") == last.count("File the map.") == 1
+        assert "/trip-log /night-map Walk the coast." in last
+        assert "Record each halt." not in "\n".join(active.term.screen_lines())

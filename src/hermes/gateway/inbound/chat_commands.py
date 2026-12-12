@@ -125,7 +125,14 @@ class Commands:
                 await rt.say(session, target, texts.RESTARTING)
                 rt.request_restart(inbound.chat)
             case _ if command is None and registry().replacement(typed) is None:
-                await rt.say(session, target, texts.UNKNOWN_COMMAND.format(command=typed))
+                from hermes.gateway.inbound import slash_host
+
+                if not await asyncio.to_thread(slash_host.is_skill, rt, inbound.chat.platform, session, typed):
+                    await rt.say(session, target, texts.UNKNOWN_COMMAND.format(command=typed))
+                elif refused := self._refused(served, inbound, typed, rest):
+                    await rt.say(session, target, refused)
+                else:
+                    await rt._send(route, inbound, target, [request], f"/{typed} {rest}".rstrip(), "queue", skill=True)
             case _ if running and command is not None and command.busy is Busy.REJECT:
                 await rt.say(session, target, texts.SLASH_REJECTED.format(command=typed))
             case _:

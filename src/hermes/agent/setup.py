@@ -52,7 +52,7 @@ from hermes.model import (
     parse_reasoning,
     resolve,
 )
-from hermes.plugins import mcp_servers, skill_dirs
+from hermes.plugins import mcp_servers, profile_skill_dirs, skill_dirs
 from hermes.store import MessageRecord, SessionRecord, SessionStore, StoredSession, UsageDelta, open_state
 from hermes.tools import (
     ConversationState,
@@ -416,6 +416,22 @@ def _disabled(config: Config) -> tuple[str, ...]:
 
 def scratch(home: Home) -> Path:
     return home.mkdir("cache", "scratch")
+
+
+def skill_context(setup: Setup, session_id: SessionId, cwd: Path) -> ToolContext:
+    """Recheck permission to load a queued skill, including project trust and disabled plugins."""
+    if setup.options.ignore_user_config or setup.options.child is not None:
+        raise ValueError("Skills cannot be invoked in an isolated session.")
+    home = setup.home
+    env = _with_dotenv(home, setup.environ)
+    config = ConfigStore(home.path).load(lookup=env.get)
+    platform = setup.options.platform
+    # Adapters without their own toolset defaults use the CLI tool list. Their skill rules still
+    # belong to the messaging platform that admitted the command.
+    if platform == "cli" and setup.options.source not in {"cli", "oneshot"}:
+        platform = setup.options.source
+    plugins = profile_skill_dirs(home, config, env, cwd) if platform in {"desktop", "cli", "tui"} else ()
+    return ToolContext(home, cwd, env, config, session_id, platform, setup.state, plugin_skills=plugins)
 
 
 def tool_context(setup: Setup, session_id: SessionId, cwd: Path) -> ToolContext:

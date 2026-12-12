@@ -377,7 +377,7 @@ class Runtime:
     async def replay(self) -> None:
         """Send again what an earlier process admitted whose turn never began (held in a burst, or
         queued only in its memory); an input the session still has queued runs once."""
-        for platform, request, session, inbound in await asyncio.to_thread(self.ledger.unsent):
+        for platform, request, session, inbound, skill in await asyncio.to_thread(self.ledger.unsent):
             target = self.ledger.target(request)
             served = self.served(platform)
             if target is None or served is None:
@@ -390,7 +390,8 @@ class Runtime:
             route = self.router.route(inbound.chat, inbound.sender, inbound.message_id)
             if session != route.session:
                 continue   # its conversation was replaced (`/new`) since
-            await self._send(route, inbound, target, [request], inbound.text, self.settings.busy_mode)
+            await self._send(route, inbound, target, [request], inbound.text,
+                             "queue" if skill else self.settings.busy_mode, skill=skill)
 
     async def _stranger(self, served: Platform, inbound: Inbound) -> None:
         """An unknown sender's DM: a pairing code, one polite decline a day, or nothing. The
@@ -412,7 +413,7 @@ class Runtime:
                                              or texts.DECLINE))
 
     async def _send(self, route: Route, inbound: Inbound, target: ReplyTarget, requests: list[str], text: str,
-                    mode: BusyMode, attachments: tuple[str, ...] = ()) -> None:
+                    mode: BusyMode, attachments: tuple[str, ...] = (), *, skill: bool = False) -> None:
         """Hand *text* to the session as one request (the first of *requests*; the rest were joined
         into it), in the session's order."""
         from hermes.rpc.host import BusyElsewhere
@@ -420,7 +421,7 @@ class Runtime:
         app = self._app()
         lock = self.order.setdefault(route.session, asyncio.Lock())
         async with lock:
-            self.ledger.bind(requests, route.session, replace(inbound, text=text))
+            self.ledger.bind(requests, route.session, replace(inbound, text=text), skill=skill)
             if route.created:
                 self.pending[route.session] = Pending(route.key, inbound.chat, inbound.sender, inbound.message_id)
                 served = self.served(inbound.chat.platform)
@@ -430,7 +431,7 @@ class Runtime:
                         platform=served.label or inbound.chat.platform, sethome_cmd=f"{prefix}sethome"))
             self.feed(route.session)
             send = Send(session=SessionId(route.session), request=RequestId(requests[0]), text=text, mode=mode,
-                        create=NewSession(source=inbound.chat.platform),
+                        create=NewSession(source=inbound.chat.platform), skill=skill,
                         attachments=tuple(AttachmentId(a) for a in attachments))
             live, catalog = app.services.live, app.services.catalog
             try:

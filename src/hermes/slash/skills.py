@@ -7,9 +7,16 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from hermes.core.config import yaml
+from hermes.core.config.store import Config
+from hermes.plugins import profile_skill_dirs
+from hermes.slash.registry import Surface, normalize, registry
+from hermes.slash.reply import Call, Reply
+from hermes.tools.knowledge.skills import Catalog, SkillEntry, SkillSettings, load_catalog, preload
+
 if TYPE_CHECKING:
     from hermes.slash.reply import Host
-    from hermes.tools.knowledge.skills import Catalog, SkillEntry, SkillSettings
+    from hermes.tools.registry.types import ToolContext
 
 _SCAN_SKIP = frozenset({".git", ".github", ".hub", ".archive", ".locks"})
 
@@ -25,6 +32,8 @@ class Bundle:
     name: str
     description: str
     skills: tuple[str, ...]
+    path: Path
+    instruction: str
 
 
 def slug(name: str) -> str:
@@ -34,8 +43,6 @@ def slug(name: str) -> str:
 
 
 def _taken(name: str) -> bool:
-    from hermes.slash.registry import registry
-
     table, key = registry(), slug(name)
     return bool(key) and (table.resolve(key) is not None or table.replacement(key) is not None)
 
@@ -48,22 +55,17 @@ def collision_note(name: str) -> str | None:
 
 
 def _settings(host: Host) -> SkillSettings:
-    from hermes.core.config.store import Config
-    from hermes.plugins import profile_skill_dirs
-    from hermes.tools.knowledge.skills import SkillSettings
-
     config = Config(host.config)
-    return SkillSettings.parse(host.home, config, host.environ, cwd=host.cwd,
-                               plugin_dirs=profile_skill_dirs(host.home, config, host.environ, host.cwd))
+    plugins = profile_skill_dirs(host.home, config, host.environ, host.cwd) if host.surface is Surface.CLI else ()
+    return SkillSettings.parse(host.home, config, host.environ, cwd=host.cwd, plugin_dirs=plugins)
 
 
 def skill_commands(host: Host) -> dict[str, SkillCommand]:
     """`/slug` -> the skill it loads: unique skills this host can offer and has not disabled, first
     name wins, a slug a built-in command holds is skipped."""
-    from hermes.tools.knowledge.skills import load_catalog
-
     settings = _settings(host)
-    commands = command_entries(settings, load_catalog(settings), host.surface.value)
+    platform = (host.environ.get("HERMES_SESSION_PLATFORM", "gateway") if host.surface is Surface.GATEWAY else "cli")
+    commands = command_entries(settings, load_catalog(settings), platform)
     return {key: SkillCommand(entry.name, entry.record.description or entry.record.summary[:80]
                               or f"Invoke the {entry.name} skill") for key, entry in commands.items()}
 
@@ -81,7 +83,7 @@ def command_entries(settings: SkillSettings, catalog: Catalog, platform: str) ->
             continue
         seen.add(name)
         key = slug(name.replace(":", "-") if entry.root.plugin else name)
-        if not key or _taken(name) or f"/{key}" in found:
+        if not key or _taken(key) or f"/{key}" in found:
             continue
         found[f"/{key}"] = entry
     return found
@@ -89,16 +91,19 @@ def command_entries(settings: SkillSettings, catalog: Catalog, platform: str) ->
 
 def collision_notes(host: Host) -> list[str]:
     """The note for every skill a built-in command shadows."""
-    from hermes.tools.knowledge.skills import load_catalog
-
     settings = _settings(host)
     names = sorted({entry.name for entry in load_catalog(settings).entries})
     return [note for name in names if (note := collision_note(name))]
 
 
-def bundles(home: Path) -> dict[str, Bundle]:
+def bundle_folder(home: Path, environ: Mapping[str, str]) -> Path:
+    override = environ.get("HERMES_BUNDLES_DIR")
+    return Path(override).expanduser() if override else home / "skill-bundles"
+
+
+def bundles(home: Path, environ: Mapping[str, str]) -> dict[str, Bundle]:
     """`/slug` -> bundle, from `<home>/skill-bundles/*.yaml` then `*.yml`; a broken file is skipped."""
-    folder = home / "skill-bundles"
+    folder = bundle_folder(home, environ)
     if not folder.is_dir():
         return {}
     found: dict[str, Bundle] = {}
@@ -110,13 +115,9 @@ def bundles(home: Path) -> dict[str, Bundle]:
 
 
 def _bundle(path: Path) -> Bundle | None:
-    from hermes.core.config import yaml
-
     try:
         data = yaml.parse(path.read_text(encoding="utf-8-sig"))
     except (OSError, UnicodeDecodeError, yaml.YamlError):
-        return None
-    if not isinstance(data, Mapping):
         return None
     name = str(data.get("name") or path.stem).strip()
     raw = data.get("skills") or []
@@ -124,4 +125,84 @@ def _bundle(path: Path) -> Bundle | None:
     if not name or not skills or not slug(name):
         return None
     description = str(data.get("description") or "").strip() or f"Load {len(skills)} skills as a bundle"
-    return Bundle(name, description, skills)
+    return Bundle(name, description, skills, path, str(data.get("instruction") or "").strip())
+
+
+def bundle_commands(home: Path, environ: Mapping[str, str]) -> dict[str, Bundle]:
+    """The registry and retired names win even when a bundle has the same slug."""
+    return {key: b for key, b in bundles(home, environ).items() if not _taken(key)}
+
+
+def list_bundles(call: Call) -> Reply:
+    folder = bundle_folder(call.host.home.path, call.host.environ)
+    found = bundles(call.host.home.path, call.host.environ)
+    if not found:
+        return Reply.indented("No skill bundles installed.",
+                              "Create one with hermes bundles create <name> --skill skill1 --skill skill2",
+                              f"Bundles directory: {folder}")
+    rows = [f"{key} - {bundle.description} ({len(bundle.skills)} skills)"
+            + (" (command unavailable)" if _taken(key) else "") for key, bundle in sorted(found.items())]
+    return Reply.indented(f"Skill Bundles ({len(found)})", *rows, "Invoke a bundle with /<name> [instructions].")
+
+
+def _stack(tokens: list[str], commands: Mapping[str, SkillEntry]) -> list[SkillEntry]:
+    """An absolute path or a repeated key starts the user's instruction, even if skills follow it."""
+    entries: list[SkillEntry] = []
+    for token in tokens[:5]:
+        if not token.startswith("/") or token.startswith("//"):
+            break
+        entry = commands.get("/" + normalize(token))
+        if entry is None or entry in entries:
+            break
+        entries.append(entry)
+    return entries
+
+
+def invocation(line: str, ctx: ToolContext) -> str:
+    """Expand once when a queued turn starts. Discovery, admission and retries have no side effects."""
+    platform = "cli" if ctx.platform in {"cli", "desktop", "tui"} else ctx.platform
+    settings = SkillSettings.parse(ctx.home, ctx.config, ctx.environ, cwd=ctx.cwd,
+                                   plugin_dirs=ctx.plugin_skills if platform == "cli" else ())
+    catalog = load_catalog(settings)
+    tokens = line.split(maxsplit=5)
+    if not tokens:
+        raise ValueError("A skill needs a /command.")
+    key = "/" + normalize(tokens[0])
+    bundle = bundle_commands(settings.home, settings.environ).get(key)
+    intro: list[str] = []
+    missing: list[str] = []
+    disabled: list[str] = []
+    entries: list[SkillEntry] = []
+    if bundle:
+        intro.append(f'[The user invoked the "{bundle.name}" skill bundle.]')
+        if bundle.instruction:
+            intro.append(bundle.instruction)
+        off = settings.disabled_for(platform)
+        for name in bundle.skills:
+            found = preload.resolve(catalog, name)
+            if not isinstance(found, SkillEntry) or not found.offerable(settings):
+                missing.append(name)
+            elif found.is_disabled(off) or name in off:
+                disabled.append(name)
+            elif found not in entries:
+                entries.append(found)
+    else:
+        entries = _stack(tokens, command_entries(settings, catalog, platform))
+    blocks: list[str] = []
+    for entry in entries:
+        heading = f'[The user invoked the "{entry.name}" skill. Follow its instructions.]'
+        try:
+            block = preload.render_block(entry, settings, ctx, heading)
+        except (OSError, ValueError):
+            block = ""
+        if block:
+            blocks.append(block)
+        else:
+            missing.append(entry.name)
+    if not blocks:
+        raise ValueError(f"{key} is unavailable in this profile. Check enabled skills.")
+    if missing:
+        intro.append(f"Missing skills (skipped): {', '.join(missing)}")
+    if disabled:
+        intro.append(f"Disabled skills (skipped): {', '.join(disabled)}")
+    return "\n\n".join([*intro, *blocks])

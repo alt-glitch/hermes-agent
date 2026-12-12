@@ -465,3 +465,50 @@ for (const shell of ['portal', 'classic'] as const) {
     })
   }, 120_000)
 }
+
+const travelKit = (instruction: string) =>
+  `description: Travel notebook\nskills: [trip-log, writing/trip-log, absent-note]\ninstruction: ${instruction}\n`
+
+for (const shell of ['portal', 'classic'] as const) {
+  test(`${shell}: skill bundle loads its newest instructions once and keeps the typed command`, async () => {
+    const w = await World.create([{ text: 'Travel recorded.' }], { aux: 'Travel' })
+    world = w
+    addSkill(w.home, 'Record the starting point.')
+    const dir = join(w.home, 'skill-bundles')
+    mkdirSync(dir, { recursive: true })
+    const path = join(dir, 'travel-kit.yaml')
+    writeFileSync(path, travelKit('Meet at dawn.'))
+    const app = await w.launch({
+      prefs: shell === 'classic' ? { 'hermes.desktop.agentShell.v1': 'false' } : {},
+    })
+    await guard(w, app, 'skill-bundle-' + shell, async () => {
+      const input = "document.querySelector('[data-composer-input]')"
+      await app.waitFor(`!!${input}`, 'composer')
+      await app.eval(`${input}.focus()`)
+      await app.type('/travel-kit')
+      await app.waitFor(
+        "document.querySelector('[role=listbox]')?.innerText.includes('/travel-kit')",
+        'bundle',
+      )
+      await app.press('Enter')
+      await app.waitFor(`${input}.textContent === '/travel-kit '`, 'bundle selected')
+      expect(w.requests()).toHaveLength(0)
+      writeFileSync(path, travelKit('Meet at dusk.'))
+      await app.type('On the trail')
+      await app.press('Enter')
+      await app.waitFor(
+        "document.querySelector('.response-text')?.innerText.includes('Travel recorded.')",
+        'reply',
+      )
+      const request = w.requests().filter(item => item.body['tools'])
+      expect(request).toHaveLength(1)
+      const content = JSON.stringify(request[0]?.body['messages'])
+      expect(content).toContain('Meet at dusk.')
+      expect(content).not.toContain('Meet at dawn.')
+      expect(content.split('Record the starting point.')).toHaveLength(2)
+      expect(content).toContain('absent-note')
+      expect(await app.text('.prompt-row')).toContain('/travel-kit On the trail')
+      expect(await app.text('.prompt-row')).not.toContain('Meet at dusk.')
+    })
+  }, 120_000)
+}

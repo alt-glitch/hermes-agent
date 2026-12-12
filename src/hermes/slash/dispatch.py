@@ -1,7 +1,7 @@
 """From a typed `/line` to its reply: the registry names the command, the handler table runs it.
 
 Order for a name the registry does not have: a retired name answers what replaced it and runs
-nothing; a quick command, skill bundle or skill command (not in this build yet) says so; otherwise a unique prefix
+nothing. Quick commands, skill bundles and skill commands have priority over a unique prefix
 of a command's name expands to it (an exact name wins, then the shortest, as completion does);
 otherwise the unknown-command lines. Handlers are imported only when chosen.
 """
@@ -10,7 +10,7 @@ import importlib
 from collections.abc import Callable, Mapping
 
 from hermes.slash.registry import SlashCommand, normalize, registry
-from hermes.slash.reply import Call, Confirm, Host, Reply, Span, Tone
+from hermes.slash.reply import Call, Confirm, Effect, Host, Reply, Span, Tone
 
 # command name -> ("module:function", host members it needs beyond the base `Host`). A command
 # not listed, or whose needs the host lacks, is not in this build on that surface.
@@ -21,6 +21,7 @@ type Handlers = Mapping[str, tuple[str, tuple[str, ...]]]
 # when its command runs, and must live in a package the surface may import.
 HANDLERS: Handlers = {
     "help": ("hermes.slash.info:help_", ("environ",)),
+    "bundles": ("hermes.slash.skills:list_bundles", ("environ",)),
     "blueprint": ("hermes.slash.automations:blueprint", ("environ",)),
     "suggestions": ("hermes.slash.automations:review", ("environ",)),
     "profile": ("hermes.slash.info:profile", ("environ",)),
@@ -68,7 +69,7 @@ def dispatch(line: str, host: Host, handlers: Handlers = HANDLERS) -> Reply:
             return Reply.say(host.strings("commands.retired", old=normalize(word), new=replacement))
         if (answered := _plugin_command(word, args, host)) is not None:
             return answered
-        found = _unregistered(word, host)
+        found = _unregistered(word, args, host)
         if isinstance(found, Reply):
             return found
         command = found
@@ -134,9 +135,9 @@ def _plugin_command(word: str, args: str, host: Host) -> Reply | None:
     return None if text is None else Reply.say(text)
 
 
-def _unregistered(word: str, host: Host) -> SlashCommand | Reply:
+def _unregistered(word: str, args: str, host: Host) -> SlashCommand | Reply:
     """A skill or bundle command, else the command a unique prefix names, else why nothing ran."""
-    typed = "/" + word.lower()
+    typed = "/" + normalize(word)
     quick = host.config.get("quick_commands")
     if isinstance(quick, Mapping) and (word in quick or word.lower() in quick):
         return not_built(word)  # a quick command from config.yaml (exec or alias)
@@ -144,15 +145,15 @@ def _unregistered(word: str, host: Host) -> SlashCommand | Reply:
     if hasattr(host, "environ"):
         from hermes.slash import skills as _skills
 
-        bundles = _skills.bundles(host.home.path)
+        bundles = _skills.bundle_commands(host.home.path, host.environ)
         skills = _skills.skill_commands(host)
         if typed in bundles or typed in skills:
-            return not_built(word.lower())
+            return Reply(effect=Effect.SKILL, payload=f"{typed} {args}".rstrip())
         extra = set(bundles) | set(skills)
-    return _expand(typed, host, extra)
+    return _expand(typed, args, host, extra)
 
 
-def _expand(typed: str, host: Host, extra: set[str]) -> SlashCommand | Reply:
+def _expand(typed: str, args: str, host: Host, extra: set[str]) -> SlashCommand | Reply:
     table = registry()
     known = {f"/{name}" for command in table.commands if command.runs_on(host.surface)
              for name in command.names} | extra
@@ -166,7 +167,7 @@ def _expand(typed: str, host: Host, extra: set[str]) -> SlashCommand | Reply:
     if len(matches) == 1 and matches[0] != typed:
         if (found := table.resolve(matches[0])) is not None:
             return found
-        return not_built(matches[0].lstrip("/"))  # a skill or bundle command
+        return Reply(effect=Effect.SKILL, payload=f"{matches[0]} {args}".rstrip())
     t = host.strings
     if len(matches) > 1:
         return Reply(((Span(t("cli.command.ambiguous", command=typed), Tone.ACCENT),),

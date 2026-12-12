@@ -79,7 +79,7 @@ from hermes.tools.exec import completions as process_events
 if TYPE_CHECKING:  # the store loads when checkpoints are on or asked about (off by default)
     from hermes.agent.checkpoints.store import Checkpoint, CheckpointDiff, CheckpointStore, Rollback
     from hermes.agent.delegation.calls import Delegations
-    from hermes.tools.registry.types import Desktop
+    from hermes.tools.registry.types import Desktop, ToolContext
 
 logger = logging.getLogger(__name__)
 
@@ -567,6 +567,10 @@ class Session:
     def cwd(self) -> Path:
         """The directory the conversation works in."""
         return self._cwd
+
+    def skill_context(self) -> ToolContext:
+        """The current profile's skill permissions and this conversation's readiness grants."""
+        return _open.skill_context(self._setup, self.id, self.cwd)
 
     @property
     def tool_state(self) -> ConversationState:

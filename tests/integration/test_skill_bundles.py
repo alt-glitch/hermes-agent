@@ -1,0 +1,154 @@
+"""From an editable bundle to one turn. No model, credentials, network or live gateway involved."""
+
+import json
+import os
+import subprocess
+import sys
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+import pytest
+from tests.integration.test_cli_slash_store import Host
+from tests.integration.test_rpc_settings import Client
+from tests.integration.test_session_preload import profile, skill
+
+from hermes.agent import Session, SessionOptions
+from hermes.core.config.store import ConfigStore
+from hermes.gateway.inbound.ledger import Ledger
+from hermes.gateway.types import ChatRef, ChatType, Inbound, ReplyTarget, Sender, ids
+from hermes.slash import Effect, dispatch
+from hermes.slash.skills import bundles, invocation
+
+
+def cli(home: Path, *args: str, text: str = "") -> subprocess.CompletedProcess[str]:
+    env = {**os.environ, "HERMES_HOME": str(home), "HERMES_BUNDLES_DIR": str(home / "skill-bundles")}
+    return subprocess.run([str(Path(sys.executable).with_name("hermes")), "bundles", *args], cwd=home,
+                          env=env, text=True, capture_output=True, input=text, timeout=30, check=False)
+
+
+def test_create_show_and_delete_share_the_discovered_file(tmp_path: Path) -> None:
+    name = "Turn Notes"
+    assert cli(tmp_path, "create", name, text="trip\n").returncode == 1
+    assert not bundles(tmp_path, {})
+    result = cli(tmp_path, "create", name, "-d", "Notebook", "-i", "Count.", text="trip\nnight\n\n")
+    assert result.returncode == 0 and "/turn-notes" in result.stdout
+    path = tmp_path / "skill-bundles/turn-notes.yaml"
+    before = path.read_bytes()
+    assert "/turn-notes" in cli(tmp_path).stdout
+    assert "Notebook" in cli(tmp_path, "list").stdout
+    shown = cli(tmp_path, "show", "turn-notes")
+    assert all(part in shown.stdout for part in ("Count.", "trip", "night"))
+    assert cli(tmp_path, "create", name, "-s", "later").returncode == 1
+    assert path.read_bytes() == before
+    assert cli(tmp_path, "create", name, "-s", "later", "-s", "next", "--force").returncode == 0
+    assert bundles(tmp_path, {})["/turn-notes"].skills == ("later", "next")
+    path.rename(path.with_suffix(".yml"))
+    assert "1 bundle(s) loaded" in cli(tmp_path, "reload").stdout
+    assert cli(tmp_path, "delete", name).returncode == 0
+    assert not bundles(tmp_path, {})
+    assert cli(tmp_path, "delete", name).returncode == 1
+
+
+def test_one_creator_wins_and_force_does_not_overwrite_a_link(tmp_path: Path) -> None:
+    def create(name: str) -> int:
+        return cli(tmp_path, "create", "map", "-s", name).returncode
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(create, ["north", "south"]))
+    assert sorted(results) == [0, 1]
+    bundle = bundles(tmp_path, {})["/map"]
+    assert bundle.skills == (("north",) if results[0] == 0 else ("south",))
+    target = tmp_path / "other"
+    bundle.path.rename(target)
+    original = target.read_bytes()
+    bundle.path.symlink_to(target)
+    assert cli(tmp_path, "create", "map", "-s", "later", "--force").returncode == 1
+    assert target.read_bytes() == original
+
+
+def test_bundle_wins_its_slug_tracks_same_size_edits_and_rechecks_permissions(tmp_path: Path) -> None:
+    home, env = profile(tmp_path)
+    skill(home, "trail", "Wrong instructions.")
+    skill(home, "trip", "Find the bridge.")
+    skill(home, "camp", "Find the tents.")
+    skill(home, "secret", "Should never load.")
+    folder = tmp_path / "skill-bundles"
+    folder.mkdir()
+    template = "skills: [{0}, secret, missing, {0}]\ninstruction: Take a torch.\n"
+    path = folder / "trail.yaml"
+    path.write_text(template.format("trip"))
+    (folder / "broken.yaml").write_text("skills: [")
+    (folder / "new.yaml").write_text(template.format("trip"))
+    host = Host(tmp_path, "s1")
+    assert "/trail" in dispatch("/bundles", host).plain()
+    assert dispatch("/new", host).effect is not Effect.SKILL
+    reply = dispatch("/trail walk", host)
+    assert reply.effect is Effect.SKILL and reply.payload == "/trail walk"
+    assert not (tmp_path / "skills/.usage.json").exists()
+    with Session.open(home, environ=env, cwd=tmp_path, options=SessionOptions(platform="desktop")) as session:
+        before = path.stat()
+        path.write_text(template.format("camp"))
+        os.utime(path, ns=(before.st_atime_ns, before.st_mtime_ns))
+        config = ConfigStore(tmp_path)
+        config.set(("skills", "disabled"), ["secret"])
+        block = invocation(reply.payload, session.skill_context())
+        assert block.count("Find the tents.") == 1
+        assert "Take a torch." in block and "missing" in block and "secret" in block
+        assert not any(part in block for part in ("Should never load.", "Find the bridge.", "Wrong instructions."))
+        config.set(("skills", "disabled"), ["secret", "camp"])
+        with pytest.raises(ValueError, match="unavailable"):
+            invocation(reply.payload, session.skill_context())
+    records = json.loads((tmp_path / "skills/.usage.json").read_text())
+    assert list(records) == ["camp"] and records["camp"]["use_count"] == 1
+
+
+def test_stack_stops_at_an_absolute_path_or_duplicate_and_respects_the_limit(tmp_path: Path) -> None:
+    home, env = profile(tmp_path)
+    keys = [f"walk-{n}" for n in range(6)]
+    for key in keys:
+        skill(home, key, f"Body {key}.")
+    with Session.open(home, environ=env, cwd=tmp_path) as session:
+        ctx = session.skill_context()
+        assert invocation("/walk_0 /walk-1 /tmp/path /walk-2", ctx).count("Body ") == 2
+        assert invocation("/walk-0 /walk-0 /walk-1", ctx).count("Body ") == 1
+        block = invocation(" ".join("/" + key for key in keys), ctx)
+        assert block.count("Body ") == 5 and "Body walk-5." not in block
+
+
+def test_desktop_lists_one_command_and_does_not_launch_the_shadowed_skill(tmp_path: Path) -> None:
+    home, _ = profile(tmp_path)
+    skill(home, "travel", "An individual guide.")
+    folder = tmp_path / "skill-bundles"
+    folder.mkdir()
+    (folder / "travel.yml").write_text("skills: [travel]\ndescription: A combined guide.\n")
+    client = Client(tmp_path)
+    try:
+        commands = [c for c in client.ok("commands.list")["commands"] if c["name"] == "travel"]
+        assert len(commands) == 1 and commands[0]["description"] == "A combined guide."
+        assert not client.ok("skills.list")["skills"][0]["command"]
+        assert "/travel" in client.ok("commands.run", {"line": "/bundles", "request": "show"})["output"]
+    finally:
+        client.close()
+
+
+def test_replay_keeps_authorized_skill_intent_separate_from_plain_text(tmp_path: Path) -> None:
+    db = tmp_path / "messages.db"
+    chat = ChatRef("loopback", ids.chat_id("room"), ChatType.DM)
+    ledger = Ledger(db)
+    try:
+        for index, is_skill in enumerate((True, False)):
+            inbound = Inbound(chat, Sender(ids.user_id("sender")), ids.platform_message_id(str(index)), "/notes", 0.0)
+            request = ledger.admit("loopback", "bot", inbound, ReplyTarget(chat), keep=False)
+            assert request
+            ledger.bind([request], "s1", inbound, skill=is_skill)
+    finally:
+        ledger.close()
+    reopened = Ledger(db)
+    try:
+        first, second = reopened.unsent()
+        assert first[3].text == second[3].text == "/notes"
+        assert first[4] is True and second[4] is False
+        reopened.started(first[1])
+        assert reopened.unsent() == [second]
+    finally:
+        reopened.close()

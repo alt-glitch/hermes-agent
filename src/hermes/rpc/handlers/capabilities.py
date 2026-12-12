@@ -24,12 +24,12 @@ from hermes.core.paths import TaskHome, effective_cwd, expand_user, parse_cwd
 from hermes.core.scalars import parse_bool
 from hermes.plugins import profile_skill_dirs
 from hermes.rpc import methods as m
-from hermes.rpc.handlers import config_files, dictation, projects, sessions, settings, turns, voice, wake
+from hermes.rpc.handlers import config_files, dictation, projects, sessions, settings, voice, wake
 from hermes.rpc.handlers import slash as _slash
 from hermes.rpc.server import Call, Fail, Handlers
 from hermes.rpc.types import Attachment, Command, ModelChoice, RequestId, SessionId, Skill, Toolset
 from hermes.slash import registry, split
-from hermes.slash.skills import command_entries
+from hermes.slash.skills import bundle_commands, command_entries
 from hermes.tools.knowledge.skills import (
     ESSENTIAL_SKILLS,
     TIER_EXTERNAL,
@@ -435,33 +435,8 @@ def voice_speak(call: Call[Services], params: m.Speak) -> m.Speech:
 
 
 def _commands(settings: SkillSettings, catalog: Catalog) -> dict[str, SkillEntry]:
-    return command_entries(settings, catalog, "cli")
-
-
-def skill_context(home: Home, session: SessionId, line: str, *, cwd: Path | None = None) -> str:
-    """Load up to five leading /skills, as main does, when the queued turn actually starts.
-    An admission retry or command completion must never run the skill's preprocessing."""
-    from hermes.tools.knowledge.skills import view
-
-    settings, catalog = skill_catalog(home, cwd=cwd)
-    commands = _commands(settings, catalog)
-    blocks: list[str] = []
-    for token in line.split(maxsplit=5)[:5]:
-        entry = commands.get(token.lower())
-        if entry is None:
-            break
-        folder = entry.skill_dir
-        content = view.preprocess(view.read_text(entry.path), folder, session, settings)
-        parts = [f'[The user invoked the "{entry.name}" skill. Follow its instructions.]',
-                 content.strip(), f"[Skill directory: {folder}]"]
-        files = [file for group in view.linked_files(folder).values() for file in group]
-        if files:
-            parts.append("Supporting files (relative to the skill directory):\n"
-                         + "\n".join(f"- {file}" for file in sorted(files)))
-        blocks.append("\n\n".join(parts))
-    if not blocks:
-        raise ValueError(f"{line.split()[0]} is unavailable in this profile. Check enabled skills.")
-    return "\n\n".join(blocks)
+    bundles = bundle_commands(settings.home, settings.environ)
+    return {key: entry for key, entry in command_entries(settings, catalog, "cli").items() if key not in bundles}
 
 
 # Slash commands: the shared registry (`hermes.slash`), bound in `slash`. Three run here because
@@ -479,9 +454,12 @@ def _command_folder(call: Call[Services], params: m.CommandScope | m.RunCommand)
 def commands_list(call: Call[Services], params: m.CommandScope) -> m.Commands:
     listed = _slash.listed(_strings(call.services.home)[0])
     cwd = _command_folder(call, params)
-    skills = _commands(*skill_catalog(call.services.home, cwd=cwd))
-    extra = (Command(name=key[1:], description=entry.record.index_description(), category="Skills")
-             for key, entry in sorted(skills.items()))
+    settings, catalog = skill_catalog(call.services.home, cwd=cwd)
+    descriptions = {key: entry.record.index_description()
+                    for key, entry in command_entries(settings, catalog, "cli").items()}
+    descriptions.update({key: b.description for key, b in bundle_commands(settings.home, settings.environ).items()})
+    extra = (Command(name=key[1:], description=description, category="Skills")
+             for key, description in sorted(descriptions.items()))
     return m.Commands(commands=(*listed, *extra))
 
 
@@ -502,13 +480,8 @@ def commands_run(call: Call[Services], params: m.RunCommand) -> m.CommandResult:
             case _:
                 return _model(call, params.session, rest)
     cwd = _command_folder(call, params) if command is None else None
-    if command is None and f"/{word.lower()}" in _commands(*skill_catalog(call.services.home, cwd=cwd)):
-        session = params.session or SessionId("skill_" + hashlib.sha256(params.request.encode()).hexdigest()[:20])
-        create = None if params.session else m.NewSession()
-        turns.send(call, m.Send(session=session, request=params.request, text=line, skill=True, create=create))
-        return m.CommandResult(output=f"Invoked /{word.lower()}.", session=session if create else None)
     strings, environ, config = _strings(call.services.home)
-    return _slash.run(call, params, environ, config, strings)
+    return _slash.run(call, params, environ, config, strings, cwd=cwd)
 
 
 def _strings(home: Home) -> tuple[Strings, dict[str, str], JsonObject]:

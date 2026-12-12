@@ -85,7 +85,7 @@ def _bundle_rows(call: Call) -> list[Line]:
     from hermes.slash import skills as _skills
 
     t = call.host.strings
-    found = _skills.bundles(call.host.home.path)
+    found = _skills.bundles(call.host.home.path, call.host.environ)
     if not found:
         return []
     lines: list[Line] = [(), (Span("  ▣ "), Span(t("cli.help.skill_bundles"), Tone.BOLD),

@@ -4,6 +4,7 @@ __all__ = [
     "acp",
     "approvals",
     "auth",
+    "bundles",
     "chat",
     "checkpoints",
     "completion",

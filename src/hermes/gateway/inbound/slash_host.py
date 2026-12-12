@@ -61,6 +61,17 @@ class GatewayHost:
         self._settings[name] = value
 
 
+def is_skill(runtime: Runtime, platform: str, session: str, name: str) -> bool:
+    """Messaging accepts exact filesystem skill and bundle names, never an interactive plugin command."""
+    from hermes.slash.skills import bundle_commands, skill_commands
+
+    runtime.app.services.engine.modules.load()
+    host = GatewayHost(runtime, platform, session, running=False)
+    host.environ = {**host.environ, "HERMES_SESSION_PLATFORM": platform}
+    key = "/" + name
+    return key in bundle_commands(host.home.path, host.environ) or key in skill_commands(host)
+
+
 def run(runtime: Runtime, inbound: Inbound, session: str, text: str, *, running: bool) -> tuple[str, str | None]:
     """The reply to the command and any setup question to send through this same conversation."""
     from hermes.slash import Effect, dispatch

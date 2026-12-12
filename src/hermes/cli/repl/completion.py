@@ -15,7 +15,8 @@ _PICKERS = frozenset({"model", "skin", "personality"})  # bare, they open a pick
 
 
 class SlashCompleter(Completer):
-    def __init__(self, strings: Strings) -> None:
+    def __init__(self, strings: Strings, skills: Callable[[], list[tuple[str, str]]] | None = None) -> None:
+        self._skills = skills
         self._strings = strings
         self._rows: list[tuple[str, str]] | None = None
 
@@ -38,7 +39,10 @@ class SlashCompleter(Completer):
         if not text.startswith("/") or " " in text:
             return
         word = text[1:]
-        for name, description in self._commands():
+        rows = self._commands()
+        if self._skills is not None:
+            rows = [*rows, *self._skills()]
+        for name, description in rows:
             if name.startswith(word):
                 # an exact match completes to itself plus a space: prompt_toolkit hides a no-op completion
                 text = f"{name} " if name == word and name not in _PICKERS else name

@@ -84,15 +84,19 @@ def encode_target(target: ReplyTarget) -> str:
                        "reply_to": target.reply_to}, separators=(",", ":"))
 
 
-def encode_inbound(inbound: Inbound) -> str:
-    return json.dumps(dataclasses.asdict(inbound), separators=(",", ":"))
+def encode_inbound(inbound: Inbound, *, skill: bool = False) -> str:
+    data = dataclasses.asdict(inbound)
+    if skill:
+        data["_skill"] = True
+    return json.dumps(data, separators=(",", ":"))
 
 
-def decode_inbound(raw: str) -> Inbound:
+def decode_inbound(raw: str) -> tuple[Inbound, bool]:
     data = json.loads(raw)
+    skill = data.pop("_skill", False) is True
     chat = ChatRef(**(data["chat"] | {"chat_type": ChatType(data["chat"]["chat_type"])}))
     media = tuple(MediaRef(**(m | {"kind": MediaKind(m["kind"])})) for m in data.get("media", ()))
-    return Inbound(**(data | {"chat": chat, "sender": Sender(**data["sender"]), "media": media}))
+    return Inbound(**(data | {"chat": chat, "sender": Sender(**data["sender"]), "media": media})), skill
 
 
 def decode_target(raw: str) -> ReplyTarget:
@@ -141,10 +145,10 @@ class Ledger:
                  encode_target(target), time.time(), body, self._mono(), self._boot))
         return request if cursor.rowcount == 1 else None
 
-    def bind(self, requests: list[str], session: str, sent: Inbound | None) -> None:
+    def bind(self, requests: list[str], session: str, sent: Inbound | None, *, skill: bool = False) -> None:
         """*requests* went to *session* as one input: *sent* (their joined text, kept under the
         first until its turn starts; None for an input that needs no keeping)."""
-        body = encode_inbound(sent) if sent is not None else None
+        body = encode_inbound(sent, skill=skill) if sent is not None else None
         with self._lock:
             self._conn.execute("UPDATE inbound SET session = ?, body = ? WHERE request = ?",
                                (session, body, requests[0]))
@@ -158,10 +162,10 @@ class Ledger:
             if not row or not row[0]:
                 return False
             self._conn.execute("UPDATE inbound SET body = NULL WHERE request = ?", (request,))
-        return any(ref.kind is MediaKind.VOICE for ref in decode_inbound(row[0]).media)
+        return any(ref.kind is MediaKind.VOICE for ref in decode_inbound(row[0])[0].media)
 
-    def unsent(self, max_age: float = 3600.0) -> list[tuple[str, str, str | None, Inbound]]:
-        """(platform, request, session, message) of each kept message whose turn never began,
+    def unsent(self, max_age: float = 3600.0) -> list[tuple[str, str, str | None, Inbound, bool]]:
+        """(platform, request, session, message, skill) of each kept message whose turn never began,
         oldest first; older than *max_age* seconds it is dropped (the user has moved on)."""
         wall, mono = time.time(), self._mono()
         with self._lock:
@@ -169,7 +173,7 @@ class Ledger:
                                       " FROM inbound WHERE body IS NOT NULL ORDER BY rowid").fetchall()
             stale = [row[1] for row in rows if self._age(wall, mono, row[4], row[5], row[6]) > max_age]
             self._conn.executemany("UPDATE inbound SET body = NULL WHERE request = ?", [(r,) for r in stale])
-        return [(platform, request, session, decode_inbound(body)) for platform, request, session, body, *_ in rows
+        return [(platform, request, session, *decode_inbound(body)) for platform, request, session, body, *_ in rows
                 if request not in stale]
 
     def _age(self, wall: float, mono: float, admitted_at: float, admitted_mono: float | None,

@@ -90,6 +90,10 @@ class Stats:
     tool_calls: int
 
 
+class SkillLine(str):
+    """A dispatched command in the editable text queue. A plain prompt can begin with a slash too."""
+
+
 class Host:
     """Drive *session* one turn at a time. Calls from the surface's thread; `inbox` fills from the
     worker's."""
@@ -128,11 +132,22 @@ class Host:
         self._worker.start()
 
     def _run(self, text: str, images: tuple[Path, ...], instructions: str) -> None:
-        try:
-            self.session.run_turn(text, self.inbox.put, images=images, instructions=instructions)
-        except BaseException as error:  # the surface must still hear the turn end
-            from hermes.agent import EndReason, TurnEnded, TurnResult
+        from hermes.agent import EndReason, TurnEnded, TurnResult, UserMessage
 
+        message: str | UserMessage = text
+        try:
+            if isinstance(text, SkillLine):
+                from hermes.core.config.store import Unreadable
+                from hermes.slash.skills import invocation
+
+                try:
+                    context = invocation(text, self.session.skill_context())
+                    message = UserMessage.typed(str(text)).with_context(context)
+                except (ValueError, OSError, Unreadable) as error:
+                    self.inbox.put(TurnEnded(TurnResult(EndReason.MODEL_ERROR, error=str(error))))
+                    return
+            self.session.run_turn(message, self.inbox.put, images=images, instructions=instructions)
+        except BaseException as error:  # the surface must still hear the turn end
             self.inbox.put(TurnEnded(TurnResult(EndReason.MODEL_ERROR, error=f"{type(error).__name__}: {error}")))
             raise
 

@@ -67,7 +67,7 @@ from hermes.core.background import Process, ProcId
 from hermes.core.delegation import Delegation
 from hermes.model import context_window
 from hermes.rpc.events import TurnOutcome, WithdrawReason
-from hermes.rpc.handlers import capabilities, config_files
+from hermes.rpc.handlers import config_files
 from hermes.rpc.handlers.records import tool_end, transcript_message
 from hermes.rpc.live.sessions import Ended, Host, Job, Unanswered
 from hermes.rpc.methods import NewSession
@@ -93,6 +93,7 @@ from hermes.rpc.types import (
     TurnId,
     Usage,
 )
+from hermes.slash.skills import invocation
 from hermes.store import inbox, lineage
 from hermes.store.delegations import DelegationLedger
 from hermes.tools.exec import process_history, process_values, stop_process
@@ -147,7 +148,7 @@ class AgentEngine:
                                               widget=job.widget.identity if job.widget else None))
             opened, created = self._session(job.session, job.create)
             if job.skill:
-                context = capabilities.skill_context(self.home, job.session, job.text, cwd=opened.session.cwd)
+                context = invocation(job.text, opened.session.skill_context())
                 message = message.with_context(context)
             if created:
                 _previous_api_notice(self.home, host)

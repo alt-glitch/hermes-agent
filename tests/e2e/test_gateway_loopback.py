@@ -479,3 +479,24 @@ def test_automation_blueprint_returns_to_the_requesting_chat(gateway, tmp_path: 
     chat.send("/blueprint morning-brief", chat="reports")
     chat.until(lambda frame: frame["op"] == "send" and "What time would you like" in frame["text"])
     assert "Morning briefing" in str(model_calls(log)[0])
+
+
+def test_skill_bundle_from_chat_obeys_platform_disables_and_redelivery(gateway: Gateway, tmp_path: Path) -> None:
+    chat, log = gateway([{"text": "Trail planned."}],
+                        "skills:\n  platform_disabled:\n    loopback: [hidden-trail]\n")
+    home = tmp_path / "home"
+    for name, note in (("trip-log", "Follow the brook."), ("hidden-trail", "Never show this note.")):
+        folder = home / "skills" / name
+        folder.mkdir(parents=True)
+        (folder / "SKILL.md").write_text(f"---\nname: {name}\ndescription: Travel\n---\n{note}")
+    bundles = home / "skill-bundles"
+    bundles.mkdir(exist_ok=True)
+    (bundles / "hike-plan.yaml").write_text("skills: [trip-log, hidden-trail]\ninstruction: Only daytime hikes.\n")
+    first = chat.send("/hike_plan Across Wales")
+    chat.send("/hike_plan Across Wales", message=first)
+    reply = chat.until(lambda frame: frame["op"] == "send" and frame["reply_to"] == first)
+    assert reply["text"] == "Trail planned."
+    request, = model_calls(log)
+    last = last_user(request)
+    assert "Across Wales" in last and "Only daytime hikes." in last and "Follow the brook." in last
+    assert "Never show this note." not in last

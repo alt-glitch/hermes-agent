@@ -19,7 +19,7 @@ class Unavailable(ValueError):
     """An explicit --skills request cannot be fulfilled before the first model request."""
 
 
-def _resolve(catalog: Catalog, raw: str) -> SkillEntry | Ambiguous | None:
+def resolve(catalog: Catalog, raw: str) -> SkillEntry | Ambiguous | None:
     name = raw.strip()
     if name.startswith("plugin:") and name.count(":") == 2:
         name = name.removeprefix("plugin:")
@@ -54,13 +54,13 @@ class Selection:
             for raw in ctx.config.view(SkillsSection).auto_load:
                 if not isinstance(raw, str) or not raw.strip():
                     continue
-                found = _resolve(catalog, raw)
+                found = resolve(catalog, raw)
                 if isinstance(found, SkillEntry) and found.offerable(settings) and not found.is_disabled(disabled):
                     chosen.append(found)
                 else:
                     log.warning("skills.auto_load: %s", _message(raw, found))
         for name in names:
-            found = _resolve(catalog, name)
+            found = resolve(catalog, name)
             if isinstance(found, SkillEntry) and found.offerable(settings) and not found.is_disabled(disabled):
                 requested.append(found)
             else:
@@ -78,8 +78,12 @@ class Selection:
         for entry in (*auto, *self.requested):
             if entry.path in blocks:
                 continue
+            heading = (f'The "{entry.name}" skill is auto-loaded via config (skills.auto_load).' if entry in auto
+                       else f'The user launched this CLI session with the "{entry.name}" skill preloaded.')
+            note = (f"[IMPORTANT: {heading} Treat its instructions as active guidance for the duration of this "
+                    "session unless the user overrides them.]")
             try:
-                block = _block(entry, self.settings, ctx, entry in auto)
+                block = render_block(entry, self.settings, ctx, note)
             except (OSError, ValueError):
                 log.warning("Could not load skill %s.", entry.name)
                 continue
@@ -90,17 +94,15 @@ class Selection:
         return "\n\n".join(blocks.values())
 
 
-def _block(entry: SkillEntry, settings: SkillSettings, ctx: ToolContext, automatic: bool) -> str:
+def render_block(entry: SkillEntry, settings: SkillSettings, ctx: ToolContext, heading: str) -> str:
+    """One loaded skill's guidance and supporting resources, for a session or a single turn."""
     raw = view.read_text(entry.path)
     manifest = parse_manifest(raw, lenient=True)
     if isinstance(manifest, ManifestError):
         return ""
     folder = entry.skill_dir
-    heading = (f'The "{entry.name}" skill is auto-loaded via config (skills.auto_load).' if automatic
-               else f'The user launched this CLI session with the "{entry.name}" skill preloaded.')
     content = view.preprocess(raw, folder, ctx.session_id, settings)
-    parts = [f"[IMPORTANT: {heading} Treat its instructions as active guidance for the duration of this "
-             "session unless the user overrides them.]", "", content.strip(), "", f"[Skill directory: {folder}]",
+    parts = [heading, "", content.strip(), "", f"[Skill directory: {folder}]",
              "Resolve relative paths in this skill against that directory."]
     _, extras = view.readiness(manifest.frontmatter, settings, ctx)
     if note := extras.get("gateway_setup_hint") or extras.get("setup_note"):

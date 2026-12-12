@@ -31,7 +31,7 @@ from hermes.cli.repl.completion import SlashCompleter
 from hermes.cli.repl.display import chrome, markdown
 from hermes.cli.repl.display.tips import random_placeholder, random_tip
 from hermes.cli.repl.display.toolrows import Tally, failure, rows
-from hermes.cli.repl.host import BusyInput, Disposition, Host, TurnState
+from hermes.cli.repl.host import BusyInput, Disposition, Host, SkillLine, TurnState
 from hermes.cli.repl.launch import new_session_id
 from hermes.cli.repl.modals import KEYS
 from hermes.cli.repl.paste import Pastes, expand, normalize
@@ -244,7 +244,7 @@ class Repl:
     def _layout(self) -> Container:
         self.input = TextArea(multiline=True, wrap_lines=True, prompt=self._prompt, dont_extend_height=True,
                               history=FileHistory(str(self.conversation.home.path / ".hermes_history")),
-                              completer=SlashCompleter(self.strings), complete_while_typing=True,
+                              completer=SlashCompleter(self.strings, self._skill_rows), complete_while_typing=True,
                               style="class:input-area")
         empty = Condition(lambda: not self.input.buffer.text)
         processors = self.input.control.input_processors
@@ -516,7 +516,10 @@ class Repl:
         if not spoken:
             self.speech.interrupt()
         full = text if spoken else expand(text)
-        self.view.write(self.view.user_echo(full))
+        if isinstance(text, SkillLine):
+            full = SkillLine(full)  # already echoed by _slash
+        else:
+            self.view.write(self.view.user_echo(full))
         self._gap = not self.view.classic
         now = self._clock()
         self._turn = _Turn(started=now, asked=now, text=full, spoken=spoken)
@@ -528,6 +531,17 @@ class Repl:
         else:
             host.submit(full, images=images)
         self._invalidate()
+
+    def _skill_rows(self) -> list[tuple[str, str]]:
+        if self.host is None or self.launch.options.ignore_user_config:
+            return []
+        from hermes.cli.repl.slash_host import SlashHost
+        from hermes.slash.skills import bundle_commands, skill_commands
+
+        host = SlashHost(self)
+        descriptions = {key: skill.description for key, skill in skill_commands(host).items()}
+        descriptions.update({key: b.description for key, b in bundle_commands(host.home.path, host.environ).items()})
+        return sorted((key[1:], description) for key, description in descriptions.items())
 
     def _slash(self, line: str) -> None:
         from hermes.cli.repl.slash_host import SlashHost
@@ -549,6 +563,9 @@ class Repl:
             self.delete_on_exit = reply.payload == "delete"
             if self.app is not None:
                 self.app.exit(result=0)
+        elif effect is Effect.SKILL:
+            line = SkillLine(reply.payload)
+            self._submit(line) if not host.busy else host.pending.append(line)
         elif effect in (Effect.SUBMIT, Effect.QUEUE):  # a queued prompt goes at once when nothing runs
             self._submit(reply.payload) if not host.busy else host.pending.append(reply.payload)
         elif effect is Effect.CONFIRM and reply.confirm is not None:

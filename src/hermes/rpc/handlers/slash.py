@@ -81,8 +81,9 @@ class RpcHost:
 
 
 def run(call: Call[Services], params: m.RunCommand, environ: Mapping[str, str], config: JsonMapping,
-        strings: Strings) -> m.CommandResult:
+        strings: Strings, *, cwd: Path | None = None) -> m.CommandResult:
     host = RpcHost(call.services, params.session, environ, config, strings)
+    host.cwd = cwd or call.services.home.path
     if call.connection.authenticated_socket and call.connection.client in ("desktop", "web"):
         host.set_setting("platform", call.connection.client)
     reply = dispatch(params.line, host)
@@ -94,6 +95,11 @@ def _applied(call: Call[Services], params: m.RunCommand, reply: Reply) -> m.Comm
     if reply.confirm is not None:
         output = "\n".join(filter(None, (output, reply.confirm.title, reply.confirm.detail)))
     match reply.effect:
+        case Effect.SKILL:
+            key = params.session or SessionId("skill_" + hashlib.sha256(params.request.encode()).hexdigest()[:20])
+            create = None if params.session else m.NewSession()
+            turns.send(call, m.Send(session=key, request=params.request, text=reply.payload, skill=True, create=create))
+            return m.CommandResult(output=f"Invoked {reply.payload.split()[0]}.", session=key if create else None)
         case Effect.RESUME:
             return m.CommandResult(output=output, session=SessionId(reply.payload))
         case Effect.INTERRUPT if params.session is not None:

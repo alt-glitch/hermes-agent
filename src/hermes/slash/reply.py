@@ -45,6 +45,7 @@ class Effect(enum.Enum):
     CLEAR = "clear"                # clear the screen, reprint the banner, start a new conversation
     REDRAW = "redraw"              # repaint the whole screen
     SUBMIT = "submit"              # send `payload` as the next turn
+    SKILL = "skill"                # resolve the skill command when its own turn starts
     QUEUE = "queue"                # send `payload` after the running turn (at once when idle)
     STEER = "steer"                # give `payload` to the running turn
     INTERRUPT = "interrupt"        # stop the running turn
