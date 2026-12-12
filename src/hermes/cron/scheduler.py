@@ -26,6 +26,7 @@ from hermes.core import fs, proc
 from hermes.core.clock import Instant
 from hermes.core.json import JsonObject
 from hermes.core.owner import Background, Stop
+from hermes.core.profiles import ownership
 from hermes.core.units import seconds
 from hermes.cron.failure import Cause, Failure
 from hermes.cron.ledger import Claimed, Delivery, Execution, Ledger, Owner, Source, Status
@@ -144,6 +145,8 @@ class Scheduler:
 
     def sweep(self, now: Instant) -> None:
         """A running occurrence whose holder is gone is settled unknown; it is never run again."""
+        if ownership.marker(self.store.home):
+            return
         try:
             removal.expire(self.store, now.epoch)
         except (OSError, jobfile.StoreError) as error:
@@ -168,6 +171,8 @@ class Scheduler:
     def plan(self, now: Instant) -> tuple[list[Plan], Instant | None]:
         """Read the job file and the ledger and decide, per job, what to book and what to claim.
         Writes nothing: a plan may be committed late, by a process that stalled in between."""
+        if ownership.marker(self.store.home):
+            return [], None
         loaded = self.load()
         for bad in loaded.unreadable:
             log.warning("cron: jobs.json entry %d (%s) not scheduled: %s", bad.index, bad.id or "no id", bad)
@@ -189,6 +194,8 @@ class Scheduler:
         """Each write a compare-and-set, so a stale plan books nothing twice and claims nothing taken."""
         fires: list[Fire] = []
         for planned in plans:
+            if ownership.marker(self.store.home):
+                break
             job = planned.job
             if planned.spent:
                 self._patch(job, {"enabled": False, "state": "completed", "next_run_at": None})
@@ -308,7 +315,15 @@ class Scheduler:
         claim was lost before it started (fenced) or the job was paused or removed meanwhile."""
         row = fire.execution
         now = self.clock()
-        current = self.load().jobs.get(fire.job.id)
+        # Checking on both sides matters: even opening the job file prepares
+        # local directories, and a transfer can happen during the read.
+        loaded = None if ownership.marker(self.store.home) else self.load()
+        if loaded is None or ownership.marker(self.store.home):
+            # A transferred claim still owned by this live process would never lapse.
+            # Only settle our unstarted slot, never a replacement owner's claim.
+            self.ledger.abandon(row, "profile runs elsewhere", now)
+            return None
+        current = loaded.jobs.get(fire.job.id)
         if self._cancelled(current or fire.job, row):
             return None
         if current is None or not current.runnable:
@@ -330,6 +345,10 @@ class Scheduler:
             return None
         finished = self.ledger.finish(row.id, outcome.status, outcome.result.error, None, self.clock())
         cancellation.clear(self.store.cron_dir, row)
+        # Finish work already underway. Leave new sends to the active backend's
+        # recovery pass and never overwrite its schedule with this run's snapshot.
+        if ownership.marker(self.store.home):
+            return outcome
         if not finished:
             log.warning("cron: execution %s of job %s lost its claim while running", row.id, fire.job.id)
         delivered = self._deliver(current, row, outcome, deliverer) if finished and deliverer else None
@@ -409,6 +428,8 @@ class Scheduler:
     def _heartbeat(self, *, success: bool) -> None:
         """`main`'s liveness markers, which `hermes cron status`, the cronjob tool and `main` read:
         `cron/ticker_heartbeat` (`<epoch> <pid>`) each pass, `cron/ticker_last_success` when it worked."""
+        if ownership.marker(self.store.home):
+            return
         now = time.time()
         with contextlib.suppress(OSError):
             fs.atomic_write(self.store.cron_dir / "ticker_heartbeat", f"{now} {os.getpid()}", mode=0o600)
@@ -431,12 +452,16 @@ class Scheduler:
     def redeliver_rows(self, rows: list[Execution], recover: Recover, deliverer: Deliverer) -> int:
         """`redeliver` for rows read earlier (a stale read is safe: every send is a compare-and-set)."""
         sent = 0
+        if not rows or ownership.marker(self.store.home):
+            return 0
         jobs = self.load().jobs
         for row in rows:
             job = jobs.get(row.job_id)
             outcome = recover(job, row) if job is not None else None
             if job is None or outcome is None:
                 continue
+            if ownership.marker(self.store.home):
+                break
             log.info("cron: execution %s of job %s finished but was never sent; sending it now", row.id, job.id)
             if self._deliver(job, row, outcome, deliverer) is not None:
                 sent += 1

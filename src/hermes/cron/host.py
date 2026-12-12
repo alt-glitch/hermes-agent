@@ -19,6 +19,7 @@ from hermes.core.config.store import Config as ProfileConfig
 from hermes.core.home import Home
 from hermes.core.ids import JobId
 from hermes.core.json import JsonMapping, JsonObject
+from hermes.core.profiles import ownership
 from hermes.core.redact import Mode, Redactor
 from hermes.cron import archive, failure, monitor, notepad, prompt, script, skills
 from hermes.cron import deliver as delivery
@@ -325,6 +326,8 @@ def scheduler(home: Home, environ: Mapping[str, str], tree: JsonMapping) -> tupl
 def serve(home: Home, environ: Mapping[str, str], tree: JsonMapping, courier: Courier | None,
           stop: threading.Event, wake: threading.Event | None = None, turn: turns.Turn | None = None) -> None:
     """Run the profile's jobs until *stop* is set. Blocks; call it on a thread of its own."""
+    if ownership.marker(home):
+        return
     sched, config, incidents = scheduler(home, environ, tree)
     work = Work(home, environ, config, courier, turn or turns.agent_turn(home, Path(home.path)), ProfileConfig(tree),
                 Books(sched.ledger, incidents))
@@ -339,6 +342,8 @@ def serve_once(home: Home, environ: Mapping[str, str], tree: JsonMapping, *, age
     """One pass and the runs it fired, waited for (`hermes cron tick`). Without a gateway serving the
     profile (*agent_jobs* false) only script jobs are planned: an agent job is left for the gateway's
     next pass, booked nothing here, as `main`'s headless tick refuses it (83417552b8)."""
+    if ownership.marker(home):
+        return 0
     sched, config, incidents = scheduler(home, environ, tree)
     work = Work(home, environ, config, courier, turn or turns.agent_turn(home, Path(home.path)), ProfileConfig(tree),
                 Books(sched.ledger, incidents))

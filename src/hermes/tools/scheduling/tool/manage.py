@@ -17,6 +17,7 @@ from typing import Literal
 
 from hermes.core import ids
 from hermes.core.json import JsonMapping, JsonObject
+from hermes.core.profiles import ownership
 from hermes.tools.registry.dispatch import tool_error
 from hermes.tools.registry.types import ToolContext
 from hermes.tools.scheduling import jobs as _store
@@ -300,6 +301,8 @@ def _claim_live(job: JsonObject, c: Call) -> bool:
 def _run(c: Call, displayed: JsonObject) -> str:
     """Queue one run in the same locked edit that approves the paused job, if requested.
     Only the operator may opt in to resume. A tool argument cannot grant that permission."""
+    if marker := ownership.marker(c.store.home):
+        return _refuse(marker.message())
     extra = c.a["prompt"] or None
     if extra and (blocked := scan.scan_prompt(str(extra))):
         return _refuse(blocked)
