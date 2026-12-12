@@ -307,6 +307,7 @@ def test_group_host_owns_the_roster_across_clients_and_discovery(home: Path) -> 
             return json.loads(socket.recv(timeout=5))
 
     invoke("profile", "create", "fern")
+    invoke("profile", "create", "ivy")
     invoke("--profile", "default", "gateway", "ensure", "--json")
     host = json.loads((home / "rpc" / "endpoint.json").read_text())
     try:
@@ -323,5 +324,18 @@ def test_group_host_owns_the_roster_across_clients_and_discovery(home: Path) -> 
         assert "error" in request("default", "groups.rename", room_id="garden", revision=1, name="Lost")
         history = request("default", "groups.log", room_id="garden")
         assert history["result"] == {"group": renamed["result"], "events": [], "pending": []}
+        observed = dict(room_id="garden", epoch=1, revision=2, latest=0)
+        add = dict(observed=observed, request="join", members=[*members, dict(
+            profile="ivy", display_name="Ivy", handle="ivy")])
+        assert "error" in request("fern", "groups.members.update", **add)
+        joined = request("default", "groups.members.update", **add)
+        assert joined["result"]["members"] == add["members"]
+        assert request("default", "groups.members.update", **add) == joined
+        assert "error" in request("default", "groups.disband", **observed)
+        assert request("default", "groups.log", room_id="garden")["result"]["events"][0]["text"] == "Added @ivy"
+        observed.update(revision=3, latest=1)
+        assert "result" in request("default", "groups.disband", **observed)
+        assert request("default", "groups.list")["result"]["groups"] == []
+        assert "error" in request("default", "groups.create", **params)
     finally:
         os.kill(host["process"]["pid"], signal.SIGTERM)

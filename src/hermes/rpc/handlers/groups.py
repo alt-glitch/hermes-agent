@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING, Protocol
 
 from hermes.rpc import methods as m
 from hermes.rpc.server import Call, Fail, Handlers
-from hermes.store.rooms import Group, GroupMember, Refused, RoomBook
+from hermes.store.rooms import Group, GroupMember, GroupVersion, Refused, RoomBook
 
 if TYPE_CHECKING:
     from hermes.rpc.assembly import Services
@@ -24,6 +24,8 @@ def register(handlers: Handlers[Services]) -> None:
     handlers.add(m.GROUPS_LIST)(groups)
     handlers.add(m.GROUPS_CREATE)(create)
     handlers.add(m.GROUPS_RENAME)(rename)
+    handlers.add(m.GROUPS_MEMBERS)(replace_members)
+    handlers.add(m.GROUPS_DISBAND)(disband)
     handlers.add(m.GROUPS_LOG)(history)
 
 
@@ -58,12 +60,24 @@ def rename(call: Call[Services], params: m.RenameGroup) -> Group:
         return book.rename(params.room_id, params.revision, params.name)
 
 
+def replace_members(call: Call[Services], params: m.EditGroupMembers) -> Group:
+    with _access(call) as (host, book):
+        host.check_members(params.members)
+        return book.replace_members(params.observed, params.request, params.members)
+
+
+def disband(call: Call[Services], params: GroupVersion) -> m.Ok:
+    with _access(call) as (_, book):
+        book.disband(params)
+        return m.Ok()
+
+
 def history(call: Call[Services], params: m.ReadGroup) -> m.GroupLog:
     if params.after < 0 or params.epoch < 0:
         raise Fail("invalid_params", "The group cursor cannot be negative.")
     with _access(call) as (_, book):
-        group, events = book.history(params.room_id, params.after, params.epoch)
-        return m.GroupLog(group=group, events=events, pending=book.pending(params.room_id))
+        group, events, pending = book.history(params.room_id, params.after, params.epoch)
+        return m.GroupLog(group=group, events=events, pending=pending)
 
 
 def send(call: Call[Services], params: m.GroupPost) -> m.PostedGroup:

@@ -65,7 +65,7 @@ from hermes.store.kanban import TaskComment
 from hermes.store.kanban_workflow import TaskFields
 from hermes.store.projects import Project
 from hermes.store.queries import SessionQuery
-from hermes.store.rooms import Group, GroupEvent, GroupMember, RoomId
+from hermes.store.rooms import Group, GroupEvent, GroupMember, GroupVersion, RoomId
 
 PROTOCOL = 1
 """Bumped when a change is not additive. `hello` refuses a client that speaks another number."""
@@ -821,6 +821,13 @@ class RenameGroup:
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
+class EditGroupMembers:
+    observed: GroupVersion
+    request: RequestId
+    members: tuple[GroupMember, ...]
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
 class ReadGroup:
     room_id: RoomId
     after: int = 0
@@ -861,6 +868,8 @@ GROUPS_STOP = Method("groups.stop", StopGroup, Ok, "Stop the observed group disc
 GROUPS_LIST = Method("groups.list", Empty, Groups, "Group chats hosted by this profile.")
 GROUPS_CREATE = Method("groups.create", CreateGroup, Group, "Create a group with local agents.", Lane.WRITE)
 GROUPS_RENAME = Method("groups.rename", RenameGroup, Group, "Rename a group at a known revision.", Lane.WRITE)
+GROUPS_MEMBERS = Method("groups.members.update", EditGroupMembers, Group, "Update local group members.", Lane.WRITE)
+GROUPS_DISBAND = Method("groups.disband", GroupVersion, Ok, "Disband the observed group.", Lane.WRITE)
 GROUPS_LOG = Method("groups.log", ReadGroup, GroupLog, "Replay the next group events from a known authority epoch.")
 
 
@@ -1645,6 +1654,7 @@ METHODS: tuple[Method, ...] = (
     PROVIDERS_CANCEL, ENDPOINTS_PROBE, ENDPOINTS_LIST, ENDPOINTS_SAVE, ENDPOINTS_REMOVE, ENDPOINTS_ACTIVATE,
     USAGE_SUMMARY, LOGS_READ, GATEWAY_RESTART,
     BOTS_GET, BOTS_OPEN, GROUPS_SEND, GROUPS_STOP, GROUPS_LIST, GROUPS_CREATE, GROUPS_RENAME, GROUPS_LOG,
+    GROUPS_MEMBERS, GROUPS_DISBAND,
     PROFILES_LIST, PROFILES_CREATE, PROFILES_DELETE, PROFILES_RENAME, PROFILES_ACTIVATE,
     PROFILES_UPDATE, PROFILES_GET_SOUL, PROFILES_SET_SOUL, PROFILES_EXPORT, PROFILES_IMPORT,
     SKILLS_SET_ENABLED, TOOLS_SET_ENABLED,

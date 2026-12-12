@@ -18,6 +18,7 @@ if TYPE_CHECKING:
 RoomId = NewType("RoomId", str)
 QUEUE_PREFIX = "hermes.group.pending.v1:"
 OWNER_PREFIX = "gateway.hosted.owner.v1:"
+CONTROL = '{"id":"room-control","kind":"system"}'
 MAX_TEXT_BYTES = 64 * 1024
 MAX_EVENTS_PER_ROOM = 50_000
 MAX_ROOM_EVENT_BYTES = 256 * 1024 * 1024
@@ -37,6 +38,14 @@ class GroupMember:
 
 
 @dataclass(frozen=True, slots=True)
+class GroupVersion:
+    room_id: RoomId
+    epoch: int
+    revision: int
+    latest: int
+
+
+@dataclass(frozen=True, slots=True)
 class Group:
     room_id: RoomId
     name: str
@@ -45,6 +54,10 @@ class Group:
     epoch: int
     latest: int
     local: bool
+
+    @property
+    def version(self) -> GroupVersion:
+        return GroupVersion(self.room_id, self.epoch, self.revision, self.latest)
 
 
 @dataclass(frozen=True, slots=True)
@@ -111,8 +124,19 @@ def _group(row: sqlite3.Row) -> Group:
 def _event(row: sqlite3.Row) -> GroupEvent:
     actor = json.loads(row["actor_json"])
     payload = json.loads(row["payload_json"])
-    return GroupEvent(row["seq"], row["event_id"], row["kind"], actor["id"], actor.get("display_name") or actor["id"],
-                      payload.get("text", ""), row["created_at"], payload.get("discussion_event_id", row["event_id"]))
+    kind = row["kind"]
+    text = payload.get("text", "")
+    if kind == "room.members_changed":
+        before = [seat["handle"] for seat in payload["previous_members"]]
+        after = [seat["handle"] for seat in payload["members"]]
+        changes = ["Added @" + h for h in after if h not in before]
+        changes.extend("Removed @" + h for h in before if h not in after)
+        text = " · ".join(changes) or "Member order changed"
+    elif kind in {"turn.failed", "turn.cancelled"}:
+        # Old gateways may persist private diagnostic details in the failure payload.
+        text = "Stopped" if kind == "turn.cancelled" else "Agent could not reply."
+    return GroupEvent(row["seq"], row["event_id"], kind, actor["id"], actor.get("display_name") or actor["id"],
+                      text, row["created_at"], payload.get("discussion_event_id", row["event_id"]))
 
 
 def append(conn: sqlite3.Connection, room: RoomId, authority: str | None, event_id: str, kind: str,
@@ -125,17 +149,18 @@ def append(conn: sqlite3.Connection, room: RoomId, authority: str | None, event_
         return int(existing[0]), True
     seq, epoch, used = _owned_room(conn, room, authority)
     size = len((event_id + kind + actor + payload).encode("utf-8"))
-    if seq - 1 >= MAX_EVENTS_PER_ROOM:
+    disband = kind == "room.disbanded"
+    if not disband and seq - 1 >= MAX_EVENTS_PER_ROOM:
         raise Refused("This Group Chat reached its history limit. Start a new Group Chat to continue.")
     total = int(conn.execute("SELECT COALESCE(SUM(event_bytes), 0) FROM hosted_rooms").fetchone()[0])
-    if used + size > MAX_ROOM_EVENT_BYTES or total + size > MAX_GATEWAY_EVENT_BYTES:
+    if not disband and (used + size > MAX_ROOM_EVENT_BYTES or total + size > MAX_GATEWAY_EVENT_BYTES):
         raise Refused("This Group Chat reached its storage limit. Start a new Group Chat to continue.")
     conn.execute("INSERT INTO hosted_room_events (room_id, seq, event_id, kind, actor_json, authority_epoch,"
                  " payload_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                  (room, seq, event_id, kind, actor, epoch, payload, now))
     conn.execute("UPDATE hosted_rooms SET next_seq = ?, event_bytes = event_bytes + ?, updated_at = ?"
                  " WHERE room_id = ?", (seq + 1, size, now, room))
-    if kind == "message.user":
+    if kind == "message.user" and _wakes_members(conn, room, actor, payload):
         # Scheduling is committed with the post. Imported history never fires new turns.
         conn.execute("INSERT INTO state_meta(key, value) VALUES (?, json_array(?)) ON CONFLICT(key)"
                      " DO UPDATE SET value = json_insert(value, '$[#]', ?)", (QUEUE_PREFIX + room, event_id, event_id))
@@ -176,14 +201,68 @@ class Discussion:
         return "group-" + hashlib.sha256(compact(identity).encode()).hexdigest()[:40]
 
 
-_MENTION = re.compile(r"@([A-Za-z0-9][A-Za-z0-9._:-]*)")
+_MENTION = re.compile(r"(?<![\w@])@([A-Za-z0-9][A-Za-z0-9._:-]*)")
 
 
-def addressed(group: Group, text: str) -> tuple[GroupMember, ...]:
-    handles = {name.casefold() for name in _MENTION.findall(text)}
+def addressed(group: Group, text: str, *, default_all: bool = True) -> tuple[GroupMember, ...]:
+    known = {m.handle.casefold() for m in group.members}
+    tokens = (name.casefold() for name in _MENTION.findall(text))
+    handles = {name if name in known else name.rstrip(".:") for name in tokens}
     if handles.intersection({"all", "everyone"}):
         return group.members
-    return tuple(member for member in group.members if member.handle.casefold() in handles) or group.members
+    selected = tuple(member for member in group.members if member.handle.casefold() in handles)
+    return selected or (group.members if default_all else ())
+
+
+def _wakes_members(conn: sqlite3.Connection, room: RoomId, actor: str, payload: str) -> bool:
+    # A scheduled report goes in the log. Only an explicit mention asks for a reply.
+    author = json.loads(actor)["id"]
+    if author.startswith("cron-notice:"):
+        return False
+    if not author.startswith("cron:"):
+        return True
+    row = _rows(conn).execute("SELECT * FROM hosted_rooms WHERE room_id = ?", (room,)).fetchone()
+    return bool(addressed(_group(row), json.loads(payload)["text"], default_all=False))
+
+
+def _require_idle(conn: sqlite3.Connection, group: Group, observed: GroupVersion) -> None:
+    room = group.room_id
+    if group.version != observed:
+        raise Refused("This group changed. Reopen it and try again.")
+    linked = conn.execute("SELECT 1 FROM hosted_room_links WHERE room_id = ? UNION ALL"
+                          " SELECT 1 FROM hosted_room_owed_revokes WHERE room_id = ?", (room, room)).fetchone()
+    if not group.local or linked:
+        raise Refused("This group needs a gateway with peer support.")
+    if _pending(conn, room):
+        raise Refused("Finish the current discussion before changing the group.")
+
+
+def _check_seats(conn: sqlite3.Connection, group: Group, members: tuple[GroupMember, ...]) -> None:
+    """A past @handle must continue to refer to the same profile throughout the log."""
+    proposed = {member.profile.casefold(): member for member in members}
+    handles = {member.handle.casefold(): member.profile for member in members}
+    for member in group.members:
+        if proposed.get(member.profile.casefold(), member) != member:
+            raise Refused("An existing member's identity cannot be changed.")
+        if handles.get(member.handle.casefold(), member.profile) != member.profile:
+            raise Refused("A member's handle cannot be transferred to another agent.")
+    earlier = conn.execute("SELECT payload_json FROM hosted_room_events"
+                           " WHERE room_id = ? AND kind = 'room.members_changed'", (group.room_id,))
+    for (data,) in earlier:
+        for seat in json.loads(data)["previous_members"]:
+            profile, handle = seat["member_id"], seat["handle"]
+            other = proposed.get(profile.casefold())
+            if handles.get(handle.casefold(), profile) != profile or (other is not None and (
+                other.profile != profile or other.handle != handle or seat["profile"] != profile or
+                (seat.get("target") and seat["target"] != {"kind": "local", "profile": profile})
+            )):
+                raise Refused("A former member's identity cannot be reassigned.")
+    row = conn.execute("SELECT payload_json FROM hosted_room_events WHERE room_id = ? AND kind = 'room.context_set'"
+                       " ORDER BY seq DESC LIMIT 1", (group.room_id,)).fetchone()
+    if row:
+        context = json.loads(row[0])
+        if context.get("routing") == "lead" and context.get("lead_member_id") not in {m.profile for m in members}:
+            raise Refused("Choose a different lead before removing that agent.")
 
 
 class RoomBook:
@@ -243,13 +322,70 @@ class RoomBook:
             return _group(self._read(conn, room))
         return self.db.write(write)
 
-    def history(self, room: RoomId, after: int, epoch: int) -> tuple[Group, tuple[GroupEvent, ...]]:
-        def read(conn: sqlite3.Connection) -> tuple[Group, tuple[GroupEvent, ...]]:
+    def replace_members(self, observed: GroupVersion, request: str, members: tuple[GroupMember, ...]) -> Group:
+        room = observed.room_id
+        if not _IDENTIFIER.fullmatch(request):
+            raise Refused("Invalid group edit identifier.")
+        seats = roster(members)
+        event = "members-" + hashlib.sha256(request.encode()).hexdigest()[:40]
+
+        def write(conn: sqlite3.Connection) -> Group:
+            row = self._read(conn, room)
+            group = _group(row)
+            if group.epoch != observed.epoch:
+                raise Refused("The group authority changed.")
+            replay = conn.execute("SELECT kind, payload_json FROM hosted_room_events"
+                                  " WHERE room_id = ? AND event_id = ?", (room, event)).fetchone()
+            if replay:
+                payload = json.loads(replay[1])
+                if (replay[0] != "room.members_changed" or payload.get("expected_revision") != observed.revision
+                        or payload.get("members") != json.loads(seats)):
+                    raise Refused("This edit identifier was already used for another change.")
+                return group
+            if group.local and group.version == observed and group.members == members:
+                return group
+            _require_idle(conn, group, observed)
+            _check_seats(conn, group, members)
+            change = compact({"previous_members": json.loads(row["members_json"]), "members": json.loads(seats),
+                              "expected_revision": group.revision})
+            append(conn, room, self.authority, event, "room.members_changed", CONTROL, change, time.time())
+            conn.execute("UPDATE hosted_rooms SET members_json = ?, revision = revision + 1 WHERE room_id = ?",
+                         (seats, room))
+            return _group(self._read(conn, room))
+        return self.db.write(write)
+
+    def disband(self, observed: GroupVersion) -> None:
+        room = observed.room_id
+
+        def write(conn: sqlite3.Connection) -> None:
+            # A lost acknowledgement can be retried only by this owner on this authority.
+            if conn.execute("SELECT 1 FROM hosted_rooms r JOIN state_meta m ON m.key = ? || r.room_id"
+                            " WHERE r.room_id = ? AND r.disbanded_at IS NOT NULL AND r.authority_gateway_id = ?"
+                            " AND m.value = ? AND r.authority_epoch = ?",
+                            (OWNER_PREFIX, room, self.authority, self.owner, observed.epoch)).fetchone():
+                return
             group = _group(self._read(conn, room))
-            cursor = after if epoch == group.epoch else 0
-            rows = _rows(conn).execute("SELECT * FROM hosted_room_events WHERE room_id = ? AND seq > ? AND seq <= ?"
-                                " ORDER BY seq LIMIT 100", (room, cursor, group.latest))
-            return group, tuple(_event(row) for row in rows)
+            _require_idle(conn, group, observed)
+            now = time.time()
+            append(conn, room, self.authority, "system:room-disbanded", "room.disbanded", CONTROL,
+                   compact({"room_id": room}), now)
+            conn.execute("UPDATE hosted_rooms SET disbanded_at = ?, revision = revision + 1 WHERE room_id = ?",
+                         (now, room))
+            conn.execute("INSERT INTO hosted_room_retired_ids(room_id, retired_at) VALUES (?, ?)", (room, now))
+        self.db.write(write)
+
+    def history(self, room: RoomId, after: int, epoch: int) -> tuple[Group, tuple[GroupEvent, ...], tuple[str, ...]]:
+        def read(conn: sqlite3.Connection) -> tuple[Group, tuple[GroupEvent, ...], tuple[str, ...]]:
+            # Another gateway process may append between SELECTs. A page and its pending work share one snapshot.
+            conn.execute("BEGIN")
+            try:
+                group = _group(self._read(conn, room))
+                cursor = after if epoch == group.epoch else 0
+                rows = _rows(conn).execute("SELECT * FROM hosted_room_events WHERE room_id = ? AND seq > ?"
+                                           " ORDER BY seq LIMIT 100", (room, cursor))
+                return group, tuple(_event(row) for row in rows), _pending(conn, room)
+            finally:
+                conn.execute("ROLLBACK")
         return self.db.read(read)
 
     def post(self, room: RoomId, epoch: int, revision: int, request: str, text: str) -> tuple[int, bool]:

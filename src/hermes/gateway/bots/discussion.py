@@ -11,6 +11,7 @@ import logging
 from contextlib import suppress
 from typing import TYPE_CHECKING
 
+from hermes.core import ids
 from hermes.core.home import bind
 from hermes.rpc.methods import NewSession, Send
 from hermes.rpc.types import RequestId, SessionId
@@ -26,12 +27,12 @@ log = logging.getLogger("hermes.gateway.groups")
 
 def _session(host: LocalGroups, turn: Discussion) -> SessionId:
     scope = (host.home.profile.name, turn.group.room_id, turn.group.epoch, turn.member.profile)
-    return SessionId("group-" + hashlib.sha256(compact(scope).encode()).hexdigest()[:40])
+    return ids.session_id("group-" + hashlib.sha256(compact(scope).encode()).hexdigest()[:40])
 
 
 def _prompt(turn: Discussion) -> str:
     handles = ", ".join("@" + member.handle for member in turn.group.members)
-    context = "\n".join(f"{event.label}: {event.text}" for event in turn.context[:-1])[-16000:]
+    context = "\n".join(f"{event.label}: {event.text}" for event in turn.context if event.seq != turn.post.seq)[-16000:]
     return (f"You are @{turn.member.handle} in a group chat with {handles}. "
             "Address the user's message as yourself. You may reply PASS if you have nothing to add.\n"
             f"Shared conversation so far:\n{context}\n\n{turn.post.label}: {turn.post.text}")

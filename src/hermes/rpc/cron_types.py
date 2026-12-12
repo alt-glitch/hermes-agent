@@ -56,6 +56,8 @@ class CronOptions:
     spent: bool = False
     delivery_error: bool = False
     revision: str = ""
+    run_limit: int | None = None
+    remember: bool = False
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
