@@ -12,6 +12,10 @@ source to ask, treats every such key as a channel key.
 import re
 from collections.abc import Iterator, Mapping
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from hermes.core.config.env import EnvFile
 
 _OWNERS = (
     ("MSGRAPH_WEBHOOK_", "msgraph_webhook"), ("WECOM_CALLBACK_", "wecom_callback"),
@@ -56,26 +60,57 @@ def is_channel_key(name: str) -> bool:
     return platform_of(name) is not None
 
 
+def _records(doc: EnvFile) -> Iterator[tuple[str | None, str]]:
+    """Walk complete assignments, including quoted names and multiline values.
+
+    The parser skips comments, whitespace and malformed lines. Keep them too,
+    except for unparseable lines starting with a channel assignment.
+    """
+    def normalized(text: str) -> str:
+        # splitlines() also splits a vertical tab or U+2028 inside a value,
+        # turning inert text after it into a new assignment.
+        return text.replace("\r\n", "\n").replace("\r", "\n").removesuffix("\n")
+
+    def gap(text: str) -> Iterator[tuple[str | None, str]]:
+        if not text:
+            return
+        for line in normalized(text).split("\n"):
+            match = _ASSIGNMENT.match(line)
+            yield (match.group(1) if match else None), line
+
+    start = 0
+    for entry in doc.assignments:
+        before = doc.text[start:entry.start].rstrip(" \t")
+        yield from gap(before)
+        block = doc.text[start + len(before):entry.end]
+        yield (entry.name if entry.value is not None else None), normalized(block)
+        start = entry.end
+    yield from gap(doc.text[start:])
+
+
 def strip_env(raw: bytes, running: frozenset[str] | None = None) -> bytes:
-    """*raw* without the lines assigning a channel key; unchanged bytes when there is none. A
-    rewritten file is the kept lines joined by LF, ending with one when the input did."""
-    text = raw.decode("utf-8-sig", errors="replace")
+    """Keep the original bytes when no channels are present. Rewritten files use LF as in main."""
+    from hermes.core.config.env import EnvFile
+
+    doc = EnvFile.parse(raw)
     kept, dropped = [], False
-    for line in text.splitlines():
-        match = _ASSIGNMENT.match(line)
-        if match and platform_of(match.group(1), running) is not None:
+    for key, text in _records(doc):
+        if key is not None and platform_of(key, running) is not None:
             dropped = True
         else:
-            kept.append(line)
+            kept.append(text)
     if not dropped:
         return raw
-    return ("\n".join(kept) + ("\n" if text.endswith("\n") or kept else "")).encode("utf-8")
+    ending = "\n" if doc.text.endswith(("\n", "\r")) or kept else ""
+    return ("\n".join(kept) + ending).encode("utf-8")
 
 
 def env_keys(raw: bytes) -> Iterator[str]:
-    for line in raw.decode("utf-8-sig", errors="replace").splitlines():
-        if match := _ASSIGNMENT.match(line):
-            yield match.group(1)
+    from hermes.core.config.env import EnvFile
+
+    for key, _ in _records(EnvFile.parse(raw)):
+        if key is not None:
+            yield key
 
 
 # Non-secret deployment settings consulted by main's profile_env.is_global_env.

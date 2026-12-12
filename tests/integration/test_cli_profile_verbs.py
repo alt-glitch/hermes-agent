@@ -393,3 +393,47 @@ def test_hosted_cli_refuses_a_route_collision_and_reserves_neither_name(tmp_path
         assert not liveness.changing(Home.at(work)) and not liveness.changing(Home.at(new))
         query = "SELECT session_key FROM gateway_routing ORDER BY 1"
         assert db.read(lambda c: [r[0] for r in c.execute(query)]) == keys
+
+
+@pytest.mark.parametrize("args", [[], ["--clone"], ["--clone-all"]])
+@pytest.mark.parametrize("encoding", ["utf-8-sig", "utf-16"])
+def test_profile_channel_filter_removes_whole_dotenv_assignments(
+        tmp_path: Path, args: list[str], encoding: str) -> None:
+    from hermes.core.config.env import EnvFile
+
+    home = tmp_path / "h"
+    home.mkdir()
+    (home / "config.yaml").write_text("model: demo\n")
+    raw = (
+        "# keep this comment\r\n\r\n"
+        "NOTE='the next row is plain text\r\n"
+        "TELEGRAM_BOT_TOKEN=example\r\n"
+        "end of note'\r\n"
+        "  export TELEGRAM_BOT_TOKEN=\"private-first\r\n"
+        "DISGUISED=private-second\r\n"
+        "private-third\" # bot\r\n"
+        "export 'DISCORD_BOT_TOKEN'=private-quoted\r\n"
+        "ALIAS=${NOTE}\r\n"
+    ).encode(encoding)
+    (home / ".env").write_bytes(raw)
+    result = _create(tmp_path, "profile", "create", "copy", *args)
+    assert result.returncode == 0
+    assert (home / ".env").read_bytes() == raw
+    env = EnvFile.parse((home / "profiles/copy/.env").read_bytes())
+    assert "private-" not in env.text + result.stdout + result.stderr
+    assert env.text.startswith("# keep this comment\n\n")
+    assert env.raw == {"NOTE": "the next row is plain text\nTELEGRAM_BOT_TOKEN=example\nend of note",
+                       "ALIAS": "${NOTE}"}
+    if args:
+        assert "discord, telegram" in result.stdout
+
+
+@pytest.mark.parametrize("separator", ["\u2028", "\v", "\x85"])
+def test_channel_filter_cannot_turn_embedded_text_into_an_assignment(separator: str) -> None:
+    from hermes.core.config.env import EnvFile
+    from hermes.core.profiles import channels
+
+    value = "example" + separator + "TELEGRAM_BOT_TOKEN=embedded"
+    raw = f"# heading{separator}DISCORD_BOT_TOKEN=embedded\nNOTE={value}\nSLACK_BOT_TOKEN=private\n".encode()
+    assert EnvFile.parse(raw).raw == {"NOTE": value, "SLACK_BOT_TOKEN": "private"}
+    assert EnvFile.parse(channels.strip_env(raw)).raw == {"NOTE": value}
