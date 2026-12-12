@@ -8,6 +8,7 @@ from typing import Any
 
 from hermes.agent.delegation.texts import text
 from hermes.agent.notices import Kind, Notice, notice_ref
+from hermes.core.units import Seconds, seconds
 from hermes.store.delegations import Running
 
 _DONE = ("completed", "success")
@@ -17,8 +18,8 @@ _NON_RETRYABLE = frozenset({"auth", "auth_permanent", "billing", "model_not_foun
 _TAIL_LINES = 12
 
 
-def _age(seconds: float) -> str:
-    s = int(max(0, seconds))
+def _age(duration: Seconds) -> str:
+    s = int(max(0, duration))
     if s < 60:
         return f"{s}s"
     m, s = divmod(s, 60)
@@ -35,7 +36,7 @@ def _preamble(event: Mapping[str, Any], n_unit: int, completed_at: float) -> lis
     dispatched = event.get("dispatched_at")
     if isinstance(dispatched, int | float):
         stamp = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(dispatched))
-        lines.append(f"Dispatched: {stamp} ({_age(completed_at - dispatched)} ago)")
+        lines.append(f"Dispatched: {stamp} ({_age(seconds(completed_at - dispatched))} ago)")
     if event.get("context"):
         lines.append(f"Context you provided: {event['context']}")
     role = f"Role: {event.get('role') or 'leaf'}" + (f"   Model: {event['model']}" if event.get("model") else "")

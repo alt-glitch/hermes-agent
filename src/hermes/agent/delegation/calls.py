@@ -6,7 +6,6 @@ once: the ledger's compare-and-set). A one-shot session, a child (depth >= 1) an
 no later results join instead: the call returns the children's entries itself.
 """
 
-import enum
 import json
 import os
 import secrets
@@ -14,7 +13,7 @@ import threading
 import time
 from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any
 
 from hermes.agent.delegation import control, entries, frames
@@ -43,12 +42,7 @@ _CLOSE_WAIT = 60.0
 _TTL_HOURS = 48.0
 
 
-class UnitState(enum.Enum):
-    RUNNING = "running"                # children at work on their own threads
-    RECORDED = "recorded"              # the result is in the ledger, waiting for a host
-
-
-@dataclass(slots=True)
+@dataclass(frozen=True, slots=True)
 class Unit:
     """What re-enters the conversation as one message: a whole call, or (`independent_completions`)
     one `group` of it or one ungrouped task. Every unit of a call shares its live directory, its
@@ -58,15 +52,11 @@ class Unit:
     tasks: tuple[Task, ...]
     children: list[Child]
     logs: LiveLogs
-    dispatched_at: float
     tree: Tree
     goals: tuple[str, ...] = ()
-    call_id: str = ""
     group: str | None = None
     context: str | None = None         # the call's top-level `context` (a legacy single-goal call)
     cancel: Cancel = field(default_factory=Cancel)
-    state: UnitState = UnitState.RUNNING
-    thread: threading.Thread | None = None
 
 
 def partition(tasks: Sequence[Task], independent: bool) -> list[tuple[str | None, list[Task]]]:
@@ -92,7 +82,7 @@ class Delegations:
         self.notify = notify
         self.lock = threading.Lock()
         self.live: dict[str, Child] = {}
-        self.units: dict[str, Unit] = {}
+        self.units: dict[threading.Thread, Unit] = {}
         self._spent = 0
         self._owner = ProcessId.current()
         self.clock: Clock = Monotonic()    # what a child's quiet window is measured on
@@ -171,14 +161,13 @@ class Delegations:
         goals = tuple(t.goal for t in tasks)
         background = self.background()
         with self.lock:  # every unit of one call holds the call's one slot
-            at_capacity = (len({u.call_id for u in self.units.values()})
+            at_capacity = (len({u.tree.value.id for u in self.units.values()})
                            >= knob(self.family.config, "max_concurrent_children", 10))
         dispatch = background and not at_capacity
         tree = Tree(delegation_id, self.family.parent_id, "background" if dispatch else "sync",
                     [queued(c.task.index, c.task.goal, c.subagent_id, c.session.id, c.session.route.model)
                      for c in children], state)
-        unit = Unit(delegation_id, tuple(tasks), children, logs, tree.value.started_at, tree, goals,
-                    delegation_id, context=context)
+        unit = Unit(delegation_id, tuple(tasks), children, logs, tree, goals, context=context)
         if dispatch:
             return json.dumps(self._dispatch(unit), ensure_ascii=False)
         if background:
@@ -276,7 +265,7 @@ class Delegations:
             if (child := by_index.get(entry["task_index"])) is not None:
                 self._remember(child, unit, entry)
         combined: dict[str, Any] = {"results": results, "total_duration_seconds": round(time.monotonic() - started, 2),
-                                    "delegation_id": unit.call_id or unit.id}
+                                    "delegation_id": unit.tree.value.id}
         if paths := [p for c in unit.children if (p := unit.logs.path(c.task.index))]:
             combined["live_transcripts"] = paths
         if unit.group is not None:
@@ -291,7 +280,7 @@ class Delegations:
         route = self.family.route
         record = {"goal": child.task.goal, "context": child.task.context, "model": child.session.route.model,
                   "endpoint": [route.provider, route.endpoint.url], "session_id": child.session.id,
-                  "subagent_id": child.subagent_id, "delegation_id": unit.call_id or unit.id, "unit_id": unit.id,
+                  "subagent_id": child.subagent_id, "delegation_id": unit.tree.value.id, "unit_id": unit.id,
                   "owners": [self.family.parent_id],
                   "cwd": str(self.family.cwd), "outcome": status, "resume_mode": mode, "run_origin": "spawn",
                   "failure_reason": entry.get("failure_reason"), "stopped_at": time.time()}
@@ -306,9 +295,8 @@ class Delegations:
         """Start the call's units (`partition`); one unit keeps the call's id, several are `<id>-1`, `-2`..."""
         groups = partition(call.tasks, parse_bool(section(self.family.config).get("independent_completions"), False))
         by_index = {c.task.index: c for c in call.children}
-        units = [Unit(call.id if len(groups) == 1 else f"{call.id}-{k + 1}", tuple(ts),
-                      [by_index[t.index] for t in ts], call.logs, call.dispatched_at, call.tree,
-                      call.goals, call.id, group, call.context)
+        units = [replace(call, id=call.id if len(groups) == 1 else f"{call.id}-{k + 1}", tasks=tuple(ts),
+                         children=[by_index[t.index] for t in ts], group=group, cancel=Cancel())
                  for k, (group, ts) in enumerate(groups)]
         for unit in units:
             self._start(unit)
@@ -338,12 +326,13 @@ class Delegations:
             "task_transcripts": {str(c.task.index): unit.logs.path(c.task.index) for c in unit.children},
             "owner_cwd": str(self.family.cwd)}, parent_session_id=self.family.parent_id,
             owner_pid=self._owner.pid, owner_started_at=self._owner.start_ticks)
-        unit.thread = threading.Thread(target=self._run_unit, args=(unit,), name=f"delegation-{unit.id}",
-                                       daemon=True)
+        worker = threading.Thread(target=self._run_unit, args=(unit,), name=f"delegation-{unit.id}", daemon=True)
+        # _run takes this same lock before starting children. Close can join
+        # only a started worker, and the worker cannot retire before registration.
         with self.lock:
-            self.units[unit.id] = unit
+            worker.start()
+            self.units[worker] = unit
             self.live.update((c.subagent_id, c) for c in unit.children)
-        unit.thread.start()
 
     def _run_unit(self, unit: Unit) -> None:
         started = time.monotonic()
@@ -353,12 +342,11 @@ class Delegations:
             failed = any(r.get("status") != "completed" for r in combined["results"])
             event = {**combined, "status": "error" if failed else "completed", "is_batch": True, "error": None,
                      "goals": list(unit.goals), "role": "leaf", "model": self.family.route.model,
-                     "dispatched_at": unit.dispatched_at, "completed_at": time.time()}
+                     "dispatched_at": unit.tree.value.started_at, "completed_at": time.time()}
             recorded = self.ledger.complete(unit.id, event, "error" if failed else "completed")
         finally:
             with self.lock:
-                self.units.pop(unit.id, None)
-        unit.state = UnitState.RECORDED
+                self.units.pop(threading.current_thread())
         if recorded:
             self.notify(unit.id)
 
@@ -384,12 +372,11 @@ class Delegations:
     def close(self) -> None:
         """Stop every background unit; each still records its (interrupted) result before this returns."""
         with self.lock:
-            units = list(self.units.values())
-        for unit in units:
+            workers = self.units.copy()
+        for unit in workers.values():
             unit.cancel.set("the parent session was closed")
-        for unit in units:
-            if unit.thread is not None:
-                unit.thread.join(_CLOSE_WAIT)
+        for worker in workers:
+            worker.join(_CLOSE_WAIT)
 
 
 def _entry_of(child: Child, hooks: Fired | None, tree: Tree) -> dict[str, Any]:

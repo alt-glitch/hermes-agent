@@ -14,10 +14,10 @@ from typing import Any
 
 from hermes.agent.events import Event, ToolFinished, ToolStarted
 from hermes.core.delegation import Child, ChildQueued, ChildRunning, ChildState, Delegation, Mode, finished
-from hermes.core.ids import SessionId
+from hermes.core.ids import stored_session_id
 from hermes.core.redact import Mode as RedactionMode
 from hermes.core.redact import Redactor
-from hermes.core.units import EpochSeconds
+from hermes.core.units import epoch_seconds
 from hermes.tools.registry.types import ConversationState
 
 
@@ -26,8 +26,8 @@ class Tree:
                  state: ConversationState | None) -> None:
         self._lock = threading.RLock()
         self._state = state
-        self._value = Delegation(id=delegation_id, parent=SessionId(parent), mode=mode,
-                                 started_at=EpochSeconds(time.time()), children=tuple(children))
+        self._value = Delegation(id=delegation_id, parent=stored_session_id(parent), mode=mode,
+                                 started_at=epoch_seconds(time.time()), children=tuple(children))
         self._publish()
 
     @property
@@ -35,7 +35,7 @@ class Tree:
         return self._value
 
     def started(self, index: int) -> None:
-        self._set(index, lambda _: ChildRunning(since=EpochSeconds(time.time())))
+        self._set(index, lambda _: ChildRunning(since=epoch_seconds(time.time())))
 
     def observe(self, index: int) -> Callable[[Event], None]:
         """The child's events as its activity: the tool it runs now (a change publishes; deltas do not)."""
@@ -55,7 +55,7 @@ class Tree:
             duration = entry.get("duration_seconds")
             took = float(duration) if isinstance(duration, int | float) and duration else round(now - since, 2)
             return finished(entry.get("status"), _display(entry.get("summary")), _display(entry.get("error")),
-                            EpochSeconds(now), max(0.0, took))
+                            epoch_seconds(now), max(0.0, took))
         self._set(index, end)
 
     def _set(self, index: int, change: Callable[[Any], ChildState]) -> None:
@@ -89,5 +89,5 @@ def _display(value: object) -> str | None:
 
 def queued(index: int, goal: str, subagent: str, session: str | None, model: str | None) -> Child:
     return Child(index=index, goal=_display(goal) or "", subagent=subagent,
-                 session=None if session is None else SessionId(session),
+                 session=None if session is None else stored_session_id(session),
                  model=model, state=ChildQueued())
