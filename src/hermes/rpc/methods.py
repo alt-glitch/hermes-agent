@@ -1614,6 +1614,8 @@ MCP_PROBE = Method("mcp.probe", mt.McpRef, mt.McpProbe, "Connect once and list a
 MCP_LOGIN = Method("mcp.login", mt.McpRef, mt.McpLogin, "Start MCP OAuth sign-in.", Lane.PLUGIN)
 MCP_LOGOUT = Method("mcp.logout", mt.McpRef, Ok, "Clear an MCP server's sign-in.", Lane.WRITE, (ev.ConfigChanged,))
 PLUGINS_LIST = Method("plugins.list", Empty, pt.PluginList, "Installed plugins and their declared capabilities.")
+PLUGINS_SEARCH = Method("plugins.search", pt.SearchPlugins, pt.PluginMatches,
+                        "Search shipped plugin ports and pinned catalog entries.", Lane.PLUGIN)
 PLUGINS_ENABLE = Method("plugins.enable", pt.EnablePlugin, pt.PluginInfo, "Enable or disable a reviewed plugin.",
                         Lane.WRITE, (ev.ConfigChanged,))
 PLUGINS_SETTINGS = Method("plugins.settings", pt.PluginSettings, pt.PluginInfo, "Set declared plugin options.",
@@ -1661,6 +1663,6 @@ METHODS: tuple[Method, ...] = (
     COMMANDS_LIST, COMMANDS_RUN, FILES_COMPLETE, ATTACHMENTS_PUT, ATTACHMENTS_ADD_PATH, VOICE_TRANSCRIBE, VOICE_SPEAK,
     VOICE_STREAM, VOICE_RENDER, VOICE_LIVE_STATUS, VOICE_LIVE_SESSION, WAKE_CONTROL,
     MCP_LIST, MCP_ADD, MCP_ENABLE, MCP_FILTER, MCP_REMOVE, MCP_PROBE, MCP_LOGIN, MCP_LOGOUT,
-    PLUGINS_LIST, PLUGINS_ENABLE, PLUGINS_SETTINGS, PLUGINS_REMOVE, PLUGINS_INSPECT, PLUGINS_INSTALL,
+    PLUGINS_LIST, PLUGINS_SEARCH, PLUGINS_ENABLE, PLUGINS_SETTINGS, PLUGINS_REMOVE, PLUGINS_INSPECT, PLUGINS_INSTALL,
     PLUGIN_CALL,
 )

@@ -157,3 +157,31 @@ def test_offline_shipped_port_and_unported_plugin_do_not_import_on_list(tmp_path
         assert shown["result"] == {"shown": False}
     finally:
         c.close()
+
+
+def test_offline_catalog_never_resolves_to_a_namesake_working_directory(tmp_path: Path) -> None:
+    """The picker, review and install all resolve the same selected entry without a remote fetch."""
+    plugin(tmp_path / "hermes-tern")
+    client = Client(tmp_path)
+    try:
+        page = client.ok("plugins.search", {"tier": "included", "limit": 1})
+        assert page["total"] >= 4 and len(page["plugins"]) == 1
+        assert client.ok("plugins.search", {"tier": "included", "limit": 1, "page": 2}) != page
+        hits = client.ok("plugins.search", {"query": "LINK_PULL_REQUEST"})
+        offer = next(item for item in hits["plugins"] if item["id"] == "hermes-tern")
+        assert offer["tier"] == "included" and not offer["ref"]
+        assert client.fails("plugins.search", {"limit": -1}) == "invalid_params"
+        assert client.fails("plugins.inspect", {"source": "catalog:../hermes-tern"}) == "invalid_params"
+        assert client.ok("plugins.list")["plugins"] == []
+        source = {"source": "catalog:hermes-tern"}
+        review = client.ok("plugins.inspect", source)
+        assert review["id"] == "hermes-tern" and review["compatible"]
+        installed = client.ok("plugins.install", {**source, "enabled": False, "revision": review["revision"]})
+        assert installed["id"] == review["id"] and not installed["enabled"]
+        assert (tmp_path / "plugins" / "hermes-tern" / "frontend" / "dist" / "entry.js").is_file()
+        upstream = client.ok("plugins.search", {"query": "accent-picker", "tier": "official"})
+        row = upstream["plugins"][0]
+        assert row["id"] == "accent-picker" and len(row["ref"]) == 40
+        assert client.fails("plugins.inspect", {"source": "catalog:accent-picker", "ref": "a" * 40}) == "conflict"
+    finally:
+        client.close()

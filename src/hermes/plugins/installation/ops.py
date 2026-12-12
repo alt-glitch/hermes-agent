@@ -49,6 +49,7 @@ def resolve(identifier: str, *, ref: str = "", allow_removed: bool = False) -> t
     except FetchError as error:
         raise PluginOpError(str(error)) from None
     pin = None
+    catalog_name = source.catalog
     if source.kind == "catalog":
         if port := discover.port_of(source.location):
             source = Source("path", str(port))
@@ -58,9 +59,11 @@ def resolve(identifier: str, *, ref: str = "", allow_removed: bool = False) -> t
                 raise PluginOpError(f"'{source.location}' is not in the plugin catalog. Search it with: "
                                     f"hermes plugins search {source.location}")
             source, pin = entry.source(), entry.pin()
-    if not allow_removed and (reason := catalog.recalled(identifier, source.location)):
+    if not allow_removed and (reason := catalog.recalled(catalog_name or identifier, source.location)):
         raise PluginOpError(f"Refusing to install {identifier}: it was removed from the plugin catalog ({reason}).")
     if ref:
+        if identifier.strip().startswith("catalog:") and source.revision != ref:
+            raise Changed("The catalog pin changed. Open the catalog and review this plugin again.")
         if source.kind != "git":
             raise PluginOpError("--ref applies to a git source, not a directory")
         source = replace(source, revision=ref)

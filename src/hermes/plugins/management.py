@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Any
 from hermes.core.config import layers
 from hermes.core.config.store import ConfigStore
 from hermes.plugins.installation import fetch, ops
+from hermes.plugins.installation.catalog import offers
 from hermes.plugins.installation.ops import Changed, PluginOpError, lock, missing_packages
 from hermes.plugins.runtime.handle import secret_setting_env, setting_value, settings_path
 from hermes.plugins.runtime.host import Entry, Plugins, State
@@ -19,7 +20,7 @@ if TYPE_CHECKING:
     from hermes.core.config.yaml import Document
     from hermes.core.home import Home
 
-__all__ = ["Changed", "PluginOpError", "Review", "configure", "enable", "inspect", "install", "installed",
+__all__ = ["Changed", "PluginOpError", "Review", "configure", "enable", "inspect", "install", "installed", "offers",
            "remove", "secret_setting_env", "setting_value"]
 
 

@@ -8,6 +8,7 @@ An entry that fails its checks is skipped, never raised: one bad file must not h
 import re
 from collections.abc import Iterator
 from dataclasses import dataclass
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
@@ -134,3 +135,43 @@ def search(term: str, directory: Path | None = None) -> list[CatalogEntry]:
         if all(word in haystack for word in words):
             out.append(entry)
     return out
+
+
+@lru_cache(maxsize=2)
+def _release(directory: Path, modified: int) -> tuple[CatalogEntry, ...]:
+    """Cache only the shipped YAML index. Review and install always resolve the pin afresh."""
+    return tuple(entries(directory))
+
+
+def _included() -> Iterator[CatalogEntry]:
+    from hermes.plugins.runtime import discover
+
+    for folder in sorted(discover.ports_root().glob("*/plugin.toml")):
+        found = discover.read(folder.parent, discover.Origin.PORT)
+        if not found or not found.manifest or found.problems:
+            continue
+        plugin = found.manifest
+        yield CatalogEntry(plugin.id, "", "", plugin.description, "", "included", version=plugin.version,
+                           title=plugin.name, tools=tuple(tool.name for tool in plugin.tools))
+
+
+def offers(query: str, tier: str) -> list[CatalogEntry]:
+    """Catalog browsing needs no network, credentials or imports from the plugin being shown."""
+    directory = default_dir()
+    blocked = removed(directory)
+    ports = {entry.name: entry for entry in _included()}
+    rows = list(ports.values())
+    if tier != "included" and directory.is_dir():
+        rows.extend(entry for entry in _release(directory, directory.stat().st_mtime_ns)
+                    if entry.name not in ports and _repo_key(entry.repo) not in blocked)
+    words = query.casefold().split()
+    matches = []
+    for entry in rows:
+        if entry.name in blocked or tier not in ("all", entry.tier):
+            continue
+        text = " ".join((entry.name, entry.title, entry.category, entry.maintainer,
+                         entry.description, *entry.tools)).casefold()
+        if all(word in text for word in words):
+            matches.append(entry)
+    ranks = ("included", *TIERS)
+    return sorted(matches, key=lambda row: (row.name != query.strip().casefold(), ranks.index(row.tier), row.name))

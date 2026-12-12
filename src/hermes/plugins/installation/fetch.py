@@ -47,6 +47,12 @@ def parse(text: str, *, cwd: Path) -> Source:
     raw = text.strip()
     if not raw or "\0" in raw:
         raise FetchError("name a plugin source")
+    if raw.startswith("catalog:"):
+        # An explicit catalog selection must never resolve to a namesake working directory.
+        name = raw.removeprefix("catalog:")
+        if not _CATALOG_NAME.fullmatch(name):
+            raise FetchError("invalid plugin catalog name")
+        return Source("catalog", name, catalog=name)
     candidate = Path(os.path.expanduser(raw))
     if not candidate.is_absolute():
         candidate = cwd / candidate

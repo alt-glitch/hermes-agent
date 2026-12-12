@@ -35,6 +35,7 @@ PAYLOAD_LIMIT = 64 * 1024   # bytes of a plugin event's payload, as JSON on the 
 
 def register(handlers: Handlers[Services]) -> None:
     handlers.add(m.PLUGINS_LIST)(plugins_list)
+    handlers.add(m.PLUGINS_SEARCH)(plugins_search)
     handlers.add(m.PLUGINS_ENABLE)(plugins_enable)
     handlers.add(m.PLUGINS_SETTINGS)(plugins_settings)
     handlers.add(m.PLUGINS_REMOVE)(plugins_remove)
@@ -134,6 +135,19 @@ def plugins_list(call: Call[Services], params: m.Empty) -> pt.PluginList:
     with _operation():
         environ = config_files.environ(home)
         return pt.PluginList(plugins=tuple(_info(row, environ) for row in management.installed(home)))
+
+
+def plugins_search(call: Call[Services], params: pt.SearchPlugins) -> pt.PluginMatches:
+    if params.page < 1 or not 1 <= params.limit <= 50:
+        raise Fail("invalid_params", "Use page 1 or later and a limit from 1 to 50.")
+    with _operation():
+        rows = management.offers(params.query, params.tier)
+    start = (params.page - 1) * params.limit
+    matches = tuple(pt.PluginOffer(
+        id=row.name, title=row.title or row.name, description=row.description, tier=row.tier,
+        category=row.category, version=row.version, maintainer=row.maintainer, tools=row.tools,
+        repository=row.repo, subdir=row.subdir, ref=row.sha) for row in rows[start:start + params.limit])
+    return pt.PluginMatches(plugins=matches, total=len(rows))
 
 
 def _changed(services: Services, review: management.Review) -> pt.PluginInfo:

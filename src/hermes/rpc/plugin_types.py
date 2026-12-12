@@ -43,6 +43,36 @@ class PluginList:
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
+class SearchPlugins:
+    query: str = ""
+    tier: Literal["all", "included", "official", "verified", "community"] = "all"
+    page: int = 1
+    limit: int = 12
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class PluginOffer:
+    id: str
+    title: str
+    description: str
+    tier: str
+    category: str
+    version: str
+    maintainer: str
+    tools: tuple[str, ...]
+    repository: str
+    subdir: str
+    ref: str
+    """Catalog commit, empty for a port already included in this release."""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class PluginMatches:
+    plugins: tuple[PluginOffer, ...]
+    total: int
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
 class EnablePlugin:
     plugin: str
     enabled: bool
