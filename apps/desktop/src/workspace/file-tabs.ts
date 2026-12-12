@@ -128,6 +128,16 @@ export const createFileTabs = (saved?: { kv: KeyValue; key: string; profiles: Re
       selections: old.selections.filter(item => !owns(chat, item)),
     }))
   }
+  const changeProfile = (from: string, to: string | undefined, rename: (key: string) => string | null) => {
+    const update = <T extends Chat>(item: T): T[] => {
+      if (item.profile !== from) return [item]
+      const key = rename(item.key)
+      return key && to ? [{ ...item, key, profile: to }] : []
+    }
+    const { tabs, selections } = state.get()
+    if (tabs.some(item => item.profile === from) || selections.some(item => item.profile === from))
+      state.set({ tabs: tabs.flatMap(update), selections: selections.flatMap(update) })
+  }
   const moved = (profile: string, source: string, target: string | null) => {
     const change = (path: string) => {
       if (path === source) return target
@@ -147,5 +157,5 @@ export const createFileTabs = (saved?: { kv: KeyValue; key: string; profiles: Re
       }),
     }))
   }
-  return { state, open, pin, close, promote, forget, moved }
+  return { state, open, pin, close, promote, forget, moved, changeProfile }
 }

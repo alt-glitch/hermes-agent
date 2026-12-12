@@ -6,12 +6,14 @@
  */
 
 import { afterEach, expect, test } from 'bun:test'
+import { spawnSync } from 'node:child_process'
+import { once } from 'node:events'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 import { field as wireField, isJsonArray, parseJson } from '@hermes/wire'
 import { guard } from './conversation.e2e.test'
-import { until, World, type AppWindow } from './world'
+import { HERMES, until, World, type AppWindow } from './world'
 
 let world: World | null = null
 afterEach(() => {
@@ -123,6 +125,50 @@ test(`pages: portal: a scheduled job is created, paused, run, kept across a rest
     )
   })
 }, 240_000)
+
+const activeDraft = (name: string) =>
+  `!!document.querySelector('.portal-agent-group[aria-label^=${name}] .portal-chat-row-draft')`
+
+test('portal: an unsent draft follows a renamed agent across restart', async () => {
+  const w = await World.create([])
+  world = w
+  const env = { HOME: w.dir, USERPROFILE: w.dir, HERMES_HOME: w.home }
+  const created = spawnSync(HERMES, ['profile', 'create', 'scout', '--clone'], {
+    env: { ...process.env, ...env },
+    cwd: w.dir,
+    timeout: 60_000,
+  })
+  expect(created.status).toBe(0)
+  const first = await w.launch({ env })
+  const box = '[data-pane-active=true] [data-composer-input]'
+  const pending = `document.querySelector('${box}')?.textContent==='Unsent for scout'`
+  await guard(w, first, 'agent-rename-draft', async () => {
+    const start = '.portal-agent-group[aria-label^=Scout] button:has(.codicon-add)'
+    await first.waitFor(`!!document.querySelector('${start}')`, 'agent new chat')
+    await first.click(start)
+    await first.waitFor(activeDraft('Scout'), 'scout draft')
+    await first.eval(`document.querySelector('${box}').focus()`)
+    await first.type('Unsent for scout')
+    await first.waitFor(pending, 'unsent draft')
+    await first.eval('location.hash = "#/profiles"')
+    await openMenu(first, menuOf('scout'), 'the scout profile')
+    await pickItem(first, 'Rename…')
+    await fill(first, "document.querySelector('.profile-form input')", 'ranger', 'the new name field')
+    await first.click('.profile-form .app-dialog-button[data-variant="primary"]')
+    await first.waitFor(`!document.querySelector('.profile-form') && ${has('ranger')}`, 'renamed')
+    await first.press('Escape')
+    await first.waitFor(`${activeDraft('Ranger')} && ${pending}`, 'draft belongs to ranger')
+    if (!first.process) throw new Error('Missing Electron process')
+    const exited = once(first.process, 'exit')
+    await first.eval("window.hermes.send('app.quit')")
+    expect((await exited)[0]).toBe(0)
+  })
+  const second = await w.launch({ env })
+  await guard(w, second, 'agent-rename-restored', async () => {
+    await second.waitFor(`${activeDraft('Ranger')} && ${pending}`, 'restored draft belongs to ranger')
+    await second.screenshot(join(w.dir, 'agent-rename-restored.png'))
+  })
+}, 120_000)
 
 test(`pages: portal: a profile is created, renamed, made the default and deleted`, async () => {
   const w = await World.create([{ text: 'unused' }])

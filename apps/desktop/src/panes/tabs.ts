@@ -14,6 +14,7 @@ import { owner, ownerKey, refKey, sameOwner, type Owner } from '../core/ids'
 import { createStore, derive, type Store } from '../core/store'
 import { createFileTabs } from '../workspace/file-tabs'
 import { createChatPanels } from './chat-panels'
+import { profileChange } from './profile-change'
 import { leaves, removeAt, splitAt, type Axis, type Split } from './split'
 
 type SessionRoute = Extract<Route, { kind: 'session' }>
@@ -381,6 +382,56 @@ export const createChatTabs = (
         closed.splice(i, 1)
     }
   }
+  const changeProfile = (from: string, to?: string) => {
+    const change = profileChange(kv, connection, from, to)
+    const removeOriginals = change.copyDrafts()
+    const move = (tab: ChatTab) => {
+      if (tab.profile !== from) return tab
+      if (!to) {
+        panels.forget(tab.key)
+        return null
+      }
+      const chat = tab.route.kind === 'session' ? target(to, tab.route.session) : tab.route
+      const next = make(to, chat, tab.draftId, tab.folder.get(), tab.project)
+      panels.promote(tab, next)
+      return next
+    }
+    for (let i = closed.length - 1; i >= 0; i--) {
+      const item = closed[i]
+      if (!item) continue
+      const next = move(item.tab)
+      if (next) item.tab = next
+      else closed.splice(i, 1)
+    }
+    files.changeProfile(from, to, change.rename)
+    const deck = state.get()
+    const groups = deck.groups.map(strip => {
+      if (!strip.tabs.some(tab => tab.profile === from)) return strip
+      const moved = strip.tabs.map(move)
+      const tabs = moved.filter(tab => tab !== null)
+      const previous = moved[strip.tabs.indexOf(strip.selected)]
+      const selected = previous ?? tabs[0]
+      const opener = previous && strip.opener ? moved[strip.tabs.indexOf(strip.opener)] : null
+      return selected ? { tabs, selected, opener: opener ?? null } : group(fresh())
+    })
+    const focused = groups[deck.groups.indexOf(deck.active)]
+    if (focused && groups.some((strip, i) => strip !== deck.groups[i])) state.set({ groups, active: focused })
+    removeOriginals()
+    if (route.get().kind === 'session') front()
+  }
+  /** Check before contacting the gateway. Apply only after its mutation commits,
+   * rereading drafts because the user could edit them in another window. */
+  const prepareProfileChange = (from: string, to?: string) => {
+    if (from === to) return () => {}
+    for (const tab of [...all(), ...closed.map(item => item.tab)]) {
+      if (tab.profile !== from) continue
+      if (tab.buffer.uploads.state.get().length)
+        throw new Error('Finish or remove pending uploads before changing this agent.')
+      tab.buffer.ensureSaved()
+    }
+    profileChange(kv, connection, from, to).drafts()
+    return () => changeProfile(from, to)
+  }
   const reopen = () => {
     const last = closed.pop()
     if (!last) return
@@ -461,6 +512,7 @@ export const createChatTabs = (
     close,
     find,
     forget,
+    prepareProfileChange,
     reopen,
     move,
     slot: (index: number) => {

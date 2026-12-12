@@ -29,7 +29,10 @@ import { appearancePrefs, moveAppearance } from './appearance'
 const useProfileActions = () => {
   const services = useServices()
   const { t, backends, profiles } = services
-  const updateSidebar = async (name: string, to?: string) => {
+  const updateSidebar = async (updateTabs: () => void, name: string, to?: string) => {
+    // The profile mutation already succeeded. Report a local storage error
+    // separately so the user does not retry the committed profile change.
+    await runAction(services, 'common.error', async () => updateTabs())
     const prefs = services.prefs.get()
     const changes = {
       ...agentChanges(prefs, backends.connection, name, to),
@@ -70,8 +73,9 @@ const useProfileActions = () => {
     rename: (name: string, to: string) =>
       run(
         async () => {
+          const updateTabs = services.workspace.tabs.prepareProfileChange(name, to)
           await (await home()).call('profiles.rename', { name, to })
-          await updateSidebar(name, to)
+          await updateSidebar(updateTabs, name, to)
         },
         t.t('profiles.renamed'),
         t.t('profiles.failedRename'),
@@ -80,8 +84,9 @@ const useProfileActions = () => {
     remove: (name: string) =>
       run(
         async () => {
+          const updateTabs = services.workspace.tabs.prepareProfileChange(name)
           await (await home()).call('profiles.delete', { name })
-          await updateSidebar(name)
+          await updateSidebar(updateTabs, name)
         },
         t.t('profiles.deleted'),
         t.t('profiles.failedDelete'),
