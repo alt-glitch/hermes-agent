@@ -5,7 +5,7 @@ import type { PageProps } from '../app/pages'
 import { useServices } from '../app/services'
 import { useCommands } from '../commands/commands'
 import { ConfirmDialog } from '../menus/dialogs'
-import { GroupEditor, observed } from './group-editor'
+import { GroupEditor, GroupPreferences, observed } from './group-editor'
 import { AgentOrb } from '../ui/agent-orb'
 import { Codicon } from '../ui/icon'
 import { readGroup } from './group-history'
@@ -26,6 +26,7 @@ const Room = ({ room }: { readonly room: RoomId }) => {
   const [readError, setReadError] = useState('')
   const [pending, setPending] = useState(false)
   const [edit, setEdit] = useState<Group | null>(null)
+  const [preferences, setPreferences] = useState<Group | null>(null)
   const [deleting, setDeleting] = useState<Group | null>(null)
   const [deleteError, setDeleteError] = useState('')
   const [rename, setRename] = useState<string | null>(null)
@@ -108,6 +109,16 @@ const Room = ({ room }: { readonly room: RoomId }) => {
     setDraft(text)
     setRequest(newRequestId())
   }
+  if (preferences)
+    return (
+      <GroupPreferences
+        group={preferences}
+        close={() => {
+          setPreferences(null)
+          reload()
+        }}
+      />
+    )
   if (edit)
     return (
       <GroupEditor
@@ -147,6 +158,16 @@ const Room = ({ room }: { readonly room: RoomId }) => {
                   disabled={pending || !group.local || log.pending.length > 0}
                 >
                   {t.t('plugins.hermesBots.group.manageMembers')}
+                </button>
+                <button
+                  type="button"
+                  className="group-settings"
+                  aria-label="Group settings"
+                  title="Purpose, shared notes and routing"
+                  onClick={() => setPreferences(group)}
+                  disabled={pending || !group.local || log.pending.length > 0}
+                >
+                  <Codicon name="settings-gear" />
                 </button>
                 <button
                   type="button"
@@ -308,7 +329,10 @@ const History = ({ events }: { readonly events: readonly GroupEvent[] }) => {
         if (
           event.kind === 'turn.failed' ||
           event.kind === 'turn.cancelled' ||
-          event.kind === 'room.members_changed'
+          event.kind === 'room.members_changed' ||
+          event.kind === 'room.context_set' ||
+          event.kind === 'room.assignment' ||
+          event.kind === 'room.routed'
         )
           return (
             <p key={event.event_id} role="status">

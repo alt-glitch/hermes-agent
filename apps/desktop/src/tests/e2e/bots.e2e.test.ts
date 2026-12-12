@@ -146,6 +146,21 @@ for (const shell of ['portal', 'classic'] as const) {
         await click(first, '.group-choice input[value=default]')
         await click(first, '.group-choice input[value=work]')
         await click(first, '.group-editor button[type=submit]')
+        await click(first, '.group-settings')
+        await fill(first, 'input[name=purpose]', 'Research weekly')
+        await fill(first, 'textarea[name=notes]', 'Always compare sources')
+        await first.eval(`const mode = document.querySelector('[name=routing]')
+          mode.value = 'lead'
+          mode.dispatchEvent(new Event('change', {bubbles: true}))`)
+        await first.waitFor("!!document.querySelector('[name=lead]')", 'lead picker')
+        await first.eval(`const lead = document.querySelector('[name=lead]')
+          lead.value = 'default'
+          lead.dispatchEvent(new Event('change', {bubbles: true}))`)
+        await click(first, '.group-preferences button[type=submit]')
+        await first.waitFor(
+          "document.querySelector('.group-history')?.innerText.includes('Group settings changed')",
+          'published shared notes',
+        )
         await fill(first, '.group-compose textarea', '@work first question')
         await click(first, '.group-compose button')
         await first.waitFor(
@@ -155,6 +170,9 @@ for (const shell of ['portal', 'classic'] as const) {
         expect(await first.eval("document.querySelectorAll('.group-history article').length")).toBe(2)
         expect(await first.eval("document.querySelectorAll('.group-history b').length")).toBe(0)
         expect(w.requests().filter(r => r.body['tools'])).toHaveLength(1)
+        expect(JSON.stringify(w.requests().find(r => r.body['tools'])?.body['messages'])).toContain(
+          'Always compare sources',
+        )
         await click(first, '.group-page header button')
         await fill(first, '.group-page header input', 'Research')
         await click(first, '.group-page header button[type=submit]')
@@ -188,6 +206,12 @@ for (const shell of ['portal', 'classic'] as const) {
         )
         expect(await second.text('.group-members')).toContain('@review')
         expect(await second.text('.group-members')).not.toContain('@work')
+        await click(second, '.group-settings')
+        await second.waitFor(
+          "document.querySelector('[name=lead]')?.value === 'default' && document.querySelector('[name=notes]')?.value === 'Always compare sources'",
+          'restored lead and shared notes',
+        )
+        await click(second, '.group-settings-actions button[type=button]')
         await fill(second, '.group-compose textarea', '@review Second question')
         await click(second, '.group-compose button')
         await click(second, '.group-working button')

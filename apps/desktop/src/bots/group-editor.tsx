@@ -157,3 +157,108 @@ export const GroupEditor = ({ edit }: { readonly edit?: Edit }) => {
     </form>
   )
 }
+
+export const GroupPreferences = ({ group, close }: Edit) => {
+  const { backends } = useServices()
+  const [values, setValues] = useState(group.settings)
+  const [request, setRequest] = useState(newRequestId)
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
+  const bytes = new TextEncoder().encode(values.notes.trim()).length
+  const save = async () => {
+    setSaving(true)
+    setError('')
+    try {
+      const client = await backends.client()
+      await client.call('groups.configure', { observed: observed(group), request, settings: values })
+      close()
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : String(reason))
+      setSaving(false)
+    }
+  }
+  return (
+    <form
+      className="group-editor group-preferences"
+      onChange={() => setRequest(newRequestId())}
+      onSubmit={event => {
+        event.preventDefault()
+        if (!saving) void save()
+      }}
+    >
+      <h2>{group.name} · Group settings</h2>
+      <label>
+        Purpose
+        <input
+          name="purpose"
+          value={values.purpose}
+          disabled={saving}
+          onChange={event => setValues({ ...values, purpose: event.target.value })}
+        />
+      </label>
+      <label>
+        Shared notes
+        <textarea
+          rows={5}
+          name="notes"
+          aria-describedby="notes-limit"
+          value={values.notes}
+          disabled={saving}
+          onChange={event => setValues({ ...values, notes: event.target.value })}
+        />
+        <small id="notes-limit">Every member sees these notes. {bytes} / 4096 bytes</small>
+      </label>
+      <label>
+        Who answers when nobody is mentioned?
+        <select
+          name="routing"
+          value={values.routing}
+          disabled={saving}
+          onChange={event => {
+            const routing = event.target.value
+            if (routing === 'lead' || routing === 'auto' || routing === 'everyone')
+              setValues({ ...values, routing })
+          }}
+        >
+          <option value="everyone">Everyone</option>
+          <option value="lead">Let a lead agent choose</option>
+          <option value="auto">Choose automatically</option>
+        </select>
+      </label>
+      {values.routing === 'lead' && (
+        <label>
+          Lead agent
+          <select
+            name="lead"
+            required
+            value={values.lead_member_id}
+            disabled={saving}
+            onChange={event => setValues({ ...values, lead_member_id: event.target.value })}
+          >
+            <option value="">Choose an agent</option>
+            {group.members.map(member => (
+              <option key={member.profile} value={member.profile}>
+                @{member.handle}
+              </option>
+            ))}
+          </select>
+          <small>If the lead cannot choose, only the lead answers.</small>
+        </label>
+      )}
+      {values.routing === 'auto' && (
+        <p>
+          The hosting profile asks its routing model to choose members. If it cannot decide, everyone answers.
+        </p>
+      )}
+      {error && <div role="alert">{error}</div>}
+      <div className="group-settings-actions">
+        <button type="button" disabled={saving} onClick={close}>
+          Cancel
+        </button>
+        <button type="submit" className="group-primary" disabled={saving || bytes > 4096}>
+          {saving ? 'Saving…' : 'Save settings'}
+        </button>
+      </div>
+    </form>
+  )
+}

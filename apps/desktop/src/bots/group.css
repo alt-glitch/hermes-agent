@@ -120,6 +120,8 @@
   flex: none;
 }
 .group-page input:not([type='checkbox']),
+.group-preferences textarea,
+.group-preferences select,
 .group-compose {
   padding: 9px 12px;
   border-radius: var(--radius-md);
@@ -127,6 +129,17 @@
   min-width: 0;
   color: inherit;
   background: var(--ui-bg-secondary);
+}
+.group-preferences textarea {
+  resize: vertical;
+}
+.group-preferences small {
+  color: var(--ui-text-secondary);
+}
+.group-settings-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
 }
 .group-members {
   flex-wrap: wrap;
