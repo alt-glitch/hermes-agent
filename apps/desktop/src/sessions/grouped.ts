@@ -44,7 +44,7 @@ type Entry = Item | Divider
 type Projects = ReadonlyMap<string, readonly Project[]>
 
 export const divisions = (
-  rows: readonly ProfileSession[],
+  input: readonly ProfileSession[],
   view: SessionView,
   t: Translator,
   connection: string,
@@ -54,8 +54,20 @@ export const divisions = (
   scoped: boolean,
 ): Entry[] => {
   const grouping = view.grouping
+  const rows =
+    view.ordering === 'status'
+      ? input.toSorted(
+          (a, b) => Number(working.has(rowKey(connection, b))) - Number(working.has(rowKey(connection, a))),
+        )
+      : input
   if (grouping === 'date' || (grouping === 'profile' && scoped)) {
-    if (view.archived || view.ordering === 'tokens' || view.ordering === 'cost' || grouping === 'profile')
+    if (
+      view.archived ||
+      view.ordering === 'tokens' ||
+      view.ordering === 'cost' ||
+      view.ordering === 'status' ||
+      grouping === 'profile'
+    )
       return rows.map(item => ({ kind: 'row', item }))
     return groupByRecency(
       rows,
@@ -138,7 +150,7 @@ export const useDivisions = (rows: readonly ProfileSession[], profiles: readonly
   const available = useStore(projects.state, state => (state.scope === projectScope ? state.value : null))
   const states = useMemo(() => {
     const live =
-      view.grouping !== 'status'
+      view.grouping !== 'status' && view.ordering !== 'status'
         ? []
         : rows.flatMap(item => {
             const active = conversations.peek(item.profile, item.session.id)
@@ -151,12 +163,15 @@ export const useDivisions = (rows: readonly ProfileSession[], profiles: readonly
               : []
           })
     return combine(live)
-  }, [view.grouping, rows, conversations, backends])
+  }, [view.grouping, view.ordering, rows, conversations, backends])
   const active = useStore(states, list => list.filter(Boolean).join('\n'))
   // A user may file a branch in a different project or filter by live state. Group related
   // conversations only where it does not move a match out of the section it belongs to.
   const groups =
-    view.grouping === 'status' || view.grouping === 'project' || view.status.length
+    view.grouping === 'status' ||
+    view.ordering === 'status' ||
+    view.grouping === 'project' ||
+    view.status.length
       ? null
       : branchGroups(rows)
   const entries = divisions(

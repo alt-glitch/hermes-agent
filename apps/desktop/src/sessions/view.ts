@@ -1,6 +1,6 @@
 /**
  * How the chat list is ordered and narrowed (main's sidebar filter menu, `filter-menu.tsx`): the
- * order (last activity, start, tokens, cost), which live states show (waiting on the user, working,
+ * order (last activity, start, live state, tokens, cost), which live states show (waiting on the user, working,
  * idle), whether archived chats join the list, and whether chats from messaging platforms leave it.
  * One value per window; the default is main's.
  */
@@ -9,7 +9,8 @@ import { isJsonArray, parseJson, type Session } from '@hermes/wire'
 import { createStore, type ReadStore } from '../core/store'
 
 export type Grouping = 'date' | 'profile' | 'project' | 'status'
-export type Ordering = 'updated' | 'created' | 'tokens' | 'cost'
+export type Ordering = 'updated' | 'created' | 'status' | 'tokens' | 'cost'
+export type RowDetail = 'preview' | 'updated' | 'profile' | 'tokens' | 'cost' | 'pr'
 export type LiveState = 'needs-input' | 'working' | 'idle'
 export type RowState = LiveState | 'unread' | 'draft'
 
@@ -17,6 +18,7 @@ export interface SessionView {
   readonly grouping: Grouping
   readonly profiles: readonly string[]
   readonly cards: boolean
+  readonly details: readonly RowDetail[]
   readonly ordering: Ordering
   /** Live states shown; empty: every state. */
   readonly status: readonly RowState[]
@@ -28,6 +30,7 @@ export const DEFAULT_VIEW: SessionView = {
   grouping: 'date',
   profiles: [],
   cards: false,
+  details: ['preview', 'updated'],
   ordering: 'updated',
   status: [],
   archived: false,
@@ -36,7 +39,7 @@ export const DEFAULT_VIEW: SessionView = {
 
 export const GROUPINGS: readonly Grouping[] = ['date', 'profile', 'project', 'status']
 export const isGrouping = (value: string): value is Grouping => GROUPINGS.some(g => g === value)
-export const ORDERINGS: readonly Ordering[] = ['updated', 'created', 'tokens', 'cost']
+export const ORDERINGS: readonly Ordering[] = ['updated', 'created', 'status', 'tokens', 'cost']
 
 export const isOrdering = (value: string): value is Ordering => ORDERINGS.some(o => o === value)
 
@@ -46,6 +49,8 @@ export const isCustomized = (view: SessionView): boolean =>
   view.archived ||
   view.hideMessaging ||
   view.cards ||
+  view.details.length !== DEFAULT_VIEW.details.length ||
+  DEFAULT_VIEW.details.some(item => !view.details.includes(item)) ||
   !!view.profiles.length ||
   view.grouping !== DEFAULT_VIEW.grouping
 
@@ -65,11 +70,13 @@ const LOCAL_SOURCES: ReadonlySet<string> = new Set([
 
 export const isMessaging = (session: Session): boolean => !LOCAL_SOURCES.has(session.source)
 
-const tokens = (session: Session): number => session.usage.input_tokens + session.usage.output_tokens
+export const tokens = (session: Session): number => session.usage.input_tokens + session.usage.output_tokens
 
 const key: Readonly<Record<Ordering, (session: Session) => number>> = {
   updated: session => session.last_active_at,
   created: session => session.started_at,
+  // Status is live. Use recency for ties until divisions() reads the active owners.
+  status: session => session.last_active_at,
   tokens,
   cost: session => session.usage.cost_usd ?? 0,
 }
@@ -91,6 +98,7 @@ export const showsState = (view: SessionView, state: LiveState, unread = false, 
 
 type Preferences = Readonly<Record<string, string>>
 const PREFIX = 'hermes.desktop.sidebar'
+const DETAILS: readonly RowDetail[] = ['preview', 'updated', 'profile', 'tokens', 'cost', 'pr']
 const STATES: readonly RowState[] = ['idle', 'working', 'needs-input', 'unread', 'draft']
 const strings = (raw: string | undefined): string[] => {
   const items = parseJson(raw ?? '')
@@ -101,6 +109,7 @@ export const readView = (prefs: Preferences): SessionView => {
   const ordering = prefs[PREFIX + 'SortKey'] ?? ''
   const grouping = prefs[PREFIX + 'Grouping.allProfiles'] ?? prefs[PREFIX + 'Grouping'] ?? ''
   const states = strings(prefs[PREFIX + 'StatusFilter'])
+  const details = parseJson(prefs[PREFIX + 'RowMeta'] ?? '')
   return {
     ordering: isOrdering(ordering) ? ordering : DEFAULT_VIEW.ordering,
     grouping:
@@ -112,6 +121,7 @@ export const readView = (prefs: Preferences): SessionView => {
     status: STATES.filter(state => states.includes(state)),
     profiles: strings(prefs[PREFIX + 'ProfileFilter']),
     cards: prefs[PREFIX + 'CardRows'] === 'true',
+    details: isJsonArray(details) ? DETAILS.filter(item => details.includes(item)) : DEFAULT_VIEW.details,
     archived: prefs[PREFIX + 'ShowArchived'] === 'true',
     hideMessaging: prefs[PREFIX + 'HideMessaging'] === 'true',
   }
@@ -124,6 +134,7 @@ export const viewSettings = (view: SessionView): Preferences => ({
   [PREFIX + 'StatusFilter']: JSON.stringify(view.status),
   [PREFIX + 'ProfileFilter']: JSON.stringify(view.profiles),
   [PREFIX + 'CardRows']: String(view.cards),
+  [PREFIX + 'RowMeta']: JSON.stringify(view.details),
   [PREFIX + 'ShowArchived']: String(view.archived),
   [PREFIX + 'HideMessaging']: String(view.hideMessaging),
 })

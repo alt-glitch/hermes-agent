@@ -7,6 +7,7 @@ import { changeColor, override } from '../../sessions/appearance'
 import { sessionPages } from '../../sessions/pages'
 import { createTranslator } from '../../i18n/load'
 import { historyRows, profileScope, rowKey } from '../../sessions/every-profile'
+import { figures } from '../../sessions/card'
 import { divisions } from '../../sessions/grouped'
 import { branchGroups } from '../../sessions/branches'
 import { DEFAULT_VIEW, readView, showsState, viewSettings } from '../../sessions/view'
@@ -165,6 +166,20 @@ test('same-id rows stay separate across profiles and a fresh active copy wins ag
     'done',
     'work',
   ])
+  const sorted = divisions(
+    rows,
+    { ...DEFAULT_VIEW, ordering: 'status' },
+    t,
+    'local',
+    1,
+    moving,
+    new Map(),
+    false,
+  )
+  expect(sorted.map(entry => (entry.kind === 'row' ? entry.item.profile : entry.key))).toEqual([
+    'default',
+    'work',
+  ])
   const owners = divisions(
     rows,
     { ...DEFAULT_VIEW, grouping: 'profile' },
@@ -213,4 +228,16 @@ test('paging, missing ancestors, broken cycles and identical profiles never drop
     }),
     250,
   )
+})
+
+test('user-selected figures keep sub-cent and absent costs out of the row', () => {
+  const sample = chat(1)
+  const row = { ...sample, usage: { ...sample.usage, cost_usd: 0.004, input_tokens: 16, output_tokens: 4 } }
+  expect(figures(row, ['tokens', 'cost'])).toBe('20')
+  expect(figures({ ...row, usage: { ...row.usage, cost_usd: 1.234 } }, ['cost'])).toBe('$1.23')
+  expect(figures({ ...row, usage: { ...row.usage, cost_usd: null } }, ['cost'])).toBe('')
+  expect(readView({ 'hermes.desktop.sidebarRowMeta': '[]' }).details).toEqual([])
+  const existing = readView({ 'hermes.desktop.sidebarRowMeta': '["profile","cost","tokens","invalid"]' })
+  expect(readView(viewSettings(existing))).toEqual(existing)
+  expect(existing.details).toEqual(['profile', 'tokens', 'cost'])
 })

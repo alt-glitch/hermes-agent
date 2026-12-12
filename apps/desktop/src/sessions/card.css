@@ -31,3 +31,15 @@
   color: var(--ui-text-tertiary);
   font-size: 11px;
 }
+
+.classic-session-row:has(.session-card-preview),
+.portal-chat-row:has(.session-card-preview) {
+  height: 84px;
+}
+
+.session-figures {
+  white-space: nowrap;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: var(--ui-text-tertiary);
+}

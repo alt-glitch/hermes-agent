@@ -18,7 +18,7 @@ import type { OrderHandlers } from '../../sessions/order'
 import '../../sessions/order.css'
 import { useDivisions } from '../../sessions/grouped'
 import { GroupRows } from '../../bots/group-rows'
-import { SessionCard } from '../../sessions/card'
+import { SessionCard, figures } from '../../sessions/card'
 import {
   useEveryProfileSessions,
   type ProfileSession,
@@ -68,7 +68,9 @@ const ChatRow = ({
   readonly now: number
   readonly t: Translator
 }) => {
-  const card = useStore(useServices().sessionView, v => v.cards)
+  const { cards: card, details } = useStore(useServices().sessionView)
+  const numbers = figures(session, details)
+  const ownerName = agent ?? (details.includes('profile') && profile !== 'default' ? profile : null)
   const open = useOpenSession(profile, session)
   const live = useRowLive(profile, session.id)
   const shown = useShown(profile, session, live.state)
@@ -121,16 +123,19 @@ const ChatRow = ({
         </span>
       </button>
       <span className="portal-chat-row-meta">
-        {agent !== null && <span className="portal-chat-row-agent">{agent}</span>}
-        {agent !== null && (
+        {ownerName !== null && <span className="portal-chat-row-agent">{ownerName}</span>}
+        {ownerName !== null && (numbers || details.includes('updated') || stateLabel) && (
           <span aria-hidden className="portal-chat-row-dot">
             ·
           </span>
         )}
+        {numbers && <span className="session-figures">{numbers}</span>}
         {stateLabel === null ? (
-          <time dateTime={new Date(session.last_active_at * 1000).toISOString()}>
-            <span aria-hidden>{rowAge(t, now, session.last_active_at * 1000)}</span>
-          </time>
+          details.includes('updated') && (
+            <time dateTime={new Date(session.last_active_at * 1000).toISOString()}>
+              <span aria-hidden>{rowAge(t, now, session.last_active_at * 1000)}</span>
+            </time>
+          )
         ) : (
           <span aria-hidden className="portal-chat-row-state" data-state={live.state}>
             {stateLabel}
@@ -389,6 +394,7 @@ export const ChatsPanel = ({ now }: { readonly now: number }) => {
             <Codicon name="filter" />
           </FilterMenu>
           <button
+            data-open-chat-search
             aria-expanded={searchOpen}
             aria-label={t.t('sidebar.searchAria')}
             className="portal-icon-button"

@@ -9,6 +9,7 @@ import { useState } from 'react'
 
 import { profileTint } from '../../profiles/appearance'
 import { BotRoster } from '../../bots/roster'
+import { useProfileRail } from '../../panes/visibility'
 import { useCommands } from '../../commands/commands'
 import { InboxBadge, useHasInbox } from '../../inbox/context'
 import { useServices } from '../../app/services'
@@ -26,7 +27,7 @@ import type { OrderHandlers } from '../../sessions/order'
 import '../../sessions/order.css'
 import { useDivisions } from '../../sessions/grouped'
 import { useEveryProfileSessions, rowKey, profileScope } from '../../sessions/every-profile'
-import { SessionCard } from '../../sessions/card'
+import { SessionCard, figures } from '../../sessions/card'
 import { BranchMarker } from '../../sessions/branch-marker'
 import { SessionMenu, useSessionMenu } from '../../menus/session-menu'
 import { Codicon } from '../../ui/icon'
@@ -58,7 +59,8 @@ const SessionRow = ({
   readonly profile: string
 }) => {
   const { t, sessionView } = useServices()
-  const card = useStore(sessionView, v => v.cards)
+  const { cards: card, details } = useStore(sessionView)
+  const numbers = figures(session, details)
   const title = sessionTitle(session)
   const open = useOpenSession(profile, session)
   const live = useRowLive(profile, session.id)
@@ -86,10 +88,18 @@ const SessionRow = ({
       <button className="classic-session-title" style={{ color }} onClick={open.go} type="button">
         {card ? <SessionCard row={session} profile={profile} title={title} /> : title}
       </button>
-      {showOwner && !card && <span className="classic-session-owner">{profile}</span>}
-      <time className="classic-session-age" dateTime={new Date(session.last_active_at * 1000).toISOString()}>
-        {rowAge(t, now, session.last_active_at * 1000)}
-      </time>
+      {(showOwner || (details.includes('profile') && profile !== 'default')) && !card && (
+        <span className="classic-session-owner">{profile}</span>
+      )}
+      {numbers && <span className="session-figures">{numbers}</span>}
+      {details.includes('updated') && (
+        <time
+          className="classic-session-age"
+          dateTime={new Date(session.last_active_at * 1000).toISOString()}
+        >
+          {rowAge(t, now, session.last_active_at * 1000)}
+        </time>
+      )}
       <SessionMenu
         menu={context.menu}
         chat={{ profile, session: session.id }}
@@ -350,7 +360,10 @@ export const ClassicSidebar = () => {
   const chat = useStore(services.chat)
   const draft = useStore(services.workspace.draftProfile)
   const selected = chat.kind === 'session' ? (chat.owner?.profile ?? null) : draft
-  const [bots, setBots] = useState(false)
+  const bots = useStore(services.workspace.layout.bots)
+  const setBots = services.workspace.layout.bots.set
+  const rail = useProfileRail()
+  const simple = useStore(services.look, value => value.simple)
   const showInbox = useHasInbox()
   const known = useStore(services.profiles.state, state => state.value?.profiles)
   const filter = useStore(services.sessionView, view => view.profiles)
@@ -399,7 +412,8 @@ export const ClassicSidebar = () => {
                 <kbd>N</kbd>
               </button>
             </li>
-            {NAV.filter(item => item.id !== 'inbox' || showInbox).map(item => (
+            {NAV.filter(item =>
+              (item.id !== 'inbox' || showInbox) && (!simple || (item.id !== 'artifacts' && item.id !== 'cron'))).map(item => (
               <li key={item.id}>
                 <button
                   className="classic-nav-row"
@@ -454,7 +468,7 @@ export const ClassicSidebar = () => {
               ))}
             </div>
           )}
-          <ProfileRail onSelect={newChat} selected={selected} />
+          {rail && <ProfileRail onSelect={newChat} selected={selected} />}
         </>
       )}
     </div>

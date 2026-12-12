@@ -14,6 +14,7 @@ import {
   type Grouping,
   type Ordering,
   type RowState,
+  type RowDetail,
 } from '../sessions/view'
 import { orderFor, resetOrder } from '../sessions/order'
 import { markLoadedRead } from './session-actions'
@@ -31,8 +32,17 @@ const GROUP_ROWS: readonly { readonly id: Grouping; readonly icon: string; reado
 const ORDER_ROWS: readonly { readonly id: Ordering; readonly icon: string; readonly label: MessageKey }[] = [
   { id: 'updated', icon: 'clock', label: 'sidebar.filter.updated' },
   { id: 'created', icon: 'add', label: 'sidebar.filter.created' },
+  { id: 'status', icon: 'pulse', label: 'sidebar.filter.status' },
   { id: 'tokens', icon: 'symbol-numeric', label: 'sidebar.filter.tokens' },
   { id: 'cost', icon: 'credit-card', label: 'sidebar.filter.cost' },
+]
+
+const DETAIL_ROWS: readonly { readonly id: RowDetail; readonly label: MessageKey }[] = [
+  { id: 'updated', label: 'sidebar.filter.updated' },
+  { id: 'preview', label: 'sidebar.filter.preview' },
+  { id: 'profile', label: 'sidebar.filter.profile' },
+  { id: 'tokens', label: 'sidebar.filter.tokens' },
+  { id: 'cost', label: 'sidebar.filter.cost' },
 ]
 
 const STATUS_ROWS: readonly {
@@ -164,6 +174,28 @@ export const FilterMenu = ({
                   </DropdownMenu.RadioItem>
                 ))}
               </DropdownMenu.RadioGroup>
+            </Sub>
+            <Sub label={t.t('sidebar.filter.show')}>
+              {DETAIL_ROWS.filter(row => row.id !== 'preview' || view.cards).map(({ id, label }) => {
+                const checked = view.details.includes(id)
+                return (
+                  <DropdownMenu.CheckboxItem
+                    className="menu-item"
+                    key={id}
+                    checked={checked}
+                    onCheckedChange={value =>
+                      sessionView.update(v => ({
+                        ...v,
+                        details: value === true ? [...v.details, id] : v.details.filter(item => item !== id),
+                      }))
+                    }
+                    onSelect={keepOpen}
+                  >
+                    <span className="menu-label">{t.t(label)}</span>
+                    <Check checked={checked} />
+                  </DropdownMenu.CheckboxItem>
+                )
+              })}
             </Sub>
             <DropdownMenu.CheckboxItem
               checked={view.cards}
