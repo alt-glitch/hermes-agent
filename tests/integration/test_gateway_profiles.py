@@ -400,3 +400,34 @@ def test_desktop_releases_only_the_hosted_profile_before_rename_and_delete(root)
         with sqlite3.connect(path / "state.db") as db:
             assert db.execute("SELECT session_key FROM gateway_routing").fetchall() == []
         assert host.poll() is None
+
+
+def test_closing_loopback_withdraws_its_own_port_but_not_a_replacement(tmp_path: Path) -> None:
+    import asyncio
+
+    from hermes.core.home import Home
+    from hermes.gateway.platforms.loopback import LoopbackAdapter
+
+    async def check() -> None:
+        home = Home.at(tmp_path)
+        path = tmp_path / "gateway" / "loopback.json"
+        first, second = LoopbackAdapter(port=0, home=home), LoopbackAdapter(port=0, home=home)
+        await first.connect()
+        original = path.read_bytes()
+        await second.connect()
+        replacement = path.read_bytes()
+        assert replacement != original
+        await first.close()
+        assert path.read_bytes() == replacement
+        await second.close()
+        assert not path.exists()
+
+        await first.connect()
+        listener = first._server
+        assert listener is not None and listener.is_serving()
+        path.write_bytes(b"{invalid")
+        await first.close()
+        assert path.read_bytes() == b"{invalid"
+        assert not listener.is_serving()
+
+    asyncio.run(check())

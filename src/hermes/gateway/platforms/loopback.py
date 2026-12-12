@@ -33,7 +33,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
-from hermes.core.fs import write_json
+from hermes.core.fs import FileLock, read_json, write_json
 from hermes.gateway.adapter import Command, Sink
 from hermes.gateway.types import (
     AdapterCaps,
@@ -128,10 +128,16 @@ class LoopbackAdapter:
         self.down = False
         self._closed = False
         if self.port is not None and self._server is None:
-            self._server = await asyncio.start_server(self._client, "127.0.0.1", self.port)
-            bound = self._server.sockets[0].getsockname()[1]
-            if self.home is not None:
-                write_json(self.home.mkdir("gateway") / "loopback.json", {"port": bound})
+            server = await asyncio.start_server(self._client, "127.0.0.1", self.port)
+            try:
+                if self.home is not None:
+                    record = self.home.mkdir("gateway") / "loopback.json"
+                    with FileLock.beside(record, timeout=1):
+                        write_json(record, {"port": server.sockets[0].getsockname()[1]})
+            except BaseException:
+                server.close()
+                raise
+            self._server = server
         return Identity(self.bot, "Loopback")
 
     async def listen(self, sink: Sink) -> None:
@@ -249,8 +255,17 @@ class LoopbackAdapter:
         self._closed = True
         self._inbox.put_nowait(None)
         if self._server is not None:
-            self._server.close()
-            self._server = None
+            # A profile can be moved and adopted again as soon as this adapter stops.
+            # Do not advertise the old port in its new home or erase a successor's port.
+            server, self._server = self._server, None
+            try:
+                if self.home is not None and server.sockets:
+                    record = self.home.path / "gateway" / "loopback.json"
+                    with contextlib.suppress(OSError), FileLock.beside(record, timeout=1):
+                        if record.is_file() and read_json(record) == {"port": server.sockets[0].getsockname()[1]}:
+                            record.unlink()
+            finally:
+                server.close()
         for writer in list(self._clients):
             writer.close()
 
