@@ -1569,6 +1569,7 @@ CRON_RUN = Method("cron.run", CronJobRef, CronRun, "Run a job now.", Lane.WRITE,
 INBOX_LIST = Method("inbox.list", ListInbox, InboxPage, "Scheduled results delivered to this profile.")
 INBOX_READ = Method("inbox.read", ReadInbox, InboxReceipt, "Mark a scheduled result read or unread.",
                     Lane.WRITE, (ev.SessionsChanged,))
+KANBAN_EVENTS = Method("kanban.events", kt.BoardPoll, kt.BoardDelta, "Read board changes since the last observation.")
 KANBAN_BOARD = Method("kanban.board", GetBoard, KanbanBoard, "A kanban board and its tasks.")
 KANBAN_BOARDS = Method("kanban.boards", Empty, BoardList, "Live boards and the current board.")
 KANBAN_CREATE_BOARD = Method("kanban.create_board", CreateBoard, BoardInfo, "Create a new board.", Lane.WRITE)
@@ -1820,7 +1821,7 @@ METHODS: tuple[Method, ...] = (
     MESSAGING_LIST, MESSAGING_UPDATE, TELEGRAM_START, TELEGRAM_POLL, TELEGRAM_APPLY, TELEGRAM_CANCEL,
     RELAY_LIST, RELAY_INVITE, RELAY_POLL, RELAY_UNLINK,
     PAIRING_LIST, PAIRING_APPROVE, PAIRING_REVOKE,
-    KANBAN_BOARDS, KANBAN_CREATE_BOARD, KANBAN_UPDATE_BOARD, KANBAN_ARCHIVE_BOARD,
+    KANBAN_BOARDS, KANBAN_CREATE_BOARD, KANBAN_UPDATE_BOARD, KANBAN_ARCHIVE_BOARD, KANBAN_EVENTS,
     KANBAN_BOARD, KANBAN_MOVE, KANBAN_OPTIONS, KANBAN_CREATE, KANBAN_DETAIL, KANBAN_EDIT, KANBAN_COMMENT, KANBAN_DELETE,
     KANBAN_LOG, KANBAN_RECLAIM, KANBAN_REASSIGN, KANBAN_ATTACH, KANBAN_DOWNLOAD,
     KANBAN_DETACH, KANBAN_ESTIMATE, KANBAN_DEPENDENCY, KANBAN_PLAN, KANBAN_EXPORT_BOARD, KANBAN_IMPORT_BOARD,

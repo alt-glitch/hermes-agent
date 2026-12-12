@@ -49,6 +49,7 @@ def register(handlers: Handlers[Services]) -> None:
     handlers.add(m.KANBAN_UPDATE_BOARD)(update_board)
     handlers.add(m.KANBAN_ARCHIVE_BOARD)(archive_board)
     handlers.add(m.KANBAN_BOARD)(board)
+    handlers.add(m.KANBAN_EVENTS)(events)
     handlers.add(m.KANBAN_MOVE)(move)
     handlers.add(m.KANBAN_OPTIONS)(options)
     handlers.add(m.KANBAN_CREATE)(create)
@@ -477,3 +478,44 @@ def import_board(call: Call[Services], params: kt.ImportBoard) -> kt.ImportedBoa
         board=result["board"], name=result["name"], requested_board=result["requested_board"],
         warnings=tuple(result["warnings"]),
     )
+
+
+_TERMINAL = {"completed", "blocked", "block_loop_detected", "crashed", "gave_up", "timed_out"}
+
+
+def events(call: Call[Services], params: kt.BoardPoll) -> kt.BoardDelta:
+    """Advance over every event. Only task changes refresh the UI, and only fresh endings notify."""
+    boards = _boards(call)
+    with _errors(), boards.lock():
+        slug = boards.resolve(params.board)
+        path = boards.database(slug, explicit=True)
+        previous = params.cursor
+        if not path.is_file():
+            empty = kt.BoardCursor(instance="", event=0)
+            return kt.BoardDelta(cursor=empty, changed=previous is not None and previous != empty,
+                                 notices=(), more=False)
+        identity = path.stat()
+        profile = call.services.home.profile.name
+        key = f"{profile}/{slug}/{identity.st_dev}/{identity.st_ino}"
+        with closing(open_board(path)) as store:
+            head = store.event_head()
+            current = kt.BoardCursor(instance=key, event=head)
+            if previous is None or previous.instance != key or not 0 <= previous.event <= head:
+                # First observation, a different profile, or an archive installed under the same slug.
+                # Never replay historical completions as if they happened just now.
+                return kt.BoardDelta(cursor=current, changed=previous is not None, notices=(), more=False)
+            if previous.event == head:
+                return kt.BoardDelta(cursor=current, changed=False, notices=(), more=False)
+            batch = store.event_batch(previous.event)
+            notices = []
+            for event in batch:
+                if event.kind not in _TERMINAL:
+                    continue
+                task = store.task(event.task_id)
+                if task and task.status != "archived":
+                    notices.append(kt.BoardNotice(id=event.id, kind=event.kind, task=task.id, title=task.title))
+            after = batch[-1].id if batch else head
+            return kt.BoardDelta(
+                cursor=kt.BoardCursor(instance=key, event=after), more=after < head,
+                changed=any(event.kind != "heartbeat" for event in batch), notices=tuple(notices),
+            )

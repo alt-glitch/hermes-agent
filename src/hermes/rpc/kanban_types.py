@@ -107,3 +107,31 @@ class ImportedBoard:
     requested_board: str
     name: str
     warnings: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class BoardCursor:
+    instance: str
+    event: int
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class BoardPoll:
+    board: str
+    cursor: BoardCursor | None = None
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class BoardNotice:
+    id: int
+    kind: str
+    task: str
+    title: str
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class BoardDelta:
+    cursor: BoardCursor
+    changed: bool
+    notices: tuple[BoardNotice, ...]
+    more: bool
