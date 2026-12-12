@@ -126,7 +126,7 @@ export async function runLines(
         request: newRequestId(),
         text: line,
         mode: 'queue',
-        create: { source: 'tui', cwd: launch.cwd },
+        create: { source: 'tui', cwd: launch.cwd, ...launch.creation },
       })
       await done
     } catch (error) {

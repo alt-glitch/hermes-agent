@@ -18,6 +18,7 @@ SID = re.compile(r"local-[0-9a-f]{64}")  # main's chat sessions
 
 def _fake():
     spec = importlib.util.spec_from_file_location("fake_provider", HERE / "fake_provider.py")
+    assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -73,7 +74,9 @@ def test_query_prints_main_layout(world: World) -> None:
 
 def test_resume_continues_the_same_conversation(world: World) -> None:
     first = world.run([{"text": "First."}], "chat", "-q", "One")
-    sid = SID.search(first.stdout).group(0)
+    match = SID.search(first.stdout)
+    assert match is not None, first.stderr
+    sid = match.group(0)
     again = world.run([{"text": "Second."}], "chat", "-q", "Two", "--resume", sid)
     assert again.returncode == 0, again.stderr
     assert f"hermes --resume {sid}" in again.stdout
@@ -104,9 +107,23 @@ def test_a_resumed_session_is_announced_with_its_title(world: World) -> None:
     """`↻ Resumed session ID "title" (...)`: on a real home every resumed session has a stored title and
     `main` shows it; this build left it out."""
     first = world.run([{"text": "First."}], "chat", "-q", "One")
-    sid = SID.search(first.stdout).group(0)
+    match = SID.search(first.stdout)
+    assert match is not None, first.stderr
+    sid = match.group(0)
     named = world.run([], "sessions", "rename", sid, "Invented title")
     assert named.returncode == 0, named.stderr
     again = world.run([{"text": "Second."}], "chat", "-Q", "-q", "Two", "--resume", sid)
     assert again.returncode == 0, again.stderr
     assert f'↻ Resumed session {sid} "Invented title" (1 user message, 2 total messages)' in again.stderr
+
+
+@pytest.mark.parametrize(("value", "quiet"), [(1, False), (1, True), (0, False), (-1, False)])
+def test_max_turns_controls_the_summary_request(world: World, value: int, quiet: bool) -> None:
+    extra = ["-Q"] if quiet else []
+    done = world.run(TOOL_TURN, "chat", "-q", "Run echo.", "--max-turns", str(value), *extra)
+    assert done.returncode == (1 if value == 1 else 0), (done.stdout, done.stderr)
+    assert "The tool printed hello-from-tool." in done.stdout, done.stderr
+    first, last = world.requests()
+    assert first["messages"][-1]["role"] == "user"
+    messages = last["messages"]
+    assert ("maximum number of tool-calling iterations" in str(messages)) == (value == 1)

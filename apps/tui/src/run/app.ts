@@ -160,7 +160,7 @@ export class TerminalApp {
   }
 
   private create(): NewSession {
-    return { source: 'cli', cwd: this.launch.cwd }
+    return { source: 'cli', cwd: this.launch.cwd, ...this.launch.creation }
   }
 
   /** Open a stored session: its newest page, then follow its stream. */

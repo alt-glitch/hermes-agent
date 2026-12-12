@@ -21,7 +21,7 @@ if TYPE_CHECKING:
 # Flags that select another program around the chat (the terminal UI, a worktree, a profiler).
 _OTHER_LAUNCH = {"tui": "--tui", "tui_native": "--native", "tui_dev": "--dev", "worktree": "--worktree",
                  "in_dir": "--in", "cpu_profile": "--cpu-profile", "image": "--image",
-                 "base_url": "--base-url", "api_key": "--api-key", "max_turns": "--max-turns",
+                 "base_url": "--base-url", "api_key": "--api-key",
                  "run_budget": "--run-budget"}
 
 
@@ -52,6 +52,7 @@ class Options:
     model: str | None = None
     provider: str | None = None
     reasoning: str | None = None
+    max_turns: int | None = None
     toolsets: tuple[str, ...] | None = None
     skills: tuple[str, ...] = ()
     usage_file: str | None = None
@@ -86,7 +87,7 @@ def parse(ctx: Context) -> Launch:
         raise NotBuilt(f"{command} --format stream-json")
     query = _query(args)
     quiet = bool(getattr(args, "quiet", False))
-    oneshot = getattr(args, "oneshot", False) is True
+    oneshot = getattr(args, "oneshot_exit", False) is True
     terminal = _isatty(sys.stdin) and _isatty(sys.stdout)
     if query is None:
         mode = Mode.REPL
@@ -109,6 +110,7 @@ def options(args: Any, environ: Mapping[str, str], *, source: str) -> Options:
     safe = bool(getattr(args, "safe_mode", False))
     return Options(
         source=source, model=getattr(args, "model", None), provider=getattr(args, "provider", None),
+        max_turns=getattr(args, "max_turns", None),
         reasoning=getattr(args, "reasoning", None), toolsets=_split(getattr(args, "toolsets", None)),
         skills=tuple(name for value in getattr(args, "skills", None) or () for name in _split(value) or ()),
         usage_file=getattr(args, "usage_file", None), yolo=bool(getattr(args, "yolo", False)),

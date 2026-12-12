@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING
 
 from hermes.cli.context import NotBuilt
 from hermes.cli.gateway_demand import ensure_behind
+from hermes.cli.repl.launch import options
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -35,14 +36,13 @@ _TRUE = ("1", "true", "yes", "on")
 _UNFORWARDED = {"api_key": "--api-key", "base_url": "--base-url", "reasoning": "--reasoning"}
 # Flags main hands to the UI's session that this UI and its backend do not take yet.
 _NOT_CARRIED = {"query": "-q", "query_file": "--query-file", "image": "--image", "model": "--model",
-                "provider": "--provider", "toolsets": "--toolsets", "skills": "--skills",
-                "tui_native": "--native", "worktree": "--worktree", "checkpoints": "--checkpoints",
-                "pass_session_id": "--pass-session-id", "max_turns": "--max-turns",
-                "accept_hooks": "--accept-hooks", "yolo": "--yolo", "verbose": "--verbose",
-                "quiet": "--quiet", "source": "--source", "ignore_rules": "--ignore-rules",
+                "provider": "--provider", "tui_native": "--native", "worktree": "--worktree",
+                "verbose": "--verbose", "quiet": "--quiet", "source": "--source",
                 "cpu_profile": "--cpu-profile", "run_budget": "--run-budget", "oneshot_exit": "--oneshot"}
 # Internal hand-offs to the UI: a value inherited from an outer launch must never leak into this one.
-_HANDOFFS = ("HERMES_TUI_RESUME", "HERMES_TUI_OWNER_PID", "HERMES_TUI_RESUME_ARGV", "HERMES_TUI_RESUME_SESSION_ONLY")
+_HANDOFFS = ("HERMES_TUI_RESUME", "HERMES_TUI_OWNER_PID", "HERMES_TUI_RESUME_ARGV", "HERMES_TUI_RESUME_SESSION_ONLY",
+             "HERMES_TUI_TOOLSETS", "HERMES_TUI_SKILLS", "HERMES_TUI_MAX_TURNS", "HERMES_TUI_CHECKPOINTS",
+             "HERMES_TUI_PASS_SESSION_ID", "HERMES_TUI_IGNORE_RULES", "HERMES_TUI_ACCEPT_HOOKS", "HERMES_TUI_YOLO")
 
 
 def wanted(ctx: Context) -> bool:
@@ -202,6 +202,23 @@ def _environment(ctx: Context, session: str | None) -> dict[str, str]:
         env["TERMINAL_CWD"] = cwd
     if session:
         env["HERMES_TUI_RESUME"] = session
+    env.update(_creation_options(ctx))
+    return env
+
+
+def _creation_options(ctx: Context) -> dict[str, str]:
+    """Only the UI receives these. In particular, an explicit --yolo must not reach child processes."""
+
+    selected = options(ctx.args, ctx.environ, source="tui")
+    flags = {"CHECKPOINTS": selected.checkpoints, "PASS_SESSION_ID": selected.pass_session_id,
+             "ACCEPT_HOOKS": selected.accept_hooks, "IGNORE_RULES": selected.ignore_rules, "YOLO": selected.yolo}
+    env = {f"HERMES_TUI_{key}": "1" for key, value in flags.items() if value}
+    if selected.max_turns is not None:
+        env["HERMES_TUI_MAX_TURNS"] = str(selected.max_turns)
+    if selected.skills:
+        env["HERMES_TUI_SKILLS"] = ",".join(selected.skills)
+    if selected.toolsets is not None:
+        env["HERMES_TUI_TOOLSETS"] = ",".join(selected.toolsets)
     return env
 
 

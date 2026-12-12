@@ -753,7 +753,7 @@ class Repl:
         from hermes.agent import EndReason
 
         turn, meter, result = self._turn, self._meter, event.result
-        if result.reason is EndReason.ANSWER and turn.stream is None and result.text:
+        if result.reason in (EndReason.ANSWER, EndReason.BUDGET) and turn.stream is None and result.text:
             self._stream_text(result.text + "\n")
         self._close_answer()
         if result.reason is EndReason.INTERRUPTED and not turn.calls and not turn.stopped_in_tool:

@@ -5,10 +5,13 @@
  */
 
 import { join } from 'node:path'
+import type { NewSession } from '@hermes/wire'
 
 export interface Launch {
   readonly home: string
   readonly cwd: string
+  /** Per-session policy shared by both interactive UIs and line mode. */
+  readonly creation: NewSession
   /** The command that starts the backend on stdio. */
   readonly backend: readonly string[]
   /** A session to open, or `latest` for the newest one (`--continue`). */
@@ -48,6 +51,14 @@ const UI_ONLY = [
   'HERMES_TUI_OWNER_PID',
   'HERMES_TUI_RESUME_ARGV',
   'HERMES_TUI_RESUME_SESSION_ONLY',
+  'HERMES_TUI_MAX_TURNS',
+  'HERMES_TUI_TOOLSETS',
+  'HERMES_TUI_SKILLS',
+  'HERMES_TUI_CHECKPOINTS',
+  'HERMES_TUI_PASS_SESSION_ID',
+  'HERMES_TUI_ACCEPT_HOOKS',
+  'HERMES_TUI_IGNORE_RULES',
+  'HERMES_TUI_YOLO',
 ]
 
 const isStringList = (value: unknown): value is string[] =>
@@ -106,6 +117,36 @@ function parseResume(argv: readonly string[], env: NodeJS.ProcessEnv): string | 
   return fromEnv === undefined || fromEnv === '' ? null : fromEnv
 }
 
+const names = (value: string) =>
+  value
+    .split(/[,\n]/)
+    .map(name => name.trim())
+    .filter(Boolean)
+
+function creationOptions(env: NodeJS.ProcessEnv): NewSession {
+  const turns = env['HERMES_TUI_MAX_TURNS']?.trim()
+  const max = turns === undefined || turns === '' ? undefined : Number(turns)
+  if (max !== undefined && !Number.isSafeInteger(max)) {
+    throw new LaunchError('HERMES_TUI_MAX_TURNS must be an integer')
+  }
+  const skills = [...new Set(names(env['HERMES_TUI_SKILLS'] ?? ''))]
+  const toolsets = env['HERMES_TUI_TOOLSETS']
+  return Object.freeze({
+    ...(max === undefined ? {} : { max_turns: max }),
+    ...(toolsets === undefined ? {} : { toolsets: names(toolsets) }),
+    ...(skills.length ? { skills } : {}),
+    ...(truthy(env['HERMES_TUI_CHECKPOINTS']) ? { checkpoints: true } : {}),
+    ...(truthy(env['HERMES_TUI_PASS_SESSION_ID']) ? { pass_session_id: true } : {}),
+    ...(truthy(env['HERMES_TUI_ACCEPT_HOOKS']) || truthy(env['HERMES_ACCEPT_HOOKS'])
+      ? { accept_hooks: true }
+      : {}),
+    ...(truthy(env['HERMES_TUI_IGNORE_RULES']) || truthy(env['HERMES_IGNORE_RULES'])
+      ? { ignore_rules: true }
+      : {}),
+    ...(truthy(env['HERMES_TUI_YOLO']) || truthy(env['HERMES_YOLO_MODE']) ? { yolo: true } : {}),
+  })
+}
+
 export function parseLaunch(
   env: NodeJS.ProcessEnv,
   argv: readonly string[],
@@ -117,6 +158,7 @@ export function parseLaunch(
   const theme = env['HERMES_TUI_THEME']
   return Object.freeze({
     home,
+    creation: creationOptions(env),
     cwd: env['HERMES_CWD'] ?? cwd,
     backend: parseBackend(env['HERMES_TUI_BACKEND'], env['HERMES_PYTHON'] ?? 'python3'),
     resume: parseResume(argv, env),

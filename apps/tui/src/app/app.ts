@@ -322,7 +322,7 @@ export class App {
 
   /** How a send creates this session when it is not stored yet (`session.info` takes the same). */
   create(): NewSession {
-    return { source: 'tui', cwd: this.launch.cwd }
+    return { source: 'tui', cwd: this.launch.cwd, ...this.launch.creation }
   }
 
   /** An idle send: the turn is the user's from Enter on, titled by the prompt until named. */

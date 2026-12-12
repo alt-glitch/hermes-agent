@@ -42,13 +42,13 @@ def run(conversation: Conversation, launch: Launch) -> int:
     host.session.end("cli_close")
     host.session.close()
     if quiet:
-        if result.reason is EndReason.ANSWER and result.text:
+        if result.reason in (EndReason.ANSWER, EndReason.BUDGET) and result.text:
             print(result.text)
         elif result.error:
             print(strings("gateway.model.error_prefix", error=result.error), file=sys.stderr)
         print(f"\nsession_id: {host.session.id}", file=sys.stderr)
     else:
-        if result.reason is EndReason.ANSWER:
+        if result.reason is EndReason.ANSWER or (result.reason is EndReason.BUDGET and result.text):
             view.write(view.answer(result.text))
         elif result.error:
             view.write(view.error_line(result.error))
