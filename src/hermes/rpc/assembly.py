@@ -179,8 +179,7 @@ class _Engine:
         return self._loaded().rewind(key, through)
 
     def processes(self, key: SessionId) -> tuple[Process, ...]:
-        """None before the agent is loaded: no turn has run here, so no process was started."""
-        return () if self._engine is None else self._engine.processes(key)
+        return self._loaded().processes(key)
 
     def stop_process(self, key: SessionId, process: ProcId) -> Process | None:
         return None if self._engine is None else self._engine.stop_process(key, process)

@@ -44,6 +44,7 @@ from hermes.core.background import (
     proc_id,
     termination_source,
 )
+from hermes.core.home import Home
 from hermes.core.proc import ProcessId
 from hermes.core.redact import Mode, Redactor
 from hermes.core.text import strip_ansi
@@ -51,11 +52,10 @@ from hermes.core.units import EpochSeconds, epoch_seconds
 from hermes.tools.exec.backends.contract import Backend, BackendError, Job
 from hermes.tools.exec.completion import Completion, Notice
 from hermes.tools.exec.output import redaction_source
+from hermes.tools.exec.results import Receipt, prune_results, receipts, tail_of
 
 KEEP_CHARS = 200_000
 COMPLETION_CHARS = TAIL_CHARS
-RESULT_KEEP_S = 7 * 24 * 3600
-RESULT_KEEP_N = 64
 _LINGER_S = 0.3
 _WATCH_SPACING_S = 15.0
 _WATCH_STRIKES = 3
@@ -109,6 +109,7 @@ class Proc:
         self.tail = Tail()
         self.lock = threading.RLock()           # one reader of the job at a time
         self.eof, self.exited_seen, self.killing = False, 0.0, False
+        self.receipt: Path | None = None
         self.consumed = False                   # a wait, log, kill or acknowledged poll took the result
         self.notify = launch.notify
         self.quiet_checks, self.last_total = 0, 0
@@ -118,6 +119,11 @@ class Proc:
         self.beat_seq, self.beat_next, self.beat_total = 0, self.started + max(launch.heartbeat, _HEARTBEAT_MIN), 0
         self.last_read = 0.0
         self.host_id = ProcessId.read(job.pid) if job.pid and backend == "local" else None
+
+    @property
+    def watch(self) -> Watch:
+        return Watch(patterns=self.launch.watch, hits=self.watch_hits,
+                     off=self.watch_why if self.launch.watch and self.watch_off else None)
 
     @property
     def running(self) -> bool:
@@ -134,7 +140,7 @@ class Processes:
     Persistent files always use forced masking, including checkpoints and watch patterns.
     """
 
-    def __init__(self, *, home: Path, owner: str, redactor: Redactor, grace: float,
+    def __init__(self, *, home: Home, owner: str, redactor: Redactor, grace: float,
                  observe: Callable[[Process], None] | None = None) -> None:
         self.home, self.owner, self.redactor, self.grace = home, owner, redactor, grace
         self.observe = observe              # told the value at start, at the end, at each watch match
@@ -176,16 +182,14 @@ class Processes:
         finished = proc.completion.get()
         shown = self.redact_as(held, proc.launch.command)
         tail, cut = tail_of(shown, TAIL_CHARS)
-        receipt = str(self.home / "logs" / "process-results" / f"{proc.id}.json") if finished is not None else None
+        receipt = str(proc.receipt) if proc.receipt else None
         launch = proc.launch
-        watch = Watch(patterns=launch.watch, hits=proc.watch_hits,
-                      off=proc.watch_why if launch.watch and proc.watch_off else None)
         return Process(id=proc.id, command=self.redact_command(launch.command), cwd=launch.cwd, backend=proc.backend,
                        pty=launch.pty, started_by=StartedBy(session=proc.owner, turn=proc.turn),
                        started_at=epoch_seconds(proc.started), notify=proc.notify, heartbeat_s=launch.heartbeat,
                        persist=launch.persist, state=finished or Running(since=epoch_seconds(proc.started)),
                        output=Output(seen=seen, kept=len(held), tail=tail, tail_cut=cut, truncated=seen > len(held),
-                                     receipt=receipt, read=proc.consumed), watch=watch)
+                                     receipt=receipt, read=proc.consumed), watch=proc.watch)
 
     def _tell(self, proc: Proc) -> None:
         if self.observe is not None:
@@ -207,19 +211,13 @@ class Processes:
             hits = [p for key, p in self._procs.items() if key.startswith(want)]
         return hits[0] if len(hits) == 1 else None
 
-    def receipt(self, ref: str) -> dict[str, Any] | None:
+    def receipt(self, ref: str) -> Receipt | None:
         """A finished process's saved result, from this conversation only."""
         want = ref if ref.startswith("proc_") else f"proc_{ref}"
         if len(want) < len("proc_") + 4:
             return None
-        found = []
-        for path in _results(self.home):
-            if path.stem == want or path.stem.startswith(want):
-                data = fs.read_json(path)
-                if isinstance(data, dict) and self.owner in (data.get("owner_task_id"), data.get("session_key")):
-                    found.append(data)
-        exact = [d for d in found if d.get("id") == want]
-        return exact[0] if exact else found[0] if len(found) == 1 else None
+        found = list(receipts(self.home.path, {self.owner}, want))
+        return found[0] if len(found) == 1 else None
 
     # --- observing ------------------------------------------------------------------------
 
@@ -421,21 +419,40 @@ class Processes:
                                                 "interval": interval, "elapsed": elapsed, "output": shown,
                                                 "omitted": omitted}))
 
+    def consume(self, proc: Proc) -> None:
+        """Remember that the model took this result. A read does not extend receipt retention."""
+        with proc.lock:
+            if proc.consumed:
+                return
+            proc.consumed = True
+            state = proc.completion.get()
+            path = proc.receipt
+            if state is None or path is None or path.is_symlink():
+                return
+            with contextlib.suppress(OSError):
+                before = path.stat()
+                self._save_receipt(proc, state)
+                os.utime(path, ns=(before.st_atime_ns, before.st_mtime_ns))
+
     # --- files ----------------------------------------------------------------------------
 
     def _save_receipt(self, proc: Proc, state: Finished) -> None:
-        directory = self.home / "logs" / "process-results"
         try:
-            directory.mkdir(parents=True, exist_ok=True, mode=0o700)
+            directory = self.home.mkdir("logs", "process-results")
             record = {"id": proc.id, "command": self.redact_command(proc.launch.command, force=True),
-                      "cwd": proc.launch.cwd,
+                      "cwd": proc.launch.cwd, "backend": proc.backend, "pty": proc.launch.pty,
+                      "turn": proc.turn, "exited_at": state.at, "heartbeat_seconds": proc.launch.heartbeat,
+                      "persist_on_release": proc.launch.persist, "consumed": proc.consumed,
+                      "output_seen": proc.tail.total, "output_kept": len(proc.tail.text),
+                      "watch_patterns": [self.redact_command(p, force=True) for p in proc.launch.watch],
+                      "watch_hits": proc.watch.hits, "watch_off": proc.watch.off,
                       "task_id": proc.owner, "owner_task_id": proc.owner, "session_key": proc.owner,
                       "parent_session_id": proc.owner, "started_at": proc.started, "exit_code": exit_code(state),
                       "completion_reason": completion_reason(state), "termination_source": termination_source(state),
                       "notify_on_complete": proc.notify,
                       "output": self.redact_as(proc.tail.text, proc.launch.command, force=True)}
-            fs.write_secret(directory / f"{proc.id}.json", fs_json(record))
-            _results(self.home)
+            proc.receipt = fs.write_secret(directory / f"{proc.id}.json", fs_json(record))
+            prune_results(self.home.path)
         except OSError:
             pass
 
@@ -450,7 +467,7 @@ class Processes:
             kept = [r for r in rows if isinstance(r, dict) and r.get("session_id") not in ids]
             return kept + mine
         with contextlib.suppress(OSError, fs.CorruptFile, fs.LockTimeout):
-            fs.update_json(self.home / "processes.json", change, default=list)
+            fs.update_json(self.home.path / "processes.json", change, default=list, mode=0o600)
 
     def _entry(self, proc: Proc, owner_pid: int) -> dict[str, Any]:
         host = proc.host_id
@@ -490,7 +507,7 @@ def recover(home: Path) -> list[ProcId]:
                 kept.append(row)
         return kept
     with contextlib.suppress(OSError, fs.CorruptFile, fs.LockTimeout):
-        fs.update_json(home / "processes.json", change, default=list)
+        fs.update_json(home / "processes.json", change, default=list, mode=0o600)
     directory = home / "logs" / "process-results"
     for row in settled:
         target = directory / f"{row['session_id']}.json"
@@ -500,11 +517,12 @@ def recover(home: Path) -> list[ProcId]:
         fields = ("command", "cwd", "task_id", "owner_task_id", "session_key", "parent_session_id", "started_at")
         record: dict[str, object] = {key: row.get(key) for key in fields}
         record["command"] = str(Redactor().redact(str(row.get("command") or ""), Mode(force=True)))
-        record.update(id=row["session_id"], exit_code=exit_code(state), completion_reason=completion_reason(state),
+        record.update(id=row["session_id"], exit_code=exit_code(state), exited_at=state.at,
+                      completion_reason=completion_reason(state),
                       termination_source=termination_source(state),
                       notify_on_complete=bool(row.get("notify_on_complete")), output="")
         with contextlib.suppress(OSError):
-            directory.mkdir(parents=True, exist_ok=True, mode=0o700)
+            Home.at(home).mkdir("logs", "process-results")
             fs.write_secret(target, fs_json(record))
     return [proc_id(str(row["session_id"])) for row in settled]
 
@@ -533,25 +551,6 @@ def fs_json(value: Any) -> str:
     return json.dumps(value, ensure_ascii=False, indent=2)
 
 
-def _results(home: Path) -> list[Path]:
-    """Saved results, newest first, pruned to 7 days and 64 files."""
-    directory = home / "logs" / "process-results"
-    cutoff, kept = time.time() - RESULT_KEEP_S, []
-    for path in directory.glob("proc_*.json") if directory.is_dir() else ():
-        try:
-            mtime = path.stat().st_mtime
-        except OSError:
-            continue
-        if mtime < cutoff:
-            path.unlink(missing_ok=True)
-        else:
-            kept.append((mtime, path))
-    kept.sort(key=lambda item: (item[0], item[1].name), reverse=True)
-    for _, path in kept[RESULT_KEEP_N:]:
-        path.unlink(missing_ok=True)
-    return [path for _, path in kept[:RESULT_KEEP_N]]
-
-
 def _survivors(proc: Proc) -> list[ProcessId]:
     members = getattr(proc.job, "members", None)
     return list(members()) if callable(members) else []
@@ -574,11 +573,6 @@ def age(seconds: float) -> str:
         return f"{m}m" + (f"{s}s" if s else "")
     h, m = divmod(m, 60)
     return f"{h}h" + (f"{m}m" if m else "")
-
-
-def tail_of(text: str, limit: int) -> tuple[str, int]:
-    """The last *limit* characters and how many were cut before them."""
-    return (text[-limit:], len(text) - limit) if len(text) > limit else (text, 0)
 
 
 def completion_notice(proc: Proc, state: Finished, text_seen: str, command: str) -> Notice:

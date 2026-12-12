@@ -7,23 +7,20 @@ its completion notice is not delivered again."""
 
 import time
 from collections.abc import Mapping
-from dataclasses import dataclass
 from typing import Any
 
 from hermes.core.background import (
-    Finished,
+    Running,
     Signalled,
     completion_reason,
     exit_code,
-    from_receipt,
     termination_source,
 )
 from hermes.core.scalars import parse_bool
-from hermes.core.text import strip_ansi
-from hermes.core.units import epoch_seconds
 from hermes.tools.exec import environment
 from hermes.tools.exec.policy import PolicyError, policy
-from hermes.tools.exec.processes import COMPLETION_CHARS, Proc, Processes, tail_of
+from hermes.tools.exec.processes import COMPLETION_CHARS, Proc, Processes
+from hermes.tools.exec.results import Receipt, tail_of
 from hermes.tools.files.paths import dumps, error
 from hermes.tools.registry.types import ToolContext
 
@@ -43,19 +40,6 @@ REMOTE_STDIN = ("Process stdin not available: it runs on a non-local terminal ba
 FINISHED_NO_STDIN = ("Process has already finished. It was started without stdin (terminal background=true without "
                      "pty=true), so if it read stdin, it got end-of-file at once. Relaunch it with "
                      "terminal(background=true, pty=true) to send input.")
-
-
-@dataclass(frozen=True, slots=True)
-class _Receipt:
-    """A finished process known only from its saved result."""
-
-    id: str
-    command: str
-    cwd: str
-    started: float
-    state: Finished
-    output: str
-    notify: bool
 
 
 def _not_found(ref: str) -> dict[str, Any]:
@@ -78,7 +62,7 @@ def process_manage(args: Mapping[str, Any], ctx: ToolContext) -> str:
                      "handoff")
     if not ref:
         return error(f"session_id is required for {action}")
-    target = procs.find(ref) or _receipt(procs, ref)
+    target = procs.find(ref) or procs.receipt(ref)
     if target is None:
         return dumps(_not_found(ref))
     if action in ("write", "submit", "close"):
@@ -96,50 +80,40 @@ def _grace(ctx: ToolContext) -> float:
         return 2.0
 
 
-def _receipt(procs: Processes, ref: str) -> _Receipt | None:
-    data = procs.receipt(ref)
-    if data is None:
-        return None
-    state = from_receipt(int(data.get("exit_code") or 0), str(data.get("completion_reason") or "exited"),
-                         str(data.get("termination_source") or ""), epoch_seconds(float(data.get("started_at") or 0)))
-    return _Receipt(str(data.get("id")), str(data.get("command") or ""), str(data.get("cwd") or ""),
-                    float(data.get("started_at") or 0), state, str(data.get("output") or ""),
-                    bool(data.get("notify_on_complete")))
-
-
 # --- views --------------------------------------------------------------------------------------
 
 
-def _text(procs: Processes, target: Proc | _Receipt) -> str:
+def _text(procs: Processes, target: Proc | Receipt) -> str:
     """The whole retained output, ANSI stripped and redacted for what the command printed."""
-    if isinstance(target, _Receipt):
-        return strip_ansi(target.output)
+    if isinstance(target, Receipt):
+        return target.text
     return procs.redact_as(target.tail.text, target.launch.command)
 
 
-def _command(procs: Processes, target: Proc | _Receipt) -> str:
-    return procs.redact_command(target.launch.command) if isinstance(target, Proc) else target.command
+def _command(procs: Processes, target: Proc | Receipt) -> str:
+    return procs.redact_command(target.launch.command) if isinstance(target, Proc) else target.process.command
 
 
-def _head(procs: Processes, target: Proc | _Receipt) -> dict[str, Any]:
+def _head(procs: Processes, target: Proc | Receipt) -> dict[str, Any]:
     running = isinstance(target, Proc) and target.running
-    return {"session_id": target.id, "command": _command(procs, target), "status": "running" if running else "exited"}
+    ident = target.id if isinstance(target, Proc) else target.process.id
+    return {"session_id": ident, "command": _command(procs, target), "status": "running" if running else "exited"}
 
 
-def _exit_fields(target: Proc | _Receipt) -> dict[str, Any]:
-    state = target.state if isinstance(target, _Receipt) else target.completion.get()
-    assert state is not None
+def _exit_fields(target: Proc | Receipt) -> dict[str, Any]:
+    state = target.process.state if isinstance(target, Receipt) else target.completion.get()
+    assert state is not None and not isinstance(state, Running)
     return {"exit_code": exit_code(state), "completion_reason": completion_reason(state),
             "termination_source": termination_source(state)}
 
 
-def _completion_output(procs: Processes, target: Proc | _Receipt) -> dict[str, Any]:
+def _completion_output(procs: Processes, target: Proc | Receipt) -> dict[str, Any]:
     output, cut = tail_of(_text(procs, target), COMPLETION_CHARS)
     return {"output": output, **({"output_cut": cut} if cut else {})}
 
 
-def _started(target: Proc | _Receipt) -> float:
-    return target.started
+def _started(target: Proc | Receipt) -> float:
+    return target.started if isinstance(target, Proc) else target.process.started_at
 
 
 # --- actions ------------------------------------------------------------------------------------
@@ -167,7 +141,7 @@ def _list(procs: Processes) -> list[dict[str, Any]]:
     return rows
 
 
-def _poll(procs: Processes, target: Proc | _Receipt, args: Mapping[str, Any], _ctx: ToolContext) -> dict[str, Any]:
+def _poll(procs: Processes, target: Proc | Receipt, args: Mapping[str, Any], _ctx: ToolContext) -> dict[str, Any]:
     if isinstance(target, Proc):
         procs.settle(target)
     result = {**_head(procs, target), "pid": target.job.pid if isinstance(target, Proc) else None,
@@ -175,11 +149,11 @@ def _poll(procs: Processes, target: Proc | _Receipt, args: Mapping[str, Any], _c
     if result["status"] == "exited":
         result.update(_exit_fields(target))
         if isinstance(target, Proc) and args.get("acknowledge") is True:
-            target.consumed = True
+            procs.consume(target)
     return result
 
 
-def _log(procs: Processes, target: Proc | _Receipt, args: Mapping[str, Any], _ctx: ToolContext) -> dict[str, Any]:
+def _log(procs: Processes, target: Proc | Receipt, args: Mapping[str, Any], _ctx: ToolContext) -> dict[str, Any]:
     if isinstance(target, Proc):
         procs.settle(target)
     offset, limit = args.get("offset"), args.get("limit", 200)
@@ -194,7 +168,7 @@ def _log(procs: Processes, target: Proc | _Receipt, args: Mapping[str, Any], _ct
     result = {**_head(procs, target), "output": "\n".join(selected), "total_lines": len(lines),
               "showing": f"{len(selected)} lines"}
     if isinstance(target, Proc) and result["status"] == "exited" and seen_end:
-        target.consumed = True
+        procs.consume(target)
     return result
 
 
@@ -205,7 +179,7 @@ def _wait_cap(ctx: ToolContext) -> int:
         return 180
 
 
-def _wait(procs: Processes, target: Proc | _Receipt, args: Mapping[str, Any], ctx: ToolContext) -> dict[str, Any]:
+def _wait(procs: Processes, target: Proc | Receipt, args: Mapping[str, Any], ctx: ToolContext) -> dict[str, Any]:
     timeout, cap = args.get("timeout"), _wait_cap(ctx)
     if timeout is not None and timeout <= 0:
         return {"status": "error", "error": f"timeout must be positive (got {timeout})"}
@@ -216,7 +190,7 @@ def _wait(procs: Processes, target: Proc | _Receipt, args: Mapping[str, Any], ct
         procs.wait(target, window, lambda: ctx.cancel.is_set)
     if not isinstance(target, Proc) or not target.running:
         if isinstance(target, Proc):
-            target.consumed = True
+            procs.consume(target)
         result = {"status": "exited", "command": _command(procs, target), **_exit_fields(target),
                   **_completion_output(procs, target)}
         return {**result, **({"timeout_note": clamp} if clamp else {})}
@@ -233,7 +207,7 @@ def _wait(procs: Processes, target: Proc | _Receipt, args: Mapping[str, Any], ct
             "process_running": True, "timeout_note": f"{clamp}. {note}" if clamp else note}
 
 
-def _kill(procs: Processes, target: Proc | _Receipt, _args: Mapping[str, Any], _ctx: ToolContext) -> dict[str, Any]:
+def _kill(procs: Processes, target: Proc | Receipt, _args: Mapping[str, Any], _ctx: ToolContext) -> dict[str, Any]:
     if isinstance(target, Proc) and procs.settle(target) is None:
         survivors = procs.kill(target)
         if survivors:
@@ -241,13 +215,13 @@ def _kill(procs: Processes, target: Proc | _Receipt, _args: Mapping[str, Any], _
             return {"status": "error", "error": f"Kill incomplete: {len(survivors)} process(es) still alive ({alive}); "
                                                 "session running",
                     "session_id": target.id, "survivors": survivors, "process_running": True}
-        target.consumed = True
+        procs.consume(target)
         state = target.completion.get()
         if isinstance(state, Signalled) and state.stopped_by == "model":
             return {"status": "killed", "session_id": target.id, "completion_reason": "killed",
                     "termination_source": "process.kill", **_completion_output(procs, target)}
     if isinstance(target, Proc):
-        target.consumed = True
+        procs.consume(target)
     return {"status": "already_exited", "command": _command(procs, target), **_exit_fields(target),
             **_completion_output(procs, target)}
 
@@ -255,8 +229,8 @@ def _kill(procs: Processes, target: Proc | _Receipt, _args: Mapping[str, Any], _
 _ACTIONS = {"poll": _poll, "log": _log, "wait": _wait, "kill": _kill}
 
 
-def _stdin(procs: Processes, target: Proc | _Receipt, action: str, data: str) -> dict[str, Any]:
-    if isinstance(target, _Receipt) or procs.settle(target) is not None:
+def _stdin(procs: Processes, target: Proc | Receipt, action: str, data: str) -> dict[str, Any]:
+    if isinstance(target, Receipt) or procs.settle(target) is not None:
         has_stdin = isinstance(target, Proc) and target.job.stdin is not None
         return {"status": "already_exited",
                 "error": "Process has already finished" if has_stdin else FINISHED_NO_STDIN}

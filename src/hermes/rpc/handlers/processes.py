@@ -1,8 +1,8 @@
 """Background work of a session, as values: its processes (`hermes.core.background.Process`: list, stop) and
 its delegations (`hermes.core.delegation.Delegation`: list).
 
-The registry lives in the server process that runs the conversation (`AgentEngine`); a session not open here has no
-processes to show. What changes reaches the session's stream as `process.changed`, from the registry itself.
+Only the server running a process can stop it. Completed commands also appear from the profile's
+retained receipts. Only live changes reach the session stream as `process.changed`.
 """
 
 from typing import TYPE_CHECKING

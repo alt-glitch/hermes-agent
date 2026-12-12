@@ -464,6 +464,19 @@ def test_a_background_process_reaches_the_stream_as_one_value_from_start_to_its_
     peer.pump(lambda: gone in peer.replies)
     assert peer.replies[gone]["error"]["data"]["kind"] == "not_found"
 
+    # A new server has no handles for these processes. Its list still agrees with the event and
+    # repeated reads cannot queue another notification, adopt a PID or affect a different chat.
+    fresh, _ = stdio([])
+    fresh.call("session.follow", {"session": "chat-1"})
+    for _ in range(2):
+        restored = fresh.call("processes.list", {"session": "chat-1"})["processes"]
+        assert restored == list(listed.values())
+    assert fresh.call("processes.list", {"session": "another-chat"})["processes"] == []
+    assert not any(e["event"]["kind"] == "process.changed" for e in fresh.events)
+    gone = fresh.request("processes.stop", {"session": "chat-1", "process": slow["id"]})
+    fresh.pump(lambda: gone in fresh.replies)
+    assert fresh.replies[gone]["error"]["data"]["kind"] == "not_found"
+
 
 DELEGATION_TURN = [  # the call runs in the background: the parent's next request and the child's race for 2 and 3
     {"tool_calls": [{"name": "delegate_task", "arguments": {"goal": "Count the files in the project"}}]},

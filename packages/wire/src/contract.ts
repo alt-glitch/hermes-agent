@@ -985,7 +985,7 @@ export interface Rewound {
 }
 
 export interface ProcessList {
-  /** The session's background processes this server runs, oldest first, finished ones included. */
+  /** Live background processes and retained results for this conversation, oldest first. */
   readonly processes: readonly Process[];
 }
 

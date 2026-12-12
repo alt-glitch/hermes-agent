@@ -89,7 +89,9 @@ from hermes.rpc.types import (
     TurnId,
     Usage,
 )
+from hermes.store import lineage
 from hermes.tools.exec import process_values, stop_process
+from hermes.tools.exec.results import history
 
 if TYPE_CHECKING:
     from hermes.core.home import Home
@@ -167,9 +169,11 @@ class AgentEngine:
                      if a.mime.startswith("image/"))
 
     def processes(self, key: SessionId) -> tuple[Process, ...]:
-        """The conversation's background processes this server runs; none when it is not open here."""
+        """Read-only results survive eviction, compaction and a fresh server."""
         opened = self._opened(key)
-        return () if opened is None else process_values(opened.session.tool_state)
+        live = () if opened is None else process_values(opened.session.tool_state)
+        owners = self.catalog.db.read(lambda conn: lineage.conversation(conn, ids.SessionId(key)))
+        return history(self.home.path, set(owners), live)
 
     def delegations(self, key: SessionId) -> tuple[Delegation, ...]:
         """The conversation's delegations this server ran; none when it is not open here."""

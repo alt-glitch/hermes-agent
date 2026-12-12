@@ -18,6 +18,7 @@ from hermes.core.home import Home
 from hermes.tools.exec import completions, process_values
 from hermes.tools.exec.environment import existing_processes
 from hermes.tools.exec.processes_tool import process_manage
+from hermes.tools.exec.results import history
 from hermes.tools.exec.terminal import terminal
 from hermes.tools.registry.types import ConversationState, ToolContext
 
@@ -140,3 +141,55 @@ def test_a_large_foreground_answer_still_masks_its_saved_copy(tmp_path: Path) ->
         assert SECRET not in Path(answer["full_output_path"]).read_text()
     finally:
         context.state.close()
+
+
+def test_command_results_follow_the_parent_and_old_receipts_still_work(ctx: ToolContext) -> None:
+    home = ctx.home.path
+    directory = home / "logs" / "process-results"
+    directory.mkdir(parents=True)
+    ident = "proc_000000000123"
+    record = {"id": ident, "command": "exit 7", "cwd": "/tmp", "task_id": "legacy",
+              "owner_task_id": "different", "session_key": "different", "parent_session_id": ctx.session_id,
+              "started_at": 1234.5, "exit_code": 7, "completion_reason": "exited", "termination_source": "",
+              "notify_on_complete": True, "output": "old text"}
+    path = directory / f"{ident}.json"
+    path.write_text(json.dumps(record))
+    # A corrupt or misnamed file, a symlink and a hosted result cannot supply local history.
+    (directory / "proc_000000000124.json").write_text(json.dumps(record))
+    (directory / "proc_000000000125.json").write_text("{")
+    (directory / "proc_000000000126.json").write_text(json.dumps(dict(record, id="proc_000000000126", sandbox_key="t")))
+    (directory / "proc_000000000127.json").write_text(json.dumps(dict(record, id="proc_000000000127", exit_code=True)))
+    external = home / "other.json"
+    external.write_text(json.dumps(dict(record, id="proc_000000000128")))
+    (directory / "proc_000000000128.json").symlink_to(external)
+
+    assert history(home, {"different"}, ()) == ()
+    [value] = history(home, {ctx.session_id}, ())
+    assert value.id == ident and value.started_at == record["started_at"]
+    assert isinstance(value.state, Exited) and value.state.code == 7 and value.state.at == path.stat().st_mtime
+    assert value.output.tail == record["output"]
+    assert _manage(ctx, action="wait", session_id=ident)["exit_code"] == 7
+    assert completions(ctx.state) == []
+
+
+def test_process_history_is_read_only_and_bounded(ctx: ToolContext) -> None:
+    home = ctx.home.path
+    directory = home / "logs" / "process-results"
+    directory.mkdir(parents=True)
+    ident = "proc_000000000123"
+    path = directory / f"{ident}.json"
+    path.write_text(json.dumps({"id": ident, "command": "echo expired", "parent_session_id": ctx.session_id,
+                                "started_at": 0, "exit_code": 0, "completion_reason": "exited", "output": "expired"}))
+    os.utime(path, (1, 1))
+    assert not history(home, {ctx.session_id}, ())
+    assert path.is_file()
+
+
+def test_history_keeps_the_consumed_result_after_close(ctx: ToolContext) -> None:
+    sid = _start(ctx, "echo hello; exit 3", notify_on_complete=True)
+    assert _manage(ctx, action="wait", session_id=sid, timeout=10)["exit_code"] == 3
+    live = process_values(ctx.state)
+    assert live[0].output.read
+    assert history(ctx.home.path, {ctx.session_id}, live) == live
+    ctx.state.close()
+    assert history(ctx.home.path, {ctx.session_id}, ()) == live

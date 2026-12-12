@@ -187,7 +187,7 @@ class SessionRef:
 @dataclass(frozen=True, slots=True, kw_only=True)
 class ProcessList:
     processes: tuple[Process, ...]
-    """The session's background processes this server runs, oldest first, finished ones included."""
+    """Live background processes and retained results for this conversation, oldest first."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

@@ -146,7 +146,7 @@ def processes(ctx: ToolContext, grace: float = 2.0) -> Processes:
             def tell(value: Process) -> None:  # whoever watches now: a host may start watching later
                 if (observe := state.observe_process) is not None:
                     observe(value)
-            procs = Processes(home=Path(os.fspath(ctx.home)), owner=ctx.session_id, redactor=redactor,
+            procs = Processes(home=ctx.home, owner=ctx.session_id, redactor=redactor,
                               grace=grace, observe=tell)
             ctx.state.extra[_PROCS] = procs
             _register_close(ctx.state)

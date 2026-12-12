@@ -261,3 +261,19 @@ The 15 bounded models matched their expected verdicts with
   the newest 200 conversations. It now pages in both modes, crosses a
   title-only boundary after hit 50 and opens the intended older chat.
   `just check` passed 155 desktop and 73 terminal checks.
+- The process registry now masks checkpoints, retained results and foreground
+  spill files even with live masking off. Synthetic keys reproduced both
+  leaks. See original 6d12650ab6 and terminal_backends/process_registry_results.py.
+  The tool and RPC read the same retained result, keyed by its parent
+  conversation. The reader never adopts a PID or replays a notice. Live
+  values win on overlap. The original fields stay in place, with additional
+  launch details, output counts, consumption and completion time. For old
+  results the file modification time approximates completion. The existing
+  seven-day, 64-result retention limit applies. A fresh RPC server initially
+  returned no jobs. Both exit 3 and a user stop now round-trip exactly.
+  The combined tool, property, differential and RPC run passed 42 checks.
+- Compaction's three duplicate text readers now share markers.py at the
+  boundary with historical rows and incoming text. Replaced eight declared
+  pattern uses with six, leaving typed summaries and stubs on the normal
+  path. The declaration check, 80 shuffled checks (seed 7013, 88% combined
+  coverage in the measured modules) and all 14 original comparisons passed.
