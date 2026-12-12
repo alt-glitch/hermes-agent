@@ -147,8 +147,12 @@ for (const shell of SHELLS) {
     w.seed('A first draft')
     w.seed('A second draft')
     const db = new Database(join(w.home, 'state.db'))
+    let oldId: string
     try {
       db.run("UPDATE sessions SET title = 'Filler draft ' || rowid WHERE rowid > 1")
+      const old = db.query<{ id: string }, []>('SELECT id FROM sessions WHERE rowid = 1').get()
+      if (!old) throw new Error('missing seeded chat')
+      oldId = old.id
     } finally {
       db.close()
     }
@@ -174,10 +178,16 @@ for (const shell of SHELLS) {
       await window.waitFor(`${titles}.length === ${PAGE + 1}`, 'both title hits')
       expect(await window.eval<number>(`new Set(${titles}).size`)).toBe(PAGE + 1)
       await window.eval(`document.querySelector(${JSON.stringify(field)}).select()`)
+      await window.type(oldId)
+      const oldRow = `[...document.querySelectorAll('button')].find(b => b.innerText.trim() === 'Plan the zebra migration')`
+      await window.waitFor(
+        `(${oldRow})?.title === ${JSON.stringify(oldId)}`,
+        'a pasted ID outside the first page',
+      )
+      await window.eval(`document.querySelector(${JSON.stringify(field)}).select()`)
       await window.type('zebra')
-      const row = `[...document.querySelectorAll('button')].find(b => b.innerText.trim() === 'Plan the zebra migration')`
-      await window.waitFor(`!!(${row})`, 'the old chat found by sessions.query')
-      await window.eval(`(${row}).click()`)
+      await window.waitFor(`(${oldRow})?.title.includes('zebra')`, 'the old chat found by sessions.query')
+      await window.eval(`(${oldRow}).click()`)
       await window.waitFor(
         `[...document.querySelectorAll('.prompt-row')].some(e => e.innerText.includes('Plan the zebra migration'))`,
         'the old chat open',

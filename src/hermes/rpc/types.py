@@ -15,8 +15,8 @@ from typing import Literal, NewType
 
 from hermes.rpc.transport.codec import Json
 from hermes.store.queries import Cursor as Cursor  # the store's page position is the wire's
+from hermes.store.queries import IdentifierMatch, Span, TitleMatch
 from hermes.store.queries import SearchRole as SearchRole  # declared once, in the store
-from hermes.store.queries import Span
 
 SessionId = NewType("SessionId", str)
 """A conversation. Stable for its life: the server resolves it to the stored row that holds the
@@ -551,17 +551,7 @@ class MessageMatch:
     """How many messages of the conversation matched."""
 
 
-@dataclass(frozen=True, slots=True, kw_only=True)
-class TitleMatch:
-    """Only the conversation's title matched."""
-
-    kind: Literal["title"] = "title"
-    snippet: str
-    """The title."""
-    ranges: tuple[Span, ...]
-
-
-type SearchMatch = MessageMatch | TitleMatch
+type SearchMatch = MessageMatch | TitleMatch | IdentifierMatch
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

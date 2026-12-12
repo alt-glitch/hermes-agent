@@ -25,6 +25,21 @@ def _chat(conn: sqlite3.Connection) -> None:
     insert_message(conn, "continued", MessageRecord("assistant", "reply", 4), None)
 
 
+def test_a_matching_compression_segment_opens_the_visible_chat_with_archive_filters(tmp_path: Path) -> None:
+    with closing(open_state(tmp_path)) as db:
+        db.write(_chat)
+    with closing(Client(tmp_path)) as client:
+        needle = {"text": "TINu", "sort": "discovery"}
+        [hit] = client.ok("sessions.query", needle)["rows"]
+        assert hit["session"]["id"] == ROOT["session"]
+        assert hit["match"] == {"kind": "identifier", "snippet": "continued", "ranges": [{"start": 3, "end": 7}]}
+        assert client.ok("sessions.query", {**needle, "sort": "activity"})["rows"] == []
+        client.ok("sessions.update", {**ROOT, "archived": True})
+        assert client.ok("sessions.query", needle)["rows"] == []
+        [archived] = client.ok("sessions.query", {**needle, "filters": [{"kind": "archived"}]})["rows"]
+        assert archived["session"]["archived"] and archived["match"] == hit["match"]
+
+
 def test_actions_survive_reopening_and_address_both_segments(tmp_path: Path) -> None:
     folder = tmp_path / "work"
     folder.mkdir()

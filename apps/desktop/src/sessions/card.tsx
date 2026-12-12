@@ -45,7 +45,7 @@ export const SessionCard = ({
     return row.cwd ? projectAt(projects, row.cwd)?.name : undefined
   })
   const location = project ?? (row.cwd ? leaf(row.cwd) : null)
-  const detail = row.match?.kind === 'message' ? row.match.snippet : row.preview
+  const detail = row.match && row.match.kind !== 'title' ? row.match.snippet : row.preview
   return (
     <span className="session-card">
       <small>{location ? profile + ' · ' + location : profile}</small>

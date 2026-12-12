@@ -78,6 +78,7 @@ export const useSessionSearch = (profile: string, loaded: readonly Session[], qu
         const client = await backends.client(profile)
         return client.call('sessions.query', {
           text,
+          sort: 'discovery',
           after,
           limit: 50,
           filters: [

@@ -29,7 +29,7 @@ from hermes.store.catalog import DISCOVERABLE_MESSAGE, HIDDEN_SOURCES, SessionRo
 Cursor = NewType("Cursor", str)
 """Where the next page starts: opaque to callers, valid only for the query that issued it."""
 
-type Sort = Literal["activity", "started", "relevance"]
+type Sort = Literal["activity", "started", "relevance", "discovery"]
 type SearchRole = Literal["user", "assistant", "tool"]
 
 MAX_LIMIT: Final = 500
@@ -169,7 +169,8 @@ class SessionQuery:
     filters: tuple[Filter, ...] = ()
     sort: Sort = "activity"
     """Freshest first (with `text`: the newest matching message first, then conversations only their title
-    matched, freshest first); newest started first; or best match first (with `text`)."""
+    matched, freshest first); newest started first; best match first; or Desktop discovery
+    (session IDs anywhere in the chain, then messages, then titles anywhere in the chain)."""
     limit: int = 50
     after: Cursor | None = None
     rows: Literal["conversations", "segments"] = "conversations"
@@ -214,7 +215,16 @@ class TitleMatch:
     kind: Literal["title"] = "title"
 
 
-type Match = MessageMatch | TitleMatch
+@dataclass(frozen=True, slots=True)
+class IdentifierMatch:
+    """The id of the matching segment. Open the conversation by its root as usual."""
+
+    snippet: str
+    ranges: tuple[Span, ...]
+    kind: Literal["identifier"] = "identifier"
+
+
+type Match = MessageMatch | TitleMatch | IdentifierMatch
 
 
 @dataclass(frozen=True, slots=True)
@@ -306,13 +316,18 @@ def _any_member(test: str) -> str:
             f" WHERE w.root = r.id AND w.id <> r.id AND {test}))")
 
 
-def _where(q: SessionQuery) -> tuple[str, list[object], str, list[object]]:
+def _where(q: SessionQuery, *, exclude_ids: bool = False) -> tuple[str, list[object], str, list[object]]:
     """(SQL over the row `r`, its parameters, SQL over the conversation `c`, its parameters). Unless a filter
     says otherwise: no hidden row, no archived one, and no subagent or tool row (a `Sources` filter that names
     what to include, or `Sources((), exclude=True)`, "every source", replaces that last default)."""
     filters = q.filters
     clauses = [lineage.listed_root("r")] if q.rows == "conversations" else []
     params: list[object] = []
+    if exclude_ids:
+        # A conversation that qualified by ID already has its place, even if the
+        # user mentioned that ID in the conversation or gave it the same title.
+        clauses.append("NOT " + _any_member("m.id LIKE ? ESCAPE '\\'"))
+        params.extend([_like(q.text)] * 2)
     if not any(isinstance(item, Hidden) for item in filters):
         clauses.append("r.hidden = 0")
     if not any(isinstance(item, Sources) and (not item.exclude or not item.names) for item in filters):
@@ -360,6 +375,8 @@ def _page_sql(q: SessionQuery, table: str | None, *, count: bool = False) -> tup
     listing = replace(q, filters=(*q.filters, Title(q.text))) if q.text and table is None else q
     root_sql, root_params, late_sql, late_params = _where(listing)
     sort = "matched" if q.text and q.sort == "activity" else q.sort
+    if sort == "discovery":  # without text
+        sort = "activity"
     first, second = _KEYS["activity" if sort == "relevance" and table is None else sort]
     head = f"WITH RECURSIVE {lineage.WALK}, {lineage.CHAIN_ACTIVITY}"
     params: list[object] = []
@@ -498,6 +515,18 @@ def _select(conn: sqlite3.Connection, q: SessionQuery) -> tuple[list[_Hit], bool
     tables: tuple[str | None, ...] = (None,)
     if q.text:
         tables = ("messages_fts", "messages_fts_trigram") if len(q.text) >= 3 else ("messages_fts",)
+    if q.text and q.sort == "discovery":
+        wanted = q.offset + q.limit
+        ids = _metadata(conn, replace(q, limit=wanted), identifiers=True)
+        if len(ids) > wanted:
+            return ids[q.offset:wanted], True, None
+        rest = replace(q, limit=wanted - len(ids), offset=0)
+        for table in tables:
+            assert table is not None
+            hits, more, matched = _scan(conn, rest, table)
+            if matched:
+                break
+        return (ids + hits)[q.offset:], more, table
     if q.text and q.sort == "activity" and q.rows == "conversations" and not q.offset:
         newest: list[_Hit] = []
         more = matched = False
@@ -524,6 +553,54 @@ def _select(conn: sqlite3.Connection, q: SessionQuery) -> tuple[list[_Hit], bool
 SCAN_CHUNK: Final = 512
 
 
+# Discovery uses the same two cursor keys as the other sorts. The first ranks
+# exact, prefix and substring ID matches (4, 3, 2), messages (1), then titles (0).
+# The second is activity for metadata and the newest matching rowid for messages.
+def _metadata(conn: sqlite3.Connection, q: SessionQuery, *, identifiers: bool) -> list[_Hit]:
+    after = _decode(q.after, q) if q.after is not None else None
+    if identifiers and after is not None and after[0] < 2:
+        return []
+    root_sql, root_params, late_sql, late_params = _where(q, exclude_ids=not identifiers)
+    params: list[str | float | int | None]
+    if identifiers:
+        label = "s.id"
+        priority = "CASE WHEN s.id = ? COLLATE NOCASE THEN 4 WHEN instr(lower(s.id), lower(?)) = 1 THEN 3 ELSE 2 END"
+        test = "s.id LIKE ? ESCAPE '\\'"
+        params = [q.text, q.text, _like(q.text)]
+    else:
+        label, priority = "s.title", "0"
+        test = "s.title LIKE ? ESCAPE '\\'"
+        params = [_like(q.text)]
+        compact = "".join(c for c in q.text if c.isalnum())
+        if compact:
+            test += " OR replace(replace(replace(replace(s.title, '-', ''), '_', ''), '.', ''), ' ', '') LIKE ?"
+            params.append(_like(compact))
+    # Rank only matching segments, keeping one per conversation. Join the
+    # resulting roots for the usual profile, source, archive and activity filters.
+    sql = f"""
+        WITH RECURSIVE {lineage.WALK}, {lineage.CHAIN_ACTIVITY},
+        candidates AS (
+            SELECT COALESCE(w.root, s.id) AS root, s.id AS segment, {label} AS label, {priority} AS priority
+            FROM sessions s LEFT JOIN lineage_walk w ON w.id = s.id WHERE {test}),
+        ranked AS (
+            SELECT *, row_number() OVER (PARTITION BY root ORDER BY priority DESC, segment) AS place FROM candidates),
+        c AS (
+            SELECT r.id, h.label, h.priority, COALESCE(ca.at, {lineage.freshest('r')}, 0.0) AS at
+            FROM ranked h JOIN sessions r ON r.id = h.root LEFT JOIN lineage_chain_activity ca ON ca.root = r.id
+            WHERE h.place = 1 AND {root_sql})
+        SELECT c.id, c.priority, c.at, c.label FROM c WHERE {late_sql}
+    """
+    seek = " AND (c.priority, c.at, c.id) < (?, ?, ?)" if after is not None else ""
+    sql += seek + " ORDER BY 2 DESC, 3 DESC, 1 DESC LIMIT ?"
+    values = [*params, *root_params, *late_params, *(after or ()), q.limit + 1]
+    found: list[_Hit] = []
+    for root, rank, at, snippet in conn.execute(sql, values):
+        ranges = _spans(snippet, [q.text], prefix=False)
+        match = IdentifierMatch(snippet, ranges) if identifiers else TitleMatch(snippet, ranges)
+        found.append(_Hit(root, rank, _key(at), None, 0, metadata=match))
+    return found
+
+
 def _scan(conn: sqlite3.Connection, q: SessionQuery, table: str) -> tuple[list[_Hit], bool, bool]:
     """A keystroke's page, newest match first, reading only as many matches as the page needs: the index's
     rowids newest first in chunks, each new conversation filtered once, stopping at `limit + 1` admitted
@@ -539,8 +616,11 @@ def _scan(conn: sqlite3.Connection, q: SessionQuery, table: str) -> tuple[list[_
     exhausted = False
 
     def page() -> list[_Hit]:
-        rows = [_Hit(root, float(message), 1.0, MessageId(message), counts[root], exhausted)
-                for root, message in newest.items() if root in admitted]
+        rows = []
+        for root, message in newest.items():
+            if root in admitted:
+                keys = (1.0, float(message)) if q.sort == "discovery" else (float(message), 1.0)
+                rows.append(_Hit(root, *keys, MessageId(message), counts[root], exhausted))
         return [hit for hit in rows if after is None or (hit.first, hit.second, hit.root) < after]
 
     # One statement read in chunks: a prefix's doclist is expanded once, not once per chunk.
@@ -564,11 +644,18 @@ def _scan(conn: sqlite3.Connection, q: SessionQuery, table: str) -> tuple[list[_
             counts[root] += 1
         admitted |= _admit(conn, q, fresh).keys()
     matches.close()
+    if q.sort == "discovery" and not admitted and table == "messages_fts" and len(q.text) >= 3:
+        # Trigrams get a chance before we fill this page with title matches.
+        return [], False, False
     found = page()
     if exhausted and len(found) <= q.limit:
         # Allow for every title that could duplicate a message hit, including on earlier pages.
-        sql, params = _page_sql(replace(q, limit=q.limit + len(newest)), None)
-        found.extend(_hit(tuple(row)) for row in conn.execute(sql, params) if row[0] not in newest)
+        titles = replace(q, limit=q.limit + len(newest))
+        if q.sort == "discovery":
+            found.extend(hit for hit in _metadata(conn, titles, identifiers=False) if hit.root not in newest)
+        else:
+            sql, params = _page_sql(titles, None)
+            found.extend(_hit(tuple(row)) for row in conn.execute(sql, params) if row[0] not in newest)
     return found[:q.limit], len(found) > q.limit, bool(newest)
 
 
@@ -581,7 +668,7 @@ def _admit_rows(conn: sqlite3.Connection, q: SessionQuery, roots: Sequence[str])
     for these conversations only (the whole-table walk is what a keystroke cannot afford on a large file)."""
     if not roots:
         return {}
-    root_sql, root_params, late_sql, late_params = _where(q)
+    root_sql, root_params, late_sql, late_params = _where(q, exclude_ids=q.sort == "discovery" and bool(q.text))
     sql = (f"WITH RECURSIVE {lineage.members_walk('SELECT value FROM json_each(?1)')},"
            f" lineage_walk(id, root) AS (SELECT id, root FROM lineage_members), {lineage.CHAIN_ACTIVITY},"
            f" c(id, at, started_at, title) AS (SELECT r.id, COALESCE(ca.at, {lineage.freshest('r')}), r.started_at,"
@@ -710,6 +797,7 @@ class _Hit:
     message: MessageId | None
     hits: int
     exact: bool = True
+    metadata: IdentifierMatch | TitleMatch | None = None
 
 
 def _hit(row: Sequence[object]) -> _Hit:
@@ -727,6 +815,8 @@ def _key(cell: object) -> float:
 
 
 def _match(conn: sqlite3.Connection, table: str | None, text: str, title: str | None, hit: _Hit) -> Match | None:
+    if hit.metadata is not None:
+        return hit.metadata
     if table is None:
         return None
     words = _needles(text, table)

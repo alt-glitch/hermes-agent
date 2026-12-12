@@ -20,6 +20,7 @@ from hermes.store.queries import (
     Delegated,
     HasToolCalls,
     Hidden,
+    IdentifierMatch,
     MessageMatch,
     MinMessages,
     SessionQuery,
@@ -136,6 +137,43 @@ def test_search_respects_a_callers_rollback_and_releases_its_own_failed_read(db:
     with pytest.raises(ValueError, match="cancel write"):
         db.write(cancel)
     assert _ids(db, q) == ["one"]
+
+
+@pytest.mark.parametrize("limit", [1, 2, 3, 4, 5, 6, 7])
+def test_discovery_cursor_crosses_identifiers_messages_and_titles_once(db: Database, limit: int) -> None:
+    # Some conversations match by more than one field. The most recent occurrence
+    # is in message text, while the oldest conversation is an exact identifier.
+    for i, name in enumerate(("bug", "bug-next", "xbug", "ybug", "first", "second", "named", "last")):
+        _create(db, name, 100.0 + i, "bug reproduction" if name in {"bug", "first", "second"} else "other")
+    _raw(db, "UPDATE sessions SET title = 'BUG ' || id WHERE id IN ('bug-next', 'first', 'named', 'last')")
+    expected = ["bug", "bug-next", "ybug", "xbug", "second", "first", "last", "named"]
+    q = SessionQuery(sort="discovery", text="BUG", limit=limit)
+    seen = []
+    while True:
+        page = db.read(lambda conn, request=q: query(conn, request))
+        ids = [row.session.id for row in page.rows]
+        assert ids == expected[len(seen):len(seen) + limit]
+        assert _ids(db, replace(q, after=None, offset=len(seen))) == ids
+        for row in page.rows:
+            hit = row.match
+            assert hit is not None
+            assert isinstance(hit, IdentifierMatch) == ("bug" in row.session.id)
+            assert hit.snippet[hit.ranges[0].start:hit.ranges[0].end].lower() == "bug"
+        seen.extend(ids)
+        if page.next is None:
+            break
+        assert ids and len(seen) < len(expected)
+        q = replace(q, after=page.next)
+    assert seen == expected
+
+
+def test_discovery_expands_to_substrings_when_an_id_and_a_title_also_match(db: Database) -> None:
+    _create(db, "one", 100, "old message")
+    _create(db, "two", 101, "prefixsuffix")
+    _create(db, "fix", 102, "unrelated")
+    _raw(db, "UPDATE sessions SET title = 'Fix order' WHERE id = 'one'")
+    assert _ids(db, SessionQuery(text="fix", sort="discovery")) == ["fix", "two", "one"]
+    assert _ids(db, SessionQuery(text="fix", sort="activity")) == ["one"]
 
 
 def test_a_conversation_filter_reads_every_segment(db: Database) -> None:

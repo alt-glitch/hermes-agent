@@ -29,11 +29,21 @@ from hermes.rpc.types import (
     Session,
     SessionId,
     TextPart,
-    TitleMatch,
 )
-from hermes.store.queries import Archived, BadCursor, Filter, Match, SessionQuery, Sources, Span, Title, pinned_first
+from hermes.store.queries import (
+    Archived,
+    BadCursor,
+    Filter,
+    IdentifierMatch,
+    Match,
+    SessionQuery,
+    Sources,
+    Span,
+    Title,
+    TitleMatch,
+    pinned_first,
+)
 from hermes.store.queries import MessageMatch as StoredMessageMatch
-from hermes.store.queries import TitleMatch as StoredTitleMatch
 from hermes.store.queries import query as run
 
 if TYPE_CHECKING:
@@ -95,8 +105,8 @@ def _match(found: Match | None) -> SearchMatch | None:
     match found:
         case None:
             return None
-        case StoredTitleMatch(snippet=snippet, ranges=ranges):
-            return TitleMatch(snippet=snippet, ranges=ranges)
+        case TitleMatch() | IdentifierMatch():
+            return found
         case StoredMessageMatch():
             return MessageMatch(snippet=found.snippet, ranges=found.ranges, role=_role(found.role), at=found.at,
                                 hits=found.hits, message=None if found.message is None else message_ref(found.message))
