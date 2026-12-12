@@ -130,7 +130,15 @@ export const CONFIG_ROWS: Readonly<Record<string, Readonly<Record<string, readon
       { kind: 'custom', render: () => <VoiceId name="voice.gpt_live.voice" /> },
       text('voice.gpt_live.instructions'),
       num('voice.max_recording_seconds'),
-      sw('voice.client_direct'),
+      {
+        kind: 'switch',
+        key: 'voice.client_direct',
+        label: { literal: 'Direct speech for older clients' },
+        description: {
+          literal:
+            'Applies to clients that support direct provider access. This app keeps speech credentials on the Hermes host.',
+        },
+      },
       num('voice.silence_duration'),
       sw('voice.barge_in'),
       num('voice.barge_in_grace_seconds'),

@@ -3,8 +3,10 @@ import { useChatTab } from '../app/chat-profile'
 import { useServices } from '../app/services'
 import type { ComposerProps } from '../conversation/chat-view'
 import { useStore } from '../core/react'
+import { MUTED_KEY } from '../notify/preferences'
 import { pick } from '../settings/store'
 import { microphoneError } from './microphone'
+import { wakeChime } from './wake-cue'
 
 export const useWakeSettings = () => {
   const { settings } = useServices()
@@ -29,7 +31,7 @@ export const useWake = (
   live: ComposerProps['live'],
   open: ComposerProps['openForVoice'],
 ) => {
-  const { voice, playback, workspace, bridge, t, route, toasts } = useServices()
+  const { voice, playback, workspace, bridge, t, route, toasts, prefs } = useServices()
   const { wake } = voice
   const { buffer, profile } = useChatTab()
   const active = useStore(workspace.tabs.active, tab => tab.buffer === buffer)
@@ -44,7 +46,14 @@ export const useWake = (
   useEffect(() => {
     if (!ready) return
     const start = () =>
-      voice.start({ owner: buffer, profile, t, open: current.current.open, existing: current.current.live })
+      voice.start({
+        owner: buffer,
+        profile,
+        t,
+        open: current.current.open,
+        existing: current.current.live,
+        wakeCue: state => bridge.send('wake.set', { state }),
+      })
     if (requested && wake.requested.get() === buffer) {
       wake.requested.set(null)
       start()
@@ -56,6 +65,7 @@ export const useWake = (
       buffer,
       hit => {
         if (workspace.tabs.active.get().buffer !== buffer || voice.state.get() || playback.state.get()) return
+        if (prefs.get()[MUTED_KEY] !== 'true') wakeChime()
         if (hit.start_new_session || hit.profile !== profile) {
           workspace.tabs.startIn(hit.profile || profile, null)
           wake.requested.set(workspace.tabs.active.get().buffer)
@@ -82,6 +92,8 @@ export const useWake = (
     wake,
     workspace,
     playback,
+    bridge,
+    prefs,
     toasts,
   ])
 }

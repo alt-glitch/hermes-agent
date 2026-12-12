@@ -5,9 +5,36 @@ import { commentary, liveEvents, type Delegation } from '../../voice/live-events
 import { detectInterruption } from '../../voice/interrupt'
 import { spokenTurn } from '../../voice/commentary'
 import { answerOf } from '../../voice/reply'
+import { followWake } from '../../voice/wake-cue'
+import { createStore } from '../../core/store'
 import { emptyTranscript, receive } from '../../transcript/reduce'
 import { simulate, word, type TurnSpec } from './support/server-model'
 import { holds } from './support/holds'
+
+test('a wake cue follows capture, suppresses repeated partials and clears on every exit', () => {
+  const voice = createStore({ phase: 'opening', muted: false })
+  const states: string[] = []
+  const stop = followWake(voice, phase => states.push(phase))
+  const listen = { phase: 'listening', muted: false }
+  voice.set(listen)
+  voice.set({ ...listen })
+  voice.set({ ...listen, muted: true })
+  voice.set(listen)
+  voice.set({ ...listen, phase: 'thinking' })
+  voice.set({ ...listen, phase: 'speaking' })
+  voice.set(listen)
+  stop()
+  voice.set({ ...listen, phase: 'opening' })
+  expect(states).toEqual([
+    'detected',
+    'capturing',
+    'detected',
+    'capturing',
+    'detected',
+    'capturing',
+    'hidden',
+  ])
+})
 
 test('only complete spoken commands end the conversation, including a localized override', () => {
   const defaults = voiceOptions({}).stops

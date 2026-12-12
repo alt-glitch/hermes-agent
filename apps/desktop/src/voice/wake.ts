@@ -73,7 +73,11 @@ export const createWake = (backends: Backends) => {
           void open().catch(done.reject)
         }
         await done.promise
-        if (detected && !signal.aborted) match(detected)
+        if (detected && !signal.aborted) {
+          // Drop the detector's tracks before handing the mic to the conversation.
+          controller.abort()
+          match(detected)
+        }
       } finally {
         clearInterval(timer)
         if (listening.get() === owner) listening.set(null)

@@ -1,6 +1,7 @@
 /** One hands-free conversation in a window. Its owner (the tab buffer) survives the
  * landing-to-session transition. No recording or late transcript follows a tab switch. */
 import type { Receipt } from '@hermes/wire'
+import type { WakeState } from '@hermes/desktop-ipc'
 
 import type { Backends } from '../app/backends'
 import type { ComposerBuffer } from '../composer/buffer'
@@ -17,6 +18,7 @@ import { historyOf, type Delegation } from './live-events'
 import { record, transcribe, microphoneError, type Take } from './microphone'
 import { voiceOptions, stopsVoice, type VoiceOptions } from './options'
 import { createWake } from './wake'
+import { followWake } from './wake-cue'
 import type { Playback } from './playback'
 import { waitForReply } from './reply'
 
@@ -34,6 +36,7 @@ interface Start {
   readonly profile: string
   readonly open: () => Promise<LiveSession>
   readonly existing: LiveSession | null
+  readonly wakeCue?: (state: WakeState) => void
   readonly t: Translator
 }
 
@@ -46,8 +49,10 @@ const withdraw = (session: LiveSession, receipt: Receipt) => {
 
 export const createVoice = (backends: Backends, playback: Playback, toasts: Toasts) => {
   const state = createStore<Active | null>(null)
+  const wake = createWake(backends)
   let current: ReturnType<typeof conversation> | null = null
   const end = () => {
+    wake.requested.set(null)
     current?.close()
     current = null
     state.set(null)
@@ -60,8 +65,9 @@ export const createVoice = (backends: Backends, playback: Playback, toasts: Toas
     void current.start()
   }
 
-  const conversation = ({ owner, profile, open, existing, t }: Start) => {
+  const conversation = ({ owner, profile, open, existing, t, wakeCue }: Start) => {
     const lifetime = new AbortController()
+    const hideCue = wakeCue && followWake(state, wakeCue)
     let live = existing
     let opening: Promise<LiveSession> | null = null
     let duplex: ReturnType<typeof liveVoice> | null = null
@@ -332,6 +338,7 @@ export const createVoice = (backends: Backends, playback: Playback, toasts: Toas
       },
       close: () => {
         lifetime.abort()
+        hideCue?.()
         onPlayback()
         release()
         interrupt()
@@ -357,7 +364,7 @@ export const createVoice = (backends: Backends, playback: Playback, toasts: Toas
 
   return {
     state,
-    wake: createWake(backends),
+    wake,
     start,
     end,
     mute: () => current?.mute(),
