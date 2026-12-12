@@ -89,6 +89,10 @@ class SessionStore:
         without the message that started it. Returns the message's id."""
         def insert(conn: sqlite3.Connection) -> int:
             insert_session(conn, record)
+            if record.cron is not None:
+                from hermes.store.admissions import record_run
+
+                record_run(conn, record.id, *record.cron)
             return insert_message(conn, record.id, first, None)
 
         return self.db.write(insert)
@@ -135,15 +139,15 @@ class SessionStore:
             (guard.cooldown_until or None, guard.cooldown_error or None, guard.ineffective,
              guard.recovery_deadline or None, session_id)))
 
-    def end(self, session_id: str, reason: str, at: float, *, cron: tuple[str, str] | None = None) -> bool:
+    def end(self, session_id: str, reason: str, at: float) -> bool:
         """Mark the session ended; the first reason wins. False when it had already ended."""
         def change(conn: sqlite3.Connection) -> bool:
             cursor = conn.execute("UPDATE sessions SET ended_at = ?, end_reason = ? WHERE id = ? AND ended_at IS NULL",
                                   (at, reason, session_id))
-            if cursor.rowcount and cron is not None:
-                from hermes.store.admissions import record_run
+            if cursor.rowcount and reason == "cron_complete":
+                from hermes.store.admissions import finish_run
 
-                record_run(conn, session_id, *cron)
+                finish_run(conn, session_id)
             return cursor.rowcount == 1
 
         return self.db.write(change)

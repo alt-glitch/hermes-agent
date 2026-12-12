@@ -65,9 +65,14 @@ def digest(payload: Mapping[str, Any]) -> str:
 
 
 def record_run(conn: sqlite3.Connection, session: str, job: str, execution: str) -> None:
-    """Record the scheduler's finished admission under main's indexed request identity."""
+    """Record the scheduler admission with its first message. The execution ledger owns liveness."""
     _insert(conn, session, f"cron:{job}:{execution}", Intent.QUEUE, {"job_id": job, "execution_id": execution},
-            Status.TERMINAL, None, None, principal=CRON_OWNER)
+            Status.STARTED, 0, 0, principal=CRON_OWNER)
+
+
+def finish_run(conn: sqlite3.Connection, session: str) -> None:
+    conn.execute("UPDATE session_admissions SET status='terminal' WHERE target_session_id=?"
+                 " AND principal_id=? AND status='started'", (session, CRON_OWNER))
 
 
 def run_session(db: Database, job: str, execution: str) -> str | None:
@@ -76,6 +81,31 @@ def run_session(db: Database, job: str, execution: str) -> str | None:
         "SELECT target_session_id FROM session_admissions WHERE principal_id = ? AND request_id = ?",
         (CRON_OWNER, f"cron:{job}:{execution}")).fetchone())
     return row[0] if row else None
+
+
+@dataclass(frozen=True, slots=True)
+class RunSession:
+    id: str
+    execution: str | None
+    started: float
+    ended: float | None
+
+
+def recent_runs(db: Database, job: str, limit: int) -> list[RunSession]:
+    """Read the two indexed id ranges of a job's runs on old and new homes."""
+    prefix = f"cron:{job}:"
+    legacy = f"cron_{job}_"
+    rows = db.read(lambda conn: conn.execute(
+        "SELECT s.id, a.request_id, s.started_at, s.ended_at FROM session_admissions a"
+        " JOIN sessions s ON s.id = a.target_session_id WHERE a.principal_id = ?"
+        " AND a.request_id >= ? AND a.request_id < ? AND instr(substr(a.request_id, ?), ':') = 0"
+        " UNION ALL SELECT id, NULL, started_at, ended_at FROM sessions"
+        " WHERE source = 'cron' AND id >= ? AND id < ? AND substr(id, ?) GLOB '????????_??????'"
+        " ORDER BY started_at DESC LIMIT ?",
+        (CRON_OWNER, prefix, prefix[:-1] + ";", len(prefix) + 1, legacy, legacy[:-1] + "`",
+         len(legacy) + 1, limit)).fetchall())
+    return [RunSession(key, request[len(prefix):] if request else None, started, ended)
+            for key, request, started, ended in rows]
 
 
 class Admissions:
