@@ -34,7 +34,16 @@
   max-width: 40ch;
   border-top: 1px solid var(--ui-stroke-secondary);
 }
-.screen-startup span {
+.screen-startup button.s-switch {
+  min-height: 20px;
+  border-color: transparent;
+  border-radius: 999px;
+  padding: 0;
+}
+.screen-startup button.s-switch[data-state='checked'] {
+  background: var(--color-primary);
+}
+.screen-startup > span {
   color: var(--foreground);
   font-weight: 500;
 }

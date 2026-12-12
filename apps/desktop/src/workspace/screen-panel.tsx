@@ -62,7 +62,7 @@ const ScreenStartup = ({ profile, machine }: { readonly profile: string; readonl
 }
 
 export const ScreenPanel = () => {
-  const { t, workspace, profiles, backends, bridge } = useServices()
+  const { t, workspace, profiles, backends, bridge, toasts } = useServices()
   const { view } = useGateways(bridge)
   const machine =
     view?.connections.find(item => item.id === backends.connection)?.label ??
@@ -85,6 +85,13 @@ export const ScreenPanel = () => {
     t.t('plugins.hermesBots.screen.title')
   const keyboard = (event: KeyboardEvent<HTMLImageElement>) => {
     if (!self || event.nativeEvent.isComposing) return
+    // Let Chromium deliver the user's native paste gesture. Forwarding the
+    // shortcut separately would paste the remote clipboard before this one.
+    if (
+      ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'v') ||
+      (event.shiftKey && event.key === 'Insert')
+    )
+      return
     const key = screenKey(event.key)
     if (!key) return
     event.preventDefault()
@@ -160,6 +167,18 @@ export const ScreenPanel = () => {
                 draggable={false}
                 tabIndex={self ? 0 : -1}
                 onContextMenu={event => event.preventDefault()}
+                onPaste={event => {
+                  if (!self || busy || !event.isTrusted || document.activeElement !== event.currentTarget)
+                    return
+                  event.preventDefault()
+                  event.stopPropagation()
+                  const text = event.clipboardData.getData('text/plain')
+                  if (!text) return
+                  const valid = screen.paste(text, () =>
+                    toasts.show({ kind: 'success', message: 'Text sent to ' + title }),
+                  )
+                  if (!valid) toasts.show({ kind: 'error', message: 'Paste plain text up to 256 KiB.' })
+                }}
                 onKeyDown={keyboard}
                 onKeyUp={keyboard}
                 onPointerDown={pointer}

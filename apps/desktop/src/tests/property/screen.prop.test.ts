@@ -182,3 +182,42 @@ test('an automatically revealed panel observes a later tool startup without star
     panel.close()
   }
 }, 3500)
+
+test('a paste is ordered with keys, refused for observers, and cannot survive a profile switch', async () => {
+  const watching = frame('observing')
+  const viewer = gateway('observer', async () => ({
+    ...watching,
+    status: { ...watching.status, control: 'agent' },
+  }))
+  const owner = gateway('driver', async () => frame('owner'))
+  const panel = screenPanel(await createBackends(async name => (name === 'driver' ? owner : viewer), '1'))
+  let confirmed = 0
+  const accepted = () => {
+    confirmed++
+  }
+  try {
+    panel.open('observer')
+    await settled()
+    panel.paste('private', accepted)
+    await settled()
+    expect(viewer.calls).toEqual(['hello', 'display.frame'])
+    panel.open('driver')
+    await settled()
+    expect(panel.paste('📎'.repeat(65537), accepted)).toBe(false)
+    expect(panel.paste('x\0y', accepted)).toBe(false)
+    panel.input({ key: 'a', pressed: true })
+    panel.paste('plain 🪴', accepted)
+    panel.input({ key: 'a', pressed: false })
+    await settled()
+    expect(owner.calls).toEqual(['hello', 'display.frame', 'display.input', 'display.paste', 'display.input'])
+    expect(confirmed).toBe(1)
+    panel.paste('pending', accepted)
+    panel.open('observer')
+    await settled()
+    expect(owner.calls.filter(method => method === 'display.paste')).toHaveLength(1)
+    expect(viewer.calls).not.toContain('display.paste')
+    expect(confirmed).toBe(1)
+  } finally {
+    panel.close()
+  }
+})

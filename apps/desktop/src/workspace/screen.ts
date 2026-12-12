@@ -13,6 +13,11 @@ interface View {
   readonly error: string | null
 }
 
+interface Paste {
+  readonly text: string
+  readonly accepted: () => void
+}
+
 type Action = 'display.start' | 'display.stop' | 'display.lease.acquire' | 'display.lease.release'
 
 export const startedScreenTool = (before: Transcript, after: Transcript) => {
@@ -35,7 +40,7 @@ export const screenPanel = (backends: Pick<Backends, 'client' | 'screenAllowed' 
   let viewer = 0
   let attached: WireClient | undefined
   let unsubscribe: (() => void) | undefined
-  let pending: DisplayEvent[] = []
+  let pending: (DisplayEvent | Paste)[] = []
   let sending = false
 
   const update = (change: Partial<View>) =>
@@ -144,24 +149,51 @@ export const screenPanel = (backends: Pick<Backends, 'client' | 'screenAllowed' 
   }
 
   const flush = (generation: string) => {
-    if (sending || !pending.length) return
+    const first = pending[0]
+    if (sending || !first) return
     sending = true
-    const events = pending.splice(0, 24)
+    pending.shift()
+    const events: DisplayEvent[] = []
+    if (!('text' in first)) {
+      events.push(first)
+      while (events.length < 24) {
+        const next = pending[0]
+        if (!next || 'text' in next) break
+        pending.shift()
+        events.push(next)
+      }
+    }
     run(async client => {
-      await client.call('display.input', { generation, events })
+      if ('text' in first) await client.call('display.paste', { generation, text: first.text })
+      else await client.call('display.input', { generation, events })
       return () => {
         sending = false
+        const current = view.get()
+        if (current?.busy || current?.frame?.status.generation !== generation) {
+          pending = []
+          return
+        }
+        if ('text' in first) first.accepted()
         flush(generation)
       }
     })
   }
-  const input = (event: DisplayEvent) => {
+  const enqueue = (event: DisplayEvent | Paste) => {
     const current = view.get()
     const status = current?.frame?.status
     if (!status || current?.busy || status.control !== 'self') return
-    // Coalesce pointer motion only. Button transitions and keys keep their exact order.
+    // Coalesce pointer motion only. Button transitions, keys and explicit pastes retain their order.
     const last = pending.at(-1)
-    if (last && !event.key && !last.key && !event.scroll && !last.scroll && last.buttons === event.buttons)
+    if (
+      last &&
+      !('text' in event) &&
+      !('text' in last) &&
+      !event.key &&
+      !last.key &&
+      !event.scroll &&
+      !last.scroll &&
+      last.buttons === event.buttons
+    )
       pending.pop()
     pending.push(event)
     if (pending.length > 256) {
@@ -171,7 +203,13 @@ export const screenPanel = (backends: Pick<Backends, 'client' | 'screenAllowed' 
     }
     flush(status.generation)
   }
-  return { view, open, close, act, input, watch }
+  const input = (event: DisplayEvent) => enqueue(event)
+  const paste = (text: string, accepted: () => void) => {
+    if (!text || text.includes('\0') || new TextEncoder().encode(text).byteLength > 256 * 1024) return false
+    enqueue({ text, accepted })
+    return true
+  }
+  return { view, open, close, act, input, paste, watch }
 }
 
 export const openScreen = (services: Services, profile: string) => {

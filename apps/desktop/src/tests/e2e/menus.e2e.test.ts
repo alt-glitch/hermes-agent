@@ -11,6 +11,7 @@ import { once } from 'node:events'
 import { copyFileSync, mkdirSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
+import { pressKeys } from '../../../tests/e2e/harness'
 import { guard, sendPrompt } from './conversation.e2e.test'
 import { HERMES, until, World, type AppWindow } from './world'
 
@@ -847,6 +848,21 @@ test('portal: start a private agent Screen, take control and hand it back', asyn
     await window.waitFor(`${active} && ${has('Hand back')}`, 'took control')
     await window.eval(`${picture}.focus()`)
     await window.press('Enter')
+    await window.eval("window.hermes.send('clipboard.writeText',{text:'synthetic-screen-text'})")
+    await window.waitFor(
+      `document.hasFocus() && document.activeElement===${picture}`,
+      'controlled Screen keyboard focus',
+    )
+    expect(
+      await window.eval(`(() => {
+      const clipboardData = new DataTransfer()
+      clipboardData.setData('text/plain', 'untrusted')
+      return ${picture}.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData }))
+    })()`),
+    ).toBe(true)
+    pressKeys('Control_L', 'v')
+    await window.waitFor(has('Text sent to Hermes'), 'explicit private paste confirmed')
+    expect(await window.eval(has('synthetic-screen-text'))).toBe(false)
     await window.screenshot(join(w.dir, 'agent-screen.png'))
     await window.click('.screen-toolbar button:first-child')
     await window.waitFor(`${active} && ${has('Take over')}`, 'handed back')
