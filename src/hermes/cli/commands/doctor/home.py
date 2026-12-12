@@ -256,6 +256,8 @@ def skills_hub(r: Report, f: Facts) -> None:
         held = sum(1 for d in quarantine.iterdir() if d.is_dir()) if quarantine.exists() else 0
         if held > 0:
             r.warn(f"{held} skill(s) in quarantine", "(pending review)")
+    if f.view.owner:
+        return
     if f.env_value("GITHUB_TOKEN") or f.env_value("GH_TOKEN"):
         r.ok("GitHub token configured", "(validity checked under API Connectivity)")
     else:

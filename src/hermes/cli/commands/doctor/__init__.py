@@ -40,9 +40,14 @@ def run(ctx: Context) -> int:
     from hermes.cli.commands.doctor.report import Painter, Report, render
 
     facts = gather(ctx)
-    for module in (host, config, home, network, tools):
+    remote = facts.view.owner
+    modules = (host, config, home) if remote else (host, config, home, network, tools)
+    for module in modules:
         module.refuse_unbuilt(facts)
     report = Report()
+    if remote:
+        report.info(remote.keys_note())
+        report.info("Network and tool checks skipped. Run doctor where this profile runs for the full report.")
     for check in (
         host.security_advisories, config.mcp_security, host.python_environment,
         host.certificates, host.required_packages, config.configuration,
@@ -52,6 +57,8 @@ def run(ctx: Context) -> int:
         network.connectivity, tools.tool_availability, home.skills_hub,
         home.memory_provider, home.relay_plugins, profiles.profiles,
     ):
+        if remote and check in (host.external_tools, network.connectivity, tools.tool_availability):
+            continue
         check(report, facts)
     environ = ctx.environ
     return render(report, Painter(environ.get("NO_COLOR") is None and environ.get("TERM") != "dumb"

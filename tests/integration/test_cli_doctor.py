@@ -96,3 +96,36 @@ def test_forms_not_built_print_nothing(tmp_path: Path) -> None:
     done = _doctor(tmp_path, "", "--fix")
     assert (done.returncode, done.stdout) == (69, "")
     assert done.stderr.strip() == "`hermes doctor --fix` is not in this build of Hermes yet."
+
+
+def test_doctor_inspects_a_marked_home_without_starting_tools_or_probing_endpoints(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    from types import SimpleNamespace
+
+    from hermes.cli.argv import scan
+    from hermes.cli.commands import doctor
+    from hermes.cli.commands.doctor import home, host, network, tools
+    from hermes.cli.context import Context
+    from hermes.core.home import Home
+
+    root = tmp_path / "h"
+    marked = root / "profiles_run_elsewhere/default.json"
+    marked.parent.mkdir(parents=True)
+    marked.write_text('{"plugin": "test-owner"}')
+    (root / "config.yaml").write_text(CONFIG)
+    (root / ".env").write_text("OPENROUTER_API_KEY=fictional-token\n")
+
+    def refused(*_args, **_kwargs):
+        pytest.fail("started a local probe on behalf of the remote profile")
+
+    monkeypatch.setattr(network, "probe_plan", refused)
+    monkeypatch.setattr(host, "_answers", refused)
+    monkeypatch.setattr(home, "_gh_signed_in", refused)
+    monkeypatch.setattr(tools, "tool_availability", refused)
+    env = {"HOME": str(tmp_path), "HERMES_HOME": str(root), "PATH": "", "NO_COLOR": "1"}
+    ctx = Context(scan(["doctor"]), Home.at(root), env, SimpleNamespace())
+    doctor.run(ctx)
+    output = capsys.readouterr().out
+    assert "runs elsewhere" in output and "test-owner" in output
+    assert "Configuration Files" in output and "Directory Structure" in output
+    assert "skipped" in output.lower() and "fictional-token" not in output
