@@ -43,6 +43,7 @@ __all__ += [
     "skills",
     "terminal",
     "video_capabilities",
+    "video_models",
     "vision",
     "web",
 ]

@@ -4,9 +4,27 @@ error_type, model, prompt, aspect_ratio, provider}`, and the bare `{error}` refu
 reached a backend."""
 
 import json
+from dataclasses import dataclass
 from importlib.metadata import PackageNotFoundError, version
 
 from hermes.core.json import JsonObject, JsonValue
+
+
+@dataclass(frozen=True, slots=True)
+class Generation:
+    """video_generate's arguments after parsing (sources already inlined)."""
+
+    prompt: str
+    model: str                 # `video_gen.model`, else the backend's default
+    image_url: str | None
+    references: tuple[str, ...]
+    duration: int | None
+    aspect_ratio: str
+    resolution: str
+    negative_prompt: str | None = None
+    seed: int | None = None
+    audio: bool | None = None
+    upscale: bool | None = None
 
 
 def success(video: str, model: str, prompt: str, modality: str, aspect_ratio: str, duration: JsonValue,

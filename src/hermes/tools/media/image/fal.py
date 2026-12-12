@@ -1,58 +1,14 @@
-"""FAL.ai over its queue API (what the `fal-client` SDK speaks): submit, poll the status until the job
-completes, fetch the result. Direct with `FAL_KEY`, or through the Nous Tool Gateway's `fal-queue`
-route with the Nous login. Payloads are built from the catalog's per-model whitelist, so a model
-never receives an argument it rejects.
-"""
+"""FAL image payloads and inline image scaling for requests to the image and video queues."""
 
 import base64
 import io
-import logging
-import time
-import uuid
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
 from typing import Any
 
-from hermes.model import Cancel
-from hermes.tools.net import Http, HttpError
 from hermes.tools.registry.types import Provisioner
 
-logger = logging.getLogger(__name__)
-
-QUEUE = "https://queue.fal.run"
-_POLL_S = 0.5
 _SIZE_KEYS = {"image_size_preset": "image_size", "gpt_literal": "image_size", "aspect_ratio": "aspect_ratio"}
 INLINE_BUDGET = 3_500_000      # the managed gateway answers 413 above ~4.5 MB of body
-
-
-class Interrupted(Exception):
-    pass
-
-
-@dataclass(frozen=True, slots=True)
-class Queue:
-    """Where jobs go and with which key (a FAL key, or the Nous token for the gateway)."""
-
-    origin: str
-    key: str
-    http: Http
-
-    def run(self, app: str, arguments: Mapping[str, Any], cancel: Cancel) -> Any:
-        headers = {"Authorization": f"Key {self.key}", "Content-Type": "application/json",
-                   "x-idempotency-key": str(uuid.uuid4())}
-        handle = self.http.post(f"{self.origin.rstrip('/')}/{app}", json_body=dict(arguments), headers=headers,
-                                timeout=60.0).json()
-        status_url, response_url = handle["status_url"], handle["response_url"]
-        auth = {"Authorization": f"Key {self.key}"}
-        while True:  # the job's events until it completes, then one more status read before the result
-            if cancel.is_set:
-                raise Interrupted("Image generation interrupted by user — abandoned the in-flight FAL job.")
-            status = self.http.get(status_url, params={"logs": "false"}, headers=auth, timeout=60.0).json()
-            if status.get("status") == "COMPLETED":
-                break
-            time.sleep(_POLL_S)
-        self.http.get(status_url, params={"logs": "false"}, headers=auth, timeout=60.0)
-        return self.http.get(response_url, headers=auth, timeout=120.0).json()
 
 
 def payload(meta: Mapping[str, Any], prompt: str, aspect: str, images: Sequence[str] | None = None,
@@ -117,7 +73,3 @@ def _shrink(url: str, budget: int) -> str:
         if len(data) <= budget or side <= 256:
             return data
         side = int(side * 0.75)
-
-
-def http_status(error: Exception) -> int | None:
-    return error.status if isinstance(error, HttpError) else None

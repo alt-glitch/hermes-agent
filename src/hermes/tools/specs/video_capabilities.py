@@ -1,28 +1,29 @@
 """Which video backend video_generate uses, what it can do, and the schema the model is shown for it. Light:
 config, environment and `auth.json` only, so a surface build can render it.
 
-The backend is `video_gen.provider`; unset, the one backend whose credentials are present. Of `main`'s four
-(xAI, FAL, OpenRouter, DeepInfra) this build has xAI; a configured name of the other three is refused by
-the handler with that said. Optional arguments are advertised only when the backend and model honour them;
-the handler accepts them regardless (a replayed call keeps working).
+The configured provider wins. With none pinned, use the sole provider with credentials.
+The network is never needed to prepare the prompt. Live limits refresh during generation.
 """
 
 import copy
 import os
 from collections.abc import Mapping
 from dataclasses import dataclass
+from pathlib import Path
 
-from hermes.core.json import JsonObject, JsonValue, as_object
+from hermes.core.json import JsonObject, JsonValue, as_object, as_str
+from hermes.core.scalars import parse_bool
 from hermes.tools import xai_access
 from hermes.tools.media.imagine import Storage
 from hermes.tools.registry.types import SurfaceContext
 from hermes.tools.specs import RenderContext, availability
+from hermes.tools.specs import video_models as models
+from hermes.tools.specs.media import login_present, media_route
 
 COMMON_ASPECT_RATIOS = ("16:9", "9:16", "1:1", "4:3", "3:4", "3:2", "2:3", "21:9")
 COMMON_RESOLUTIONS = ("480p", "540p", "720p", "768p", "1080p")
 DEFAULT_ASPECT_RATIO, DEFAULT_RESOLUTION = "16:9", "720p"
-BUILT = ("xai",)
-NOT_BUILT = ("fal", "openrouter", "deepinfra")
+BUILT = ("xai", "fal", "openrouter", "deepinfra")
 
 GENERIC = (
     "Generate video from text, a still image or reference images (configured model). Pass `image_url` to animate an "
@@ -97,12 +98,71 @@ class Selection:
                    model.strip() if isinstance(model, str) and model.strip() else None)
 
 
-def active(config: Mapping[str, object], environ: Mapping[str, str], home: str | os.PathLike[str]) -> Backend | None:
-    """The configured backend (a configured name this build lacks is none), else the only one with credentials."""
+def _available(config: Mapping[str, object], environ: Mapping[str, str], home: Path) -> tuple[str, ...]:
+    found = []
+    if xai_access.present(environ, home):
+        found.append("xai")
+    if environ.get("DEEPINFRA_API_KEY", "").strip():
+        found.append("deepinfra")
+    if media_route(home, environ):
+        found.append("openrouter")
     selection = Selection.read(config)
-    if selection.provider is not None:
-        return xai(config) if selection.provider == "xai" else None
-    return xai(config) if xai_access.present(environ, home) else None
+    section = as_object(config.get("video_gen")) or {}
+    managed = parse_bool(section.get("use_gateway")) or selection.provider == "nous"
+    if environ.get("FAL_KEY", "").strip() and not managed:
+        found.append("fal")
+    elif (managed or selection.provider is None) and login_present(home, "nous"):
+        found.append("fal")
+    return tuple(found)
+
+
+def _fal(config: Mapping[str, object], environ: Mapping[str, str]) -> Backend:
+    section = as_object(config.get("video_gen")) or {}
+    scoped = as_object(section.get("fal")) or {}
+    choices = (Selection.read(config).model, environ.get("FAL_VIDEO_MODEL"), as_str(scoped.get("model")))
+    name = next((key for value in choices if value and (key := models.fal_name(value.strip()))), models.FAL_DEFAULT)
+    family = models.families()[name]
+    modalities = frozenset(k for k, v in (("text", family.text_endpoint), ("image", family.image_endpoint)) if v)
+    flags = frozenset(k for k, v in (("audio", family.audio), ("seed", family.seed),
+                                      ("negative_prompt", family.negative), ("upscale", True)) if v)
+    durations = family.durations or (1,)
+    notes = (("audio: native stereo audio is generated with every video (always on; no toggle) — "
+              "describe the desired sound in the prompt",) if family.audio_native and not family.audio else ())
+    return Backend("fal", modalities, family.aspect_ratios, family.resolutions, min(durations), max(durations),
+                   flags, 0, (Model(name, modalities),), name, notes)
+
+
+def _router(model: str, home: Path, environ: Mapping[str, str]) -> Backend:
+    route = media_route(home, environ)
+    base = route.endpoint.url.rstrip("/") if route else "https://openrouter.ai/api/v1"
+    row = models.cached_model(home, base, model)
+    modalities = frozenset(("text", "image") if row.image else ("text",))
+    flags = frozenset(k for k, enabled in (("audio", row.audio), ("seed", row.seed)) if enabled or not row.durations)
+    return Backend("openrouter", modalities, row.ratios or (*COMMON_ASPECT_RATIOS, "9:21"),
+                   row.resolutions or tuple(models.HEIGHTS), min(row.durations or (1,)), max(row.durations or (30,)),
+                   flags, 3, (Model(model, modalities),), models.ROUTER_DEFAULT, ())
+
+
+def active(config: Mapping[str, object], environ: Mapping[str, str], home: str | os.PathLike[str]) -> Backend | None:
+    selection = Selection.read(config)
+    name = selection.provider
+    if not name:
+        candidates = _available(config, environ, Path(home))
+        if len(candidates) != 1:
+            return None
+        name = candidates[0]
+    match name:
+        case "xai":
+            return xai(config)
+        case "fal" | "nous":
+            return _fal(config, environ)
+        case "openrouter":
+            return _router(selection.model or models.ROUTER_DEFAULT, Path(home), environ)
+        case "deepinfra":
+            return Backend(name, frozenset(("text", "image")), ("16:9", "9:16", "1:1"), ("480p", "720p", "1080p"),
+                           1, 10, frozenset(("negative_prompt", "seed")), 0, (), "", ())
+        case _:
+            return None
 
 
 def render(fn: Mapping[str, JsonValue], backend: Backend | None, selection: Selection) -> JsonObject:
@@ -141,7 +201,8 @@ def render(fn: Mapping[str, JsonValue], backend: Backend | None, selection: Sele
     properties["duration"] = duration
     for key, values in (("aspect_ratio", backend.aspect_ratios), ("resolution", backend.resolutions)):
         param = dict(as_object(static.get(key)) or {})
-        param["enum"] = list[JsonValue](values)
+        if values:
+            param["enum"] = list[JsonValue](values)
         properties[key] = param
     for flag, key, param in _FLAGGED:
         if flag in backend.flags:
@@ -158,13 +219,12 @@ def _schema(fn: Mapping[str, JsonValue], description: str, properties: JsonObjec
 
 
 def generation_available(ctx: SurfaceContext) -> bool:
-    """A video backend this build has can be called: xAI with its login or `XAI_API_KEY`."""
-    return xai_access.present(ctx.environ, availability.home_path(ctx))
+    return bool(_available(ctx.config.data, ctx.environ, Path(availability.home_path(ctx))))
 
 
 def xai_tools_available(ctx: SurfaceContext) -> bool:
     """`video_gen.provider` is `xai` and xAI credentials are present (the edit and extend tools)."""
-    return Selection.read(ctx.config.data).provider == "xai" and generation_available(ctx)
+    return Selection.read(ctx.config.data).provider == "xai" and xai_access.present(ctx.environ, availability.home_path(ctx))
 
 
 def render_schema(fn: Mapping[str, JsonValue], rctx: RenderContext) -> JsonObject:

@@ -79,20 +79,7 @@ def _image_input(ref: str) -> JsonObject | None:
     return {"url": ref} if ref.lower().startswith(("http://", "https://", "data:image/")) else None
 
 
-@dataclass(frozen=True, slots=True)
-class Generation:
-    """video_generate's arguments as the xAI backend reads them (sources already inlined)."""
-
-    prompt: str
-    model: str                 # `video_gen.model`, else the backend's default
-    image_url: str | None
-    references: tuple[str, ...]
-    duration: int | None
-    aspect_ratio: str
-    resolution: str
-
-
-def generation_job(r: Generation) -> Job:
+def generation_job(r: shapes.Generation) -> Job:
     """The request, or `Failed` in `main`'s order of checks."""
     image = _image_input(r.image_url) if r.image_url else None
     refs = [_image_input(u.strip()) for u in r.references if u.strip()]

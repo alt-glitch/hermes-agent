@@ -1,19 +1,39 @@
 """image_generate, text_to_speech, and video generation (video_generate, xai_video_edit, xai_video_extend)."""
 
 import copy
+import time
+from collections.abc import Mapping
+from pathlib import Path
 from typing import Any
 
+from hermes.model import AuthStore, Route, RouteError, RouteRequest, resolve
+from hermes.model.credentials import jwt_expiry
 from hermes.tools import xai_access
 from hermes.tools.registry.types import SurfaceContext, ToolSpec
 from hermes.tools.specs import RenderContext, availability
+from hermes.tools.specs.video_models import ROUTER_DEFAULT
 
 _M = "hermes.tools.specs.media"
 _V = "hermes.tools.specs.video_capabilities"   # video_generate's backend, availability and render
 
 
 # image_gen.provider -> credentials any one of which makes it callable
-_IMAGE_KEYS = {"openai": ("OPENAI_API_KEY",), "deepinfra": ("DEEPINFRA_API_KEY",),
+_IMAGE_KEYS = {"openai": ("OPENAI_API_KEY",), "krea": ("KREA_API_KEY",), "deepinfra": ("DEEPINFRA_API_KEY",),
                "meta-ai": ("MODEL_API_KEY", "META_API_KEY", "META_MODEL_API_KEY")}
+
+
+def media_route(home: Path, environ: Mapping[str, str], provider: str = "openrouter") -> Route | None:
+    """The model resolver owns credentials and pool selection. Surface construction never refreshes a login."""
+    model = "gpt-image-2" if provider == "openai-codex" else ROUTER_DEFAULT
+    try:
+        route = resolve(RouteRequest(provider=provider, model=model), environ, auth=AuthStore.at(home).read())
+    except (RouteError, ValueError, OSError):
+        return None
+    if provider == "openai-codex":
+        expiry = jwt_expiry(route.api_key.reveal()) if route.api_key else None
+        if expiry is not None and expiry < time.time():
+            return None
+    return route if route.api_key else None
 
 
 def image_generation_available(ctx: SurfaceContext) -> bool:
@@ -25,19 +45,20 @@ def image_generation_available(ctx: SurfaceContext) -> bool:
     provider = Selection.read(section).provider
     if provider == "xai":
         return xai_access.present(ctx.environ, availability.home_path(ctx))
+    if provider in ("openrouter", "openai-codex"):
+        return media_route(Path(availability.home_path(ctx)), ctx.environ, provider) is not None
     if provider in _IMAGE_KEYS:
         return any(availability.env(ctx, key) for key in _IMAGE_KEYS[provider])
     if provider not in (None, "fal", "nous"):
         return False
-    return bool(availability.env(ctx, "FAL_KEY")) or _auth_token(ctx, "nous")  # the FAL gateway needs a Nous login
+    return bool(availability.env(ctx, "FAL_KEY")) or login_present(Path(availability.home_path(ctx)), "nous")  # the FAL gateway needs a Nous login
 
 
-def _auth_token(ctx: SurfaceContext, provider: str) -> bool:
+def login_present(home: Path, provider: str) -> bool:
     import json
-    from pathlib import Path
 
     try:
-        store = json.loads((Path(availability.home_path(ctx)) / "auth.json").read_text(encoding="utf-8-sig"))
+        store = json.loads((home / "auth.json").read_text(encoding="utf-8-sig"))
         state = store["providers"][provider]
     except (OSError, ValueError, KeyError, TypeError):
         return False

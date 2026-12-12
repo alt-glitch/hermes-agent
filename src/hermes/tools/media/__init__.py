@@ -7,4 +7,4 @@
 - `stt`: `transcribe`, the voice-message transcription the CLI and gateway call (not a model tool).
 """
 
-__all__ = ["image", "imagine", "stt", "tts", "video", "vision"]
+__all__ = ["fal_queue", "image", "imagine", "stt", "tts", "video", "vision"]

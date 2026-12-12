@@ -10,7 +10,7 @@ import base64
 from collections.abc import Mapping
 
 from hermes.core.json import JsonObject
-from hermes.tools.media.video import shapes, xai
+from hermes.tools.media.video import fal, jobs, shapes, xai
 from hermes.tools.media.vision import source
 from hermes.tools.net import DIRECT, Endpoints
 from hermes.tools.registry.types import ToolContext
@@ -47,9 +47,29 @@ def video_generate_with(args: Mapping[str, object], ctx: ToolContext, endpoints:
     if backend is None:
         return shapes.dumps(_no_backend(selection.provider))
     model = selection.model or backend.default_model
-    request = xai.Generation(prompt, model, image_url, references, duration, aspect, resolution)
+    if backend.name == "fal":
+        model = backend.default_model  # resolved family id, including aliases
+    request = shapes.Generation(prompt, model, image_url, references, duration, aspect, resolution,
+                                _text(args.get("negative_prompt")), shapes.as_int(args.get("seed")),
+                                _toggle(args.get("audio")), _toggle(args.get("upscale")))
+    if backend.name == "fal":
+        return shapes.dumps(fal.generate(ctx, request, endpoints))
+    if backend.name in ("deepinfra", "openrouter"):
+        return shapes.dumps(jobs.generate(ctx, request, backend.name, endpoints))
     return shapes.dumps(xai.run(ctx, "generation", prompt, lambda: xai.generation_job(request), endpoints,
                                 model=model, aspect_ratio=aspect))
+
+
+def _toggle(value: object) -> bool | None:
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, str):
+        match value.strip().lower():
+            case "true" | "yes" | "1" | "on":
+                return True
+            case "false" | "no" | "0" | "off":
+                return False
+    return None
 
 
 def _text(value: object) -> str | None:
@@ -69,9 +89,6 @@ def _inline(ref: str, ctx: ToolContext) -> str:
 
 
 def _no_backend(configured: str | None) -> JsonObject:
-    if configured in caps.NOT_BUILT:
-        return shapes.failure(f"video_gen.provider='{configured}' is not available in this build yet; xAI is. Run "
-                              "`hermes tools` → Video Generation to pick it.", "provider_not_built", configured or "")
     if configured:
         return shapes.failure(f"video_gen.provider='{configured}' is set but no plugin registered that name. Run "
                               "`hermes plugins list` to see installed video gen backends, or `hermes tools` → Video "

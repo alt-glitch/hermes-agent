@@ -17,14 +17,15 @@ import logging
 from collections.abc import Mapping
 from typing import Any
 
-from hermes.core.scalars import parse_bool
+from hermes.core.json import as_array, as_object, as_str
 from hermes.model import Cancelled
+from hermes.tools.media import fal_queue
 from hermes.tools.media.image import codex, openrouter
 from hermes.tools.media.image import fal as _fal
 from hermes.tools.media.image import krea as _krea
 from hermes.tools.media.image.providers import PROVIDERS, Request
 from hermes.tools.media.vision import source
-from hermes.tools.net import DIRECT, Endpoints, Http
+from hermes.tools.net import DIRECT, Endpoints
 from hermes.tools.registry.types import ToolContext
 from hermes.tools.specs import availability
 from hermes.tools.specs import image_capabilities as _caps
@@ -133,7 +134,7 @@ def _krea_gateway(ctx: ToolContext) -> _krea.Account | None:
     and no `KREA_API_KEY`); an explicit vendor selection pins direct Krea."""
     from hermes.tools.web.settings import WebSettings
 
-    selected = _stored_selection(ctx)
+    selected = fal_queue.stored_selection(ctx, "image_gen")
     if selected not in (None, "nous") or (selected is None and availability.env(ctx, "KREA_API_KEY")):
         return None
     settings = WebSettings.read(ctx)
@@ -163,46 +164,6 @@ def _fall_back_to_fal(ctx: ToolContext, result: dict[str, Any], r: Request, aspe
     return json.dumps(fal)
 
 
-def _stored_selection(ctx: ToolContext) -> str | None:
-    raw = ctx.config.user.get("image_gen") if isinstance(ctx.config.user, Mapping) else None
-    if not isinstance(raw, Mapping):
-        return None
-    if parse_bool(raw.get("use_gateway"), False):
-        return "nous"
-    return next((str(raw[k]).strip().lower() for k in ("provider", "backend", "cloud_provider")
-                 if raw.get(k) is not None and str(raw[k]).strip()), None)
-
-
-def _fal_origin(ctx: ToolContext) -> str:
-    """`FAL_QUEUE_RUN_HOST`, else `queue.` + `FAL_RUN_HOST`: the hosts the FAL SDK has always honoured."""
-    host = availability.env(ctx, "FAL_QUEUE_RUN_HOST") or f"queue.{availability.env(ctx, 'FAL_RUN_HOST') or 'fal.run'}"
-    return f"https://{host}"
-
-
-def _queue(ctx: ToolContext, endpoints: Endpoints) -> _fal.Queue:
-    """Direct or managed by the stored selection; raises ValueError with the user-facing reason."""
-    from hermes.tools.web.settings import WebSettings, selection_error
-
-    settings = WebSettings.read(ctx)
-    key, token = availability.env(ctx, "FAL_KEY"), settings.entitled_gateway_token()
-    http = Http(ctx.environ, cancel=ctx.cancel, timeout=60.0)
-    managed = _fal.Queue(settings.gateway_url("fal-queue"), token, http) if token else None
-    direct = _fal.Queue(endpoints.url(_fal_origin(ctx)), key, http) if key else None
-    selected = _stored_selection(ctx)
-    if selected == "nous":
-        if managed is None:
-            raise ValueError(selection_error(
-                "nous", "the Nous Tool Gateway is not available (not entitled or unreachable)", "image_gen"))
-        return managed
-    if selected is not None:
-        if direct is None:
-            raise ValueError(selection_error(selected, "FAL_KEY is not set", "image_gen"))
-        return direct
-    if (queue := direct or managed) is None:
-        raise ValueError(NO_BACKEND)
-    return queue
-
-
 def generate_fal(ctx: ToolContext, selection: _caps.Selection, prompt: str, aspect_ratio: Any, sources: list[str],
                  upscale: bool | None, endpoints: Endpoints = DIRECT) -> str:
     model_id, meta = _caps.fal_model(selection, ctx.environ)
@@ -210,7 +171,7 @@ def generate_fal(ctx: ToolContext, selection: _caps.Selection, prompt: str, aspe
     try:
         if not prompt.strip():
             raise ValueError("Prompt is required and must be a non-empty string")
-        queue = _queue(ctx, endpoints)
+        queue = fal_queue.queue(ctx, endpoints, "image_gen", NO_BACKEND)
         if sources and not meta.get("edit_endpoint"):
             raise ValueError(f"Model '{meta.get('display', model_id)}' ({model_id}) is not capable of image-to-image "
                              "/ editing. Provide a text-only prompt (omit image_url), or switch to an edit-capable "
@@ -227,21 +188,19 @@ def generate_fal(ctx: ToolContext, selection: _caps.Selection, prompt: str, aspe
             body = _fal.payload(meta, prompt, aspect, _fal.fit_inline(inline, ctx.packages))
         else:
             endpoint, body = model_id, _fal.payload(meta, prompt, aspect)
-        result = queue.run(endpoint, body, ctx.cancel)
-        images = [i for i in (result or {}).get("images", []) if isinstance(i, dict) and "url" in i] \
-            if isinstance(result, dict) and "images" in result else None
-        if images is None:
+        result = queue.run(endpoint, body).body
+        rows = as_array(result.get("images"))
+        if rows is None:
             raise ValueError("Invalid response from FAL.ai API — no images returned")
-        if not images:
-            raise ValueError("No valid image URLs returned from API" if result.get("images") else
-                             "No images were generated")
-        first = images[0]
+        first = next((i["url"] for i in rows if isinstance(i, dict) and isinstance(i.get("url"), str)), None)
+        if not isinstance(first, str):
+            raise ValueError("No valid image URLs returned from API" if rows else "No images were generated")
         should_upscale = bool(upscale) if upscale is not None else bool(meta.get("upscale")) and not use_edit
-        url, upscaled = first["url"], False
+        url, upscaled = first, False
         if should_upscale:
-            url, upscaled = _upscale(queue, first["url"], prompt.strip(), ctx)
+            url, upscaled = _upscale(queue, first, prompt.strip())
         response = {"success": True, "image": url, "modality": "image" if use_edit else "text", "upscaled": upscaled}
-    except _fal.Interrupted as error:
+    except fal_queue.Interrupted as error:
         response = {"success": False, "image": None, "error": str(error), "error_type": "ImageGenerationInterrupted"}
     except Exception as error:
         logger.error("Error generating image: %s", error, exc_info=True)
@@ -249,17 +208,17 @@ def generate_fal(ctx: ToolContext, selection: _caps.Selection, prompt: str, aspe
     return json.dumps(response, indent=2, ensure_ascii=False)
 
 
-def _upscale(queue: _fal.Queue, image_url: str, prompt: str, ctx: ToolContext) -> tuple[str, bool]:
+def _upscale(queue: fal_queue.Queue, image_url: str, prompt: str) -> tuple[str, bool]:
     """The upscaled image, or the original when the upscaler fails (an interrupt still stops)."""
     try:
         result = queue.run(_caps.catalog()["upscaler"]["model"],
-                           _fal.upscale_arguments(_caps.catalog()["upscaler"], image_url, prompt), ctx.cancel)
-    except _fal.Interrupted:
+                           _fal.upscale_arguments(_caps.catalog()["upscaler"], image_url, prompt)).body
+    except fal_queue.Interrupted:
         raise
     except Exception as error:
         logger.error("Error upscaling image: %s", error)
         return image_url, False
-    if isinstance(result, dict) and isinstance(result.get("image"), dict) and result["image"].get("url"):
-        return result["image"]["url"], True
+    if url := as_str((as_object(result.get("image")) or {}).get("url")):
+        return url, True
     logger.warning("Using original image as fallback (upscale failed)")
     return image_url, False

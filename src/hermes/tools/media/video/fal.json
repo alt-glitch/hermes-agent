@@ -1,0 +1,580 @@
+{
+ "ltx-2.3": {
+  "display": "LTX 2.3 (22B)",
+  "text_endpoint": "fal-ai/ltx-2.3-22b/text-to-video",
+  "image_endpoint": "fal-ai/ltx-2.3-22b/image-to-video",
+  "aspect_ratios": null,
+  "resolutions": null,
+  "durations": null,
+  "audio": true,
+  "negative": true,
+  "seed": true
+ },
+ "ltx-2.5": {
+  "display": "LTX 2.5",
+  "text_endpoint": "lightricks/ltx-2.5/text-to-video/fast",
+  "image_endpoint": "lightricks/ltx-2.5/image-to-video/fast",
+  "aspect_ratios": [
+   "16:9",
+   "9:16"
+  ],
+  "resolutions": [
+   "720p",
+   "1080p",
+   "1440p",
+   "2160p"
+  ],
+  "durations": [
+   6,
+   20
+  ],
+  "audio": true,
+  "negative": false,
+  "seed": false,
+  "duration_int": true,
+  "resolution_aliases": {
+   "2k": "1440p",
+   "4k": "2160p"
+  },
+  "duration_enum": [
+   6,
+   8,
+   10,
+   12,
+   14,
+   16,
+   18,
+   20
+  ],
+  "duration_cap_by_resolution": {
+   "1440p": 10,
+   "2160p": 10
+  }
+ },
+ "pixverse-v6": {
+  "display": "Pixverse v6",
+  "text_endpoint": "fal-ai/pixverse/v6/text-to-video",
+  "image_endpoint": "fal-ai/pixverse/v6/image-to-video",
+  "aspect_ratios": null,
+  "resolutions": [
+   "360p",
+   "540p",
+   "720p",
+   "1080p"
+  ],
+  "durations": [
+   1,
+   15
+  ],
+  "audio": true,
+  "negative": true,
+  "seed": true
+ },
+ "seedance-2.0-mini": {
+  "display": "Seedance 2.0 Mini",
+  "text_endpoint": "bytedance/seedance-2.0/mini/text-to-video",
+  "image_endpoint": "bytedance/seedance-2.0/mini/image-to-video",
+  "aspect_ratios": [
+   "21:9",
+   "16:9",
+   "4:3",
+   "1:1",
+   "3:4",
+   "9:16"
+  ],
+  "resolutions": [
+   "480p",
+   "720p"
+  ],
+  "durations": [
+   4,
+   15
+  ],
+  "audio": true,
+  "negative": false,
+  "seed": false
+ },
+ "veo3.1": {
+  "display": "Veo 3.1",
+  "text_endpoint": "fal-ai/veo3.1",
+  "image_endpoint": "fal-ai/veo3.1/image-to-video",
+  "aspect_ratios": [
+   "16:9",
+   "9:16"
+  ],
+  "resolutions": [
+   "720p",
+   "1080p",
+   "4k"
+  ],
+  "durations": [
+   4,
+   8
+  ],
+  "audio": true,
+  "negative": true,
+  "seed": true,
+  "duration_enum": [
+   4,
+   6,
+   8
+  ],
+  "duration_suffix": "s"
+ },
+ "seedance-2.0": {
+  "display": "Seedance 2.0",
+  "text_endpoint": "bytedance/seedance-2.0/text-to-video",
+  "image_endpoint": "bytedance/seedance-2.0/image-to-video",
+  "aspect_ratios": [
+   "21:9",
+   "16:9",
+   "4:3",
+   "1:1",
+   "3:4",
+   "9:16"
+  ],
+  "resolutions": [
+   "480p",
+   "720p",
+   "1080p"
+  ],
+  "durations": [
+   4,
+   15
+  ],
+  "audio": true,
+  "negative": false,
+  "seed": false
+ },
+ "seedance-2.5": {
+  "display": "Seedance 2.5",
+  "text_endpoint": "bytedance/seedance-2.5/text-to-video",
+  "image_endpoint": "bytedance/seedance-2.5/image-to-video",
+  "aspect_ratios": [
+   "21:9",
+   "16:9",
+   "4:3",
+   "1:1",
+   "3:4",
+   "9:16"
+  ],
+  "resolutions": [
+   "480p",
+   "720p"
+  ],
+  "durations": [
+   4,
+   30
+  ],
+  "audio": true,
+  "negative": false,
+  "seed": false,
+  "image_drop_keys": [
+   "aspect_ratio"
+  ]
+ },
+ "minimax-h3": {
+  "display": "MiniMax H3",
+  "text_endpoint": "minimax/h3/text-to-video",
+  "image_endpoint": "minimax/h3/image-to-video",
+  "aspect_ratios": [
+   "21:9",
+   "16:9",
+   "4:3",
+   "1:1",
+   "3:4",
+   "9:16"
+  ],
+  "resolutions": [
+   "768P",
+   "2K",
+   "4K"
+  ],
+  "durations": [
+   5,
+   15
+  ],
+  "audio": false,
+  "negative": false,
+  "seed": false,
+  "duration_int": true,
+  "image_drop_keys": [
+   "aspect_ratio"
+  ],
+  "resolution_aliases": {
+   "480p": "768P",
+   "540p": "768P",
+   "720p": "768P",
+   "768p": "768P",
+   "1080p": "2K",
+   "2k": "2K",
+   "4k": "4K",
+   "2160p": "4K"
+  },
+  "audio_native": true
+ },
+ "minimax-h3-max": {
+  "display": "MiniMax H3 Max (fal post-train)",
+  "text_endpoint": "minimax/h3-max/text-to-video",
+  "image_endpoint": "minimax/h3-max/image-to-video",
+  "aspect_ratios": [
+   "21:9",
+   "16:9",
+   "4:3",
+   "1:1",
+   "3:4",
+   "9:16"
+  ],
+  "resolutions": [
+   "480P",
+   "768P"
+  ],
+  "durations": [
+   5,
+   15
+  ],
+  "audio": false,
+  "negative": false,
+  "seed": true,
+  "duration_int": true,
+  "image_drop_keys": [
+   "aspect_ratio"
+  ],
+  "resolution_aliases": {
+   "480p": "480P",
+   "540p": "480P",
+   "720p": "768P",
+   "768p": "768P",
+   "1080p": "768P",
+   "2k": "768P",
+   "4k": "768P",
+   "2160p": "768P"
+  },
+  "static_payload": {
+   "prompt_expansion_mode": "balanced"
+  },
+  "audio_native": true
+ },
+ "minimax-h3-max-turbo": {
+  "display": "MiniMax H3 Max Turbo (fal post-train)",
+  "text_endpoint": "minimax/h3-max-turbo/text-to-video",
+  "image_endpoint": "minimax/h3-max-turbo/image-to-video",
+  "aspect_ratios": [
+   "21:9",
+   "16:9",
+   "4:3",
+   "1:1",
+   "3:4",
+   "9:16"
+  ],
+  "resolutions": [
+   "480P",
+   "768P",
+   "1080P"
+  ],
+  "durations": [
+   5,
+   15
+  ],
+  "audio": false,
+  "negative": false,
+  "seed": true,
+  "duration_int": true,
+  "image_drop_keys": [
+   "aspect_ratio"
+  ],
+  "resolution_aliases": {
+   "480p": "480P",
+   "540p": "480P",
+   "720p": "768P",
+   "768p": "768P",
+   "1080p": "1080P",
+   "2k": "1080P",
+   "4k": "1080P",
+   "2160p": "1080P"
+  },
+  "static_payload": {
+   "prompt_expansion_mode": "balanced"
+  },
+  "audio_native": true
+ },
+ "flux-3": {
+  "display": "FLUX 3 (via FAL)",
+  "text_endpoint": "blackforestlabs/flux-3/text-to-video",
+  "image_endpoint": "blackforestlabs/flux-3/image-to-video",
+  "aspect_ratios": [
+   "21:9",
+   "2:1",
+   "16:9",
+   "4:3",
+   "1:1",
+   "3:4",
+   "9:16"
+  ],
+  "resolutions": [
+   "720p",
+   "1080p"
+  ],
+  "durations": [
+   5,
+   20
+  ],
+  "audio": true,
+  "negative": false,
+  "seed": false,
+  "duration_int": true
+ },
+ "grok-imagine-1.5": {
+  "display": "Grok Imagine 1.5 (via FAL)",
+  "text_endpoint": "xai/grok-imagine-video/v1.5/text-to-video",
+  "image_endpoint": "xai/grok-imagine-video/v1.5/image-to-video",
+  "aspect_ratios": [
+   "16:9",
+   "4:3",
+   "3:2",
+   "1:1",
+   "2:3",
+   "3:4",
+   "9:16"
+  ],
+  "resolutions": [
+   "480p",
+   "720p",
+   "1080p"
+  ],
+  "durations": [
+   1,
+   15
+  ],
+  "audio": false,
+  "negative": false,
+  "seed": false,
+  "duration_int": true,
+  "image_drop_keys": [
+   "aspect_ratio"
+  ],
+  "audio_native": true
+ },
+ "gemini-omni-flash": {
+  "display": "Gemini Omni Flash 1.1 (via FAL)",
+  "text_endpoint": "google/gemini-omni-flash/v1.1/text-to-video",
+  "image_endpoint": "google/gemini-omni-flash/v1.1/image-to-video",
+  "aspect_ratios": [
+   "16:9",
+   "9:16"
+  ],
+  "resolutions": [
+   "360p",
+   "720p",
+   "1080p",
+   "4k"
+  ],
+  "durations": [
+   3,
+   10
+  ],
+  "audio": false,
+  "negative": false,
+  "seed": false,
+  "duration_int": true,
+  "audio_native": true
+ },
+ "kling-v3": {
+  "display": "Kling 3.0 (Standard)",
+  "text_endpoint": "fal-ai/kling-video/v3/standard/text-to-video",
+  "image_endpoint": "fal-ai/kling-video/v3/standard/image-to-video",
+  "aspect_ratios": [
+   "16:9",
+   "9:16",
+   "1:1"
+  ],
+  "resolutions": null,
+  "durations": [
+   3,
+   15
+  ],
+  "audio": true,
+  "negative": true,
+  "seed": false,
+  "image_param_key": "start_image_url",
+  "image_drop_keys": [
+   "aspect_ratio"
+  ]
+ },
+ "kling-v3-pro": {
+  "display": "Kling 3.0 Pro",
+  "text_endpoint": "fal-ai/kling-video/v3/pro/text-to-video",
+  "image_endpoint": "fal-ai/kling-video/v3/pro/image-to-video",
+  "aspect_ratios": [
+   "16:9",
+   "9:16",
+   "1:1"
+  ],
+  "resolutions": null,
+  "durations": [
+   3,
+   15
+  ],
+  "audio": true,
+  "negative": true,
+  "seed": false,
+  "image_param_key": "start_image_url",
+  "image_drop_keys": [
+   "aspect_ratio"
+  ]
+ },
+ "kling-v3-4k": {
+  "display": "Kling v3 4K",
+  "text_endpoint": "fal-ai/kling-video/v3/4k/text-to-video",
+  "image_endpoint": "fal-ai/kling-video/v3/4k/image-to-video",
+  "aspect_ratios": [
+   "16:9",
+   "9:16",
+   "1:1"
+  ],
+  "resolutions": null,
+  "durations": [
+   3,
+   15
+  ],
+  "audio": true,
+  "negative": true,
+  "seed": true,
+  "image_param_key": "start_image_url"
+ },
+ "kling-o3": {
+  "display": "Kling O3 (Standard)",
+  "text_endpoint": "fal-ai/kling-video/o3/standard/text-to-video",
+  "image_endpoint": "fal-ai/kling-video/o3/standard/image-to-video",
+  "aspect_ratios": [
+   "16:9",
+   "9:16",
+   "1:1"
+  ],
+  "resolutions": null,
+  "durations": [
+   3,
+   15
+  ],
+  "audio": true,
+  "negative": false,
+  "seed": false,
+  "image_drop_keys": [
+   "aspect_ratio"
+  ]
+ },
+ "wan-3.0": {
+  "display": "Wan 3.0",
+  "text_endpoint": "alibaba/wan-3.0/text-to-video",
+  "image_endpoint": "alibaba/wan-3.0/image-to-video",
+  "aspect_ratios": [
+   "16:9",
+   "4:3",
+   "1:1",
+   "3:4",
+   "9:16"
+  ],
+  "resolutions": [
+   "480p",
+   "720p",
+   "1080p"
+  ],
+  "durations": [
+   2,
+   30
+  ],
+  "audio": true,
+  "negative": false,
+  "seed": true,
+  "image_param_key": "start_image_url",
+  "duration_int": true,
+  "audio_param_key": "audio"
+ },
+ "wan-3.0-prime": {
+  "display": "Wan 3.0 Prime",
+  "text_endpoint": "alibaba/wan-3.0-prime/text-to-video",
+  "image_endpoint": "alibaba/wan-3.0-prime/image-to-video",
+  "aspect_ratios": [
+   "16:9",
+   "4:3",
+   "1:1",
+   "3:4",
+   "9:16"
+  ],
+  "resolutions": [
+   "480p",
+   "720p",
+   "1080p"
+  ],
+  "durations": [
+   2,
+   30
+  ],
+  "audio": true,
+  "negative": false,
+  "seed": true,
+  "image_param_key": "start_image_url",
+  "duration_int": true,
+  "audio_param_key": "audio"
+ },
+ "wan-2.7": {
+  "display": "Wan 2.7",
+  "text_endpoint": "fal-ai/wan/v2.7/text-to-video",
+  "image_endpoint": "fal-ai/wan/v2.7/image-to-video",
+  "aspect_ratios": [
+   "16:9",
+   "9:16",
+   "1:1",
+   "4:3",
+   "3:4"
+  ],
+  "resolutions": [
+   "720p",
+   "1080p"
+  ],
+  "durations": [
+   2,
+   15
+  ],
+  "audio": false,
+  "negative": true,
+  "seed": true,
+  "duration_int": true,
+  "image_drop_keys": [
+   "aspect_ratio"
+  ],
+  "audio_native": true
+ },
+ "happy-horse": {
+  "display": "Happy Horse 1.1",
+  "text_endpoint": "alibaba/happy-horse/v1.1/text-to-video",
+  "image_endpoint": "alibaba/happy-horse/v1.1/image-to-video",
+  "aspect_ratios": [
+   "16:9",
+   "9:16",
+   "1:1",
+   "4:3",
+   "3:4",
+   "21:9",
+   "9:21",
+   "5:4",
+   "4:5"
+  ],
+  "resolutions": [
+   "720p",
+   "1080p"
+  ],
+  "durations": [
+   3,
+   15
+  ],
+  "audio": false,
+  "negative": false,
+  "seed": true,
+  "duration_int": true,
+  "image_drop_keys": [
+   "aspect_ratio"
+  ],
+  "audio_native": true
+ }
+}

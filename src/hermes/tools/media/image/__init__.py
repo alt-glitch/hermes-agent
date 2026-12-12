@@ -4,7 +4,7 @@ image APIs, with the tool's schema rendered from the configured model's capabili
 - `catalog.json`: the model table (FAL catalog, per-provider capabilities, render text), read by
   `hermes.tools.specs.image_capabilities` (which backend and model are in effect, what they can do, the render).
 - `handler`: the handler and the FAL flow (payload, edit endpoint, upscale).
-- `fal`: the FAL queue API (submit, poll, result) and payload building.
+- `fal`: image payload building and inline budget. The queue transport is shared with video.
 - `providers`: the other providers' HTTP calls and `main`'s uniform result shape.
 """
 
