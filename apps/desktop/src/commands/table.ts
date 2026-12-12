@@ -125,7 +125,7 @@ const search = ({ services }: CommandContext) => {
   layout.bots.set(false)
   services.chatsOpen.set(true)
   requestAnimationFrame(() => {
-    const input = document.querySelector<HTMLInputElement>('.classic-search input, .portal-chat-search input')
+    const input = document.querySelector<HTMLInputElement>('.portal-chat-search input')
     if (input) {
       input.focus()
       input.select()
@@ -462,17 +462,13 @@ const commandsGroup = (facts: RowFacts, portal: boolean): PaletteGroup => {
         facts.statusBar,
         'view.toggleStatusbar',
       ),
-      ...(portal
-        ? []
-        : [
-            toggle(
-              'view.toggleProfileRail',
-              t.t('keybinds.actions.view.toggleProfileRail'),
-              glyph(IconUsers),
-              facts.rail ?? true,
-              'view.toggleProfileRail',
-            ),
-          ]),
+      toggle(
+        'view.toggleProfileRail',
+        t.t('keybinds.actions.view.toggleProfileRail'),
+        glyph(IconUsers),
+        facts.rail ?? true,
+        'view.toggleProfileRail',
+      ),
       toggle(
         'view.toggleTabStrip',
         t.t('keybinds.actions.view.toggleTabStrip'),

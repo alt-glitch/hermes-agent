@@ -1,4 +1,6 @@
 .portal-rail {
+  box-sizing: border-box;
+  overflow: hidden;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -127,18 +129,25 @@
 .portal-nav-resize-handle {
   position: absolute;
   top: 0;
-  right: 0;
+  inset-inline-end: 0;
   bottom: 0;
   width: 6px;
+  cursor: col-resize;
+  touch-action: none;
+  -webkit-app-region: no-drag;
 }
 
-/* Folded: icons only (main's collapsed rail). */
-.portal-shell:has(> .portal-rail[data-collapsed='true']) {
-  grid-template-columns: 56px 1fr;
+.portal-nav-resize-handle:is(:hover, :focus-visible, :active) {
+  border-inline-end: 2px solid var(--theme-primary);
 }
 
 .portal-rail[data-collapsed='true'] {
-  padding-inline: 8px;
+  padding-inline: 18px;
+}
+
+.portal-rail[data-collapsed='true'] :is(.portal-nav-header, .portal-nav-row) {
+  justify-content: center;
+  padding-inline: 0;
 }
 
 .portal-rail[data-collapsed='true'] .portal-nav-brand,

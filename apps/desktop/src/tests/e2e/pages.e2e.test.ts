@@ -5,7 +5,7 @@
  * create one, rename it, make it the default, delete it; each step checked on disk.
  */
 
-import { afterEach, test } from 'bun:test'
+import { afterEach, expect, test } from 'bun:test'
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
@@ -109,12 +109,10 @@ test(`pages: portal: a scheduled job is created, paused, run, kept across a rest
       `(t => /Failed to trigger|triggered/.test(t ?? '') && !/resume it/.test(t ?? '') && t)(document.querySelector('.panel-outcome')?.textContent)`,
       'the run outcome',
     )
-    console.log(`portal run now (resumed): ${said}`)
+    expect(said).toContain('Routine triggered')
 
-    {
-      await second.waitFor(`!!document.querySelector('.routines-card [aria-label="Delete"]')`, 'Delete')
-      await second.click('.routines-card [aria-label="Delete"]')
-    }
+    await second.waitFor(`!!document.querySelector('.routines-card [aria-label="Delete"]')`, 'Delete')
+    await second.click('.routines-card [aria-label="Delete"]')
     await clickText(second, '.app-dialog-button[data-variant="danger"]', 'Delete')
     await second.waitFor(`!(${listed(name)})`, 'the job gone from the page')
     await until(

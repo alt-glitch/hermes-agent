@@ -341,8 +341,8 @@ export class AppWindow {
     await this.page.call('Input.insertText', { text })
   }
 
-  async press(key: 'Enter' | 'Escape' | 'Tab', modifiers = 0): Promise<void> {
-    const codes = { Enter: 13, Escape: 27, Tab: 9 }
+  async press(key: 'Enter' | 'Escape' | 'Tab' | 'ArrowRight', modifiers = 0): Promise<void> {
+    const codes = { Enter: 13, Escape: 27, Tab: 9, ArrowRight: 39 }
     const base = { key, code: key, windowsVirtualKeyCode: codes[key], modifiers }
     await this.page.call('Input.dispatchKeyEvent', {
       type: 'rawKeyDown',

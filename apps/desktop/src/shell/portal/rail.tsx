@@ -3,7 +3,7 @@
  * notifications and settings at the foot, and the edge that resizes or folds it.
  */
 
-import { useState, type ReactNode } from 'react'
+import { useRef, useState, type ReactNode } from 'react'
 
 import robot from '../../assets/figma-rail-robot.svg'
 import wing from '../../assets/catalog-wing-retro.svg'
@@ -14,6 +14,7 @@ import { useServices } from '../../app/services'
 import { useStore } from '../../core/react'
 import { Codicon, MaskIcon } from '../../ui/icon'
 import { NotificationTray } from '../../menus/notification-tray'
+import { RAIL_WIDTH, setRailWidth, toggleRail, useProfileRail } from '../../panes/visibility'
 import './rail.css'
 
 interface Destination {
@@ -57,13 +58,25 @@ const RailRow = ({
 const page = (name: Area): Route =>
   name === 'chat' || name === 'extension' ? { kind: 'new-chat' } : { kind: 'page', page: name, query: {} }
 
+const FOLDED = 80
+const MIN_WIDTH = 200
+const MAX_WIDTH = 240
+const bounded = (width: number) =>
+  Number.isFinite(width) ? Math.round(Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, width))) : MIN_WIDTH
+
 export const Rail = () => {
-  const { t, route, navigate, chatsOpen, chat } = useServices()
+  const services = useServices()
+  const { t, route, navigate, chatsOpen, chat } = services
   const showInbox = useHasInbox()
   const area = useStore(route, areaOf)
   const chatsShown = useStore(chatsOpen)
   const { context } = useCommands()
-  const [collapsed, setCollapsed] = useState(false)
+  const expanded = useProfileRail()
+  const remembered = useStore(services.prefs, values => bounded(Number(values[RAIL_WIDTH])))
+  const drag = useRef<{ id: number; start: number; width: number; direction: number } | null>(null)
+  const [preview, setPreview] = useState<number | null>(null)
+  const width = preview ?? (expanded ? remembered : FOLDED)
+  const collapsed = width < 160
 
   const destinations: readonly Destination[] = [
     {
@@ -110,13 +123,18 @@ export const Rail = () => {
   ]
 
   return (
-    <nav aria-label={t.t('updates.appName')} className="portal-rail" data-collapsed={collapsed}>
+    <nav
+      aria-label={t.t('updates.appName')}
+      className="portal-rail"
+      data-collapsed={collapsed}
+      style={{ width }}
+    >
       <div className="portal-nav-header">
         <button
           aria-expanded={!collapsed}
-          aria-label="Collapse sidebar"
+          aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
           className="portal-nav-wing-badge"
-          onClick={() => setCollapsed(!collapsed)}
+          onClick={() => toggleRail(services)}
           type="button"
         >
           <MaskIcon className="portal-nav-wing-glyph" src={wing} />
@@ -163,14 +181,55 @@ export const Rail = () => {
         />
       </div>
       <div
-        aria-label="Resize or collapse sidebar"
+        aria-label={collapsed ? 'Expand sidebar' : 'Resize or collapse sidebar'}
         aria-orientation="vertical"
-        aria-valuemax={320}
-        aria-valuemin={56}
-        aria-valuenow={200}
+        aria-valuemax={MAX_WIDTH}
+        aria-valuemin={FOLDED}
+        aria-valuenow={width}
         className="portal-nav-resize-handle"
         role="separator"
         tabIndex={0}
+        onKeyDown={event => {
+          if (event.key === 'Enter' || event.key === ' ') toggleRail(services)
+          else if (event.key === 'ArrowRight')
+            setRailWidth(services, expanded ? bounded(width + 8) : remembered)
+          else if (event.key === 'ArrowLeft' && expanded)
+            setRailWidth(services, width <= MIN_WIDTH ? null : bounded(width - 8))
+          else return
+          event.preventDefault()
+          event.stopPropagation()
+        }}
+        onPointerDown={event => {
+          if (event.button !== 0 || !event.isPrimary) return
+          const handle = event.currentTarget
+          const direction = getComputedStyle(handle).direction === 'rtl' ? -1 : 1
+          handle.setPointerCapture(event.pointerId)
+          drag.current = { id: event.pointerId, start: event.clientX, width, direction }
+        }}
+        onPointerMove={event => {
+          const current = drag.current
+          if (current?.id !== event.pointerId) return
+          const next = current.width + current.direction * (event.clientX - current.start)
+          setPreview(Math.round(Math.max(FOLDED, Math.min(MAX_WIDTH, next))))
+        }}
+        onPointerUp={event => {
+          const current = drag.current
+          if (current?.id !== event.pointerId) return
+          drag.current = null
+          setPreview(null)
+          const delta = (event.clientX - current.start) * current.direction
+          if (Math.abs(delta) < 3) return toggleRail(services)
+          // Reopening the icon strip needs less travel than folding an expanded rail.
+          const next = current.width + delta
+          const fold = current.width === FOLDED ? next <= 120 : next < 160
+          setRailWidth(services, fold ? null : bounded(next))
+        }}
+        onLostPointerCapture={event => {
+          if (drag.current?.id === event.pointerId) {
+            drag.current = null
+            setPreview(null)
+          }
+        }}
       />
       <span aria-live="polite" className="sr-only" />
     </nav>

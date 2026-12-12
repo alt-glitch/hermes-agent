@@ -5,7 +5,6 @@ import type { KeyValue } from '../core/kv'
 import { createStore, derive, type ReadStore } from '../core/store'
 
 export const MODE_KEY = 'hermes.desktop.interfaceMode.v1'
-export const RAIL_KEY = 'hermes.desktop.profileRailVisible'
 export const THEME_KEY = 'hermes-desktop-mode-v1'
 
 export type Side = 'files' | 'review' | 'browser' | 'logs' | null
@@ -108,7 +107,6 @@ export const createLayout = (kv: KeyValue, look: ReadStore<{ readonly simple?: b
   const templates = createStore<readonly Template[]>(Array.isArray(saved) ? saved.filter(template) : [])
   templates.subscribe(() => kv.set('hermes.desktop.templates.v1', JSON.stringify(templates.get())))
   const bots = createStore(false)
-  const railOverride = createStore<boolean | null>(null)
   const chats = createStore(initial.chats)
   const tabs = createStore(initial.tabs)
   const status = createStore(initial.status)
@@ -157,7 +155,6 @@ export const createLayout = (kv: KeyValue, look: ReadStore<{ readonly simple?: b
     if (simple === !!look.get().simple) return
     if (pending) persistNow()
     simple = !!look.get().simple
-    railOverride.set(null)
     editing.set(false)
     apply(stored())
   })
@@ -165,7 +162,6 @@ export const createLayout = (kv: KeyValue, look: ReadStore<{ readonly simple?: b
     simple: derive(look, value => !!value.simple),
     chats,
     bots,
-    railOverride,
     status,
     tabs,
     side,

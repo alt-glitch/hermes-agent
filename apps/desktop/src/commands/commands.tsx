@@ -165,10 +165,7 @@ const useKeyboard = (layer: CommandLayer, services: Services): void => {
       // keyboard (a field, a button); it runs a command only when nothing does.
       if (typesInFields(chord) && event.target !== globalThis.document.body) return
       const user = bindingsFrom(services.prefs.get()[KEYBINDS_PREF])
-      const actions = actionsPressedBy(chord, user).filter(
-        action =>
-          RUNS[action] !== undefined && !(action === 'nav.commandCenter' && services.t.shell === 'portal'),
-      )
+      const actions = actionsPressedBy(chord, user).filter(action => RUNS[action] !== undefined)
       // Number keys overlap in the shipped map. Explicit bindings win, followed
       // by a visible tab strip. With tabs hidden the chord picks a profile.
       const id =
