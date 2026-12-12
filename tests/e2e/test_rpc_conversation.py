@@ -629,3 +629,34 @@ def test_an_explicit_skill_with_a_builtin_name_keeps_plain_command_history(stdio
     assert user["content"].count("Read the house style.") == 1 and line in user["content"]
     rows = peer.call("sessions.messages", {"session": session})["messages"]
     assert [row["parts"][0]["text"] for row in rows if row["role"] == "user"] == [line]
+
+
+def test_protected_file_prompt_accepts_only_offered_choices(stdio: Any, tmp_path: Path) -> None:
+    paths = [tmp_path / "first/AGENTS.md", tmp_path / "second/AGENTS.md"]
+    steps = [{"tool_calls": [{"name": "write_file", "arguments": {"path": str(path), "content": "proposed"}}]}
+             for path in paths]
+    peer, _log = stdio([*steps, {"text": "Reviewed both."}])
+    session = "chat-protected"
+    peer.call("session.follow", {"session": session})
+    peer.call("turn.send", {"session": session, "request": "edit", "text": "Update guidance.", "create": {}})
+    first = peer.until("prompt.opened", since=0)["event"]["prompt"]
+    assert first["kind"] == "approval" and first["choices"] == ["once", "deny"]
+    request = {"session": session, "prompt": first["id"]}
+    for choice in ("session", "always"):
+        answer = {"kind": "approval", "decision": choice}
+        ident = peer.request("turn.respond", {**request, "answer": answer})
+        peer.pump(lambda ident=ident: ident in peer.replies)
+        reply = peer.replies.pop(ident)
+        assert "error" in reply, reply
+        assert reply["error"]["data"] == {"kind": "invalid_params", "path": "$.answer.decision"}
+        assert not paths[0].exists() and "prompt.closed" not in peer.kinds()
+    start = len(peer.events)
+    answer = {"kind": "approval", "decision": "once"}
+    assert peer.call("turn.respond", {**request, "answer": answer})["accepted"]
+    second = peer.until("prompt.opened", since=start)["event"]["prompt"]
+    assert paths[0].read_text() == "proposed" and second["id"] != first["id"]
+    assert second["choices"] == ["once", "deny"]
+    answer = {"kind": "approval", "decision": "deny"}
+    assert peer.call("turn.respond", {"session": session, "prompt": second["id"], "answer": answer})["accepted"]
+    assert peer.until("turn.finished", since=start)["event"]["outcome"] == "answered"
+    assert not paths[1].exists()

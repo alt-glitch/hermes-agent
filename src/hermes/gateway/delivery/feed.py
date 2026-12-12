@@ -346,7 +346,8 @@ class Feed:
                 await self._say(served, texts.approval_buttons_card(prompt.detail, prompt.title),
                                 buttons=tuple(tuple(row[i:i + 2]) for i in range(0, len(row), 2)))
             case ApprovalPrompt():
-                await self._say(served, texts.approval_card(prompt.detail, prompt.title))
+                card = texts.approval_card(prompt, self.runtime.labels, served.lane.caps.command_prefix)
+                await self._say(served, card)
             case ClarifyPrompt():
                 for question in prompt.questions:
                     await self._say(served, texts.clarify_card(question.question, question.choices))

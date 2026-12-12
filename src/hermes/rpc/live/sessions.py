@@ -41,6 +41,8 @@ from hermes.rpc.methods import NewSession, Receipt, Send
 from hermes.rpc.server import Fail
 from hermes.rpc.types import (
     Answer,
+    ApprovalAnswer,
+    ApprovalPrompt,
     Attachment,
     BusyMode,
     Message,
@@ -167,6 +169,10 @@ class Leases(Protocol):
 
 class _Closing(RuntimeError):
     """Shutdown won the race to start a turn."""
+
+
+class DecisionNotOffered(ValueError):
+    """The prompt is still open. The caller can choose an option shown on this card."""
 
 
 class Busy(Exception):
@@ -479,6 +485,9 @@ class Live:
                 return False
             if pending.prompt.kind != answer.kind:
                 raise ValueError(f"a {pending.prompt.kind} prompt takes a {pending.prompt.kind} answer")
+            if (isinstance(pending.prompt, ApprovalPrompt) and isinstance(answer, ApprovalAnswer)
+                    and answer.decision not in pending.prompt.choices):
+                raise DecisionNotOffered("This decision was not offered on the approval prompt.")
             del live.prompts[prompt]
             accepted = pending.close(answer)
             self.streams.emit(key, ev.PromptClosed(prompt=prompt, outcome="answered" if accepted else "withdrawn",

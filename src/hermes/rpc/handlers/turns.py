@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING
 from hermes.rpc import methods as m
 from hermes.rpc.handlers import effort
 from hermes.rpc.handlers.projects import directory, require_project
+from hermes.rpc.live.sessions import Busy, BusyElsewhere, DecisionNotOffered
 from hermes.rpc.server import Call, Fail, Handlers
 from hermes.rpc.types import SessionId, SessionInfo
 from hermes.store import inbox
@@ -30,7 +31,6 @@ def register(handlers: Handlers[Services]) -> None:
 
 
 def send(call: Call[Services], params: m.Send) -> m.Receipt:
-    from hermes.rpc.live.sessions import Busy, BusyElsewhere
     from hermes.store.admissions import Reused
 
     services = call.services
@@ -114,6 +114,8 @@ def unqueue(call: Call[Services], params: m.Unqueue) -> m.Unqueued:
 def respond(call: Call[Services], params: m.Respond) -> m.Responded:
     try:
         accepted = call.services.live.respond(_conversation(call, params.session), params.prompt, params.answer)
+    except DecisionNotOffered as error:
+        raise Fail("invalid_params", str(error), path="$.answer.decision") from None
     except ValueError as error:
         raise Fail("invalid_params", str(error), path="$.answer.kind") from None
     return m.Responded(accepted=accepted)

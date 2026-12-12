@@ -38,6 +38,7 @@ from hermes.rpc import events as ev
 from hermes.rpc.methods import NewSession, Receipt, Send
 from hermes.rpc.types import (
     ApprovalAnswer,
+    ApprovalDecision,
     ApprovalPrompt,
     AttachmentId,
     BusyMode,
@@ -536,17 +537,23 @@ class Runtime:
         feed = self.feeds.get(session)
         if feed is None or not feed.prompts:
             return False
-        prompt_id = prompt if prompt in feed.prompts else next(iter(feed.prompts))
+        if prompt is not None and prompt not in feed.prompts:
+            return False
+        prompt_id = prompt if prompt is not None else next(iter(feed.prompts))
         question, _target = feed.prompts[prompt_id]
         word = text.strip().lower()
         live = self._app().services.live
         if isinstance(question, ApprovalPrompt):
-            decision = ("once" if word in texts.APPROVE_WORDS else "deny" if word in texts.DENY_WORDS
-                        else "always" if word in texts.ALWAYS_WORDS else "session" if word in texts.SESSION_WORDS
-                        else None)
+            decision: ApprovalDecision | None = (
+                "once" if word in texts.APPROVE_WORDS else "deny" if word in texts.DENY_WORDS
+                else "always" if word in texts.ALWAYS_WORDS else "session" if word in texts.SESSION_WORDS else None
+            )
             if decision is None:
                 return False
-            answer: ApprovalAnswer | ClarifyAnswer = ApprovalAnswer(decision=decision)  # type: ignore[arg-type]
+            if decision not in question.choices:
+                await self.say(session, target, self.labels("platform.telegram.prompt.invalid_choice"))
+                return True
+            answer: ApprovalAnswer | ClarifyAnswer = ApprovalAnswer(decision=decision)
         elif isinstance(question, ClarifyPrompt):
             answers = {q.id: (None if word == "skip" else _choice(text, q.choices)) for q in question.questions}
             answer = ClarifyAnswer(answers=answers)
@@ -561,11 +568,18 @@ class Runtime:
                      choice: str, ident: str) -> None:
         """A button: `sc:` answers a `/new` confirmation, `ea:` an exec approval card."""
         if kind == "sc":
+            if choice not in ("once", "always", "cancel"):
+                await self.say(session, target, self.labels("platform.telegram.prompt.invalid_choice"))
+                return
             await self.commands.answer_confirm(served, inbound, target, choice, ident)
             return
         feed = self.feeds.get(session)
         if feed is None or ident not in feed.prompts:
             await self.say(session, target, texts.APPROVAL_EXPIRED)
+            return
+        question, _ = feed.prompts[ident]
+        if not isinstance(question, ApprovalPrompt) or choice not in question.choices:
+            await self.say(session, target, self.labels("platform.telegram.prompt.invalid_choice"))
             return
         await self._answer_prompt(session, target, {"once": "approve"}.get(choice, choice), prompt=ident)
 

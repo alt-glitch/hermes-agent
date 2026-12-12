@@ -19,6 +19,7 @@ import time
 from pathlib import Path
 from typing import Any
 
+import pytest
 from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
@@ -34,6 +35,7 @@ from hermes.rpc.types import (
     Epoch,
     Message,
     MessageId,
+    PromptId,
     RequestId,
     SessionId,
     TextPart,
@@ -72,6 +74,10 @@ class AskingAgent:
                 expires = time.time() + 0.05 if expiring else time.time() + 60
                 build = lambda pid, e=expires: ApprovalPrompt(id=pid, turn=job.turn, call=None, title="Run rm?",  # noqa: E731
                                                               detail="rm x", expires_at=e)
+            elif kind == "one_time":
+                def build(pid: PromptId) -> ApprovalPrompt:
+                    return ApprovalPrompt(id=pid, turn=job.turn, call=None, title="Confirm edit", detail="instructions",
+                                          choices=("once", "deny"))
             else:
                 build = lambda pid: ClarifyPrompt(id=pid, turn=job.turn, questions=WHICH)  # noqa: E731
             self.asking.set()
@@ -180,3 +186,29 @@ def _wait(condition: Any, timeout: float = 5.0) -> bool:
         time.sleep(0.002)
     return False
 
+
+
+def test_unoffered_decisions_leave_the_prompt_open_for_a_valid_answer(tmp_path: Path) -> None:
+    db = open_state(tmp_path)
+    streams, recorder, agent = Streams(Epoch("e")), Recorder(), AskingAgent(["one_time"])
+    agent.db = db
+    live = Live(streams, Admissions(db), agent, epoch=1)
+    streams.follow(SESSION, recorder, None, None)
+    try:
+        live.send(Send(session=SESSION, request=RequestId("r"), text="go", create=NewSession()), lambda _s: False)
+        assert _wait(lambda: bool(streams.state(SESSION).prompts))
+        prompt, = streams.state(SESSION).prompts
+        for decision in ("always", "session"):
+            with pytest.raises(ValueError, match="not offered"):
+                live.respond(SESSION, prompt.id, ApprovalAnswer(decision=decision))
+            assert streams.state(SESSION).prompts[0].id == prompt.id
+            assert not agent.answers
+        grant = ApprovalAnswer(decision="once")
+        assert live.respond(SESSION, prompt.id, grant)
+        assert not live.respond(SESSION, prompt.id, grant)
+        assert _wait(lambda: agent.answers == [grant])
+        assert [f["event"]["outcome"] for f in recorder.frames if f["event"]["kind"] == "prompt.closed"] == ["answered"]
+    finally:
+        live.interrupt(SESSION, None)
+        live.join(timeout=10)
+        db.close()

@@ -1,6 +1,11 @@
 """Gateway delivery notices, approval prompts and accepted text replies."""
 
 from collections.abc import Sequence
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from hermes.core.i18n import Strings
+    from hermes.rpc.types import ApprovalPrompt
 
 RESTARTED = "♻ Gateway restarted successfully. Your session continues."           # gateway.notify.restarted
 ONLINE = "♻️ Gateway online — Hermes is back and ready."                          # gateway.notify.online
@@ -52,12 +57,16 @@ def turn_failed(error: str | None) -> str:
     return PROVIDER_FAILED if error and "model" in error.lower() else GENERIC_FAILED
 
 
-def approval_card(command: str, reason: str) -> str:
-    """gateway.approval.text_card: the text form of the approval prompt."""
-    why = reason or "dangerous command"
-    return ("⚠️ **Hermes wants to run a command that needs your OK**\n```\n" + command + "\n```\n"
-            f"Why it was flagged: {why}\n\nReply `/approve` to run it once, `/approve session` to allow this pattern "
-            "for the rest of this session, `/approve always` to allow it permanently, or `/deny` to cancel.\n")
+def approval_card(prompt: ApprovalPrompt, labels: Strings, prefix: str) -> str:
+    """The same choices as a button card, using this platform's command prefix."""
+    body = labels("gateway.exec_approval.text_body", heading=f"⚠️ **{labels('gateway.exec_approval.header')}**",
+                  command=prompt.detail, reason_label=labels("gateway.exec_approval.reason_label"),
+                  reason=prompt.title or labels("gateway.exec_approval.default_reason"))
+    choices = [labels(f"gateway.exec_approval.text_choice_{choice}", prefix=prefix) for choice in prompt.choices]
+    if len(choices) < 2:
+        return body + "".join(choices)
+    return (body + labels("gateway.exec_approval.text_choice_joiner").join(choices[:-1])
+            + labels("gateway.exec_approval.text_choice_last", choice=choices[-1]))
 
 
 def approval_buttons_card(command: str, reason: str) -> str:
