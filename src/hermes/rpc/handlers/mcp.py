@@ -6,6 +6,7 @@ from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING
 from urllib.parse import urlsplit
 
+from hermes.core.profiles.ownership import marker
 from hermes.rpc import mcp_types as mt
 from hermes.rpc import methods as m
 from hermes.rpc.handlers import config_files
@@ -27,6 +28,11 @@ def register(handlers: Handlers[Services]) -> None:
     handlers.add(m.MCP_PROBE)(probe)
     handlers.add(m.MCP_LOGIN)(login)
     handlers.add(m.MCP_LOGOUT)(logout)
+
+
+def _local(home: Home) -> None:
+    if owner := marker(home):
+        raise Fail("unsupported", owner.message())
 
 
 def _entries(tree: Mapping[str, object]) -> Mapping[str, object]:
@@ -108,6 +114,7 @@ def _write(call: Call[Services], params: mt.McpRef, change: Callable[[Document],
 def add(call: Call[Services], params: mt.AddMcp) -> m.Ok:
     from hermes.tools.mcp.manage import McpTarget, validate
 
+    _local(call.services.home)
     name = params.name
     target = McpTarget(name, url=params.url.strip() or None, command=params.command.strip() or None,
                        args=params.args, env=tuple(params.env.items()), headers=tuple(params.headers.items()),
@@ -167,6 +174,7 @@ def filter_tools(call: Call[Services], params: mt.FilterMcp) -> m.Ok:
 def remove(call: Call[Services], params: mt.McpRef) -> m.Ok:
     from hermes.tools.mcp.commands import delete_entry, logout
 
+    _local(call.services.home)
     result = _write(call, params, lambda doc: delete_entry(doc, params.name))
     logout(call.services.home, params.name)
     return result
@@ -190,6 +198,7 @@ def probe(call: Call[Services], params: mt.McpRef) -> mt.McpProbe:
     from hermes.tools.mcp import commands
 
     home = call.services.home
+    _local(call.services.home)
     env = config_files.environ(home)
     cfg = _connection(home, params, env)
     checked = commands.probe(home, cfg, env, os.getcwd())
@@ -211,6 +220,7 @@ def login(call: Call[Services], params: mt.McpRef) -> mt.McpLogin:
     from hermes.tools.mcp.commands import sign_in
 
     home = call.services.home
+    _local(call.services.home)
     cfg = _connection(home, params, config_files.environ(home))
     if not cfg.oauth or not cfg.url:
         raise Fail("unsupported", "Only HTTP servers configured for OAuth can sign in.")
@@ -223,6 +233,7 @@ def login(call: Call[Services], params: mt.McpRef) -> mt.McpLogin:
 def logout(call: Call[Services], params: mt.McpRef) -> m.Ok:
     from hermes.tools.mcp import commands
 
+    _local(call.services.home)
     _reviewed(call.services.home, params)
     commands.logout(call.services.home, params.name)
     config_files.changed(call.services, "mcp_servers")

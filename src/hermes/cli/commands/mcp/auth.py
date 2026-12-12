@@ -8,10 +8,9 @@ from typing import TYPE_CHECKING, Any
 from hermes.cli.commands.config import effective
 from hermes.cli.commands.mcp import _hide, detail
 from hermes.core.config.store import ConfigStore
-from hermes.core.profiles.ownership import marker
 from hermes.core.redact import Redactor
 from hermes.core.text import sanitize_display_text
-from hermes.tools.mcp import commands
+from hermes.tools.mcp import Owner, commands
 from hermes.tools.mcp.config import section
 
 if TYPE_CHECKING:
@@ -34,8 +33,9 @@ def display(link: str, code: str) -> None:
 
 def sign_in(ctx: Context[object], name: str, entry: Mapping[str, Any], *, flow: str | None = None,
             plugin: bool = False) -> bool:
-    if marker(ctx.home):
-        print("  ✗ Sign in on the host running this profile.")
+    owner = Owner(ctx.home.path)
+    if reason := owner.problem():
+        print(f"  ✗ {reason}")
         return False
     if not entry.get("url"):
         print(f"  ✗ Server '{name}' has no URL — not an OAuth-capable server")
@@ -52,15 +52,18 @@ def sign_in(ctx: Context[object], name: str, entry: Mapping[str, Any], *, flow: 
     print(f"\n  Starting OAuth flow for '{name}'...")
 
     def commit(doc: Document) -> None:
+        owner.check()
         if section(doc.data, "mcp_servers").get(name) != entry:
             raise commands.Refused(f"Server '{name}' changed during sign-in.")
         doc.set(("mcp_servers", name, "auth"), "oauth")
 
     try:
         env = effective.secrets(ctx)
+        owner.check()
         cfg = commands.parse(ctx.home, name, {**entry, "auth": "oauth"}, env, os.getcwd())
         selected = flow or str(cfg.oauth_options.get("flow") or "browser")
         commands.authenticate(ctx.home, cfg, selected, display)
+        owner.check()
         if adopt and not plugin:
             ConfigStore(ctx.home.path).update(commit)
             print(f"  ✓ Saved auth: oauth for '{name}' in {ctx.home.path}/config.yaml")

@@ -31,6 +31,7 @@ from hermes.tools.mcp.client.elicitation import Sampler, elicit
 from hermes.tools.mcp.client.jsonrpc import METHOD_NOT_FOUND, RpcError
 from hermes.tools.mcp.client.lifecycle import Park, State
 from hermes.tools.mcp.config import Context, ServerConfig, Settings, parse
+from hermes.tools.mcp.owner import Owner
 
 if TYPE_CHECKING:
     from hermes.core.home import Home
@@ -82,6 +83,7 @@ class Hub:
                  transports: Transports | None = None,
                  plugins: Mapping[str, Mapping[str, object]] | None = None) -> None:
         self.home, self.environ = home, {**environ, "HERMES_HOME": str(home.path)}
+        self._owner = Owner(home.path)
         self._transports = transports
         self._plugins = plugins or {}
         self.cwd = cwd or environ.get("TERMINAL_CWD") or os.getcwd()
@@ -152,10 +154,10 @@ class Hub:
         hooks = Hooks(server_request=self._server_request, changed=self._changed, connected=self._connected,
                       bearer=self._bearer, refresh=self._refresh_token)
         return Connection(cfg, environ=self.environ, cwd=self.cwd, stderr_log=self.home.path / "logs" /
-                          "mcp-stderr.log", hooks=hooks, sampling=True, transports=self._transports)
+                          "mcp-stderr.log", hooks=hooks, sampling=True, transports=self._transports, owner=self._owner)
 
     def _bearer(self, cfg: ServerConfig) -> str | None:
-        if not cfg.oauth:
+        if not cfg.oauth or self._owner.problem():
             return None
         from hermes.tools.mcp.client.oauth import Tokens
 
@@ -164,7 +166,7 @@ class Hub:
     def _refresh_token(self, cfg: ServerConfig) -> bool:
         from hermes.tools.mcp.client.oauth import Tokens
 
-        return Tokens(self.home.path, cfg.name, cfg.url or "").refresh()
+        return not self._owner.problem() and Tokens(self.home.path, cfg.name, cfg.url or "").refresh()
 
     def learn(self, values: Mapping[str, str]) -> None:
         """Credentials saved to `.env` while running: later connects may reference them."""
@@ -190,6 +192,7 @@ class Hub:
     # --- what servers ask of us -----------------------------------------------------------------
 
     def _server_request(self, conn: Connection, method: str, params: Mapping[str, Any]) -> Any:
+        self._owner.check()
         caller = conn.callers[-1] if conn.callers else None
         if method == "ping":
             return {}
@@ -318,6 +321,8 @@ class Hub:
         return self.home.path / "cache" / CACHE_FILE
 
     def _read_cache(self, cfg: ServerConfig) -> Discovered | None:
+        if self._owner.problem():
+            return None
         try:
             data = json.loads(self._cache_path().read_text(encoding="utf-8"))
         except (OSError, ValueError):
@@ -330,6 +335,8 @@ class Hub:
         return Discovered(tools, {("resources" if "resource" in k else "prompts"): {} for k in keys if k})
 
     def _write_cache(self, cfg: ServerConfig, discovered: Discovered) -> None:
+        if self._owner.problem():
+            return
         from hermes.core.fs import update_json
 
         tools = [{"name": t.get("name"), "description": t.get("description") or "",

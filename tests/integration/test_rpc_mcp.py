@@ -100,3 +100,22 @@ def test_oauth_browser_callback_then_revoke(backend: Client, oauth_world: Any, t
     assert backend.ok("mcp.logout", name)["ok"]
     assert not backend.ok("mcp.list")["servers"][0]["signed_in"]
     assert not (tmp_path / "mcp-tokens" / "locked.json").exists()
+
+
+def test_a_handoff_after_rpc_start_keeps_mcp_list_but_refuses_profile_actions(
+        backend: Client, tmp_path: Path) -> None:
+    params = ref(backend, "desk")
+    backend.ok("mcp.add", {**params, "command": sys.executable, "args": [str(SERVER)]})
+    params = ref(backend, "desk")
+    marker = tmp_path / "profiles_run_elsewhere/default.json"
+    marker.parent.mkdir()
+    marker.write_text("{}")
+    (tmp_path / ".env").write_text("HERMES_SAFE_MODE=1\n")
+    config = (tmp_path / "config.yaml").read_bytes()
+    listing = backend.ok("mcp.list")
+    assert listing["servers"][0]["name"] == "desk"
+    assert "safe mode" not in listing["servers"][0]["problem"]
+    for method in ("mcp.probe", "mcp.login", "mcp.logout", "mcp.remove"):
+        assert backend.fails(method, params) == "unsupported"
+    assert not (tmp_path / "logs/mcp-stderr.log").exists()
+    assert (tmp_path / "config.yaml").read_bytes() == config

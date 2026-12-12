@@ -22,6 +22,7 @@ from hermes.tools.mcp.client.lifecycle import Event, Lifecycle, Park, State
 from hermes.tools.mcp.client.transports import PROTOCOL, HttpOptions, LegacySse, Stdio, StreamableHttp
 from hermes.tools.mcp.config import ServerConfig, section
 from hermes.tools.mcp.config import Transport as Kind
+from hermes.tools.mcp.owner import Owner
 
 if TYPE_CHECKING:
     from hermes.tools.registry.types import ToolContext
@@ -74,7 +75,10 @@ Transports = Callable[[ServerConfig], Transport]
 
 class Connection:
     def __init__(self, config: ServerConfig, *, environ: Mapping[str, str], cwd: str, stderr_log: Path | None,
-                 hooks: Hooks, sampling: bool = False, transports: Transports | None = None) -> None:
+                 hooks: Hooks, sampling: bool = False, transports: Transports | None = None,
+                 owner: Owner | None = None) -> None:
+        home = environ.get("HERMES_HOME")
+        self._owner = owner or (Owner(Path(home)) if home else None)
         self.config, self.environ, self.cwd, self.stderr_log = config, environ, cwd, stderr_log
         self.hooks, self.sampling, self._transports = hooks, sampling, transports
         self.life = Lifecycle()
@@ -138,6 +142,10 @@ class Connection:
                     return
                 self._cond.wait(min(remaining, 0.25))
 
+    def _check_owner(self) -> None:
+        if self._owner:
+            self._owner.check()
+
     def request(self, method: str, params: Mapping[str, Any] | None, *, timeout: float,
                 cancel: Cancel | None = None, caller: ToolContext | None = None) -> Any:
         with self._cond:
@@ -148,7 +156,9 @@ class Connection:
             if caller is not None:
                 self.callers.append(caller)
         try:
+            self._check_owner()
             result = session.request(method, params, timeout=timeout, cancel=cancel)
+            self._check_owner()
             with self._cond:
                 if self._session is session:
                     self.life.rapid_drops = 0
@@ -353,6 +363,7 @@ class Connection:
             raise
 
     def _transport_for(self, cfg: ServerConfig) -> Transport:
+        self._check_owner()
         if self._transports is not None:
             return self._transports(cfg)
         if cfg.transport is Kind.STDIO:
@@ -385,17 +396,20 @@ class Connection:
                 if self.life.state is not State.CONNECTING:
                     raise Closed("the connection was closed during startup")
                 self._session = session
+            self._check_owner()
             session.start()
             capabilities: dict[str, Any] = {}
             if self.config.elicitation:
                 capabilities["elicitation"] = {}
             if self.sampling and self.config.sampling.enabled:
                 capabilities["sampling"] = {}
+            self._check_owner()
             result = session.request("initialize", {
                 "protocolVersion": PROTOCOL, "capabilities": capabilities,
                 "clientInfo": {"name": "hermes-agent", "version": _version()}}, timeout=timeout) or {}
             if isinstance(transport, StreamableHttp):
                 transport.protocol = str(result.get("protocolVersion") or PROTOCOL)
+            self._check_owner()
             session.notify("notifications/initialized")
             caps = section(result, "capabilities")
             tools = self._list(session, "tools/list", "tools", timeout) if "tools" in caps or not caps else []
@@ -412,6 +426,7 @@ class Connection:
         items: list[Mapping[str, Any]] = []
         cursor: str | None = None
         for _ in range(MAX_PAGES):
+            self._check_owner()
             page = session.request(method, {"cursor": cursor} if cursor else None, timeout=timeout) or {}
             items += [t for t in page.get(key) or () if isinstance(t, Mapping) and t.get("name" if key != "resources"
                                                                                             else "uri")]

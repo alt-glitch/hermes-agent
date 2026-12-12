@@ -14,6 +14,7 @@ from hermes.cli.commands.config import effective
 from hermes.cli.commands.config.read import load
 from hermes.cli.commands.mcp import BOLD, CYAN, DIM, GREEN, _hide, _painter, arguments
 from hermes.core.config.store import ConfigStore
+from hermes.core.profiles.ownership import marker
 from hermes.core.redact import Redactor
 from hermes.tools.mcp import commands
 from hermes.tools.mcp.config import section
@@ -39,7 +40,7 @@ def confirm(message: str, *, default: bool) -> bool:
 def plugins(ctx: Context[object]) -> dict[str, dict[str, object]]:
     from hermes.plugins import Plugins, has_any, mcp_servers
 
-    if not has_any(ctx.home):
+    if marker(ctx.home) or not has_any(ctx.home):
         return {}
     host = Plugins.open(ctx.home, ctx.environ, cwd=Path.cwd())
     try:
@@ -108,6 +109,9 @@ def lookup(ctx: Context[object], name: str, label: str = "Available servers") ->
 
 
 def remove(ctx: Context[mcp.Remove]) -> int:
+    if owner := marker(ctx.home):
+        print(f"  ✗ {owner.message()}")
+        return 1
     name = ctx.args.name
     original = lookup(ctx, name)
     if original is None:
@@ -128,6 +132,9 @@ def remove(ctx: Context[mcp.Remove]) -> int:
 
 
 def logout(ctx: Context[mcp.Logout]) -> int:
+    if owner := marker(ctx.home):
+        print(f"  ✗ {owner.message()}")
+        return 1
     name = ctx.args.name
     if not name and not ctx.args.all:
         print("  ✗ Specify a server name or --all.")
@@ -136,7 +143,7 @@ def logout(ctx: Context[mcp.Logout]) -> int:
     try:
         for server in names:
             commands.logout(ctx.home, server)
-    except OSError as error:
+    except (OSError, ValueError) as error:
         print(f"  ✗ {error}")
         return 1
     target = f"{len(names)} server(s)" if ctx.args.all else f"'{name}'"

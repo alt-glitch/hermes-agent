@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING
 from hermes.core.config import layers, schema
 from hermes.core.config.store import ConfigStore, Unreadable
 from hermes.core.fs import LockTimeout
+from hermes.core.profiles.ownership import marker
 from hermes.rpc import events as ev
 from hermes.rpc.server import Fail
 from hermes.rpc.transport.codec import Json
@@ -90,7 +91,7 @@ def changed(services: Services, *keys: str) -> None:
 def environ(home: Home | None = None) -> dict[str, str]:
     """Process settings for the host, overlaid with the profile's `.env` only for profile actions."""
     base = dict(os.environ)
-    if home is None:
+    if home is None or marker(home):
         return base
     return {**base, **store(home).env().resolve(base)}
 

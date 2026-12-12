@@ -78,5 +78,9 @@ def main(ctx: Context[object]) -> int:
             case "Authenticate":
                 auth.sign_in(ctx, name, entry, plugin=name not in local)
             case "Deauthenticate":
-                commands.logout(ctx.home, name)
-                note = f"Cleared stored OAuth tokens for '{name}'."
+                try:
+                    commands.logout(ctx.home, name)
+                except (OSError, ValueError) as error:
+                    note = _hide(Redactor(), str(error))
+                else:
+                    note = f"Cleared stored OAuth tokens for '{name}'."

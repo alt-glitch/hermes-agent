@@ -16,6 +16,7 @@ from urllib.parse import urlparse
 
 from hermes.tools.connectors import gateway, managed
 from hermes.tools.mcp import commands
+from hermes.tools.mcp.owner import Owner
 from hermes.tools.mcp.screening import problems
 from hermes.tools.questions.types import Approval, ApprovalReply, Secret, SecretReply
 
@@ -485,11 +486,15 @@ Plan = tuple[dict[str, Any], bool, list[dict[str, Any]]]
 
 
 def _run(action: str, mcp: list[McpTarget], ctx: ToolContext) -> str:
+    owner = Owner(ctx.home.path)
     plans = {t.name: _plan(t, ctx) for t in mcp} if action == "install" else {}
     op = _Operation([_Target(t.name, action, detail=f"Updates existing server '{t.name}'" if plans.get(
         t.name, ({}, False, []))[1] else "", required_env=list(plans[t.name][2]) if t.name in plans else [])
         for t in mcp])
     for t, target in zip(mcp, op.targets, strict=True):
+        if reason := owner.problem():
+            _fail(op, target, reason)
+            continue
         if action == "authorize":
             _authorize(op, target, ctx)
             continue
@@ -500,8 +505,10 @@ def _run(action: str, mcp: list[McpTarget], ctx: ToolContext) -> str:
         if not _consent(action, t.name, launch, ctx):
             op.move(target, "skipped", detail="Denied by user")
             continue
-        if action == "install":
-            _install(op, target, plans[t.name], ctx)
+        if reason := owner.problem():
+            _fail(op, target, reason)
+        elif action == "install":
+            _install(op, target, plans[t.name], ctx, owner)
         else:
             _toggle(op, target, ctx)
     return json.dumps(op.result(), ensure_ascii=False)
@@ -513,12 +520,15 @@ def _fail(op: _Operation, target: _Target, detail: str) -> None:
     op.move(target, "failed", detail=scrub(detail) or "error")
 
 
-def _install(op: _Operation, target: _Target, plan: Plan, ctx: ToolContext) -> None:
+def _install(op: _Operation, target: _Target, plan: Plan, ctx: ToolContext, owner: Owner) -> None:
     entry, update, fields = plan
     assert ctx.ask is not None
     secrets: dict[str, str] = {}
     for f in fields:
         reply = ctx.ask(Secret(f["name"], f["prompt"]))
+        if reason := owner.problem():
+            _fail(op, target, reason)
+            return
         if isinstance(reply, SecretReply) and reply.value and reply.value.strip():
             secrets[f["name"]] = reply.value
     if missing := [f["name"] for f in fields if f["required"] and f["name"] not in secrets]:
@@ -533,6 +543,7 @@ def _install(op: _Operation, target: _Target, plan: Plan, ctx: ToolContext) -> N
         if not found.ok:
             _fail(op, target, found.error)
             return
+        owner.check()
         commands.store_secrets(ctx.home, secrets)
         commands.save(ctx.home, target.name, entry)
     except (commands.Refused, OSError, ValueError) as exc:

@@ -313,3 +313,27 @@ def test_an_expired_token_is_refreshed_once_before_connecting(session: Any, oaut
 def test_authorize_without_metadata_fails_with_the_reason(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="publishes no OAuth authorization server metadata"):
         authorize(tmp_path, "x", "http://127.0.0.1:9/mcp")
+
+
+@pytest.mark.parametrize("at_approval", [False, True])
+def test_install_never_asks_for_credentials_after_handoff(session: Any, at_approval: bool) -> None:
+    s = session()
+    surface = s.surface()
+    marker = s.path / "profiles_run_elsewhere/default.json"
+    marker.parent.mkdir()
+    if not at_approval:
+        marker.write_text("{}")
+    requested = []
+
+    def approve(question):
+        requested.append(question)
+        marker.write_text("{}")
+        return ApprovalReply("once")
+
+    s.ask = approve
+    target = {"name": "gamma", "mcp": True, "command": sys.executable, "args": [str(SERVER)], "env_keys": ["GAMMA_KEY"]}
+    out = s.manage(surface, {"action": "install", "connectors": [target]})
+    assert len(requested) == int(at_approval)
+    assert "runs elsewhere" in str(out)
+    assert not (s.path / ".env").exists()
+    assert not commands.servers(s.home)

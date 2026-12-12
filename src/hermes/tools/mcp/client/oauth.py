@@ -28,6 +28,7 @@ from pathlib import Path
 from typing import Any
 
 from hermes.core.fs import FileLock, write_secret
+from hermes.tools.mcp.owner import Owner
 
 logger = logging.getLogger(__name__)
 
@@ -58,17 +59,16 @@ def _write(path: Path, data: dict[str, Any]) -> None:
     write_secret(path, json.dumps(data, indent=2).encode())
 
 
-@dataclass(frozen=True, slots=True)
 class Tokens:
-    home: Path
-    server: str
-    url: str = ""
+    def __init__(self, home: Path, server: str, url: str = "") -> None:
+        self.home, self.server, self.url = home, server, url
+        self.owner = Owner(home)
 
     def _path(self, suffix: str) -> Path:
         return token_dir(self.home) / f"{safe_name(self.server)}{suffix}"
 
     def stored(self) -> dict[str, Any] | None:
-        return _read(self._path(".json"))
+        return None if self.owner.problem() else _read(self._path(".json"))
 
     def present(self) -> bool:
         token = self.stored()
@@ -80,23 +80,41 @@ class Tokens:
             return None
         expires = token.get("expires_at")
         due = isinstance(expires, (int, float)) and expires - SKEW < time.time() and token.get("refresh_token")
-        if due and self.refresh(stale=str(token["access_token"])):
-            token = self.stored() or token
+        if due:
+            refreshed = self.refresh(stale=str(token["access_token"]))
+            current = self.stored()
+            if not current or (not refreshed and current != token):
+                return None
+            token = current
+        if self.owner.problem():
+            return None
         return str(token.get("access_token") or "") or None
+
+    def _grant(self) -> tuple[dict[str, Any], ...]:
+        return tuple(_read(self._path(suffix)) or {} for suffix in
+                     (".json", ".client.json", ".meta.json", ".client-binding.json"))
 
     def refresh(self, *, stale: str | None = None) -> bool:
         """Spend the refresh token once. True when a new access token is on disk."""
         path = self._path(".json")
-        if not path.exists():
+        if self.owner.problem() or not path.exists():
             return False
         with FileLock(self._path(".json.refresh.lock"), timeout=30):
-            token = _read(path) or {}
+            if self.owner.problem():
+                return False
+            binding = self._path(".client-binding.lock")
+            with FileLock(binding, timeout=30):
+                if self.owner.problem():
+                    return False
+                snapshot = self._grant()
+            token, client, meta, _ = snapshot
             if stale is not None and token.get("access_token") not in (None, stale):
                 return True                                  # another process refreshed meanwhile
-            if not token.get("refresh_token"):
+            if not token.get("refresh_token") or not client.get("client_id"):
                 return False
-            endpoint, client = self._token_endpoint(), _read(self._path(".client.json")) or {}
-            if not endpoint or not client.get("client_id"):
+            found = discover(self.url, self.owner) if self.url and not meta.get("token_endpoint") else None
+            endpoint = str((found or meta).get("token_endpoint") or "")
+            if not endpoint or self.owner.problem() or self._grant() != snapshot:
                 return False
             try:
                 fresh = _post_form(endpoint, {"grant_type": "refresh_token", "refresh_token": token["refresh_token"]},
@@ -104,11 +122,21 @@ class Tokens:
             except Exception as exc:
                 logger.warning("MCP OAuth '%s': token refresh failed: %s", self.server, exc)
                 return False
-            self.save({**{k: v for k, v in token.items() if k == "refresh_token"}, **fresh},
-                      issuer=token.get("hermes_issuer"))
-            return True
+            # A refresh may rotate the remote grant. Never overwrite a new owner's login.
+            if self.owner.problem():
+                logger.warning("MCP OAuth '%s': profile changed during refresh; sign in again.", self.server)
+                return False
+            # Serialize just the commit with login and logout. A network wait must not block either.
+            with FileLock(binding, timeout=30):
+                if self.owner.problem() or self._grant() != snapshot:
+                    return False
+                if found:
+                    _write(self._path(".meta.json"), found)
+                self.save({"refresh_token": token["refresh_token"], **fresh}, issuer=token.get("hermes_issuer"))
+                return True
 
     def save(self, token: dict[str, Any], *, issuer: Any = None) -> None:
+        self.owner.check()
         data = {k: v for k, v in token.items() if v is not None}
         if isinstance(data.get("expires_in"), (int, float)):
             data["expires_at"] = time.time() + float(data["expires_in"])
@@ -117,9 +145,11 @@ class Tokens:
         _write(self._path(".json"), data)
 
     def clear(self, *, forget: bool = False) -> None:
+        self.owner.check()
         if not self._path(".json").parent.is_dir():
             return
         with FileLock(self._path(".client-binding.lock"), timeout=30):
+            self.owner.check()
             binding = self._path(".client-binding.json")
             if not forget and not binding.exists():
                 previous = _read(self._path(".client.json")) or {}
@@ -133,6 +163,7 @@ class Tokens:
 
     def bind(self, options: Mapping[str, Any], meta: Mapping[str, Any]) -> None:
         """A configured client remains tied to its issuer across logout and reauthorization."""
+        self.owner.check()
         client_id = options.get("client_id")
         if not client_id:
             return
@@ -142,6 +173,7 @@ class Tokens:
         binding = self._path(".client-binding.json")
         binding.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
         with FileLock(self._path(".client-binding.lock"), timeout=30):
+            self.owner.check()
             saved = _read(binding)
             if saved is None and binding.exists():
                 raise ValueError("Cannot read the configured OAuth client binding.")
@@ -157,20 +189,13 @@ class Tokens:
 
     def complete(self, client: dict[str, Any], meta: dict[str, Any], fresh: dict[str, Any]) -> None:
         """Publish only an approved grant, keeping a failed or cancelled attempt out of token files."""
-        _write(self._path(".client.json"), client)
-        _write(self._path(".meta.json"), meta)
-        self.save(fresh, issuer=meta.get("issuer"))
-
-    def _token_endpoint(self) -> str | None:
-        meta = _read(self._path(".meta.json")) or {}
-        if meta.get("token_endpoint"):
-            return str(meta["token_endpoint"])
-        if not self.url:
-            return None
-        found = discover(self.url)
-        if found:
-            _write(self._path(".meta.json"), found)
-        return str(found.get("token_endpoint") or "") or None if found else None
+        self.owner.check()
+        token_dir(self.home).mkdir(parents=True, exist_ok=True, mode=0o700)
+        with FileLock(self._path(".client-binding.lock"), timeout=30):
+            self.owner.check()
+            _write(self._path(".client.json"), client)
+            _write(self._path(".meta.json"), meta)
+            self.save(fresh, issuer=meta.get("issuer"))
 
 
 def _post_form(url: str, fields: dict[str, str], client: dict[str, Any], *,
@@ -209,14 +234,17 @@ def _get_json(url: str) -> dict[str, Any] | None:
     return data if isinstance(data, dict) else None
 
 
-def discover(server_url: str) -> dict[str, Any] | None:
+def discover(server_url: str, owner: Owner) -> dict[str, Any] | None:
     """The authorization server metadata for an MCP server: its protected-resource document names
     the authorization server; without one, the server's own origin is tried."""
+    def read(url: str) -> dict[str, Any] | None:
+        return None if owner.problem() else _get_json(url)
+
     parts = urllib.parse.urlsplit(server_url)
     origin = f"{parts.scheme}://{parts.netloc}"
     issuer = origin
-    resource = _get_json(f"{origin}/.well-known/oauth-protected-resource{parts.path.rstrip('/')}") or \
-        _get_json(f"{origin}/.well-known/oauth-protected-resource")
+    resource = read(f"{origin}/.well-known/oauth-protected-resource{parts.path.rstrip('/')}") or \
+        read(f"{origin}/.well-known/oauth-protected-resource")
     servers = resource.get("authorization_servers") if resource else None
     if isinstance(servers, list) and servers:
         issuer = str(servers[0]).rstrip("/")
@@ -224,7 +252,7 @@ def discover(server_url: str) -> dict[str, Any] | None:
     base, path = f"{issuer_parts.scheme}://{issuer_parts.netloc}", issuer_parts.path.rstrip("/")
     for candidate in (f"{base}/.well-known/oauth-authorization-server{path}",
                       f"{base}/.well-known/openid-configuration{path}", f"{issuer}/.well-known/openid-configuration"):
-        if (meta := _get_json(candidate)) and meta.get("token_endpoint"):
+        if (meta := read(candidate)) and meta.get("token_endpoint"):
             if str(meta.get("issuer") or issuer).rstrip("/") != issuer:
                 continue
             meta.setdefault("issuer", issuer)
@@ -277,7 +305,10 @@ def authorize(home: Path, server: str, url: str, options: Any = None, *, wait: f
     options = options if isinstance(options, Mapping) else {}
     if not url:
         raise ValueError(f"MCP server '{server}' has no url; only remote servers sign in with OAuth")
-    meta = discover(url)
+    tokens = Tokens(home, server, url)
+    tokens.owner.check()
+    meta = discover(url, tokens.owner)
+    tokens.owner.check()
     if not meta or not meta.get("authorization_endpoint"):
         raise ValueError(f"MCP server '{server}' publishes no OAuth authorization server metadata")
     arrived, done = threading.Event(), threading.Event()
@@ -303,10 +334,10 @@ def authorize(home: Path, server: str, url: str, options: Any = None, *, wait: f
 
     httpd = ThreadingHTTPServer((host, int(options.get("redirect_port") or 0)), Callback)
     redirect = str(options.get("redirect_uri") or f"http://{host}:{httpd.server_address[1]}/callback")
-    tokens = Tokens(home, server, url)
     try:
         tokens.bind(options, meta)
         client = _register(meta, redirect, options)
+        tokens.owner.check()
     except Exception:
         httpd.server_close()
         raise
@@ -325,6 +356,7 @@ def authorize(home: Path, server: str, url: str, options: Any = None, *, wait: f
                 return
             grant = {"grant_type": "authorization_code", "code": got["code"], "redirect_uri": redirect,
                      "code_verifier": verifier}
+            tokens.owner.check()
             fresh = _post_form(str(meta["token_endpoint"]), grant, client)
             tokens.complete(client, meta, fresh)
         except Exception as exc:
@@ -360,16 +392,19 @@ def _poll_error(response: urllib.error.HTTPError) -> str:
 def authorize_device(home: Path, server: str, url: str, options: Mapping[str, Any],
                      display: Callable[[str, str], None]) -> None:
     """RFC 8628. Keep the prior grant until the user has approved the replacement."""
-    meta = discover(url)
+    tokens = Tokens(home, server, url)
+    tokens.owner.check()
+    meta = discover(url, tokens.owner)
+    tokens.owner.check()
     if not meta or not meta.get("device_authorization_endpoint"):
         raise ValueError(f"MCP server '{server}' has no device authorization endpoint")
-    tokens = Tokens(home, server, url)
     tokens.bind(options, meta)
     redirect = str(options.get("redirect_uri") or "http://127.0.0.1:8420/callback")
     client = _register(meta, redirect, options)
     fields = {"resource": url}
     if options.get("scope"):
         fields["scope"] = str(options["scope"])
+    tokens.owner.check()
     result = _post_form(str(meta["device_authorization_endpoint"]), fields, client, token=False)
     link = result.get("verification_uri_complete") or result.get("verification_uri")
     code, device = result.get("user_code"), result.get("device_code")
@@ -378,11 +413,13 @@ def authorize_device(home: Path, server: str, url: str, options: Mapping[str, An
         raise ValueError("Device authorization response has invalid fields")
     interval = _seconds(result.get("interval", 5))
     deadline = time.monotonic() + _seconds(result.get("expires_in"))
+    tokens.owner.check()
     display(link, str(code))
     grant = {"grant_type": "urn:ietf:params:oauth:grant-type:device_code", "device_code": str(device),
              "resource": url}
     while time.monotonic() + interval < deadline:
         time.sleep(interval)
+        tokens.owner.check()
         try:
             fresh = _post_form(str(meta["token_endpoint"]), grant, client,
                                timeout=max(0.01, deadline - time.monotonic()))

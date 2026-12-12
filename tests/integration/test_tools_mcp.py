@@ -132,7 +132,9 @@ def test_stdio_tools_are_offered_behind_the_bridge_and_answer(profile: Any) -> N
     structured = result(p.call(surface, "mcp__test__structured", {}))
     assert structured == {"result": "summary line", "structuredContent": {"n": 1}, "_meta": {"vendor": "v"}}
     image = result(p.call(surface, "mcp__test__image", {}))["result"]
-    path = Path(re.search(r"MEDIA:(\S+)", image)[1])  # type: ignore[index]
+    match = re.search(r"MEDIA:(\S+)", image)
+    assert match is not None
+    path = Path(match[1])
     assert path.parent == p.path / "cache" / "images" and path.stat().st_mode & 0o777 == 0o600
     assert result(p.call(surface, "mcp__test__list_prompts", {})) == {"prompts": [
         {"name": "greet", "description": "Greet someone",
@@ -379,3 +381,24 @@ def test_child_killed_by_a_signal_respawns_for_the_next_call(profile: Any) -> No
     time.sleep(0.5)
     assert result(p.call(surface, "mcp__k__echo", {"text": "again"})) == {"result": "again"}
     assert p.call(surface, "mcp__k__echo", {"text": "x"}).status is Status.OK
+
+
+@pytest.mark.parametrize("transfer", ["marked", "replaced"])
+def test_an_open_mcp_connection_cannot_serve_a_new_owner(profile: Any, transfer: str) -> None:
+    p = profile(stdio_entry("test"))
+    surface = p.surface()
+    assert result(p.call(surface, "mcp__test__echo", {"text": "here"})) == {"result": "here"}
+    owner = p.hub.connection("test")
+    assert owner is not None
+    if transfer == "marked":
+        marker = p.path / "profiles_run_elsewhere/default.json"
+        marker.parent.mkdir()
+        marker.write_text("{}")
+        reason = "runs elsewhere"
+    else:
+        p.path.rename(p.path.with_name("retired"))
+        p.path.mkdir()
+        p.write(stdio_entry("test"))
+        reason = "profile folder changed"
+    with pytest.raises(ValueError, match=reason):
+        owner.request("tools/call", {"name": "echo", "arguments": {"text": "too late"}}, timeout=1)

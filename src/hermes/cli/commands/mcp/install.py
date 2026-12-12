@@ -11,10 +11,9 @@ from hermes.cli.commands.config import effective
 from hermes.cli.commands.config.keys import is_secret_key
 from hermes.cli.commands.mcp import _hide, detail, selection
 from hermes.core.config.store import ConfigStore
-from hermes.core.profiles.ownership import marker
 from hermes.core.redact import Redactor
 from hermes.core.text import sanitize_display_text
-from hermes.tools.mcp import commands, screen
+from hermes.tools.mcp import Owner, commands, screen
 from hermes.tools.mcp.config import section
 
 if TYPE_CHECKING:
@@ -135,8 +134,9 @@ def _select(name: str, found: commands.Probe, entry: dict[str, Any]) -> bool:
 
 def add(ctx: Context[Add]) -> int:
     args, name = ctx.args, ctx.args.name
-    if marker(ctx.home):
-        print("  ✗ Add the server on the host running this profile.")
+    owner = Owner(ctx.home.path)
+    if reason := owner.problem():
+        print(f"  ✗ {reason}")
         return 1
     secrets: dict[str, str] = {}
     try:
@@ -152,13 +152,16 @@ def add(ctx: Context[Add]) -> int:
         env, cwd = effective.secrets(ctx), os.getcwd()
         if "url" in entry:
             _auth(args, entry, secrets, env, old)
+        owner.check()
         cfg = commands.parse(ctx.home, name, entry, {**env, **secrets}, cwd)
         print(f"\n  Connecting to '{name}'...")
         found = commands.probe(ctx.home, cfg, env, cwd, cached_auth=bool(old and old.get("url") == cfg.url))
+        owner.check()
         if not _select(name, found, entry):
             return 0
 
         def commit(doc: Document) -> None:
+            owner.check()
             if section(doc.data, "mcp_servers").get(name) != old:
                 raise commands.Refused(f"Server '{name}' changed during discovery. Try again.")
             if old and old.get("url") != entry.get("url"):
@@ -166,6 +169,7 @@ def add(ctx: Context[Add]) -> int:
             commands.store_secrets(ctx.home, secrets)
             doc.set(("mcp_servers", name), entry)
 
+        owner.check()
         ConfigStore(ctx.home.path).update(commit)
     except (EOFError, KeyboardInterrupt):
         print("\n  Cancelled.")

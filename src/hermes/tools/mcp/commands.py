@@ -16,6 +16,7 @@ from urllib.parse import urlsplit
 from hermes.core.config.store import ConfigStore
 from hermes.core.config.yaml import Document
 from hermes.core.home import Home
+from hermes.core.profiles.ownership import marker
 from hermes.tools.mcp.config import Context, ServerConfig, interpolate, section, server, server_enabled
 from hermes.tools.mcp.screening import problems
 
@@ -64,6 +65,8 @@ def _entry(home: Home, name: str) -> dict[str, Any]:
 
 def save(home: Home, name: str, entry: Mapping[str, Any]) -> None:
     """Add or replace `mcp_servers.<name>`. Raises `Refused` for a suspicious entry."""
+    if owner := marker(home):
+        raise Refused(owner.message())
     if issues := problems(name, entry):
         raise Refused("; ".join(issues))
     ConfigStore(home.path).set(("mcp_servers", name), dict(entry))
@@ -93,6 +96,9 @@ def delete_entry(doc: Document, name: str) -> None:
 
 def remove(home: Home, name: str, *, expected: Mapping[str, Any] | None = None) -> None:
     """Delete the entry and the server's OAuth token files."""
+    if owner := marker(home):
+        raise Refused(owner.message())
+
     def change(doc: Document) -> None:
         if expected is not None and section(doc.data, "mcp_servers").get(name) != expected:
             raise Refused(f"Server '{name}' changed during confirmation. Try again.")
@@ -193,6 +199,8 @@ def store_secrets(home: Home, values: Mapping[str, str]) -> None:
         return
 
     def change(env: Any) -> None:
+        if owner := marker(home):
+            raise Refused(owner.message())
         for key, value in values.items():
             env.set(key, value)
 
@@ -223,6 +231,8 @@ def probe(home: Home, cfg: ServerConfig, environ: Mapping[str, str], cwd: str,
     from hermes.tools.mcp.client.lifecycle import State
     from hermes.tools.mcp.client.oauth import Tokens
 
+    if owner := marker(home):
+        return Probe(False, 0, error=owner.message())
     tokens = Tokens(home.path, cfg.name, cfg.url or "")
     hooks = Hooks(server_request=lambda _c, _m, _p: {},
                   bearer=lambda c: tokens.bearer() if cached_auth and c.oauth else None,
