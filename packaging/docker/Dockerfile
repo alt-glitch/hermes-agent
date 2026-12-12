@@ -63,7 +63,7 @@ RUN useradd -u 10000 -m -d /opt/data hermes \
 
 COPY --from=payload /opt/hermes /opt/hermes
 COPY --chmod=0755 packaging/docker/entrypoint.sh packaging/docker/main.sh packaging/docker/boot.sh /opt/hermes/docker/
-COPY packaging/docker/seed.py /opt/hermes/docker/
+COPY packaging/docker/seed.py packaging/docker/startup.py /opt/hermes/docker/
 COPY --chmod=0755 packaging/docker/hermes /usr/local/bin/hermes
 COPY packaging/docker/s6-rc.d/ /etc/s6-overlay/s6-rc.d/
 RUN mkdir -p /etc/cont-init.d \

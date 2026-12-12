@@ -19,6 +19,9 @@ MSG
 fi
 export HOME=/opt/data
 run() {
+    if [ "${HERMES_S6_BOOT:-}" = 1 ]; then
+        set -- /opt/hermes/store/python-*/bin/python3 -I /opt/hermes/docker/startup.py "$@"
+    fi
     [ "$uid" = 0 ] && set -- /command/s6-setuidgid hermes "$@"
     exec "$@"
 }

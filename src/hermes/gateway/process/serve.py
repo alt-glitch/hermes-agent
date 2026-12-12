@@ -190,13 +190,15 @@ def write_state(home: Home, state: str, platforms: Mapping[str, PlatformState], 
 
 def planned_stop(home: Home, pid: int) -> None:
     """Written by `hermes gateway stop` before its SIGTERM: this stop was asked for (exit 0)."""
-    write_json(home.path / PLANNED_STOP, {"pid": pid, "at": time.time()})
+    write_json(home.path / PLANNED_STOP, {"pid": pid, "at": time.time()}, follow_symlinks=False)
 
 
 def _was_planned(home: Home) -> bool:
     from hermes.core.fs import read_json
 
-    marker = read_json(home.path / PLANNED_STOP)
+    marker = None
+    with contextlib.suppress(OSError):
+        marker = read_json(home.path / PLANNED_STOP, follow_symlinks=False)
     with contextlib.suppress(OSError):
         (home.path / PLANNED_STOP).unlink()
     return (isinstance(marker, dict) and marker.get("pid") == os.getpid()

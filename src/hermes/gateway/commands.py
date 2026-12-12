@@ -36,8 +36,20 @@ class Invocation(Protocol):
 def run(ctx: Invocation) -> int:
     from hermes.gateway.process.serve import Options
     from hermes.gateway.process.serve import run as serve
+    from hermes.gateway.service import s6
 
     args = ctx.args
+    foreground = (getattr(args, "no_supervise", False) or getattr(args, "force", False)
+                  or getattr(args, "external_supervisor", False) or ctx.environ.get("HERMES_S6_SUPERVISED_CHILD")
+                  or ctx.environ.get("HERMES_GATEWAY_NO_SUPERVISE", "").lower() in ("1", "true", "yes"))
+    if not foreground and s6.managed(ctx.home):
+        import os
+
+        result = start(ctx)
+        if result:
+            return result
+        print("Gateway running under s6 supervision. Use --no-supervise to run in the foreground.", file=sys.stderr)
+        os.execl("/usr/bin/sleep", "sleep", "infinity")
     options = Options(replace=bool(getattr(args, "replace", False)), verbosity=int(getattr(args, "verbose", 0) or 0),
                       quiet=bool(getattr(args, "quiet", False)), force=bool(getattr(args, "force", False)))
     return serve(ctx.home, ctx.environ, options)
@@ -233,6 +245,10 @@ def stop(ctx: Invocation) -> int:
         print(fleet.park(ctx.home))
         return 0
 
+    from hermes.gateway.service import s6
+
+    if s6.managed(ctx.home):
+        return s6.control(ctx.home, "stop")
     if installed(ctx.home, ctx.environ) and active(ctx.home, ctx.environ):
         result = control(ctx.home, ctx.environ, "stop")  # else the service manager revives it
         sys.stdout.write("✓ Stopped gateway for this profile\n" if result.returncode == 0 else
@@ -394,6 +410,13 @@ def start(ctx: Invocation) -> int:
     if not ctx.home.profile.is_default and fleet.parked(ctx.home) and fleet.serving(ctx.home) is not None:
         print(fleet.unpark(ctx.home))
         return 0
+    from hermes.gateway.service import s6
+
+    if s6.managed(ctx.home):
+        refused = _refuse(ctx, "start")
+        if refused is not None:
+            return refused
+        return s6.control(ctx.home, "start", force=getattr(ctx.args, "force", False))
     if not installed(ctx.home, ctx.environ) or _hosted(ctx.home) is not None:
         refused = _refuse(ctx, "start")
         if refused is not None:
@@ -420,6 +443,13 @@ def restart(ctx: Invocation) -> int:
     if _hosted(ctx.home) is not None and not getattr(ctx.args, "force", False):
         print(fleet.unpark(ctx.home) if fleet.parked(ctx.home) else fleet.restart_profile(ctx.home))
         return 0
+    from hermes.gateway.service import s6
+
+    if s6.managed(ctx.home):
+        refused = _refuse(ctx, "restart")
+        if refused is not None:
+            return refused
+        return s6.control(ctx.home, "restart", force=getattr(ctx.args, "force", False))
     if not installed(ctx.home, ctx.environ):
         refused = _refuse(ctx, "restart")
         if refused is not None:
