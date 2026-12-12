@@ -152,10 +152,11 @@ describe('status, changes and diffs', () => {
 
   test('the review list of uncommitted changes', async () => {
     const list = await changes(git, repo, 'uncommitted', undefined)
+    const version = expect.stringMatching(/^[a-f0-9]{64}$/)
     expect(list.files).toEqual([
-      { path: 'a.txt', status: 'M', staged: false, added: 2, removed: 1 },
-      { path: 'b.txt', status: 'M', staged: true, added: 1, removed: 0 },
-      { path: 'new file.md', status: '?', staged: false, added: 3, removed: 0 },
+      { path: 'a.txt', status: 'M', staged: false, added: 2, removed: 1, version },
+      { path: 'b.txt', status: 'M', staged: true, added: 1, removed: 0, version },
+      { path: 'new file.md', status: '?', staged: false, added: 3, removed: 0, version },
     ])
   })
 
@@ -190,6 +191,48 @@ describe('status, changes and diffs', () => {
 })
 
 describe('the review actions', () => {
+  test('a reviewed file replaced by a folder never stages or discards unseen contents', async () => {
+    const repo = repository('file-turned-folder')
+    const path = join(repo, 'note')
+    writeFileSync(path, 'old')
+    const [row] = (await changes(git, repo, 'uncommitted', undefined)).files
+    renameSync(path, path + '-backup')
+    mkdirSync(path)
+    writeFileSync(join(path, 'unseen'), 'mine')
+    await expect(revert(git, repo, ['note'], row?.version ?? undefined)).rejects.toThrow('changed')
+    expect(readFileSync(join(path, 'unseen'), 'utf8')).toBe('mine')
+    await expect(stage(git, repo, ['note'], row?.version ?? undefined)).rejects.toThrow('changed')
+    expect(sh(repo, 'diff', '--cached', '--name-only')).toBe('')
+    await expect(revert(git, repo, [])).rejects.toThrow('changed')
+    expect(readFileSync(join(path, 'unseen'), 'utf8')).toBe('mine')
+  })
+
+  test('a confirmation is tied to the file, index and branch originally reviewed', async () => {
+    const repo = repository('revert-stale')
+    const path = join(repo, 'a.txt')
+    writeFileSync(path, 'old')
+    const review = async () => {
+      const [row] = (await changes(git, repo, 'uncommitted', undefined)).files
+      if (!row?.version) throw new Error('Missing file version')
+      return row.version
+    }
+    const before = await review()
+    expect(await review()).toBe(before)
+    writeFileSync(path, 'newer')
+    expect(await review()).not.toBe(before)
+    await expect(revert(git, repo, ['a.txt'], before)).rejects.toThrow('changed')
+    expect(readFileSync(path, 'utf8')).toBe('newer')
+    const unstaged = await review()
+    await stage(git, repo, ['a.txt'], unstaged)
+    await expect(revert(git, repo, ['a.txt'], unstaged)).rejects.toThrow('changed')
+    const staged = await review()
+    sh(repo, 'switch', '-qc', 'other')
+    await expect(unstage(git, repo, ['a.txt'], staged)).rejects.toThrow('changed')
+    expect(sh(repo, 'show', ':a.txt')).toBe('newer')
+    await revert(git, repo, ['a.txt'], await review())
+    expect(readFileSync(path, 'utf8')).toBe('one\ntwo\nthree\n')
+  })
+
   test('staged-only commits never widen the selection when another client empties the index', async () => {
     const repo = repository('index')
     writeFileSync(join(repo, 'a.txt'), 'selected\n')

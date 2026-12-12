@@ -7,6 +7,7 @@ import { createResource } from '../core/latest'
 import { useStore } from '../core/react'
 import { NONE } from '../core/store'
 import { DialogFrame } from '../menus/dialogs'
+import { gitError } from './git-error'
 import { Codicon } from '../ui/icon'
 import { leaf } from './state'
 import { useWorkspace } from './use-workspace'
@@ -108,7 +109,7 @@ export const WorktreeDialog = () => {
       close()
       workspace.tabs.startIn(profile, next)
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : String(reason))
+      setError(gitError(reason))
       setPending(false)
     }
   }
@@ -178,7 +179,7 @@ export const WorktreeDialog = () => {
         {path && <small className="worktree-path">{repo?.repo ?? path}</small>}
         {loaded.status === 'failed' && loaded.scope === path ? (
           <div role="alert" className="app-dialog-error">
-            {String(loaded.error)}
+            {gitError(loaded.error)}
             <button className="app-dialog-button" type="button" onClick={() => void repos.load(loaded.scope)}>
               {t.t('common.refresh')}
             </button>

@@ -404,6 +404,54 @@ test(`portal: workspace tree reveals ignored files per project including expande
   })
 }, 120_000)
 
+test('portal: Revert refuses unsaved edits and changes made while confirming', async () => {
+  const w = await World.create([])
+  world = w
+  const { root, git } = gitProject(w, 'Review checkout')
+  const path = join(root, 'marker.txt')
+  writeFileSync(path, 'before')
+  const app = await w.launch()
+  await guard(w, app, 'revert-change', async () => {
+    await folderShown(app, 'Home')
+    await choose(app, 'Review checkout')
+    await folderShown(app, root)
+    await app.click('button[aria-label="Show right sidebar"]')
+    await pressButton(app, fileButton('marker.txt'))
+    await pressButton(app, previewButton('Edit'))
+    await app.waitFor("document.activeElement.matches('.cm-content')", 'editor focus')
+    await app.type('unsaved ')
+    const review = '.workspace-panel [aria-label="Review"]'
+    const row = '.review-file:has([title="marker.txt"])'
+    const ask = async () => {
+      await pressButton(app, `document.querySelector('${row} [aria-label="Revert"]')`)
+      await app.waitFor('!!document.querySelector(".app-dialog")', 'confirm revert')
+    }
+    const confirm = async () => {
+      await pressButton(app, button('Revert'))
+      await app.waitFor('!document.querySelector(".app-dialog")', 'review result')
+    }
+    await app.click(review)
+    await ask()
+    await confirm()
+    expect(await app.text('.workspace-panel')).toContain('unsaved')
+    expect(readFileSync(path, 'utf8')).toBe('before')
+    await app.click('.workspace-panel [aria-label="File system"]')
+    await pressButton(app, previewButton('Cancel'))
+    await app.click(review)
+    await ask()
+    writeFileSync(path, 'later')
+    await confirm()
+    expect(await app.text('.workspace-panel')).toContain('changed')
+    expect(await app.text('.workspace-panel')).not.toContain('hermes:git.')
+    expect(readFileSync(path, 'utf8')).toBe('later')
+    await app.screenshot(join(w.dir, 'revert-changed.png'))
+    await ask()
+    await confirm()
+    await app.waitFor(`!document.querySelector('${row}')`, 'review clean')
+    expect(readFileSync(path, 'utf8')).toBe(git('show', 'HEAD:marker.txt'))
+  })
+}, 120000)
+
 test(`portal: workspace review stages one file, checks its diff and commits only that selection`, async () => {
   const w = await World.create([])
   world = w

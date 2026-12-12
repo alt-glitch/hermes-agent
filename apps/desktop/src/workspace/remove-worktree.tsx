@@ -2,6 +2,7 @@ import type { Worktree, WorktreeUse } from '@hermes/desktop-ipc'
 import { useState } from 'react'
 import { type Services, useServices } from '../app/services'
 import { DialogFrame } from '../menus/dialogs'
+import { gitError } from './git-error'
 import './worktree-dialog.css'
 
 /** Keep the choices from when the user opened the menu. A refresh must not
@@ -15,9 +16,7 @@ export interface Removal {
 function worktreeUsers({ workspace, conversations, sessions, backends }: Services): WorktreeUse[] {
   if (backends.connection !== 'local') throw new Error('Only local worktrees can be removed.')
   const uses: WorktreeUse[] = []
-  for (const key of workspace.edits.drafts.get().keys()) {
-    uses.push({ kind: 'edit', path: key.slice(key.indexOf('\0') + 1) })
-  }
+  for (const path of workspace.edits.paths()) uses.push({ kind: 'edit', path })
   for (const tab of workspace.terminals.state.get().tabs) {
     const { cwd } = tab.details.get()
     if (cwd) uses.push({ kind: 'terminal', path: cwd })
@@ -67,7 +66,7 @@ export const RemoveWorktree = ({
       })
       close()
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : String(reason))
+      setError(gitError(reason))
     } finally {
       if (workspace.checkout.state.get().scope === selection.cwd) void workspace.checkout.load(selection.cwd)
       setPending(false)

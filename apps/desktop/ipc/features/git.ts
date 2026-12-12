@@ -42,6 +42,8 @@ export interface RepoStatus {
 
 export interface ChangedFile {
   readonly path: string
+  /** Only single-file working-copy changes can be acted on. */
+  readonly version?: string | null
   /** `M`, `A`, `D`, `R`, `C`, `U` (conflict) or `?` (untracked). */
   readonly status: string
   readonly staged: boolean
@@ -121,6 +123,7 @@ export type WorktreeUse = s.Infer<typeof worktreeUse>
 const branch = s.string({ pattern: BRANCH })
 const revision = s.string({ pattern: REVISION })
 const files = s.nullable(s.array(s.string({ min: 1, max: 4096 }), { max: 10_000 }))
+const fileSelection = { repo, files, version: s.optional(s.string({ pattern: /^[a-f0-9]{64}$/ })) }
 const changeScope = s.literal('uncommitted', 'branch', 'since')
 
 export const gitChannels = {
@@ -141,10 +144,13 @@ export const gitChannels = {
     out<string>(),
   ),
   /** `files: null` means every change. */
-  'git.stage': invoke(s.object({ repo, files }), out<void>()),
-  'git.unstage': invoke(s.object({ repo, files }), out<void>()),
+  'git.stage': invoke(s.object(fileSelection), out<void>()),
+  'git.unstage': invoke(s.object(fileSelection), out<void>()),
   /** Discards changes (untracked files too); the renderer confirms first. */
-  'git.revert': invoke(s.object({ repo, files }), out<void>()),
+  'git.revert': invoke(
+    s.object({ ...fileSelection, edits: s.optional(s.array(path, { max: 4096 })) }),
+    out<void>(),
+  ),
   /** Unless stagedOnly, stages everything first when nothing is staged. */
   'git.commit': invoke(
     s.object({

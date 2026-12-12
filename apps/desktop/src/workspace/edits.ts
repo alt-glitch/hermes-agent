@@ -101,5 +101,6 @@ export const createEdits = () => {
       for (const root of roots) moving.delete(root)
     }
   }
-  return { drafts, key: editKey, write, change, under, save, move }
+  const paths = () => [...drafts.get().keys()].map(key => key.slice(key.indexOf('\0') + 1))
+  return { drafts, key: editKey, write, change, under, save, move, paths }
 }

@@ -5,7 +5,7 @@
  */
 
 import type { CommitContext } from '@hermes/desktop-ipc'
-import { parseStatus } from './status.ts'
+import { parseStatus, reviewStatus } from './status.ts'
 import type { Git } from './run.ts'
 
 const CONTEXT_DIFF_MAX = 40_000
@@ -18,27 +18,65 @@ async function hasHead(git: Git, repo: string): Promise<boolean> {
   return (await git.readOk(repo, ['rev-parse', '--verify', '--quiet', 'HEAD'])) !== null
 }
 
-export async function stage(git: Git, repo: string, files: readonly string[] | null): Promise<void> {
+async function checkSelection(git: Git, repo: string, files: readonly string[] | null, version?: string) {
+  if (files === null && version === undefined) return null
+  const changed = new Error('The file or checkout changed. Refresh and review it again.')
+  if (!files?.length || (version && files.length !== 1)) throw changed
+  const current = await reviewStatus(git, repo)
+  if (!current) throw changed
+  const rows = new Map(current.entries.map(row => [row.path, row]))
+  const untracked = new Set<string>()
+  for (const file of files) {
+    const row = rows.get(file)
+    if (!row) throw changed
+    // oxlint-disable-next-line no-await-in-loop -- fail at the first invalid path
+    const actual = await current.version(row)
+    if (!actual || (version && actual !== version)) throw changed
+    if (row.kind === 'untracked') untracked.add(file)
+  }
+  return untracked
+}
+
+export async function stage(
+  git: Git,
+  repo: string,
+  files: readonly string[] | null,
+  version?: string,
+): Promise<void> {
+  await checkSelection(git, repo, files, version)
   await git.change(repo, ['add', '--all', ...paths(files)])
 }
 
-export async function unstage(git: Git, repo: string, files: readonly string[] | null): Promise<void> {
+export async function unstage(
+  git: Git,
+  repo: string,
+  files: readonly string[] | null,
+  version?: string,
+): Promise<void> {
+  const head = await hasHead(git, repo)
+  await checkSelection(git, repo, files, version)
   // Before the first commit there is no HEAD to reset to: take the paths out of the index instead.
-  if (await hasHead(git, repo)) await git.change(repo, ['reset', '--quiet', 'HEAD', ...paths(files)])
+  if (head) await git.change(repo, ['reset', '--quiet', 'HEAD', ...paths(files)])
   else await git.change(repo, ['rm', '-r', '--cached', '--quiet', '--ignore-unmatch', ...paths(files)])
 }
 
 /** Back to the last commit: the index and the worktree, files added since removed, untracked ones deleted. */
-export async function revert(git: Git, repo: string, files: readonly string[] | null): Promise<void> {
-  if (await hasHead(git, repo)) {
-    await git
-      .change(repo, ['restore', '--source=HEAD', '--staged', '--worktree', ...paths(files)])
-      .catch(error => {
-        // A path that only exists untracked is not known to restore; the clean below takes it.
-        if (!/did not match any file/.test(String(error))) throw error
-      })
+export async function revert(
+  git: Git,
+  repo: string,
+  files: readonly string[] | null,
+  version?: string,
+): Promise<void> {
+  const head = await hasHead(git, repo)
+  const untracked = await checkSelection(git, repo, files, version)
+  const tracked = files?.filter(file => !untracked?.has(file)) ?? null
+  if (head && (tracked === null || tracked.length)) {
+    await git.change(repo, ['restore', '--source=HEAD', '--staged', '--worktree', ...paths(tracked)])
   }
-  await git.change(repo, ['clean', '-f', '-d', ...paths(files)])
+  // Never clean the path of a restored tracked file. Another writer may
+  // already have created a new file there after the restore.
+  if (untracked === null) await git.change(repo, ['clean', '-f', '-d', ...paths(null)])
+  else if (untracked.size) await git.change(repo, ['clean', '-f', ...paths([...untracked])])
 }
 
 /** Commits what is staged, or everything when nothing is (as VS Code does); pushes after when asked. */

@@ -163,17 +163,25 @@ export function workspaceFeatures(deps: WorkspaceDeps): WorkspaceFeatures {
     'git.changes': ({ repo: path, scope, ref }) => repo(path).then(root => changes(git, root, scope, ref)),
     'git.diff': ({ repo: path, file, scope, ref }) =>
       repo(path).then(root => fileDiff(git, root, file, scope, ref)),
-    'git.stage': async ({ repo: path, files: list }) => {
+    'git.stage': async ({ repo: path, files: list, version }) => {
       const root = await repo(path)
-      await stage(git, root, list)
+      await stage(git, root, list, version)
     },
-    'git.unstage': async ({ repo: path, files: list }) => {
+    'git.unstage': async ({ repo: path, files: list, version }) => {
       const root = await repo(path)
-      await unstage(git, root, list)
+      await unstage(git, root, list, version)
     },
-    'git.revert': async ({ repo: path, files: list }) => {
+    'git.revert': async ({ repo: path, files: list, version, edits }) => {
       const root = await repo(path)
-      await revert(git, root, list)
+      if (edits?.length) {
+        const target = list?.length === 1 && list[0] ? await repo(join(root, list[0])) : root
+        await checkWorktreeUsers(
+          target,
+          edits.map(file => ({ kind: 'edit', path: file })),
+          home,
+        )
+      }
+      await revert(git, root, list, version)
     },
     'git.commit': async ({ repo: path, message, push: andPush, stagedOnly }) =>
       commit(git, await repo(path), message, andPush, stagedOnly),

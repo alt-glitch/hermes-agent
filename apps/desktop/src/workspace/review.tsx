@@ -7,6 +7,7 @@ import { Highlighted } from '../conversation/markdown'
 import { createResource } from '../core/latest'
 import { useStore } from '../core/react'
 import { ConfirmDialog } from '../menus/dialogs'
+import { gitError } from './git-error'
 import { Codicon } from '../ui/icon'
 import { FilePreview } from './preview'
 import { reviewFile, reviewRows, workingFile } from './review-files'
@@ -149,7 +150,7 @@ const Diff = ({
       )}
       <div className="workspace-source review-diff">
         {result.status === 'failed' ? (
-          <p role="alert">{String(result.error)}</p>
+          <p role="alert">{gitError(result.error)}</p>
         ) : result.value === null ? (
           t.t('common.loading')
         ) : result.value ? (
@@ -202,7 +203,7 @@ const Changes = ({
     clearRequest()
   }, [repo, cwd, changes.files, requested, clearRequest])
   const rows = useMemo(() => reviewRows(changes.files, tree, folded), [changes.files, tree, folded])
-  const [revert, setRevert] = useState<string | null>(null)
+  const [revert, setRevert] = useState<{ path: string; version: string } | null>(null)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const act = async (run: () => Promise<unknown>) => {
@@ -212,7 +213,7 @@ const Changes = ({
     try {
       await run()
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : String(failure))
+      setError(gitError(failure))
     } finally {
       await refresh()
       setBusy(false)
@@ -322,6 +323,7 @@ const Changes = ({
             )
           }
           const { change } = row
+          const { version } = change
           const path = change.status === 'D' ? null : workingFile(repo, change.path)
           return (
             <div key={change.path} style={style} className="review-file" data-staged={change.staged}>
@@ -347,7 +349,7 @@ const Changes = ({
                   <Codicon name="go-to-file" />
                 </button>
               )}
-              {scope === 'uncommitted' && (
+              {scope === 'uncommitted' && version && (
                 <>
                   <button
                     type="button"
@@ -360,6 +362,7 @@ const Changes = ({
                         bridge.invoke(change.staged ? 'git.unstage' : 'git.stage', {
                           repo,
                           files: [change.path],
+                          version,
                         }),
                       )
                     }
@@ -370,7 +373,7 @@ const Changes = ({
                     type="button"
                     disabled={busy}
                     aria-label={t.t('statusStack.coding.revert')}
-                    onClick={() => setRevert(change.path)}
+                    onClick={() => setRevert({ path: change.path, version })}
                   >
                     <Codicon name="discard" />
                   </button>
@@ -424,15 +427,21 @@ const Changes = ({
         <ConfirmDialog
           open
           onOpenChange={() => setRevert(null)}
-          title={t.t('statusStack.coding.revert') + ' · ' + revert}
+          title={t.t('statusStack.coding.revert') + ' · ' + revert.path}
           description={t.t('statusStack.coding.revertConfirm')}
           confirmLabel={t.t('statusStack.coding.revert')}
           busyLabel={t.t('common.loading')}
           failedLabel={t.t('common.error')}
-          onConfirm={async () => {
-            await bridge.invoke('git.revert', { repo, files: [revert] })
-            await refresh()
-          }}
+          onConfirm={() =>
+            act(() =>
+              bridge.invoke('git.revert', {
+                repo,
+                files: [revert.path],
+                version: revert.version,
+                edits: workspace.edits.paths(),
+              }),
+            )
+          }
         />
       )}
     </>
@@ -523,7 +532,7 @@ export const GitReview = ({ cwd }: { readonly cwd: string }) => {
       {scope === 'lastTurn' && turn && turn.base === undefined ? (
         <p>{t.t('common.loading')}</p>
       ) : result.status === 'failed' ? (
-        <p role="alert">{String(result.error)}</p>
+        <p role="alert">{gitError(result.error)}</p>
       ) : result.value ? (
         <Changes
           review={result.value}

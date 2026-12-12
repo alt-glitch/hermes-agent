@@ -6,13 +6,17 @@
  * versions and locales, paths unquoted); line counts from `--numstat -z`.
  */
 
+import { createHash } from 'node:crypto'
 import { lstat, open } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { ChangedFile, ChangeList, RepoStatus, StatusFile } from '@hermes/desktop-ipc'
 import type { Git } from './run.ts'
+import { errnoCode } from '../../errors.ts'
 
 export interface Entry {
   readonly path: string
+  /** The porcelain record retains the HEAD and index blob IDs. */
+  readonly record: string
   /** Index and worktree codes (`.` is unchanged), `?` for untracked, `U`-style for conflicts. */
   readonly x: string
   readonly y: string
@@ -43,7 +47,7 @@ export function parseStatus(text: string): ParsedStatus {
       ahead = Math.abs(Number(a)) || 0
       behind = Math.abs(Number(b)) || 0
     } else if (field.startsWith('? ')) {
-      entries.push({ path: field.slice(2), x: '?', y: '?', kind: 'untracked' })
+      entries.push({ path: field.slice(2), record: field, x: '?', y: '?', kind: 'untracked' })
     } else if (/^[12u] /.test(field)) {
       const type = field[0]
       const xy = field.slice(2, 4)
@@ -53,6 +57,7 @@ export function parseStatus(text: string): ParsedStatus {
       if (type === '2') i += 1
       entries.push({
         path,
+        record: type === '2' ? field + '\0' + fields[i] : field,
         x: xy[0] ?? '.',
         y: xy[1] ?? '.',
         kind: type === 'u' ? 'conflict' : type === '2' ? 'renamed' : 'changed',
@@ -196,6 +201,33 @@ const letter = (entry: Entry): string => {
   return code === '.' ? 'M' : code.toUpperCase()
 }
 
+export async function reviewStatus(git: Git, repo: string) {
+  const raw = await git.readOk(repo, [
+    'status',
+    '--porcelain=v2',
+    '-z',
+    '--branch',
+    '--no-ahead-behind',
+    '--untracked-files=all',
+  ])
+  if (raw === null) return null
+  const parsed = parseStatus(raw)
+  const head = raw.split('\0').find(line => line.startsWith('# branch.oid '))
+  const version = async (entry: Entry) => {
+    // A directory here would broaden a one-file pathspec to every descendant.
+    const hash = createHash('sha256').update([repo, head, parsed.branch, entry.record].join('\0'))
+    try {
+      const info = await lstat(join(repo, entry.path), { bigint: true })
+      if (!info.isFile() && !info.isSymbolicLink()) return null
+      hash.update([info.dev, info.ino, info.size, info.ctimeNs, info.mtimeNs].join(':'))
+    } catch (error) {
+      if (errnoCode(error) !== 'ENOENT' || (entry.x !== 'D' && entry.y !== 'D')) return null
+    }
+    return hash.digest('hex')
+  }
+  return { entries: parsed.entries, version }
+}
+
 export async function changes(
   git: Git,
   repo: string,
@@ -205,9 +237,9 @@ export async function changes(
   const empty: ChangeList = { files: [], base: null }
   // A review row grants stage/revert on exactly the file the user saw.
   // Collapsing a new directory here would silently include unseen siblings.
-  const status = await git.readOk(repo, ['status', '--porcelain=v2', '-z', '--untracked-files=all'])
+  const status = await reviewStatus(git, repo)
   if (status === null) return empty
-  const entries = parseStatus(status).entries
+  const { entries } = status
   let files: ChangedFile[]
   let base: string | null = null
   if (scope === 'uncommitted') {
@@ -217,13 +249,19 @@ export async function changes(
     ])
     const s = parseNumstat(staged ?? '')
     const u = parseNumstat(unstaged ?? '')
-    files = entries.slice(0, CHANGE_FILES).map(entry => ({
-      path: entry.path,
-      status: letter(entry),
-      staged: entry.kind !== 'untracked' && entry.kind !== 'conflict' && entry.x !== '.',
-      added: (s.get(entry.path)?.added ?? 0) + (u.get(entry.path)?.added ?? 0),
-      removed: (s.get(entry.path)?.removed ?? 0) + (u.get(entry.path)?.removed ?? 0),
-    }))
+    files = await Promise.all(
+      entries.slice(0, CHANGE_FILES).map(async entry => {
+        const version = await status.version(entry)
+        return {
+          version,
+          path: entry.path,
+          status: letter(entry),
+          staged: entry.kind !== 'untracked' && entry.kind !== 'conflict' && entry.x !== '.',
+          added: (s.get(entry.path)?.added ?? 0) + (u.get(entry.path)?.added ?? 0),
+          removed: (s.get(entry.path)?.removed ?? 0) + (u.get(entry.path)?.removed ?? 0),
+        }
+      }),
+    )
   } else {
     base = scope === 'branch' ? await branchBase(git, repo) : (ref ?? null)
     if (base === null) return empty
@@ -258,11 +296,12 @@ export async function changes(
     base,
     files: files
       .map(file => ({
+        version: file.version ?? null,
         path: file.path,
         status: file.status,
         staged: file.staged,
-        added: file.status === '?' ? (lines.get(file.path) ?? 0) : file.added,
         removed: file.removed,
+        added: file.status === '?' ? (lines.get(file.path) ?? 0) : file.added,
       }))
       .toSorted((a, b) => a.path.localeCompare(b.path)),
   }
