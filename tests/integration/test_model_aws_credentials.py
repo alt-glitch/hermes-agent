@@ -49,3 +49,37 @@ def test_no_credentials_is_an_auth_error_not_the_process_keys(tmp_path: Path,
         with pytest.raises(ModelError) as raised:
             credentials(environ)
         assert raised.value.classified.status == 401
+
+
+def test_tilde_files_follow_the_supplied_home_across_profiles(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from hermes.model.aws_auth import region
+
+    monkeypatch.setenv("AWS_EC2_METADATA_DISABLED", "true")
+    monkeypatch.setenv("HOME", str(tmp_path / "host"))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path / "host"))
+    for name in ("host", "work", "personal"):
+        folder = tmp_path / name
+        folder.mkdir()
+        (folder / "config").write_text(f"[profile demo]\nregion = {name}\n")
+        (folder / "keys").write_text(f"[demo]\naws_access_key_id = {name}\naws_secret_access_key = test\n")
+    for name in ("work", "personal", "work"):
+        folder = tmp_path / name
+        env = {"HOME": str(folder), "USERPROFILE": str(folder), "AWS_PROFILE": "demo",
+               "AWS_CONFIG_FILE": "~/config", "AWS_SHARED_CREDENTIALS_FILE": "~/keys"}
+        assert region(env) == name
+        found = credentials(env)
+        assert not isinstance(found, Bearer) and found.access_key == name
+
+
+def test_default_profile_does_not_inherit_the_host_selection(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from hermes.model.aws_auth import region
+
+    monkeypatch.setenv("AWS_EC2_METADATA_DISABLED", "true")
+    monkeypatch.setenv("AWS_PROFILE", "host")
+    monkeypatch.setenv("AWS_DEFAULT_PROFILE", "host")
+    env = _home(tmp_path, "[default]\nregion = selected\n[profile host]\nregion = host\n")
+    (tmp_path / "none").write_text("[default]\naws_access_key_id = selected\naws_secret_access_key = test\n"
+                                  "[host]\naws_access_key_id = host\naws_secret_access_key = test\n")
+    assert region(env) == "selected"
+    found = credentials(env)
+    assert not isinstance(found, Bearer) and found.access_key == "selected"

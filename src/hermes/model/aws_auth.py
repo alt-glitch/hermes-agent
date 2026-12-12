@@ -15,7 +15,6 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from functools import cache
 from pathlib import Path
-from typing import Any
 
 import botocore.session
 from botocore.auth import SigV4Auth
@@ -24,6 +23,7 @@ from botocore.credentials import Credentials, ReadOnlyCredentials
 from botocore.exceptions import BotoCoreError
 
 from hermes.core.endpoint import Endpoint
+from hermes.core.paths import expand_user
 from hermes.model.errors import ModelError, classify
 
 __all__ = ["Bearer", "Credentials", "authorize", "credentials", "region", "runtime_url", "sign", "signs"]
@@ -107,7 +107,7 @@ def credentials(environ: Mapping[str, str], home: Path | None = None) -> ReadOnl
     return frozen
 
 
-def region(environ: Mapping[str, str], config: Mapping[str, Any] | None = None, home: Path | None = None) -> str:
+def region(environ: Mapping[str, str], config: Mapping[str, object] | None = None, home: Path | None = None) -> str:
     """Config `bedrock.region`, else AWS_REGION, AWS_DEFAULT_REGION, the profile's `region`, else us-east-1."""
     bedrock = (config or {}).get("bedrock")
     if isinstance(bedrock, Mapping) and str(bedrock.get("region") or "").strip():
@@ -130,23 +130,32 @@ def _profile(environ: Mapping[str, str]) -> str | None:
     return environ.get("AWS_PROFILE", "").strip() or environ.get("AWS_DEFAULT_PROFILE", "").strip() or None
 
 
-def _files(environ: Mapping[str, str], home: Path | None) -> tuple[str, str]:
-    """The shared config and credentials files *environ* points at (botocore would read the process's)."""
-    base = home or (Path(environ["HOME"]) if environ.get("HOME") else
-                    Path(environ["USERPROFILE"]) if environ.get("USERPROFILE") else Path.home())
-    config = environ.get("AWS_CONFIG_FILE", "").strip() or str(base / ".aws" / "config")
-    shared = environ.get("AWS_SHARED_CREDENTIALS_FILE", "").strip() or str(base / ".aws" / "credentials")
-    return str(Path(config).expanduser()), str(Path(shared).expanduser())
+def _files(environ: Mapping[str, str], home: Path | None) -> tuple[Path, Path]:
+    """Resolve both files in the supplied environment before looking up a cached session."""
+    base = home or Path(environ.get("HOME") or environ.get("USERPROFILE") or Path.home())
+
+    def shared(name: str, default: str) -> Path:
+        filename = environ.get(name, "").strip()
+        if not filename:
+            return (base / ".aws" / default).absolute()
+        expanded = expand_user(filename, {"HOME": str(base), "USERPROFILE": str(base)})
+        return Path(expanded).absolute()
+
+    return shared("AWS_CONFIG_FILE", "config"), shared("AWS_SHARED_CREDENTIALS_FILE", "credentials")
 
 
 @cache
-def _session(profile: str | None, config_file: str, credentials_file: str) -> botocore.session.Session:
+def _session(profile: str | None, config_file: Path, credentials_file: Path) -> botocore.session.Session:
     """One botocore session per profile and files, kept so refreshable credentials (SSO, roles) refresh."""
     session = botocore.session.Session()
-    session.set_config_variable("config_file", config_file)
-    session.set_config_variable("credentials_file", credentials_file)
+    session.set_config_variable("config_file", str(config_file))
+    session.set_config_variable("credentials_file", str(credentials_file))
     if profile:
         session.set_config_variable("profile", profile)
+    else:
+        # An unset instance variable falls through to the host's AWS_PROFILE. A store
+        # override keeps botocore's implicit default even when no [default] section exists.
+        session.get_component("config_store").set_config_variable("profile", None)
     session.get_component("credential_provider").remove("env")
     return session
 

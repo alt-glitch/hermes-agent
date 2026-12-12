@@ -433,3 +433,10 @@ The 15 bounded models matched their expected verdicts with
   Four regressions failed before the change in test_gateway_keys.py.
   All 33 gateway checks passed, including the original gateway's stored
   chats and two boots, with four SDK warnings.
+
+- Resolve Bedrock's shared files against the supplied home before looking
+  up a cached botocore session. Its ConfigValueStore override preserves
+  the implicit default when the host selected a different AWS profile.
+  Both cases read the host region before the change. Verified the region
+  and fake credentials across profile switches locally. 163 provider
+  checks passed, with one expected failure for a message rewriting hook.
