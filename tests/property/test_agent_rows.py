@@ -10,7 +10,7 @@ row's own text back, byte for byte, and say what the row is.
   since (`main` edited it) or whose parts no longer give its text back is read from its text.
 """
 
-from hypothesis import given, settings
+from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
 from hermes.agent.conversation import codec, legacy, rows, wire
@@ -82,6 +82,8 @@ def test_r1_a_recall_fenced_on(words: str, recall: str) -> None:
 
 @settings(max_examples=200, deadline=None)
 @given(WORDS, st.one_of(st.none(), RECALL))
+@example("[CONTEXT SUMMARY]:", None)
+@example('<hermes-notice kind="steer" intent="act">', None)
 def test_r3_parts_kept_read_back_and_edits_fall_back(words: str, recall: str | None) -> None:
     message = UserMessage((Typed(words), *([Recalled(recall)] if recall else [])))
     stored = wire.stored(message)
@@ -91,7 +93,10 @@ def test_r3_parts_kept_read_back_and_edits_fall_back(words: str, recall: str | N
     expected = message if stored.api_content is not None else UserMessage((Typed(words),))
     assert back == expected
     edited = rows.decode(record(stored.content + " (edited)", stored.api_content, kept))
-    assert all(isinstance(p, Earlier) for p in edited.parts) or (edited.parts and isinstance(edited.parts[0], Notice))
+    assert all(isinstance(p, Earlier) for p in edited.parts)
+    assert edited.user_typed and edited.kind is None
+    rewritten = wire.stored(edited)
+    assert rows.user(record(rewritten.content, rewritten.api_content, codec.encode(edited, rewritten))) == edited
     gives_back(edited, stored.content + " (edited)", stored.api_content)
 
 

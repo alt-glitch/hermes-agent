@@ -15,6 +15,9 @@ from hermes.agent import setup as _open
 from hermes.agent.compaction.guard import Gauge, Guard
 from hermes.agent.compaction.media import image_cost, learn
 from hermes.agent.compaction.policy import CompactionPolicy, request_tokens, rough_rows, stated_window, texts
+from hermes.agent.compaction.row_kinds import Entry, entries, rows_of
+from hermes.agent.conversation import codec
+from hermes.agent.conversation.parts import AssistantMessage, ToolResult, UserMessage
 from hermes.agent.events import (
     Compacted,
     CompactionNotice,
@@ -23,6 +26,7 @@ from hermes.agent.events import (
     CompactionWarning,
     EventSink,
 )
+from hermes.agent.images import durable
 from hermes.agent.transcript import RowMeta, Transcript
 from hermes.core import units
 from hermes.core.ids import SessionId
@@ -116,7 +120,8 @@ class Compaction:
         notices = texts()["notices"]
         self.guard.warned = ""
         emit(CompactionStarted(tokens, self.policy.threshold, trigger, (*lines, notices["started"])))
-        before, memory = self.transcript.messages, self.setup.memory
+        memory = self.setup.memory
+        before = entries(self.transcript.messages, self.transcript.typed, self.transcript.uids)
         written = self.transcript.written()
         result = compact(before, self.policy, self._place(), self._summarizer(cancel), focus=focus,
                          memory=memory.pre_compress(written) if memory is not None else "")
@@ -179,16 +184,14 @@ class Compaction:
 
     def _commit(self, result: Result, tokens: int, emit: EventSink) -> ToolSurface:
         pinned = _open.pin(self.setup, self.session_id, self.cwd, self.started, time.time())
-        names = {str(c.get("id")): str((c.get("function") or {}).get("name") or "")
-                 for row in result.rows for c in row.get("tool_calls") or ()}
-        uids = carried_uids(self.transcript.messages, self.transcript.uids, result.rows, result.carrier)
-        records = [_open.record(row, RowMeta(call=ToolCall(str(row["tool_call_id"]), names.get(
-            str(row["tool_call_id"]), ""), "") if row.get("role") == "tool" else None, uid=uid),
-            summary=i == result.carrier) for i, (row, uid) in enumerate(zip(result.rows, uids, strict=True))]
+        rows = rows_of(result.rows)
+        uids = [entry.uid or uuid.uuid4().hex for entry in result.rows]
+        records = [_open.record(entry.row, _metadata(entry, uid), summary=i == result.carrier)
+                   for i, (entry, uid) in enumerate(zip(result.rows, uids, strict=True))]
         self.setup.store.replace_active(self.session_id, records, pinned.prompt, pinned.tools_document)
         cost = self.policy.image_cost
-        saved = rough_rows(self.transcript.messages, cost) - rough_rows(result.rows, cost)
-        self.transcript.replace(pinned.prompt, result.rows, uids)
+        saved = rough_rows(self.transcript.messages, cost) - rough_rows(rows, cost)
+        self.transcript.replace(pinned.prompt, rows, uids, [entry.message for entry in result.rows])
         self.gauge.voided()
         emit(Compacted(tokens, tokens - saved, result.summarized))
         return pinned.surface
@@ -211,40 +214,22 @@ class Compaction:
         return True
 
 
-def carried_uids(originals: Sequence[Mapping[str, Any]], uids: Sequence[str], rows: Sequence[Mapping[str, Any]],
-                 carrier: int) -> list[str]:
-    """Each new row's message uid: a row compaction carried over (verbatim, or its tool result
-    shortened to a stub) keeps the uid of the row it came from, and a request restated after the
-    summary takes the request's, so a client that shows history by uid shows each message once. The
-    summary row is new."""
-    marker = texts()["frame"]["in_progress"]
-    by_call: dict[tuple[str, str], str] = {}
-    by_text: dict[tuple[str, str], list[str]] = {}
-    for row, uid in zip(originals, uids, strict=True):
-        if (key := _call_key(row)) is not None:
-            by_call[key] = uid
-        else:
-            by_text.setdefault((str(row.get("role")), str(row.get("content") or "")), []).append(uid)
-    out: list[str] = []
-    for n, row in enumerate(rows):
-        found: str | None = None
-        if n != carrier and (key := _call_key(row)) is not None:
-            found = by_call.pop(key, None)
-        elif n != carrier:
-            text = str(row.get("content") or "")
-            text = text.split(marker, 1)[1].removeprefix("\n") if text.startswith(marker) else text
-            same = by_text.get((str(row.get("role")), text))
-            found = same.pop(0) if same else None
-        out.append(found or uuid.uuid4().hex)
-    return out
-
-
-def _call_key(row: Mapping[str, Any]) -> tuple[str, str] | None:
-    """A tool result by the call it answers, a call row by its first call: their content may be shortened."""
-    if row.get("role") == "tool":
-        return "tool", str(row.get("tool_call_id"))
-    calls = row.get("tool_calls")
-    return ("call", str(calls[0].get("id"))) if calls else None
+def _metadata(entry: Entry, uid: str) -> RowMeta:
+    """Retain the user-visible parts of each kept row, including tool and summary metadata."""
+    message = entry.message
+    if isinstance(message, UserMessage):
+        return RowMeta.user(message, uid, entry.content)
+    if isinstance(message, AssistantMessage):
+        summary = entry.summary
+        metadata = codec.carried(summary, entry.content) if summary and isinstance(entry.content, str) else None
+        return RowMeta(uid=uid, finish=message.finish.value if message.finish else None,
+                       metadata=metadata, message=message)
+    assert isinstance(message, ToolResult)
+    stored = durable(entry.content)
+    stub = entry.stub
+    metadata = codec.stubbed(stub, stored) if stub and isinstance(stored, str) else None
+    return RowMeta(uid=uid, call=ToolCall(message.call, message.name, ""), status=message.state,
+                   metadata=metadata, message=message)
 
 
 @dataclass(slots=True)

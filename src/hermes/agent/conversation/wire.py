@@ -12,6 +12,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import assert_never
 
+from hermes.agent.compaction.policy import texts
 from hermes.agent.conversation.parts import (
     Bare,
     Detail,
@@ -19,10 +20,13 @@ from hermes.agent.conversation.parts import (
     Image,
     ImageText,
     Kept,
+    Layout,
     Part,
     PluginContext,
     Recalled,
     Relayed,
+    Restated,
+    Summary,
     Typed,
     Unattached,
     UserMessage,
@@ -50,7 +54,7 @@ def _model_only(part: Part) -> bool:
             return True
         case Notice():
             return part.spec.placement is Placement.MODEL_COPY
-        case Typed() | Relayed() | Bare() | Image() | ImageText() | Unattached() | Earlier():
+        case Typed() | Relayed() | Bare() | Image() | ImageText() | Unattached() | Earlier() | Summary() | Restated():
             return False
         case _:
             assert_never(part)
@@ -69,6 +73,10 @@ def _text(part: Part, *, escaped: bool) -> str | None:
             return text
         case Earlier(sent, shown):
             return sent if escaped else shown
+        case Summary():
+            return carrier(part)
+        case Restated(text):
+            return restated(text)
         case Image() | Unattached():
             return None
         case _:
@@ -83,8 +91,40 @@ def _joined(parts: tuple[Part, ...], *, escaped: bool, pictures: bool) -> str:
     return "\n\n".join(texts)
 
 
+def carrier(summary: Summary) -> str:
+    """A compaction's summary as its row holds it (`main`'s three shapes, the frame strings in
+    `compaction/texts.json`): on its own row, ahead of a kept row's text, or merged into it under the
+    prior header; with a request restated after the end line. A carrier read from `main`'s row is its
+    text exactly."""
+    if summary.raw is not None:
+        return summary.raw
+    frame = texts()["frame"]
+    end = frame["end"]
+    match summary.layout:
+        case Layout.OWN_ROW:
+            text = f"{summary.text}\n\n{end}"
+        case Layout.AHEAD:
+            text = f"{summary.text}\n\n{end}\n\n{summary.prior}"
+        case Layout.MERGED:
+            inner = summary.text.removeprefix(f"{frame['open']}\n")   # one envelope around both
+            text = f"{frame['prior_header']}\n{summary.prior}\n\n{frame['delimiter']}\n\n{inner}\n\n{end}"
+        case _:
+            assert_never(summary.layout)
+    if not summary.restated:
+        return text
+    head, _, after = text.rpartition(end)
+    return f"{head}{end}\n\n{restated(summary.restated)}{after}"
+
+
+def restated(task: str) -> str:
+    """A request said again after a summary (`main`'s in-progress frame)."""
+    return f"{texts()['frame']['in_progress']}\n{task}"
+
+
 def _hint(image: Image) -> str:
-    return f"[Image attached at: {image.named}]" if isinstance(image.source, Kept) else f"[Image attached: {image.named}]"
+    if isinstance(image.source, Kept):
+        return f"[Image attached at: {image.named}]"
+    return f"[Image attached: {image.named}]"
 
 
 def marker(image: Image) -> str:

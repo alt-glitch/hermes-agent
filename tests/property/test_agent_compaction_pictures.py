@@ -21,6 +21,7 @@ from hypothesis import HealthCheck, example, given, settings
 from hypothesis import strategies as st
 
 from hermes.agent.compaction import CompactionPolicy, Outcome, Place, compact
+from hermes.agent.compaction.row_kinds import read, rows_of
 from hermes.core.config.store import Config
 
 POLICY = CompactionPolicy.from_config(Config({"model": {"context_length": 64_000},
@@ -82,13 +83,14 @@ def test_pictures_cost_a_flat_price_and_only_the_newest_ride_on(tmp_path_factory
     results = []
     for scale in (1, 400):
         home = Path(tmp_path_factory.mktemp("pictures"))
-        results.append(compact(build(turns, scale), POLICY, Place(home, "~/h", "sid", "2026-01-02"), summarize))
+        results.append(compact(read(build(turns, scale)), POLICY, Place(home, "~/h", "sid", "2026-01-02"), summarize))
     small, large = results
     assert small.outcome is large.outcome, "a picture's byte size changed whether compaction ran"
     if large.outcome is not Outcome.COMPACTED:
         return
-    assert shape(small.rows) == shape(large.rows), "a picture's byte size changed what compaction kept"
-    rows = list(large.rows)
+    assert shape(rows_of(small.rows)) == shape(rows_of(large.rows)), \
+        "a picture's byte size changed what compaction kept"
+    rows = rows_of(large.rows)
     users = [i for i, row in enumerate(rows) if row["role"] == "user" and has_picture(row)]
     tools = [i for i, row in enumerate(rows) if row["role"] == "tool" and has_picture(row)]
     newest = max(users, default=-1)

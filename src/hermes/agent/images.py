@@ -27,7 +27,17 @@ from io import BytesIO
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from hermes.agent.conversation.parts import Image, ImageText, Kept, Part, Surface, Typed, Unattached, UserMessage
+from hermes.agent.conversation.parts import (
+    Image,
+    ImageText,
+    Kept,
+    Message,
+    Part,
+    Surface,
+    Typed,
+    Unattached,
+    UserMessage,
+)
 from hermes.agent.events import EventSink, ImageNoted, ImagesAttached
 from hermes.agent.events import ImageNote as Noted
 from hermes.agent.memory import without_recall
@@ -356,11 +366,11 @@ class Images:
 
         return _route_request(self._setup.config, self._setup.options)
 
-    def replay(self, messages: tuple[WirePart, ...], typed: Sequence[UserMessage | None]) -> tuple[WirePart, ...]:
+    def replay(self, messages: tuple[WirePart, ...], typed: Sequence[Message | None]) -> tuple[WirePart, ...]:
         """The request's messages with the newest stored pictures sent again (only on a turn whose
         model takes pictures; `vision.replay_recent_images`, default 3, 0 off). *typed*: each
         message's typed form (None where it has none)."""
-        if not any(m is not None and m.images and all(i.data is None for i in m.images) for m in typed):
+        if not any(isinstance(m, UserMessage) and m.images and all(i.data is None for i in m.images) for m in typed):
             return messages
         keep = replay_window(self._setup.config)
         if keep <= 0 or self.mode() is not Mode.NATIVE:
@@ -422,7 +432,7 @@ def frontier(total: int, keep: int) -> int:
     return (total - keep) // keep * keep if total > keep else 0
 
 
-def replay(messages: tuple[WirePart, ...], typed: Sequence[UserMessage | None], keep: int,
+def replay(messages: tuple[WirePart, ...], typed: Sequence[Message | None], keep: int,
            root: Path) -> tuple[WirePart, ...]:
     """Each stored user row holding pictures (read back from the store: `Image` parts without a URL)
     gets its kept pictures back (at or past the frontier; a changed or missing file stays text), as
@@ -436,7 +446,7 @@ def replay(messages: tuple[WirePart, ...], typed: Sequence[UserMessage | None], 
         content, kept = message.get("content"), typed[index] if index < len(typed) else None
         if isinstance(content, list | tuple):
             slots += sum(1 for p in content if isinstance(p, Mapping) and p.get("type") in IMAGE_PARTS)
-        elif kept is not None and kept.images and all(i.data is None for i in kept.images):
+        elif isinstance(kept, UserMessage) and kept.images and all(i.data is None for i in kept.images):
             rows.append((index, kept, slots))
             slots += len(kept.images)
     start = frontier(slots, keep)

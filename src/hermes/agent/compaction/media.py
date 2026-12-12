@@ -14,7 +14,8 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from hermes.agent.compaction.policy import DEFAULT_IMAGE_COST, images, rough_rows, texts
-from hermes.agent.compaction.row_kinds import IMAGE_PARTS
+from hermes.agent.compaction.row_kinds import IMAGE_PARTS, Entry, text_of
+from hermes.agent.conversation.parts import Earlier, Stub, StubKind, ToolResult, UserMessage
 from hermes.core.fs import atomic_write
 
 logger = logging.getLogger(__name__)
@@ -36,32 +37,49 @@ def without_images(content: object, placeholder: str) -> list[Any] | None:
             for p in content]
 
 
-def retire_tool_images(rows: list[dict[str, Any]], spared: range = range(0)) -> None:
+def unpictured(entry: Entry, placeholder: str) -> Entry | None:
+    """*entry* with each picture a text placeholder (a tool row's as a stub, a user row's as the words it
+    keeps); None when it holds none."""
+    parts = without_images(entry.content, placeholder)
+    if parts is None:
+        return None
+    message = entry.message
+    if isinstance(message, ToolResult):
+        stub = message.body if isinstance(message.body, Stub) else None
+        return entry.shortened(Stub(StubKind.NO_PICTURES, tuple(parts), stub.archive if stub else None,
+                                    stub.skills if stub else (), stub.failed if stub else False))
+    if isinstance(message, UserMessage):
+        text = text_of({"content": parts})
+        typed = message.user_typed
+        message = UserMessage((Earlier(text, text, message.kind, typed, text),))
+    return entry.with_row({**entry.row, "content": parts}, message)
+
+
+def retire_tool_images(rows: list[Entry], spared: range = range(0)) -> None:
     """Older tool results give up their pictures; the newest three (and the unread round) keep them."""
     seen = 0
     for i in range(len(rows) - 1, -1, -1):
-        if rows[i].get("role") != "tool" or not has_images(rows[i].get("content")):
+        if rows[i].role != "tool" or not has_images(rows[i].content):
             continue
         seen += 1
-        if seen > KEEP_TOOL_IMAGES and i not in spared:
-            rows[i] = {**rows[i], "content": without_images(rows[i]["content"], texts()["media"]["tool"])}
+        if seen > KEEP_TOOL_IMAGES and i not in spared and (kept := unpictured(rows[i], texts()["media"]["tool"])):
+            rows[i] = kept
 
 
-def strip_history(rows: Sequence[dict[str, Any]], spared: range = range(0)) -> list[dict[str, Any]]:
+def strip_history(rows: Sequence[Entry], spared: range = range(0)) -> list[Entry]:
     """Pictures before the newest user turn that attached one are replaced; the opening attachment
     goes once a newer tool picture exists; of the tool pictures only the newest stays."""
     def newest(role: str) -> int:
-        return max((i for i, row in enumerate(rows) if row.get("role") == role and has_images(row.get("content"))),
-                   default=-1)
+        return max((i for i, e in enumerate(rows) if e.role == role and has_images(e.content)), default=-1)
 
     anchor, tool_anchor = newest("user"), newest("tool")
     media = texts()["media"]
     out = list(rows)
-    for i, row in enumerate(rows):
+    for i, entry in enumerate(rows):
         stale = i not in spared and ((anchor > 0 and i < anchor) or (anchor == 0 and i == 0 and tool_anchor > 0)
-                                     or (row.get("role") == "tool" and i != tool_anchor))
-        if stale and (parts := without_images(row.get("content"), media["user"])) is not None:
-            out[i] = {**row, "content": parts}
+                                     or (entry.role == "tool" and i != tool_anchor))
+        if stale and (kept := unpictured(entry, media["user"])) is not None:
+            out[i] = kept
     return out
 
 

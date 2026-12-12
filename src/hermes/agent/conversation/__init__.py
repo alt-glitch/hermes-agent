@@ -1,9 +1,7 @@
-"""The conversation as typed values.
+"""Typed conversation messages and their storage boundary.
 
-- `parts`: `UserMessage` and its `Part` union (`Typed`, `Relayed`, `Bare`, `Notice`, `Recalled`,
-  `PluginContext`, `Image`, `ImageText`, `Unattached`), `Surface`.
-- `wire`: the one serializer (`sent`: the model's copy; `stored`: `main`'s columns; `display_kind`).
-- `codec`: the parts as JSON, kept beside `main`'s columns so a stored row is read back as parts.
-- `rows`: the store boundary's decoder (a stored row to a `UserMessage`); `legacy`: the one reader of
-  `main`'s and earlier builds' text forms, for rows stored without parts.
+- `parts` defines user messages, assistant replies and tool results, including summaries and stubs.
+- `wire` renders the provider copy and the display copy of a user message.
+- `codec` preserves message parts beside the original SQLite columns.
+- `rows` decodes a stored message, using `legacy` for older homes that lack parts.
 """

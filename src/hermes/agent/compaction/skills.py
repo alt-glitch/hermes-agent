@@ -5,15 +5,20 @@ would still believe the skill is loaded. So every skill about to be lost leaves 
 when the summarizer paraphrased them away, and the summary row then states the rule for reacting
 to them, once. A skill loaded just now (or named by the user in the kept tail) keeps its body.
 A `/skill` turn is quoted as the user typed it, never as the skill text it expanded to.
+
+Which skills a stub or a summary marks is a fact of the row (`Stub.skills`, `Summary.skills`); `marked`
+reads markers only in text from outside (a tool's output, a person's words, a model's reply), and the
+`/skill` turn's text is the command line's (`hermes.slash`), which reaches the agent as a person's row.
 """
 
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 from functools import cache
 from typing import Any
 
 from hermes.agent.compaction.policy import texts
-from hermes.agent.compaction.row_kinds import Row, json_object, text_of
+from hermes.agent.compaction.row_kinds import Entry, json_object, text_of
+from hermes.agent.conversation.parts import Stub
 
 MARKER_PREFIX = "[SKILL_PRUNED:"
 MAX_MARKERS = 20                       # the newest skills a summary re-states
@@ -38,8 +43,18 @@ def rule() -> str:
     return texts()["skills"]["rule"]
 
 
-def without_rule(content: str) -> str:
-    return content.replace(f"\n\n{rule()}", "")
+def named(entry: Entry) -> list[str]:
+    """The skills *entry*'s markers name: a stub's or a summary's own, else any its text carries."""
+    if (stub := entry.stub) is not None:
+        return list(stub.skills)
+    if (summary := entry.summary) is not None:
+        return list(summary.skills)
+    return marked(text_of(entry))
+
+
+def _marks(entry: Entry) -> bool:
+    return bool(named(entry)) if entry.stub is not None or entry.summary is not None \
+        else MARKER_PREFIX in text_of(entry)
 
 
 def reinject(summary: str, names: Sequence[str], redact: Any) -> str:
@@ -50,22 +65,26 @@ def reinject(summary: str, names: Sequence[str], redact: Any) -> str:
     return summary + redact("\n\n" + texts()["skills"]["heading"] + "\n" + "\n".join(missing))
 
 
-def with_rule(summary: str, head: list[dict[str, Any]], tail: list[dict[str, Any]]) -> tuple[
-        str, list[dict[str, Any]], list[dict[str, Any]]]:
-    """The rule once, on the summary, when any kept text holds a marker; a kept row's own copy of it
-    moves onto the summary."""
-    def unruled(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
-        return [{**row, "content": without_rule(row["content"])} if row.get("role") != "system"
-                and isinstance(row.get("content"), str) and rule() in row["content"] else row for row in rows]
+def with_rule(summary: str, head: list[Entry], tail: list[Entry]) -> tuple[str, list[Entry], list[Entry]]:
+    """The rule once, on the summary (*summary*: its text being written), when it or any kept row holds
+    a marker; a kept stub's own copy of it (`main`'s) moves onto the summary."""
+    def unruled(rows: list[Entry]) -> list[Entry]:
+        out: list[Entry] = []
+        for entry in rows:
+            stub = entry.stub
+            if stub is not None and stub.ruled and isinstance(stub.content, str):
+                entry = entry.shortened(Stub(stub.kind, stub.content.replace(f"\n\n{rule()}", ""), stub.archive,
+                                             stub.skills, stub.failed))
+            out.append(entry)
+        return out
 
     head, tail = unruled(head), unruled(tail)
-    found = (summary, *(text_of(row) for row in (*head, *tail)))
-    if any(rule() in text for text in found) or not any(MARKER_PREFIX in text for text in found):
+    if rule() in summary or not (MARKER_PREFIX in summary or any(map(_marks, (*head, *tail)))):
         return summary, head, tail
     return f"{summary}\n\n{rule()}", head, tail
 
 
-def view_names(rows: Sequence[Row]) -> dict[str, str]:
+def view_names(rows: Sequence[Entry]) -> dict[str, str]:
     """`tool_call_id -> skill name` for every `skill_view` call."""
     found: dict[str, str] = {}
     for _index, call_id, name in _views(rows):
@@ -73,11 +92,11 @@ def view_names(rows: Sequence[Row]) -> dict[str, str]:
     return found
 
 
-def _views(rows: Sequence[Row]) -> list[tuple[int, str, str]]:
+def _views(rows: Sequence[Entry]) -> list[tuple[int, str, str]]:
     out: list[tuple[int, str, str]] = []
-    for index, row in enumerate(rows):
-        for call in row.get("tool_calls") or () if row.get("role") == "assistant" else ():
-            function = call.get("function") or {} if isinstance(call, Mapping) else {}
+    for index, entry in enumerate(rows):
+        for call in entry.calls if entry.role == "assistant" else ():
+            function = call.get("function") or {}
             arguments = function.get("arguments")
             if function.get("name") != "skill_view" or not isinstance(arguments, str):
                 continue
@@ -86,14 +105,14 @@ def _views(rows: Sequence[Row]) -> list[tuple[int, str, str]]:
     return out
 
 
-def protected(rows: Sequence[Row], boundary: int) -> set[str]:
+def protected(rows: Sequence[Entry], boundary: int) -> set[str]:
     """Skills (lower-cased) whose `skill_view` bodies stay whole: loaded in the newest rows or inside
     the kept tail, or named by a user row there."""
     if not rows:
         return set()
     first = min(max(0, len(rows) - _RECENT), max(0, boundary))
-    said = [row["content"].lower() for row in rows[max(0, boundary):]
-            if row.get("role") == "user" and isinstance(row.get("content"), str) and row["content"]]
+    said = [e.content.lower() for e in rows[max(0, boundary):]
+            if e.role == "user" and isinstance(e.content, str) and e.content]
     return {name.lower() for index, _call, name in _views(rows)
             if index >= first or any(name.lower() in text for text in said)}
 

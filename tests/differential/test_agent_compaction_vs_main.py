@@ -39,6 +39,7 @@ from tests.e2e import fake_provider
 
 from hermes.agent import Session, SessionOptions
 from hermes.agent.compaction import CompactionPolicy, Place, SummaryFailed, compact, texts
+from hermes.agent.compaction.row_kinds import read, rows_of
 from hermes.core.config.store import Config
 from hermes.core.home import Home
 
@@ -205,9 +206,10 @@ def compressed_by_us(root: Path, cases: list[dict], window: int, summary: str,
         sent: list[list[dict]] = []
         summarize = recorder(sent, summary, case.get("fail"))
         rows = [ours_shaped(row) for row in case["rows"]]
-        result = compact(rows, policy, Place(home, shown, "sid-rows", TODAY), summarize, focus=case.get("focus"))
+        result = compact(read(rows), policy, Place(home, shown, "sid-rows", TODAY), summarize, focus=case.get("focus"))
         kept = ("role", "content", "tool_calls", "tool_call_id")
-        out.append({"requests": sent, "rows": [{k: r[k] for k in kept if k in r} for r in result.rows or rows]})
+        out.append({"requests": sent, "rows": [{k: r[k] for k in kept if k in r} for r in
+                                                       (rows_of(result.rows) if result.rows else rows)]})
     return rows_normalized(out, home)
 
 
