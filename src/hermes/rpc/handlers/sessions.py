@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, assert_never
 
 from hermes.rpc import events as ev
 from hermes.rpc import methods as m
-from hermes.rpc.handlers import effort
+from hermes.rpc.handlers import effort, folders
 from hermes.rpc.handlers.projects import directory, require_project
 from hermes.rpc.handlers.records import message_of, message_ref, session_of, session_ref, transcript_message
 from hermes.rpc.live.sessions import Busy, BusyElsewhere
@@ -177,14 +177,20 @@ def update(call: Call[Services], params: m.UpdateSession) -> Session:
 
     try:
         if params.cwd is None:
+            if params.cwd_source is not None:
+                raise Fail("invalid_params", "A folder selection requires cwd.", path="$.cwd")
             return write()
-        directory(params.cwd)
+        if params.cwd_source is None:
+            directory(params.cwd)
         key = session_ref(_row(services.catalog, params.session).id)
 
         def move() -> tuple[Session, None]:
             if (any(not proc.finished for proc in services.engine.processes(key))
                     or any(not tree.settled for tree in services.engine.delegations(key))):
                 raise Fail("busy", "Wait for background work to finish before changing folders.")
+            if params.cwd_source is not None:
+                folders.verify_selection(services, m.BrowseFolders(
+                    session=params.session, path=params.cwd, source=params.cwd_source))
             return write(), None
 
         return services.live.exclusive(key, move)

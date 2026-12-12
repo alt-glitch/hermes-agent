@@ -33,7 +33,9 @@ export const useWorkspace = () => {
   const draft = chosen === undefined ? defaultDir : chosen
   const cwd = session === null ? draft : ((header ?? listed)?.cwd ?? live?.initialCwd ?? null)
 
-  const change = async (next?: Pick<ProjectFolder, 'path'>): Promise<boolean> => {
+  const change = async (
+    next?: Pick<ProjectFolder, 'path'> & { readonly source?: string },
+  ): Promise<boolean> => {
     if (busy || (!local && (!remote || !next))) return false
     try {
       const folder = next
@@ -55,7 +57,11 @@ export const useWorkspace = () => {
       } else {
         const client = await backends.client(profile)
         if (workspace.tabs.active.get() !== tab) return false
-        await client.call('sessions.update', { session, cwd: folder })
+        await client.call('sessions.update', {
+          session,
+          cwd: folder,
+          ...(next?.source ? { cwd_source: next.source } : {}),
+        })
       }
       return true
     } catch (reason) {

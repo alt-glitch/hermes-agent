@@ -255,3 +255,31 @@ def test_picker_pages_an_existing_project_outside_home(tmp_path: Path, monkeypat
         assert not last["more"] and first["folders"] + last["folders"] == names
     finally:
         client.close()
+
+
+def test_picker_rechecks_both_folders_at_the_session_move(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("HOME", str(tmp_path))
+    home, old, new = tmp_path / "agent", tmp_path / "old", tmp_path / "new"
+    home.mkdir()
+    old.mkdir()
+    new.mkdir()
+    _chat(home, "chat", old)
+    client = Client(home)
+    chat = {"session": "chat"}
+    try:
+        def picker() -> dict[str, str]:
+            page = client.ok("folders.list", {**chat, "path": str(new)})
+            return {**chat, "cwd": str(new), "cwd_source": page["source"]}
+
+        first = picker()
+        new.rename(tmp_path / "other")
+        new.mkdir()
+        assert client.fails("sessions.update", first) == "conflict"
+        assert client.ok("sessions.get", chat)["cwd"] == str(old)
+        second = picker()
+        client.ok("sessions.update", {**chat, "cwd": str(tmp_path / "other")})
+        assert client.fails("sessions.update", second) == "conflict"
+        assert client.fails("sessions.update", {**chat, "cwd_source": "stale"}) == "invalid_params"
+        assert client.ok("sessions.update", picker())["cwd"] == str(new)
+    finally:
+        client.close()

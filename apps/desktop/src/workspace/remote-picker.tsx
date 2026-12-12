@@ -69,9 +69,10 @@ export const RemoteFolderPicker = ({ profile, session, cwd, close, choose }: Pro
       browse(child.path)
     })
   const select = () =>
-    perform(async (client, { path, source }) => {
-      const current = await client.call('folders.list', { path, source, session })
-      if (await choose(current)) close()
+    perform(async (client, selected) => {
+      // A running chat verifies this in sessions.update. A draft has no session yet.
+      if (!session) await client.call('folders.list', { path: selected.path, source: selected.source })
+      if (await choose(selected)) close()
     })
   const cancel = () => {
     if (writing) return

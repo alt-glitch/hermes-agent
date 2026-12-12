@@ -258,6 +258,8 @@ class UpdateSession:
     session: SessionId
     cwd: str | None = None
     """Move an idle conversation to an existing absolute directory."""
+    cwd_source: str | None = None
+    """When a gateway picker supplied the path, verify the directory and chat again before moving."""
     title: str | None = None
     pinned: bool | None = None
     archived: bool | None = None

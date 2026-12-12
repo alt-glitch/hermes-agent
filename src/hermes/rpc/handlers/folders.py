@@ -62,6 +62,14 @@ def _directory(services: Services, params: m.BrowseFolders | m.CreateFolder) -> 
     return DirectoryIdentity(path, info), root, source
 
 
+def verify_selection(services: Services, selection: m.BrowseFolders) -> None:
+    """Recheck the listing inside the conversation's exclusive move."""
+    try:
+        _directory(services, selection)
+    except (OSError, RuntimeError, ValueError):
+        raise Fail("conflict", "The folder changed. Refresh the listing.") from None
+
+
 def browse(call: Call[Services], params: m.BrowseFolders) -> m.FolderPage:
     if params.after is not None and not params.source:
         raise Fail("invalid_params", "Refresh the folder before requesting another page.")
