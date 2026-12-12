@@ -13,6 +13,7 @@ Teams down and says why.
 
 import base64
 import json
+import subprocess
 import sys
 import time
 from collections.abc import Callable, Iterator
@@ -27,6 +28,24 @@ from platform_world import World, free_port, log_says, user_texts
 from teams_standin import APP_ID, SECRET, TENANT, StandIn, activity, deliver
 
 pytestmark = pytest.mark.platforms("posix")
+
+
+def test_sdk_import_leaves_the_working_directory_environment_alone(tmp_path: Path) -> None:
+    (tmp_path / ".env").write_text("HERMES_TEAMS_DOTENV_TEST=from_cwd\n")
+    subprocess.run([sys.executable, "-c", """
+import os
+import dotenv
+
+load = dotenv.load_dotenv
+os.environ.pop("PYTHON_DOTENV_DISABLED", None)
+os.environ.pop("HERMES_TEAMS_DOTENV_TEST", None)
+from hermes.gateway.platforms.teams import sdk
+
+assert "HERMES_TEAMS_DOTENV_TEST" not in os.environ
+assert dotenv.load_dotenv is load
+assert dotenv.load_dotenv(".env")
+assert os.environ["HERMES_TEAMS_DOTENV_TEST"] == "from_cwd"
+"""], cwd=tmp_path, check=True, timeout=30)
 
 
 @pytest.fixture

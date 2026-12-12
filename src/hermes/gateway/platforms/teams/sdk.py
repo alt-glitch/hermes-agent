@@ -26,19 +26,18 @@ from collections import deque
 from collections.abc import Callable, Mapping
 from contextvars import ContextVar
 from dataclasses import dataclass
-from typing import Any, cast
+from typing import Any
+from unittest.mock import patch
 
 import dotenv
 import jwt
 
 
-def _no_dotenv(*_args: Any, **_kwargs: Any) -> bool:
+def _no_dotenv(*_args: object, **_kwargs: object) -> bool:
     return False
 
 
-_load_dotenv = dotenv.load_dotenv
-dotenv.load_dotenv = cast("Any", _no_dotenv)
-try:
+with patch.object(dotenv, "load_dotenv", _no_dotenv):
     from microsoft_teams.api import (
         Attachment,
         ClientCredentials,
@@ -56,8 +55,6 @@ try:
     from microsoft_teams.apps.http.adapter import HttpMethod, HttpRequest, HttpResponse, HttpRouteHandler
     from microsoft_teams.cards import AdaptiveCard, ExecuteAction, TextBlock
     from microsoft_teams.common import ClientOptions
-finally:
-    dotenv.load_dotenv = _load_dotenv
 
 __all__ = ["PUBLIC", "ActivityContext", "AdaptiveCard", "AdaptiveCardActionCardResponse", "AdaptiveCardInvokeActivity",
            "Admission", "App", "Attachment", "Bridge", "ClientCredentials", "ClientOptions", "CloudEnvironment",
