@@ -15,6 +15,7 @@ import type {
 } from '@hermes/wire'
 import { createContext, useContext } from 'react'
 
+import { createLayout } from '../panes/layout'
 import { createWorkspace, type Workspace } from '../workspace/state'
 import type { KeyValue } from '../core/kv'
 import { createResource, type Resource } from '../core/latest'
@@ -117,6 +118,8 @@ export interface Services extends WindowBasics {
   readonly toasts: Toasts
   /** What the new-chat composer holds: main names the new chat's tab with it. */
   readonly newChatDraft: Store<string>
+  /** A skill picked in Capabilities, consumed once by the target agent's next composer. */
+  readonly skillDraft: Store<{ readonly profile: string; readonly command: string } | null>
   /** How replies draw: the code highlighter and the Markdown plugins, with their caches. */
   readonly markdown: MarkdownKit
 }
@@ -202,7 +205,8 @@ export const createServices = async (deps: AppDeps, basics?: WindowBasics): Prom
   trackChat()
   const backends = await createBackends(deps.dial, deps.bridge.boot.version)
 
-  const workspace = createWorkspace(window.bridge, backends)
+  const layout = createLayout(deps.kv, window.look)
+  const workspace = createWorkspace(window.bridge, backends, layout)
   const home = await backends.client()
   const sessionLists = new Map<string, Resource<SessionPage>>()
   const sessions = (profile: string): Resource<SessionPage> => {
@@ -279,8 +283,8 @@ export const createServices = async (deps: AppDeps, basics?: WindowBasics): Prom
     conversations,
     workspace,
     chat,
-    chatsOpen: createStore(true),
-    statusBarOpen: createStore(true),
+    chatsOpen: layout.chats,
+    statusBarOpen: layout.status,
     settings,
     previews: createStore<ReadonlyMap<AttachmentId, string>>(new Map()),
     setLocale: async locale => {
@@ -289,6 +293,7 @@ export const createServices = async (deps: AppDeps, basics?: WindowBasics): Prom
     },
     toasts,
     newChatDraft: createStore(''),
+    skillDraft: createStore<{ readonly profile: string; readonly command: string } | null>(null),
     markdown: createMarkdownKit(),
   }
 }

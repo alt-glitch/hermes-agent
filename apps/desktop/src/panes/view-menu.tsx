@@ -31,6 +31,17 @@ export const ViewMenu = ({ className }: { readonly className: string }) => {
           <span className="menu-label">{t.t('rightSidebar.aria')}</span>
         </DropdownMenu.CheckboxItem>
         <DropdownMenu.Separator className="menu-separator" />
+        <DropdownMenu.Item
+          className="menu-item"
+          onSelect={() => workspace.layout.flipped.update(value => !value)}
+        >
+          <Codicon className="menu-icon" name="arrow-swap" />
+          <span className="menu-label">{t.t('titlebar.swapSidebarSides')}</span>
+        </DropdownMenu.Item>
+        <DropdownMenu.Item className="menu-item" onSelect={() => workspace.layout.editing.set(true)}>
+          <Codicon className="menu-icon" name="layout" />
+          <span className="menu-label">{t.t('titlebar.layoutEditor')}</span>
+        </DropdownMenu.Item>
         <DropdownMenu.Item className="menu-item" onSelect={() => openHud(services)}>
           <Codicon className="menu-icon" name="comment-discussion" />
           <span className="menu-label">{t.t('titlebar.enterHud')}</span>

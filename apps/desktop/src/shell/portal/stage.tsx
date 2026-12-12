@@ -21,7 +21,8 @@ import './stage.css'
 const composer: ComposerSlot = props => <PortalComposer {...props} />
 
 export const Stage = () => {
-  const { t, chatsOpen, route: location, backends } = useServices()
+  const { t, chatsOpen, route: location, backends, workspace } = useServices()
+  const tabs = useStore(workspace.layout.tabs)
   const chatsShown = useStore(chatsOpen)
   const route = useStore(location)
   const title = useTabTitle()
@@ -35,20 +36,22 @@ export const Stage = () => {
     <div className="portal-stage">
       <div className="portal-stage-bar">
         <div className="portal-tabs" role="tablist">
-          <div aria-label={title} aria-selected className="portal-tab" role="tab" tabIndex={0}>
-            <span className="portal-tab-title">
-              {route.kind === 'session' ? title : (typed ?? t.t('sidebar.row.untitledPlaceholder'))}
-            </span>
-            <button
-              aria-label={t.t('common.close')}
-              className="portal-tab-close"
-              onClick={() => newChat()}
-              tabIndex={-1}
-              type="button"
-            >
-              <Codicon name="close" />
-            </button>
-          </div>
+          {tabs && (
+            <div aria-label={title} aria-selected className="portal-tab" role="tab" tabIndex={0}>
+              <span className="portal-tab-title">
+                {route.kind === 'session' ? title : (typed ?? t.t('sidebar.row.untitledPlaceholder'))}
+              </span>
+              <button
+                aria-label={t.t('common.close')}
+                className="portal-tab-close"
+                onClick={() => newChat()}
+                tabIndex={-1}
+                type="button"
+              >
+                <Codicon name="close" />
+              </button>
+            </div>
+          )}
         </div>
         <div className="portal-stage-tools">
           <button

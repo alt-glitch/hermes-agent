@@ -15,6 +15,7 @@ import {
 import { Layers3 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 
+import { ResizePane, LayoutControls } from '../../panes/layout-controls'
 import { WorkspaceToggle, WorkspacePanel } from '../../workspace/panel'
 import { FolderMenu } from '../../workspace/folder-menu'
 import introCopy from '../../assets/intro-copy.jsonl?raw'
@@ -147,11 +148,14 @@ const Titlebar = () => {
         >
           <Codicon name="settings-gear" />
         </button>
-        {/* The layout editor and side swap are not built yet: drawn disabled. */}
         <button
           aria-label={t.t('titlebar.layoutEditor')}
           className="classic-titlebar-button"
-          disabled
+          onClick={event =>
+            event.metaKey || event.ctrlKey
+              ? services.workspace.layout.reset()
+              : services.workspace.layout.editing.set(true)
+          }
           type="button"
         >
           <Codicon name="layout" />
@@ -167,7 +171,7 @@ const Titlebar = () => {
         <button
           aria-label={t.t('titlebar.swapSidebarSides')}
           className="classic-titlebar-button"
-          disabled
+          onClick={() => services.workspace.layout.flipped.update(value => !value)}
           type="button"
         >
           <Codicon name="arrow-swap" />
@@ -402,42 +406,53 @@ const ClassicFrame = () => {
   const typed = useNewChatDraft()
   const draft = useStore(useCommands().draftProfile)
   const [completionHost, setCompletionHost] = useState<HTMLElement | null>(null)
-  const { chatsOpen } = useServices()
+  const { chatsOpen, workspace } = useServices()
+  const flipped = useStore(workspace.layout.flipped)
+  const style = { '--chat-width': useStore(workspace.layout.chatWidth) + 'px', minWidth: 0 }
+  const tabs = useStore(workspace.layout.tabs)
   const sidebarShown = useStore(chatsOpen)
   const { newChat } = useCommands()
   return (
     <CompletionHost.Provider value={completionHost}>
-      <div className="classic-shell" data-shell="classic" data-sidebar={sidebarShown ? undefined : 'hidden'}>
+      <div
+        className="classic-shell"
+        data-shell="classic"
+        style={style}
+        data-flipped={flipped}
+        data-sidebar={sidebarShown ? undefined : 'hidden'}
+      >
         {overlay === null && <Titlebar />}
         <ClassicSidebar />
-        <div aria-orientation="vertical" className="classic-pane-resize" role="separator" tabIndex={0} />
+        <ResizePane side="chat" />
         <div className="classic-workspace">
-          <div className="classic-tabs">
-            <div role="tablist">
-              <div aria-label={tabTitle} aria-selected className="classic-tab" role="tab" tabIndex={0}>
-                <span aria-hidden className="classic-tab-dot" />
-                <span className="classic-tab-title">
-                  {route.kind === 'session' ? tabTitle : (typed ?? tabTitle)}
-                </span>
+          <div className="classic-tabs" data-tabs={tabs}>
+            {tabs && (
+              <div role="tablist">
+                <div aria-label={tabTitle} aria-selected className="classic-tab" role="tab" tabIndex={0}>
+                  <span aria-hidden className="classic-tab-dot" />
+                  <span className="classic-tab-title">
+                    {route.kind === 'session' ? tabTitle : (typed ?? tabTitle)}
+                  </span>
+                  <button
+                    aria-label={t.t('common.close')}
+                    className="classic-tab-close"
+                    onClick={() => newChat()}
+                    tabIndex={-1}
+                    type="button"
+                  >
+                    <Codicon name="close" />
+                  </button>
+                </div>
                 <button
-                  aria-label={t.t('common.close')}
-                  className="classic-tab-close"
+                  aria-label={t.t('zones.newSessionTab')}
+                  className="classic-tab-new"
                   onClick={() => newChat()}
-                  tabIndex={-1}
                   type="button"
                 >
-                  <Codicon name="close" />
+                  <Codicon name="add" />
                 </button>
               </div>
-              <button
-                aria-label={t.t('zones.newSessionTab')}
-                className="classic-tab-new"
-                onClick={() => newChat()}
-                type="button"
-              >
-                <Codicon name="add" />
-              </button>
-            </div>
+            )}
           </div>
           {route.kind === 'session' ? (
             <div className="classic-stage classic-stage-chat">
@@ -469,6 +484,7 @@ const ClassicFrame = () => {
         <WindowControls bridge={bridge} t={t} />
         <div className="completion-host" ref={setCompletionHost} />
         <SetupLayer />
+        <LayoutControls />
         {overlay !== null && <PageHost route={overlay} />}
         <section aria-label={t.t('notifications.region')} className="classic-toasts" data-where="top">
           <ToastStack where="top" />

@@ -1,6 +1,7 @@
 /** Project choices in both shells drive real relative tool calls, and survive a restart. */
 import { afterEach, expect, test } from 'bun:test'
 import { spawnSync } from 'node:child_process'
+import { once } from 'node:events'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
@@ -288,6 +289,87 @@ for (const shell of ['portal', 'classic'] as const) {
       expect(git('branch', '--show-current')).toBe('other')
       await app.click('.workspace-panel [aria-label="File system"]')
       await app.waitFor("!!document.querySelector('.workspace-tree')", 'back to files')
+    })
+  }, 120_000)
+}
+
+const editor = async (window: AppWindow) => {
+  for (const type of ['rawKeyDown', 'keyUp']) {
+    // oxlint-disable-next-line no-await-in-loop -- one chord
+    await window.page.call('Input.dispatchKeyEvent', {
+      type,
+      key: '|',
+      code: 'Backslash',
+      modifiers: 10,
+      windowsVirtualKeyCode: 220,
+    })
+  }
+  await window.waitFor("!!document.querySelector('.layout-customize')", 'layouts', 5000)
+}
+const button = (name: string) =>
+  `[...document.querySelectorAll('.app-dialog button')].find(e=>e.textContent.trim()===${JSON.stringify(name)})`
+const x = (selector: string) => `document.querySelector('${selector}').getBoundingClientRect().x`
+
+for (const shell of ['portal', 'classic'] as const) {
+  test(`${shell}: workspace layout swaps sides, saves widths and reapplies a template after restart`, async () => {
+    const w = await World.create([])
+    world = w
+    const app = await w.launch({
+      prefs: shell === 'classic' ? { 'hermes.desktop.agentShell.v1': 'false' } : {},
+    })
+    const chat = shell === 'portal' ? '.portal-chats-panel' : '.classic-sidebar'
+    const splitter = '.' + shell + '-pane-resize'
+    const wide = (shell === 'portal' ? 340 : 260) + 16
+    const swapped = `${x(chat)} > ${x('.workspace-panel')}`
+    await guard(w, app, 'layout-' + shell, async () => {
+      await folderShown(app, 'Home')
+      await app.click('button[aria-label="Show right sidebar"]')
+      await app.eval(`document.querySelector('${splitter}').focus()`)
+      await app.page.call('Input.dispatchKeyEvent', {
+        type: 'rawKeyDown',
+        key: 'ArrowRight',
+        code: 'ArrowRight',
+        windowsVirtualKeyCode: 39,
+      })
+      await app.page.call('Input.dispatchKeyEvent', {
+        type: 'keyUp',
+        key: 'ArrowRight',
+        code: 'ArrowRight',
+        windowsVirtualKeyCode: 39,
+      })
+      await app.waitFor(
+        `document.querySelector('${splitter}').ariaValueNow==='${wide}'`,
+        'increased width',
+        5000,
+      )
+      await editor(app)
+      await app.eval(
+        `[...document.querySelectorAll('.layout-customize label')].find(e=>e.textContent.includes('Swap sidebar sides')).click()`,
+      )
+      await app.waitFor(swapped, 'swapped sides', 5000)
+      await app.eval("document.querySelector('.layout-template input').focus()")
+      await app.type('My layout')
+      await pressButton(app, button('Save'))
+      await pressButton(app, button('Close'))
+      // Chromium flushes localStorage on clean shutdown.
+      if (!app.process) throw new Error('Missing Electron process')
+      const exited = once(app.process, 'exit')
+      await app.eval("window.hermes.send('app.quit')")
+      expect((await exited)[0]).toBe(0)
+    })
+    const restarted = await w.launch()
+    await guard(w, restarted, 'restored-' + shell, async () => {
+      await folderShown(restarted, 'Home')
+      await restarted.waitFor(swapped, 'restored sides', 5000)
+      await editor(restarted)
+      await pressButton(restarted, button('Reset'))
+      await restarted.waitFor("!document.querySelector('.workspace-panel')", 'no files after reset', 5000)
+      await pressButton(restarted, button('My layout'))
+      await restarted.waitFor(swapped, 'reapplied sides', 5000)
+      await pressButton(restarted, button('Close'))
+      expect(await restarted.eval(`document.querySelector('${chat}').getBoundingClientRect().width`)).toBe(
+        wide,
+      )
     })
   }, 120_000)
 }

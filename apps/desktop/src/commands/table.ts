@@ -118,6 +118,11 @@ export const RUNS: Readonly<Record<string, (ctx: CommandContext) => void>> = {
   'cc.reloadWindow': () => globalThis.location.reload(),
   'appearance.theme': go(settingsRoute('config:appearance')),
   'appearance.mode': go(settingsRoute('config:appearance')),
+  'view.toggleTabStrip': ctx => ctx.services.workspace.layout.tabs.update(value => !value),
+  'view.flipPanes': ctx => ctx.services.workspace.layout.flipped.update(value => !value),
+  'layout.toggleEdit': ctx => ctx.services.workspace.layout.editing.update(value => !value),
+  'layout.reset': ctx => ctx.services.workspace.layout.reset(),
+  'strip.sessions': ctx => flip(ctx, 'chatsOpen'),
   'view.toggleStatusbar': ctx => flip(ctx, 'statusBarOpen'),
   'workspace.openFolder': ctx => void openProject(ctx.services, ctx.newChat),
   'view.toggleRightSidebar': ctx => ctx.services.workspace.sidebar.update(panel => (panel ? null : 'files')),
@@ -200,6 +205,8 @@ export interface RowFacts {
   readonly version: string
   readonly statusBar: boolean
   readonly chatsTab: boolean
+  readonly tabs: boolean
+  readonly editing: boolean
   readonly terminal: boolean
   readonly homeProfile: string
 }
@@ -295,7 +302,7 @@ const commandsGroup = (facts: RowFacts, portal: boolean): PaletteGroup => {
         detail: t.t('interfaceMode.actions.currentlyAdvanced'),
         keywords: ['interface', 'mode', 'simple', 'advanced'],
       }),
-      toggle('layout.toggleEdit', 'Toggle layout edit mode', LAYOUT, false, 'layout.toggleEdit'),
+      toggle('layout.toggleEdit', 'Toggle layout edit mode', LAYOUT, facts.editing, 'layout.toggleEdit'),
       row('plugins.reload', 'Reload desktop plugins', BOLT, {
         keywords: ['plugins', 'reload', 'refresh', 'desktop'],
       }),
@@ -321,7 +328,7 @@ const commandsGroup = (facts: RowFacts, portal: boolean): PaletteGroup => {
         'view.toggleTabStrip',
         t.t('keybinds.actions.view.toggleTabStrip'),
         glyph(IconLayoutNavbar),
-        true,
+        facts.tabs,
         'view.toggleTabStrip',
       ),
       row('keybinds.panel', t.t('keybinds.title'), BOLT, {

@@ -1,0 +1,132 @@
+/* Keep the chat usable even when a stored width came from a larger display. */
+.classic-shell[data-flipped] {
+  --sidebar-width: min(var(--chat-width), 35vw);
+  --divider: 1px;
+  grid-template-columns: var(--sidebar-width) var(--divider) minmax(0, 1fr) auto;
+}
+.classic-shell[data-sidebar='hidden'] {
+  --sidebar-width: 0px;
+  --divider: 0px;
+}
+.classic-shell[data-flipped='true'] {
+  grid-template-columns: auto minmax(0, 1fr) var(--divider) var(--sidebar-width);
+}
+.classic-shell[data-flipped='true'] > .classic-sidebar {
+  grid-area: 1/4;
+}
+.classic-shell[data-flipped='true'] > .classic-pane-resize {
+  grid-area: 1/3;
+}
+.classic-shell[data-flipped='true'] > .classic-workspace {
+  grid-area: 1/2;
+}
+.classic-shell[data-flipped='true'] > .workspace-panel {
+  grid-area: 1/1;
+}
+.classic-shell[data-flipped='true'] .classic-titlebar-left {
+  left: auto;
+  right: 278px;
+}
+.portal-frame > .portal-chats-panel {
+  width: min(var(--chat-width), 30vw);
+}
+.portal-frame[data-flipped='true'],
+.layout-sketch[data-flipped='true'] {
+  flex-direction: row-reverse;
+}
+[data-flipped='true'] > .workspace-panel {
+  border-left: none;
+  border-right: 1px solid var(--ui-stroke-secondary);
+}
+[data-flipped='true'] > .workspace-panel > .workspace-resize {
+  right: -4px;
+  left: auto;
+}
+.classic-pane-resize,
+.portal-pane-resize {
+  position: relative;
+  touch-action: none;
+  cursor: col-resize;
+}
+.classic-pane-resize::before,
+.portal-pane-resize::before {
+  content: '';
+  position: absolute;
+  inset: 0 -4px;
+  z-index: 1;
+}
+:is(.classic-pane-resize, .portal-pane-resize):is(:hover, :focus-visible)::before {
+  background: var(--ui-control-active-background);
+}
+.portal-stage,
+.classic-workspace {
+  container-type: inline-size;
+}
+@container (max-width:560px) {
+  .portal-stage-body:not(.portal-stage-chat) {
+    padding-inline: 12px;
+  }
+  .portal-composer-field {
+    grid-column: 2/-1;
+  }
+  .portal-composer-tools {
+    grid-column: 1/-1;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+  }
+  .classic-composer .classic-composer-input {
+    flex-basis: 75%;
+  }
+  .portal-tabs,
+  .portal-tab {
+    min-width: 0;
+  }
+  .portal-tab-title {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
+.layout-customize {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin: 12px 0;
+}
+.layout-customize label,
+.layout-template,
+.layout-sketch {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.layout-sketch {
+  grid-column: 1/-1;
+  gap: 4px;
+}
+.layout-sketch span {
+  flex: 1;
+  border-radius: 4px;
+  background: var(--ui-control-active-background);
+  height: 80px;
+  display: grid;
+  place-items: center;
+}
+.layout-sketch .layout-main {
+  flex: 3;
+}
+.layout-sketch .layout-main[data-tabs='true'] {
+  border-top: 8px solid var(--ui-stroke-secondary);
+}
+.layout-sketch .layout-main[data-status='true'] {
+  border-bottom: 4px solid var(--ui-stroke-secondary);
+}
+.layout-template {
+  margin-top: 6px;
+  justify-content: space-between;
+}
+.layout-template button {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

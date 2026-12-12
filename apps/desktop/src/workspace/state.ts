@@ -7,6 +7,7 @@ import type { Project, Projects } from '@hermes/wire'
 import type { Backends } from '../app/backends'
 import { createResource } from '../core/latest'
 import { createStore } from '../core/store'
+import type { createLayout } from '../panes/layout'
 import { createTerminals } from './terminals'
 import { createEdits } from './edits'
 
@@ -16,7 +17,11 @@ interface Draft {
   readonly cwd: string | null
 }
 
-export const createWorkspace = (bridge: Bridge, backends: Backends) => {
+export const createWorkspace = (
+  bridge: Bridge,
+  backends: Backends,
+  layout: ReturnType<typeof createLayout>,
+) => {
   const draft = createStore<Draft | null>(null)
   const defaultDir = createResource(async () => (await bridge.invoke('settings.get')).projectDir)
   const projects = createResource<Projects>(async profile =>
@@ -29,7 +34,8 @@ export const createWorkspace = (bridge: Bridge, backends: Backends) => {
     draftProfile: createStore<string | null>(null),
     terminals: createTerminals(),
     edits: createEdits(),
-    sidebar: createStore<'files' | 'review' | null>(null),
+    layout,
+    sidebar: layout.side,
     defaultDir: defaultDir.state,
     projects,
     ready,
