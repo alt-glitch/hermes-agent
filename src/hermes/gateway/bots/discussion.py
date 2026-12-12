@@ -11,7 +11,6 @@ import logging
 from contextlib import suppress
 from typing import TYPE_CHECKING
 
-from hermes.core import ids
 from hermes.core.home import bind
 from hermes.rpc.methods import NewSession, Send
 from hermes.rpc.types import RequestId, SessionId
@@ -27,7 +26,7 @@ log = logging.getLogger("hermes.gateway.groups")
 
 def _session(host: LocalGroups, turn: Discussion) -> SessionId:
     scope = (host.home.profile.name, turn.group.room_id, turn.group.epoch, turn.member.profile)
-    return ids.session_id("group-" + hashlib.sha256(compact(scope).encode()).hexdigest()[:40])
+    return SessionId("group-" + hashlib.sha256(compact(scope).encode()).hexdigest()[:40])
 
 
 def _prompt(turn: Discussion) -> str:
