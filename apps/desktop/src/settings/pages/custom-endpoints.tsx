@@ -197,8 +197,11 @@ export const CustomEndpoints = ({ shell }: { readonly shell: Shell }) => {
       setList(updated)
       edit(null)
       setStatus(t.t('settings.customEndpoints.endpointSaved'))
-      await settings.config(scope).load(scope)
-      if (scope === backends.home()) await services.models.load(scope)
+      // The response already carries the new list and revision. Refresh
+      // cached consumers independently so a slow model listing can't
+      // leave the newly displayed endpoint disabled.
+      void settings.config(scope).load(scope)
+      if (scope === backends.home()) void services.models.load(scope)
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : String(failure))
     } finally {

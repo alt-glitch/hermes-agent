@@ -138,7 +138,9 @@ for (const shell of ['classic', 'portal'] as const) {
       expect(readFileSync(join(world.home, '.env'), 'utf8')).toContain(
         'HERMES_PROVIDER_LOCAL_LAB_9A3F6B2F_API_KEY=sample-lab-credential',
       )
-      await next.click('.s-ce-row button[aria-label="Delete endpoint"]')
+      const remove = '.s-ce-row button[aria-label="Delete endpoint"]'
+      expect(await next.eval(`document.querySelector('${remove}')?.disabled`)).toBe(false)
+      await next.click(remove)
       await next.waitFor(`!!document.querySelector('${danger}')`, 'confirm endpoint removal')
       await next.click(danger)
       await next.waitFor('!document.querySelector(".s-ce-row")', 'endpoint removed')
