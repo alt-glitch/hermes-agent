@@ -78,9 +78,15 @@ export class Inputs {
     const first = this.queue.unconfirmed[0]
     const input = first === undefined ? undefined : this.pending.get(first.request)
     if (input === undefined) return
-    this.queue.confirm(input.request)
     void deliver(this.journal, this.app.launch.home, input, this.steps(input, [], false)).catch(
-      () => undefined,
+      (error: unknown) => {
+        if (this.app.session !== input.session) return
+        this.app.transcript.note(
+          'error',
+          'retry not saved: ' + message(error) + ' — Alt+K retries the same input',
+        )
+        this.app.render()
+      },
     )
   }
 
@@ -90,6 +96,8 @@ export class Inputs {
     return {
       clear: () => {
         this.pending.set(input.request, input)
+        // A retry stays visible until the same request is safely back on disk.
+        if (!fromComposer) this.queue.confirm(input.request)
         if (fromComposer) {
           app.draft.clear()
           app.scroll = 0

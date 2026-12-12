@@ -12,6 +12,7 @@
  * input stands in for.
  */
 
+import { randomUUID } from 'node:crypto'
 import {
   closeSync,
   fsyncSync,
@@ -63,7 +64,7 @@ export class Journal {
   save(input: PendingInput, home: string): void {
     mkdirSync(this.dir, { recursive: true, mode: 0o700 })
     const path = join(this.dir, `${input.request}.json`)
-    const temporary = `${path}.${process.pid}.tmp`
+    const temporary = `${path}.${randomUUID()}.tmp`
     const record = {
       submissionId: input.request,
       destination: { sid: input.session, storedSid: input.session, profileHome: home },
@@ -74,8 +75,19 @@ export class Journal {
       attempted: true,
       replaces: input.replaces,
     }
-    writeFileSync(temporary, JSON.stringify(record), { mode: 0o600, flush: true })
-    renameSync(temporary, path)
+    const fd = openSync(temporary, 'wx', 0o600)
+    try {
+      try {
+        writeFileSync(fd, JSON.stringify(record))
+        fsyncSync(fd)
+      } finally {
+        closeSync(fd)
+      }
+      renameSync(temporary, path)
+    } catch (error) {
+      rmSync(temporary, { force: true })
+      throw error
+    }
     this.sync()
   }
 
