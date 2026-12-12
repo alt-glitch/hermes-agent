@@ -22,6 +22,13 @@ export type Dial = (
 /** A reconnect can reuse a WireClient. Its old status and private preview must expire. */
 type ScreenAttachment = { readonly client: WireClient; readonly sequence: number }
 
+/** Persists across socket reconnects, never across profile replacement.
+ * A passive profile has a lifetime even without a gateway connection. */
+export interface ProfileLifetime {
+  readonly generation: number
+  readonly signal: AbortSignal
+}
+
 export interface Backends {
   readonly terminal?: WindowTarget
   readonly connection: string
@@ -29,6 +36,7 @@ export interface Backends {
   readonly connected: ReadStore<boolean>
   /** Observe the owning gateway without dialing it. */
   attached(profile: string): ReadStore<boolean>
+  lifetime(profile: string): ProfileLifetime
   readonly home: () => string
   client(profile?: string | null): Promise<WireClient>
   /** A retired peer cannot be reattached, even if its name is reused. */
@@ -59,18 +67,26 @@ export const createBackends = async (
 ): Promise<Backends> => {
   const first = await dial(null)
   const connection = first.connection ?? 'local'
-  const connected = createStore(false)
+  let generation = 0
+  const link = () => {
+    const controller = new AbortController()
+    const lifetime = { generation: ++generation, signal: controller.signal }
+    return { online: createStore(false), lifetime, retire: () => controller.abort() }
+  }
+  const primary = link()
+  const connected = primary.online
   const screenClients = new Map<string, ScreenAttachment>()
   let sequence = 0
-  const links = new Map([[first.profile, connected]])
-  const attached = (profile: string) => {
-    let link = links.get(profile)
-    if (!link) {
-      link = createStore(false)
-      links.set(profile, link)
+  const links = new Map([[first.profile, primary]])
+  const connectionFor = (profile: string) => {
+    let peer = links.get(profile)
+    if (!peer) {
+      peer = link()
+      links.set(profile, peer)
     }
-    return link
+    return peer
   }
+  const attached = (profile: string) => connectionFor(profile).online
 
   const open = async (profile: string | null, signal: AbortSignal) => {
     const online = profile === null ? connected : attached(profile)
@@ -168,12 +184,15 @@ export const createBackends = async (
     ...(first.terminal ? { terminal: first.terminal } : {}),
     connected,
     attached,
+    lifetime: profile => connectionFor(profile).lifetime,
     home: () => home,
     retire: profile => {
       if (profile === home) return
       const peer = servers.get(profile)
       servers.delete(profile)
+      const previous = links.get(profile)
       links.delete(profile)
+      previous?.retire()
       peer?.controller.abort()
     },
     client: async profile => (await server(profile)).client,

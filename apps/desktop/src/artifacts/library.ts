@@ -2,7 +2,7 @@
  * to check them. The durable index is the transcript itself, on its own machine. */
 
 import type { Artifact, ArtifactPage, CronJobs, MessageId, Session } from '@hermes/wire'
-import type { Backends } from '../app/backends'
+import type { Backends, ProfileLifetime } from '../app/backends'
 import { cursorPages } from '../core/cursor-pages'
 import { createResource, type Resource } from '../core/latest'
 import type { LiveSession } from '../session/live'
@@ -15,6 +15,8 @@ export interface LibraryItem extends Artifact {
   readonly chat: SessionRef
   /** The serving gateway can inspect a dormant sibling without starting it. */
   readonly reader?: string | undefined
+  /** The profile that published this delivery, including a dormant owner. */
+  readonly lifetime?: ProfileLifetime | undefined
   /** A failed refresh can keep the label but cannot vouch for a host path. */
   readonly stale?: boolean
   readonly title: string
@@ -25,6 +27,7 @@ export type Tab = 'all' | Artifact['kind']
 
 interface Chat {
   readonly reader: string
+  readonly lifetime: ProfileLifetime
   readonly ref: SessionRef
   readonly session: Session
 }
@@ -60,17 +63,25 @@ const reason = (error: unknown) => (error instanceof Error ? error.message : Str
 
 const flatten = (entries: Iterable<Indexed>): readonly LibraryItem[] =>
   Array.from(entries)
-    .flatMap(({ chat: { ref, session, reader }, items, stale = false }) => {
+    .flatMap(({ chat: { ref, session, reader, lifetime }, items, stale = false }) => {
       const title = sessionTitle(session)
       return items.map(item => ({
         ...item,
         chat: ref,
         reader,
+        lifetime,
         stale,
         title,
         cwd: session.cwd,
         // A preview is of this delivery, even if the same name reappears.
-        key: JSON.stringify([refKey(ref), item.message, session.cwd, item.source, item.identity]),
+        key: JSON.stringify([
+          refKey(ref),
+          lifetime.generation,
+          item.message,
+          session.cwd,
+          item.source,
+          item.identity,
+        ]),
       }))
     })
     .toSorted((a, b) => b.at - a.at)
@@ -102,19 +113,50 @@ export const createLibrary = (backends: Backends) => {
   const state = createStore<Snapshot>({ busy: false, errors: [], rows: [], updated: null })
   const held = new Map<string, Indexed>()
   let active: AbortController | undefined
+  const schedules = new Map<string, Resource<CronJobs>>()
+  const watched = new WeakSet<ProfileLifetime>()
+  const observe = (profile: string) => {
+    const lifetime = backends.lifetime(profile)
+    if (!watched.has(lifetime)) {
+      watched.add(lifetime)
+      lifetime.signal.addEventListener(
+        'abort',
+        () => {
+          schedules.delete(profile)
+          for (const [key, entry] of held) if (entry.chat.lifetime === lifetime) held.delete(key)
+          state.update(current => ({
+            ...current,
+            rows: current.rows.filter(item => item.lifetime !== lifetime),
+            updated: null,
+          }))
+        },
+        { once: true },
+      )
+    }
+    return lifetime
+  }
 
   const list = async (profile: string): Promise<Chat[]> => {
+    const lifetime = observe(profile)
     const reader = backends.attached(profile).get() ? profile : backends.home()
     const client = await backends.client(reader)
+    lifetime.signal.throwIfAborted()
     const result = await client.call('sessions.query', {
       limit: recent,
       ...(reader !== profile && { profile }),
     })
+    if (lifetime.signal.aborted) return []
     const who = owner(backends.connection, profile)
-    return result.rows.map(({ session }) => ({ ref: { owner: who, sessionId: session.id }, session, reader }))
+    return result.rows.map(({ session }) => ({
+      ref: { owner: who, sessionId: session.id },
+      session,
+      reader,
+      lifetime,
+    }))
   }
 
   const read = async (ref: SessionRef, signal: AbortSignal, reader: string = ref.owner.profile) => {
+    signal.throwIfAborted()
     if (ref.owner.connection !== backends.connection) throw new Error('This chat belongs to another machine.')
     const client = await backends.client(reader)
     return readOutputs(
@@ -176,6 +218,7 @@ export const createLibrary = (backends: Backends) => {
       else if (!keys.has(key)) held.delete(key)
     }
     for (const chat of chats) {
+      if (chat.lifetime.signal.aborted) continue
       const key = refKey(chat.ref)
       const previous = held.get(key)
       if (
@@ -192,11 +235,13 @@ export const createLibrary = (backends: Backends) => {
       }
       try {
         // oxlint-disable-next-line no-await-in-loop -- avoid loading 30 long transcripts concurrently
-        const items = await read(chat.ref, signal, chat.reader)
+        const items = await read(chat.ref, AbortSignal.any([signal, chat.lifetime.signal]), chat.reader)
         if (signal.aborted) return
+        if (chat.lifetime.signal.aborted) continue
         held.set(key, { chat, items })
       } catch (error) {
         if (signal.aborted) return
+        if (chat.lifetime.signal.aborted) continue
         if (previous) held.set(key, { ...previous, stale: true })
         errors.push(sessionTitle(chat.session) + ' · ' + reason(error))
       }
@@ -208,12 +253,15 @@ export const createLibrary = (backends: Backends) => {
   // settled turn. Release its snapshot when the owning chat is evicted.
   const snapshot = (ref: SessionRef) => {
     const scope = refKey(ref)
-    const resource = createResource(async (_, signal) => {
+    const lifetime = observe(ref.owner.profile)
+    const resource = createResource(async (_, request) => {
+      const signal = AbortSignal.any([request, lifetime.signal])
       const items = await read(ref, signal)
       signal.throwIfAborted()
       const client = await backends.client(ref.owner.profile)
       const session = await client.call('sessions.get', { session: ref.sessionId })
-      return flatten([{ chat: { ref, session, reader: ref.owner.profile }, items }])
+      signal.throwIfAborted()
+      return flatten([{ chat: { ref, session, lifetime, reader: ref.owner.profile }, items }])
     })
     const retry = () => void resource.load(scope)
     let seen: string | null | undefined
@@ -239,13 +287,20 @@ export const createLibrary = (backends: Backends) => {
   }
   // A draft already owns an agent. Its schedules can be counted without
   // creating a session or starting the agent's gateway.
-  const schedules = new Map<string, Resource<CronJobs>>()
   const routines = (profile: string) => {
     let jobs = schedules.get(profile)
     if (!jobs) {
+      const { signal } = observe(profile)
       jobs = createResource(async () => {
-        if (backends.attached(profile).get()) return (await backends.client(profile)).call('cron.list')
-        return (await backends.client()).call('cron.profile', { name: profile })
+        signal.throwIfAborted()
+        const local = backends.attached(profile).get()
+        const client = await backends.client(local ? profile : null)
+        signal.throwIfAborted()
+        const result = local
+          ? await client.call('cron.list')
+          : await client.call('cron.profile', { name: profile })
+        signal.throwIfAborted()
+        return result
       })
       schedules.set(profile, jobs)
     }
@@ -265,7 +320,13 @@ export const localHost = (item: Pick<LibraryItem, 'reader' | 'chat' | 'source'>)
 
 export const localPath = (item: LibraryItem): string | null => {
   const value = item.value
-  if (item.stale || !localHost(item) || /^(?:https?:|data:|\\\\|\/\/)/i.test(value)) return null
+  if (
+    item.lifetime?.signal.aborted ||
+    item.stale ||
+    !localHost(item) ||
+    /^(?:https?:|data:|\\\\|\/\/)/i.test(value)
+  )
+    return null
   if (/^\.\.?[\\/]/.test(value)) return item.cwd ? item.cwd + '/' + value : null
   return value
 }
@@ -275,5 +336,6 @@ export const available = (
   backends: Backends,
   online = backends.attached(item.reader ?? item.chat.owner.profile).get(),
 ) =>
-  /^(?:https?:|data:)/i.test(item.value) ||
-  (item.chat.owner.connection === backends.connection && online && !(item.stale && localHost(item)))
+  !item.lifetime?.signal.aborted &&
+  (/^(?:https?:|data:)/i.test(item.value) ||
+    (item.chat.owner.connection === backends.connection && online && !(item.stale && localHost(item))))

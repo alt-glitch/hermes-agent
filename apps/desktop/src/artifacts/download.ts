@@ -36,17 +36,24 @@ export async function saveDelivery(services: Services, item: LibraryItem) {
   const path = localPath(item)
   const inline = item.value.startsWith('data:image/') ? item.value.slice(item.value.indexOf(',') + 1) : null
   const profile = item.reader ?? item.chat.owner.profile
-  if (path) return saveFile(services, profile, item.label, { path })
-  if (inline) return saveFile(services, profile, item.label, { inline })
+  const lifetime = item.lifetime?.signal
+  if (path) return saveFile(services, profile, item.label, { path }, lifetime)
+  if (inline) return saveFile(services, profile, item.label, { inline }, lifetime)
   if (!served(item)) throw new Error(unavailable)
-  return saveFile(services, profile, item.label, {
-    read: (client, offset, version) =>
-      client.call('sessions.download_artifact', {
-        delivery: deliveryRequest(item),
-        offset,
-        ...(version && { version }),
-      }),
-  })
+  return saveFile(
+    services,
+    profile,
+    item.label,
+    {
+      read: (client, offset, version) =>
+        client.call('sessions.download_artifact', {
+          delivery: deliveryRequest(item),
+          offset,
+          ...(version && { version }),
+        }),
+    },
+    lifetime,
+  )
 }
 
 /** The dialog and temporary file belong to main. Return bytes for one file
@@ -56,11 +63,12 @@ export async function saveFile(
   profile: string,
   name: string,
   source: Source,
+  lifetime?: AbortSignal,
 ) {
   const target = backends.terminal
   const unavailable = t.t('fileMenu.revealUnavailable')
   const attached = backends.attached(profile)
-  if (!target || ('read' in source && !attached.get())) throw new Error(unavailable)
+  if (lifetime?.aborted || !target || ('read' in source && !attached.get())) throw new Error(unavailable)
   const id = crypto.randomUUID()
   let active = true
   const fail = (error: string) => {
@@ -68,6 +76,8 @@ export async function saveFile(
     active = false
     bridge.send('file.part', { id, error: error.slice(0, 2048) || unavailable })
   }
+  const retire = () => fail(unavailable)
+  lifetime?.addEventListener('abort', retire, { once: true })
   const stop = attached.subscribe(() => {
     if (!attached.get()) fail(unavailable)
   })
@@ -108,6 +118,7 @@ export async function saveFile(
     })
   } finally {
     active = false
+    lifetime?.removeEventListener('abort', retire)
     stop()
     listen()
   }

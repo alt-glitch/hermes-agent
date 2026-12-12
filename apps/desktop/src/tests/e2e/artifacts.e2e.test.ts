@@ -7,6 +7,7 @@ import {
   copyFileSync,
   existsSync,
   mkdirSync,
+  readdirSync,
   readFileSync,
   renameSync,
   writeFileSync,
@@ -341,7 +342,7 @@ test(`portal: artifact card opens the chosen version in an isolated interactive 
   })
 }, 120_000)
 
-test('portal: artifact library previews an imported profile without starting its gateway', async () => {
+const importedLibrary = async () => {
   const w = await World.create(dir => {
     const folder = join(dir, 'home', 'profiles', 'work', 'cache', 'generated')
     return [
@@ -374,6 +375,53 @@ test('portal: artifact library previews an imported profile without starting its
   // stay offline until a client explicitly opens its chat.
   appendFileSync(join(peer, 'config.yaml'), '\ngateway:\n  standalone: true\n')
   renameSync(join(w.home, 'state.db'), join(peer, 'state.db'))
+  return { w, peer, env }
+}
+
+test('portal: an in-progress passive download stops when its original agent disappears', async () => {
+  const { w, peer, env } = await importedLibrary()
+  const app = await w.launch({ env, entry: join(import.meta.dir, 'fixture', 'session-picker.mjs') })
+  await guard(w, app, 'retired-library', async () => {
+    const target = join(w.userData, 'brief.md')
+    const held = () =>
+      readdirSync(w.userData).some(file => file.startsWith('.hermes-') && file.endsWith('.tmp'))
+    writeFileSync(target, 'keep me')
+    await library(app)
+    await app.click('.library-table button[title="brief.md"]')
+    await app.waitFor(
+      'document.querySelector(".library-detail [data-streamdown=strong]")?.textContent === "private brief"',
+      'the work preview',
+    )
+    await app.eval(`(() => {
+      const send=WebSocket.prototype.send
+      WebSocket.prototype.send=function(raw){
+        const frame=JSON.parse(raw)
+        if(frame.method==='sessions.download_artifact'){
+          window.reader=frame.params.delivery.profile
+          return
+        }
+        return send.call(this,raw)
+      }
+    })()`)
+    await app.click('.library-actions button:has(.codicon-desktop-download)')
+    await app.waitFor('window.reader === "work"', 'download pending from the serving gateway')
+    expect(held()).toBe(true)
+    const retired = join(w.dir, 'retired')
+    expect(existsSync(join(peer, 'rpc', 'endpoint.json'))).toBe(false)
+    renameSync(peer, retired)
+    await app.eval('location.hash = "#/profiles"')
+    await app.waitFor(
+      "document.querySelectorAll('.agent-directory-agent').length===1",
+      'work removed from the roster',
+    )
+    await until(() => !held() || null, 5000, 'retirement cancels the partial download')
+    expect(readFileSync(target, 'utf8')).toBe('keep me')
+    expect(existsSync(join(retired, 'rpc', 'endpoint.json'))).toBe(false)
+  })
+}, 120_000)
+
+test('portal: artifact library previews an imported profile without starting its gateway', async () => {
+  const { w, peer, env } = await importedLibrary()
   const before = readFileSync(join(peer, 'state.db'))
   const app = await w.launch({ env })
   try {

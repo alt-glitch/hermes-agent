@@ -4,7 +4,10 @@ import type { ArtifactFile, ReadArtifact } from '@hermes/wire'
 import type { Backends } from '../app/backends'
 import { localHost, type LibraryItem } from './library'
 
-type Delivery = Pick<LibraryItem, 'value' | 'chat' | 'identity' | 'message' | 'source' | 'reader'>
+type Delivery = Pick<
+  LibraryItem,
+  'value' | 'chat' | 'identity' | 'message' | 'source' | 'reader' | 'lifetime'
+>
 
 export const served = (item: Delivery) => !localHost(item) && !/^(?:https?:|data:)/i.test(item.value)
 
@@ -26,11 +29,16 @@ export const readDelivery = async (
 ): Promise<ArtifactFile> => {
   if (item.chat.owner.connection !== backends.connection)
     throw new Error('This chat belongs to another machine.')
+  const signal = item.lifetime?.signal
+  signal?.throwIfAborted()
   const client = await backends.client(item.reader ?? item.chat.owner.profile)
-  return client.call('sessions.read_artifact', {
+  signal?.throwIfAborted()
+  const file = await client.call('sessions.read_artifact', {
     ...deliveryRequest(item),
     ...(thumbnail ? { thumbnail: true } : {}),
   })
+  signal?.throwIfAborted()
+  return file
 }
 
 export const deliveryRequest = (item: Delivery): ReadArtifact => {

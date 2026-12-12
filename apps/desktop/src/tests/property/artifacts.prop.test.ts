@@ -748,3 +748,91 @@ test('modal zoom keeps the pinched point under the moving midpoint even at scale
     1000,
   )
 })
+
+const listedChat = (session = sessionAt(1, 1)) => ({
+  rows: [{ session, match: null, live: false }],
+  used: 'none',
+  took_ms: 1,
+  next: null,
+})
+
+test('retiring a dormant owner revokes its previews and cached outputs before a same-name replacement', async () => {
+  let who = 'previous'
+  const reads: string[] = []
+  const backends = await connected(method => {
+    if (method === 'sessions.query') return listedChat()
+    if (method === 'sessions.artifacts')
+      return { items: [{ ...file(1, 1), source: 'profile', label: who }], before: null }
+    if (method === 'sessions.read_artifact') {
+      reads.push(who)
+      return { mime: 'text/plain', data: btoa(who) }
+    }
+    throw new Error(method)
+  })
+  const library = createLibrary(backends)
+  const refresh = () => library.refresh(['work'], () => 1)
+  await refresh()
+  const old = library.state.get().rows[0]
+  if (!old) throw new Error('Missing original output')
+  const jobs = library.routines('work')
+  expect(atob((await readRemote(backends, old)).data)).toBe('previous')
+  backends.retire('work')
+  who = 'replacement'
+  expect(available(old, backends)).toBe(false)
+  expect(library.state.get().rows).toEqual([])
+  expect(library.routines('work')).not.toBe(jobs)
+  await expect(readRemote(backends, old)).rejects.toThrow()
+  await refresh()
+  const next = library.state.get().rows[0]
+  if (!next) throw new Error('Missing replacement output')
+  expect(next.label).toBe('replacement')
+  expect(next.key).not.toBe(old.key)
+  expect(atob((await readRemote(backends, next)).data)).toBe('replacement')
+  expect(reads).toEqual(['previous', 'replacement'])
+  expect(backends.attached('work').get()).toBe(false)
+})
+
+test('a late page from a retired owner cannot load another page from the replacement', async () => {
+  let calls = 0
+  const started = Promise.withResolvers<void>()
+  const pending = Promise.withResolvers<unknown>()
+  const backends = await connected(method => {
+    if (method === 'sessions.query') return listedChat()
+    if (method !== 'sessions.artifacts') throw new Error(method)
+    if (++calls === 1) {
+      started.resolve()
+      return pending.promise
+    }
+    return { items: [file(2, 2)], before: null }
+  })
+  const library = createLibrary(backends)
+  const opening = library.refresh(['work'], () => 1)
+  await started.promise
+  backends.retire('work')
+  pending.resolve({ items: [file(1, 1)], before: message })
+  await opening
+  expect(calls).toBe(1)
+  expect(library.state.get().rows).toEqual([])
+  expect(library.state.get().busy).toBe(false)
+})
+
+test('a passive preview cannot deliver bytes after its profile has been retired', async () => {
+  const started = Promise.withResolvers<void>()
+  const bytes = Promise.withResolvers<unknown>()
+  const backends = await connected(method => {
+    if (method === 'sessions.query') return listedChat()
+    if (method === 'sessions.artifacts') return { items: [file(1, 1)], before: null }
+    if (method !== 'sessions.read_artifact') throw new Error(method)
+    started.resolve()
+    return bytes.promise
+  })
+  const library = createLibrary(backends)
+  await library.refresh(['work'], () => 1)
+  const item = library.state.get().rows[0]
+  if (!item) throw new Error('Missing output')
+  const preview = readRemote(backends, item)
+  await started.promise
+  backends.retire('work')
+  bytes.resolve({ mime: 'text/plain', data: btoa('no longer available') })
+  await expect(preview).rejects.toThrow()
+})
