@@ -226,8 +226,10 @@ class Memory:
     work on one background thread."""
 
     def __init__(self, provider: MemoryProvider, session_id: str, platform: str = "cli", *,
-                 binding: MemoryBinding | None = None) -> None:
+                 binding: MemoryBinding | None = None, fork_of: str | None = None) -> None:
         self._binding = binding
+        self._fork_of = fork_of
+        self._checkpoint_ready = fork_of is None
         self._cron_delivered: bool | None = None
         self.provider, self.session_id, self.platform = provider, MemorySessionId(session_id), platform
         self._pool = ThreadPoolExecutor(1, thread_name_prefix="memory-sync")
@@ -238,10 +240,19 @@ class Memory:
 
     def initialize(self, session_id: SessionId, *, cwd: Path, model: str) -> None:
         self.session_id = MemorySessionId(session_id)
-        self._guarded("initialize", lambda: self.provider.initialize(
-            self.session_id, platform=self.platform, cwd=str(cwd), model=model), None)
+
+        def start() -> bool:
+            scope = {"agent_context": "subagent", "parent_session_id": self._fork_of} if self._fork_of else {}
+            self.provider.initialize(self.session_id, platform=self.platform, cwd=str(cwd), model=model, **scope)
+            return True
+
+        self._checkpoint_ready = self._guarded("initialize", start, False)
 
     def _guarded[T](self, hook: str, call: Callable[[], T], default: T) -> T:
+        # A checkpoint-required child cannot recall, mirror, or archive its work
+        # as ordinary user turns. Enforce this even when a plugin ignores scope.
+        if self._fork_of is not None and hook not in ("initialize", "on_pre_compress", "shutdown"):
+            return default
         if self._binding is not None:
             return self._binding.invoke(hook, call, default)
         return _ask(self.provider, hook, call, default)
@@ -308,6 +319,8 @@ class Memory:
 
     def turn_answered(self, user: str, assistant: str) -> None:
         """In the background: the turn to the provider, then the next prefetch keyed on it."""
+        if self._fork_of is not None:
+            return
         if self.platform == "cron":
             self._cron_delivered = _delivered(assistant)
             if not self._cron_delivered:
@@ -368,6 +381,9 @@ class Memory:
     def pre_compress(self, rows: Sequence[JsonMapping], *, require_checkpoint: bool = False,
                      summaries: set[int] | frozenset[int] = frozenset()) -> str:
         """A v2 callback saves direct evidence. Its return text is optional even on success."""
+        if require_checkpoint and not self._checkpoint_ready:
+            raise CheckpointUnavailable("Memory checkpoint initialization failed. The transcript was kept.")
+
         def checkpoint() -> str:
             try:
                 v2 = int(self.provider.pre_compress_checkpoint_api_version) >= 2
@@ -411,12 +427,18 @@ class Memory:
         given = self.scrubbed_rows(rows)
         self._guarded("on_session_end", lambda: self.provider.on_session_end(given), None)
 
+    def _shutdown(self) -> None:
+        if self._binding is not None:
+            self._binding.close()
+        else:
+            self._guarded("shutdown", lambda: self.provider.shutdown(), None)
+
     def discard(self) -> None:
         """An open failed. Release the provider without archiving a conversation."""
         if not self._closed:
             self._closed = True
             self._pool.shutdown(wait=False)
-            self._guarded("shutdown", lambda: self.provider.shutdown(), None)
+            self._shutdown()
 
     def close(self, rows: Sequence[JsonMapping], timeout: float = 10.0) -> None:
         """Let the background work finish (bounded), tell the provider the conversation ended, then
@@ -432,8 +454,10 @@ class Memory:
             except Exception:  # a stalled or failed sync must not hold the close
                 logger.warning("memory provider %r: a background sync did not finish", self.provider.name)
         self._pool.shutdown(wait=False)
-        self.ended(rows)
-        self._guarded("shutdown", lambda: self.provider.shutdown(), None)
+        try:
+            self.ended(rows)
+        finally:
+            self._shutdown()
 
 
 def watching(memory: Memory | None, ctx: ToolContext) -> ToolContext:

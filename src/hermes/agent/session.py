@@ -145,8 +145,8 @@ class SessionOptions:
     record_cwd: bool = True
     project: str | None = None         # desktop filing is independent of the tools' directory
     cron: tuple[str, str] | None = None   # scheduler job and execution id, present only on an agent run
-    # An external memory provider (`memory.provider`, loaded by the plugin host); a delegated child
-    # never gets one, as in `main`.
+    # A directly supplied provider belongs to this conversation. A child may open
+    # its own plugin instance when compression requires a checkpoint.
     memory: MemoryProvider | None = None
     # After enough turns a fork of the conversation saves what is worth keeping to memory and skills
     # (`Session.on_review`). False for a host nobody watches (cron: `main`'s skip_background_review);

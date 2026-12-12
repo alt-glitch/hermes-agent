@@ -186,18 +186,25 @@ def setup(home: Home, environ: Mapping[str, str], options: SessionOptions, packa
 
 def _memory(home: Home, options: SessionOptions, config: Config,
             plugins: Plugins | None) -> tuple[Memory | None, str, SessionOptions]:
-    isolated = options.ignore_user_config or options.child is not None
-    provider = options.memory if options.child is None else None
+    child = options.child
+    if child and not parse_bool(config.get("compression.checkpoint_required"), False):
+        return None, "", options
+    # Never reuse a directly injected parent provider. The selected plugin
+    # creates a separate child-scoped instance for required checkpoints.
+    provider = options.memory if child is None else None
     name = config.view(MemorySection).provider
-    if not isolated and provider is None and plugins and not is_core_memory_provider(name):
+    if not options.ignore_user_config and provider is None and plugins and not is_core_memory_provider(name):
         settings = config.get(("memory", name))
         binding = bind_memory(plugins, name, settings if isinstance(settings, dict) else {})
         if binding is not None and binding.available():
-            memory = Memory(binding.provider, "", options.platform, binding=binding)
+            memory = Memory(binding.provider, "", options.platform, binding=binding,
+                            fork_of=child.parent_id if child else None)
             notice = ""
         else:
             if binding is not None:
                 binding.close()
+            if child:
+                return None, "", options
             options = replace(options, memory=Inactive(name))
             _, notice = joining(options.memory, home)
             memory = None

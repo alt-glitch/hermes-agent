@@ -6,6 +6,8 @@ a failing or timed-out callback cannot satisfy a required checkpoint.
 """
 
 import logging
+import threading
+import weakref
 from collections.abc import Callable, Mapping
 from copy import deepcopy
 from dataclasses import dataclass
@@ -21,6 +23,7 @@ from hermes.plugins.runtime.host import Lists
 if TYPE_CHECKING:
     from hermes_plugin import Backend
 
+    from hermes.core.profiles.ownership import ProfileOwner
     from hermes.plugins.runtime.host import Entry, Plugins
     from hermes.plugins.runtime.load import Activation
 
@@ -55,7 +58,45 @@ def current_config(plugins: Plugins) -> Config:
     return plugins.store.load(lookup=lookup)
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(slots=True)
+class _Claim:
+    provider: weakref.ReferenceType[MemoryProvider]
+    owner: ProfileOwner
+    active: weakref.ReferenceType[MemoryBinding] | None
+    closing: bool = False
+    running: int = 0
+
+
+# Never call a plugin's __hash__ or __eq__ to decide who owns its memory.
+_claims: dict[int, _Claim] = {}
+_lock = threading.RLock()
+
+
+def _claim(binding: MemoryBinding) -> bool:
+    key = id(binding.provider)
+
+    def forget(dead: weakref.ReferenceType[MemoryProvider]) -> None:
+        with _lock:
+            if (old := _claims.get(key)) and old.provider is dead:
+                del _claims[key]
+
+    with _lock:
+        existing = _claims.get(key)
+        if (existing and existing.provider() is binding.provider
+                and (existing.owner != binding.plugins.owner or existing.running
+                     or (existing.active and existing.active() is not None))):
+            return False
+        _claims[key] = _Claim(weakref.ref(binding.provider, forget), binding.plugins.owner, weakref.ref(binding))
+    return True
+
+
+def _current(binding: MemoryBinding) -> _Claim | None:
+    """Called under _lock. A closed binding cannot consume a subsequent claim."""
+    claim = _claims.get(id(binding.provider))
+    return claim if claim and claim.active and claim.active() is binding else None
+
+
+@dataclass(frozen=True, slots=True, weakref_slot=True)
 class MemoryBinding:
     name: str
     provider: MemoryProvider
@@ -78,7 +119,16 @@ class MemoryBinding:
             return default
 
         def invoke_if_current() -> T:
-            return default if self.plugins.owner.problem() else function()
+            with _lock:
+                claim = _current(self)
+                if claim is None or (claim.closing and hook != "shutdown"):
+                    return default
+                claim.running += 1
+            try:
+                return default if self.plugins.owner.problem() else function()
+            finally:
+                with _lock:
+                    claim.running -= 1
 
         result = call(invoke_if_current, deadline=self.timeout, stuck=self.activation.stuck, name=f"{self.name}:{hook}")
         if isinstance(result, Failed):
@@ -91,7 +141,17 @@ class MemoryBinding:
         return self.invoke("is_available", lambda: self.provider.is_available() is True, False)
 
     def close(self) -> None:
-        self.invoke("shutdown", lambda: self.provider.shutdown(), None)
+        with _lock:
+            claim = _current(self)
+            if claim is None or claim.closing:
+                return
+            claim.closing = True
+        try:
+            self.invoke("shutdown", lambda: self.provider.shutdown(), None)
+        finally:
+            # A timed-out callback retains its running count until it exits.
+            with _lock:
+                claim.active = None
 
 
 def bind_memory(plugins: Plugins, name: str, settings: Mapping[str, object], *,
@@ -112,15 +172,22 @@ def bind_memory(plugins: Plugins, name: str, settings: Mapping[str, object], *,
         return None
     active = plugins.activation(plugin)
     provider = plugins.call(plugin, source.backend.factory, active.handle, deadline=plugins.load_timeout)
-    if not isinstance(provider, MemoryProvider):
+    # Accept real SDK instances (weak-referenceable), not proxies supplying
+    # their own __class__ attribute on the unbounded host thread.
+    if not issubclass(type(provider), MemoryProvider):
         return None
     binding = MemoryBinding(name, provider, active, plugins.hook_timeout, plugins, probe)
+    if not _claim(binding):
+        return None
 
     def configure() -> bool:
         provider.configure(deepcopy(dict(settings)))
         return provider.name in ("memory", name)
 
-    if binding.invoke("configure", configure, False):
-        return binding
-    binding.close()
-    return None
+    configured = False
+    try:
+        configured = binding.invoke("configure", configure, False)
+        return binding if configured else None
+    finally:
+        if not configured:
+            binding.close()

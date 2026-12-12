@@ -49,7 +49,10 @@ class MemoryProvider:
         """Move state keyed by the previous name. The new home already exists."""
 
     def initialize(self, session_id: MemorySessionId, **kwargs: object) -> None:
-        """Once, when a conversation opens with this provider (`platform`, `cwd`, `model`)."""
+        """Called once with `platform`, `cwd`, and `model`. A delegated child requiring
+        checkpoints also receives `agent_context="subagent"` and `parent_session_id`.
+        The child instance receives only checkpoint and shutdown callbacks after initialization.
+        """
 
     def system_prompt_block(self) -> str:
         return ""
