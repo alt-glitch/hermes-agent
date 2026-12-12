@@ -22,6 +22,7 @@ from hermes.core.background import Process, ProcId
 from hermes.core.delegation import ChildAction, Delegation
 from hermes.rpc import connector_types as cn
 from hermes.rpc import cron_types as ct
+from hermes.rpc import display_types as dt
 from hermes.rpc import events as ev
 from hermes.rpc import kanban_types as kt
 from hermes.rpc import mcp_types as mt
@@ -1076,6 +1077,21 @@ GROUPS_DISBAND = Method("groups.disband", GroupVersion, Ok, "Disband the observe
 GROUPS_LOG = Method("groups.log", ReadGroup, GroupLog, "Replay the next group events from a known authority epoch.")
 
 
+# Agent Screen.
+
+
+DISPLAY_STATUS = Method("display.status", Empty, dt.DisplayStatus, "Inspect the agent's private display.")
+DISPLAY_START = Method("display.start", Empty, dt.DisplayStatus, "Start a private display.", Lane.WRITE)
+DISPLAY_STOP = Method("display.stop", dt.DisplayChange, dt.DisplayStatus, "Stop this display.", Lane.WRITE)
+DISPLAY_FRAME = Method("display.frame", Empty, dt.DisplayFrame, "Observe this agent's Screen.")
+DISPLAY_DETACH = Method("display.detach", Empty, Ok, "Close the viewer and release control.", Lane.WRITE)
+DISPLAY_ACQUIRE = Method("display.lease.acquire", dt.DisplayChange, dt.DisplayStatus,
+                         "Take control of this display.", Lane.WRITE)
+DISPLAY_RELEASE = Method("display.lease.release", dt.DisplayChange, dt.DisplayStatus,
+                         "Hand this display back to the agent.", Lane.WRITE)
+DISPLAY_INPUT = Method("display.input", dt.DisplayInput, Ok, "Send input while holding control.", Lane.WRITE)
+
+
 # Profiles.
 
 
@@ -2015,6 +2031,8 @@ METHODS: tuple[Method, ...] = (
     PROVIDERS_ACCOUNTS, PROVIDERS_DISCONNECT, PROVIDERS_LOGIN, PROVIDERS_POLL, PROVIDERS_ANSWER,
     PROVIDERS_CANCEL, ENDPOINTS_PROBE, ENDPOINTS_LIST, ENDPOINTS_SAVE, ENDPOINTS_REMOVE, ENDPOINTS_ACTIVATE,
     USAGE_SUMMARY, LOGS_READ, GATEWAY_RESTART,
+    DISPLAY_STATUS, DISPLAY_START, DISPLAY_STOP, DISPLAY_FRAME, DISPLAY_DETACH,
+    DISPLAY_ACQUIRE, DISPLAY_RELEASE, DISPLAY_INPUT,
     BOTS_GET, BOTS_ACTIVITY, BOTS_OPEN, GROUPS_SEND, GROUPS_STOP, GROUPS_LIST, GROUPS_CREATE, GROUPS_RENAME, GROUPS_LOG,
     GROUPS_MEMBERS, GROUPS_SETTINGS, GROUPS_DISBAND,
     PROFILES_LIST, PROFILES_CREATE, PROFILES_DELETE, PROFILES_RENAME, PROFILES_ACTIVATE,

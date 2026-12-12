@@ -21,6 +21,7 @@ def table() -> Handlers[Services]:
         automation,
         bots,
         capabilities,
+        display,
         foreign,
         groups,
         kanban,
@@ -44,6 +45,7 @@ def table() -> Handlers[Services]:
     sessions.register(handlers)
     foreign.register(handlers)
     bots.register(handlers)
+    display.register(handlers)
     groups.register(handlers)
     turns.register(handlers)
     settings.register(handlers)

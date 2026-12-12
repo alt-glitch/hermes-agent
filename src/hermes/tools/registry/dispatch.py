@@ -289,7 +289,16 @@ def _invoke(spec: ToolSpec, args: dict[str, Any], surface: ToolSurface, ctx: Too
         scripts.fire("on_tool_start", shell_hooks.tool_fields(ctx, spec.name, call_id, args), ctx.cancel)
         ctx.cancel.check()
     started = time.monotonic()
-    outcome = _handler_result(spec, args, ctx)
+    if spec.name == "computer_use" or spec.name.startswith("browser_"):
+        from hermes.tools.desktop.screen import DisplayError, agent_action
+
+        try:
+            with agent_action(ctx, spec.name) as target:
+                outcome = _handler_result(spec, args, target)
+        except DisplayError as error:
+            outcome = ToolOutcome(tool_error(str(error)), Status.DENIED)
+    else:
+        outcome = _handler_result(spec, args, ctx)
     if scripts is not None:
         fields = shell_hooks.tool_fields(ctx, spec.name, call_id, args)
         fields.update(result=outcome.content, duration_ms=int((time.monotonic() - started) * 1000))

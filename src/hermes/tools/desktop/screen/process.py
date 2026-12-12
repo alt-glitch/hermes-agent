@@ -1,0 +1,79 @@
+"""Bounded request/reply pipe to a private X server worker. No network listener."""
+
+import os
+import re
+import selectors
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+
+class DisplayError(RuntimeError):
+    """A recoverable Screen startup, ownership or transport error."""
+
+
+class Process:
+    def __init__(self, width: int, height: int) -> None:
+        self.width, self.height = width, height
+        self.directory = tempfile.TemporaryDirectory(prefix="hermes-screen-")
+        self.root = Path(self.directory.name)
+        try:
+            self.worker = subprocess.Popen(
+                [sys.executable, "-I", str(Path(__file__).with_name("worker.py")), f"{width}x{height}"],
+                cwd=self.root, start_new_session=True, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL, env={"PATH": os.defpath}, bufsize=0)
+        except OSError:
+            self.directory.cleanup()
+            raise
+        try:
+            number = self._reply()
+            if not re.fullmatch(r":[0-9]{5}", number):
+                raise DisplayError("The private display did not start.")
+            self.environment = {"DISPLAY": number, "XAUTHORITY": str(self.root / "Xauthority"),
+                                "XDG_RUNTIME_DIR": str(self.root), "XDG_SESSION_TYPE": "x11"}
+        except BaseException:
+            self.close()
+            raise
+
+    def _reply(self) -> str:
+        deadline = time.monotonic() + 8
+        output = self.worker.stdout
+        assert output is not None
+        data = bytearray()
+        with selectors.DefaultSelector() as selector:
+            selector.register(output, selectors.EVENT_READ)
+            while not data.endswith(b"\n"):
+                left = deadline - time.monotonic()
+                if left <= 0 or not selector.select(left):
+                    raise DisplayError("The private display timed out. Restart Screen.")
+                chunk = os.read(output.fileno(), 65536)
+                if not chunk or len(data) + len(chunk) > 8 * 1024 * 1024:
+                    raise DisplayError("The private display stopped. Check Xvfb, XTest and Pillow XCB support.")
+                data.extend(chunk)
+        return data[:-1].decode("ascii")
+
+    def send(self, command: str) -> str:
+        stream = self.worker.stdin
+        assert stream is not None
+        payload = (command + "\n").encode("ascii")
+        # Input batches fit one atomic pipe write. At most one command is outstanding.
+        if len(payload) > 4096 or stream.write(payload) != len(payload):
+            raise DisplayError("Screen input was not accepted.")
+        return self._reply()
+
+    def close(self) -> None:
+        if self.worker.stdin:
+            self.worker.stdin.close()
+        if self.worker.stdout:
+            self.worker.stdout.close()
+        try:
+            self.worker.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            # Only the worker and its own private X server belong to this process group.
+            os.killpg(self.worker.pid, signal.SIGKILL)
+            self.worker.wait()
+        finally:
+            self.directory.cleanup()

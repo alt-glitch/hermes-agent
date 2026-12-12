@@ -1,0 +1,126 @@
+"""Only an authenticated, local desktop may open or drive its profile's private screen."""
+
+import json
+from collections.abc import Generator
+from contextlib import contextmanager
+from dataclasses import asdict
+from typing import TYPE_CHECKING
+
+from hermes.rpc import display_types as dt
+from hermes.rpc import methods as m
+from hermes.rpc.handlers import config_files
+from hermes.rpc.server import Call, Connection, Fail, Handlers
+from hermes.tools.desktop import screen
+
+if TYPE_CHECKING:
+    from hermes.rpc.assembly import Services
+
+
+def register(handlers: Handlers[Services]) -> None:
+    handlers.add(m.DISPLAY_STATUS)(status)
+    handlers.add(m.DISPLAY_START)(start)
+    handlers.add(m.DISPLAY_FRAME)(frame)
+    handlers.add(m.DISPLAY_STOP)(stop)
+    handlers.add(m.DISPLAY_ACQUIRE)(acquire)
+    handlers.add(m.DISPLAY_RELEASE)(release)
+    handlers.add(m.DISPLAY_INPUT)(send)
+    handlers.add(m.DISPLAY_DETACH)(detach)
+
+
+@contextmanager
+def _access(call: Call[Services]) -> Generator[screen.Display]:
+    conn, services = call.connection, call.services
+    if not (conn.authenticated_socket and conn.loopback and conn.client == "desktop" and conn.desktop):
+        raise Fail("unsupported", "Screen requires an authenticated local desktop connection.")
+    with services.screen_lock:
+        if services.screen is None:
+            services.screen = screen.Display(services.home.key)
+        display = services.screen
+    with display.lock:
+        with conn.lock:
+            if conn.closed:
+                raise Fail("conflict", "This viewer has disconnected.")
+            conn.detach_screen = lambda: display.detach(conn)
+        try:
+            yield display
+        except screen.DisplayError as error:
+            raise Fail("conflict", str(error)) from None
+        except OSError:
+            raise Fail("unsupported", "Screen stopped. Check the Linux display dependencies.") from None
+
+
+def _status(display: screen.Display, viewer: Connection) -> dt.DisplayStatus:
+    process = display.process
+    ours = display.human is viewer
+    return dt.DisplayStatus(generation=display.generation, running=bool(process),
+                            control="agent" if display.human is None else "self" if ours else "other",
+                            width=process.width if process else 0, height=process.height if process else 0)
+
+
+def status(call: Call[Services], params: m.Empty) -> dt.DisplayStatus:
+    with _access(call) as display:
+        return _status(display, call.connection)
+
+
+def start(call: Call[Services], params: m.Empty) -> dt.DisplayStatus:
+    with _access(call) as display:
+        home = call.services.home
+        env = config_files.environ(home)
+        config_files.read(home)  # Refuse malformed settings rather than assuming local placement.
+        config = config_files.store(home).load(lookup=env.get)
+        display.start(call.connection, *screen.options(config, env))
+        return _status(display, call.connection)
+
+
+def frame(call: Call[Services], params: m.Empty) -> dt.DisplayFrame:
+    with _access(call) as display:
+        current = _status(display, call.connection)
+        jpeg = None
+        if current.running:
+            display.viewers.add(call.connection)
+            if current.control != "other":
+                jpeg = display.send("frame")
+        return dt.DisplayFrame(status=current, jpeg=jpeg)
+
+
+def stop(call: Call[Services], params: dt.DisplayChange) -> dt.DisplayStatus:
+    with _access(call) as display:
+        display.check(params.generation, call.connection)
+        display.stop()
+        return _status(display, call.connection)
+
+
+def acquire(call: Call[Services], params: dt.DisplayChange) -> dt.DisplayStatus:
+    with _access(call) as display:
+        display.check(params.generation, call.connection)
+        display.control(call.connection, True)
+        return _status(display, call.connection)
+
+
+def release(call: Call[Services], params: dt.DisplayChange) -> dt.DisplayStatus:
+    with _access(call) as display:
+        display.check(params.generation, call.connection)
+        display.control(call.connection, False)
+        return _status(display, call.connection)
+
+
+def send(call: Call[Services], params: dt.DisplayInput) -> m.Ok:
+    with _access(call) as display:
+        process = display.check(params.generation, call.connection)
+        if display.human is not call.connection:
+            raise Fail("conflict", "Take control of this display first.")
+        if not 1 <= len(params.events) <= 24:
+            raise Fail("invalid_params", "Send 1 to 24 input events.")
+        for event in params.events:
+            if (not 0 <= event.x < process.width or not 0 <= event.y < process.height
+                    or not 0 <= event.buttons <= 7 or abs(event.scroll) > 1
+                    or len(event.key) > 32 or not event.key.isascii() or not event.key.isprintable()):
+                raise Fail("invalid_params", "Invalid display input.")
+        display.send(json.dumps([asdict(event) for event in params.events], separators=(",", ":")))
+        return m.Ok()
+
+
+def detach(call: Call[Services], params: m.Empty) -> m.Ok:
+    with _access(call) as display:
+        display.detach(call.connection)
+        return m.Ok()

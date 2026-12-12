@@ -33,6 +33,7 @@ if TYPE_CHECKING:
     from hermes.store.catalog import Catalog
     from hermes.store.db import Database
     from hermes.tools import ConversationState
+    from hermes.tools.desktop.screen import Display
 
 
 @dataclass
@@ -49,12 +50,15 @@ class Services:
     started: float = field(default_factory=time.time)
     groups: GroupHost | None = None
     messaging: MessagingHost | None = None
+    screen: Display | None = None
+    screen_lock: threading.Lock = field(default_factory=threading.Lock)
 
 
 # Opening and reading a conversation never waits for agent initialization or a skills sync.
 LIGHT = frozenset({"hello", "ping", "session.follow", "session.unfollow", "sessions.list", "sessions.query",
                    "sessions.get", "sessions.artifacts", "sessions.read_artifact", "bots.get", "bots.open",
-                   "bots.activity",
+                   "bots.activity", "display.status", "display.start", "display.stop", "display.frame",
+                   "display.detach", "display.input", "display.lease.acquire", "display.lease.release",
                    "sessions.messages", "sessions.search", "turn.interrupt", "turn.unqueue", "turn.respond"})
 
 
@@ -108,6 +112,9 @@ class App:
         live.close()
         live.join(timeout=10)
         self.dispatcher.shutdown()
+        with self.services.screen_lock:
+            if self.services.screen:
+                self.services.screen.close()
         self.services.engine.close()
         self.services.state.close()
 

@@ -1,0 +1,147 @@
+"""The private display child. It starts its own X server and never accepts a display address.
+
+Only this child needs Xlib. It has a disposable HOME, no inherited desktop bus and a pipe to its
+owner. EOF (including a gateway crash) closes the display. Never pass display pixels to stdout
+except in reply to a frame request on the private pipe.
+"""
+
+import base64
+import ctypes
+import io
+import json
+import os
+import secrets
+import shutil
+import struct
+import subprocess
+import sys
+from pathlib import Path
+
+
+def _authority(path: Path) -> None:
+    # An Xauthority FamilyWild record for the local server's private cookie.
+    cookie = secrets.token_bytes(16)
+    protocol = b"MIT-MAGIC-COOKIE-1"
+    with path.open("xb") as out:
+        out.write(struct.pack(">HHHH", 65535, 0, 0, len(protocol)) + protocol + struct.pack(">H", len(cookie)) + cookie)
+
+
+class _Seat:
+    """Only the observer that holds control gets to submit events. Release every depressed
+    button and key on hand-back, even if the viewer disconnected in the middle of a drag."""
+
+    def __init__(self, display: str) -> None:
+        self.x = ctypes.CDLL("libX11.so.6")
+        self.xt = ctypes.CDLL("libXtst.so.6")
+        self.x.XOpenDisplay.restype = ctypes.c_void_p
+        self.x.XStringToKeysym.restype = ctypes.c_ulong
+        handle = self.x.XOpenDisplay(display.encode("ascii"))
+        if not handle:
+            raise OSError("Cannot open private display")
+        self.handle = ctypes.c_void_p(handle)
+        self.keys: set[int] = set()
+        self.buttons = 0
+
+    def pointer(self, x: int, y: int, buttons: int, scroll: int) -> None:
+        if x >= 0:
+            self.xt.XTestFakeMotionEvent(self.handle, 0, x, y, 0)
+        for bit, button in ((1, 1), (2, 3), (4, 2)):
+            if (self.buttons ^ buttons) & bit:
+                self.xt.XTestFakeButtonEvent(self.handle, button, int(bool(buttons & bit)), 0)
+        self.buttons = buttons
+        if scroll:
+            for pressed in (1, 0):
+                self.xt.XTestFakeButtonEvent(self.handle, 4 if scroll < 0 else 5, pressed, 0)
+
+    def key(self, name: str, pressed: bool) -> None:
+        # Printable keysyms are their Latin-1 code points. Named navigation keys use X names.
+        symbol = ord(name) if len(name) == 1 else self.x.XStringToKeysym(name.encode("ascii"))
+        code = self.x.XKeysymToKeycode(self.handle, ctypes.c_ulong(symbol)) if symbol else 0
+        if code:
+            if pressed:
+                self.keys.add(code)
+            else:
+                self.keys.discard(code)
+            self.xt.XTestFakeKeyEvent(self.handle, code, int(pressed), 0)
+
+    def release(self) -> None:
+        self.pointer(-1, -1, 0, 0)
+        for code in self.keys:
+            self.xt.XTestFakeKeyEvent(self.handle, code, 0, 0)
+        self.keys.clear()
+
+    def flush(self) -> None:
+        self.x.XSync(self.handle, 0)
+
+
+def _run(display: str) -> None:
+    from PIL import ImageGrab
+
+    seat = _Seat(display)
+    print(display, flush=True)
+    for line in sys.stdin:
+        if line == "frame\n":
+            # An explicit xdisplay disables Pillow's OS screenshot fallbacks.
+            picture = ImageGrab.grab(xdisplay=display)
+            buffer = io.BytesIO()
+            picture.save(buffer, format="JPEG", quality=82)
+            print(base64.b64encode(buffer.getvalue()).decode("ascii"), flush=True)
+            continue
+        if line == "release\n":
+            seat.release()
+        else:
+            for event in json.loads(line):
+                if event["key"]:
+                    seat.key(event["key"], event["pressed"])
+                else:
+                    seat.pointer(event["x"], event["y"], event["buttons"], event["scroll"])
+        seat.flush()
+        print("ok", flush=True)
+
+
+def _stop(process: subprocess.Popen[bytes]) -> None:
+    process.terminate()
+    try:
+        process.wait(timeout=2)
+    except subprocess.TimeoutExpired:
+        process.kill()
+        process.wait()
+
+
+def main() -> None:
+    os.umask(0o077)
+    # Never let an inherited session select the destination of a tool, viewer or input event.
+    root = Path.cwd()
+    auth = root / "Xauthority"
+    _authority(auth)
+    os.environ.clear()
+    os.environ.update(PATH=os.defpath, HOME=str(root), XDG_RUNTIME_DIR=str(root), XAUTHORITY=str(auth),
+                      LANG="C.UTF-8", XDG_SESSION_TYPE="x11")
+    # Avoid existing seats. An explicit high number also works on systems without
+    # writable /tmp/.X11-unix where Xvfb must use its abstract local socket.
+    requested = str(10000 + secrets.randbelow(40000))
+    server = subprocess.Popen(["Xvfb", ":" + requested, "-displayfd", "1", "-screen", "0", sys.argv[1] + "x24",
+                               "-auth", str(auth), "-nolisten", "tcp", "-noreset"],
+                              stdin=subprocess.DEVNULL, stdout=subprocess.PIPE)
+    desktop = None
+    try:
+        assert server.stdout is not None
+        number = server.stdout.readline(16).strip()
+        if number != requested.encode("ascii") or server.poll() is not None:
+            raise OSError("Xvfb did not publish a display")
+        display = ":" + number.decode("ascii")
+        os.environ["DISPLAY"] = display
+        if shutil.which("xfce4-session") and shutil.which("dbus-run-session"):
+            desktop = subprocess.Popen(["dbus-run-session", "--", "xfce4-session"],
+                                       stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL)
+        elif shutil.which("xsetroot"):
+            subprocess.run(["xsetroot", "-solid", "#202934"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL)
+        _run(display)
+    finally:
+        if desktop:
+            _stop(desktop)
+        _stop(server)
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,126 @@
+"""Private Screen: its owner may watch, take over and hand back. No ambient display is touched."""
+
+import base64
+import io
+import os
+import shutil
+import subprocess
+import sys
+import time
+from contextlib import closing
+from pathlib import Path
+
+import pytest
+
+from hermes.core.config.store import Config
+from hermes.core.home import Home
+from hermes.rpc import assembly
+from hermes.rpc.display_types import DisplayChange, DisplayEvent, DisplayInput
+from hermes.rpc.handlers import display
+from hermes.rpc.methods import Empty
+from hermes.rpc.server import Call, Connection, Fail
+from hermes.tools import ConversationState, ToolContext
+from hermes.tools.desktop.screen import DisplayError, agent_action, options
+
+
+def _desktop(app: assembly.App, *, local: bool = True) -> Call[assembly.Services]:
+    conn = Connection(send=lambda _: None, authenticated_socket=True, client="desktop", loopback=local)
+    conn.advertise(("preview.open",))
+    return Call(conn, app.services)
+
+
+def test_display_requires_a_local_authenticated_desktop_and_respects_sandbox_placement(tmp_path: Path) -> None:
+    with closing(assembly.start(Home.at(tmp_path))) as app:
+        for caller in (_desktop(app, local=False), Call(Connection(send=lambda _: None), app.services)):
+            with pytest.raises(Fail, match="authenticated local desktop"):
+                display.start(caller, Empty())
+        assert app.services.screen is None
+        local = _desktop(app)
+        assert not display.status(local, Empty()).running
+        assert display.frame(local, Empty()).jpeg is None
+        (tmp_path / "config.yaml").write_text("terminal:\n  backend: ssh\nbot_desktop:\n  placement: terminal\n")
+        with pytest.raises(Fail, match="inside the sandbox"):
+            display.start(local, Empty())
+        with pytest.raises(DisplayError, match="inside the sandbox"):
+            options(Config({}), {"TERMINAL_ENV": "docker"})
+        assert not display.status(local, Empty()).running
+
+
+@pytest.mark.skipif(sys.platform != "linux" or not shutil.which("Xvfb"), reason="needs private Xvfb")
+def test_viewer_lease_and_input_on_a_private_display(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from PIL import Image
+
+    monkeypatch.delenv("TERMINAL_ENV", raising=False)
+    monkeypatch.setenv("DISPLAY", ":not-the-users-screen")
+    (tmp_path / "config.yaml").write_text("bot_desktop:\n  geometry: 640x480\n  min_free_memory_mb: 0\n")
+    home = Home.at(tmp_path)
+    ctx = ToolContext(home=home, cwd=tmp_path, environ={"DISPLAY": ":wrong", "WAYLAND_DISPLAY": "wrong"},
+                      config=Config({}), session_id="a", platform="desktop", state=ConversationState())
+    with closing(assembly.start(home)) as app:
+        first, second = _desktop(app), _desktop(app)
+        opened = display.start(first, Empty())
+        assert opened.running and opened.control == "agent" and (opened.width, opened.height) == (640, 480)
+        assert display.start(second, Empty()) == opened
+        assert app.services.screen and app.services.screen.process
+        process = app.services.screen.process
+        initial = DisplayChange(generation=opened.generation)
+        with agent_action(ctx, "computer_use") as agent:
+            assert agent.environ["DISPLAY"] == process.environment["DISPLAY"] != ":wrong"
+            assert "WAYLAND_DISPLAY" not in agent.environ
+            assert Path(agent.environ["XAUTHORITY"]).parent == process.root
+            assert os.environ["DISPLAY"] == ":not-the-users-screen"
+            with pytest.raises(Fail, match="agent is using"):
+                display.acquire(first, initial)
+        before = display.frame(second, Empty())
+        assert before.jpeg
+        assert Image.open(io.BytesIO(base64.b64decode(before.jpeg))).size == (640, 480)
+        held = display.acquire(first, initial)
+        assert held.generation != opened.generation and held.control == "self"
+        current = DisplayChange(generation=held.generation)
+        assert display.frame(second, Empty()).jpeg is None
+        assert display.status(second, Empty()).control == "other"
+        for tool in ("computer_use", "browser_screenshot"):
+            with pytest.raises(DisplayError, match="viewer controls"), agent_action(ctx, tool):
+                pytest.fail("agent reached the private display")
+        for action in (display.acquire, display.release, display.stop):
+            with pytest.raises(Fail, match="Another viewer"):
+                action(second, current)
+        pointer = DisplayInput(generation=held.generation, events=(DisplayEvent(x=20, y=30),))
+        with pytest.raises(Fail, match="Another viewer"):
+            display.send(second, pointer)
+        with pytest.raises(Fail, match="Invalid display"):
+            display.send(first, DisplayInput(generation=held.generation, events=(DisplayEvent(x=640, y=0),)))
+        assert display.send(first, pointer).ok
+        if shutil.which("xmessage"):
+            _type_into_private_window(first, held.generation, process.environment)
+        returned = display.release(first, current)
+        assert returned.control == "agent"
+        with pytest.raises(Fail, match="Screen changed"):
+            display.send(first, pointer)
+        display.acquire(first, DisplayChange(generation=returned.generation))
+        app.dispatcher.closed(first.connection)
+        end = time.monotonic() + 5
+        while display.status(second, Empty()).control == "other" and time.monotonic() < end:
+            time.sleep(0.01)
+        assert display.status(second, Empty()).control == "agent"
+        assert display.detach(second, Empty()).ok
+        assert not display.status(second, Empty()).running
+        assert not process.root.exists() and process.worker.poll() is not None
+        with pytest.raises(DisplayError, match="private display stopped"), agent_action(ctx, "computer_use"):
+            pytest.fail("stopped display fell back to the ambient seat")
+        ctx.state.close()
+
+
+def _type_into_private_window(viewer: Call[assembly.Services], generation: str, env: dict[str, str]) -> None:
+    initial = display.frame(viewer, Empty()).jpeg
+    with subprocess.Popen(["xmessage", "-geometry", "500x350+0+0", "-default", "OK", "-buttons", "OK:0",
+                           "-timeout", "8", "Private display"], env=env, stderr=subprocess.DEVNULL) as window:
+        try:
+            deadline = time.monotonic() + 4
+            while display.frame(viewer, Empty()).jpeg == initial:
+                assert time.monotonic() < deadline
+            keys = (DisplayEvent(x=60, y=100), DisplayEvent(key="Return", pressed=True), DisplayEvent(key="Return"))
+            assert display.send(viewer, DisplayInput(generation=generation, events=keys)).ok
+            assert window.wait(timeout=2) == 0
+        finally:
+            window.terminate()

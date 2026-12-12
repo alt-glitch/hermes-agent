@@ -13,6 +13,7 @@ unless told otherwise.
 
 import asyncio
 import hmac
+import ipaddress
 import json
 import secrets
 import sys
@@ -115,7 +116,10 @@ async def _session(socket: ServerConnection, route: Route) -> None:
     def send(text: str) -> None:
         loop.call_soon_threadsafe(outbound.put_nowait, text)
 
-    connection = Connection(send=send, authenticated_socket=True)
+    local, peer = socket.local_address, socket.remote_address
+    loopback = all(isinstance(address, tuple) and ipaddress.ip_address(address[0]).is_loopback
+                   for address in (local, peer))
+    connection = Connection(send=send, authenticated_socket=True, loopback=loopback)
 
     async def write() -> None:
         while (text := await outbound.get()) is not None:

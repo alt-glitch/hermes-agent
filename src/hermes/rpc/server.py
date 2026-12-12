@@ -60,6 +60,8 @@ class Connection:
     client: str = ""
     ready: bool = False
     closed: bool = False
+    loopback: bool = False
+    detach_screen: Callable[[], None] | None = field(default=None, repr=False)
     authenticated_socket: bool = False
     """The profile gateway accepted a token or a single-use ticket on this connection."""
     lock: threading.Lock = field(default_factory=threading.Lock)
@@ -209,9 +211,15 @@ class Dispatcher[S]:
             if connection.login is not None:
                 connection.login[1].cancel()
                 connection.login = None
+            detach, connection.detach_screen = connection.detach_screen, None
             models, connection.local_models = connection.local_models, None
             recording = connection.recording
             connection.recording = None
+        if detach is not None:
+            try:
+                self._pools[Lane.CONTROL].submit(detach)
+            except RuntimeError:  # Already shut down.
+                detach()
         if models is not None:
             models.close()
         if recording is not None:
