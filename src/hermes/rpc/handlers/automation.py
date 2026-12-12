@@ -6,7 +6,7 @@ Read cron/jobs.json and gateway state under the active profile. All job changes 
 
 import datetime as dt
 from collections.abc import Mapping
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from typing import TYPE_CHECKING, Literal
 
 from hermes.core import ids
@@ -156,7 +156,7 @@ def _options(job: JsonMapping) -> ct.CronOptions:
                           queued_at=_instant(job.get("manual_run_at")),
                           remember=any(isinstance(ref, str) and ref.lower() == "self" for ref in links),
                           spent=jobs.terminal(job) and not jobs.recoverable_error(job),
-                          delivery_error=bool(job.get("last_delivery_error")), revision=removal.revision(job),
+                          delivery_error=bool(job.get("last_delivery_error")), revision=jobs.revision(job),
                           cancelled=job.get("last_status") == "cancelled", completed=job.get("state") == "completed")
 
 
@@ -168,13 +168,16 @@ def cron_save(call: Call[Services], params: m.SaveCronJob) -> CronJob:
     editor = OperatorOptions((params.model.provider, params.model.model) if params.model else None,
                              params.reset_model, params.catch_up)
     if params.id is None:
+        if params.revision is not None:
+            raise Fail("invalid_params", "Creating a job does not take a revision.", path="$.revision")
         made = _manage(call, action="create", editor=editor, name=params.name, schedule=params.schedule,
                        prompt=params.prompt, deliver=params.deliver, paused=not params.enabled,
                        skills=list(params.skills) if params.skills else None,
                        repeat=params.run_limit, continuity=params.remember)
         return _job(_stored(call, CronJobId(str(made["job_id"]))))
-    job = _stored(call, params.id)
-    shown = _job(job)
+    raw = _stored(call, params.id, params.revision)
+    expected = jobs.revision(raw)
+    shown = _job(raw)
     changes: JsonObject = {key: value for key, value in (
         ("name", params.name), ("prompt", params.prompt), ("deliver", params.deliver))
         if getattr(shown, key) != value}
@@ -185,9 +188,11 @@ def cron_save(call: Call[Services], params: m.SaveCronJob) -> CronJob:
     if params.schedule.strip() != shown.schedule:
         changes["schedule"] = params.schedule
     if changes or editor != OperatorOptions():
-        _manage(call, action="update", editor=editor, job_id=params.id, **changes)
-    if params.enabled != shown.enabled:
-        _manage(call, action="resume" if params.enabled else "pause", job_id=params.id)
+        if params.enabled != shown.enabled:
+            editor = replace(editor, enabled=params.enabled)
+        _manage(call, action="update", editor=editor, expected=expected, job_id=params.id, **changes)
+    elif params.enabled != shown.enabled:
+        _manage(call, action="resume" if params.enabled else "pause", expected=expected, job_id=params.id)
     return _job(_stored(call, params.id))
 
 
@@ -205,36 +210,40 @@ def cron_removal(call: Call[Services], params: ct.CronRemoval) -> ct.CronRemoval
 
 def cron_delete(call: Call[Services], params: m.CronJobRef) -> m.Deleted:
     try:
-        _stored(call, params.id)
+        raw = _stored(call, params.id, params.revision)
     except Fail as missing:
         if missing.kind == "not_found":
             return m.Deleted(deleted=False)
         raise
-    _manage(call, action="remove", job_id=params.id)
+    _manage(call, action="remove", job_id=params.id, expected=jobs.revision(raw))
     return m.Deleted(deleted=True)
 
 
 def cron_run(call: Call[Services], params: m.CronJobRef) -> m.CronRun:
-    _stored(call, params.id)
-    answer = _manage(call, action="run", job_id=params.id)
+    raw = _stored(call, params.id, params.revision)
+    answer = _manage(call, action="run", job_id=params.id, expected=jobs.revision(raw))
     job = answer.get("job")
     if isinstance(job, dict) and job.get("executed") is False and job.get("execution_skipped"):
         raise Fail("conflict", str(job["execution_skipped"]))
     return m.CronRun(session=None)  # queued: the scheduler starts the run within a tick, in a fresh session
 
 
-def _stored(call: Call[Services], job_id: CronJobId) -> JsonMapping:
-    """The job as `hermes.cron` shows it (`view`), by exact id."""
+def _stored(call: Call[Services], job_id: CronJobId, expected: str | None = None) -> JsonMapping:
+    """The exact record behind cron.list, before any defaults are filled in."""
     try:
-        record = jobs.Store(call.services.home, lambda: dt.datetime.now(dt.UTC)).read().find(job_id)
+        store = jobs.Store(call.services.home, lambda: dt.datetime.now(dt.UTC))
+        record = store.read().find(job_id, expected=expected)
+    except jobs.ChangedJob as error:
+        raise Fail("conflict", str(error)) from None
     except jobs.StoreError as error:
         raise Fail("internal", str(error)) from None
     if record is None:
         raise Fail("not_found", f"no scheduled job {job_id!r}", path="$.id")
-    return jobs.view(record)
+    return record
 
 
-def _manage(call: Call[Services], *, editor: OperatorOptions | None = None, **args: JsonValue) -> JsonObject:
+def _manage(call: Call[Services], *, editor: OperatorOptions | None = None, expected: str | None = None,
+            **args: JsonValue) -> JsonObject:
     """One `cronjob_manage` action as `hermes cron` runs it (`hermes.cli.commands.cron._api`); its
     refusal becomes the wire's error (no scheduler: `unsupported`)."""
     from hermes.tools.scheduling.tool.manage import NO_SCHEDULER, cronjob_manage
@@ -243,7 +252,11 @@ def _manage(call: Call[Services], *, editor: OperatorOptions | None = None, **ar
     config = ConfigStore(home.path).load(lookup=environ.get)
     tool = ToolContext(home=home, cwd=home.path, environ=environ, config=config, session_id="rpc",
                        platform=call.connection.client or "rpc", state=ConversationState(), async_delivery=False)
-    answer = parse_object(cronjob_manage({k: v for k, v in args.items() if v is not None}, tool, editor=editor))
+    try:
+        action = {k: v for k, v in args.items() if v is not None}
+        answer = parse_object(cronjob_manage(action, tool, editor=editor, expected=expected))
+    except jobs.ChangedJob as error:
+        raise Fail("conflict", str(error)) from None
     if answer.get("success") is False or (answer.get("error") and "job" not in answer):
         message = str(answer.get("error") or "the job could not be changed")
         raise Fail("unsupported" if message == NO_SCHEDULER else "not_found" if "not found" in message

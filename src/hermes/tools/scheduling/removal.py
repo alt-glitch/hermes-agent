@@ -5,23 +5,17 @@ area in the same atomic jobs.json write. The retained outputs and notepad
 stay put until the operator dismisses the banner or its deadline passes.
 A token identifies a single gesture; a stale tab cannot remove a later job.
 """
-import hashlib
-import json
 import math
 import shutil
 from typing import Literal
 
 from hermes.core import ids
-from hermes.core.json import JsonMapping, JsonObject
-from hermes.tools.scheduling.jobs import Jobs, Store, StoreError
+from hermes.core.json import JsonObject
+from hermes.tools.scheduling.jobs import Jobs, Store, StoreError, revision
 from hermes.tools.scheduling.tool import executions
 
 _KEY = "pending_removals"
 _WINDOW = 10
-
-
-def revision(record: JsonMapping) -> str:
-    return hashlib.sha256(json.dumps(record, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 
 def _held(jobs: Jobs) -> JsonObject:

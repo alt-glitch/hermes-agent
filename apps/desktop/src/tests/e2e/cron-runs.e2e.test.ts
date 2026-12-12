@@ -332,16 +332,21 @@ test('routines: portal starts a separate unsent setup chat and keeps the other d
   })
 })
 
-const storedJobs = (home: string) => JSON.parse(readFileSync(join(home, 'cron/jobs.json'), 'utf8')).jobs
-
-test('routines: portal keeps equal job IDs on separate agents', async () => {
-  const w = await World.create([])
-  world = w
+const createWorkAgent = (w: World) => {
   const env = { ...process.env, HOME: w.dir, USERPROFILE: w.dir, HERMES_HOME: w.home }
   const created = spawnSync(HERMES, ['profile', 'create', 'work'], { env, cwd: w.dir, timeout: 30000 })
   expect(created.status).toBe(0)
   const work = join(w.home, 'profiles', 'work')
   for (const file of ['config.yaml', '.env']) copyFileSync(join(w.home, file), join(work, file))
+  return work
+}
+
+const storedJobs = (home: string) => JSON.parse(readFileSync(join(home, 'cron/jobs.json'), 'utf8')).jobs
+
+test('routines: portal keeps equal job IDs on separate agents', async () => {
+  const w = await World.create([])
+  world = w
+  const work = createWorkAgent(w)
   for (const home of [w.home, work]) {
     mkdirSync(join(home, 'cron'), { recursive: true })
     const jobs = [
@@ -393,5 +398,60 @@ test('routines: portal keeps equal job IDs on separate agents', async () => {
     await app.waitFor("!document.querySelector('.routines-deleted')", 'undo on the original owner')
     expect(storedJobs(work)[0].enabled).toBe(false)
     expect(storedJobs(w.home)[0].enabled).toBe(true)
+  })
+})
+
+test('routines: portal creates on the chosen agent and preserves a stale editor draft', async () => {
+  const w = await World.create([])
+  world = w
+  const work = createWorkAgent(w)
+  const app = await w.launch()
+  await guard(w, app, 'routines-stale-editor', async () => {
+    await app.eval('location.hash="#/cron"')
+    await app.waitFor("!!document.querySelector('.routines-new')", 'a new routine')
+    await app.click('.routines-new')
+    await app.waitFor("!!document.querySelector('.cron-form .routines-agent select')", 'agent picker')
+    await app.click('.cron-form input')
+    await app.type('Bills')
+    await app.click('.cron-form textarea')
+    await app.type('Review invoices')
+    await app.eval(`(() => {
+      const select = document.querySelector('.cron-form .routines-agent select')
+      select.value = 'work'
+      select.dispatchEvent(new Event('change', { bubbles: true }))
+    })()`)
+    await app.waitFor(
+      "document.querySelector('.cron-form .routines-agent select')?.value === 'work'",
+      'the work agent',
+    )
+    const save = '.cron-form .app-dialog-button[data-variant="primary"]'
+    await app.click(save)
+    await app.waitFor(
+      "!document.querySelector('.cron-form') && document.querySelector('.routines-card h2')?.innerText.includes('Bills')",
+      'the saved work routine',
+    )
+    const path = join(work, 'cron/jobs.json')
+    const document = JSON.parse(readFileSync(path, 'utf8'))
+    expect(document.jobs[0].prompt).toBe('Review invoices')
+    await app.click('.routines-icon')
+    await app.waitFor("!!document.querySelector('.cron-form textarea')", 'the edit form')
+    await app.eval("document.querySelector('.cron-form textarea').select()")
+    await app.type('Review quarterly invoices')
+    document.jobs[0].name = 'Expenses'
+    document.jobs[0].prompt = 'Review travel expenses'
+    writeFileSync(path, JSON.stringify(document))
+    await app.waitFor(
+      "document.querySelector('.routines-card h2')?.innerText.includes('Expenses')",
+      'a background refresh during editing',
+    )
+    await app.click(save)
+    await app.waitFor(
+      "document.querySelector('.app-dialog-error')?.innerText.includes('changed')",
+      'a version conflict',
+    )
+    expect(await app.eval("document.querySelector('.cron-form textarea').value")).toBe(
+      'Review quarterly invoices',
+    )
+    expect(storedJobs(work)[0].prompt).toBe('Review travel expenses')
   })
 })

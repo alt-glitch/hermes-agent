@@ -54,6 +54,7 @@ class OperatorOptions:
     reset_model: bool = False
     catch_up: Literal["default", "run", "skip"] | None = None
     suggestion: str = ""
+    enabled: bool | None = None
 
     def apply(self, record: JsonObject) -> None:
         if self.pin is not None:
@@ -67,8 +68,9 @@ class OperatorOptions:
             record["catch_up"] = {"default": None, "run": True, "skip": False}[self.catch_up]
 
 
-def cronjob_manage(args: JsonMapping, ctx: ToolContext, *, editor: OperatorOptions | None = None) -> str:
-    call = Call.of(args, ctx)
+def cronjob_manage(args: JsonMapping, ctx: ToolContext, *, editor: OperatorOptions | None = None,
+                   expected: str | None = None) -> str:
+    call = Call.of(args, ctx, expected=expected)
     action = str(args.get("action") or "")
     verb = action.strip().lower()
     try:
@@ -80,7 +82,9 @@ def cronjob_manage(args: JsonMapping, ctx: ToolContext, *, editor: OperatorOptio
         if not job_id:
             return _refuse(f"job_id is required for action '{verb}'")
         try:
-            record = call.store.read().resolve(str(job_id))
+            jobs = call.store.read()
+            # A reviewed RPC snapshot always names an exact ID. It must never fall back to a job by name.
+            record = jobs.find(job_id, expected=expected) if expected is not None else jobs.resolve(str(job_id))
         except AmbiguousReference as error:
             return _dumps({"success": False, "error": str(error), "matches": [
                 {"id": m["id"], "name": m.get("name"), "schedule": m.get("schedule_display"),
@@ -240,7 +244,7 @@ def _remove(c: Call, job: JsonObject) -> str:
         removal.cleanup(c.store, job_id)
 
     with c.store.editing() as jobs:
-        if jobs.find(job_id) is None:
+        if jobs.find(job_id, expected=c.expected) is None:
             return _refuse(f"Failed to remove job '{job_id}'")
         jobs.drop(job_id)
         jobs.after_write.append(cleanup)
@@ -248,16 +252,14 @@ def _remove(c: Call, job: JsonObject) -> str:
                    "removed_job": {"id": job_id, "name": job["name"], "schedule": job.get("schedule_display")}})
 
 
-def _pause(c: Call, job: JsonObject) -> str:
+def _pause_updates(c: Call, job: JsonObject) -> JsonObject:
     if _store.terminal(job) and not _store.recoverable_error(job):
         raise ValueError(f"Cannot pause '{job.get('name', job['id'])}': it has finished and has no scheduled runs "
                          "left.")
-    updated = c.change(ids.job_id(job["id"]), {"enabled": False, "state": "paused", "paused_at": c.now().isoformat(),
-                                     "paused_reason": c.a["reason"]})
-    return _dumps({"success": True, "job": summary.summary(updated)})
+    return {"enabled": False, "state": "paused", "paused_at": c.now().isoformat(), "paused_reason": c.a["reason"]}
 
 
-def _resume(c: Call, job: JsonObject) -> str:
+def _resume_updates(c: Call, job: JsonObject) -> JsonObject:
     zone = c.job_zone(job.get("timezone"))
     schedule = _schedule.from_json(job.get("schedule"), zone)
     now, skip_missed = c.now(), bool(job.get(_SKIP_MISSED))
@@ -275,7 +277,17 @@ def _resume(c: Call, job: JsonObject) -> str:
                            "next_run_at": nxt}
     if skip_missed:
         updates |= {_SKIP_MISSED: None, _RESUMED_AT: now.isoformat()}
-    return _dumps({"success": True, "job": summary.summary(c.change(ids.job_id(job["id"]), updates))})
+    return updates
+
+
+def _pause(c: Call, job: JsonObject) -> str:
+    updated = c.change(ids.job_id(job["id"]), _pause_updates(c, job))
+    return _dumps({"success": True, "job": summary.summary(updated)})
+
+
+def _resume(c: Call, job: JsonObject) -> str:
+    updated = c.change(ids.job_id(job["id"]), _resume_updates(c, job))
+    return _dumps({"success": True, "job": summary.summary(updated)})
 
 
 def _claim_live(job: JsonObject, c: Call) -> bool:
@@ -337,7 +349,19 @@ def _update(c: Call, job: JsonObject, editor: OperatorOptions | None) -> str:
                                              arguments.deliver_param(effective.get("deliver")),
                                            arguments.deliver_param(effective.get("failure_deliver"))):
         return _refuse(blocked)
-    updated = c.change(ids.job_id(job["id"]), updates, _update_mod.merger(c, ids.job_id(job["id"])))
+    key = ids.job_id(job["id"])
+    merge = _update_mod.merger(c, key)
+
+    def apply(raw: JsonObject, patch: JsonObject) -> JsonObject:
+        merged = merge(raw, patch)
+        # A combined edit and activation is one save. In particular, an expired one-shot must
+        # refuse the entire operation, leaving the operator's previous instructions intact.
+        if editor is not None and editor.enabled is not None:
+            merged.update(_resume_updates(c, merged) if editor.enabled else _pause_updates(c, merged))
+            merged.pop("pending_slot", None)
+        return merged
+
+    updated = c.change(key, updates, apply)
     result = {"success": True, "job": summary.summary(updated)}
     if notes := summary.guidance(updated, arguments.deliver_param(c.a["deliver"])):
         result["guidance"] = notes

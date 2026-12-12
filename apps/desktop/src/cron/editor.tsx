@@ -212,7 +212,7 @@ export const CronEditor = ({
         await page.instantiate({ key: form.key, values })
       } else
         await page.save({
-          id: target.mode === 'edit' ? target.job.id : null,
+          ...(target.mode === 'edit' ? page.reference(target.job) : { id: null }),
           name: draft.name.trim(),
           schedule,
           prompt,

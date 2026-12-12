@@ -36,16 +36,17 @@ class Call:
     ctx: ToolContext
     store: Store
     zone: tzinfo
+    expected: str | None = None
 
     @classmethod
-    def of(cls, args: JsonMapping, ctx: ToolContext) -> Call:
+    def of(cls, args: JsonMapping, ctx: ToolContext, *, expected: str | None = None) -> Call:
         a = {key: args.get(key) for key in _FORWARDED}
         a["monitor_script"], a["monitor_url"] = _split_monitor(args)
         a["include_disabled"] = args.get("include_disabled", True)
         a["paused"] = args.get("paused", False)
         configured = ctx.environ.get("HERMES_TIMEZONE") or ctx.config.view(ConfigRoot).timezone
         zone = clock.zone_or_host(configured or None, environ=ctx.environ)[0]
-        return cls(a, ctx, Store(ctx.home, lambda: datetime.now(zone)), zone)
+        return cls(a, ctx, Store(ctx.home, lambda: datetime.now(zone)), zone, expected)
 
     def now(self) -> datetime:
         return self.store.now()
@@ -138,7 +139,7 @@ class Call:
         their place, new keys follow, the skill fields stay aligned, a finished job is not revived,
         and an enabled job never keeps a missing next run."""
         with self.store.editing() as jobs:
-            raw = jobs.find(job_id)
+            raw = jobs.find(job_id, expected=self.expected)
             if raw is None:
                 raise ValueError(f"Job '{job_id}' not found.")
             merged = (merge or _merge)(raw, updates)

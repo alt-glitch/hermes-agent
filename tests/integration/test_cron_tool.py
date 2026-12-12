@@ -12,6 +12,7 @@ import subprocess
 import sys
 import threading
 import time
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -219,7 +220,7 @@ def test_delivery_is_captured_from_the_session(home: Path) -> None:
     _call(_ctx(home, **slack), action="create", schedule="in 10m", prompt="soon")
     assert [j["origin"]["thread_id"] for j in _jobs(home)[1:]] == [None, "171.5"]
     api = _ctx(home, HERMES_SESSION_PLATFORM="api_server", HERMES_SESSION_CHAT_ID="1")
-    api = ToolContext(**{**{f: getattr(api, f) for f in api.__dataclass_fields__}, "async_delivery": False})
+    api = replace(api, async_delivery=False)
     assert _call(api, action="create", schedule="every 1h", prompt="x")["deliver"] == "local"
 
 
@@ -245,3 +246,48 @@ def test_profiles_home_channels_and_pins_come_from_this_home(home: Path) -> None
     assert "local-only" not in home_channel["message"]
     unpinned = _call(ctx, action="update", job_id=made["job_id"], pinned=False)
     assert (unpinned["job"]["model"], unpinned["job"]["provider"], unpinned["job"]["pinned"]) == (None, None, False)
+
+
+@pytest.mark.parametrize("action", ["pause", "remove", "update"])
+def test_reviewed_job_is_rechecked_after_waiting_for_the_lock(
+    home: Path, action: str, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from concurrent.futures import ThreadPoolExecutor
+
+    from hermes.tools.scheduling.jobs import ChangedJob, revision
+
+    ctx = _ctx(home)
+    _call(ctx, action="create", schedule="every 2h", prompt="original")
+    old, = _jobs(home)
+    args = {"action": action, "job_id": old["id"], "prompt": "stale"}
+    waiting = threading.Event()
+    real = fcntl.flock
+
+    def flock(fd: int, operation: int) -> None:
+        try:
+            real(fd, operation)
+        except BlockingIOError:
+            waiting.set()
+            raise
+
+    monkeypatch.setattr(fcntl, "flock", flock)
+    path = home / "cron/jobs.json"
+    with (home / "cron/.jobs.lock").open("a+") as lock, ThreadPoolExecutor(1) as pool:
+        real(lock, fcntl.LOCK_EX)
+        request = pool.submit(cronjob_manage, args, ctx, expected=revision(old))
+        try:
+            assert waiting.wait(10), "the operator never reached the lock"
+            newer = {**old, "prompt": "new instructions"}
+            path.write_text(json.dumps({"jobs": [newer]}))
+        finally:
+            real(lock, fcntl.LOCK_UN)
+        with pytest.raises(ChangedJob):
+            request.result(timeout=10)
+        assert _jobs(home) == [newer]
+
+    # Losing an exact ID never turns it into a by-name match on a different job.
+    replacement = {**newer, "id": "other", "name": old["id"]}
+    path.write_text(json.dumps({"jobs": [replacement]}))
+    with pytest.raises(ChangedJob):
+        cronjob_manage(args, ctx, expected=revision(old))
+    assert _jobs(home) == [replacement]

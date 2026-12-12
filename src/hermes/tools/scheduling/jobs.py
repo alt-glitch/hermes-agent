@@ -11,6 +11,7 @@ The scheduler, `hermes cron` and hand edits share the file, so:
 
 The cron package (scheduler: tick, run, deliver) can take this module as its job store.
 """
+import hashlib
 import json
 import os
 from collections.abc import Callable, Generator
@@ -30,6 +31,14 @@ TERMINAL = frozenset({"completed", "error"})
 
 class StoreError(Exception):
     """The jobs file cannot be used; the message is the model's."""
+
+
+class ChangedJob(Exception):
+    """An operator requested an edit on a snapshot that is no longer current."""
+
+
+def revision(record: JsonMapping) -> str:
+    return hashlib.sha256(json.dumps(record, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 
 class AmbiguousReference(LookupError):
@@ -53,10 +62,14 @@ class Jobs:
     def records(self) -> list[JsonObject]:
         return [e for e in self.entries if isinstance(e, dict)]
 
-    def find(self, job_id: object) -> JsonObject | None:
+    def find(self, job_id: object, *, expected: str | None = None) -> JsonObject | None:
         if not isinstance(job_id, str):
             return None
-        return next((r for r in self.records() if r.get("id") == job_id), None)
+        matches = (r for r in self.records() if r.get("id") == job_id)
+        record = next(matches, None)
+        if expected is not None and (record is None or revision(record) != expected or next(matches, None) is not None):
+            raise ChangedJob("This scheduled job changed. Reopen it to review the latest version.")
+        return record
 
     def resolve(self, ref: str) -> JsonObject | None:
         """The record an id or (case-insensitive, unique) name names."""

@@ -10,6 +10,7 @@ import {
   type CronBlueprints,
   type CronJob,
   type CronJobId,
+  type CronJobRef,
   type CronJobs,
   type SaveCronJob,
   type ScheduleBlueprint,
@@ -26,6 +27,8 @@ export interface CronPage {
   readonly profile: string
   client(): Promise<WireClient>
   readonly jobs: Resource<CronJobs>
+  /** Keep the exact revision displayed when a dialog or menu opened, across polling. */
+  reference(job: CronJob): CronJobRef
   readonly templates: Resource<CronBlueprints>
   /** The jobs a write is running on (their controls wait). */
   readonly busy: ReadStore<ReadonlySet<CronJobId>>
@@ -63,14 +66,25 @@ export const createCronPage = (deps: {
   readonly t: Translator
 }): CronPage => {
   const { t } = deps
+  const revisions = new WeakMap<CronJob, string>()
+  const reference = (job: CronJob): CronJobRef => {
+    const revision = revisions.get(job)
+    return revision ? { id: job.id, revision } : { id: job.id }
+  }
   const jobs = createResource<CronJobs>(async () => {
     const list = deps.overview ? await deps.overview() : await (await deps.client()).call('cron.list')
     const running = new Set(list.live?.map(row => row.id))
+    const versions = new Map(list.options?.map(row => [row.id, row.revision]))
     return {
       ...list,
-      jobs: list.jobs.map(job =>
-        running.has(job.id) ? Object.assign({}, job, { last_status: 'running' }) : job,
-      ),
+      jobs: list.jobs.map(job => {
+        const displayed = running.has(job.id)
+          ? Object.assign({}, job, { last_status: 'running' as const })
+          : job
+        const version = versions.get(job.id)
+        if (version) revisions.set(displayed, version)
+        return displayed
+      }),
     }
   })
   const templates = createResource<CronBlueprints>(async () => (await deps.client()).call('cron.blueprints'))
@@ -162,6 +176,7 @@ export const createCronPage = (deps: {
     profile: deps.profile,
     client: deps.client,
     jobs,
+    reference,
     busy,
     triggering,
     outcome,
@@ -196,7 +211,7 @@ export const createCronPage = (deps: {
         job,
         client =>
           client.call('cron.save', {
-            id: job.id,
+            ...reference(job),
             name: job.name,
             schedule: job.schedule,
             prompt: job.prompt,
@@ -209,7 +224,7 @@ export const createCronPage = (deps: {
     remove: job =>
       write(
         job,
-        client => client.call('cron.delete', { id: job.id }),
+        client => client.call('cron.delete', reference(job)),
         t.t('cron.deleted'),
         t.t('cron.failedDelete'),
       ),
@@ -220,7 +235,7 @@ export const createCronPage = (deps: {
       try {
         await write(
           job,
-          client => client.call('cron.run', { id: job.id }),
+          client => client.call('cron.run', reference(job)),
           t.t('cron.triggered'),
           t.t('cron.failedTrigger'),
         )

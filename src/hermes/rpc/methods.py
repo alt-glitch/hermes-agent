@@ -1368,11 +1368,15 @@ class SaveCronJob:
     """Total runs over the job's lifetime. Zero clears the limit. Omission preserves it."""
     remember: bool | None = None
     """Add or remove self from context_from without disturbing upstream jobs."""
+    revision: str | None = None
+    """When editing, check the revision returned by cron.list or cron.profile before saving."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class CronJobRef:
     id: CronJobId
+    revision: str | None = None
+    """When supplied, require the exact job revision the caller reviewed."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

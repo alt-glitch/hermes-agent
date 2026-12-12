@@ -96,7 +96,7 @@ const useJobDialogs = (
   } | null>(null)
   const setEditor = (target: EditorTarget, owner = page) => edit({ target, owner })
   const confirm = (job: CronJob, owner = page) => {
-    const revision = owner.jobs.state.get().value?.options?.find(item => item.id === job.id)?.revision ?? ''
+    const revision = owner.reference(job).revision ?? ''
     setDeleting({ owner, job, revision })
   }
   const dialogs = (

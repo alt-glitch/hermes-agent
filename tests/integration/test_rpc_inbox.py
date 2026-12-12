@@ -306,3 +306,49 @@ def test_routine_listing_uses_registered_owners_without_opening_or_upgrading_the
     (work / "cron/jobs.json").write_text("[")
     assert client.fails("cron.profile", owner) == "internal"
     assert client.ok("cron.list")["jobs"][0]["name"] == "home"
+
+
+def test_rejected_resume_cannot_partially_publish_an_edit(home: Path, client: rpc.Client) -> None:
+    path = home / "cron/jobs.json"
+    path.parent.mkdir(exist_ok=True)
+    plan = "2020-02-03T10:00:00+00:00"
+    job = {"id": "report", "name": "Report", "prompt": "before", "state": "paused", "enabled": False,
+           "schedule": {"kind": "once", "run_at": plan, "display": plan}, "next_run_at": plan}
+    path.write_text(json.dumps({"jobs": [job]}))
+    before = path.read_bytes()
+    request = {"id": "report", "name": "Report", "prompt": "after", "enabled": True, "schedule": plan}
+    refusal = client.call("cron.save", request)["error"]
+    assert refusal["data"]["kind"] == "invalid_params"
+    assert "past" in refusal["message"]
+    assert json.loads(path.read_text())["jobs"][0]["prompt"] == "before"
+    assert path.read_bytes() == before
+
+
+def test_two_editors_cannot_overwrite_a_newer_schedule(home: Path, client: rpc.Client) -> None:
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    args = {"name": "Digest", "schedule": "every 5m", "prompt": "check"}
+    saved = client.ok("cron.save", {"id": None, **args})
+    ref = {"id": saved["id"], "revision": client.ok("cron.list")["options"][0]["revision"]}
+    gate = Barrier(2)
+
+    def edit(owner: rpc.Client, schedule: str) -> str:
+        gate.wait(timeout=10)
+        reply = owner.call("cron.save", {**args, **ref, "schedule": schedule})
+        return "saved" if "result" in reply else reply["error"]["data"]["kind"]
+
+    with closing(rpc.Client(home)) as other, ThreadPoolExecutor(2) as pool:
+        first = pool.submit(edit, client, "every 10m")
+        second = pool.submit(edit, other, "every 15m")
+        assert sorted((first.result(), second.result())) == ["conflict", "saved"]
+    path = home / "cron/jobs.json"
+    latest = path.read_bytes()
+    assert json.loads(latest)["jobs"][0]["schedule"]["minutes"] in (10, 15)
+    assert client.fails("cron.save", {**args, **ref, "enabled": False}) == "conflict"
+    assert client.fails("cron.run", ref) == "conflict"
+    assert client.fails("cron.delete", ref) == "conflict"
+    assert path.read_bytes() == latest
+    refreshed = client.ok("cron.list")["options"][0]["revision"]
+    assert refreshed != ref["revision"]
+    assert client.ok("cron.delete", {**ref, "revision": refreshed})["deleted"]
