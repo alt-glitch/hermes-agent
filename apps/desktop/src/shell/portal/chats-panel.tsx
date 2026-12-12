@@ -18,6 +18,7 @@ import { useProjectOrder, type OrderHandlers } from '../../sessions/order'
 import '../../sessions/order.css'
 import { useDivisions } from '../../sessions/grouped'
 import { fileProjects } from '../../sessions/project-groups'
+import { useProjectCounts } from '../../sessions/project-pages'
 import { ProjectRow } from './project-row'
 import { GroupRows } from '../../bots/group-rows'
 import { SessionCard, figures, highlighted } from '../../sessions/card'
@@ -240,6 +241,7 @@ const AgentGroup = ({
   const projects = workspace.projectsFor(profile)
   useEffect(() => projects.ensure(), [projects])
   const names = useStore(projects.state, page => page.value?.projects ?? NONE)
+  const counts = useProjectCounts(profile, names, searching)
   const pending = useStore(workspace.tabs.active, tab =>
     openDraft && !searching && profile === tab.profile ? tab.project : null,
   )
@@ -335,6 +337,7 @@ const AgentGroup = ({
               profile={profile}
               project={project}
               rows={members}
+              counts={counts}
               projectOrder={projectOrder}
               context={context.get(project) ?? NONE}
               draft={pending === project.id ? draft : null}

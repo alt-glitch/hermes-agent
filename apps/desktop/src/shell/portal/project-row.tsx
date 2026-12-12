@@ -9,6 +9,7 @@ import { branchGroups, type BranchGroup } from '../../sessions/branches'
 import type { ProfileSession } from '../../sessions/every-profile'
 import { useSessionOrder, type OrderHandlers, type ProjectOrder } from '../../sessions/order'
 import { expandedProject, expandProject } from '../../sessions/project-groups'
+import { useProjectPage, type useProjectCounts } from '../../sessions/project-pages'
 import { Codicon } from '../../ui/icon'
 import { ProjectHeader } from './project-header'
 import './project-row.css'
@@ -17,7 +18,8 @@ export const ProjectRow = ({
   profile,
   project,
   projectOrder,
-  rows,
+  rows: listed,
+  counts,
   context,
   searching,
   draft,
@@ -26,6 +28,7 @@ export const ProjectRow = ({
   readonly profile: string
   readonly project: Project
   readonly projectOrder: ProjectOrder | undefined
+  readonly counts: ReturnType<typeof useProjectCounts>
   readonly rows: readonly ProfileSession[]
   readonly context: readonly Session[]
   readonly searching: boolean
@@ -38,6 +41,8 @@ export const ProjectRow = ({
     expandedProject(prefs, backends.connection, profile, project.id),
   )
   const open = searching || expanded
+  const page = useProjectPage(profile, project.id, expanded && !searching, counts.revision)
+  const rows = searching ? listed : (page.rows ?? listed)
   const setOpen = (next: boolean) =>
     void runAction(services, 'common.error', () => expandProject(services, profile, project.id, next))
   const start = () => {
@@ -62,6 +67,7 @@ export const ProjectRow = ({
         project={project}
         order={projectOrder}
         open={open}
+        count={counts.totals?.get(project.id) ?? rows.length}
         toggle={searching ? undefined : () => setOpen(!open)}
         start={start}
       />
@@ -71,7 +77,17 @@ export const ProjectRow = ({
           {searching
             ? nested.map(group => render(group))
             : entries.map(group => render(group, order(group.item)))}
-          {!searching && !rows.length && !draft && (
+          {!searching && (page.more || page.loading) && (
+            <button
+              className="session-search-more"
+              type="button"
+              disabled={page.loading}
+              onClick={() => void page.more?.()}
+            >
+              {t.t(page.loading ? 'sidebar.loading' : page.failed ? 'common.retry' : 'sidebar.loadOlder')}
+            </button>
+          )}
+          {!searching && !page.loading && !page.more && !rows.length && !draft && (
             <button type="button" className="portal-project-empty" onClick={start}>
               <Codicon name="add" /> {t.t('sidebar.nav.new-session')}
             </button>

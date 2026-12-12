@@ -144,6 +144,7 @@ export const ProjectHeader = ({
   order,
   start,
   open,
+  count,
   toggle,
 }: {
   readonly profile: string
@@ -151,6 +152,7 @@ export const ProjectHeader = ({
   readonly order: ProjectOrder | undefined
   readonly start: () => void
   readonly open: boolean
+  readonly count: number
   readonly toggle: (() => void) | undefined
 }) => {
   const services = useServices()
@@ -323,12 +325,13 @@ export const ProjectHeader = ({
         title={path ?? project.name}
         data-project-active={active}
       >
-        <Codicon name={open ? 'chevron-down' : 'chevron-right'} />
         <span style={{ color: project.color ?? undefined }}>
           <Codicon name={project.icon && icons.includes(project.icon) ? project.icon : 'folder'} />
         </span>
         <span className="portal-project-name">{project.name}</span>
         {active && <Codicon name="target" />}
+        <span className="portal-project-count">{count}</span>
+        <Codicon name={open ? 'chevron-down' : 'chevron-right'} />
       </button>
       <DropdownMenu.Root {...menu}>
         <DropdownMenu.Trigger

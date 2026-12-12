@@ -57,3 +57,54 @@
 .menu .project-icon-choice[data-state='checked'] {
   background: var(--ui-control-active-background);
 }
+
+.portal-project-heading {
+  position: relative;
+  height: 40px;
+  padding-inline: 0;
+}
+
+.portal-project-heading > button:first-child {
+  height: 100%;
+  padding-inline: 10px;
+  gap: 8px;
+  color: var(--foreground);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.portal-project-name {
+  flex: 1;
+  text-align: start;
+}
+
+.portal-project-count {
+  color: var(--ui-text-tertiary);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (hover: hover) {
+  .portal-project-heading > button:not(:first-child) {
+    position: absolute;
+    inset-inline-end: 5px;
+    opacity: 0;
+  }
+
+  .portal-project-heading > button:nth-child(2) {
+    inset-inline-end: 34px;
+  }
+
+  .portal-project-heading:is(:hover, :focus-within, :has([data-state='open'])) > button:not(:first-child) {
+    opacity: 1;
+  }
+
+  .portal-project-heading:is(:hover, :focus-within, :has([data-state='open'])) > button:first-child {
+    padding-inline-end: 66px;
+  }
+
+  .portal-project-heading:is(:hover, :focus-within, :has([data-state='open'])) .portal-project-count,
+  .portal-project-heading:is(:hover, :focus-within, :has([data-state='open'])) .portal-project-count + * {
+    display: none;
+  }
+}

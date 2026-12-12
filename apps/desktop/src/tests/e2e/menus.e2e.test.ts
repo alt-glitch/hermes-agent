@@ -1,6 +1,6 @@
 /**
- * The menus a user reaches from the chat screen, in the real app against the real backend, in both
- * shells: rename a chat from its row's menu (the list shows the name the server stored), and pick
+ * The menus a user reaches from the chat screen, in the real app against the real backend, in Portal.
+ * rename a chat from its row's menu (the list shows the name the server stored), and pick
  * a reasoning effort from the composer's pill (saved to the agent's config.yaml, shown on the pill).
  */
 
@@ -14,16 +14,12 @@ import { join } from 'node:path'
 import { guard, sendPrompt } from './conversation.e2e.test'
 import { HERMES, until, World, type AppWindow } from './world'
 
-const SHELL_KEY = 'hermes.desktop.agentShell.v1'
-const SHELLS = ['portal', 'classic'] as const
-
 let world: World | null = null
 afterEach(() => {
   world?.close()
   world = null
 })
 
-const prefs = (shell: string) => (shell === 'classic' ? { [SHELL_KEY]: 'false' } : {})
 const has = (text: string): string => `document.body.innerText.includes(${JSON.stringify(text)})`
 
 /** Radix opens a menu from the keyboard (or a pointer press), not from a synthetic click. */
@@ -44,6 +40,77 @@ const projectHeading = (name: string) =>
   `document.querySelector('.portal-project[aria-label="${name}"] .portal-project-heading button:first-child')`
 const dragProject = (name: string, event: string) =>
   `${projectHeading(name)}.dispatchEvent(new DragEvent('${event}',{bubbles:true,cancelable:true,dataTransfer:window.transfer}))`
+
+test('portal: count collapsed project chats and page an older project independently', async () => {
+  const w = await World.create([{ text: 'The archived design.' }])
+  world = w
+  w.seed('Original prototype')
+  const first = await w.launch()
+  const heading = projectHeading('Prototype')
+  await guard(w, first, 'project-setup', async () => {
+    await openMenu(
+      first,
+      `document.querySelector('.portal-agent-card-action[aria-haspopup="menu"]')`,
+      'the agent',
+    )
+    await pick(first, 'menuitem', 'New project')
+    await first.waitFor("document.activeElement?.matches('.project-create input')", 'naming a project')
+    await first.type('Prototype')
+    await first.press('Enter')
+    await first.waitFor(`${heading}?.ariaExpanded==='true'`, 'expanded project')
+    await first.click('.portal-project-heading button:first-child')
+    await first.waitFor(`${heading}?.ariaExpanded==='false'`, 'collapsed project')
+    if (!first.process) throw new Error('Missing Electron process')
+    const exited = once(first.process, 'exit')
+    await first.eval("window.hermes.send('app.quit')")
+    expect((await exited)[0]).toBe(0)
+  })
+  const db = new Database(join(w.home, 'state.db'))
+  try {
+    db.run('ATTACH DATABASE ? AS linked', [join(w.home, 'projects.db')])
+    db.run('UPDATE sessions SET project_id=(SELECT id FROM linked.projects LIMIT 1)')
+    const insert = db.prepare(`INSERT INTO sessions(id, title, source, started_at, project_id)
+      VALUES (?, ?, 'desktop', ?, CASE WHEN ? THEN (SELECT id FROM linked.projects LIMIT 1) END)`)
+    const now = Math.floor(Date.now() / 1000)
+    for (let i = 1; i <= 100; i++) insert.run('chat-' + i, 'Notes ' + String(i), now + i, Number(i <= 50))
+  } finally {
+    db.close()
+  }
+  const again = await w.launch()
+  const rows = "Array.from(document.querySelectorAll('.portal-project-chats .portal-chat-row-main'))"
+  const more = '.portal-project-chats .session-search-more'
+  await guard(w, again, 'project-paging', async () => {
+    await again.waitFor(
+      `${heading}?.ariaExpanded==='false' && ${heading}.querySelector('.portal-project-count')?.textContent==='51'`,
+      'all 51 chats counted while collapsed',
+    )
+    await again.click('.portal-project-heading button:first-child')
+    await again.waitFor(
+      `${rows}.length===25 && ${rows}[0].innerText.includes('Notes 50') && document.querySelector('${more}')?.innerText==='Load older'`,
+      'first project page',
+    )
+    await again.screenshot(join(w.dir, 'project-first-page.png'))
+    await again.click(more)
+    await again.waitFor(`${rows}.length===50 && !document.querySelector('${more}').disabled`, 'next 25 chats')
+    await again.click(more)
+    await again.waitFor(
+      `new Set(${rows}.map(row=>row.innerText)).size===51 && !document.querySelector('${more}')`,
+      'last chat without duplicates',
+    )
+    await again.eval(`${rows}.find(row=>row.innerText.includes('Original prototype')).click()`)
+    await again.waitFor(
+      "document.querySelector('.thread-scroll')?.innerText.includes('The archived design.')",
+      'the oldest chat opens',
+    )
+    await again.click('[data-open-chat-search]')
+    await again.waitFor("document.activeElement?.matches('.portal-chat-search input')", 'chat search')
+    await again.type('Original prototype')
+    await again.waitFor(
+      `${rows}.length===1 && ${rows}[0].innerText.includes('Original prototype')`,
+      'search excludes unrelated loaded pages',
+    )
+  })
+}, 120_000)
 
 test('portal: reorder projects by dragging, menu and keyboard across restart', async () => {
   const w = await World.create([])
@@ -314,116 +381,111 @@ test('portal: create projects from an agent and a chat, then undo creation and d
   })
 }, 120000)
 
-for (const shell of SHELLS) {
-  test(`${shell}: rename a chat from its row menu`, async () => {
-    const w = await World.create([{ text: 'The stored answer.' }])
-    world = w
-    w.seed('What was stored?')
-    const window = await w.launch({ prefs: prefs(shell) })
-    await guard(w, window, `rename-${shell}`, async () => {
-      const trigger = `[...document.querySelectorAll('.portal-chat-row-actions, .classic-session-actions')].find(b => b.parentElement.innerText.includes('What was stored?'))`
-      await openMenu(window, trigger, 'the row')
-      await pick(window, 'menuitem', 'Rename…')
-      await window.waitFor(
-        `document.activeElement?.classList.contains('app-dialog-input') && document.activeElement.selectionEnd > 0`,
-        'the name field, selected',
-      )
-      await window.type('Renamed from the menu')
-      await window.press('Enter')
-      await window.waitFor(`!document.querySelector('.app-dialog-input')`, 'the dialog to close')
-      await window.waitFor(has('Renamed from the menu'), 'the new name in the list')
-    })
-  }, 120_000)
+test(`portal: rename a chat from its row menu`, async () => {
+  const w = await World.create([{ text: 'The stored answer.' }])
+  world = w
+  w.seed('What was stored?')
+  const window = await w.launch()
+  await guard(w, window, `rename-portal`, async () => {
+    const trigger = `[...document.querySelectorAll('.portal-chat-row-actions')].find(b => b.parentElement.innerText.includes('What was stored?'))`
+    await openMenu(window, trigger, 'the row')
+    await pick(window, 'menuitem', 'Rename…')
+    await window.waitFor(
+      `document.activeElement?.classList.contains('app-dialog-input') && document.activeElement.selectionEnd > 0`,
+      'the name field, selected',
+    )
+    await window.type('Renamed from the menu')
+    await window.press('Enter')
+    await window.waitFor(`!document.querySelector('.app-dialog-input')`, 'the dialog to close')
+    await window.waitFor(has('Renamed from the menu'), 'the new name in the list')
+  })
+}, 120_000)
 
-  test(`${shell}: pick a reasoning effort from the composer`, async () => {
-    const w = await World.create([{ text: 'unused' }])
-    world = w
-    const window = await w.launch({ prefs: prefs(shell) })
-    await guard(w, window, `effort-${shell}`, async () => {
-      await openMenu(window, `document.querySelector('[aria-label^="Effort: "]')`, 'the effort pill')
-      await pick(window, 'menuitemradio', 'High')
-      await until(
-        async () =>
-          /reasoning_effort:\s*high/.test(readFileSync(join(w.home, 'config.yaml'), 'utf8')) || null,
-        15_000,
-        'agent.reasoning_effort: high in config.yaml',
-      )
-      await window.waitFor(`!!document.querySelector('[aria-label="Effort: High"]')`, 'the pill showing High')
-    })
-  }, 120_000)
-}
+test(`portal: pick a reasoning effort from the composer`, async () => {
+  const w = await World.create([{ text: 'unused' }])
+  world = w
+  const window = await w.launch()
+  await guard(w, window, `effort-portal`, async () => {
+    await openMenu(window, `document.querySelector('[aria-label^="Effort: "]')`, 'the effort pill')
+    await pick(window, 'menuitemradio', 'High')
+    await until(
+      async () => /reasoning_effort:\s*high/.test(readFileSync(join(w.home, 'config.yaml'), 'utf8')) || null,
+      15_000,
+      'agent.reasoning_effort: high in config.yaml',
+    )
+    await window.waitFor(`!!document.querySelector('[aria-label="Effort: High"]')`, 'the pill showing High')
+  })
+}, 120_000)
 
-for (const shell of SHELLS) {
-  test(`${shell}: mark, color, export and restore a chat from its row menu`, async () => {
-    const w = await World.create([{ text: 'Here are the handoff notes.' }])
-    world = w
-    w.seed('Where is the handoff?')
-    const entry = join(import.meta.dir, 'fixture', 'session-picker.mjs')
-    const first = await w.launch({ prefs: prefs(shell), entry })
-    const trigger = `[...document.querySelectorAll('.portal-chat-row-actions, .classic-session-actions')].find(b => b.parentElement.innerText.includes('Where is the handoff?'))`
-    const row = `(${trigger})?.parentElement`
-    const color = `${row}?.querySelector('.portal-chat-row-title, .classic-session-title')?.style.color`
-    const filter = `document.querySelector('button[aria-label="Filters"]')`
-    const closed = `!document.querySelector('[role="menu"]')`
-    await guard(w, first, `row-actions-${shell}`, async () => {
-      await openMenu(first, trigger, 'the stored chat')
-      await pick(first, 'menuitem', 'Mark as unread')
-      await first.waitFor(`${row}?.dataset.unread === 'true' && ${closed}`, 'unread flag')
-      await openMenu(first, trigger, 'the unread chat')
-      await pick(first, 'menuitem', 'Appearance')
-      await first.waitFor(`!!document.querySelector('.session-swatch')`, 'the chat colors')
-      await first.click('.session-swatch')
-      await first.waitFor(`${color} && ${closed}`, 'saved color')
-      await openMenu(first, trigger, 'the colored chat')
-      await pick(first, 'menuitem', 'Export')
-      const filename = await until(
-        async () => readdirSync(w.userData).find(name => /^session-.*\.json$/.test(name)) ?? null,
-        15000,
-        'the native JSON export',
-      )
-      const payload: unknown = JSON.parse(readFileSync(join(w.userData, filename), 'utf8'))
-      expect(payload).toMatchObject({
-        message_count: 2,
-        messages: [
-          { role: 'user', content: 'Where is the handoff?' },
-          { role: 'assistant', content: 'Here are the handoff notes.' },
-        ],
-      })
+test(`portal: mark, color, export and restore a chat from its row menu`, async () => {
+  const w = await World.create([{ text: 'Here are the handoff notes.' }])
+  world = w
+  w.seed('Where is the handoff?')
+  const entry = join(import.meta.dir, 'fixture', 'session-picker.mjs')
+  const first = await w.launch({ entry })
+  const trigger = `[...document.querySelectorAll('.portal-chat-row-actions')].find(b => b.parentElement.innerText.includes('Where is the handoff?'))`
+  const row = `(${trigger})?.parentElement`
+  const color = `${row}?.querySelector('.portal-chat-row-title')?.style.color`
+  const filter = `document.querySelector('button[aria-label="Filters"]')`
+  const closed = `!document.querySelector('[role="menu"]')`
+  await guard(w, first, `row-actions-portal`, async () => {
+    await openMenu(first, trigger, 'the stored chat')
+    await pick(first, 'menuitem', 'Mark as unread')
+    await first.waitFor(`${row}?.dataset.unread === 'true' && ${closed}`, 'unread flag')
+    await openMenu(first, trigger, 'the unread chat')
+    await pick(first, 'menuitem', 'Appearance')
+    await first.waitFor(`!!document.querySelector('.session-swatch')`, 'the chat colors')
+    await first.click('.session-swatch')
+    await first.waitFor(`${color} && ${closed}`, 'saved color')
+    await openMenu(first, trigger, 'the colored chat')
+    await pick(first, 'menuitem', 'Export')
+    const filename = await until(
+      async () => readdirSync(w.userData).find(name => /^session-.*\.json$/.test(name)) ?? null,
+      15000,
+      'the native JSON export',
+    )
+    const payload: unknown = JSON.parse(readFileSync(join(w.userData, filename), 'utf8'))
+    expect(payload).toMatchObject({
+      message_count: 2,
+      messages: [
+        { role: 'user', content: 'Where is the handoff?' },
+        { role: 'assistant', content: 'Here are the handoff notes.' },
+      ],
     })
-    const reopened = await w.launch()
-    await guard(w, reopened, `row-restore-${shell}`, async () => {
-      await reopened.waitFor(`${color} && ${row}?.dataset.unread === 'true'`, 'unread chat with its color')
-      await openMenu(reopened, trigger, 'the unread chat')
-      await pick(reopened, 'menuitem', 'Open in new tab')
-      await reopened.waitFor(
-        `document.querySelector('.thread-scroll')?.innerText.includes('Here are the handoff notes.') && ${row}?.dataset.unread === 'false'`,
-        'read on open',
-      )
-      await openMenu(reopened, trigger, 'the open chat')
-      await pick(reopened, 'menuitem', 'Archive')
-      await reopened.waitFor(`!${row} && ${closed}`, 'the chat to leave the active list')
-      await openMenu(reopened, filter, 'filters')
-      await pick(reopened, 'menuitemcheckbox', 'Archived')
-      await reopened.press('Escape')
-      await reopened.waitFor(closed, 'the filters to close')
-      await openMenu(reopened, trigger, 'the archived chat')
-      await pick(reopened, 'menuitem', 'Unarchive')
-      await reopened.waitFor(closed, 'the actions to close')
-      await openMenu(reopened, filter, 'filters')
-      await pick(reopened, 'menuitemcheckbox', 'Archived')
-      await reopened.press('Escape')
-      await reopened.waitFor(`${closed} && !!${row}`, 'the restored active chat')
-      await openMenu(reopened, trigger, 'the active chat')
-      await pick(reopened, 'menuitem', 'Mark as unread')
-      await reopened.waitFor(`${row}?.dataset.unread === 'true'`, 're-mark unread')
-      await openMenu(reopened, filter, 'filters')
-      await pick(reopened, 'menuitem', 'Mark all as read')
-      await reopened.waitFor(`${row}?.dataset.unread === 'false'`, 'all chats marked read')
-    })
-  }, 120_000)
-}
+  })
+  const reopened = await w.launch()
+  await guard(w, reopened, `row-restore-portal`, async () => {
+    await reopened.waitFor(`${color} && ${row}?.dataset.unread === 'true'`, 'unread chat with its color')
+    await openMenu(reopened, trigger, 'the unread chat')
+    await pick(reopened, 'menuitem', 'Open in new tab')
+    await reopened.waitFor(
+      `document.querySelector('.thread-scroll')?.innerText.includes('Here are the handoff notes.') && ${row}?.dataset.unread === 'false'`,
+      'read on open',
+    )
+    await openMenu(reopened, trigger, 'the open chat')
+    await pick(reopened, 'menuitem', 'Archive')
+    await reopened.waitFor(`!${row} && ${closed}`, 'the chat to leave the active list')
+    await openMenu(reopened, filter, 'filters')
+    await pick(reopened, 'menuitemcheckbox', 'Archived')
+    await reopened.press('Escape')
+    await reopened.waitFor(closed, 'the filters to close')
+    await openMenu(reopened, trigger, 'the archived chat')
+    await pick(reopened, 'menuitem', 'Unarchive')
+    await reopened.waitFor(closed, 'the actions to close')
+    await openMenu(reopened, filter, 'filters')
+    await pick(reopened, 'menuitemcheckbox', 'Archived')
+    await reopened.press('Escape')
+    await reopened.waitFor(`${closed} && !!${row}`, 'the restored active chat')
+    await openMenu(reopened, trigger, 'the active chat')
+    await pick(reopened, 'menuitem', 'Mark as unread')
+    await reopened.waitFor(`${row}?.dataset.unread === 'true'`, 're-mark unread')
+    await openMenu(reopened, filter, 'filters')
+    await pick(reopened, 'menuitem', 'Mark all as read')
+    await reopened.waitFor(`${row}?.dataset.unread === 'false'`, 'all chats marked read')
+  })
+}, 120_000)
 
-test('classic: show all profiles, group identical chat IDs and rename just the selected copy', async () => {
+test('portal: show all profiles, group identical chat IDs and rename just the selected copy', async () => {
   const w = await World.create([{ text: 'Original notes.' }])
   world = w
   w.seed('Same identifier in both profiles')
@@ -436,16 +498,22 @@ test('classic: show all profiles, group identical chat IDs and rename just the s
   expect(created.status).toBe(0)
   for (const file of ['state.db', 'config.yaml', '.env'])
     copyFileSync(join(w.home, file), join(w.home, 'profiles', 'work', file))
-  const first = await w.launch({ prefs: prefs('classic'), env })
-  const rows = "Array.from(document.querySelectorAll('.classic-session-row'))"
-  const work = rows + ".find(row=>row.querySelector('.classic-session-owner')?.textContent==='work')"
+  const first = await w.launch({ env })
+  const rows = "Array.from(document.querySelectorAll('.portal-chat-row-main'))"
+  const work =
+    rows +
+    ".find(row=>row.closest('.portal-agent-group')?.querySelector('.portal-agent-card-name')?.textContent?.toLowerCase()==='work')"
   const filter = "document.querySelector('button[aria-label=Filters]')"
   await guard(w, first, 'all-profiles', async () => {
     await first.waitFor(
       `${rows}.filter(row=>row.innerText.includes('Same identifier')).length===2`,
       'both same-id rows',
     )
-    await openMenu(first, work + ".querySelector('.classic-session-actions')", 'work profile copy')
+    await openMenu(
+      first,
+      work + ".parentElement.querySelector('.portal-chat-row-actions')",
+      'work profile copy',
+    )
     await pick(first, 'menuitem', 'Rename…')
     await first.waitFor("document.activeElement?.classList.contains('app-dialog-input')", 'selected name')
     await first.type('Only the work copy')
@@ -459,7 +527,7 @@ test('classic: show all profiles, group identical chat IDs and rename just the s
       `[...document.querySelectorAll('[role="menuitem"]')].find(item=>item.querySelector('.menu-label')?.textContent==='Grouping').click()`,
     )
     await pick(first, 'menuitemradio', 'Gateway & profile')
-    await first.waitFor("document.querySelectorAll('.classic-divider').length===2", 'two profile sections')
+    await first.waitFor("document.querySelectorAll('.portal-agent-group').length===2", 'two profile sections')
     await first.press('Escape')
     await first.waitFor("!document.querySelector('[role=menu]')", 'Escape closes the grouping menu')
     await openMenu(first, filter, 'top-level filters')
@@ -478,16 +546,17 @@ test('classic: show all profiles, group identical chat IDs and rename just the s
   const second = await w.launch({ env })
   await guard(w, second, 'all-profiles-reopened', async () => {
     await second.waitFor(
-      "document.querySelectorAll('.session-card').length===2 && document.querySelectorAll('.classic-divider').length===2",
+      "document.querySelectorAll('.session-card').length===2 && document.querySelectorAll('.portal-agent-group').length===2",
       'restored profile grouping and cards',
     )
-    await second.eval("document.querySelector('.classic-search input').focus()")
+    await second.click('[data-open-chat-search]')
+    await second.waitFor("document.activeElement?.matches('.portal-chat-search input')", 'search field')
     await second.type('Only the work copy')
     await second.waitFor(
       `${rows}.length===1 && ${rows}[0]?.innerText.includes('Only the work copy')`,
       'a result from another profile',
     )
-    await second.click('.classic-session-title')
+    await second.click('.portal-chat-row-main')
     await second.waitFor(
       "location.hash.includes('profile=work') && document.querySelector('.thread-scroll')?.innerText.includes('Original notes.')",
       'the result on its owning backend',
@@ -495,46 +564,42 @@ test('classic: show all profiles, group identical chat IDs and rename just the s
   })
 }, 120_000)
 
-for (const shell of SHELLS) {
-  test(`${shell}: right-click a chat to branch and jump back to the parent`, async () => {
-    const w = await World.create([{ text: 'One shared answer.' }])
-    world = w
-    w.seed('The original question')
-    const window = await w.launch({ prefs: prefs(shell) })
-    await guard(w, window, `fork-${shell}`, async () => {
-      const original =
-        "[...document.querySelectorAll('.portal-chat-row-main, .classic-session-title')].find(e=>e.innerText.trim()==='The original question')"
-      await window.waitFor(`!!(${original})`, 'the original chat')
-      await window.eval(`(${original}).click()`)
-      await window.waitFor(has('One shared answer.'), 'the answer')
-      const start = await window.eval<string>('location.hash')
-      const branch = async () => {
-        const previous = await window.eval<string>('location.hash')
-        await window.eval(
-          `(${original}).dispatchEvent(new MouseEvent('contextmenu', {bubbles:true, cancelable:true, button:2}))`,
-        )
-        await pick(window, 'menuitem', 'Branch')
-        await window.waitFor(
-          `location.hash !== ${JSON.stringify(previous)} && !!document.querySelector('[data-selected="true"] .session-branch') && ${has('One shared answer.')}`,
-          'a selected fork with the same answer',
-        )
-      }
-      await branch()
-      await branch()
-      await branch()
-      if (shell === 'portal') {
-        await window.waitFor("!!document.querySelector('.portal-more-branches')", 'one more branch')
-        await window.click('.portal-more-branches')
-      }
-      await window.waitFor("document.querySelectorAll('.session-branch').length===3", 'all three forks')
-      await window.click('.session-branch')
+test(`portal: right-click a chat to branch and jump back to the parent`, async () => {
+  const w = await World.create([{ text: 'One shared answer.' }])
+  world = w
+  w.seed('The original question')
+  const window = await w.launch()
+  await guard(w, window, `fork-portal`, async () => {
+    const original =
+      "[...document.querySelectorAll('.portal-chat-row-main')].find(e=>e.innerText.trim()==='The original question')"
+    await window.waitFor(`!!(${original})`, 'the original chat')
+    await window.eval(`(${original}).click()`)
+    await window.waitFor(has('One shared answer.'), 'the answer')
+    const start = await window.eval<string>('location.hash')
+    const branch = async () => {
+      const previous = await window.eval<string>('location.hash')
+      await window.eval(
+        `(${original}).dispatchEvent(new MouseEvent('contextmenu', {bubbles:true, cancelable:true, button:2}))`,
+      )
+      await pick(window, 'menuitem', 'Branch')
       await window.waitFor(
-        `location.hash === ${JSON.stringify(start)} && (${original}).parentElement.dataset.selected === 'true'`,
-        'the originating chat',
+        `location.hash !== ${JSON.stringify(previous)} && !!document.querySelector('[data-selected="true"] .session-branch') && ${has('One shared answer.')}`,
+        'a selected fork with the same answer',
       )
-      expect(await window.eval<string>("document.querySelector('.session-branch').ariaLabel")).toContain(
-        'The original question',
-      )
-    })
-  }, 120_000)
-}
+    }
+    await branch()
+    await branch()
+    await branch()
+    await window.waitFor("!!document.querySelector('.portal-more-branches')", 'one more branch')
+    await window.click('.portal-more-branches')
+    await window.waitFor("document.querySelectorAll('.session-branch').length===3", 'all three forks')
+    await window.click('.session-branch')
+    await window.waitFor(
+      `location.hash === ${JSON.stringify(start)} && (${original}).parentElement.dataset.selected === 'true'`,
+      'the originating chat',
+    )
+    expect(await window.eval<string>("document.querySelector('.session-branch').ariaLabel")).toContain(
+      'The original question',
+    )
+  })
+}, 120_000)
