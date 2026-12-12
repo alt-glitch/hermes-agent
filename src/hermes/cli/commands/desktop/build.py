@@ -25,6 +25,15 @@ def _architecture() -> str:
     return {"x86_64": "x64", "amd64": "x64", "aarch64": "arm64", "x86": "ia32"}.get(machine, machine)
 
 
+def _tool(name: str, env: Mapping[str, str]) -> str:
+    # Windows process creation uses the parent's search path even when a child PATH is passed.
+    path = shutil.which(name, path=env.get("PATH"))
+    if not path:
+        raise RuntimeError(f"{name} is required to build Hermes Desktop. "
+                           "Install the workspace tools or use --skip-build with a prepared app.")
+    return path
+
+
 def _candidates() -> tuple[Path, ...]:
     arch = _architecture()
     if sys.platform == "darwin":
@@ -225,11 +234,13 @@ class Workspace:
             return exe
         stamp.parent.mkdir(exist_ok=True)
         stamp.unlink(missing_ok=True)
+        env = self._build_env(env)
+        bun = _tool("bun", env)
         self._dependencies(env)
         vite = self.app / "src/node_modules/.bin" / ("vite.cmd" if os.name == "nt" else "vite")
         subprocess.run([str(vite), "build", "--config", "src/vite.config.ts"], env=env, cwd=self.app, check=True)
         if source:
-            subprocess.run(["bun", "--no-install", "scripts/build.ts"], env=env, cwd=self.app, check=True)
+            subprocess.run([bun, "--no-install", "scripts/build.ts"], env=env, cwd=self.app, check=True)
             if missing := _missing(self.app / "dist"):
                 raise RuntimeError(f"incomplete source build, missing {missing}")
             exe = electron(self.app)
@@ -237,17 +248,25 @@ class Workspace:
                 raise RuntimeError("the prepared Electron runtime is missing")
         else:
             with _staging(stamp.parent) as (folder, created):
-                subprocess.run(["bun", "--no-install", "scripts/package.ts", "--dir",
+                subprocess.run([bun, "--no-install", "scripts/package.ts", "--dir",
                                 f"--config.directories.output={folder}"], env=env, cwd=self.app, check=True)
                 exe = _publish(folder, created, self.release, before)
         atomic_write(stamp, digest)
         return exe
 
+    def _build_env(self, env: Mapping[str, str]) -> Mapping[str, str]:
+        """A source install owns its Node and pnpm. Keep the app's launch environment unchanged."""
+        try:
+            from pm import InstallError, Layout, tool_env
+        except ImportError:
+            return env
+        try:
+            return tool_env(Layout.resolve(environ=env, checkout=self.root), ("node", "pnpm"), base=env)
+        except InstallError as error:
+            raise RuntimeError(str(error)) from error
+
     def _dependencies(self, env: Mapping[str, str]) -> None:
-        for tool in ("pnpm", "node", "bun"):
-            if not shutil.which(tool, path=env.get("PATH")):
-                raise RuntimeError(f"{tool} is required to build Hermes Desktop. "
-                                   "Install the workspace tools or use --skip-build with a prepared app.")
-        subprocess.run(["pnpm", "install", "--frozen-lockfile"], env=env, cwd=self.root, check=True)
+        pnpm, node = _tool("pnpm", env), _tool("node", env)
+        subprocess.run([pnpm, "install", "--frozen-lockfile"], env=env, cwd=self.root, check=True)
         if not electron(self.app):
-            subprocess.run(["node", "install.js"], env=env, cwd=self.app / "node_modules/electron", check=True)
+            subprocess.run([node, "install.js"], env=env, cwd=self.app / "node_modules/electron", check=True)

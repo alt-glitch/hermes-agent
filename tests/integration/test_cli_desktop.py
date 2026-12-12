@@ -306,3 +306,38 @@ def test_replaced_staging_folder_survives_cleanup(tmp_path: Path) -> None:
         workspace.prepare(source=False, force=True, env={**env, "SWAP": str(tmp_path / "moved")})
     assert binary.read_text() == "first"
     assert [p.read_text() for p in workspace.app.glob("build/desktop-*/outside")] == ["retain"]
+
+
+def test_build_uses_this_checkouts_pm_node_and_pnpm_ahead_of_path(tmp_path: Path) -> None:
+    from pm import Layout
+    from pm.artifacts.lockfile import Lock
+    from pm.artifacts.packages import get
+    from pm.disk.fs import tree_digest
+    from pm.disk.store import EntryRecord, StoreState
+    from pm.environments.state import InstallState
+
+    workspace = setup(tmp_path, installed=False)
+    env = environment(tmp_path)
+    layout = Layout.resolve(environ=env, checkout=workspace.root)
+    pins = Lock.load(layout.lock_file)
+    records: dict[str, EntryRecord] = {}
+    state = InstallState(str(workspace.root))
+    for tool in ("node", "pnpm"):
+        pin = pins[tool]
+        name = get(tool).entry_name(pin.version, layout.target)
+        folder = layout.store / name
+        relative = get(tool).binary_path(layout.target)
+        assert relative
+        script(folder / relative, TOOL)
+        script(tmp_path / "bin" / tool, "raise SystemExit('unexpected ambient tool')")
+        state = state.with_tool(tool, name)
+        records[name] = EntryRecord(name, tool, pin.version, layout.target.value, pin.identity(layout.target),
+                                    tree_digest(folder), frozenset({str(layout.state)}))
+    layout.state.mkdir(parents=True)
+    (layout.state / "state.json").write_bytes(state.to_bytes())
+    (layout.store / "store.json").write_bytes(StoreState(records).to_bytes())
+    result = invoke(tmp_path, "desktop", "--build-only")
+    assert result.returncode == 0, (result.stdout, result.stderr)
+    assert (workspace.release / BINARY).read_text() == "first"
+    log = (workspace.app / "invocations.log").read_text()
+    assert "pnpm install --frozen-lockfile" in log and "node install.js" in log
