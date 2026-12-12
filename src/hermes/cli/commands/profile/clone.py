@@ -26,7 +26,6 @@ _WORDS = {
     cloning.Refusal.SOURCE_PLUGINS: "plugins of the source",
     cloning.Refusal.MEMORY_PROVIDER: "a memory provider",
     cloning.Refusal.COPIES_LOGINS: "copying logins",
-    cloning.Refusal.LAUNCH_MODEL: "a launch model the clone would inherit",
     cloning.Refusal.NEEDS_EFFECTS: "a config.yaml that needs more than a migration",
 }
 
@@ -65,10 +64,13 @@ def prepare(ctx: Context, *, copy_logins: Callable[[Path, Path], None]) -> Sourc
         raise _refusal(ctx, refused) from None
 
 
-def build(staging: Path, ctx: Context, source: Source) -> bool:
-    """Fill *staging* with the clone. True when its `.env` took the launch profile's keys."""
+def build(staging: Path, ctx: Context, source: Source) -> tuple[bool, bool]:
+    """Fill *staging* with the clone. Report whether it took the launch keys and model."""
+    from hermes.model.profile_seed import build_clone
+    from hermes.services.setup.files import config_comments
+
     try:
-        copied = cloning.build(staging, source.prepared)
+        copied = build_clone(staging, source.prepared, ctx.environ, config_comments)
     except cloning.CloneRefused as refused:
         raise _refusal(ctx, refused) from None
     if ctx.args.description and ctx.args.description.strip():

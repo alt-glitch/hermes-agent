@@ -43,6 +43,7 @@ class _Made:
 
     path: Path
     env_copied: bool = False
+    model_inherited: bool = False
     auth_source: str | None = None
     skills: Any = None  # the sync's SyncResult, None when seeding failed
     warnings: list[str] = field(default_factory=list)
@@ -101,7 +102,7 @@ def _create_clone(ctx: Context, profile: homes.ProfileId) -> int:
 
         def build(staging: Path) -> None:
             assert source is not None
-            made.env_copied = clone.build(staging, ctx, source)
+            made.env_copied, made.model_inherited = clone.build(staging, ctx, source)
 
         store.create(profile, build)
     except Refused as refused:
@@ -306,6 +307,8 @@ def _announce(ctx: Context, profile: homes.ProfileId, made: _Made) -> None:
     elif not (made.path / "auth.json").exists():
         hint = " (--isolated-auth copies them)" if not args.isolated_auth and not args.no_credentials else ""
         out.append(f"Logins and subscriptions are shared with the default profile{hint}.")
+    if made.model_inherited:
+        out.append(f"Model inherited from '{_launch_label(ctx.home)}'.")
     out += [f"⚠ {w}" for w in made.warnings]
     shown = _display(made.path, environ)
     out += ["\nNext steps:", f"  {raw} setup              Configure API keys and model",

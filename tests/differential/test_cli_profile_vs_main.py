@@ -1242,6 +1242,20 @@ def modes(spec: dict[str, int]):
 
 
 CLONE = {
+    "--clone-from inheriting the launch model": (
+        home_where(home_with("coder", root_config="model:\n  default: m\n  provider: openai\n"),
+                   files("h/profiles/coder", {"config.yaml": "agent: {}\n"})),
+        ["profile", "create", "work", "--clone-from", "coder"]),
+    "--clone-from inheriting the selected named endpoint": (
+        home_where(home_with("coder", root_config="model:\n  provider: custom:lab\n  default: m\nproviders:\n"
+                              "  lab:\n    api: http://127.0.0.1:12345/v1\n    api_key: ${TOKEN}\n"),
+                   files("h/profiles/coder", {"config.yaml": "agent: {}\n"})),
+        ["profile", "create", "work", "--clone-from", "coder"]),
+    "--clone-from inheriting an aggregator model without the old key pointer": (
+        home_where(home_with("coder", root_config="model:\n  provider: openrouter\n  default: claude-sonnet-4.6\n"),
+                   files("h/profiles/coder", {"config.yaml":
+                         "model: {provider: openrouter, temperature: 0.3, key_env: API_KEY}\n"})),
+        ["profile", "create", "work", "--clone-from", "coder"]),
     "--clone with --isolated-auth and logins": (home_where(home_with(), files("h", {"auth.json": "{}"})),
                                                 ["profile", "create", "work", "--clone", "--isolated-auth"]),
     "--clone of a profile's own logins": (
@@ -1368,10 +1382,6 @@ CLONE_NOT_BUILT = {  # each says so on stderr, exits 69 and writes nothing
                            ["profile", "create", "work", "--clone"]),
     "--clone of a memory provider": (home_with(root_config="memory:\n  provider: honcho\n"),
                                      ["profile", "create", "work", "--clone"]),
-    "--clone-from inheriting the launch model": (
-        home_where(home_with("coder", root_config="model:\n  default: m\n  provider: openai\n"),
-                   files("h/profiles/coder", {"config.yaml": "agent: {}\n"})),
-        ["profile", "create", "work", "--clone-from", "coder"]),
     "--clone of a .env naming another variable": (home_where(home_with(), env_file("A=${B}\n")),
                                                   ["profile", "create", "work", "--clone"]),
 }

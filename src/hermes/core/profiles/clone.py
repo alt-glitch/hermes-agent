@@ -72,7 +72,6 @@ class Refusal(enum.Enum):
     SOURCE_PLUGINS = "plugins of the source"  # CLONE
     MEMORY_PROVIDER = "a memory provider"  # CLONE
     COPIES_LOGINS = "copying logins"
-    LAUNCH_MODEL = "a launch model the clone would inherit"
     NEEDS_EFFECTS = "a config.yaml that needs more than a migration"  # CLONE
 
 
@@ -201,20 +200,8 @@ def _refusal(prepared: Prepared) -> Refusal | None:
     shared = not request.isolated_auth and _same(auth_home, root)
     if not shared and (auth_home / "auth.json").is_file() and request.copy_logins is None:
         return Refusal.COPIES_LOGINS
-    clone_tree = _configured(prepared, _read(source / "config.yaml").decode("utf-8", errors="replace"),
-                             dry_run=True)[1]
-    if _inherits_model(prepared.launch_config.get("model"), clone_tree.get("model")):
-        return Refusal.LAUNCH_MODEL
+    _configured(prepared, _read(source / "config.yaml").decode("utf-8", errors="replace"), dry_run=True)
     return None
-
-
-def _inherits_model(launch: object, clone: object) -> bool:
-    """Whether the old command would copy the launch model into the clone (not ported)."""
-    if isinstance(clone, str) or (isinstance(clone, dict) and clone.get("provider") and clone.get("default")):
-        return False  # its own pin stays (a string the old code crashed on, leaving it as it was)
-    if isinstance(launch, dict):
-        return bool(launch.get("provider") and launch.get("default"))
-    return bool(launch)  # the old loader's view of another shape is not ported: refuse rather than guess
 
 
 # --- the build ---------------------------------------------------------------------------------------
