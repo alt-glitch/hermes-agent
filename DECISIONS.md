@@ -606,3 +606,34 @@ The 15 bounded models matched their expected verdicts with
   that order before removing the clock, then compare every path and
   its multiplicity. All 61 captured requests matched on replay and a
   fresh sampled conversation passed.
+
+## Measurement checkpoint at 8cd85e4cc7
+
+Compared with 770108ef16 on the same host, offline, using each build's
+own launcher and separate empty profiles. One warmup, then seven fresh
+processes per side per command, alternating. Medians include startup.
+The median of the nine successful ratios was 4.24×. These measurements
+cover CLI latency only. They do not establish desktop or model speed.
+
+| Command | Original ms | Rewrite ms | Speedup |
+|---|---:|---:|---:|
+| `--version` | 177.4 | 26.5 | 6.70× |
+| `--help` | 354.5 | 37.3 | 9.50× |
+| `config path` | 356.1 | 101.5 | 3.51× |
+| `profile list` | 373.6 | 107.4 | 3.48× |
+| `sessions list` | 508.5 | 120.0 | 4.24× |
+| `cron list` | 386.7 | 121.8 | 3.18× |
+| `skills list` | 429.8 | 131.3 | 3.27× |
+| `status` | 1017.7 | 167.8 | 6.07× |
+| `gateway status` | 892.8 | 125.3 | 7.12× |
+
+At this checkpoint `prompt-size` exited 69 on all seven attempts. An
+early exit took 26.8 ms against 2,429.5 ms to build the original prompt.
+The benchmark now suppresses ratios on any failed sample and exits
+nonzero after writing the results.
+
+The same scripts/metrics/loc.py rules count 2,299,893 source lines on
+the original, 379,186 at handoff and 382,296 here. Test lines rose
+from 500,957 at handoff to 504,409. The rewrite still has gaps in
+capabilities, so the raw line difference overstates the savings for
+equivalent work.

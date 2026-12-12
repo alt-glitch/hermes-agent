@@ -9,7 +9,8 @@ One sample is one process from exec to exit, wall clock. Each sample gets a fres
 HERMES_HOME copy-free: the side's launcher decides the home (BENCH_HOME is exported
 per side so sides never share state). A sample counts as an error when the exit code
 differs from the case's expected code or stdout is empty. Errors are reported, never
-dropped silently. Prints median, min, max per side and the ratio of medians.
+dropped silently. Prints median, min, max per side and the ratio of medians
+for successful cases. Writes results before exiting nonzero if a sample failed.
 """
 
 import argparse
@@ -57,6 +58,8 @@ def main() -> int:
     ap.add_argument("--homes", default="/home/dev/workspaces/_refs/tmp/bench")
     ap.add_argument("--json")
     ns = ap.parse_args()
+    if ns.runs < 1:
+        ap.error("--runs must be positive")
 
     sides = {name: shlex.split(cmd) for name, cmd in (s.split("=", 1) for s in ns.side)}
     cases = dict(CASES)
@@ -72,6 +75,7 @@ def main() -> int:
     print(f"load {os.getloadavg()[0]:.2f} on {os.cpu_count()} cpus, {ns.runs} runs per side, alternating")
 
     results: dict[str, dict[str, dict[str, float | int]]] = {}
+    failed = False
     for case, (args, expect) in cases.items():
         for name, prefix in sides.items():  # one unreported warm-up per side: page cache, pyc
             sample(prefix, args, homes[name], expect)
@@ -91,13 +95,17 @@ def main() -> int:
             row.append(f"{name} {med * 1e3:8.1f} ms [{min(times[name]) * 1e3:.1f}..{max(times[name]) * 1e3:.1f}]"
                        f"{' ERRORS=' + str(errors[name]) if errors[name] else ''}")
         names = list(sides)
-        if len(names) == 2:
+        if any(errors.values()):
+            failed = True
+            row.append("comparison unavailable")
+        elif len(names) == 2:
             a, b = (results[case][n]["median_ms"] for n in names)
             row.append(f"x{a / b:.1f}")
         print("  ".join(row), flush=True)
     if ns.json:
-        Path(ns.json).write_text(json.dumps({"load": os.getloadavg()[0], "runs": ns.runs, "results": results}, indent=1))
-    return 0
+        report = {"load": os.getloadavg()[0], "runs": ns.runs, "results": results}
+        Path(ns.json).write_text(json.dumps(report, indent=1))
+    return int(failed)
 
 
 if __name__ == "__main__":
