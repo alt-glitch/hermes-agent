@@ -1,5 +1,5 @@
 import { IconChevronDown } from '@tabler/icons-react'
-import type { ReactNode } from 'react'
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 
 import { useRowMatches } from './row'
 
@@ -113,18 +113,33 @@ export const Disclosure = ({
 }: {
   readonly title: string
   readonly description: string
-  readonly count: number
+  readonly count?: number
   readonly children: ReactNode
-}) => (
-  <details className="s-disclosure">
-    <summary>
-      <span className="s-disclosure-copy">
-        <span className="s-disclosure-title">{title}</span>{' '}
-        <span className="s-disclosure-desc">{description}</span>
-      </span>{' '}
-      <span className="s-disclosure-count">{count}</span>
-      <IconChevronDown aria-hidden className="s-disclosure-chevron" size={16} />
-    </summary>
-    <div className="s-disclosure-body">{children}</div>
-  </details>
-)
+}) => {
+  const body = useRef<HTMLDivElement>(null)
+  const [rows, setRows] = useState(0)
+  useLayoutEffect(() => {
+    const element = body.current
+    if (count !== undefined || !element) return
+    const update = () => setRows(element.querySelectorAll('.s-row,.s-link-row').length)
+    const observer = new MutationObserver(update)
+    update()
+    observer.observe(element, { childList: true, subtree: true })
+    return () => observer.disconnect()
+  }, [count])
+  return (
+    <details className="s-disclosure">
+      <summary>
+        <span className="s-disclosure-copy">
+          <span className="s-disclosure-title">{title}</span>{' '}
+          <span className="s-disclosure-desc">{description}</span>
+        </span>{' '}
+        <span className="s-disclosure-count">{count ?? rows}</span>
+        <IconChevronDown aria-hidden className="s-disclosure-chevron" size={16} />
+      </summary>
+      <div ref={body} className="s-disclosure-body">
+        {children}
+      </div>
+    </details>
+  )
+}

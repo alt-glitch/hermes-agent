@@ -19,6 +19,7 @@ import { RowSearch, SearchBox, SettingRow } from '../row'
 import { EmbedSettings } from '../../media/embed-settings'
 import { ChatDisplay, ChatSize, Typography, WindowLayout } from './reading'
 import { OpenPets, PetSettings } from './pet-settings'
+import { ThemeGallery } from './theme-gallery'
 import { PetStudioPage } from './pet-studio'
 import { ACCENT_KEY, ARTWORK_KEY, BACKDROP_KEY, SIDEBAR_STYLE_KEY } from '../presentation'
 import type { PageViewProps } from './views'
@@ -103,9 +104,6 @@ const SidebarArt = ({ view }: { readonly view: keyof typeof SIDEBAR_ROWS }) => (
 /** "No background" is main's English in every language (not in the catalog). */
 const NO_ARTWORK = 'No background'
 const ARTWORKS = ['ascend', 'vanilla'] as const
-
-/** Main's own English copy on this page that the catalog does not carry. */
-const ADVANCED_COUNT = 22
 
 /** The language picker: a list filtered as you type; Enter picks the first match. */
 const LanguageButton = () => {
@@ -439,7 +437,6 @@ const PortalReading = ({ search }: { readonly search: boolean }) => {
         <AdvancedRows />
       ) : (
         <Disclosure
-          count={ADVANCED_COUNT}
           description={t.t('features.appearanceOverview.advancedDescription')}
           title={t.t('settings.sections.advanced')}
         >
@@ -495,6 +492,7 @@ const PreferenceRows = () => (
 const AdvancedRows = () => (
   <>
     <PreferenceRows />
+    <ThemeGallery compact />
     <Typography />
     <WindowLayout />
     <ChatDisplay />
@@ -507,6 +505,7 @@ export const AppearancePage = ({ page }: PageViewProps) => {
   const { t } = useServices()
   const [query, setQuery] = useState('')
   const needle = query.trim().toLocaleLowerCase()
+  if (page === 'theme') return <ThemeGallery />
   if (page === 'pet') return <PetSettings />
   if (page === 'pet-studio') return <PetStudioPage />
   const box = (

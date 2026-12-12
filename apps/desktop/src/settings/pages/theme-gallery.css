@@ -1,0 +1,106 @@
+.s-theme-gallery {
+  padding-block: 12px;
+}
+.s-theme-options {
+  margin-top: 12px;
+}
+.s-theme-options[data-compact='true'] {
+  max-height: 24rem;
+  overflow-y: auto;
+  padding-inline-end: 4px;
+}
+.s-theme-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 172px), 1fr));
+  gap: 12px;
+}
+.s-theme-item {
+  position: relative;
+  min-width: 0;
+}
+.s-theme-pick,
+.s-theme-result {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 8px;
+  border: 1px solid var(--ui-stroke-tertiary);
+  border-radius: 8px;
+  text-align: start;
+  font-size: 14px;
+}
+.s-theme-pick {
+  flex-wrap: wrap;
+}
+.s-theme-pick[aria-pressed='true'] {
+  border-color: var(--theme-primary);
+  box-shadow: inset 0 0 0 1px var(--theme-primary);
+}
+.s-theme-pick:hover,
+.s-theme-result:hover {
+  background: var(--portal-surface-selected);
+}
+.s-theme-pick > span,
+.s-theme-result > span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.s-theme-pick small {
+  margin-inline-start: auto;
+}
+.s-theme-preview {
+  display: block;
+  position: relative;
+  width: 100%;
+  height: 68px;
+  background: light-dark(#fff, #151515);
+  color: light-dark(#202020, #eee);
+  border-radius: 5px;
+}
+.s-theme-preview > span:first-child {
+  position: absolute;
+  inset: 0 77% 0 0;
+  background: light-dark(#eee, #232323);
+}
+.s-theme-preview > span:last-child {
+  position: absolute;
+  inset: 14px 43% auto 30%;
+  height: 5px;
+  border-radius: 4px;
+  background: #0053fd;
+}
+.s-theme-preview::after {
+  content: '';
+  position: absolute;
+  inset: 29px 22% auto 30%;
+  height: 3px;
+  background: currentColor;
+  opacity: 0.45;
+  box-shadow:
+    0 8px,
+    0 16px;
+}
+.s-theme-remove {
+  position: absolute;
+  inset: 12px 12px auto auto;
+  padding: 5px;
+  border-radius: 6px;
+  background: var(--ui-bg-chrome);
+  color: var(--ui-text-primary);
+}
+.s-theme-options h4 {
+  font-size: 13px;
+  margin: 16px 0 8px;
+}
+.s-theme-result {
+  justify-content: space-between;
+  margin-bottom: 6px;
+}
+.s-theme-result small {
+  display: block;
+  color: var(--ui-text-tertiary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}

@@ -135,6 +135,22 @@ export const importSkin = (prefs: Preferences, profile: string, theme: Marketpla
   return { ...skinChanges(prefs, profile, name), [THEMES]: JSON.stringify({ ...themes, [name]: value }) }
 }
 
+/** A user theme is shared. Retire each reference when its palette is removed. */
+export const removeSkin = (prefs: Preferences, name: string) => {
+  const themes = { ...record(prefs, THEMES) }
+  const changes: Record<string, string> = {}
+  if (builtin(name) || !Object.hasOwn(themes, name)) return changes
+  delete themes[name]
+  changes[THEMES] = JSON.stringify(themes)
+  if (prefs[GLOBAL_SKIN] === name) changes[GLOBAL_SKIN] = 'portal'
+  const profiles = { ...record(prefs, SKINS) }
+  if (Object.values(profiles).includes(name)) {
+    for (const [profile, skin] of Object.entries(profiles)) if (skin === name) profiles[profile] = 'portal'
+    changes[SKINS] = JSON.stringify(profiles)
+  }
+  return changes
+}
+
 /** The old avatar map is scoped by machine. Themes and rail colors have
  * only ever had local profile names as keys. */
 export const moveAppearance = (prefs: Preferences, connection: string, from: string, to?: string) => {

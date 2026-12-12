@@ -10,6 +10,7 @@ globalThis.fetch = async (input, options) => {
   const url = new URL(input.url ?? input)
   if (url.hostname === '127.0.0.1' || url.hostname === 'localhost') return localFetch(input, options)
   if (url.hostname === 'marketplace.visualstudio.com') {
+    appendFileSync(join(dir, 'theme-requests'), 'gallery\n')
     if (typeof options?.body === 'string' && options.body.includes('missing'))
       return Response.json({ results: [{ extensions: [] }] })
     return Response.json({

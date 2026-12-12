@@ -5,6 +5,7 @@ import {
   importSkin,
   installedSkins,
   profileSkin,
+  removeSkin,
 } from '../../profiles/appearance'
 
 const colors = {
@@ -46,4 +47,27 @@ test('Marketplace variants travel with their owner and do not replace another pr
   expect(profileSkin(restored, 'new')).toBe('vsc-sunset')
   expect(installedSkins(restored).get('paint.sunset')).toBe('vsc-sunset')
   expect(appearanceFor(changed, 'desk', null, 'remote').themes).toEqual({})
+})
+
+test('theme removal retires matching references and keeps other agents and built-ins intact', () => {
+  const prefs = {
+    'hermes-desktop-profile-themes-v1': JSON.stringify({
+      lab: 'github',
+      desk: 'vsc-sunset',
+      work: 'vsc-sunset',
+    }),
+    'hermes-desktop-theme-v2': 'vsc-sunset',
+    'hermes-desktop-user-themes-v1': JSON.stringify({
+      'vsc-sunset': { label: 'Sunset', colors },
+      other: { label: 'Cloud', colors },
+    }),
+  }
+  const changes = removeSkin(prefs, 'vsc-sunset')
+  const next = { ...prefs, ...changes }
+  expect(profileSkin(next, 'desk')).toBe('portal')
+  expect(profileSkin(next, 'work')).toBe('portal')
+  expect(profileSkin(next, 'default')).toBe('portal')
+  expect(profileSkin(next, 'lab')).toBe('github')
+  expect(next['hermes-desktop-user-themes-v1']).toEqual(JSON.stringify({ other: { label: 'Cloud', colors } }))
+  expect(removeSkin(next, 'github')).toEqual({})
 })
