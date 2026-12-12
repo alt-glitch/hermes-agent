@@ -144,8 +144,8 @@ export class TerminalApp {
     switch (c.s) {
       case 'ready':
         if (this.everReady) this.note('info', 'Hermes is back')
+        void this.updateWork(this.boot(!this.everReady))
         this.everReady = true
-        void this.boot()
         break
       case 'lost':
         this.note(
@@ -166,9 +166,10 @@ export class TerminalApp {
     this.render()
   }
 
-  private async boot(): Promise<void> {
+  private async boot(first: boolean): Promise<void> {
     const client = this.backend.client
-    if (this.launch.resume !== null && !this.stored) await this.open(this.launch.resume)
+    if (first && this.launch.resume !== null) await this.open(this.launch.resume)
+    else if (this.stored && this.inputs.needsHistory) await this.open(this.session.id)
     const session = this.session
     if (this.stopped || !(await this.stream.select(client, session.id, e => this.onEvent(e)))) return
     this.inputs.reload(this.session)
@@ -430,8 +431,10 @@ export class TerminalApp {
           this.history.add(this.draft.text())
           this.draft.clear()
         } else if (!busy && this.draft.empty && this.stored) {
-          if (twice) void this.inputs.editPrevious(this.session).then(() => this.render())
-          else this.note('info', 'esc again to edit your last message')
+          if (twice) {
+            const chat = this.session
+            void this.inputs.editPrevious(chat, () => this.session === chat).then(() => this.render())
+          } else this.note('info', 'esc again to edit your last message')
         }
         this.lastEsc = twice ? 0 : now
         break
@@ -782,10 +785,7 @@ export class TerminalApp {
         ...(reminder ? [{ level: 'warning' as const, text: reminder }] : []),
         ...(this.reminder.hint ? [{ level: 'warning' as const, text: this.reminder.hint }] : []),
       ],
-      attachments: this.inputs.attached.map(
-        a =>
-          `${a.name} · ${a.size >= 1024 * 1024 ? `${(a.size / 1024 / 1024).toFixed(1)} MB` : `${Math.ceil(a.size / 1024)} KB`}`,
-      ),
+      attachments: this.inputs.attachmentLabels,
     })
     this.draw(s)
     if (this.viewport.anchor.kind === 'at' && this.session.store.more) {

@@ -333,6 +333,35 @@ describe('the new terminal UI against the real backend', () => {
     expect(sent).toContain('data:image/png;base64')
   }, 60_000)
 
+  test('taking back a picture and editing the caption keeps the original image', async () => {
+    const { world, pty } = await start('image-rewind', [
+      { text: 'picture received' },
+      { text: 'revised caption' },
+    ])
+    const png = join(world.work, 'rewound.png')
+    const pixel =
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=='
+    writeFileSync(png, Buffer.from(pixel, 'base64'))
+    await waitFor(pty, '● ')
+    pty.write(`\x1b[200~'${png}'\x1b[201~`)
+    await waitFor(pty, '⧉ rewound.png')
+    await type(pty, 'inspect this\r')
+    await waitFor(pty, 'picture received')
+    await Bun.sleep(300)
+    pty.write('\x1b')
+    await waitFor(pty, 'esc again to edit your last message')
+    pty.write('\x1b')
+    const deadline = Date.now() + 10_000
+    while ((await text(pty)).includes('picture received') && Date.now() < deadline) await Bun.sleep(50)
+    expect(await text(pty)).toContain('⧉ rewound.png')
+    expect(await text(pty)).toContain('❯ inspect this')
+    await type(pty, ' again\r')
+    await waitFor(pty, 'revised caption')
+    const sent = (await Bun.file(join(world.root, 'requests.jsonl')).text()).split('\n')
+    expect(sent.filter(line => line.includes('data:image/png;base64'))).toHaveLength(2)
+    expect(sent.some(line => line.includes('inspect this again'))).toBe(true)
+  }, 60_000)
+
   test('Ctrl+D twice in the switcher deletes a conversation; once only asks', async () => {
     const { pty } = await start('delete', [{ text: 'first chat reply' }, { text: 'unused' }])
     await waitFor(pty, '● ')

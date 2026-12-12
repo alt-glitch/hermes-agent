@@ -26,13 +26,14 @@ afterEach(() => {
 const tick = () => new Promise(resolve => setTimeout(resolve, 0))
 const attachment = { id: newRequestId(), name: 'diagram.png', mime: 'image/png', size: 51 }
 
-async function start(edit: (text: string) => Promise<string | null> = async () => null) {
+async function start(edit: (text: string) => Promise<string | null> = async () => null, resume?: string) {
   const home = mkdtempSync(join(tmpdir(), 'hermes-test-input-'))
   homes.push(home)
   const dir = join(home, 'tui-pending-inputs')
-  const launch = parseLaunch({ HERMES_HOME: home }, [], '/work', '1')
+  const launch = parseLaunch({ HERMES_HOME: home, HERMES_TUI_RESUME: resume }, [], '/work', '1')
   const backend = new Backend({ ...launch, argv: [], env: {} }, () => {})
   const calls: Json[] = []
+  const history = { rows: [] as Json[], opened: [] as Json[] }
   const held: Array<(result: Json) => void> = []
   let session: Json = null
   let frame = ''
@@ -67,8 +68,45 @@ async function start(edit: (text: string) => Promise<string | null> = async () =
       subscriptions.left.push(field(params, 'session') ?? null)
       return reply({ ok: true })
     }
+    if (method === 'sessions.messages') return reply({ messages: history.rows, more: false })
+    if (method === 'sessions.get') {
+      const id = field(params, 'session') ?? null
+      history.opened.push(id)
+      return reply({
+        id,
+        title: null,
+        source: 'tui',
+        model: 'fake',
+        provider: 'custom',
+        started_at: 1,
+        last_active_at: 2,
+        message_count: history.rows.length,
+        preview: '',
+        pinned: false,
+        archived: false,
+        unread: false,
+        project: null,
+        parent: null,
+        title_source: null,
+        first_branch_message: null,
+        cwd: '/work',
+        usage: {
+          input_tokens: 0,
+          output_tokens: 0,
+          cache_read_tokens: 0,
+          reasoning_tokens: 0,
+          api_calls: 0,
+          cost_usd: null,
+          context_tokens: 0,
+          model_seconds: 0,
+        },
+        ended: false,
+        system_prompt_chars: 0,
+        reasoning: null,
+      })
+    }
     if (method === 'commands.list') return reply({ commands: [] })
-    if (['turn.send', 'turn.unqueue', 'attachments.add_path'].includes(String(method))) {
+    if (['turn.send', 'turn.unqueue', 'attachments.add_path', 'sessions.rewind'].includes(String(method))) {
       if (params === undefined) throw new Error('no params')
       calls.push(params)
       held.push(reply)
@@ -132,6 +170,7 @@ async function start(edit: (text: string) => Promise<string | null> = async () =
   return {
     home,
     subscriptions,
+    history,
     app,
     session,
     emit,
@@ -377,4 +416,94 @@ test('Enter cannot dispatch before an outstanding registration is accepted', asy
   await t.reply({ epoch: 'epoch', head: 0 })
   await tick()
   expect(t.calls.map(c => field(c, 'text'))).toEqual(['draft during registration'])
+})
+
+function sentPicture(t: Awaited<ReturnType<typeof start>>) {
+  const id = newRequestId()
+  const message = {
+    id,
+    role: 'user',
+    created_at: 1,
+    display_kind: null,
+    widget: null,
+    parts: [
+      { kind: 'text', text: 'read this' },
+      { kind: 'attachment', attachment: attachment.id, name: attachment.name, mime: attachment.mime },
+    ],
+  }
+  t.history.rows.push(message)
+  t.emit({ kind: 'turn.started', turn: 'one', request: id, message })
+  t.emit({ kind: 'reset', state: null })
+  t.key('escape')
+  t.key('escape')
+  return id
+}
+
+test('an in-flight rewind retains original files and words without replacing a newer draft', async () => {
+  const t = await start()
+  const id = sentPicture(t)
+  expect(field(t.calls[0], 'through')).toBe(id)
+  t.app.paste('newer draft')
+  await t.reply({ removed: [id], text: 'read this', last_message: null })
+  expect(t.frame()).toContain('newer draft')
+  expect(t.journal()).toHaveLength(1)
+  t.key('k', true)
+  expect(field(t.calls.at(-1), 'attachments')).toEqual([attachment.id])
+  expect(field(t.calls.at(-1), 'text')).toBe('read this')
+  expect(t.frame()).toContain('newer draft')
+})
+
+test('a rewind stages the original before removal and restores its attachment for editing', async () => {
+  const t = await start()
+  const id = sentPicture(t)
+  expect(field(t.journal()[0], 'replaces')).toBe(id)
+  t.emit({ kind: 'history.rewound', removed: [id] })
+  await t.reply({ removed: [id], text: 'read this', last_message: null })
+  expect(t.journal()).toEqual([])
+  expect(t.frame()).toContain(attachment.name)
+  t.send(' again')
+  expect(field(t.calls.at(-1), 'attachments')).toEqual([attachment.id])
+  expect(field(t.calls.at(-1), 'text')).toBe('read this again')
+})
+
+test('no rewind without a recovery copy, and no duplicate from an already-gone row', async () => {
+  const t = await start()
+  writeFileSync(t.dir, 'blocked')
+  sentPicture(t)
+  expect(t.calls).toEqual([])
+  const gone = await start()
+  sentPicture(gone)
+  await gone.reply({ removed: [], text: 'do not restore', last_message: null })
+  expect(gone.frame()).not.toContain('do not restore')
+  expect(gone.journal()).toEqual([])
+})
+
+for (const removed of [true, false]) {
+  test(`a lost rewind reply is checked against fresh history (removed=${removed})`, async () => {
+    const t = await start()
+    sentPicture(t)
+    if (removed) t.history.rows = []
+    await t.reconnect()
+    expect(t.history.opened).toEqual([t.session])
+    expect(t.journal()).toHaveLength(removed ? 1 : 0)
+    expect(t.calls).toHaveLength(1)
+    t.key('k', true)
+    expect(t.calls).toHaveLength(removed ? 2 : 1)
+    if (removed) expect(field(t.calls.at(-1), 'attachments')).toEqual([attachment.id])
+  })
+}
+
+test('reconnecting a fresh draft cannot re-open a launch-time resume target', async () => {
+  const t = await start(undefined, 'previous')
+  expect(t.history.opened).toEqual(['previous'])
+  t.send('/new')
+  await tick()
+  t.app.paste('private follow-up')
+  const fresh = t.subscriptions.current()
+  expect(fresh).not.toBe('previous')
+  await t.reconnect()
+  expect(t.history.opened).toEqual(['previous'])
+  expect(t.frame()).toContain('private follow-up')
+  t.key('return')
+  expect(field(t.calls.at(-1), 'session')).toBe(fresh)
 })

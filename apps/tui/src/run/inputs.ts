@@ -2,8 +2,8 @@
 import {
   newRequestId,
   parseId,
+  RpcError,
   type Attachment,
-  type MessageId,
   type NewSession,
   type QueuedInput,
   type RequestId,
@@ -16,13 +16,17 @@ import { Draft } from '../model/composer'
 import { UNCONFIRMED_PREFIX } from '../model/queue'
 import type { SessionState } from '../state/session'
 
+// History supplies a server attachment token, filename and media type, but no byte count.
+type DraftFile = Pick<Attachment, 'id' | 'name' | 'mime'> & { readonly size?: number }
+
 export class ChatInputs {
   readonly draft = new Draft()
-  attached: readonly Attachment[] = []
+  attached: readonly DraftFile[] = []
   private readonly pending = new Map<RequestId, PendingInput>()
   private readonly busy = new Set<RequestId>()
   private adding = 0
   error: string | null = null
+  needsHistory = false
 
   /** `@path` completions for the token being typed: the token they answer, and the entries. */
   private files: { readonly token: string; readonly items: readonly string[] } | null = null
@@ -40,6 +44,10 @@ export class ChatInputs {
 
   reload(chat: SessionState): void {
     if (chat.id !== this.session) return
+    if (this.needsHistory) {
+      this.error = null
+      this.needsHistory = false
+    }
     const { inputs, invalid } = this.journal.load(this.session)
     const { settled, pending } = triage(inputs, request => {
       const message = parseId('MessageId', request)
@@ -64,17 +72,41 @@ export class ChatInputs {
 
   /** Esc Esc on an empty composer: the last message you sent, and everything after it, leaves the
    * conversation and comes back into the composer to edit (`sessions.rewind`). */
-  async editPrevious(chat: SessionState): Promise<void> {
+  async editPrevious(chat: SessionState, current: () => boolean): Promise<void> {
+    if (chat.id !== this.session || !this.draft.empty || this.attached.length || this.adding) return
     const store = chat.store
-    let through: MessageId | undefined
-    for (let i = store.count - 1; i >= 0 && through === undefined; i--) {
+    for (let i = store.count - 1; i >= 0; i--) {
       const id = store.idAt(i)
-      if (id !== undefined && store.body(id)?.role === 'user') through = id
+      if (id === undefined) continue
+      const row = store.body(id)
+      if (row?.role !== 'user') continue
+      const request = parseId('RequestId', id)
+      if (!request) return
+      const files = row.parts.flatMap(p =>
+        p.kind === 'attachment' ? [{ id: p.attachment, name: p.name, mime: p.mime }] : [],
+      )
+      const text = row.parts
+        .filter(p => p.kind === 'text')
+        .map(p => p.text)
+        .join('')
+      return this.withdraw(request, text, files, current, async () => {
+        const result = await this.client.call('sessions.rewind', { session: this.session, through: id })
+        // The backend's plain string may contain an image description or a placeholder.
+        if (!result.removed.includes(id)) return null
+        return files.length ? text : result.text
+      })
     }
-    if (through === undefined) return
-    const r = await this.client.call('sessions.rewind', { session: this.session, through }).catch(() => null)
-    if (r === null) this.error = 'could not take the last message back'
-    else if (this.draft.empty) this.draft.set(r.text)
+  }
+
+  get attachmentLabels(): string[] {
+    return this.attached.map(({ name, size }) => {
+      if (size === undefined) return name
+      return (
+        name +
+        ' · ' +
+        (size >= 1024 * 1024 ? `${(size / 1024 / 1024).toFixed(1)} MB` : `${Math.ceil(size / 1024)} KB`)
+      )
+    })
   }
 
   /** The `@` token at the end of the draft (`@src/he`), or null. */
@@ -118,7 +150,7 @@ export class ChatInputs {
     }
   }
 
-  private item(text: string, files: readonly Attachment[], replaces: RequestId | null): PendingInput {
+  private item(text: string, files: readonly DraftFile[], replaces: RequestId | null): PendingInput {
     return {
       request: newRequestId(),
       session: this.session,
@@ -176,27 +208,55 @@ export class ChatInputs {
     }
   }
 
+  takeBack(row: QueuedInput, current: () => boolean): Promise<void> {
+    return this.withdraw(row.request, row.text, row.attachments, current, async () => {
+      const receipt = await this.client.call('turn.unqueue', { session: this.session, request: row.request })
+      return receipt.removed ? row.text : null
+    })
+  }
+
   /** Save before taking it out. On a lost reply, only a replay can settle the original request. */
-  async takeBack(row: QueuedInput, current: () => boolean): Promise<void> {
-    if (this.busy.has(row.request)) return
-    this.busy.add(row.request)
-    const item = this.item(row.text, row.attachments, row.request)
+  private async withdraw(
+    original: RequestId,
+    text: string,
+    files: readonly DraftFile[],
+    current: () => boolean,
+    remove: () => Promise<string | null>,
+  ): Promise<void> {
+    if (this.busy.has(original)) return
+    this.busy.add(original)
+    const item = this.item(text, files, original)
+    let staged = false
     try {
       this.journal.save(item, this.journal.home)
-      const receipt = await this.client.call('turn.unqueue', { session: this.session, request: row.request })
-      if (receipt.removed) {
+      staged = true
+      const restored = await remove()
+      if (restored !== null) {
         if (!current() || !this.draft.empty || this.attached.length || this.adding) {
           this.pending.set(item.request, item)
           return
         }
-        this.draft.set(row.text)
-        this.attached = row.attachments
+        this.draft.set(restored)
+        this.attached = files
       }
       this.journal.remove(item.request)
     } catch (error) {
+      if (
+        staged &&
+        error instanceof RpcError &&
+        ['busy', 'not_found', 'conflict', 'invalid_params'].includes(error.kind)
+      ) {
+        this.journal.remove(item.request)
+      } else if (staged) {
+        // Re-following after a backend restart does not replay a lost history.rewound event.
+        // A cached original is not evidence that the withdrawal failed.
+        this.needsHistory = true
+        this.error = 'Take-back unconfirmed. Reopen the chat to check the original message.'
+        return
+      }
       this.error = 'could not take back input: ' + errorMessage(error)
     } finally {
-      this.busy.delete(row.request)
+      this.busy.delete(original)
     }
   }
 }
