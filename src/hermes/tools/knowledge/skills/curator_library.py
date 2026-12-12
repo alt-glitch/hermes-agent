@@ -1,0 +1,237 @@
+"""Skill provenance, curator declarations and reversible library moves."""
+
+import os
+import time
+from collections.abc import Callable, Generator, Iterator, Mapping
+from contextlib import ExitStack, contextmanager
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+from hermes.core import fs
+from hermes.core.home import Home
+from hermes.tools.knowledge.skills import (
+    ESSENTIAL_SKILLS,
+    TIER_LOCAL,
+    SkillEntry,
+    SkillSettings,
+    edits,
+    hub,
+    load_catalog,
+    manage,
+    records,
+    sync,
+    usage,
+)
+from hermes.tools.knowledge.skills.catalog import read_record
+from hermes.tools.knowledge.skills.hub_sources import contained
+from hermes.tools.knowledge.skills.manifest import ManifestError
+
+
+def date(raw: object) -> datetime | None:
+    if isinstance(raw, str) and raw:
+        try:
+            parsed = datetime.fromisoformat(raw)
+        except ValueError:
+            return None
+        return parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
+    return None
+
+
+def activity(row: Mapping[str, Any]) -> datetime | None:
+    fields = ("last_used_at", "last_viewed_at", "last_patched_at", "last_activity_at")
+    return max((stamp for field in fields if (stamp := date(row.get(field)))), default=None)
+
+
+def managed(row: Mapping[str, Any]) -> bool:
+    return row.get("created_by") == "agent" or row.get("agent_created") is True
+
+
+def safe_name(name: str) -> bool:
+    return (bool(name) and Path(name).name == name and not name.startswith(".") and "\\" not in name
+            and ":" not in name and name == name.strip() and name.isprintable())
+
+
+def check_tree(source: Path) -> None:
+    if source.is_symlink() or not (source / "SKILL.md").is_file() or any(
+            p.is_symlink() or (p.name == "SKILL.md" and p.parent != source) for p in source.rglob("*")):
+        raise ValueError(f"Cannot move a linked, incomplete or nested skill: {source.name}")
+
+
+def builtin_names(local: Path) -> set[str]:
+    suppressed = contained(local, ".curator_suppressed")
+    names = set(sync.read_manifest_file(contained(local, sync.MANIFEST)))
+    if suppressed.exists():
+        names.update(suppressed.read_text(encoding="utf-8-sig").splitlines())
+    return names
+
+
+def origin(entry: SkillEntry, builtins: set[str], installed: Mapping[str, Mapping[str, Any]]) -> str:
+    if entry.root.tier != TIER_LOCAL:
+        return "external"
+    if entry.name in installed or entry.skill_dir.name in installed or any(
+            row.get("install_path") == entry.rel for row in installed.values()):
+        return "hub"
+    return "bundled" if entry.name in builtins or entry.skill_dir.name in builtins else "agent"
+
+
+def archive_paths(local: Path) -> Iterator[tuple[str, Path]]:
+    archive = contained(local, ".archive")
+    for path in sorted(archive.rglob("SKILL.md")):
+        if path.is_symlink() or path.parent == archive:
+            continue
+        record = read_record(contained(archive, path.relative_to(archive).as_posix()), path.stat())
+        if not isinstance(record, ManifestError) and safe_name(record.name):
+            yield record.name, path.parent
+
+
+def rows(settings: SkillSettings) -> list[dict[str, Any]]:
+    local = settings.local
+    contained(local, ".usage.json")
+    stats = records._read_usage(local)
+    installed, builtins = hub.installed(local), builtin_names(local)
+    result = {}
+    for entry in load_catalog(settings).entries:
+        name = entry.name
+        if name in result:
+            continue
+        raw = stats.get(name)
+        row = usage._empty_record()
+        if isinstance(raw, dict):
+            row.update(raw)
+        directory = stats.get(entry.skill_dir.name)
+        if isinstance(directory, dict) and directory.get("locked"):
+            row["locked"] = True
+        latest = activity(row)
+        count = sum(usage._count(row.get(key)) for key in ("use_count", "view_count", "patch_count"))
+        result[name] = {**row, "name": name, "_persisted": isinstance(raw, dict), "activity_count": count,
+                        "provenance": origin(entry, builtins, installed),
+                        "last_activity_at": latest.isoformat() if latest else None}
+    return list(result.values())
+
+
+def _record(data: dict[str, Any], name: str) -> dict[str, Any]:
+    if name not in data:
+        data[name] = usage._empty_record()
+    if not isinstance(data[name], dict):
+        raise ValueError(f"Invalid usage record for {name}")
+    return data[name]
+
+
+class Changes:
+    """A skill move and its sidecar update. Restore the tree if the usage write fails."""
+
+    def __init__(self, settings: SkillSettings, *, ledger: bool) -> None:
+        self.settings = settings
+        self.ledger = ledger
+        self.rollback = ExitStack()
+        self.commit = ExitStack()
+        self.locks = ExitStack()
+
+    def apply(self, change: Callable[[dict[str, Any]], None]) -> None:
+        contained(self.settings.local, ".usage.json")
+        with self.locks:
+            try:
+                usage._update(self.settings.local, change)
+            except BaseException:
+                self.rollback.close()
+                raise
+            self.commit.close()
+
+    def _suppress(self, name: str, archived: bool) -> None:
+        path = contained(self.settings.local, ".curator_suppressed")
+        self.locks.enter_context(fs.FileLock.beside(path))
+        prior = path.read_text(encoding="utf-8-sig") if path.exists() else ""
+        names = prior.splitlines()
+        if (name in names) == archived:
+            return
+        if path.exists():
+            self.rollback.callback(fs.atomic_write, path, prior)
+        else:
+            self.rollback.callback(path.unlink, missing_ok=True)
+        values = [*names, name] if archived else [line for line in names if line != name]
+        fs.atomic_write(path, "".join(line + "\n" for line in values))
+
+    def move(self, name: str, source: Path, row: dict[str, Any], *, builtin: bool, archive: bool, actor: str) -> None:
+        local, home = self.settings.local, self.settings.home
+        check_tree(source)
+        target = contained(local, ".archive/" + name if archive else name)
+        if target.exists():
+            if not archive:
+                raise ValueError(f"Destination exists: {target}")
+            target = target.with_name(f"{name}-{time.time_ns()}")
+        target.parent.mkdir(exist_ok=True)
+        previous = records.snapshot(home, source) if self.ledger else []
+        source.rename(target)
+        self.rollback.callback(target.rename, source)
+        if builtin:
+            self._suppress(name, archive)
+        if archive:
+            os.utime(target)
+            row.update(state="archived", archived_at=datetime.now(UTC).isoformat())
+        else:
+            row.update(state="active", archived_at=None)
+        if self.ledger:
+            reason = "inactive" if actor == "curator" else "manual"
+            self.commit.callback(records.append_ledger, home, "archive" if archive else "restore", name,
+                                 previous, records.snapshot(home, target), {"reason": reason}, actor=actor)
+
+
+@contextmanager
+def _locked(home: Home, settings: SkillSettings, name: str) -> Generator[edits.Skills]:
+    if not safe_name(name):
+        raise ValueError("Invalid skill name")
+    contained(home.path, "skills/.usage.json")
+    skills = edits.Skills(settings, home.root, home.profile.name, scan=False)
+    with manage._locked(skills, [name]):
+        yield skills
+
+
+def change(home: Home, settings: SkillSettings, name: str, action: str, *, ledger: bool, prune_builtins: bool) -> None:
+    with _locked(home, settings, name) as skills:
+        installed, builtins = hub.installed(settings.local), builtin_names(settings.local)
+        move = Changes(settings, ledger=ledger)
+        if action == "restore":
+            if name in installed or skills.find(name) is not None:
+                raise ValueError(f"Skill already present: {name}")
+            matches = [path for key, path in archive_paths(settings.local) if key == name]
+            if not matches:
+                raise ValueError(f"No archived skill named {name}")
+            source = min(matches, key=lambda path: path.name != name)
+            builtin = name in builtins
+        else:
+            path = skills.find(name)
+            entry = next((item for item in load_catalog(settings).entries if item.skill_dir == path), None)
+            if not entry or entry.root.tier != TIER_LOCAL:
+                raise ValueError(f"No local skill named {name}")
+            source = contained(settings.local, entry.rel)
+            kind = origin(entry, builtins, installed)
+            builtin = kind == "bundled"
+            if action not in ("lock", "unlock") and (kind == "hub" or entry.name in ESSENTIAL_SKILLS or
+                    (builtin and action != "archive")):
+                raise ValueError(f"Skill belongs to its upstream source: {name}")
+            name = entry.name
+            if not safe_name(name):
+                raise ValueError("Invalid skill manifest name")
+        if action in ("restore", "archive") and builtin and not prune_builtins:
+            raise ValueError(f"Bundled skill pruning is disabled: {name}")
+
+        def apply(data: dict[str, Any]) -> None:
+            match action:
+                case "pin" | "unpin":
+                    _record(data, name)["pinned"] = action == "pin"
+                case "lock" | "unlock":
+                    _record(data, source.name)["locked"] = action == "lock"
+                case "adopt":
+                    _record(data, name)["created_by"] = "agent"
+                case "archive" | "restore":
+                    row = _record(data, name)
+                    directory = data.get(source.name)
+                    if row.get("locked") or (isinstance(directory, dict) and directory.get("locked")):
+                        raise ValueError(f"{name} is locked")
+                    if action == "archive" and row.get("pinned"):
+                        raise ValueError(f"{name} is pinned")
+                    move.move(name, source, row, builtin=builtin, archive=action == "archive", actor="user")
+                case _:
+                    raise ValueError("Unknown skill operation")
+        move.apply(apply)

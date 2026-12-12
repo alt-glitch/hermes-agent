@@ -10,7 +10,7 @@ import time
 from collections.abc import Mapping
 from datetime import UTC, datetime
 
-from hermes.core.config.store import ConfigStore
+from hermes.core.config.store import Config, ConfigStore
 from hermes.core.config.views import CuratorSection
 from hermes.core.home import Home
 from hermes.cron import jobs
@@ -18,22 +18,27 @@ from hermes.services import diagnostics
 from hermes.tools.knowledge.skills import curator
 
 
-def review(home: Home, environ: Mapping[str, str], *, automatic: bool = False) -> None:
+def review(home: Home, environ: Mapping[str, str], *, automatic: bool = False,
+           preview: bool = False) -> str:
     store = ConfigStore(home.path)
-    env = {**environ, **store.env().resolve(environ)}
-    config = store.load(lookup=env.get)
+    if environ.get("HERMES_IGNORE_USER_CONFIG") == "1":
+        env = dict(environ)
+        config = Config({})
+    else:
+        env = {**environ, **store.env().resolve(environ)}
+        config = store.load(lookup=env.get)
     if automatic:
         options = config.view(CuratorSection)
-        if not curator.due(options, curator.state(home), datetime.now(UTC)):
-            return
+        if not curator.due(home, options, datetime.now(UTC)):
+            return ""
         for name in ("state.db", "state.db-wal"):
             path = home.path / name
             if path.exists() and time.time() - path.stat().st_mtime < options.min_idle_hours * 3600:
-                return
+                return ""
     cron = jobs.Store(home, lambda: datetime.now(UTC))
     protected = {skill for row in cron.read().records()
                  for skill in jobs.skills(row.get("skill"), row.get("skills"))} if cron.path.exists() else set()
-    curator.review(home, config, env, protected, scheduled=automatic)
+    return curator.review(home, config, env, protected, scheduled=automatic, preview=preview)
 
 
 def run_due(home: Home, environ: Mapping[str, str]) -> None:

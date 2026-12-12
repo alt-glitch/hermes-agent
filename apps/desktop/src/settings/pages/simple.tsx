@@ -29,6 +29,8 @@ import { Choice, NumberBox, Toggle } from '../controls'
 import { useConfigReady, useConfigValue } from '../fields'
 import { SettingRow } from '../row'
 import { AppliesTo } from '../scope'
+import { Operations } from '../maintenance'
+import { settingsRoute } from '../tabs'
 import { ProjectDirRow } from './project-dir'
 import type { PageViewProps } from './views'
 
@@ -99,7 +101,7 @@ export const AboutPage = ({ shell }: PageViewProps) => {
 }
 
 export const BackupPage = ({ shell }: PageViewProps) => {
-  const { t } = useServices()
+  const { t, navigate } = useServices()
   const hide = shell === 'portal'
   return (
     <div>
@@ -109,10 +111,7 @@ export const BackupPage = ({ shell }: PageViewProps) => {
           <IconArchive aria-hidden={hide} size={16} />
           <span>{t.t('settings.backup.backupTitle')}</span>
         </div>
-        <div className="s-backup-row">
-          <p className="s-backup-help">{t.t('settings.backup.backupHelp')}</p>
-          <Button>{t.t('settings.backup.backup')}</Button>
-        </div>
+        <Operations backupOnly />
       </section>
       <section className="s-backup">
         <div className="s-backup-head">
@@ -125,7 +124,9 @@ export const BackupPage = ({ shell }: PageViewProps) => {
         <div className="s-backup-signin">
           <p className="s-backup-signin-title">{t.t('settings.backup.signInTitle')}</p>
           <p className="s-backup-help">{t.t('settings.backup.signInHelp')}</p>
-          <Button tone="primary">{t.t('settings.backup.signIn')}</Button>
+          <Button tone="primary" onClick={() => navigate(settingsRoute('providers', 'accounts'))}>
+            {t.t('settings.backup.openProviders')}
+          </Button>
         </div>
       </section>
     </div>
@@ -133,7 +134,7 @@ export const BackupPage = ({ shell }: PageViewProps) => {
 }
 
 export const BillingPage = ({ shell }: PageViewProps) => {
-  const { t } = useServices()
+  const { t, navigate } = useServices()
   const summary = (
     <div className="s-summary">
       {(['balance', 'plan', 'autoRefill'] as const).map(key => (
@@ -160,7 +161,11 @@ export const BillingPage = ({ shell }: PageViewProps) => {
       <div className="s-notice">
         <span className="s-block-title">{t.t('settings.billing.state.notice.loggedOut.title')}</span>{' '}
         <span className="s-notice-text">{t.t('settings.billing.state.notice.loggedOut.message')}</span>
-        <Button size="sm" tone={shell === 'portal' ? 'default' : 'primary'}>
+        <Button
+          size="sm"
+          tone={shell === 'portal' ? 'default' : 'primary'}
+          onClick={() => navigate(settingsRoute('providers', 'accounts'))}
+        >
           {t.t('settings.backup.signIn')}
         </Button>
       </div>

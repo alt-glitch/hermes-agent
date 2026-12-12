@@ -2189,3 +2189,27 @@
   overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
+
+.s-operation-result {
+  padding: 10px 12px;
+  border-radius: 6px;
+  background: var(--ui-bg-elevated);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.s-operation-result pre {
+  margin: 0;
+  max-height: 18rem;
+  overflow: auto;
+  white-space: pre-wrap;
+  font-size: 12px;
+}
+.s-operation-result[role='alert'] {
+  color: var(--dt-destructive);
+}
+.s-operation-result .s-button {
+  max-width: 100%;
+  height: auto;
+  white-space: normal;
+}

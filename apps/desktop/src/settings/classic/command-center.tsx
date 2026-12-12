@@ -28,7 +28,8 @@ import { deleteChat, exportChat, openChat, pinChat } from '../../menus/session-a
 import { Codicon } from '../../ui/icon'
 import { Logs } from '../logs'
 import { settingsRoute } from '../tabs'
-import { Maintenance, useGateway, useServerVersion } from '../pages/system'
+import { Maintenance } from '../maintenance'
+import { useGateway, useServerVersion } from '../pages/system'
 import { UsagePeriods, UsageStats, type UsagePeriod } from '../pages/usage'
 import { PortalSettings } from '../portal/portal-settings'
 import './classic-settings.css'
@@ -173,7 +174,7 @@ const Sessions = ({ query }: { readonly query: string }) => {
 }
 
 export const CommandCenter = ({ section }: { readonly section: CommandSection }) => {
-  const { t, navigate, backends } = useServices()
+  const { chat, t, navigate, backends } = useServices()
   const [query, setQuery] = useState('')
   const [period, setPeriod] = useState<UsagePeriod>(30)
   const label = t.t(`commandCenter.sections.${section}`)
@@ -184,7 +185,7 @@ export const CommandCenter = ({ section }: { readonly section: CommandSection })
           <button
             aria-label={t.t('commandCenter.close')}
             className="sc-close"
-            onClick={() => navigate({ kind: 'new-chat' })}
+            onClick={() => navigate(chat.get())}
             type="button"
           >
             <Codicon name="close" />

@@ -98,8 +98,11 @@ def curator(call: Call[Services], params: m.Empty | m.CuratorPause) -> m.Curator
         state = review_skills.state(home, paused=params.paused if isinstance(params, m.CuratorPause) else None)
     except (OSError, ValueError):
         raise Fail("conflict", "Could not read or update skills/.curator_state.") from None
+    last = state.get("last_run_at")
+    summary = state.get("last_run_summary")
     return m.CuratorStatus(enabled=config.view(CuratorSection).enabled, paused=bool(state.get("paused")),
-                           last_run_at=state.get("last_run_at"), summary=state.get("last_run_summary"))
+                           last_run_at=last if isinstance(last, str) else None,
+                           summary=summary if isinstance(summary, str) else None)
 
 
 def review(call: Call[Services], params: m.Empty) -> m.CuratorStatus:

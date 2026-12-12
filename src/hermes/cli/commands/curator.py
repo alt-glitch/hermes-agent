@@ -1,0 +1,164 @@
+"""Command-line controls for the profile's skills curator."""
+
+import json
+import os
+import subprocess
+import sys
+from datetime import UTC, datetime
+from typing import Any
+
+from hermes.cli.context import Context, NotBuilt
+from hermes.core.config.store import Config, ConfigStore, Unreadable
+from hermes.core.config.views import CuratorSection, SkillsSection
+from hermes.services import maintenance
+from hermes.tools.knowledge.skills import ESSENTIAL_SKILLS, SkillSettings, curator
+from hermes.tools.knowledge.skills import curator_library as library
+
+
+def _confirm(question: str) -> bool:
+    try:
+        return input(question + " [y/N] ").strip().lower() in ("yes", "y")
+    except (EOFError, KeyboardInterrupt):
+        return False
+
+
+def _usage(ctx: Context, rows: list[dict[str, Any]]) -> None:
+    args = ctx.args
+    if args.provenance:
+        rows = [row for row in rows if row["provenance"] == args.provenance]
+    rows.sort(key=lambda row: row["name"])
+    if args.sort == "recent":
+        rows.sort(key=lambda row: row["last_activity_at"] or "", reverse=True)
+    elif args.sort == "activity":
+        rows.sort(key=lambda row: row["activity_count"], reverse=True)
+    if args.json:
+        print(json.dumps(rows, ensure_ascii=False, indent=2))
+        return
+    print(f"skills: {len(rows)} total")
+    print(f"  {'skill':40s}  {'origin':8s}   use  view  patch   act  last_activity")
+    for row in rows:
+        print(f"  {row['name'][:40]:40s}  {row['provenance']:8s}  "
+              f"{row['use_count']:>4}  {row['view_count']:>4}  {row['patch_count']:>5}  "
+              f"{row['activity_count']:>4}  {row['last_activity_at'] or 'never'}")
+
+
+def _status(ctx: Context, options: CuratorSection, rows: list[dict[str, Any]]) -> None:
+    data = curator.state(ctx.home)
+    state = "disabled" if not options.enabled else "paused" if data.get("paused") else "active"
+    print(f"curator: {state} · every {options.interval_hours}h after {options.min_idle_hours}h idle")
+    print(f"  stale after {options.stale_after_days} days · archive after {options.archive_after_days} days")
+    print(f"  last run: {data.get('last_run_at') or 'never'}")
+    if data.get("last_run_summary"):
+        print(f"  {data['last_run_summary']}")
+    for key in ("pinned", "locked"):
+        names = sorted(row["name"] for row in rows if row.get(key))
+        if names:
+            print(f"{key} ({len(names)}): {', '.join(names)}")
+    for row in rows:
+        if row["provenance"] == "agent" or (row["provenance"] == "bundled" and options.prune_builtins):
+            status = row["state"] if library.managed(row) or row["provenance"] == "bundled" else "unmanaged"
+            print(f"  {row['name']:40s} {status}")
+
+
+def _run(ctx: Context, options: CuratorSection) -> int:
+    args = ctx.args
+    if args.consolidate or options.consolidate:
+        raise NotBuilt("hermes curator run with model consolidation")
+    env = dict(ctx.environ)
+    if ctx.ignores_user_config:
+        env["HERMES_IGNORE_USER_CONFIG"] = "1"
+    if args.background and not args.dry_run:
+        process = subprocess.Popen(
+            [sys.executable, "-I", "-m", "hermes.services.maintenance", "curator"],
+            env={**os.environ, **env, "HERMES_HOME": str(ctx.home.path)}, start_new_session=True,
+            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        print(f"curator: started review {process.pid}")
+    else:
+        result = maintenance.review(ctx.home, env, preview=args.dry_run)
+        print(("auto (preview): " if args.dry_run else "auto: ") + result)
+    return 0
+
+
+def _command(ctx: Context) -> int:
+    args = ctx.args
+    action = args.curator_command or "status"
+    if action in ("pause", "resume"):
+        curator.state(ctx.home, paused=action == "pause")
+        print("curator: paused" if action == "pause" else "curator: resumed")
+        return 0
+    store = ConfigStore(ctx.home.path)
+    config = Config({}) if ctx.ignores_user_config else store.load(lookup=ctx.environ.get)
+    options = config.view(CuratorSection)
+    if action == "run":
+        return _run(ctx, options)
+    settings = SkillSettings.parse(ctx.home, config, ctx.environ)
+    if action == "list-archived":
+        archived = list(library.archive_paths(settings.local))
+        print(f"archived skills: {len(archived)}")
+        for name, path in archived:
+            print(f"  {name}  {path}")
+        return 0
+
+    def change(name: str, operation: str) -> None:
+        library.change(ctx.home, settings, name, operation, ledger=config.view(SkillsSection).ledger,
+                       prune_builtins=options.prune_builtins)
+        print(f"curator: {operation} '{name}'")
+
+    if action in ("pin", "unpin", "lock", "unlock", "archive", "restore"):
+        change(args.skill, action)
+        return 0
+    rows = library.rows(settings)
+    if action == "usage":
+        _usage(ctx, rows)
+        return 0
+    if action == "status":
+        _status(ctx, options, rows)
+        return 0
+    candidates = [row for row in rows if row["name"] not in ESSENTIAL_SKILLS and row["provenance"] == "agent"]
+    if action in ("list-unmanaged", "adopt"):
+        unmanaged = {row["name"] for row in candidates if not library.managed(row)}
+        if action == "list-unmanaged":
+            print(f"unmanaged skills: {len(unmanaged)}")
+            for name in sorted(unmanaged):
+                print(f"  {name}")
+            return 0
+        if bool(args.skill) == args.all_unmanaged:
+            print("curator: specify skill names or --all-unmanaged", file=sys.stderr)
+            return 2
+        names = sorted(unmanaged) if args.all_unmanaged else args.skill
+        if args.all_unmanaged and names and not args.yes and not args.dry_run and not _confirm(
+                f"Give the curator control of {len(names)} unmanaged skills?"):
+            return 1
+    elif action == "prune":
+        days = options.archive_after_days if args.days is None else args.days
+        if days < 1:
+            print("curator: --days must be at least 1", file=sys.stderr)
+            return 2
+        now = datetime.now(UTC)
+        names = []
+        for row in candidates:
+            if not library.managed(row) or row.get("pinned") or row.get("locked") or row["state"] == "archived":
+                continue
+            last = library.activity(row) or library.date(row.get("created_at"))
+            if last and (now - last).days >= days:
+                names.append(row["name"])
+                print(f"  {row['name']} idle {(now - last).days}d")
+        if names and not args.yes and not args.dry_run and not _confirm(f"Archive {len(names)} skills?"):
+            return 1
+        action = "archive"
+    else:
+        raise ValueError("Unknown curator operation")
+    for name in names:
+        if args.dry_run:
+            print(f"dry run: {action} '{name}'")
+        else:
+            change(name, action)
+    return 0
+
+
+def main(ctx: Context) -> int:
+    try:
+        return _command(ctx)
+    except (OSError, ValueError, Unreadable) as error:
+        print(f"curator: {error}", file=sys.stderr)
+        return 1

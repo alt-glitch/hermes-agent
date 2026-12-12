@@ -1,6 +1,7 @@
 """Command Center operations through the serving process and local stand-ins."""
 
 import json
+import os
 import subprocess
 import sys
 import zipfile
@@ -127,5 +128,62 @@ def test_audit_limits_requests_to_exact_dependencies(tmp_path: Path, monkeypatch
     assert "test notice" in report.render()
     assert json.loads(report.render(structured=True))["finding_count"] == 1
     done = subprocess.run([sys.executable, "-I", "-m", "hermes.cli", "security", "audit", "--skip-venv",
-                           "--skip-plugins", "--skip-mcp", "--json"], cwd=tmp_path, capture_output=True, check=True)
+                           "--skip-plugins", "--skip-mcp", "--json"], cwd=tmp_path,
+                           env={**os.environ, "HOME": str(tmp_path), "HERMES_HOME": str(tmp_path)},
+                           capture_output=True, check=True)
     assert not json.loads(done.stdout)["finding_count"]
+
+
+def test_automatic_sweep_defers_first_run_and_preserves_data_on_write_failure(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from hermes.tools.knowledge.skills import usage
+
+    home = Home.at(tmp_path)
+    root = home.mkdir("skills")
+    state = root / ".curator_state"
+    store = root / ".usage.json"
+    old = {"created_at": "2020-01-02T10:00:00+00:00", "created_by": "agent"}
+    content = json.dumps({"eligible": old, "parent": old, "linked": old})
+    store.write_text(content)
+    for name in ("eligible", "parent", "linked"):
+        (root / name).mkdir()
+        (root / name / "SKILL.md").write_text(f"---\nname: {name}\ndescription: test\n---\nBody.")
+    nested = root / "parent" / "nested"
+    nested.mkdir()
+    (nested / "SKILL.md").write_text("---\nname: nested\ndescription: user-owned\n---\nManual.")
+    (root / "linked" / "README").symlink_to(nested / "SKILL.md")
+    maintenance.run_due(home, {})
+    assert "deferred" in json.loads(state.read_text())["last_run_summary"]
+    assert (root / "eligible/SKILL.md").is_file()
+    state.write_text(json.dumps({"last_run_at": old["created_at"]}))
+    database = tmp_path / "state.db"
+    database.touch()
+    maintenance.run_due(home, {})
+    assert (root / "eligible/SKILL.md").is_file()
+    database.unlink()
+
+    def full(*args: object, **kwargs: object) -> None:
+        raise OSError("no space")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(usage, "atomic_write", full)
+        with pytest.raises(OSError, match="no space"):
+            maintenance.run_due(home, {})
+    assert (root / "eligible/SKILL.md").is_file() and store.read_text() == content
+    assert not (root / ".curator_ledger.jsonl").exists()
+    maintenance.run_due(home, {})
+    assert (root / ".archive/eligible/SKILL.md").is_file()
+    assert (root / "linked/README").is_symlink() and (nested / "SKILL.md").is_file()
+    maintenance.run_due(home, {})
+    assert json.loads(state.read_text())["run_count"] == 1
+
+
+def test_linked_backup_and_memory_directories_do_not_write_through(backend: Client, tmp_path: Path) -> None:
+    outside = tmp_path / "another-profile"
+    outside.mkdir()
+    (outside / "MEMORY.md").write_text("retained")
+    (tmp_path / "backups").symlink_to(outside, target_is_directory=True)
+    (tmp_path / "memories").symlink_to(outside, target_is_directory=True)
+    assert backend.fails("maintenance.run", {"action": "backup"}) == "conflict"
+    assert backend.fails("memory.reset", {"target": "memory"}) == "conflict"
+    assert list(outside.iterdir()) == [outside / "MEMORY.md"]
