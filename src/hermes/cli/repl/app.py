@@ -235,7 +235,7 @@ class Repl:
                            mouse_support=False, erase_when_done=True)
 
     def _layout(self) -> Container:
-        from prompt_toolkit.filters import Condition
+        from prompt_toolkit.filters import Always, Condition
         from prompt_toolkit.history import FileHistory
         from prompt_toolkit.layout import ConditionalContainer, HSplit, Window
         from prompt_toolkit.layout.controls import FormattedTextControl
@@ -263,6 +263,9 @@ class Repl:
                                            dont_extend_height=True), filter=queued)
         bottom = Window(char="─", height=1, style=rule)
         menu = CompletionsMenu(max_height=12, scroll_offset=1)
+        # After a longer prefix list, give the unused rows back to the transcript.
+        if isinstance(menu.content, Window):
+            menu.content.dont_extend_height = Always()
         shown, asking = Condition(lambda: self.prompts.shown), Condition(lambda: self.prompts.asking)
         panel = ConditionalContainer(Window(FormattedTextControl(self._panel), wrap_lines=True), filter=shown)
         hint = ConditionalContainer(Window(FormattedTextControl(self.prompts.hint), height=1), filter=shown)
@@ -759,6 +762,8 @@ class Repl:
             self._print(self.view.turn_footer(summary), pay_gap=True)
         if event.context is not None:
             meter.context, meter.estimated = event.context.tokens, event.context.estimated
+        elif meter.context is None:
+            meter.context = 0
         meter.prompt_seconds = now - (meter.prompt_started or turn.started)
         meter.answered_at = now
         self._store_pending_title()

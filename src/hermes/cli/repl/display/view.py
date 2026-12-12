@@ -38,6 +38,8 @@ _BUSY_TIPS = {
              "run instead, or /busy steer to inject mid-run. This tip only shows once.",
     "steer": "(tip) Your message was steered into the current run; it arrives after the next tool call. Use /busy "
              "interrupt or /busy queue to change this. This tip only shows once.",
+    "redirect": "(tip) Your correction redirected the current run without discarding completed work. Use /stop to "
+                "cancel or /busy queue to wait for a separate turn. This tip only shows once.",
     "interrupt": "(tip) Your message interrupted the current run. Use /busy queue to queue messages for the next "
                  "turn instead, or /busy steer to inject mid-run. This tip only shows once.",
 }
@@ -202,6 +204,8 @@ class View:
         from hermes.cli.repl.host import Disposition as D
 
         preview = text[:80] + ("..." if len(text) > 80 else "")
+        if disposition is D.REDIRECTED:
+            return "  " + self._fg("ui_accent", self.strings("cli.tui.redirected_turn", preview=preview))
         if disposition is D.STEERED:
             return "  " + self._fg("ui_accent", self.strings("cli.tui.steered", preview=preview))
         if disposition is D.INTERRUPTED:
@@ -212,7 +216,7 @@ class View:
         """The one-time hint about `/busy`, the first time text is typed while a turn runs."""
         from hermes.cli.repl.host import Disposition as D
 
-        key = {D.STEERED: "steer", D.QUEUED: "queue"}.get(disposition, "interrupt")
+        key = {D.STEERED: "steer", D.QUEUED: "queue", D.REDIRECTED: "redirect", D.INTERRUPTED: "interrupt"}[disposition]
         return "  " + self._style(DIM, _BUSY_TIPS[key])
 
     def sending_after_interrupt(self, texts: Sequence[str]) -> str:

@@ -79,7 +79,7 @@ class Scenario:
     files: tuple[tuple[str, str], ...] = ()  # (path under the home, text) written before the run
 
 
-TURN = (("ready", None), ("type", "hello"), ("keys", ("enter",)), ("wait", "Hello there, friend."), ("idle", 800))
+TURN = (("ready", None), ("type", "hello"), ("keys", ("enter",)), ("wait", "Hello there, friend."), ("settle", None))
 SLOW_TOOL = {"delay": 2, "tool_calls": [{"name": "terminal", "arguments": {"command": "sleep 2; echo slow-done"}}]}
 BUSY_SCRIPT = (SLOW_TOOL, {"text": "Finished first."}, {"text": "Answered second."})
 
@@ -88,7 +88,7 @@ def busy(last_reply: str) -> tuple[Step, ...]:
     """Send a turn whose tool call is slow, type a second message while it runs, wait for `last_reply`."""
     return (("ready", None), ("type", "first"), ("keys", ("enter",)), ("requests", 1), ("sleep", 0.5),
             ("type", "second"), ("keys", ("enter",)), ("sleep", 0.7), ("snap", "typed-while-busy"),
-            ("wait", last_reply), ("idle", 2500), ("snap", "after"), ("sent", None))
+            ("wait", last_reply), ("settle", None), ("snap", "after"), ("sent", None))
 
 
 LONG_REPLY = "\n".join(f"streamed line {n}" for n in range(1, 61))  # main streams whole lines only
@@ -105,17 +105,17 @@ SCENARIOS: dict[str, Scenario] = {
                            ("sent", None))),
     "text-turn-classic": Scenario((*TURN, ("snap", "reply")), config="display:\n  cli_layout: classic\n"),
     "markdown-reply": Scenario(
-        (("ready", None), ("type", "show markdown"), ("keys", ("enter",)), ("wait", "closing line"), ("idle", 800),
+        (("ready", None), ("type", "show markdown"), ("keys", ("enter",)), ("wait", "closing line"), ("settle", None),
          ("snap", "reply")),
         script=({"text": "# Title\n\nSome **bold** and `code`.\n\n- one\n- two\n\n```python\nprint(1)\n```\n\n"
                          "| a | b |\n|---|---|\n| 1 | 2 |\n\nclosing line"},)),
     "tool-call": Scenario(
-        (("ready", None), ("type", "run echo"), ("keys", ("enter",)), ("wait", "Ran it."), ("idle", 1000),
+        (("ready", None), ("type", "run echo"), ("keys", ("enter",)), ("wait", "Ran it."), ("settle", None),
          ("snap", "reply"), ("sent", None)),
         script=({"tool_calls": [{"name": "terminal", "arguments": {"command": "echo hi-from-tool"}}]},
                 {"text": "Ran it."})),
     "parallel-tools": Scenario(
-        (("ready", None), ("type", "run two"), ("keys", ("enter",)), ("wait", "Ran both."), ("idle", 1000),
+        (("ready", None), ("type", "run two"), ("keys", ("enter",)), ("wait", "Ran both."), ("settle", None),
          ("snap", "reply"), ("sent", None)),
         script=({"tool_calls": [{"name": "terminal", "arguments": {"command": "echo first-call"}},
                                 {"name": "read_file", "arguments": {"path": "notes.txt"}}]},
@@ -123,20 +123,21 @@ SCENARIOS: dict[str, Scenario] = {
     "multiline-alt-enter": Scenario(
         (("ready", None), ("type", "line one"), ("keys", ("alt-enter",)), ("type", "line two"),
          ("keys", ("alt-enter",)), ("type", "line three"), ("idle", 500), ("snap", "draft"), ("keys", ("enter",)),
-         ("wait", "Hello there, friend."), ("idle", 800), ("snap", "reply"), ("sent", None))),
+         ("wait", "Hello there, friend."), ("settle", None), ("snap", "reply"), ("sent", None))),
     "paste-3-lines": Scenario(
         (("ready", None), ("paste", PASTE3), ("type", " typed after"), ("idle", 500), ("snap", "draft"),
-         ("keys", ("enter",)), ("wait", "Hello there, friend."), ("idle", 800), ("snap", "reply"), ("sent", None))),
+         ("keys", ("enter",)), ("wait", "Hello there, friend."), ("settle", None), ("snap", "reply"), ("sent", None))),
     "paste-8-lines": Scenario(
         (("ready", None), ("paste", PASTE8), ("type", " typed after"), ("idle", 500), ("snap", "draft"),
-         ("keys", ("enter",)), ("wait", "Hello there, friend."), ("idle", 800), ("snap", "reply"), ("sent", None))),
+         ("keys", ("enter",)), ("wait", "Hello there, friend."), ("settle", None), ("snap", "reply"), ("sent", None))),
     "ctrl-c-streaming": Scenario(
         (("ready", None), ("type", "talk slowly"), ("keys", ("enter",)), ("wait", "streamed line 3"),
          ("keys", ("ctrl-c",)), ("sleep", 1.0), ("idle", 1500), ("snap", "interrupted"), ("sent", None)),
         script=({"text": LONG_REPLY, "chunk_delay": 0.1},),
         normalize=(*BASE, "spinner")),
-    "busy-interrupt": Scenario(busy("Finished first."), script=BUSY_SCRIPT, normalize=(*BASE, "spinner"),
-                               config="display:\n  busy_input_mode: interrupt\n"),
+    # Keep the replacement request in flight for the mid-run frame, even on a fast machine.
+    "busy-interrupt": Scenario(busy("Finished first."), script=(SLOW_TOOL, {"delay": 3, "text": "Finished first."}),
+                               normalize=(*BASE, "spinner"), config="display:\n  busy_input_mode: interrupt\n"),
     "busy-queue": Scenario(busy("Answered second."), script=BUSY_SCRIPT, normalize=(*BASE, "spinner"),
                            config="display:\n  busy_input_mode: queue\n"),
     "busy-steer": Scenario(busy("Finished first."), script=BUSY_SCRIPT, normalize=(*BASE, "spinner"),
@@ -171,7 +172,7 @@ def asked(text: str, opened: str, answer: tuple[Step, ...], reply: str) -> tuple
     """Send *text*, wait for the prompt (*opened* on screen), snap it, answer, wait for *reply*.
     A shown prompt repaints its countdown every second, so the screen is never idle while it waits."""
     return (("ready", None), ("type", text), ("keys", ("enter",)), ("wait", opened), ("sleep", 1.2),
-            ("snap", "asked"), *answer, ("wait", reply), ("idle", 1000), ("snap", "answered"), ("sent", None),
+            ("snap", "asked"), *answer, ("wait", reply), ("settle", None), ("snap", "answered"), ("sent", None),
             ("results", None))
 
 
@@ -182,7 +183,7 @@ SCENARIOS.update({  # prompts a tool puts to the user mid-turn
     "clarify-interrupted": Scenario(
         (("ready", None), ("type", "design a logo"), ("keys", ("enter",)), ("wait", "Other (type your answer)"),
          ("sleep", 1.2), ("keys", ("ctrl-c",)), ("sleep", 1.0), ("idle", 1500), ("snap", "stopped"),
-         ("type", "are you there?"), ("keys", ("enter",)), ("wait", "Amber it is."), ("idle", 1000),
+         ("type", "are you there?"), ("keys", ("enter",)), ("wait", "Amber it is."), ("settle", None),
          ("snap", "next"), ("sent", None), ("results", None)),
         script=(CLARIFY, {"text": "Amber it is."}), normalize=(*BASE, "spinner")),
     "approval": Scenario(asked("clean up", "Dangerous Command", (("keys", ("enter",)),), "Removed it."),
@@ -194,10 +195,17 @@ SCENARIOS.update({  # prompts a tool puts to the user mid-turn
                                {"text": "Key saved."}), normalize=(*BASE, "spinner"), files=(SKILL,)),
 })
 
-# Scenarios this tree cannot pass yet, and the missing piece (outside hermes.cli) each waits for.
+# Exact context readings for these scripted calls. Main's gateway counts its private
+# _db_persisted flag. Our display uses the standalone agent's reading (REASONS.md).
+CONTEXT = {
+    "tool-call": (89, 78),
+    "parallel-tools": (159, 143),
+    "busy-steer": (158, 147),
+    "clarify": (121, 109),
+    "approval": (110, 98),
+}
+
 XFAIL = {
-    "approval": "no tool on this tree asks for approval: hermes.tools has no dangerous-command gate yet "
-                "(the execution lead decides which commands ask; plans/agent.md)",
     "secret": "hermes.tools.knowledge.skills.view.readiness never asks for a missing required_environment_variables "
               "value (no Secret question); main prompts through its secret-capture callback",
 }
@@ -286,7 +294,18 @@ def normalizer(names: tuple[str, ...], run: Path) -> Callable[[str], str]:
                  (re.compile(r"\b\d{1,2}:\d{2}(?::\d{2})?(?: ?[AP]M)?\b"), "$TIME"),
                  (re.compile(r"\b(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) \d{1,2}\b"), "$MON $D")]
 
+    def timed_bar(match: re.Match[str]) -> str:
+        # When a timer or a rate gains a digit, the same right-aligned label has one
+        # space less, or the working directory loses its leftmost visible character.
+        bar = match[0]
+        clipped = re.search(r" · …(\S+/work)(?= |$)", bar)
+        if clipped and str(run / "work").endswith(clipped[1]):
+            bar = bar[:clipped.start(1)] + "$WORK" + bar[clipped.end(1):]
+        return re.sub(r" +(?=─ Fake title$|enter (?:queue|steer|interrupt) · )", " ", bar)
+
     def apply(text: str) -> str:
+        if "durations" in names:
+            text = re.sub(r"^ ☤ .*", timed_bar, text, flags=re.M)
         for pattern, replacement in subs:
             text = pattern.sub(replacement, text)
         if "tips" in names:  # the tip wraps; it runs to the next blank row
@@ -428,6 +447,15 @@ def act(term: Terminal, side: Side, verb: str, arg: Any, clean: Callable[[str], 
         term.wait_text(str(arg), timeout=90)
     elif verb == "idle":
         term.wait_idle(int(arg), timeout=90)
+    elif verb == "settle":
+        # Main polls the title at most once per 1.5 s, and only on a repaint. Type and
+        # erase a space after the poll interval so both frames include the final title.
+        term.wait_idle(1650, timeout=90)
+        term.type(" ")
+        time.sleep(KEY_GAP)
+        term.press("backspace")
+        time.sleep(KEY_GAP)
+        term.wait_idle(400, timeout=60)
     elif verb == "sleep":
         time.sleep(float(arg))
     elif verb == "requests":
@@ -501,6 +529,14 @@ def test_repl_matches_main(name: str, record: Path, tmp_path: Path) -> None:
         shutil.rmtree(root / name)
     theirs = run_side(True, name, scenario, root, record)
     ours = run_side(False, name, scenario, root, record)
+    if name == "exit-command":
+        # Main sometimes reserves all twelve rows of the previous "/" menu when
+        # only /exit remains. Keep the suggestion, require the new menu to fit it.
+        theirs = re.sub(r"(^ /exit [^\n]+\n)\n{11}(?= ☤ )", r"\1", theirs, flags=re.M)
+    if name in CONTEXT:
+        before, after = CONTEXT[name]
+        assert f"~{before}/256K" in theirs and f"~{after}/256K" in ours
+        theirs = theirs.replace(f"~{before}/256K", f"~{after}/256K")
     if ours != theirs:
         diff = "".join(difflib.unified_diff(theirs.splitlines(True), ours.splitlines(True), "main", "new", n=2))
         pytest.fail(f"{name}: the screens differ (main and new under {record})\n{diff[:6000]}")

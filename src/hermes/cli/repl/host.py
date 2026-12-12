@@ -58,7 +58,7 @@ class IllegalMove(RuntimeError):
 class BusyInput(enum.StrEnum):
     """`display.busy_input_mode`: what text typed while a turn runs does."""
 
-    INTERRUPT = "interrupt"   # stop the turn; the text is the next turn
+    INTERRUPT = "interrupt"   # redirect the turn where possible, else stop and resubmit
     QUEUE = "queue"           # the text waits for the turn to end
     STEER = "steer"           # the text reaches the model after the next tool results
 
@@ -73,6 +73,7 @@ class BusyInput(enum.StrEnum):
 class Disposition(enum.Enum):
     """What became of text typed while a turn runs."""
 
+    REDIRECTED = "redirected"
     STEERED = "steered"
     QUEUED = "queued"
     INTERRUPTED = "interrupted"   # the turn was stopped; the text is queued first
@@ -167,6 +168,8 @@ class Host:
         if mode is BusyInput.STEER and self.session.steer(text):
             return Disposition.STEERED
         if mode is BusyInput.INTERRUPT and self.state in (TurnState.RUNNING, TurnState.ASKING):
+            if self.session.redirect(text):
+                return Disposition.REDIRECTED
             self.pending.appendleft(text)
             self.interrupt()
             return Disposition.INTERRUPTED
