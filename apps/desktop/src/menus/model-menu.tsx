@@ -1,6 +1,6 @@
 /** The Portal and HUD composers share these menus and their selection. */
 import { DropdownMenu } from 'radix-ui'
-import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore, type PointerEvent, type ReactNode } from 'react'
 
 import type { LiveSession } from '../session/live'
 import { pick } from '../settings/store'
@@ -64,6 +64,12 @@ interface MenuProps {
 /** Keys the search field keeps; the rest drive the menu (arrows, Enter, Escape, Tab). */
 const MENU_KEYS = new Set(['ArrowDown', 'ArrowUp', 'Enter', 'Escape', 'Tab'])
 
+/** Filtering moves rows underneath a stationary mouse. Let Radix clear a hovered
+ * row's focus only if it still owns focus, or the keyboard submenu closes. */
+const leaveRow = (event: PointerEvent<HTMLElement>) => {
+  if (event.currentTarget !== document.activeElement) event.preventDefault()
+}
+
 const Row = ({ row, picker, onStar }: { row: ModelRow; picker: Picker; onStar: () => void }) => {
   const services = useServices()
   const { t } = services
@@ -71,6 +77,7 @@ const Row = ({ row, picker, onStar }: { row: ModelRow; picker: Picker; onStar: (
     <DropdownMenu.Item
       className="model-menu-row"
       data-current={row.current}
+      onPointerLeave={leaveRow}
       onClick={event => {
         if (!event.shiftKey) return
         event.preventDefault()
@@ -250,7 +257,7 @@ const ModelList = ({
       <DropdownMenu.Separator className="menu-separator model-menu-rule" />
       <div className="model-menu-list">
         {!sections.length && (
-          <DropdownMenu.Item className="menu-item" disabled>
+          <DropdownMenu.Item className="menu-item" disabled onPointerLeave={leaveRow}>
             {t.t('shell.modelMenu.noModels')}
           </DropdownMenu.Item>
         )}
@@ -261,6 +268,7 @@ const ModelList = ({
               <DropdownMenu.Item
                 className="model-menu-provider"
                 aria-expanded={!collapsed}
+                onPointerLeave={leaveRow}
                 onSelect={event => {
                   event.preventDefault()
                   setFolded(collapsed ? folded.filter(id => id !== section.id) : [...folded, section.id])
@@ -285,6 +293,7 @@ const ModelList = ({
       <DropdownMenu.Separator className="menu-separator model-menu-rule" />
       <DropdownMenu.Item
         className="model-menu-action"
+        onPointerLeave={leaveRow}
         onSelect={() => void services.modelCatalog(profile).load(profile)}
       >
         <Codicon name="sync" />
@@ -292,6 +301,7 @@ const ModelList = ({
       </DropdownMenu.Item>
       <DropdownMenu.Item
         className="model-menu-action"
+        onPointerLeave={leaveRow}
         onSelect={() => configure({ tab: 'providers', pview: 'custom-endpoints' })}
       >
         <Codicon name="add" />
@@ -299,6 +309,7 @@ const ModelList = ({
       </DropdownMenu.Item>
       <DropdownMenu.Item
         className="model-menu-action"
+        onPointerLeave={leaveRow}
         onSelect={() => configure({ tab: 'config:model', page: 'main' })}
       >
         <Codicon name="settings-gear" />

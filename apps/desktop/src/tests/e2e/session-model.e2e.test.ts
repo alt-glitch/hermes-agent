@@ -130,6 +130,10 @@ test('portal: filter the model menu by provider and favorites, collapse and sear
         "!!document.querySelector('.model-menu-filters [role=menuitemcheckbox]')",
         'favorites filter',
       )
+      // The list can finish resizing after keyboard focus has entered the submenu.
+      await app.eval(`document.querySelector('.model-menu-action').dispatchEvent(new PointerEvent('pointerout', {
+        bubbles: true, pointerType: 'mouse', relatedTarget: document.querySelector('.model-menu')
+      }))`)
       await app.click('.model-menu-filters [role=menuitemcheckbox]')
       await app.waitFor(`${count} === 1`, 'only the favorite')
       expect(await app.eval("document.querySelector('.model-menu-name').textContent")).toBe('Lab Large')
