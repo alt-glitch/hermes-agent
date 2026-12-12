@@ -54,15 +54,11 @@ in
       };
     })
     (lib.mkIf (cfg.gateway.enable && pkgs.stdenv.hostPlatform.isDarwin) {
-      # launchd has no EnvironmentFile; the prepare step and the gateway run in one shell.
+      # launchd has no EnvironmentFile; the preparer reads assignments before exec.
       launchd.agents.hermes-agent = {
         enable = true;
         config = {
-          ProgramArguments = [
-            "/bin/sh" "-c"
-            ''set -a; for f in "$@"; do [ -f "$f" ] && . "$f"; done; set +a; ${common.prepare cfg} ${lib.escapeShellArg cfg.hermesHome} && exec ${lib.escapeShellArgs argv}''
-            "hermes-gateway"
-          ] ++ cfg.environmentFiles;
+          ProgramArguments = [ (toString (common.prepare cfg)) cfg.hermesHome ] ++ argv;
           EnvironmentVariables = environment // { PATH = "${lib.makeBinPath cfg.extraPackages}:/usr/bin:/bin"; };
           KeepAlive = true;
           RunAtLoad = true;

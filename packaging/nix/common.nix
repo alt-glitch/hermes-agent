@@ -36,7 +36,7 @@ in
       # Strings, not paths: a path literal would copy the secret into the world-readable store.
       type = types.listOf types.str;
       default = [ ];
-      description = "Files of KEY=value secrets for the gateway, e.g. from sops-nix or agenix.";
+      description = "Files of KEY=value secrets for the gateway. Values are literal and never run as shell commands.";
     };
     documents = mkOption {
       type = types.attrsOf (types.either types.lines types.path);
@@ -60,28 +60,19 @@ in
 
   gatewayArgv = cfg: [ (lib.getExe cfg.package) "gateway" "run" "--replace" ] ++ cfg.extraArgs;
 
-  # $1 is HERMES_HOME. config.yaml is replaced by a rename, so a reader never sees half of it.
-  prepare = cfg: pkgs.writeShellScript "hermes-prepare" ''
-    set -eu
-    home=$1
-    mkdir -p "$home"
-    ${
-      if cfg.configFile != null then ''
-        install -m 0640 ${cfg.configFile} "$home/config.yaml.tmp"
-        mv "$home/config.yaml.tmp" "$home/config.yaml"
-      '' else lib.optionalString (cfg.settings != { }) ''
-        new=${yaml.generate "hermes-settings.yaml" cfg.settings}
-        if [ -f "$home/config.yaml" ]; then
-          ${lib.getExe pkgs.yq-go} eval-all '. as $item ireduce ({}; . * $item)' "$home/config.yaml" "$new" > "$home/config.yaml.tmp"
-        else
-          cp "$new" "$home/config.yaml.tmp"
-        fi
-        chmod 0640 "$home/config.yaml.tmp"
-        mv "$home/config.yaml.tmp" "$home/config.yaml"
-      ''
-    }
-    ${lib.concatStrings (lib.mapAttrsToList (name: doc: ''
-      install -m 0640 ${if builtins.isPath doc then doc else pkgs.writeText name doc} "$home"/${lib.escapeShellArg name}
-    '') cfg.documents)}
-  '';
+  # Only public configuration and secret file names enter the Nix store.
+  # With an argv after the home, the same preparer starts launchd's gateway.
+  prepare = cfg:
+    let
+      python = cfg.package.venv or self.packages.${pkgs.stdenv.hostPlatform.system}.default.venv;
+      plan = pkgs.writeText "hermes-prepare.json" (builtins.toJSON {
+        inherit (cfg) settings configFile environmentFiles;
+        documents = lib.mapAttrs (_: doc:
+          if builtins.isPath doc then doc else pkgs.writeText "hermes-document" doc
+        ) cfg.documents;
+      });
+    in
+    pkgs.writeShellScript "hermes-prepare" ''
+      exec ${python}/bin/python3 -I ${./prepare.py} ${plan} "$@"
+    '';
 }
