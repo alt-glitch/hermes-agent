@@ -482,6 +482,28 @@ class KanbanTask:
     body: str = ""
     assignee: str | None = None
     updated_at: float | None = None
+    tenant: str | None = None
+    priority: int = 0
+    created_at: int | None = None
+    created_by: str | None = None
+    started_at: int | None = None
+    last_heartbeat_at: int | None = None
+    scheduled_until: int | None = None
+    worker_pid: int | None = None
+    run: int | None = None
+    consecutive_failures: int = 0
+    last_failure_error: str | None = None
+    block_kind: str | None = None
+    block_recurrences: int = 0
+    goal: bool = False
+    model: str | None = None
+    comments: int = 0
+    parents: int = 0
+    children: int = 0
+    finished_children: int = 0
+    files: int = 0
+    latest_summary: str | None = None
+    diagnostic: str | None = None
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

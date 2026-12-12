@@ -58,6 +58,7 @@ class CronOptions:
     revision: str = ""
     run_limit: int | None = None
     remember: bool = False
+    queued_at: float | None = None
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

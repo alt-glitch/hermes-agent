@@ -22,6 +22,7 @@ from hermes.core.background import Process, ProcId
 from hermes.core.delegation import ChildAction, Delegation
 from hermes.rpc import cron_types as ct
 from hermes.rpc import events as ev
+from hermes.rpc import kanban_types as kt
 from hermes.rpc import mcp_types as mt
 from hermes.rpc import messaging as msg
 from hermes.rpc import plugin_types as pt
@@ -1409,6 +1410,8 @@ class CommentTask:
 class TaskActivity:
     kind: str
     created_at: int
+    detail: str | None = None
+    run: int | None = None
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -1417,6 +1420,11 @@ class TaskAttempt:
     started_at: int
     summary: str | None
     error: str | None
+    id: int | None = None
+    ended_at: int | None = None
+    profile: str | None = None
+    outcome: str | None = None
+    metadata: str | None = None
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -1432,6 +1440,8 @@ class TaskDetail:
     workspace: str
     skills: tuple[str, ...]
     goal: bool
+    attachments: tuple[kt.TaskFile, ...] = ()
+    diagnostics: tuple[kt.TaskProblem, ...] = ()
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -1473,6 +1483,15 @@ KANBAN_EDIT = Method("kanban.edit", EditTask, KanbanTask, "Save a task if its fi
 KANBAN_COMMENT = Method("kanban.comment", CommentTask, TaskComment, "Add a comment to a card.", Lane.WRITE)
 KANBAN_DELETE = Method("kanban.delete", TaskRef, Deleted, "Permanently remove an archived card.", Lane.WRITE)
 KANBAN_MOVE = Method("kanban.move", MoveTask, KanbanTask, "Move a task to another column.", Lane.WRITE)
+KANBAN_LOG = Method("kanban.log", TaskRef, kt.WorkerLog, "Read the end of the worker log.")
+KANBAN_RECLAIM = Method("kanban.reclaim", kt.WorkerChange, KanbanTask, "Reclaim the displayed run.", Lane.WRITE)
+KANBAN_REASSIGN = Method("kanban.reassign", kt.WorkerChange, KanbanTask, "Change a task's worker.", Lane.WRITE)
+KANBAN_ATTACH = Method("kanban.attach", kt.TaskUpload, kt.TaskFile, "Upload an attachment.", Lane.WRITE)
+KANBAN_DOWNLOAD = Method("kanban.download", kt.TaskFileRef, kt.TaskDownload, "Read an attached file.")
+KANBAN_DETACH = Method("kanban.detach", kt.TaskFileRef, Deleted, "Remove a task attachment.", Lane.WRITE)
+KANBAN_ESTIMATE = Method("kanban.estimate", kt.EstimateTask, kt.TaskEstimate, "Estimate worker effort.", Lane.WRITE)
+KANBAN_DEPENDENCY = Method("kanban.dependency", kt.TaskDependency, KanbanTask, "Edit a dependency.", Lane.WRITE)
+KANBAN_PLAN = Method("kanban.plan", kt.PlanTask, KanbanTask, "Plan a triage task.", Lane.WRITE)
 GATEWAY_RESTART = Method("gateway.restart", Empty, Ok, "Request a messaging gateway restart.", Lane.WRITE)
 MESSAGING_LIST = Method("messaging.list", Empty, msg.MessagingChannels, "Messaging platforms on this profile.")
 MESSAGING_UPDATE = Method("messaging.update", msg.UpdateChannel, msg.MessagingChannel,
@@ -1674,6 +1693,8 @@ METHODS: tuple[Method, ...] = (
     PAIRING_LIST, PAIRING_APPROVE, PAIRING_REVOKE,
     KANBAN_BOARDS, KANBAN_CREATE_BOARD, KANBAN_UPDATE_BOARD, KANBAN_ARCHIVE_BOARD,
     KANBAN_BOARD, KANBAN_MOVE, KANBAN_OPTIONS, KANBAN_CREATE, KANBAN_DETAIL, KANBAN_EDIT, KANBAN_COMMENT, KANBAN_DELETE,
+    KANBAN_LOG, KANBAN_RECLAIM, KANBAN_REASSIGN, KANBAN_ATTACH, KANBAN_DOWNLOAD,
+    KANBAN_DETACH, KANBAN_ESTIMATE, KANBAN_DEPENDENCY, KANBAN_PLAN,
     COMMANDS_LIST, COMMANDS_RUN, FILES_COMPLETE, ATTACHMENTS_PUT, ATTACHMENTS_ADD_PATH, VOICE_TRANSCRIBE, VOICE_SPEAK,
     VOICE_STREAM, VOICE_RENDER, VOICE_LIVE_STATUS, VOICE_LIVE_SESSION, WAKE_CONTROL,
     MCP_LIST, MCP_ADD, MCP_ENABLE, MCP_FILTER, MCP_REMOVE, MCP_PROBE, MCP_LOGIN, MCP_LOGOUT,

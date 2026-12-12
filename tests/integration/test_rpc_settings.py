@@ -341,7 +341,13 @@ def test_kanban_board_reads_a_fresh_board(client: Client, home: Path) -> None:
     db.close()
     board = client.ok("kanban.board", {"board": "default"})
     assert board["tasks"] == [{"id": "t1", "title": "Write tests", "status": "todo", "body": "all of them",
-                               "assignee": None, "updated_at": 100.0}]
+                               "assignee": None, "updated_at": 100.0, "tenant": None, "priority": 1,
+                               "created_at": 100, "created_by": None, "started_at": None,
+                               "last_heartbeat_at": None, "scheduled_until": None, "worker_pid": None,
+                               "run": None, "consecutive_failures": 0, "last_failure_error": None,
+                               "block_kind": None, "block_recurrences": 0, "goal": False, "model": None,
+                               "comments": 0, "parents": 0, "children": 0, "finished_children": 0,
+                               "files": 0, "latest_summary": None, "diagnostic": None}]
     assert client.fails("kanban.board", {"board": "elsewhere"}) == "not_found"
     def move(status: str) -> dict[str, str]:
         return {"board": board["board"], "task": "t1", "status": status}
