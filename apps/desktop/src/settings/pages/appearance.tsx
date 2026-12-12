@@ -9,6 +9,7 @@ import { useId, useMemo, useState, type KeyboardEvent, type ReactNode } from 're
 
 import { useColorMode } from '../../panes/visibility'
 import { MODE_KEY } from '../../panes/layout'
+import { TIPS_KEY, TOURS_KEY, guidanceChoice } from '../guidance'
 import { useServices } from '../../app/services'
 import { BUNDLED_LOCALES } from '../../i18n/load'
 import type { MessageKey } from '../../i18n/types'
@@ -26,8 +27,6 @@ import { ACCENT_KEY, ARTWORK_KEY, BACKDROP_KEY, SIDEBAR_STYLE_KEY } from '../pre
 import type { PageViewProps } from './views'
 import './appearance.css'
 
-const TOURS_KEY = 'hermes.desktop.tours.v1'
-const TIPS_KEY = 'hermes.desktop.tips.rotation.v1'
 const INTRO_KEY = 'hermes.desktop.intro-splash.v1'
 const PRICING_KEY = 'hermes.desktop.model-pricing.v1'
 const TIMELINE_KEY = 'hermes.desktop.hideThreadTimeline'
@@ -418,8 +417,13 @@ const InterfaceModeRow = () => {
 }
 
 const PortalReading = ({ search }: { readonly search: boolean }) => {
-  const { t } = useServices()
-  const [tours, setTours] = usePrefFlag(TOURS_KEY, true)
+  const { t, writePrefs, toasts } = useServices()
+  const [tips] = usePrefFlag(TIPS_KEY, true)
+  const [tours] = usePrefFlag(TOURS_KEY, true)
+  const updateGuidance = (on: boolean) =>
+    void writePrefs(guidanceChoice(on)).catch(error => {
+      toasts.show({ kind: 'error', message: error instanceof Error ? error.message : String(error) })
+    })
   const [backdrop, setBackdrop] = usePrefFlag(BACKDROP_KEY, false)
   const tipsLabel = t.t('features.appearanceOverview.tips')
   const artLabel = t.t('features.appearanceOverview.artwork')
@@ -432,7 +436,7 @@ const PortalReading = ({ search }: { readonly search: boolean }) => {
         <LanguageRow />
         <SettingRow
           setting="appearance.tips"
-          control={<Toggle checked={tours} label={tipsLabel} onChange={setTours} />}
+          control={<Toggle checked={tours || tips} label={tipsLabel} onChange={updateGuidance} />}
           description={t.t('features.appearanceOverview.tipsDescription')}
           label={tipsLabel}
         />
@@ -487,18 +491,6 @@ const PreferenceRows = () => (
       fallback
       prefKey={RESUME_KEY}
       title="settings.appearance.resumeLastSessionTitle"
-    />
-    <FlagRow
-      description="settings.appearance.tipsDesc"
-      fallback
-      prefKey={TIPS_KEY}
-      title="settings.appearance.tipsTitle"
-    />
-    <FlagRow
-      description="settings.appearance.toursDesc"
-      fallback
-      prefKey={TOURS_KEY}
-      title="settings.appearance.toursTitle"
     />
   </>
 )

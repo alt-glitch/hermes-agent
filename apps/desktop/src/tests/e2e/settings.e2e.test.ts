@@ -283,3 +283,56 @@ test('portal: settings search and controls stay aligned when the window is resiz
     }
   })
 }, 120_000)
+
+const tutorials = 'hermes.desktop.tutorials.lifetime.v1'
+const tips = 'hermes.desktop.tips.rotation.v1'
+const tours = 'hermes.desktop.tours.v1'
+const guidance = 'Tips & guided tours'
+const guideConfig = () => readFileSync(join(world.home, 'config.yaml'), 'utf8')
+const guideState = (value: boolean) =>
+  until(
+    async () => {
+      const text = guideConfig()
+      return (text.includes('in_app_tips: ' + value) && text.includes('in_app_tours: ' + value)) || null
+    },
+    15_000,
+    'the agent guidance settings to match the desktop',
+  )
+
+test('portal: one guidance switch controls tips and tours without writing untouched defaults', async () => {
+  const app = await world.launch()
+  await run(app, 'tutorial-choice', async () => {
+    await app.eval("location.hash='#/settings?tab=config:appearance&setting=appearance.tips'")
+    await app.waitFor(`${checked(guidance)}==='true'`, 'tips and tours enabled')
+    expect(guideConfig()).not.toMatch(/in_app_(tips|tours)/)
+    await app.click(SWITCH(guidance))
+    await app.waitFor(`${checked(guidance)}==='false'`, 'both disabled')
+    await guideState(false)
+    expect(await app.eval(checked('Guided Tours'))).toBeUndefined()
+    expect(await app.eval(checked('In-App Tips'))).toBeUndefined()
+  })
+}, 120_000)
+
+test('portal: expiration disables guidance once and keeps a later manual choice', async () => {
+  const app = await world.launch({
+    prefs: {
+      [tutorials]: JSON.stringify({ startedAt: 1, autoDisabled: false }),
+      [tips]: 'true',
+      [tours]: 'true',
+    },
+  })
+  await run(app, 'tutorial-expiry', async () => {
+    await app.eval("location.hash='#/settings?tab=config:appearance&setting=appearance.tours'")
+    await app.waitFor(`${checked(guidance)}==='false'`, 'expired once')
+    await guideState(false)
+    await app.click(SWITCH(guidance))
+    await app.waitFor(`${checked(guidance)}==='true'`, 'manually enabled')
+    await guideState(true)
+  })
+  const second = await world.launch()
+  await run(second, 'tutorial-restart', async () => {
+    await second.eval("location.hash='#/settings?tab=config:appearance'")
+    await second.waitFor(`${checked(guidance)}==='true'`, 'manual choice survives restart')
+    await guideState(true)
+  })
+}, 180_000)
