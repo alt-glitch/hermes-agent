@@ -21,6 +21,7 @@ import { agentName } from '../shell/portal/chats-panel'
 import { AgentOrb } from '../ui/agent-orb'
 import { AUTO_SPEAK } from './options'
 import { useLiveStatus } from './live-status'
+import { useWake, useWakeSettings } from './use-wake'
 import { answerOf } from './reply'
 import './controls.css'
 
@@ -72,6 +73,7 @@ export const useVoiceControls = (
     else if (available) voice.start({ owner: buffer, profile, open: openForVoice, existing: live, t })
   }
   useAutomaticReading(live)
+  useWake(available, live, openForVoice)
   useEffect(() => {
     const key = (event: KeyboardEvent) => {
       const here = route.get()
@@ -136,7 +138,7 @@ export const VoiceStrip = () => {
         <AudioLines aria-hidden size={20} />
       )}
       <span aria-live="polite" className="voice-label" role="status">
-        {label}
+        {active.partial || label}
       </span>
       {phase === 'transcribing' || phase === 'opening' || phase === 'preparingAudio' ? (
         <Loader2 aria-hidden className="dictation-spin" size={15} />
@@ -213,7 +215,8 @@ const VoiceEngine = () => {
 }
 
 export const VoiceItems = () => {
-  const { t, navigate, settings } = useServices()
+  const { t, navigate, settings, toasts } = useServices()
+  const wake = useWakeSettings()
   const { profile } = useChatTab()
   const [auto, setAuto] = usePrefFlag(AUTO_SPEAK, false)
   return (
@@ -226,6 +229,19 @@ export const VoiceItems = () => {
           checked: auto,
           icon: <Volume2 aria-hidden className="menu-icon" size={15} />,
           onChange: setAuto,
+        },
+        {
+          kind: 'check',
+          key: 'wake',
+          label: t.t('composer.wakeWord', { phrase: wake.phrase }),
+          checked: wake.enabled,
+          icon: <Mic aria-hidden className="menu-icon" size={15} />,
+          onChange: async enabled => {
+            await settings.write(profile, 'wake_word.enabled', enabled)
+            const result = settings.lastWrite.get()
+            if (result.status === 'failed')
+              toasts.show({ kind: 'error', title: t.t('composer.wakeWordLabel'), message: result.message })
+          },
         },
         { kind: 'separator', key: 'separator' },
         {
@@ -253,11 +269,20 @@ export const VoiceOptionsMenu = ({
   readonly children: ReactNode
   readonly engine?: boolean
 }) => {
-  const { t } = useServices()
+  const { t, voice } = useServices()
+  const { buffer } = useChatTab()
+  const listening = useStore(voice.wake.listening, owner => owner === buffer)
+  const { phrase } = useWakeSettings()
   const label = t.t(engine ? 'composer.voiceEngine' : 'composer.voiceOptions')
   return (
     <DropdownMenu.Root>
-      <DropdownMenu.Trigger aria-label={label} className={className} title={label} type="button">
+      <DropdownMenu.Trigger
+        aria-label={label}
+        className={className}
+        title={listening ? t.t('composer.wakeWordListening', { phrase }) : label}
+        data-wake-listening={listening}
+        type="button"
+      >
         {children}
       </DropdownMenu.Trigger>
       <MenuSurface align="end" className="menu-panel" side="top" sideOffset={8}>

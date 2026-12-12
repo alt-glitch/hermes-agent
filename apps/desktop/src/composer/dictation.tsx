@@ -19,6 +19,7 @@ export type DictationStatus = 'idle' | 'opening' | 'recording' | 'transcribing'
 
 export interface Dictation {
   readonly status: DictationStatus
+  readonly partial: string
   readonly startedAt: number | null
   /** The mic's loudness now, 0..1 (0 when no meter could be opened). */
   level(): number
@@ -36,6 +37,7 @@ export const useDictation = (on: {
   const { backends, toasts, t, playback, workspace, route } = useServices()
   const { profile, buffer } = useChatTab()
   const [status, setStatus] = useState<DictationStatus>('idle')
+  const [partial, setPartial] = useState('')
   const take = useRef<Take | null>(null)
   const owner = useRef<AbortController | null>(null)
   const handlers = useRef(on)
@@ -45,6 +47,7 @@ export const useDictation = (on: {
     owner.current?.abort()
     owner.current = null
     take.current = null
+    setPartial('')
     setStatus('idle')
   }
   useEffect(() => {
@@ -80,7 +83,9 @@ export const useDictation = (on: {
       if (!signal.aborted) failed(t.t('notifications.voice.recordingFailed'), error)
     }
     try {
-      const recording = await record(signal, failure)
+      // Ask this profile at the moment the microphone opens. Its Settings
+      // resource may still be loading or may predate an external config edit.
+      const recording = await record(signal, failure, { backends, profile, partial: setPartial })
       if (signal.aborted) return
       take.current = recording
       setStatus('recording')
@@ -96,7 +101,7 @@ export const useDictation = (on: {
     take.current = null
     setStatus('transcribing')
     try {
-      const words = await transcribe(backends, profile, await live.stop(), signal)
+      const words = await transcribe(backends, profile, live, signal)
       if (signal.aborted) return
       if (words === '' && !andSend)
         toasts.show({
@@ -115,6 +120,7 @@ export const useDictation = (on: {
 
   return {
     status,
+    partial,
     startedAt: take.current?.startedAt ?? null,
     level: () => Math.min(1, (take.current?.level() ?? 0) * 4),
     toggle: () => {
@@ -126,6 +132,14 @@ export const useDictation = (on: {
     cancel,
   }
 }
+
+/** A provisional transcript stays separate from the editable draft. */
+export const DictationPreview = ({ dictation }: { readonly dictation: Dictation }) =>
+  dictation.partial && dictation.status === 'recording' ? (
+    <span aria-live="polite" className="dictation-lane dictation-partial" dir="auto">
+      {dictation.partial}
+    </span>
+  ) : null
 
 const WAVE_BARS = 76
 const WAVE_STEP_MS = 120
@@ -209,6 +223,8 @@ export const DictationStrip = ({ dictation }: { readonly dictation: Dictation })
           <Loader2 aria-hidden className="dictation-spin" size={14} />
           {dictation.status === 'transcribing' && <span>{t.t('composer.transcribing')}</span>}
         </span>
+      ) : dictation.partial ? (
+        <DictationPreview dictation={dictation} />
       ) : (
         <Waveform level={dictation.level} />
       )}

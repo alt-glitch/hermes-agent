@@ -57,6 +57,7 @@ export const voiceOptions = (config: Readonly<Record<string, Json>>) => {
   const silence = positive('silence_duration', 3)
   return {
     // Unchanged backend defaults use the desktop's shorter conversational pause.
+    streaming: pick(config, 'stt.streaming') === true,
     silenceMs: silence === 3 ? 1250 : silence * 1000,
     threshold:
       positive('silence_threshold', 200) === 200 ? 0.025 : positive('silence_threshold', 200) / 32768,

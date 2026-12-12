@@ -86,3 +86,19 @@
   background: var(--dt-primary);
   color: var(--dt-primary-foreground);
 }
+
+.dictation-partial {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.classic-composer > .dictation-partial,
+.hud-bar-surface > .dictation-partial {
+  flex-basis: 100%;
+  margin: 4px 0 0;
+  color: var(--ui-text-secondary);
+}

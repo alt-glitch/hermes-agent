@@ -162,3 +162,54 @@ def test_wake_local_capture_is_released_after_poll(tmp_path: Path, monkeypatch: 
     finally:
         listener.close()
     assert installed == ["wake-porcupine", "audio-io", "close", "delete"]
+
+
+def test_sherpa_matches_a_second_enrolled_profile_and_removes_keyword_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    model = tmp_path / "model"
+    model.mkdir()
+    for name in ("encoder-test.onnx", "decoder-test.onnx", "joiner-test.onnx", "tokens.txt", "bpe.model"):
+        (model / name).touch()
+    (tmp_path / "config.yaml").write_text("wake_word:\n  enabled: true\n  capture: client\n  provider: sherpa\n"
+                                          f"  sherpa:\n    model_dir: {model.as_posix()}\n")
+    for name, config in {"studio": "wake_word:\n  enabled: true\n  phrase: hey painter\n",
+                         "kitchen": "wake_word:\n  enabled: false\n", "broken": "wake_word: ["}.items():
+        folder = tmp_path / "profiles" / name
+        folder.mkdir(parents=True)
+        (folder / "config.yaml").write_text(config)
+    folders: list[Path] = []
+
+    def tokenize(phrases: list[str], **kwargs: Any) -> list[list[str]]:
+        assert phrases == ["HEY HERMES", "HEY PAINTER"]
+        return [phrase.split() for phrase in phrases]
+
+    class Spotter:
+        def __init__(self, **kwargs: Any) -> None:
+            keywords = Path(kwargs["keywords_file"])
+            assert keywords.read_text().splitlines() == ["HEY HERMES @WAKE0", "HEY PAINTER @WAKE1"]
+            folders.append(keywords)
+            assert abs(kwargs["keywords_threshold"] - 0.29) < 1e-6
+
+        def create_stream(self) -> Any:
+            return SimpleNamespace(accept_waveform=lambda rate, pcm: None)
+
+        def is_ready(self, stream: Any) -> bool:
+            return True
+
+        def decode_stream(self, stream: Any) -> None:
+            pass
+
+        def get_result(self, stream: Any) -> str:
+            return "WAKE1"
+
+    monkeypatch.setitem(sys.modules, "sherpa_onnx", SimpleNamespace(text2token=tokenize, KeywordSpotter=Spotter))
+    monkeypatch.setitem(sys.modules, "numpy", SimpleNamespace(float32="float32", frombuffer=lambda block, dtype:
+                                                            SimpleNamespace(astype=lambda target: 1)))
+    speech = HomeSpeech.of(Home.at(tmp_path), {"HERMES_DISABLE_LAZY_INSTALLS": "1"}, _Packages([]))
+    listener = Listener(speech, Plan.of(speech))
+    try:
+        assert listener.feed(b"\0" * 2560) == "studio"
+    finally:
+        listener.close()
+    assert folders and not folders[0].exists()

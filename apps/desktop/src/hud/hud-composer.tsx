@@ -17,7 +17,7 @@ import { AttachmentStrip, dropHandlers, useAttachments } from '../composer/attac
 import type { BusyAction } from '../composer/busy'
 import { QueuePanel } from '../composer/queue-panel'
 import { useSendRoute } from '../composer/use-send-route'
-import { useDictation, type Dictation } from '../composer/dictation'
+import { DictationPreview, useDictation, type Dictation } from '../composer/dictation'
 import type { ComposerProps } from '../conversation/chat-view'
 import { useStore } from '../core/react'
 import { MenuSurface } from '../menus/menu'
@@ -182,6 +182,7 @@ export const HudComposer = ({
       {live !== null && <QueuePanel busy={busy} live={live} onEdit={edit} />}
       <div className="hud-bar-surface">
         <AttachmentStrip attachments={attachments} />
+        <DictationPreview dictation={dictation} />
         {voice.active && (
           <div className="hud-bar-row">
             <VoiceStrip />

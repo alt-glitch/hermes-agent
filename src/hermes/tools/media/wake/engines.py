@@ -106,7 +106,8 @@ def _model_dir(speech: HomeSpeech, configured: str) -> Path:
 
         from hermes.tools.net import Http
 
-        if parse_bool(speech.environ.get("HERMES_DISABLE_LAZY_INSTALLS"), False):
+        if (parse_bool(speech.environ.get("HERMES_DISABLE_LAZY_INSTALLS"), False)
+                or not parse_bool(speech.config.get("security.allow_lazy_installs"), True)):
             raise WakeError("Set wake_word.sherpa.model_dir to a local Sherpa keyword model.")
         with tempfile.TemporaryDirectory(dir=cache) as directory:
             archive = Path(directory) / "model.tar.bz2"
@@ -121,15 +122,16 @@ def _model_dir(speech: HomeSpeech, configured: str) -> Path:
 
 
 def _phrases(speech: HomeSpeech, plan: Plan) -> dict[str, str]:
-    from hermes.core.config.store import ConfigStore
+    from hermes.core.config.store import ConfigStore, Unreadable
+    from hermes.core.home import ProfileId
 
     result = {plan.phrase.upper(): speech.home.profile.name}
     if plan.config.profile_routing:
         profiles = speech.home.store
-        for profile in profiles.profiles():
+        for profile in (ProfileId.DEFAULT, *profiles.profiles()):
             if profile == speech.home.profile:
                 continue
-            with suppress(OSError, ValueError):
+            with suppress(OSError, ValueError, Unreadable):
                 cfg = ConfigStore(profiles.home(profile).path).load(lookup=lambda name: None).user.get("wake_word")
                 if isinstance(cfg, dict) and parse_bool(cfg.get("enabled"), False):
                     phrase = str(cfg.get("phrase") or f"hey {profile.name}").strip().upper()

@@ -22,7 +22,7 @@ import { PageHost } from '../../app/pages'
 import { ChatPanes } from '../../panes/chat-panes'
 import { AttachmentStrip, dropHandlers, useAttachments } from '../../composer/attachments'
 import type { BusyAction } from '../../composer/busy'
-import { useDictation } from '../../composer/dictation'
+import { DictationPreview, useDictation } from '../../composer/dictation'
 import { ComposerEditor } from '../../composer/editor'
 import { CompletionList, useComposer } from '../../composer/use-composer'
 import { CompletionHost } from '../../composer/completion'
@@ -236,6 +236,7 @@ const Composer = (props: ComposerProps) => {
     <div className="classic-composer" ref={composer.anchor} {...dropHandlers(attachments)}>
       {live !== null && <QueuePanel busy={busy} live={live} onEdit={setText} />}
       <AttachmentStrip attachments={attachments} />
+      <DictationPreview dictation={dictation} />
       <button
         aria-label="Add context"
         className="classic-composer-icon"

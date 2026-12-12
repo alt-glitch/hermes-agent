@@ -16,6 +16,7 @@ import { detectInterruption } from './interrupt'
 import { historyOf, type Delegation } from './live-events'
 import { record, transcribe, microphoneError, type Take } from './microphone'
 import { voiceOptions, stopsVoice, type VoiceOptions } from './options'
+import { createWake } from './wake'
 import type { Playback } from './playback'
 import { waitForReply } from './reply'
 
@@ -24,6 +25,7 @@ type Phase = 'opening' | 'listening' | 'transcribing' | 'thinking' | 'preparingA
 interface Active {
   readonly phase: Phase
   readonly muted: boolean
+  readonly partial: string
   readonly owner: ComposerBuffer
 }
 
@@ -53,7 +55,7 @@ export const createVoice = (backends: Backends, playback: Playback, toasts: Toas
   const start = (request: Start) => {
     end()
     playback.stop()
-    state.set({ owner: request.owner, phase: 'opening', muted: false })
+    state.set({ owner: request.owner, phase: 'opening', muted: false, partial: '' })
     current = conversation(request)
     void current.start()
   }
@@ -72,7 +74,7 @@ export const createVoice = (backends: Backends, playback: Playback, toasts: Toas
     let audible: { text: string; from: number; until: number } | null = null
     const phase = (next: Phase) => {
       const active = state.get()
-      if (active && !lifetime.signal.aborted) state.set({ ...active, phase: next })
+      if (active && !lifetime.signal.aborted) state.set({ ...active, phase: next, partial: '' })
     }
     const onPlayback = playback.state.subscribe(() => {
       const playing = playback.state.get()
@@ -118,7 +120,21 @@ export const createVoice = (backends: Backends, playback: Playback, toasts: Toas
         if (!signal.aborted) fail('notifications.voice.recordingFailed', error)
       }
       try {
-        const take = await record(signal, failure)
+        const partial = (text: string) => {
+          const active = state.get()
+          if (
+            !signal.aborted &&
+            active?.owner === owner &&
+            active.phase === 'listening' &&
+            active.partial !== text
+          )
+            state.set({ ...active, partial: text })
+        }
+        const take = await record(
+          signal,
+          failure,
+          options.streaming && !monitor ? { backends, profile, partial } : undefined,
+        )
         if (signal.aborted) return
         if (!monitor) phase('listening')
         watch(take, monitor, signal)
@@ -171,7 +187,7 @@ export const createVoice = (backends: Backends, playback: Playback, toasts: Toas
 
     const hear = async (take: Take, signal: AbortSignal, echo: string | null) => {
       try {
-        const text = await transcribe(backends, profile, await take.stop(), signal, echo)
+        const text = await transcribe(backends, profile, take, signal, echo)
         if (signal.aborted) return
         if (!text) return void listen()
         if (stopsVoice(text, options.stops)) return end()
@@ -259,7 +275,7 @@ export const createVoice = (backends: Backends, playback: Playback, toasts: Toas
         try {
           const client = await backends.client(profile)
           const [config, status] = await Promise.all([
-            client.call('config.get', { keys: ['voice'] }),
+            client.call('config.get', { keys: ['voice', 'stt'] }),
             client.call('voice.live_status'),
           ])
           if (lifetime.signal.aborted) return
@@ -323,7 +339,7 @@ export const createVoice = (backends: Backends, playback: Playback, toasts: Toas
       mute: () => {
         const active = state.get()
         if (!active || !options) return
-        state.set({ ...active, muted: !active.muted })
+        state.set({ ...active, muted: !active.muted, partial: '' })
         if (duplex) duplex.mute(!active.muted)
         else if (!active.muted) release()
         else void listen(response !== null)
@@ -339,6 +355,13 @@ export const createVoice = (backends: Backends, playback: Playback, toasts: Toas
     }
   }
 
-  return { state, start, end, mute: () => current?.mute(), stop: () => current?.stop() }
+  return {
+    state,
+    wake: createWake(backends),
+    start,
+    end,
+    mute: () => current?.mute(),
+    stop: () => current?.stop(),
+  }
 }
 export type Voice = ReturnType<typeof createVoice>

@@ -1,6 +1,7 @@
 /** One microphone take, shared by dictation, conversation and interruption capture.
  * A late permission grant belongs to the original request, even if another chat is now open. */
 import type { Backends } from '../app/backends'
+import { startDictation, type LiveDictation } from './streaming'
 import type { Translator } from '../i18n/load'
 
 export const microphoneError = (error: unknown, t: Translator): string => {
@@ -45,7 +46,7 @@ export interface Take {
   readonly startedAt: number
   /** Normalized RMS or null if the device has no working level meter. */
   level(): number | null
-  stop(): Promise<Blob>
+  stop(echo?: string | null): Promise<{ audio: Blob; text: string | null }>
 }
 
 export const meter = (stream: MediaStream) => {
@@ -72,7 +73,11 @@ export const meter = (stream: MediaStream) => {
   }
 }
 
-export const record = async (signal: AbortSignal, failed: (error: Error) => void): Promise<Take> => {
+export const record = async (
+  signal: AbortSignal,
+  failed: (error: Error) => void,
+  live?: LiveDictation,
+): Promise<Take> => {
   const stream = await requestMic(signal)
   const tracks = stream.getTracks()
   const release = () => tracks.forEach(track => track.stop())
@@ -84,15 +89,20 @@ export const record = async (signal: AbortSignal, failed: (error: Error) => void
     recorder.addEventListener('dataavailable', event => {
       if (event.data.size > 0) chunks.push(event.data)
     })
+    signal.addEventListener('abort', release, { once: true })
+    const finish = live ? await startDictation(stream, signal, live).catch(() => null) : null
+    signal.removeEventListener('abort', release)
+    signal.throwIfAborted()
     recorder.start(250)
     const audio = meter(stream)
     const startedAt = Date.now()
-    const stop = (): Promise<Blob> => {
+    const stop = async (echo: string | null = null) => {
+      const words = finish?.(echo)
       if (recorder.state !== 'inactive') recorder.stop()
-      return result.promise
+      return { audio: await result.promise, text: (await words) ?? null }
     }
     const cancel = () => {
-      void stop()
+      if (recorder.state !== 'inactive') recorder.stop()
       release()
     }
     signal.addEventListener('abort', cancel, { once: true })
@@ -122,10 +132,12 @@ export const record = async (signal: AbortSignal, failed: (error: Error) => void
 export const transcribe = async (
   backends: Backends,
   profile: string,
-  blob: Blob,
+  recording: Take,
   signal: AbortSignal,
   echo: string | null = null,
 ): Promise<string> => {
+  const { audio: blob, text } = await recording.stop(echo)
+  if (text !== null) return text
   if (blob.size === 0 || signal.aborted) return ''
   const client = await backends.client(profile)
   const audio = new Uint8Array(await blob.arrayBuffer()).toBase64()

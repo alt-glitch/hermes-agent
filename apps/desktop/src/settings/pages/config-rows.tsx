@@ -15,6 +15,7 @@ import {
   VoiceShortcutHint,
 } from './config-custom'
 import { VoiceId, VoiceProvider, LiveKeyHint } from './voice-provider'
+import { WakeSettings } from './wake-settings'
 
 const sw = (key: string): FieldDef => ({ kind: 'switch', key })
 const num = (key: string): FieldDef => ({ kind: 'number', key })
@@ -135,6 +136,7 @@ export const CONFIG_ROWS: Readonly<Record<string, Readonly<Record<string, readon
       num('voice.barge_in_grace_seconds'),
       num('voice.barge_in_threshold_multiplier'),
       list('voice.stop_phrases'),
+      { kind: 'custom', render: () => <WakeSettings /> },
     ],
     transcription: [
       sw('stt.enabled'),

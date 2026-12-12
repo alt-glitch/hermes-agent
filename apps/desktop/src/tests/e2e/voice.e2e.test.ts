@@ -295,3 +295,174 @@ test('GPT-Live exchanges WebRTC audio and delegates once to the active Hermes ch
     await server.stop(true)
   }
 }, 120_000)
+
+/** The model boundary returns consecutive hits only after a local cue file.
+ * Chromium still captures and frames the actual microphone and the backend
+ * loads the detector via its normal optional package lookup. */
+test('wake word arms the microphone, starts a fresh conversation and rearms when it ends', async () => {
+  const w = await World.create([], { aux: 'Wake conversation' })
+  world = w
+  const cue = join(w.dir, 'cue')
+  writeFileSync(
+    join(w.dir, 'pyopen_wakeword.py'),
+    `
+from pathlib import Path
+cue = Path(${JSON.stringify(cue)})
+class OpenWakeWordFeatures:
+    @classmethod
+    def from_builtin(cls):
+        return cls()
+    def process_streaming(self, data):
+        assert len(data) == 2560
+        yield data
+    def close(self):
+        pass
+
+class OpenWakeWord:
+    @classmethod
+    def from_model(cls, model):
+        assert Path(model).read_bytes()[4:8] == b"TFL3"
+        return cls()
+    def process_streaming(self, data):
+        yield float(cue.exists())
+    def close(self):
+        cue.unlink(missing_ok=True)
+`,
+  )
+  const config = join(w.home, 'config.yaml')
+  appendFileSync(config, 'wake_word:\n  capture: client\n  provider: openwakeword\n  phrase: hey hermes\n')
+  const win = await w.launch({
+    switches: FAKE_MIC,
+    env: { PYTHONPATH: w.dir, HERMES_DISABLE_LAZY_INSTALLS: '1' },
+  })
+  await guard(w, win, 'wake-word', async () => {
+    const menu = '[aria-label="Voice options"]'
+    const choice = `[...document.querySelectorAll('[role="menuitemcheckbox"]')].find(e => e.innerText.includes('Wake word'))`
+    const listening = `!!document.querySelector('[data-wake-listening="true"]')`
+    const toggle = async () => {
+      await win.eval(`document.querySelector('${menu}').focus()`)
+      await win.press('Enter')
+      await win.waitFor(`!!(${choice})`, 'wake word switch')
+      await win.eval(`(${choice}).focus()`)
+      await win.press('Enter')
+      await win.press('Escape')
+    }
+    await win.waitFor(`!!document.querySelector('${menu}')`, 'voice menu')
+    expect(await win.eval(listening)).toBe(false)
+    await toggle()
+    await win.waitFor(listening, 'wake word listening')
+    writeFileSync(cue, 'now')
+    await win.waitFor(
+      `!!document.querySelector('.voice-strip[data-phase="listening"]')`,
+      'voice conversation',
+    )
+    expect(await win.eval(listening)).toBe(false)
+    await win.click('[aria-label="End voice conversation"]')
+    await win.waitFor(listening, 'wake word rearmed')
+    await toggle()
+    await win.waitFor(`!(${listening})`, 'microphone released')
+    expect(readFileSync(config, 'utf8')).toMatch(/wake_word:[\s\S]*enabled: false/)
+  })
+}, 120_000)
+
+test('live dictation previews provisional text, commits once and falls back on a dropped stream', async () => {
+  const w = await World.create([], { aux: 'Streaming dictation' })
+  world = w
+  let upgrades = 0
+  let partialSent = false
+  let received = 0
+  let uploads = 0
+  let starts = 0
+  const server = Bun.serve({
+    hostname: '127.0.0.1',
+    port: 0,
+    async fetch(request, host) {
+      const url = new URL(request.url)
+      if (request.headers.get('authorization') !== 'Bearer local-dictation')
+        return new Response('', { status: 401 })
+      if (
+        url.pathname === '/v1/realtime' &&
+        url.searchParams.get('intent') === 'transcription' &&
+        host.upgrade(request)
+      ) {
+        upgrades++
+        return
+      }
+      if (url.pathname === '/v1/audio/transcriptions') {
+        const form = await request.formData()
+        if (!form.get('file')) return new Response('', { status: 400 })
+        uploads++
+        return new Response('rescued recording')
+      }
+      return new Response('', { status: 404 })
+    },
+    websocket: {
+      message(socket, data) {
+        const event = JSON.parse(String(data)) as { type: string; audio?: string }
+        if (event.type === 'session.update') {
+          starts++
+          return
+        }
+        if (event.type === 'input_audio_buffer.append') {
+          received += Buffer.from(event.audio ?? '', 'base64').length
+          if (starts > 1) {
+            socket.close()
+            return
+          }
+          if (!partialSent) {
+            socket.send(
+              JSON.stringify({ type: 'conversation.item.input_audio_transcription.delta', delta: 'blue' }),
+            )
+            partialSent = true
+          }
+        }
+        if (event.type === 'input_audio_buffer.commit')
+          socket.send(
+            JSON.stringify({
+              type: 'conversation.item.input_audio_transcription.completed',
+              transcript: 'blue sky',
+            }),
+          )
+      },
+    },
+  })
+  try {
+    appendFileSync(
+      join(w.home, 'config.yaml'),
+      `stt:\n  streaming: true\n  provider: openai\n  cloud_trim_silence: false\n  openai:\n    base_url: http://127.0.0.1:${server.port}/v1\n    api_key: local-dictation\n`,
+    )
+    const win = await w.launch({ switches: FAKE_MIC })
+    await guard(w, win, 'streaming-dictation', async () => {
+      const mic = '[aria-label="Dictate"]'
+      const stop = '[aria-label="Stop dictation"]'
+      const draft = `(e => (e?.value ?? e?.innerText ?? '').trim())(document.querySelector('[data-composer-input]'))`
+      await win.waitFor(`!!document.querySelector('${mic}')`, 'microphone')
+      await win.click(mic)
+      await win
+        .waitFor(
+          `document.querySelector('.dictation-partial')?.textContent === 'blue'`,
+          'live partial',
+          12_000,
+        )
+        .catch((error: unknown) => {
+          throw new Error(
+            `Live STT upgrades=${upgrades} starts=${starts} bytes=${received} partial=${partialSent}`,
+            { cause: error },
+          )
+        })
+      expect(await win.eval(draft)).toBe('')
+      await win.click(stop)
+      await win.waitFor(`${draft} === 'blue sky'`, 'committed words')
+      expect(received).toBeGreaterThanOrEqual(4800)
+      expect(uploads).toBe(0)
+      await win.click(mic)
+      await until(() => (starts === 2 ? true : null), 20_000, 'retry stream')
+      await Bun.sleep(900)
+      await win.click(stop)
+      await win.waitFor(`${draft}.includes('rescued recording')`, 'file fallback')
+      expect(uploads).toBe(1)
+    })
+  } finally {
+    server.stop(true)
+  }
+}, 120_000)
