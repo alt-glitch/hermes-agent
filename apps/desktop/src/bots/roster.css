@@ -1,0 +1,83 @@
+.bot-roster {
+  flex: 1;
+  min-height: 0;
+  padding: 8px;
+  overflow: auto;
+}
+
+.bot-row,
+.bot-row-open,
+.bot-roster-toolbar,
+.bot-row-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.bot-roster-toolbar,
+.bot-row-header {
+  justify-content: space-between;
+}
+
+.bot-roster-toolbar {
+  padding: 6px 8px;
+  font-size: 11px;
+  color: var(--ui-text-tertiary);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+
+.bot-row {
+  padding-inline: 8px;
+  border-radius: var(--radius-md);
+}
+
+.bot-row:hover,
+.bot-roster button:focus-visible {
+  background: var(--ui-bg-tertiary);
+}
+
+.bot-row[data-selected='true'] {
+  background: var(--ui-control-active-background);
+}
+
+.bot-row-open {
+  flex: 1;
+  padding-block: 9px;
+  text-align: start;
+}
+
+.bot-row-avatar {
+  width: 32px;
+  height: 32px;
+  flex: none;
+}
+
+.bot-row-copy {
+  flex: 1;
+  min-width: 0;
+}
+
+.bot-row-header {
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.bot-row-header small,
+.bot-row-detail {
+  font-weight: 400;
+  color: var(--ui-text-tertiary);
+}
+
+.bot-row-detail,
+.bot-row-header > span {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bot-row-detail {
+  font-size: 12px;
+}

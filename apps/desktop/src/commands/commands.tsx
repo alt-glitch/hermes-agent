@@ -7,6 +7,7 @@
 import type { Session, SessionId } from '@hermes/wire'
 import { createContext, useCallback, useContext, useEffect, useMemo, type ReactNode } from 'react'
 
+import { createBotChats, type BotChats } from '../bots/chats'
 import type { Route } from '../app/routes'
 import { useServices, type Services } from '../app/services'
 import { useStore } from '../core/react'
@@ -42,6 +43,7 @@ interface PaletteState {
 }
 
 export interface CommandLayer {
+  readonly bots: BotChats
   readonly palette: ReadStore<PaletteState>
   /** The agent (profile) the empty chat starts with; null: the window's own. */
   readonly draftProfile: ReadStore<string | null>
@@ -107,6 +109,7 @@ export const createCommandLayer = (services: Services): CommandLayer => {
   }
   return {
     palette,
+    bots: createBotChats(services),
     draftProfile,
     context,
     run,

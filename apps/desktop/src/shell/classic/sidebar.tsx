@@ -7,6 +7,7 @@ import type { Session } from '@hermes/wire'
 import { IconSearch } from '@tabler/icons-react'
 import { useState } from 'react'
 
+import { BotRoster } from '../../bots/roster'
 import { useCommands } from '../../commands/commands'
 import { useServices } from '../../app/services'
 import { useStore } from '../../core/react'
@@ -302,17 +303,29 @@ export const ClassicSidebar = () => {
   const { t, clock } = services
   const [query, setQuery] = useState('')
   const [selected, setSelected] = useState<string | null>(null)
+  const [bots, setBots] = useState(false)
   // "All profiles" lists the window's own agent's chats (one list per server today).
   const shownProfile = selected ?? services.backends.home()
   return (
     <div className="classic-sidebar">
       <div className="classic-sidebar-tabs">
         <div role="tablist">
-          <button aria-selected className="classic-sidebar-tab" role="tab" type="button">
+          <button
+            aria-selected={!bots}
+            className="classic-sidebar-tab"
+            onClick={() => setBots(false)}
+            role="tab"
+            type="button"
+          >
             {t.t('sidebar.sessions')}
           </button>
-          {/* Bot Mode is not built yet: its tab is drawn disabled. */}
-          <button aria-selected={false} className="classic-sidebar-tab" disabled role="tab" type="button">
+          <button
+            aria-selected={bots}
+            className="classic-sidebar-tab"
+            onClick={() => setBots(true)}
+            role="tab"
+            type="button"
+          >
             {t.t('common.bots')}
           </button>
         </div>
@@ -323,60 +336,66 @@ export const ClassicSidebar = () => {
           type="button"
         />
       </div>
-      <ul className="classic-nav">
-        <li>
-          <button className="classic-nav-row" onClick={() => newChat()} type="button">
-            <Codicon name="robot" />
-            <span className="classic-nav-label">{t.t('sidebar.nav.new-session')}</span>
-            <kbd>Ctrl</kbd>
-            <kbd>N</kbd>
-          </button>
-        </li>
-        {NAV.map(item => (
-          <li key={item.id}>
-            <button
-              className="classic-nav-row"
-              onClick={() => services.navigate({ kind: 'page', page: item.id, query: {} })}
-              type="button"
-            >
-              <Codicon name={item.icon} />
-              <span className="classic-nav-label">{t.t(item.key)}</span>
-            </button>
-          </li>
-        ))}
-      </ul>
-      <label className="classic-search">
-        <IconSearch size={14} />
-        <input
-          aria-label={t.t('sidebar.searchAria')}
-          onChange={event => setQuery(event.currentTarget.value)}
-          onKeyDown={event => {
-            if (event.key === 'Escape' && query !== '') {
-              event.preventDefault()
-              setQuery('')
-            }
-          }}
-          placeholder={t.t('sidebar.searchPlaceholder')}
-          type="text"
-          value={query}
-        />
-        {query !== '' && (
-          <button
-            aria-label={t.t('sidebar.clearSearch')}
-            className="classic-search-clear"
-            onClick={() => setQuery('')}
-            type="button"
-          >
-            <Codicon name="close" />
-          </button>
-        )}
-      </label>
-      {query.trim() === '' ? (
-        <Sessions now={clock()} profile={shownProfile} />
+      {bots ? (
+        <BotRoster />
       ) : (
-        <Results now={clock()} profile={shownProfile} query={query} />
+        <>
+          <ul className="classic-nav">
+            <li>
+              <button className="classic-nav-row" onClick={() => newChat()} type="button">
+                <Codicon name="robot" />
+                <span className="classic-nav-label">{t.t('sidebar.nav.new-session')}</span>
+                <kbd>Ctrl</kbd>
+                <kbd>N</kbd>
+              </button>
+            </li>
+            {NAV.map(item => (
+              <li key={item.id}>
+                <button
+                  className="classic-nav-row"
+                  onClick={() => services.navigate({ kind: 'page', page: item.id, query: {} })}
+                  type="button"
+                >
+                  <Codicon name={item.icon} />
+                  <span className="classic-nav-label">{t.t(item.key)}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+          <label className="classic-search">
+            <IconSearch size={14} />
+            <input
+              aria-label={t.t('sidebar.searchAria')}
+              onChange={event => setQuery(event.currentTarget.value)}
+              onKeyDown={event => {
+                if (event.key === 'Escape' && query !== '') {
+                  event.preventDefault()
+                  setQuery('')
+                }
+              }}
+              placeholder={t.t('sidebar.searchPlaceholder')}
+              type="text"
+              value={query}
+            />
+            {query !== '' && (
+              <button
+                aria-label={t.t('sidebar.clearSearch')}
+                className="classic-search-clear"
+                onClick={() => setQuery('')}
+                type="button"
+              >
+                <Codicon name="close" />
+              </button>
+            )}
+          </label>
+          {query.trim() === '' ? (
+            <Sessions now={clock()} profile={shownProfile} />
+          ) : (
+            <Results now={clock()} profile={shownProfile} query={query} />
+          )}
+          <ProfileRail onSelect={setSelected} selected={selected} />
+        </>
       )}
-      <ProfileRail onSelect={setSelected} selected={selected} />
     </div>
   )
 }

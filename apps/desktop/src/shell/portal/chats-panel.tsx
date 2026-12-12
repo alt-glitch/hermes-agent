@@ -138,7 +138,8 @@ const AgentGroup = ({
   readonly query: string
 }) => {
   const { t } = useServices()
-  const { newChat } = useCommands()
+  const { bots, newChat } = useCommands()
+  const opening = useStore(bots.opening, name => name === profile)
   const [folded, setFolded] = useState(false)
   const listed = useListed(profile)
   const searching = query.trim() !== ''
@@ -153,8 +154,10 @@ const AgentGroup = ({
       <div className="portal-agent-card">
         <button
           aria-label={name}
+          aria-busy={opening}
           className="portal-agent-card-main"
-          onClick={() => setFolded(!folded)}
+          disabled={opening}
+          onClick={() => void bots.open(profile)}
           type="button"
         >
           <AgentOrb className="portal-agent-avatar" profile={profile} />
