@@ -35,6 +35,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from hermes.core.json import JsonObject
 from hermes.gateway.keys import Address, KeyPolicy, address, stored_addresses
 from hermes.gateway.types import ChatRef, PlatformMessageId, Sender
 from hermes.store.routes import Peer, Routes
@@ -62,9 +63,9 @@ def new_session_id(now: datetime.datetime | None = None) -> str:
     return f"{now:%Y%m%d_%H%M%S}_{secrets.token_hex(4)}"
 
 
-def origin(chat: ChatRef, sender: Sender, message_id: PlatformMessageId | None, profile: str) -> dict[str, Any]:
+def origin(chat: ChatRef, sender: Sender, message_id: PlatformMessageId | None, profile: str) -> JsonObject:
     """`main`'s `SessionSource.to_dict()`, key order included (a stored contract)."""
-    data: dict[str, Any] = {"platform": chat.platform, "chat_id": chat.chat_id, "chat_name": chat.name,
+    data: JsonObject = {"platform": chat.platform, "chat_id": chat.chat_id, "chat_name": chat.name,
                             "chat_type": chat.chat_type.value, "user_id": sender.id, "user_name": sender.name,
                             "thread_id": chat.thread_id, "chat_topic": chat.topic}
     if sender.id_alt:
@@ -82,8 +83,8 @@ def origin(chat: ChatRef, sender: Sender, message_id: PlatformMessageId | None, 
     return data
 
 
-def entry(key: str, session: str, chat: ChatRef, display: str | None, source: dict[str, Any], *,
-          fresh_reset: bool) -> dict[str, Any]:
+def entry(key: str, session: str, chat: ChatRef, display: str | None, source: JsonObject, *,
+          fresh_reset: bool) -> JsonObject:
     """`main`'s SessionEntry document for a route (the fields `main` reads back, in its order)."""
     now = datetime.datetime.now().isoformat()
     return {
@@ -123,13 +124,13 @@ class Router:
         base = label = here.label(self.profile)
         n = 1
         while (stored := self.routes.get(self.scope, label)) is not None and not _same(
-                stored.get("origin"), here, base, self.profile):
+                stored.get("origin"), here, label, self.profile):
             n += 1
             label = f"{base}#{n}"
             log.info("route %r belongs to another chat; this one is told apart as %r", base, label)
         if stored is not None and not isinstance(stored.get("origin"), dict):
             self._fill_origin(label, stored, chat, sender)
-        self._labels[here] = label
+        # A probe (e.g. thread following) cannot reserve a label. Cache only admitted chats.
         return label
 
     def exists(self, chat: ChatRef, sender: Sender) -> bool:
@@ -144,12 +145,14 @@ class Router:
     def route(self, chat: ChatRef, sender: Sender, message_id: PlatformMessageId | None) -> Route:
         """The chat's conversation, made now if it has none."""
         with self._lock:
-            key = self._resolve(address(chat, sender, self.policy), chat, sender)
+            here = address(chat, sender, self.policy)
+            key = self._resolve(here, chat, sender)
             known = self._current.get(key)
             if known is not None:
                 return Route(key, known, known in self._fresh)
             stored = self.routes.get(self.scope, key) or self._adopt_legacy_slack(key, chat, sender, message_id)
             if stored is not None and self.routes.is_open(stored["session_id"]) is not False:
+                self._labels[here] = key
                 self._current[key] = stored["session_id"]
                 return Route(key, stored["session_id"], False)
             return self._make(key, chat, sender, message_id, fresh_reset=False)
@@ -163,12 +166,21 @@ class Router:
         refused). Moved, not copied, so a second workspace cannot attach to the same conversation."""
         if chat.platform != "slack" or not chat.scope_id:
             return None
-        legacy = address(dataclasses.replace(chat, scope_id=None), sender, self.policy).label(self.profile)
-        stored = self.routes.get(self.scope, legacy)
-        if stored is None or legacy == key:
+        unscoped = dataclasses.replace(address(chat, sender, self.policy), scope=None)
+        legacy = unscoped.label(self.profile)
+        if legacy == key or legacy in self._current:
             return None
-        team = (stored.get("origin") or {}).get("scope_id") if isinstance(stored.get("origin"), dict) else None
-        if not (team == chat.scope_id if team is not None else chat.is_dm):
+        stored = self.routes.get(self.scope, legacy)
+        if stored is None:
+            return None
+        source = stored.get("origin")
+        team = (source.get("scope_id") or source.get("guild_id")) if isinstance(source, dict) else None
+        if not (team == chat.scope_id if team else chat.is_dm):
+            return None
+        # The old colon join can name a different thread or participant in the same team.
+        if isinstance(source, dict) and not any(
+            dataclasses.replace(candidate, scope=None) == unscoped for candidate in stored_addresses(source)
+        ):
             return None
         moved = {**stored, "session_key": key, "platform": chat.platform, "chat_type": chat.chat_type.value,
                  "origin": origin(chat, sender, message_id, self.profile)}
@@ -207,6 +219,7 @@ class Router:
         source = origin(chat, sender, message_id, self.profile)
         self.routes.put(self.scope, key, entry(key, session, chat, chat.name, source, fresh_reset=fresh_reset),
                         datetime.datetime.now().timestamp())
+        self._labels[address(chat, sender, self.policy)] = key
         self._current[key] = session
         self._fresh.add(session)
         self._write_mirror()
@@ -237,13 +250,16 @@ class Router:
 
 
 def _same(stored: object, here: Address, label: str, profile: str) -> bool:
-    """Whether a route probed for *here* (whose `main` label is *label*) is *here*'s conversation.
-    It is not only when its origin is provably another chat: an address that reproduces *label*
-    under some key policy, none of them *here*. An origin that cannot reproduce its own label
-    proves nothing, so it counts as the same (the only reading `main` had)."""
+    """Test the stored label against the origin under every supported isolation policy.
+    A literal ID may end in #2, just like the label assigned to a second chat. Check both
+    possibilities before falling back to main's behavior for an unreproducible origin."""
     if not isinstance(stored, dict):
         return True
     candidates = set(stored_addresses(stored))
     if here in candidates:
         return True
-    return not any(candidate.label(profile) == label for candidate in candidates)
+    base, _, suffix = label.rpartition("#")
+    labels = {candidate.label(profile) for candidate in candidates}
+    if label in labels:
+        return False
+    return not (suffix.isdecimal() and base in labels)

@@ -424,3 +424,12 @@ The 15 bounded models matched their expected verdicts with
   from 7.3 to 3.8 ms on this host and function calls halved. Kept the
   work and time bounds. All 28 approval checks passed, and 6,974 local
   comparisons with the previous scanner agreed on every finding.
+
+- A thread-follow probe must leave an unused route available. Cache labels
+  only once a chat is admitted. Check both literal IDs and suffixed labels
+  against the stored origin. For the one-time Slack move from main
+  gateway/session_recovery.py _adopt_legacy_slack_entry, preserve the DM
+  fallback while checking the old address and excluding live routes.
+  Four regressions failed before the change in test_gateway_keys.py.
+  All 33 gateway checks passed, including the original gateway's stored
+  chats and two boots, with four SDK warnings.

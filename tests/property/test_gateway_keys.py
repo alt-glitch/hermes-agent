@@ -24,6 +24,7 @@ from hypothesis import strategies as st
 from tests.property.routes_world import assert_told_apart, conversations, router, store_as_main
 
 from hermes.gateway import ChatRef, ChatType, KeyPolicy, Sender, session_key
+from hermes.gateway.inbound.routing import Router
 
 IDS = st.text(alphabet="ab:%!@.#t", min_size=1, max_size=5)
 THREADS = st.text(alphabet="t:a.", min_size=1, max_size=4)   # overlaps user ids on purpose
@@ -125,3 +126,49 @@ def test_a_slack_route_from_before_keys_carried_the_workspace_is_adopted_once() 
                               "4")
         assert scoped.created and scoped.session != session_ch                 # a team-less channel stays put
         assert routes.routes.get(routes.scope, legacy_ch) is not None
+
+
+def test_slack_migration_checks_the_participant_and_thread_before_moving() -> None:
+    """A sender-only DM and a threaded DM can have the very same pre-workspace key."""
+    with router(KeyPolicy()) as routes:
+        dm = ChatRef("slack", "", ChatType.DM)
+        old, session = store_as_main(routes, dm, Sender(None, id_alt="t"))
+        thread = ChatRef("slack", "", ChatType.DM, thread_id="t", scope_id="T1")
+        other = routes.route(thread, Sender(None), "2")
+        assert other.session != session
+        assert routes.routes.get(routes.scope, old)["session_id"] == session
+        owner = routes.route(ChatRef("slack", "", ChatType.DM, scope_id="T1"), Sender(None, id_alt="t"), "3")
+        assert owner.session == session and owner.key != other.key
+
+
+def test_a_live_slack_dm_is_not_a_legacy_route() -> None:
+    with router(KeyPolicy()) as routes:
+        dm = ChatRef("slack", "D1", ChatType.DM)
+        sender = Sender("U1")
+        first = routes.route(dm, sender, "1")
+        scoped = routes.route(ChatRef("slack", "D1", ChatType.DM, scope_id="T"), sender, "2")
+        assert scoped.session != first.session
+        assert routes.routes.get(routes.scope, first.key)["session_id"] == first.session
+
+
+def test_a_thread_probe_does_not_claim_an_unused_label() -> None:
+    with router(KeyPolicy()) as routes:
+        thread, group = THREAD_PAIR
+        assert not routes.exists(*thread)
+        user = routes.route(*group, "1")
+        assert not routes.exists(*thread)
+        assert routes.route(*thread, "2").session != user.session
+
+
+def test_a_raw_id_cannot_take_a_collision_suffix() -> None:
+    with router(KeyPolicy()) as routes:
+        thread, group = THREAD_PAIR
+        first = routes.route(*thread, "1")
+        other = routes.route(*group, "2")
+        assert other.key == first.key + "#2"
+        literal = routes.route(group[0], Sender("t#2"), "3")
+        assert literal.session not in {first.session, other.session}
+        restarted = Router(routes.routes, routes.scope, routes.profile, routes.policy)
+        assert restarted.route(group[0], Sender("t#2"), "4").session == literal.session
+        assert restarted.route(*group, "5").session == other.session
+        assert restarted.route(*thread, "6").session == first.session

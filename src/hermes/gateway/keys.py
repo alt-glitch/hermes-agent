@@ -17,7 +17,6 @@ label is taken by another address a suffixed one (`inbound.routing.Router.resolv
 
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
-from typing import Any
 
 from hermes.gateway.types import ChatRef, Sender, ids
 
@@ -45,7 +44,6 @@ class Address:
 
     platform: str
     slot: str
-    dm: bool
     scope: str | None = None
     chat: str | None = None
     thread: str | None = None
@@ -56,7 +54,7 @@ class Address:
         parts += [p for p in (self.scope, self.chat) if p]
         user = [self.participant] if self.participant else []
         threads = [self.thread] if self.thread else []
-        return parts + (user + threads if self.dm else threads + user)
+        return parts + (user + threads if self.slot == "dm" else threads + user)
 
     def label(self, profile: str) -> str:
         """`main`'s session key for this conversation."""
@@ -80,7 +78,7 @@ def _address(platform: str, chat_type: str, chat_id: str, thread_id: str | None,
         isolate = not chat_id
     else:
         isolate = policy.group_per_user and not (thread and not policy.thread_per_user) and not shared
-    return Address(platform, slot, dm, scope_id if platform in SCOPED and scope_id else None, chat_id or None,
+    return Address(platform, slot, scope_id if platform in SCOPED and scope_id else None, chat_id or None,
                    thread or None, participant if isolate and participant else None)
 
 
@@ -89,7 +87,7 @@ def address(chat: ChatRef, sender: Sender, policy: KeyPolicy) -> Address:
                     chat.scope_id, chat.shared, sender.id_alt or sender.id, policy)
 
 
-def stored_addresses(origin: Mapping[str, Any]) -> Iterator[Address]:
+def stored_addresses(origin: Mapping[str, object]) -> Iterator[Address]:
     """The addresses a stored origin (`main`'s `SessionSource.to_dict()`, or ours) names under each
     key policy; nothing when it lacks what an address needs."""
     platform, chat_type = origin.get("platform"), origin.get("chat_type") or "dm"
