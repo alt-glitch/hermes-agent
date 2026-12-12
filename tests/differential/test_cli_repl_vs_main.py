@@ -451,10 +451,8 @@ def act(term: Terminal, side: Side, verb: str, arg: Any, clean: Callable[[str], 
         # Main polls the title at most once per 1.5 s, and only on a repaint. Type and
         # erase a space after the poll interval so both frames include the final title.
         term.wait_idle(1650, timeout=90)
-        term.type(" ")
-        time.sleep(KEY_GAP)
+        term.type(" ", per_key=KEY_GAP)
         term.press("backspace")
-        time.sleep(KEY_GAP)
         term.wait_idle(400, timeout=60)
     elif verb == "sleep":
         time.sleep(float(arg))
