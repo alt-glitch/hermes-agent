@@ -181,12 +181,16 @@ def agent_action(ctx: ToolContext, tool: str) -> Generator[ToolContext]:
         _placement(ctx.config, ctx.environ)
         process = screen.process
         target = str(process.root)
+        if tool == "computer_use" and ctx.environ.get("HERMES_CUA_DRIVER_CMD"):
+            raise DisplayError("Screen requires the local computer-use driver without a command override.")
         if tool.startswith("browser_"):
             from hermes.tools.browser import session, settings
 
             browser = session.of(ctx.state)
             configured = settings.read(ctx, browser.live_cdp)
-            if (configured.cdp_override or configured.real_profile or configured.user_data_dir
+            # The browser harness reads its own operator overrides before the browser settings.
+            if (ctx.environ.get("BU_CDP_URL") or ctx.environ.get("BU_CDP_WS") or configured.executable
+                    or configured.cdp_override or configured.real_profile or configured.user_data_dir
                     or configured.cloud or configured.chromium_args or configured.engine != "auto"):
                 raise DisplayError("Screen requires a new local browser without a remote or personal profile.")
         if ctx.state.extra.get("screen.target") != target:
@@ -199,10 +203,19 @@ def agent_action(ctx: ToolContext, tool: str) -> Generator[ToolContext]:
             ctx.state.extra["screen.target"] = target
         screen.busy += 1
     try:
-        env = {k: v for k, v in ctx.environ.items() if k not in {"DBUS_SESSION_BUS_ADDRESS", "WAYLAND_DISPLAY"}}
+        # A harness daemon reuses a live browser by name. Keep its runtime directory,
+        # configuration and desktop session distinct from the same chat outside Screen.
+        ambient = {"DBUS_SESSION_BUS_ADDRESS", "WAYLAND_DISPLAY", "BH_HOME", "BROWSER_HARNESS_HOME",
+                   "BU_AUTOSPAWN", "BH_AGENT_WORKSPACE", "BROWSER_USE_API_KEY", "PULSE_SERVER",
+                   "SSH_AUTH_SOCK", "SSH_AGENT_PID"}
+        env = {k: v for k, v in ctx.environ.items() if k not in ambient and not k.startswith("XDG_")}
         env.update(process.environment)
         config = ctx.config.to_dict()
-        config.setdefault("browser", {})["headed"] = True
+        if tool.startswith("browser_"):
+            section = config.setdefault("browser", {})
+            if not isinstance(section, dict):
+                raise DisplayError("Check the browser section in config.yaml before using Screen.")
+            section["headed"] = True
         yield replace(ctx, environ=env, config=Config(config, user=ctx.config.user))
     finally:
         with screen.lock:

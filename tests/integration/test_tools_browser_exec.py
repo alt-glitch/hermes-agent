@@ -20,8 +20,12 @@ from tests.integration.standin_http import Reply, StandIn
 
 from hermes.core.config.store import ConfigStore
 from hermes.core.home import Home
+from hermes.model import ToolCall
+from hermes.tools import SurfaceContext, build_surface
 from hermes.tools.browser import browser_exec
-from hermes.tools.registry.types import ConversationState, ToolContext
+from hermes.tools.desktop.screen import Display
+from hermes.tools.registry import dispatch
+from hermes.tools.registry.types import ConversationState, Status, ToolContext
 
 RUNTIME = Path("/home/dev/workspaces/_refs/baseline-runtime")
 CHROME = RUNTIME / "chromium-1254" / "chrome-linux64" / "chrome"
@@ -76,7 +80,9 @@ def _ours(marker: str) -> list[int]:
 
 
 def _exec(ctx: ToolContext, code: str, **extra: Any) -> dict[str, Any]:
-    return json.loads(browser_exec({"code": code, **extra}, ctx))
+    outcome = browser_exec({"code": code, **extra}, ctx)
+    assert isinstance(outcome, str), outcome
+    return json.loads(outcome)
 
 
 def test_local_chromium_navigates_reads_and_screenshots(tmp_path: Path, site: str) -> None:
@@ -110,7 +116,7 @@ def test_a_named_session_and_the_result_shape(tmp_path: Path) -> None:
         assert (result["success"], result["exit_code"], result["session"]) == (False, 3, "r7k2")
         assert result["output"] == "out\n" and "err" in result["stderr"]
         assert set(result) == {"success", "exit_code", "output", "workspace", "session", "stderr"}
-        bad = json.loads(browser_exec({"code": "print(1)", "session": "../x"}, ctx))
+        bad = _exec(ctx, "print(1)", session="../x")
         assert bad == {"error": "Invalid session name '../x': use 1-64 letters, digits, dashes, or underscores "
                                 "(e.g. 'r7k2')."}
     finally:
@@ -138,13 +144,13 @@ def test_secrets_in_output_are_masked_before_the_stderr_cut(tmp_path: Path) -> N
 ])
 def test_floors_that_hold_on_every_backend(tmp_path: Path, url: str, error: str) -> None:
     ctx = _ctx(tmp_path)
-    assert json.loads(browser_exec({"code": f"new_tab({url!r})"}, ctx)) == {"error": error}
+    assert _exec(ctx, f"new_tab({url!r})") == {"error": error}
     assert ctx.state.extra.get("browser") is None or not ctx.state.extra["browser"].sessions
 
 
 def test_the_website_blocklist(tmp_path: Path) -> None:
     ctx = _ctx(tmp_path, LEAN + "security:\n  website_blocklist:\n    enabled: true\n    domains: [blocked.test]\n")
-    result = json.loads(browser_exec({"code": "new_tab('https://www.blocked.test/x')"}, ctx))
+    result = _exec(ctx, "new_tab('https://www.blocked.test/x')")
     assert result == {"error": "Blocked by website policy: 'www.blocked.test' matched rule 'blocked.test' from config"}
 
 
@@ -182,7 +188,7 @@ def test_a_cloud_session_is_created_driven_and_released(tmp_path: Path, vendor: 
             page = "data:text/html,<title>cloud page</title>"
             result = _exec(ctx, f"new_tab({page!r})\nwait_for_load()\nprint(js('document.title'))")
             assert result["success"] and "cloud page" in result["output"], result
-            private = json.loads(browser_exec({"code": "new_tab('http://10.1.2.3/')"}, ctx))
+            private = _exec(ctx, "new_tab('http://10.1.2.3/')")
             assert "error" not in private          # a private URL goes to the local sidecar, not the vendor
         finally:
             ctx.state.close()
@@ -201,7 +207,7 @@ def test_a_cloud_backend_refuses_private_urls_without_the_sidecar(tmp_path: Path
     ctx = _ctx(tmp_path, LEAN + "  cloud_provider: browserbase\n  auto_local_for_private_urls: false\n",
                BROWSERBASE_API_KEY="k", BROWSERBASE_PROJECT_ID="p")
     for url in ("http://127.0.0.1:9/", "http://[::ffff:0:127.0.0.1]/", "http://10.0.0.5/admin"):
-        assert json.loads(browser_exec({"code": f"new_tab({url!r})"}, ctx)) == {
+        assert _exec(ctx, f"new_tab({url!r})") == {
             "error": "Blocked: URL targets a private or internal address"}
 
 
@@ -277,4 +283,46 @@ def test_a_model_that_sees_gets_the_screenshot_sized_for_the_conversation(tmp_pa
         assert len(url) <= 256 * 1024 and max(picture.size) <= 1568
         assert mime == ("image/png" if picture.format == "PNG" else "image/jpeg")
     finally:
+        ctx.state.close()
+
+
+@pytest.mark.skipif(not shutil.which("Xvfb"), reason="needs private Xvfb")
+def test_browser_exec_shares_only_the_agents_private_screen(tmp_path: Path, site: str) -> None:
+    import base64
+    import io
+
+    from PIL import Image
+
+    ctx = _ctx(tmp_path, "browser:\n  cloud_provider: local\n", DISPLAY=":not-the-users-display")
+    surface = build_surface(SurfaceContext("cli", "gpt-5", "openai", False, ctx.config, ctx.environ,
+                                           enabled_toolsets=("browser", "terminal"), assume_available=True))
+    display = Display(ctx.home.key)
+    viewer = object()
+    navigate = ToolCall("1", "browser_exec", json.dumps({
+        "code": f"new_tab({site!r})\nwait_for_load()\n"
+                "js(\"document.body.style.backgroundColor = 'rgb(12,232,76)'\")\nprint(js('document.title'))"}))
+    inspect = ToolCall("2", "browser_exec", json.dumps({"code": "print(js('document.title'))"}))
+    try:
+        display.start(viewer, 800, 600)
+        opened = dispatch.run(navigate, surface, ctx)
+        assert "Hermes test page" in opened.content, opened
+        deadline = time.monotonic() + 5
+        while True:
+            with Image.open(io.BytesIO(base64.b64decode(display.send("frame")))) as picture:
+                center = picture.convert("RGB").getpixel((400, 300))
+                assert isinstance(center, tuple)
+                red, green, blue = center
+            if red < 30 and green > 200 and 55 < blue < 95:
+                break
+            assert time.monotonic() < deadline, "the tool's test page never appeared on Screen"
+            time.sleep(0.05)
+        display.control(viewer, True)
+        blocked = dispatch.run(inspect, surface, ctx)
+        assert blocked.status is Status.DENIED and "viewer controls" in blocked.content
+        display.control(viewer, False)
+        assert "Hermes test page" in dispatch.run(inspect, surface, ctx).content
+        display.detach(viewer)
+        assert dispatch.run(inspect, surface, ctx).status is Status.DENIED
+    finally:
+        display.close()
         ctx.state.close()

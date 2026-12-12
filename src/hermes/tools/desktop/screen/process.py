@@ -33,7 +33,7 @@ class Process:
             if not re.fullmatch(r":[0-9]{5}", number):
                 raise DisplayError("The private display did not start.")
             self.environment = {"DISPLAY": number, "XAUTHORITY": str(self.root / "Xauthority"),
-                                "XDG_RUNTIME_DIR": str(self.root), "XDG_SESSION_TYPE": "x11"}
+                                "HOME": str(self.root), "XDG_RUNTIME_DIR": str(self.root), "XDG_SESSION_TYPE": "x11"}
         except BaseException:
             self.close()
             raise

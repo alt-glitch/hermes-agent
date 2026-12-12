@@ -10,6 +10,7 @@ import subprocess
 import sys
 import time
 from contextlib import closing
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -119,9 +120,21 @@ def test_viewer_lease_and_input_on_a_private_display(tmp_path: Path, monkeypatch
             assert agent.environ["DISPLAY"] == process.environment["DISPLAY"] != ":wrong"
             assert "WAYLAND_DISPLAY" not in agent.environ
             assert Path(agent.environ["XAUTHORITY"]).parent == process.root
+            assert Path(agent.environ["HOME"]) == process.root
             assert os.environ["DISPLAY"] == ":not-the-users-screen"
             with pytest.raises(Fail, match="agent is using"):
                 display.acquire(first, initial)
+        for variable in ("BU_CDP_WS", "BU_CDP_URL", "BROWSER_CDP_URL"):
+            external = replace(ctx, environ={variable: "ws://example.invalid"})
+            with pytest.raises(DisplayError, match="new local browser"), agent_action(external, "browser_exec"):
+                pytest.fail("the harness could attach to an external browser")
+        ambient = {"BH_AGENT_WORKSPACE": "/some-other-browser", "BROWSER_USE_API_KEY": "test-only",
+                   "BH_HOME": "/other", "SSH_AUTH_SOCK": "/example", "XDG_CONFIG_HOME": "/ambient"}
+        config = Config({}, user={"browser": {"cloud_provider": "local"}})
+        with agent_action(replace(ctx, environ=ambient, config=config), "browser_exec") as browser:
+            assert not ambient.keys() & browser.environ.keys()
+            assert browser.config.get("browser.headed") is True
+            assert browser.environ["HOME"] == str(process.root)
         before = display.frame(second, Empty())
         assert before.jpeg
         assert Image.open(io.BytesIO(base64.b64decode(before.jpeg))).size == (640, 480)
