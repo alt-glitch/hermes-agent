@@ -156,8 +156,27 @@ test(`portal: embedded browser pane keeps a local guest, captures it and returns
         await waitTitle(popup, 'Second')
         await visit(popup, url + '/first')
         await waitTitle(popup, 'First')
-        await popup.click(pane + 'button[aria-label="Pop in"]')
+        // Pop in destroys its own debugger target. Reply to Runtime.evaluate
+        // before the click, then verify the effect from the surviving window.
+        expect(
+          await popup.eval(`(() => {
+            const button = document.querySelector('${pane}button[aria-label="Pop in"]:enabled')
+            if (!button) return false
+            setTimeout(() => button.click(), 0)
+            return true
+          })()`),
+        ).toBe(true)
         await waitTitle(app, 'First')
+        await until(
+          async () =>
+            (await AppWindow.targets(app.port)).some(
+              item => item.webSocketDebuggerUrl === out.webSocketDebuggerUrl,
+            )
+              ? undefined
+              : true,
+          15000,
+          'the pop-out window closes',
+        )
         await app.eval(`document.querySelector('${address}').focus()`)
         pressKeys('Control_L', 'w')
         await app.waitFor("!document.querySelector('.browser-panel')", 'native close focuses browser only')
