@@ -569,7 +569,7 @@ for (const shell of ['portal', 'classic'] as const) {
       await pressButton(app, folder)
       await app.waitFor('!' + note + ' && !!' + marker, 'fold only nested files')
       await pressButton(app, folder)
-      await pressButton(app, note + '.parentElement.querySelector(\'[aria-label="Open file"]\')')
+      await pressButton(app, note + '?.parentElement.querySelector(\'[aria-label="Open file"]\')')
       await app.waitFor(
         "document.querySelector('.workspace-preview')?.textContent.includes('new file text')",
         'working file in review',

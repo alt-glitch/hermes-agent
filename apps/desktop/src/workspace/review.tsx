@@ -8,10 +8,14 @@ import { createResource } from '../core/latest'
 import { useStore } from '../core/react'
 import { ConfirmDialog } from '../menus/dialogs'
 import { Codicon } from '../ui/icon'
+import { FilePreview } from './preview'
+import { reviewRows, workingFile } from './review-files'
 import { useWatch } from './watch'
 import './review.css'
 
 type Scope = 'uncommitted' | 'branch' | 'lastTurn'
+const scopeKey = 'hermes.desktop.reviewScope'
+const treeModeKey = 'hermes.desktop.reviewTreeMode'
 const readReview = async (bridge: Bridge, cwd: string, scope: Scope, base: string | null) => {
   const repo = await bridge.invoke('fs.gitRoot', { path: cwd })
   if (!repo) return null
@@ -94,12 +98,16 @@ const Diff = ({
 const Changes = ({
   review,
   scope,
+  profile,
+  tree,
   refresh,
   message,
   setMessage,
 }: {
   readonly review: Review
   readonly scope: Scope
+  readonly profile: string
+  readonly tree: boolean
   readonly refresh: () => Promise<void>
   readonly message: string
   readonly setMessage: (next: string) => void
@@ -107,6 +115,9 @@ const Changes = ({
   const { bridge, t, workspace } = useServices()
   const { repo, changes, status, branches } = review
   const [file, setFile] = useState<string | null>(null)
+  const [preview, openPreview] = useState<string | null>(null)
+  const [folded, setFolded] = useState<ReadonlySet<string>>(() => new Set())
+  const rows = useMemo(() => reviewRows(changes.files, tree, folded), [changes.files, tree, folded])
   const [revert, setRevert] = useState<string | null>(null)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -135,6 +146,8 @@ const Changes = ({
     })
   }
   const current = changes.files.find(f => f.path === file)
+  if (preview !== null)
+    return <FilePreview profile={profile} path={preview} close={() => openPreview(null)} />
   return (
     <>
       <header className="workspace-heading">
@@ -199,50 +212,89 @@ const Changes = ({
         ) : (
           changes.files.length === 0 && <p>{t.t('statusStack.coding.noChanges')}</p>
         )}
-        {changes.files.map(change => (
-          <div key={change.path} className="review-file" data-staged={change.staged}>
-            <button
-              type="button"
-              aria-expanded={current === change}
-              title={change.path}
-              onClick={() => setFile(current === change ? null : change.path)}
-            >
-              {change.staged ? <Codicon name="check" /> : change.status}
-              <span>{change.path}</span>
-              <b>+{change.added}</b>
-              <b>−{change.removed}</b>
-            </button>
-            {scope === 'uncommitted' && (
-              <>
+        {rows.map(row => {
+          const style = { paddingInlineStart: Math.min(row.depth, 6) * 12 }
+          if (row.kind === 'folder') {
+            const expanded = !folded.has(row.path)
+            return (
+              <div className="review-folder" style={style} key={row.path}>
+                <button
+                  type="button"
+                  title={row.path}
+                  aria-expanded={expanded}
+                  onClick={() => {
+                    const next = new Set(folded)
+                    if (expanded) next.add(row.path)
+                    else next.delete(row.path)
+                    setFolded(next)
+                  }}
+                >
+                  <Codicon name={expanded ? 'chevron-down' : 'chevron-right'} />
+                  <span>{row.name}</span>
+                  <b>+{row.added}</b>
+                  <b>−{row.removed}</b>
+                </button>
+              </div>
+            )
+          }
+          const { change } = row
+          const path = change.status === 'D' ? null : workingFile(repo, change.path)
+          return (
+            <div key={change.path} style={style} className="review-file" data-staged={change.staged}>
+              <button
+                type="button"
+                aria-expanded={current === change}
+                title={change.path}
+                onClick={() => setFile(current === change ? null : change.path)}
+              >
+                {change.staged ? <Codicon name="check" /> : change.status}
+                <span>{row.name}</span>
+                <b>+{change.added}</b>
+                <b>−{change.removed}</b>
+              </button>
+              {path && scope === 'uncommitted' && (
                 <button
                   type="button"
                   disabled={busy}
-                  aria-label={
-                    change.staged ? t.t('statusStack.coding.unstage') : t.t('statusStack.coding.stage')
-                  }
-                  onClick={() =>
-                    void act(() =>
-                      bridge.invoke(change.staged ? 'git.unstage' : 'git.stage', {
-                        repo,
-                        files: [change.path],
-                      }),
-                    )
-                  }
+                  aria-label={t.t('statusStack.coding.openFile')}
+                  title={t.t('statusStack.coding.openFile')}
+                  onClick={() => openPreview(path)}
                 >
-                  <Codicon name={change.staged ? 'remove' : 'add'} />
+                  <Codicon name="go-to-file" />
                 </button>
-                <button
-                  type="button"
-                  disabled={busy}
-                  aria-label={t.t('statusStack.coding.revert')}
-                  onClick={() => setRevert(change.path)}
-                >
-                  <Codicon name="discard" />
-                </button>
-              </>
-            )}
-          </div>
-        ))}
+              )}
+              {scope === 'uncommitted' && (
+                <>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    aria-label={
+                      change.staged ? t.t('statusStack.coding.unstage') : t.t('statusStack.coding.stage')
+                    }
+                    onClick={() =>
+                      void act(() =>
+                        bridge.invoke(change.staged ? 'git.unstage' : 'git.stage', {
+                          repo,
+                          files: [change.path],
+                        }),
+                      )
+                    }
+                  >
+                    <Codicon name={change.staged ? 'remove' : 'add'} />
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    aria-label={t.t('statusStack.coding.revert')}
+                    onClick={() => setRevert(change.path)}
+                  >
+                    <Codicon name="discard" />
+                  </button>
+                </>
+              )}
+            </div>
+          )
+        })}
       </div>
       {current && (
         <Diff key={current.path + ':' + current.staged} review={review} scope={scope} file={current.path} />
@@ -301,8 +353,13 @@ const Changes = ({
 }
 
 export const GitReview = ({ cwd }: { readonly cwd: string }) => {
-  const { bridge, t, workspace } = useServices()
-  const [scope, setScope] = useState<Scope>('uncommitted')
+  const { bridge, t, workspace, kv } = useServices()
+  const [scope, setScope] = useState<Scope>(() => {
+    const value = kv.get(scopeKey)
+    return value === 'branch' || value === 'lastTurn' ? value : 'uncommitted'
+  })
+  const [tree, setTree] = useState(() => kv.get(treeModeKey) !== 'list')
+  const switchLabel = t.t(tree ? 'statusStack.coding.viewAsList' : 'statusStack.coding.viewAsTree')
   const [message, setMessage] = useState('')
   const profile = useStore(workspace.tabs.active, tab => tab.profile)
   const { reviewTurns } = workspace
@@ -329,7 +386,15 @@ export const GitReview = ({ cwd }: { readonly cwd: string }) => {
     <>
       <header className="workspace-heading review-scopes">
         {(['uncommitted', 'branch', 'lastTurn'] as const).map(option => (
-          <button type="button" key={option} aria-pressed={scope === option} onClick={() => setScope(option)}>
+          <button
+            type="button"
+            key={option}
+            aria-pressed={scope === option}
+            onClick={() => {
+              kv.set(scopeKey, option)
+              setScope(option)
+            }}
+          >
             {option === 'branch'
               ? t.t('statusStack.coding.scopeBranch')
               : option === 'lastTurn'
@@ -338,6 +403,17 @@ export const GitReview = ({ cwd }: { readonly cwd: string }) => {
           </button>
         ))}
         <span />
+        <button
+          type="button"
+          aria-label={switchLabel}
+          title={switchLabel}
+          onClick={() => {
+            kv.set(treeModeKey, tree ? 'list' : 'tree')
+            setTree(!tree)
+          }}
+        >
+          <Codicon name={tree ? 'list-flat' : 'list-tree'} />
+        </button>
         <button type="button" aria-label={t.t('common.refresh')} onClick={() => void refresh()}>
           <Codicon name="refresh" />
         </button>
@@ -350,6 +426,8 @@ export const GitReview = ({ cwd }: { readonly cwd: string }) => {
         <Changes
           review={result.value}
           scope={scope}
+          profile={profile}
+          tree={tree}
           refresh={refresh}
           message={message}
           setMessage={setMessage}

@@ -19,27 +19,28 @@
   padding: 4px;
 }
 .review-file,
+.review-folder,
 .review-commit > div {
   display: flex;
   align-items: center;
   gap: 4px;
 }
-.review-file button:first-child {
+:is(.review-folder, .review-file) button:first-child {
   flex: 1;
   min-width: 0;
   text-align: left;
 }
-.review-file button span {
+:is(.review-folder, .review-file) button:first-child > span:not([aria-hidden]) {
   flex: 1;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.review-file b {
+:is(.review-folder, .review-file) b {
   color: var(--ui-green);
   font-weight: 500;
   font-variant-numeric: tabular-nums;
 }
-.review-file b:last-child {
+:is(.review-folder, .review-file) b:last-child {
   color: var(--ui-red);
 }
 .review-diff {
