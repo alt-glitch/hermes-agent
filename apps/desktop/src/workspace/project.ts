@@ -4,6 +4,7 @@ import type { Services } from '../app/services'
 import { s } from '@hermes/desktop-ipc'
 import type { KeyValue } from '../core/kv'
 import { createStore } from '../core/store'
+import type { ChatTab } from '../panes/tabs'
 
 // Git and a native picker can spell the same Windows path differently.
 export const directoryKey = (path: string) => {
@@ -17,6 +18,7 @@ export const samePath = (path: string | null, root: string | null): boolean =>
 // Main stores the local opt-in list by root. Read again before writing to
 // preserve preferences changed by a different window.
 export const createFilePreferences = (kv?: KeyValue) => {
+  const reveal = createStore<{ tab: ChatTab; cwd: string; path: string } | null>(null)
   const key = 'hermes.desktop.files.showIgnored'
   const read = () => {
     const decoded = s.parseJsonText(s.array(s.string()), kv?.get(key) ?? '[]')
@@ -34,7 +36,7 @@ export const createFilePreferences = (kv?: KeyValue) => {
     kv.set(key, JSON.stringify([...next]))
     roots.set(next)
   }
-  return { roots, set }
+  return { roots, set, reveal }
 }
 
 export const openProject = async (services: Services): Promise<void> => {

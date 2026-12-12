@@ -11,9 +11,10 @@ import { ConfirmDialog } from '../menus/dialogs'
 import { RenameDialog } from './rename-dialog'
 import { watchPath, unwrap } from './watch'
 import { leaf } from './state'
-import { addReference, FILE_DRAG, relativePath } from './file-refs'
+import { addReference, relativePath } from './file-refs'
 import { FilePreviews } from './file-previews'
-import { directoryKey } from './project'
+import { directoryKey, samePath } from './project'
+import { PathMenu } from './file-menu'
 import { useStore } from '../core/react'
 
 interface FileAction {
@@ -27,17 +28,10 @@ const ActionContext = createContext<{ cwd: string; act: (action: FileAction) => 
 })
 
 const Row = ({ node, style }: NodeRendererProps<DirEntry>) => {
-  const { bridge, t, workspace, backends } = useServices()
+  const { t, workspace, backends } = useServices()
   const { act, cwd } = useContext(ActionContext)
   const added = useRef(false)
   const entry = node.data
-  const relative = relativePath(cwd, entry.path)
-  const reveal =
-    bridge.boot.platform === 'darwin'
-      ? 'fileMenu.revealFinder'
-      : bridge.boot.platform === 'win32'
-        ? 'fileMenu.revealExplorer'
-        : 'fileMenu.revealFileManager'
   const icon = node.isLeaf ? 'file' : node.isOpen ? 'folder-opened' : 'folder'
   return (
     <ContextMenu.Root>
@@ -50,10 +44,8 @@ const Row = ({ node, style }: NodeRendererProps<DirEntry>) => {
           tabIndex={-1}
           draggable={entry.kind !== 'other'}
           onDragStart={event => {
-            const token = workspace.fileDrag.begin(workspace.tabs.active.get(), cwd, entry)
-            if (!token) return event.preventDefault()
-            event.dataTransfer.effectAllowed = 'copy'
-            event.dataTransfer.setData(FILE_DRAG, token)
+            if (!workspace.fileDrag.start(event.dataTransfer, workspace.tabs.active.get(), cwd, entry))
+              event.preventDefault()
           }}
           onDragEnd={workspace.fileDrag.clear}
         >
@@ -83,26 +75,7 @@ const Row = ({ node, style }: NodeRendererProps<DirEntry>) => {
               {t.t('rightSidebar.addToChat')}
             </ContextMenu.Item>
           )}
-          <ContextMenu.Item
-            className="menu-item"
-            onSelect={() => bridge.send('clipboard.writeText', { text: entry.path })}
-          >
-            {t.t('fileMenu.copyPath')}
-          </ContextMenu.Item>
-          {relative !== entry.path && (
-            <ContextMenu.Item
-              className="menu-item"
-              onSelect={() => bridge.send('clipboard.writeText', { text: relative })}
-            >
-              {t.t('fileMenu.copyRelativePath')}
-            </ContextMenu.Item>
-          )}
-          <ContextMenu.Item
-            className="menu-item"
-            onSelect={() => bridge.send('shell.reveal', { path: entry.path })}
-          >
-            {t.t(reveal)}
-          </ContextMenu.Item>
+          <PathMenu path={entry.path} cwd={cwd} />
           <ContextMenu.Item className="menu-item" onSelect={() => act({ kind: 'rename', entry })}>
             {t.t('fileMenu.rename')}
           </ContextMenu.Item>
@@ -234,6 +207,38 @@ export const FileTree = ({ cwd, profile }: { readonly cwd: string; readonly prof
   const tree = useRef<TreeApi<DirEntry>>(null)
   const box = useRef<HTMLDivElement>(null)
   const [height, setHeight] = useState(0)
+  // The virtual tree only knows loaded entries. Follow actual directory rows
+  // one level at a time and let the normal folder reads populate the next.
+  const reveal = useStore(filePreferences.reveal)
+  useEffect(() => {
+    if (!reveal || filePreferences.reveal.get() !== reveal) return
+    if (reveal.tab !== chat || reveal.cwd !== cwd) return filePreferences.reveal.set(null)
+    if (!height || !tree.current) return
+    let parent = cwd
+    for (;;) {
+      const folder = contents.get(parent)
+      if (!folder) return
+      if (folder.kind === 'failed') return filePreferences.reveal.set(null)
+      const entry = folder.entries.find(
+        item =>
+          samePath(item.path, reveal.path) ||
+          (item.kind === 'directory' && relativePath(item.path, reveal.path) !== reveal.path),
+      )
+      if (!entry) {
+        toasts.show({ kind: 'warning', message: t.t('rightSidebar.couldNotPreview', { path: reveal.path }) })
+        return filePreferences.reveal.set(null)
+      }
+      if (samePath(entry.path, reveal.path)) {
+        tree.current.select(entry.path, { align: 'start' })
+        return filePreferences.reveal.set(null)
+      }
+      if (!opened.has(entry.path)) {
+        tree.current.open(entry.path)
+        return
+      }
+      parent = entry.path
+    }
+  }, [chat, contents, cwd, filePreferences, height, opened, reveal, t, toasts])
   useEffect(() => {
     const element = box.current
     if (!element) return undefined

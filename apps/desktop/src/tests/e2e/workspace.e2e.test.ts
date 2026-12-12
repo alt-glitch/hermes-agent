@@ -500,6 +500,103 @@ test(`portal: workspace tree reveals ignored files per project including expande
   })
 }, 120_000)
 
+test('portal: Review actions follow the exact nested file into a draft, preview, index and file tree', async () => {
+  const w = await World.create([])
+  world = w
+  const { root, git } = gitProject(w, 'Review actions')
+  const relative = 'notes/latest/marker.txt'
+  const path = join(root, relative)
+  git('switch', '-q', 'other')
+  mkdirSync(join(root, 'notes', 'latest'), { recursive: true })
+  writeFileSync(path, 'earlier contents')
+  git('add', relative)
+  git('commit', '-qm', 'add nested marker')
+  writeFileSync(path, 'nested changes')
+  const app = await w.launch()
+  await guard(w, app, 'review-actions', async () => {
+    await folderShown(app, 'Home')
+    await choose(app, 'Review actions')
+    await folderShown(app, root)
+    await app.click('button[aria-label="Show right sidebar"]')
+    const review = '.workspace-panel [aria-label="Review"]'
+    await app.click(review)
+    const node = 'document.querySelector(\'.review-file [title="notes/latest/marker.txt"]\')'
+    const menu = async (label: string) => {
+      await app.waitFor('!!' + node, 'changed file')
+      await app.eval(
+        node +
+          ".dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true,button:2,clientX:940,clientY:220}))",
+      )
+      const item = `[...document.querySelectorAll('[role=menuitem]')].find(row=>row.textContent.trim()===${JSON.stringify(label)})`
+      await pressButton(app, item)
+      await app.waitFor("!document.querySelector('[role=menu]')", 'menu dismissed')
+    }
+    await menu('Copy path')
+    expect(await app.eval("window.hermes.invoke('clipboard.readText')")).toBe(path)
+    await menu('Copy relative path')
+    expect(await app.eval("window.hermes.invoke('clipboard.readText')")).toBe(relative)
+    await menu('Open changes')
+    await app.waitFor(
+      "document.querySelector('.review-diff')?.textContent.includes('+nested changes')",
+      'nested diff',
+    )
+    await menu('Open file')
+    const source = "document.querySelector('.workspace-preview .workspace-source')?.textContent"
+    await app.waitFor(source + "?.includes('nested changes')", 'working file')
+    await app.click('.workspace-preview header button:last-child')
+    await menu('Stage')
+    await app.waitFor("!!document.querySelector('.review-file [aria-label=Unstage]')", 'staged')
+    expect(git('diff', '--cached', '--name-only')).toBe(relative)
+    await menu('Unstage')
+    await app.waitFor("!!document.querySelector('.review-file [aria-label=Stage]')", 'unstaged')
+    expect(git('diff', '--cached', '--name-only')).toBe('')
+    await menu('Revert')
+    await app.waitFor("!!document.querySelector('.app-dialog')", 'confirmation')
+    await app.press('Escape')
+    await app.waitFor("!document.querySelector('.app-dialog')", 'cancelled revert')
+    expect(readFileSync(path, 'utf8')).toBe('nested changes')
+    const box = "document.querySelector('[data-pane-active=true] [data-composer-input]')"
+    await app.eval(`{
+      const transfer=new DataTransfer()
+      const item=${node}
+      const input=${box}
+      for(const [target,type] of [[item,'dragstart'],[input,'dragover'],[input,'drop'],[input,'drop'],[item,'dragend']]) {
+        target.dispatchEvent(new DragEvent(type,{dataTransfer:transfer,bubbles:true,cancelable:true}))
+      }
+    }`)
+    await app.waitFor(box + ".querySelectorAll('[data-ref=file]').length===1", 'single-use file reference')
+    expect(await app.eval(box + ".querySelector('[data-ref=file]').textContent")).toBe(relative)
+    expect(await app.eval("!!document.querySelector('.composer-attachment')")).toBe(false)
+    const draft = "document.querySelector('.review-commit textarea')"
+    await app.eval(draft + '.focus()')
+    await app.type('Keep this message')
+    await menu('Reveal in filetree')
+    await app.waitFor(
+      "document.querySelector('.workspace-tree [aria-selected=true] .workspace-entry')?.title===" +
+        JSON.stringify(path),
+      'nested path selected without opening the other marker.txt',
+    )
+    await app.screenshot(join(w.dir, 'review-revealed.png'))
+    await app.click(review)
+    await app.waitFor(draft + "?.value==='Keep this message'", 'commit draft survives reveal')
+    await app.eval(node + ".dispatchEvent(new MouseEvent('dblclick',{bubbles:true,cancelable:true}))")
+    await app.waitFor(source + "?.includes('nested changes')", 'double-click working file')
+    await app.click('.workspace-preview header button:last-child')
+    await pressButton(app, scope('Branch'))
+    await app.waitFor("!!document.querySelector('.review-scope-note') && !!" + node, 'historical file')
+    expect(await app.eval(node + '.draggable')).toBe(false)
+    await app.eval(
+      node +
+        ".dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true,button:2,clientX:940,clientY:220}))",
+    )
+    await app.waitFor("!!document.querySelector('[role=menuitem]')", 'historical menu')
+    expect(
+      await app.eval("[...document.querySelectorAll('[role=menuitem]')].map(row=>row.textContent.trim())"),
+    ).toEqual(['Open changes', 'Copy path', 'Copy relative path'])
+    expect(w.requests().some(request => request.body['stream'] === true)).toBe(false)
+  })
+}, 120_000)
+
 test('portal: Revert refuses unsaved edits and changes made while confirming', async () => {
   const w = await World.create([])
   world = w

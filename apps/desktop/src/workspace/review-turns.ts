@@ -2,7 +2,8 @@
  * chats and split panes capture their own folders even with Review closed.
  * Reading Git never blocks a turn. Keep only the last eight roots, as on main. */
 import type { FileEdit } from '@hermes/wire'
-import { createStore } from '../core/store'
+import { createStore, type Store } from '../core/store'
+import type { ChatTab } from '../panes/tabs'
 
 interface Turn {
   readonly serial: number
@@ -14,6 +15,16 @@ interface Turn {
 const keyOf = (profile: string, cwd: string) => JSON.stringify([profile, cwd])
 
 export const createReviewTurns = (head: ((cwd: string) => Promise<string | null>) | null) => {
+  // Revealing a file unmounts Review. The commit text stays with its chat
+  // and working folder, never in another project's commit box.
+  const messages = new WeakMap<ChatTab, Map<string, Store<string>>>()
+  const commitMessage = (tab: ChatTab, cwd: string) => {
+    const drafts = messages.get(tab) ?? new Map<string, Store<string>>()
+    messages.set(tab, drafts)
+    const message = drafts.get(cwd) ?? createStore('')
+    drafts.set(cwd, message)
+    return message
+  }
   const reveal = createStore<{
     readonly tab: string
     readonly cwd: string
@@ -47,5 +58,5 @@ export const createReviewTurns = (head: ((cwd: string) => Promise<string | null>
     )
     return () => update({ running: false })
   }
-  return { state, started, keyOf, reveal, request }
+  return { state, started, keyOf, reveal, request, commitMessage }
 }

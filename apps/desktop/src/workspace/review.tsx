@@ -6,11 +6,13 @@ import { useServices } from '../app/services'
 import { Highlighted } from '../conversation/markdown'
 import { createResource } from '../core/latest'
 import { useStore } from '../core/react'
+import type { Store } from '../core/store'
 import { ConfirmDialog } from '../menus/dialogs'
 import { gitError } from './git-error'
 import { Codicon } from '../ui/icon'
 import { FilePreview } from './preview'
-import { reviewFile, reviewRows, workingFile } from './review-files'
+import { reviewFile, reviewRows } from './review-files'
+import { ReviewEntry } from './review-entry'
 import { useWatch } from './watch'
 import './review.css'
 
@@ -174,8 +176,7 @@ const Changes = ({
   profile,
   tree,
   refresh,
-  message,
-  setMessage,
+  draft,
   requested,
   clearRequest,
 }: {
@@ -186,11 +187,11 @@ const Changes = ({
   readonly profile: string
   readonly tree: boolean
   readonly refresh: () => Promise<void>
-  readonly message: string
-  readonly setMessage: (next: string) => void
+  readonly draft: Store<string>
 }) => {
   const { bridge, t, workspace } = useServices()
   const { repo, cwd, changes, status, branches } = review
+  const message = useStore(draft)
   const [file, setFile] = useState<string | null>(null)
   const [preview, openPreview] = useState<string | null>(null)
   const [folded, setFolded] = useState<ReadonlySet<string>>(() => new Set())
@@ -225,7 +226,7 @@ const Changes = ({
     if (!canCommit) return
     void act(async () => {
       await bridge.invoke('git.commit', { repo, message: message.trim(), push: false, stagedOnly: true })
-      setMessage('')
+      draft.update(text => (text === message ? '' : text))
       // A push can fail after a successful commit. Keep the draft cleared.
       if (push && status.branch) await bridge.invoke('git.push', { repo, branch: status.branch })
     })
@@ -323,63 +324,28 @@ const Changes = ({
             )
           }
           const { change } = row
-          const { version } = change
-          const path = change.status === 'D' ? null : workingFile(repo, change.path)
           return (
-            <div key={change.path} style={style} className="review-file" data-staged={change.staged}>
-              <button
-                type="button"
-                aria-expanded={current === change}
-                title={change.path}
-                onClick={() => setFile(current === change ? null : change.path)}
-              >
-                {change.staged ? <Codicon name="check" /> : change.status}
-                <span>{row.name}</span>
-                <b>+{change.added}</b>
-                <b>−{change.removed}</b>
-              </button>
-              {path && scope === 'uncommitted' && (
-                <button
-                  type="button"
-                  disabled={busy}
-                  aria-label={t.t('statusStack.coding.openFile')}
-                  title={t.t('statusStack.coding.openFile')}
-                  onClick={() => openPreview(path)}
-                >
-                  <Codicon name="go-to-file" />
-                </button>
-              )}
-              {scope === 'uncommitted' && version && (
-                <>
-                  <button
-                    type="button"
-                    disabled={busy}
-                    aria-label={
-                      change.staged ? t.t('statusStack.coding.unstage') : t.t('statusStack.coding.stage')
-                    }
-                    onClick={() =>
-                      void act(() =>
-                        bridge.invoke(change.staged ? 'git.unstage' : 'git.stage', {
-                          repo,
-                          files: [change.path],
-                          version,
-                        }),
-                      )
-                    }
-                  >
-                    <Codicon name={change.staged ? 'remove' : 'add'} />
-                  </button>
-                  <button
-                    type="button"
-                    disabled={busy}
-                    aria-label={t.t('statusStack.coding.revert')}
-                    onClick={() => setRevert({ path: change.path, version })}
-                  >
-                    <Codicon name="discard" />
-                  </button>
-                </>
-              )}
-            </div>
+            <ReviewEntry
+              key={JSON.stringify([change.path, change.version, change.staged])}
+              row={row}
+              repo={repo}
+              cwd={cwd}
+              mutable={scope === 'uncommitted'}
+              busy={busy}
+              selected={current === change}
+              select={show => setFile(show ? change.path : null)}
+              preview={openPreview}
+              stage={version =>
+                void act(() =>
+                  bridge.invoke(change.staged ? 'git.unstage' : 'git.stage', {
+                    repo,
+                    files: [change.path],
+                    version,
+                  }),
+                )
+              }
+              revert={version => setRevert({ path: change.path, version })}
+            />
           )
         })}
       </div>
@@ -395,7 +361,7 @@ const Changes = ({
             placeholder={t.t('statusStack.coding.commitPlaceholder', { shortcut: 'Ctrl+Enter' })}
             maxLength={20000}
             rows={2}
-            onChange={event => setMessage(event.currentTarget.value)}
+            onChange={event => draft.set(event.currentTarget.value)}
             onKeyDown={event => {
               if (
                 event.key === 'Enter' &&
@@ -456,10 +422,10 @@ export const GitReview = ({ cwd }: { readonly cwd: string }) => {
   })
   const [tree, setTree] = useState(() => kv.get(treeModeKey) !== 'list')
   const switchLabel = t.t(tree ? 'statusStack.coding.viewAsList' : 'statusStack.coding.viewAsTree')
-  const [message, setMessage] = useState('')
   const tab = useStore(workspace.tabs.active)
   const { profile } = tab
   const { reviewTurns } = workspace
+  const draft = reviewTurns.commitMessage(tab, cwd)
   const turn = useStore(reviewTurns.state, turns => turns.get(reviewTurns.keyOf(profile, cwd)))
   const base = scope === 'lastTurn' ? (turn?.base ?? null) : null
   const review = useMemo(
@@ -542,8 +508,7 @@ export const GitReview = ({ cwd }: { readonly cwd: string }) => {
           profile={profile}
           tree={tree}
           refresh={refresh}
-          message={message}
-          setMessage={setMessage}
+          draft={draft}
         />
       ) : (
         <p>{result.status === 'ready' ? t.t('statusStack.coding.notRepo') : t.t('common.loading')}</p>

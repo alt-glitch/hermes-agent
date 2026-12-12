@@ -46,6 +46,13 @@ export const createFileDrag = (local: boolean) => {
     pending = { token, source, cwd, entry }
     return token
   }
+  const start = (transfer: DataTransfer, source: Target, cwd: string, entry: DirEntry) => {
+    const token = begin(source, cwd, entry)
+    if (!token) return false
+    transfer.effectAllowed = 'copy'
+    transfer.setData(FILE_DRAG, token)
+    return true
+  }
   const consume = (token: string, profile: string) => {
     if (!pending || token !== pending.token) return null
     const item = pending
@@ -59,5 +66,5 @@ export const createFileDrag = (local: boolean) => {
     const { entry, source, cwd } = item
     return addReference(target, entry, source.buffer === target.buffer ? cwd : '')
   }
-  return { begin, take, takePath, clear }
+  return { begin, start, take, takePath, clear }
 }
