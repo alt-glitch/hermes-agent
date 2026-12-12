@@ -9,7 +9,8 @@ import posixpath
 from pathlib import Path
 from typing import Any
 
-from hermes.core.paths import expand_user, is_within
+from hermes.core.home import ProfileState
+from hermes.core.paths import expand_user, is_within, user_home
 from hermes.core.redact import Mode, Redactor, RedactPolicy, Source
 from hermes.core.scalars import parse_bool
 from hermes.tools.registry.types import Mutation, ToolContext
@@ -26,6 +27,7 @@ _PROJECT_ENV_NAMES = frozenset({".env", ".env.local", ".env.development", ".env.
 _SHELL_RC_NAMES = frozenset({".bashrc", ".bash_profile", ".bash_login", ".profile", ".zshrc", ".zprofile",
                              ".zlogin", ".zshenv"})
 _HOME_CREDENTIAL_FILES = frozenset({".netrc", "_netrc", ".pgpass", ".npmrc", ".pypirc", ".git-credentials"})
+_HOME_CREDENTIAL_DIRS = (".ssh", ".aws", ".gnupg", ".kube", ".docker", ".azure", ".config/gh", ".config/gcloud")
 _HERMES_CREDENTIAL_FILES = ("auth.json", "auth.json.corrupt", "auth.lock", ".anthropic_oauth.json", ".env", ".op.env",
                             "webhook_subscriptions.json", "auth/google_oauth.json", "bws_cache.json",
                             "bws_cache.enc.json", "op_cache.json", "photon-sidecar.json", "google_token.json",
@@ -106,22 +108,33 @@ def is_blocked_device(path: str) -> bool:
                                               and normalized.endswith(_BLOCKED_PROC_SUFFIXES))
 
 
+def _stores(ctx: ToolContext) -> tuple[Path, ...]:
+    """Credential stores include the default and sibling profiles, even when a named profile is active."""
+    store = ctx.home.store
+    profiles = store.profiles(frozenset(ProfileState))
+    return tuple(dict.fromkeys((ctx.home.path.resolve(), ctx.home.root.resolve(),
+                               *(store.home(p).path.resolve() for p in profiles))))
+
+
+def _store_reason(resolved: Path, homes: tuple[Path, ...]) -> str | None:
+    if any(is_within(resolved, (home / "skills" / ".hub").resolve(), resolve=False) for home in homes):
+        return ("is an internal Hermes cache file and cannot be read directly to prevent prompt injection. "
+                  "Use the skills_list or skill_view tools instead.")
+    if any(resolved == (home / name).resolve() for home in homes for name in _HERMES_CREDENTIAL_FILES):
+        return ("is a Hermes credential store and cannot be read directly. Provider tools consume these "
+                  "credentials through internal channels.")
+    return next((dir_msg if resolved == (home / sub).resolve() else file_msg
+                 for home in homes for sub, dir_msg, file_msg in _HERMES_DENIED_DIRS
+                 if is_within(resolved, (home / sub).resolve(), resolve=False)), None)
+
+
 def read_block_error(raw: str, resolved: Path, ctx: ToolContext) -> str | None:
     """The read denylist: process files, the home's credential stores, project `.env` files."""
-    home = Path(os.fspath(ctx.home)).resolve()
     if is_blocked_device(expand(raw, ctx)) or is_blocked_device(str(resolved)):
         reason = ("is a device or process file: reading it can hang or leak process state "
                   "(environment, command line, memory layout).")
-    elif is_within(resolved, home / "skills" / ".hub", resolve=False):
-        reason = ("is an internal Hermes cache file and cannot be read directly to prevent prompt injection. "
-                  "Use the skills_list or skill_view tools instead.")
-    elif any(resolved == (home / name).resolve() for name in _HERMES_CREDENTIAL_FILES):
-        reason = ("is a Hermes credential store and cannot be read directly. Provider tools consume these "
-                  "credentials through internal channels.")
     else:
-        reason = next((dir_msg if resolved == (home / sub).resolve() else file_msg
-                       for sub, dir_msg, file_msg in _HERMES_DENIED_DIRS
-                       if is_within(resolved, (home / sub).resolve(), resolve=False)), None)
+        reason = _store_reason(resolved, _stores(ctx))
         if reason is None and resolved.name.casefold() in _PROJECT_ENV_NAMES:
             reason = ("is a secret-bearing environment file and cannot be read to prevent credential leakage. "
                       "If you need to check the file structure, read .env.example instead.")
@@ -164,11 +177,22 @@ def write_block_error(raw: str, resolved: Path, ctx: ToolContext) -> str | None:
     if any(c.startswith(_SENSITIVE_PREFIXES) or c in _SENSITIVE_EXACT for c in candidates):
         return (f"Refusing to write to sensitive system path: {raw}\n"
                 "Use the terminal tool with sudo if you need to modify system files.")
-    if str((Path(os.fspath(ctx.home)) / "config.yaml").resolve()) in candidates:
+    homes = _stores(ctx)
+    if any(str((home / "config.yaml").resolve()) in candidates for home in homes):
         return (f"Refusing to write to Hermes config file: {raw}\n"
                 "Agent cannot modify security-sensitive configuration with file tools. Change a setting with "
                 "'hermes config set <key> <value>' and read it back with 'hermes config get <key>'; "
                 "'hermes config path' prints where the file is.")
+    roots = [resolve(part, ctx) for part in ctx.environ.get("HERMES_WRITE_SAFE_ROOT", "").split(os.pathsep) if part]
+    if roots and not any(resolved.is_relative_to(root) for root in roots):
+        return f"Write denied: '{raw}' is outside HERMES_WRITE_SAFE_ROOT."
+    if directory := user_home(ctx.environ):
+        home = Path(directory)
+        if (any(resolved == (home / name).resolve() for name in _HOME_CREDENTIAL_FILES | _SHELL_RC_NAMES)
+                or any(resolved.is_relative_to((home / sub).resolve()) for sub in _HOME_CREDENTIAL_DIRS)):
+            return f"Write denied: '{raw}' is a protected shell or credential file."
+    if _store_reason(resolved, homes):
+        return f"Write denied: '{raw}' is a protected credential file."
     if target := _protected_instruction(raw, resolved, ctx):
         return (f"BLOCKED: write to protected agent-instruction file(s) ({target}) requires approval but no "
                 "interactive user or gateway is present to approve it. The user has NOT consented to this write. "

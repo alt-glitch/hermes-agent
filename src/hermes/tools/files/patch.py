@@ -4,7 +4,7 @@ A verbatim `old_string` is replaced by `new_string` byte for byte (TS05: no esca
 exact match). Without one, looser matchers run in order: whole lines compared stripped, without
 leading indentation, or with only the first and last stripped; then by similarity (anchored first
 and last lines; every line 0.80 similar). A loose match re-indents the replacement onto the file.
-The V4A shape is not in this build."""
+A V4A patch body is planned and validated as a batch by `batch`."""
 
 import difflib
 import hashlib
@@ -17,8 +17,17 @@ from pathlib import Path
 from typing import Any
 
 from hermes.tools.files import ledger as ledger
-from hermes.tools.files.paths import before_write, dumps, error, resolve, write_block_error, wrote
-from hermes.tools.files.write import line_ending, with_ending, write_text
+from hermes.tools.files.paths import (
+    before_write,
+    dumps,
+    error,
+    nt_namespace_error,
+    read_block_error,
+    resolve,
+    write_block_error,
+    wrote,
+)
+from hermes.tools.files.write import binary_refusal, editing, line_ending, with_ending, write_text
 from hermes.tools.registry.types import ToolContext
 
 Span = tuple[int, int]
@@ -226,20 +235,31 @@ def patch(args: Mapping[str, Any], ctx: ToolContext) -> str:
     body = args.get("patch")
     before_write("patch", args.get("path"), ctx)
     v4a = isinstance(body, str) and bool(body) and not body.isspace()
-    if v4a == (bool(args.get("path")) or bool(args.get("old_string"))):
-        return error(SHAPE_ERROR)
-    if v4a:
-        return error("V4A patches are not available in this build. Use path + old_string + new_string.")
+    single = bool(args.get("path")) or bool(args.get("old_string"))
+    if v4a == single:
+        mode = args.get("mode")
+        if not v4a or mode not in ("patch", "replace"):
+            return error(SHAPE_ERROR)
+        v4a = mode == "patch"
+    if v4a and isinstance(body, str):
+        from hermes.tools.files.batch import apply
+
+        return apply(body, ctx)
     raw, old, new = args.get("path"), args.get("old_string"), args.get("new_string")
     if not raw:
         return error("path required")
-    resolved = str(resolve(raw, ctx))
-    if blocked := write_block_error(raw, resolve(raw, ctx), ctx):
+    if blocked := nt_namespace_error(raw, "Write"):
         return error(blocked)
+    path = resolve(raw, ctx)
+    if blocked := (write_block_error(raw, path, ctx) or read_block_error(raw, path, ctx)
+                   or binary_refusal(str(path), existing=path.is_file())):
+        return error(blocked)
+    resolved = str(path)
     if old is None or new is None:
         return error("old_string and new_string required")
     try:
-        return dumps(_apply(raw, resolved, old, new, bool(args.get("replace_all", False)), ctx))
+        with editing(resolved):
+            return dumps(_apply(raw, resolved, old, new, bool(args.get("replace_all", False)), ctx))
     except Exception as exc:  # the model gets every failure as an error result, never a crash
         return error(str(exc))
 

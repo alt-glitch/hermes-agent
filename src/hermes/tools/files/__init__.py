@@ -6,6 +6,7 @@
 - `page`: one numbered page of a text file, and the binary / empty / missing answers.
 - `read`: the read_file handler. `write`: write_file and the write shared with patch.
 - `lint`: the syntax verdict and the fail-closed refusal. `patch`: find-and-replace with the diff.
+- `v4a` and `batch`: parse and validate multi-file edits, then publish each checked change.
 - `search`: search_files over ripgrep.
 """
 
