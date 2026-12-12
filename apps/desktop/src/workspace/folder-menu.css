@@ -16,6 +16,7 @@
 
 .remote-picker {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   min-width: 0;
   gap: 12px;
 }
@@ -27,10 +28,12 @@
   font-size: 13px;
 }
 .remote-picker header > span {
+  white-space: normal;
   flex: 1;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  min-width: 0;
+  max-height: 4.5em;
+  overflow: auto;
+  overflow-wrap: anywhere;
   direction: ltr;
   text-align: start;
 }
@@ -63,4 +66,11 @@
 .remote-picker :is(header, .remote-picker-entries) button:enabled:hover {
   background: var(--ui-control-active-background);
   border-radius: 4px;
+}
+
+.remote-picker .app-dialog-footer {
+  flex-wrap: wrap;
+}
+.remote-picker .app-dialog-error {
+  overflow-wrap: anywhere;
 }

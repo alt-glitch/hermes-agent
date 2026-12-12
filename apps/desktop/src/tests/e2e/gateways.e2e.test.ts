@@ -832,6 +832,14 @@ test('portal: browse and create a working folder on the gateway without a local 
     await app.waitFor(path + '===' + JSON.stringify(created), 'new remote directory')
     expect(existsSync(created)).toBe(true)
     expect(existsSync(join(local.dir, 'Project files', 'New notes'))).toBe(false)
+    const inside = await app.eval<boolean>(`(() => {
+      const dialog = document.querySelector('.app-dialog').getBoundingClientRect()
+      return [...document.querySelectorAll('.remote-picker button, .remote-picker-entries')].every(el => {
+        const bounds = el.getBoundingClientRect()
+        return bounds.left >= dialog.left && bounds.right <= dialog.right
+      })
+    })()`)
+    expect(inside).toBe(true)
     await app.screenshot(join(local.dir, 'gateway-folder-picker.png'))
     await click(app, picker, 'Select folder')
     await app.waitFor(chip + '===' + JSON.stringify(created), 'draft folder selected')
