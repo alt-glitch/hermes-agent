@@ -8,10 +8,11 @@
  * The execution ledger supplies run history and the identity Stop targets.
  */
 
-import { parseProfileId } from '@hermes/desktop-ipc'
 import { parseId, type CronJob, type CronJobId } from '@hermes/wire'
 import { useEffect, useMemo, useRef, useState } from 'react'
 
+import type { PageProps } from '../app/pages'
+import { ResolveProfile } from '../profiles/resolve'
 import { useChatProfile } from '../app/chat-profile'
 import { useServices } from '../app/services'
 import { NONE } from '../core/store'
@@ -46,25 +47,35 @@ import {
   jobState,
   jobTitle,
   routineGroups,
-  frequencyOf,
-  scheduleSummary,
+  routineSchedule,
 } from './model'
 import { createCronPage, queued, type CronPage as CronPageState } from './store'
 import { useRemoval } from './removal'
 import { useRoutineSources } from './sources'
 import './cron.css'
 
-export const CronPage = () => {
-  const { look, route, backends, t } = useServices()
+export const CronPage = ({ query }: PageProps) => {
+  const { backends } = useServices()
   const active = useChatProfile()
-  const named = useStore(route, value =>
-    value.kind === 'page' && value.page === 'cron' ? parseProfileId(value.query['profile'] ?? '') : null,
+  const profile = query['profile'] ?? active
+  const target = parseId('CronJobId', query['job'] ?? '')
+  const creating = !target && query['action'] === 'create'
+  const key = JSON.stringify([backends.connection, profile, target, creating])
+  const view = <OwnedCronPage key={key} profile={profile} target={target} creating={creating} />
+  if (query['profile'] === undefined && query['connection'] === undefined) return view
+  return (
+    <ResolveProfile name={profile} connection={query['connection']}>
+      {() => view}
+    </ResolveProfile>
   )
-  const target = useStore(route, value =>
-    value.kind === 'page' && value.page === 'cron' ? parseId('CronJobId', value.query['job'] ?? '') : null,
-  )
-  const profile = named ?? active
-  const key = backends.connection + '\0' + profile + '\0' + (target ?? '')
+}
+
+const OwnedCronPage = ({
+  profile,
+  target,
+  creating,
+}: Omit<JobsProps, 'page'> & { readonly profile: string }) => {
+  const { look, backends, t } = useServices()
   const page = useMemo(
     () => createCronPage({ client: () => backends.client(profile), t, profile }),
     [backends, profile, t],
@@ -72,21 +83,22 @@ export const CronPage = () => {
   useEffect(() => page.watch(), [page])
   const shell = useStore(look, value => value.shell)
   return shell === 'portal' ? (
-    <Routines key={key} page={page} target={target} />
+    <Routines page={page} target={target} creating={creating} />
   ) : (
-    <ScheduledJobs key={key} page={page} target={target} />
+    <ScheduledJobs page={page} target={target} creating={creating} />
   )
 }
 
 /** The dialogs both shells share: the editor and the delete question. */
 const useJobDialogs = (
   page: CronPageState,
+  creating: boolean,
   remove?: (owner: CronPageState, job: CronJob, revision: string) => Promise<void>,
   owners: readonly RoutineOwner[] = NONE,
 ) => {
   const { t } = useServices()
   const [editor, edit] = useState<{ target: EditorTarget; owner: CronPageState }>({
-    target: { mode: 'closed' },
+    target: creating ? { mode: 'create', blueprint: null } : { mode: 'closed' },
     owner: page,
   })
   const [deleting, setDeleting] = useState<{
@@ -218,14 +230,15 @@ const JobFacts = ({ job, page }: { readonly job: CronJob; readonly page: CronPag
 interface JobsProps {
   readonly page: CronPageState
   readonly target: CronJobId | null
+  readonly creating: boolean
 }
 
-const ScheduledJobs = ({ page, target }: JobsProps) => {
+const ScheduledJobs = ({ page, target, creating }: JobsProps) => {
   const { t } = useServices()
   const state = useStore(page.jobs.state)
   const outcome = useStore(page.outcome)
   const jobs = state.value?.jobs ?? NONE
-  const { dialogs, setEditor, setDeleting } = useJobDialogs(page)
+  const { dialogs, setEditor, setDeleting } = useJobDialogs(page, creating)
   const [selected, setSelected] = useState<CronJobId | null>(target)
   const [query, setQuery] = useState('')
   const needle = query.trim().toLowerCase()
@@ -373,7 +386,7 @@ const ScheduledJobs = ({ page, target }: JobsProps) => {
  * owner, including while a neighbouring card is active during Undo. */
 const routineKey = (page: CronPageState, id: CronJobId) => page.profile + '\0' + id
 
-const Routines = ({ page, target }: JobsProps) => {
+const Routines = ({ page, target, creating }: JobsProps) => {
   const { t } = useServices()
   const { owners, snapshots, outcome, retry, failed, failureLabels, loading } = useRoutineSources(page)
   const [selected, select] = useState<string | null>(target ? routineKey(page, target) : null)
@@ -381,8 +394,7 @@ const Routines = ({ page, target }: JobsProps) => {
   const { banner, hold } = useRemoval()
   const count = snapshots.reduce((sum, item) => sum + (item.state.value?.jobs.length ?? 0), 0)
   const searching = count >= 9 || owners.length > 1
-  const when = (job: CronJob) =>
-    frequencyOf(job.schedule) === 'custom' ? job.schedule : scheduleSummary(job.schedule, t)
+  const when = (job: CronJob) => routineSchedule(job, t)
   const now = Date.now()
   const all = snapshots.map(({ page: owner, state, label }) => ({
     owner,
@@ -414,6 +426,7 @@ const Routines = ({ page, target }: JobsProps) => {
 
   const { dialogs, setEditor, setDeleting } = useJobDialogs(
     page,
+    creating,
     async (owner, job, revision) => {
       const key = routineKey(owner, job.id)
       const index = ordered.findIndex(row => row.key === key)

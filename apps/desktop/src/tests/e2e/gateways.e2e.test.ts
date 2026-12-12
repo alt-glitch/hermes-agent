@@ -504,3 +504,81 @@ test('SSH host selection fills profile defaults and never carries another hostâ€
     expect(await app.eval(fieldValue('keyPath'))).toBe('')
   })
 }, 120_000)
+
+test('agent overview: a remote routine cannot follow a same-name profile to another machine', async () => {
+  const local = await World.create([])
+  worlds.push(local)
+  const remote = await World.create([])
+  worlds.push(remote)
+  const endpoint = launchGateway(remote)
+  for (const w of [local, remote]) {
+    const home = join(w.home, 'profiles', 'work')
+    mkdirSync(join(home, 'cron'), { recursive: true })
+    if (w === local) copyFileSync(join(w.home, 'config.yaml'), join(home, 'config.yaml'))
+    const job = {
+      id: 'invoices',
+      name: w === local ? 'Device invoices' : 'Lab invoices',
+      prompt: w === local ? 'Check the private records' : 'Check the lab records',
+      enabled: false,
+      state: 'paused',
+      schedule: { kind: 'cron', expr: '0 9 * * 1', display: '0 9 * * 1' },
+      deliver: 'inbox',
+    }
+    writeFileSync(join(home, 'cron/jobs.json'), JSON.stringify({ jobs: [job] }))
+  }
+  writeFileSync(
+    join(local.home, 'gateway-connections.json'),
+    JSON.stringify({
+      version: 2,
+      primary: 'lab',
+      lastUsed: 'lab',
+      launchMode: 'primary',
+      connections: [
+        { id: 'local', kind: 'local', label: 'This device' },
+        {
+          id: 'lab',
+          kind: 'remote',
+          label: 'Lab',
+          url: endpoint.http_origin,
+          authMode: 'token',
+          token: { encoding: 'plain', value: endpoint.token },
+        },
+      ],
+    }),
+  )
+  const app = await local.launch({ env: { HOME: local.dir, USERPROFILE: local.dir } })
+  await guard(local, app, 'agent-overview-remote', async () => {
+    await app.eval('location.hash = "#/profiles"')
+    const work = `[...document.querySelectorAll('.agent-directory-agent')].find(el => el.getAttribute('aria-label').toLowerCase().startsWith('work'))`
+    await app.waitFor(`!!(${work})`, 'the remote work agent')
+    await app.eval(`(${work}).click()`)
+    await app.waitFor(
+      "document.querySelector('[data-agent-link=routines]')?.textContent.includes('1 routine')",
+      'one routine for the remote agent',
+    )
+    await app.click('[data-agent-link=routines]')
+    await app.waitFor(
+      "document.querySelector('[data-agent-job=invoices]')?.innerText.includes('Lab invoices')",
+      'the remote schedule',
+    )
+    await app.click('[data-agent-job=invoices]')
+    await app.waitFor(
+      "document.querySelector('.routines-prompt')?.innerText.includes('lab records')",
+      'the remote transcript owner',
+    )
+    expect(await app.eval<string>('location.hash')).toContain('connection=lab')
+    expect(await app.eval<string>('location.hash')).toContain('profile=work')
+    for (const route of ['cron?profile=work&job=invoices', 'settings?agentProfile=work']) {
+      await app.eval(`location.hash = '#/${route}&connection=local'`)
+      await app.waitFor(
+        "document.querySelector('[role=alert]')?.textContent.includes('another machine')",
+        'a stale local link is refused',
+      )
+      expect(await app.eval("!!document.querySelector('.routines-card, [data-agent-link=routines]')")).toBe(
+        false,
+      )
+    }
+    expect(local.requests()).toHaveLength(0)
+    expect(remote.requests()).toHaveLength(0)
+  })
+}, 120000)

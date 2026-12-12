@@ -142,6 +142,9 @@ export const scheduleSummary = (expr: string, t: Words): string => {
   }
 }
 
+export const routineSchedule = (job: CronJob, t: Words): string =>
+  frequencyOf(job.schedule) === 'custom' ? job.schedule : scheduleSummary(job.schedule, t)
+
 /** A time the backend gave in Unix seconds, in the user's locale; main's dash when there is none. */
 export const formatRunTime = (seconds: number | null): string =>
   seconds === null ? '—' : new Date(seconds * 1000).toLocaleString()

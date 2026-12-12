@@ -4,9 +4,12 @@
  * body. Sub-pages are tabs under the title.
  */
 
+import type { Profile } from '@hermes/wire'
 import { IconChevronRight, IconSearch } from '@tabler/icons-react'
 import { useEffect, useRef, type ReactNode } from 'react'
 
+import type { Route } from '../../app/routes'
+import { profileLabel } from '../../profiles/label'
 import { useServices } from '../../app/services'
 import type { MessageKey } from '../../i18n/types'
 import { PORTAL_HOME, say, tabDef } from '../catalog'
@@ -16,7 +19,8 @@ import './portal-settings.css'
 
 const DOCS_URL = 'https://hermes-agent.nousresearch.com/docs'
 
-const Frame = ({
+export const PortalFrame = ({
+  parent,
   crumb,
   title,
   lede,
@@ -25,6 +29,7 @@ const Frame = ({
   hero,
   children,
 }: {
+  readonly parent?: { readonly label: string; readonly to: Route } | undefined
   readonly crumb: string | null
   /** The band of artwork main draws behind the top of some pages. */
   readonly hero?: 'veil' | 'stream' | undefined
@@ -35,7 +40,7 @@ const Frame = ({
   readonly children: ReactNode
 }) => {
   const { t, navigate } = useServices()
-  const settings = t.t('commandCenter.settings')
+  const settings = parent?.label ?? t.t('commandCenter.settings')
   const Lede = ledeTag
   const main = useRef<HTMLElement>(null)
   // Each page takes focus as it opens, so keyboard and screen-reader users start on it.
@@ -54,7 +59,7 @@ const Frame = ({
             {crumb !== null && (
               <nav aria-label={settings} className="sp-crumbs">
                 <span className="sp-crumb">
-                  <button onClick={() => navigate(settingsRoute('home'))} type="button">
+                  <button onClick={() => navigate(parent?.to ?? settingsRoute('home'))} type="button">
                     {settings}
                   </button>
                 </span>
@@ -93,7 +98,7 @@ const Home = () => {
     </div>
   )
   return (
-    <Frame
+    <PortalFrame
       aside={search}
       crumb={null}
       lede={t.t('features.settingsHome.description.firstVisit')}
@@ -111,7 +116,7 @@ const Home = () => {
             </button>
             <button
               className="sp-outline"
-              onClick={() => navigate({ kind: 'page', page: 'agents', query: {} })}
+              onClick={() => navigate({ kind: 'page', page: 'profiles', query: {} })}
               type="button"
             >
               {t.t('features.settingsHome.banner.agentSettings')}
@@ -148,7 +153,7 @@ const Home = () => {
           </section>
         ))}
       </div>
-    </Frame>
+    </PortalFrame>
   )
 }
 
@@ -175,21 +180,39 @@ const LEDES: Partial<Record<SettingsTab, { readonly key: MessageKey; readonly ta
 /** Main's page heroes: Machines wears the veil, Account & Plan's overview the stream. */
 const HEROES: Partial<Record<SettingsTab, 'veil' | 'stream'>> = { gateway: 'veil', billing: 'stream' }
 
-export const PortalSettings = ({ place }: { readonly place: SettingsPlace }) => {
-  const { t } = useServices()
+export const PortalSettings = ({
+  place,
+  agent,
+}: {
+  readonly place: SettingsPlace
+  readonly agent?: Profile | null
+}) => {
+  const { t, backends } = useServices()
   if (place.view === 'home') return <Home />
   const def = tabDef(place.view)
   const title = say(t, def.portalTitle ?? def.label)
   const lede = LEDES[place.view]
   return (
-    <Frame
+    <PortalFrame
       crumb={title}
+      parent={
+        agent
+          ? {
+              label: profileLabel(agent),
+              to: {
+                kind: 'page',
+                page: 'settings',
+                query: { agentProfile: agent.name, connection: backends.connection },
+              },
+            }
+          : undefined
+      }
       hero={HEROES[place.view]}
       lede={lede === undefined ? null : t.t(lede.key)}
       ledeTag={lede?.tag}
       title={title}
     >
       <PortalPageBody def={def} page={place.page} title={title} />
-    </Frame>
+    </PortalFrame>
   )
 }
