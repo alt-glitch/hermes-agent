@@ -127,7 +127,7 @@ export const appearanceFor = (
   }
 }
 
-const validTree = (node: Json, depth = 0): boolean => {
+export const validTree = (node: Json, depth = 0): boolean => {
   if (depth > 64 || !isJsonObject(node) || typeof node['id'] !== 'string') return false
   const panes = node['panes']
   if (node['type'] === 'group')

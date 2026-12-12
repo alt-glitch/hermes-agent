@@ -33,7 +33,16 @@ test(`portal: a portable profile is exported, imported under a new name and edit
       label: 'Rose',
       colors: { background: '#fff0f5', foreground: '#221122', primary: '#e91e63' },
     }
-    const layout = { type: 'group', id: 'main', panes: ['workspace'], active: 'workspace' }
+    const layout = {
+      id: 'root',
+      type: 'split',
+      orientation: 'row',
+      weights: [3, 1],
+      children: [
+        { type: 'group', id: 'main', panes: ['workspace'], active: 'workspace' },
+        { type: 'group', id: 'rail', panes: ['sessions'], active: 'sessions' },
+      ],
+    }
     const legacy = {
       'hermes-desktop-user-themes-v1': JSON.stringify({ rose: theme }),
       'hermes-desktop-theme-v2': 'rose',
@@ -71,6 +80,10 @@ test(`portal: a portable profile is exported, imported under a new name and edit
       layoutTree: layout,
     })
     await first.waitFor("document.documentElement.classList.contains('dark')", 'the imported dark mode')
+    await first.waitFor(
+      "!!document.querySelector('.portal-frame[data-flipped=true]')",
+      'the imported rail on the right',
+    )
     const { values } = JSON.parse(readFileSync(join(w.home, 'ui-preferences.json'), 'utf8')) as {
       values: Record<string, string>
     }

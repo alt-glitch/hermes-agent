@@ -43,7 +43,7 @@ const defaults = (): Arrangement => ({
   fileWidth: 320,
 })
 
-const valid = (data: unknown): data is Arrangement =>
+export const isArrangement = (data: unknown): data is Arrangement =>
   typeof data === 'object' &&
   data !== null &&
   'flipped' in data &&
@@ -77,7 +77,7 @@ const template = (data: unknown): data is Template =>
   'name' in data &&
   typeof data.name === 'string' &&
   'arrangement' in data &&
-  valid(data.arrangement)
+  isArrangement(data.arrangement)
 
 const read = (kv: KeyValue, key: string): unknown => {
   try {
@@ -97,10 +97,10 @@ export const createLayout = (kv: KeyValue, look: ReadStore<{ readonly simple?: b
   const persistNow = () => kv.set(key(), JSON.stringify(resting(snapshot())))
   const stored = () => {
     const value = read(kv, key())
-    if (valid(value)) return resting(value)
+    if (isArrangement(value)) return resting(value)
     // Older homes can have only the retired layout. Keep it available for rollback.
     const previous = read(kv, key('classic'))
-    return resting(valid(previous) ? previous : defaults())
+    return resting(isArrangement(previous) ? previous : defaults())
   }
   const initial = stored()
   const saved = read(kv, 'hermes.desktop.templates.v1')
@@ -172,6 +172,8 @@ export const createLayout = (kv: KeyValue, look: ReadStore<{ readonly simple?: b
     splits,
     editing,
     templates,
+    snapshot,
+    saved: () => pending || kv.get(key()) !== null || kv.get(key('classic')) !== null,
     apply,
     reset: () => apply(resting(defaults())),
     save: (name: string) =>

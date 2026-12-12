@@ -2,6 +2,7 @@
 import { RpcError } from '@hermes/wire'
 
 import type { Services } from '../app/services'
+import { exportLayout, importLayout } from './portable-layout'
 import { createStore } from '../core/store'
 import { appearanceFor, appearancePrefs, importAppearance } from './appearance'
 
@@ -36,7 +37,13 @@ export const createProfileTransfer = (services: Services, newChat: (profile: str
         color ?? null,
         backends.connection,
       )
-      const result = await client.call('profiles.export', { name, destination, desktop })
+      const layout =
+        backends.connection === 'local' ? exportLayout(services.workspace.layout, desktop.layout_tree) : null
+      const result = await client.call('profiles.export', {
+        name,
+        destination,
+        desktop: { ...desktop, layout_tree: layout },
+      })
       toasts.show({ kind: 'success', title: t.t('profiles.exported'), message: result.archive })
     } catch (error) {
       fail(t.t('profiles.failedExport'), error)
@@ -55,10 +62,12 @@ export const createProfileTransfer = (services: Services, newChat: (profile: str
       result.desktop,
       backends.connection,
     )
+    let applied = false
     const keys = Object.keys(changes)
     if (keys.length > 0) {
       try {
         await services.writePrefs(changes, Object.fromEntries(keys.map(key => [key, saved[key] ?? null])))
+        applied = true
       } catch (error) {
         fail(t.t('profiles.imported'), error)
       }
@@ -66,6 +75,9 @@ export const createProfileTransfer = (services: Services, newChat: (profile: str
     await profiles.load(backends.home())
     toasts.show({ kind: 'success', title: t.t('profiles.imported'), message: result.name })
     newChat(result.name)
+    // Aim side panels at the new chat, never at the previously focused session.
+    if (applied && backends.connection === 'local' && result.desktop)
+      importLayout(services.workspace.layout, result.desktop.layout_tree)
   }
 
   const pickImport = async (): Promise<void> => {
