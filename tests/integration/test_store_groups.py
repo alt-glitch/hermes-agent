@@ -387,9 +387,14 @@ def test_settings_follow_the_observed_log_and_retries_do_not_overwrite_newer_not
 
 @pytest.mark.parametrize(("mode", "answer", "profiles", "fallback"), [
     ("lead", '{"assign":["@Dusk","unknown"]}', ["eve"], False),
+    ("lead", 'See {notes}. Pick {"assign":["@Dusk"]} (see {notes})', ["eve"], False),
+    ("lead", '{"note":"a } brace"} then {"assign":["dusk","dawn","DUSK"]}', ["default", "eve"], False),
+    ("lead", '{"assign":["dusk"]} or {"assign":["dawn"]}', ["eve"], False),
+    ("lead", '{"assign":["missing"]} or {"assign":["dusk"]}', ["default"], True),
     ("lead", "not JSON", ["default"], True),
     ("lead", '{"assign":["all"]}', ["default"], True),
     ("auto", '{"members":["dusk"]}', ["eve"], False),
+    ("auto", 'See {notes}. Pick {"members":["dusk"]}', ["default", "eve"], True),
     ("auto", '{"members":["dusk","unknown"]}', ["default", "eve"], True),
     ("auto", '{"members":["dusk","@Dusk"]}', ["default", "eve"], True),
     ("auto", '{"members":"everyone"}', ["default", "eve"], False),

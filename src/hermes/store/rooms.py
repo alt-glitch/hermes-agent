@@ -280,6 +280,26 @@ class Discussion:
         return "group-" + hashlib.sha256(compact(key).encode()).hexdigest()[:40]
 
 
+def _lead_handles(text: str) -> set[str]:
+    """The first assignment wins, even if it names nobody on the roster.
+
+    A lead may include examples, braces and other JSON in its explanation.
+    Only the lead has this latitude. The automatic router has a strict schema.
+    """
+    decoder = json.JSONDecoder()
+    for opening in re.finditer(r'\{(?=\s*")', text):
+        try:
+            answer, _ = decoder.raw_decode(text, opening.start())
+        except (ValueError, RecursionError):
+            continue
+        if "assign" in answer:
+            picks = answer["assign"]
+            if isinstance(picks, list):
+                return {item.strip().lstrip("@").casefold() for item in picks if isinstance(item, str)}
+            break
+    return set()
+
+
 @dataclass(frozen=True, slots=True)
 class Routing:
     """A private decision before any public reply. A missing lead means the owner's tool-free router."""
@@ -298,6 +318,15 @@ class Routing:
 
     def decision(self, text: str) -> tuple[str, str]:
         """A bad lead answer must never broadcast. A failed automatic router defaults to everyone."""
+        common = {"discussion_event_id": self.post.event_id, "thread_id": self.thread}
+        if self.lead is not None:
+            names = _lead_handles(text)
+            selected = [member.profile for member in self.group.members if member.handle.casefold() in names]
+            return "room.assignment", compact({
+                **common, "lead_member_id": self.lead.profile, "task_id": self.request,
+                "member_ids": selected or [self.lead.profile], "fallback": not selected,
+            })
+
         raw = text.strip()
         if raw.startswith("```"):
             raw = raw.strip("`").removeprefix("json").strip()
@@ -306,16 +335,6 @@ class Routing:
         except (ValueError, RecursionError):
             answer = None
         data = answer if isinstance(answer, dict) else {}
-        common = {"discussion_event_id": self.post.event_id, "thread_id": self.thread}
-        if self.lead is not None:
-            choices = data.get("assign")
-            names = {s.strip().lstrip("@").casefold() for s in choices if isinstance(s, str)} if isinstance(
-                choices, list) else set()
-            selected = [member.profile for member in self.group.members if member.handle.casefold() in names]
-            return "room.assignment", compact({
-                **common, "lead_member_id": self.lead.profile, "task_id": self.request,
-                "member_ids": selected or [self.lead.profile], "fallback": not selected,
-            })
         choices = data.get("members") if set(data) == {"members"} else None
         roster = {m.handle.casefold(): m.profile for m in self.group.members}
         selected = []
