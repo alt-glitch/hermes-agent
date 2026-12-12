@@ -61,6 +61,7 @@ from hermes.agent import (
     local_chat,
     titles,
 )
+from hermes.agent.conversation.parts import Upload
 from hermes.core import ids
 from hermes.core.background import Process, ProcId
 from hermes.core.delegation import Delegation
@@ -140,10 +141,12 @@ class AgentEngine:
         with self._lock:
             self._running.add(job.session)
         try:
-            message = UserMessage((Relayed(job.text),)) if job.notice else job.text
+            uploads = tuple(Upload(file.id, file.name, file.mime) for file in job.attachments)
+            message = (UserMessage((Relayed(job.text),)) if job.notice
+                       else UserMessage.typed(job.text, uploads=uploads))
             if job.skill:
                 context = capabilities.skill_context(self.home, job.session, job.text)
-                message = UserMessage.typed(job.text).with_context(context)
+                message = message.with_context(context)
             opened, created = self._session(job.session, job.create)
             if created:
                 _previous_api_notice(self.home, host)

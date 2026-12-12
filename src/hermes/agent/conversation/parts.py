@@ -33,11 +33,21 @@ class Surface(enum.Enum):
 
 
 @dataclass(frozen=True, slots=True)
+class Upload:
+    """A staged file as the sending client identified it. The model never receives these ids."""
+
+    id: str
+    name: str
+    mime: str
+
+
+@dataclass(frozen=True, slots=True)
 class Typed:
     """Words from outside Hermes: the person, a platform, a delegated child's brief. Never parsed;
     escaped where it spells the notice tag when the model is sent it."""
 
     text: str
+    uploads: tuple[Upload, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -218,8 +228,8 @@ class UserMessage:
     parts: tuple[Part, ...]
 
     @classmethod
-    def typed(cls, text: str) -> UserMessage:
-        return cls((Typed(text),))
+    def typed(cls, text: str, *, uploads: tuple[Upload, ...] = ()) -> UserMessage:
+        return cls((Typed(text, uploads),))
 
     @classmethod
     def literal(cls, content: str, api_content: str | None) -> UserMessage:

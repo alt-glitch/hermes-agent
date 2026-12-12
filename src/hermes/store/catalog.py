@@ -96,7 +96,8 @@ class StoredMessage:
     finish_reason: str | None
     timestamp: float
     display_kind: str | None = None    # `failed_turn`, `steer`, ...: how a client shows the row
-    tool_metadata: JsonObject | None = None
+    display_metadata: JsonObject | None = None
+    api_content: str | None = None  # for verifying a stored attachment envelope only
 
 
 
@@ -199,9 +200,12 @@ ORDER BY {{order}}
 """
 _BY_IDS = "SELECT value, key FROM json_each(?)"
 _LINEAGE = "SELECT value FROM json_each(?)"  # bound to `_members(conn, root)`
+# User rows can carry sizable context. Fetch it only to check the digest on a staged upload.
+_UPLOADS = """m.role = 'user' AND instr(m.display_metadata, '"uploads"') > 0"""
 _MESSAGE_COLUMNS = ("m.id, m.message_uid, m.session_id, m.role, m.content, m.tool_calls, m.tool_call_id, m.tool_name,"
                     " m.reasoning, m.finish_reason, m.timestamp, m.display_kind,"
-                    " CASE WHEN m.role = 'tool' THEN m.display_metadata END")
+                    f" CASE WHEN m.role = 'tool' OR ({_UPLOADS}) THEN m.display_metadata END,"
+                    f" CASE WHEN {_UPLOADS} THEN m.api_content END")
 
 
 def _session_row(row: Sequence[Any]) -> SessionRow:
@@ -283,10 +287,10 @@ def _branch_boundary(conn: sqlite3.Connection, root: SessionId, uid: str) -> int
 
 
 def _stored_message(row: Sequence[Any]) -> StoredMessage:
-    rowid, uid, session_id, role, raw, calls, call_id, tool_name, reasoning, finish, timestamp, kind, metadata = row
+    rowid, uid, session_id, role, raw, calls, call_id, tool_name, reasoning, finish, timestamp, kind, metadata, api_content = row
     content, images = decode_content(raw)
     return StoredMessage(rowid, uid, session_id, role, content, images, _tool_calls(calls), call_id, tool_name,
-                         reasoning, finish, timestamp, kind, decode_metadata(metadata))
+                         reasoning, finish, timestamp, kind, decode_metadata(metadata), api_content)
 
 
 class Catalog:
@@ -314,6 +318,12 @@ class Catalog:
         row = self.db.read(lambda conn: conn.execute(
             "SELECT MAX(id) FROM messages WHERE session_id = ?", (session_id,)).fetchone())
         return row[0] or 0
+
+    def active_message(self, session_id: str, uid: str) -> bool:
+        """Whether the current model history still contains a particular displayed message."""
+        return self.db.read(lambda conn: conn.execute(
+            "SELECT 1 FROM messages WHERE session_id = ? AND message_uid = ? AND active = 1"
+            " AND _compressed_summary = 0", (session_id, uid)).fetchone() is not None)
 
     def visible_message(self, session_id: str, uid: str) -> StoredMessage | None:
         """Look up a delivery by message uid, with the same visibility and content as history."""

@@ -118,3 +118,55 @@ def test_branch_refuses_a_taken_name_and_never_inherits_a_schedule(tmp_path: Pat
         config, tools = db.read(lambda c: c.execute(
             "SELECT model_config,tool_names FROM sessions WHERE id = 'copy'").fetchone())
         assert json.loads(config) == {"_branched_from": "scheduled"} and tools is None
+
+
+def test_uploads_survive_a_fork_and_preflight_before_an_edit(tmp_path: Path) -> None:
+    from hermes.agent.conversation import codec, wire
+    from hermes.agent.conversation.parts import Image, Kept, Upload, UserMessage
+
+    with closing(Client(tmp_path)) as client:
+        staged = client.ok("attachments.put", {"name": "square.png", "mime": "image/png", "data": "YQ=="})
+    upload = Upload(staged["id"], staged["name"], staged["mime"])
+    image = tmp_path / "attachments" / upload.id / upload.name
+    message = UserMessage.typed("Which shape?", uploads=(upload,)).plus(
+        Image(Kept(image, upload.mime), None, shown_as=f"@image:{image}"))
+    original = wire.stored(message)
+    metadata = codec.encode(message, original)
+    assert metadata
+    assert codec.decode(metadata, original.content, original.api_content) == message
+
+    def seed(conn: sqlite3.Connection) -> None:
+        _chat(conn)
+        insert_message(conn, "continued", MessageRecord("user", original.content, 6, uid="photo",
+                       api_content=original.api_content, display_metadata=metadata), None)
+        insert_message(conn, "continued", MessageRecord("assistant", "a square", 7), None)
+
+    with closing(open_state(tmp_path)) as db:
+        db.write(seed)
+    with closing(Client(tmp_path)) as client:
+        request = {**ROOT, "request": "fork", "new_session": "copy"}
+        expected = [{"kind": "text", "text": "Which shape?"},
+                    {"kind": "attachment", "name": upload.name, "attachment": upload.id, "mime": upload.mime}]
+        assert client.ok("sessions.messages", ROOT)["messages"][-2]["parts"] == expected
+        client.ok("sessions.branch", request)
+        rows = client.ok("sessions.messages", {"session": "copy"})["messages"]
+        assert rows[-2]["parts"] == expected
+        image.rename(tmp_path / "gone")
+        refused = client.call("sessions.rewind", {"session": "copy", "through": rows[-2]["id"]})
+        assert refused["error"]["data"]["kind"] == "not_found"
+        assert "square.png" in refused["error"]["message"]
+        assert client.ok("sessions.messages", {"session": "copy"})["messages"] == rows
+        with closing(open_state(tmp_path)) as db:
+            db.write(lambda c: c.execute("UPDATE messages SET content='changed' WHERE message_uid='photo'"))
+        assert client.ok("sessions.messages", ROOT)["messages"][-2]["parts"] == [{"kind": "text", "text": "changed"}]
+
+
+def test_edits_before_compaction_say_why_the_original_cannot_be_replaced(tmp_path: Path) -> None:
+    with closing(open_state(tmp_path)) as db:
+        db.write(_chat)
+    with closing(Client(tmp_path)) as client:
+        rows = client.ok("sessions.messages", ROOT)["messages"]
+        reply = client.call("sessions.rewind", {**ROOT, "through": rows[0]["id"]})
+        assert reply["error"]["data"]["kind"] == "conflict"
+        assert "summarized" in reply["error"]["message"]
+        assert client.ok("sessions.messages", ROOT)["messages"] == rows

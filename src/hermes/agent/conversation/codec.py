@@ -9,6 +9,7 @@ write is `Undecodable`, and the row falls back to its text.
 """
 
 import hashlib
+import re
 from collections.abc import Mapping
 from pathlib import Path
 from typing import assert_never
@@ -33,6 +34,7 @@ from hermes.agent.conversation.parts import (
     Summary,
     Typed,
     Unattached,
+    Upload,
     UserMessage,
 )
 from hermes.agent.conversation.wire import Stored
@@ -71,8 +73,11 @@ def encode(message: UserMessage, row: Stored) -> JsonObject | None:
 
 def _part(part: Part) -> JsonObject:
     match part:
-        case Typed(text):
-            return {"t": "typed", "text": text}
+        case Typed(text, uploads):
+            typed: JsonObject = {"t": "typed", "text": text}
+            if uploads:
+                typed["uploads"] = [{"id": file.id, "name": file.name, "mime": file.mime} for file in uploads]
+            return typed
         case Relayed(text):
             return {"t": "relayed", "text": text}
         case Bare(kind, text):
@@ -270,13 +275,24 @@ def _source(value: Mapping[str, object]) -> Kept | Linked | Inline:
             return Inline(_str(value, "inline"))
 
 
+def _uploads(value: object) -> tuple[Upload, ...]:
+    if not isinstance(value, list):
+        raise Undecodable("uploads is not a list")
+    files = []
+    for item in value:
+        if not isinstance(item, Mapping) or not re.fullmatch("[0-9a-f]{32}", ident := _str(item, "id")):
+            raise Undecodable("invalid upload id")
+        files.append(Upload(ident, _str(item, "name"), _str(item, "mime")))
+    return tuple(files)
+
+
 def _decode_part(value: object) -> Part:
     if not isinstance(value, Mapping):
         raise Undecodable("a part is not an object")
     try:
         match value.get("t"):
             case "typed":
-                return Typed(_str(value, "text"))
+                return Typed(_str(value, "text"), _uploads(value.get("uploads", [])))
             case "relayed":
                 return Relayed(_str(value, "text"))
             case "bare":

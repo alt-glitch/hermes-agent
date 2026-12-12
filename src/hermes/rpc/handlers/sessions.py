@@ -19,6 +19,7 @@ from hermes.rpc.live.sessions import Busy, BusyElsewhere
 from hermes.rpc.server import Call, Fail, Handlers
 from hermes.rpc.transport.codec import encode
 from hermes.rpc.types import (
+    AttachmentPart,
     ConversationHit,
     Message,
     MessageId,
@@ -28,6 +29,7 @@ from hermes.rpc.types import (
     SearchRole,
     Session,
     SessionId,
+    TextPart,
     TitleMatch,
 )
 from hermes.store.projects import open_projects
@@ -243,6 +245,21 @@ def rewind(call: Call[Services], params: m.Rewind) -> m.Rewound:
         before = _tail(services.catalog, key, params.through)
         if not before:  # gone already: a repeat removes nothing
             return m.Rewound(removed=(), text="", last_message=newest_message(services.catalog, key)), None
+        prompt = services.catalog.visible_message(key, params.through)
+        if prompt is not None and prompt.role == "user":
+            if not services.catalog.active_message(row.tip, params.through):
+                raise Fail("conflict", "That message was summarized when the chat was compressed, "
+                           "so it can't be restored or edited anymore.", path="$.through")
+            # Do not remove history only to discover on resend that the original file is gone.
+            for part in message_of(prompt).parts:
+                if isinstance(part, AttachmentPart):
+                    try:
+                        present = services.attachments.file(part.attachment).is_file()
+                    except (Fail, OSError):
+                        present = False
+                    if not present:
+                        raise Fail("not_found", f"{part.name} is no longer available. "
+                                   "The original conversation is unchanged.", path="$.through")
         text = services.engine.rewind(key, params.through)
         if text is None:
             raise Fail("invalid_params", f"{params.through} is not a user message of {params.session}",
@@ -298,9 +315,12 @@ def _part(text: str) -> str:
 def _json_message(row: StoredMessage) -> dict[str, object]:
     """Keep wire parts and the original Desktop export fields, without private replay data."""
     message = message_of(row)
+    content = row.content
+    if message.role == "user" and any(isinstance(p, AttachmentPart) for p in message.parts):
+        content = "\n".join(p.text for p in message.parts if isinstance(p, TextPart))
     return {
         "id": message.id, "role": message.role, "parts": encode(message.parts), "created_at": message.created_at,
-        "timestamp": row.timestamp, "display_kind": row.display_kind, "content": row.content,
+        "timestamp": row.timestamp, "display_kind": row.display_kind, "content": content,
         "reasoning": row.reasoning, "tool_calls": row.tool_calls, "tool_name": row.tool_name,
         "tool_call_id": row.tool_call_id, "finish_reason": row.finish_reason,
     }

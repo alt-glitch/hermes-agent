@@ -3,6 +3,7 @@
 from typing import TYPE_CHECKING, Any, assert_never
 
 from hermes.agent.conversation import codec
+from hermes.agent.conversation.parts import Typed
 from hermes.rpc.types import (
     AttachmentId,
     AttachmentPart,
@@ -73,10 +74,22 @@ def tool_end(status: Status) -> ToolEnd:
 
 def parts_of(row: StoredMessage) -> tuple[Part, ...]:
     if row.role == "tool":
-        status, _ = codec.decode_tool(row.tool_metadata, row.content or "")
+        status, _ = codec.decode_tool(row.display_metadata, row.content or "")
         end = tool_end(status) if status is not None else None
         return (ToolResultPart(call=ToolCallId(row.tool_call_id or ""), name=row.tool_name or "",
                                content=row.content or "", end=end, is_error=end not in (None, "succeeded")),)
+    if row.role == "user" and row.display_metadata:
+        # Read only verified client file tokens. A pathname typed into the prompt must never
+        # become an attachment, and a later edit must not resurrect a stale set of files.
+        try:
+            message = codec.decode(row.display_metadata, row.content, row.api_content)
+        except codec.Undecodable:
+            message = None
+        if message is not None:
+            files = tuple(AttachmentPart(attachment=AttachmentId(file.id), name=file.name, mime=file.mime)
+                          for typed in message.parts if isinstance(typed, Typed) for file in typed.uploads)
+            if files:
+                return (TextPart(text=message.words), *files) if message.words else files
     parts: list[Part] = []
     if row.reasoning:
         parts.append(ReasoningPart(text=row.reasoning))
