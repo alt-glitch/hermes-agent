@@ -72,7 +72,7 @@ from hermes.store.kanban_workflow import TaskFields
 from hermes.store.projects import Project
 from hermes.store.queries import BotActivity
 from hermes.store.queries import SessionQuery as StoreQuery
-from hermes.store.rooms import Group, GroupEvent, GroupMember, GroupSettings, GroupVersion, RoomId
+from hermes.store.rooms import Group, GroupEvent, GroupMember, GroupPause, GroupSettings, GroupVersion, RoomId
 
 PROTOCOL = 1
 """Bumped when a change is not additive. `hello` refuses a client that speaks another number."""
@@ -1090,6 +1090,14 @@ class GroupLog:
     group: Group
     events: tuple[GroupEvent, ...]
     pending: tuple[str, ...] = ()
+    pauses: tuple[GroupPause, ...] = ()
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ResolveGroupPause:
+    observed: GroupVersion
+    discussion: str
+    action: Literal["continue", "stop"]
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -1116,6 +1124,8 @@ class StopGroup:
 
 GROUPS_SEND = Method("groups.send", GroupPost, PostedGroup, "Admit a message to this group once.", Lane.WRITE)
 GROUPS_STOP = Method("groups.stop", StopGroup, Ok, "Stop the observed group discussion.", Lane.WRITE)
+GROUPS_RESOLVE = Method("groups.resolvePause", ResolveGroupPause, PostedGroup,
+                        "Continue a capped discussion once or leave it stopped.", Lane.WRITE)
 GROUPS_LIST = Method("groups.list", Empty, Groups, "Group chats hosted by this profile.")
 GROUPS_CREATE = Method("groups.create", CreateGroup, Group, "Create a group with local agents.", Lane.WRITE)
 GROUPS_RENAME = Method("groups.rename", RenameGroup, Group, "Rename a group at a known revision.", Lane.WRITE)
@@ -2084,7 +2094,8 @@ METHODS: tuple[Method, ...] = (
     USAGE_SUMMARY, LOGS_READ, GATEWAY_RESTART,
     DISPLAY_STATUS, DISPLAY_START, DISPLAY_STOP, DISPLAY_FRAME, DISPLAY_DETACH,
     DISPLAY_ACQUIRE, DISPLAY_RELEASE, DISPLAY_INPUT, DISPLAY_PASTE,
-    BOTS_GET, BOTS_ACTIVITY, BOTS_OPEN, GROUPS_SEND, GROUPS_STOP, GROUPS_LIST, GROUPS_CREATE, GROUPS_RENAME, GROUPS_LOG,
+    BOTS_GET, BOTS_ACTIVITY, BOTS_OPEN, GROUPS_SEND, GROUPS_STOP, GROUPS_RESOLVE, GROUPS_LIST, GROUPS_CREATE,
+    GROUPS_RENAME, GROUPS_LOG,
     GROUPS_MEMBERS, GROUPS_SETTINGS, GROUPS_DISBAND,
     PROFILES_LIST, PROFILES_CREATE, PROFILES_DELETE, PROFILES_RENAME, PROFILES_ACTIVATE,
     PROFILES_UPDATE, PROFILES_AVATAR, PROFILES_DESCRIBE, PROFILES_GET_SOUL, PROFILES_SET_SOUL,

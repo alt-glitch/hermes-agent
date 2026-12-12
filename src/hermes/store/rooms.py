@@ -52,6 +52,27 @@ class GroupVersion:
 
 
 @dataclass(frozen=True, slots=True)
+class GroupPause:
+    seq: int
+    discussion: str
+    messages: int
+    can_continue: bool
+
+
+@dataclass(frozen=True, slots=True)
+class DiscussionLimits:
+    max_rounds: int = 3
+    max_messages: int = 10
+
+    def __post_init__(self) -> None:
+        if any(type(n) is not int or n <= 0 for n in (self.max_rounds, self.max_messages)):
+            raise ValueError("Group discussion limits must be positive integers.")
+
+
+MAX_CONTINUES = 5
+
+
+@dataclass(frozen=True, slots=True)
 class GroupSettings:
     purpose: str
     notes: str
@@ -183,6 +204,10 @@ def _event(row: sqlite3.Row) -> GroupEvent:
     elif kind in {"turn.failed", "turn.cancelled"}:
         # Old gateways may persist private diagnostic details in the failure payload.
         text = "Stopped" if kind == "turn.cancelled" else "Agent could not reply."
+    elif kind == "room.activity" and payload.get("status") == "bounded":
+        text = "Discussion paused"
+    elif kind == "room.continued":
+        text = "Continued"
     return GroupEvent(row["seq"], row["event_id"], kind, actor["id"], actor.get("display_name") or actor["id"],
                       text, row["created_at"], payload.get("discussion_event_id", row["event_id"]))
 
@@ -242,11 +267,14 @@ class Discussion:
     thread: str
     context: tuple[GroupEvent, ...]
     last: bool
+    round_index: int = 0
 
     @property
     def request(self) -> str:
         identity = (self.group.room_id, self.group.epoch, self.post.event_id, self.member.profile)
-        return "group-" + hashlib.sha256(compact(identity).encode()).hexdigest()[:40]
+        # Keep receipts from before multi-round discussions valid across an upgrade.
+        key = (*identity, self.round_index) if self.round_index else identity
+        return "group-" + hashlib.sha256(compact(key).encode()).hexdigest()[:40]
 
 
 @dataclass(frozen=True, slots=True)
@@ -361,11 +389,106 @@ def _check_seats(conn: sqlite3.Connection, group: Group, members: tuple[GroupMem
         raise Refused("Choose a different lead before removing that agent.")
 
 
+@dataclass(frozen=True, slots=True)
+class _Bound:
+    discussion: str
+    thread: str
+    grants: int
+    reason: str
+
+
+def _pauses(conn: sqlite3.Connection, group: Group) -> tuple[GroupPause, ...]:
+    """Read only coordinates, at the same high-water mark as the visible log."""
+    rows = conn.execute(
+        "SELECT seq, kind, json_extract(payload_json,'$.discussion_event_id'),"
+        " json_extract(payload_json,'$.thread_id'), json_extract(payload_json,'$.status'), event_id"
+        " FROM hosted_room_events WHERE room_id=? AND authority_epoch=? AND seq<=?"
+        " AND kind IN ('message.user','message.member','room.activity','room.continued',"
+        "              'room.members_changed','room.stop_requested','turn.cancelled') ORDER BY seq",
+        (group.room_id, group.epoch, group.latest))
+    active: dict[str, GroupPause] = {}
+    threads: dict[str, str] = {}
+    messages: dict[str, int] = {}
+    grants: dict[str, int] = {}
+    for seq, kind, key, thread, status, event in rows:
+        if kind in {"room.stop_requested", "room.members_changed"}:
+            active.clear()
+            threads.clear()
+        elif kind == "message.user":
+            if thread in threads:
+                active.pop(threads[thread], None)
+            threads[thread] = event
+        elif kind == "message.member":
+            messages[key] = messages.get(key, 0) + 1
+        elif kind == "room.continued":
+            active.pop(key, None)
+            grants[key] = grants.get(key, 0) + 1
+        elif kind == "room.activity" and status == "bounded" and threads.get(thread) == key:
+            active[key] = GroupPause(seq, key, messages.get(key, 0), grants.get(key, 0) < MAX_CONTINUES)
+        else:
+            active.pop(key, None)
+    return tuple(active.values())
+
+
+def _respond(group: Group, post: GroupEvent, thread: str, context: tuple[GroupEvent, ...],
+             selected: tuple[GroupMember, ...], results: list[sqlite3.Row],
+             limits: DiscussionLimits) -> Discussion | _Bound | None:
+    """Replay the discussion in event order. Only a peer mention can start another ordinary round."""
+    grants, messages, last_reply = 0, 0, -1
+    resumes: set[int] = set()
+    done: set[tuple[int, str]] = set()
+    replies: dict[int, list[tuple[str, str]]] = {}
+    seen: dict[str, int] = {}
+    for row in results:
+        kind = row["kind"]
+        if kind == "room.continued":
+            grants += 1
+            resumes.add(last_reply + 1)
+        elif kind == "turn.settled":
+            result = json.loads(row["payload_json"])
+            member = result["member_id"]
+            done.add((result["round_index"], member))
+            seen[member] = max(seen.get(member, 0), result["seen_through_seq"])
+        elif kind == "message.member":
+            reply = json.loads(row["payload_json"])
+            messages += 1
+            last_reply = reply["round_index"]
+            seen[reply["member_id"]] = row["seq"]
+            replies.setdefault(last_reply, []).append((reply["member_id"], reply["text"]))
+    if messages >= limits.max_messages * (grants + 1):
+        return _Bound(post.event_id, thread, grants, "max_messages")
+    cited: set[str] = set()
+    for number in range(limits.max_rounds * (grants + 1)):
+        members = selected if number == 0 else tuple(m for m in group.members if m.profile in cited)
+        if not members and number in resumes:
+            members = group.members
+        if members:
+            offset = number % len(members)
+            ordered = members[offset:] + members[:offset]
+            waiting = [m for m in ordered if (number, m.profile) not in done
+                       and seen.get(m.profile, 0) < context[-1].seq]
+            if waiting:
+                return Discussion(group, post, waiting[0], ordered.index(waiting[0]), thread, context,
+                                  len(waiting) == 1, number)
+        if number not in replies:
+            return None
+        # Freeze each round's roster. A mention during it can only open a seat in the next round,
+        # and a peer answering later in this round has already seen that mention.
+        cited.clear()
+        for speaker, text in replies[number]:
+            cited.discard(speaker)
+            cited.update(peer.profile for peer in addressed(group, text, default_all=False)
+                         if peer.profile != speaker)
+    return _Bound(post.event_id, thread, grants, "max_rounds")
+
+
 class RoomBook:
-    def __init__(self, db: Database, owner: str, authority: str) -> None:
+    def __init__(self, db: Database, owner: str, authority: str,
+                 limits: DiscussionLimits = DiscussionLimits()) -> None:
         self.db = db
         self.owner = owner
         self.authority = authority
+        self.limits = limits
 
     def _read(self, conn: sqlite3.Connection, room: RoomId) -> sqlite3.Row:
         row = _rows(conn).execute(_GROUPS + " JOIN state_meta m ON m.key = ? || r.room_id"
@@ -526,6 +649,46 @@ class RoomBook:
             return append(conn, room, self.authority, event, "message.user", actor, payload, time.time())
         return self.db.write(write)
 
+    def pauses(self, group: Group) -> tuple[GroupPause, ...]:
+        return self.db.read(lambda conn: _pauses(conn, group))
+
+    def resolve_pause(self, observed: GroupVersion, discussion: str,
+                      action: Literal["continue", "stop"]) -> tuple[int, bool]:
+        room = observed.room_id
+        key = compact((room, observed.epoch, observed.latest, discussion, action))
+        event = "decision-" + hashlib.sha256(key.encode()).hexdigest()[:40]
+
+        def write(conn: sqlite3.Connection) -> tuple[int, bool]:
+            group = _group(self._read(conn, room))
+            if group.epoch != observed.epoch:
+                raise Refused("Group authority changed. Refresh first.")
+            previous = conn.execute("SELECT seq FROM hosted_room_events WHERE room_id=? AND event_id=?",
+                                    (room, event)).fetchone()
+            if previous:
+                return previous[0], True
+            _require_idle(conn, group, observed)
+            pause = next((p for p in _pauses(conn, group) if p.discussion == discussion), None)
+            if pause is None or (action == "continue" and not pause.can_continue):
+                raise Refused("This discussion cannot be continued.")
+            thread, grants = conn.execute(
+                "SELECT json_extract(payload_json,'$.thread_id'),"
+                " (SELECT count(*) FROM hosted_room_events WHERE room_id=? AND kind='room.continued'"
+                " AND json_extract(payload_json,'$.discussion_event_id')=?)"
+                " FROM hosted_room_events WHERE room_id=? AND seq=?",
+                (room, discussion, room, pause.seq)).fetchone()
+            fields = {"discussion_event_id": discussion, "thread_id": thread}
+            if action == "continue":
+                kind = "room.continued"
+                payload = compact({**fields, "grant": grants + 1})
+                conn.execute("INSERT INTO state_meta(key,value) VALUES(?,json_array(?))",
+                             (QUEUE_PREFIX + room, discussion))
+            else:
+                kind = "room.activity"
+                payload = compact({**fields, "status": "settled", "reason_code": "stopped"})
+            return append(conn, room, self.authority, event, kind,
+                          compact({"kind": "gateway", "id": self.authority}), payload, time.time())
+        return self.db.write(write)
+
     def pending(self, room: RoomId) -> tuple[str, ...]:
         def read(conn: sqlite3.Connection) -> tuple[str, ...]:
             self._read(conn, room)
@@ -541,7 +704,7 @@ class RoomBook:
                 (QUEUE_PREFIX, OWNER_PREFIX, self.authority, self.owner)))
         return self.db.read(read)
 
-    def _next(self, conn: sqlite3.Connection, room: RoomId) -> Discussion | Routing | None:
+    def _next(self, conn: sqlite3.Connection, room: RoomId) -> Discussion | Routing | _Bound | None:
         group = _group(self._read(conn, room))
         queue = _pending(conn, room)
         if not queue or not group.local:
@@ -551,6 +714,10 @@ class RoomBook:
         if row is None or row["authority_epoch"] != group.epoch:
             return None
         post = _event(row)
+        # Continue uses the routing decision, purpose and shared notes in force when the user posted.
+        saved = conn.execute("SELECT payload_json FROM hosted_room_events WHERE room_id=? AND seq<?"
+                             " AND kind='room.context_set' ORDER BY seq DESC LIMIT 1", (room, post.seq)).fetchone()
+        group = replace(group, settings=_settings(saved[0] if saved else None))
         thread = json.loads(row["payload_json"])["thread_id"]
         results = _rows(conn).execute(
             "SELECT * FROM hosted_room_events WHERE room_id = ? AND seq > ? AND authority_epoch = ?"
@@ -577,16 +744,24 @@ class RoomBook:
                 selected = tuple(m for m in group.members if m.profile in decision["member_ids"])
                 if not selected:
                     raise Refused("This assignment no longer names a group member.")
-        selected = selected or group.members
-        done = {json.loads(result["payload_json"])["member_id"] for result in results
-                if result["kind"] == "turn.settled"}
-        remaining = [member for member in selected if member.profile not in done]
-        if not remaining:
-            return None
-        return Discussion(group, post, remaining[0], selected.index(remaining[0]), thread, context, len(remaining) == 1)
+        return _respond(group, post, thread, context, selected or group.members, results, self.limits)
+
+    def _pause(self, conn: sqlite3.Connection, room: RoomId, bound: _Bound) -> None:
+        append(conn, room, self.authority, f"bound-{bound.discussion}-{bound.grants}", "room.activity",
+               compact({"kind": "gateway", "id": self.authority}),
+               compact({"discussion_event_id": bound.discussion, "thread_id": bound.thread,
+                        "status": "bounded", "reason_code": bound.reason}), time.time())
+        _advance(conn, room)
 
     def next_turn(self, room: RoomId) -> Discussion | Routing | None:
-        return self.db.read(lambda conn: self._next(conn, room))
+        def plan(conn: sqlite3.Connection) -> Discussion | Routing | None:
+            turn = self._next(conn, room)
+            if isinstance(turn, _Bound):
+                # A lower limit may take effect on restart before the next member speaks.
+                self._pause(conn, room, turn)
+                return None
+            return turn
+        return self.db.write(plan)
 
     def claim_router(self, turn: Routing) -> Routing | None:
         """Reserve a paid auto-routing call across gateway processes, without holding a write lock during it."""
@@ -596,7 +771,7 @@ class RoomBook:
 
         def write(conn: sqlite3.Connection) -> Routing | None:
             current = self._next(conn, room)
-            if current is None or current.request != turn.request:
+            if not isinstance(current, Routing) or current.request != turn.request:
                 return None
             conn.execute(_ROUTER_CLAIMS)
             owner = uuid.uuid4().hex
@@ -616,7 +791,7 @@ class RoomBook:
 
         def write(conn: sqlite3.Connection) -> bool:
             current = self._next(conn, room)
-            if current is None or current.request != turn.request:
+            if not isinstance(current, (Routing, Discussion)) or current.request != turn.request:
                 return False
             if isinstance(turn, Routing):
                 if turn.lead is None and not _release_router(conn, turn, cancelled):
@@ -633,7 +808,7 @@ class RoomBook:
                 return True
             member = turn.member
             coords = {"discussion_event_id": turn.post.event_id, "member_id": member.profile,
-                      "member_index": turn.index, "round_index": 0, "thread_id": turn.thread,
+                      "member_index": turn.index, "round_index": turn.round_index, "thread_id": turn.thread,
                       "task_id": turn.request, "turn_id": turn.request}
             now = time.time()
             payload: dict[str, object] = {**coords, "seen_through_seq": turn.context[-1].seq}
@@ -656,8 +831,14 @@ class RoomBook:
                 payload.update(message_event_id=message, passed=passed)
             append(conn, room, self.authority, "end-" + turn.request, kind,
                    compact({"kind": "gateway", "id": self.authority}), compact(payload), now)
-            if cancelled or error or turn.last:
+            if cancelled or error:
                 _advance(conn, room)
+            else:
+                following = self._next(conn, room)
+                if isinstance(following, _Bound):
+                    self._pause(conn, room, following)
+                elif following is None:
+                    _advance(conn, room)
             return True
         return self.db.write(write)
 

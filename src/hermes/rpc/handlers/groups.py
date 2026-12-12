@@ -21,6 +21,7 @@ class GroupHost(Protocol):
 def register(handlers: Handlers[Services]) -> None:
     handlers.add(m.GROUPS_SEND)(send)
     handlers.add(m.GROUPS_STOP)(stop)
+    handlers.add(m.GROUPS_RESOLVE)(resolve_pause)
     handlers.add(m.GROUPS_LIST)(groups)
     handlers.add(m.GROUPS_CREATE)(create)
     handlers.add(m.GROUPS_RENAME)(rename)
@@ -83,7 +84,14 @@ def history(call: Call[Services], params: m.ReadGroup) -> m.GroupLog:
         raise Fail("invalid_params", "The group cursor cannot be negative.")
     with _access(call) as (_, book):
         group, events, pending = book.history(params.room_id, params.after, params.epoch)
-        return m.GroupLog(group=group, events=events, pending=pending)
+        return m.GroupLog(group=group, events=events, pending=pending, pauses=book.pauses(group))
+
+
+def resolve_pause(call: Call[Services], params: m.ResolveGroupPause) -> m.PostedGroup:
+    with _access(call) as (host, book):
+        seq, duplicate = book.resolve_pause(params.observed, params.discussion, params.action)
+        host.notify()
+        return m.PostedGroup(seq=seq, duplicate=duplicate)
 
 
 def send(call: Call[Services], params: m.GroupPost) -> m.PostedGroup:

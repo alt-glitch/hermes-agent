@@ -15,6 +15,7 @@ from hermes.gateway.bots import discussion
 from hermes.store import open_state
 from hermes.store.rooms import (
     Discussion,
+    DiscussionLimits,
     GroupMember,
     GroupSettings,
     Refused,
@@ -29,6 +30,76 @@ from hermes.store.rooms import (
 TEAM = (GroupMember("default", "dawn", "Dawn"), GroupMember("eve", "dusk", "Eve"))
 ROOM = RoomId("design")
 AUTHORITY = "install:" + "a" * 32
+
+
+def test_peer_mentions_survive_reopen_and_a_duplicate_continue_cannot_spend_again(tmp_path: Path) -> None:
+    with closing(open_state(tmp_path)) as db:
+        book = RoomBook(db, "uid:8", AUTHORITY)
+        group = book.create(ROOM, "Design", TEAM)
+        book.post(ROOM, group.epoch, group.revision, "post", "@Dawn please review")
+        first = book.next_turn(ROOM)
+        assert isinstance(first, Discussion) and first.member == TEAM[0]
+        assert book.finish(first, text="@Dusk your turn")
+    with closing(open_state(tmp_path)) as db, closing(open_state(tmp_path)) as other:
+        book, peer = (RoomBook(connection, "uid:8", AUTHORITY) for connection in (db, other))
+        second = book.next_turn(ROOM)
+        assert isinstance(second, Discussion) and second.member == TEAM[1] and second.round_index == 1
+        assert book.finish(second, text="@Dawn one question")
+        third = book.next_turn(ROOM)
+        assert isinstance(third, Discussion) and third.member == TEAM[0] and third.request != first.request
+        assert not book.finish(first, text="stale")
+        assert book.finish(third, text="@Dusk check this")
+        assert book.next_turn(ROOM) is None and not book.pending(ROOM)
+        paused = book.groups()[0]
+        item, = book.pauses(paused)
+        assert item.messages == 3 and item.can_continue
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            other_call = pool.submit(peer.resolve_pause, paused.version, item.discussion, "continue")
+            here = book.resolve_pause(paused.version, item.discussion, "continue")
+            there = other_call.result()
+        assert here[0] == there[0] and here[1] != there[1]
+        assert not book.pauses(book.groups()[0])
+        fourth = book.next_turn(ROOM)
+        assert isinstance(fourth, Discussion) and fourth.member == TEAM[1] and fourth.round_index == 3
+        assert book.finish(fourth, text="PASS")
+        assert not book.active() and not book.finish(fourth, text="too late")
+
+
+def test_resume_mid_round_preserves_the_original_route_and_never_charges_for_no_delta(tmp_path: Path) -> None:
+    with closing(open_state(tmp_path)) as db:
+        book = RoomBook(db, "uid:8", AUTHORITY, DiscussionLimits(max_messages=1))
+        group = book.create(ROOM, "Design", TEAM)
+        book.post(ROOM, group.epoch, group.revision, "one", "an update")
+        assert book.finish(book.next_turn(ROOM), text="Initial response")
+        paused = book.groups()[0]
+        item, = book.pauses(paused)
+        changed = book.configure(paused.version, "edit", GroupSettings("new", "private", "auto", ""))
+        book.resolve_pause(changed.version, item.discussion, "continue")
+        reply = book.next_turn(ROOM)
+        assert isinstance(reply, Discussion) and reply.member == TEAM[1]
+        assert reply.group.settings == group.settings
+        assert book.finish(reply, text="PASS")
+        assert not book.active() and book.next_turn(ROOM) is None
+
+
+def test_pass_and_self_mentions_do_not_wake_anyone_and_a_stop_fences_a_paused_post(tmp_path: Path) -> None:
+    with closing(open_state(tmp_path)) as db:
+        book = RoomBook(db, "uid:8", AUTHORITY)
+        group = book.create(ROOM, "Design", TEAM)
+        book.post(ROOM, group.epoch, group.revision, "one", "everyone")
+        assert book.finish(book.next_turn(ROOM), text="I am @dawn, please check @dusk")
+        assert book.finish(book.next_turn(ROOM), text="PASS")
+        assert not book.active()
+        limited = RoomBook(db, "uid:8", AUTHORITY, DiscussionLimits(max_messages=1))
+        limited.post(ROOM, group.epoch, group.revision, "two", "an update")
+        assert limited.finish(limited.next_turn(ROOM), text="first")
+        paused = limited.groups()[0]
+        item, = limited.pauses(paused)
+        assert item.messages == 1
+        assert not limited.resolve_pause(paused.version, item.discussion, "stop")[1]
+        with pytest.raises(Refused):
+            limited.resolve_pause(paused.version, item.discussion, "continue")
+        assert not limited.pauses(limited.groups()[0]) and not limited.active()
 
 
 def test_two_drivers_make_one_router_call_and_stop_discards_the_answer(tmp_path: Path, monkeypatch) -> None:
