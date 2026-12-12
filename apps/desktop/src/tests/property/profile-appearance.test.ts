@@ -56,3 +56,35 @@ test('a portable color reflects the latest profile and never overwrites another 
     layout_tree: null,
   })
 })
+
+test('portable appearance reads original local storage and imports the active Portal layout independently', () => {
+  const kv = memoryKeyValue()
+  const themes = 'hermes-desktop-user-themes-v1'
+  const skins = 'hermes-desktop-profile-themes-v1'
+  const modes = 'hermes-desktop-profile-modes-v1'
+  const tree = 'hermes.desktop.layoutTree.v2'
+  const mode = 'hermes.desktop.interfaceMode.v1'
+  const theme = {
+    name: 'rose',
+    label: 'Rose',
+    colors: { background: '#fff0f5', foreground: '#221122', primary: '#e91e63' },
+  }
+  const layout = { type: 'group', id: 'main', panes: ['workspace'], active: 'workspace' }
+  kv.set(themes, JSON.stringify({ rose: theme }))
+  kv.set(skins, JSON.stringify({ desk: 'rose' }))
+  kv.set(modes, JSON.stringify({ desk: 'dark' }))
+  kv.set(tree, JSON.stringify({ ...layout, id: 'older' }))
+  kv.set(tree + '.portal', JSON.stringify(layout))
+  kv.set(tree + '.portal.simple', JSON.stringify({ ...layout, id: 'simple' }))
+  const prefs = appearancePrefs({}, kv)
+  const original = appearanceFor(prefs, 'desk', null, 'local')
+  expect(original).toMatchObject({ skin: 'rose', mode: 'dark', themes: { rose: theme }, layout_tree: layout })
+  const simple = appearancePrefs({ [mode]: 'simple' }, kv)
+  expect(appearanceFor(simple, 'desk', null, 'local').layout_tree).toEqual({ ...layout, id: 'simple' })
+  const destination = appearancePrefs({ [modes]: JSON.stringify({ desk: 'light' }) }, kv)
+  const imported = importAppearance(destination, 'copy', original, 'local')
+  expect(JSON.parse(imported[modes] ?? '')).toEqual({ desk: 'light', copy: 'dark' })
+  expect(imported[tree + '.portal']).toBe(JSON.stringify(layout))
+  expect(Object.hasOwn(imported, tree + '.portal.simple')).toBe(false)
+  expect(appearanceFor({ ...destination, ...imported }, 'copy', null, 'local')).toEqual(original)
+})

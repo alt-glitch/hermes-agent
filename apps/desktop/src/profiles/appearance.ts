@@ -9,11 +9,13 @@ import {
   type ProfileAppearance,
 } from '@hermes/wire'
 import type { KeyValue } from '../core/kv'
+import { MODE_KEY, THEME_KEY } from '../panes/layout'
 import { AVATARS, avatarKey } from './avatar'
 
 type Preferences = Readonly<Record<string, string>>
+const GLOBAL_SKIN = 'hermes-desktop-theme-v2'
 const SKINS = 'hermes-desktop-profile-themes-v1'
-const MODES = 'hermes-desktop-profile-modes-v1'
+export const MODES = 'hermes-desktop-profile-modes-v1'
 export const COLORS = 'hermes.desktop.profileColors'
 const THEMES = 'hermes-desktop-user-themes-v1'
 const TREE = 'hermes.desktop.layoutTree.v2'
@@ -47,11 +49,45 @@ const setting = (prefs: Preferences, key: string, profile: string): string | nul
 export const profileTint = (prefs: Preferences, profile: string): string | null =>
   setting(prefs, COLORS, profile)
 
-export const appearancePrefs = (prefs: Preferences, kv: KeyValue): Preferences => ({
-  ...prefs,
-  [AVATARS]: prefs[AVATARS] ?? kv.get(AVATARS) ?? '',
-  [COLORS]: prefs[COLORS] ?? kv.get(COLORS) ?? '',
-})
+const suffix = (prefs: Preferences) => (prefs[MODE_KEY] === 'simple' ? '.portal.simple' : '.portal')
+
+/** On earlier installs users' themes and layout trees lived only in renderer storage.
+ * A newer preference, including a cleared record, takes precedence over those copies. */
+export const appearancePrefs = (prefs: Preferences, kv: KeyValue): Preferences => {
+  const result = { ...prefs }
+  for (const key of [
+    MODE_KEY,
+    THEME_KEY,
+    GLOBAL_SKIN,
+    MODES,
+    SKINS,
+    THEMES,
+    COLORS,
+    AVATARS,
+    TREE,
+    TREE + '.portal',
+    TREE + '.portal.simple',
+  ]) {
+    const value = prefs[key] ?? kv.get(key)
+    if (value !== null) result[key] = value
+  }
+  return result
+}
+
+const assigned = (prefs: Preferences, key: string, fallback: string, name: string) =>
+  (name === 'default' ? undefined : setting(prefs, key, name)) ?? prefs[fallback]
+
+export const profileMode = (prefs: Preferences, profile: string): ProfileAppearance['mode'] => {
+  const mode = assigned(prefs, MODES, THEME_KEY, profile)
+  return mode === 'light' || mode === 'dark' ? mode : 'system'
+}
+
+/** A named profile keeps its own choice. Unassigned profiles inherit the global setting. */
+export const modeChanges = (prefs: Preferences, profile: string, mode: string): Preferences => {
+  const values: Record<string, string> = { [THEME_KEY]: mode }
+  if (profile !== 'default') values[MODES] = JSON.stringify({ ...record(prefs, MODES), [profile]: mode })
+  return values
+}
 
 /** The old avatar map is scoped by machine. Themes and rail colors have
  * only ever had local profile names as keys. */
@@ -80,15 +116,14 @@ export const appearanceFor = (
   // Only the local agent owns the window layout and user themes.
   if (connection !== 'local')
     return { mode: 'system', skin: 'portal', themes: {}, layout_tree: null, profile_color: color || tint }
-  const mode = setting(prefs, MODES, profile) ?? prefs['hermes-desktop-mode-v1']
-  const skin = setting(prefs, SKINS, profile) ?? prefs['hermes-desktop-theme-v2'] ?? 'portal'
+  const skin = assigned(prefs, SKINS, GLOBAL_SKIN, profile) ?? 'portal'
   const theme = record(prefs, THEMES)[skin]
   return {
-    mode: mode === 'light' || mode === 'dark' ? mode : 'system',
+    mode: profileMode(prefs, profile),
     skin,
     profile_color: color || tint || profileTint(prefs, profile),
     themes: !BUILTINS.has(skin) && isJsonObject(theme) ? { [skin]: theme } : {},
-    layout_tree: parseJson(prefs[TREE] ?? '') ?? null,
+    layout_tree: parseJson(prefs[TREE + suffix(prefs)] ?? prefs[TREE] ?? '') ?? null,
   }
 }
 
@@ -167,8 +202,9 @@ export const importAppearance = (
   const skin = overlay?.skin
   set(SKINS, skin && (BUILTINS.has(skin) || Object.hasOwn(themes, skin)) ? skin : null)
   if (overlay !== null && validTree(overlay.layout_tree)) {
-    changes[TREE] = JSON.stringify(overlay.layout_tree)
-    changes['hermes.desktop.layoutPreset.active'] = 'custom'
+    const scope = suffix(prefs)
+    changes[TREE + scope] = JSON.stringify(overlay.layout_tree)
+    changes['hermes.desktop.layoutPreset.active' + scope] = 'custom'
   }
   return changes
 }

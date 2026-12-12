@@ -7,7 +7,8 @@
 import { Popover } from 'radix-ui'
 import { useId, useMemo, useState, type KeyboardEvent, type ReactNode } from 'react'
 
-import { THEME_KEY, MODE_KEY } from '../../panes/layout'
+import { useColorMode } from '../../panes/visibility'
+import { MODE_KEY } from '../../panes/layout'
 import { useServices } from '../../app/services'
 import { BUNDLED_LOCALES } from '../../i18n/load'
 import type { MessageKey } from '../../i18n/types'
@@ -260,7 +261,7 @@ const RadioGroup = ({
 
 const Theme = () => {
   const { t } = useServices()
-  const [mode, setMode] = usePrefText(THEME_KEY, 'system')
+  const [mode, setMode] = useColorMode()
   const [accent, setAccent] = usePrefText(ACCENT_KEY, 'blue')
   const [sidebar, setSidebar] = usePrefText(SIDEBAR_STYLE_KEY, 'cards')
   const [artwork, setArtwork] = usePrefText(ARTWORK_KEY, 'none')

@@ -6,7 +6,7 @@ import { useEffect, useEffectEvent, useState } from 'react'
 import { useServices } from '../app/services'
 import { useStore } from '../core/react'
 import { DialogFrame } from '../menus/dialogs'
-import { THEME_KEY } from '../panes/layout'
+import { useColorMode } from '../panes/visibility'
 import { Button } from '../settings/blocks'
 import { usePrefText } from '../settings/machine'
 import { MetricsRow } from '../settings/pages/safety'
@@ -86,7 +86,7 @@ const Guide = ({ profile, resume }: { readonly profile: string; readonly resume:
   const key = 'hermes.desktop.setupGuide.v1.' + JSON.stringify([backends.connection, profile])
   const ready = useConfigReady(profile)
   const [saved] = usePrefText(key, '')
-  const [theme, changeTheme] = usePrefText(THEME_KEY, 'system')
+  const [theme, changeTheme] = useColorMode()
   const [open, show] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [writing, setWriting] = useState(false)

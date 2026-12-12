@@ -28,8 +28,22 @@ test(`portal: a portable profile is exported, imported under a new name and edit
   const soul = join(imported, 'SOUL.md')
   const first = await w.launch({ entry, env })
   await guard(w, first, 'export-portal', async () => {
+    const theme = {
+      name: 'rose',
+      label: 'Rose',
+      colors: { background: '#fff0f5', foreground: '#221122', primary: '#e91e63' },
+    }
+    const layout = { type: 'group', id: 'main', panes: ['workspace'], active: 'workspace' }
+    const legacy = {
+      'hermes-desktop-user-themes-v1': JSON.stringify({ rose: theme }),
+      'hermes-desktop-theme-v2': 'rose',
+      'hermes-desktop-mode-v1': 'dark',
+      'hermes.desktop.layoutTree.v2.portal': JSON.stringify(layout),
+    }
+    await first.eval(`Object.assign(localStorage, ${JSON.stringify(legacy)}) && true`)
     await sendPrompt(first, '/backup export default')
     await until(async () => existsSync(file) || null, 20_000, 'the profile archive')
+    await first.eval(`${JSON.stringify(Object.keys(legacy))}.forEach(key => localStorage.removeItem(key))`)
     await first.eval('location.hash="#/profiles"')
     await first.waitFor(
       "!!document.querySelector('.agent-directory-button:has(.codicon-cloud-download)')",
@@ -49,7 +63,20 @@ test(`portal: a portable profile is exported, imported under a new name and edit
     )
     await first.waitFor(`${draft} === 'geography'`, 'the imported agent selected')
     expect(readFileSync(soul, 'utf8')).toBe(original)
-    expect(readFileSync(join(imported, 'desktop.json'), 'utf8')).toContain('#00f279')
+    expect(JSON.parse(readFileSync(join(imported, 'desktop.json'), 'utf8'))).toMatchObject({
+      profileColor: '#00f279',
+      skin: 'rose',
+      themes: { rose: theme },
+      mode: 'dark',
+      layoutTree: layout,
+    })
+    await first.waitFor("document.documentElement.classList.contains('dark')", 'the imported dark mode')
+    const { values } = JSON.parse(readFileSync(join(w.home, 'ui-preferences.json'), 'utf8')) as {
+      values: Record<string, string>
+    }
+    expect(JSON.parse(values['hermes-desktop-profile-modes-v1'] ?? '')).toEqual({ geography: 'dark' })
+    expect(JSON.parse(values['hermes-desktop-profile-themes-v1'] ?? '')).toEqual({ geography: 'rose' })
+    expect(JSON.parse(values['hermes.desktop.layoutTree.v2.portal'] ?? '')).toEqual(layout)
     expect(existsSync(join(imported, 'auth.json'))).toBe(false)
     expect(w.requests()).toHaveLength(0)
   })

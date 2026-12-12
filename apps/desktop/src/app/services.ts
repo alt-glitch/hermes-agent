@@ -10,7 +10,8 @@ import { createContext, useContext } from 'react'
 
 import { createChatTabs } from '../panes/tabs'
 import { shownStatus } from '../transcript/view'
-import { createLayout, THEME_KEY, MODE_KEY } from '../panes/layout'
+import { appearancePrefs, profileMode } from '../profiles/appearance'
+import { createLayout, MODE_KEY } from '../panes/layout'
 import { createUpdates, type Updates } from '../updates/state'
 import { desktopRequests } from '../workspace/desktop-requests'
 import { createWorkspace, type Workspace } from '../workspace/state'
@@ -71,6 +72,7 @@ export interface WindowBasics {
   /** The translator for the current language and shell; the root re-provides `t` from it. */
   readonly translator: ReadStore<Translator>
   readonly look: ReadStore<Look>
+  focusAppearance(profile: string): void
   /** The machine's UI preferences as stored (`prefs.read`), kept current. */
   readonly prefs: ReadStore<Readonly<Record<string, string>>>
   /** Write machine UI preferences (null removes a key); the look follows the stored result. */
@@ -139,8 +141,8 @@ export interface Services extends WindowBasics {
 }
 
 /** Follow the system unless the user explicitly chose a light or dark theme. */
-const lookFrom = (values: Readonly<Record<string, string>>, systemDark: boolean): Look => {
-  const saved = values[THEME_KEY]
+const lookFrom = (values: Readonly<Record<string, string>>, systemDark: boolean, profile: string): Look => {
+  const saved = profileMode(values, profile)
   return {
     shell: 'portal',
     simple: values[MODE_KEY] === 'simple',
@@ -163,15 +165,17 @@ export const createWindow = async (deps: AppDeps): Promise<WindowBasics> => {
   const prefs = await bridge.invoke('prefs.read')
   const system = systemAppearance()
   const stored = createStore<Readonly<Record<string, string>>>(prefs.values)
-  const look = createStore(lookFrom(prefs.values, system.dark()))
+  let appearanceOwner = 'default'
+  const appearance = () => lookFrom(appearancePrefs(stored.get(), deps.kv), system.dark(), appearanceOwner)
+  const look = createStore(appearance())
   const t = await loadTranslator(bridge.boot.locale, 'portal')
   const translator = createStore(t)
   const applyPrefs = (values: Readonly<Record<string, string>>): void => {
     stored.set(values)
-    look.set(lookFrom(values, system.dark()))
+    look.set(appearance())
   }
   bridge.on('prefs.changed', snapshot => applyPrefs(snapshot.values))
-  system.subscribe(() => look.set(lookFrom(stored.get(), system.dark())))
+  system.subscribe(() => look.set(appearance()))
   let hash = deps.location.read()
   const route = createStore(parseRoute(hash))
   // Chromium queues hashchange. Two tab actions in one frame (close, then
@@ -189,6 +193,11 @@ export const createWindow = async (deps: AppDeps): Promise<WindowBasics> => {
     t,
     translator,
     look,
+    focusAppearance: profile => {
+      if (profile === appearanceOwner) return
+      appearanceOwner = profile
+      look.set(appearance())
+    },
     prefs: stored,
     writePrefs: async (changes, expected) => {
       const written = await bridge.invoke('prefs.write', {
@@ -294,11 +303,13 @@ export const createServices = async (deps: AppDeps, basics?: WindowBasics): Prom
       auxiliaryPins: snapshot.auxiliary_pins,
     })
   }
+  window.focusAppearance(backends.connection === 'local' ? focused : 'default')
   settings.scope.set(focused)
   tabs.active.subscribe(() => {
     const next = tabs.active.get().profile
     if (next !== focused) {
       focused = next
+      if (backends.connection === 'local') window.focusAppearance(next)
       settings.scope.set(next)
     }
   })
