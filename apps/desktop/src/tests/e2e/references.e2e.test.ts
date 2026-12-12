@@ -1,9 +1,10 @@
 import { Database } from 'bun:sqlite'
 import { afterEach, expect, test } from 'bun:test'
-import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs'
+import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { guard, sendPrompt } from './conversation.e2e.test'
 import { World } from './world'
+import { choose, project } from './workspace.e2e.test'
 
 let world: World | null = null
 afterEach(() => {
@@ -77,14 +78,18 @@ test('portal: sent references preserve edit source, preview quoted files and ope
 test('classic: scoped references find nested filenames and walk quoted folders with Tab', async () => {
   const w = await World.create([{ text: 'Included both files.' }], { aux: 'Source review' })
   world = w
-  const root = join(w.dir, 'workspace')
+  const root = project(w, 'workspace')
   mkdirSync(join(root, 'design notes'), { recursive: true })
   writeFileSync(join(root, 'design notes', 'appChrome.ts'), 'export const ok = 42')
   writeFileSync(join(root, 'design notes', 'brief notes.md'), '## A draft')
-  appendFileSync(join(w.home, 'config.yaml'), 'terminal:\n  cwd: ' + root + '\n')
   const app = await w.launch({ prefs: { 'hermes.desktop.agentShell.v1': 'false' } })
   await guard(w, app, 'reference-picker', async () => {
     await app.waitFor('!!document.querySelector("[data-composer-input]")', 'composer')
+    await app.waitFor(
+      `document.querySelector('button[aria-label="Workspace"]')?.title === "Home"`,
+      'workspace loaded',
+    )
+    await choose(app, 'workspace')
     await app.eval('document.querySelector("[data-composer-input]").focus()')
     await app.type('Check @file:achrm')
     const choice = 'document.querySelector(".completion-row .completion-name")?.textContent'
@@ -108,6 +113,10 @@ test('classic: scoped references find nested filenames and walk quoted folders w
     expect(JSON.stringify(request?.body['messages'])).toContain(
       'Check @file:`design notes/appChrome.ts` and @file:`design notes/brief notes.md`',
     )
+    expect(JSON.stringify(request?.body['messages'])).toContain('export const ok = 42')
+    expect(JSON.stringify(request?.body['messages'])).toContain('## A draft')
+    expect(await app.text('.prompt-rich')).not.toContain('export const ok = 42')
+    expect(await app.text('.prompt-rich')).not.toContain('## A draft')
     expect(await app.eval('document.querySelectorAll(".prompt-rich button[data-ref=file]").length')).toBe(2)
   })
 })

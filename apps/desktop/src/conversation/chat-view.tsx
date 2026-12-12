@@ -28,6 +28,7 @@ export type Send = (
   attachments: readonly Attachment[],
   mode: BusyMode | null,
   skill?: boolean,
+  contextPaths?: readonly string[],
 ) => Promise<boolean>
 
 /** What a shell's composer is given: how to send and stop, and the chat it sends into. */
@@ -72,11 +73,12 @@ export const useLive = (profile: string | null, session: SessionId | null): Live
 /** Send from a composer into `live`; false when the server refused. */
 const sender =
   (live: LiveSession, create: boolean): Send =>
-  async (text, attachments, mode, skill) => {
+  async (text, attachments, mode, skill, contextPaths) => {
     const receipt = await live.send({
       text,
       attachments,
       ...(skill ? { skill } : {}),
+      ...(contextPaths ? { contextPaths } : {}),
       ...(mode === null ? {} : { mode }),
       ...(create ? { create: { source: 'desktop', cwd: live.initialCwd } } : {}),
     })
@@ -103,9 +105,9 @@ export const NewChat = ({
     else navigate({ kind: 'session', session: live.id, owner })
     return live
   }
-  const onSend: Send = async (text, attachments, _mode, skill) => {
+  const onSend: Send = async (text, attachments, _mode, skill, contextPaths) => {
     const live = await start()
-    return sender(live, true)(text, attachments, null, skill)
+    return sender(live, true)(text, attachments, null, skill, contextPaths)
   }
   // A command on the landing opens a chat for its output, as main's does.
   const onCommand = async (line: string): Promise<void> => {

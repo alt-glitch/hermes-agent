@@ -4,7 +4,13 @@ import { expect, test } from 'bun:test'
 import fc from 'fast-check'
 import { atRows, enterFolder, refText } from '../../composer/at'
 import { findTrigger } from '../../composer/trigger'
-import { promptParts, referenceTarget, sessionReferences, sessionTarget } from '../../conversation/references'
+import {
+  contextPaths,
+  promptParts,
+  referenceTarget,
+  sessionReferences,
+  sessionTarget,
+} from '../../conversation/references'
 import { holds } from './support/holds'
 
 test('quoted file and folder references survive the composer, code markers and punctuation', () => {
@@ -114,4 +120,33 @@ test('completion scopes typed prefixes, retains quoted folders on Tab and separa
     { kind: 'path', ref: 'file', label: 'scan.md', path: 'scan.md' },
   ])
   expect(atRows(null, 'he', [], [profile])).toEqual([])
+})
+
+const chip = (kind: 'paste' | 'file' | 'ref', value: string) => ({
+  kind: 'chip' as const,
+  chip: { kind, text: value, id: value, label: value, status: 'ready' as const, href: null },
+})
+
+test('only visible user references authorize exact files and line ranges for this submission', () => {
+  const paths = contextPaths({
+    segments: [
+      {
+        kind: 'text',
+        text: 'Review @file:`with spaces.md`:3-4 and @file:one.ts:7. @image:photo.jpg @folder:. ',
+      },
+      chip('ref', '@file:`picked file.md`'),
+      chip('file', '@file:unrelated.txt'),
+      chip('paste', '@file:`with spaces.md` @file:private.txt'),
+      {
+        kind: 'text',
+        text: '\n> @file:quote\n    @file:example\n:folder[labels] \n~~~\n@file:code\n~~~\n`@file:more`',
+      },
+    ],
+  })
+  expect(paths).toEqual([
+    '@file:`with spaces.md`:3-4',
+    '@file:one.ts:7.',
+    '@folder:.',
+    '@file:`picked file.md`',
+  ])
 })

@@ -8,6 +8,7 @@
 
 import { useEffect, useRef, useState, type KeyboardEvent, type RefObject } from 'react'
 
+import { contextPaths } from '../conversation/references'
 import { useChatTab } from '../app/chat-profile'
 import { useStore } from '../core/react'
 import { useServices } from '../app/services'
@@ -122,7 +123,9 @@ export const useComposer = (props: ComposerProps, attachments: Attachments): Com
         } else void onCommand(line)
         return
       }
-      void onSend(line, files, skill && mode === 'steer' ? 'queue' : mode, skill).then(
+      const paths = words === undefined ? contextPaths(sent) : []
+      const destination = (skill || paths.length > 0) && mode === 'steer' ? 'queue' : mode
+      void onSend(line, files, destination, skill, paths).then(
         ok => {
           if (!ok) buffer.restore(sent, files)
           return undefined

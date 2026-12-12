@@ -1,6 +1,7 @@
 import { isProfileId } from '@hermes/desktop-ipc'
 import { isId } from '@hermes/wire'
 import { pathLabel } from '../composer/at'
+import type { Draft } from '../composer/draft'
 
 export const sessionTarget = (value: string) => {
   const slash = value.indexOf('/')
@@ -29,7 +30,7 @@ export type PromptPart =
 // the whole token before considering its contents. Legacy assistant-ui turns
 // can also contain :tool[label]{name=...}. An unrecognized @name stays prose.
 const tokens =
-  /(?<![\w/])@(file|folder|image|url|tool|line|terminal|session|git):(`[^`\n]+`|"(?:\\.|[^"\\\n])+"|'[^'\n]+'|[^\s`"']+)|:([\w-]{1,64})\[([^\]\n]{1,1024})\](?:\{name=([^}\n]{1,1024})\})?|(?<!\S)\/([a-zA-Z][\w-]*)(?![\w/-])|(?<!\S)@(diff|staged)\b|(`+)/g
+  /(?<![\w/])@(file|folder|image|url|tool|line|terminal|session|git):(`[^`\n]+`|"(?:\\.|[^"\\\n])+"|'[^'\n]+'|[^\s`"']+)|:([\w-]{1,64})\[([^\]\n]{1,1024})\](?:\{name=([^}\n]{1,1024})\})?|(?<!\S)\/([a-zA-Z][\w-]*)(?![\w/-])|(?<!\S)@(diff|staged)\b|(`+|~{3,})/g
 
 const unquote = (value: string, session: boolean) => {
   if (value.startsWith('"') && value.includes('\\"')) {
@@ -41,6 +42,7 @@ const unquote = (value: string, session: boolean) => {
     }
   }
   if (/^["'`]/.test(value)) return value.slice(1, -1)
+  if (!session && (value === '.' || value.endsWith('..'))) return value
   return value.replace(session ? /[,.;:!?)\]}]+$/ : /[,.;!?]+$/, '')
 }
 
@@ -54,7 +56,22 @@ const referenceLabel = (type: string, value: string) => {
   return pathLabel(value)
 }
 
-export const promptParts = (source: string): readonly PromptPart[] => {
+const explicitReference = (source: string, match: RegExpExecArray): string | null => {
+  const [word, typed, raw] = match
+  const start = match.index
+  if (!raw || (typed !== 'file' && typed !== 'folder') || (start && !/\s/.test(source.charAt(start - 1))))
+    return null
+  const line = source.lastIndexOf('\n', start - 1) + 1
+  if (/^(?: {0,3}>| {4}|\t)/.test(source.slice(line, line + 4))) return null
+  const end = start + word.length
+  if (typed === 'file' && /^["'`]/.test(raw) && source.charAt(end) === ':') {
+    const range = /^:[1-9]\d{0,8}(?:-[1-9]\d{0,8})?(?=$|[\s,.;!?])/.exec(source.slice(end))
+    return range ? word + range[0] : null
+  }
+  return word
+}
+
+const tokenize = (source: string, selected?: Set<string>): readonly PromptPart[] => {
   const parts: PromptPart[] = []
   let offset = 0
   const re = new RegExp(tokens)
@@ -75,6 +92,10 @@ export const promptParts = (source: string): readonly PromptPart[] => {
     } else if (typed && raw) {
       const value = unquote(raw, typed === 'session')
       if (!value) continue
+      if (selected && selected.size < 16) {
+        const token = explicitReference(source, match)
+        if (token) selected.add(token)
+      }
       if (!/^["'`]/.test(raw)) re.lastIndex -= raw.length - value.length
       part = { kind: 'reference', type: typed, value, label: referenceLabel(typed, value) }
     } else if (canonical && label) {
@@ -88,6 +109,21 @@ export const promptParts = (source: string): readonly PromptPart[] => {
   }
   if (offset < source.length) parts.push({ kind: 'text', text: source.slice(offset) })
   return parts
+}
+
+export const promptParts = (source: string): readonly PromptPart[] => tokenize(source)
+
+// Authorize the exact token including a line range. A collapsed paste or
+// attachment name must not grant access to another file or extra lines.
+// The server re-parses the whole prompt and checks the workspace independently.
+export const contextPaths = (draft: Draft): readonly string[] => {
+  const source = draft.segments
+    .map(entry => (entry.kind === 'text' ? entry.text : entry.chip.kind === 'ref' ? entry.chip.text : ' '))
+    .join('')
+  if (!/@(?:file|folder):/.test(source)) return []
+  const paths = new Set<string>()
+  tokenize(source, paths)
+  return [...paths]
 }
 
 // Build fragment links only in Markdown text nodes, never inside an existing

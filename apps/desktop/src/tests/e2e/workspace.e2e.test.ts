@@ -16,7 +16,7 @@ afterEach(() => {
 })
 
 const chip = 'button[aria-label="Workspace"]'
-const project = (w: World, name: string): string => {
+export const project = (w: World, name: string): string => {
   const folder = join(w.dir, name)
   mkdirSync(folder)
   writeFileSync(join(folder, 'marker.txt'), name + ' file contents')
@@ -32,7 +32,7 @@ const folderShown = async (window: AppWindow, folder: string): Promise<void> => 
   await window.waitFor(`document.querySelector('${chip}')?.title === ${JSON.stringify(folder)}`, folder)
 }
 
-const choose = async (window: AppWindow, name: string): Promise<void> => {
+export const choose = async (window: AppWindow, name: string): Promise<void> => {
   await window.eval(`document.querySelector('${chip}').focus()`)
   await window.press('Enter')
   const item = `[...document.querySelectorAll('[role="menuitem"]')].find(e => e.innerText.trim() === ${JSON.stringify(name)})`

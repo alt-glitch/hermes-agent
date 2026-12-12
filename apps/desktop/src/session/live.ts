@@ -84,6 +84,7 @@ export interface Outgoing {
   readonly attachments: readonly Attachment[]
   readonly mode?: BusyMode
   readonly skill?: boolean
+  readonly contextPaths?: readonly string[]
   /** Per-turn context. The stored user bubble stays the user's own words. */
   readonly instructions?: string
   /** For a chat not stored yet: how its first send creates it. */
@@ -232,6 +233,7 @@ export const openSession = (
         attachments: prompt.attachments.map(a => a.id),
         ...(prompt.widget ? { widget: prompt.widget } : {}),
         ...(prompt.skill ? { skill: true } : {}),
+        ...(prompt.contextPaths?.length ? { context_paths: prompt.contextPaths } : {}),
         ...(prompt.instructions ? { instructions: prompt.instructions } : {}),
         ...(prompt.mode === undefined ? {} : { mode: prompt.mode }),
         ...(create === undefined ? {} : { create }),
