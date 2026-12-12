@@ -590,6 +590,7 @@ class TurnRun {
     const end = t.isError ? 'failed' : 'succeeded'
     const part: Part = {
       kind: 'tool_result',
+      edits: [],
       call,
       name: t.name,
       content: t.result,

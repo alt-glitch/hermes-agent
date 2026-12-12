@@ -3,7 +3,7 @@
 from typing import TYPE_CHECKING, Any, assert_never
 
 from hermes.agent import Typed
-from hermes.agent.conversation import codec
+from hermes.agent.conversation import codec, edits
 from hermes.model import supported_efforts
 from hermes.rpc.types import (
     AttachmentId,
@@ -108,8 +108,11 @@ def parts_of(row: StoredMessage) -> tuple[Part, ...]:
     if row.role == "tool":
         status, _ = codec.decode_tool(row.display_metadata, row.content or "")
         end = tool_end(status) if status is not None else None
-        return (ToolResultPart(call=ToolCallId(row.tool_call_id or ""), name=row.tool_name or "",
-                               content=row.content or "", end=end, is_error=end not in (None, "succeeded")),)
+        failed = end not in (None, "succeeded")
+        name, content = row.tool_name or "", row.content or ""
+        changes = () if failed else edits.historical(name, content, row.display_metadata)
+        return (ToolResultPart(call=ToolCallId(row.tool_call_id or ""), name=name, content=content, end=end,
+                               is_error=failed, edits=changes),)
     parts: list[Part] = []
     if row.reasoning:
         parts.append(ReasoningPart(text=row.reasoning))

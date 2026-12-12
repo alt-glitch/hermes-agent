@@ -158,6 +158,7 @@ const storedRows = (session: SeedSession, index: number): Message[] => {
       parts: [
         {
           kind: 'tool_result',
+          edits: [],
           call,
           name: part.name,
           content: part.result,
@@ -926,6 +927,7 @@ export class FakeBackend {
           parts: [
             {
               kind: 'tool_result',
+              edits: [],
               call: push.id as ToolCallId,
               name: push.name,
               content: push.result,

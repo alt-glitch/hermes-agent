@@ -138,6 +138,7 @@ test('a reused tool id shows the outcome of its own message, across pages and re
       parts: [
         {
           kind: 'tool_result',
+          edits: [],
           name: 'terminal',
           call,
           content: refused ? 'first denied' : 'second allowed',
@@ -202,7 +203,15 @@ test('a live tool reusing an id cannot change a previous reply', () => {
         ...message(2, 0),
         role: 'tool',
         parts: [
-          { kind: 'tool_result', name: 'terminal', call, content: 'blocked', end: 'refused', is_error: true },
+          {
+            kind: 'tool_result',
+            edits: [],
+            name: 'terminal',
+            call,
+            content: 'blocked',
+            end: 'refused',
+            is_error: true,
+          },
         ],
       })
       state.apply(

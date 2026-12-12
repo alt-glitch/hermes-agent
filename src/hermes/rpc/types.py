@@ -13,6 +13,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Literal, NewType
 
+from hermes.core.edits import FileEdit
 from hermes.rpc.transport.codec import Json
 from hermes.store.queries import Cursor as Cursor  # the store's page position is the wire's
 from hermes.store.queries import IdentifierMatch, Span, TitleMatch
@@ -169,6 +170,7 @@ class ToolResultPart:
     is_error: bool = False
     end: ToolEnd | None = None
     """The live tool.finished outcome. Older rows may have no recorded outcome."""
+    edits: tuple[FileEdit, ...] = ()
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

@@ -1,0 +1,36 @@
+"""A stored edit's presentation stays with the exact tool result that landed it."""
+
+import json
+from dataclasses import replace
+
+from hermes.agent.conversation import codec
+from hermes.core.edits import FileEdit
+from hermes.rpc.handlers.records import message_of
+from hermes.rpc.types import ToolResultPart
+from hermes.store.catalog import StoredMessage
+from hermes.tools import Status
+
+
+def test_legacy_preview_rides_the_result_without_becoming_model_text() -> None:
+    diff = "Review\n\x1b[31m-old\x1b[0m\n\x1b[32m+new\x1b[0m\n+more"
+    text = json.dumps({"bytes_written": 9, "files_modified": ["/work/test.py"]})
+    row = StoredMessage(1, "id", "chat", "tool", text, (), (), "call", "write_file", None, None, 1,
+                        display_metadata={"tool_result_metadata": {"inline_diff": diff}})
+    part, = message_of(row).parts
+    assert isinstance(part, ToolResultPart)
+    assert part.content == text
+    assert part.edits == (FileEdit("/work/test.py", 2, 1, True),)
+    for rejected in (replace(row, tool_name="read_file"), replace(row, display_metadata=None),
+                     replace(row, content='{"resolved_path":"x","error":"disk full"}')):
+        result, = message_of(rejected).parts
+        assert isinstance(result, ToolResultPart) and result.edits == ()
+
+
+def test_patches_need_landed_edits_and_exclude_unified_diff_headers() -> None:
+    text = json.dumps({"diff": "--- a/a\n+++ b/a\n@@\n-one\n+other\n", "path": "a"})
+    for status in Status:
+        row = StoredMessage(1, "id", "chat", "tool", text, (), (), "call", "patch", None, None, 1,
+                            display_metadata=codec.tool_parts(status, None, text))
+        result, = message_of(row).parts
+        assert isinstance(result, ToolResultPart)
+        assert result.edits == ((FileEdit("a", 1, 1, True),) if status is Status.OK else ())

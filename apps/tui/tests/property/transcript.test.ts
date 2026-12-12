@@ -191,6 +191,7 @@ function script(turns: readonly Turn[], chunk: number): Script {
           parts: [
             {
               kind: 'tool_result',
+              edits: [],
               call: c.call,
               name: c.name,
               content: c.result,
