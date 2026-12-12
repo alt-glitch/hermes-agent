@@ -1,15 +1,12 @@
 /** The focused chat's files, links and versioned documents, alongside
- * schedules of its own profile. Nothing is fetched until the pane opens. */
-import { useEffect, useMemo, useState } from 'react'
+ * schedules of its own profile, even before the first message. */
+import { useState } from 'react'
+import { Tabs } from 'radix-ui'
 import { useServices } from '../app/services'
-import { createResource } from '../core/latest'
-import { useStore } from '../core/react'
 import { NONE } from '../core/store'
 import { jobState, jobTitle, STATE_LABEL } from '../cron/model'
-import type { LiveSession } from '../session/live'
 import { Codicon } from '../ui/icon'
-import type { Shelf } from './documents'
-import { useOutputs } from './use-outputs'
+import { useItems, type ChatItemsProps } from './use-outputs'
 import { ItemPreview, openWeb, Picture } from './item-preview'
 import type { LibraryItem } from './library'
 import './chat-items.css'
@@ -27,30 +24,13 @@ interface Entry {
   readonly open: () => void
 }
 
-export const ChatItems = ({
-  profile,
-  live,
-  shelf,
-}: {
-  readonly profile: string
-  readonly live: LiveSession
-  readonly shelf: Shelf
-}) => {
+export const ChatItems = (props: ChatItemsProps) => {
   const services = useServices()
-  const { workspace, backends, t, navigate } = services
+  const { workspace, t, navigate } = services
   const [tab, setTab] = useState<Tab>('all')
   const [selected, select] = useState<string | null>(null)
-  const { state: stored, retry } = useOutputs(live, profile)
-  const routines = useMemo(
-    () => createResource(async () => (await backends.client(profile)).call('cron.list')),
-    [backends, profile],
-  )
-  const jobs = useStore(routines.state)
-  const documents = useStore(shelf.documents)
-  useEffect(() => {
-    void routines.load(profile)
-  }, [routines, profile])
-
+  const { profile, shelf } = props
+  const { stored, retry, routines, jobs, documents, count } = useItems(props)
   const rows = stored.value ?? NONE
   const preview = rows.find(item => item.key === selected)
   const images = rows.filter(item => item.kind === 'image')
@@ -92,7 +72,7 @@ export const ChatItems = ({
     })
   }
   const label = (key: Tab) => (key === 'routines' ? t.t('cron.title') : t.t(`features.chatItems.tabs.${key}`))
-  const count = Object.values(sections).reduce((sum, entries) => sum + entries.length, 0)
+  const total = (key: Tab) => (key === 'all' ? count : sections[key].length)
   const busy = stored.status === 'loading' || jobs.status === 'loading'
   return (
     <>
@@ -116,79 +96,90 @@ export const ChatItems = ({
           <Codicon name="close" />
         </button>
       </header>
-      <div className="chat-items" aria-busy={busy}>
-        <nav aria-label={t.t('features.chatItems.tabsLabel')}>
+      <Tabs.Root
+        className="chat-items"
+        aria-busy={busy}
+        value={tab}
+        onValueChange={key => setTab(tabs.find(value => value === key) ?? 'all')}
+      >
+        <Tabs.List aria-label={t.t('features.chatItems.tabsLabel')}>
           {tabs.map(key => (
-            <button key={key} type="button" aria-pressed={tab === key} onClick={() => setTab(key)}>
-              {label(key)}
-            </button>
+            <Tabs.Trigger key={key} value={key} aria-label={label(key) + ', ' + total(key)}>
+              {label(key)} <small>{total(key)}</small>
+            </Tabs.Trigger>
           ))}
-        </nav>
-        {stored.status === 'failed' && (
-          <p role="alert">
-            {t.t('artifacts.failedLoad')}{' '}
-            <button type="button" onClick={retry}>
-              {t.t('common.retry')}
-            </button>
-          </p>
-        )}
-        {jobs.status === 'failed' && (
-          <p role="alert">
-            {t.t('cron.failedLoad')}{' '}
-            <button type="button" onClick={() => void routines.load(profile)}>
-              {t.t('common.retry')}
-            </button>
-          </p>
-        )}
-        {tab === 'artifacts' && <p>{t.t('features.chatItems.artifactsIntro')}</p>}
-        {tabs.map(key => {
-          if (key === 'all' || (tab !== 'all' && tab !== key)) return null
-          const entries = sections[key]
-          if (!entries.length) return null
-          const short = tab === 'all' && entries.length > 3
-          return (
-            <section key={key} data-kind={key}>
-              <header>
-                <h3>
-                  {label(key)} · {entries.length}
-                </h3>
-                {short && (
-                  <button
-                    type="button"
-                    aria-label={t.t('features.chatItems.seeAll', { section: label(key) })}
-                    onClick={() => setTab(key)}
-                  >
-                    {t.t('features.chatItems.seeAllShort')} <Codicon name="chevron-right" />
+        </Tabs.List>
+        <Tabs.Content value={tab}>
+          {stored.status === 'failed' && (
+            <p role="alert">
+              {t.t('artifacts.failedLoad')}{' '}
+              <button type="button" onClick={retry}>
+                {t.t('common.retry')}
+              </button>
+            </p>
+          )}
+          {jobs.status === 'failed' && (
+            <p role="alert">
+              {t.t('cron.failedLoad')}{' '}
+              <button type="button" onClick={() => void routines.load(profile)}>
+                {t.t('common.retry')}
+              </button>
+            </p>
+          )}
+          {tab === 'artifacts' && <p>{t.t('features.chatItems.artifactsIntro')}</p>}
+          {tabs.map(key => {
+            if (key === 'all' || (tab !== 'all' && tab !== key)) return null
+            const entries = sections[key]
+            if (!entries.length) return null
+            const short = tab === 'all' && entries.length > 3
+            return (
+              <section key={key} data-kind={key}>
+                <header>
+                  <h3>
+                    {label(key)} · {entries.length}
+                  </h3>
+                  {short && (
+                    <button
+                      type="button"
+                      aria-label={t.t('features.chatItems.seeAll', { section: label(key) })}
+                      onClick={() => setTab(key)}
+                    >
+                      {t.t('features.chatItems.seeAllShort')} <Codicon name="chevron-right" />
+                    </button>
+                  )}
+                </header>
+                {(short ? entries.slice(0, 3) : entries).map(entry => (
+                  <button key={entry.key} type="button" title={entry.title} onClick={entry.open}>
+                    <div>
+                      {entry.image ? (
+                        <Picture item={entry.image} />
+                      ) : (
+                        <Codicon name={entry.icon} size="16px" />
+                      )}
+                    </div>
+                    <span>
+                      <strong>{entry.title}</strong>
+                      <small>{entry.meta}</small>
+                    </span>
+                    <Codicon name={key === 'web' ? 'link-external' : 'chevron-right'} />
                   </button>
-                )}
-              </header>
-              {(short ? entries.slice(0, 3) : entries).map(entry => (
-                <button key={entry.key} type="button" title={entry.title} onClick={entry.open}>
-                  <div>
-                    {entry.image ? <Picture item={entry.image} /> : <Codicon name={entry.icon} size="16px" />}
-                  </div>
-                  <span>
-                    <strong>{entry.title}</strong>
-                    <small>{entry.meta}</small>
-                  </span>
-                  <Codicon name={key === 'web' ? 'link-external' : 'chevron-right'} />
-                </button>
-              ))}
-            </section>
-          )
-        })}
-        {busy ? (
-          <p>{t.t('common.loading')}</p>
-        ) : (
-          (tab === 'all' ? count === 0 : !sections[tab].length) && (
-            <div className="chat-items-empty">
-              <Codicon name="library" size="24px" />
-              <h3>{t.t('features.chatItems.emptyTitle')}</h3>
-              <p>{t.t('features.chatItems.emptyDescription')}</p>
-            </div>
-          )
-        )}
-      </div>
+                ))}
+              </section>
+            )
+          })}
+          {busy ? (
+            <p>{t.t('common.loading')}</p>
+          ) : (
+            (tab === 'all' ? count === 0 : !sections[tab].length) && (
+              <div className="chat-items-empty">
+                <Codicon name="library" size="24px" />
+                <h3>{t.t('features.chatItems.emptyTitle')}</h3>
+                <p>{t.t('features.chatItems.emptyDescription')}</p>
+              </div>
+            )
+          )}
+        </Tabs.Content>
+      </Tabs.Root>
       {preview && <ItemPreview key={preview.key} item={preview} images={images} select={select} />}
     </>
   )

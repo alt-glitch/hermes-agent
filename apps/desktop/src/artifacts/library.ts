@@ -1,9 +1,9 @@
 /** A window's Library. Keep only delivered references and the chat headers used
  * to check them. The durable index is the transcript itself, on its own machine. */
 
-import type { Artifact, ArtifactPage, MessageId, Session } from '@hermes/wire'
+import type { Artifact, ArtifactPage, CronJobs, MessageId, Session } from '@hermes/wire'
 import type { Backends } from '../app/backends'
-import { createResource } from '../core/latest'
+import { createResource, type Resource } from '../core/latest'
 import type { LiveSession } from '../session/live'
 import { owner, ownerKey, refKey, type SessionRef } from '../core/ids'
 import { createStore } from '../core/store'
@@ -239,7 +239,21 @@ export const createLibrary = (backends: Backends) => {
     snapshots.set(live, next)
     return next
   }
-  return { state, refresh, chat }
+  // A draft already owns an agent. Its schedules can be counted without
+  // creating a session or starting the agent's gateway.
+  const schedules = new Map<string, Resource<CronJobs>>()
+  const routines = (profile: string) => {
+    let jobs = schedules.get(profile)
+    if (!jobs) {
+      jobs = createResource(async () => {
+        if (backends.attached(profile).get()) return (await backends.client(profile)).call('cron.list')
+        return (await backends.client()).call('cron.profile', { name: profile })
+      })
+      schedules.set(profile, jobs)
+    }
+    return jobs
+  }
+  return { state, refresh, chat, routines }
 }
 
 export const isUpload = (item: Pick<LibraryItem, 'identity'>) => item.identity.startsWith('upload:')

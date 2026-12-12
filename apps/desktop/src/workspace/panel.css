@@ -1,3 +1,15 @@
+.chat-items-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+  border-radius: var(--portal-radius-control);
+  font-size: var(--portal-type-caption-size);
+  padding: 0 6px;
+}
+.chat-items-count:is(:hover, [aria-pressed='true']) {
+  background: var(--ui-control-active-background);
+}
 .portal-shell:has(.window-controls) > .portal-frame[data-flipped='false'] > .workspace-panel {
   padding-top: 34px;
 }

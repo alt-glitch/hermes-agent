@@ -32,6 +32,69 @@ const library = async (window: AppWindow) => {
   )
 }
 
+test('portal: simple chat items count routines before the first message and include the first delivery', async () => {
+  const w = await World.create(
+    dir => {
+      const file = join(dir, 'plan.md')
+      writeFileSync(file, '# Plan')
+      return [{ text: 'Plan complete.\nMEDIA:' + file }]
+    },
+    { aux: 'Plan' },
+  )
+  world = w
+  mkdirSync(join(w.home, 'cron'))
+  const jobs = [
+    {
+      id: 'brief',
+      name: 'Morning brief',
+      prompt: 'Summarize reports',
+      enabled: false,
+      state: 'paused',
+      schedule: { kind: 'interval', minutes: 30, display: 'every 30m' },
+    },
+  ]
+  writeFileSync(join(w.home, 'cron/jobs.json'), JSON.stringify({ jobs }))
+  const app = await w.launch({ prefs: { 'hermes.desktop.interfaceMode.v1': 'simple' } })
+  await guard(w, app, 'simple-items', async () => {
+    await app.waitFor(
+      'document.querySelector(".chat-items-count")?.textContent.trim()==="1 item"',
+      'draft item count',
+    )
+    await app.click('.chat-items-count')
+    await app.waitFor(
+      `!!document.querySelector('.chat-items button[title="Morning brief"]') && document.querySelector(".chat-items [role=tab][aria-selected=true]")?.getAttribute("aria-label")==="All, 1"`,
+      'the selected agent’s routine',
+    )
+    expect(w.requests().length).toBe(0)
+    await app.click('.chat-items-count')
+    await app.waitFor('!document.querySelector(".chat-items")', 'closed pane')
+    await app.click('.chat-items-count')
+    await app.waitFor('!!document.querySelector(".chat-items")', 'reopened draft items')
+    await sendPrompt(app, 'Make a plan')
+    await app.waitFor(
+      'document.querySelector(".chat-items-count")?.textContent.trim()==="2 items"',
+      'routine and file count',
+    )
+    await app.waitFor(
+      `!!document.querySelector('.chat-items [role=tab][aria-label="Files, 1"]') && !!document.querySelector('.chat-items-count[aria-pressed=true]')`,
+      'items stay open as the draft becomes a chat',
+    )
+    await app.eval('document.querySelector(".chat-items [role=tab][aria-selected=true]").focus()')
+    for (const label of ['Routines, 1', 'Library, 0', 'Files, 1']) {
+      await app.press('ArrowRight')
+      await app.waitFor(
+        `document.querySelector('.chat-items [role=tab][aria-selected=true]')?.getAttribute('aria-label')==="${label}"`,
+        'keyboard navigation to ' + label,
+      )
+    }
+    await app.waitFor(
+      `!!document.querySelector('.chat-items button[title="plan.md"]') && !document.querySelector('.chat-items button[title="Morning brief"]')`,
+      'filtered items',
+    )
+    await app.screenshot(w.dir + '/simple-items.png')
+  })
+}, 120_000)
+
 test(`portal: artifact library finds deliveries, previews a document and resumes its chat after restart`, async () => {
   const w = await World.create(
     dir => {

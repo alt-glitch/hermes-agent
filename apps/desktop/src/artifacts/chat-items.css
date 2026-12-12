@@ -3,18 +3,26 @@
   overflow: auto;
   padding: 12px;
 }
-.chat-items nav,
+.chat-items [role='tablist'],
 .chat-items header {
   display: flex;
   gap: 4px;
   align-items: center;
   flex-wrap: wrap;
 }
+.chat-items [role='tablist'] {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+}
+.chat-items [role='tab'] {
+  gap: 4px;
+  padding: 2px 4px;
+}
 .chat-items header {
   margin-block: 18px 6px;
   justify-content: space-between;
 }
-.chat-items nav button[aria-pressed='true'] {
+.chat-items [role='tab'][aria-selected='true'] {
   background: var(--ui-control-active-background);
   color: var(--foreground);
 }

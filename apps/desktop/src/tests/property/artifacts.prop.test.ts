@@ -264,6 +264,33 @@ const connected = (
   return createBackends(async () => ({ profile: 'a', connection, transport }), '0')
 }
 
+test('draft routine counts use the selected profile without activating a dormant peer', async () => {
+  const requests: unknown[] = []
+  const backends = await connected((method, params) => {
+    requests.push([method, params])
+    return { live: [], options: [], jobs: [] }
+  })
+  const library = createLibrary({
+    ...backends,
+    client: (profile?: string | null) => {
+      if (profile === 'work') throw new Error('Secondary profile started')
+      return backends.client(profile)
+    },
+  })
+  const peer = library.routines('work')
+  const own = library.routines('a')
+  await peer.load('work')
+  expect(own.state.get().status).toBe('idle')
+  expect(peer.state.get().status).toBe('ready')
+  await own.load('a')
+  expect(library.routines('work')).toBe(peer)
+  expect(backends.attached('work').get()).toBe(false)
+  expect(requests).toEqual([
+    ['cron.profile', { name: 'work' }],
+    ['cron.list', {}],
+  ])
+})
+
 test('a guest on a local connection stays on its listed terminal for every preview', async () => {
   const requests: unknown[] = []
   const backends = await connected((method, params) => {

@@ -92,8 +92,11 @@ export const NewChat = ({
   const start = async () => {
     const here = tab.profile === (profile ?? backends.home())
     const live = await conversations.start(profile, workspace.directory(tab), here ? tab.project : null)
-    if (here) workspace.tabs.promote(tab, live.id)
-    else navigate({ kind: 'session', session: live.id, owner })
+    if (here) {
+      if (workspace.artifacts(tab).selection.get() === 'items')
+        workspace.artifacts(live).selection.set('items')
+      workspace.tabs.promote(tab, live.id)
+    } else navigate({ kind: 'session', session: live.id, owner })
     return live
   }
   const onSend: Send = async prompt => sender(await start(), true)(prompt)

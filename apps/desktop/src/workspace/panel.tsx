@@ -3,6 +3,7 @@ import { lazy, Suspense, useState } from 'react'
 import { useServices } from '../app/services'
 import { BrowserPanel } from '../browser/dock'
 import { DocumentPreview } from '../artifacts/document-preview'
+import { useItems, type ChatItemsProps } from '../artifacts/use-outputs'
 import type { Selection } from '../artifacts/documents'
 import type { ReadStore } from '../core/store'
 import { useCommands } from '../commands/commands'
@@ -26,33 +27,56 @@ const noSelection: ReadStore<Selection | 'items' | null> = {
   subscribe: () => () => undefined,
 }
 
+const ItemsButton = ({
+  open,
+  toggle,
+  ...props
+}: ChatItemsProps & { readonly open: boolean; readonly toggle: () => void }) => {
+  const { t } = useServices()
+  const { count } = useItems(props)
+  if (!count && !open) return null
+  return (
+    <button type="button" className="chat-items-count" aria-pressed={open} onClick={toggle}>
+      <Codicon name="library" />
+      {t.t('features.chatItems.itemsButton', { count })}
+    </button>
+  )
+}
+
 export const WorkspaceToggle = ({ className }: { readonly className: string }) => {
   const { workspace, t, route } = useServices()
-  const { live } = useWorkspace()
-  const chatting = useStore(route, current => current.kind === 'session')
-  const shelf = chatting && live ? workspace.artifacts(live) : null
+  const { profile, live } = useWorkspace()
+  const tab = useStore(workspace.tabs.active)
+  const simple = useStore(workspace.layout.simple)
+  const current = useStore(route, value => value.kind)
+  const owner = current === 'session' ? live : current === 'new-chat' && simple ? tab : null
+  const shelf = owner && workspace.artifacts(owner)
   const selection = useStore(shelf?.selection ?? noSelection)
   const side = useStore(workspace.sidebar)
   const screen = useStore(workspace.screen.view, view => view !== null)
   const open = screen || side !== null
-  const itemsOpen = open && selection === 'items'
+  const itemsOpen = side === 'files' && selection === 'items' && !screen
+  const toggleItems = () => {
+    shelf?.selection.set(itemsOpen ? null : 'items')
+    workspace.sidebar.set(itemsOpen ? null : 'files')
+  }
   return (
     <>
-      {shelf && (
-        <button
-          type="button"
-          aria-expanded={itemsOpen}
-          className={className}
-          aria-label={t.t('features.chatItems.tabsLabel')}
-          title={t.t('features.chatItems.pane')}
-          onClick={() => {
-            shelf.selection.set(itemsOpen ? null : 'items')
-            workspace.sidebar.set(itemsOpen ? null : 'files')
-          }}
-        >
-          <Codicon name="library" />
-        </button>
-      )}
+      {shelf &&
+        (simple ? (
+          <ItemsButton profile={profile} live={live} shelf={shelf} open={itemsOpen} toggle={toggleItems} />
+        ) : (
+          <button
+            type="button"
+            aria-expanded={itemsOpen}
+            className={className}
+            aria-label={t.t('features.chatItems.tabsLabel')}
+            title={t.t('features.chatItems.pane')}
+            onClick={toggleItems}
+          >
+            <Codicon name="library" />
+          </button>
+        ))}
       <button
         type="button"
         aria-expanded={open}
@@ -108,7 +132,9 @@ const Body = () => {
       : '')
   const side = useStore(workspace.sidebar)
   const review = local && side === 'review'
-  const shelf = live && !review ? workspace.artifacts(live) : null
+  const simple = useStore(workspace.layout.simple)
+  const owner = live ?? (simple && tab.route.kind === 'new-chat' ? tab : null)
+  const shelf = owner && !review ? workspace.artifacts(owner) : null
   const selection = useStore(shelf?.selection ?? noSelection)
   const { run } = useCommands()
   const width = useStore(workspace.layout.fileWidth)
@@ -132,9 +158,9 @@ const Body = () => {
   return (
     <aside className="workspace-panel" aria-label={t.t('rightSidebar.aria')} style={{ width }}>
       <ResizePane side="files" />
-      {shelf && live && selection === 'items' ? (
+      {shelf && selection === 'items' ? (
         <Suspense fallback={t.t('common.loading')}>
-          <ChatItems key={profile + '\0' + live.id} profile={profile} live={live} shelf={shelf} />
+          <ChatItems key={tab.key} profile={profile} live={live} shelf={shelf} />
         </Suspense>
       ) : shelf && selection && selection !== 'items' ? (
         <DocumentPreview key={selection.key} shelf={shelf} selection={selection} />

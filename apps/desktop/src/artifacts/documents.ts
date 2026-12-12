@@ -1,6 +1,7 @@
 /** A long assistant fence is a document. The same title and language form
  * one series within a chat. The transcript remains the durable copy. */
 import { createStore } from '../core/store'
+import type { ChatTab } from '../panes/tabs'
 import type { LiveSession } from '../session/live'
 
 export interface DocumentSource {
@@ -164,16 +165,13 @@ export const series = (
 /** Registration follows the mounted, completed Markdown fences. A rewind
  * removes its versions. Older pages insert by transcript order, never by
  * the order in which network requests or React effects happened to finish. */
-const shelf = (chat: LiveSession) => {
+const shelf = (chat: LiveSession | ChatTab) => {
   const visible = new Set<Version>()
   const documents = createStore<ReadonlyMap<string, readonly DocumentSource[]>>(new Map())
   const selection = createStore<Selection | 'items' | null>(null)
   const publish = () =>
     documents.set(
-      series(
-        [...visible],
-        chat.transcript.get().runs.flatMap(run => run.ids),
-      ),
+      series([...visible], 'transcript' in chat ? chat.transcript.get().runs.flatMap(run => run.ids) : []),
     )
   return {
     documents,
@@ -196,8 +194,8 @@ const shelf = (chat: LiveSession) => {
 export type Shelf = ReturnType<typeof shelf>
 
 export const createShelves = () => {
-  const chats = new WeakMap<LiveSession, Shelf>()
-  return (chat: LiveSession) => {
+  const chats = new WeakMap<LiveSession | ChatTab, Shelf>()
+  return (chat: LiveSession | ChatTab) => {
     let entry = chats.get(chat)
     if (!entry) {
       entry = shelf(chat)
