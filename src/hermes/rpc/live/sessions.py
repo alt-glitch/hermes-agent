@@ -213,6 +213,7 @@ class Entry:
     notice: bool = False
     instructions: str = ""
     skill: bool = False
+    note: Admission | None = None   # a finished local result, stored in order without a model turn
 
 
 @dataclass(slots=True)
@@ -229,6 +230,8 @@ def _payload(item: Send | Entry | Job) -> dict[str, Any]:
     """The same request identity before admission, while waiting and after recovery.
     Compare attachment IDs even if the files no longer exist. A retry may change
     the delivery mode, but cannot change what the model will receive."""
+    if isinstance(item, Entry) and item.note is not None:
+        return dict(item.note.payload)
     ids = list(item.attachments) if isinstance(item, Send) else [a.id for a in item.attachments]
     payload: dict[str, Any] = {"text": item.text, "attachments": ids}
     # Omit absent options so older admissions keep their original digest.
@@ -310,6 +313,54 @@ class Live:
             self._queue_changed_locked(params.session, live)
             return Receipt(request=params.request, status="steered" if params.mode == "steer" else "queued")
 
+    def note(self, key: SessionId, request: RequestId, text: str, *, diagnostic: bool) -> None:
+        """Admit a local scheduled result to the same FIFO as turns. No model call."""
+        from hermes.store.admissions import Intent, Status
+
+        live = self.session(key)
+        with live.lock:
+            self._hold_locked(key, live)
+            try:
+                payload = {"note": True, "text": text, "diagnostic": diagnostic}
+                admission, _ = self.ledger.queue(key, request, Intent.QUEUE, payload)
+                if admission.status is Status.QUEUED:
+                    with self._lock:
+                        self._orphans.pop((key, request), None)
+                    self._place_note_locked(key, live, admission)
+            finally:
+                if live.claim is None and live.lease is not None:
+                    live.lease.release()
+                    live.lease = None
+
+    def _place_note_locked(self, key: SessionId, live: SessionLive, admission: Admission) -> None:
+        if live.claim is not None:
+            if not any(entry.request == admission.request for entry in live.inbox):
+                live.inbox.append(Entry(RequestId(admission.request), admission.payload["text"], "queue",
+                                        note=admission))
+        elif (event := self._commit_note(admission)) is not None:
+            self.streams.emit(key, event)
+            if self._updated_locked(key):
+                self.streams.emit(None, ev.SessionsChanged(session=key, change="updated"))
+
+    def _commit_note(self, admission: Admission) -> ev.MessageCommitted | None:
+        from hermes.agent import Relayed, UserMessage
+        from hermes.agent.conversation import codec, wire
+        from hermes.rpc.handlers.records import message_of
+        from hermes.store.catalog import Catalog
+        from hermes.store.records import MessageRecord
+
+        message = UserMessage((Relayed(admission.payload["text"]),))
+        row = wire.stored(message)
+        metadata = codec.encode(message, row) or {}
+        metadata["completion_admission"] = admission.id
+        if admission.payload["diagnostic"]:
+            metadata["notification_category"] = "diagnostic"
+        record = MessageRecord("user", row.content, time.time(), uid=admission.request, api_content=row.api_content,
+                               display_kind=row.display_kind, display_metadata=metadata)
+        ident = self.ledger.complete_note(admission, record)
+        stored = Catalog(self.ledger.db).message(ident) if ident is not None else None
+        return ev.MessageCommitted(message=message_of(stored)) if stored is not None else None
+
     @staticmethod
     def _redirect_locked(live: SessionLive, entry: Entry) -> bool:
         """Give *entry* to the running turn when it is the only thing waiting and the turn takes it."""
@@ -385,7 +436,7 @@ class Live:
 
     def _unqueue_locked(self, key: SessionId, live: SessionLive, request: RequestId) -> bool:
         for entry in live.inbox:
-            if entry.request == request:
+            if entry.request == request and entry.note is None:
                 live.inbox.remove(entry)
                 admission = self.ledger.find(key, request)
                 if admission is not None:
@@ -457,6 +508,15 @@ class Live:
             self.ledger.finish(admission.id, "unknown")
             return Receipt(request=request, status="done", duplicate=True)
         payload = admission.payload
+        if payload.get("note") is True:
+            self._hold_locked(key, live)
+            try:
+                self._place_note_locked(key, live, admission)
+            finally:
+                if live.claim is None and live.lease is not None:
+                    live.lease.release()
+                    live.lease = None
+            return Receipt(request=request, status="queued" if live.claim else "done", duplicate=True)
         try:
             attachments = self.resolve_attachments(tuple(payload.get("attachments", ())))
         except Exception:  # a file it named is gone: the input cannot run as sent
@@ -551,6 +611,14 @@ class Live:
                 self.ledger.finish(admission, ended.outcome)
             if live.claim is claim:
                 live.claim = None
+            notes = []
+            while live.claim is None and live.inbox and not self.closed and (note := live.inbox[0].note):
+                live.inbox.popleft()
+                try:
+                    if (event := self._commit_note(note)) is not None:
+                        notes.append(event)
+                except Exception:  # its ledger row stays queued for recovery
+                    log.exception("could not write queued completion %s of %s", note.request, key)
             following = live.inbox.popleft() if live.claim is None and live.inbox and not self.closed else None
             if following is None and live.claim is None and live.lease is not None:
                 # Released before `turn.finished` goes out: a client told the turn ended may send
@@ -559,7 +627,10 @@ class Live:
                 live.lease = None
             self.streams.emit(key, ev.TurnFinished(turn=claim.turn, outcome=ended.outcome, error=ended.error,
                                                    usage=host.total))
-            self._updated_locked(key)
+            for event in notes:
+                self.streams.emit(key, event)
+            if self._updated_locked(key) and notes:
+                self.streams.emit(None, ev.SessionsChanged(session=key, change="updated"))
             if following is not None:
                 self._start_locked(key, live, following)
                 self._queue_changed_locked(key, live)
@@ -587,7 +658,7 @@ class Live:
 
     def _queue_changed_locked(self, key: SessionId, live: SessionLive) -> None:
         queue = tuple(QueuedInput(request=e.request, text=e.text, mode=e.mode, attachments=e.attachments)
-                      for e in live.inbox)
+                      for e in live.inbox if e.note is None)
         self.streams.emit(key, ev.QueueChanged(queue=queue))
 
 

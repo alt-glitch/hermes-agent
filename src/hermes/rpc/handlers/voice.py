@@ -1,0 +1,125 @@
+"""Full-duplex voice transport setup. The profile supplies the key and persona and
+negotiates an SDP answer. Media flows between the renderer and the voice service.
+A delegation then travels through the ordinary turn and approval path."""
+
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any
+
+from hermes.core.endpoint import Endpoint
+from hermes.core.secret import Secret
+from hermes.rpc import methods as m
+from hermes.rpc import voice_types as vt
+from hermes.rpc.handlers import config_files
+from hermes.rpc.server import Call, Fail
+
+if TYPE_CHECKING:
+    from hermes.core.home import Home
+    from hermes.rpc.assembly import Services
+
+_PERSONA = """You are Hermes, a friendly voice assistant. Be concise and unhurried. Listen when interrupted.
+
+Delegation policy
+Hermes is the agent with the tools, memory and reasoning. Delegate requests for work, facts, research,
+calculations and corrections to that agent. Wait for its answer before reporting results. Clarify ambiguous
+requests, greet the user and repeat previous results yourself. Acknowledge progress briefly and naturally."""
+_OPENAI = Endpoint.parse("https://api.openai.com/v1")
+_MAX_SDP = 512 * 1024
+
+
+@dataclass(frozen=True, slots=True)
+class _Live:
+    status: vt.LiveVoiceStatus
+    endpoint: Endpoint
+    key: Secret
+    instructions: str
+
+
+def _resolve(home: Home, environ: dict[str, str]) -> _Live:
+    """As for STT and TTS, prefer the explicit voice key. A custom origin must have
+    its own key. The managed audio proxy does not implement the live API."""
+    from hermes.core.config.views import VoiceSection
+
+    config = config_files.store(home).load(lookup=environ.get)
+    settings = config.view(VoiceSection)
+    mode = settings.voice_chat_mode.strip().lower().replace("_", "-")
+    live = settings.gpt_live
+    base = str(config.get("voice.gpt_live.base_url") or "").strip() or _OPENAI.url
+    try:
+        endpoint = Endpoint.parse(base)
+    except ValueError:
+        raise Fail("invalid_params", "Check voice.gpt_live.base_url") from None
+    if endpoint.query or endpoint.userinfo or not (endpoint.scheme == "https" or
+                                                  (endpoint.scheme == "http" and endpoint.is_loopback)):
+        raise Fail("invalid_params", "Use an HTTPS voice endpoint or a local HTTP server")
+    explicit = str(config.get("voice.gpt_live.api_key") or "").strip()
+    key = Secret(explicit if not explicit.startswith("${") else "")
+    if not key and endpoint.origin == _OPENAI.origin:
+        for name in ("VOICE_TOOLS_OPENAI_KEY", "OPENAI_API_KEY"):
+            if key := Secret(environ.get(name, "").strip()):
+                break
+        if not key:
+            from hermes.model import AuthStore
+            from hermes.model.credentials import credential_for
+
+            if held := credential_for(AuthStore.at(home.path), "openai", endpoint, environ):
+                key = held.secret
+    status = vt.LiveVoiceStatus(mode="gpt-live" if mode in ("gpt-live", "gptlive", "live") else "chained",
+                                available=bool(key), model=live.model.strip() or "gpt-live-1",
+                                voice=live.voice.strip() or "marin")
+    return _Live(status, endpoint, key, f"{_PERSONA}\n\n{live.instructions.strip()}".rstrip())
+
+
+def status(call: Call[Services], params: m.Empty) -> vt.LiveVoiceStatus:
+    home = call.services.home
+    return _resolve(home, config_files.environ(home)).status
+
+
+def _history(items: tuple[vt.LiveVoiceMessage, ...]) -> list[dict[str, Any]]:
+    """Bound context to the most recent visible exchanges, in order."""
+    from hermes.tools.media.tts import strip_reasoning
+
+    history: list[dict[str, Any]] = []
+    budget = 6000
+    for item in reversed(items[-24:]):
+        visible = strip_reasoning(item.text) if item.role == "assistant" else item.text
+        text = " ".join(visible.split())[:1200]
+        if not text:
+            continue
+        if len(text) > budget:
+            break
+        budget -= len(text)
+        part = "output_text" if item.role == "assistant" else "input_text"
+        history.append({"type": "message", "role": item.role, "content": [{"type": part, "text": text}]})
+    return history[::-1]
+
+
+def session(call: Call[Services], params: vt.LiveVoiceOffer) -> vt.LiveVoiceAnswer:
+    from hermes.tools.net import Http, HttpError, TooLarge
+
+    if not params.sdp.startswith("v=0") or len(params.sdp) > _MAX_SDP:
+        raise Fail("invalid_params", "Invalid live voice SDP offer", path="$.sdp")
+    home = call.services.home
+    environ = config_files.environ(home)
+    live = _resolve(home, environ)
+    if not live.key:
+        raise Fail("unsupported", "GPT-Live needs an OpenAI API key or voice.gpt_live.api_key for a custom server")
+    session: dict[str, Any] = {"model": live.status.model, "audio": {"output": {"voice": live.status.voice}},
+                               "instructions": live.instructions, "delegation": {"type": "client"}}
+    if history := _history(params.history):
+        session["input"] = history
+    body = {"session": session, "transport": {"type": "webrtc", "sdp": params.sdp}}
+    try:
+        reply = Http(environ).post(f"{live.endpoint.url}/live/sessions", json_body=body,
+                                   headers={"Authorization": f"Bearer {live.key.reveal()}"},
+                                   redirects=0, max_bytes=2 * _MAX_SDP).json()
+    except HttpError as error:
+        # Neither vendor bodies nor headers belong in errors (some echo the request).
+        raise Fail("internal", f"GPT-Live session creation failed (HTTP {error.status})") from None
+    except (ValueError, OSError, TooLarge):
+        raise Fail("internal", "Could not open a GPT-Live session") from None
+    transport = reply.get("transport") if isinstance(reply, dict) else None
+    if isinstance(transport, dict) and transport.get("type") == "webrtc":
+        sdp = transport.get("sdp")
+        if isinstance(sdp, str) and sdp.startswith("v=0") and len(sdp) <= _MAX_SDP:
+            return vt.LiveVoiceAnswer(sdp=sdp)
+    raise Fail("internal", "GPT-Live did not return a WebRTC answer")

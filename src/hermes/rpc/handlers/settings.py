@@ -23,8 +23,6 @@ _KINDS: Mapping[schema.Kind, Any] = {
 _ACCEPTS: Mapping[schema.Kind, tuple[type, ...]] = {
     schema.Kind.TEXT: (str,), schema.Kind.STR: (str,), schema.Kind.INT: (int,), schema.Kind.FLOAT: (int, float),
     schema.Kind.BOOL: (bool,), schema.Kind.LIST: (list,), schema.Kind.MAP: (dict,)}
-# The keys this build's provider resolver reads (`hermes.model.resolve`).
-_PROVIDER_KEYS = ("OPENAI_API_KEY", "OPENROUTER_API_KEY")
 # Endpoint settings that belong to the provider being left (`hermes model` clears them too).
 _ENDPOINT_LEAVES = ("base_url", "api_key", "api_mode")
 
@@ -225,10 +223,14 @@ def _check_kind(key: str, path: tuple[str, ...], value: Json) -> None:
 
 
 def secrets_list(call: Call[Services], params: m.Empty) -> m.Secrets:
+    from hermes.model import catalog
+
     home = call.services.home
     names = set(config_files.store(home).env().raw)
-    names.update(layers.refs(config_files.read(home).user), _PROVIDER_KEYS)
+    names.update(layers.refs(config_files.read(home).user))
     environ = config_files.environ(home)
+    for provider in catalog().providers.values():
+        names.update(key for key in provider.keys if key in environ)
     return m.Secrets(secrets=tuple(_secret_entry(name, environ) for name in sorted(names)))
 
 
@@ -247,6 +249,7 @@ def secrets_set(call: Call[Services], params: m.SetSecret) -> SecretEntry:
             store.set_secret(params.name, params.value)
     except LockTimeout:
         raise Fail("busy", "another program is writing .env; retry") from None
+    config_files.changed(call.services, "secrets")
     return _secret_entry(params.name, config_files.environ(call.services.home))
 
 

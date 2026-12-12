@@ -5,7 +5,10 @@ session id a client holds stays valid when compression continues it in a new row
 """
 
 import json
+import re
 import time
+from contextlib import closing
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, assert_never
 
 from hermes.rpc import events as ev
@@ -27,6 +30,7 @@ from hermes.rpc.types import (
     SessionId,
     TitleMatch,
 )
+from hermes.store.projects import open_projects
 from hermes.store.queries import Archived, BadCursor, Filter, Match, SessionQuery, Sources, Span, Title, pinned_first
 from hermes.store.queries import MessageMatch as StoredMessageMatch
 from hermes.store.queries import TitleMatch as StoredTitleMatch
@@ -34,7 +38,7 @@ from hermes.store.queries import query as run
 
 if TYPE_CHECKING:
     from hermes.rpc.assembly import Services
-    from hermes.store.catalog import Catalog, SessionRow
+    from hermes.store.catalog import Catalog, SessionRow, StoredMessage
 
 MAX_PAGE = 500
 
@@ -142,9 +146,16 @@ def update(call: Call[Services], params: m.UpdateSession) -> Session:
     title = UNSET if params.title is None else (params.title.strip() or None)
     services = call.services
 
+    if params.project:
+        with closing(open_projects(services.home.path)) as projects:
+            target = projects.project(params.project)
+        if target is None or target.archived or target.id != params.project:
+            raise Fail("not_found", "The project no longer exists in this profile.", path="$.project")
+
     def write() -> Session:
         row = call.services.catalog.update(
             params.session, title=title, pinned=params.pinned, archived=params.archived, cwd=params.cwd,
+            unread=params.unread, project=params.project,
             model=params.model.model if params.model else None,
             provider=params.model.provider if params.model else None)
         session = session_of(row)
@@ -212,7 +223,10 @@ def rewind(call: Call[Services], params: m.Rewind) -> m.Rewound:
     from hermes.rpc.assembly import newest_message
 
     services = call.services
-    key = session_ref(_row(services.catalog, params.session).id)
+    row = _row(services.catalog, params.session)
+    if row.source == "cron":
+        raise Fail("conflict", "This scheduled run is read-only.")
+    key = session_ref(row.id)
 
     def change() -> tuple[m.Rewound, ev.Event | None]:
         before = _tail(services.catalog, key, params.through)
@@ -252,20 +266,41 @@ def export(call: Call[Services], params: m.ExportSession) -> m.Export:
     catalog = call.services.catalog
     session = session_of(_row(catalog, params.session))
     every = _all_messages(catalog, params.session)
-    stem = (session.title or session.id).replace("/", "-")[:80]
+    stem = f"{_part(session.title or '')}-{_part(session.id)[:8]}"
     if params.format == "json":
-        document = {"session": encode(session), "messages": encode(every)}
+        document = {
+            "exported_at": datetime.now(UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z"),
+            "session_id": session.id, "title": session.title, "session": encode(session),
+            "message_count": len(every), "messages": [_json_message(row) for row in every],
+        }
         return m.Export(filename=f"{stem}.json", mime="application/json",
                         content=json.dumps(document, ensure_ascii=False, indent=2))
-    return m.Export(filename=f"{stem}.md", mime="text/markdown", content=_markdown(session, every))
+    return m.Export(filename=f"{stem}.md", mime="text/markdown",
+                    content=_markdown(session, tuple(message_of(row) for row in every)))
 
 
-def _all_messages(catalog: Catalog, session: SessionId) -> tuple[Message, ...]:
-    pages: list[tuple[Message, ...]] = []
+def _part(text: str) -> str:
+    """Desktop's portable download names, including when a title or id contains a path."""
+    return re.sub("[^a-z0-9._-]+", "-", text.strip().lower()).strip("-")[:48] or "session"
+
+
+def _json_message(row: StoredMessage) -> dict[str, object]:
+    """Keep wire parts and the original Desktop export fields, without private replay data."""
+    message = message_of(row)
+    return {
+        "id": message.id, "role": message.role, "parts": encode(message.parts), "created_at": message.created_at,
+        "timestamp": row.timestamp, "display_kind": row.display_kind, "content": row.content,
+        "reasoning": row.reasoning, "tool_calls": row.tool_calls, "tool_name": row.tool_name,
+        "tool_call_id": row.tool_call_id, "finish_reason": row.finish_reason,
+    }
+
+
+def _all_messages(catalog: Catalog, session: SessionId) -> tuple[StoredMessage, ...]:
+    pages: list[list[StoredMessage]] = []
     before: str | None = None
     while True:
         rows, more = catalog.messages(session, before=before, limit=MAX_PAGE)
-        pages.append(tuple(message_of(row) for row in rows))
+        pages.append(rows)
         if not more or not rows:
             break
         before = rows[0].uid

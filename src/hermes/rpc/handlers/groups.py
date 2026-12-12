@@ -13,11 +13,14 @@ if TYPE_CHECKING:
 
 
 class GroupHost(Protocol):
+    def notify(self) -> None: ...
     def book(self, *, create: bool = False) -> RoomBook | None: ...
     def check_members(self, members: tuple[GroupMember, ...]) -> None: ...
 
 
 def register(handlers: Handlers[Services]) -> None:
+    handlers.add(m.GROUPS_SEND)(send)
+    handlers.add(m.GROUPS_STOP)(stop)
     handlers.add(m.GROUPS_LIST)(groups)
     handlers.add(m.GROUPS_CREATE)(create)
     handlers.add(m.GROUPS_RENAME)(rename)
@@ -60,4 +63,22 @@ def history(call: Call[Services], params: m.ReadGroup) -> m.GroupLog:
         raise Fail("invalid_params", "The group cursor cannot be negative.")
     with _access(call) as (_, book):
         group, events = book.history(params.room_id, params.after, params.epoch)
-        return m.GroupLog(group=group, events=events)
+        return m.GroupLog(group=group, events=events, pending=book.pending(params.room_id))
+
+
+def send(call: Call[Services], params: m.GroupPost) -> m.PostedGroup:
+    with _access(call) as (host, book):
+        seq, duplicate = book.post(params.room_id, params.epoch, params.revision, params.request, params.text)
+        host.notify()
+        return m.PostedGroup(seq=seq, duplicate=duplicate)
+
+
+def stop(call: Call[Services], params: m.StopGroup) -> m.Ok:
+    with _access(call) as (host, book):
+        turn = book.next_turn(params.room_id)
+        if turn is None or turn.post.event_id != params.discussion or turn.group.epoch != params.epoch:
+            raise Fail("conflict", "The observed discussion has already ended.")
+        if not book.finish(turn, cancelled=True):
+            raise Fail("conflict", "The active agent changed. Refresh and try again.")
+        host.notify()
+        return m.Ok()

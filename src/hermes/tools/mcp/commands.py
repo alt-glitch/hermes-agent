@@ -14,6 +14,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from hermes.core.config.store import ConfigStore
+from hermes.core.config.yaml import Document
 from hermes.core.home import Home
 from hermes.tools.mcp.config import Context, ServerConfig, section, server, server_enabled
 from hermes.tools.mcp.screening import problems
@@ -66,34 +67,38 @@ def add(home: Home, name: str, *, url: str | None = None, command: str | None = 
     return entry
 
 
+def delete_entry(doc: Document, name: str) -> None:
+    current = doc.data.get("mcp_servers")
+    if not isinstance(current, Mapping) or name not in current:
+        raise NotConfigured(name, list(current or {}))
+    doc.delete(("mcp_servers",) if len(current) == 1 else ("mcp_servers", name))
+
+
 def remove(home: Home, name: str) -> None:
     """Delete the entry and the server's OAuth token files."""
-    from hermes.tools.mcp.client.oauth import Tokens
+    ConfigStore(home.path).update(lambda doc: delete_entry(doc, name))
+    logout(home, name)
 
-    def change(doc: Any) -> None:
-        current = doc.data.get("mcp_servers")
-        if not isinstance(current, Mapping) or name not in current:
-            raise NotConfigured(name, list(current or {}))
-        if len(current) == 1:
-            doc.delete(("mcp_servers",))
-        else:
-            doc.delete(("mcp_servers", name))
 
-    ConfigStore(home.path).update(change)
-    Tokens(home.path, name).clear()
+def set_entry_enabled(doc: Document, name: str, enabled: bool) -> None:
+    """Write `enabled`, dropping the legacy `disabled` key."""
+    current = doc.data.get("mcp_servers")
+    if not isinstance(current, Mapping) or not isinstance(current.get(name), Mapping):
+        raise NotConfigured(name, list(current or {}))
+    if "disabled" in current[name]:
+        doc.delete(("mcp_servers", name, "disabled"))
+    doc.set(("mcp_servers", name, "enabled"), bool(enabled))
 
 
 def set_enabled(home: Home, name: str, enabled: bool) -> None:
-    """Write `enabled`, dropping the legacy `disabled` key."""
-    def change(doc: Any) -> None:
-        current = doc.data.get("mcp_servers")
-        if not isinstance(current, Mapping) or not isinstance(current.get(name), Mapping):
-            raise NotConfigured(name, list(current or {}))
-        if "disabled" in current[name]:
-            doc.delete(("mcp_servers", name, "disabled"))
-        doc.set(("mcp_servers", name, "enabled"), bool(enabled))
+    ConfigStore(home.path).update(lambda doc: set_entry_enabled(doc, name, enabled))
 
-    ConfigStore(home.path).update(change)
+
+def signed_in(home: Home, name: str) -> bool:
+    """Does this server have an access token? No refresh or network request."""
+    from hermes.tools.mcp.client.oauth import Tokens
+
+    return Tokens(home.path, name).present()
 
 
 def logout(home: Home, name: str) -> None:
@@ -244,3 +249,10 @@ def login(home: Home, name: str) -> Any:
 
     entry = _entry(home, name)
     return authorize(home.path, name, str(entry.get("url") or ""), entry.get("oauth"))
+
+
+def sign_in(home: Home, cfg: ServerConfig) -> str:
+    """Use the reviewed connection's URL, even if a concurrent edit changes the file."""
+    from hermes.tools.mcp.client.oauth import authorize
+
+    return authorize(home.path, cfg.name, cfg.url or "", cfg.oauth_options).url

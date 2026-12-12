@@ -4,9 +4,7 @@ The marker belongs to the tip a run finished on. Clients keep addressing the sam
 conversation (its root) through compaction, opening it and replying in place.
 """
 
-import math
 import sqlite3
-import time
 from dataclasses import dataclass
 from enum import Enum
 from typing import Final
@@ -88,7 +86,10 @@ def recent(db: Database) -> list[Result]:
         marker = parse_object(data)
         job = str(marker.get("job_id") or "")
         at = marker.get("delivered_at")
-        if not job or not isinstance(at, (int, float)) or not math.isfinite(at):
+        # JS Date's range in Unix seconds. Skip malformed markers without
+        # letting a broken old entry hide all the healthy results.
+        if (not job or isinstance(at, bool) or not isinstance(at, (int, float))
+                or not -8.64e12 <= at <= 8.64e12):
             continue
         # After the first reply, ordinary chat activity must never re-badge the result.
         unread = read == 0 or (not continued and read is not None and (active or 0) > read)
@@ -107,8 +108,7 @@ def mark(db: Database, session: SessionId, read: bool) -> SessionId | None:
         tip = conn.execute("SELECT model_config, ended_at FROM sessions WHERE id = ?", (members[-1],)).fetchone()
         if _state(*tip) is None:
             return None
-        stamp = time.time() if read else 0.0
-        conn.executemany("UPDATE sessions SET last_read_at = ? WHERE id = ?", [(stamp, key) for key in members])
+        lineage.mark_read(conn, members, read=read)
         return root
 
     return db.write(write)
@@ -131,7 +131,8 @@ def adopt(db: Database, record: SessionRecord) -> None:
         conn.executemany("INSERT OR IGNORE INTO system_prompts (hash, prompt) VALUES (?, ?)",
                          [(prompt, record.system_prompt), (tools, record.tool_surface)])
         conn.execute(
-            f"UPDATE sessions SET model_config = json_set(model_config, '$.{CONTINUED}', json('true')),"
+            "UPDATE sessions SET model_config = json_set(json_remove(model_config, '$._usage_anchor'),"
+            f" '$.{CONTINUED}', json('true')),"
             " model = ?, billing_provider = ?, billing_base_url = ?, system_prompt = NULL,"
             " system_prompt_hash = ?, tool_names = ?, ended_at = NULL, end_reason = NULL WHERE id = ?",
             (record.model, record.billing_provider, record.billing_base_url, prompt, tools, record.id))

@@ -1,0 +1,229 @@
+"""MCP management for one profile. Reads only describe configuration. Testing a connection
+or starting a browser sign-in requires an explicit request against the reviewed revision."""
+
+import os
+from collections.abc import Callable, Mapping
+from typing import TYPE_CHECKING, Any
+from urllib.parse import urlsplit
+
+from hermes.rpc import mcp_types as mt
+from hermes.rpc import methods as m
+from hermes.rpc.handlers import config_files
+from hermes.rpc.server import Call, Fail, Handlers
+
+if TYPE_CHECKING:
+    from hermes.core.config.yaml import Document
+    from hermes.core.home import Home
+    from hermes.rpc.assembly import Services
+    from hermes.tools.mcp.config import ServerConfig
+
+
+def register(handlers: Handlers[Services]) -> None:
+    handlers.add(m.MCP_LIST)(servers)
+    handlers.add(m.MCP_ADD)(add)
+    handlers.add(m.MCP_ENABLE)(enable)
+    handlers.add(m.MCP_FILTER)(filter_tools)
+    handlers.add(m.MCP_REMOVE)(remove)
+    handlers.add(m.MCP_PROBE)(probe)
+    handlers.add(m.MCP_LOGIN)(login)
+    handlers.add(m.MCP_LOGOUT)(logout)
+
+
+def _entries(tree: Mapping[str, Any]) -> Mapping[str, Any]:
+    entries = tree.get("mcp_servers")
+    if entries is None:
+        return {}
+    if not isinstance(entries, Mapping):
+        raise Fail("invalid_params", "mcp_servers must be a mapping in config.yaml", path="$.mcp_servers")
+    return entries
+
+
+def _parse(home: Home, name: str, raw: Any, env: Mapping[str, str]) -> tuple[ServerConfig | None, str]:
+    from hermes.tools.mcp.config import Context, parse
+
+    ctx = Context(env, os.getcwd(), env.get("HOME", ""), str(home.path))
+    try:
+        settings = parse({"mcp_servers": {name: raw}}, ctx, profile=str(home.profile))
+    except (ValueError, TypeError):
+        return None, "Invalid MCP server configuration."
+    if settings.safe_mode:
+        return None, "MCP is disabled in safe mode."
+    if name in settings.rejected:
+        return None, "MCP security checks refused this server."
+    if (server := settings.servers.get(name)) is None:
+        return None, "Missing server URL or command."
+    if server.unresolved:
+        return server, "Set these variables in the profile: " + ", ".join(server.unresolved)
+    return server, ""
+
+
+def _summary(home: Home, name: str, raw: Any, env: Mapping[str, str]) -> mt.McpServer:
+    from hermes.tools.mcp.commands import signed_in
+    from hermes.tools.mcp.config import ToolFilter, server_enabled
+
+    cfg, problem = _parse(home, name, raw, env)
+    entry = raw if isinstance(raw, Mapping) else {}
+    oauth = str(entry.get("auth", "")).lower() == "oauth"
+    filters = ToolFilter.parse(entry.get("tools"))
+    # Arguments, headers, env and even a URL's path may hold credentials. Leave them on disk.
+    target = str(entry.get("command") or "")
+    if url := entry.get("url"):
+        try:
+            parts = urlsplit(str(url))
+            target = parts.hostname or ""
+            if parts.port:
+                target += f":{parts.port}"
+        except ValueError:
+            target, problem = "", "Invalid server URL."
+    return mt.McpServer(name=name, enabled=server_enabled(entry), transport=str(cfg.transport) if cfg else "",
+                        target=target, oauth=oauth, signed_in=oauth and signed_in(home, name),
+                        include=filters.include, exclude=filters.exclude, problem=problem)
+
+
+def servers(call: Call[Services], params: m.Empty) -> mt.McpServers:
+    home = call.services.home
+    snapshot = config_files.read(home)
+    env = config_files.environ(home)
+    rows = tuple(_summary(home, str(k), v, env) for k, v in _entries(snapshot.user).items())
+    return mt.McpServers(servers=rows, revision=snapshot.revision)
+
+
+def _entry(tree: Mapping[str, Any], name: str) -> Any:
+    rows = _entries(tree)
+    if name not in rows:
+        raise Fail("not_found", f"No MCP server named {name!r}.", path="$.name")
+    return rows[name]
+
+
+def _write(call: Call[Services], params: mt.McpRef, change: Callable[[Document], None]) -> m.Ok:
+    def apply(doc: Document) -> None:
+        _entry(doc.data, params.name)
+        change(doc)
+
+    config_files.write(call.services.home, apply, params.revision)
+    config_files.changed(call.services, "mcp_servers")
+    return m.Ok()
+
+
+def add(call: Call[Services], params: mt.AddMcp) -> m.Ok:
+    from hermes.tools.mcp.manage import McpTarget, validate
+
+    name = params.name
+    target = McpTarget(name, url=params.url.strip() or None, command=params.command.strip() or None,
+                       args=params.args, env=tuple(params.env.items()), headers=tuple(params.headers.items()),
+                       auth="oauth" if params.oauth else None)
+    if target.url:
+        if target.env:
+            raise Fail("invalid_params", "Use headers for an HTTP connection.", path="$.env")
+        try:
+            parts = urlsplit(target.url)
+            if parts.username or parts.password:
+                raise ValueError
+            _ = parts.port
+        except ValueError:
+            raise Fail("invalid_params", "Use a valid server URL without embedded credentials.", path="$.url") from None
+    if problem := validate("install", [], [target]):
+        raise Fail("invalid_params", problem, path="$")
+
+    def insert(doc: Document) -> None:
+        if name in _entries(doc.data):
+            raise Fail("conflict", f"An MCP server named {name!r} already exists.", path="$.name")
+        doc.set(("mcp_servers", name), {**target.entry(), "enabled": params.enabled})
+
+    config_files.write(call.services.home, insert, params.revision)
+    config_files.changed(call.services, "mcp_servers")
+    return m.Ok()
+
+
+def enable(call: Call[Services], params: mt.EnableMcp) -> m.Ok:
+    from hermes.tools.mcp.commands import set_entry_enabled
+
+    def change(doc: Document) -> None:
+        if not isinstance(_entry(doc.data, params.name), Mapping):
+            raise Fail("invalid_params", "Invalid MCP server configuration.", path="$.name")
+        set_entry_enabled(doc, params.name, params.enabled)
+
+    return _write(call, params, change)
+
+
+def filter_tools(call: Call[Services], params: mt.FilterMcp) -> m.Ok:
+    if params.include is not None and params.exclude:
+        raise Fail("invalid_params", "Choose either included or excluded tools.", path="$.exclude")
+
+    def change(doc: Document) -> None:
+        entry = _entry(doc.data, params.name)
+        if not isinstance(entry, Mapping) or not isinstance(entry.get("tools", {}), Mapping):
+            raise Fail("invalid_params", "Invalid MCP tools configuration.", path="$.name")
+        for key, names in (("include", params.include), ("exclude", params.exclude or None)):
+            path = ("mcp_servers", params.name, "tools", key)
+            if names is None:
+                doc.delete(path)
+            else:
+                doc.set(path, list(names))
+
+    return _write(call, params, change)
+
+
+def remove(call: Call[Services], params: mt.McpRef) -> m.Ok:
+    from hermes.tools.mcp.commands import delete_entry, logout
+
+    result = _write(call, params, lambda doc: delete_entry(doc, params.name))
+    logout(call.services.home, params.name)
+    return result
+
+
+def _reviewed(home: Home, params: mt.McpRef) -> Any:
+    snapshot = config_files.read(home)
+    if snapshot.revision != params.revision:
+        raise Fail("conflict", "Server configuration changed. Refresh and review it.", revision=snapshot.revision)
+    return _entry(snapshot.user, params.name)
+
+
+def _connection(home: Home, params: mt.McpRef, env: Mapping[str, str]) -> ServerConfig:
+    server, problem = _parse(home, params.name, _reviewed(home, params), env)
+    if not server or problem:
+        raise Fail("unsupported", problem)
+    return server
+
+
+def probe(call: Call[Services], params: mt.McpRef) -> mt.McpProbe:
+    from hermes.tools.mcp import commands
+
+    home = call.services.home
+    env = config_files.environ(home)
+    cfg = _connection(home, params, env)
+    checked = commands.probe(home, cfg, env, os.getcwd())
+    tools = tuple(mt.McpTool(name=k, description=v, enabled=cfg.tools.allows(k)) for k, v in checked.tools)
+    # Exceptions passed up from a transport can contain its expanded URI or headers.
+    error = ""
+    if not checked.ok:
+        if "401" in checked.error or "403" in checked.error:
+            error = "The server rejected the sign-in."
+        elif "timed out" in checked.error.lower():
+            error = "The connection timed out."
+        else:
+            error = "Could not connect to the server."
+    return mt.McpProbe(ok=checked.ok, seconds=checked.seconds, tools=tools, error=error,
+                       next_step=checked.next_step, resources=checked.resources, prompts=checked.prompts)
+
+
+def login(call: Call[Services], params: mt.McpRef) -> mt.McpLogin:
+    from hermes.tools.mcp.commands import sign_in
+
+    home = call.services.home
+    cfg = _connection(home, params, config_files.environ(home))
+    if not cfg.oauth or not cfg.url:
+        raise Fail("unsupported", "Only HTTP servers configured for OAuth can sign in.")
+    try:
+        return mt.McpLogin(url=sign_in(home, cfg))
+    except (OSError, ValueError):
+        raise Fail("unsupported", "Could not start OAuth. Check the server URL and sign-in settings.") from None
+
+
+def logout(call: Call[Services], params: mt.McpRef) -> m.Ok:
+    from hermes.tools.mcp import commands
+
+    _reviewed(call.services.home, params)
+    commands.logout(call.services.home, params.name)
+    config_files.changed(call.services, "mcp_servers")
+    return m.Ok()

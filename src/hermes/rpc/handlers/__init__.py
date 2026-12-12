@@ -24,6 +24,7 @@ def table() -> Handlers[Services]:
         foreign,
         groups,
         kanban,
+        messaging,
         plugins,
         processes,
         profiles,
@@ -47,6 +48,7 @@ def table() -> Handlers[Services]:
     capabilities.register(handlers)
     automation.register(handlers)
     kanban.register(handlers)
+    messaging.register(handlers)
     plugins.register(handlers)
     processes.register(handlers)
     return handlers
@@ -59,6 +61,7 @@ __all__ += [
     "capabilities",
     "groups",
     "kanban",
+    "messaging",
     "plugins",
     "processes",
     "profiles",

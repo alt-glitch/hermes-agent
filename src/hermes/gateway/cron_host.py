@@ -19,7 +19,7 @@ import logging
 import threading
 import time
 from collections.abc import Awaitable, Callable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from typing import TYPE_CHECKING, Any
 
@@ -75,7 +75,8 @@ class Courier:
         from hermes.gateway.types import ChatRef, ChatType, ReplyTarget, ids
 
         if (lane := self.lanes.get(target.platform)) is not None:
-            return await lane(target, report)
+            # A local origin is a chat too, with the same optional cron wrapper.
+            return await lane(target, replace(report, output=text) if target.platform == "local" else report)
         served = self.runtime.platforms.get(target.platform)
         if served is None:
             return Sent(False, f"{target.platform} is not connected to this gateway")

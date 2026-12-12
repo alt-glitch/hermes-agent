@@ -15,10 +15,11 @@ Modules:
 - ``lanes``: the three as `hermes.gateway.cron_host.Lane`s over the profiles this gateway serves.
 """
 from hermes.gateway.bots.botchat import Admitted, DeliveryId, admit, cron_message, delivery_id, ensure, find
+from hermes.gateway.bots.discussion import drive
 from hermes.gateway.bots.inbox import file_run
 from hermes.gateway.bots.lanes import Peers, lanes
 from hermes.gateway.bots.rooms import Address, LocalGroups, Post, Refused, RoomId, gateway_id, post
 
 __all__ = ["Address", "Admitted", "DeliveryId", "LocalGroups", "Peers", "Post", "Refused", "RoomId", "admit",
            "cron_message",
-           "delivery_id", "ensure", "file_run", "find", "gateway_id", "lanes", "post"]
+           "delivery_id", "drive", "ensure", "file_run", "find", "gateway_id", "lanes", "post"]

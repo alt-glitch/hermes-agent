@@ -135,11 +135,15 @@ class SessionStore:
             (guard.cooldown_until or None, guard.cooldown_error or None, guard.ineffective,
              guard.recovery_deadline or None, session_id)))
 
-    def end(self, session_id: str, reason: str, at: float) -> bool:
+    def end(self, session_id: str, reason: str, at: float, *, cron: tuple[str, str] | None = None) -> bool:
         """Mark the session ended; the first reason wins. False when it had already ended."""
         def change(conn: sqlite3.Connection) -> bool:
             cursor = conn.execute("UPDATE sessions SET ended_at = ?, end_reason = ? WHERE id = ? AND ended_at IS NULL",
                                   (at, reason, session_id))
+            if cursor.rowcount and cron is not None:
+                from hermes.store.admissions import record_run
+
+                record_run(conn, session_id, *cron)
             return cursor.rowcount == 1
 
         return self.db.write(change)

@@ -8,6 +8,8 @@ from typing import TYPE_CHECKING
 from hermes.core import ids
 
 if TYPE_CHECKING:
+    from hermes.cron.deliver import Report
+    from hermes.rpc.host import App
     from hermes.store.db import Database
 
 PREVIEW_CHARS = 280
@@ -26,3 +28,17 @@ def file_run(db: Database, session: str | None, job_id: str, job_name: str, outp
     marker: dict[str, str | float | int | bool | None] = {"job_id": job_id, "job_name": job_name or job_id,
                                                          "delivered_at": now, "preview": preview}
     return None if file_in_inbox(db, ident, dict(marker)) is not None else f"{NO_SESSION} (it was deleted)"
+
+
+def deliver_note(app: App, session: str, report: Report) -> None:
+    """An origin chat receives the result in its FIFO, including a failure before admission."""
+    from hermes.gateway.bots.botchat import delivery_id
+    from hermes.rpc.handlers.records import session_ref
+    from hermes.rpc.types import RequestId
+
+    row = app.services.catalog.get(session)
+    if row is None or row.source == "cron" or not report.execution:
+        raise ValueError("the creating conversation or execution is unavailable")
+    request = delivery_id(report.job_id, report.execution, row.id)
+    app.services.live.note(session_ref(row.id), RequestId(f"local:{request}"), report.output,
+                           diagnostic=report.failure)

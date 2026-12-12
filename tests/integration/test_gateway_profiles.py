@@ -225,7 +225,10 @@ def test_a_profile_created_while_running_is_served_without_a_restart(root) -> No
     # profile store's own create is what it calls.
     from hermes.core.home import Home, ProfileId
 
-    Home.at(path).store.create(ProfileId.parse("extra"), lambda staged: (staged / "config.yaml").write_text("{}\n"))
+    def configure(staged: Path) -> None:
+        (staged / "config.yaml").write_text("{}\n")
+
+    Home.at(path).store.create(ProfileId.parse("extra"), configure)
     _until(lambda: "extra" in _state(path)["served_profiles"], 15)
     assert host.poll() is None
 
@@ -251,6 +254,7 @@ def test_remote_gateway_serves_profile_scoped_tickets(root) -> None:
 
     from websockets.exceptions import InvalidStatus
     from websockets.sync.client import connect
+    from websockets.typing import Subprotocol
 
     path, start = root
     start()
@@ -259,11 +263,11 @@ def test_remote_gateway_serves_profile_scoped_tickets(root) -> None:
     endpoint = json.loads((path / "rpc" / "endpoint.json").read_text())
     work = json.loads((path / "profiles" / "work" / "rpc" / "endpoint.json").read_text())
 
-    def ticket(machine: dict[str, Any], profile: str) -> list[str]:
+    def ticket(machine: dict[str, Any], profile: str) -> list[Subprotocol]:
         url = f"{machine['http_origin']}/api/ticket?profile={profile}"
         with urlopen(Request(url, headers={"Authorization": f"Bearer {machine['token']}"}), timeout=5) as response:
             token = json.load(response)["ticket"]
-        return ["hermes.wire.v1", f"hermes.token.{token}"]
+        return [Subprotocol("hermes.wire.v1"), Subprotocol(f"hermes.token.{token}")]
 
     with pytest.raises(HTTPError) as named:
         ticket(work, "default")
@@ -272,7 +276,7 @@ def test_remote_gateway_serves_profile_scoped_tickets(root) -> None:
         ticket(endpoint, "unknown")
     assert missing.value.code == 404
     url = endpoint["ws_url"] + "api/ws?profile=work"
-    protocols: Any = ticket(endpoint, "work")
+    protocols = ticket(endpoint, "work")
     with connect(url, subprotocols=protocols, open_timeout=5) as socket:
         socket.send(json.dumps({"jsonrpc": "2.0", "id": 1, "method": "hello",
                                 "params": {"protocol": 1, "client": "desktop"}}))
@@ -284,3 +288,41 @@ def test_remote_gateway_serves_profile_scoped_tickets(root) -> None:
         protocols = ticket(endpoint, other)
         with pytest.raises(InvalidStatus):
             connect(url, subprotocols=protocols, open_timeout=5)
+
+
+def test_group_discussion_survives_client_disconnect_and_routes_by_handle(root) -> None:
+    from websockets.sync.client import connect
+
+    path, start = root
+    start()
+    _until(lambda: (path / "profiles/work/rpc/endpoint.json").is_file())
+
+    def call(method: str, **params: object) -> dict[str, Any]:
+        result = hermes(path, "gateway", "attach", "--json")
+        address = json.loads(result.stdout.strip().splitlines()[-1])
+        with connect(address["url"], subprotocols=address["protocols"], open_timeout=5) as websocket:
+            websocket.send(json.dumps({"jsonrpc": "2.0", "id": 1, "method": "hello",
+                                       "params": {"client": "desktop", "protocol": 1}}))
+            assert json.loads(websocket.recv(timeout=5))["result"]["profile"] == "default"
+            websocket.send(json.dumps({"jsonrpc": "2.0", "id": 2, "method": method, "params": params}))
+            while True:
+                reply = json.loads(websocket.recv(timeout=5))
+                if reply.get("id") == 2:
+                    assert "result" in reply, reply
+                    return reply["result"]
+
+    members = [{"profile": name, "handle": name, "display_name": name.title()} for name in ("default", "work")]
+    group = call("groups.create", room_id="studio", name="Studio", members=members)
+    first = dict(room_id="studio", epoch=group["epoch"], revision=group["revision"],
+                 request="first", text="@work hello")
+    assert call("groups.send", **first) == {"seq": 1, "duplicate": False}
+    assert call("groups.send", **first) == {"seq": 1, "duplicate": True}
+    _until(lambda: not call("groups.log", room_id="studio")["pending"])
+    events = call("groups.log", room_id="studio")["events"]
+    assert [(event["kind"], event["text"]) for event in events] == [
+        ("message.user", "@work hello"), ("message.member", "from default"), ("turn.settled", "")]
+    assert events[1]["author"] == "work"
+    call("groups.send", **{**first, "request": "second", "text": "Everyone, any thoughts?"})
+    _until(lambda: not call("groups.log", room_id="studio")["pending"])
+    more = call("groups.log", room_id="studio", epoch=group["epoch"], after=3)["events"]
+    assert [event["author"] for event in more if event["kind"] == "message.member"] == ["default", "work"]

@@ -131,12 +131,20 @@ def _target(origin: Origin) -> Target:
     return Target(origin.platform, origin.chat_id, origin.thread_id)
 
 
-def resolve(job: Job, homes: Mapping[str, Target], *, for_failure: bool = False) -> tuple[list[Target], list[str]]:
+def resolve(job: Job, homes: Mapping[str, Target], *, for_failure: bool = False,
+            missing_run: bool = False) -> tuple[list[Target], list[str]]:
     """The chats the job's result goes to, de-duplicated in order, and why any token was skipped.
     A failure notice goes to `failure_deliver` when the job sets one."""
     found: list[Target] = []
     skipped: list[str] = []
     for token in job.delivery_tokens(failure=for_failure):
+        if missing_run and token.lower() == INBOX:
+            # A failure before admission cannot be filed. Tell the creating chat,
+            # without routing a private result to an unrelated home channel.
+            if job.origin is None:
+                skipped.append("inbox: no run session to file or creating chat to notify")
+                continue
+            token = "origin"
         got = _one(token, job.origin, homes)
         if isinstance(got, str):
             skipped.append(got)

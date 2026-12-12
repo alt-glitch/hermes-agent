@@ -6,6 +6,7 @@ A room lives in the `state.db` of the profile hosting it. A post goes only into 
 installation's gateway owns (its owner key is in that store and its authority is this install's
 id); the room's driver, which wakes the members a post @mentions, is not here.
 """
+import asyncio
 import hashlib
 import os
 import re
@@ -107,6 +108,11 @@ class LocalGroups:
         self.home = home
         self.db = db
         self.peers = peers
+        self.loop = asyncio.get_running_loop()
+        self.wake = asyncio.Event()
+
+    def notify(self) -> None:
+        self.loop.call_soon_threadsafe(self.wake.set)
 
     def book(self, *, create: bool = False) -> RoomBook | None:
         authority = gateway_id(self.home.root)

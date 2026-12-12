@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from typing import Literal
 from urllib.parse import unquote, urlsplit
 
-from hermes.rpc.types import Message, MessageId, TextPart, ToolResultPart
+from hermes.rpc.types import Message, MessageId, SessionId, TextPart, ToolResultPart
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -26,6 +26,7 @@ class Artifact:
     identity: str
     """Comparison key within one machine. Differently spelled paths may refer to the same file."""
     label: str
+    message: MessageId
     at: float
     """When the chat first delivered it, in Unix seconds."""
 
@@ -37,6 +38,21 @@ class ArtifactPage:
     """Cursor for the next older page, even when this page had no deliveries. Null at the end."""
 
 
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ReadArtifact:
+    session: SessionId
+    message: MessageId
+    identity: str
+    """Exactly one artifact of this message, resolved by the machine that wrote it."""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ArtifactFile:
+    mime: str
+    data: str
+    """File bytes encoded as base64."""
+
+
 _IMAGES = {"png", "jpg", "jpeg", "gif", "webp", "svg", "bmp", "avif"}
 _FILES = _IMAGES | {"pdf", "txt", "json", "md", "csv", "xls", "xlsx", "doc", "docx", "ppt", "pptx", "html",
                     "zip", "tar", "gz", "avi", "flac", "m4a", "mkv", "mp3", "ogg", "opus", "wav", "webm", "mp4", "mov"}
@@ -46,7 +62,7 @@ _PATH = re.compile(r"(?:/|\\\\|[A-Za-z]:[\\/]|(?:~|\.\.?)[\\/])")
 _IMAGE_DATA = re.compile(r"data:image/(png|jpe?g|gif|webp|svg\+xml|bmp|avif)[;,]", re.I)
 
 
-def _reference(text: str, at: float, *, explicit: bool = False) -> Artifact | None:
+def _reference(text: str, message: Message, *, explicit: bool = False) -> Artifact | None:
     value = text.strip().strip("\"'`").rstrip("`*),.;")
     if value.startswith("#media:"):
         value = unquote(value[7:])
@@ -54,10 +70,12 @@ def _reference(text: str, at: float, *, explicit: bool = False) -> Artifact | No
     if not value or any(ord(c) < 32 for c in value):
         return None
 
+    at = message.created_at / 1000 if message.created_at >= 10_000_000_000 else message.created_at
     if data := _IMAGE_DATA.match(value):
         digest = hashlib.sha256(value.encode()).hexdigest()
         ext = data[1].lower().removesuffix("+xml")
-        return Artifact(kind="image", value=value, identity="data:" + digest, label=f"image.{ext}", at=at)
+        return Artifact(kind="image", value=value, identity="data:" + digest,
+                        label=f"image.{ext}", message=message.id, at=at)
 
     web = value.startswith(("https://", "http://"))
     if web or value.startswith("file://"):
@@ -95,7 +113,7 @@ def _reference(text: str, at: float, *, explicit: bool = False) -> Artifact | No
     else:
         identity = value
     return Artifact(kind="image" if extension in _IMAGES else "link" if web else "file",
-                    value=value, identity=identity, label=label, at=at)
+                    value=value, identity=identity, label=label, message=message.id, at=at)
 
 
 # Legacy transcripts also contain deliveries in prose. A local path on its own (e.g. a grep hit)
@@ -108,23 +126,23 @@ _REFERENCES = re.compile(r"""(?P<image>!?)\[[^\]\n]{0,1024}\]\((?P<href>[^)\s]+)
                          rf"""|(?<![^\s("'`])(?P<path>{_PATH.pattern}[^\s"'`<>]+)""")
 
 
-def _media(text: str, at: float) -> Iterator[Artifact]:
+def _media(text: str, message: Message) -> Iterator[Artifact]:
     for tag in _MEDIA.finditer(text):
         value = next(part for part in tag.groups() if part)
-        if item := _reference(value, at, explicit=True):
+        if item := _reference(value, message, explicit=True):
             yield item
 
 
-def _prose(text: str, at: float, *, producer: bool = False) -> Iterator[Artifact]:
+def _prose(text: str, message: Message, *, producer: bool = False) -> Iterator[Artifact]:
     for line in text.splitlines():
-        yield from _media(line, at)
+        yield from _media(line, message)
         cue = _CREATED.search(line)
         for match in _REFERENCES.finditer(line):
             raw = match["url"] or match["href"] or match["path"]
             delivered = match["image"] or raw.startswith(("https://", "http://", "#media:"))
             if not (delivered or producer or (cue and match.start() >= cue.end())):
                 continue
-            if item := _reference(raw, at):
+            if item := _reference(raw, message):
                 yield item
 
 
@@ -136,30 +154,31 @@ _PRODUCT = re.compile(r"(?:artifact|attachment|download|media)(?:s|_(?:file|imag
                       r"(?:audio|image|video)(?:_(?:file|path|url))?|file_path|local_path|path")
 
 
-def _fields(data: object, *, producer: bool, shell: bool, at: float,
+def _fields(data: object, *, producer: bool, shell: bool, message: Message,
             output: bool = False, stdout: bool = False) -> Iterator[Artifact]:
     if isinstance(data, dict):
         for key, child in data.items():
             key = key.lower()
-            if shell and key == "path" and isinstance(child, str) and (item := _reference(child, at)):
+            if shell and key == "path" and isinstance(child, str) and (item := _reference(child, message)):
                 yield item
                 continue
             produced = bool(_OUTPUT.fullmatch(key) or (producer and _PRODUCT.fullmatch(key)))
-            yield from _fields(child, producer=producer, shell=shell, at=at, output=output or produced,
+            yield from _fields(child, producer=producer, shell=shell, message=message,
+                               output=output or produced,
                                stdout=stdout or (shell and key in {"stdout", "output", "path"}))
     elif isinstance(data, list):
         for element in data:
-            yield from _fields(element, producer=producer, shell=shell, at=at, output=output, stdout=stdout)
+            yield from _fields(element, producer=producer, shell=shell, message=message, output=output, stdout=stdout)
     elif isinstance(data, str):
         if stdout:
-            yield from _prose(data, at)
+            yield from _prose(data, message)
         elif output:
-            yield from _media(data, at)
-            if item := _reference(data, at):
+            yield from _media(data, message)
+            if item := _reference(data, message):
                 yield item
 
 
-def _tool(part: ToolResultPart, at: float) -> Iterator[Artifact]:
+def _tool(part: ToolResultPart, message: Message) -> Iterator[Artifact]:
     if part.is_error:
         return
     name = part.name.lower()
@@ -170,32 +189,29 @@ def _tool(part: ToolResultPart, at: float) -> Iterator[Artifact]:
         text = text.split("\n\n", 1)[-1].strip()
     if name == "browser_vision":
         for match in re.finditer(r"Screenshot path:\s*([^\r\n<>]+)", text, re.I):
-            if item := _reference(match[1], at):
+            if item := _reference(match[1], message):
                 yield item
     try:
         data = json.loads(text)
     except (ValueError, RecursionError):
         if producer or name == "terminal":
-            yield from _prose(text, at, producer=producer)
+            yield from _prose(text, message, producer=producer)
         return
     if isinstance(data, dict) and data.get("success") is False:
         return
     if isinstance(data, dict) and data.get("_multimodal") is True:
         data = data.get("meta")
-    yield from _fields(data, producer=producer, shell=name == "terminal", at=at)
+    yield from _fields(data, producer=producer, shell=name == "terminal", message=message)
 
 
 def _items(message: Message) -> Iterator[Artifact]:
     if message.display_kind == "hidden":
         return
-    at = message.created_at
-    if at >= 10_000_000_000:
-        at /= 1000
     for part in message.parts:
         if message.role == "assistant" and isinstance(part, TextPart):
-            yield from _prose(part.text, at)
+            yield from _prose(part.text, message)
         elif message.role == "tool" and isinstance(part, ToolResultPart):
-            yield from _tool(part, at)
+            yield from _tool(part, message)
 
 
 def collect(messages: Iterable[Message]) -> tuple[Artifact, ...]:

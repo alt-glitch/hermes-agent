@@ -8,6 +8,7 @@ import logging
 import sqlite3
 import threading
 from collections.abc import Callable, Mapping
+from contextlib import closing
 from dataclasses import dataclass, field
 from datetime import datetime, tzinfo
 from pathlib import Path
@@ -123,7 +124,7 @@ class Work:
         if job.no_agent and job.script:
             result, doc = self._no_agent(job, job.script, now, lost)
         else:
-            result, doc = self._agent(job, now, execution.scheduled is None, lost)
+            result, doc = self._agent(job, now, execution, lost)
         written = turns.write_document(self.output_root / job.id, doc, now, job, self.config.output_retention)
         return Outcome(result, manual=execution.scheduled is None, document=str(written), execution=execution.id)
 
@@ -169,7 +170,7 @@ class Work:
                 entries.put({**current, "monitor_state": {"last_output_hash": value,
                                                           "last_changed_at": now.at(job.zone).isoformat()}})
 
-    def _agent(self, job: Job, now: Instant, manual: bool, lost: threading.Event) -> tuple[turns.Result, str]:
+    def _agent(self, job: Job, now: Instant, execution: Execution, lost: threading.Event) -> tuple[turns.Result, str]:
         data: prompt.Block | None = None
         watched: str | None = None
         if job.monitor is not None:
@@ -189,14 +190,14 @@ class Work:
             data = (prompt.Block(*prompt.SCRIPT_OUTPUT, got.output) if isinstance(got, script.Ran)
                     else prompt.Block(*prompt.SCRIPT_ERROR, got.summary()))
         targets = delivery.resolve(job, self.courier.homes() if self.courier else {})[0]
-        message = self.message(job, now, manual, data, watched)
+        message = self.message(job, now, execution.scheduled is None, data, watched)
         if isinstance(message, prompt.Blocked):
             log.warning("cron: job %s (%s): blocked by the prompt-injection scan: %s", job.name, job.id,
                         message.reason)
             failed = turns.Result("", Failure(Cause.ERROR, message.reason))
             return failed, turns.blocked_document(job, message.reason, now)
         try:
-            result = self.turn(job, message, turns.session_environ(self.environ, job, targets), lost)
+            result = self.turn(job, message, turns.session_environ(self.environ, job, targets, execution.id), lost)
         except Exception as error:  # a failed setup is this run's failure, recorded like any other
             result = turns.Result("", Failure(Cause.ERROR, f"{type(error).__name__}: {error}"))
         return result, turns.document(job, message, result, now)
@@ -208,12 +209,20 @@ class Work:
         folder = self.output_root / job.id
         start, end = row.started_at.epoch - 1, row.finished_at.epoch + 1
         written = [f for f in folder.glob("*.md") if start <= f.stat().st_mtime <= end]
+        session = None
+        if not job.no_agent:
+            from hermes.store.admissions import run_session
+            from hermes.store.sessions import open_state_reader
+
+            if (db := open_state_reader(self.home.path)) is not None:
+                with closing(db):
+                    session = run_session(db, job.id, row.id)
         if row.status is Status.COMPLETED:
             if not written:
                 return None
             text = archive.answer(max(written, key=lambda f: f.stat().st_mtime).read_text(encoding="utf-8")) or ""
-            return Outcome(turns.Result(text), execution=row.id)
-        return Outcome(turns.Result("", Failure(Cause.ERROR, row.error or "the run failed")),
+            return Outcome(turns.Result(text, session=session), execution=row.id)
+        return Outcome(turns.Result("", Failure(Cause.ERROR, row.error or "the run failed"), session),
                        manual=row.scheduled is None, execution=row.id)
 
     def deliver(self, job: Job, outcome: Outcome) -> tuple[Delivery, tuple[str, ...]]:

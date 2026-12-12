@@ -19,11 +19,15 @@ import sqlite3
 import uuid
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Any, NewType
+from typing import TYPE_CHECKING, Any, NewType
 
 from hermes.store.db import Database
 
+if TYPE_CHECKING:
+    from hermes.store.records import MessageRecord
+
 PRINCIPAL = "local"
+CRON_OWNER = "cron-owner"
 AdmissionId = NewType("AdmissionId", str)
 
 
@@ -58,6 +62,20 @@ class Admission:
 
 def digest(payload: Mapping[str, Any]) -> str:
     return hashlib.sha256(json.dumps(payload, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+
+
+def record_run(conn: sqlite3.Connection, session: str, job: str, execution: str) -> None:
+    """Record the scheduler's finished admission under main's indexed request identity."""
+    _insert(conn, session, f"cron:{job}:{execution}", Intent.QUEUE, {"job_id": job, "execution_id": execution},
+            Status.TERMINAL, None, None, principal=CRON_OWNER)
+
+
+def run_session(db: Database, job: str, execution: str) -> str | None:
+    """Look up the exact run after a restart, even if the job has fired again."""
+    row = db.read(lambda conn: conn.execute(
+        "SELECT target_session_id FROM session_admissions WHERE principal_id = ? AND request_id = ?",
+        (CRON_OWNER, f"cron:{job}:{execution}")).fetchone())
+    return row[0] if row else None
 
 
 class Admissions:
@@ -108,6 +126,27 @@ class Admissions:
             "UPDATE session_admissions SET status = 'terminal', outcome = ? WHERE admission_id = ?",
             (outcome, admission_id)))
 
+    def complete_note(self, admission: Admission, message: MessageRecord) -> int | None:
+        """Commit a queued local completion and its transcript row together, once.
+
+        Resolve the tip here because the turn ahead of the note may have compressed.
+        A stopped process leaves either a recoverable queued input or a completed note.
+        """
+        from hermes.core.ids import SessionId
+        from hermes.store import lineage
+        from hermes.store.sessions import insert_message
+
+        def write(conn: sqlite3.Connection) -> int | None:
+            if not conn.execute("UPDATE session_admissions SET status = 'terminal', outcome = 'noted'"
+                                " WHERE admission_id = ? AND status = 'queued'", (admission.id,)).rowcount:
+                return None
+            members = lineage.members(conn, SessionId(admission.session))
+            if not members:
+                raise LookupError("the creating conversation is gone")
+            return insert_message(conn, members[-1], message, None)
+
+        return self.db.write(write)
+
     def queued(self) -> list[Admission]:
         """Inputs admitted but never started, oldest first, across sessions."""
         rows = self.db.read(lambda conn: conn.execute(
@@ -151,11 +190,11 @@ def _existing(conn: sqlite3.Connection, session: str, request: str, payload: Map
 
 
 def _insert(conn: sqlite3.Connection, session: str, request: str, intent: Intent, payload: Mapping[str, Any],
-            status: Status, epoch: int | None, generation: int | None) -> None:
+            status: Status, epoch: int | None, generation: int | None, *, principal: str = PRINCIPAL) -> None:
     conn.execute(
         "INSERT INTO session_admissions (admission_id, request_id, principal_id, target_session_id, lineage_json,"
         " payload_json, payload_digest, intent, status, owner_epoch, generation)"
         " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        (uuid.uuid4().hex, request, PRINCIPAL, session, json.dumps({"session": session}),
+        (uuid.uuid4().hex, request, principal, session, json.dumps({"session": session}),
          json.dumps(payload, sort_keys=True, ensure_ascii=False), digest(payload), intent.value, status.value, epoch,
          generation))

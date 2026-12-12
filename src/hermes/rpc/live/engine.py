@@ -24,6 +24,7 @@ import time
 from collections import OrderedDict, deque
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -91,7 +92,7 @@ from hermes.rpc.types import (
     TurnId,
     Usage,
 )
-from hermes.store import lineage
+from hermes.store import inbox, lineage
 from hermes.store.delegations import DelegationLedger
 from hermes.tools.exec import process_history, process_values, stop_process
 
@@ -207,8 +208,16 @@ class AgentEngine:
 
     def info(self, key: SessionId, create: NewSession | None) -> SessionInfo:
         """What the conversation runs with; one not stored yet is opened now, kept for its first send."""
+        row = self.catalog.get(key)
+        if row is not None and row.source == "cron":
+            # Inspecting a result must neither reopen the run nor adopt it before a reply.
+            with Session.resume(self.home, row.tip, environ=self.environ, ask=_ask, reopen=False,
+                                options=SessionOptions(source="cron", platform="cron")) as session:
+                return self._describe(key, session)
         opened, _created = self._session(key, create)
-        session = opened.session
+        return self._describe(key, opened.session)
+
+    def _describe(self, key: SessionId, session: Session) -> SessionInfo:
         groups: dict[str, list[str]] = {}
         for definition in session.surface.tools:
             name = str((definition.get("function") or {}).get("name", ""))
@@ -280,10 +289,20 @@ class AgentEngine:
             return self._remember(key, cached), False
         if cached is not None:
             self._forget(key)
-        detached = row.source == "desktop" and not row.cwd
+        source, adopt = row.source, None
+        if source == "cron":
+            status = inbox.state(self.catalog.db, row.tip)
+            if status is inbox.State.FINISHED:
+                adopt = partial(inbox.adopt, self.catalog.db)
+            elif status is not inbox.State.CONTINUED:
+                raise ValueError("This scheduled run is read-only.")
+            source = "desktop"
+        detached = source == "desktop" and not row.cwd
         session = Session.resume(self.home, row.tip, environ=self.environ, ask=_ask,
-                                 cwd=self.home.path if detached else None,
-                                 options=SessionOptions(source=row.source, platform=self._platform(row.source)))
+                                 cwd=self.home.path if detached else None, adopt=adopt,
+                                 options=SessionOptions(source=source, platform=self._platform(source)))
+        if adopt is not None:
+            choice = session.route.model, session.route.provider
         return self._remember(key, _Open(session, choice, row.cwd, self.catalog.last_message(row.tip))), False
 
     def _reserved(self, key: SessionId) -> bool:
@@ -305,7 +324,7 @@ class AgentEngine:
             options = replace(options, reasoning=create.reasoning, toolsets=create.toolsets, skills=create.skills,
                               yolo=create.yolo, checkpoints=create.checkpoints, pass_session_id=create.pass_session_id,
                               accept_hooks=create.accept_hooks, ignore_rules=create.ignore_rules,
-                              ignore_user_config=create.ignore_user_config)
+                              ignore_user_config=create.ignore_user_config, max_turns=create.max_turns)
         if source == "cli":
             options = local_chat(options)
         if source == "desktop" and not (create and create.cwd):

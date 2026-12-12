@@ -437,7 +437,7 @@ def _ratio(value: object) -> float | None:
 
 def limits(config: Config, options: SessionOptions) -> Limits:
     """`agent.max_turns`; a delegated child's budget is its own (`delegation.max_iterations`)."""
-    raw = config.get("agent.max_turns")
+    raw = config.get("agent.max_turns") if options.max_turns is None else options.max_turns
     ratio = _ratio(config.get("agent.budget_warning_ratio"))
     if options.child is not None:
         return Limits(max_iterations=options.child.max_iterations, budget_warning=ratio,

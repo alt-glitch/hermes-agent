@@ -1,7 +1,10 @@
 """One call's context (its arguments as `main` reads them, the store, the profile's zone) and the
 locked change every write goes through."""
 
+import logging
+import sqlite3
 from collections.abc import Callable, Mapping
+from contextlib import closing
 from dataclasses import dataclass
 from datetime import datetime, tzinfo
 from typing import Any
@@ -79,6 +82,48 @@ class Call:
             return creator
         parts = [creator if p.lower() == "origin" else p for p in arguments.str_list(deliver.split(","))]
         return ",".join(dict.fromkeys(parts)) or None
+
+    def chat_delivery(self, deliver: str | None, origin: dict | None) -> tuple[str | None, dict | None]:
+        """Resolve the default from the actual creating conversation, never the job editor.
+
+        A local origin is useful even on an Inbox job: a setup failure before the
+        first stored turn has no result session to file.
+        """
+        from hermes.core.ids import SessionId
+        from hermes.store import bot_chat, lineage
+        from hermes.store.db import StoreError
+        from hermes.store.sessions import open_state_reader
+
+        ctx = self.ctx
+        if (not ctx.async_delivery or ctx.platform not in ("desktop", "web", "cli", "tui")
+                or scalars.parse_bool(ctx.environ.get("HERMES_CRON_SESSION"), False)):
+            return deliver, origin
+
+        def lookup(conn: sqlite3.Connection) -> tuple[str | None, bool]:
+            with conn:
+                conn.execute("BEGIN")
+                root = lineage.root_of(conn, SessionId(ctx.session_id))
+                bot = bot_chat.holder(conn)
+                return root, bot is not None and root == bot.root
+
+        try:
+            db = open_state_reader(ctx.home.path)
+            if db is None:
+                return deliver, origin
+            with closing(db):
+                root, is_bot = db.read(lookup)
+        except (OSError, sqlite3.Error, StoreError, LookupError):
+            logging.getLogger("hermes.cron").warning("Cannot identify the creating chat, keeping delivery",
+                                                     exc_info=True)
+            return deliver, origin
+        if root is None:
+            return deliver, origin
+        if origin is None:
+            origin = {"platform": "local", "chat_id": root}
+        if (ctx.platform in ("desktop", "web") and deliver in (None, "origin")
+                and not self.a["no_agent"] and not is_bot):
+            deliver = "inbox"
+        return deliver, origin
 
     def missing_ref(self, refs: Any) -> str | None:
         """Every `context_from` job but `self` must exist now."""

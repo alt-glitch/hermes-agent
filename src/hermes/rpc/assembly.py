@@ -27,6 +27,7 @@ if TYPE_CHECKING:
     from hermes.core.home import Home
     from hermes.rpc.handlers.attachments import Attachments
     from hermes.rpc.handlers.groups import GroupHost
+    from hermes.rpc.handlers.messaging import MessagingHost
     from hermes.rpc.live.sessions import Ended, Engine, Host, Job, Live
     from hermes.rpc.methods import NewSession
     from hermes.store.catalog import Catalog
@@ -46,12 +47,13 @@ class Services:
     version: str
     started: float = field(default_factory=time.time)
     groups: GroupHost | None = None
+    messaging: MessagingHost | None = None
 
 
 # Verbs a client calls before anything else (open, list, read a session): they import nothing
 # beyond the store, so they never wait for `Modules`.
 LIGHT = frozenset({"hello", "ping", "session.follow", "session.unfollow", "sessions.list", "sessions.query",
-                   "sessions.get", "bots.get", "bots.open",
+                   "sessions.get", "sessions.artifacts", "sessions.read_artifact", "bots.get", "bots.open",
                    "sessions.messages", "sessions.search", "turn.interrupt", "turn.unqueue", "turn.respond"})
 
 

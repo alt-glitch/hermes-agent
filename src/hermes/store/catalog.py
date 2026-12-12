@@ -76,6 +76,8 @@ class SessionRow:
     api_calls: int
     cost_usd: float | None
     system_prompt_chars: int | None    # the tip's stored system prompt; None before the first message
+    unread: bool = False
+    project: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -187,7 +189,7 @@ SELECT r.id, tip.id, r.title, r.source, tip.model, tip.billing_provider, r.start
        COALESCE(agg.calls, 0), agg.cost, r.title_source,
        COALESCE((SELECT length(p.prompt) FROM system_prompts p WHERE p.hash = tip.system_prompt_hash),
                 length(tip.system_prompt)),
-       agg.activity
+       COALESCE(tip.last_read_at = 0 OR agg.activity > tip.last_read_at, 0), tip.project_id
 FROM page JOIN sessions r ON r.id = page.id
 JOIN sessions tip ON tip.id = (SELECT t.id FROM lineage_members lm JOIN sessions t ON t.id = lm.id
                                WHERE lm.root = r.id ORDER BY t.started_at DESC, t.rowid DESC LIMIT 1)
@@ -203,10 +205,11 @@ _MESSAGE_COLUMNS = ("m.id, m.message_uid, m.session_id, m.role, m.content, m.too
 
 def _session_row(row: Sequence[Any]) -> SessionRow:
     (ident, tip, title, source, model, provider, started, active, count, first, pinned, archived, parent, cwd,
-     ended, input_tokens, output_tokens, cache_read, reasoning, calls, cost, title_source, prompt_chars, _) = row
+     ended, input_tokens, output_tokens, cache_read, reasoning, calls, cost, title_source, prompt_chars,
+     unread, project) = row
     return SessionRow(ident, tip, title, title_source, source, model, provider, started, active, count, _preview(first),
                       bool(pinned), bool(archived), parent, cwd, bool(ended), input_tokens, output_tokens,
-                      cache_read, reasoning, calls, cost, prompt_chars or None)
+                      cache_read, reasoning, calls, cost, prompt_chars or None, bool(unread), project)
 
 
 def _rows_by_id(conn: sqlite3.Connection, ids: Iterable[str]) -> dict[str, SessionRow]:
@@ -303,6 +306,20 @@ class Catalog:
             "SELECT MAX(id) FROM messages WHERE session_id = ?", (session_id,)).fetchone())
         return row[0] or 0
 
+    def visible_message(self, session_id: str, uid: str) -> StoredMessage | None:
+        """Look up a delivery by message uid, with the same visibility and content as history."""
+        def query(conn: sqlite3.Connection) -> StoredMessage | None:
+            try:
+                ids = _members(conn, _root(conn, session_id))
+            except KeyError:
+                return None
+            row = conn.execute(
+                f"SELECT {_MESSAGE_COLUMNS} FROM messages m WHERE m.message_uid = ? AND m.id IN ({_SHOWN})",
+                (uid, ids, ids, ids)).fetchone()
+            return _stored_message(row) if row is not None else None
+
+        return self.db.read(query)
+
     def messages(self, session_id: str, *, before: str | None, limit: int) -> tuple[list[StoredMessage], bool]:
         """The newest `limit` messages of the conversation older than message `before` (None: the
         newest), oldest first, and whether older ones exist: the live rows and the rows a compaction
@@ -322,9 +339,8 @@ class Catalog:
 
     def update(self, session_id: str, *, title: str | Unset | None = UNSET, pinned: bool | None = None,
                archived: bool | None = None, model: str | None = None, provider: str | None = None,
-               cwd: str | None = None) -> SessionRow:
-        """Change what was given: title, pin and archive mark the conversation (its root row);
-        model, provider and cwd set what the next turn uses (its tip row). An empty title clears it."""
+               cwd: str | None = None, unread: bool | None = None, project: str | None = None) -> SessionRow:
+        """Change a conversation's title, lineage-wide flags, or the model and folder of its next turn."""
         def change(conn: sqlite3.Connection) -> SessionRow:
             root = _root(conn, session_id)
             if archived or not isinstance(title, Unset):
@@ -338,19 +354,24 @@ class Catalog:
             if not isinstance(title, Unset):
                 on_root["title"] = title or None
                 on_root["title_source"] = "user" if title else None
-            if pinned is not None:
-                on_root["pinned"] = int(pinned)
-            if archived is not None:
-                on_root["archived"] = int(archived)
-            on_tip = {key: value for key, value in (("model", model), ("billing_provider", provider)) if value}
             _set(conn, root, on_root)
-            tip = _tip(conn, root)
+            members = lineage.members(conn, root)
+            tip = members[-1]
+            flags = {key: int(value) for key, value in (("pinned", pinned), ("archived", archived))
+                     if value is not None}
+            for member in members:
+                _set(conn, member, flags)
+            if unread is not None:
+                lineage.mark_read(conn, members, read=not unread)
+            on_tip = {key: value for key, value in (("model", model), ("billing_provider", provider)) if value}
             _set(conn, tip, on_tip)
             if cwd is not None:
                 # Invalidate outstanding git probes and the old folder's project assignment together.
                 conn.execute("UPDATE sessions SET cwd = ?, git_branch = NULL, git_repo_root = NULL,"
                              " project_id = NULL, git_metadata_generation = git_metadata_generation + 1"
                              " WHERE id = ? AND cwd IS NOT ?", (cwd, tip, cwd))
+            if project is not None:
+                conn.executemany("UPDATE sessions SET project_id = ? WHERE id = ?", [(project, key) for key in members])
             return _row(conn, root)
 
         return self.db.write(change)

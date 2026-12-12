@@ -117,6 +117,7 @@ class SessionOptions:
     model: str | None = None
     provider: str | None = None
     reasoning: str | None = None
+    max_turns: int | None = None       # None inherits agent.max_turns, <= 0 disables the limit
     toolsets: tuple[str, ...] | None = None
     skills: tuple[str, ...] = ()
     usage_file: str | None = None
@@ -247,9 +248,12 @@ class Session:
     @classmethod
     def resume(cls, home: Home, session_id: str, *, environ: Mapping[str, str], cwd: Path | None = None,
                options: SessionOptions = _DEFAULTS, packages: Provisioner | None = None,
-               ask: Ask | None = None) -> Session:
+               ask: Ask | None = None, adopt: Callable[[SessionRecord], None] | None = None,
+               reopen: bool = True) -> Session:
         """The stored conversation *session_id*, its prompt and tools[] as pinned. *cwd* None means
-        the directory it was started in (or the process's, when that one is gone)."""
+        the directory it was started in (or the process's, when that one is gone). For a one-time
+        change of surface, *adopt* commits a fresh launch snapshot over the existing history.
+        Inspection alone (`reopen=False`) preserves the session's end mark."""
         try:
             sid = ids.session_id(session_id)
         except ids.InvalidId:
@@ -260,13 +264,21 @@ class Session:
             stored = store.load(sid)
             if stored is None:
                 raise SessionNotFound(sid)
+            if adopt is not None:
+                stored = replace(stored, model=None, provider=None, usage_anchor=None)
             setup = _open.setup(home, environ, options, packages or NoProvisioner(),
                                 resume=_open.Resume(store, stored))
             if cwd is None:
                 cwd = Path(stored.cwd) if stored.cwd and Path(stored.cwd).is_dir() else Path.cwd()
             setup = _open.with_mcp(setup, cwd.resolve(), opening)
-            fresh = _open.surface(setup)
-            surface = fresh.pinned(stored.tool_surface) if stored.tool_surface else fresh
+            if adopt is None:
+                fresh = _open.surface(setup)
+                surface = fresh.pinned(stored.tool_surface) if stored.tool_surface else fresh
+            else:
+                pinned = _open.pin(setup, sid, cwd.resolve(), time.time())
+                surface = pinned.surface
+                stored = replace(stored, source=options.source, model=setup.route.model,
+                                 system_prompt=pinned.prompt, tool_surface=pinned.tools_document)
             record = SessionRecord(id=sid, source=stored.source, model=stored.model or setup.route.model,
                                    started_at=0.0, cwd=str(cwd), profile_name=home.profile.name, user_id=None,
                                    system_prompt=stored.system_prompt, tool_surface=stored.tool_surface,
@@ -282,7 +294,10 @@ class Session:
             session = cls(setup, sid, cwd.resolve(), surface, transcript, ask, compaction)
             session._personality = _overlay(setup, options.child)
             session._compose()
-            setup.store.reopen(sid)
+            if adopt is not None:
+                adopt(record)
+            elif reopen:
+                setup.store.reopen(sid)
             restore_todos(transcript.messages, session._tools.state)
             transcript.attach(_open.Sink(setup.store, record, created=True, stored=session._stored))
             opening.pop_all()  # The live session now owns the database and MCP connections.

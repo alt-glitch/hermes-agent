@@ -42,3 +42,63 @@ def test_library_pages_survive_compaction_and_restart(tmp_path: Path) -> None:
             assert client.fails("sessions.artifacts", {**params, "before": "gone"}) == "not_found"
         finally:
             client.close()
+
+
+def test_only_visible_deliveries_of_this_chat_are_downloadable(tmp_path: Path) -> None:
+    home = tmp_path / "hermes"
+    project = tmp_path / "work"
+    home.mkdir()
+    project.mkdir()
+    (project / "delivered.md").write_bytes(b"Hello")
+    (project / "unmentioned.md").write_bytes(b"private")
+    (project / "config.yaml").write_bytes(b"secret")
+    (project / "linked.md").symlink_to(project / "unmentioned.md")
+    (project / "copy.md").hardlink_to(project / "unmentioned.md")
+    (project / "apparently-safe.md").write_bytes(b"secret")
+    (home / "auth.json").symlink_to(project / "apparently-safe.md")
+    large = project / "large.zip"
+    with large.open("wb") as handle:
+        handle.truncate(16 * 1024 * 1024 + 1)
+    picture = home / "cache/generated/images/test.png"
+    picture.parent.mkdir(parents=True)
+    picture.write_bytes(b"img")
+    foreign = home / "profiles/other/cache/generated/images/test.png"
+    foreign.parent.mkdir(parents=True)
+    foreign.write_bytes(b"other")
+    outside = tmp_path / "another.txt"
+    outside.write_bytes(b"not part of this project")
+    refused = [str(outside), str(foreign), "./config.yaml", "./linked.md", "./copy.md",
+               "./apparently-safe.md", "./missing.md", "../another.txt", "https://example.org/another.md"]
+    values = ["./delivered.md", str(picture), str(large), *refused]
+    store = SessionStore(open_state(home))
+    for chat in ("trip", "other"):
+        store.create(SessionRecord(id=chat, source="desktop", model="m", started_at=1.0, cwd=str(project),
+                                   profile_name="default", user_id=None, system_prompt="p", tool_surface="[]",
+                                   billing_provider="custom", billing_base_url="http://x"),
+                     MessageRecord(role="user", content="export", timestamp=1.0, uid=chat + "-first"))
+    content = "\n".join(f'MEDIA:"{value}"' for value in values)
+    store.append("trip", MessageRecord(role="assistant", content=content, timestamp=2.0, uid="delivery"))
+    store.db.close()
+    client = Client(home)
+    try:
+        items = client.ok("sessions.artifacts", {"session": "trip"})["items"]
+        assert {i["value"] for i in items} == set(values)
+        assert all(i["message"] == "delivery" for i in items)
+        params = {"session": "trip", "message": "delivery", "identity": "./delivered.md"}
+        read = "sessions.read_artifact"
+        assert client.ok(read, params)["data"] == "SGVsbG8="
+        assert client.ok(read, {**params, "identity": str(picture)}) == {"mime": "image/png", "data": "aW1n"}
+        assert client.fails(read, {**params, "session": "other"}) == "not_found"
+        assert client.fails(read, {**params, "message": "trip-first"}) == "not_found"
+        assert client.fails(read, {**params, "identity": str(large)}) == "invalid_params"
+        for value in [*refused, "./unmentioned.md"]:
+            assert client.fails(read, {**params, "identity": value}) == "not_found", value
+        # A second client rewinds while the desktop still holds the previously issued identity.
+        writer = SessionStore(open_state(home))
+        try:
+            assert writer.rewind("trip", "trip-first") == 2
+        finally:
+            writer.db.close()
+        assert client.fails(read, params) == "not_found"
+    finally:
+        client.close()

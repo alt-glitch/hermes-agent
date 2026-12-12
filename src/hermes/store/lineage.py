@@ -24,6 +24,7 @@ caller asks of one conversation: `root_of`, `members`, `activity`.
 
 import json
 import sqlite3
+import time
 from typing import Final
 
 from hermes.core.ids import SessionId
@@ -164,6 +165,12 @@ def conversation(conn: sqlite3.Connection, session_id: SessionId) -> list[str]:
     """Every session of the conversation *session_id* belongs to, oldest first."""
     root = root_of(conn, session_id)
     return [] if root is None else [str(member) for member in members(conn, root)]
+
+
+def mark_read(conn: sqlite3.Connection, keys: list[SessionId], *, read: bool) -> None:
+    """Stamp each segment, so a client naming the root or the tip sees the same read state."""
+    stamp = time.time() if read else 0.0
+    conn.executemany("UPDATE sessions SET last_read_at = ? WHERE id = ?", [(stamp, key) for key in keys])
 
 
 def activity(conn: sqlite3.Connection, root: SessionId) -> float | None:

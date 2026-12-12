@@ -4,6 +4,7 @@ Ownership is independent of the current authority. Never claim an existing room 
 supplying its id. Each append checks both fences and advances its cursor in one write.
 """
 
+import hashlib
 import json
 import re
 import sqlite3
@@ -15,6 +16,7 @@ if TYPE_CHECKING:
     from hermes.store.db import Database
 
 RoomId = NewType("RoomId", str)
+QUEUE_PREFIX = "hermes.group.pending.v1:"
 OWNER_PREFIX = "gateway.hosted.owner.v1:"
 MAX_TEXT_BYTES = 64 * 1024
 MAX_EVENTS_PER_ROOM = 50_000
@@ -133,6 +135,10 @@ def append(conn: sqlite3.Connection, room: RoomId, authority: str | None, event_
                  (room, seq, event_id, kind, actor, epoch, payload, now))
     conn.execute("UPDATE hosted_rooms SET next_seq = ?, event_bytes = event_bytes + ?, updated_at = ?"
                  " WHERE room_id = ?", (seq + 1, size, now, room))
+    if kind == "message.user":
+        # Scheduling is committed with the post. Imported history never fires new turns.
+        conn.execute("INSERT INTO state_meta(key, value) VALUES (?, json_array(?)) ON CONFLICT(key)"
+                     " DO UPDATE SET value = json_insert(value, '$[#]', ?)", (QUEUE_PREFIX + room, event_id, event_id))
     return seq, False
 
 
@@ -147,6 +153,37 @@ def _owned_room(conn: sqlite3.Connection, room: RoomId, authority: str | None) -
     if authority is None or row[3] != authority:
         raise Refused("This Group Chat is managed by another gateway.")
     return int(row[0]), int(row[1]), int(row[2])
+
+
+def _pending(conn: sqlite3.Connection, room: RoomId) -> tuple[str, ...]:
+    row = conn.execute("SELECT value FROM state_meta WHERE key = ?", (QUEUE_PREFIX + room,)).fetchone()
+    return tuple(json.loads(row[0])) if row else ()
+
+
+@dataclass(frozen=True, slots=True)
+class Discussion:
+    group: Group
+    post: GroupEvent
+    member: GroupMember
+    index: int
+    thread: str
+    context: tuple[GroupEvent, ...]
+    last: bool
+
+    @property
+    def request(self) -> str:
+        identity = (self.group.room_id, self.group.epoch, self.post.event_id, self.member.profile)
+        return "group-" + hashlib.sha256(compact(identity).encode()).hexdigest()[:40]
+
+
+_MENTION = re.compile(r"@([A-Za-z0-9][A-Za-z0-9._:-]*)")
+
+
+def addressed(group: Group, text: str) -> tuple[GroupMember, ...]:
+    handles = {name.casefold() for name in _MENTION.findall(text)}
+    if handles.intersection({"all", "everyone"}):
+        return group.members
+    return tuple(member for member in group.members if member.handle.casefold() in handles) or group.members
 
 
 class RoomBook:
@@ -214,3 +251,110 @@ class RoomBook:
                                 " ORDER BY seq LIMIT 100", (room, cursor, group.latest))
             return group, tuple(_event(row) for row in rows)
         return self.db.read(read)
+
+    def post(self, room: RoomId, epoch: int, revision: int, request: str, text: str) -> tuple[int, bool]:
+        text = text.strip()
+        if not text or len(text.encode()) > MAX_TEXT_BYTES or not _IDENTIFIER.fullmatch(request):
+            raise Refused("A group message needs a unique identifier and up to 64 KiB of text.")
+        event = "user-" + hashlib.sha256(request.encode()).hexdigest()[:40]
+        actor = compact({"kind": "user", "id": self.owner, "display_name": "You"})
+        payload = compact({"text": text, "thread_id": event})
+
+        def write(conn: sqlite3.Connection) -> tuple[int, bool]:
+            group = _group(self._read(conn, room))
+            if group.epoch != epoch or group.revision != revision:
+                raise Refused("Group details changed. Refresh before sending.")
+            if not group.local:
+                raise Refused("This group needs a gateway with peer support.")
+            roster(group.members)
+            return append(conn, room, self.authority, event, "message.user", actor, payload, time.time())
+        return self.db.write(write)
+
+    def pending(self, room: RoomId) -> tuple[str, ...]:
+        def read(conn: sqlite3.Connection) -> tuple[str, ...]:
+            self._read(conn, room)
+            return _pending(conn, room)
+        return self.db.read(read)
+
+    def active(self) -> tuple[RoomId, ...]:
+        def read(conn: sqlite3.Connection) -> tuple[RoomId, ...]:
+            return tuple(RoomId(row[0]) for row in conn.execute(
+                "SELECT r.room_id FROM hosted_rooms r JOIN state_meta p ON p.key = ? || r.room_id"
+                " JOIN state_meta m ON m.key = ? || r.room_id WHERE r.disbanded_at IS NULL"
+                " AND r.authority_gateway_id = ? AND m.value = ? ORDER BY r.updated_at",
+                (QUEUE_PREFIX, OWNER_PREFIX, self.authority, self.owner)))
+        return self.db.read(read)
+
+    def _next(self, conn: sqlite3.Connection, room: RoomId) -> Discussion | None:
+        group = _group(self._read(conn, room))
+        queue = _pending(conn, room)
+        if not queue or not group.local:
+            return None
+        row = _rows(conn).execute("SELECT * FROM hosted_room_events WHERE room_id = ? AND event_id = ?",
+                                  (room, queue[0])).fetchone()
+        if row is None or row["authority_epoch"] != group.epoch:
+            return None
+        post = _event(row)
+        selected = addressed(group, post.text)
+        results = _rows(conn).execute(
+            "SELECT * FROM hosted_room_events WHERE room_id = ? AND seq > ? AND authority_epoch = ?"
+            " AND json_extract(payload_json,'$.discussion_event_id') = ? ORDER BY seq",
+            (room, post.seq, group.epoch, post.event_id)).fetchall()
+        done = {json.loads(result["payload_json"])["member_id"] for result in results
+                if result["kind"] == "turn.settled"}
+        remaining = [member for member in selected if member.profile not in done]
+        if not remaining:
+            return None
+        previous = _rows(conn).execute(
+            "SELECT * FROM hosted_room_events WHERE room_id = ? AND seq <= ?"
+            " AND kind IN ('message.user','message.member') ORDER BY seq DESC LIMIT 24",
+            (room, post.seq)).fetchall()
+        context = tuple(_event(item) for item in reversed(previous)) + tuple(
+            _event(item) for item in results if item["kind"] == "message.member")
+        return Discussion(group, post, remaining[0], selected.index(remaining[0]),
+                          json.loads(row["payload_json"])["thread_id"], context, len(remaining) == 1)
+
+    def next_turn(self, room: RoomId) -> Discussion | None:
+        return self.db.read(lambda conn: self._next(conn, room))
+
+    def finish(self, turn: Discussion, *, text: str = "", error: str = "", cancelled: bool = False) -> bool:
+        """Publish the reply and its terminal record together, only while this seat still owns the turn."""
+        room = turn.group.room_id
+
+        def write(conn: sqlite3.Connection) -> bool:
+            current = self._next(conn, room)
+            if current is None or current.request != turn.request:
+                return False
+            member = turn.member
+            coords = {"discussion_event_id": turn.post.event_id, "member_id": member.profile,
+                      "member_index": turn.index, "round_index": 0, "thread_id": turn.thread,
+                      "task_id": turn.request, "turn_id": turn.request}
+            now = time.time()
+            payload: dict[str, object] = {**coords, "seen_through_seq": turn.context[-1].seq}
+            if cancelled:
+                kind = "turn.cancelled"
+                payload["reason"] = "Stopped by user"
+            elif error:
+                kind = "turn.failed"
+                payload["error"] = error
+            else:
+                kind = "turn.settled"
+                output = text.strip().encode()[:MAX_TEXT_BYTES].decode("utf-8", "ignore")
+                passed = not output or re.fullmatch(r"\(?\s*pass\s*\)?\.?", output, re.I) is not None
+                message = None if passed else "reply-" + turn.request
+                if message:
+                    actor = compact({"kind": "member", "id": member.profile, "profile": member.profile,
+                                     "display_name": member.display_name or member.handle})
+                    append(conn, room, self.authority, message, "message.member", actor,
+                           compact({**coords, "text": output}), now)
+                payload.update(message_event_id=message, passed=passed)
+            append(conn, room, self.authority, "end-" + turn.request, kind,
+                   compact({"kind": "gateway", "id": self.authority}), compact(payload), now)
+            if cancelled or error or turn.last:
+                rest = _pending(conn, room)[1:]
+                if rest:
+                    conn.execute("UPDATE state_meta SET value = ? WHERE key = ?", (compact(rest), QUEUE_PREFIX + room))
+                else:
+                    conn.execute("DELETE FROM state_meta WHERE key = ?", (QUEUE_PREFIX + room,))
+            return True
+        return self.db.write(write)

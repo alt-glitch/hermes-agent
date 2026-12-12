@@ -14,13 +14,14 @@ from typing import Any
 import pytest
 from websockets.exceptions import InvalidStatus
 from websockets.sync.client import connect
+from websockets.typing import Subprotocol
 
 from hermes.core.home import Home, ProfileId, ProfileRetired
 from hermes.rpc.transport import daemon
 from hermes.store.records import MessageRecord, SessionRecord
 from hermes.store.sessions import SessionStore, open_state
 
-SUBPROTOCOL = "hermes.wire.v1"
+SUBPROTOCOL = Subprotocol("hermes.wire.v1")
 
 
 def environ(home: Path) -> dict[str, str]:
@@ -141,8 +142,9 @@ def test_websocket_refuses_a_wrong_token_and_serves_the_right_one(home: Path, ws
     seed(home, 2)
     url, token = ws_server
     with pytest.raises(InvalidStatus):
-        connect(url, subprotocols=[SUBPROTOCOL, "hermes.token.wrong"], open_timeout=5)  # type: ignore[list-item]
-    with connect(url, subprotocols=[SUBPROTOCOL, f"hermes.token.{token}"], open_timeout=5) as socket:  # type: ignore[list-item]
+        connect(url, subprotocols=[SUBPROTOCOL, Subprotocol("hermes.token.wrong")], open_timeout=5)
+    auth = Subprotocol(f"hermes.token.{token}")
+    with connect(url, subprotocols=[SUBPROTOCOL, auth], open_timeout=5) as socket:
         assert socket.subprotocol == SUBPROTOCOL
         socket.send(json.dumps({"jsonrpc": "2.0", "id": 1, "method": "hello",
                                 "params": {"protocol": 1, "client": "test"}}))
@@ -320,6 +322,6 @@ def test_group_host_owns_the_roster_across_clients_and_discovery(home: Path) -> 
         assert renamed["result"]["revision"] == 2
         assert "error" in request("default", "groups.rename", room_id="garden", revision=1, name="Lost")
         history = request("default", "groups.log", room_id="garden")
-        assert history["result"] == {"group": renamed["result"], "events": []}
+        assert history["result"] == {"group": renamed["result"], "events": [], "pending": []}
     finally:
         os.kill(host["process"]["pid"], signal.SIGTERM)

@@ -30,6 +30,7 @@ def lanes(home: Home, peers: Peers, cwd: str) -> dict[str, Lane]:
     user's home directory)."""
     return {BOT_CHAT: functools.partial(_bot_chat, home, peers, cwd),
             INBOX: functools.partial(_inbox, home, peers),
+            "local": functools.partial(_local, home, peers),
             ROOM: functools.partial(_room, home, peers)}
 
 
@@ -71,13 +72,30 @@ async def _bot_chat(home: Home, peers: Peers, cwd: str, target: Target, report: 
 
 async def _inbox(home: Home, peers: Peers, target: Target, report: Report) -> Sent:
     from hermes.gateway.bots.inbox import file_run
+    from hermes.rpc.handlers.records import session_ref
 
     app = peers(home.profile.name)
     if app is None:
         return Sent(False, "inbox: this profile is not served by this gateway")
     error = await asyncio.to_thread(file_run, app.services.state, report.session, report.job_id, report.job_name,
                                     report.output, time.time())
+    if error is None and report.session is not None:
+        await asyncio.to_thread(app.services.live.updated, session_ref(report.session))
     return Sent(error is None, error)
+
+
+async def _local(home: Home, peers: Peers, target: Target, report: Report) -> Sent:
+    """A creating chat receives the finished result as a note, even across restarts."""
+    from hermes.gateway.bots.inbox import deliver_note
+
+    app = peers(home.profile.name)
+    if app is None:
+        return Sent(False, "local chat: this profile is not served by this gateway")
+    try:
+        await asyncio.to_thread(deliver_note, app, target.chat_id, report)
+    except Exception as error:
+        return Sent(False, f"local chat delivery failed: {error}")
+    return Sent(True)
 
 
 async def _room(home: Home, peers: Peers, target: Target, report: Report) -> Sent:

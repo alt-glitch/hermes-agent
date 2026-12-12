@@ -132,13 +132,15 @@ def _new_record(c: Call, deliver: str | None, failure: str | None, skills: list[
     times = 1 if once and times is None else times
     first = schedule.run_at if isinstance(schedule, _schedule.Once) else None
     origin = summary.origin(c.ctx.environ, c.ctx.async_delivery, first, now)
+    deliver, origin = c.chat_delivery(c.session_deliver(deliver), origin)
     script = arguments.optional_text(a["script"])
     knobs = {"enabled_toolsets": arguments.toolsets(a["enabled_toolsets"]),
              "workdir": arguments.workdir(arguments.optional_text(a["workdir"]), c.ctx.environ),
              "grace_minutes": arguments.grace_minutes(a["grace_minutes"]),
              "catch_up": arguments.tristate(a["catch_up"], "catch_up", "use the default"),
              "wrap_response": arguments.tristate(c.wrap_response(), "wrap_response", "inherit cron.wrap_response")}
-    monitor_script, monitor_url = arguments.optional_text(a["monitor_script"]), arguments.optional_text(a["monitor_url"])
+    monitor_script = arguments.optional_text(a["monitor_script"])
+    monitor_url = arguments.optional_text(a["monitor_url"])
     arguments.mode(monitor_script, monitor_url, bool(a["no_agent"]), script)
     arguments.schedule_knobs(kind(schedule), zone_name, knobs["grace_minutes"])
     prompt = _store.text(a["prompt"]).strip()
@@ -165,7 +167,7 @@ def _new_record(c: Call, deliver: str | None, failure: str | None, skills: list[
         if paused else None,
         "created_at": stamp, "next_run_at": None if paused else next_run, "last_run_at": None, "last_status": None,
         "last_error": None, "last_delivery_error": None, "last_delivery_unverified": None, "last_failure": None,
-        "failure_streak": 0, "deliver": c.session_deliver(deliver) or ("origin" if origin else "local"),
+        "failure_streak": 0, "deliver": deliver or ("origin" if origin else "local"),
         "origin": origin, "enabled_toolsets": knobs["enabled_toolsets"], "workdir": knobs["workdir"],
     }
     optional = {"attach_to_session": a["attach_to_session"] if isinstance(a["attach_to_session"], bool) else None,

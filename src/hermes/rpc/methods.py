@@ -21,8 +21,11 @@ from typing import Literal
 from hermes.core.background import Process, ProcId
 from hermes.core.delegation import ChildAction, Delegation
 from hermes.rpc import events as ev
+from hermes.rpc import mcp_types as mt
+from hermes.rpc import messaging as msg
 from hermes.rpc import plugin_types as pt
-from hermes.rpc.artifacts import ArtifactPage
+from hermes.rpc import voice_types as vt
+from hermes.rpc.artifacts import ArtifactFile, ArtifactPage, ReadArtifact
 from hermes.rpc.foreign import ForeignImport, ForeignPage, ForeignPreview, ForeignRef, ListForeign
 from hermes.rpc.transport.codec import Json
 from hermes.rpc.types import (
@@ -248,6 +251,10 @@ class UpdateSession:
     title: str | None = None
     pinned: bool | None = None
     archived: bool | None = None
+    unread: bool | None = None
+    """True marks the conversation unread. False marks it read through its latest activity."""
+    project: str | None = None
+    """Move into the profile's project without changing the working directory. Empty detaches."""
     model: ModelChoice | None = None
     """Switch this session's model from its next turn."""
     reasoning: str | None = None
@@ -303,6 +310,8 @@ SESSIONS_SEARCH = Method("sessions.search", SearchSessions, SearchResult, "Full-
 SESSIONS_GET = Method("sessions.get", SessionRef, Session, "One session's header.")
 SESSIONS_ARTIFACTS = Method("sessions.artifacts", ReadMessages, ArtifactPage,
                             "Files, images and links delivered in a page of the stored conversation.")
+SESSIONS_READ_ARTIFACT = Method("sessions.read_artifact", ReadArtifact, ArtifactFile,
+                                "Read the file a message delivered on this machine.")
 FOREIGN_LIST = Method("sessions.foreign.list", ListForeign, ForeignPage, "List nearby Claude Code and Codex logs.")
 FOREIGN_PREVIEW = Method("sessions.foreign.preview", ForeignRef, ForeignPreview, "Preview a foreign log.")
 FOREIGN_IMPORT = Method("sessions.foreign.import", ForeignRef, ForeignImport, "Open or create a local snapshot.",
@@ -401,6 +410,8 @@ class NewSession:
     accept_hooks: bool = False
     ignore_rules: bool = False
     ignore_user_config: bool = False
+    max_turns: int | None = None
+    """Model calls per turn. Null uses agent.max_turns, zero or negative means unlimited."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -758,8 +769,33 @@ class ReadGroup:
 class GroupLog:
     group: Group
     events: tuple[GroupEvent, ...]
+    pending: tuple[str, ...] = ()
 
 
+@dataclass(frozen=True, slots=True, kw_only=True)
+class GroupPost:
+    room_id: RoomId
+    epoch: int
+    revision: int
+    request: RequestId
+    text: str
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class PostedGroup:
+    seq: int
+    duplicate: bool
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class StopGroup:
+    room_id: RoomId
+    epoch: int
+    discussion: str
+
+
+GROUPS_SEND = Method("groups.send", GroupPost, PostedGroup, "Admit a message to this group once.", Lane.WRITE)
+GROUPS_STOP = Method("groups.stop", StopGroup, Ok, "Stop the observed group discussion.", Lane.WRITE)
 GROUPS_LIST = Method("groups.list", Empty, Groups, "Group chats hosted by this profile.")
 GROUPS_CREATE = Method("groups.create", CreateGroup, Group, "Create a group with local agents.", Lane.WRITE)
 GROUPS_RENAME = Method("groups.rename", RenameGroup, Group, "Rename a group at a known revision.", Lane.WRITE)
@@ -1182,6 +1218,12 @@ KANBAN_COMMENT = Method("kanban.comment", CommentTask, TaskComment, "Add a comme
 KANBAN_DELETE = Method("kanban.delete", TaskRef, Deleted, "Permanently remove an archived card.", Lane.WRITE)
 KANBAN_MOVE = Method("kanban.move", MoveTask, KanbanTask, "Move a task to another column.", Lane.WRITE)
 GATEWAY_RESTART = Method("gateway.restart", Empty, Ok, "Request a messaging gateway restart.", Lane.WRITE)
+MESSAGING_LIST = Method("messaging.list", Empty, msg.MessagingChannels, "Messaging platforms on this profile.")
+MESSAGING_UPDATE = Method("messaging.update", msg.UpdateChannel, msg.MessagingChannel,
+                          "Save channel fields or switch a platform on or off.", Lane.WRITE, (ev.ConfigChanged,))
+PAIRING_LIST = Method("pairing.list", Empty, msg.Pairings, "Pending and approved messaging users.")
+PAIRING_APPROVE = Method("pairing.approve", msg.ApprovePairing, Ok, "Approve a pending request by id.", Lane.WRITE)
+PAIRING_REVOKE = Method("pairing.revoke", msg.RevokePairing, Ok, "Revoke paired messaging access.", Lane.WRITE)
 GATEWAY_STATUS = Method("gateway.status", Empty, GatewayStatus, "The messaging gateway and its platforms.")
 
 
@@ -1296,6 +1338,18 @@ ATTACHMENTS_ADD_PATH = Method("attachments.add_path", AttachPath, Attachment,
                               "Attach a file that is already on the server's machine.", Lane.WRITE)
 VOICE_TRANSCRIBE = Method("voice.transcribe", Transcribe, Transcription, "Speech to text.", Lane.WRITE)
 VOICE_SPEAK = Method("voice.speak", Speak, Speech, "Text to speech.", Lane.WRITE)
+VOICE_LIVE_STATUS = Method("voice.live_status", Empty, vt.LiveVoiceStatus,
+                           "The profile's live voice mode and credential readiness.")
+VOICE_LIVE_SESSION = Method("voice.live_session", vt.LiveVoiceOffer, vt.LiveVoiceAnswer,
+                            "Exchange a WebRTC offer for a live voice answer.", Lane.WRITE)
+MCP_LIST = Method("mcp.list", Empty, mt.McpServers, "List configured MCP servers without connecting.")
+MCP_ADD = Method("mcp.add", mt.AddMcp, Ok, "Add a new MCP server.", Lane.WRITE, (ev.ConfigChanged,))
+MCP_ENABLE = Method("mcp.enable", mt.EnableMcp, Ok, "Enable or disable an MCP server.", Lane.WRITE, (ev.ConfigChanged,))
+MCP_FILTER = Method("mcp.filter", mt.FilterMcp, Ok, "Choose an MCP server's tools.", Lane.WRITE, (ev.ConfigChanged,))
+MCP_REMOVE = Method("mcp.remove", mt.McpRef, Ok, "Remove an MCP server and tokens.", Lane.WRITE, (ev.ConfigChanged,))
+MCP_PROBE = Method("mcp.probe", mt.McpRef, mt.McpProbe, "Connect once and list an MCP server's tools.", Lane.PLUGIN)
+MCP_LOGIN = Method("mcp.login", mt.McpRef, mt.McpLogin, "Start MCP OAuth sign-in.", Lane.PLUGIN)
+MCP_LOGOUT = Method("mcp.logout", mt.McpRef, Ok, "Clear an MCP server's sign-in.", Lane.WRITE, (ev.ConfigChanged,))
 PLUGINS_LIST = Method("plugins.list", Empty, pt.PluginList, "Installed plugins and their declared capabilities.")
 PLUGINS_ENABLE = Method("plugins.enable", pt.EnablePlugin, pt.PluginInfo, "Enable or disable a reviewed plugin.",
                         Lane.WRITE, (ev.ConfigChanged,))
@@ -1315,7 +1369,7 @@ PLUGIN_CALL = Method("plugin.call", PluginCall, PluginResult,
 
 METHODS: tuple[Method, ...] = (
     HELLO, PING,
-    SESSIONS_ARTIFACTS, FOREIGN_LIST, FOREIGN_PREVIEW, FOREIGN_IMPORT,
+    SESSIONS_ARTIFACTS, SESSIONS_READ_ARTIFACT, FOREIGN_LIST, FOREIGN_PREVIEW, FOREIGN_IMPORT,
     SESSIONS_LIST, SESSIONS_QUERY, SESSIONS_SEARCH, SESSIONS_GET, SESSIONS_MESSAGES, SESSIONS_UPDATE, SESSIONS_DELETE,
     SESSIONS_BRANCH, SESSIONS_EXPORT, SESSIONS_REWIND, PROCESSES_LIST, PROCESSES_STOP, DELEGATIONS_LIST,
     DELEGATIONS_CONTROL, PROJECTS_LIST, PROJECTS_OPEN,
@@ -1324,14 +1378,17 @@ METHODS: tuple[Method, ...] = (
     CONFIG_GET, CONFIG_SET, CONFIG_SCHEMA, SECRETS_LIST, SECRETS_SET,
     PROVIDERS_ACCOUNTS, PROVIDERS_DISCONNECT, PROVIDERS_LOGIN, PROVIDERS_POLL, PROVIDERS_ANSWER,
     PROVIDERS_CANCEL, ENDPOINTS_PROBE, USAGE_SUMMARY, LOGS_READ, GATEWAY_RESTART,
-    BOTS_GET, BOTS_OPEN, GROUPS_LIST, GROUPS_CREATE, GROUPS_RENAME, GROUPS_LOG,
+    BOTS_GET, BOTS_OPEN, GROUPS_SEND, GROUPS_STOP, GROUPS_LIST, GROUPS_CREATE, GROUPS_RENAME, GROUPS_LOG,
     PROFILES_LIST, PROFILES_CREATE, PROFILES_DELETE, PROFILES_RENAME, PROFILES_ACTIVATE,
     PROFILES_UPDATE, PROFILES_GET_SOUL, PROFILES_SET_SOUL, PROFILES_EXPORT, PROFILES_IMPORT,
     SKILLS_LIST, SKILLS_VIEW, SKILLS_EDIT, SKILLS_LOCK, SKILLS_ENABLE, TOOLS_LIST, TOOLS_ENABLE, MEMORY_GET, MEMORY_SET,
     CRON_LIST, CRON_SAVE, CRON_DELETE, CRON_RUN, INBOX_LIST, INBOX_READ, GATEWAY_STATUS,
+    MESSAGING_LIST, MESSAGING_UPDATE, PAIRING_LIST, PAIRING_APPROVE, PAIRING_REVOKE,
     KANBAN_BOARDS, KANBAN_CREATE_BOARD, KANBAN_UPDATE_BOARD, KANBAN_ARCHIVE_BOARD,
     KANBAN_BOARD, KANBAN_MOVE, KANBAN_OPTIONS, KANBAN_CREATE, KANBAN_DETAIL, KANBAN_EDIT, KANBAN_COMMENT, KANBAN_DELETE,
     COMMANDS_LIST, COMMANDS_RUN, FILES_COMPLETE, ATTACHMENTS_PUT, ATTACHMENTS_ADD_PATH, VOICE_TRANSCRIBE, VOICE_SPEAK,
+    VOICE_LIVE_STATUS, VOICE_LIVE_SESSION,
+    MCP_LIST, MCP_ADD, MCP_ENABLE, MCP_FILTER, MCP_REMOVE, MCP_PROBE, MCP_LOGIN, MCP_LOGOUT,
     PLUGINS_LIST, PLUGINS_ENABLE, PLUGINS_SETTINGS, PLUGINS_REMOVE, PLUGINS_INSPECT, PLUGINS_INSTALL,
     PLUGIN_CALL,
 )

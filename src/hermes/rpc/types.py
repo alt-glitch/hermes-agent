@@ -96,6 +96,9 @@ class Session:
     """The start of the first user message, for a list row without a title."""
     pinned: bool = False
     archived: bool = False
+    unread: bool = False
+    project: str | None = None
+    """A manually assigned project id, empty for an explicit detach, null for automatic folder matching."""
     parent: SessionId | None = None
     """The session this one was branched from."""
     cwd: str | None = None

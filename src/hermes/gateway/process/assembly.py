@@ -70,7 +70,7 @@ async def start(home: Home, environ: Mapping[str, str], tree: Mapping[str, Any],
     *peers*: the other profiles this process serves, which cron's `bot-chat:<profile>` and
     `room:<id>@<profile>` reach (None: this profile alone)."""
     from hermes.gateway.api.openai import Api, ApiSettings
-    from hermes.gateway.bots import LocalGroups, lanes
+    from hermes.gateway.bots import LocalGroups, drive, lanes
     from hermes.gateway.cron_host import Scheduler
     from hermes.gateway.process.supervisor import LinkState, PlatformState
 
@@ -85,7 +85,8 @@ async def start(home: Home, environ: Mapping[str, str], tree: Mapping[str, Any],
             return runtime.app
         return peers(name) if peers else None
 
-    runtime.app.services.groups = LocalGroups(home, runtime.app.services.state, peer)
+    groups = LocalGroups(home, runtime.app.services.state, peer)
+    runtime.app.services.groups = groups
     scheduler.lanes = lanes(home, peer, str(account_home(environ)))
     settings = ApiSettings.parse(tree, environ, profile=home.profile.name)
     running = Running(runtime, scheduler, Api(runtime, settings) if settings is not None else None)
@@ -103,6 +104,7 @@ async def start(home: Home, environ: Mapping[str, str], tree: Mapping[str, Any],
             continue
         report(name, PlatformState(LinkState.CONNECTING))
         running.tasks.append(asyncio.create_task(_platform(runtime, name, served, environ, report), name=name))
+    running.tasks.append(asyncio.create_task(drive(groups, str(account_home(environ))), name="groups"))
     running.tasks.append(asyncio.create_task(runtime.recover(), name="recover"))
     running.tasks.append(asyncio.create_task(scheduler.run(runtime), name="cron"))
     return running
@@ -141,6 +143,7 @@ async def _build(home: Home, environ: Mapping[str, str], tree: Mapping[str, Any]
     from hermes.gateway.inbound.ledger import Ledger
     from hermes.gateway.inbound.routing import Router
     from hermes.gateway.keys import KeyPolicy
+    from hermes.gateway.messaging import Messaging
     from hermes.gateway.process.runtime import Forward, Runtime
     from hermes.rpc.host import start
     from hermes.store.routes import Routes
@@ -157,7 +160,9 @@ async def _build(home: Home, environ: Mapping[str, str], tree: Mapping[str, Any]
     runtime = Runtime(home=home, settings=settings, ledger=Ledger.at_home(home.path), router=router, app=app,
                       tree=tree, transcribe=_transcriber(home, environ))
     forward.bind(runtime)
-    for spec in (*platforms.SPECS, *_plugin_platforms(home, environ, runtime)):
+    specs = (*platforms.SPECS, *_plugin_platforms(home, environ, runtime))
+    app.services.messaging = Messaging(home.path, specs, environ, user)
+    for spec in specs:
         configured = platform_settings(tree, user, environ, spec.name, spec.env, spec.env_prefix,
                                        home_env=spec.home_env, home_default=spec.home_default,
                                        requires=spec.requires)

@@ -7,6 +7,7 @@ nobody to answer questions. The document goes
 to `cron/output/<job>/<YYYY-mm-dd_HH-MM-SS>.md` in `main`'s layout, which `context_from` and
 `hermes cron` read back.
 """
+import hashlib
 import logging
 import threading
 from collections.abc import Callable, Mapping
@@ -51,11 +52,19 @@ Turn = Callable[[Job, Message, Mapping[str, str], threading.Event], Result]
 """(job, the run's message, the session's environment, lost) -> the turn's result."""
 
 
-def session_environ(environ: Mapping[str, str], job: Job, targets: list[delivery.Target]) -> dict[str, str]:
+def execution_session(job: Job, execution: str) -> str:
+    """The same execution always names the same run, including after gateway recovery."""
+    return "cron_" + hashlib.sha256(f"{job.id}\0{execution}".encode()).hexdigest()
+
+
+def session_environ(environ: Mapping[str, str], job: Job, targets: list[delivery.Target],
+                    execution: str = "") -> dict[str, str]:
     """`main`'s variables for a cron session: tools (send_message, cronjob) and the prompt's delivery
     hint read where the result will land."""
     env = {k: v for k, v in environ.items() if not k.startswith("HERMES_CRON_AUTO_DELIVER_")}
     env["HERMES_CRON_SESSION"] = "1"
+    if execution:
+        env["HERMES_CRON_EXECUTION_ID"] = execution
     if targets:
         env["HERMES_CRON_AUTO_DELIVER_PLATFORM"] = targets[0].platform
         env["HERMES_CRON_AUTO_DELIVER_CHAT_ID"] = targets[0].chat_id
@@ -77,10 +86,15 @@ def agent_turn(home: Home, cwd: Path) -> Turn:
         where = Path(job.workdir) if job.workdir and Path(job.workdir).is_dir() else cwd
         if job.workdir and where == cwd:
             log.warning("Job '%s': configured workdir '%s' no longer exists — running without it", job.id, job.workdir)
-        with Session.open(home, environ=environ, cwd=where, options=options) as session, \
+        execution = environ.get("HERMES_CRON_EXECUTION_ID")
+        session_id = execution_session(job, execution) if execution else None
+        with Session.open(home, environ=environ, cwd=where, options=options, session_id=session_id) as session, \
                 Background("cron-run") as watch:  # the watcher ends with the run (it used to wait forever)
             watch.thread("claim-watch", _interrupt_when, lost, session)
-            result = session.run_turn(message.text, ahead=(message.notice,))
+            try:
+                result = session.run_turn(message.text, ahead=(message.notice,))
+            finally:
+                session.end("cron_complete")
             ran = session.id
         if result.reason is EndReason.ANSWER:
             text = result.text or ""
@@ -184,7 +198,8 @@ def deliver(job: Job, result: Result, courier: delivery.Courier | None, wrap_def
     to `failure_deliver`, wrapped as `main` wraps every cron message. *execution*: the run's execution
     id, which makes a lane delivery's identity."""
     homes = courier.homes() if courier is not None else {}
-    targets, skipped = delivery.resolve(job, homes, for_failure=not result.ok)
+    targets, skipped = delivery.resolve(job, homes, for_failure=not result.ok,
+                                        missing_run=execution is not None and result.session is None)
     if result.ok:
         if not result.text.strip() or delivery.silent(result.text):
             return Delivered(Delivery.SUPPRESSED, tuple(skipped))

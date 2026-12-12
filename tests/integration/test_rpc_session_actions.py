@@ -1,0 +1,92 @@
+"""History row actions against a real profile and a compressed conversation, over stdio."""
+
+import json
+import sqlite3
+import time
+from contextlib import closing
+from datetime import datetime
+from pathlib import Path
+
+from tests.integration.test_rpc_settings import Client
+
+from hermes.store.records import MessageRecord
+from hermes.store.sessions import insert_message, open_state
+
+ROOT = {"session": "original1"}
+TIP = {"session": "continued"}
+
+
+def _chat(conn: sqlite3.Connection) -> None:
+    conn.execute("INSERT INTO sessions(id, source, started_at, end_reason, title)"
+                 " VALUES('original1', 'desktop', 1, 'compression', 'A / B \\ C?')")
+    insert_message(conn, "original1", MessageRecord("user", "start here", 2), None)
+    conn.execute("INSERT INTO sessions(id, source, started_at, parent_session_id)"
+                 " VALUES('continued', 'desktop', 3, 'original1')")
+    insert_message(conn, "continued", MessageRecord("assistant", "reply", 4), None)
+
+
+def test_actions_survive_reopening_and_address_both_segments(tmp_path: Path) -> None:
+    folder = tmp_path / "work"
+    folder.mkdir()
+    with closing(open_state(tmp_path)) as db:
+        db.write(_chat)
+    with closing(Client(tmp_path)) as client:
+        project = client.ok("projects.open", {"cwd": str(folder)})["id"]
+        assert not client.ok("sessions.get", ROOT)["unread"]
+        assert client.fails("sessions.update", {**TIP, "unread": True, "project": "elsewhere"}) == "not_found"
+        assert not client.ok("sessions.get", ROOT)["unread"]
+        updated = client.ok("sessions.update", {**TIP, "unread": True, "project": project,
+                                                "pinned": True, "archived": True})
+        assert updated["id"] == ROOT["session"]
+        assert updated["pinned"] and updated["unread"] and updated["archived"]
+        assert updated["cwd"] is None and updated["project"] == project
+        assert not client.ok("sessions.list")["sessions"]
+    with closing(open_state(tmp_path)) as db:
+        flags = db.read(lambda c: c.execute("SELECT last_read_at,pinned,archived,project_id FROM sessions").fetchall())
+        assert [tuple(row) for row in flags] == [(0, 1, 1, project)] * 2
+    with closing(Client(tmp_path)) as client:
+        assert client.ok("sessions.list", {"archived": True})["sessions"] == [updated]
+        restored = client.ok("sessions.update", {**ROOT, "archived": False, "title": "", "unread": False,
+                                                 "project": ""})
+        assert not restored["unread"] and restored["title"] is None and restored["project"] == ""
+        assert client.ok("sessions.list")["sessions"] == [restored]
+        moved = client.ok("sessions.update", {**TIP, "cwd": str(folder)})
+        assert moved["cwd"] == str(folder) and moved["project"] is None
+        with closing(open_state(tmp_path)) as db:
+            db.write(lambda c: insert_message(c, "continued", MessageRecord("assistant", "new", time.time()), None))
+        assert client.ok("sessions.get", ROOT)["unread"]
+        assert not client.ok("sessions.update", {**TIP, "unread": False})["unread"]
+
+
+def test_export_keeps_the_complete_display_history_without_replay_metadata(tmp_path: Path) -> None:
+    def seed(conn: sqlite3.Connection) -> None:
+        _chat(conn)
+        for i in range(500):
+            insert_message(conn, "continued", MessageRecord("user", f"test {i}", 5 + i), None)
+        insert_message(conn, "continued", MessageRecord("assistant", "π", 506, reasoning="thought",
+                       api_content="private scaffolding", tool_calls=({"id": "ref", "function": {"name": "clock",
+                       "arguments": "{}"}},)), None)
+        insert_message(conn, "continued", MessageRecord("tool", "12:00", 507, tool_name="clock",
+                                                       tool_call_id="ref"), None)
+
+    with closing(open_state(tmp_path)) as db:
+        db.write(seed)
+    with closing(Client(tmp_path)) as client:
+        export = client.ok("sessions.export", {**TIP, "format": "json"})
+        assert export["filename"] == "a-b-c-original.json"
+        assert export["mime"] == "application/json"
+        assert "private scaffolding" not in export["content"]
+        doc = json.loads(export["content"])
+        assert datetime.fromisoformat(doc["exported_at"]).tzinfo is not None
+        assert doc["session_id"] == doc["session"]["id"] == ROOT["session"]
+        assert doc["title"] == doc["session"]["title"]
+        rows = doc["messages"]
+        assert doc["message_count"] == len(rows) == 504
+        assert [row["content"] for row in rows[:3]] == ["start here", "reply", "test 0"]
+        assert [row["content"] for row in rows[-3:]] == ["test 499", "π", "12:00"]
+        assert rows[-2]["reasoning"] == "thought"
+        assert rows[-2]["tool_calls"][0]["id"] == rows[-1]["tool_call_id"] == "ref"
+        assert rows[-1]["parts"][0]["kind"] == "tool_result"
+        md = client.ok("sessions.export", ROOT)
+        assert md["filename"] == "a-b-c-original.md"
+        assert "**User:** start here" in md["content"] and "12:00" in md["content"]

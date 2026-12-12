@@ -40,6 +40,7 @@ def session_of(row: SessionRow) -> Session:
         id=session_ref(row.id), title=row.title, source=row.source, model=row.model, provider=row.provider,
         started_at=row.started_at, last_active_at=row.last_active_at, message_count=row.message_count,
         preview=row.preview, pinned=row.pinned, archived=row.archived,
+        unread=row.unread, project=row.project,
         parent=session_ref(row.parent) if row.parent else None, cwd=row.cwd, ended=row.ended,
         system_prompt_chars=row.system_prompt_chars,
         usage=Usage(input_tokens=row.input_tokens, output_tokens=row.output_tokens,

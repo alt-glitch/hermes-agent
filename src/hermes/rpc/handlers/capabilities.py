@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING, Any
 
 from hermes.core import fs
 from hermes.rpc import methods as m
-from hermes.rpc.handlers import config_files
+from hermes.rpc.handlers import config_files, voice
 from hermes.rpc.server import Call, Fail, Handlers
 from hermes.rpc.types import Attachment, Command, ModelChoice, RequestId, SessionId, Skill, Toolset
 
@@ -33,6 +33,9 @@ _MEMORY_FILES = {"memory": "MEMORY.md", "user": "USER.md"}
 
 
 def register(handlers: Handlers[Services]) -> None:
+    from hermes.rpc.handlers import mcp
+
+    mcp.register(handlers)
     handlers.add(m.SKILLS_LIST)(skills_list)
     handlers.add(m.SKILLS_VIEW)(skills_view)
     handlers.add(m.SKILLS_EDIT)(skills_edit)
@@ -49,6 +52,8 @@ def register(handlers: Handlers[Services]) -> None:
     handlers.add(m.ATTACHMENTS_ADD_PATH)(attachments_add_path)
     handlers.add(m.VOICE_TRANSCRIBE)(voice_transcribe)
     handlers.add(m.VOICE_SPEAK)(voice_speak)
+    handlers.add(m.VOICE_LIVE_STATUS)(voice.status)
+    handlers.add(m.VOICE_LIVE_SESSION)(voice.session)
 
 
 # Skills.
@@ -99,7 +104,7 @@ def skills_edit(call: Call[Services], params: m.EditSkill) -> m.SkillDocument:
     try:
         manage.edit_document(home, settings, entry, params.revision, params.content)
     except manage.Changed:
-        raise Fail("conflict", "The skill changed while you were editing. Reopen it to load the latest version.") from None
+        raise Fail("conflict", "The skill changed while you were editing. Reopen the latest version.") from None
     except ValueError as error:
         raise Fail("invalid_params", str(error), path="$.content") from None
     config_files.changed(call.services, "skills")
@@ -233,7 +238,8 @@ def tools_enable(call: Call[Services], params: m.EnableToolset) -> Toolset:
         save_platform(doc, table, config, platform, updated)
 
     snapshot = config_files.write(home, change)
-    config_files.changed(call.services, f"{name}.enabled" if name in table.config_only else f"platform_toolsets.{platform}")
+    key = f"{name}.enabled" if name in table.config_only else f"platform_toolsets.{platform}"
+    config_files.changed(call.services, key)
     return next(row for row in _toolsets(table, snapshot.merged, facts) if row.name == name)
 
 

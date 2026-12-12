@@ -230,6 +230,12 @@ class Context:
     options: SignInOptions
     post: Callable[[bool | str], Post] = transport
 
+    def check_cancelled(self) -> None:
+        """A network reply may arrive after the user closed the prompt. Discard that reply
+        before beginning a save. Once started, finish all writes for the login together."""
+        if self.console.stop is not None and self.console.stop.is_set():
+            raise _flow.Cancelled()
+
     @property
     def places(self) -> Places:
         home = self.sources.home or self.store.path.parent
@@ -323,6 +329,7 @@ def _codex(ctx: Context, before: list[PoolRow]) -> SignedIn:
     flow = str(section.get("codex_login_flow", "device_code")) if isinstance(section, Mapping) else "device_code"
     creds = codex.sign_in(ctx.console, ctx.post(True), browser=ctx.options.browser, configured_flow=flow,
                           open_browser=ctx.options.open_browser, timeout=ctx.options.timeout)
+    ctx.check_cancelled()
     source = "manual:loopback_pkce" if creds["source"] == "loopback_pkce" else "manual:device_code"
     return _store_row(ctx, before, creds["tokens"]["access_token"], {
         "auth_type": "oauth", "source": source, "refresh_token": creds["tokens"].get("refresh_token"),
@@ -333,6 +340,7 @@ def _anthropic(ctx: Context, before: list[PoolRow]) -> SignedIn:
     from hermes.model.credentials.login import anthropic
 
     creds = anthropic.sign_in(ctx.console, ctx.post(True))
+    ctx.check_cancelled()
     if not creds:
         raise Unfinished("Anthropic OAuth login did not return credentials.")
     return _store_row(ctx, before, creds["access_token"], {
@@ -345,6 +353,7 @@ def _xai(ctx: Context, before: list[PoolRow]) -> SignedIn:
 
     creds = xai.sign_in(ctx.console, ctx.post(True), timeout=ctx.options.timeout or seconds(20.0),
                         open_browser=ctx.options.open_browser, base_url=xai.BASE_URL)
+    ctx.check_cancelled()
     return _store_row(ctx, before, creds["tokens"]["access_token"], {
         "auth_type": "oauth", "source": "manual:device_code", "refresh_token": creds["tokens"].get("refresh_token"),
         "base_url": creds.get("base_url") or xai.BASE_URL, "last_refresh": creds.get("last_refresh")})
@@ -354,6 +363,7 @@ def _qwen(ctx: Context, before: list[PoolRow]) -> SignedIn:
     from hermes.model.credentials.login import qwen
 
     creds = qwen.adopt(ctx.sources.user_home or ctx.places.home, ctx.sources.environ)
+    ctx.check_cancelled()
     set_login(ctx.store, "qwen-oauth", {"base_url": creds["base_url"]} if creds.get("base_url") else {})
     return _store_row(ctx, before, creds["api_key"], {"auth_type": "oauth", "source": "manual:qwen_cli",
                                                       "base_url": creds.get("base_url")})
@@ -364,6 +374,7 @@ def _minimax(ctx: Context, before: list[PoolRow]) -> SignedIn:
 
     login, note = minimax.sign_in(ctx.console, ctx.post(True), open_browser=ctx.options.open_browser,
                                   timeout=ctx.options.timeout or seconds(15.0))
+    ctx.check_cancelled()
     set_login(ctx.store, "minimax-oauth", login)
     ctx.console.say("✓ MiniMax OAuth login successful.")
     if note:
@@ -378,6 +389,7 @@ def _openrouter(ctx: Context, before: list[PoolRow]) -> SignedIn:
 
     key = openrouter.sign_in(ctx.console, ctx.post(True), open_browser=ctx.options.open_browser,
                              timeout=ctx.options.timeout or seconds(300.0))
+    ctx.check_cancelled()
     return _store_row(ctx, before, key, {"auth_type": "api_key", "source": "manual:openrouter_pkce",
                                          "base_url": openrouter.BASE_URL})
 
@@ -436,6 +448,7 @@ def _offer_shared(ctx: Context, shared: Mapping[str, object], timeout: Seconds) 
 
 
 def _save_nous(ctx: Context, state: Mapping[str, object], verb: str) -> SignedIn:
+    ctx.check_cancelled()
     done = store_nous(ctx.store, ctx.sources, state, ctx.console.now(), label=ctx.options.label.strip())
     ctx.console.say(f'{verb} nous OAuth {"device-code " if verb == "Saved" else ""}credentials: "{done.label}"')
     return done
@@ -517,6 +530,7 @@ def plugin_flow(function: Callable[[SignInUI], Mapping[str, object]]) -> Flow:
                              f"(`hermes auth list {ctx.provider}`).")
         named = str(fields.pop("label", "") or "")
         label = ctx.options.label.strip() or named or ctx.provider
+        ctx.check_cancelled()
         added, size = add_row(ctx.store, ctx.provider, {"label": label, "access_token": token, **fields})
         shown = str(added.raw.get("label"))
         ctx.console.say(f'Added {ctx.provider} credential #{size}: "{shown}"')

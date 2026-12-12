@@ -116,7 +116,7 @@ def disconnect(call: Call[Services], params: m.ProviderRef) -> m.ProviderAccount
     account = next((a for a in _accounts(home).accounts if a.id == params.id), None)
     if account is None:
         raise Fail("invalid_params", "Unknown sign-in provider.", path="$.id")
-    if not account.disconnectable or account.free_tier:
+    if not account.logged_in or not account.disconnectable or account.free_tier:
         raise Fail("conflict", account.disconnect_hint or "No account is connected.")
     try:
         cleared = AuthStore.at(home.path).clear_login(params.id, oauth_only=params.id in ("anthropic", "openrouter"))

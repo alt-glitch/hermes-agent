@@ -1,0 +1,95 @@
+"""Bounded, read-only delivery of a chat file from its owning machine.
+
+The caller has checked that the visible transcript references this file. A model can still
+mention arbitrary paths: allow only the chat's working folder and this profile's output folders.
+Never follow a link below either or return a credential store through an alias.
+"""
+
+import base64
+import mimetypes
+import os
+import stat
+from contextlib import ExitStack
+from pathlib import Path
+
+from hermes.core.home import Home
+from hermes.rpc.artifacts import ArtifactFile
+from hermes.rpc.server import Fail
+
+_LIMIT = 16 * 1024 * 1024  # same bound as the desktop file preview, before base64
+_OUTPUTS = ("artifacts", "output", "outputs", "audio_cache", "image_cache", "video_cache",
+            "cache/audio", "cache/images", "cache/videos", "cache/documents", "cache/generated")
+_STORES = ("auth.json", "auth.lock", "config.yaml", ".env", ".op.env", ".anthropic_oauth.json", "auth",
+           "google_token.json", "google_client_secret.json", "google_oauth_pending.json", "google_oauth.json",
+           "webhook_subscriptions.json", "bws_cache.json", "bws_cache.enc.json", "op_cache.json", "photon-sidecar.json",
+           "vault", "webapp", "mcp-tokens", "browser-profile", "pairing", "whatsapp/session", "matrix/store")
+_PERSONAL = (".ssh", ".aws", ".config", ".kube", ".gnupg", ".netrc", ".npmrc", ".pypirc", ".git-credentials")
+_PRIVATE = frozenset((*_STORES, "credentials", "credentials.json", "secrets.json", "id_rsa", "id_ed25519", "_netrc"))
+
+
+def _sensitive(path: Path) -> bool:
+    parts = [part.casefold().rstrip(" .") for part in path.parts]
+    return (any(part.startswith(".") or part in _PRIVATE for part in parts)
+            or any("/" in store and f"/{store}/" in f"/{'/'.join(parts)}/" for store in _STORES)
+            or path.name.casefold().startswith(("config.yaml.", "auth.json.", "state.db", "vault."))
+            or path.suffix.casefold() in {".pem", ".key", ".p12", ".pfx", ".sqlite", ".db"})
+
+
+def _allowed(home: Home, cwd: Path | None, path: Path) -> bool:
+    if path.is_relative_to(home.path):
+        return (any(path.is_relative_to(home / folder) for folder in _OUTPUTS)
+                and not _sensitive(path.relative_to(home.path)))
+    if not cwd or not cwd.is_absolute() or not cwd.name or not path.is_relative_to(cwd):
+        return False
+    if path.is_relative_to(home.root) or _sensitive(path):
+        return False
+    return not path.as_posix().startswith(("/proc/", "/sys/", "/dev/", "/etc/", "/boot/"))
+
+
+def _alias(home: Home, path: Path) -> bool:
+    """E.g. ~/.ssh -> ~/keys, with the file requested under ~/keys."""
+    for root, names in ((Path.home(), _PERSONAL), (home.root, _STORES), (home.path, _STORES)):
+        for name in names:
+            store = root / name
+            if store.is_symlink() and path.is_relative_to(store.resolve()):
+                return True
+    return False
+
+
+def _regular(path: Path) -> bytes:
+    with ExitStack() as stack:
+        # Walk the absolute path via open directories on POSIX. Renaming an ancestor between
+        # checks cannot redirect the next open. Check file identity on every platform.
+        before = path.lstat()
+        if not stat.S_ISREG(before.st_mode) or before.st_nlink != 1:
+            raise PermissionError
+        if os.open in os.supports_dir_fd and hasattr(os, "O_NOFOLLOW"):
+            at: int | None = None
+            for part in path.parts[:-1]:
+                at = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=at)
+                stack.callback(os.close, at)
+            fd = os.open(path.name, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW, dir_fd=at)
+        else:
+            fd = os.open(path, os.O_RDONLY | getattr(os, "O_BINARY", 0))
+        file = stack.enter_context(os.fdopen(fd, "rb"))
+        opened = os.fstat(fd)
+        if not os.path.samestat(before, opened) or opened.st_nlink != 1 or path.resolve(strict=True) != path:
+            raise PermissionError
+        data = file.read(_LIMIT + 1) if opened.st_size <= _LIMIT else None
+        if data is None or len(data) > _LIMIT:
+            raise Fail("invalid_params", "This file exceeds the 16 MiB remote preview limit.")
+        return data
+
+
+def read(home: Home, folder: str | None, value: str) -> ArtifactFile:
+    if any(part.replace("\\", "/").startswith(("//", "/??/")) for part in (value, folder or "")):
+        raise PermissionError
+    cwd = Path(folder) if folder else None
+    path = Path(value).expanduser()
+    if not path.is_absolute() and cwd:
+        path = cwd / path
+    if (not path.is_absolute() or ".." in path.parts or ":" in str(path)[len(path.drive):]
+            or not _allowed(home, cwd, path) or path.resolve(strict=True) != path or _alias(home, path)):
+        raise PermissionError
+    mime = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
+    return ArtifactFile(mime=mime, data=base64.b64encode(_regular(path)).decode("ascii"))

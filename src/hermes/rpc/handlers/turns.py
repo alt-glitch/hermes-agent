@@ -4,12 +4,14 @@ All through `_live.Live`, the registry that holds each session's busy token and 
 """
 
 import re
+from dataclasses import replace
 from typing import TYPE_CHECKING
 
 from hermes.rpc import methods as m
 from hermes.rpc.handlers.projects import directory
 from hermes.rpc.server import Call, Fail, Handlers
 from hermes.rpc.types import SessionId, SessionInfo
+from hermes.store import inbox
 
 if TYPE_CHECKING:
     from hermes.rpc.assembly import Services
@@ -33,8 +35,8 @@ def send(call: Call[Services], params: m.Send) -> m.Receipt:
     services = call.services
     if params.create is not None and not SESSION_ID.fullmatch(params.session):
         raise Fail("invalid_params", "a new session id is 1-128 letters, digits and _ . : -", path="$.session")
-    if (params.create and params.create.source == "desktop" and params.create.cwd is not None
-            and services.catalog.get(params.session) is None):
+    row = services.catalog.get(params.session)
+    if params.create and params.create.source == "desktop" and params.create.cwd is not None and row is None:
         directory(params.create.cwd, path="$.create.cwd")
     if params.skill and (params.notice or params.mode == "steer" or not params.text.lstrip().startswith("/")):
         raise Fail("invalid_params", "a skill needs a /command in its own user turn", path="$.skill")
@@ -42,6 +44,16 @@ def send(call: Call[Services], params: m.Send) -> m.Receipt:
         raise Fail("invalid_params", "a steer cannot change a running turn's instructions", path="$.instructions")
     if not params.text.strip() and not params.attachments:
         raise Fail("invalid_params", "nothing to send", path="$.text")
+    if row is not None:
+        if row.source == "cron":
+            # A terminal's launch options cannot turn an automated transcript
+            # into a Desktop chat. Use the authenticated connection's surface.
+            renderer = call.connection.authenticated_socket and call.connection.client in ("desktop", "web")
+            status = inbox.state(services.state, row.tip)
+            if status is not inbox.State.CONTINUED and not (renderer and status is inbox.State.FINISHED):
+                raise Fail("conflict", "This scheduled run is read-only.")
+        if params.session != row.id:
+            params = replace(params, session=SessionId(row.id))
     try:
         return services.live.send(params, lambda session: services.catalog.get(session) is not None)
     except KeyError:
