@@ -20,6 +20,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
+from hermes.core.ids import SessionId
 from hermes.core.json import JsonObject, as_int, as_object, as_str
 from hermes.store import lineage, queries, skill_turns
 from hermes.store.bot_chat import TITLE as BOT_CHAT_TITLE
@@ -272,19 +273,17 @@ class SessionStore:
         """The session to continue, or None when there is no such id. The prompt and tools[] are the
         pinned bytes; a prompt stored inline (older rows) is read from the row itself."""
         def query(conn: sqlite3.Connection) -> StoredSession | None:
-            row = conn.execute(
-                "SELECT s.source, s.model, s.cwd, COALESCE(p.prompt, s.system_prompt, ''), COALESCE(t.prompt, ''),"
-                " s.started_at, s.billing_provider, s.model_config"
-                " FROM sessions s LEFT JOIN system_prompts p ON p.hash = s.system_prompt_hash"
-                " LEFT JOIN system_prompts t ON t.hash = s.tool_names WHERE s.id = ?", (session_id,)).fetchone()
-            if row is None:
-                return None
-            messages = _messages(conn, session_id)
-            config = decode_metadata(row[7]) or {}
-            return StoredSession(session_id, *row[:5], messages=messages, started_at=row[5], provider=row[6] or None,
-                                 usage_anchor=_usage_anchor(config, messages),
-                                 reasoning=pinned_effort(config, row[1], row[6]),
-                                 preloaded_skills=as_str(config.get("_preloaded_skills")) or "")
+            with queries.snapshot(conn):
+                return _load_session(conn, session_id)
+
+        return self.db.read(query)
+
+    def load_tip(self, session_id: SessionId) -> StoredSession | None:
+        """Resolve an alias and read the latest segment's prompt and rows in one snapshot."""
+        def query(conn: sqlite3.Connection) -> StoredSession | None:
+            with queries.snapshot(conn):
+                members = lineage.conversation(conn, session_id)
+                return _load_session(conn, members[-1]) if members else None
 
         return self.db.read(query)
 
@@ -325,6 +324,22 @@ class SessionStore:
 _MESSAGE_COLUMNS = ("role, content, timestamp, tool_calls, tool_call_id, tool_name, finish_reason, reasoning,"
                     " token_count, _compressed_summary, message_uid, reasoning_content, reasoning_details,"
                     " api_content, display_kind, display_metadata")
+
+
+def _load_session(conn: sqlite3.Connection, session_id: str) -> StoredSession | None:
+    row = conn.execute(
+        "SELECT s.source, s.model, s.cwd, COALESCE(p.prompt, s.system_prompt, ''), COALESCE(t.prompt, ''),"
+        " s.started_at, s.billing_provider, s.model_config"
+        " FROM sessions s LEFT JOIN system_prompts p ON p.hash = s.system_prompt_hash"
+        " LEFT JOIN system_prompts t ON t.hash = s.tool_names WHERE s.id = ?", (session_id,)).fetchone()
+    if row is None:
+        return None
+    messages = _messages(conn, session_id)
+    config = decode_metadata(row[7]) or {}
+    return StoredSession(session_id, *row[:5], messages=messages, started_at=row[5], provider=row[6] or None,
+                         usage_anchor=_usage_anchor(config, messages),
+                         reasoning=pinned_effort(config, row[1], row[6]),
+                         preloaded_skills=as_str(config.get("_preloaded_skills")) or "")
 
 
 def _messages(conn: sqlite3.Connection, session_id: str) -> tuple[MessageRecord, ...]:

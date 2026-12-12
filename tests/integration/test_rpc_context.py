@@ -1,13 +1,21 @@
 """The Portal meter reads a stored conversation without starting a turn or resuming it."""
 
 import json
+import sqlite3
 from contextlib import closing
 from pathlib import Path
 
+import pytest
 from tests.integration.test_rpc_session_actions import ROOT, TIP, _chat
 from tests.integration.test_rpc_settings import Client
 
-from hermes.store import MessageRecord, SessionRecord, SessionStore, UsageDelta, open_state
+from hermes.core.home import Home
+from hermes.core.ids import session_id
+from hermes.rpc import assembly, methods
+from hermes.rpc.handlers.records import session_ref
+from hermes.rpc.handlers.sessions import context_breakdown
+from hermes.rpc.server import Call, Connection
+from hermes.store import MessageRecord, SessionRecord, SessionStore, UsageDelta, open_state, sessions
 
 
 def test_idle_context_separates_measured_occupancy_from_frozen_categories(tmp_path: Path) -> None:
@@ -58,3 +66,47 @@ def test_idle_context_follows_compression_without_guessing_an_unknown_window(tmp
         assert set(costs) == {"system_prompt", "conversation"} and costs["system_prompt"] == 2
         assert report["context_max"] == 0 and report["context_used"] > 0
         assert client.call("session.context_breakdown", {"session": "missing"})["error"]
+
+
+def test_compaction_between_prompt_and_history_reads_never_mixes_context(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    with closing(open_state(tmp_path)) as writer, closing(assembly.start(Home.at(tmp_path))) as app:
+        store = SessionStore(writer)
+        store.create(SessionRecord("meter", "desktop", "private-model", 1, None, "default", None,
+                                   "tiny", "", "custom", ""), MessageRecord("user", "A" * 5000, 1))
+        call = Call(Connection(send=lambda _: None), app.services)
+        params = methods.SessionRef(session=session_ref("meter"))
+        reader = app.services.catalog.db
+        changes = reader.read(lambda conn: conn.total_changes)
+        before = context_breakdown(call, params)
+        read = sessions._messages
+
+        def compact(conn: sqlite3.Connection, key: str) -> tuple[MessageRecord, ...]:
+            store.replace_active(key, [MessageRecord("user", "short", 2)], "B" * 8000, "")
+            return read(conn, key)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(sessions, "_messages", compact)
+            during = context_breakdown(call, params)
+        after = context_breakdown(call, params)
+        assert before != after
+        assert during == before
+        assert reader.read(lambda conn: (conn.total_changes, conn.in_transaction)) == (changes, False)
+
+
+def test_tip_and_exact_reads_respect_a_callers_read_only_transaction(tmp_path: Path) -> None:
+    with closing(open_state(tmp_path)) as db:
+        db.write(_chat)
+        store = SessionStore(db)
+        db.read(lambda conn: conn.execute("PRAGMA query_only=ON"))
+        db.read(lambda conn: conn.execute("BEGIN"))
+        try:
+            tip = store.load_tip(session_id("original1"))
+            assert tip is not None and tip.id == "continued"
+            assert store.load("continued") == tip
+            original = store.load("original1")
+            assert original is not None and original.id == "original1"
+            assert db.read(lambda conn: conn.in_transaction)
+        finally:
+            db.read(lambda conn: conn.rollback())

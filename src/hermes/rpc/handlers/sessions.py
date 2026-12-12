@@ -10,6 +10,7 @@ import time
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, assert_never
 
+from hermes.core.ids import stored_session_id
 from hermes.rpc import events as ev
 from hermes.rpc import methods as m
 from hermes.rpc.handlers import config_files, effort, folders
@@ -156,9 +157,7 @@ def context_breakdown(call: Call[Services], params: m.SessionRef) -> m.SessionCo
     from hermes.model import context_window
     from hermes.store import SessionStore
 
-    catalog = call.services.catalog
-    row = _row(catalog, params.session)
-    saved = SessionStore(catalog.db).load(row.tip)
+    saved = SessionStore(call.services.catalog.db).load_tip(stored_session_id(params.session))
     if saved is None:
         raise Fail("not_found", f"no session {params.session}")
     try:

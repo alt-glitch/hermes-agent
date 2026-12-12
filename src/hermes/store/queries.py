@@ -490,9 +490,9 @@ class Selection:
 
 
 @contextmanager
-def _snapshot(conn: sqlite3.Connection) -> Generator[None]:
-    """Keep selection, previews and snippets on the same read, even if a second
-    process edits or rewinds while we page. A caller's transaction already does this."""
+def snapshot(conn: sqlite3.Connection) -> Generator[None]:
+    """Keep related reads together even if a second process edits or compacts the conversation.
+    A caller's transaction already provides the snapshot."""
     if conn.in_transaction:
         yield
         return
@@ -520,7 +520,7 @@ ORDER BY m.id DESC LIMIT 1
 
 def bot_activity(conn: sqlite3.Connection) -> BotActivity:
     """Use the same snapshot for selection and text. A tie goes to the permanent Bot Chat."""
-    with _snapshot(conn):
+    with snapshot(conn):
         chat = bot_chat.holder(conn)
         candidates = list(select(conn, SessionQuery(limit=1)).ids)
         if chat and not chat.archived and chat.root not in candidates:
@@ -540,7 +540,7 @@ def query(conn: sqlite3.Connection, q: SessionQuery) -> QueryPage:
     if not 1 <= q.limit <= MAX_LIMIT:
         raise ValueError(f"limit must be 1..{MAX_LIMIT}, got {q.limit}")
     q = replace(q, text=_clean(q.text))
-    with _snapshot(conn):
+    with snapshot(conn):
         found, more, table = _select(conn, q)
         sessions = rows_by_id(conn, [hit.root for hit in found])
         rows = tuple(ConversationRow(sessions[hit.root], _match(conn, table, q.text, sessions[hit.root].title, hit))
@@ -818,7 +818,7 @@ def _sqlite_order(cell: object) -> tuple[int, float | str]:
 def pinned_first(conn: sqlite3.Connection, q: SessionQuery) -> tuple[list[SessionRow], Cursor | None]:
     """A sidebar's page: on the first page every pinned conversation *q* selects, then `q.limit` unpinned ones;
     later pages (`q.after`) hold unpinned ones only. The cursor is the unpinned list's."""
-    with _snapshot(conn):
+    with snapshot(conn):
         pinned = () if q.after is not None else select(
             conn, replace(q, filters=(*q.filters, Pinned(True)), limit=2**62)).ids
         rest = select(conn, replace(q, filters=(*q.filters, Pinned(False))))
@@ -883,7 +883,7 @@ def project_page(conn: sqlite3.Connection, projects: Sequence[Project], pid: str
                  include_archived: bool, limit: int, before: Cursor | None) -> tuple[list[SessionRow], Cursor | None]:
     """Use the history seek order and read previews only for the selected project page."""
     q = SessionQuery(limit=limit, after=before, filters=(Archived(None if include_archived else False),))
-    with _snapshot(conn):
+    with snapshot(conn):
         groups = project_members(conn, projects, include_archived=include_archived)
         sql, params = _page_sql(q, None, project=(pid, groups[pid]))
         selected = [_hit(tuple(row)) for row in conn.execute(sql, params)]
