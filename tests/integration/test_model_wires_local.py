@@ -105,6 +105,38 @@ def test_chat_completions_round_trip(chat_server: StandIn) -> None:
     assert turn.usage is not None and turn.usage.total_tokens == 17
 
 
+def test_chat_reasoning_is_displayed_once_and_replayed_separately() -> None:
+    opaque = {"type": "reasoning.encrypted", "data": "opaque"}
+    fragments = [
+        {"reasoning_content": "plan", "reasoning_details": [{"type": "reasoning.text", "text": "plan"}]},
+        {"reasoning_details": [{"type": "reasoning.text", "text": " ahead", "signature": "sig"}]},
+        {"reasoning_details": [opaque, {"type": "reasoning.summary", "summary": " now"}]},
+    ]
+    events = [{"choices": [{"delta": fragment}]} for fragment in fragments]
+    events.append({"choices": [{"delta": {"content": "done"}, "finish_reason": "stop"}]})
+    with StandIn(events, done=True) as server:
+        route = resolve(RouteRequest(provider="custom", model="m", base_url=f"{server.url}/v1", api_key="sk-1"), {})
+        shown = []
+        turn = complete(route, ChatRequest(MESSAGES, TOOLS, session_id="s1"), {}, on_delta=shown.append)
+    assert [delta.text for delta in shown] == ["plan", " ahead", " now", "done"]
+    assert turn.reasoning == "plan"
+    assert turn.reasoning_details == ({"type": "reasoning.text", "text": "plan ahead", "signature": "sig"},
+                                      opaque, {"type": "reasoning.summary", "summary": " now"})
+
+
+def test_short_reasoning_summary_cannot_mask_a_loop_in_the_plain_field() -> None:
+    event = {"choices": [{"delta": {
+        "reasoning_content": "stuck " * 3000,
+        "reasoning_details": [{"type": "reasoning.summary", "summary": "one paragraph"}],
+        "tool_calls": [{"index": 0, "id": "call_1", "function": {"name": "terminal", "arguments": "{}"}}],
+    }, "finish_reason": "tool_calls"}]}
+    with StandIn([event], done=True) as server:
+        route = resolve(RouteRequest(provider="custom", model="m", base_url=f"{server.url}/v1", api_key="sk-1"), {})
+        turn = complete(route, ChatRequest(MESSAGES, TOOLS, session_id="s1"), {})
+    assert turn.finish is Finish.REPETITION
+    assert not turn.tool_calls and not turn.reasoning_details and not turn.reasoning
+
+
 def test_anthropic_messages_round_trip(anthropic_server: StandIn) -> None:
     route = resolve(RouteRequest(provider="anthropic", model="claude-opus-5.5", base_url=anthropic_server.url,
                                  api_key="sk-ant-api03-x", reasoning=Reasoning(True, "high")), {})

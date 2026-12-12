@@ -50,7 +50,7 @@ def run(prompt: str, home: Home, options: SessionOptions, *, environ: Mapping[st
         if stopped_short:
             return 2  # `completed: false` (the iteration cap, a reply still cut), whatever it printed
         return 0 if result.text.strip() else 1
-    if result.reason is EndReason.MODEL_ERROR and result.notice:
+    if result.reason in (EndReason.MODEL_ERROR, EndReason.TRUNCATED) and result.notice:
         # As `main`: the failure in words on stdout, closed by the turn's boundary notice; exit 2.
         sys.stdout.write(f"{result.notice}\n")
         sys.stdout.flush()
@@ -98,7 +98,7 @@ class _Tally:
         route yet, so the cost is `main`'s "unknown" (what it reports for an unpriced model); a failed
         call reports what `main`'s failure result carries (no cost, counters null)."""
         route, failed = session.route, result.reason is EndReason.MODEL_ERROR
-        cut = result.reason is EndReason.TRUNCATED and bool(result.text)   # `main`'s partial result: a reply still cut
+        cut = result.reason is EndReason.TRUNCATED
         if failed:
             counters: dict[str, Any] = {
                 "estimated_cost_usd": None, "cost_status": None, "cost_source": None, "input_tokens": 0,

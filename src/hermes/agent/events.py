@@ -29,7 +29,7 @@ class EndReason(enum.StrEnum):
     ANSWER = "answer"                  # the model replied without tool calls
     MODEL_ERROR = "model_error"        # a model call failed past its retries
     BUDGET = "budget"                  # `agent.max_turns` model calls were spent
-    TRUNCATED = "truncated"            # the model's tool call was cut off twice
+    TRUNCATED = "truncated"            # the reply cannot safely be continued
     INTERRUPTED = "interrupted"        # `Session.interrupt` (or Ctrl-C) stopped it
 
 

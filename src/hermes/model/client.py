@@ -13,7 +13,7 @@ import json
 import math
 import socket
 import time
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Generator, Iterable, Iterator, Mapping
 from typing import Any
 
 import httpx
@@ -25,7 +25,18 @@ from hermes.core.units import Seconds
 from hermes.model import wire
 from hermes.model.cancel import Cancel
 from hermes.model.errors import ModelError, classify, limit_resets_at
-from hermes.model.types import ApiMode, AssistantTurn, ChatRequest, Delta, HttpRequest, Route, TextDelta
+from hermes.model.repetition import StreamWatch
+from hermes.model.types import (
+    ApiMode,
+    AssistantTurn,
+    ChatRequest,
+    Delta,
+    Finish,
+    HttpRequest,
+    ReasoningDelta,
+    Route,
+    TextDelta,
+)
 from hermes.model.wire.bedrock import converse_events
 
 MAX_ERROR_BODY = 64 * 1024
@@ -37,38 +48,37 @@ def complete(route: Route, request: ChatRequest, environ: Mapping[str, str], *,
     """Send one chat request and fold its stream into a turn. Raises `ModelError`, or `Cancelled`
     when *cancel* is set while the request is in flight (the connection is cut at once).
     `stream=False` asks for one JSON reply (chat completions only: the probe a stream's 5xx earns)."""
+    cancel = cancel or Cancel()
     if route.quirks.transport is not None:
-        return _through_transport(route, request, on_delta, cancel or Cancel())
+        from hermes.model.wire import chat
+
+        chunks = route.quirks.transport(route, request, cancel)
+        return _collect(chat.Accumulator(), chunks, on_delta, stream=True)
     if not stream and route.api_mode not in (ApiMode.CHAT, ApiMode.BEDROCK):
         raise ValueError("a non-streamed call is built for the chat-completions and Converse wires only")
-    accumulator = wire.accumulator(route, request)
     sent = wire.build_request(route, request, stream=stream)
+    events = _post_events(route, sent, environ, cancel, stream=stream)
+    return _collect(wire.accumulator(route, request), events, on_delta, stream=stream)
+
+
+def _collect(accumulator: wire.Accumulator, events: Iterable[Mapping[str, object]],
+             on_delta: Callable[[Delta], None] | None, *, stream: bool) -> AssistantTurn:
+    visible, reasoning, details = StreamWatch(), StreamWatch(), StreamWatch()
     shown: list[str] = []
     try:
-        for event in _post_events(route, sent, environ, cancel or Cancel(), stream=stream):
+        for event in events:
             for delta in accumulator.feed(event):
-                if isinstance(delta, TextDelta):
-                    shown.append(delta.text)
-                if on_delta is not None:
-                    on_delta(delta)
-    except ModelError as error:
-        # What the reader already has, for the recovery that follows (an error event mid-stream too).
-        error.text, error.tools = "".join(shown), accumulator.tool_names()
-        raise
-    return accumulator.finish_turn()
-
-
-def _through_transport(route: Route, request: ChatRequest, on_delta: Callable[[Delta], None] | None,
-                       cancel: Cancel) -> AssistantTurn:
-    """A provider that is code (`Provider.transport`): its chunks folded as a chat-completions stream."""
-    from hermes.model.wire import chat
-
-    assert route.quirks.transport is not None
-    accumulator = chat.Accumulator()
-    shown: list[str] = []
-    try:
-        for chunk in route.quirks.transport(route, request, cancel):
-            for delta in accumulator.feed(chunk):
+                if isinstance(delta, wire.ReasoningParts):
+                    # Check both streams independently but only display one copy.
+                    looping = stream and (reasoning.feed(delta.plain) or details.feed(delta.details))
+                    delta = ReasoningDelta(delta.details or delta.plain)
+                else:
+                    watch = visible if isinstance(delta, TextDelta) else reasoning
+                    looping = stream and watch.feed(delta.text)
+                if looping:
+                    # Discard the whole reply, including any calls in it. This is
+                    # a terminal outcome, so recovery must not retry the stream.
+                    return AssistantTurn("", (), Finish.REPETITION)
                 if isinstance(delta, TextDelta):
                     shown.append(delta.text)
                 if on_delta is not None:
@@ -76,6 +86,9 @@ def _through_transport(route: Route, request: ChatRequest, on_delta: Callable[[D
     except ModelError as error:
         error.text, error.tools = "".join(shown), accumulator.tool_names()
         raise
+    finally:
+        if isinstance(events, Generator):
+            events.close()
     return accumulator.finish_turn()
 
 

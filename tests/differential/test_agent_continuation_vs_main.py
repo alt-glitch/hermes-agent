@@ -72,3 +72,22 @@ def test_an_output_cap_is_continued_as_on_main(tmp_path: Path, name: str) -> Non
         return [[m for m in b["messages"] if m["role"] != "system"] for b in bodies if b.get("tools")]
 
     assert typed(sent_ours) == as_intended(typed(sent_main))
+
+
+@pytest.mark.parametrize("step", [
+    pytest.param({"text": "Repeated. " * 100, "finish": "length"}, id="limit"),
+    pytest.param({"text": "Repeated. " * 2000}, id="stream"),
+    # The loop starts after a long preface and finishes before the second stream check.
+    pytest.param({"text": "".join(f"{i:05d}" for i in range(2800)) + "abcdefghij" * 1700}, id="stop"),
+    pytest.param({"reasoning": "Repeated. " * 2000}, id="reasoning"),
+    pytest.param({"reasoning_details": [{"type": "reasoning.text", "text": "Repeated. " * 2000}]}, id="details"),
+])
+def test_repetition_stops_without_retrying(tmp_path: Path, step: dict) -> None:
+    args = ("--usage-file", "$WORK/usage.json")
+    main, ours = [oneshot.invoke(side, tmp_path, "Explain it.", [step], args=args) for side in ("main", "ours")]
+    assert len([body for body in main[2] if body.get("tools")]) == 1
+    assert len([body for body in ours[2] if body.get("tools")]) == 1
+    assert ours[:2] == main[:2]
+    reports = [json.loads((tmp_path / side / "work" / "usage.json").read_text()) for side in ("main", "ours")]
+    for key in ("completed", "partial", "failed", "interrupted", "api_calls"):
+        assert reports[1].get(key) == reports[0].get(key), key

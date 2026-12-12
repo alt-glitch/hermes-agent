@@ -519,3 +519,15 @@ The 15 bounded models matched their expected verdicts with
   the number of requests, and verifies any upgraded title against the
   original provider log. It also checks the timer that main sometimes
   duplicates over the welcome banner during a cancelled question.
+
+- A looping reply must not drive a retry, a tool or the next turn.
+  Follow main agent/repetition_guard.py and agent/turn_final_response.py
+  for the two different thresholds. Check capped fragments individually
+  and judge the completed answer after joining continuations. A normal
+  batch with distinct rows can share a long prefix. Each streaming field
+  gets a separate bounded window, including the two reasoning fields that
+  chat providers sometimes mirror. Deliver one copy to the display and
+  retain the original signed fields for replay. The client closes the
+  stream and reports a terminal finish before dispatch. Tests exercise
+  interleaved tool calls, late loops, ordinary batches and the original
+  command's notice, exit status, request count and usage report.

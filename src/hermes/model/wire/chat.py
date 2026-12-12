@@ -22,11 +22,9 @@ from hermes.model.types import (
     ApiMode,
     AssistantTurn,
     ChatRequest,
-    Delta,
     Finish,
     HttpRequest,
     Purpose,
-    ReasoningDelta,
     Route,
     TextDelta,
     Timeouts,
@@ -34,6 +32,7 @@ from hermes.model.types import (
     Usage,
     join,
 )
+from hermes.model.wire import ReasoningParts
 
 RC, R, RD = "reasoning_content", "reasoning", "reasoning_details"
 ALL_CARRIERS = frozenset({RC, R, RD})
@@ -474,43 +473,46 @@ class Accumulator:
     usage: Usage | None = None
     details: list[dict[str, Any]] = field(default_factory=list)   # `reasoning_details`, replayed as they came
 
-    def feed(self, chunk: Mapping[str, Any]) -> list[Delta]:
+    def feed(self, chunk: Mapping[str, Any]) -> list[TextDelta | ReasoningParts]:
         """Fold one chunk in; returns the text and reasoning it carried, for a live display."""
         if isinstance(chunk.get("usage"), dict):
             self.usage = _usage(chunk["usage"])
-        deltas: list[Delta] = []
+        deltas: list[TextDelta | ReasoningParts] = []
         for choice in chunk.get("choices") or ():
             delta = choice.get("delta") or {}
             if text := delta.get("content"):
                 self.text.append(text)
                 deltas.append(TextDelta(text))
-            if reasoning := delta.get("reasoning_content") or delta.get("reasoning"):
+            reasoning = delta.get("reasoning_content") or delta.get("reasoning")
+            if reasoning:
                 self.reasoning.append(reasoning)
-                deltas.append(ReasoningDelta(reasoning))
-            for detail in delta.get(RD) or ():
-                self._feed_detail(detail)
+            details = "".join(self._feed_detail(item) for item in delta.get(RD) or ())
+            if details or reasoning:
+                deltas.append(ReasoningParts(reasoning or "", details))
             for part in delta.get("tool_calls") or ():
                 self._feed_call(part)
             if choice.get("finish_reason"):
                 self.finish = choice["finish_reason"]
         return deltas
 
-    def _feed_detail(self, detail: object) -> None:
+    def _feed_detail(self, detail: object) -> str:
         """A streamed `reasoning_details` entry: consecutive fragments of one text or summary block
         are one entry (later fragments fill in the signature and id the first lacked); opaque
         entries stay apart. Hundreds of one-word entries are refused when replayed."""
         if not isinstance(detail, Mapping):
-            return
+            return ""
         kind = detail.get("type")
         key = _MERGED_DETAILS.get(kind) if isinstance(kind, str) else None
+        text = detail.get(key) if key else None
         last = self.details[-1] if self.details else None
-        if last is not None and key and last.get("type") == kind and isinstance(detail.get(key), str):
-            last[key] = (last.get(key) or "") + detail[key]
+        if last is not None and key and last.get("type") == kind and isinstance(text, str):
+            last[key] = (last.get(key) or "") + text
             for name in ("signature", "id", "format", "index"):
                 if last.get(name) in (None, "") and detail.get(name) not in (None, ""):
                     last[name] = detail[name]
-            return
-        self.details.append(dict(detail))
+        else:
+            self.details.append(dict(detail))
+        return text if isinstance(text, str) else ""
 
     def _feed_call(self, part: Mapping[str, Any]) -> None:
         call = self.calls.setdefault(int(part.get("index", len(self.calls))), _Call())

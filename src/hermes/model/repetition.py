@@ -1,22 +1,71 @@
 """Keep a degenerate model reply out of the next request (#86581, #112764)."""
 
 import math
+import re
 from collections import Counter
 
 _WIDTH = 60
 _COPIES = 5
+_MIN_LENGTH = 400
+STOP_MIN = 16_000
+_TAIL = 4 * STOP_MIN
+_THINK = re.compile(
+    r"<(think|thinking|reasoning|thought|reasoning_scratchpad)\b[^>]*>.*?(?:</\1>\s*|\Z)", re.I | re.S,
+)
+
+
+def visible(text: str) -> str:
+    """Discard inline reasoning before judging a finished or interrupted answer."""
+    return _THINK.sub("", text).strip()
+
+
+class StreamWatch:
+    """Sample one output channel. Early checks double in size, then scan a
+    fixed window so a loop starting late is caught with bounded work and space.
+    """
+
+    def __init__(self) -> None:
+        self._parts: list[str] = []
+        self._held = 0
+        self._check_at = STOP_MIN
+
+    def feed(self, text: str) -> bool:
+        if not text:
+            return False
+        self._parts.append(text)
+        self._held += len(text)
+        if self._held < self._check_at:
+            return False
+        tail = "".join(self._parts)[-_TAIL:]
+        self._parts = [tail]
+        self._held = len(tail)
+        self._check_at = 2 * self._held
+        return runaway(tail)
 
 
 def runaway(text: str) -> bool:
     """More than half distinct lines usually means a legitimate batch, even if
     all rows share the same long prefix. Be conservative before dropping text.
     """
-    if len(text) < 400:
+    if len(text) < _MIN_LENGTH:
         return False
-    lines = Counter(line for raw in text.splitlines() if (line := raw.strip()))
+    lines = _lines(text)
     total = lines.total()
     if total >= _COPIES and len(lines) * 2 > total:
         return False
+    return _dominated(text, lines)
+
+
+def dominated(text: str) -> bool:
+    """A fragment that used up the output limit gets no distinct-line exemption."""
+    return len(text) >= _MIN_LENGTH and _dominated(text, _lines(text))
+
+
+def _lines(text: str) -> Counter[str]:
+    return Counter(line for raw in text.splitlines() if (line := raw.strip()))
+
+
+def _dominated(text: str, lines: Counter[str]) -> bool:
     if any(count >= _COPIES and 2 * len(line) * count >= len(text) for line, count in lines.items()):
         return True
     return _frequent_phrase(text) or _long_cycle(text)

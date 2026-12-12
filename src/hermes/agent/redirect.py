@@ -4,7 +4,6 @@ puts the correction into the conversation and asks again, inside the same turn. 
 a steer. `Live` is the one place both threads meet, under one lock.
 """
 
-import re
 import threading
 from collections.abc import Callable, Generator
 from contextlib import contextmanager
@@ -12,8 +11,7 @@ from dataclasses import dataclass
 
 from hermes.agent.conversation.parts import Typed, UserMessage
 from hermes.agent.notices import Kind, Notice
-from hermes.agent.repetition import runaway
-from hermes.model import Cancel
+from hermes.model import Cancel, repetition
 
 # `main`'s words (`agent/conversation_loop.py:_apply_active_turn_redirect`,
 # `agent/agent_runtime_helpers_placeholders.py`, `agent/interrupt_control.py:redirect`).
@@ -23,15 +21,12 @@ VISIBLE = "Visible response before the interruption:"
 PLACEHOLDER = "[interrupt: no assistant output for this turn]"
 LOOP = "[the reply degenerated into a repetition loop and was interrupted]"
 ADDITIONAL = "\n\n[Additional user correction]\n"
-_THINK = re.compile(
-    r"<(think|thinking|reasoning|thought|reasoning_scratchpad)\b[^>]*>.*?(?:</\1>\s*|\Z)", re.I | re.S,
-)
 
 
 def checkpoint(raw: str) -> str | None:
     """Only visible words. Replaying a repetition loop could restart it (#112764)."""
-    text = _THINK.sub("", raw).strip()
-    return None if runaway(text) else text
+    text = repetition.visible(raw)
+    return None if repetition.runaway(text) else text
 
 
 @dataclass(frozen=True, slots=True)

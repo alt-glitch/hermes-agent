@@ -144,6 +144,7 @@ class Finish(enum.StrEnum):
     STOP = "stop"
     TOOL_CALLS = "tool_calls"
     LENGTH = "length"
+    REPETITION = "repetition"  # client cut a runaway stream before the provider stopped
     CONTENT_FILTER = "content_filter"
     OTHER = "other"
 

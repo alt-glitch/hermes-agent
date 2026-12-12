@@ -363,6 +363,7 @@ __all__ += [
     "fallback",
     "metadata",
     "recovery",
+    "repetition",
     "routing",
     "types",
     "views",

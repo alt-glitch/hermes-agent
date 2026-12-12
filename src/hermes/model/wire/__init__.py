@@ -10,19 +10,28 @@
 - `retry_repair`: `repair`, what the retry after a refused request sends (the REPAIR step).
 """
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from typing import Any, Protocol
 
 from hermes.model.types import ApiMode, AssistantTurn, ChatRequest, Delta, HttpRequest, Route
 from hermes.model.wire.retry_repair import Repaired, repair
 
-__all__ = ["Accumulator", "Repaired", "accumulator", "build_request", "repair"]
+__all__ = ["Accumulator", "ReasoningParts", "Repaired", "accumulator", "build_request", "repair"]
+
+
+@dataclass(frozen=True, slots=True)
+class ReasoningParts:
+    """Two readable streams in one chunk. Each can be a sparse mirror of the other."""
+
+    plain: str
+    details: str
 
 
 class Accumulator(Protocol):
     """Folds one wire's stream events into a turn."""
 
-    def feed(self, event: Mapping[str, Any], /) -> list[Delta]: ...
+    def feed(self, event: Mapping[str, Any], /) -> Sequence[Delta | ReasoningParts]: ...
 
     def finish_turn(self) -> AssistantTurn: ...
 

@@ -14,7 +14,7 @@ from typing import Any
 
 from hermes.core import units
 from hermes.core.units import Seconds
-from hermes.model import Action, Classified, Reason, Route
+from hermes.model import Action, Classified, Finish, Reason, Route
 
 _AUTH = frozenset({Reason.auth, Reason.auth_permanent})
 
@@ -115,6 +115,23 @@ def billing_guidance(route: Route) -> str:
 
 def truncated(route: Route, *, partial: bool) -> str:
     return closed(_format(_copy()["site"]["truncated"], {"model": route.model}), partial)
+
+
+def repetition(finish: Finish) -> tuple[str, str]:
+    """The diagnostic and the user notice for a discarded reply, in the original wording."""
+    if finish is Finish.REPETITION:
+        refusal = " and the stream was cut mid-loop; discarding the"
+        outcome = "so the stream was stopped instead of running on. The partial response was discarded."
+    elif finish is Finish.LENGTH:
+        refusal = " and was truncated mid-loop; refusing to continue a"
+        outcome = "so continuing would only produce more repeated text. The partial response was discarded."
+    else:
+        refusal = "; refusing to return a"
+        outcome = "so the repeated output was discarded."
+    return (f"Model output entered a repetition loop{refusal} degenerate response.",
+            "⚠️ **Response Stopped — Repetition Detected**\n\nThe model fell into a repetition loop while "
+            f"writing this response, {outcome}\n\n→ Switch to a different model with `/model`\n"
+            "→ Or resend your message (your conversation history is preserved)")
 
 
 # `main`'s parameterised exit reasons ("max_iterations_reached(3/3)"), matched by prefix.

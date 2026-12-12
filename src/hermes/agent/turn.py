@@ -7,7 +7,6 @@ exception leave through one exit that closes the open tool calls from their own 
 """
 
 import enum
-import re
 import uuid
 from collections.abc import Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
@@ -54,6 +53,7 @@ from hermes.model import (
     ToolCall,
     Usage,
     Waiting,
+    repetition,
 )
 from hermes.tools import ToolContext, ToolOutcome, ToolSurface, normalize, run_tool
 
@@ -109,7 +109,6 @@ CONTINUATION_NO_TEXT = (
     "`/reasoning low` or `/reasoning none`\n→ Or raise max_tokens for this model")
 BUDGET_NO_SUMMARY = ("I ran out of steps for this turn ({limit} tool calls) before finishing, and couldn't "
                      "produce a summary. Send `continue` to keep going, or raise `max_iterations` in your config.")
-_THINK = re.compile(r"<think>.*?</think>\s*", re.DOTALL)
 # A reply that stopped short (`Finish.LENGTH`: the output cap, or a stream that ended before the reply
 # did) is kept and the model is asked to go on, with one of `main`'s nudges as a user row, up to
 # `CONTINUATIONS` times; the answer is the parts joined.
@@ -441,18 +440,40 @@ def _budget_summary(turn: Turn, limit: int) -> TurnResult:
             reply = turn.call(request)
         except ModelError:
             return TurnResult(EndReason.BUDGET, text=BUDGET_NO_SUMMARY.format(limit=limit), error=error)
+        if stopped := _repetition(reply.finish, reply.text):
+            return stopped
         if not reply.text.strip():
             continue
-        text = _THINK.sub("", reply.text.strip()).strip()
+        text = repetition.visible(reply.text)
         if text:
             turn.transcript.append_assistant(AssistantTurn(text, (), reply.finish, reply.usage), uid=uid)
         return TurnResult(EndReason.BUDGET, text=text or BUDGET_EMPTY_SUMMARY, error=error)
     return TurnResult(EndReason.BUDGET, text=BUDGET_EMPTY_SUMMARY, error=error)
 
 
+def _repetition(finish: Finish, text: str) -> TurnResult | None:
+    """An exhausted limit is stronger evidence than a normal stop. A completed
+    answer may legitimately repeat a phrase or list rows that share a prefix."""
+    if finish is Finish.LENGTH:
+        if not repetition.dominated(repetition.visible(text)):
+            return None
+    elif finish is not Finish.REPETITION:
+        visible = repetition.visible(text)
+        if len(visible) < repetition.STOP_MIN or not repetition.runaway(visible):
+            return None
+    error, notice = failures.repetition(finish)
+    return TurnResult(EndReason.TRUNCATED, error=error, notice=notice)
+
+
 def _intake(turn: Turn, state: _State, reply: AssistantTurn, uid: ids.MessageUid) -> Outcome:
     """A reply that stopped short is continued (`_continue`); a cut-off call is never stored or run:
     retry the request once, then end the turn."""
+    text = reply.text
+    if not reply.tool_calls:
+        if state.parts and reply.finish not in (Finish.LENGTH, Finish.REPETITION):
+            text = joined([*state.parts, (text, False)])
+        if stopped := _repetition(reply.finish, text):
+            return stopped
     if reply.finish is Finish.LENGTH and not reply.tool_calls and (reply.partial or not reply.truncated):
         return _continue(turn, state, reply, uid)
     if reply.truncated and not reply.tool_calls:
@@ -470,7 +491,6 @@ def _intake(turn: Turn, state: _State, reply: AssistantTurn, uid: ids.MessageUid
     state.calls = turn.transcript.append_assistant(replace(reply, tool_calls=calls), uid=uid)
     if state.calls:
         return Continue(Phase.TOOLS)
-    text = joined([*state.parts, (reply.text, False)]) if state.parts else reply.text
     return TurnResult(EndReason.ANSWER, text=text, exit_reason=f"text_response(finish_reason={reply.finish})")
 
 
