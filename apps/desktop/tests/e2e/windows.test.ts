@@ -246,8 +246,12 @@ describe('the windows beyond the main one', () => {
     // Closed by itself: the app hears pop-in.
     await main.invoke('pet.open', { bounds: { x: 10, y: 10, width: 120, height: 120 }, screen: false })
     const again = await pageOf(app, 'pet')
-    await again.eval(`window.hermes.send('window.control', { action: 'close' })`)
-    await gone(app, 'pet')
+    // Arm the pet before asking it to close. Its DevTools target can vanish before
+    // replying to an evaluation that closes its own window.
+    await again.eval(`window.hermes.on('window.published', state => {
+      if (state === '{"dismiss":true}') window.hermes.send('window.control', { action: 'close' })
+    }); true`)
+    await main.send('window.publish', { to: 'pet', state: '{"dismiss":true}' })
     await until(
       async () =>
         (await main.pushes('pet.requested')).some(r => (r as { type: string }).type === 'pop-in')
@@ -256,6 +260,7 @@ describe('the windows beyond the main one', () => {
       5000,
       'pop-in',
     )
+    await gone(app, 'pet')
   }, 60_000)
 
   test('the wake cue is macOS only (its notch): elsewhere a wake state opens no window', async () => {
