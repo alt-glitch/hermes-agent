@@ -158,3 +158,32 @@ test('portal: approval for a protected file only offers the two allowed choices'
     rmdirSync(folder)
   })
 }, 120_000)
+
+test('portal: Enter on an empty composer leaves a pending approval for explicit choice or Stop', async () => {
+  const w = await World.create(
+    [{ tool_calls: [{ name: 'terminal', arguments: { command } }] }, { text: 'Unused reply.' }],
+    { aux: 'Pending approval' },
+  )
+  world = w
+  const app = await w.launch()
+  await guard(w, app, 'approval-outside', async () => {
+    await sendPrompt(app, 'Decide later')
+    await app.waitFor('!!document.querySelector(".approval-card")', 'approval question')
+    await app.eval(`(() => {
+      const send = WebSocket.prototype.send
+      window.commands = []
+      WebSocket.prototype.send = function(raw){
+        const frame = JSON.parse(raw)
+        if (frame.method?.startsWith('turn.')) window.commands.push(frame.method)
+        return send.call(this, raw)
+      }
+      document.querySelector('[data-composer-input]').focus()
+    })()`)
+    await app.press('Enter')
+    expect(await app.eval('window.commands')).toEqual([])
+    expect(await app.eval('!!document.querySelector(".approval-card")')).toBe(true)
+    await app.click('[aria-label="Stop"]')
+    await app.waitFor('!document.querySelector(".approval-card")', 'explicit Stop')
+    expect(await app.eval('window.commands')).toEqual(['turn.interrupt'])
+  })
+}, 120_000)

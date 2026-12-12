@@ -5,7 +5,7 @@ import { useStore } from '../core/react'
 import { busyAction, busyInputMode, canSteer, hasPayload, type BusyAction } from './busy'
 
 export interface SendRoute {
-  /** What Enter does now; null while the agent is idle. */
+  /** What Enter does now. Null sends normally if there is content, otherwise does nothing. */
   readonly enter: BusyAction | null
   /** Something to send: words or files. */
   readonly payload: boolean

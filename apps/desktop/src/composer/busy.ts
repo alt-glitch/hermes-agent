@@ -3,7 +3,7 @@
  * Words alone steer the way the agent's `display.busy_input_mode` says: `interrupt` (redirect the
  * live turn, the default), `steer` (after its next tool call) or `queue` (the next turn). Files, a
  * slash command, and a turn parked on a question card cannot be steered: anything to send queues,
- * and an empty composer's Enter stops the turn.
+ * and Enter in an empty composer stops the turn only when no question is pending.
  */
 
 import type { BusyMode, ConfigSnapshot, Json } from '@hermes/wire'
@@ -30,7 +30,7 @@ export interface BusyState {
   readonly mode: BusyMode
 }
 
-/** What Enter (and the classic primary button) does mid-turn. */
+/** How the composer routes work during a turn. */
 export type BusyAction = BusyMode | 'stop'
 
 export const hasPayload = (s: BusyState): boolean => s.text.trim() !== '' || s.files > 0
@@ -41,6 +41,10 @@ export const canSteer = (s: BusyState): boolean => {
   return s.busy && !s.card && s.files === 0 && words !== '' && !words.startsWith('/')
 }
 
-/** How Enter sends: null while the agent is idle (a plain send). */
-export const busyAction = (s: BusyState): BusyAction | null =>
-  !s.busy ? null : canSteer(s) ? s.mode : hasPayload(s) ? 'queue' : 'stop'
+/** An empty Enter cannot answer or dismiss a pending question. Only the
+ * card's controls or the explicit Stop button may act on it. */
+export const busyAction = (s: BusyState): BusyAction | null => {
+  if (!s.busy) return null
+  if (!hasPayload(s)) return s.card ? null : 'stop'
+  return canSteer(s) ? s.mode : 'queue'
+}
