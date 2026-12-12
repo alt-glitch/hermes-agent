@@ -1,6 +1,3 @@
-.classic-shell > .workspace-panel {
-  padding-top: 34px;
-}
 .portal-shell:has(.window-controls) > .portal-frame[data-flipped='false'] > .workspace-panel {
   padding-top: 34px;
 }

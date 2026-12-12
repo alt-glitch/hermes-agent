@@ -1,4 +1,4 @@
-/** Persist the layout per shell. A template remembers placement and visibility,
+/** Persist the layout per interface mode. A template remembers placement and visibility,
  * never an open chat, a file path or a terminal process. */
 import { isSplit, type Split } from './split'
 import type { KeyValue } from '../core/kv'
@@ -8,7 +8,6 @@ export const MODE_KEY = 'hermes.desktop.interfaceMode.v1'
 export const RAIL_KEY = 'hermes.desktop.profileRailVisible'
 export const THEME_KEY = 'hermes-desktop-mode-v1'
 
-type Shell = 'classic' | 'portal'
 type Side = 'files' | 'review' | 'browser' | 'logs' | null
 
 interface Arrangement {
@@ -35,13 +34,13 @@ export const TERMINAL_HEIGHT = { min: 12, initial: 32, max: 75 } as const
 export const terminalHeightPercent = (value: number) =>
   Math.max(TERMINAL_HEIGHT.min, Math.min(TERMINAL_HEIGHT.max, Math.round(value)))
 
-const defaults = (shell: Shell): Arrangement => ({
+const defaults = (): Arrangement => ({
   flipped: false,
   tabs: true,
   chats: true,
   status: true,
   side: null,
-  chatWidth: shell === 'portal' ? 340 : 260,
+  chatWidth: 340,
   fileWidth: 320,
 })
 
@@ -89,13 +88,9 @@ const read = (kv: KeyValue, key: string): unknown => {
   }
 }
 
-export const createLayout = (
-  kv: KeyValue,
-  look: ReadStore<{ readonly shell: Shell; readonly simple?: boolean }>,
-) => {
-  let shell = look.get().shell
+export const createLayout = (kv: KeyValue, look: ReadStore<{ readonly simple?: boolean }>) => {
   let simple = !!look.get().simple
-  const key = () => 'hermes.desktop.layout.' + shell + (simple ? '.simple.v1' : '.v1')
+  const key = (shell = 'portal') => 'hermes.desktop.layout.' + shell + (simple ? '.simple.v1' : '.v1')
   // A pane summoned in Simple lasts for this session. Advanced retains all
   // its positions, split geometry, visibility and panel preferences.
   const resting = (value: Arrangement): Arrangement =>
@@ -103,7 +98,10 @@ export const createLayout = (
   const persistNow = () => kv.set(key(), JSON.stringify(resting(snapshot())))
   const stored = () => {
     const value = read(kv, key())
-    return resting(valid(value) ? value : defaults(shell))
+    if (valid(value)) return resting(value)
+    // Older homes can have only the retired layout. Keep it available for rollback.
+    const previous = read(kv, key('classic'))
+    return resting(valid(previous) ? previous : defaults())
   }
   const initial = stored()
   const saved = read(kv, 'hermes.desktop.templates.v1')
@@ -156,9 +154,8 @@ export const createLayout = (
   for (const entry of [chats, status, tabs, side, flipped, chatWidth, fileWidth, terminalHeight, splits])
     entry.subscribe(persist)
   look.subscribe(() => {
-    if (shell === look.get().shell && simple === !!look.get().simple) return
+    if (simple === !!look.get().simple) return
     if (pending) persistNow()
-    shell = look.get().shell
     simple = !!look.get().simple
     railOverride.set(null)
     editing.set(false)
@@ -179,7 +176,7 @@ export const createLayout = (
     editing,
     templates,
     apply,
-    reset: () => apply(resting(defaults(shell))),
+    reset: () => apply(resting(defaults())),
     save: (name: string) =>
       templates.update(list => [
         ...list.filter(item => item.name !== name),

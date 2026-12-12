@@ -23,7 +23,7 @@ export const ResizePane = ({ side }: { readonly side: 'chat' | 'files' }) => {
       aria-label={t.t('zones.resizePanes')}
       aria-orientation="vertical"
       tabIndex={0}
-      className={side === 'files' ? 'workspace-resize' : t.shell + '-pane-resize'}
+      className={side === 'files' ? 'workspace-resize' : 'portal-pane-resize'}
       aria-valuemin={MIN_WIDTH}
       aria-valuemax={MAX_WIDTH}
       aria-valuenow={current}
@@ -44,7 +44,7 @@ export const ResizePane = ({ side }: { readonly side: 'chat' | 'files' }) => {
         if (event.currentTarget.hasPointerCapture(event.pointerId))
           width.set(bounded(start.current.width + (event.clientX - start.current.x) * direction))
       }}
-      onDoubleClick={() => width.set(side === 'files' ? 320 : t.shell === 'portal' ? 340 : 260)}
+      onDoubleClick={() => width.set(side === 'files' ? 320 : 340)}
     />
   )
 }

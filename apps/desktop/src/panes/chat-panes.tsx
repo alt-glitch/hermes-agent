@@ -1,4 +1,4 @@
-/** The same tab, drawer and keyboard behavior in each shell's own chrome. */
+/** Each split has its own tab strip and active chat. */
 import { ContextMenu } from 'radix-ui'
 import { useEffect, useRef, type ReactNode } from 'react'
 import { ChatPane } from '../app/chat-profile'
@@ -36,7 +36,7 @@ const Tab = ({ tab, group }: { readonly tab: ChatTab; readonly group: Group }) =
           aria-label={title}
           title={title}
           aria-selected={selected}
-          className={t.shell + '-tab'}
+          className="portal-tab"
           role="tab"
           tabIndex={selected ? 0 : -1}
           draggable
@@ -82,11 +82,10 @@ const Tab = ({ tab, group }: { readonly tab: ChatTab; readonly group: Group }) =
             event.preventDefault()
           }}
         >
-          {t.shell === 'classic' && <span aria-hidden className="classic-tab-dot" />}
-          <span className={t.shell + '-tab-title'}>{title}</span>
+          <span className="portal-tab-title">{title}</span>
           <button
             aria-label={t.t('common.close')}
-            className={t.shell + '-tab-close'}
+            className="portal-tab-close"
             tabIndex={-1}
             type="button"
             onClick={event => {
@@ -158,20 +157,18 @@ const Pane = ({
   const route = useStore(location)
   const { tabs } = workspace
   const tab = group.selected
-  const classic = t.shell === 'classic'
   const page =
     route.kind === 'page' && hasPageView(route.page) && !OVERLAY_PAGES.has(route.page) ? route : null
   const extension = route.kind === 'extension' && focused ? route.path : null
   const chat = !page && !extension && tab.route.kind === 'session'
-  const stage = classic ? 'classic-stage' : 'portal-stage-body'
   const focus = () => {
     if (!focused && !page) tabs.select(tab)
   }
   return (
-    <div className={classic ? 'classic-workspace' : 'portal-stage'} data-pane-active={focused}>
-      <div className={classic ? 'classic-tabs' : 'portal-stage-bar'} data-tabs={shown}>
+    <div className="portal-stage" data-pane-active={focused}>
+      <div className="portal-stage-bar" data-tabs={shown}>
         <div
-          className={classic ? 'chat-tabs' : 'portal-tabs'}
+          className="portal-tabs"
           role="tablist"
           onDragOver={event => {
             if (event.dataTransfer.types.includes(TAB_DRAG)) event.preventDefault()
@@ -187,7 +184,7 @@ const Pane = ({
           {shown && (
             <button
               aria-label={t.t('zones.newSessionTab')}
-              className={t.shell + '-tab-new'}
+              className="portal-tab-new"
               onClick={() => {
                 tabs.newTab(group)
                 requestAnimationFrame(() =>
@@ -205,7 +202,7 @@ const Pane = ({
         {options.tools}
       </div>
       <div
-        className={stage + (chat ? ' ' + t.shell + '-stage-chat' : '')}
+        className={chat ? 'portal-stage-body portal-stage-chat' : 'portal-stage-body'}
         data-find-surface=""
         onPointerDownCapture={focus}
         onFocusCapture={focus}
