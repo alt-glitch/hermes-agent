@@ -7,12 +7,13 @@ first write and, at the end of the run, the commented tail of `config_tail.txt` 
 """
 
 import functools
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from importlib import resources
 from pathlib import Path
 from typing import Any, assert_never
 
 from hermes.core.config import schema
+from hermes.core.config.env import EnvFile
 from hermes.core.config.migrations import CONFIG_VERSION
 from hermes.core.config.store import ConfigStore
 from hermes.core.config.yaml import Document
@@ -91,6 +92,18 @@ class Files:
             self._config(edits, stamp=stamp, whole=whole)
         if routed:
             self._deactivate()
+
+    def apply_env(self, changes: Sequence[SetKey | SetEnv], before: Mapping[str, str | None]) -> bool:
+        """Commit the fields of one platform together, unless the profile changed in the meantime."""
+        def update(env: EnvFile) -> bool:
+            if any(env.get(name) != previous for name, previous in before.items()):
+                return False
+            for change in changes:
+                value = change.value.reveal() if isinstance(change, SetKey) else change.value
+                env.set(change.name, value)
+            return True
+
+        return self.store.update_env(update)
 
     def _config(self, edits: list[Callable[[Document], None]], *, stamp: bool, whole: bool) -> None:
         """One locked update. A file this creates gets `_config_version` after the batch's keys (`main`

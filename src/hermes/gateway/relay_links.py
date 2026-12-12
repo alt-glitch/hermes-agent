@@ -19,10 +19,10 @@ from pathlib import Path
 from typing import Literal
 from urllib.parse import quote, urlsplit
 
-from hermes.core.scalars import parse_bool
 from hermes.core.secret import Secret
 from hermes.gateway.config import _explicit
 from hermes.gateway.pairing import qr_matrix
+from hermes.gateway.platform_fields import RELAY_NOTICE, exclusive_relay
 from hermes.rpc import messaging as msg
 from hermes.rpc.server import Fail
 
@@ -87,8 +87,7 @@ def _expires(value: object) -> float:
 
 
 class RelayLinks:
-    direct_notice = ("Team Gateway disables direct messaging on this instance. "
-                     "This gateway can manage shared bot accounts but cannot relay messages yet.")
+    direct_notice = RELAY_NOTICE
 
     def __init__(self, profile: Path, env: Mapping[str, str], user: Mapping[str, object], *, launch: bool) -> None:
         gateway = user.get("gateway")
@@ -103,8 +102,7 @@ class RelayLinks:
         self._url = get("url") if active else ""
         self._identity = get("id")
         self._secret = Secret(get("secret"))
-        self.exclusive = bool(self._url and env.get("GATEWAY_RELAY_URL", "").strip() and
-                              not parse_bool(env.get("GATEWAY_RELAY_ALLOW_DIRECT_PLATFORMS")))
+        self.exclusive = launch and exclusive_relay(env, user)
         names = env.get("GATEWAY_RELAY_PLATFORMS", "").split(",") if self._url else []
         supported = {"telegram", "slack", "discord", "whatsapp"}
         self.platforms = frozenset(p.strip() for p in names if p.strip() in supported)

@@ -300,7 +300,7 @@ def full(ctx: Ctx, files: Files, *, is_existing: bool, backup: Path | None) -> F
     yield from sections(ctx, [
         ("Model & Provider", lambda: model_section(ctx, files)),
         ("Terminal Backend", lambda: terminal_section(ctx, files)),
-        ("Messaging Platforms", lambda: elsewhere(ctx, "Messaging Platforms", _GATEWAY)),
+        ("Messaging Platforms", lambda: gateway_section(ctx, files)),
         ("Tools", lambda: tools_section(ctx, files, first=not is_existing)),
     ])
     files.apply(Stamp())
@@ -412,20 +412,16 @@ def _ssh(ctx: Ctx, files: Files) -> Flow[None]:
 
 # -- sections of other packages ------------------------------------------------------------------------------
 
-_GATEWAY = ("Setting up messaging platforms is not in this build of Hermes yet.",
-            "`hermes gateway setup` will do it when it lands.")
+def gateway_section(ctx: Ctx, files: Files) -> Flow[None]:
+    from hermes.services.setup import gateway
+
+    yield from gateway.configure(ctx, files)
 
 
 def tools_section(ctx: Ctx, files: Files, *, first: bool = False) -> Flow[None]:
     from hermes.services.setup import tools
 
     yield from tools.configure(ctx, files, first=first)
-
-
-def elsewhere(ctx: Ctx, title: str, lines: tuple[str, ...]) -> Flow[None]:
-    ctx.header(title)
-    ctx.info(*lines)
-    yield from ask(Note(), f"elsewhere.{title.lower()}")
 
 
 # -- agent settings and shared metrics -------------------------------------------------------------------------
@@ -570,13 +566,13 @@ def section(ctx: Ctx, files: Files, request: Request) -> Flow[None]:
         Request.SECTION_AGENT: lambda: agent_section(ctx, files),
         Request.SECTION_TELEMETRY: lambda: telemetry_section(ctx, files),
         Request.SECTION_TTS: lambda: tts.choose(ctx, files),
-        Request.SECTION_GATEWAY: lambda: elsewhere(ctx, "Messaging Platforms", _GATEWAY),
+        Request.SECTION_GATEWAY: lambda: gateway_section(ctx, files),
         Request.SECTION_TOOLS: lambda: tools_section(ctx, files),
     }
     yield from sections(ctx, [(label, body[request])])
     files.apply(Stamp())
     files.finish()
-    if request in (Request.SECTION_GATEWAY, Request.SECTION_TOOLS):
+    if request is Request.SECTION_TOOLS:
         return
     ctx.say()
     ctx.success(f"{label} configuration complete!")
@@ -651,7 +647,7 @@ def _blank_walk(ctx: Ctx, files: Files) -> Flow[None]:
         ctx.info(yes if (yield from yes_no(question, False, f"blank.{header.lower()}")) else no)
     ctx.say()
     if (yield from yes_no("Connect a messaging platform (Telegram, Discord, …)?", False, "blank.messaging")):
-        yield from elsewhere(ctx, "Messaging Platforms", _GATEWAY)
+        yield from gateway_section(ctx, files)
     files.apply(Stamp())
     _blank_done(ctx, files, "  Enable more tools:   hermes tools")
 

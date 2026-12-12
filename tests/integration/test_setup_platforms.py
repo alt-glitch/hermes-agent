@@ -1,5 +1,7 @@
 """Quick and messaging setup by the same step protocol available to every client."""
 
+import os
+import sys
 from pathlib import Path
 
 import pytest
@@ -7,13 +9,16 @@ import pytest
 from hermes.core.config.store import ConfigStore
 from hermes.core.secret import Secret
 from hermes.services.setup import start
+from hermes.services.setup.flow import Wizard
 from hermes.services.setup.steps import (
+    Cancel,
     Checked,
     Checklist,
     Confirmed,
     Done,
     Keyed,
     Masked,
+    Outcome,
     Picked,
     Step,
     Text,
@@ -89,3 +94,138 @@ def test_blank_slate_seeds_essential_or_full_catalog(tmp_path: Path, full: bool)
     assert marker.exists() != full
     assert (home / "skills/reference/hermes-agent/SKILL.md").is_file()
     assert (home / "skills/reference/field-notes/SKILL.md").is_file() == full
+
+
+def finish(wizard: Wizard) -> str:
+    step = wizard.now
+    text = repr(step)
+    if isinstance(step, Step) and step.key == "gateway.background":
+        step = wizard.answer(Confirmed(False))
+    assert isinstance(step, Done) and step.outcome is Outcome.COMPLETED, step
+    return text
+
+
+def test_gateway_validates_and_saves_fields_together(tmp_path: Path) -> None:
+    store = ConfigStore(tmp_path)
+    wizard = start(tmp_path, {}, Request.SECTION_GATEWAY)
+    step = wizard.answer(pick(wizard.now, "Slack"))
+    assert isinstance(step, Step) and isinstance(step.ask, Masked)
+    step = wizard.answer(Keyed(Secret("invalid-hidden")))
+    assert "xoxb-" in repr(step) and "invalid-hidden" not in repr(step)
+    wizard.answer(Keyed(Secret("xoxb-private")))
+    wizard.answer(Keyed(Secret("xapp-private")))
+    wizard.answer(Typed("CABC"))
+    wizard.answer(Typed(""))
+    wizard.answer(Typed("UABC"))
+    assert not store.env_path.exists()
+    store.set_secret("UNRELATED_TOKEN", "untouched")
+    step = wizard.answer(Typed("CABC"))
+    assert "private" not in repr(step)
+    finish(wizard)
+    assert store.env().raw == {"SLACK_BOT_TOKEN": "xoxb-private", "SLACK_APP_TOKEN": "xapp-private",
+                               "SLACK_ALLOWED_CHANNELS": "CABC", "SLACK_ALLOWED_USERS": "UABC",
+                               "SLACK_HOME_CHANNEL": "CABC", "UNRELATED_TOKEN": "untouched"}
+    assert "private" not in store.config_path.read_text()
+    wizard = start(tmp_path, {}, Request.SECTION_GATEWAY)
+    menu = wizard.now
+    assert isinstance(menu, Step) and isinstance(menu.ask, Checklist)
+    assert menu.ask.selected == pick(menu, "Slack").indices
+    step = wizard.answer(Checked(menu.ask.selected))
+    assert isinstance(step, Step) and step.key == "gateway.edit"
+    wizard.answer(Picked(2))
+    finish(wizard)
+    assert store.user()["slack"]["enabled"] is False and store.env().raw["SLACK_BOT_TOKEN"] == "xoxb-private"
+
+
+def test_gateway_cancel_partial_conflict_and_relay(tmp_path: Path) -> None:
+    store = ConfigStore(tmp_path)
+    for answer in (Cancel(), Keyed(Secret(""))):
+        wizard = start(tmp_path, {}, Request.SECTION_GATEWAY)
+        wizard.answer(pick(wizard.now, "Slack"))
+        wizard.answer(Keyed(Secret("xoxb-bot")))
+        step = wizard.answer(answer)
+        if isinstance(answer, Cancel):
+            assert isinstance(step, Done) and step.outcome is Outcome.CANCELLED
+        else:
+            assert "is required" in finish(wizard)
+        assert not store.env_path.exists()
+    wizard = start(tmp_path, {}, Request.SECTION_GATEWAY)
+    wizard.answer(pick(wizard.now, "Mattermost"))
+    wizard.answer(Keyed(Secret("before-conflict")))
+    store.set_secret("MATTERMOST_TOKEN", "other-editor")
+    wizard.answer(Typed("https://example.invalid"))
+    wizard.answer(Typed("allow"))
+    wizard.answer(Typed(""))
+    assert "changed while" in finish(wizard)
+    assert store.env().raw == {"MATTERMOST_TOKEN": "other-editor"}
+    wizard = start(tmp_path, {"GATEWAY_RELAY_URL": "wss://example.invalid"}, Request.SECTION_GATEWAY)
+    assert "Team Gateway disables direct messaging" in finish(wizard)
+
+
+def test_gateway_policies_are_scoped_to_the_selected_platform(tmp_path: Path) -> None:
+    store = ConfigStore(tmp_path)
+    wizard = start(tmp_path, {}, Request.SECTION_GATEWAY)
+    wizard.answer(pick(wizard.now, "Telegram"))
+    wizard.answer(Keyed(Secret("1203:" + "z" * 32)))
+    wizard.answer(Keyed(Secret("")))
+    wizard.answer(Typed(""))
+    step = wizard.answer(Typed(""))
+    assert isinstance(step, Step) and step.key == "gateway.access"
+    wizard.answer(Picked(2))
+    finish(wizard)
+    assert store.user()["telegram"]["unauthorized_dm_behavior"] == "decline"
+    assert set(store.env().raw) == {"TELEGRAM_BOT_TOKEN"}
+
+
+def test_gateway_reviews_the_exact_shipped_platform_before_it_is_enabled(tmp_path: Path) -> None:
+    store = ConfigStore(tmp_path)
+    for approval in ("", "homeassistant"):
+        wizard = start(tmp_path, {}, Request.SECTION_GATEWAY)
+        step = wizard.answer(pick(wizard.now, "homeassistant"))
+        assert isinstance(step, Step) and step.key == "gateway.plugin.confirm"
+        assert "HASS_TOKEN" in repr(step) and "same permissions" in repr(step)
+        assert not (tmp_path / "plugins/homeassistant").exists()
+        step = wizard.answer(Typed(approval))
+        if not approval:
+            finish(wizard)
+            assert not (tmp_path / "plugins/homeassistant").exists()
+    assert isinstance(step, Step) and step.key == "setup.key.HASS_TOKEN" and isinstance(step.ask, Masked)
+    wizard.answer(Keyed(Secret("hass-private")))
+    wizard.answer(Typed("https://example.invalid"))
+    wizard.answer(Typed("approved"))
+    wizard.answer(Typed(""))
+    finish(wizard)
+    assert store.env().raw["HASS_TOKEN"] == "hass-private"
+    assert store.env().raw["HASS_URL"] == "https://example.invalid"
+    assert "homeassistant" in store.user()["plugins"]["enabled"]
+    assert "hass-private" not in store.config_path.read_text()
+
+
+@pytest.mark.skipif(os.name != "posix", reason="The terminal harness uses termios.")
+def test_gateway_setup_completes_from_a_real_terminal(tmp_path: Path) -> None:
+    from tests.e2e.repl_pty import Terminal
+
+    env = {"PATH": os.environ["PATH"], "HERMES_HOME": str(tmp_path), "HOME": str(tmp_path),
+           "TERM": "xterm-256color", "LANG": "C.UTF-8"}
+    argv = [str(Path(sys.executable).with_name("hermes")), "gateway", "setup"]
+    with Terminal.spawn(argv, env=env, cwd=tmp_path) as term:
+        term.wait_text("Select platforms to configure", timeout=10)
+        term.type(" \r")
+        term.wait_text("MATTERMOST_TOKEN:", timeout=6)
+        term.type("private-mattermost\r")
+        term.wait_text("MATTERMOST_URL:", timeout=6)
+        term.type("https://example.invalid\r")
+        term.wait_text("MATTERMOST_ALLOWED_USERS:", timeout=6)
+        term.type("owner\r")
+        term.wait_text("MATTERMOST_HOME_CHANNEL:", timeout=6)
+        term.type("test-channel\r")
+        term.wait_for(lambda t: b"Run Hermes in the background" in t.raw or b"configuration complete!" in t.raw,
+                      timeout=6, what="background service choice or setup complete")
+        if b"Run Hermes in the background" in term.raw:
+            term.press("enter")
+        assert term.wait_exit(10) == 0
+        assert b"Mattermost configured." in term.raw and b"private-mattermost" not in term.raw
+    assert ConfigStore(tmp_path).env().raw == {"MATTERMOST_URL": "https://example.invalid",
+                                             "MATTERMOST_TOKEN": "private-mattermost",
+                                             "MATTERMOST_ALLOWED_USERS": "owner",
+                                             "MATTERMOST_HOME_CHANNEL": "test-channel"}

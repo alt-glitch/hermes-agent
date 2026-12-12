@@ -126,6 +126,9 @@ class PlatformSpec:
     """Variables that must all be set for the credentials to switch the platform on (`main`'s
     `EnvCred`: email's address, password and both hosts); empty: any of `env` does."""
 
+    setup_env: tuple[str, ...] = ()
+    """Additional variables outside a plugin platform's prefix, granted only by the host."""
+
     def load(self) -> Factory:
         """Import the adapter module. A missing SDK becomes `Fatal` naming the extra to install."""
         import importlib

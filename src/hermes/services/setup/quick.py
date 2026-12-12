@@ -8,7 +8,7 @@ from typing import NamedTuple
 from hermes.core.config.env import UNWRITABLE
 from hermes.core.config.env_settings import EnvSetting, env_settings
 from hermes.core.secret import Secret
-from hermes.gateway.platform_fields import direct_notice, validate
+from hermes.gateway.platform_fields import RELAY_NOTICE, exclusive_relay, validate
 from hermes.services import setup
 from hermes.services.setup import current
 from hermes.services.setup.changes import SetEnv, SetKey
@@ -91,8 +91,8 @@ def missing(ctx: Ctx, files: Files) -> Flow[bool]:
             prefix = setting.name.partition("_")[0]
             if prefix in _PLATFORMS:
                 groups.setdefault(_PLATFORMS[prefix], []).append(setting)
-    if groups and (notice := direct_notice(ctx.home, {**ctx.environ, **now.env}, files.store.user())):
-        ctx.warning(notice)
+    if groups and exclusive_relay({**ctx.environ, **now.env}, files.store.user()):
+        ctx.warning(RELAY_NOTICE)
         return True
     if groups:
         ctx.header("Messaging Platforms", gap=True)

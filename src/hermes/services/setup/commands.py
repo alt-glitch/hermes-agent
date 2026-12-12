@@ -80,6 +80,12 @@ def setup(ctx: Invocation) -> int:
     return terminal.run(wizard, terminal_sign_in(ctx.home.path, ctx.environ)).code
 
 
+def gateway_setup(ctx: Invocation) -> int:
+    """`hermes gateway setup` uses the same wizard as `hermes setup gateway`."""
+    wizard = start(ctx.home.path, ctx.environ, Request.SECTION_GATEWAY, interactive=_interactive())
+    return terminal.run(wizard, terminal_sign_in(ctx.home.path, ctx.environ)).code
+
+
 def model(ctx: Invocation) -> int:
     """`hermes model`."""
     wizard = start(ctx.home.path, ctx.environ, Request.MODEL)

@@ -5,7 +5,8 @@ from collections.abc import Mapping
 from typing import TYPE_CHECKING, Literal, NamedTuple
 
 from hermes.core.config.env import NAME, UNWRITABLE, write_denied
-from hermes.gateway.config import is_credential, platform_settings
+from hermes.core.scalars import parse_bool
+from hermes.gateway.config import _explicit, is_credential, platform_settings
 
 if TYPE_CHECKING:
     from hermes.gateway.adapter import PlatformSpec
@@ -54,9 +55,11 @@ _OPTIONS = {
 def keys(spec: PlatformSpec) -> tuple[str, ...]:
     prefix = spec.env_prefix
     access = () if spec.trusted else (f"{prefix}_ALLOWED_USERS", spec.home_env or f"{prefix}_HOME_CHANNEL")
-    keys = (*spec.env, *spec.requires, *_REQUIRED.get(spec.name, ()), *_OPTIONS.get(spec.name, ()), *access)
+    keys = (*spec.env, *spec.requires, *spec.setup_env, *_REQUIRED.get(spec.name, ()),
+            *_OPTIONS.get(spec.name, ()), *access)
     return tuple(dict.fromkeys(key for key in keys if not write_denied(key) and NAME.fullmatch(key)
-                               and (not spec.factory.startswith("plugin:") or key.startswith(f"{prefix}_"))))
+                               and (not spec.factory.startswith("plugin:") or key.startswith(f"{prefix}_")
+                                    or key in spec.setup_env)))
 
 
 def field(spec: PlatformSpec, key: str, values: Mapping[str, str], raw: Mapping[str, str]) -> Field:
@@ -70,7 +73,7 @@ def field(spec: PlatformSpec, key: str, values: Mapping[str, str], raw: Mapping[
     required = spec.requires or _REQUIRED.get(spec.name, ()) or (spec.env if len(spec.env) == 1 else ())
     # The literal assignment, never an expansion that could reveal another secret via ${NAME}.
     return Field(key, "secret" if private else "list" if listed else "text", key in required,
-                            source, None if private else raw.get(key))
+                 source, None if private else raw.get(key))
 
 
 def validate(key: str, text: str) -> None:
@@ -92,3 +95,13 @@ def validate(key: str, text: str) -> None:
 def enabled(spec: PlatformSpec, user: Mapping[str, object], values: Mapping[str, str]) -> bool:
     return platform_settings(user, user, values, spec.name, spec.env, spec.env_prefix,
                              requires=spec.requires) is not None
+
+
+RELAY_NOTICE = ("Team Gateway disables direct messaging on this instance. "
+                "This gateway can manage shared bot accounts but cannot relay messages yet.")
+
+
+def exclusive_relay(values: Mapping[str, str], user: Mapping[str, object]) -> bool:
+    """Only an explicitly provisioned instance can turn off direct platform setup."""
+    return bool(values.get("GATEWAY_RELAY_URL", "").strip() and _explicit(user, "relay") is not False
+                and not parse_bool(values.get("GATEWAY_RELAY_ALLOW_DIRECT_PLATFORMS")))

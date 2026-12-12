@@ -128,6 +128,7 @@ NODES = (
       handler='hermes.gateway.commands:gateways',
       help='List all profiles and their gateway status'),
     C(('gateway', 'setup'),
+      handler='hermes.services.setup.commands:gateway_setup',
       help='Configure messaging platforms'),
     C(('gateway', 'migrate-legacy'),
       help='Remove legacy hermes.service units from pre-rename installs',

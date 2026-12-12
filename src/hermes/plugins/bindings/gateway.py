@@ -12,6 +12,8 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from hermes.gateway.adapter import Fatal, PlatformSpec
+from hermes.plugins.installation import fetch
+from hermes.plugins.runtime.discover import port_of
 
 if TYPE_CHECKING:
     from hermes_plugin import Platform
@@ -19,7 +21,7 @@ if TYPE_CHECKING:
     from hermes.core.home import Home
     from hermes.gateway.adapter import Adapter, Factory
     from hermes.gateway.config import PlatformSettings
-    from hermes.plugins.runtime.host import Plugins
+    from hermes.plugins.runtime.host import Entry, Plugins
 
 
 @dataclass(frozen=True, slots=True)
@@ -30,6 +32,20 @@ class PluginPlatformSpec(PlatformSpec):
     def load(self) -> Factory:
         assert self.loader is not None
         return self.loader()
+
+
+def _setup_env(entry: Entry, name: str) -> tuple[str, ...]:
+    """The Home Assistant port kept the existing HASS_* settings. An id alone grants no access."""
+    if (entry.id, name) != ("homeassistant", "homeassistant"):
+        return ()
+
+    shipped = port_of(entry.id)
+    try:
+        if shipped and (shipped == entry.path or fetch.digest(shipped) == fetch.digest(entry.path)):
+            return ("HASS_TOKEN", "HASS_URL")
+    except (OSError, fetch.FetchError):
+        pass
+    return ()
 
 
 def platform_specs(plugins: Plugins, builtin: frozenset[str]) -> tuple[tuple[PluginPlatformSpec, ...], list[str]]:
@@ -44,6 +60,7 @@ def platform_specs(plugins: Plugins, builtin: frozenset[str]) -> tuple[tuple[Plu
         specs.append(PluginPlatformSpec(
             name=platform.name, label=platform.label, factory=f"plugin:{entry.id}",
             env_prefix=platform.name.upper().replace("-", "_"), env=platform.env, plugin=entry.id,
+            setup_env=_setup_env(entry, platform.name),
             loader=lambda e=entry.id, p=platform: _factory(plugins, e, p)))
     return tuple(specs), clashes
 

@@ -613,13 +613,8 @@ KNOWN: dict[str, str] = {
 }
 # scenario name -> the part of `main`'s walk that another package builds and this build does not have yet;
 # the rewrite says so and goes on (the integration test drives those steps), so the record cannot match
-_GATEWAY = "messaging platform setup is the gateway lead's (`hermes gateway setup`); not in this build"
-_SIGNIN = "the Nous sign-in is the model lead's flow (plans/model.md R3.3), not merged; setup names the command"
 _FREE = "the free tier needs main's anonymous Nous identity (model lead, M10 not built); setup says so"
 ELSEWHERE_STEPS: dict[str, str] = {
-    "first-full-esc-messaging": _GATEWAY,
-    "existing-keep": _GATEWAY,
-    "section-gateway-esc": _GATEWAY,
     "first-free-offline": _FREE,
     "first-free-offline-esc": _FREE,
 }
