@@ -161,6 +161,12 @@ test('portal: narrow chat search handles Escape before dismissing navigation', a
   }
 }, 120_000)
 
+const openLayout = async (app: AppWindow) => {
+  const key = { key: '|', code: 'Backslash', modifiers: 10, windowsVirtualKeyCode: 220 }
+  await app.page.call('Input.dispatchKeyEvent', { type: 'rawKeyDown', ...key })
+  await app.page.call('Input.dispatchKeyEvent', { type: 'keyUp', ...key })
+}
+
 test('portal: narrow Settings and the layout editor change the docked chats preference', async () => {
   const w = await World.create([])
   try {
@@ -190,9 +196,7 @@ test('portal: narrow Settings and the layout editor change the docked chats pref
 
       await resize(app, 400)
       await app.waitFor(`!!${compact}`, 'the compact composer')
-      const key = { key: '|', code: 'Backslash', modifiers: 10, windowsVirtualKeyCode: 220 }
-      await app.page.call('Input.dispatchKeyEvent', { type: 'rawKeyDown', ...key })
-      await app.page.call('Input.dispatchKeyEvent', { type: 'keyUp', ...key })
+      await openLayout(app)
       const box = "document.querySelector('.layout-customize input[type=checkbox]')"
       await app.waitFor(`${box}?.checked === false`, 'hidden chats in the layout editor')
       await app.eval(`${box}.click()`)
@@ -201,6 +205,94 @@ test('portal: narrow Settings and the layout editor change the docked chats pref
       await app.waitFor(`!${box} && !${sheet}`, 'the compact composer alone')
       await resize(app, 1280)
       await app.waitFor(`!!${composer} && !!${panel}`, 'chats docked again')
+    })
+  } finally {
+    w.close()
+  }
+}, 120_000)
+
+test('portal: the chat divider folds on a deep drag and remembers the width before it', async () => {
+  const w = await World.create([])
+  try {
+    const app = await w.launch()
+    await guard(w, app, 'chat-divider', async () => {
+      const panel = "document.querySelector('.portal-chats-panel')"
+      const divider = "document.querySelector('.portal-pane-resize')"
+      const toggle = "document.querySelector('[data-slot=portal-sidebar-toggle]')"
+      const width = (size: number) =>
+        app.waitFor(`${panel}?.getBoundingClientRect().width === ${size}`, 'chat width ' + size)
+      await resize(app, 1440)
+      await width(340)
+      await app.eval(`${divider}.focus()`)
+      await app.press('ArrowRight')
+      await width(356)
+      const point = await app.eval<{ x: number; y: number }>(
+        `(() => {const box=${divider}.getBoundingClientRect(); return {x:box.left,y:box.top+160}})()`,
+      )
+      const move = (type: string, dx: number) =>
+        app.page.call('Input.dispatchMouseEvent', {
+          type,
+          x: point.x + dx,
+          y: point.y,
+          button: 'left',
+          buttons: type === 'mouseReleased' ? 0 : 1,
+          clickCount: 1,
+        })
+      await move('mousePressed', 0)
+      await move('mouseMoved', -100)
+      await width(280)
+      await move('mouseMoved', -170)
+      await width(0)
+      await move('mouseMoved', -60)
+      await width(296)
+      await move('mouseMoved', -170)
+      await move('mouseReleased', -170)
+      await app.waitFor(`!${panel} && !${divider}`, 'the collapsed chat sidebar')
+      await activate(app, toggle)
+      await width(356)
+      // Releasing capture without a pointer-up abandons the preview.
+      await app.eval(
+        `${divider}.addEventListener('pointerdown', e => e.target.dataset.pointer = e.pointerId, {once:true})`,
+      )
+      await move('mousePressed', 0)
+      await move('mouseMoved', -170)
+      await width(0)
+      await app.eval(`${divider}.releasePointerCapture(Number(${divider}.dataset.pointer))`)
+      await move('mouseMoved', -60)
+      await move('mouseReleased', -60)
+      await width(356)
+
+      await move('mousePressed', 0)
+      await move('mouseMoved', -56)
+      await move('mouseReleased', -56)
+      await width(300)
+      await app.eval(`${divider}.focus()`)
+      const jump = async (key: 'Home' | 'End') => {
+        const code = { key, code: key, windowsVirtualKeyCode: key === 'Home' ? 36 : 35 }
+        await app.page.call('Input.dispatchKeyEvent', { type: 'rawKeyDown', ...code })
+        await app.page.call('Input.dispatchKeyEvent', { type: 'keyUp', ...code })
+      }
+      await jump('Home')
+      await width(280)
+      await app.press('ArrowRight', 8)
+      await width(344)
+      await jump('End')
+      await width(380)
+      await app.press('Enter')
+      await app.waitFor(`!${panel} && !${divider}`, 'Enter folds the chats')
+      await activate(app, toggle)
+      await width(380)
+
+      await openLayout(app)
+      const swap =
+        "[...document.querySelectorAll('.layout-customize label')].find(e=>e.textContent.includes('Swap sidebar sides'))"
+      await app.waitFor(`!!${swap}`, 'swap sides')
+      await app.eval(`${swap}.click()`)
+      await app.press('Escape')
+      await app.waitFor(`${panel}.getBoundingClientRect().x > innerWidth / 2`, 'the right side')
+      await app.eval(`${divider}.focus()`)
+      await app.press('ArrowRight')
+      await width(364)
     })
   } finally {
     w.close()

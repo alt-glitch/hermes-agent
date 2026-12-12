@@ -25,7 +25,6 @@ import './portal-shell.css'
 export const PortalShell = () => {
   const { t, chatsOpen, clock, bridge, route: location, workspace } = useServices()
   const flipped = useStore(workspace.layout.flipped)
-  const style = { '--chat-width': useStore(workspace.layout.chatWidth) + 'px', minWidth: 0 }
   const viewport = workspace.layout.viewport
   const size = useStore(viewport)
   const docked = useStore(chatsOpen) && size === 'wide'
@@ -46,9 +45,12 @@ export const PortalShell = () => {
           {size === 'compact' && overlay && <NavToggle compact />}
           {size !== 'wide' && <NavigationSheet compact={size === 'compact'} />}
           {overlay === null && (
-            <div className="portal-frame" data-flipped={flipped} style={style}>
-              {docked && <ChatsPanel now={clock()} />}
-              {docked && <ResizePane side="chat" />}
+            <div className="portal-frame" data-flipped={flipped}>
+              {docked && (
+                <ResizePane side="chat">
+                  <ChatsPanel now={clock()} />
+                </ResizePane>
+              )}
               <Stage />
               <WorkspacePanel />
             </div>

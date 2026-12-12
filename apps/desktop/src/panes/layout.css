@@ -1,6 +1,9 @@
 /* Keep the chat usable even when a stored width came from a larger display. */
-.portal-frame > .portal-chats-panel {
+.portal-chat-dock > .portal-chats-panel {
   width: min(var(--chat-width), 30vw);
+}
+.portal-chat-dock[data-folding='true'] > .portal-chats-panel {
+  display: none;
 }
 .portal-frame[data-flipped='true'],
 .layout-sketch[data-flipped='true'] {
