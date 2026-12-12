@@ -366,6 +366,7 @@ __all__ += [
     "errors",
     "fallback",
     "metadata",
+    "profile_seed",
     "recovery",
     "repetition",
     "routing",

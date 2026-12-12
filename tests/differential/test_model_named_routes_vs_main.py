@@ -119,3 +119,25 @@ def test_a_builtin_name_with_its_own_url_uses_the_named_route(tmp_path: Path, en
     assert main["provider"] == "custom" and main["base_url"] == "http://127.0.0.1:7/v1"
     assert ("env:RELAY_KEY" in main["credential"]) == bool(entry)
     assert "env:DEEPSEEK_API_KEY" not in main["credential"]
+
+
+@pytest.mark.parametrize(("provider", "fields"), [
+    ("custom", {"providers": {"custom": {"api": "https://relay.example/v1", "key_env": "RELAY_KEY"}}}),
+    ("custom:lab", {"providers": {"lab": {"baseUrl": "https://relay.example/v1", "key_env": "RELAY_KEY"}}}),
+    ("custom:lab", {"providers": {"lab": {"api": "https://disabled.example/v1", "enabled": " OFF "}},
+                    "custom_providers": [{"name": "Lab", "url": "https://relay.example/v1", "key_env": "RELAY_KEY"}]}),
+    ("custom:lab", {"custom_providers": [{"name": "Lab", "api": "https://relay.example/v1", "key_env": "RELAY_KEY"}]}),
+])
+def test_custom_endpoint_aliases_use_the_same_credential_as_main(
+        tmp_path: Path, provider: str, fields: dict) -> None:
+    routes = {}
+    for side in ("main", "rewrite"):
+        home = tmp_path / side / "home"
+        home.mkdir(parents=True)
+        (home.parent / "account").mkdir()
+        (home / "config.yaml").write_text(json.dumps({"model": {"provider": provider, "default": "x"}, **fields}))
+        (home / ".env").write_text("RELAY_KEY=synthetic-test-key\n")
+        routes[side] = probe(side, home)
+    main, mine = routes["main"], routes["rewrite"]
+    assert main["provider"] == "custom" and main["base_url"] == "https://relay.example/v1"
+    assert {k: mine.get(k) for k in main} == main

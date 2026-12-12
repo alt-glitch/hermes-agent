@@ -493,9 +493,24 @@ def env_file(text: str, where: str = "h"):
     return lambda case: write(case / where / ".env", text)
 
 
+def empty_endpoint(case: Path) -> None:
+    write(case / "h/config.yaml", "model: {default: m, provider: lab}\nproviders: {lab: {}}\n")
+    write(case / "h/profiles/work/config.yaml", "model: w\n")
+
+
 KEYS = ("OPENAI_API_KEY=sk-1\nexport TELEGRAM_BOT_TOKEN=1:a\r\nSLACK_ALLOWED_USERS=u1\n"
         "GATEWAY_ALLOW_ALL_USERS=true\n# note\n")
 CREATE = {
+    "create on a named endpoint": (empty_endpoint, ["profile", "create", "job"]),
+    "selected named endpoint": (
+        home_with(root_config="model:\n  provider: custom:lab\n  default: x\nproviders:\n"
+                  "  other:\n    api: http://127.0.0.1:22/v1\n  lab:\n"
+                  "    api: http://127.0.0.1:11434/v1\n    api_key: ${LAB_TOKEN}\n"),
+        ["profile", "create", "work", "--no-alias"]),
+    "selected legacy endpoint": (
+        home_with(root_config="model:\n  provider: custom:lab\n  default: x\ncustom_providers:\n"
+                  "- name: Lab\n  base_url: http://127.0.0.1:11434/v1\n  api_key: ${LAB_TOKEN}\n"),
+        ["profile", "create", "work", "--no-alias"]),
     "model and voice settings": (
         home_with(root_config="model:\n  provider: openai\n  default: x\ntts:\n  provider: gemini\n"),
         ["profile", "create", "work", "--no-alias"]),

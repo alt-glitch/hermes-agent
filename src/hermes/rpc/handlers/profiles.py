@@ -92,9 +92,11 @@ def profiles_create(call: Call[Services], params: m.CreateProfile) -> Profile:
 
 
 def _create(home: Home, profile: ProfileId, params: m.CreateProfile) -> None:
+    from hermes.model.profile_seed import fresh
+
     prepared = _prepare_clone(home, params.clone_from, params.share_auth) if params.clone_from is not None else None
     identity = clone.source_identity(home) if prepared is None else None
-    seed = clone.seed_sections(config_files.read(home).user) if prepared is None else {}
+    seed = fresh(home, config_files.read(home).user, config_files.environ()) if prepared is None else {}
 
     def build(staging: Path) -> None:
         if prepared is not None:

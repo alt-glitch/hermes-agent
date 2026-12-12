@@ -18,7 +18,6 @@ from hermes.core.json import JsonMapping
 from hermes.model.types import ApiMode
 
 CUSTOM = "custom:"
-TRUE_OFF = (False, "false", "False", "no", "off", 0, "0")
 
 
 @dataclass(frozen=True, slots=True)
@@ -95,29 +94,48 @@ def _shadowed(name: str, builtins: frozenset[str]) -> bool:
 
 def find(config: Mapping[str, object], requested: str, builtins: frozenset[str]) -> NamedEndpoint | None:
     """The entry *requested* names, or None (then it is a built-in, or unknown)."""
+    match = select(config, requested, builtins)
+    if match is None:
+        return None
+    key, entry, url = match
+    if isinstance(key, str):
+        name = str(entry.get("name") or key)
+        return _entry(name, url, entry, (CUSTOM + slug(key), CUSTOM + slug(name)), _text(entry.get("default_model")))
+    name, legacy = _text(entry["name"]), _text(entry.get("provider_key"))
+    return _entry(name, url, entry, ((CUSTOM + slug(legacy),) if legacy else ()) + (CUSTOM + slug(name),),
+                  _text(entry.get("model")))
+
+
+def select(config: Mapping[str, object], requested: str,
+           builtins: frozenset[str]) -> tuple[str | int, Mapping[str, object], str] | None:
+    """Return the providers key or legacy list index, matching entry and URL without reading credentials."""
     wanted = slug(requested)
-    if not wanted or wanted in ("auto", "custom"):
+    if not wanted or wanted == "auto":
         return None
     shadowed = _shadowed(wanted, builtins)
     providers = config.get("providers")
     for key, entry in (providers.items() if isinstance(providers, Mapping) else ()):
-        if not isinstance(entry, Mapping) or entry.get("enabled", True) in TRUE_OFF:
+        if not isinstance(entry, Mapping):
+            continue
+        enabled = entry.get("enabled", True)
+        if isinstance(enabled, str):
+            enabled = enabled.strip().lower() not in {"false", "no", "off", "0"}
+        if not enabled:
             continue
         hit = slug(str(key)) == wanted if shadowed else wanted in aliases(str(entry.get("name") or key), str(key))
-        url = _text(entry.get("api") or entry.get("url") or entry.get("base_url"))
+        url = _text(entry.get("api") or entry.get("url") or entry.get("base_url") or entry.get("baseUrl"))
         if hit and url:
-            name = str(entry.get("name") or key)
-            return _entry(name, url, entry, (CUSTOM + slug(str(key)), CUSTOM + slug(name)),
-                          _text(entry.get("default_model")))
+            return str(key), entry, url
     listed = config.get("custom_providers")
     if shadowed or not isinstance(listed, list):
         return None
-    for entry in listed:
-        name, url = (entry.get("name"), entry.get("base_url")) if isinstance(entry, Mapping) else (None, None)
-        if isinstance(name, str) and isinstance(url, str) and wanted in aliases(name, _text(entry.get("provider_key"))):
-            key = _text(entry.get("provider_key"))
-            return _entry(name.strip(), url, entry, ((CUSTOM + slug(key),) if key else ()) + (CUSTOM + slug(name),),
-                          _text(entry.get("model")))
+    for index, entry in enumerate(listed):
+        if not isinstance(entry, Mapping):
+            continue
+        name = entry.get("name")
+        url = _text(entry.get("base_url") or entry.get("baseUrl") or entry.get("url") or entry.get("api"))
+        if isinstance(name, str) and url and wanted in aliases(name, _text(entry.get("provider_key"))):
+            return index, entry, url
     return None
 
 

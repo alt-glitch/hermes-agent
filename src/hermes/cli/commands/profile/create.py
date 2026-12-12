@@ -9,8 +9,7 @@ logins unless isolation is requested or a named source has its own store.
 
 The clones (`--clone`, `--clone-from`, `--clone-all`) are built by `hermes.core.profiles.clone`
 (through `profile.clone`) and announced here. Forms not built yet raise `NotBuilt` before anything
-is written: a named endpoint carried with the model, a
-running gateway that would create it instead, plugins of the launch profile, and homes a plugin
+is written: a running gateway that would create it instead, plugins of the launch profile, and homes a plugin
 runs elsewhere.
 """
 
@@ -29,7 +28,6 @@ from hermes.core.profiles.clone import (
     PROFILE_DIRS,
     CloneRefused,
     copy_accounts,
-    seed_sections,
     source_identity,
 )
 
@@ -37,9 +35,6 @@ if TYPE_CHECKING:
     from collections.abc import Mapping
 
     from hermes.cli.context import Context
-
-_NO_SKILLS_NOTE = ("This profile opted out of bundled-skill seeding (`hermes profile create --no-skills`).\n"
-                   "Delete this file to re-enable sync on the next `hermes update`.\n")
 
 
 @dataclass
@@ -63,11 +58,14 @@ def create_profile(ctx: Context) -> int:
     _not_built_anywhere(ctx)
     if args.clone or args.clone_from is not None or args.clone_all:
         return _create_clone(ctx, profile)
-    _not_built_forms(ctx)
+    if _has_entries(ctx.home.path / "plugins"):
+        raise NotBuilt("hermes profile create (plugins of the launch profile)")
+    from hermes.model.profile_seed import fresh
+
     launch = ctx.home
     try:
         identity = None if args.no_credentials or not launch.path.exists() else source_identity(launch)
-        seed = {} if args.no_credentials else seed_sections(_launch_tree(launch.path))
+        seed = {} if args.no_credentials else fresh(launch, _launch_tree(launch.path), ctx.environ)
         made = _Made(store.home(profile).path)
 
         def build(staging: Path) -> None:
@@ -158,18 +156,6 @@ def _not_built_anywhere(ctx: Context) -> None:
         raise NotBuilt("hermes profile create (plugins of the launch profile)")
 
 
-def _not_built_forms(ctx: Context) -> None:
-    """Fresh-profile forms whose outcome depends on parts not rebuilt; checked before anything is written."""
-    launch = ctx.home.path
-    if _has_entries(launch / "plugins"):
-        raise NotBuilt("hermes profile create (plugins of the launch profile)")
-    if not ctx.args.no_credentials:
-        tree = _launch_tree(launch)
-        model = tree.get("model")
-        if isinstance(model, dict) and model.get("provider") and ("providers" in tree or "custom_providers" in tree):
-            raise NotBuilt("hermes profile create (a model on a named endpoint)")
-
-
 def _has_entries(folder: Path) -> bool:
     try:
         return any(os.scandir(folder))
@@ -230,7 +216,9 @@ def _build(staging: Path, ctx: Context, seed: dict[str, Any] | None, made: _Made
 
     (staging / "SOUL.md").write_text(DEFAULT_IDENTITY, encoding="utf-8")
     if args.no_skills:
-        (staging / ".no-bundled-skills").write_text(_NO_SKILLS_NOTE, encoding="utf-8")
+        from hermes.tools.knowledge.skills.bundled import set_opt_out
+
+        set_opt_out(homes.Home.at(staging), True, on_create=True)
     if args.description and args.description.strip():
         write_meta(staging, {"description": args.description.strip(), "description_auto": False})
     made.skills = _seed_skills(staging, ctx.environ, made)
@@ -248,11 +236,12 @@ def _write_config(path: Path, seed: dict[str, Any]) -> None:
 
         write_private(path, yaml.render(seed) + config_comments())
         return
-    migrated = migrations.migrate({"model": seed["model"]},
+    route = {k: v for k, v in seed.items() if k in ("model", "providers", "custom_providers")}
+    migrated = migrations.migrate(route,
                                   migrations.Context(defaults=schema.defaults(), home_label=str(path.parent)))
     if migrated.effects or migrated.refusal:
         raise NotBuilt("hermes profile create (a launch model that needs migrating)")
-    voice = {key: value for key, value in seed.items() if key != "model"}
+    voice = {key: value for key, value in seed.items() if key not in route}
     write_private(path, yaml.render({**migrated.doc, **voice}))
 
 
@@ -286,11 +275,8 @@ def _copy_env(source: Path, target: Path) -> bool:
 def _seed_skills(staging: Path, environ: Mapping[str, str], made: _Made) -> Any:
     from hermes.tools.knowledge.skills import ensure_bundled
 
-    # The repo's skills/ beside src/ (sync's own default looks one level too deep), unless a wrapper names one.
-    override = environ.get("HERMES_BUNDLED_SKILLS", "").strip()
-    bundled = Path(override) if override else Path(__file__).resolve().parents[5] / "skills"
     try:
-        return ensure_bundled(homes.Home.at(staging), bundled_dir=bundled, environ=environ)
+        return ensure_bundled(homes.Home.at(staging), environ=environ)
     except OSError as error:
         made.warnings.append(f"bundled skills: {error}")
         return None

@@ -169,8 +169,6 @@ CASES = {
     "rename with a session store": ("h/profiles/work/state.db", "", ["profile", "rename", "work", "job"]),
     "rename with a gateway service": ("u/.config/systemd/user/hermes-gateway-work.service", "[Unit]\n",
                                       ["profile", "rename", "work", "job"]),
-    "create on a named endpoint": ("h/config.yaml", "model: {default: m, provider: lab}\nproviders: {lab: {}}\n",
-                                   ["profile", "create", "job"]),
 }
 
 
