@@ -1158,7 +1158,7 @@ test(`portal: workspace review compares against the last turn and distinguishes 
   })
 }, 120000)
 
-const fileMenu = async (app: AppWindow, name: string, action: string) => {
+export const fileMenu = async (app: AppWindow, name: string, action: string) => {
   const node = fileButton(name)
   await app.waitFor('!!' + node, 'entry ' + name)
   await app.eval(

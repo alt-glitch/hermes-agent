@@ -20,6 +20,7 @@ import { createReviewTurns } from './review-turns'
 import { createTerminals } from './terminals'
 import { createFileDrag } from './file-refs'
 import { createEdits } from './edits'
+import { createRemoteTabs } from './remote-tabs'
 import { screenPanel } from './screen'
 
 export const createWorkspace = (
@@ -64,6 +65,7 @@ export const createWorkspace = (
     terminals,
     reviewTurns: createReviewTurns(local ? cwd => bridge.invoke('git.revParse', { repo: cwd }) : null),
     edits: createEdits(),
+    remoteTabs: createRemoteTabs(backends),
     fileDrag: createFileDrag(local),
     filePreferences: createFilePreferences(local ? saved.kv : undefined),
     layout,

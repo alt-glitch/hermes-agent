@@ -23,7 +23,7 @@ import { alive, eventually, script } from '../../../tests/integration/fixtures/w
 import { guard, sendPrompt } from './conversation.e2e.test'
 import { unsavedChat, draftDecision } from './chat-tabs.e2e.test'
 import { dropFile, dragFile } from './flows.e2e.test'
-import { choose as chooseProject, project as createProject } from './workspace.e2e.test'
+import { choose as chooseProject, project as createProject, fileMenu } from './workspace.e2e.test'
 import { HERMES, World, type AppWindow } from './world'
 import { nativePdf, pdfSample } from './pdf'
 
@@ -497,6 +497,7 @@ test('portal: browse the remote project, reject a stale file and refresh a repla
   mkdirSync(notes, { recursive: true })
   writeFileSync(privateFile, 'Private local text')
   writeFileSync(path, '**Lab plan**')
+  writeFileSync(join(project, 'summary #1.txt'), 'Gateway summary')
   writeFileSync(join(project, '.env'), 'Hidden text')
   const db = new Database(join(remote.home, 'state.db'))
   db.run('UPDATE sessions SET cwd=?', [project])
@@ -523,8 +524,51 @@ test('portal: browse the remote project, reject a stale file and refresh a repla
     const error = 'document.querySelector(".workspace-preview [role=alert]")?.innerText'
     await preview()
     await app.waitFor(markdown + '==="Lab plan"', 'remote Markdown')
+    await fileMenu(app, 'My notes', 'Copy path')
+    expect(await app.eval("window.hermes.invoke('clipboard.readText')")).toBe(notes)
+    await fileMenu(app, 'plan.md', 'Copy relative path')
+    expect(await app.eval("window.hermes.invoke('clipboard.readText')")).toBe('My notes/plan.md')
+    const summary = '.workspace-remote button[title="summary #1.txt"]'
+    await app.click(summary)
+    await app.waitFor(
+      "document.querySelector('.workspace-preview pre')?.textContent==='Gateway summary'",
+      'second file',
+    )
+    const tabs = "document.querySelectorAll('.workspace-file-tabs [role=tab]').length"
+    expect(await app.eval(tabs)).toBe(2)
+    await app.click('button[aria-label="Hide right sidebar"]')
+    await app.waitFor("!document.querySelector('.workspace-panel')", 'hidden remote tree')
+    writeFileSync(join(project, 'summary #1.txt'), 'Updated on gateway')
+    await app.click('button[aria-label="Show right sidebar"]')
+    await app.waitFor(
+      "document.querySelector('.workspace-preview pre')?.textContent==='Updated on gateway'",
+      'refetch when visible',
+    )
+    expect(await app.eval(tabs)).toBe(2)
+    await app.eval("document.querySelector('.workspace-file-tabs [aria-selected=true]').focus()")
+    for (const type of ['rawKeyDown', 'keyUp']) {
+      // oxlint-disable-next-line no-await-in-loop -- one key press
+      await app.page.call('Input.dispatchKeyEvent', {
+        type,
+        key: 'ArrowLeft',
+        code: 'ArrowLeft',
+        windowsVirtualKeyCode: 37,
+      })
+    }
+    await app.waitFor(markdown + '==="Lab plan"', 'back to first preview')
+    expect(
+      await app.eval("!!document.querySelector('.workspace-file-pin, .workspace-preview .cm-editor')"),
+    ).toBe(false)
     await app.screenshot(join(local.dir, 'remote-project.png'))
+    await app.click('.workspace-file-tabs [aria-label="Close summary #1.txt"]')
+    await app.waitFor(tabs + '===1', 'other tab closed')
+    await app.click('.workspace-remote button[title="My notes"]')
+    await app.waitFor(
+      '!!document.querySelector(\'.workspace-remote button[title="My notes/plan.md"]\')',
+      'reopen folder',
+    )
     await app.click('.workspace-preview button:has(.codicon-close)')
+    await app.waitFor(tabs + '===0', 'all remote previews closed')
     renameSync(path, join(notes, 'saved.md'))
     symlinkSync(privateFile, path)
     await app.click('.workspace-remote button[title="My notes/plan.md"]')
@@ -540,6 +584,7 @@ test('portal: browse the remote project, reject a stale file and refresh a repla
     await app.click('.workspace-panel button[aria-label="Refresh tree"]')
     await preview()
     await app.waitFor(markdown + '==="Reopened project"', 'new preview after refresh')
+    expect(await app.eval(tabs)).toBe(1)
     expect(local.requests()).toHaveLength(0)
   })
 }, 120_000)
@@ -582,6 +627,7 @@ test('portal: a disconnected workspace drops its file preview and reloads the tr
         'new listing after reconnect',
       )
       expect(await app.eval(`!!document.querySelector('${marker}, .workspace-preview')`)).toBe(false)
+      expect(await app.eval("!!document.querySelector('.workspace-file-tabs')")).toBe(false)
       await app.click('.workspace-remote button[title="remote-report.pdf"]')
       await nativePdf(app)
       await app.screenshot(join(local.dir, 'pdf-remote.png'))
