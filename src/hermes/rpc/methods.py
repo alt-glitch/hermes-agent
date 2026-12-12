@@ -865,6 +865,12 @@ class ProviderRef:
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
+class LoginStart(ProviderRef):
+    """Only an explicit upgrade can replace the free tier and move its apps."""
+    upgrade: bool = False
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
 class LoginRef:
     attempt: str
 
@@ -897,9 +903,18 @@ class LoginQuestion:
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
+class LoginTransfer:
+    """The free-tier apps moved by this sign-in, with any that need reconnecting."""
+    lines: tuple[str, ...]
+    dropped_toolkits: tuple[str, ...]
+    probably_moved: bool
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
 class LoginDone:
     kind: Literal["done"] = "done"
     label: str
+    transfer: LoginTransfer | None = None
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -935,7 +950,7 @@ class EndpointModels:
 PROVIDERS_ACCOUNTS = Method("providers.accounts", Empty, ProviderAccounts, "Sign-ins in this profile.")
 PROVIDERS_DISCONNECT = Method("providers.disconnect", ProviderRef, ProviderAccounts, "Remove a local sign-in.",
                               Lane.WRITE, (ev.ConfigChanged,))
-PROVIDERS_LOGIN = Method("providers.login", ProviderRef, LoginProgress, "Begin a provider sign-in.", Lane.WRITE)
+PROVIDERS_LOGIN = Method("providers.login", LoginStart, LoginProgress, "Begin a provider sign-in.", Lane.WRITE)
 PROVIDERS_POLL = Method("providers.poll", LoginRef, LoginProgress, "Check a provider sign-in.")
 PROVIDERS_ANSWER = Method("providers.answer", LoginAnswer, LoginProgress, "Submit a sign-in code.", Lane.WRITE)
 PROVIDERS_CANCEL = Method("providers.cancel", LoginRef, Ok, "Stop a provider sign-in.", Lane.WRITE)
