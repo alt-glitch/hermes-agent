@@ -1,5 +1,6 @@
 """A dependency failure must not reset work done since the installer moved a branch."""
 
+import json
 import os
 import subprocess
 import sys
@@ -12,14 +13,17 @@ pytestmark = pytest.mark.platforms("posix")
 
 
 def _git(path: Path, *args: str) -> str:
+    env = {"PATH": os.environ["PATH"], "HOME": str(path), "GIT_CONFIG_NOSYSTEM": "1"}
     return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.com", *args],
-                          text=True, cwd=path, check=True, capture_output=True, timeout=10).stdout.strip()
+                          text=True, cwd=path, check=True, capture_output=True, timeout=10, env=env).stdout.strip()
 
 
-def _stage(repo: Path, stage: str, *args: str) -> subprocess.CompletedProcess[str]:
+def _stage(repo: Path, stage: str, *args: str, hook: Path | None = None) -> subprocess.CompletedProcess[str]:
     base = repo.parent
     env = {"PATH": str(base / "bin") + os.pathsep + os.environ["PATH"], "HOME": str(base),
            "GIT_CONFIG_NOSYSTEM": "1", "HERMES_HOME": str(base / "profile"), "HERMES_REPO_URL": str(base / "source")}
+    if hook:
+        env.update(GIT_DIR=str(hook / ".git"), GIT_WORK_TREE=str(hook))
     return subprocess.run(["sh", str(INSTALL), "--stage", stage, "--dir", str(repo), *args],
                           cwd=base, env=env, capture_output=True, text=True, timeout=15)
 
@@ -175,3 +179,62 @@ def test_local_tag_names_cannot_shadow_remote_or_branch(repo: Path) -> None:
     assert _stage(repo, "python-deps").returncode == 1
     assert _git(repo, "branch", "--show-current") == "main"
     assert _git(repo, "rev-parse", "HEAD") == before
+
+
+def test_rollback_ignores_hook_variables_for_another_checkout(repo: Path) -> None:
+    original = _git(repo, "rev-parse", "HEAD")
+    assert _stage(repo, "repository").returncode == 0
+    source = repo.parent / "source"
+    updated = _git(source, "rev-parse", "HEAD")
+    assert _stage(repo, "python-deps", hook=source).returncode == 1
+    assert _git(source, "rev-parse", "HEAD") == updated
+    assert _git(repo, "rev-parse", "HEAD") == original
+
+
+def test_completion_escapes_branch_and_never_follows_a_fixed_temp(repo: Path) -> None:
+    marker = repo / ".hermes-bootstrap-complete"
+    unrelated = repo.parent / "notes"
+    unrelated.write_text("keep")
+    marker.with_suffix(".tmp").symlink_to(unrelated)
+    branch = 'feature/"quoted"'
+    result = _stage(repo, "complete", "--branch", branch)
+    assert result.returncode == 0, result.stderr
+    assert unrelated.read_text() == "keep"
+    assert not marker.is_symlink() and json.loads(marker.read_bytes())["pinnedBranch"] == branch
+    before = marker.stat().st_ino
+    assert _stage(repo, "complete", "--branch", branch).returncode == 0
+    assert marker.stat().st_ino == before
+
+
+def test_completion_rejects_a_directory_in_place_of_its_marker(repo: Path) -> None:
+    marker = repo / ".hermes-bootstrap-complete"
+    marker.mkdir()
+    result = _stage(repo, "complete", "--json")
+    assert result.returncode != 0 and json.loads(result.stdout.splitlines()[-1])["ok"] is False
+    assert not list(marker.iterdir())
+
+
+def test_directory_in_place_of_command_is_not_an_install_target(repo: Path) -> None:
+    launcher = repo / ".hermes/bin/hermes"
+    launcher.parent.mkdir(parents=True)
+    launcher.touch(mode=0o755)
+    destination = repo.parent / ".local/bin/hermes"
+    destination.mkdir(parents=True)
+    result = _stage(repo, "command")
+    assert result.returncode != 0 and not list(destination.iterdir())
+
+
+@pytest.mark.parametrize("line", ["# export PATH=$HOME/.local/bin:$PATH", "EXTRAPATH=$HOME/.local/bin",
+                                  "echo PATH=$HOME/.local/bin"])
+def test_path_setup_ignores_an_unrelated_entry(repo: Path, line: str) -> None:
+    launcher = repo / ".hermes/bin/hermes"
+    launcher.parent.mkdir(parents=True)
+    launcher.touch(mode=0o755)
+    rc = repo.parent / ".bashrc"
+    rc.write_text(line + "\n")
+    assert _stage(repo, "command").returncode == 0
+    first = rc.read_text()
+    assert first.count(".local/bin") >= 2
+    assert (repo.parent / ".local/bin/hermes").resolve() == launcher
+    assert _stage(repo, "command").returncode == 0
+    assert rc.read_text() == first

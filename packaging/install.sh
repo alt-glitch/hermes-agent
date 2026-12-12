@@ -355,8 +355,6 @@ stable_release() {
 git_in() { git -C "$INSTALL_DIR" "$@"; }
 
 stage_repository() {
-    # A GIT_DIR exported by a dotfiles alias or a hook would point every command at another repo.
-    unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_COMMON_DIR
     if [ -e "$INSTALL_DIR/.git" ] && ! GIT_CEILING_DIRECTORIES=$(dirname "$INSTALL_DIR") \
             git_in rev-parse --verify -q HEAD >/dev/null 2>&1; then
         aside="$INSTALL_DIR.broken-$(date -u +%Y%m%d-%H%M%S)"
@@ -574,20 +572,31 @@ stage_config() {
 PATH_LINE='case ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) export PATH="$HOME/.local/bin:$PATH" ;; esac'
 
 add_path_line() { # RC LINE
-    if [ -f "$1" ] && grep -q '\.local/bin' "$1"; then return 0; fi
+    pattern='^[[:space:]]*(export[[:space:]]+)?PATH=.*\.local/bin'
+    case "$1" in */config.fish) pattern='^[[:space:]]*fish_add_path.*\.local/bin' ;; esac
+    if [ -f "$1" ] && { grep -Fxq "$2" "$1" || grep -Eq "$pattern" "$1"; }; then return 0; fi
     mkdir -p "$(dirname "$1")" && printf '\n# Hermes Agent command\n%s\n' "$2" >> "$1" \
-        && ok "added ~/.local/bin to PATH in $1"
+        || fail "cannot update PATH in $1"
+    ok "added ~/.local/bin to PATH in $1"
 }
 
 stage_command() {
     launcher="$INSTALL_DIR/.hermes/bin/hermes"
     # python-deps ran it; a launcher that is not there means that stage did not finish.
-    [ -x "$launcher" ] || fail "$launcher is missing; run the python-deps stage first"
+    [ -f "$launcher" ] && [ -x "$launcher" ] || fail "$launcher is missing; run the python-deps stage first"
     if [ -n "${TERMUX_VERSION:-}" ]; then bin="$PREFIX/bin"; else bin="$HOME/.local/bin"; fi
     if [ "$(readlink "$bin/hermes" 2>/dev/null)" != "$launcher" ]; then
         mkdir -p "$bin" || fail "cannot create $bin"
-        # A new link renamed over the old one: `hermes` is never missing, even for a moment.
-        ln -sf "$launcher" "$bin/.hermes.$$" && mv -f "$bin/.hermes.$$" "$bin/hermes" || fail "cannot link $bin/hermes"
+        # Stage an unguessable link next to the old launcher. Do not let mv
+        # treat a directory (including a link to one) as an output folder.
+        private=$(mktemp -d "$bin/.hermes.XXXXXXXX") || fail "cannot create a directory in $bin"
+        if ! ln -s "$launcher" "$private/hermes" || [ -d "$bin/hermes" ] || ! mv -f "$private/hermes" "$bin/hermes"; then
+            rm -f "$private/hermes"
+            rmdir "$private"
+            fail "cannot link $bin/hermes"
+        fi
+        rmdir "$private"
+        [ "$(readlink "$bin/hermes")" = "$launcher" ] || fail "the launcher changed during installation"
     fi
     ok "linked $bin/hermes"
     [ -z "${TERMUX_VERSION:-}" ] || return 0
@@ -628,13 +637,22 @@ stage_gateway() {
 }
 
 stage_complete() {
-    commit=$(git_in rev-parse HEAD 2>/dev/null) || commit=""
+    commit=$(git_in rev-parse --verify HEAD 2>/dev/null) || fail "cannot identify the installed checkout"
     marker="$INSTALL_DIR/.hermes-bootstrap-complete"
+    if [ -L "$marker" ] || { [ -e "$marker" ] && [ ! -f "$marker" ]; }; then
+        fail "expected a regular file at $marker"
+    fi
+    branch_json=$(json_str "$BRANCH")
     # Read by Hermes-Setup and the desktop app; rewritten only when the install changed.
-    if [ -n "$commit" ] && ! { grep -q "\"pinnedCommit\": \"$commit\"" "$marker" 2>/dev/null \
-            && grep -q "\"pinnedBranch\": \"$BRANCH\"" "$marker"; }; then
-        printf '{\n  "schemaVersion": 1,\n  "pinnedCommit": "%s",\n  "pinnedBranch": "%s",\n  "completedAt": "%s"\n}\n' \
-            "$commit" "$BRANCH" "$(date -u +%Y-%m-%dT%H:%M:%S.000Z)" > "$marker.tmp" && mv -f "$marker.tmp" "$marker"
+    if ! { grep -Fq "\"pinnedCommit\": \"$commit\"" "$marker" 2>/dev/null \
+            && grep -Fq "\"pinnedBranch\": $branch_json" "$marker"; }; then
+        part=$(mktemp "$marker.XXXXXXXX") || fail "cannot create a receipt in $INSTALL_DIR"
+        if ! printf '{\n  "schemaVersion": 1,\n  "pinnedCommit": "%s",\n  "pinnedBranch": %s,\n  "completedAt": "%s"\n}\n' \
+            "$commit" "$branch_json" "$(date -u +%Y-%m-%dT%H:%M:%S.000Z)" > "$part" \
+            || [ -d "$marker" ] || ! mv -f "$part" "$marker"; then
+            rm -f "$part"
+            fail "cannot write $marker"
+        fi
     fi
     if [ -n "$CHANNEL" ]; then
         "$INSTALL_DIR/.hermes/bin/hermes" update --set-channel "$CHANNEL" </dev/null \
@@ -657,6 +675,11 @@ stage_end() { # EXIT-STATUS, in the stage's subshell
 }
 
 run_stage() (
+    # Setup can invoke each stage in a separate shell. Git variables inherited
+    # from a hook must never redirect recovery or completion to that checkout.
+    unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_COMMON_DIR GIT_NAMESPACE
+    GIT_CEILING_DIRECTORIES=$(dirname "$INSTALL_DIR")
+    export GIT_CEILING_DIRECTORIES
     STAGE=$1 STAGE_REASON="" STAGE_SKIPPED=false
     trap 'stage_end $?' EXIT
     case "$STAGE" in
