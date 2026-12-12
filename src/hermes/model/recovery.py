@@ -45,12 +45,14 @@ from hermes.model.credentials import (
     CredentialKind,
     Failure,
     GrantRef,
+    GrantState,
     Pool,
     PoolRow,
     Post,
     RefreshError,
     RowStatus,
     Strategy,
+    grant,
     refresh,
     seed,
     urllib_post,
@@ -421,6 +423,9 @@ class Caller:
         if self.route.credential and self.route.credential.kind is CredentialKind.WELCOME:
             self._welcome(self.route.credential)
             self._check(cancel)
+        elif self.route.provider == "nous" and self.route.credential is not None:
+            self._ensure_nous(self.route.credential, attempt)
+            self._check(cancel)
         route = self.route
         try:
             return self.send(route, request, self.environ, on_delta=delta, cancel=cancel)
@@ -524,7 +529,7 @@ class Caller:
             return 0.0
         if self._repair(found, attempt, notify):
             return 0.0
-        if found.status == 401 and found.reason is not R.timeout and self._refresh(attempt, found):
+        if found.status == 401 and found.reason is not R.timeout and self._refresh(attempt):
             notify(Refreshed(self.route.provider, found.status))
             return 0.0
         return None
@@ -636,7 +641,7 @@ class Caller:
             attempt.retried_429 = True
             return False
         if reason in AUTH_REASONS and row.is_oauth:
-            if self._refresh(attempt, found, row):
+            if self._refresh(attempt):
                 # `main` resolves the route again for the resend, and its `load_pool` seeds the mirror row
                 # from the login the refresh just settled (its `tls` block among the rest).
                 self._load(row.provider)
@@ -687,7 +692,40 @@ class Caller:
         if self.route.provider == self.primary.provider and self.route.endpoint == self.primary.endpoint:
             self.primary = dataclasses.replace(self.primary, api_key=row.secret, credential=credential)
 
-    def _refresh(self, attempt: _Attempt, found: Classified, row: PoolRow | None = None) -> bool:
+    def _ensure_nous(self, credential: Credential, attempt: _Attempt) -> None:
+        """Reserve enough time for inference, only when a paid JWT is about to be sent.
+
+        Read-only listings and login status keep their own expiry margins. A short-lived
+        replacement is usable in this call even if the requested margin exceeds its lifetime.
+        """
+        ref = credential.grant
+        if self.store is None or ref is None or ref.provider != "nous":
+            return
+        # The pool's minimum TTL cannot make a JWT inside the invoke skew usable.
+        margin = max(nous.SKEW, _int(self.environ.get("HERMES_NOUS_MIN_KEY_TTL_SECONDS"), 1800))
+        held = grant(self.store.read(), ref)
+        if not held or Secret(held.access_token) != credential.secret:
+            attempt.refreshed.add(ref)
+            raise ModelError(Classified(R.auth, message="The Nous login changed. Try again.", fallback=False))
+        now = self.wall()
+        if ref in attempt.refreshed or held.state(now, margin) is GrantState.LIVE:
+            return
+        # Only a still usable key can already be in the pool. An expired login is
+        # refreshed first and starts with a new, untested row.
+        with self.store.lock():
+            if grant(self.store.read(), ref) != held:
+                attempt.refreshed.add(ref)
+                raise ModelError(Classified(R.auth, message="The Nous login changed. Try again.", fallback=False))
+            previous = self._pool() if held.state(now, nous.SKEW) is GrantState.LIVE else None
+            if not self._refresh(attempt):
+                raise ModelError(Classified(R.auth, message="The Nous login could not be refreshed."))
+            self._load(ref.provider)
+            if previous:
+                pool, row = previous
+                pool.reload()
+                pool.revive(row.id)
+
+    def _refresh(self, attempt: _Attempt) -> bool:
         """Spend the grant's refresh token for a new access token (once per call per grant)."""
         credential = self.route.credential
         if credential is not None and credential.kind is CredentialKind.WELCOME:
@@ -702,9 +740,12 @@ class Caller:
             return False
         attempt.refreshed.add(ref)
         try:
-            renewed = refresh(self.store, ref, self.post, force=True, failed_access_token=self.route.api_key.reveal(),
-                              reason="credential_pool_refresh_failure")
+            renewed = refresh(self.store, ref, self.post, force=True, clock=self.wall,
+                              failed_access_token=self.route.api_key.reveal(), reason="credential_pool_refresh_failure")
         except RefreshError:
+            return False
+        if ref.provider == "nous" and renewed.state(self.wall(), nous.SKEW) is not GrantState.LIVE:
+            # The rotated pair must stay saved even if the new JWT cannot serve inference.
             return False
         assert credential is not None
         fresh = dataclasses.replace(credential, secret=Secret(renewed.access_token), refresh_due=False)
