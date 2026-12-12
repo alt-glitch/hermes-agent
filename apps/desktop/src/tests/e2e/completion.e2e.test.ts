@@ -6,6 +6,7 @@
  * chat-list search finds a chat older than the first page of the list and opens it.
  */
 
+import { Database } from 'bun:sqlite'
 import { afterEach, expect, test } from 'bun:test'
 import { spawn } from 'node:child_process'
 import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs'
@@ -139,13 +140,21 @@ const PAGE = 50
 
 for (const shell of SHELLS) {
   test(`${shell}: search finds a chat older than the first page and opens it`, async () => {
-    const w = await World.create(Array.from({ length: PAGE + 1 }, (_, i) => ({ text: `Answer ${i}.` })))
+    const w = await World.create(Array.from({ length: PAGE + 2 }, (_, i) => ({ text: `Answer ${i}.` })))
     world = w
-    // The oldest chat holds the word; fifty newer ones push it out of the first page.
+    // 49 message hits and two title-only matches put the page break between the titles.
     w.seed('Plan the zebra migration')
+    w.seed('A first draft')
+    w.seed('A second draft')
+    const db = new Database(join(w.home, 'state.db'))
+    try {
+      db.run("UPDATE sessions SET title = 'Filler draft ' || rowid WHERE rowid > 1")
+    } finally {
+      db.close()
+    }
     await seedMany(
       w,
-      Array.from({ length: PAGE }, (_, i) => `Filler chat number ${i}`),
+      Array.from({ length: PAGE - 1 }, (_, i) => `Filler chat number ${i}`),
     )
     const window = await w.launch({ prefs: prefs(shell) })
     await guard(w, window, `search-${shell}`, async () => {
@@ -157,9 +166,17 @@ for (const shell of SHELLS) {
       const field = shell === 'portal' ? '.portal-chat-search input' : '.classic-search input'
       await window.waitFor(`!!document.querySelector(${JSON.stringify(field)})`, 'the search field')
       await window.eval(`document.querySelector(${JSON.stringify(field)}).focus()`)
+      await window.type('Filler')
+      const titles = `[...document.querySelectorAll('.portal-chat-row-main, .classic-session-title')].map(b => b.innerText.trim()).filter(t => t.startsWith('Filler'))`
+      await window.waitFor(`!!document.querySelector('.session-search-more')`, 'a second search page', 8000)
+      expect(await window.eval<number>(`${titles}.length`)).toBe(PAGE)
+      await window.click('.session-search-more')
+      await window.waitFor(`${titles}.length === ${PAGE + 1}`, 'both title hits')
+      expect(await window.eval<number>(`new Set(${titles}).size`)).toBe(PAGE + 1)
+      await window.eval(`document.querySelector(${JSON.stringify(field)}).select()`)
       await window.type('zebra')
       const row = `[...document.querySelectorAll('button')].find(b => b.innerText.trim() === 'Plan the zebra migration')`
-      await window.waitFor(`!!(${row})`, 'the old chat found by sessions.search')
+      await window.waitFor(`!!(${row})`, 'the old chat found by sessions.query')
       await window.eval(`(${row}).click()`)
       await window.waitFor(
         `[...document.querySelectorAll('.prompt-row')].some(e => e.innerText.includes('Plan the zebra migration'))`,

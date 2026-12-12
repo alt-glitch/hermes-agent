@@ -242,3 +242,13 @@ The 15 bounded models matched their expected verdicts with
   This check excludes live credentials, plugins, delivery and original
   provider connectivity. For synthetic data, use the renderer test filter
   `-t 'pick up history'` without setting DESKTOP_UI_STAGED_HISTORY.
+- Desktop search used the first 50 message hits and lost older title-only
+  matches. The portal agent group and classic results now each own a single
+  profile's cursor, following original fix 4a79620898 and the load guard in
+  t3code's BranchPicker.tsx. Changes of profile or query get a fresh store.
+  Both Electron tests first failed to offer a second page. Both now show
+  49 message matches and two title matches exactly once, then open an older
+  result of another query. The search property tests cover overlap and retry.
+  The three chat-search captures still differ from the original by 1.124%
+  to 1.824% of pixels. The result rows agree in the accessibility snapshots.
+  Disabled controls elsewhere include Bots, profile import, layout and voice.

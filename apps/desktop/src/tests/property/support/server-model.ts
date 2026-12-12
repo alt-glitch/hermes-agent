@@ -719,7 +719,7 @@ const attachmentOf = (i: number): Attachment => ({
   size: 1,
 })
 
-const sessionAt = (i: number, count: number): Session => ({
+export const sessionAt = (i: number, count: number): Session => ({
   id: ids.session,
   title: `turn ${i}`,
   source: 'desktop',

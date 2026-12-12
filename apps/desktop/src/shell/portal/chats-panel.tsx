@@ -10,8 +10,9 @@ import { createContext, useContext, useEffect, useRef, useState } from 'react'
 import { useServices } from '../../app/services'
 import { useStore } from '../../core/react'
 import { NONE } from '../../core/store'
-import { useSessionSearch, type Found } from '../../sessions/search'
-import { useEveryProfileSessions } from '../../sessions/every-profile'
+import { SearchMore } from '../../sessions/search-more'
+import { useSessionSearch } from '../../sessions/search'
+import { useEveryProfileSessions, type ProfileSession } from '../../sessions/every-profile'
 import { useListed } from '../../sessions/listed'
 import { showsState } from '../../sessions/view'
 import { FilterMenu } from '../../menus/filter-menu'
@@ -126,7 +127,7 @@ const AgentGroup = ({
   now,
   first,
   last,
-  found,
+  query,
 }: {
   readonly first: boolean
   readonly last: boolean
@@ -134,19 +135,19 @@ const AgentGroup = ({
   readonly machine: string
   readonly openDraft: boolean
   readonly now: number
-  /** While searching: this agent's chats the search found (the group hides when there are none). */
-  readonly found: readonly Session[] | null
+  readonly query: string
 }) => {
   const { t } = useServices()
   const { newChat } = useCommands()
   const [folded, setFolded] = useState(false)
   const listed = useListed(profile)
-  const searching = found !== null
-  const sessions = found ?? listed.filter(session => !session.pinned)
+  const searching = query.trim() !== ''
+  const search = useSessionSearch(profile, listed, query)
+  const sessions = searching ? search.rows : listed.filter(session => !session.pinned)
   const name = agentName(profile)
-  const count = found?.length ?? listed.length
+  const count = searching ? search.rows.length : listed.length
   const empty = count === 0 && (searching || !openDraft)
-  if (searching && empty) return null
+  if (searching && empty && !search.more) return null
   return (
     <div aria-label={`${name} · ${machine}`} className="portal-agent-group" role="group">
       <div className="portal-agent-card">
@@ -194,7 +195,7 @@ const AgentGroup = ({
           </button>
         )}
       </div>
-      {!empty && (searching || !folded) && (
+      {(!empty || search.more) && (searching || !folded) && (
         <div className="portal-agent-chats">
           {openDraft && !searching && (
             <div className="portal-chat-row" data-active="true">
@@ -212,6 +213,7 @@ const AgentGroup = ({
           {sessions.map(session => (
             <ChatRow agent={null} key={session.id} now={now} profile={profile} session={session} t={t} />
           ))}
+          {searching && <SearchMore search={search} />}
           {!searching && <span aria-live="polite" className="sr-only" role="status" />}
         </div>
       )}
@@ -220,7 +222,7 @@ const AgentGroup = ({
 }
 
 /** Every profile's pinned chats. */
-const usePinned = (profiles: readonly string[]): readonly Found[] =>
+const usePinned = (profiles: readonly string[]): readonly ProfileSession[] =>
   useEveryProfileSessions(profiles).filter(({ session }) => session.pinned)
 
 export const ChatsPanel = ({ now }: { readonly now: number }) => {
@@ -235,14 +237,9 @@ export const ChatsPanel = ({ now }: { readonly now: number }) => {
   const { newChat, draftProfile } = useCommands()
   const draft = useStore(draftProfile) ?? home
   const split = useRef<HTMLDivElement>(null)
-  const names = profiles.map(profile => profile.name)
   const [searchOpen, setSearchOpen] = useState(false)
   const [query, setQuery] = useState('')
-  const loaded = useEveryProfileSessions(names)
-  const search = useSessionSearch(names, loaded, query)
   const searching = query.trim() !== ''
-  const foundFor = (profile: string): readonly Session[] | null =>
-    searching ? search.rows.filter(found => found.profile === profile).map(found => found.session) : null
   const [pinnedFolded, setPinnedFolded] = useState(false)
   const [machineFolded, setMachineFolded] = useState(false)
   const closeSearch = (): void => {
@@ -400,7 +397,7 @@ export const ChatsPanel = ({ now }: { readonly now: number }) => {
               now={now}
               openDraft={route.kind === 'new-chat' && profile.name === draft}
               profile={profile.name}
-              found={foundFor(profile.name)}
+              query={query}
             />
           ))}
         </section>

@@ -16,7 +16,7 @@ import { useListed } from '../../sessions/listed'
 import { showsState } from '../../sessions/view'
 import { FilterMenu } from '../../menus/filter-menu'
 import { useSessionSearch } from '../../sessions/search'
-import { useEveryProfileSessions } from '../../sessions/every-profile'
+import { SearchMore } from '../../sessions/search-more'
 import { sessionTitle } from '../../sessions/title'
 import type { Translator } from '../../i18n/load'
 import { groupByRecency, weekStart, type Bucket } from '../../sessions/date-groups'
@@ -101,12 +101,6 @@ const SessionRow = ({
   )
 }
 
-/** Every profile's sessions, the most recently active first. */
-const useAllSessions = (profiles: readonly string[]): readonly Session[] =>
-  useEveryProfileSessions(profiles)
-    .map(({ session }) => session)
-    .toSorted((a, b) => b.last_active_at - a.last_active_at)
-
 /** A search's rows in one "Results" section, in the order the search gave them. */
 const Results = ({
   now,
@@ -119,9 +113,8 @@ const Results = ({
 }) => {
   const services = useServices()
   const { t } = services
-  const sessions = useAllSessions([home])
-  const loaded = sessions.map(session => ({ profile: home, session }))
-  const { rows: found } = useSessionSearch([home], loaded, query)
+  const sessions = useListed(home)
+  const search = useSessionSearch(home, sessions, query)
   return (
     <div className="classic-sessions">
       <div className="classic-section">
@@ -129,9 +122,10 @@ const Results = ({
           <Codicon name="search" />
           {t.t('sidebar.results')}
         </button>
-        {found.map(({ session }) => (
+        {search.rows.map(session => (
           <SessionRow key={session.id} now={now} profile={home} reorder={false} session={session} />
         ))}
+        <SearchMore search={search} />
       </div>
     </div>
   )

@@ -1,0 +1,12 @@
+.session-search-more {
+  display: block;
+  margin: 2px auto 6px;
+  border-radius: 4px;
+  padding: 4px 10px;
+  color: var(--ui-text-secondary);
+  font-size: 12px;
+}
+
+.session-search-more:enabled:hover {
+  background: var(--ui-control-hover-background);
+}

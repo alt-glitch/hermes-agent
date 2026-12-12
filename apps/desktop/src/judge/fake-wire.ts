@@ -8,6 +8,7 @@
  */
 
 import type {
+  ConversationHit,
   Event,
   Message,
   MessageId,
@@ -383,35 +384,45 @@ export class FakeBackend {
     return this.configGet(Object.keys(changes))
   }
 
-  /**
-   * `sessions.search` as main's stand-in answers `/api/sessions/search` (both from the seed): the
-   * first message of each of the profile's chats whose text holds the query, newest chat first.
-   */
-  private search(profile: string, query: string): unknown[] {
+  /** Message hits before title-only hits, scoped to the profile serving this search. */
+  private search(profile: string, query: string): ConversationHit[] {
     const needle = query.trim().toLowerCase()
     if (needle === '') return []
-    return [...this.sessions.values()]
-      .filter(s => this.profileOf(s) === profile && !(s.archived ?? false))
+    const messages: ConversationHit[] = []
+    const titles: ConversationHit[] = []
+    const sessions = [...this.sessions.values()]
+      .filter(s => this.profileOf(s) === profile && !s.archived)
       .toSorted((a, b) => seconds(b.updatedAt) - seconds(a.updatedAt))
-      .flatMap(session => {
-        for (const message of this.rowsOf(session)) {
-          if (message.role !== 'user' && message.role !== 'assistant') continue
-          const text = message.parts.flatMap(part => (part.kind === 'text' ? [part.text] : [])).join('\n')
-          const at = text.toLowerCase().indexOf(needle)
-          if (at < 0) continue
-          const snippet = `${text.slice(0, at)}>>>${text.slice(at, at + needle.length)}<<<${text.slice(at + needle.length)}`
-          return [
-            {
-              session: this.wireSession(session),
-              message: message.id,
-              role: message.role,
-              snippet,
-              at: message.created_at,
-            },
-          ]
-        }
-        return []
+    for (const session of sessions) {
+      const row = { session: this.wireSession(session), live: false }
+      const hits = this.rowsOf(session).flatMap(message => {
+        if (message.role !== 'user' && message.role !== 'assistant') return []
+        const snippet = message.parts.flatMap(part => (part.kind === 'text' ? [part.text] : [])).join('\n')
+        const start = snippet.toLowerCase().indexOf(needle)
+        if (start < 0) return []
+        return [
+          {
+            message: message.id,
+            role: message.role,
+            at: message.created_at,
+            snippet,
+            ranges: [{ start, end: start + needle.length }],
+          },
+        ]
       })
+      const latest = hits.at(-1)
+      if (latest) {
+        messages.push({ ...row, match: { ...latest, kind: 'message', hits: hits.length } })
+        continue
+      }
+      const start = session.title.toLowerCase().indexOf(needle)
+      if (start >= 0)
+        titles.push({
+          ...row,
+          match: { kind: 'title', snippet: session.title, ranges: [{ start, end: start + needle.length }] },
+        })
+    }
+    return [...messages, ...titles]
   }
 
   private profileOf(session: SeedSession): string {
@@ -566,8 +577,17 @@ export class FakeBackend {
           )
         return { sessions: rows.map(s => this.wireSession(s)), next: null }
       }
-      case 'sessions.search':
-        return { hits: this.search(profile, typeof params['query'] === 'string' ? params['query'] : '') }
+      case 'sessions.query': {
+        const hits = this.search(profile, typeof params['text'] === 'string' ? params['text'] : '')
+        const start = Number(params['after'] ?? 0)
+        const end = start + Number(params['limit'] ?? 50)
+        return {
+          rows: hits.slice(start, end),
+          next: hits.length > end ? String(end) : null,
+          used: 'substring',
+          took_ms: 0,
+        }
+      }
       case 'sessions.get':
         return this.wireSession(this.session(params['session']))
       case 'sessions.messages': {
