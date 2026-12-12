@@ -11,8 +11,14 @@
 
 import { describe, expect, test } from 'bun:test'
 import fc from 'fast-check'
+import { parseId } from '@hermes/wire'
+import { App } from '../../src/app/app'
+import { draw } from '../../src/app/layout'
+import { parseLaunch } from '../../src/launch'
 import { columnsOn, selectedText, type Cells, type Selection } from '../../src/model/selection'
 import { Frame } from '../../src/term/screen'
+import { Terminal } from '../../src/term/terminal'
+import { Backend } from '../../src/wire/backend'
 
 const WIDTH = 12
 const textArb = fc
@@ -32,6 +38,38 @@ const pointArb = (lines: number) =>
   fc.record({ line: fc.integer({ min: 0, max: lines - 1 }), col: fc.integer({ min: 0, max: WIDTH - 1 }) })
 
 describe('transcript selection', () => {
+  test('a late system prompt count above the viewport does not move a drag or its copy', () => {
+    const launch = parseLaunch({ HERMES_HOME: '/nonexistent' }, [], '/work', '1')
+    const backend = new Backend({ ...launch, argv: [], env: {} }, () => {})
+    const term = new Terminal({ stdin: process.stdin, stdout: process.stdout })
+    let output = ''
+    term.write = bytes => {
+      output += bytes
+    }
+    const app = new App(launch, term, backend, () => {})
+    app.session = parseId('SessionId', 'selection')
+    app.status = 'ready'
+    app.transcript.note('system', 'before')
+    app.transcript.note('system', 'selected')
+    const frame = new Frame(80, 24)
+    draw(app, frame)
+    const row = Array.from({ length: frame.rows }, (_, i) => frame.rowCells(i).join(''))
+    const y = row.findIndex(line => line.includes('selected'))
+    const x = frame.rowCells(y).indexOf('s')
+    expect(x).toBeGreaterThan(0)
+    const point = { kind: 'mouse' as const, x, y, button: 0, ctrl: false, alt: false, shift: false }
+    app.pointer.mouse({ ...point, action: 'press' })
+    app.facts.systemPromptChars = 1234
+    draw(app, new Frame(80, 24))
+    app.pointer.mouse({ ...point, x: x + 7, action: 'drag' })
+    app.pointer.mouse({ ...point, x: x + 7, action: 'release' })
+    const painted = new Frame(80, 24)
+    draw(app, painted)
+    expect(painted.cells[y * painted.cols + x]?.style.bg).toBe(app.theme.selectionBg)
+    app.pointer.copySelection()
+    expect(output).toBe(`\x1b]52;c;${Buffer.from('selected').toString('base64')}\x07`)
+  })
+
   test('the copied text is the highlighted cells, whichever way the drag went', () => {
     fc.assert(
       fc.property(

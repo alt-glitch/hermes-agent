@@ -9,6 +9,7 @@
 import { describe, expect, test } from 'bun:test'
 import fc from 'fast-check'
 import { parseId, type Message, type MessageId } from '@hermes/wire'
+import { epilogue, nthReply } from '../../src/run/answers'
 import { SessionState } from '../../src/state/session'
 import { TranscriptStore } from '../../src/transcript/store'
 import { Viewport } from '../../src/transcript/viewport'
@@ -39,6 +40,19 @@ const OPTIONS = {
   expanded: new Set<string>(),
 }
 const NO_LIVE = { tool: () => undefined, calls: () => [] }
+
+test('quitting before commit leaves the visible reply, never reasoning or a duplicate', () => {
+  const store = new TranscriptStore()
+  store.commit(message(0, 1))
+  store.write(id(1), 'reasoning', 0, 'private reasoning')
+  expect(epilogue(store)).toBe('❯ w0-0\n')
+  store.write(id(1), 'text', 0, 'visible now')
+  expect(epilogue(store)).toBe('❯ w0-0\n\nvisible now\n')
+  expect(nthReply(store, 1)).toBeNull()
+  store.commit(message(1, 1))
+  expect(epilogue(store)).toBe('❯ w0-0\n\nw1-0\n')
+  expect(nthReply(store, 1)).toBe('w1-0')
+})
 
 describe('the new transcript', () => {
   test('T2: deltas at offsets, with duplicates and replays, give the sent text', () => {

@@ -38,9 +38,17 @@ export function answerKey(prompt: Prompt, k: Key): Answer | null {
   }
 }
 
-function textOf(store: TranscriptStore, i: number): { role: string; text: string } | null {
+function textOf(
+  store: TranscriptStore,
+  i: number,
+  source: 'screen' | 'history',
+): { role: string; text: string } | null {
   const id = store.idAt(i)
-  const m = id === undefined ? undefined : store.body(id)
+  if (id === undefined) return null
+  // A reply can already be on screen before message.committed. Match the viewport's text.
+  const live = source === 'screen' ? store.liveOf(id) : undefined
+  if (live !== undefined) return { role: 'assistant', text: live.text }
+  const m = store.body(id)
   return m === undefined
     ? null
     : { role: m.role, text: m.parts.map(p => (p.kind === 'text' ? p.text : '')).join('') }
@@ -54,7 +62,7 @@ function textOf(store: TranscriptStore, i: number): { role: string; text: string
 export function epilogue(store: TranscriptStore, maxLines = 40): string {
   const said: string[] = []
   for (let i = store.count - 1; i >= 0; i--) {
-    const m = textOf(store, i)
+    const m = textOf(store, i, 'screen')
     if (m === null || (m.role !== 'user' && m.role !== 'assistant')) continue
     const text = sanitize(m.text).trim()
     if (text === '') continue
@@ -71,7 +79,7 @@ export function epilogue(store: TranscriptStore, maxLines = 40): string {
 export function nthReply(store: TranscriptStore, n: number): string | null {
   let seen = 0
   for (let i = store.count - 1; i >= 0; i--) {
-    const m = textOf(store, i)
+    const m = textOf(store, i, 'history')
     if (m !== null && m.role === 'assistant' && m.text !== '' && ++seen === n) return m.text
   }
   return null

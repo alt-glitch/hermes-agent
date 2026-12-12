@@ -26,7 +26,7 @@ export class Pointer {
     const view = this.app.view
     if (view === null) return []
     const frame = new Frame(view.cols, 1)
-    frame.put(0, 1, view.content[line] ?? [], view.cols - 3)
+    frame.put(0, 1, view.lineAt(line), view.cols - 3)
     const cells = frame.rowCells(0)
     cells[0] = '' // the transcript's left padding column holds no text
     return cells

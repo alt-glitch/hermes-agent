@@ -158,8 +158,8 @@ export class App {
   /** An Esc on an idle, empty composer primes the next one (main's backtrack prime). */
   escPrimed = false
   previous: Frame | null = null
-  /** The transcript as last drawn: which content line is at the top and how many show. */
-  view: { start: number; rows: number; content: readonly Line[]; cols: number } | null = null
+  /** Mouse coordinates start at the transcript. The intro above it has negative line numbers. */
+  view: { start: number; rows: number; lineAt(line: number): Line; cols: number } | null = null
   /** The transcript text the mouse selected, if any. */
   selection: Selection | null = null
   /** Inline mode's writer (the normal screen and its scrollback), or null for the full screen. */

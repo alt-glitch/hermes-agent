@@ -179,19 +179,20 @@ export function draw(app: App, frame: Frame): void {
   const width = Math.max(20, cols - 4)
   const zone = bottomZone(app, cols, now)
   const viewport = Math.max(1, rows - zone.lines.length)
-  const content = [
-    ...introLines(app, cols, width),
-    ...rowsView.lines(app.transcript.rows(), rowContext(app, width, now)),
-  ]
+  const intro = introLines(app, cols, width)
+  const content = [...intro, ...rowsView.lines(app.transcript.rows(), rowContext(app, width, now))]
   const maxScroll = Math.max(0, content.length - viewport)
   app.scroll = Math.min(app.scroll, maxScroll)
   const start = Math.max(0, content.length - viewport - app.scroll)
   const shown = content.slice(start, start + viewport)
   placeLines(frame, 0, 1, shown, cols - 3)
-  app.view = { start, rows: shown.length, content, cols }
+  // The session panel can gain rows mid-drag when the system prompt count arrives.
+  // Keep hit testing, highlights and clipboard coordinates relative to the first transcript row.
+  const first = start - intro.length
+  app.view = { start: first, rows: shown.length, lineAt: line => content[intro.length + line] ?? [], cols }
   if (app.selection !== null) {
     for (let y = 0; y < shown.length; y++) {
-      const span = columnsOn(app.selection, start + y, cols - 3)
+      const span = columnsOn(app.selection, first + y, cols - 3)
       if (span !== null) frame.tint(y, Math.max(1, span[0]), span[1], app.theme.selectionBg)
     }
   }
