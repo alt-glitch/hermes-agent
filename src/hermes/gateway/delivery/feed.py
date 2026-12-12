@@ -40,6 +40,7 @@ from hermes.gateway.types import (
     OutFile,
     PlatformMessageId,
     ReplyTarget,
+    Sender,
 )
 from hermes.rpc import events as ev
 from hermes.rpc.types import ApprovalPrompt, ClarifyPrompt, Message, Prompt, SecretPrompt, TextPart
@@ -107,6 +108,7 @@ class Served:
     target: ReplyTarget
     lane: Lane
     speech: TurnSpeech
+    requester: Sender | None = None
     typing: asyncio.Task[None] | None = None
     replies: dict[str, Reply] = field(default_factory=dict)
     buffers: dict[str, str] = field(default_factory=dict)
@@ -130,7 +132,7 @@ class Feed:
         self.turns: dict[str, Served] = {}
         self.messages: dict[str, str] = {}      # message id -> turn id
         self.fenced: set[str] = set()
-        self.prompts: dict[str, tuple[Prompt, ReplyTarget]] = {}
+        self.prompts: dict[str, tuple[Prompt, ReplyTarget, Sender | None]] = {}
         self.listeners: list[Callable[[ev.Event], None]] = []
         self.task: asyncio.Task[None] | None = None
         self.reacting: set[asyncio.Task[None]] = set()
@@ -225,7 +227,7 @@ class Feed:
                 pass
 
     def _turn_started(self, turn: str, request: str) -> None:
-        was_voice = self.runtime.turn_started(self.session, request)
+        was_voice, requester = self.runtime.turn_started(self.session, request)
         if turn in self.fenced:   # stopped before it began (an interrupt can beat `turn.started`)
             return
         target = self.runtime.target_of(request)
@@ -233,7 +235,8 @@ class Feed:
         if target is None or lane is None:
             self.last = None   # the session went on elsewhere (desktop, terminal): its notices stay there
             return
-        served = self.last = Served(turn=turn, target=target, lane=lane, speech=TurnSpeech(was_voice))
+        served = self.last = Served(turn=turn, target=target, lane=lane, speech=TurnSpeech(was_voice),
+                                    requester=requester)
         self.turns[turn] = served
         if self.runtime.typing_on(target.chat) and lane.caps.typing:
             served.typing = asyncio.get_running_loop().create_task(self._typing(lane, target))
@@ -338,7 +341,8 @@ class Feed:
         served = self.turns.get(prompt.turn)
         if served is None or prompt.turn in self.fenced:
             return
-        self.prompts[prompt.id] = (prompt, served.target)
+        requester = self.runtime.requester(self.session, prompt.id, served.requester)
+        self.prompts[prompt.id] = (prompt, served.target, requester)
         match prompt:
             case ApprovalPrompt() if served.lane.caps.buttons:
                 labels = {"once": "✅ Allow Once", "session": "✅ Session", "always": "✅ Always", "deny": "❌ Deny"}

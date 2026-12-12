@@ -206,14 +206,27 @@ class Ledger:
             return self._conn.execute("UPDATE inbound SET body=NULL WHERE request=? AND session=? AND body IS NOT NULL",
                                       (request, session)).rowcount == 1
 
-    def started(self, request: str) -> bool:
-        """Forget the replay body and return whether this turn came from a voice note."""
+    def contributor(self, session: str, request: str) -> Sender | None:
+        """The author of a message merged into another turn, if still known."""
+        with self._lock:
+            row = self._conn.execute("SELECT body FROM inbound WHERE session = ? AND request = ?",
+                                     (session, request)).fetchone()
+        if not row or not row[0]:
+            return None
+        try:
+            return decode_inbound(row[0])[0].sender
+        except (ValueError, TypeError, KeyError, AttributeError):
+            return None  # an unreadable contribution cannot establish a single author
+
+    def started(self, request: str) -> tuple[bool, Sender | None]:
+        """Keep only the voice flag and requester for the lifetime of this turn."""
         with self._lock:
             row = self._conn.execute("SELECT body FROM inbound WHERE request = ?", (request,)).fetchone()
             if not row or not row[0]:
-                return False
+                return False, None
             self._conn.execute("UPDATE inbound SET body = NULL WHERE request = ?", (request,))
-        return any(ref.kind is MediaKind.VOICE for ref in decode_inbound(row[0])[0].media)
+        message, _ = decode_inbound(row[0])
+        return any(ref.kind is MediaKind.VOICE for ref in message.media), message.sender
 
     def unsent(self, max_age: float = 3600.0) -> list[tuple[str, str, str | None, Inbound, bool]]:
         """(platform, request, session, message, skill) of each kept message whose turn never began,

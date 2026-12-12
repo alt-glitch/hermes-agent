@@ -22,7 +22,8 @@ from typing import TYPE_CHECKING, Any
 
 from hermes.core.config.store import ConfigStore, Unreadable
 from hermes.gateway.config import HomeChannel
-from hermes.gateway.types import Button, Inbound, ReplyTarget
+from hermes.gateway.slash_access import policy
+from hermes.gateway.types import Button, ChatRef, Inbound, ReplyTarget, Sender
 from hermes.rpc.types import TurnId
 from hermes.slash import Busy, registry
 
@@ -42,6 +43,8 @@ class Confirm:
     id: str
     command: str
     title: str
+    requester: Sender
+    chat: ChatRef
 
 
 def confirm_buttons(confirm_id: str, labels: Strings) -> tuple[tuple[Button, ...], ...]:
@@ -65,17 +68,22 @@ class Commands:
         name, rest = name.split("@", 1)[0].lower().replace("_", "-"), rest.strip()
         command = registry().resolve(name)
         typed, name = name, command.name if command is not None else name
-        if command is not None and name != "start" and (refused := self._refused(served, inbound, name, rest)):
-            await rt.say(rt.router.route(inbound.chat, inbound.sender, inbound.message_id).session, target, refused)
-            return
         route = rt.router.route(inbound.chat, inbound.sender, inbound.message_id)
-        turn = rt.app.services.live.running(route.live_session)
         session = route.session
+        # Answers use the pending question's authority, including its own slash floor.
+        feed = rt.feeds.get(session)
+        waiting = feed is not None and bool(feed.prompts)
+        answering = ((name in ("approve", "deny") and waiting)
+                     or (name in ("approve", "deny", "always", "cancel") and session in self.confirms and not waiting))
+        if (command is not None and name != "start" and not answering
+                and (refused := self._refused(served, inbound, name, rest))):
+            await rt.say(session, target, refused)
+            return
+        turn = rt.app.services.live.running(route.live_session)
         if turn != self.stopping.get(session):
             self.stopping.pop(session, None)   # that turn is over
         running = turn is not None and session not in self.stopping
-        if name in ("approve", "always", "cancel", "deny") and session in self.confirms and \
-                not rt.feed(session).prompts:
+        if answering and not waiting:
             await self.answer_confirm(served, inbound, target, {"approve": "once", "deny": "cancel"}.get(name, name))
             return
         match name:
@@ -97,7 +105,7 @@ class Commands:
                 word = "approve" if name == "approve" else "deny"
                 if rest.lower() in ("session", "always") and name == "approve":
                     word = rest.lower()
-                if not await rt._answer_prompt(session, target, word):
+                if not await rt._answer_prompt(session, served, inbound, target, word):
                     key = "gateway.approve.no_pending" if name == "approve" else "gateway.deny.no_pending"
                     await rt.say(session, target, rt.labels(key))
             case "voice" if served.voice is not None:
@@ -173,7 +181,7 @@ class Commands:
     async def _new(self, served: Platform, inbound: Inbound, target: ReplyTarget, route: Route, name: str,
                    title: str, *, running: bool) -> None:
         if not running and self.runtime.settings.confirm_new:
-            confirm = Confirm(secrets.token_hex(4), name, title)
+            confirm = Confirm(secrets.token_hex(4), name, title, inbound.sender, inbound.chat)
             self.confirms[route.session] = confirm
             labels = self.runtime.labels
             buttons = confirm_buttons(confirm.id, labels) if served.adapter.caps.buttons else ()
@@ -188,8 +196,13 @@ class Commands:
         rt = self.runtime
         route = rt.router.route(inbound.chat, inbound.sender, inbound.message_id)
         confirm = self.confirms.get(route.session)
-        if confirm is None or (confirm_id is not None and confirm.id != confirm_id):
+        if (confirm is None or (confirm_id is not None and confirm.id != confirm_id)
+                or not rt.same_chat(served, confirm.chat, inbound)):
             await rt.say(route.session, target, rt.labels("platform.telegram.slash_confirm.already_resolved"))
+            return
+        rule = policy(served.settings.extra, confirm.chat.chat_type)
+        if denied := rt.settings.approvals.refusal(rule, inbound.sender, confirm.requester, "new", rt.labels):
+            await rt.say(route.session, target, denied)
             return
         del self.confirms[route.session]
         if choice == "cancel":

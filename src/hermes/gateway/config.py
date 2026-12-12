@@ -16,6 +16,7 @@ from hermes.core.media_delivery import Policy as MediaPolicy
 from hermes.core.scalars import parse_bool
 from hermes.core.secret import Secret
 from hermes.gateway.inbound.burst import Busy
+from hermes.gateway.slash_access import Approvals
 from hermes.gateway.types import ChatId, ThreadId, ids
 
 if TYPE_CHECKING:
@@ -259,6 +260,7 @@ class GatewaySettings:
     confirm_new: bool = True            # `approvals.destructive_slash_confirm`: `/new` asks first
     model: str = ""                     # `model.default` (or a bare `model:`), for `/status` and `/new`
     provider: str = ""                  # `model.provider`
+    approvals: Approvals = field(default_factory=Approvals)
 
     @classmethod
     def parse(cls, tree: Mapping[str, Any], secrets: Mapping[str, str]) -> GatewaySettings:
@@ -293,6 +295,7 @@ class GatewaySettings:
                              _number(display.get("busy_text_hard_cap_seconds"), 1.0, 0.0, 30.0)),
             stranger=stranger(tree.get("unauthorized_dm_behavior")),
             confirm_new=parse_bool(_mapping(tree.get("approvals")).get("destructive_slash_confirm"), default=True),
+            approvals=Approvals.parse(_mapping(tree.get("approvals"))),
             model=str(chosen.get("default") or chosen.get("model") or "") if isinstance(model, Mapping)
             else str(model or ""),
             provider=str(chosen.get("provider") or ""),

@@ -31,8 +31,10 @@ from hermes.gateway.inbound.chat_commands import Commands, is_command
 from hermes.gateway.inbound.ledger import Ledger
 from hermes.gateway.inbound.media import Transcriber
 from hermes.gateway.inbound.routing import Route, Router, live_session
+from hermes.gateway.keys import address
 from hermes.gateway.process.supervisor import Link
 from hermes.gateway.relay_chat import RelayChat, Unserved
+from hermes.gateway.slash_access import identities, policy
 from hermes.gateway.types import Buttons, ChatRef, Identity, Inbound, PlatformMessageId, ReplyTarget, Sender
 from hermes.rpc import events as ev
 from hermes.rpc.methods import NewSession, Receipt, Send
@@ -251,17 +253,27 @@ class Runtime:
         served = self.for_chat(chat)
         return served is not None and served.settings.typing
 
-    def turn_started(self, session: str, request: str) -> bool:
+    def turn_started(self, session: str, request: str) -> tuple[bool, Sender | None]:
         """A turn began: its input needs no resending, and a new conversation's row now exists, so
         stamp its peer columns."""
-        was_voice = self.ledger.started(request)
+        origin = self.ledger.started(request)
         pending = self.pending.pop(session, None)
         if pending is not None:
             try:
                 self.router.stamp(session, pending.key, pending.chat, pending.sender, pending.message_id)
             except (OSError, ValueError, sqlite3.Error, StoreError):
                 log.exception("could not record the chat of session %s", session)
-        return was_voice
+        return origin
+
+    def requester(self, session: str, prompt: PromptId, sender: Sender | None) -> Sender | None:
+        """A shared turn has no implicit approver when another author contributed to it."""
+        added = self.app.services.live.prompt_contributors(live_session(session), prompt)
+        if added is None:
+            return None
+        for request in added:
+            if not identities(sender) & identities(self.ledger.contributor(session, request)):
+                return None
+        return sender
 
     # --- inbound ------------------------------------------------------------------------------
 
@@ -364,6 +376,7 @@ class Runtime:
         events = served.access.trusted   # an event source's text: never a press, a command or an answer
         pressed = None if events else _pressed(text)
         if pressed is not None:
+            self.ledger.bind([request], route.session, None)
             await self._press(served, inbound, target, route.session, *pressed)
             return
         if command:
@@ -371,7 +384,7 @@ class Runtime:
             await self.commands.handle(served, inbound, target, request, text)
             return
         if not events and not self.bursts.holding(route.session) and \
-                await self._answer_prompt(route.session, target, text):
+                await self._answer_prompt(route.session, served, inbound, target, text):
             self.ledger.bind([request], route.session, None)
             return
         await self._text(served, route, inbound, target, request, text)
@@ -537,14 +550,28 @@ class Runtime:
 
     # --- answers to questions the turn asked ------------------------------------------------------
 
-    async def _answer_prompt(self, session: str, target: ReplyTarget, text: str, *, prompt: str | None = None) -> bool:
+    def same_chat(self, served: Platform, origin: ChatRef, inbound: Inbound) -> bool:
+        """A session id alone cannot identify a prompt's bot, chat, topic and workspace."""
+        if self.for_chat(origin) is not served:
+            return False
+        if isinstance(origin, RelayChat) and (not isinstance(inbound.chat, RelayChat)
+                                              or origin.relay_binding != inbound.chat.relay_binding):
+            return False
+        return (address(origin, inbound.sender, self.router.policy)
+                == address(inbound.chat, inbound.sender, self.router.policy))
+
+    async def _answer_prompt(self, session: str, served: Platform, inbound: Inbound, target: ReplyTarget,
+                             text: str, *, prompt: str | None = None) -> bool:
         feed = self.feeds.get(session)
         if feed is None or not feed.prompts:
             return False
         if prompt is not None and prompt not in feed.prompts:
             return False
         prompt_id = prompt if prompt is not None else next(iter(feed.prompts))
-        question, _target = feed.prompts[prompt_id]
+        question, origin, requester = feed.prompts[prompt_id]
+        if not self.same_chat(served, origin.chat, inbound):
+            await self.say(session, target, texts.APPROVAL_EXPIRED)
+            return True
         word = text.strip().lower()
         live = self._app().services.live
         if isinstance(question, ApprovalPrompt):
@@ -558,11 +585,17 @@ class Runtime:
                 await self.say(session, target, self.labels("platform.telegram.prompt.invalid_choice"))
                 return True
             answer: ApprovalAnswer | ClarifyAnswer = ApprovalAnswer(decision=decision)
+            command = "deny" if decision == "deny" else "approve"
         elif isinstance(question, ClarifyPrompt):
             answers = {q.id: (None if word == "skip" else _choice(text, q.choices)) for q in question.questions}
             answer = ClarifyAnswer(answers=answers)
+            command = ""
         else:
             return False
+        rule = policy(served.settings.extra, origin.chat.chat_type)
+        if refusal := self.settings.approvals.refusal(rule, inbound.sender, requester, command, self.labels):
+            await self.say(session, target, refusal)
+            return True
         await asyncio.to_thread(live.respond, live_session(session), PromptId(prompt_id), answer)
         return True
 
@@ -581,11 +614,12 @@ class Runtime:
         if feed is None or ident not in feed.prompts:
             await self.say(session, target, texts.APPROVAL_EXPIRED)
             return
-        question, _ = feed.prompts[ident]
+        question, _, _ = feed.prompts[ident]
         if not isinstance(question, ApprovalPrompt) or choice not in question.choices:
             await self.say(session, target, self.labels("platform.telegram.prompt.invalid_choice"))
             return
-        await self._answer_prompt(session, target, {"once": "approve"}.get(choice, choice), prompt=ident)
+        await self._answer_prompt(session, served, inbound, target, {"once": "approve"}.get(choice, choice),
+                                  prompt=ident)
 
     def _app(self) -> App:
         return self.app

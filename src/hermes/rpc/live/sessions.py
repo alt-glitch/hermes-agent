@@ -199,6 +199,7 @@ class Claim:
     job: Job
     generation: int
     admission: AdmissionId | None = None
+    contributors: list[RequestId] = field(default_factory=list)
 
 
 type Unanswered = Literal["withdrawn", "expired"]
@@ -213,6 +214,7 @@ class Pending:
     claim: Claim
     settle: Settle
     timer: threading.Timer | None = None
+    contributors: tuple[RequestId, ...] = ()
 
     def close(self, answer: Answer | Unanswered) -> bool:
         """Settle it (the caller removed it from the open set under the session lock)."""
@@ -405,7 +407,10 @@ class Live:
         if (claim is None or claim.job.cancel.is_set or live.inbox or entry.attachments
                 or entry.instructions or entry.skill or entry.context_paths):
             return False
-        return claim.job.redirect(entry.text, entry.request)
+        if not claim.job.redirect(entry.text, entry.request):
+            return False
+        claim.contributors.append(entry.request)
+        return True
 
     def _duplicate_locked(self, live: SessionLive, params: Send, skill_revision: str) -> Receipt | None:
         from hermes.store.admissions import Reused
@@ -482,6 +487,13 @@ class Live:
                 self._queue_changed_locked(key, live)
                 return True
         return False
+
+    def prompt_contributors(self, key: SessionId, prompt: PromptId) -> tuple[RequestId, ...] | None:
+        """Additional inputs merged into the turn before this specific question opened."""
+        live = self.session(key)
+        with live.lock:
+            pending = live.prompts.get(prompt)
+            return pending.contributors if pending else None
 
     def respond(self, key: SessionId, prompt: PromptId, answer: Answer) -> bool:
         live = self.session(key)
@@ -860,6 +872,7 @@ class TurnHost:
         with self.session.lock:
             if self.claim.job.cancel.is_set:
                 return None
+            pending.contributors = tuple(self.claim.contributors)
             self.session.prompts[prompt_id] = pending
             self.live.streams.emit(self.key, ev.PromptOpened(prompt=pending.prompt))
             if expires is not None:
@@ -899,7 +912,9 @@ class TurnHost:
 
     def steer_landed(self, request: RequestId) -> None:
         """The steer is stored in this turn's transcript."""
-        self._steers.pop(request, None)
+        with self.session.lock:
+            if self._steers.pop(request, None):
+                self.claim.contributors.append(request)
         admission = self.live.ledger.find(self.key, request)
         if admission is not None:
             self.live.ledger.finish(admission.id, "steered")

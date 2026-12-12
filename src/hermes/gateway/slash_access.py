@@ -16,7 +16,8 @@ listed by phone number is matched by the id the platform sends only.
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 
-from hermes.gateway.types import ChatType
+from hermes.core.i18n import Strings
+from hermes.gateway.types import ChatType, Sender
 
 ALWAYS_ALLOWED = frozenset({"help", "whoami"})
 """What every allowed person keeps under gating, so a non-admin can still learn what they may run."""
@@ -70,6 +71,45 @@ def _items(raw: object) -> Iterable[str]:
 
 def _ids(raw: object) -> frozenset[str]:
     return frozenset(item for item in _items(raw) if item)
+
+
+def identities(sender: Sender | None) -> frozenset[str]:
+    """Signal, among others, can identify the same person by two ids."""
+    return frozenset(value for value in (sender.id, sender.id_alt) if value) if sender else frozenset()
+
+
+@dataclass(frozen=True, slots=True)
+class Approvals:
+    """Who may answer a prompt in a chat shared by several admitted people."""
+
+    approvers: frozenset[str] = frozenset({"*"})
+    independent: bool = False
+
+    @classmethod
+    def parse(cls, config: Mapping[str, object]) -> Approvals:
+        raw = config.get("approvers")
+        return cls(_ids(["*"] if raw is None else raw), config.get("approvers_only") is True)
+
+    def refusal(self, rule: Policy, sender: Sender, requester: Sender | None, command: str,
+                labels: Strings) -> str | None:
+        """An exec decision is approve or deny. A confirmation runs its original command.
+        Clarify has no slash command. Only exec decisions support independent reviewers.
+        """
+        actor = identities(sender)
+        wildcard = "*" in self.approvers
+        reviewer = bool(actor & (rule.admins | self.approvers))
+        if self.independent and command in ("approve", "deny"):
+            if (actor and command == "deny") or (not wildcard and reviewer):
+                return None
+        elif wildcard and actor:
+            if not command or any(rule.can_run(user, command) for user in actor):
+                return None
+            return labels("gateway.unauthorized.admin_only", command=command, suffix="").strip()
+        elif reviewer or actor & identities(requester):
+            return None
+        elif requester and requester.id:
+            return labels("gateway.exec_approval.not_requester", requester=requester.name or requester.id)
+        return labels("gateway.exec_approval.not_requester_admins_only")
 
 
 def _commands(raw: object) -> frozenset[str]:
