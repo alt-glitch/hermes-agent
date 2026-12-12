@@ -139,9 +139,14 @@ export const gitChannels = {
   'git.unstage': invoke(s.object({ repo, files }), out<void>()),
   /** Discards changes (untracked files too); the renderer confirms first. */
   'git.revert': invoke(s.object({ repo, files }), out<void>()),
-  /** Stages everything first when nothing is staged; pushes after when asked. */
+  /** Unless stagedOnly, stages everything first when nothing is staged. */
   'git.commit': invoke(
-    s.object({ repo, message: s.string({ min: 1, max: 20_000 }), push: s.boolean }),
+    s.object({
+      repo,
+      message: s.string({ min: 1, max: 20_000 }),
+      push: s.boolean,
+      stagedOnly: s.optional(s.boolean),
+    }),
     out<void>(),
   ),
   /** Sets the upstream on a branch's first push. */

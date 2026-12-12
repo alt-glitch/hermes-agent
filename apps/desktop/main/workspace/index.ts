@@ -160,8 +160,8 @@ export function workspaceFeatures(deps: WorkspaceDeps): WorkspaceFeatures {
       const root = await repo(path)
       await revert(git, root, list)
     },
-    'git.commit': async ({ repo: path, message, push: andPush }) =>
-      commit(git, await repo(path), message, andPush),
+    'git.commit': async ({ repo: path, message, push: andPush, stagedOnly }) =>
+      commit(git, await repo(path), message, andPush, stagedOnly),
     'git.push': async ({ repo: path }) => push(git, await repo(path)),
     'git.commitContext': ({ repo: path }) => repo(path).then(root => commitContext(git, root)),
     'git.revParse': ({ repo: path, ref }) => repo(path).then(root => revParse(git, root, ref)),

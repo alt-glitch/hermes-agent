@@ -126,6 +126,18 @@ describe('status, changes and diffs', () => {
 })
 
 describe('the review actions', () => {
+  test('staged-only commits never widen the selection when another client empties the index', async () => {
+    const repo = repository('index')
+    writeFileSync(join(repo, 'a.txt'), 'selected\n')
+    writeFileSync(join(repo, 'b.txt'), 'other\n')
+    await stage(git, repo, ['a.txt'])
+    sh(repo, 'restore', '--staged', 'a.txt')
+    expect(commit(git, repo, 'selected', false, true)).rejects.toThrow()
+    expect(sh(repo, 'log', '-1', '--format=%s').trim()).toBe('first')
+    await stage(git, repo, ['a.txt'])
+    await commit(git, repo, 'selected', false, true)
+    expect(sh(repo, 'show', 'HEAD:b.txt')).toBe('bee\n')
+  })
   test('stage, unstage, revert, commit everything when nothing is staged, then push', async () => {
     const repo = repository('review')
     const remote = join(dir, 'remote.git')

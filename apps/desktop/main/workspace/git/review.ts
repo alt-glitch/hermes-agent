@@ -42,10 +42,20 @@ export async function revert(git: Git, repo: string, files: readonly string[] | 
 }
 
 /** Commits what is staged, or everything when nothing is (as VS Code does); pushes after when asked. */
-export async function commit(git: Git, repo: string, message: string, andPush: boolean): Promise<void> {
-  const status = parseStatus((await git.readOk(repo, ['status', '--porcelain=v2', '-z'])) ?? '')
-  const staged = status.entries.some(e => e.kind !== 'untracked' && e.kind !== 'conflict' && e.x !== '.')
-  if (!staged) await git.change(repo, ['add', '--all'])
+export async function commit(
+  git: Git,
+  repo: string,
+  message: string,
+  andPush: boolean,
+  stagedOnly = false,
+): Promise<void> {
+  // When the user chose the index explicitly, even an index emptied in
+  // another client must never widen that selection to the whole checkout.
+  if (!stagedOnly) {
+    const status = parseStatus((await git.readOk(repo, ['status', '--porcelain=v2', '-z'])) ?? '')
+    const staged = status.entries.some(e => e.kind !== 'untracked' && e.kind !== 'conflict' && e.x !== '.')
+    if (!staged) await git.change(repo, ['add', '--all'])
+  }
   await git.change(repo, ['commit', '--quiet', '-m', message])
   if (andPush) await push(git, repo)
 }
