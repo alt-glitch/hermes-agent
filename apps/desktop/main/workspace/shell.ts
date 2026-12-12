@@ -75,6 +75,9 @@ export function terminalEnv(
   const env: Record<string, string> = {}
   for (const [key, value] of Object.entries(base)) {
     if (value === undefined) continue
+    // A device shell opened while viewing a remote gateway is still local. Neither
+    // the gateway bearer nor the instruction to dial it belongs to nested programs.
+    if (key === 'HERMES_DESKTOP_REMOTE_URL' || key === 'HERMES_DESKTOP_REMOTE_TOKEN') continue
     if (/^(npm_config_|npm_package_|pnpm_config_)/.test(key)) continue
     if (key === 'NO_COLOR' || key === 'FORCE_COLOR' || key === 'COLORFGBG') continue
     env[key] = value

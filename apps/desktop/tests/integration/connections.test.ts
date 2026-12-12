@@ -42,6 +42,7 @@ import { SignInAgain, TokenStore } from '../../main/connections/tokens.ts'
 import type { Logger } from '../../main/log.ts'
 import { startOAuthStandin } from '../e2e/fixture/oauth-standin.ts'
 import { Terminals } from '../../main/workspace/terminal.ts'
+import { terminalEnv } from '../../main/workspace/shell.ts'
 import type { FromHost, ToHost } from '../../main/workspace/pty-protocol.ts'
 
 const TMP = process.env['DESKTOP_TEST_TMP'] ?? '/home/dev/workspaces/_refs/tmp/desktop-main'
@@ -643,6 +644,21 @@ describe('SSH with the stand-in client', () => {
     }
   }, 30_000)
 
+  test('device shells opened from a URL gateway do not inherit Desktop routing or bearer secrets', () => {
+    const env = terminalEnv(
+      {
+        PATH: '/bin',
+        HERMES_DESKTOP_REMOTE_URL: 'https://example.invalid/agent',
+        HERMES_DESKTOP_REMOTE_TOKEN: 'synthetic',
+      },
+      'linux',
+      '1',
+    )
+    expect(env['PATH']).toBe('/bin')
+    expect(env['HERMES_DESKTOP_REMOTE_URL']).toBeUndefined()
+    expect(env['HERMES_DESKTOP_REMOTE_TOKEN']).toBeUndefined()
+  })
+
   test('only an attached SSH profile can open a shell, a lost forward retires even unattached PTYs', async () => {
     const { dir } = scratch()
     const standin = join(dir, 'standin')
@@ -722,6 +738,8 @@ describe('SSH with the stand-in client', () => {
       receive({ type: 'data', id: start.id, data: 'discard this' })
       const pending = sessions.start(2, request, owned)
       ssh.closeExcept(null)
+      // A switch must retire the old process before the OS even reports forward exit.
+      expect(owned.signal.aborted).toBe(true)
       expect(await pending).toMatchObject({ ok: false })
       expect(ssh.terminal(id, DEFAULT_PROFILE, cwd)).toBeNull()
       expect(await sessions.start(2, request, owned)).toMatchObject({ ok: false })
