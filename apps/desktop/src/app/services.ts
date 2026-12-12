@@ -14,6 +14,7 @@ import { appearancePrefs, profileMode, profileSkin, resolveSkin } from '../profi
 import { paletteFor, type Skin } from '../profiles/skins'
 import { createLayout, MODE_KEY } from '../panes/layout'
 import { createUpdates, type Updates } from '../updates/state'
+import type { Tutorial } from '../workspace/tour'
 import { desktopRequests } from '../workspace/desktop-requests'
 import { createWorkspace, type Workspace } from '../workspace/state'
 import { worktreeUsers } from '../workspace/worktree-users'
@@ -102,6 +103,7 @@ export interface Services extends WindowBasics {
   readonly chat: ReadStore<ChatRoute>
   readonly backends: Backends
   readonly confirmRestart: Store<boolean>
+  readonly tutorial: Store<Tutorial | null>
   readonly profiles: Resource<Profiles>
   /** The chat list of one profile. */
   readonly sessions: ReturnType<typeof sessionLists>
@@ -398,6 +400,7 @@ export const createServices = async (deps: AppDeps, basics?: WindowBasics): Prom
     workspace,
     updates: createUpdates(window.bridge),
     confirmRestart: createStore(false),
+    tutorial: createStore<Tutorial | null>(null),
     chat,
     chatsOpen: layout.chats,
     statusBarOpen: layout.status,

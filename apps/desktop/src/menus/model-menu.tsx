@@ -55,6 +55,7 @@ export const useModelPicker = (profile: string, live: LiveSession | null) => {
 type Picker = ReturnType<typeof useModelPicker>
 
 interface MenuProps {
+  readonly tour?: boolean
   readonly picker: Picker
   readonly label: string
   readonly className: string
@@ -121,11 +122,16 @@ const Row = ({ row, picker, onStar }: { row: ModelRow; picker: Picker; onStar: (
   )
 }
 
-export const ModelMenu = ({ picker, label, className, children }: MenuProps) => {
+export const ModelMenu = ({ picker, label, className, children, tour }: MenuProps) => {
   const search = useRef<HTMLInputElement>(null)
   return (
     <DropdownMenu.Root modal={false}>
-      <DropdownMenu.Trigger aria-label={label} className={className} type="button">
+      <DropdownMenu.Trigger
+        data-tour={tour ? 'model-pill' : undefined}
+        aria-label={label}
+        className={className}
+        type="button"
+      >
         {children}
       </DropdownMenu.Trigger>
       <MenuSurface

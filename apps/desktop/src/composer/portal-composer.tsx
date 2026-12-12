@@ -7,6 +7,8 @@ import { Layers3 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 
 import { useVoiceControls, VoiceStrip, VoiceOptionsMenu } from '../voice/controls'
+import { useChatTab } from '../app/chat-profile'
+import { useStore } from '../core/react'
 import { useServices } from '../app/services'
 import { effortShort, modelParts, providerName } from '../model/labels'
 import { agentName } from '../shell/portal/chats-panel'
@@ -40,7 +42,9 @@ const WorkingStatus = ({ busy }: { readonly busy: boolean }) => {
 
 export const PortalComposer = (props: ComposerProps) => {
   const { busy, onStop, live } = props
-  const { t } = useServices()
+  const { t, workspace } = useServices()
+  const tab = useChatTab()
+  const active = useStore(workspace.tabs.active, current => current.key === tab.key)
   const picker = useModelPicker(props.profile, live)
   const { current, effort } = picker
   const attachments = useAttachments()
@@ -70,7 +74,12 @@ export const PortalComposer = (props: ComposerProps) => {
         : t.t('composer.dictate')
 
   return (
-    <div className="portal-composer" ref={composer.anchor} {...dropHandlers(attachments)}>
+    <div
+      data-tour={active ? 'composer' : undefined}
+      className="portal-composer"
+      ref={composer.anchor}
+      {...dropHandlers(attachments)}
+    >
       {live !== null && <QueuePanel busy={busy} live={live} onEdit={setText} />}
       <AttachmentStrip attachments={attachments} />
       <AttachMenu
@@ -100,6 +109,7 @@ export const PortalComposer = (props: ComposerProps) => {
       <div className="portal-composer-tools">
         {current !== null && model !== null && (
           <ModelMenu
+            tour={active}
             picker={picker}
             className="portal-composer-pill portal-composer-model"
             label={`Model · ${providerName(current.provider)}: ${current.model}`}

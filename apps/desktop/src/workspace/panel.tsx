@@ -80,6 +80,7 @@ export const WorkspaceToggle = ({ className }: { readonly className: string }) =
       <button
         type="button"
         aria-expanded={open}
+        data-tour="right-pane-toggle"
         className={className}
         aria-label={t.t(open ? 'titlebar.hideRightSidebar' : 'titlebar.showRightSidebar')}
         onClick={workspace.toggleSidebar}

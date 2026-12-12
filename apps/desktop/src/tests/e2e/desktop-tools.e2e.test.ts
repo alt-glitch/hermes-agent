@@ -129,3 +129,109 @@ test('Desktop tool can read a visible terminal, cannot read a hidden shell, and 
     await app.waitFor(`!document.querySelector('${job}')`, 'user stopped task')
   })
 }, 120000)
+
+const composerTarget = '[data-tour="composer"]'
+const bubble = "document.querySelector('[data-guidance]')"
+
+test('portal: agent tours spotlight only the active chat and named controls', async () => {
+  const w = await World.create(
+    [
+      { tool_calls: [{ name: 'gui_tour', arguments: { action: 'targets' } }] },
+      { text: 'Read the visible controls.' },
+      {
+        tool_calls: [
+          {
+            name: 'gui_tour',
+            arguments: {
+              action: 'start',
+              steps: [
+                { selector: composerTarget, title: 'Write a message' },
+                { title: 'All set', text: 'That is all.' },
+              ],
+            },
+          },
+        ],
+      },
+      { text: 'Follow the steps.' },
+      {
+        tool_calls: [
+          {
+            name: 'gui_tour',
+            arguments: { action: 'show', selector: '[data-composer-input]', text: 'Not a stable control' },
+          },
+        ],
+      },
+      { text: 'Skipped that control.' },
+      { tool_calls: [{ name: 'gui_tour', arguments: { action: 'start', preset: 'quick' } }] },
+      { text: 'Built-in tour started.' },
+    ],
+    { aux: 'Guidance' },
+  )
+  world = w
+  const app = await w.launch()
+  const results = () =>
+    JSON.stringify(w.requests().findLast(entry => entry.body['stream'] === true)?.body['messages'])
+  await guard(w, app, 'desktop-tour', async () => {
+    await sendPrompt(app, 'Name the available controls.')
+    await app.waitFor(answered('Read the visible controls.'), 'target selectors')
+    expect(results()).toContain('data-tour')
+    expect(results()).toContain('composer')
+    await sendPrompt(app, 'Help me send a message.')
+    await app.waitFor(answered('Follow the steps.'), 'tour response')
+    await app.waitFor(`${bubble}?.innerText.includes('Write a message')`, 'the first step')
+    await app.click('[data-guidance] [data-next]')
+    await app.waitFor(`${bubble}?.innerText.includes('All set')`, 'the second step')
+    await app.press('Escape')
+    await app.waitFor(`!${bubble}`, 'escape dismisses the tour')
+    await sendPrompt(app, 'Try to highlight a private field.')
+    await app.waitFor(answered('Skipped that control.'), 'unavailable target')
+    expect(await app.eval(`!!${bubble}`)).toBe(false)
+    expect(results()).toContain('No element matches')
+    await sendPrompt(app, 'Show the quick tour.')
+    await app.waitFor(answered('Built-in tour started.'), 'guided tour')
+    await app.waitFor(`${bubble}?.innerText.includes('Your chats')`, 'first visible quick-tour target')
+    await app.eval("location.hash='#/settings'")
+    await app.waitFor(
+      `!${bubble} && !!document.querySelector('.sp-main')`,
+      'tour cannot follow into Settings',
+    )
+  })
+}, 120_000)
+
+test('portal: agent tips use plain text and respect dismissal', async () => {
+  const hint = {
+    name: 'show_tip',
+    arguments: { selector: composerTarget, text: 'Type <b>here</b>.', title: 'One hint' },
+  }
+  const w = await World.create(
+    [
+      { tool_calls: [hint] },
+      { text: 'A useful reminder.' },
+      { tool_calls: [hint] },
+      { text: 'I already told you.' },
+    ],
+    { aux: 'Hints' },
+  )
+  world = w
+  const app = await w.launch()
+  await guard(w, app, 'desktop-tip', async () => {
+    await sendPrompt(app, 'Give me a hint.')
+    await app.waitFor(answered('A useful reminder.'), 'tip response')
+    await app.waitFor(`${bubble}?.innerText.includes('Type <b>here</b>.')`, 'plain text tip')
+    await app.click('[data-guidance] [data-dismiss]')
+    await app.waitFor(`!${bubble}`, 'tip dismissed')
+    await sendPrompt(app, 'Say that again.')
+    await app.waitFor(answered('I already told you.'), 'repeated hint response')
+    expect(await app.eval(`!!${bubble}`)).toBe(false)
+    const saved =
+      "window.hermes.invoke('prefs.read').then(({values})=>values['hermes.desktop.tips.retired.v1'])"
+    expect(await app.eval<string>(saved)).toMatch(/^\["agent:[0-9a-f]{16}"\]$/)
+    await app.eval("location.hash='#/settings?tab=config:appearance&setting=appearance.tips'")
+    const reset = '[id="setting-field-appearance.tips"] .s-row-desc button'
+    const shown = `document.querySelector('${reset}')`
+    await app.waitFor(`${shown}?.textContent.includes('Show 1 tip again')`, 'reset retired tips')
+    await app.click(reset)
+    await app.waitFor(`!${shown}`, 'reset completed')
+    expect(await app.eval(saved)).toBeUndefined()
+  })
+}, 120_000)

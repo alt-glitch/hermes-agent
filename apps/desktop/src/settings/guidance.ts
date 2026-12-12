@@ -1,9 +1,5 @@
 /** The learning period belongs to this computer. The two tools are offered per active agent. */
-import { field, isJsonObject, parseJson } from '@hermes/wire'
-import { useEffect, useRef } from 'react'
-import { useServices } from '../app/services'
-import { useStore } from '../core/react'
-import { pick } from './store'
+import { field, isJsonArray, isJsonObject, parseJson } from '@hermes/wire'
 
 export const TOURS_KEY = 'hermes.desktop.tours.v1'
 export const TIPS_KEY = 'hermes.desktop.tips.rotation.v1'
@@ -44,52 +40,22 @@ export const explicitGuidance = (tips?: string, tours?: string) => {
   return changes
 }
 
-export const useGuidance = () => {
-  const { prefs, writePrefs, workspace, settings, backends, clock, toasts } = useServices()
-  const profile = useStore(workspace.tabs.active, tab => tab.profile)
-  const attached = useStore(backends.attached(profile))
-  const tips = useStore(prefs, values => values[TIPS_KEY])
-  const tours = useStore(prefs, values => values[TOURS_KEY])
-  const lifetime = useStore(prefs, values => values[LIFETIME_KEY])
-  const writes = useRef(Promise.resolve())
-  useEffect(() => {
-    const check = () => {
-      const current = prefs.get()
-      const change = lifetimeChange(current, clock())
-      if (!change) return
-      // Another window may already have retired tutorials and accepted a manual opt-in.
-      const expected = Object.fromEntries(Object.keys(change).map(key => [key, current[key] ?? null]))
-      void writePrefs(change, expected).catch(() => undefined)
-    }
-    check()
-    if (field(parseJson(lifetime ?? ''), 'autoDisabled') === true) return
-    const timer = setInterval(check, 30_000)
-    return () => clearInterval(timer)
-  }, [prefs, clock, lifetime, writePrefs])
+export const retiredTips = (raw: string | undefined) => {
+  const ids = parseJson(raw ?? '')
+  return isJsonArray(ids) ? ids.filter(id => typeof id === 'string') : []
+}
 
-  useEffect(() => {
-    if (!attached || lifetimeChange(prefs.get(), clock())) return
-    const changes = explicitGuidance(tips, tours)
-    if (!Object.keys(changes).length) return
-    let active = true
-    // A rapid second choice must land after the first write. Keep each write on the
-    // gateway/profile captured here, and never dial an inactive agent merely to mirror UI.
-    const push = async () => {
-      if (!active) return
-      const config = settings.config(profile)
-      await config.load(profile)
-      if (!active) return
-      const saved = config.state.get().value
-      if (saved && Object.entries(changes).every(([key, value]) => pick(saved.values, key) === value)) return
-      const result = await settings.writeBatch(profile, changes)
-      if (active && result.status === 'failed') toasts.show({ kind: 'error', message: result.message })
-    }
-    writes.current = writes.current.then(push).catch(error => {
-      if (active)
-        toasts.show({ kind: 'error', message: error instanceof Error ? error.message : String(error) })
-    })
-    return () => {
-      active = false
-    }
-  }, [profile, attached, tips, tours, lifetime, prefs, clock, settings, toasts])
+export const spentCount = (retired: string | undefined, shown: string | undefined) => {
+  const ledger = parseJson(shown ?? '')
+  const seen = new Set(retiredTips(retired))
+  if (isJsonObject(ledger))
+    for (const [id, when] of Object.entries(ledger)) if (typeof when === 'number' && when > 0) seen.add(id)
+  return seen.size
+}
+
+export const resetTips = {
+  [RETIRED_KEY]: null,
+  [SHOWN_KEY]: null,
+  'hermes.desktop.tips.last.v1': null,
+  'hermes.desktop.tips.next.v1': null,
 }

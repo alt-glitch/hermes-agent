@@ -9,11 +9,19 @@ import { useId, useMemo, useState, type KeyboardEvent, type ReactNode } from 're
 
 import { useColorMode } from '../../panes/visibility'
 import { MODE_KEY } from '../../panes/layout'
-import { TIPS_KEY, TOURS_KEY, guidanceChoice } from '../guidance'
+import {
+  TIPS_KEY,
+  TOURS_KEY,
+  SHOWN_KEY,
+  RETIRED_KEY,
+  guidanceChoice,
+  resetTips,
+  spentCount,
+} from '../guidance'
 import { useServices } from '../../app/services'
 import { BUNDLED_LOCALES } from '../../i18n/load'
 import type { MessageKey } from '../../i18n/types'
-import { Card, Disclosure, Section } from '../blocks'
+import { Button, Card, Disclosure, Section } from '../blocks'
 import { Toggle } from '../controls'
 import { usePrefFlag, usePrefText } from '../machine'
 import type { SettingId } from '../targets'
@@ -420,8 +428,11 @@ const PortalReading = ({ search }: { readonly search: boolean }) => {
   const { t, writePrefs, toasts } = useServices()
   const [tips] = usePrefFlag(TIPS_KEY, true)
   const [tours] = usePrefFlag(TOURS_KEY, true)
-  const updateGuidance = (on: boolean) =>
-    void writePrefs(guidanceChoice(on)).catch(error => {
+  const [retired] = usePrefText(RETIRED_KEY, '')
+  const [shown] = usePrefText(SHOWN_KEY, '')
+  const count = spentCount(retired, shown)
+  const change = (edits: Readonly<Record<string, string | null>>) =>
+    void writePrefs(edits).catch(error => {
       toasts.show({ kind: 'error', message: error instanceof Error ? error.message : String(error) })
     })
   const [backdrop, setBackdrop] = usePrefFlag(BACKDROP_KEY, false)
@@ -436,9 +447,18 @@ const PortalReading = ({ search }: { readonly search: boolean }) => {
         <LanguageRow />
         <SettingRow
           setting="appearance.tips"
-          control={<Toggle checked={tours || tips} label={tipsLabel} onChange={updateGuidance} />}
+          control={
+            <Toggle checked={tours || tips} label={tipsLabel} onChange={on => change(guidanceChoice(on))} />
+          }
           description={t.t('features.appearanceOverview.tipsDescription')}
           label={tipsLabel}
+          status={
+            count > 0 ? (
+              <Button onClick={() => change(resetTips)}>
+                {t.t('settings.appearance.tipsReset', { count })}
+              </Button>
+            ) : null
+          }
         />
         <SettingRow
           setting="appearance.artwork"

@@ -19,6 +19,7 @@ import './rail.css'
 
 interface Destination {
   readonly area: Area
+  readonly marker?: string
   readonly label: string
   readonly icon: ReactNode
   readonly route: Route
@@ -29,6 +30,7 @@ const RailRow = ({
   icon,
   active,
   expanded,
+  marker,
   badge,
   onClick,
 }: {
@@ -36,6 +38,7 @@ const RailRow = ({
   readonly icon: ReactNode
   readonly active: boolean
   readonly expanded?: boolean | undefined
+  readonly marker?: string | undefined
   readonly badge?: ReactNode
   readonly onClick: () => void
 }) => (
@@ -44,6 +47,7 @@ const RailRow = ({
     aria-expanded={expanded}
     aria-label={label}
     className="portal-nav-row"
+    data-tour={marker}
     onClick={onClick}
     type="button"
   >
@@ -93,12 +97,14 @@ export const Rail = ({ sheet = false }: { readonly sheet?: boolean }) => {
     },
     {
       area: 'connections',
+      marker: 'sidebar-nav-messaging',
       label: t.t('features.connections.page.title'),
       icon: <Codicon name="symbol-misc" />,
       route: page('connections'),
     },
     {
       area: 'capabilities',
+      marker: 'sidebar-nav-capabilities',
       label: 'Hermes Market',
       icon: <Codicon name="plug" />,
       route: page('capabilities'),
@@ -168,6 +174,7 @@ export const Rail = ({ sheet = false }: { readonly sheet?: boolean }) => {
               expanded={panel ? chatsShown : undefined}
               icon={destination.icon}
               key={destination.area}
+              marker={destination.marker}
               label={destination.label}
               onClick={() =>
                 panel

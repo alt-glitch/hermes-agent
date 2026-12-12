@@ -3,6 +3,7 @@
 import type { DesktopEndpoint, JsonObject } from '@hermes/wire'
 import type { Services } from '../app/services'
 import { addressOf, type BrowserDeck } from '../browser/tabs'
+import { guide } from './tour'
 import { readLines, terminalAction } from './terminals'
 
 const PAGE_LENGTH = 24_000
@@ -108,6 +109,8 @@ export const desktopRequests = () => {
       'preview.close',
       'preview.read',
       'pane.reveal',
+      'tour',
+      'tip.show',
       'terminal.read',
       'terminal.close',
     ],
@@ -127,6 +130,9 @@ export const desktopRequests = () => {
       )
         throw new Error('Open this chat in Desktop before using its workspace.')
       switch (method) {
+        case 'tour':
+        case 'tip.show':
+          return guide(window, method, args)
         case 'pane.reveal':
           reveal(window, args)
           break

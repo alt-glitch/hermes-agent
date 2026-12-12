@@ -1,0 +1,64 @@
+.tour-spotlight {
+  position: fixed;
+  z-index: 49;
+  pointer-events: none;
+  border-radius: var(--radius-lg, 12px);
+  box-shadow:
+    0 0 0 2px var(--ui-accent),
+    0 0 0 200vmax rgb(0 0 0 / 42%);
+}
+
+.tour-center {
+  position: fixed;
+  inset: 50% auto auto 50%;
+}
+
+[data-guidance] {
+  padding: 14px 16px;
+  font-size: 13px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  max-height: min(60vh, var(--radix-popover-content-available-height));
+  overflow-y: auto;
+}
+[data-guidance] [data-dismiss] {
+  float: right;
+  width: 24px;
+  height: 24px;
+  font-size: 18px;
+  line-height: 1;
+  margin: -4px -6px 2px 8px;
+}
+[data-guidance] strong {
+  font-size: 14px;
+}
+[data-guidance] strong + p {
+  margin-top: 4px;
+}
+[data-guidance] footer {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  justify-content: flex-end;
+  margin-top: 12px;
+}
+[data-guidance] footer span {
+  margin-right: auto;
+  color: var(--ui-text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+[data-guidance] button {
+  cursor: pointer;
+  border-radius: 6px;
+}
+[data-guidance] button:hover {
+  background-color: color-mix(in srgb, currentColor 10%, transparent);
+}
+[data-guidance] footer button {
+  padding: 4px 8px;
+  font-weight: 500;
+}
+[data-guidance] button[data-next] {
+  background-color: var(--dt-primary-solid);
+  color: var(--dt-primary-solid-foreground);
+}

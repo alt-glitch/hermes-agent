@@ -13,20 +13,15 @@ import { GatewayRestartDialog } from '../../gateways/restart-dialog'
 import { ChatsPanel } from './chats-panel'
 import { Rail } from './rail'
 import { ResizePane, LayoutControls } from '../../panes/layout-controls'
+import { TourHost } from '../../workspace/tour-host'
 import { WorkspacePanel } from '../../workspace/panel'
 import { Stage } from './stage'
 import { WindowControls } from '../../ui/window-controls'
-import { useGuidance } from '../../settings/guidance'
 import { SetupLayer } from '../../onboarding/layer'
 import { StatusBar } from './status-bar'
 import { Commands } from '../../commands/commands'
 import { ToastStack } from '../../notify/toast-stack'
 import './portal-shell.css'
-
-const MainSetup = () => {
-  useGuidance()
-  return <SetupLayer />
-}
 
 export const PortalShell = () => {
   const { t, chatsOpen, clock, bridge, route: location, workspace } = useServices()
@@ -64,7 +59,8 @@ export const PortalShell = () => {
           )}
           <WindowControls bridge={bridge} t={t} />
           <div className="completion-host" ref={setCompletionHost} />
-          {!detached && <MainSetup />}
+          {!detached && <SetupLayer />}
+          {!detached && <TourHost />}
           <LayoutControls />
           <GatewayRestartDialog />
           {overlay !== null && <PageHost route={overlay} />}
