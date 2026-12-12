@@ -744,6 +744,36 @@ class PetFile:
     data: str
 
 
+@dataclass(frozen=True, slots=True, kw_only=True)
+class PetTask:
+    action: Literal["status", "generate", "remix", "hatch", "adopt", "cancel", "discard"] = "status"
+    token: str = ""
+    name: str = ""
+    prompt: str = ""
+    style: str = "pixel art"
+    provider: str = ""
+    reference: str = ""
+    choice: int = 0
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class PetStudio:
+    token: str = ""
+    stage: Literal["empty", "generating", "choosing", "hatching", "preview", "failed", "cancelled"] = "empty"
+    name: str = ""
+    prompt: str = ""
+    style: str = "pixel art"
+    provider: str
+    choice: int = 0
+    drafts: tuple[str, ...] = ()
+    atlas: str = ""
+    progress: int = 0
+    total: int = 0
+    error: str = ""
+
+
+PETS_STUDIO = Method("pets.studio", PetTask, PetStudio, "Draft, animate and adopt a profile pet.", Lane.WRITE,
+                     (ev.ConfigChanged,))
 PETS_LIST = Method("pets.list", PetQuery, PetGallery, "Installed pets and optionally the public gallery.")
 PETS_SELECT = Method("pets.select", PetSelection, PetGallery, "Manage an installed pet.", Lane.WRITE,
                      (ev.ConfigChanged,))
@@ -2045,7 +2075,7 @@ METHODS: tuple[Method, ...] = (
     PROJECTS_COUNTS, PROJECTS_SESSIONS,
     SESSION_INFO, SESSION_FOLLOW, SESSION_UNFOLLOW, TURN_SEND, TURN_INTERRUPT, TURN_UNQUEUE, TURN_RESPOND,
     SETUP_RUNTIME_CHECK, MODELS_LIST, MODELS_SET_DEFAULT, MODELS_PRESET, MODELS_FALLBACKS,
-    PETS_LIST, PETS_SELECT, PETS_READ,
+    PETS_LIST, PETS_SELECT, PETS_READ, PETS_STUDIO,
     CONFIG_GET, CONFIG_SET, CONFIG_SCHEMA, SECRETS_LIST, SECRETS_SET,
     PROVIDERS_ACCOUNTS, PROVIDERS_DISCONNECT, PROVIDERS_LOGIN, PROVIDERS_POLL, PROVIDERS_ANSWER,
     PROVIDERS_CANCEL, ENDPOINTS_PROBE, ENDPOINTS_LIST, ENDPOINTS_SAVE, ENDPOINTS_REMOVE, ENDPOINTS_ACTIVATE,

@@ -17,6 +17,7 @@ if TYPE_CHECKING:
 
 
 def register(handlers: Handlers[Services]) -> None:
+    handlers.add(m.PETS_STUDIO)(studio)
     handlers.add(m.PETS_LIST)(listing)
     handlers.add(m.PETS_SELECT)(manage)
     handlers.add(m.PETS_READ)(read)
@@ -67,3 +68,9 @@ def read(call: Call[Services], params: m.PetAsset) -> m.PetFile:
     except (OSError, ValueError):
         raise Fail("conflict", "Unable to read the pet sprite.") from None
     return m.PetFile(filename=filename, content_type=mime, data=base64.b64encode(data).decode("ascii"))
+
+
+def studio(call: Call[Services], params: m.PetTask) -> m.PetStudio:
+    from hermes.rpc.handlers import pet_studio
+
+    return pet_studio.handle(call, params)

@@ -27,6 +27,7 @@ if TYPE_CHECKING:
     from hermes.rpc.handlers.attachments import Attachments
     from hermes.rpc.handlers.groups import GroupHost
     from hermes.rpc.handlers.messaging import MessagingHost
+    from hermes.rpc.handlers.pet_studio import Studio
     from hermes.rpc.live.engine import AgentEngine
     from hermes.rpc.live.sessions import Ended, Engine, Host, Job, Live
     from hermes.rpc.methods import NewSession
@@ -51,6 +52,7 @@ class Services:
     started: float = field(default_factory=time.time)
     groups: GroupHost | None = None
     messaging: MessagingHost | None = None
+    pet_studio: Studio | None = None
     screen: Display | None = None
     screen_lock: threading.Lock = field(default_factory=threading.Lock)
 
@@ -113,6 +115,8 @@ class App:
         live.close()
         live.join(timeout=10)
         self.dispatcher.shutdown()
+        if self.services.pet_studio:
+            self.services.pet_studio.close()
         with self.services.screen_lock:
             if self.services.screen:
                 self.services.screen.close()

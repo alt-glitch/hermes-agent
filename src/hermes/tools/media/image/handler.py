@@ -129,6 +129,23 @@ def _named(ctx: ToolContext, provider: str, request: Request, endpoints: Endpoin
         return _provider_error(f"Provider '{provider}' error: {error}", "provider_exception")
 
 
+def sprite_image(ctx: ToolContext, prompt: str, ref: str, aspect: str) -> str:
+    """An explicitly chosen reference-capable backend. Never redirect pet edits to FAL."""
+    section = _caps.Selection.read(ctx.config.get("image_gen"))
+    provider = section.provider
+    request = Request(prompt, aspect, (f"data:image/png;base64,{ref}",) if ref else (), section.model, upscale=False)
+    if provider == "nous" and section.model in _krea.MODELS:
+        account = _krea_gateway(ctx)
+        if not account:
+            return _provider_error("Krea gateway unavailable", "krea_unavailable")
+        return json.dumps(_krea.generate(ctx, request, account))
+    if provider in ("nous", "openrouter"):
+        return json.dumps(openrouter.generate(ctx, request, provider))
+    if provider not in ("openai", "openai-codex", "krea"):
+        raise ValueError("Unsupported sprite provider")
+    return _named(ctx, provider, request, DIRECT, _krea.SYSTEM)
+
+
 def _krea_gateway(ctx: ToolContext) -> _krea.Account | None:
     """The Nous gateway's Krea route under the managed selection (stored `nous`, or never configured
     and no `KREA_API_KEY`); an explicit vendor selection pins direct Krea."""
