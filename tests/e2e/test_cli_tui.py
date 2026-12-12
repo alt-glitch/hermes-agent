@@ -174,6 +174,7 @@ def test_a_closed_terminal_leaves_no_active_session_file(world: World) -> None:
 
 @needs_ui
 @pytest.mark.parametrize(("flags", "expected"), [
+    (["--model", "m"], "m"),
     (["--model", "vendor/other:beta"], "vendor/other:beta"),
     (["--provider", "custom:lab"], "fake-model"),
     (["--provider", "custom:lab", "-m", "other"], "other"),
