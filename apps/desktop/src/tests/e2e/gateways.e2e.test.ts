@@ -1177,6 +1177,16 @@ test('portal: a remote agent Screen uses its own profile and closes when the cha
       "document.querySelector('.screen-stage img')?.naturalWidth===640 && document.querySelector('.screen-stage img').naturalHeight===480",
       'remote work geometry',
     )
+    const row = work + ' .portal-agent-screen'
+    await app.waitFor(`!!document.querySelector('${row}')`, 'remote Screen under its owner')
+    expect(await app.eval("document.querySelectorAll('.portal-agent-screen').length")).toBe(1)
+    await app.click(row + ' button[aria-haspopup=dialog]')
+    await app.waitFor(
+      "document.querySelector('.portal-screen-preview img')?.naturalWidth===320",
+      'remote thumbnail on request',
+    )
+    await app.click('.portal-screen-preview button')
+    await app.waitFor("!document.querySelector('.portal-screen-preview')", 'return to the live viewer')
     await app.click('.screen-toolbar button:first-child')
     await app.waitFor(
       "document.querySelector('.screen-panel')?.innerText.includes('Hand back')",
@@ -1185,6 +1195,7 @@ test('portal: a remote agent Screen uses its own profile and closes when the cha
     await app.screenshot(join(local.dir, 'remote-agent-screen.png'))
     await app.click(work + ' button:has(.codicon-add)')
     await app.waitFor("!document.querySelector('.screen-panel')", 'private viewer detached on chat change')
+    await app.waitFor(`!document.querySelector('${row}')`, 'remote Screen row removed after detach')
     await show()
     expect(existsSync(join(local.home, 'profiles', 'work'))).toBe(false)
   })
