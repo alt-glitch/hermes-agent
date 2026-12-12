@@ -372,6 +372,8 @@ function row(
       message_count: msgs,
       usage: { ...u(0, 0), cost_usd: msgs * 0.004 },
       pinned: false,
+      unread: false,
+      project: null,
       parent: null,
       cwd: '/home/me/src/hermes-agent',
       preview,

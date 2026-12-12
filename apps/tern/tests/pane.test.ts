@@ -1,0 +1,155 @@
+import { afterEach, expect, test } from 'bun:test'
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { decode, field, lineTransport, parseJson, WireClient, type Json } from '@hermes/wire'
+import { View } from '@stencil-hq/tern'
+import { launch } from '../src/launch'
+import { Pane } from '../src/pane'
+import { view } from '../src/presentation'
+
+const scratch: string[] = []
+afterEach(() => {
+  for (const folder of scratch.splice(0)) rmSync(folder, { recursive: true, force: true })
+})
+
+function setup() {
+  const home = mkdtempSync(join(tmpdir(), 'hermes-tern-'))
+  scratch.push(home)
+  const spec = launch({
+    HERMES_HOME: home,
+    TERM: 'xterm',
+    TERN_PANE: '93',
+    TERN_WINDOW_KEY: 'pane-key',
+    TERN_OTHER: 'private',
+    HERMES_TERN_LAUNCH: JSON.stringify({
+      session_file: join(home, 'quit.json'),
+      hermes: ['hermes', '-p', 'test'],
+      create: { source: 'tui', cwd: home, max_turns: 3 },
+      pane_cwd: home,
+      resume: '',
+      query: '',
+      image: '',
+      tool_progress: '',
+    }),
+  })
+  const sent: Json[] = []
+  const client = new WireClient({ client: 'hermes-tern' })
+  function respond(method: Json | undefined, params: Json | undefined): Json {
+    if (typeof method !== 'string') throw new Error('Invalid method')
+    switch (method) {
+      case 'hello':
+        return { protocol: 1, server_version: 'test', home, profile: 'test', pid: 7, epoch: 'epoch' }
+      case 'session.follow':
+        return { epoch: 'epoch', head: 0 }
+      case 'session.unfollow':
+        return { ok: true }
+      case 'session.info':
+        return {
+          session: field(params, 'session') ?? '',
+          model: 'M',
+          provider: 'provider',
+          tools: [],
+          cwd: home,
+          context_window: 1024,
+        }
+      case 'plugin.call':
+        return { result: {} }
+      case 'turn.respond':
+        return { accepted: true }
+      default:
+        throw new Error('Unexpected call ' + method)
+    }
+  }
+  const io = lineTransport(text => {
+    const data = parseJson(text)
+    if (!data) throw new Error('Bad outbound frame')
+    sent.push(data)
+    const id = field(data, 'id')
+    const method = field(data, 'method')
+    const result =
+      method === 'turn.send'
+        ? { error: { message: 'Refused', code: -32602, data: { kind: 'invalid_params' } } }
+        : { result: respond(method, field(data, 'params')) }
+    io.push(JSON.stringify({ jsonrpc: '2.0', id, ...result }) + '\n')
+  })
+  const display = () => View.from(view(app))
+  const app = new Pane(client, spec, display, () => client.detach())
+  return { home, spec, client, io, sent, app, display }
+}
+
+test('a real TSP tree, profile-local viewer registration, refused send and clean quit', async () => {
+  const { app, display, client, io, home, sent } = setup()
+  expect(display().find('dock.draft')?.kind).toBe('editor')
+  await client.attach(io.transport)
+  await app.start()
+  const session = app.chat.id
+  expect(field(sent[1], 'params')).toEqual({
+    plugin: 'hermes-tern',
+    method: 'viewer.set',
+    session,
+    params: { pid: process.pid, tern: { TERN_PANE: '93', TERN_WINDOW_KEY: 'pane-key' } },
+  })
+  const marker = join(home, 'plugin-data/hermes-tern/panes/93.json')
+  expect(field(parseJson(readFileSync(marker, 'utf8')), 'session_id')).toBe(session)
+  app.chat.draft.insert('Retain this text')
+  await app.run(() => app.submit())
+  expect(app.error).toBe('Refused')
+  expect(app.chat.draft.text).toBe('Retain this text')
+  expect(app.chat.transcript.rows()).toEqual([])
+  expect(display().find('dock.error')?.props['text']).toBe('Refused')
+  expect(field(field(field(sent.at(-1), 'params'), 'create'), 'max_turns')).toBe(3)
+  await app.close()
+  expect(existsSync(marker)).toBe(false)
+  expect(field(field(sent.at(-1), 'params'), 'method')).toBe('viewer.clear')
+})
+
+test('secret and multiple choice prompts leave the draft and history private', async () => {
+  const { app, display, client, io, home, sent } = setup()
+  await client.attach(io.transport)
+  await app.start()
+  app.chat.draft.set('unsubmitted message')
+  const turn = 'turn1'
+  function prompt(data: Json) {
+    app.chat.apply(decode('Event', { kind: 'prompt.opened', prompt: data }))
+    return display()
+  }
+  const sheet = prompt({
+    kind: 'secret',
+    turn,
+    id: 'secret1',
+    call: null,
+    name: 'KEY',
+    description: 'Enter credential',
+  })
+  expect(sheet.regions[1]?.children.find(t => t.kind === 'input')?.props['secret']).toBe(true)
+  app.chat.form?.editor.set('sensitive')
+  await app.submit()
+  expect(field(field(sent.at(-1), 'params'), 'answer')).toEqual({ kind: 'secret', value: 'sensitive' })
+  app.chat.apply(
+    decode('Event', { kind: 'prompt.closed', prompt: 'secret1', outcome: 'answered', reason: null }),
+  )
+  prompt({
+    kind: 'clarify',
+    turn,
+    id: 'q',
+    call: null,
+    questions: [
+      { id: 'a', question: 'Colors?', multi_select: true, choices: ['red', 'blue'] },
+      { id: 'b', question: 'Which?', multi_select: false, choices: [] },
+    ],
+  })
+  app.chat.form?.pick('blue')
+  app.chat.form?.pick('red')
+  await app.submit()
+  app.chat.form?.editor.set('both')
+  await app.submit()
+  expect(field(field(sent.at(-1), 'params'), 'answer')).toEqual({
+    kind: 'clarify',
+    answers: { a: ['blue', 'red'], b: 'both' },
+  })
+  expect(app.chat.draft.text).toBe('unsubmitted message')
+  expect(existsSync(join(home, '.hermes_history'))).toBe(false)
+  expect(JSON.stringify(display().regions)).not.toContain('sensitive')
+  await app.close()
+})

@@ -16,11 +16,15 @@ install:
 check: typecheck lint fmt-check types boundaries slop
     just desktop test
     just tui test
+    bun --no-install test apps/tern/tests
+    bun --no-install apps/tern/build.ts --check
 
 typecheck:
     {{ bin }}/tsrs -p apps/desktop/tsconfig.json
     {{ bin }}/tsrs -p apps/desktop/src/tsconfig.json
     {{ bin }}/tsrs -p apps/tui/tsconfig.json
+    {{ bin }}/tsrs -p apps/tern/tsconfig.json
+    {{ bin }}/tsrs -p packages/terminal-model/tsconfig.json
     {{ bin }}/tsrs -p scripts/lint/tsconfig.json
 
 lint:

@@ -1,5 +1,6 @@
 # Auto-generated files — collapse diffs and exclude from language stats
 pnpm-lock.yaml linguist-generated=true
+plugins/hermes-tern/frontend/dist/entry.js linguist-generated=true text eol=lf
 **/package-lock.json linguist-generated=true
 nix/node-gyp-11-4-0-package-lock.json linguist-generated=true
 uv.lock text eol=lf

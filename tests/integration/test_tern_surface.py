@@ -1,0 +1,114 @@
+"""The packaged Tern pane over a real PTY, CLI, profile gateway and a scripted local model.
+
+Only the terminal is a stand-in. Replying to the SDK's TSP greeting exercises the same Node bundle
+as a real pane, including the WebSocket ticket, event stream, viewer marker, and quit/resume path.
+"""
+
+import json
+import os
+import re
+import select
+import shutil
+import signal
+import subprocess
+import time
+from pathlib import Path
+
+import pytest
+from tests.e2e import fake_provider
+from tests.integration.test_plugins_tern import HERMES, TERN, bodies, env_for, hermes
+
+pytestmark = pytest.mark.skipif(os.name != "posix", reason="needs a POSIX pseudo-terminal")
+
+
+def _drawn(data: bytes, needle: bytes) -> bool:
+    if needle in data:
+        return True
+    # The SDK emits an initial Markdown node, then compact text-append operations as
+    # provider chunks arrive. The terminal draws their concatenation under that node id.
+    nodes: dict[str, str] = {}
+    for frame in re.findall(rb"\x1b_tsp;f;(.+?)\x1b\\", data):
+        for op in json.loads(frame)["ops"]:
+            if op[0] == "add":
+                nodes[op[1]] = op[4].get("p", {}).get("text", "")
+            elif op[0] == "text" and op[2] == "append":
+                nodes[op[1]] = nodes.get(op[1], "") + op[3]
+    return any(needle in text.encode() for text in nodes.values())
+
+
+def _until(fd: int, needle: bytes) -> bytes:
+    data = bytearray()
+    deadline = time.monotonic() + 35
+    while not _drawn(bytes(data), needle):
+        timeout = deadline - time.monotonic()
+        if timeout <= 0 or not select.select([fd], [], [], timeout)[0]:
+            pytest.fail(f"Tern did not draw {needle!r}: {data[-2500:]!r}")
+        try:
+            chunk = os.read(fd, 65536)
+        except OSError:
+            chunk = b""
+        if not chunk:
+            pytest.fail(f"Tern exited before drawing {needle!r}: {data[-2500:]!r}")
+        data.extend(chunk)
+    return bytes(data)
+
+
+def _pane(home: Path, work: Path, *args: str, resumed: str = "") -> str:
+    marker = home / "plugin-data" / "hermes-tern" / "panes" / "82.json"
+    env = env_for(home, TERN_PANE="82", HOME=str(home), HERMES_NODE=shutil.which("node") or "")
+    for key in ("TMUX", "STY", "ZELLIJ"):
+        env.pop(key, None)
+    master, slave = os.openpty()
+    proc = subprocess.Popen([HERMES, "tern", *args], cwd=work, env=env, stdin=slave, stdout=slave, stderr=slave)
+    os.close(slave)
+    try:
+        assert b'"app":"hermes"' in _until(master, b"\x1b[c")
+        os.write(master, b'\x1b_tsp;r;{"r":"hello","v":1,"credits":1024}\x1b\\')
+        first = _until(master, b"First reply")
+        session = json.loads(marker.read_text())["session_id"]
+        if resumed:
+            assert session == resumed and b"First prompt" in first
+            os.write(master, b"Second prompt\r")
+            _until(master, b"Second reply")
+        os.write(master, b"/quit\r")
+        _until(master, f"Resume this session with: hermes tern -r {session}".encode())
+        assert proc.wait(timeout=10) == 0
+        assert not marker.exists()
+        return session
+    finally:
+        os.close(master)
+        if proc.poll() is None:
+            proc.terminate()
+            proc.wait(timeout=10)
+
+
+def test_hermes_tern_streams_quits_and_resumes(tmp_path: Path) -> None:
+    home, work = tmp_path / "home", tmp_path / "work"
+    home.mkdir()
+    work.mkdir()
+    plugin = tmp_path / "hermes-tern"
+    shutil.copytree(TERN, plugin, ignore=shutil.ignore_patterns("frontend", "__pycache__", ".ruff_cache"))
+    subprocess.run(["bun", "--no-install", "apps/tern/build.ts", str(plugin / "frontend" / "dist")],
+                   cwd=TERN.parents[1], check=True, timeout=60)
+    installed = hermes(home, "plugins", "install", str(plugin), "--enable", cwd=work)
+    assert installed.returncode == 0, installed.stdout + installed.stderr
+    plain = hermes(home, "tern", cwd=work)
+    assert plain.returncode == 1 and "did not answer the Tern Surface Protocol" in plain.stderr
+    log = tmp_path / "requests.jsonl"
+    server = fake_provider.serve([{"text": "First reply"}, {"text": "Second reply"}], log)
+    try:
+        with (home / "config.yaml").open("a") as config:
+            config.write("\nmodel:\n  provider: custom\n  default: fake-model\n"
+                         f"  base_url: http://127.0.0.1:{server.server_address[1]}/v1\n")
+        (home / ".env").write_text("OPENAI_API_KEY=sk-fake-key-for-tests\n")
+        session = _pane(home, work, "-q", "First prompt", "--max-turns", "3")
+        _pane(home, work, "-r", session, resumed=session)
+        requests = bodies(log)
+        assert "<tern_rendering>" in requests[0]["messages"][0]["content"]
+        assert "Second prompt" in json.dumps(requests[-1]["messages"])
+    finally:
+        endpoint = home / "rpc" / "endpoint.json"
+        if endpoint.exists():
+            os.kill(json.loads(endpoint.read_text())["process"]["pid"], signal.SIGTERM)
+        server.shutdown()
+        server.server_close()

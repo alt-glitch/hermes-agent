@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from hermes.core.scalars import parse_bool
+from hermes.plugins.resources import release_root
 
 if TYPE_CHECKING:
     from hermes_plugin import Manifest
@@ -37,7 +38,7 @@ class Origin(enum.StrEnum):
 def ports_root() -> Path:
     """The ports shipped with this Hermes (`<checkout>/plugins`): part of the release the user runs, so their
     code is pinned by it like the rest of Hermes."""
-    return Path(__file__).resolve().parents[4] / PLUGINS_DIR
+    return release_root() / PLUGINS_DIR
 
 
 def port_of(plugin_id: str) -> Path | None:

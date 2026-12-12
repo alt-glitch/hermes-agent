@@ -1,0 +1,414 @@
+import { join, resolve } from 'node:path'
+import { History } from '@hermes/terminal-model/history'
+import { Transcript } from '@hermes/terminal-model/transcript'
+import {
+  field,
+  newRequestId,
+  newSessionId,
+  parseId,
+  type Answer,
+  type Attachment,
+  type BusyMode,
+  type ConversationPage,
+  type Cursor,
+  type Event,
+  type Json,
+  type MessageId,
+  type QueuedInput,
+  type Session,
+  type SessionId,
+  type SessionInfo,
+  type TurnId,
+  type WireClient,
+} from '@hermes/wire'
+import type { Key } from '@stencil-hq/tern'
+import { Composer } from './draft/composer'
+import { forget, remember, type Launch } from './launch'
+import { Questions } from './questions'
+
+const PLUGIN = 'hermes-tern'
+
+class Conversation {
+  readonly transcript = new Transcript()
+  info: SessionInfo | null = null
+  header: Session | null = null
+  older: MessageId | null = null
+  turn: TurnId | null = null
+  phase = 'Ready'
+  queue: readonly QueuedInput[] = []
+  questions: Questions[] = []
+  links: Json = null
+  readonly attachments: Attachment[] = []
+  readonly draft: Composer
+  leave: (() => void) | null = null
+  constructor(
+    readonly id: SessionId,
+    history: History,
+  ) {
+    this.draft = new Composer(history)
+  }
+
+  get form() {
+    return this.questions[0]
+  }
+
+  apply(event: Event) {
+    this.transcript.apply(event)
+    switch (event.kind) {
+      case 'reset': {
+        const state = event.state
+        this.turn = state?.turn?.id ?? null
+        this.phase = state?.turn?.phase ?? 'Ready'
+        this.queue = state?.queue ?? []
+        this.questions =
+          state?.prompts.map(p => this.questions.find(q => q.prompt.id === p.id) ?? new Questions(p)) ?? []
+        break
+      }
+      case 'prompt.opened':
+        this.questions.push(new Questions(event.prompt))
+        break
+      case 'prompt.closed':
+        this.questions = this.questions.filter(q => q.prompt.id !== event.prompt)
+        if (event.outcome === 'expired') this.transcript.note('warn', 'The question expired.')
+        break
+      case 'queue.changed':
+        this.queue = event.queue
+        break
+      case 'turn.started':
+        this.turn = event.turn
+        this.phase = 'requesting'
+        break
+      case 'turn.phase':
+        this.phase = event.phase
+        break
+      case 'turn.stopping':
+        this.phase = 'Stopping'
+        break
+      case 'turn.finished':
+        this.turn = null
+        this.phase = 'Ready'
+        if (event.error) this.transcript.note('error', event.error)
+        break
+      case 'notice':
+        this.transcript.note(
+          event.level === 'error' ? 'error' : event.level === 'warning' ? 'warn' : 'system',
+          event.text,
+        )
+        break
+      case 'session.updated':
+        this.header = event.session
+        break
+      case 'plugin.event':
+        if (event.plugin === PLUGIN && event.event === 'pull_requests.changed') this.links = event.payload
+        break
+      case 'config.changed':
+      case 'delegation.changed':
+      case 'history.rewound':
+      case 'message.committed':
+      case 'message.started':
+      case 'process.changed':
+      case 'reasoning.delta':
+      case 'sessions.changed':
+      case 'text.delta':
+      case 'tool.finished':
+      case 'tool.progress':
+      case 'tool.started':
+        break
+    }
+  }
+}
+
+interface Results {
+  query: string
+  page: ConversationPage
+}
+
+export class Pane {
+  private readonly history: History
+  chat: Conversation
+  results: Results | null = null
+  mode: BusyMode = 'queue'
+  online = false
+  working = false
+  error = ''
+  closed = false
+
+  constructor(
+    readonly client: WireClient,
+    readonly spec: Launch,
+    readonly draw: () => void,
+    readonly quit: () => void,
+  ) {
+    this.history = new History(join(spec.home, '.hermes_history'))
+    this.chat = new Conversation(newSessionId(), this.history)
+  }
+
+  report(error: unknown) {
+    this.error = error instanceof Error ? error.message : String(error)
+    this.draw()
+  }
+
+  async start() {
+    let resume = this.spec.resume
+    if (resume && this.spec.restored) {
+      const { result } = await this.client.call('plugin.call', {
+        plugin: PLUGIN,
+        method: 'viewer.shown',
+        params: { ids: [resume] },
+      })
+      if (field(result, 'shown') === true) resume = ''
+    }
+    const id = resume ? parseId('SessionId', resume) : null
+    if (resume && !id) throw new Error('Session not found: ' + resume)
+    await this.open(id)
+    this.online = true
+    if (resume && this.spec.restored)
+      this.chat.transcript.note('system', 'Restored this pane’s conversation.')
+    this.chat.draft.set(this.spec.query)
+    this.draw()
+    if (this.spec.image) await this.attachPath(this.spec.image)
+    if (this.spec.query) await this.submit()
+  }
+
+  private viewer(chat: Conversation, show: boolean) {
+    return this.client.call('plugin.call', {
+      plugin: PLUGIN,
+      method: show ? 'viewer.set' : 'viewer.clear',
+      session: chat.id,
+      params: { pid: process.pid, ...(show ? { tern: this.spec.tern } : {}) },
+    })
+  }
+
+  private async refresh(chat: Conversation) {
+    const session = chat.id
+    const page = await this.client.call('sessions.messages', { session, limit: 100 })
+    chat.transcript.history(page.messages)
+    chat.older = page.more ? (page.messages[0]?.id ?? null) : null
+  }
+
+  private async linked(chat: Conversation) {
+    const { result } = await this.client.call('plugin.call', {
+      plugin: PLUGIN,
+      method: 'pull_requests.linked',
+      session: chat.id,
+    })
+    chat.links = result
+    this.draw()
+  }
+
+  async reconnected() {
+    const chat = this.chat
+    await this.viewer(chat, true)
+    if (chat.header) await this.refresh(chat)
+    await this.linked(chat)
+    this.online = true
+    this.error = ''
+    this.draw()
+  }
+
+  async open(id: SessionId | null) {
+    if (id === this.chat.id && this.chat.leave) {
+      this.results = null
+      return
+    }
+    const chat = new Conversation(id ?? newSessionId(), this.history)
+    const session = chat.id
+    if (id) chat.header = await this.client.call('sessions.get', { session })
+    await this.viewer(chat, true)
+    try {
+      // Follow first so messages committed during the history read are deduplicated by id.
+      chat.leave = await this.client.follow(session, event => {
+        chat.apply(event)
+        if (event.kind === 'history.rewound') {
+          chat.transcript.clear()
+          void this.refresh(chat)
+            .then(this.draw)
+            .catch((error: unknown) => this.report(error))
+        }
+        if (chat === this.chat) this.draw()
+      })
+      if (id) await this.refresh(chat)
+      try {
+        chat.info = await this.client.call('session.info', { session, create: id ? null : this.spec.create })
+      } catch (error) {
+        // Configuration can be fixed from the command line in this pane.
+        chat.transcript.note('warn', error instanceof Error ? error.message : 'Session settings unavailable')
+      }
+      remember(this.spec, session)
+    } catch (error) {
+      chat.leave?.()
+      await this.viewer(chat, false).catch(() => undefined)
+      throw error
+    }
+    const old = this.chat
+    this.chat = chat
+    this.results = null
+    if (old.leave) {
+      old.leave()
+      await this.viewer(old, false)
+    }
+    if (id) await this.linked(chat)
+    this.draw()
+  }
+
+  async close() {
+    if (this.closed) return
+    this.closed = true
+    forget(this.spec)
+    this.chat.leave?.()
+    try {
+      if (this.online) await this.viewer(this.chat, false)
+    } finally {
+      this.quit()
+    }
+  }
+
+  async older() {
+    const chat = this.chat
+    if (!chat.older) return
+    const page = await this.client.call('sessions.messages', {
+      session: chat.id,
+      before: chat.older,
+      limit: 100,
+    })
+    chat.transcript.history(page.messages)
+    chat.older = page.more ? (page.messages[0]?.id ?? null) : null
+  }
+
+  async search(query: string, after: Cursor | null = null) {
+    this.results = { query, page: await this.client.call('sessions.query', { text: query, after, limit: 8 }) }
+  }
+
+  async attachPath(path: string) {
+    const chat = this.chat
+    const attachment = await this.client.call('attachments.add_path', {
+      path: resolve(chat.info?.cwd ?? this.spec.paneCwd, path),
+    })
+    chat.attachments.push(attachment)
+    this.draw()
+  }
+
+  async command(line: string) {
+    const verb = line.split(/\s/, 1)[0] ?? ''
+    const args = line.slice(verb.length).trim()
+    switch (verb) {
+      case '/quit':
+      case '/exit':
+        return this.close()
+      case '/new':
+        return this.open(null)
+      case '/sessions':
+      case '/search':
+        return this.search(args)
+      case '/attach':
+        if (!args) throw new Error('Usage: /attach path')
+        return this.attachPath(args)
+      case '/queue':
+      case '/steer':
+      case '/interrupt':
+        this.mode = verb === '/queue' ? 'queue' : verb === '/steer' ? 'steer' : 'interrupt'
+        return
+      case '/stop':
+        return this.stop()
+      case '/older':
+        return this.older()
+      case '/resume':
+        if (!args) return this.search('')
+        break
+    }
+    const reply = await this.client.call('commands.run', {
+      session: this.chat.id,
+      request: newRequestId(),
+      line,
+    })
+    if (reply.session) await this.open(reply.session)
+    if (reply.output) this.chat.transcript.note('panel', reply.output)
+    if (verb === '/help')
+      this.chat.transcript.note(
+        'panel',
+        '**Tern** · /sessions [search] · /older · /attach path · /queue · /steer · /interrupt · /stop · /new · /quit',
+      )
+  }
+
+  async stop() {
+    const { id, turn } = this.chat
+    if (turn) await this.client.call('turn.interrupt', { session: id, turn })
+  }
+
+  async answer(form: Questions, answer: Answer | null) {
+    if (this.chat.form !== form || !answer) return
+    await this.client.call('turn.respond', { session: this.chat.id, prompt: form.prompt.id, answer })
+  }
+
+  async submit() {
+    const chat = this.chat
+    if (chat.form) return this.answer(chat.form, chat.form.next())
+    if (!chat.draft.text.trim() && !chat.attachments.length) return
+    const text = chat.draft.take()
+    const request = newRequestId()
+    try {
+      if (text.startsWith('/')) return await this.command(text)
+      chat.transcript.submit(request, text)
+      this.draw()
+      const sent = await this.client.call('turn.send', {
+        session: chat.id,
+        request,
+        text,
+        mode: this.mode,
+        attachments: chat.attachments.map(item => item.id),
+        create: chat.header ? null : this.spec.create,
+      })
+      if (sent.status !== 'started') chat.transcript.retract(request)
+      chat.attachments.length = 0
+    } catch (error) {
+      chat.transcript.retract(request)
+      if (!chat.draft.text) chat.draft.set(text)
+      throw error
+    }
+  }
+
+  async run(action: () => Promise<void>) {
+    if (!this.online || this.working || this.closed) return
+    this.working = true
+    this.error = ''
+    try {
+      await action()
+    } catch (error) {
+      this.report(error)
+    } finally {
+      this.working = false
+      this.draw()
+    }
+  }
+
+  key(key: Key): Promise<void> | void {
+    const { form, draft, turn } = this.chat
+    if (key.ctrl && key.name === 'c') {
+      if (turn) return this.run(() => this.stop())
+      if (draft.text) {
+        draft.set('')
+        this.draw()
+        return
+      }
+      return this.close()
+    }
+    if (key.ctrl && key.name === 'd' && !draft.text && !form) return this.close()
+    if (key.name === 'escape') {
+      if (this.results) {
+        this.results = null
+        this.draw()
+        return
+      }
+      if (form) return this.run(() => this.answer(form, form.cancel()))
+      return this.run(() => this.stop())
+    }
+    if (!this.online || this.working) return
+    if (form?.prompt.kind === 'approval') {
+      const choice = form.prompt.choices[Number(key.text) - 1]
+      if (choice) return this.run(() => this.answer(form, form.approve(choice)))
+      return
+    }
+    if ((form?.editor ?? draft).key(key) === 'submit') return this.run(() => this.submit())
+    this.draw()
+  }
+}

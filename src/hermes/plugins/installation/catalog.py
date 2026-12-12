@@ -13,6 +13,7 @@ from typing import Any
 
 from hermes.plugins.installation.fetch import Source
 from hermes.plugins.installation.records import CatalogPin
+from hermes.plugins.resources import release_root
 
 _NAME = re.compile(r"[a-z0-9_-]{1,64}")
 _SHA = re.compile(r"[0-9a-f]{40}")
@@ -42,7 +43,7 @@ class CatalogEntry:
 
 def default_dir() -> Path:
     """The catalog shipped with this checkout (`<repo>/plugin-catalog`)."""
-    return Path(__file__).resolve().parents[4] / "plugin-catalog"
+    return release_root() / "plugin-catalog"
 
 
 def parse_entry(raw: Any) -> CatalogEntry | None:

@@ -50,8 +50,11 @@ handed the plugin's handle (`plugin`, or `call.plugin` / `ctx.plugin`).
 
 ## The frontend
 
-The frontend (`frontend/`, in the plugin's own repository) is unchanged by this port and still speaks the
-old gateway wire (`hermes-gateway-v1`, compiled against Hermes' old `apps/shared`). To run against this
-Hermes it must move to the new client wire (`@hermes/wire`) and call its plugin methods as
-`plugin.call {plugin: "hermes-tern", method, params, session}`, receiving events as `plugin.event` with
-`{plugin, event, payload}` instead of `plugin.hermes-tern.<event>`.
+The Node entry in `frontend/dist/` is built from `apps/tern`, using the Tern Surface Protocol SDK.
+The composer is adapted from upstream hermes-tern commit `36190fd`. The frontend and the terminal UI
+share the transcript model and prompt history through `@hermes/terminal-model`.
+
+The frontend obtains a single-use ticket with `hermes gateway attach --json --start` and follows
+the session with `@hermes/wire`. Viewer registration and pull request links use `plugin.call`
+and `plugin.event`. Each pane keeps a recovery record until the user quits. Reconnection uses
+the wire client's replay cursor and renews the viewer registration.

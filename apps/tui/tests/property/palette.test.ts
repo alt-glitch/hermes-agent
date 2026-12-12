@@ -48,6 +48,7 @@ const skillsFor = (commands: readonly Command[]): Skill[] =>
     .filter(c => c.category === 'Skills')
     .map((c, i) => ({
       name: c.name,
+      command: '/' + c.name,
       category: 'x',
       description: c.description,
       enabled: true,

@@ -23,9 +23,10 @@ from tests.e2e.test_rpc_conversation import Peer
 HERMES = Path(sys.executable).with_name("hermes")
 TERN = Path(__file__).resolve().parents[2] / "plugins" / "hermes-tern"
 STUB_FRONTEND = """\
-const fs = require("fs");
-fs.writeFileSync(process.env.STUB_OUT, process.env.HERMES_TERN_LAUNCH);
-process.exit(75);
+import("node:fs").then(fs => {
+  fs.writeFileSync(process.env.STUB_OUT, process.env.HERMES_TERN_LAUNCH);
+  process.exit(75);
+});
 """
 
 
@@ -46,7 +47,7 @@ def world(tmp_path: Path) -> Iterator[tuple[Path, Path, Any]]:
     work.mkdir()
     plugin = tmp_path / "hermes-tern"
     shutil.copytree(TERN, plugin, ignore=shutil.ignore_patterns("__pycache__"))
-    (plugin / "frontend" / "dist").mkdir(parents=True)
+    (plugin / "frontend" / "dist").mkdir(parents=True, exist_ok=True)
     (plugin / "frontend" / "dist" / "entry.js").write_text(STUB_FRONTEND)
     installed = hermes(home, "plugins", "install", str(plugin), "--enable", cwd=work)
     assert installed.returncode == 0, installed.stdout + installed.stderr
@@ -168,11 +169,12 @@ def test_hermes_tern_launches_the_frontend_and_explains_a_non_tern_terminal(worl
                                                                             tmp_path: Path) -> None:
     home, work, _ = world
     out = tmp_path / "spec.json"
-    done = hermes(home, "tern", "-q", "hello", "--yolo", cwd=work, STUB_OUT=str(out))
+    done = hermes(home, "tern", "-q", "hello", "--yolo", "--max-turns", "3", cwd=work, STUB_OUT=str(out))
     assert done.returncode == 1
     assert "did not answer the Tern Surface Protocol" in done.stderr
     spec = json.loads(out.read_text())
     assert spec["query"] == "hello" and spec["create"]["yolo"] is True
+    assert spec["create"]["max_turns"] == 3 and spec["create"]["source"] == "tui"
     assert Path(spec["hermes"][0]).name in ("hermes", "python", Path(sys.executable).name)
     help_text = hermes(home, "tern", "--help", cwd=work).stdout
     assert "usage: hermes tern" in help_text and "--continue" in help_text

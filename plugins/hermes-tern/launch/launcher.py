@@ -47,6 +47,12 @@ QUIT_CODES = (0, 130)
 # Launch flags a shell can export instead of passing (as `hermes chat` reads them).
 ENV_FLAGS = {"yolo": "HERMES_YOLO_MODE", "ignore_rules": "HERMES_IGNORE_RULES", "accept_hooks": "HERMES_ACCEPT_HOOKS"}
 
+def _turns(raw: str) -> int:
+    if raw.strip().lower() in {"none", "null", "unlimited", "infinite", "infinity", "inf", "∞"}:
+        return 0
+    return int(raw)
+
+
 S = argparse.SUPPRESS
 # (flags, argparse options). SUPPRESS defaults: a flag left out keeps the value Hermes' top-level
 # parser put on the namespace (`hermes -m x tern`).
@@ -60,7 +66,7 @@ FLAGS: list[tuple[tuple[str, ...], dict[str, Any]]] = [
     (("-s", "--skills"), dict(action="append", help="skills to preload (repeat or comma-separate)")),
     (("-q", "--query"), dict(help="the first prompt")),
     (("--image",), dict(metavar="PATH", help="an image to attach to the first prompt")),
-    (("--max-turns",), dict(dest="max_turns", metavar="N", help="the turn limit of a new session")),
+    (("--max-turns",), dict(dest="max_turns", type=_turns, metavar="N", help="the turn limit of a new session")),
     (("--yolo",), dict(action="store_true", help="skip command approvals")),
     (("--ignore-rules",), dict(dest="ignore_rules", action="store_true",
                                help="skip AGENTS.md, SOUL.md, memory and preloaded skills")),
@@ -147,16 +153,15 @@ def pick_session(args: argparse.Namespace, sessions: Sessions) -> str | None:
 
 def create_options(args: argparse.Namespace, client_env: dict[str, str]) -> dict[str, Any]:
     """The launch policy as ``session.create`` fields (the shared gateway freezes them with a new session)."""
-    options: dict[str, Any] = {}
-    for field in ("model", "provider"):
-        if value := _opt(args, field):
-            options[field] = value
+    options: dict[str, Any] = {"source": "tui", "cwd": os.getcwd()}
+    if _opt(args, "model") or _opt(args, "provider"):
+        options["model"] = {name: _opt(args, name) or "" for name in ("model", "provider")}
     if toolsets := _opt(args, "toolsets"):
         options["toolsets"] = [t.strip() for t in str(toolsets).split(",") if t.strip()]
     if skills := _skills(args):
         options["skills"] = skills
     if (turns := _opt(args, "max_turns")) is not None:
-        options["max_turns"] = int(turns) if str(turns).lstrip("-").isdigit() else str(turns).strip()
+        options["max_turns"] = turns
     for field in ("yolo", "ignore_rules", "checkpoints", "pass_session_id", "accept_hooks"):
         if _opt(args, field) or _truthy(os.environ.get(ENV_FLAGS.get(field, ""))):
             options[field] = True

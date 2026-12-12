@@ -1,0 +1,320 @@
+/** @jsxImportSource @stencil-hq/tern */
+import type { Row } from '@hermes/terminal-model/transcript'
+import { field, isJsonArray, type Json } from '@hermes/wire'
+import type { EditEvent, SendEvent, ViewInput } from '@stencil-hq/tern'
+import type { Pane } from './pane'
+import type { Questions } from './questions'
+
+function message(row: Row, progress: string) {
+  if (row.kind === 'user')
+    return (
+      <message key={row.id} author="You" side="end" tone={row.pending ? 'pending' : 'user'}>
+        <text>{row.text}</text>
+      </message>
+    )
+  if (row.kind === 'note')
+    return row.tone === 'panel' ? (
+      <md key={row.id}>{row.text}</md>
+    ) : (
+      <text key={row.id} tone={row.tone === 'error' ? 'error' : row.tone === 'warn' ? 'warning' : 'muted'}>
+        {row.text}
+      </text>
+    )
+  return (
+    <message key={row.id} author="Hermes">
+      {row.reasoning !== '' && (
+        <card head="Reasoning" collapsible collapsed icon="bulb">
+          <md>{row.reasoning}</md>
+        </card>
+      )}
+      {row.text !== '' && <md stream={!row.stored}>{row.text}</md>}
+      {row.tools.map(tool =>
+        progress === 'off' && tool.status !== 'error' ? null : (
+          <tool
+            key={tool.call}
+            name={tool.name}
+            status={tool.status}
+            collapsible
+            collapsed={progress !== 'verbose' && tool.status === 'done'}
+            note={tool.progress}
+          >
+            {tool.args !== '' && <code lang="json">{tool.args}</code>}
+            {tool.result !== null && <code>{tool.result}</code>}
+          </tool>
+        ),
+      )}
+      {row.interrupted && <text tone="warning">Interrupted</text>}
+    </message>
+  )
+}
+
+function question(app: Pane, form: Questions) {
+  const prompt = form.prompt
+  const cancel = (
+    <button onClick={() => app.run(() => app.answer(form, form.cancel()))} keys={['esc']}>
+      Cancel
+    </button>
+  )
+  switch (prompt.kind) {
+    case 'approval':
+      return (
+        <card key={'prompt-' + prompt.id} icon="shield" tone="warning" head={prompt.title}>
+          <code>{prompt.detail}</code>
+          <row>
+            {prompt.choices.map((choice, index) => (
+              <button
+                key={choice}
+                keys={[String(index + 1)]}
+                onClick={() => app.run(() => app.answer(form, form.approve(choice)))}
+              >
+                {choice}
+              </button>
+            ))}
+          </row>
+        </card>
+      )
+    case 'secret':
+      return (
+        <card key={'prompt-' + prompt.id} icon="lock" head={prompt.name} end={cancel}>
+          <text>{prompt.description}</text>
+        </card>
+      )
+    case 'clarify':
+      return (
+        <card
+          key={'prompt-' + prompt.id}
+          icon="help"
+          head={form.current?.question ?? 'Question'}
+          meta={String(form.index + 1) + ' / ' + prompt.questions.length}
+          end={cancel}
+        >
+          {form.current?.choices.map((choice, index) => (
+            <button
+              key={index}
+              on={form.selected.has(choice)}
+              onClick={() => app.run(() => app.answer(form, form.pick(choice)))}
+            >
+              {choice}
+            </button>
+          ))}
+        </card>
+      )
+  }
+}
+
+function editor(app: Pane) {
+  const { draft, form } = app.chat
+  if (form?.prompt.kind === 'approval') return null
+  const composer = form?.editor ?? draft
+  const locked = app.working || !app.online
+  const props = {
+    text: composer.text,
+    cursor: composer.cursor,
+    ...(composer.anchor === undefined ? {} : { anchor: composer.anchor }),
+    sendable: !locked,
+    typeahead: locked,
+    onEdit: (event: EditEvent) => {
+      if (!locked) {
+        composer.edit(event)
+        app.draw()
+      }
+    },
+    onUndo: () => {
+      if (!locked) {
+        composer.undo()
+        app.draw()
+      }
+    },
+    onSend: (event: SendEvent) =>
+      app.run(() => {
+        composer.set(event.text)
+        return app.submit()
+      }),
+  }
+  if (form?.prompt.kind === 'secret')
+    return <input key={form.prompt.id} secret {...props} placeholder="Enter securely" />
+  return (
+    <editor
+      key={form?.prompt.id ?? 'draft'}
+      {...props}
+      decor={composer.decor}
+      maxLines={12}
+      placeholder={
+        form
+          ? 'Type an answer or press Enter to skip'
+          : app.chat.turn
+            ? 'Send while running · ' + app.mode
+            : 'Message Hermes or type /help'
+      }
+    />
+  )
+}
+
+function value(data: Json | undefined, key: string) {
+  const item = field(data, key)
+  return typeof item === 'string' ? item : ''
+}
+
+function lines(data: Json | undefined) {
+  return isJsonArray(data) ? data.filter(line => typeof line === 'string').join('\n') : ''
+}
+
+function links(data: Json) {
+  const items = field(data, 'linked')
+  if (!isJsonArray(items) || !items.length) return null
+  return (
+    <card key="links" head="Pull requests" icon="pull" collapsible>
+      {items.map(item => {
+        const url = value(item, 'url')
+        const number = field(item, 'number')
+        if (typeof number !== 'number' || !url) return null
+        const label = value(item, 'repository') + '#' + number
+        const guide = field(field(data, 'guides'), label.toLowerCase())
+        const stops = field(guide, 'stops')
+        return (
+          <col key={url}>
+            <text spans={[{ t: label, href: url }]} />
+            {guide && <md>{value(guide, 'summary')}</md>}
+            {isJsonArray(stops) &&
+              stops.map((stop, index) => (
+                <card key={index} collapsible collapsed head={value(stop, 'title')}>
+                  <code>{lines(field(stop, 'files'))}</code>
+                  <md>{value(stop, 'notes')}</md>
+                  <text>{lines(field(stop, 'questions'))}</text>
+                </card>
+              ))}
+          </col>
+        )
+      })}
+    </card>
+  )
+}
+
+export function view(app: Pane): ViewInput {
+  const { chat, results } = app
+  const { form, info, header } = chat
+  const rows = chat.transcript.rows()
+  const choices = results && (
+    <card
+      key="sessions"
+      icon="history"
+      head={results.query || 'Sessions'}
+      end={
+        <button
+          keys={['esc']}
+          onClick={() => {
+            app.results = null
+            app.draw()
+          }}
+        >
+          Close
+        </button>
+      }
+    >
+      {!results.page.rows.length && <text tone="muted">No sessions found</text>}
+      {results.page.rows.map(({ session, live }) => (
+        <button
+          key={session.id}
+          icon={live ? 'activity' : 'message'}
+          onClick={() => app.run(() => app.open(session.id))}
+        >
+          {session.title || session.preview || session.id}
+        </button>
+      ))}
+      {results.page.next && (
+        <button onClick={() => app.run(() => app.search(results.query, results.page.next))}>More</button>
+      )}
+    </card>
+  )
+  return {
+    main: [
+      chat.older && (
+        <button key="older" icon="history" onClick={() => app.run(() => app.older())}>
+          Earlier messages
+        </button>
+      ),
+      !rows.length && (
+        <card key="intro" head={header?.title ?? 'Hermes'} meta={info?.cwd ?? app.spec.paneCwd}>
+          <text tone="muted">Use /attach to add a file or /sessions to resume a conversation.</text>
+        </card>
+      ),
+      rows.map(row => message(row, app.spec.toolProgress)),
+      links(chat.links),
+    ],
+    dock: [
+      results && choices,
+      app.error !== '' && (
+        <text key="error" tone="error">
+          {app.error}
+        </text>
+      ),
+      chat.queue.map(input => (
+        <row key={input.request}>
+          <text tone="pending">{input.text}</text>
+          <button
+            icon="x"
+            onClick={() =>
+              app.run(async () => {
+                await app.client.call('turn.unqueue', { session: chat.id, request: input.request })
+              })
+            }
+          >
+            Remove
+          </button>
+        </row>
+      )),
+      chat.attachments.map((attachment, index) => (
+        <attachment
+          key={index}
+          name={attachment.name}
+          mime={attachment.mime}
+          removable
+          onAction={{
+            remove: () => {
+              chat.attachments.splice(index, 1)
+              app.draw()
+            },
+          }}
+        />
+      )),
+      form && question(app, form),
+      editor(app),
+      <row key="actions">
+        <button icon="plus" onClick={() => app.run(() => app.open(null))}>
+          New
+        </button>
+        <button icon="history" onClick={() => app.run(() => app.search(''))}>
+          Sessions
+        </button>
+        {chat.turn && (
+          <button icon="stop" onClick={() => app.run(() => app.stop())}>
+            Stop
+          </button>
+        )}
+        {form?.prompt.kind !== 'approval' && (
+          <button
+            icon="send"
+            variant="primary"
+            busy={app.working}
+            disabled={!app.online}
+            onClick={() => app.run(() => app.submit())}
+          >
+            {form ? 'Answer' : chat.turn ? app.mode : 'Send'}
+          </button>
+        )}
+      </row>,
+      <status key="status">
+        <seg icon="activity">{app.online ? chat.phase : 'Connecting…'}</seg>
+        <seg icon="cpu">{header?.model || info?.model || ''}</seg>
+        {header && (
+          <seg side="right" icon="gauge">
+            {header.usage.context_tokens.toLocaleString() + ' tokens'}
+          </seg>
+        )}
+        <seg side="right" icon="folder">
+          {info?.cwd ?? app.spec.paneCwd}
+        </seg>
+      </status>,
+    ],
+  }
+}

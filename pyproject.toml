@@ -140,6 +140,49 @@ hermes = ["py.typed", "**/*.json", "**/*.sql", "**/*.yaml", "**/*.txt", "**/*.md
           "model/credentials/login/assets/*.png"]
 pm = ["lock.json", "artifact-mirror.json"]
 
+# The release ports and pinned catalog go in the wheel as data. They are loaded only after
+# profile selection and consent, never as importable Python packages.
+[tool.setuptools.data-files]
+"share/hermes-agent/plugin-catalog" = ["plugin-catalog/*.yaml"]
+"share/hermes-agent/plugins/claude-subscription-directsdk-experimental" = [
+  "plugins/claude-subscription-directsdk-experimental/*.py",
+  "plugins/claude-subscription-directsdk-experimental/*.md",
+  "plugins/claude-subscription-directsdk-experimental/*.toml",
+  "plugins/claude-subscription-directsdk-experimental/LICENSE",
+]
+"share/hermes-agent/plugins/hermes-tern" = [
+  "plugins/hermes-tern/*.py",
+  "plugins/hermes-tern/*.md",
+  "plugins/hermes-tern/*.toml",
+  "plugins/hermes-tern/LICENSE",
+]
+"share/hermes-agent/plugins/hermes-tern/frontend/dist" = [
+  "plugins/hermes-tern/frontend/dist/*.json",
+  "plugins/hermes-tern/frontend/dist/*.js",
+]
+"share/hermes-agent/plugins/hermes-tern/gateway" = [
+  "plugins/hermes-tern/gateway/*.py",
+]
+"share/hermes-agent/plugins/hermes-tern/launch" = [
+  "plugins/hermes-tern/launch/*.py",
+]
+"share/hermes-agent/plugins/hermes-tern/schemas" = [
+  "plugins/hermes-tern/schemas/*.json",
+]
+"share/hermes-agent/plugins/hermes-tern/shared" = [
+  "plugins/hermes-tern/shared/*.py",
+]
+"share/hermes-agent/plugins/homeassistant" = [
+  "plugins/homeassistant/*.py",
+  "plugins/homeassistant/*.md",
+  "plugins/homeassistant/*.toml",
+]
+"share/hermes-agent/plugins/spotify" = [
+  "plugins/spotify/*.py",
+  "plugins/spotify/*.md",
+  "plugins/spotify/*.toml",
+]
+
 [tool.uv]
 default-groups = []
 # browser-harness 0.1.13 pins pillow==12.3.0, below the release that fixes GHSA-8g5g-8vmr-9782
