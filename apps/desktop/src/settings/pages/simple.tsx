@@ -1,21 +1,17 @@
-/**
- * The short pages: About (app version, updates over IPC), Backup & Transfer, Account & Plan,
- * Plugins, Passwords & Logins, Web access, Chats & History (archived chats from
- * `sessions.list {archived}`). Where the backend has no method yet the page shows what main
- * shows on an empty home: signed out, nothing saved, no plugin settings.
- */
+/** About, Backup & Transfer, plugin management, Web Access and archived chats. */
 
 import { useStore } from '../../core/react'
 import { updateLine } from '../../updates/state'
 import { RELEASES_URL } from '../../updates/updates'
-import type { Session } from '@hermes/wire'
+import { useInventory } from '../../capabilities/inventory'
+import { Plugins } from '../../capabilities/plugins'
+import type { Session, WireClient } from '@hermes/wire'
 import {
   IconArchive,
   IconCloudUpload,
   IconDownload,
   IconExternalLink,
   IconFolderOpen,
-  IconPlus,
   IconRefresh,
   IconRestore,
   IconTrash,
@@ -28,9 +24,9 @@ import { ConfirmDialog } from '../../menus/dialogs'
 import { Choice, NumberBox, Toggle } from '../controls'
 import { useConfigReady, useConfigValue } from '../fields'
 import { SettingRow } from '../row'
-import { AppliesTo } from '../scope'
+import { AppliesTo, useScopedConfig } from '../scope'
 import { Operations } from '../maintenance'
-import { settingsRoute } from '../tabs'
+import { CloudTransfer } from '../cloud-transfer'
 import { ProjectDirRow } from './project-dir'
 import type { PageViewProps } from './views'
 
@@ -101,7 +97,7 @@ export const AboutPage = ({ shell }: PageViewProps) => {
 }
 
 export const BackupPage = ({ shell }: PageViewProps) => {
-  const { t, navigate } = useServices()
+  const { t } = useServices()
   const hide = shell === 'portal'
   return (
     <div>
@@ -121,77 +117,57 @@ export const BackupPage = ({ shell }: PageViewProps) => {
         <p className="s-backup-help" data-lead>
           {t.t('settings.backup.transferHelp')}
         </p>
-        <div className="s-backup-signin">
-          <p className="s-backup-signin-title">{t.t('settings.backup.signInTitle')}</p>
-          <p className="s-backup-help">{t.t('settings.backup.signInHelp')}</p>
-          <Button tone="primary" onClick={() => navigate(settingsRoute('providers', 'accounts'))}>
-            {t.t('settings.backup.openProviders')}
-          </Button>
-        </div>
+        <CloudTransfer />
       </section>
     </div>
   )
 }
 
-export const PluginsPage = ({ shell }: PageViewProps) => {
-  const { t } = useServices()
-  const manage = (
-    <a className="s-link" href="#/capabilities?tab=plugins">
-      {t.t('settings.pluginPages.manage')}
-    </a>
-  )
-  const empty = <div className="s-empty-text">{t.t('settings.pluginPages.empty')}</div>
-  return shell === 'portal' ? (
-    <>
-      <AppliesTo />
-      {empty}
-      {manage}
-    </>
-  ) : (
-    <>
-      <AppliesTo />
-      {manage}
-      <p className="s-note">{t.t('settings.pluginPages.blurb')}</p>
-      {empty}
-    </>
+const plugins = async (client: WireClient) => (await client.call('plugins.list')).plugins
+const PluginManager = ({ profile }: { readonly profile: string }) => {
+  const { t, navigate, slashCommands } = useServices()
+  const inventory = useInventory(profile, plugins)
+  const [search, setSearch] = useState('')
+  return (
+    <div className="s-stack">
+      <div className="s-toolbar">
+        <input
+          type="search"
+          className="s-input"
+          value={search}
+          onChange={event => setSearch(event.target.value)}
+          placeholder={t.t('catalog.searchPlugins')}
+          aria-label={t.t('catalog.searchPlugins')}
+        />
+        <Button
+          onClick={() =>
+            navigate({ kind: 'page', page: 'capabilities', query: { tab: 'plugins', agentProfile: profile } })
+          }
+        >
+          {t.t('settings.pluginPages.manage')}
+        </Button>
+      </div>
+      {inventory.error && (
+        <div role="alert">
+          {inventory.error} <Button onClick={() => void inventory.refresh()}>{t.t('common.retry')}</Button>
+        </div>
+      )}
+      <Plugins
+        profile={profile}
+        needle={search.trim().toLowerCase()}
+        catalog={inventory}
+        changed={() => void slashCommands(profile).load(profile)}
+      />
+    </div>
   )
 }
 
-export const VaultPage = ({ shell }: PageViewProps) => {
-  const { t } = useServices()
-  if (shell === 'portal')
-    return (
-      <>
-        <AppliesTo />
-        <Section
-          description={t.t('features.settingsPages.vault.credentialsDesc')}
-          title={t.t('features.settingsPages.vault.credentials')}
-        >
-          <Card>
-            <div className="s-empty-row">
-              <span>{t.t('settings.vault.emptyDesc')}</span>
-              <Button>{t.t('settings.vault.add')}</Button>
-            </div>
-          </Card>
-        </Section>
-      </>
-    )
+export const PluginsPage = () => {
+  const profile = useScopedConfig()
   return (
     <>
       <AppliesTo />
-      <div className="s-stack">
-        <div className="s-toolbar">
-          <button className="s-button" type="button">
-            <IconPlus size={14} />
-            {t.t('settings.vault.add')}
-          </button>
-        </div>
-        <p className="s-note">{t.t('settings.vault.blurb')}</p>
-        <div className="s-empty-text">
-          <span className="s-block-title">{t.t('settings.vault.empty')}</span>{' '}
-          <span>{t.t('settings.vault.emptyDesc')}</span>
-        </div>
-      </div>
+      <PluginManager key={profile} profile={profile} />
     </>
   )
 }

@@ -5,6 +5,8 @@
  * app, the Python CLI) pushes `connections.changed`; a change of target re-dials.
  */
 
+import { dirname } from 'node:path'
+import { CloudTransfer } from './transfer.ts'
 import { DEFAULT_PROFILE, parseProfileId } from '@hermes/desktop-ipc'
 import type {
   BackendFailure,
@@ -72,6 +74,7 @@ export class Connections {
   #generation = 0
   #requests = new AbortController()
   readonly #cloud: CloudAccess
+  readonly #transfer = new CloudTransfer()
   readonly handshakes = new GatewayHandshakes()
 
   constructor(deps: ConnectionsDeps) {
@@ -383,6 +386,13 @@ export class Connections {
         return this.view()
       },
       'connections.sshHosts': () => sshHosts(this.#deps.home),
+      'cloud.transfer': action =>
+        this.#transfer.action(
+          this.#cloud,
+          dirname(this.#deps.store.file),
+          action,
+          this.target().kind === 'local',
+        ),
       'cloud.signIn': () => this.#cloudSignIn(),
       'cloud.discover': async () => {
         try {

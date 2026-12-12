@@ -7,7 +7,7 @@
  */
 
 import * as s from '../schema.ts'
-import { id, invoke, out, push } from '../define.ts'
+import { id, invoke, out, profileId, push } from '../define.ts'
 import type { BackendFailure } from '../types.ts'
 
 export type ConnectionKind = 'local' | 'remote' | 'cloud' | 'ssh'
@@ -75,6 +75,32 @@ export type CloudDiscovery =
       readonly machines: readonly CloudMachine[]
     }
 
+export interface CloudTransferStatus {
+  readonly phase: 'idle' | 'uploading' | 'restoring' | 'complete' | 'undoing' | 'undone' | 'failed'
+  readonly machineId: string
+  readonly fraction: number
+  readonly undoable: boolean
+  readonly message: string | null
+  readonly messagingOff: readonly string[]
+  readonly routinesPaused: number
+  readonly gatewayDown: boolean
+}
+
+const transfer = s.tagged(
+  'kind',
+  s.object({ kind: s.literal('status'), accountId: id }),
+  s.object({ kind: s.literal('cancel'), accountId: id, machineId: id }),
+  s.object({ kind: s.literal('undo'), accountId: id, machineId: id, confirmed: s.literal(true) }),
+  s.object({
+    kind: s.literal('start'),
+    accountId: id,
+    machineId: id,
+    confirmed: s.literal(true),
+    profile: profileId,
+    archive: s.string({ pattern: /^hermes-transfer-\d{4}-\d{2}-\d{2}-\d{6}-[a-f0-9]{16}\.zip$/ }),
+  }),
+)
+
 export type SignInResult =
   | { readonly ok: true; readonly view: ConnectionsView }
   | { readonly ok: false; readonly cancelled: boolean; readonly message: string }
@@ -121,6 +147,7 @@ export const connectionsChannels = {
   'connections.changed': push(out<ConnectionsView>()),
   'cloud.signIn': invoke(s.none, out<SignInResult>()),
   'cloud.signOut': invoke(s.none, out<ConnectionsView>()),
+  'cloud.transfer': invoke(transfer, out<CloudTransferStatus>()),
   'cloud.discover': invoke(s.none, out<CloudDiscovery>()),
   'cloud.reconnect': invoke(s.object({ accountId: id, machineId: id }), out<ConnectionsResult>()),
 } as const

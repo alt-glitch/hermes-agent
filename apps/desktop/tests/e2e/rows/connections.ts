@@ -140,6 +140,24 @@ export const connectionsRows = (d: () => Driver): Rows => ({
   'connections.sshHosts': async () => {
     expect(Array.isArray(await d().invoke('connections.sshHosts'))).toBe(true)
   },
+  'cloud.transfer': async () => {
+    const target = { accountId: 'user:team', machineId: 'owl' }
+    expect(await d().invoke('cloud.transfer', { accountId: target.accountId, kind: 'status' })).toMatchObject(
+      { phase: 'idle' },
+    )
+    expect(await d().invoke('cloud.transfer', { ...target, kind: 'undo', confirmed: true })).toMatchObject({
+      phase: 'failed',
+    })
+    expect(
+      await d().refused('cloud.transfer', {
+        ...target,
+        kind: 'start',
+        profile: 'default',
+        confirmed: true,
+        archive: '../private.zip',
+      }),
+    ).toContain('does not match')
+  },
   'cloud.signIn': async () => {
     // Covered by connections.test.ts, against the stand-in portal.
   },

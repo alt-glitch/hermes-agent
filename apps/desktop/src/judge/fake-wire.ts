@@ -652,6 +652,10 @@ export class FakeBackend {
         const cwd = typeof params['cwd'] === 'string' ? params['cwd'] : this.seed.cwd
         return { items: completePath(Object.keys(this.seed.files ?? {}), cwd, prefix) }
       }
+      case 'plugins.list':
+        return { plugins: [] }
+      case 'vault.list':
+        return { items: [] }
       case 'billing.state':
         return { status: 'signed_out' }
       case 'curator.status':

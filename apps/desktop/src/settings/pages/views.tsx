@@ -1,4 +1,3 @@
-import { BillingPage } from './billing'
 /**
  * Pages drawn by their own component rather than from config rows. A view gets the sub-page the
  * link named and the shell, and draws the same data in that shell's layout.
@@ -7,6 +6,8 @@ import { BillingPage } from './billing'
 import type { ComponentType } from 'react'
 
 import type { SettingsTab } from '../tabs'
+import { VaultPage } from './vault'
+import { BillingPage } from './billing'
 import { AppearancePage } from './appearance'
 import { KeybindsPage } from './keybinds'
 import { KeysPage } from './keys'
@@ -18,7 +19,7 @@ import { SafetyPage } from './safety'
 import { SystemPage } from './system'
 import { UsagePage } from './usage'
 import { NotificationsPage } from './notifications'
-import { AboutPage, BackupPage, PluginsPage, SessionsPage, VaultPage, WebAccessPage } from './simple'
+import { AboutPage, BackupPage, PluginsPage, SessionsPage, WebAccessPage } from './simple'
 
 export interface PageViewProps {
   readonly page: string | null
