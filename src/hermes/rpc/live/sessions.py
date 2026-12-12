@@ -412,13 +412,11 @@ class Live:
                 if _payload(queued) != _payload(params):
                     raise Reused(params.request)
                 return Receipt(request=params.request, status="queued", duplicate=True)
-        stored = self.ledger.find(params.session, params.request)
+        stored = self.ledger.retry(params.session, params.request, _payload(params))
         if stored is None:
             # Stored but never marked started: the process died in between. It ran; its outcome is unknown.
             stored_row = self.ledger.stored(params.session, params.request)
             return Receipt(request=params.request, status="done", duplicate=True) if stored_row else None
-        if stored.payload != _payload(params):
-            raise Reused(params.request)
         return _receipt(params.request, stored, duplicate=True)
 
     def interrupt(self, key: SessionId, turn: TurnId | None) -> TurnId | None:

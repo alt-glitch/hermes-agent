@@ -17,10 +17,10 @@ from hermes.core.home import Home
 from hermes.core.ids import SessionId
 from hermes.core.profiles.ownership import ProfileOwner
 from hermes.core.scalars import parse_float
-from hermes.store import holders, lineage, retention
+from hermes.store import holders, lineage, retention, retirement
 from hermes.store.db import StoreError
 from hermes.store.session_dump import SessionMatch
-from hermes.store.sessions import SessionStore, _delete, open_state
+from hermes.store.sessions import SessionStore, open_state
 
 log = logging.getLogger(__name__)
 _DAY = 86400
@@ -76,7 +76,7 @@ def _sweep(conn: sqlite3.Connection, owner: ProfileOwner, policy: Choice, now: f
     closed = archived = 0
     if settings.auto_archive and policy.archive_days is not None and _due(conn, "last_auto_archive", now, interval):
         match = SessionMatch(last_active_before=now - policy.archive_days * _DAY)
-        targets = retention.eligible(conn, match, retention.Archive(include_open=True))
+        targets = retention.eligible(conn, match, retention.Archive(include_open=True, idle=True))
         idle = retention.available(conn, targets, now, busy)
         if idle:
             archived = conn.execute("""
@@ -88,10 +88,10 @@ def _sweep(conn: sqlite3.Connection, owner: ProfileOwner, policy: Choice, now: f
         match = SessionMatch(last_active_before=cutoff)
         ended = retention.eligible(conn, match, retention.Prune(include_archived=True))
         empty, stale = _orphans(conn, now, settings.retention_days)
-        removed = retention.available(conn, (*ended, *empty), now, busy, automatic=True)
+        removed = retention.available(conn, (*ended, *empty), now, busy, pruning=True)
         if removed:
-            _delete(conn, removed, now)
-        closing = retention.available(conn, tuple(stale), now, busy, automatic=True)
+            retirement.delete(conn, removed, now, sweep=True)
+        closing = retention.available(conn, tuple(stale), now, busy, pruning=True)
         if closing:
             closed = conn.execute("""
                 UPDATE sessions SET ended_at=?, end_reason='startup_orphan_reap', last_activity_at=?

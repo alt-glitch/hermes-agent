@@ -21,6 +21,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, NewType
 
+from hermes.store import retirement
 from hermes.store.db import Database
 
 if TYPE_CHECKING:
@@ -122,6 +123,10 @@ class Admissions:
     def find(self, session: str, request: str) -> Admission | None:
         return self.db.read(lambda conn: _find(conn, session, request))
 
+    def retry(self, session: str, request: str, payload: Mapping[str, Any]) -> Admission | None:
+        """Check both live admissions and exact retries whose session was deleted."""
+        return self.db.read(lambda conn: _existing(conn, session, request, payload))
+
     def queue(self, session: str, request: str, intent: Intent, payload: Mapping[str, Any]) -> tuple[Admission, bool]:
         """Admit an input to wait; (the admission, whether it is new)."""
         def write(conn: sqlite3.Connection) -> tuple[Admission, bool]:
@@ -221,9 +226,22 @@ def _must(conn: sqlite3.Connection, session: str, request: str) -> Admission:
 
 def _existing(conn: sqlite3.Connection, session: str, request: str, payload: Mapping[str, Any]) -> Admission | None:
     found = _find(conn, session, request)
-    if found is not None and digest(found.payload) != digest(payload):
-        raise Reused(request)
-    return found
+    if found is not None:
+        if digest(found.payload) != digest(payload):
+            raise Reused(request)
+        return found
+    if not retirement.retired(conn, session):
+        return None
+    try:
+        old = retirement.previous(conn, PRINCIPAL, session, request)
+        if old is None:
+            raise KeyError(session)
+        if old.get("payload_digest") != digest(payload):
+            raise Reused(request)
+        return Admission(seq=old["seq"], id=AdmissionId(old["admission_id"]), session=session, request=request,
+                         intent=Intent(old["intent"]), status=Status.TERMINAL, outcome=old.get("outcome"), payload={})
+    except (TypeError, ValueError, RecursionError) as error:
+        raise Reused(request) from error
 
 
 def _insert(conn: sqlite3.Connection, session: str, request: str, intent: Intent, payload: Mapping[str, Any],

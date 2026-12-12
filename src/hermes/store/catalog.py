@@ -8,6 +8,7 @@ lineage and answers for the conversation; its newest row is the tip, where the n
 
 import json
 import sqlite3
+import time
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from enum import Enum
@@ -15,7 +16,7 @@ from typing import Any, Final, Literal
 
 from hermes.core.ids import SessionId
 from hermes.core.json import JsonObject
-from hermes.store import bot_chat, lineage
+from hermes.store import bot_chat, lineage, retirement
 from hermes.store.db import Database, StoreError
 from hermes.store.records import decode_metadata, effort_pin, pinned_effort
 from hermes.store.titles import next_title_in_lineage
@@ -535,22 +536,7 @@ class Catalog:
                 root = _root(conn, session_id)
             except KeyError:
                 return False
-            ids = _members(conn, root)
-            rows = conn.execute("SELECT id, parent_session_id FROM sessions WHERE id IN (SELECT value FROM"
-                                " json_each(?))", (ids,)).fetchall()
-            conn.execute("UPDATE sessions SET parent_session_id = NULL WHERE parent_session_id IN"
-                         " (SELECT value FROM json_each(?)) AND id NOT IN (SELECT value FROM json_each(?))",
-                         (ids, ids))
-            # The ledger rows hold the delete-guard trigger shut; they belong to the conversation.
-            for sql in ("DELETE FROM session_admissions WHERE target_session_id IN (SELECT value FROM json_each(?))",
-                        "DELETE FROM worker_receipts WHERE execution_id IN (SELECT execution_id FROM worker_executions"
-                        " WHERE session_id IN (SELECT value FROM json_each(?)))",
-                        "DELETE FROM worker_executions WHERE session_id IN (SELECT value FROM json_each(?))",
-                        "DELETE FROM messages WHERE session_id IN (SELECT value FROM json_each(?))",
-                        "DELETE FROM session_model_usage WHERE session_id IN (SELECT value FROM json_each(?))"):
-                conn.execute(sql, (ids,))
-            for ident in _children_first(rows):
-                conn.execute("DELETE FROM sessions WHERE id = ?", (ident,))
+            retirement.delete(conn, tuple(lineage.members(conn, root)), time.time())
             return True
 
         return self.db.write(change)
@@ -562,6 +548,8 @@ class Catalog:
         compaction's summary. Retrying with the same `new_id` returns the branch already made."""
         def change(conn: sqlite3.Connection) -> SessionRow:
             root = _root(conn, session_id)
+            if retirement.retired(conn, new_id):
+                raise SessionExists(new_id)
             existing = conn.execute("SELECT model_config FROM sessions WHERE id = ?", (new_id,)).fetchone()
             if existing is not None:
                 origin = _config(existing[0]).get("_branched_from")
@@ -667,18 +655,3 @@ def _insert_branch(conn: sqlite3.Connection, tip: str, new_id: str, title: str, 
         if "sessions.title" in str(error):
             raise TitleTaken(title) from error
         raise
-
-
-def _children_first(rows: Sequence[Sequence[Any]]) -> list[str]:
-    """Row ids ordered so each comes before its parent (the parent FK refuses the reverse)."""
-    parent = {ident: up for ident, up in rows}
-
-    def level(ident: str) -> int:
-        seen = {ident}
-        up = parent.get(ident)
-        while up in parent and up not in seen:
-            seen.add(up)
-            up = parent.get(up)
-        return len(seen)
-
-    return sorted(parent, key=level, reverse=True)

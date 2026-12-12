@@ -368,6 +368,8 @@ def delete(call: Call[Services], params: m.SessionRef) -> m.Deleted:
     # as rewind and branch across the write, even when this process has never seen a turn.
     try:
         deleted = services.live.exclusive(key, lambda: (services.catalog.delete(key), None))
+    except DeleteRefused as error:
+        raise Fail("conflict", str(error)) from error
     except (Busy, BusyElsewhere) as busy:
         raise Fail("busy", f"{busy}. Stop the turn before deleting this conversation.") from None
     if deleted:

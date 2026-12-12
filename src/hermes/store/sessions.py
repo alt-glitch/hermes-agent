@@ -22,9 +22,9 @@ from typing import Any
 
 from hermes.core.ids import SessionId
 from hermes.core.json import JsonObject, as_int, as_object, as_str
-from hermes.store import lineage, queries, skill_turns
+from hermes.store import lineage, queries, retirement, skill_turns
 from hermes.store.bot_chat import TITLE as BOT_CHAT_TITLE
-from hermes.store.db import Database, SchemaMismatch, inspect_database, upgrade_existing
+from hermes.store.db import Database, SchemaMismatch, StoreError, inspect_database, upgrade_existing
 from hermes.store.migrate import UpgradeRefused, upgrade
 from hermes.store.queries import (
     Archived,
@@ -48,6 +48,8 @@ from hermes.store.records import (
     decode_metadata,
     pinned_effort,
 )
+from hermes.store.retirement import RETIRED_PREFIX as RETIRED_PREFIX
+from hermes.store.retirement import DeleteRefused
 from hermes.store.state_upgrade import MAIN_VERSION as SCHEMA_VERSION
 from hermes.store.state_upgrade import plan as upgrade_plan
 from hermes.store.state_upgrade_steps import history_columns_present
@@ -194,9 +196,9 @@ class SessionStore:
         if tuple(row.uid for row in rows if row.in_context) != uids:
             return None
         prefix = self._pricing
-        if prefix and prefix.session_id == session_id:
-            if prefix.digest.digest() != _PricedPrefix(session_id, rows).digest.digest():
-                return None
+        if (prefix and prefix.session_id == session_id
+                and prefix.digest.digest() != _PricedPrefix(session_id, rows).digest.digest()):
+            return None
         return rows
 
     def replace_active(self, session_id: str, rows: Sequence[MessageRecord], system_prompt: str,
@@ -342,9 +344,7 @@ class SessionStore:
                 return False
             if targets != expected:
                 raise DeleteRefused(f"Cannot delete session '{session_id}': its delegate tasks changed. Try again.")
-            for target in targets:
-                _refuse_entangled(conn, target, now)
-            _delete(conn, targets, now)
+            retirement.delete(conn, targets, now)
             return True
 
         return self.db.write(change)
@@ -432,6 +432,8 @@ def _details(raw: str | None) -> tuple[Mapping[str, Any], ...]:
 def insert_session(conn: sqlite3.Connection, record: SessionRecord) -> None:
     """The session row (and its pinned prompt and tools[] text). Callers insert its first message
     in the same transaction."""
+    if retirement.retired(conn, record.id):
+        raise StoreError("A deleted session id cannot be reused.")
     prompt_hash, tools_hash = text_hash(record.system_prompt), text_hash(record.tool_surface)
     conn.executemany("INSERT OR IGNORE INTO system_prompts (hash, prompt) VALUES (?, ?)",
                      [(prompt_hash, record.system_prompt), (tools_hash, record.tool_surface)])
@@ -517,10 +519,6 @@ NOTICE_OPEN, NOTICE_CLOSE = "<hermes-notice ", "</hermes-notice>"
 COMPACTION_OPEN = '<hermes-notice kind="compaction" '
 MERGED_PRIOR = "Prior context — for reference only; not a new message:"
 MERGED_END = "End of prior context — the compaction summary follows."
-
-
-class DeleteRefused(Exception):
-    """A task changed or is still running. No part of the session family was removed."""
 
 
 class Unsupported(Exception):
@@ -833,8 +831,6 @@ _TITLE_DROPPED = re.compile(  # controls (not tab or line ends), zero-width, bid
     r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff\ufffc\ufff9-\ufffb]")
 _GHOST = ("message_count = 0 AND ended_at IS NOT NULL AND archived = 0"
           " AND NOT EXISTS (SELECT 1 FROM messages WHERE messages.session_id = sessions.id)")
-RETIRED_PREFIX = "gateway.retired_session.v1."
-_ROUTE_KEYS = ("gateway.api.settings.v1.", "gateway.viewer_close.v1:")
 
 
 class TitleRefused(ValueError):
@@ -921,48 +917,6 @@ def _set_pinned(conn: sqlite3.Connection, session_id: str, pinned: bool) -> bool
         if row is not None and not (row[0] and (row[1] or "") == BOT_CHAT_TITLE):
             conn.execute(f"UPDATE sessions SET hidden = 0 WHERE id IN ({marks})", line)
     return changed > 0
-
-
-def _delete(conn: sqlite3.Connection, targets: tuple[SessionId, ...], now: float) -> None:
-    """Fence late writers and detach any surviving children before removing the owned rows."""
-    tomb = json.dumps({"retired_at": now, "own": True})
-    conn.executemany(
-        "INSERT INTO state_meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = CASE"
-        " WHEN NOT json_valid(state_meta.value) THEN json_remove(excluded.value, '$.own')"
-        " WHEN json_extract(state_meta.value, '$.own') IS NOT NULL OR json_extract(state_meta.value, '$.expires')"
-        " THEN excluded.value ELSE json_remove(excluded.value, '$.own') END",
-        ((RETIRED_PREFIX + sid, tomb) for sid in targets))
-    conn.executemany("DELETE FROM state_meta WHERE key = ?",
-                     ((prefix + sid,) for prefix in _ROUTE_KEYS for sid in targets))
-    ids = (json.dumps(targets),)
-    conn.execute("DELETE FROM session_turn_leases WHERE conversation_id IN (SELECT value FROM json_each(?))", ids)
-    conn.execute("DELETE FROM compression_locks WHERE session_id IN (SELECT value FROM json_each(?))", ids)
-    conn.execute("UPDATE sessions SET parent_session_id = NULL WHERE parent_session_id IN"
-                 " (SELECT value FROM json_each(?))", ids)
-    conn.execute("DELETE FROM messages WHERE session_id IN (SELECT value FROM json_each(?))", ids)
-    conn.execute("DELETE FROM sessions WHERE id IN (SELECT value FROM json_each(?))", ids)
-    conn.execute("DELETE FROM system_prompts WHERE NOT EXISTS (SELECT 1 FROM sessions s WHERE"
-                 " s.system_prompt_hash = system_prompts.hash OR s.tool_names = system_prompts.hash)")
-
-
-def _refuse_entangled(conn: sqlite3.Connection, session_id: SessionId, now: float) -> None:
-    """Respect a live writer on any descendant, and refuse unsettled gateway state."""
-    root = lineage.root_of(conn, session_id)
-    if conn.execute("SELECT 1 FROM session_turn_leases WHERE conversation_id IN (?1, ?2) AND expires_at > ?3"
-                    " UNION ALL SELECT 1 FROM compression_locks WHERE session_id = ?1 AND expires_at > ?3",
-                    (session_id, root, now)).fetchone():
-        raise DeleteRefused(f"Cannot delete active session: session '{session_id}' (or a delegate child) "
-                            "has an active turn lease or compression lock")
-    checks = (
-        ("sessions with gateway routes", "SELECT 1 FROM gateway_routing WHERE instr(entry_json, ?1) > 0"),
-        ("sessions with gateway receipts", "SELECT 1 FROM state_meta WHERE instr(value, ?1) > 0"
-         " OR (instr(key, ?1) > 0 AND key NOT IN ('gateway.retired_session.v1.' || ?1))"),
-        ("sessions with admitted turns", "SELECT 1 FROM session_admissions WHERE target_session_id = ?1"),
-        ("sessions with worker executions", "SELECT 1 FROM worker_executions WHERE session_id = ?1"),
-    )
-    for what, sql in checks:
-        if conn.execute(sql + " LIMIT 1", (session_id,)).fetchone():
-            raise Unsupported(what)
 
 
 def resolve_id(conn: sqlite3.Connection, id_or_prefix: str) -> str | None:

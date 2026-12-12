@@ -21,9 +21,9 @@ from pathlib import Path
 from typing import Any
 
 from hermes.store.db import Database, StoreError
+from hermes.store.retirement import API_BINDING_PREFIX
 from hermes.store.sessions import open_state, open_state_reader
 
-API_BINDING_PREFIX = "gateway.api.binding.v1."
 POLICY_PREFIX = "gateway.local_policy.v1:"
 CONFIG_REFERENCE_PREFIX = "profile-config-v1:"
 _LAZY_TABLES = ("telegram_dm_topic_mode", "telegram_dm_topic_bindings", "delivery_obligations")

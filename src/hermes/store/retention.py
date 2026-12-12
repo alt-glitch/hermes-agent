@@ -9,15 +9,16 @@ from dataclasses import astuple, dataclass
 
 from hermes.core.ids import SessionId
 from hermes.core.profiles.ownership import ProfileOwner
-from hermes.store import lineage, queries
+from hermes.store import lineage, queries, retirement
 from hermes.store.bot_chat import TITLE as BOT_CHAT_TITLE
 from hermes.store.session_dump import SessionMatch
-from hermes.store.sessions import DeleteRefused, SessionStore, Unsupported, _delete, _refuse_entangled
+from hermes.store.sessions import DeleteRefused, SessionStore
 
 
 @dataclass(frozen=True, slots=True)
 class Archive:
     include_open: bool = False
+    idle: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -72,7 +73,12 @@ def _selection(match: SessionMatch, policy: Archive | Prune) -> tuple[str, list[
     where, params = match.where(include_open=True)
     if isinstance(policy, Archive):
         where += " AND s.archived = 0 AND COALESCE(s.end_reason, '') <> 'compression'"
-        where += " AND NOT (s.hidden <> 0 AND COALESCE(s.title, '') = ?)"
+        # Manual bulk archive protects even visible continuation tips carrying this
+        # title. The idle sweep only protects the hidden canonical Bot Chat.
+        if policy.idle:
+            where += " AND NOT (s.hidden <> 0 AND COALESCE(s.title, '') = ?)"
+        else:
+            where += " AND COALESCE(s.title, '') <> ?"
         params.append(BOT_CHAT_TITLE)
     elif not policy.include_archived:
         where += " AND s.archived = 0"
@@ -200,7 +206,7 @@ def _expand(conn: sqlite3.Connection, targets: tuple[SessionId, ...], policy: Ar
 
 
 def available(conn: sqlite3.Connection, candidates: tuple[SessionId, ...], now: float,
-              busy: Callable[[SessionId], bool] | None, *, automatic: bool = False) -> tuple[SessionId, ...]:
+              busy: Callable[[SessionId], bool] | None, *, pruning: bool = False) -> tuple[SessionId, ...]:
     if not candidates:
         return ()
     # Never cut a compression conversation around a busy segment. A lease taken after
@@ -215,15 +221,17 @@ def available(conn: sqlite3.Connection, candidates: tuple[SessionId, ...], now: 
         " WHERE id IN (SELECT value FROM json_each(?))", (json.dumps(candidates),))}
     blocked = {root for ident, root in groups.items() if ident in locked or root in locked
                or (busy and (busy(root) or (ident != root and busy(ident))))}
-    if automatic:
-        # Automatic maintenance must leave a routed or unsettled conversation alone
-        # without allowing it to prevent cleanup of unrelated histories.
-        for ident, root in groups.items():
-            if root not in blocked:
-                try:
-                    _refuse_entangled(conn, ident, now)
-                except (DeleteRefused, Unsupported):
-                    blocked.add(root)
+    if pruning:
+        # A reset can link multiple compression families. An owner whose queued
+        # request continues on a kept target must stay with it, and vice versa.
+        families = [members for members, _ in retirement.local_families(conn) if members.intersection(groups)]
+        while True:
+            count = len(blocked)
+            for members in families:
+                if any(sid not in groups or groups[sid] in blocked for sid in members):
+                    blocked.update(groups[sid] for sid in members if sid in groups)
+            if len(blocked) == count:
+                break
     return tuple(ident for ident in candidates if groups[ident] not in blocked)
 
 
@@ -233,7 +241,7 @@ def apply(conn: sqlite3.Connection, match: SessionMatch, policy: Archive | Prune
     confirmed = preview(conn, match, policy)
     if not confirmed.targets or confirmed.reviewed != reviewed:
         raise DeleteRefused("The matching sessions changed. Nothing was changed. Run the command again to review them.")
-    targets = available(conn, confirmed.targets, now, busy)
+    targets = available(conn, confirmed.targets, now, busy, pruning=not isinstance(policy, Archive))
     skipped = len(confirmed.targets) - len(targets)
     ids = (json.dumps(targets),)
     if isinstance(policy, Archive):
@@ -249,9 +257,7 @@ def apply(conn: sqlite3.Connection, match: SessionMatch, policy: Archive | Prune
         routes = conn.execute("""
             DELETE FROM gateway_routing WHERE CASE WHEN json_valid(entry_json)
             THEN json_extract(entry_json, '$.session_id') END IN (SELECT value FROM json_each(?))""", ids).rowcount
-    for ident in targets:
-        _refuse_entangled(conn, ident, now)
-    _delete(conn, targets, now)
+    retirement.delete(conn, targets, now, sweep=True)
     return Removed(targets, routes, skipped)
 
 
