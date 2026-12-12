@@ -15,6 +15,7 @@ import tempfile
 import uuid
 from collections.abc import Generator, Mapping, Sequence
 from contextlib import closing, contextmanager
+from copy import copy
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
@@ -85,9 +86,55 @@ def text_hash(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
+class _PricedPrefix:
+    """Incremental digest of main's JSON array of (role, fingerprint) pairs.
+
+    Only the session writing a transcript keeps one. Finalizing a copy for the
+    provider's response leaves the prefix ready to extend with that response.
+    """
+
+    def __init__(self, session_id: str, rows: Sequence[MessageRecord]) -> None:
+        self.session_id = session_id
+        self.digest = hashlib.sha256(b"[")
+        self.count = 0
+        self.role = self.last = ""
+        for row in rows:
+            if row.in_context:
+                self.add(row)
+
+    def add(self, row: MessageRecord) -> None:
+        self.role, self.last = row.role, _fingerprint(row)
+        if self.count:
+            self.digest.update(b",")
+        self.digest.update(json.dumps([self.role, self.last], separators=(",", ":")).encode())
+        self.count += 1
+
+    def extended(self, row: MessageRecord) -> _PricedPrefix:
+        """Prepare before the write. The current digest survives a rolled-back append."""
+        if not row.in_context:
+            return self
+        result = copy(self)
+        result.digest = self.digest.copy()
+        result.add(row)
+        return result
+
+    def anchor(self, usage: UsageDelta, answer: str) -> str:
+        digest = self.digest.copy()
+        digest.update(b"]")
+        return json.dumps({"base_count": self.count, "base_prefix_fp": digest.hexdigest(),
+                           "base_last_role": self.role, "base_last_fp": self.last,
+                           "prompt_tokens": usage.input_tokens, "completion_tokens": usage.output_tokens,
+                           "answer_fp": answer})
+
+
 class SessionStore:
     def __init__(self, db: Database) -> None:
         self.db = db
+        self._pricing: _PricedPrefix | None = None
+
+    def track_usage(self, session_id: str, rows: Sequence[MessageRecord]) -> None:
+        """Start at the exact transcript handed to this writer, before any requests."""
+        self._pricing = _PricedPrefix(session_id, rows)
 
     def create(self, record: SessionRecord, first: MessageRecord) -> int:
         """The session row and its first message in one transaction: a session never exists
@@ -100,11 +147,37 @@ class SessionStore:
                 record_run(conn, record.id, *record.cron)
             return insert_message(conn, record.id, first, None)
 
-        return self.db.write(insert)
+        prefix = self._pricing
+        updated = prefix.extended(first) if prefix and prefix.session_id == record.id else None
+        message_id = self.db.write(insert)
+        if updated:
+            self._pricing = updated
+        return message_id
 
     def append(self, session_id: str, message: MessageRecord, usage: UsageDelta | None = None) -> int:
         """One row, and the usage of the model call that produced it, in one transaction."""
-        return self.db.write(lambda conn: insert_message(conn, session_id, message, usage))
+        prefix = self._pricing if self._pricing and self._pricing.session_id == session_id else None
+        updated = prefix.extended(message) if prefix else None
+        anchor = None
+        if (prefix and updated and prefix.count and message.in_context and message.role == "assistant"
+                and usage and usage.input_tokens > 0):
+            anchor = prefix.anchor(usage, updated.last)
+
+        def change(conn: sqlite3.Connection) -> int:
+            message_id = insert_message(conn, session_id, message, usage)
+            if anchor:
+                # Do not overwrite malformed metadata or any unrelated session settings.
+                conn.execute(
+                    "UPDATE sessions SET model_config = json_set(coalesce(model_config, '{}'),"
+                    " '$._usage_anchor', json(?)) WHERE id = ? AND "
+                    "(model_config IS NULL OR CASE WHEN json_valid(model_config) "
+                    "THEN json_type(model_config) = 'object' END)", (anchor, session_id))
+            return message_id
+
+        message_id = self.db.write(change)
+        if updated:
+            self._pricing = updated
+        return message_id
 
     def replace_active(self, session_id: str, rows: Sequence[MessageRecord], system_prompt: str,
                        tool_surface: str) -> None:
@@ -127,7 +200,11 @@ class SessionStore:
             conn.execute("UPDATE sessions SET system_prompt_hash = ?, tool_names = ? WHERE id = ?",
                          (prompt_hash, tools_hash, session_id))
 
+        pricing = self._pricing
+        updated = _PricedPrefix(session_id, rows) if pricing and pricing.session_id == session_id else None
         self.db.write(change)
+        if updated:
+            self._pricing = updated
 
     def compaction_guard(self, session_id: str) -> CompactionGuard:
         row = self.db.read(lambda conn: conn.execute(
@@ -161,20 +238,26 @@ class SessionStore:
         """Retire the active row stored under *uid* and every active row after it (an undo, a
         retry, an edit): they stay in the file, inactive, and the session's counters are recounted
         over what is left. Returns how many were retired (0 when no active row has that uid)."""
-        def change(conn: sqlite3.Connection) -> int:
+        def change(conn: sqlite3.Connection) -> tuple[int, _PricedPrefix | None]:
             ids = [i for (i,) in conn.execute(
                 "SELECT id FROM messages WHERE session_id = ? AND active = 1 AND id >= (SELECT MIN(id) FROM messages"
                 " WHERE session_id = ? AND active = 1 AND message_uid = ?)", (session_id, session_id, uid))]
             if not ids:
-                return 0
+                return 0, None
             conn.execute(f"UPDATE messages SET active = 0 WHERE id IN ({','.join('?' * len(ids))})", ids)
             left = [calls for (calls,) in conn.execute(
                 "SELECT tool_calls FROM messages WHERE session_id = ? AND active = 1", (session_id,))]
             conn.execute("UPDATE sessions SET rewind_count = rewind_count + 1, message_count = ?, tool_call_count = ?"
                          " WHERE id = ?", (len(left), sum(len(json.loads(c)) for c in left if c), session_id))
-            return len(ids)
+            pricing = self._pricing
+            if pricing and pricing.session_id == session_id:
+                return len(ids), _PricedPrefix(session_id, _messages(conn, session_id))
+            return len(ids), None
 
-        return self.db.write(change)
+        retired, updated = self.db.write(change)
+        if updated:
+            self._pricing = updated
+        return retired
 
     def reopen(self, session_id: str) -> bool:
         """A resumed session is live again: its end mark is cleared. False when it was not ended."""
@@ -264,6 +347,7 @@ def _usage_anchor(config: JsonObject, messages: Sequence[MessageRecord]) -> Usag
     anchor = as_object(config.get("_usage_anchor"))
     if not anchor:
         return None
+    messages = [message for message in messages if message.in_context]
     prompt = as_int(anchor.get("prompt_tokens")) or 0
     count = as_int(anchor.get("base_count")) or 0
     if prompt <= 0 or not 0 < count <= len(messages):
@@ -276,6 +360,9 @@ def _usage_anchor(config: JsonObject, messages: Sequence[MessageRecord]) -> Usag
         return None
     completion = max(0, as_int(anchor.get("completion_tokens")) or 0)
     answered = count < len(messages) and messages[count].role == "assistant"
+    # Older Hermes anchors bind only the input. Our writer also verifies the measured reply.
+    if "answer_fp" in anchor and (not answered or _fingerprint(messages[count]) != anchor["answer_fp"]):
+        return None
     return UsageAnchor(prompt, completion, count + int(answered))
 
 

@@ -93,6 +93,11 @@ class MessageRecord:
     # message parts and tool outcomes there (`hermes_parts`, `hermes.agent.conversation.codec`).
     display_metadata: JsonObject | None = None
 
+    @property
+    def in_context(self) -> bool:
+        """A failed-turn notice belongs only to the displayed history."""
+        return self.display_kind != "failed_turn"
+
 
 @dataclass(frozen=True, slots=True)
 class UsageDelta:

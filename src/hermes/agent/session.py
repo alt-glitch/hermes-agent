@@ -248,6 +248,7 @@ class Session:
             session._system_prefix = pinned.prefix
             session._personality = _overlay(setup, options.child)
             session._compose()
+            setup.store.track_usage(sid, ())
             session.transcript.attach(_open.Sink(setup.store, record, created=False, stored=session._stored))
             opening.pop_all()
         return session
@@ -290,15 +291,19 @@ class Session:
                                    started_at=0.0, cwd=str(cwd), profile_name=home.profile.name, user_id=None,
                                    system_prompt=stored.system_prompt, tool_surface=stored.tool_surface,
                                    billing_provider=setup.route.provider, billing_base_url=setup.route.endpoint.url)
-            sent = [m for m in stored.messages if m.display_kind != FAILED_TURN]   # shown, never sent
+            sent = [m for m in stored.messages if m.in_context]
             rows = [_open.wire(m) for m in sent]
             typed = [stored_rows.decode(m) for m in sent]
             transcript = Transcript.restore(stored.system_prompt, rows, uids=[m.uid for m in sent], typed=typed)
             # A provider count is only valid for the rows actually sent.
-            anchor = stored.usage_anchor if len(sent) == len(stored.messages) else None
+            unchanged = transcript.messages == tuple(rows)
+            anchor = stored.usage_anchor if unchanged else None
             compaction = Compaction.load(setup, sid, cwd.resolve(), stored.started_at or time.time(), transcript,
                                          rows, sent, anchor)
             session = cls(setup, sid, cwd.resolve(), surface, transcript, ask, compaction)
+            if anchor is not None:
+                session._readings[0] = Reading(anchor.prompt + anchor.completion, anchor.rows,
+                                               transcript.uids[anchor.rows - 1])
             session._personality = _overlay(setup, options.child)
             session._compose()
             if adopt is not None:
@@ -306,6 +311,8 @@ class Session:
             elif reopen:
                 setup.store.reopen(sid)
             restore_todos(transcript.messages, session._tools.state)
+            if unchanged:
+                setup.store.track_usage(sid, sent)
             transcript.attach(_open.Sink(setup.store, record, created=True, stored=session._stored))
             opening.pop_all()  # The live session now owns the database and MCP connections.
         return session

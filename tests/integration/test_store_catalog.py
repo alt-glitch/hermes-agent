@@ -4,6 +4,7 @@ and the schema's own triggers."""
 
 import base64
 import json
+import sqlite3
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -24,7 +25,7 @@ from hermes.store.queries import (
     pinned_first,
     query,
 )
-from hermes.store.records import MessageRecord, SessionRecord, UsageDelta
+from hermes.store.records import MessageRecord, SessionRecord, UsageAnchor, UsageDelta
 from hermes.store.sessions import SessionStore, open_state
 
 
@@ -33,6 +34,44 @@ def db(tmp_path: Path) -> Iterator[Database]:
     database = open_state(tmp_path)
     yield database
     database.close()
+
+
+def test_usage_tracks_only_committed_model_rows_through_undo_and_compaction(db: Database) -> None:
+    store = SessionStore(db)
+    store.track_usage("chat", ())
+    store.create(SessionRecord("chat", "cli", "m", 1, None, "default", None, "system", "[]", "p", "",
+                               model_config={"keep": "other settings"}), MessageRecord("user", "question", 1))
+    store.append("chat", MessageRecord("assistant", "display only", 2, display_kind="failed_turn"))
+    store.append("chat", MessageRecord("user", "try again", 3, uid="retry"))
+    usage = UsageDelta(1, 1040, 7)
+    reply = MessageRecord("assistant", "reply", 4)
+    db.write(lambda c: c.execute("CREATE TRIGGER reject_anchor BEFORE UPDATE OF model_config ON sessions "
+                                "BEGIN SELECT RAISE(ABORT, 'disk full'); END"))
+    with pytest.raises(sqlite3.IntegrityError, match="disk full"):
+        store.append("chat", reply, usage)
+    snapshot = store.load("chat")
+    assert snapshot and len(snapshot.messages) == 3 and snapshot.usage_anchor is None
+    db.write(lambda c: c.execute("DROP TRIGGER reject_anchor"))
+    store.append("chat", reply, usage)
+    snapshot = store.load("chat")
+    assert snapshot and snapshot.usage_anchor == UsageAnchor(1040, 7, 3)
+    assert store.rewind("chat", "retry") == 2
+    snapshot = store.load("chat")
+    assert snapshot and snapshot.usage_anchor is None
+    store.append("chat", MessageRecord("assistant", "replacement", 5), UsageDelta(1, 800, 1))
+    snapshot = store.load("chat")
+    assert snapshot and snapshot.usage_anchor == UsageAnchor(800, 1, 2)
+    store.replace_active("chat", [MessageRecord("user", "summary", 6, summary=True)], "updated", "[]")
+    snapshot = store.load("chat")
+    assert snapshot and snapshot.usage_anchor is None
+    store.append("chat", reply, usage)
+    snapshot = store.load("chat")
+    assert snapshot and snapshot.usage_anchor == UsageAnchor(1040, 7, 2)
+    assert db.read(lambda c: c.execute("SELECT json_extract(model_config, '$.keep') FROM sessions").fetchone()[0]
+                   ) == "other settings"
+    db.write(lambda c: c.execute("UPDATE messages SET content = 'edited' WHERE active AND role = 'assistant'"))
+    snapshot = store.load("chat")
+    assert snapshot and snapshot.usage_anchor is None
 
 
 def _create(db: Database, ident: str, at: float, text: str = "hello", *, source: str = "cli",
