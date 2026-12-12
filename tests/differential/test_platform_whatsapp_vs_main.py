@@ -72,15 +72,23 @@ def _sanitized(text: str) -> str:
 def test_markup_matches_main() -> None:
     texts = CORPUS + _soups(3000)
     expected = run_baseline(_CODE, texts)
-    leaked = 0
+    leaked = joined = 0
     for text, want in zip(texts, expected, strict=True):
+        fences = re.findall(r"```[\s\S]*?```", _sanitized(text))
         if "\x00" in want:
             # `main` showed its own placeholder where an inline span held a fence's token (GD-02): the
             # rewrite shows the code the placeholder stood for, and is otherwise the same.
             leaked += 1
-            fences = re.findall(r"```[\s\S]*?```", _sanitized(text))
             want = re.sub(r"\x00FENCE(\d+)\x00", lambda match, fences=fences: fences[int(match.group(1))], want)
+        if "`[```" in text and re.findall(r"```[\s\S]*?```", want) != fences:
+            # Link conversion erased the opening bracket and joined a stray tick to the fence.
+            # Preserve every other character of the original comparison, including the link.
+            joined += 1
+            assert "````" in want
+            want = want.replace("````", "` ```", 1)
+            assert re.findall(r"```[\s\S]*?```", want) == fences
         assert render(text) == want, text
+    assert joined == 2
     assert leaked < len(texts) // 20
 
 

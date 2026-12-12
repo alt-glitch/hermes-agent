@@ -38,10 +38,15 @@ _INLINE = re.compile(r"`[^`\n]+`")
 
 
 def _code(text: str) -> list[str]:
-    """The spans set aside, found as the renderer finds them: fences first, then inline code in the
-    rest (the rest joined by a character no span can cross)."""
-    fences = _FENCED.findall(text)
-    return fences + _INLINE.findall(_FENCED.sub("\n", text))
+    """Read protected spans in order, with fenced code taking precedence over inline code."""
+    spans: list[str] = []
+    start = 0
+    for block in _FENCED.finditer(text):
+        spans.extend(_INLINE.findall(text, start, block.start()))
+        spans.append(block[0])
+        start = block.end()
+    spans.extend(_INLINE.findall(text, start))
+    return spans
 
 
 def _sanitized(text: str) -> str:
@@ -55,17 +60,23 @@ def _sanitized(text: str) -> str:
 @example("a `b` \x00CODE0\x00")
 @example("`~~```w```` x")
 @example(" `c` 0")
+@example("`[```py\n```[a](b)")
+@example("`x`[```b```](url)")
+@example("**```*```**`")  # bold markup touches a fence, with a stray backtick after it
 def test_code_comes_back_whole_and_nothing_leaks(source: str) -> None:
     rendered = render(source)
     clean = _sanitized(source)
-    for span in set(_code(clean)):
-        assert rendered.count(span) >= 1, (span, rendered)
-    for span in set(_INLINE.findall(clean)) | set(_FENCED.findall(clean)):
-        assert rendered.count(span) <= clean.count(span), (span, rendered)
+    # Compare protected spans, including repeated ones. A substring spanning a
+    # closing fence and a stray backtick is not an additional inline code span.
+    assert _code(rendered) == _code(clean), (clean, rendered)
     assert rendered.count("\x00") == clean.count("\x00"), rendered
     private = {char for char in rendered if "" <= char <= ""}
     assert private <= set(clean), rendered
     assert len(rendered) <= len(clean) and utf16_len(rendered) <= utf16_len(clean)
+
+
+def test_link_conversion_does_not_join_backticks_across_the_opening_bracket() -> None:
+    assert render("`x`[```b```](url)") == "`x` ```b``` (url)"
 
 
 def test_a_fence_cannot_steal_the_next_code_spans_opening_tick() -> None:

@@ -63,7 +63,16 @@ def render(text: str) -> str:
     text = _ITALIC.sub(r"_\1_", text)
     text = _UNDERS.sub(r"*\1*", _STARS.sub(r"*\1*", text))
     text = _TILDES.sub(r"~\1~", text)
-    text = _LINK.sub(r"\1 (\2)", _HEADING.sub(_heading, text))
+
+    def link(match: re.Match[str]) -> str:
+        # Removing "[" between two backtick runs can turn inline code into
+        # a longer fence. A saved code span also starts and ends with a tick.
+        previous = match.string[match.start() - 1] if match.start() else ""
+        boundary = ("`", mark)
+        gap = " " if previous in boundary and match[1].startswith(boundary) else ""
+        return f"{gap}{match[1]} ({match[2]})"
+
+    text = _LINK.sub(link, _HEADING.sub(_heading, text))
     token = re.compile(f"{mark}(\\d+){mark}")
     while mark in text:   # an inline span can hold a fence's token: put back what it holds too
         restored = token.sub(lambda match: kept[int(match.group(1))], text)
