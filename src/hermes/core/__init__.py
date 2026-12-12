@@ -12,6 +12,7 @@ python-dotenv's parser); importing a module does no I/O, reads no environment an
 - `clock`: instants and real IANA zones.
 - `scalars`: the one truth table for booleans, integers and durations from config and env.
 - `log`: logging setup with per-home handlers.
+- `media_delivery`: the shared path checks before sending a local attachment.
 - `platform`: host facts and executable lookup.
 - `config`: the config schema as data, `config.yaml` edits by node span, `EnvFile`, the effective
   layers, `ConfigStore` (locked read-modify-write, secret routing) and the migration ladder.
@@ -57,6 +58,7 @@ __all__ = [
     "liveness",
     "log",
     "log_tail",
+    "media_delivery",
     "owner",
     "paths",
     "platform",

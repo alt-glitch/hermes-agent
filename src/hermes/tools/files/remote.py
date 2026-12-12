@@ -17,6 +17,7 @@ from functools import cache
 from pathlib import Path
 from typing import Any
 
+from hermes.core import layout
 from hermes.tools.exec.environment import Environment
 from hermes.tools.files import batch, ledger, lint, patch, paths, read, search, write
 from hermes.tools.files.instruction_match import Instruction
@@ -72,10 +73,10 @@ class Peer:
     def _guard(self) -> dict[str, object]:
         roots = self.ctx.environ.get("HERMES_WRITE_SAFE_ROOT", "").split(os.pathsep)
         return {
-            "env": sorted(paths._PROJECT_ENV_NAMES), "files": paths._HERMES_CREDENTIAL_FILES,
+            "env": sorted(layout.PROJECT_ENV_NAMES), "files": layout.CREDENTIAL_FILES,
             "dirs": ["skills/.hub", *(name for name, _, _ in paths._HERMES_DENIED_DIRS)],
             "instructions": patterns(self.ctx),
-            "user_files": sorted(paths._HOME_CREDENTIAL_FILES | paths._SHELL_RC_NAMES),
+            "user_files": sorted(layout.HOME_CREDENTIAL_FILES | paths._SHELL_RC_NAMES),
             "user_dirs": paths._HOME_CREDENTIAL_DIRS, "system": paths._SENSITIVE_PREFIXES,
             "sockets": sorted(paths._SENSITIVE_EXACT), "roots": [self._name(root) for root in roots if root],
         }

@@ -17,6 +17,7 @@ import subprocess
 import sys
 import time
 from collections.abc import Callable, Iterator
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -75,8 +76,18 @@ class Chat:
             pass
 
 
+@dataclass
+class Gateway:
+    start: Callable[[list[dict[str, Any]], str], tuple[Chat, Path]]
+    procs: list[subprocess.Popen[bytes]]
+    relaunch: Callable[[], Chat]
+
+    def __call__(self, steps: list[dict[str, Any]], config: str = "") -> tuple[Chat, Path]:
+        return self.start(steps, config)
+
+
 @pytest.fixture
-def gateway(tmp_path: Path) -> Iterator[Callable[..., tuple[Chat, Path]]]:
+def gateway(tmp_path: Path) -> Iterator[Gateway]:
     procs: list[subprocess.Popen[bytes]] = []
     servers: list[Any] = []
 
@@ -117,9 +128,7 @@ def gateway(tmp_path: Path) -> Iterator[Callable[..., tuple[Chat, Path]]]:
         time.sleep(0.05)
         return Chat(json.loads(record.read_text())["port"])
 
-    start.procs = procs  # type: ignore[attr-defined]
-    start.relaunch = relaunch  # type: ignore[attr-defined]
-    yield start
+    yield Gateway(start, procs, relaunch)
     for proc in procs:
         proc.terminate()
         proc.wait(timeout=20)
@@ -346,6 +355,24 @@ def test_media_directives_send_files_and_a_long_reply_is_attached(gateway, tmp_p
     assert Path(attached["file"]["path"]).read_text() == long_text
 
 
+def test_media_policy_withholds_credentials_and_delivers_an_operator_folder(gateway, tmp_path: Path) -> None:
+    export = tmp_path / "export"
+    export.mkdir()
+    chart = export / "chart.png"
+    chart.write_bytes(b"image")
+    private = tmp_path / "home" / ".env"
+    ordinary = tmp_path / "private.txt"
+    ordinary.write_text("not shared")
+    message = f"Requested chart\nMEDIA:{private}\nMEDIA:{ordinary}\nMEDIA:{chart}"
+    config = f"gateway:\n  strict: true\n  trust_recent_files: false\n  media_delivery_allow_dirs: ['{export}']\n"
+    chat, _log = gateway([{"text": message}], config)
+    chat.send("draw")
+    sent = chat.until(lambda f: f["op"] == "send" and "file" in f)
+    assert sent["file"] == {"path": str(chart), "kind": "image", "caption": None}
+    chat.drain(0.1)
+    assert len([frame for frame in chat.frames if "file" in frame]) == 1
+
+
 def test_home_channel_nudge_sethome_and_busy(gateway, tmp_path: Path) -> None:
     """With no home channel, a new conversation's first turn starts with `main`'s nudge; `/sethome`
     saves this chat as the home (config.yaml and `.env`) and the nudge stops; `/busy` reports and
@@ -381,9 +408,9 @@ def test_restart_from_the_chat_says_so_when_back(gateway, tmp_path: Path) -> Non
     while not marker.exists() and time.monotonic() < deadline:
         time.sleep(0.05)
     assert json.loads(marker.read_text())["requester"]["chat_id"] == "c1"
-    first = gateway.procs[-1]   # type: ignore[attr-defined]
+    first = gateway.procs[-1]
     assert first.wait(timeout=30) == 75
-    back = gateway.relaunch()   # type: ignore[attr-defined]   # what systemd's Restart= does
+    back = gateway.relaunch()   # what systemd's Restart= does
     back.until(lambda f: f["op"] == "send" and f["text"] == "♻ Gateway restarted successfully. Your session continues.")
     back.send("are you there?", message="after-restart")   # a new platform message id
     back.until(lambda f: f["op"] == "send" and f["text"] == "still here")

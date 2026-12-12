@@ -9,6 +9,7 @@ import posixpath
 from pathlib import Path
 from typing import Any
 
+from hermes.core import layout
 from hermes.core.config.views import SecuritySection
 from hermes.core.home import ProfileState
 from hermes.core.paths import expand_user, is_within, user_home
@@ -23,16 +24,9 @@ _BLOCKED_DEVICES = frozenset({
     "/dev/stdout", "/dev/stderr", "/dev/fd/0", "/dev/fd/1", "/dev/fd/2"})
 _BLOCKED_PROC_SUFFIXES = ("/fd/0", "/fd/1", "/fd/2", "/environ", "/cmdline", "/maps", "/smaps", "/smaps_rollup",
                           "/numa_maps", "/mem", "/auxv", "/pagemap")
-_PROJECT_ENV_NAMES = frozenset({".env", ".env.local", ".env.development", ".env.production", ".env.test",
-                                ".env.staging", ".envrc"})
 _SHELL_RC_NAMES = frozenset({".bashrc", ".bash_profile", ".bash_login", ".profile", ".zshrc", ".zprofile",
                              ".zlogin", ".zshenv"})
-_HOME_CREDENTIAL_FILES = frozenset({".netrc", "_netrc", ".pgpass", ".npmrc", ".pypirc", ".git-credentials"})
 _HOME_CREDENTIAL_DIRS = (".ssh", ".aws", ".gnupg", ".kube", ".docker", ".azure", ".config/gh", ".config/gcloud")
-_HERMES_CREDENTIAL_FILES = ("auth.json", "auth.json.corrupt", "auth.lock", ".anthropic_oauth.json", ".env", ".op.env",
-                            "webhook_subscriptions.json", "auth/google_oauth.json", "bws_cache.json",
-                            "bws_cache.enc.json", "op_cache.json", "photon-sidecar.json", "google_token.json",
-                            "google_client_secret.json", "google_oauth_pending.json")
 _HERMES_DENIED_DIRS = (
     ("mcp-tokens", "is the Hermes MCP token directory and cannot be read directly.",
      "is a Hermes MCP token file and cannot be read directly."),
@@ -47,8 +41,7 @@ _HERMES_DENIED_DIRS = (
      "is a Hermes Webapp sign-in file (the browser credential or its sign-in records) and cannot be read directly."),
     *((store, "is a Hermes credential store directory and cannot be read directly.",
        "is inside a Hermes credential store and cannot be read directly.")
-      for store in ("pairing", "platforms/pairing", "whatsapp/session", "platforms/whatsapp/session", "matrix/store",
-                    "platforms/matrix/store", "backend_migration")))
+      for store in layout.CREDENTIAL_DIRS if store not in {"mcp-tokens", "vault"}))
 _DID_SUFFIX = " (Defense-in-depth — not a security boundary; the terminal tool can still bypass.)"
 _SENSITIVE_PREFIXES = ("/etc/", "/boot/", "/usr/lib/systemd/", "/private/etc/", "/private/var/db/",
                        "/private/var/root/")
@@ -120,7 +113,7 @@ def _store_reason(resolved: Path, homes: tuple[Path, ...]) -> str | None:
     if any(is_within(resolved, (home / "skills" / ".hub").resolve(), resolve=False) for home in homes):
         return ("is an internal Hermes cache file and cannot be read directly to prevent prompt injection. "
                   "Use the skills_list or skill_view tools instead.")
-    if any(resolved == (home / name).resolve() for home in homes for name in _HERMES_CREDENTIAL_FILES):
+    if any(resolved == (home / name).resolve() for home in homes for name in layout.CREDENTIAL_FILES):
         return ("is a Hermes credential store and cannot be read directly. Provider tools consume these "
                   "credentials through internal channels.")
     return next((dir_msg if resolved == (home / sub).resolve() else file_msg
@@ -135,7 +128,7 @@ def read_block_error(raw: str, resolved: Path, ctx: ToolContext) -> str | None:
                   "(environment, command line, memory layout).")
     else:
         reason = _store_reason(resolved, _stores(ctx))
-        if reason is None and resolved.name.casefold() in _PROJECT_ENV_NAMES:
+        if reason is None and resolved.name.casefold() in layout.PROJECT_ENV_NAMES:
             reason = ("is a secret-bearing environment file and cannot be read to prevent credential leakage. "
                       "If you need to check the file structure, read .env.example instead.")
     return f"Access denied: {raw} {reason}{_DID_SUFFIX}" if reason else None
@@ -170,7 +163,7 @@ def write_block_error(raw: str, resolved: Path, ctx: ToolContext, review: Review
         return f"Write denied: '{raw}' is outside HERMES_WRITE_SAFE_ROOT."
     if directory := user_home(ctx.environ):
         home = Path(directory)
-        if (any(resolved == (home / name).resolve() for name in _HOME_CREDENTIAL_FILES | _SHELL_RC_NAMES)
+        if (any(resolved == (home / name).resolve() for name in layout.HOME_CREDENTIAL_FILES | _SHELL_RC_NAMES)
                 or any(resolved.is_relative_to((home / sub).resolve()) for sub in _HOME_CREDENTIAL_DIRS)):
             return f"Write denied: '{raw}' is a protected shell or credential file."
     if _store_reason(resolved, homes):
@@ -188,7 +181,7 @@ def is_secret_file(path: str) -> bool:
     if not parts:
         return False
     name = parts[-1]
-    if name in _PROJECT_ENV_NAMES or name in _SHELL_RC_NAMES or name in _HOME_CREDENTIAL_FILES:
+    if name in layout.PROJECT_ENV_NAMES or name in _SHELL_RC_NAMES or name in layout.HOME_CREDENTIAL_FILES:
         return True
     if parts[-2:] in ([".aws", "credentials"], [".aws", "config"]):
         return True

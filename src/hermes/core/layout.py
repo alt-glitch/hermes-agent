@@ -44,6 +44,22 @@ AUTH_JSON: Final = "auth.json"
 STATE_DB: Final = "state.db"
 SOUL_MD: Final = "SOUL.md"
 
+# File readers, remote terminal workers and delivery apply the same list to every profile.
+PROJECT_ENV_NAMES: Final = frozenset({".env", ".env.local", ".env.development", ".env.production", ".env.test",
+                                     ".env.staging", ".envrc"})
+HOME_CREDENTIAL_FILES: Final = frozenset({".netrc", "_netrc", ".pgpass", ".npmrc", ".pypirc", ".git-credentials"})
+CREDENTIAL_FILES: Final = (
+    AUTH_JSON, "auth.json.corrupt", "auth.lock", ".anthropic_oauth.json", ENV_FILE, ".op.env",
+    "webhook_subscriptions.json", "auth/google_oauth.json", "bws_cache.json", "bws_cache.enc.json", "op_cache.json",
+    "photon-sidecar.json", "google_token.json", "google_client_secret.json", "google_oauth_pending.json",
+    "cache/bws_cache.json", "cache/bws_cache.enc.json", "cache/op_cache.json", "runtime/photon-sidecar.json",
+)
+CREDENTIAL_DIRS: Final = (
+    "mcp-tokens", "vault", "pairing", "platforms/pairing", "whatsapp/session", "platforms/whatsapp/session",
+    "matrix/store", "platforms/matrix/store", "backend_migration",
+)
+CONNECTOR_DOWNLOADS: Final = "downloads/connectors"
+
 
 def config_yaml(home: os.PathLike[str] | str) -> HomePath:
     return home_path(home, CONFIG_YAML)

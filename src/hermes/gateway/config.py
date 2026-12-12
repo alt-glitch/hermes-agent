@@ -12,6 +12,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Literal
 
+from hermes.core.media_delivery import Policy as MediaPolicy
 from hermes.core.scalars import parse_bool
 from hermes.core.secret import Secret
 from hermes.gateway.inbound.burst import Busy
@@ -250,6 +251,7 @@ class GatewaySettings:
     busy_mode: BusyMode = "interrupt"
     busy_ack: bool = True
     streaming: Streaming = field(default_factory=Streaming)
+    media: MediaPolicy = field(default_factory=MediaPolicy)
     write_sessions_json: bool = True
     busy_window: Busy = field(default_factory=Busy)
     stt: bool = True
@@ -284,6 +286,7 @@ class GatewaySettings:
                 cursor=str(streaming.get("cursor", " ▉")),
                 transport=_transport(streaming.get("transport")),
             ),
+            media=MediaPolicy.parse(gateway, secrets),
             write_sessions_json=top("write_sessions_json", True),
             stt=parse_bool(_mapping(tree.get("stt")).get("enabled", tree.get("stt_enabled")), default=True),
             busy_window=Busy(_number(display.get("busy_text_debounce_seconds"), 0.35, 0.0, 10.0),

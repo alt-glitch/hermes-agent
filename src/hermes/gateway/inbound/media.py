@@ -30,6 +30,8 @@ from typing import TYPE_CHECKING
 from hermes.gateway.types import Inbound, MediaKind, MediaRef
 
 if TYPE_CHECKING:
+    from hermes.core.home import Home
+    from hermes.core.media_delivery import Policy
     from hermes.gateway.adapter import Adapter
 
 log = logging.getLogger("hermes.gateway.media")
@@ -223,7 +225,7 @@ class Directive:
     kind: MediaKind
 
 
-def directives(text: str, *, home: Path) -> tuple[list[Directive], str]:
+def directives(text: str, *, home: Home, policy: Policy) -> tuple[list[Directive], str]:
     """`MEDIA:<path>` lines in a reply (`main`'s directive), outside code and quotes, naming files
     that exist, and the text without them; `[[audio_as_voice]]` sends audio as a voice note and
     `[[as_document]]` sends every file as a document."""
@@ -236,16 +238,18 @@ def directives(text: str, *, home: Path) -> tuple[list[Directive], str]:
         if any(start <= match.start() < end for start, end in protected):
             continue
         raw = match.group("path").strip("`\"'")
-        path = Path(os.path.expanduser(raw)) if raw.startswith("~") else Path(raw)
-        if "\x00" in raw or not path.is_file():
-            continue
         spans.append(match.span())
+        path = policy.resolve(raw, home)
+        if path is None:
+            continue
         if all(d.path != path for d in found):
             found.append(Directive(path, _kind(path, voice=voice, document=as_document)))
     for start, end in reversed(spans):
         cleaned = cleaned[:start] + cleaned[end:]
     if spans:
         cleaned = re.sub(r"\n{3,}", "\n\n", cleaned).strip()
+    if spans and not found:
+        cleaned = (cleaned + "\nAn attachment was missing or could not be shared.").strip()
     return found, cleaned if (spans or voice or as_document) else text
 
 

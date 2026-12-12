@@ -290,7 +290,10 @@ class Feed:
         if not text or (has_calls and not self.runtime.display(served.target.chat.platform).interim):
             return
         await self._show_progress(served)   # the lines so far stay above what the model says next
-        files, text = media.directives(text, home=self.runtime.home.path)
+        files: list[media.Directive] = []
+        if "MEDIA:" in text or "[[" in text:
+            files, text = await asyncio.to_thread(media.directives, text, home=self.runtime.home,
+                                                  policy=self.runtime.settings.media)
         caps = served.lane.caps
         if text and len(served.lane.pieces(text)) > caps.max_parts and MediaKind.DOCUMENT in caps.files:
             path = await asyncio.to_thread(media.long_reply, self.runtime.home.path, text)
