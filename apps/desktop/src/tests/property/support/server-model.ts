@@ -483,7 +483,14 @@ class TurnRun {
     if (open !== null)
       server.emit({ kind: 'prompt.closed', prompt: open, outcome: 'withdrawn', reason: 'turn_ended' })
     const error = outcome === 'failed' ? 'The model call failed (boom).' : null
-    server.emit({ kind: 'turn.finished', turn: this.id, outcome, error, usage })
+    server.emit({
+      kind: 'turn.finished',
+      turn: this.id,
+      request: server.inputOf(this.i).request,
+      outcome,
+      error,
+      usage,
+    })
     if (outcome !== 'answered')
       server.drafts.push({ kind: 'turn-end', key: `end:${this.id}`, turn: this.id, outcome, error })
     server.lastSession = sessionAt(this.i, server.log.length)

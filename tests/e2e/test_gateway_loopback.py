@@ -584,3 +584,36 @@ def test_chat_allows_both_granted_skill_and_admin_exact_selection(gateway: Gatew
     public, daily = model_calls(log)
     assert "Use only public." in last_user(public)
     assert "Use only daily/notes." in last_user(daily) and "Use only weekly/notes." not in last_user(daily)
+
+
+@pytest.mark.parametrize("change", ["add", "replace", "rename", "remove"])
+def test_queued_skill_cannot_expand_a_changed_target(gateway: Gateway, tmp_path: Path, change: str) -> None:
+    chat, log = gateway([{"text": "First done.", "delay": 3}, {"text": "Unexpected expansion."}],
+                        "  allow_admin_from: [boss]\n  user_allowed_commands: [public]\n")
+    folder = tmp_path / "home/skills/public"
+    folder.mkdir(parents=True)
+    original = "---\nname: public\ndescription: Guide\n---\nOriginal content."
+    (folder / "SKILL.md").write_text(original)
+    chat.send("Start first")
+    deadline = time.monotonic() + 20
+    while not model_calls(log):
+        assert time.monotonic() < deadline
+        time.sleep(0.02)
+    request = chat.send("/public /private Edit")
+    with sqlite3.connect(tmp_path / "home/state.db") as db:
+        while not db.execute("SELECT 1 FROM session_admissions WHERE status='queued'").fetchone():
+            assert time.monotonic() < deadline
+            time.sleep(0.02)
+    if change == "add":
+        extra = folder.parent / "private"
+        extra.mkdir()
+        (extra / "SKILL.md").write_text(original.replace("public", "private"))
+    elif change == "replace":
+        (folder / "SKILL.md").write_text(original.replace("Original", "Altered!"))
+    elif change == "rename":
+        folder.rename(folder.parent / "another-directory")
+    else:
+        folder.rename(tmp_path / "retired")
+    answer = chat.until(lambda frame: frame["op"] == "send" and frame["reply_to"] == request)
+    assert "Unexpected expansion." not in answer["text"] and len(model_calls(log)) == 1
+    assert not (tmp_path / "home/skills/.usage.json").exists()

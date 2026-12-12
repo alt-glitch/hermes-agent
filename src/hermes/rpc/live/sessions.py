@@ -116,6 +116,7 @@ class Job:
     instructions: str = ""
     skill: bool = False
     context_paths: tuple[str, ...] = ()
+    skill_revision: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -233,6 +234,7 @@ class Entry:
     instructions: str = ""
     skill: bool = False
     context_paths: tuple[str, ...] = ()
+    skill_revision: str = ""
     note: Admission | None = None   # a finished local result, stored in order without a model turn
 
 
@@ -252,7 +254,7 @@ class SessionLive:
             self.lease = None
 
 
-def _payload(item: Send | Entry | Job) -> dict[str, Any]:
+def _payload(item: Send | Entry | Job, skill_revision: str = "") -> dict[str, Any]:
     """The same request identity before admission, while waiting and after recovery.
     Compare attachment IDs even if the files no longer exist. A retry may change
     the delivery mode, but cannot change what the model will receive."""
@@ -265,6 +267,9 @@ def _payload(item: Send | Entry | Job) -> dict[str, Any]:
         payload["context_paths"] = list(item.context_paths)
     if item.skill:
         payload["skill"] = True
+        revision = skill_revision if isinstance(item, Send) else item.skill_revision
+        if revision:
+            payload["skill_revision"] = revision
     if item.notice:
         payload["notice"] = True
     if item.widget:
@@ -311,12 +316,12 @@ class Live:
             return (live.claim.turn, live.claim.job.request) if live.claim else None
 
     def send(self, params: Send, exists: Callable[[SessionId], bool], *,
-             desktop: DesktopRequests | None = None) -> Receipt:
+             desktop: DesktopRequests | None = None, skill_revision: str = "") -> Receipt:
         from hermes.store.admissions import Intent, Status
 
         live = self.session(params.session)
         with live.lock:
-            duplicate = self._duplicate_locked(live, params)
+            duplicate = self._duplicate_locked(live, params, skill_revision)
             if duplicate is not None:
                 return duplicate
             if self.closed:
@@ -324,7 +329,7 @@ class Live:
             entry = Entry(request=params.request, text=params.text, mode=params.mode, desktop=desktop,
                           attachments=self.resolve_attachments(tuple(params.attachments)), create=params.create,
                           notice=params.notice, widget=params.widget, instructions=params.instructions,
-                          skill=params.skill, context_paths=params.context_paths)
+                          skill=params.skill, context_paths=params.context_paths, skill_revision=skill_revision)
             if not exists(params.session) and params.create is None and live.claim is None:
                 raise KeyError(params.session)
             if live.claim is None and not live.inbox:
@@ -402,28 +407,29 @@ class Live:
             return False
         return claim.job.redirect(entry.text, entry.request)
 
-    def _duplicate_locked(self, live: SessionLive, params: Send) -> Receipt | None:
+    def _duplicate_locked(self, live: SessionLive, params: Send, skill_revision: str) -> Receipt | None:
         from hermes.store.admissions import Reused
 
+        payload = _payload(params, skill_revision)
         key = (params.session, params.request)
         with self._lock:
             orphan = self._orphans.get(key)
             if orphan is not None:
-                if orphan.payload != _payload(params):
+                if orphan.payload != payload:
                     raise Reused(params.request)
                 del self._orphans[key]
         if orphan is not None:   # the original request takes its place now
             return self._adopt_locked(params.session, live, orphan)
         if live.claim is not None and live.claim.job.request == params.request:
-            if _payload(live.claim.job) != _payload(params):
+            if _payload(live.claim.job) != payload:
                 raise Reused(params.request)
             return Receipt(request=params.request, status="started", turn=live.claim.turn, duplicate=True)
         for queued in live.inbox:
             if queued.request == params.request:
-                if _payload(queued) != _payload(params):
+                if _payload(queued) != payload:
                     raise Reused(params.request)
                 return Receipt(request=params.request, status="queued", duplicate=True)
-        stored = self.ledger.retry(params.session, params.request, _payload(params))
+        stored = self.ledger.retry(params.session, params.request, payload)
         if stored is None:
             # Stored but never marked started: the process died in between. It ran; its outcome is unknown.
             stored_row = self.ledger.stored(params.session, params.request)
@@ -592,7 +598,8 @@ class Live:
         entry = Entry(request=request, text=payload.get("text", ""), widget=widget,
                       mode=_MODES.get(admission.intent.value, "queue"), attachments=attachments,
                       notice=payload.get("notice") is True, instructions=payload.get("instructions", ""),
-                      skill=payload.get("skill") is True, context_paths=tuple(payload.get("context_paths", ())))
+                      skill=payload.get("skill") is True, context_paths=tuple(payload.get("context_paths", ())),
+                      skill_revision=payload.get("skill_revision", ""))
         if live.claim is None and not live.inbox:
             with self._held_locked(key, live):
                 turn = self._start_locked(key, live, entry)
@@ -653,6 +660,7 @@ class Live:
         job = Job(session=key, request=entry.request, text=entry.text, turn=turn, cancel=Cancel(),
                   attachments=entry.attachments, create=entry.create, notice=entry.notice,
                   widget=entry.widget, instructions=entry.instructions, skill=entry.skill, desktop=entry.desktop,
+                  skill_revision=entry.skill_revision,
                   context_paths=entry.context_paths)
         claim = Claim(turn=turn, job=job, generation=live.generation)
         from hermes.core.home import carry
@@ -710,8 +718,8 @@ class Live:
                 # Released before `turn.finished` goes out: a client told the turn ended may send
                 # through another process at once.
                 live.release_if_idle()
-            self.streams.emit(key, ev.TurnFinished(turn=claim.turn, outcome=ended.outcome, error=ended.error,
-                                                   usage=host.total))
+            self.streams.emit(key, ev.TurnFinished(turn=claim.turn, request=claim.job.request,
+                                                   outcome=ended.outcome, error=ended.error, usage=host.total))
             for event in notes:
                 self.streams.emit(key, event)
             if self._updated_locked(key) and notes:

@@ -217,8 +217,8 @@ class Feed:
                 self.prompts.pop(prompt, None)
             case ev.TurnStopping(turn=turn):
                 self._fence(turn)
-            case ev.TurnFinished(turn=turn, outcome=outcome, error=error):
-                await self._finished(turn, outcome, error)
+            case ev.TurnFinished(turn=turn, request=request, outcome=outcome, error=error):
+                await self._finished(turn, request, outcome, error)
             case ev.Notice(level=level, text=text):
                 await self._notice(level, text)
             case _:
@@ -379,10 +379,16 @@ class Feed:
         if served is not None and served.reactions is not None:
             self._react(served, None)   # stopped: neither done nor failed (`main`: CANCELLED clears it)
 
-    async def _finished(self, turn: str, outcome: str, error: str | None) -> None:
+    async def _finished(self, turn: str, request: str, outcome: str, error: str | None) -> None:
         served = self.turns.pop(turn, None)
         self.messages = {m: t for m, t in self.messages.items() if t != turn}
         if served is None:
+            # A stale queued skill or attachment can fail before TurnStarted. Never borrow the
+            # previous turn's address, even when it belonged to this same conversation.
+            if outcome == "failed" and turn not in self.fenced and self.runtime.ledger.rejected(self.session, request):
+                target = self.runtime.target_of(request)
+                if target is not None:
+                    await self._handle(Say(target, texts.turn_failed(error)))
             self.fenced.discard(turn)
             return
         if served.typing is not None:

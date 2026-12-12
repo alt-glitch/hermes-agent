@@ -1,6 +1,8 @@
 """The slash commands skills and skill bundles add: `/<skill-slug>` for each skill this host can
 offer, and `/<bundle-slug>` for each `<home>/skill-bundles/*.yaml` (a bundle wins a shared slug)."""
 
+import hashlib
+import json
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -88,50 +90,52 @@ def explicit_command(settings: SkillSettings, catalog: Catalog, platform: str) -
     return None
 
 
+class _Invalid(ValueError):
+    """A recognized selector needs a different skill name."""
+
+
+class _Unknown(ValueError):
+    """No command is available in this profile."""
+
+
 def _select(settings: SkillSettings, catalog: Catalog, platform: str, name: str) -> SkillEntry:
     if not name:
-        raise ValueError("Use /skill NAME or /skill category/name followed by your instructions.")
+        raise _Invalid("Use /skill NAME or /skill category/name followed by your instructions.")
     disabled = settings.disabled_for(platform)
     chosen = preload.resolve(catalog, name)
     if isinstance(chosen, Ambiguous):
         paths = sorted(e.load_name for e in chosen.entries if e.load_name and _available(e, settings, disabled))
         if paths:
-            raise ValueError("Ambiguous skill. Use an exact path: " + ", ".join(paths))
+            raise _Invalid("Ambiguous skill. Use an exact path: " + ", ".join(paths))
     if isinstance(chosen, SkillEntry) and _available(chosen, settings, disabled):
         return chosen
-    raise ValueError("This skill is unavailable in this profile. Check enabled skills.")
+    raise _Invalid("This skill is unavailable in this profile. Check enabled skills.")
 
 
 @dataclass(frozen=True, slots=True)
 class ChatSkill:
     """Every additional command a sender must be allowed to run before this turn is queued."""
 
+    revision: str = ""
     also: tuple[str, ...] = ()
     admin_only: bool = False
     problem: str = ""
 
 
 def chat_command(host: Host, platform: str, key: str, args: str) -> ChatSkill | None:
-    """Check a messaging command without rendering the skill or recording a use."""
-    if key in bundle_commands(host.home.path, host.environ):
-        return ChatSkill()
+    """Check the same selection the turn will load, without rendering or recording a use."""
     settings = _settings(host)
-    catalog = load_catalog(settings)
-    commands = command_entries(settings, catalog, platform)
     tokens = [key, *args.split(maxsplit=4)]
-    if entries := _stack(tokens, commands):
-        return ChatSkill(tuple(normalize(token) for token in tokens[1:len(entries)]))
-    if key != "/skill" or not explicit_command(settings, catalog, platform):
-        return None
     try:
-        entry = _select(settings, catalog, platform, tokens[1] if len(tokens) > 1 else "")
-    except ValueError as error:
+        selected = _resolve(settings, platform, tokens)
+        revision, _ = selected.snapshot()
+    except _Unknown:
+        return None
+    except _Invalid as error:
         return ChatSkill(admin_only=True, problem=str(error))
-    # A built-in permission (/help in particular) cannot grant access to a namesake skill.
-    for command, candidate in commands.items():
-        if candidate is entry:
-            return ChatSkill((command[1:],))
-    return ChatSkill(admin_only=True)
+    except OSError:
+        return ChatSkill(admin_only=True, problem="This skill could not be read.")
+    return ChatSkill(revision, selected.also, selected.admin_only)
 
 
 def command_entries(settings: SkillSettings, catalog: Catalog, platform: str) -> dict[str, SkillEntry]:
@@ -222,25 +226,33 @@ def _stack(tokens: list[str], commands: Mapping[str, SkillEntry]) -> list[SkillE
     return entries
 
 
-def invocation(line: str, ctx: ToolContext) -> str:
-    """Expand once when a queued turn starts. Discovery, admission and retries have no side effects."""
-    platform = "cli" if ctx.platform in {"cli", "desktop", "tui"} else ctx.platform
-    settings = SkillSettings.parse(ctx.home, ctx.config, ctx.environ, cwd=ctx.cwd,
-                                   plugin_dirs=ctx.plugin_skills if platform == "cli" else ())
+@dataclass(frozen=True, slots=True)
+class _Selection:
+    entries: tuple[SkillEntry, ...]
+    bundle: Bundle | None = None
+    missing: tuple[str, ...] = ()
+    disabled: tuple[str, ...] = ()
+    also: tuple[str, ...] = ()
+    admin_only: bool = False
+
+    def snapshot(self) -> tuple[str, list[str]]:
+        """Only the digest travels with the queue. Render the exact verified bytes on dispatch."""
+        documents = [preload.snapshot(entry) for entry in self.entries]
+        targets = [(entry.name, entry.load_name, revision)
+                   for entry, (_, revision) in zip(self.entries, documents, strict=True)]
+        bundle = self.bundle
+        operation = ((str(bundle.path.resolve()), bundle.name, bundle.instruction, bundle.skills) if bundle else None)
+        encoded = json.dumps([operation, targets, self.also, self.admin_only, self.disabled, self.missing])
+        return hashlib.sha256(encoded.encode()).hexdigest(), [text for text, _ in documents]
+
+
+def _resolve(settings: SkillSettings, platform: str, tokens: list[str]) -> _Selection:
     catalog = load_catalog(settings)
-    tokens = line.split(maxsplit=5)
-    if not tokens:
-        raise ValueError("A skill needs a /command.")
     key = "/" + normalize(tokens[0])
-    bundle = bundle_commands(settings.home, settings.environ).get(key)
-    intro: list[str] = []
-    missing: list[str] = []
-    disabled: list[str] = []
-    entries: list[SkillEntry] = []
-    if bundle:
-        intro.append(f'[The user invoked the "{bundle.name}" skill bundle.]')
-        if bundle.instruction:
-            intro.append(bundle.instruction)
+    if bundle := bundle_commands(settings.home, settings.environ).get(key):
+        missing: list[str] = []
+        disabled: list[str] = []
+        entries: list[SkillEntry] = []
         off = settings.disabled_for(platform)
         for name in bundle.skills:
             found = preload.resolve(catalog, name)
@@ -250,15 +262,50 @@ def invocation(line: str, ctx: ToolContext) -> str:
                 disabled.append(name)
             elif found not in entries:
                 entries.append(found)
-    else:
-        entries = _stack(tokens, command_entries(settings, catalog, platform))
-        if key == "/skill" and not entries:
-            entries.append(_select(settings, catalog, platform, tokens[1] if len(tokens) > 1 else ""))
+        return _Selection(tuple(entries), bundle, tuple(missing), tuple(disabled))
+    commands = command_entries(settings, catalog, platform)
+    if stack := _stack(tokens, commands):
+        return _Selection(tuple(stack), also=tuple(normalize(token) for token in tokens[1:len(stack)]))
+    if key != "/skill" or not explicit_command(settings, catalog, platform):
+        raise _Unknown(f"{key} is unavailable in this profile. Check enabled skills.")
+    entry = _select(settings, catalog, platform, tokens[1] if len(tokens) > 1 else "")
+    # A built-in permission (/help in particular) cannot grant access to a namesake skill.
+    for command, candidate in commands.items():
+        if candidate is entry:
+            return _Selection((entry,), also=(command[1:],))
+    return _Selection((entry,), admin_only=True)
+
+
+def invocation(line: str, ctx: ToolContext, *, revision: str = "") -> str:
+    """Expand once when a queued turn starts. Discovery, admission and retries have no side effects."""
+    platform = "cli" if ctx.platform in {"cli", "desktop", "tui"} else ctx.platform
+    settings = SkillSettings.parse(ctx.home, ctx.config, ctx.environ, cwd=ctx.cwd,
+                                   plugin_dirs=ctx.plugin_skills if platform == "cli" else ())
+    tokens = line.split(maxsplit=5)
+    if not tokens:
+        raise ValueError("A skill needs a /command.")
+    key = "/" + normalize(tokens[0])
+    selected = _resolve(settings, platform, tokens)
+    documents: list[str] = []
+    if revision:
+        actual, documents = selected.snapshot()
+        if actual != revision:
+            raise ValueError("The selected skills changed while queued.")
+    elif platform != "cli" and (selected.also or selected.admin_only):
+        # Older chats never authorized multiple commands independently or an explicit selector.
+        raise ValueError("Resend this skill selection to confirm its permissions.")
+    intro: list[str] = []
+    if bundle := selected.bundle:
+        intro.append(f'[The user invoked the "{bundle.name}" skill bundle.]')
+        if bundle.instruction:
+            intro.append(bundle.instruction)
+    missing = list(selected.missing)
+    disabled = selected.disabled
     blocks: list[str] = []
-    for entry in entries:
+    for index, entry in enumerate(selected.entries):
         heading = f'[The user invoked the "{entry.name}" skill. Follow its instructions.]'
         try:
-            block = preload.render_block(entry, settings, ctx, heading)
+            block = preload.render_block(entry, settings, ctx, heading, raw=documents[index] if documents else None)
         except (OSError, ValueError):
             block = ""
         if block:

@@ -176,7 +176,10 @@ class AgentEngine:
                                               widget=job.widget.identity if job.widget else None))
             opened, created = self._session(job.session, job.create, for_turn=True)
             if job.skill:
-                context = invocation(job.text, opened.session.skill_context())
+                try:
+                    context = invocation(job.text, opened.session.skill_context(), revision=job.skill_revision)
+                except (ValueError, OSError):
+                    return Ended("failed", "The selected skill changed or is unavailable. Check enabled skills.")
                 message = message.with_context(context)
             if job.context_paths and not (job.notice or job.widget or job.instructions):
                 try:

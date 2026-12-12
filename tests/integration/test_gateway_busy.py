@@ -14,6 +14,7 @@ from hermes.gateway.platforms.loopback import LoopbackAdapter
 from hermes.gateway.process.assembly import start, stop
 from hermes.gateway.process.runtime import Runtime
 from hermes.gateway.types import ReplyTarget, ids
+from hermes.rpc.host import Ended, Host, Job
 from hermes.rpc.types import SessionId
 from hermes.store.admissions import Intent
 from hermes.store.sessions import SessionStore
@@ -153,5 +154,44 @@ def test_invalid_stored_route_refuses_the_message_once_and_preserves_the_record(
                 router = runtime.router
                 current = router.routes.get(router.scope, route.key)
                 assert current is not None and current["session_id"] == damaged
+
+    asyncio.run(scenario())
+
+
+def test_queued_skill_replays_its_authorized_revision_once(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    revisions: list[str] = []
+    original = Agent.run
+
+    def record(self: Agent, job: Job, host: Host) -> Ended:
+        if job.skill:
+            revisions.append(job.skill_revision)
+        return original(self, job, host)
+
+    monkeypatch.setattr(Agent, "run", record)
+
+    async def scenario() -> None:
+        incoming = message(2, "/camp directions")
+        digest = "a" * 64
+        async with gateway(tmp_path) as (runtime, adapter):
+            adapter.deliver(message(1, "hello"))
+            await _until(lambda: "ok" in adapter.chat.texts("c1"))
+            route = runtime.router.route(incoming.chat, incoming.sender, incoming.message_id)
+            request = runtime.ledger.admit("loopback", "bot", incoming, ReplyTarget(incoming.chat), keep=True)
+            assert request
+            runtime.ledger.bind([request], route.session, incoming, skill=True, skill_revision=digest)
+            assert not runtime.ledger.rejected("other-session", request)
+            assert not runtime.ledger.rejected(route.session, "other-request")
+            assert runtime.ledger.skill_revision(request) == digest
+            live = runtime.app.services.live
+            live.ledger.queue(route.session, request, Intent.QUEUE, {"text": incoming.text, "attachments": [],
+                                                                  "skill": True, "skill_revision": digest})
+        async with gateway(tmp_path) as (runtime, adapter):
+            await _until(lambda: "ok" in adapter.chat.texts("c1"))
+            await asyncio.to_thread(runtime.app.services.live.join, 5)
+            assert revisions == [digest]
+            assert not runtime.ledger.unsent() and not runtime.ledger.skill_revision(request)
+            assert not runtime.app.services.live.ledger.queued()
+        async with gateway(tmp_path):
+            assert revisions == [digest]
 
     asyncio.run(scenario())

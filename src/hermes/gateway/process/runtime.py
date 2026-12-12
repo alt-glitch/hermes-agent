@@ -441,7 +441,8 @@ class Runtime:
             if session != route.session:
                 continue   # its conversation was replaced (`/new`) since
             await self._send(route, inbound, target, [request], inbound.text,
-                             "queue" if skill else self.settings.busy_mode, skill=skill)
+                             "queue" if skill else self.settings.busy_mode, skill=skill,
+                             skill_revision=self.ledger.skill_revision(request) if skill else "")
 
     async def _stranger(self, served: Platform, inbound: Inbound) -> None:
         """An unknown sender's DM: a pairing code, one polite decline a day, or nothing. The
@@ -463,7 +464,8 @@ class Runtime:
                                              or texts.DECLINE))
 
     async def _send(self, route: Route, inbound: Inbound, target: ReplyTarget, requests: list[str], text: str,
-                    mode: BusyMode, attachments: tuple[str, ...] = (), *, skill: bool = False) -> Receipt | None:
+                    mode: BusyMode, attachments: tuple[str, ...] = (), *, skill: bool = False,
+                    skill_revision: str = "") -> Receipt | None:
         """Hand *text* to the session as one request (the first of *requests*; the rest were joined
         into it), in the session's order. Return the receipt if the live session accepted it."""
         from hermes.rpc.host import Busy, BusyElsewhere
@@ -473,7 +475,8 @@ class Runtime:
         app = self._app()
         lock = self.order.setdefault(route.session, asyncio.Lock())
         async with lock:
-            self.ledger.bind(requests, route.session, replace(inbound, text=text), skill=skill)
+            self.ledger.bind(requests, route.session, replace(inbound, text=text), skill=skill,
+                             skill_revision=skill_revision)
             if route.created:
                 self.pending[route.session] = Pending(route.key, inbound.chat, inbound.sender, inbound.message_id)
                 served = self.for_chat(inbound.chat)
@@ -487,7 +490,8 @@ class Runtime:
                         attachments=tuple(AttachmentId(a) for a in attachments))
             live, catalog = app.services.live, app.services.catalog
             try:
-                receipt = await asyncio.to_thread(live.send, send, lambda s: catalog.get(s) is not None)
+                receipt = await asyncio.to_thread(live.send, send, lambda s: catalog.get(s) is not None,
+                                                  skill_revision=skill_revision)
             except (Busy, BusyElsewhere):
                 # Recovery can hit the lease while adopting a previously accepted queue entry.
                 # It remains eligible for recovery. Asking for another copy would run it twice.

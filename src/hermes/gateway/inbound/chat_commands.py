@@ -124,7 +124,8 @@ class Commands:
                 elif refused := self._skill_refusal(served, inbound, typed, rest, skill):
                     await rt.say(session, target, refused)
                 else:
-                    await rt._send(route, inbound, target, [request], f"/{typed} {rest}".rstrip(), "queue", skill=True)
+                    await rt._send(route, inbound, target, [request], f"/{typed} {rest}".rstrip(),
+                                   "queue", skill=True, skill_revision=skill.revision)
             case _ if running and command is not None and command.busy is Busy.REJECT:
                 await rt.say(session, target, rt.labels("gateway.busy.slash_rejected", command=typed))
             case _:

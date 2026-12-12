@@ -185,6 +185,8 @@ type TurnOutcome = Literal["answered", "interrupted", "failed", "budget", "trunc
 class TurnFinished:
     kind: Literal["turn.finished"] = "turn.finished"
     turn: TurnId
+    request: RequestId
+    """The admitted request, including failures before the first message was stored."""
     outcome: TurnOutcome
     error: str | None = None
     usage: Usage = field(default_factory=Usage)

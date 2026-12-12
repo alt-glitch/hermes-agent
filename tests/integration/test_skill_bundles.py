@@ -17,7 +17,7 @@ from hermes.core.config.store import ConfigStore
 from hermes.gateway.inbound.ledger import Ledger
 from hermes.gateway.types import ChatRef, ChatType, Inbound, ReplyTarget, Sender, ids
 from hermes.slash import Effect, dispatch
-from hermes.slash.skills import bundles, invocation
+from hermes.slash.skills import bundles, chat_command, invocation
 
 
 def cli(home: Path, *args: str, text: str = "") -> subprocess.CompletedProcess[str]:
@@ -195,3 +195,28 @@ def test_a_user_skill_named_skill_keeps_its_shortcode(tmp_path: Path) -> None:
     with Session.open(home, environ=env, cwd=tmp_path) as session:
         text = invocation("/skill help me", session.skill_context())
         assert "User-owned shortcut." in text and "Reserved elsewhere." not in text
+
+
+@pytest.mark.parametrize("change", ["disabled", "selector", "bundle", "body"])
+def test_queued_bundle_or_explicit_operation_cannot_be_retargeted(tmp_path: Path, change: str) -> None:
+    home, env = profile(tmp_path)
+    skill(home, "help", "Help guidance.")
+    skill(home, "plain", "Before.")
+    path = tmp_path / "skill-bundles/carry.yaml"
+    path.parent.mkdir()
+    path.write_text("skills: [plain, help]\ninstruction: Before.\n")
+    key, args = ("/skill", "help test") if change == "selector" else ("/carry", "test")
+    checked = chat_command(Host(tmp_path, "s1"), "loopback", key, args)
+    assert checked and checked.revision and not checked.problem
+    if change == "selector":
+        skill(home, "skill", "Replacement selector.")
+    elif change == "disabled":
+        ConfigStore(tmp_path).set(("skills", "platform_disabled", "loopback"), ["plain"])
+    elif change == "bundle":
+        path.write_text("skills: [plain, help]\ninstruction: Edited.\n")
+    else:
+        skill(home, "plain", "Edited.")
+    with (Session.open(home, environ=env, cwd=tmp_path, options=SessionOptions(platform="loopback")) as session,
+          pytest.raises(ValueError, match="changed while queued")):
+        invocation(f"{key} {args}", session.skill_context(), revision=checked.revision)
+    assert not (tmp_path / "skills/.usage.json").exists()

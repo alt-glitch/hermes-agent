@@ -88,16 +88,19 @@ def encode_target(target: ReplyTarget) -> str:
                        "reply_to": target.reply_to}, separators=(",", ":"))
 
 
-def encode_inbound(inbound: Inbound, *, skill: bool = False) -> str:
+def encode_inbound(inbound: Inbound, *, skill: bool = False, skill_revision: str = "") -> str:
     data = dataclasses.asdict(inbound)
     if skill:
         data["_skill"] = True
+        if skill_revision:
+            data["_skill_revision"] = skill_revision
     return json.dumps(data, separators=(",", ":"))
 
 
 def decode_inbound(raw: str) -> tuple[Inbound, bool]:
     data = json.loads(raw)
     skill = data.pop("_skill", False) is True
+    data.pop("_skill_revision", None)
     kind = RelayChat if "relay_binding" in data["chat"] else ChatRef
     chat = kind(**(data["chat"] | {"chat_type": ChatType(data["chat"]["chat_type"])}))
     media = tuple(MediaRef(**(m | {"kind": MediaKind(m["kind"])})) for m in data.get("media", ()))
@@ -171,15 +174,23 @@ class Ledger:
                  encode_target(target), time.time(), body, self._mono(), self._boot))
         return request if cursor.rowcount == 1 else None
 
-    def bind(self, requests: list[str], session: str, sent: Inbound | None, *, skill: bool = False) -> None:
+    def bind(self, requests: list[str], session: str, sent: Inbound | None, *,
+             skill: bool = False, skill_revision: str = "") -> None:
         """*requests* went to *session* as one input: *sent* (their joined text, kept under the
         first until its turn starts; None for an input that needs no keeping)."""
-        body = encode_inbound(sent, skill=skill) if sent is not None else None
+        body = encode_inbound(sent, skill=skill, skill_revision=skill_revision) if sent is not None else None
         with self._lock:
             self._conn.execute("UPDATE inbound SET session = ?, body = ? WHERE request = ?",
                                (session, body, requests[0]))
             self._conn.executemany("UPDATE inbound SET session = ?, body = NULL WHERE request = ?",
                                    [(session, request) for request in requests[1:]])
+
+    def skill_revision(self, request: str) -> str:
+        """Recover authorization for a queued skill. Older messages carry only the skill flag."""
+        with self._lock:
+            row = self._conn.execute("SELECT json_extract(body, '$._skill_revision') FROM inbound WHERE request=?",
+                                     (request,)).fetchone()
+        return row[0] if row and isinstance(row[0], str) else ""
 
     def received(self, request: str, session: str, platform: str, bot: str, chat: str) -> bool:
         """Is this the request this bot admitted in this chat and bound to this session?"""
@@ -188,6 +199,12 @@ class Ledger:
                 "SELECT 1 FROM inbound WHERE request=? AND session=? AND platform=? AND bot=?"
                 " AND json_extract(target,'$.chat_id')=?",
                 (request, session, platform, bot, chat)).fetchone() is not None
+
+    def rejected(self, session: str, request: str) -> bool:
+        """A pre-start failure consumes this chat input once. A client-only turn has no matching row."""
+        with self._lock:
+            return self._conn.execute("UPDATE inbound SET body=NULL WHERE request=? AND session=? AND body IS NOT NULL",
+                                      (request, session)).rowcount == 1
 
     def started(self, request: str) -> bool:
         """Forget the replay body and return whether this turn came from a voice note."""

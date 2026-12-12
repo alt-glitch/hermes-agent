@@ -210,6 +210,7 @@ interface SharedWire {
 
 /** One live turn the scenario drives with pushes. */
 interface LiveTurn {
+  readonly request: RequestId
   readonly session: SessionId
   readonly id: TurnId
   /** Assistant message ids per reply segment. */
@@ -818,6 +819,7 @@ export class FakeBackend {
       live = {
         session: session as SessionId,
         id: turn as TurnId,
+        request: this.pendingRequests.get(session)?.request ?? (`${turn}:request` as RequestId),
         segments: new Map(),
         reasoningOffsets: new Map(),
         bodies: new Map(),
@@ -864,7 +866,7 @@ export class FakeBackend {
     switch (push.type) {
       case 'turn.started': {
         const pending = this.pendingRequests.get(session)
-        const request = pending?.request ?? (`${push.turn}:request` as RequestId)
+        const request = this.turnFor(session, push.turn).request
         const message: Message = {
           id: request as string as MessageId,
           role: 'user',
@@ -1023,6 +1025,7 @@ export class FakeBackend {
         }
         this.emit(session, {
           kind: 'turn.finished',
+          request: finished.request,
           turn: push.turn as TurnId,
           outcome: 'answered',
           error: null,

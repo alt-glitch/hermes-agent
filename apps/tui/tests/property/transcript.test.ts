@@ -217,6 +217,7 @@ function script(turns: readonly Turn[], chunk: number): Script {
     })
     emit({
       kind: 'turn.finished',
+      request,
       turn: id,
       outcome: turn.interrupted ? 'interrupted' : 'answered',
       error: null,

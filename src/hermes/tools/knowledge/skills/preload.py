@@ -6,7 +6,7 @@ from pathlib import Path
 
 from hermes.core.config.views import SkillsSection
 from hermes.core.text import sanitize_display_text
-from hermes.tools.knowledge.skills import usage, view
+from hermes.tools.knowledge.skills import usage, view, writes
 from hermes.tools.knowledge.skills.catalog import Ambiguous, Catalog, SkillEntry, load_catalog
 from hermes.tools.knowledge.skills.manifest import ManifestError, parse_manifest
 from hermes.tools.knowledge.skills.settings import SkillSettings
@@ -94,9 +94,17 @@ class Selection:
         return "\n\n".join(blocks.values())
 
 
-def render_block(entry: SkillEntry, settings: SkillSettings, ctx: ToolContext, heading: str) -> str:
+def snapshot(entry: SkillEntry) -> tuple[str, str]:
+    """Read exactly the text reviewed for queued invocation and its location-bound revision."""
+    text, revision = writes.document(entry.path, errors="replace")
+    return text.replace("\r\n", "\n").replace("\r", "\n"), revision
+
+
+def render_block(entry: SkillEntry, settings: SkillSettings, ctx: ToolContext, heading: str,
+                 *, raw: str | None = None) -> str:
     """One loaded skill's guidance and supporting resources, for a session or a single turn."""
-    raw = view.read_text(entry.path)
+    if raw is None:
+        raw = view.read_text(entry.path)
     manifest = parse_manifest(raw, lenient=True)
     if isinstance(manifest, ManifestError):
         return ""
