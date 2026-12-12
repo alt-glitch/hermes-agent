@@ -22,9 +22,8 @@ from hermes.store.db import Database
 log = logging.getLogger(__name__)
 
 
-def _check(path: Path) -> None:
-    state = path / "state.db"
-    if path.is_symlink() or state.is_symlink() or (state.exists() and state.stat().st_nlink > 1):
+def _check(home: Home) -> None:
+    if home.has_linked_history():
         raise StoreError("This profile uses a linked history or home. Move it to its own directory first.")
 
 
@@ -65,7 +64,7 @@ def rename(store: ProfileStore, old: ProfileId, target: Home, routes: Database |
         raise Fail("conflict", "This profile has a reserved name.")
     if store.state(old) is not ProfileState.LIVE:
         raise Fail("conflict", "The profile is incomplete. Finish its recovery before renaming.")
-    _check(source)
+    _check(store.home(old))
     original = source.stat()
     record = liveness.rename_record(target)
 
@@ -122,7 +121,7 @@ def recover(home: Home, routes: Database) -> None:
             with liveness.change_lock(source), liveness.change_lock(target):
                 moved = not os.path.lexists(source.path)
                 current = target if moved else source
-                _check(current.path)
+                _check(current)
                 identity = current.path.stat()
                 if (identity.st_dev, identity.st_ino) != (pending.device, pending.inode):
                     raise ValueError("the original directory is missing or replaced")

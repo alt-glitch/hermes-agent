@@ -11,6 +11,8 @@ moment is never made to believe another one holds the home.
 import contextlib
 import json
 import os
+import time
+from collections.abc import Callable
 from pathlib import Path
 from typing import NamedTuple
 
@@ -64,6 +66,34 @@ def changing(home: Home) -> bool:
     except (OSError, ValueError):
         return True
     return record is not None and home.profile in (record.old, record.new)
+
+
+class ProfileBusy(RuntimeError):
+    """An independent gateway or an unresponsive host still owns a profile."""
+
+
+def wait_for_release(home: Home, *, timeout: float = 12, check: Callable[[], None] | None = None) -> None:
+    """Inside change_lock, wait for the default host to unroute a named profile.
+
+    Taking the publication lock once lets a start that already checked the name
+    publish its claim. Never ask a standalone gateway to stop.
+    """
+    with fs.FileLock.beside(home.path / "gateway.lock", timeout=2):
+        root = gateway(home.root)
+    deadline = time.monotonic() + timeout
+    while True:
+        if check is not None:
+            check()
+        current = gateway(home.path)
+        if current is None:
+            return
+        if not (current.owner and root and current.owner == root.owner):
+            name = home.profile.name
+            raise ProfileBusy(f"the gateway of {name!r} is running; stop it first "
+                              f"(`hermes -p {name} gateway stop`)")
+        if time.monotonic() >= deadline:
+            raise ProfileBusy("The gateway is still releasing this profile. Try again.")
+        time.sleep(0.05)
 
 
 def claim_gateway(home: Home, *, timeout: float,

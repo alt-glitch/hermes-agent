@@ -431,3 +431,28 @@ def test_closing_loopback_withdraws_its_own_port_but_not_a_replacement(tmp_path:
         assert not listener.is_serving()
 
     asyncio.run(check())
+
+
+def test_cli_repairs_an_adopted_profile_then_continues_the_same_chat(root) -> None:
+    path, start = root
+    host = start()
+    work = path / "profiles" / "work"
+    chat = Chat(work)
+    chat.send("initial", "m1")
+    assert chat.answer() == "from default"
+    with sqlite3.connect(work / "state.db") as db:
+        session = db.execute("SELECT id FROM sessions").fetchone()[0]
+    with sqlite3.connect(path / "state.db") as db:
+        db.execute("INSERT INTO gateway_routing VALUES ('', 'agent:previous:room', '{}', 1)")
+    repair = hermes(path, "profile", "migrate-identity", "previous", "work")
+    assert repair.returncode == 0, repair.stdout + repair.stderr
+    _until(lambda: _state(path)["served_profiles"] == ["default", "home", "work"])
+    resumed = Chat(work)
+    resumed.send("continue", "m2")
+    assert resumed.answer() == "from work"
+    with sqlite3.connect(work / "state.db") as db:
+        assert db.execute("SELECT id FROM sessions").fetchall() == [(session,)]
+    with sqlite3.connect(path / "state.db") as db:
+        assert db.execute("SELECT session_key FROM gateway_routing WHERE scope = ''").fetchall() == [
+            ("agent:work:room",)]
+    assert host.poll() is None

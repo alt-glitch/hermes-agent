@@ -268,6 +268,11 @@ class Home(_Value):
     def store(self) -> ProfileStore:
         return ProfileStore(self.root)
 
+    def has_linked_history(self) -> bool:
+        """An alias can be served, but a rename must not rewrite another profile's history."""
+        state = self.path / "state.db"
+        return self.path.is_symlink() or state.is_symlink() or (state.exists() and state.stat().st_nlink > 1)
+
     def __fspath__(self) -> str:
         return str(self.path)
 

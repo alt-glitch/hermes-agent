@@ -8,7 +8,6 @@ import os
 import re
 import sqlite3
 import tarfile
-import time
 from collections.abc import Generator
 from contextlib import closing, contextmanager, suppress
 from pathlib import Path
@@ -235,27 +234,22 @@ def _release_profile(call: Call[Services], home: Home, *, timeout: float = 12) -
     if liveness.changing(home):
         raise Fail("busy", "The profile is being changed. Try again.")
     identity = home.path.lstat()
+
+    def connected() -> None:
+        if call.connection.closed:
+            raise Fail("conflict", "The client disconnected before changing the profile.")
+
     try:
         with liveness.change_lock(home):
-            # A gateway may already have checked the name but not yet published its lease.
-            with fs.FileLock.beside(home.path / "gateway.lock", timeout=2):
-                root = liveness.gateway(home.root)
-            deadline = time.monotonic() + timeout
-            while True:
-                if call.connection.closed:
-                    raise Fail("conflict", "The client disconnected before changing the profile.")
-                current = liveness.gateway(home.path)
-                if current is None and read_gateway(home.path).pid is None:
-                    break
-                if not (current and current.owner and root and current.owner == root.owner):
-                    raise Fail("busy", f"the gateway of {name!r} is running; stop it first "
-                               f"(`hermes -p {name} gateway stop`)")
-                if time.monotonic() >= deadline:
-                    raise Fail("busy", "The gateway is still releasing this profile. Try again.")
-                time.sleep(0.05)
+            liveness.wait_for_release(home, timeout=timeout, check=connected)
+            if read_gateway(home.path).pid is not None:
+                raise Fail("busy", f"the gateway of {name!r} is running; stop it first "
+                           f"(`hermes -p {name} gateway stop`)")
             if not os.path.samestat(identity, home.path.lstat()):
                 raise Fail("conflict", "The profile was moved or replaced.")
             yield
+    except liveness.ProfileBusy as error:
+        raise Fail("busy", str(error)) from None
     except fs.LockTimeout:
         raise Fail("busy", "The profile is being changed. Try again.") from None
 
