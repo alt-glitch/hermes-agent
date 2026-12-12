@@ -2,7 +2,8 @@ import { parseProfileId } from '@hermes/desktop-ipc'
 import { parseId } from '@hermes/wire'
 import { expect, test } from 'bun:test'
 import fc from 'fast-check'
-import { refText } from '../../composer/at'
+import { atRows, enterFolder, refText } from '../../composer/at'
+import { findTrigger } from '../../composer/trigger'
 import { promptParts, referenceTarget, sessionReferences, sessionTarget } from '../../conversation/references'
 import { holds } from './support/holds'
 
@@ -77,4 +78,40 @@ test('session references preserve authored links and punctuation and ignore miss
     link,
     code,
   ])
+})
+
+const triggerAtEnd = (input: string) =>
+  findTrigger({ segments: [{ kind: 'text', text: input }] }, input.length)
+test('completion scopes typed prefixes, retains quoted folders on Tab and separates profiles from filenames', () => {
+  for (const scope of ['file', 'folder'] as const) {
+    const token = '@' + scope
+    expect(triggerAtEnd(token)).toEqual({ kind: 'at', scope, query: '', from: 0, to: token.length })
+    const path = 'Design notes/image data/'
+    const unfinished = enterFolder(path, scope)
+    expect(triggerAtEnd(unfinished + 'a')).toEqual({
+      kind: 'at',
+      scope,
+      query: path + 'a',
+      from: 0,
+      to: unfinished.length + 1,
+    })
+  }
+  expect(triggerAtEnd('send @file:`design notes.md`')).toBeNull()
+  expect(triggerAtEnd('name@example.org')).toBeNull()
+  const profile = {
+    name: 'scout',
+    description: 'Research',
+    display_name: null,
+    active: false,
+    path: '/profile',
+    model: null,
+  }
+  expect(atRows(null, 'sc', ['scan.md'], [profile])).toEqual([
+    { kind: 'handle', text: '@scout', description: 'Research' },
+    { kind: 'path', ref: 'file', label: 'scan.md', path: 'scan.md' },
+  ])
+  expect(atRows('file', 'sc', ['scouts/', 'scan.md'], [profile])).toEqual([
+    { kind: 'path', ref: 'file', label: 'scan.md', path: 'scan.md' },
+  ])
+  expect(atRows(null, 'he', [], [profile])).toEqual([])
 })

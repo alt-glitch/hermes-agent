@@ -122,6 +122,11 @@ def default_cwd(policy: TerminalPolicy, backend: Backend, host_cwd: str) -> str:
     return backend.home if fallback == "~" or wanted == "~" else fallback
 
 
+def active(state: ConversationState) -> Environment | None:
+    """The conversation's existing backend. A completion must not launch or replace one."""
+    return state.extra.get(_ENV)
+
+
 def environment(ctx: ToolContext, policy: TerminalPolicy) -> Environment:
     """The conversation's environment for *policy*, created on first use. Raises `BackendError`
     (or its subclasses) when the backend cannot be created, `ImportError` when a package is missing."""

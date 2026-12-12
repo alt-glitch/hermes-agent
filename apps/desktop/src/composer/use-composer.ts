@@ -62,6 +62,7 @@ export const useComposer = (props: ComposerProps, attachments: Attachments): Com
     caret,
     profile,
     cwd,
+    session: live?.id ?? null,
     apply: edit => editor.current?.replace(edit.from, edit.to, edit.insert),
   })
   const route = useSendRoute({ busy, card, text, files: attachments.list.length })

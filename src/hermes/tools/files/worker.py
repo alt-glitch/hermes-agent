@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import IO, TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
+    from hermes.tools.files.completion import directory_items
     from hermes.tools.files.instruction_match import Instruction, instruction
     from hermes.tools.files.page import read_page
 
@@ -122,7 +123,7 @@ def _read(path: Path, request: Request) -> Request:
     return {"page": page, "offset": offset, "version": version, "sha": digest}
 
 
-def _snapshot(path: Path, limit: int) -> Request:
+def _snapshot(path: Path, limit: int, *, preview: bool = False) -> Request:
     if path.is_symlink():
         return {"link": os.readlink(path)}
     try:
@@ -134,12 +135,15 @@ def _snapshot(path: Path, limit: int) -> Request:
         return {"oversized": version[:4]}
     fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW)
     with os.fdopen(fd, "rb") as file:
-        if not stat.S_ISREG(os.fstat(fd).st_mode):
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode):
             raise ValueError("Expected a regular file.")
+        if preview and (info.st_nlink != 1 or version[:2] != [info.st_dev, info.st_ino]):
+            raise PermissionError
         data = file.read(limit + 1)
     if len(data) > limit or _version(path) != version:
         raise ValueError("File changed during read. Read it again.")
-    if b"\x00" in data[:8192]:
+    if not preview and b"\x00" in data[:8192]:
         raise ValueError(f"Cannot patch binary file: {path}")
     return {"data": base64.b64encode(data).decode("ascii")}
 
@@ -257,6 +261,17 @@ def respond(request: Request, profile: Path) -> Request:
         result["review"] = guard.review
     elif action == "apply":
         result = _apply(path, request, guard)
+    elif action == "preview":
+        root = Path.cwd()
+        named = root / Path(request["path"]).expanduser()
+        if (not root.name or path != named or root not in path.parents
+                or any(home == path or home in path.parents for home in guard.homes)):
+            raise PermissionError
+        result = _snapshot(path, request["limit"], preview=True)
+    elif action == "complete":
+        items = directory_items(path, request["prefix"], request["kind"], request["limit"],
+                                exclude=profile / "profiles")
+        result = {"items": items}
     elif action == "search":
         result = _search(path, request, guard)
     else:

@@ -102,6 +102,7 @@ if TYPE_CHECKING:
     from hermes.core.home import Home
     from hermes.rpc.methods import ControlChild
     from hermes.store.catalog import Catalog
+    from hermes.tools import ConversationState
 
 log = logging.getLogger("hermes.rpc.agent")
 
@@ -182,6 +183,10 @@ class AgentEngine:
         as images or describes them, per route); other files stay referenced by the text only."""
         return tuple(self.home.path / "attachments" / a.id / a.name for a in job.attachments
                      if a.mime.startswith("image/"))
+
+    def active_tools(self, key: SessionId) -> ConversationState | None:
+        opened = self._opened(key)
+        return opened.session.tool_state if opened else None
 
     def processes(self, key: SessionId) -> tuple[Process, ...]:
         """Read-only results survive eviction, compaction and a fresh server."""

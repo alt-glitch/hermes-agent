@@ -3,8 +3,9 @@
 from typing import TYPE_CHECKING
 
 from hermes.rpc import methods as m
-from hermes.rpc.artifact_files import read, read_embedded, read_upload
+from hermes.rpc.artifact_files import read, read_embedded, read_reference, read_upload
 from hermes.rpc.artifacts import ArtifactFile, ArtifactPage, ReadArtifact, collect, linked_file, prompt_file
+from hermes.rpc.handlers.completion import terminal
 from hermes.rpc.handlers.records import message_of
 from hermes.rpc.handlers.sessions import messages
 from hermes.rpc.server import Call, Fail, Handlers
@@ -41,10 +42,12 @@ def read_artifact(call: Call[Services], params: ReadArtifact) -> ArtifactFile:
                         return read_upload(call.services.home, part, thumbnail=params.thumbnail)
             elif params.identity.startswith("prompt:"):
                 if path := prompt_file(record, params.identity.removeprefix("prompt:")):
-                    return read(call.services.home, session.cwd, path, thumbnail=params.thumbnail)
+                    ctx, selected = terminal(call.services, params.session, session.cwd)
+                    return read_reference(ctx, selected, session.cwd, path, thumbnail=params.thumbnail)
             elif params.identity.startswith("reference:"):
                 if path := linked_file(record, params.identity.removeprefix("reference:")):
-                    return read(call.services.home, session.cwd, path, thumbnail=params.thumbnail)
+                    ctx, selected = terminal(call.services, params.session, session.cwd)
+                    return read_reference(ctx, selected, session.cwd, path, thumbnail=params.thumbnail)
             else:
                 for item in collect((record,)):
                     if item.identity == params.identity and item.kind != "link":

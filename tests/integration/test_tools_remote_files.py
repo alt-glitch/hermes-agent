@@ -135,3 +135,32 @@ def test_docker_host_path_mapping_is_lexical_and_honors_current_directory(tmp_pa
     peer = Peer(env, ctx)
     assert peer._name(str(ctx.cwd / "a")) == "/workspace/a"
     assert peer._name(str(tmp_path / "external")) == str(tmp_path / "external")
+
+
+def test_reference_picker_uses_only_the_connected_terminals_filesystem(tmp_path: Path) -> None:
+    from hermes.tools.files.routing import complete_remote, preview_remote
+
+    ctx = _context(tmp_path)
+    sandbox = tmp_path / "sandbox"
+    (sandbox / "remote notes.md").write_bytes(b"guest\x00data")
+    (sandbox / "remote docs").mkdir()
+    (sandbox / "remote docs/summary.md").touch()
+    (ctx.cwd / "remote host.md").touch()
+    selected = policy(ctx.config, ctx.environ)
+    assert complete_remote(ctx, selected, "re", "file", 1) == ("remote notes.md",)
+    assert complete_remote(ctx, selected, "~/re", "folder", 1) == ("~/remote docs/",)
+    assert complete_remote(ctx, selected, "remote docs/s", "file", 1) == ("remote docs/summary.md",)
+    assert complete_remote(ctx, selected, "../host/", "any", 1) == ()
+    assert complete_remote(ctx, selected, "re", "any", 10) == ("remote docs/", "remote notes.md")
+    (ctx.cwd / "remote notes.md").write_text("host file")
+    assert preview_remote(ctx, selected, "remote notes.md", 24) == b"guest\x00data"
+    (sandbox / "alias.md").symlink_to(ctx.cwd / "remote notes.md")
+    (sandbox / "hard.md").hardlink_to(ctx.cwd / "remote notes.md")
+    for name in ("alias.md", "hard.md", "../host/remote notes.md", "remote host.md"):
+        with pytest.raises((ValueError, PermissionError)):
+            preview_remote(ctx, selected, name, 24)
+    with pytest.raises(PermissionError):
+        preview_remote(replace(ctx, state=ConversationState()), selected, "remote notes.md", 24)
+    _mount(ctx, sandbox, python=False)
+    assert complete_remote(ctx, selected, "re", "any", 10) == ()
+    assert complete_remote(replace(ctx, state=ConversationState()), selected, "re", "any", 10) == ()

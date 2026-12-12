@@ -20,7 +20,6 @@ from hermes.core.config import layers
 from hermes.core.config.store import ConfigStore, Unreadable
 from hermes.core.i18n import Strings
 from hermes.core.json import JsonObject
-from hermes.core.paths import TaskHome, effective_cwd, expand_user, parse_cwd
 from hermes.core.scalars import parse_bool
 from hermes.plugins import profile_skill_dirs
 from hermes.rpc import methods as m
@@ -54,7 +53,7 @@ _MEMORY_FILES = {"memory": "MEMORY.md", "user": "USER.md"}
 
 
 def register(handlers: Handlers[Services]) -> None:
-    from hermes.rpc.handlers import connectors, mcp, skill_hub
+    from hermes.rpc.handlers import completion, connectors, mcp, skill_hub
 
     connectors.register(handlers)
     mcp.register(handlers)
@@ -72,7 +71,7 @@ def register(handlers: Handlers[Services]) -> None:
     handlers.add(m.MEMORY_SET)(memory_set)
     handlers.add(m.COMMANDS_LIST)(commands_list)
     handlers.add(m.COMMANDS_RUN)(commands_run)
-    handlers.add(m.FILES_COMPLETE)(files_complete)
+    handlers.add(m.FILES_COMPLETE)(completion.Files().complete)
     handlers.add(m.ATTACHMENTS_PUT)(attachments_put)
     handlers.add(m.ATTACHMENTS_ADD_PATH)(attachments_add_path)
     handlers.add(m.VOICE_TRANSCRIBE)(voice_transcribe)
@@ -324,48 +323,6 @@ def _memory(home: Home) -> m.Memory:
 
 
 # Files and attachments.
-
-
-def files_complete(call: Call[Services], params: m.CompletePath) -> m.Completions:
-    if params.cwd is not None and not (os.path.isabs(params.cwd) and os.path.isdir(params.cwd)):
-        raise Fail("invalid_params", "cwd must be an existing absolute directory", path="$.cwd")
-    base = params.cwd or _working_dir(call.services.home)
-    return m.Completions(items=complete_path(params.prefix, base, max(1, min(params.limit, 500))))
-
-
-def complete_path(prefix: str, base: str, limit: int) -> tuple[str, ...]:
-    """Entries of the one directory *prefix* names that extend it, spelled as typed (a directory
-    ends in "/"). Hidden entries only when the typed name starts with "."; lowercase text matches
-    any case."""
-    typed_dir, slash, partial = prefix.rpartition("/")
-    shown = typed_dir + slash
-    directory = os.path.join(base, expand_user(shown, config_files.environ()) if shown else ".")
-    fold = partial == partial.lower()
-    try:
-        with os.scandir(directory) as entries:
-            names = sorted(((entry.name, _is_dir(entry)) for entry in entries), key=lambda item: item[0].lower())
-    except OSError:
-        return ()
-    items = [shown + name + ("/" if is_dir else "") for name, is_dir in names
-             if (name.lower() if fold else name).startswith(partial)
-             and (partial.startswith(".") or not name.startswith("."))]
-    return tuple(items[:limit])
-
-
-def _is_dir(entry: os.DirEntry[str]) -> bool:
-    try:
-        return entry.is_dir()
-    except OSError:
-        return False
-
-
-def _working_dir(home: Home) -> str:
-    raw = layers.get(config_files.read(home).merged, "terminal", "cwd")
-    try:
-        cwd = parse_cwd(raw, TaskHome(str(Path.home())))
-    except ValueError:
-        return str(home.path)
-    return effective_cwd(cwd, str(home.path))
 
 
 def attachments_put(call: Call[Services], params: m.PutAttachment) -> Attachment:

@@ -30,7 +30,7 @@ from hermes.tools.registry.types import ToolContext
 def _program() -> str:
     code = "from __future__ import annotations\n" + "\n".join(
         Path(__file__).with_name(f"{name}.py").read_text(encoding="utf-8")
-        for name in ("page", "instruction_match", "worker"))
+        for name in ("page", "instruction_match", "completion", "worker"))
     return "exec python3 -I -S -c " + shlex.quote(code) + ' "${HERMES_HOME:-$HOME/.hermes}"'
 
 
@@ -86,7 +86,8 @@ class Peer:
         ctx.cancel.check()
         cwd = self.env.cwd or self.env.default_cwd
         body = {"action": action, "cwd": cwd, "path": self._name(raw), "guard": self._guard(), **params}
-        done = self.env.backend.run(_program(), cwd="/", timeout=60, stop=lambda: ctx.cancel.is_set,
+        done = self.env.backend.run(_program(), cwd="/", timeout=3 if action == "complete" else 60,
+                                    stop=lambda: ctx.cancel.is_set,
                                     stdin=json.dumps(body).encode("ascii"))
         ctx.cancel.check()
         if done.timed_out or done.interrupted:

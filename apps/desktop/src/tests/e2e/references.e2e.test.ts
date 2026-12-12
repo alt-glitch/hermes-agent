@@ -1,6 +1,6 @@
 import { Database } from 'bun:sqlite'
 import { afterEach, expect, test } from 'bun:test'
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { guard, sendPrompt } from './conversation.e2e.test'
 import { World } from './world'
@@ -71,5 +71,43 @@ test('portal: sent references preserve edit source, preview quoted files and ope
       'original conversation',
     )
     expect(await app.eval('location.hash')).toContain(row.id)
+  })
+})
+
+test('classic: scoped references find nested filenames and walk quoted folders with Tab', async () => {
+  const w = await World.create([{ text: 'Included both files.' }], { aux: 'Source review' })
+  world = w
+  const root = join(w.dir, 'workspace')
+  mkdirSync(join(root, 'design notes'), { recursive: true })
+  writeFileSync(join(root, 'design notes', 'appChrome.ts'), 'export const ok = 42')
+  writeFileSync(join(root, 'design notes', 'brief notes.md'), '## A draft')
+  appendFileSync(join(w.home, 'config.yaml'), 'terminal:\n  cwd: ' + root + '\n')
+  const app = await w.launch({ prefs: { 'hermes.desktop.agentShell.v1': 'false' } })
+  await guard(w, app, 'reference-picker', async () => {
+    await app.waitFor('!!document.querySelector("[data-composer-input]")', 'composer')
+    await app.eval('document.querySelector("[data-composer-input]").focus()')
+    await app.type('Check @file:achrm')
+    const choice = 'document.querySelector(".completion-row .completion-name")?.textContent'
+    await app.waitFor(choice + '==="design notes/appChrome.ts"', 'fuzzy filename')
+    await app.press('Enter')
+    await app.waitFor('!!document.querySelector(".composer-chip[data-ref=file]")', 'selected file')
+    await app.type('and @desi')
+    await app.waitFor(choice + '==="design notes/"', 'matched folder')
+    await app.press('Tab')
+    await app.waitFor(choice + '==="design notes/appChrome.ts"', 'contents of quoted folder')
+    await app.type('br')
+    await app.waitFor(choice + '==="design notes/brief notes.md"', 'filtered folder')
+    await app.press('Enter')
+    await app.waitFor('document.querySelectorAll(".composer-chip[data-ref=file]").length===2', 'second file')
+    await app.press('Enter')
+    await app.waitFor(
+      'document.querySelector(".response-text")?.textContent.includes("Included both files.")',
+      'answer',
+    )
+    const request = w.requests().find(item => item.body['tools'])
+    expect(JSON.stringify(request?.body['messages'])).toContain(
+      'Check @file:`design notes/appChrome.ts` and @file:`design notes/brief notes.md`',
+    )
+    expect(await app.eval('document.querySelectorAll(".prompt-rich button[data-ref=file]").length')).toBe(2)
   })
 })

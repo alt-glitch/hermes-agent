@@ -38,12 +38,18 @@ const runBefore = (draft: Draft, caret: number): { readonly text: string; readon
   return { text: '', start: caret }
 }
 
-const SCOPED = /^(file|folder):(.*)$/s
+const SCOPED = /^(file|folder)(?::(.*))?$/s
 
 export const findTrigger = (draft: Draft, caret: number): Trigger | null => {
   const { text, start } = runBefore(draft, caret)
   if (start === 0 && /^\/[^\s/]*$/.test(text))
     return { kind: 'slash', query: text.slice(1), from: 0, to: caret }
+  const open = /(?<!\S)@(?:(file|folder):)?(`[^`\n]*|"(?:(?:\\.)|[^"\\\n])*|'[^'\n]*)$/.exec(text)
+  if (open?.[2]) {
+    const scope = open[1] === 'folder' || open[1] === 'file' ? open[1] : null
+    const query = open[2].slice(1)
+    return { kind: 'at', scope, query, from: start + open.index, to: caret }
+  }
   const at = text.lastIndexOf('@')
   if (at < 0) return null
   const before = at === 0 ? '' : text.charAt(at - 1)
@@ -51,7 +57,9 @@ export const findTrigger = (draft: Draft, caret: number): Trigger | null => {
   if ((before !== '' && !/\s/.test(before)) || /\s/.test(token)) return null
   const scoped = SCOPED.exec(token)
   const scope = scoped?.[1] === 'file' || scoped?.[1] === 'folder' ? scoped[1] : null
-  return { kind: 'at', scope, query: scoped?.[2] ?? token, from: start + at, to: caret }
+  const query = scoped ? (scoped[2] ?? '') : token
+  if (/^[`"']/.test(query)) return null
+  return { kind: 'at', scope, query, from: start + at, to: caret }
 }
 
 export const sameTrigger = (a: Trigger | null, b: Trigger | null): boolean => {

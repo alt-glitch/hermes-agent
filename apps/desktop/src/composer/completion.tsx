@@ -28,7 +28,7 @@ import { useServices } from '../app/services'
 import { useStore } from '../core/react'
 import { createResource } from '../core/latest'
 import { Codicon } from '../ui/icon'
-import { asksPaths, atRows, refText, type AtRow } from './at'
+import { asksPaths, atRows, enterFolder, refText, type AtRow } from './at'
 import type { Chip, Draft, Segment } from './draft'
 import { desktopCommands, slashRows, type SlashRow } from './slash'
 import { findTrigger, sameTrigger, type Trigger } from './trigger'
@@ -75,13 +75,15 @@ export const editFor = (trigger: Trigger, item: Item, how: 'enter' | 'tab'): Edi
         ? { ...range, insert: [chip('command', name, name), { kind: 'text', text: ' ' }] }
         : { ...range, insert: [{ kind: 'text', text: `${name} ` }] }
     }
+    case 'handle':
+      return { ...range, insert: [{ kind: 'text', text: item.text + ' ' }] }
     case 'starter':
       return { ...range, insert: [{ kind: 'text', text: item.text }] }
     case 'path': {
       // Tab walks into a folder (its entries list next); Enter and a click take it.
       if (how === 'tab' && item.ref === 'folder') {
-        const scope = trigger.kind === 'at' && trigger.scope !== null ? `${trigger.scope}:` : ''
-        return { ...range, insert: [{ kind: 'text', text: `@${scope}${item.path}` }] }
+        const scope = trigger.kind === 'at' ? trigger.scope : null
+        return { ...range, insert: [{ kind: 'text', text: enterFolder(item.path, scope) }] }
       }
       return { ...range, insert: [chip('ref', item.label, refText(item)), { kind: 'text', text: ' ' }] }
     }
@@ -98,10 +100,12 @@ export const useCompletion = (input: {
   readonly profile: string | null
   /** The chat's folder for `@` paths; null: the agent's working directory. */
   readonly cwd: string | null
+  readonly session: SessionId | null
   readonly apply: (edit: Edit) => void
 }): Completion => {
-  const { t, backends, slashCommands } = useServices()
-  const { draft, caret, profile, cwd, apply } = input
+  const { t, backends, slashCommands, profiles } = useServices()
+  const roster = useStore(profiles.state, state => state.value?.profiles)
+  const { draft, caret, profile, cwd, session, apply } = input
   const found = caret === null ? null : findTrigger(draft, caret)
   const [dismissed, setDismissed] = useState<Trigger | null>(null)
   const trigger = found !== null && sameTrigger(found, dismissed) ? null : found
@@ -115,20 +119,17 @@ export const useCompletion = (input: {
     if (wantsCommands) void commandsResource.load(profile ?? '')
   }, [wantsCommands, commandsResource, profile])
 
+  const reference = trigger?.kind === 'at' ? (trigger.scope ?? 'any') : 'any'
   const paths = useMemo(
     () =>
-      createResource(async (scope: string) => {
-        const prefix = scope.slice(scope.indexOf('\n') + 1)
+      createResource(async (prefix: string) => {
         const client = await backends.client(profile)
-        return (await client.call('files.complete', { prefix, cwd, limit: 30 })).items
+        return (await client.call('files.complete', { prefix, cwd, reference, session, limit: 30 })).items
       }),
-    [backends, profile, cwd],
+    [backends, profile, cwd, reference, session],
   )
   const pathState = useStore(paths.state)
-  const pathScope =
-    trigger?.kind === 'at' && asksPaths(trigger.scope, trigger.query)
-      ? `${cwd ?? ''}\n${trigger.query}`
-      : null
+  const pathScope = trigger?.kind === 'at' && asksPaths(trigger.scope, trigger.query) ? trigger.query : null
   useEffect(() => {
     if (pathScope !== null) void paths.load(pathScope)
   }, [paths, pathScope])
@@ -138,8 +139,8 @@ export const useCompletion = (input: {
     if (trigger.kind === 'slash')
       return slashRows(t, commands, trigger.query).map(row => ({ kind: 'command', row }))
     const answered = pathState.scope === pathScope && pathState.value !== null ? pathState.value : null
-    return atRows(trigger.scope, trigger.query, answered)
-  }, [t, trigger, commands, pathState, pathScope])
+    return atRows(trigger.scope, trigger.query, answered, roster)
+  }, [t, trigger, commands, pathState, pathScope, roster])
   const loading =
     trigger?.kind === 'slash'
       ? commandsStatus !== 'ready' && server.length === 0
@@ -190,6 +191,7 @@ export const useCompletion = (input: {
 const NO_COMMANDS: readonly Command[] = []
 
 const ICONS = {
+  handle: 'account',
   command: 'terminal',
   skill: 'zap',
   file: 'file',
@@ -210,6 +212,8 @@ const look = (
         name: `/${item.row.name}`,
         description: item.row.description,
       }
+    case 'handle':
+      return { ref: 'handle', name: item.text, description: item.description }
     case 'starter':
       return { ref: item.ref, name: item.text, description: item.description }
     case 'path':

@@ -12,13 +12,16 @@ import re
 import stat
 from contextlib import ExitStack
 from io import BytesIO
-from pathlib import Path
+from pathlib import Path, PurePath, PurePosixPath
 
 from hermes.core.home import Home
 from hermes.rpc.artifacts import ArtifactFile
 from hermes.rpc.handlers.attachments import valid_name
 from hermes.rpc.server import Fail
 from hermes.rpc.types import AttachmentPart
+from hermes.tools import ToolContext
+from hermes.tools.exec import TerminalPolicy
+from hermes.tools.files.routing import preview_remote
 
 _LIMIT = 16 * 1024 * 1024  # same bound as the desktop file preview, before base64
 _OUTPUTS = ("artifacts", "output", "outputs", "audio_cache", "image_cache", "video_cache",
@@ -31,7 +34,7 @@ _PERSONAL = (".ssh", ".aws", ".config", ".kube", ".gnupg", ".netrc", ".npmrc", "
 _PRIVATE = frozenset((*_STORES, "credentials", "credentials.json", "secrets.json", "id_rsa", "id_ed25519", "_netrc"))
 
 
-def _sensitive(path: Path) -> bool:
+def _sensitive(path: PurePath) -> bool:
     parts = [part.casefold().rstrip(" .") for part in path.parts]
     return (any(part.startswith(".") or part in _PRIVATE for part in parts)
             or any("/" in store and f"/{store}/" in f"/{'/'.join(parts)}/" for store in _STORES)
@@ -151,3 +154,14 @@ def read(home: Home, folder: str | None, value: str, *, thumbnail: bool = False)
         raise PermissionError
     mime = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
     return _file(mime, _regular(path), thumbnail)
+
+
+def read_reference(ctx: ToolContext, selected: TerminalPolicy, folder: str | None, value: str, *,
+                   thumbnail: bool) -> ArtifactFile:
+    """A terminal-relative reference must not read a same-named file on a different machine."""
+    if selected.backend != "local" and _sensitive(PurePosixPath(value)):
+        raise PermissionError
+    data = preview_remote(ctx, selected, value, _LIMIT)
+    if data is None:
+        return read(ctx.home, folder, value, thumbnail=thumbnail)
+    return _file(mimetypes.guess_type(value)[0] or "application/octet-stream", data, thumbnail)

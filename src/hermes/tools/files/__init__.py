@@ -8,9 +8,9 @@
 - `read`: the read_file handler. `write`: write_file and the write shared with patch.
 - `lint`: the syntax verdict and the fail-closed refusal. `patch`: find-and-replace with the diff.
 - `v4a` and `batch`: parse and validate multi-file edits, then publish each checked change.
-- `search`: search_files over ripgrep.
+- `search`: search_files over ripgrep. `completion`: workspace path suggestions.
 - `routing`: choose the conversation's active filesystem. `remote` uses a standard-library
   `worker` inside the terminal environment for all four tools when it has its own filesystem.
 """
 
-__all__ = ["patch", "paths", "read", "search", "write"]
+__all__ = ["completion", "patch", "paths", "read", "routing", "search", "write"]

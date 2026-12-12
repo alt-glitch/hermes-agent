@@ -32,6 +32,7 @@ if TYPE_CHECKING:
     from hermes.rpc.methods import NewSession
     from hermes.store.catalog import Catalog
     from hermes.store.db import Database
+    from hermes.tools import ConversationState
 
 
 @dataclass
@@ -183,6 +184,9 @@ class _Engine:
 
     def rewind(self, key: SessionId, through: MessageId) -> str | None:
         return self._loaded().rewind(key, through)
+
+    def active_tools(self, key: SessionId) -> ConversationState | None:
+        return self._engine.active_tools(key) if self._engine else None
 
     def processes(self, key: SessionId) -> tuple[Process, ...]:
         return self._loaded().processes(key)
