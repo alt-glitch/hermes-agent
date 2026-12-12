@@ -12,7 +12,7 @@ from hermes.core.config.store import Config
 from hermes.plugins import profile_skill_dirs
 from hermes.slash.registry import Surface, normalize, registry
 from hermes.slash.reply import Call, Reply
-from hermes.tools.knowledge.skills import Catalog, SkillEntry, SkillSettings, load_catalog, preload
+from hermes.tools.knowledge.skills import Ambiguous, Catalog, SkillEntry, SkillSettings, load_catalog, preload
 
 if TYPE_CHECKING:
     from hermes.slash.reply import Host
@@ -65,9 +65,73 @@ def skill_commands(host: Host) -> dict[str, SkillCommand]:
     name wins, a slug a built-in command holds is skipped."""
     settings = _settings(host)
     platform = (host.environ.get("HERMES_SESSION_PLATFORM", "gateway") if host.surface is Surface.GATEWAY else "cli")
-    commands = command_entries(settings, load_catalog(settings), platform)
-    return {key: SkillCommand(entry.name, entry.record.description or entry.record.summary[:80]
-                              or f"Invoke the {entry.name} skill") for key, entry in commands.items()}
+    catalog = load_catalog(settings)
+    commands = command_entries(settings, catalog, platform)
+    offered = {key: SkillCommand(entry.name, entry.record.description or entry.record.summary[:80]
+                                 or f"Invoke the {entry.name} skill") for key, entry in commands.items()}
+    if selector := explicit_command(settings, catalog, platform):
+        offered.setdefault("/skill", selector)
+    return offered
+
+
+def _available(entry: SkillEntry, settings: SkillSettings, disabled: frozenset[str]) -> bool:
+    return (entry.load_name is not None and not _SCAN_SKIP.intersection(entry.path.parts)
+            and not entry.is_disabled(disabled) and entry.offerable(settings))
+
+
+def explicit_command(settings: SkillSettings, catalog: Catalog, platform: str) -> SkillCommand | None:
+    """Expose the escape hatch when an enabled skill cannot claim its own command."""
+    disabled = settings.disabled_for(platform)
+    for entry in catalog.entries:
+        if (entry.status == "ambiguous" or _taken(entry.name)) and _available(entry, settings, disabled):
+            return SkillCommand("skill", "Use /skill NAME or /skill category/name to select an exact skill.")
+    return None
+
+
+def _select(settings: SkillSettings, catalog: Catalog, platform: str, name: str) -> SkillEntry:
+    if not name:
+        raise ValueError("Use /skill NAME or /skill category/name followed by your instructions.")
+    disabled = settings.disabled_for(platform)
+    chosen = preload.resolve(catalog, name)
+    if isinstance(chosen, Ambiguous):
+        paths = sorted(e.load_name for e in chosen.entries if e.load_name and _available(e, settings, disabled))
+        if paths:
+            raise ValueError("Ambiguous skill. Use an exact path: " + ", ".join(paths))
+    if isinstance(chosen, SkillEntry) and _available(chosen, settings, disabled):
+        return chosen
+    raise ValueError("This skill is unavailable in this profile. Check enabled skills.")
+
+
+@dataclass(frozen=True, slots=True)
+class ChatSkill:
+    """Every additional command a sender must be allowed to run before this turn is queued."""
+
+    also: tuple[str, ...] = ()
+    admin_only: bool = False
+    problem: str = ""
+
+
+def chat_command(host: Host, platform: str, key: str, args: str) -> ChatSkill | None:
+    """Check a messaging command without rendering the skill or recording a use."""
+    if key in bundle_commands(host.home.path, host.environ):
+        return ChatSkill()
+    settings = _settings(host)
+    catalog = load_catalog(settings)
+    commands = command_entries(settings, catalog, platform)
+    tokens = [key, *args.split(maxsplit=4)]
+    if entries := _stack(tokens, commands):
+        return ChatSkill(tuple(normalize(token) for token in tokens[1:len(entries)]))
+    if key != "/skill" or not explicit_command(settings, catalog, platform):
+        return None
+    try:
+        entry = _select(settings, catalog, platform, tokens[1] if len(tokens) > 1 else "")
+    except ValueError as error:
+        return ChatSkill(admin_only=True, problem=str(error))
+    # A built-in permission (/help in particular) cannot grant access to a namesake skill.
+    for command, candidate in commands.items():
+        if candidate is entry:
+            return ChatSkill((command[1:],))
+    return ChatSkill(admin_only=True)
 
 
 def command_entries(settings: SkillSettings, catalog: Catalog, platform: str) -> dict[str, SkillEntry]:
@@ -76,10 +140,10 @@ def command_entries(settings: SkillSettings, catalog: Catalog, platform: str) ->
     found: dict[str, SkillEntry] = {}
     seen: set[str] = set()
     for entry in catalog.entries:
-        if entry.load_name is None or _SCAN_SKIP.intersection(entry.path.parts) or not entry.offerable(settings):
+        if entry.status != "unique" or not _available(entry, settings, disabled):
             continue
         name = entry.name
-        if name in seen or entry.is_disabled(disabled):
+        if name in seen:
             continue
         seen.add(name)
         key = slug(name.replace(":", "-") if entry.root.plugin else name)
@@ -188,6 +252,8 @@ def invocation(line: str, ctx: ToolContext) -> str:
                 entries.append(found)
     else:
         entries = _stack(tokens, command_entries(settings, catalog, platform))
+        if key == "/skill" and not entries:
+            entries.append(_select(settings, catalog, platform, tokens[1] if len(tokens) > 1 else ""))
     blocks: list[str] = []
     for entry in entries:
         heading = f'[The user invoked the "{entry.name}" skill. Follow its instructions.]'

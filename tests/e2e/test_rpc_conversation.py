@@ -609,3 +609,23 @@ def test_slash_skills_are_user_context_for_the_model_but_plain_commands_in_histo
     assert "/log-daily again" in last["content"]
     saved = peer.call("sessions.messages", {"session": session})["messages"]
     assert [m["parts"][0]["text"] for m in saved if m["role"] == "user"] == [line, "/log-daily again"]
+
+
+def test_an_explicit_skill_with_a_builtin_name_keeps_plain_command_history(stdio: Any, tmp_path: Path) -> None:
+    folder = tmp_path / "home/skills/help"
+    folder.mkdir(parents=True)
+    (folder / "SKILL.md").write_text("---\nname: help\ndescription: Guide\n---\n\nRead the house style.")
+    peer, log = stdio([{"text": "Done."}])
+    commands = peer.call("commands.list")["commands"]
+    assert [row["category"] for row in commands if row["name"] == "skill"] == ["Skills"]
+    assert all(row["name"] != "help" for row in commands if row["category"] == "Skills")
+    session = "chat-shadow"
+    line = "/skill help my report"
+    peer.call("session.follow", {"session": session})
+    peer.call("turn.send", {"session": session, "request": "guide", "text": line, "skill": True, "create": {}})
+    assert peer.until("turn.finished", since=0)["event"]["outcome"] == "answered"
+    request, = _requests(log)
+    user = next(row for row in request["messages"] if row["role"] == "user")
+    assert user["content"].count("Read the house style.") == 1 and line in user["content"]
+    rows = peer.call("sessions.messages", {"session": session})["messages"]
+    assert [row["parts"][0]["text"] for row in rows if row["role"] == "user"] == [line]

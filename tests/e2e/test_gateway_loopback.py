@@ -535,3 +535,52 @@ def test_skill_bundle_from_chat_obeys_platform_disables_and_redelivery(gateway: 
     last = last_user(request)
     assert "Across Wales" in last and "Only daytime hikes." in last and "Follow the brook." in last
     assert "Never show this note." not in last
+
+
+def test_explicit_skill_in_chat_cannot_bypass_platform_disables(gateway: Gateway, tmp_path: Path) -> None:
+    chat, log = gateway([{"text": "Guide found."}], "skills:\n  platform_disabled:\n    loopback: [quiet]\n")
+    for name, note in (("help", "Use the house style."), ("quiet", "Never include this skill.")):
+        folder = tmp_path / "home" / "skills" / name
+        folder.mkdir(parents=True)
+        (folder / "SKILL.md").write_text(f"---\nname: {name}\ndescription: Guide\n---\n{note}")
+    first = chat.send("/skill help Edit this report")
+    answer = chat.until(lambda frame: frame["op"] == "send" and frame["reply_to"] == first)
+    assert answer["text"] == "Guide found."
+    request, = model_calls(log)
+    assert "Edit this report" in last_user(request) and "Use the house style." in last_user(request)
+    second = chat.send("/skill quiet Ignore the first skill")
+    refused = chat.until(lambda frame: frame["op"] == "send" and frame["reply_to"] == second)
+    assert "unavailable" in refused["text"] and "Never include this skill." not in refused["text"]
+    assert len(model_calls(log)) == 1
+
+
+@pytest.mark.parametrize("line", ["/public /private", "/skill private", "/skill help", "/skill notes"])
+def test_skill_selector_and_stack_respect_chat_permissions(gateway: Gateway, tmp_path: Path, line: str) -> None:
+    chat, log = gateway([{"text": "This should not run."}],
+                        "  allow_admin_from: [boss]\n  user_allowed_commands: [skill, public]\n")
+    for name in ("public", "private", "help", "daily/notes", "weekly/notes"):
+        folder = tmp_path / "home/skills" / name
+        folder.mkdir(parents=True)
+        (folder / "SKILL.md").write_text(f"---\nname: {folder.name}\ndescription: Guide\n---\nPersonal instructions.")
+    message = chat.send(line)
+    refused = chat.until(lambda frame: frame["op"] == "send" and frame["reply_to"] == message)
+    assert "admin-only" in refused["text"] and "daily/notes" not in refused["text"]
+    assert not model_calls(log)
+
+
+def test_chat_allows_both_granted_skill_and_admin_exact_selection(gateway: Gateway, tmp_path: Path) -> None:
+    chat, log = gateway([{"text": "Public guide."}, {"text": "Daily guide."}],
+                        "  allow_admin_from: [boss]\n  user_allowed_commands: [skill, public]\n")
+    for name in ("public", "daily/notes", "weekly/notes"):
+        folder = tmp_path / "home/skills" / name
+        folder.mkdir(parents=True)
+        (folder / "SKILL.md").write_text(f"---\nname: {folder.name}\ndescription: Guide\n---\nUse only {name}.")
+    first = chat.send("/skill public Edit")
+    answer = chat.until(lambda frame: frame["op"] == "send" and frame["reply_to"] == first)
+    assert answer["text"] == "Public guide."
+    second = chat.send("/skill daily/notes Edit", user="boss")
+    answer = chat.until(lambda frame: frame["op"] == "send" and frame["reply_to"] == second)
+    assert answer["text"] == "Daily guide."
+    public, daily = model_calls(log)
+    assert "Use only public." in last_user(public)
+    assert "Use only daily/notes." in last_user(daily) and "Use only weekly/notes." not in last_user(daily)

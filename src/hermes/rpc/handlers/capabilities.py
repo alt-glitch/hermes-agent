@@ -31,7 +31,7 @@ from hermes.rpc.handlers import slash as _slash
 from hermes.rpc.server import Call, Fail, Handlers
 from hermes.rpc.types import Attachment, Command, ModelChoice, RequestId, SessionId, Skill, Toolset
 from hermes.slash import registry, split
-from hermes.slash.skills import bundle_commands, command_entries
+from hermes.slash.skills import bundle_commands, command_entries, explicit_command
 from hermes.tools.knowledge.skills import (
     ESSENTIAL_SKILLS,
     TIER_EXTERNAL,
@@ -440,6 +440,8 @@ def commands_list(call: Call[Services], params: m.CommandScope) -> m.Commands:
     settings, catalog = skill_catalog(call.services.home, cwd=cwd)
     descriptions = {key: entry.record.index_description()
                     for key, entry in command_entries(settings, catalog, "cli").items()}
+    if selector := explicit_command(settings, catalog, "cli"):
+        descriptions.setdefault("/skill", selector.description)
     descriptions.update({key: b.description for key, b in bundle_commands(settings.home, settings.environ).items()})
     extra = (Command(name=key[1:], description=description, category="Skills")
              for key, description in sorted(descriptions.items()))

@@ -17,6 +17,7 @@ if TYPE_CHECKING:
     from hermes.core.i18n import Strings
     from hermes.gateway.process.runtime import Runtime
     from hermes.gateway.types import Inbound
+    from hermes.slash.skills import ChatSkill
 
 _MENTION = re.compile(r"(?<![\w:/])/([A-Za-z0-9][A-Za-z0-9_-]*)")
 _INVALID = re.compile(r"[^a-z0-9_]")
@@ -61,15 +62,14 @@ class GatewayHost:
         self._settings[name] = value
 
 
-def is_skill(runtime: Runtime, platform: str, session: str, name: str) -> bool:
+def skill_check(runtime: Runtime, platform: str, session: str, name: str, args: str) -> ChatSkill | None:
     """Messaging accepts exact filesystem skill and bundle names, never an interactive plugin command."""
-    from hermes.slash.skills import bundle_commands, skill_commands
+    from hermes.slash.skills import chat_command
 
     runtime.app.services.engine.modules.load()
     host = GatewayHost(runtime, platform, session, running=False)
     host.environ = {**host.environ, "HERMES_SESSION_PLATFORM": platform}
-    key = "/" + name
-    return key in bundle_commands(host.home.path, host.environ) or key in skill_commands(host)
+    return chat_command(host, platform, "/" + name, args)
 
 
 def run(runtime: Runtime, inbound: Inbound, session: str, text: str, *, running: bool) -> tuple[str, str | None]:

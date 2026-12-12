@@ -152,3 +152,46 @@ def test_replay_keeps_authorized_skill_intent_separate_from_plain_text(tmp_path:
         assert reopened.unsent() == [second]
     finally:
         reopened.close()
+
+
+def test_a_builtin_keeps_its_command_and_the_skill_has_an_explicit_route(tmp_path: Path) -> None:
+    home, env = profile(tmp_path)
+    skill(home, "help", "Include the house style.")
+    host = Host(tmp_path, "s1")
+    assert dispatch("/help", host).effect is not Effect.SKILL
+    line = "/skill help My question"
+    reply = dispatch(line, host)
+    assert reply.effect is Effect.SKILL and reply.payload == line
+    assert not (home.path / "skills/.usage.json").exists()
+    with Session.open(home, environ=env, cwd=tmp_path) as session:
+        ctx = session.skill_context()
+        assert invocation(reply.payload, ctx).count("Include the house style.") == 1
+        ConfigStore(tmp_path).set(("skills", "disabled"), ["help"])
+        with pytest.raises(ValueError, match="unavailable"):
+            invocation(reply.payload, session.skill_context())
+
+
+def test_duplicate_skill_names_require_a_loadable_exact_path(tmp_path: Path) -> None:
+    home, env = profile(tmp_path)
+    skill(home, "daily/notes", "Only daily notes.")
+    skill(home, "week/notes", "Only weekly notes.")
+    with Session.open(home, environ=env, cwd=tmp_path) as session:
+        ctx = session.skill_context()
+        with pytest.raises(ValueError, match="unavailable"):
+            invocation("/notes journal", ctx)
+        with pytest.raises(ValueError, match=r"daily/notes.*week/notes"):
+            invocation("/skill notes journal", ctx)
+        selected = invocation("/skill week/notes journal", ctx)
+        assert selected.count("Only weekly notes.") == 1 and "Only daily notes." not in selected
+        for bad in ("../week/notes", "/week/notes", "week/../../notes", "unknown"):
+            with pytest.raises(ValueError, match="unavailable"):
+                invocation(f"/skill {bad}", ctx)
+
+
+def test_a_user_skill_named_skill_keeps_its_shortcode(tmp_path: Path) -> None:
+    home, env = profile(tmp_path)
+    skill(home, "skill", "User-owned shortcut.")
+    skill(home, "help", "Reserved elsewhere.")
+    with Session.open(home, environ=env, cwd=tmp_path) as session:
+        text = invocation("/skill help me", session.skill_context())
+        assert "User-owned shortcut." in text and "Reserved elsewhere." not in text

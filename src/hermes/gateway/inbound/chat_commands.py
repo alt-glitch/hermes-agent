@@ -31,6 +31,7 @@ if TYPE_CHECKING:
     from hermes.gateway.config import GatewaySettings
     from hermes.gateway.inbound.routing import Route
     from hermes.gateway.process.runtime import Platform, Runtime
+    from hermes.slash.skills import ChatSkill
 
 log = logging.getLogger("hermes.gateway.commands")
 
@@ -117,9 +118,10 @@ class Commands:
             case _ if command is None and registry().replacement(typed) is None:
                 from hermes.gateway.inbound import slash_host
 
-                if not await asyncio.to_thread(slash_host.is_skill, rt, inbound.chat.platform, session, typed):
+                skill = await asyncio.to_thread(slash_host.skill_check, rt, inbound.chat.platform, session, typed, rest)
+                if skill is None:
                     await rt.say(session, target, rt.labels("gateway.unknown_command", command=typed))
-                elif refused := self._refused(served, inbound, typed, rest):
+                elif refused := self._skill_refusal(served, inbound, typed, rest, skill):
                     await rt.say(session, target, refused)
                 else:
                     await rt._send(route, inbound, target, [request], f"/{typed} {rest}".rstrip(), "queue", skill=True)
@@ -134,6 +136,20 @@ class Commands:
                     await rt.say(session, target, answer)
                 if name == "blueprint" and seed:
                     await rt._send(route, inbound, target, [request], seed, "queue")
+
+    def _skill_refusal(self, served: Platform, inbound: Inbound, name: str, rest: str, skill: ChatSkill) -> str:
+        from hermes.gateway import slash_access
+
+        if denied := self._refused(served, inbound, name, rest):
+            return denied
+        if skill.admin_only:
+            rule = slash_access.policy(served.settings.extra, inbound.chat.chat_type)
+            if not rule.is_admin(inbound.sender.id) and not rule.is_admin(inbound.sender.id_alt):
+                return "⛔ Selecting this skill by name is admin-only here."
+        for command in skill.also:
+            if denied := self._refused(served, inbound, command, ""):
+                return denied
+        return skill.problem
 
     @staticmethod
     def _refused(served: Platform, inbound: Inbound, name: str, rest: str) -> str | None:
