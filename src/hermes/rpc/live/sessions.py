@@ -59,6 +59,7 @@ from hermes.rpc.types import (
 
 if TYPE_CHECKING:
     from hermes.model import Cancel
+    from hermes.store.admissions import Admission, AdmissionId, Admissions
 
 log = logging.getLogger("hermes.rpc.live")
 
@@ -170,19 +171,6 @@ class BusyElsewhere(Exception):
         self.pid = pid
 
 
-class Ledger(Protocol):
-    """The request ledger (`hermes.store.admissions.Admissions`), narrowed to what this uses."""
-
-    def find(self, session: str, request: str) -> Any: ...
-    def stored(self, session: str, request: str) -> bool: ...
-    def queue(self, session: str, request: str, intent: Any, payload: Any) -> tuple[Any, bool]: ...
-    def begin(self, session: str, request: str, intent: Any, payload: Any, *, epoch: int,
-              generation: int) -> tuple[Any, bool]: ...
-    def finish(self, admission_id: str, outcome: str) -> None: ...
-    def queued(self) -> list[Any]: ...
-    def abandon_started(self, epoch: int) -> int: ...
-
-
 @dataclass(eq=False, slots=True)
 class Claim:
     """The busy owner token of one turn."""
@@ -190,7 +178,7 @@ class Claim:
     turn: TurnId
     job: Job
     generation: int
-    admission: str | None = None
+    admission: AdmissionId | None = None
 
 
 type Unanswered = Literal["withdrawn", "expired"]
@@ -252,7 +240,7 @@ _MODES: dict[str, BusyMode] = {"queue": "queue", "steer": "steer", "redirect": "
 
 
 class Live:
-    def __init__(self, streams: Streams, ledger: Ledger, engine: Engine, epoch: int,
+    def __init__(self, streams: Streams, ledger: Admissions, engine: Engine, epoch: int,
                  attachments: Callable[[tuple[str, ...]], tuple[Attachment, ...]] = lambda ids: (),
                  leases: Leases | None = None, describe: Callable[[SessionId], Session | None] = lambda key: None
                  ) -> None:
@@ -266,7 +254,7 @@ class Live:
         self._sessions: dict[SessionId, SessionLive] = {}
         self._lock = threading.Lock()
         self._threads: set[threading.Thread] = set()
-        self._orphans: dict[tuple[SessionId, RequestId], Any] = {}   # queued by a dead process, not yet adopted
+        self._orphans: dict[tuple[SessionId, RequestId], Admission] = {}   # queued by a dead process, not yet adopted
         self.closed = False
 
     def session(self, key: SessionId) -> SessionLive:
@@ -447,7 +435,7 @@ class Live:
                 except BusyElsewhere:  # the process busy in it runs on; this input waits for our next start
                     log.info("queued input %s of %s waits: the session is busy elsewhere", admission.request, key)
 
-    def _adopt_locked(self, key: SessionId, live: SessionLive, admission: Any) -> Receipt:
+    def _adopt_locked(self, key: SessionId, live: SessionLive, admission: Admission) -> Receipt:
         request = RequestId(admission.request)
         if self.ledger.stored(key, admission.request):  # the dead process stored it, then died
             self.ledger.finish(admission.id, "unknown")
@@ -585,7 +573,7 @@ class Live:
         self.streams.emit(key, ev.QueueChanged(queue=queue))
 
 
-def _receipt(request: RequestId, admission: Any, *, duplicate: bool) -> Receipt:
+def _receipt(request: RequestId, admission: Admission, *, duplicate: bool) -> Receipt:
     status = admission.status.value
     shown = "queued" if status == "queued" else "started" if status == "started" else "done"
     return Receipt(request=request, status=shown, duplicate=duplicate)

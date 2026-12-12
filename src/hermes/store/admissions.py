@@ -19,11 +19,12 @@ import sqlite3
 import uuid
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, NewType
 
 from hermes.store.db import Database
 
 PRINCIPAL = "local"
+AdmissionId = NewType("AdmissionId", str)
 
 
 class Status(enum.Enum):
@@ -46,7 +47,7 @@ class Reused(Exception):
 @dataclass(frozen=True, slots=True)
 class Admission:
     seq: int
-    id: str
+    id: AdmissionId
     session: str
     request: str
     intent: Intent
@@ -102,7 +103,7 @@ class Admissions:
             "SELECT 1 FROM messages WHERE session_id = ? AND message_uid = ? AND active = 1 LIMIT 1",
             (session, request)).fetchone()) is not None
 
-    def finish(self, admission_id: str, outcome: str) -> None:
+    def finish(self, admission_id: AdmissionId, outcome: str) -> None:
         self.db.write(lambda conn: conn.execute(
             "UPDATE session_admissions SET status = 'terminal', outcome = ? WHERE admission_id = ?",
             (outcome, admission_id)))
@@ -126,7 +127,7 @@ _COLUMNS = "seq, admission_id, target_session_id, request_id, intent, status, ou
 
 def _admission(row: tuple[Any, ...]) -> Admission:
     seq, admission_id, session, request, intent, status, outcome, payload = row
-    return Admission(seq=seq, id=admission_id, session=session, request=request, intent=Intent(intent),
+    return Admission(seq=seq, id=AdmissionId(admission_id), session=session, request=request, intent=Intent(intent),
                      status=Status(status), outcome=outcome, payload=json.loads(payload))
 
 

@@ -399,7 +399,7 @@ class _Relay:
             case ReasoningDelta(text) if self.streaming is not None:
                 self.host.reasoning(self.streaming, text)
             case RowStored(row, message_id, uid):
-                self._stored(row, message_id, uid)
+                self._stored(row, message_id, MessageId(uid))
             case ToolStarted(call):
                 caller = self.callers.get(call.id) or self.streaming or MessageId("")
                 self.host.tool_started(caller, ToolCallId(call.id), call.name, call.arguments, *_line(call.name,
@@ -436,7 +436,7 @@ class _Relay:
             case _:
                 pass
 
-    def _stored(self, row: Mapping[str, object], rowid: int, uid: str) -> None:
+    def _stored(self, row: Mapping[str, object], rowid: int, uid: MessageId) -> None:
         role = row.get("role")
         if role == "user" and not self.began:
             self.began = True
@@ -449,7 +449,7 @@ class _Relay:
             self.host.committed(self._message(rowid))
             calls = row.get("tool_calls") or ()
             for call in calls if isinstance(calls, list | tuple) else ():
-                self.callers[str(call.get("id"))] = MessageId(uid)
+                self.callers[str(call.get("id"))] = uid
             if calls:
                 self.host.phase("tools")
         else:

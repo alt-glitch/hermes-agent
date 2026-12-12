@@ -65,7 +65,7 @@ def cron_save(call: Call[Services], params: m.SaveCronJob) -> CronJob:
     if params.id is None:
         made = _manage(call, action="create", name=params.name, schedule=params.schedule, prompt=params.prompt,
                        deliver=params.deliver, paused=not params.enabled)
-        return _job(_stored(call, str(made["job_id"])))
+        return _job(_stored(call, CronJobId(str(made["job_id"]))))
     job = _stored(call, params.id)
     shown = _job(job)
     changes = {key: value for key, value in (("name", params.name), ("prompt", params.prompt),
@@ -99,7 +99,7 @@ def cron_run(call: Call[Services], params: m.CronJobRef) -> m.CronRun:
     return m.CronRun(session=None)  # queued: the scheduler starts the run within a tick, in a fresh session
 
 
-def _stored(call: Call[Services], job_id: str) -> Mapping[str, Any]:
+def _stored(call: Call[Services], job_id: CronJobId) -> Mapping[str, Any]:
     """The job as `hermes.cron` shows it (`view`), by exact id."""
     from datetime import UTC, datetime
 
