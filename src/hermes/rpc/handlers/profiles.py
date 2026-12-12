@@ -29,7 +29,7 @@ from hermes.rpc.handlers import config_files
 from hermes.rpc.handlers.gateway_state import read as read_gateway
 from hermes.rpc.server import Call, Fail, Handlers
 from hermes.rpc.transport import codec
-from hermes.rpc.types import Profile
+from hermes.rpc.types import AgentSection, Profile
 from hermes.tools.knowledge import profiles as descriptions
 
 if TYPE_CHECKING:
@@ -197,34 +197,89 @@ def _profile(store: ProfileStore, profile: ProfileId, active: str) -> Profile:
     except Unreadable:
         model = None
     name = model.get("default") if isinstance(model, dict) else model
-    meta = _meta(path)
+    try:
+        doc = _metadata(path)
+    except (OSError, ValueError):  # An unreadable profile.yaml cannot break the roster.
+        doc = yaml.Document()
+
+    def label(key: str) -> str | None:
+        value = doc.get((key,))
+        return (str(value).strip() or None) if isinstance(value, str | int | float) else None
+
+    sid, title = doc.get((*_BOT, "sectionId")), doc.get((*_BOT, "sectionName"))
+    section = None
+    if isinstance(sid, str) and sid.strip():
+        section = AgentSection(id=sid.strip(), name=title.strip() if isinstance(title, str) else "")
+    groups = doc.get((*_BOT, "groups"))
+    if not isinstance(groups, list):
+        groups = [doc.get((*_BOT, "group"))]
+    revision = doc.get(_REVISION)
     return Profile(name=profile.name, path=os.fspath(path), active=active == profile.name,
                    model=str(name) if isinstance(name, str) and name.strip() else None,
-                   display_name=meta.get("display_name"), description=meta.get("description"))
+                   display_name=label("display_name"), description=label("description"),
+                   section=section, groups=_groups(groups), pinned=doc.get((*_BOT, "pinned")) is True,
+                   revision=revision if _valid_revision(revision) else 0)
 
 
-def _meta(path: Path) -> dict[str, str]:
-    """`profile.yaml`'s presentation fields, non-empty ones only; a missing or unreadable file
-    names nothing (it must never break the profile list)."""
+_BOT = ("ui_meta", "hermes-bots")
+_REVISION = ("_ui_meta_revisions", "hermes-bots")
 
+
+def _metadata(folder: Path) -> yaml.Document:
     try:
-        data = yaml.parse((path / "profile.yaml").read_bytes().decode("utf-8-sig"))
-    except (OSError, ValueError):  # YamlError is a ValueError
-        return {}
-    return {key: str(data[key]).strip() for key in ("display_name", "description")
-            if isinstance(data, dict) and isinstance(data.get(key), str | int | float) and str(data[key]).strip()}
+        return yaml.Document((folder / "profile.yaml").read_bytes().decode("utf-8"))
+    except FileNotFoundError:
+        return yaml.Document()
+
+
+def _groups(names: list[object] | tuple[str, ...]) -> tuple[str, ...]:
+    return tuple(dict.fromkeys(name.strip() for name in names if isinstance(name, str) and name.strip()))
+
+
+def _valid_revision(value: object) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool) and 0 <= value < 2**53
+
+
+def _edit_agent(doc: yaml.Document, change: m.UpdateProfile) -> None:
+    """Compare the plugin revision before touching any field, even on removal.
+    Other clients use the revision to reject stale copies of this entire namespace."""
+    if change.revision is None:
+        raise Fail("invalid_params", "Pass the agent revision from profiles.list.", path="$.revision")
+    for key in [("ui_meta",), _BOT, ("_ui_meta_revisions",)]:
+        existing = doc.get(key)
+        if existing is not yaml.MISSING and not isinstance(existing, dict):
+            raise Fail("conflict", "The existing profile metadata is not a mapping.")
+    revision = doc.get(_REVISION)
+    if revision is yaml.MISSING:
+        revision = 0
+    if not _valid_revision(revision) or revision != change.revision or not _valid_revision(revision + 1):
+        raise Fail("conflict", "The agent changed. Reload it before saving.", path="$.revision")
+    if change.section is not None:
+        sid, name = change.section.id.strip(), change.section.name.strip()
+        if bool(sid) != bool(name):
+            raise Fail("invalid_params", "Specify both section id and name or clear both.", path="$.section")
+        doc.set((*_BOT, "sectionId"), sid or None)
+        doc.set((*_BOT, "sectionName"), name or None)
+    if change.pinned is not None:
+        doc.set((*_BOT, "pinned"), change.pinned)
+    if change.groups is not None:
+        groups = _groups(change.groups)
+        doc.set((*_BOT, "groups"), list(groups))
+        doc.set((*_BOT, "group"), groups[0] if groups else None)
+    if len(json.dumps({"hermes-bots": doc.get(_BOT)}, default=str)) > 65536:
+        raise Fail("invalid_params", "Agent metadata exceeds 64 KiB.")
+    doc.set(_REVISION, revision + 1)
 
 
 def _edit_meta(folder: Path, change: m.UpdateProfile) -> None:
     """Leave unrelated distribution metadata and handwritten comments in place."""
-    if change.description is None and change.display_name is None:
+    agent = change.section is not None or change.groups is not None or change.pinned is not None
+    if change.description is None and change.display_name is None and not agent:
         return
     path = folder / "profile.yaml"
-    try:
-        source = path.read_text(encoding="utf-8-sig")
-    except FileNotFoundError:
-        source = ""
-    doc = yaml.Document(source)
+    doc = _metadata(folder)
+    if agent:
+        _edit_agent(doc, change)
     if change.display_name is not None:
         doc.set(("display_name",), change.display_name.strip())
     if change.description is not None:
@@ -236,13 +291,17 @@ def _edit_meta(folder: Path, change: m.UpdateProfile) -> None:
 def update(call: Call[Services], params: m.UpdateProfile) -> Profile:
     home = live_profile(call.services.home.store, params.name)
     try:
+        identity = home.path.stat()
         with fs.FileLock.beside(home.path / "profile.yaml"):
+            same = os.path.samestat(identity, home.path.stat())
+            if not same or home.store.state(home.profile) is not ProfileState.LIVE:
+                raise Fail("conflict", "The profile was moved or replaced.")
             _edit_meta(home.path, params)
+            return _profile(home.store, home.profile, _active(home.store))
     except fs.LockTimeout:
         raise Fail("busy", "The profile is being edited. Try again.") from None
     except (ValueError, OSError) as error:
         raise Fail("conflict", f"Could not edit profile.yaml: {error}") from None
-    return _profile(home.store, home.profile, _active(home.store))
 
 
 def _soul(path: Path) -> m.ProfileSoul:

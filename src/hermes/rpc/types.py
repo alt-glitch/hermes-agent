@@ -436,6 +436,13 @@ class SecretEntry:
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
+class AgentSection:
+    id: str
+    name: str
+    """Older assignments can lack a name. An empty id and name clear the assignment."""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
 class Profile:
     name: str
     path: str
@@ -446,6 +453,11 @@ class Profile:
     """What to call it (`profile.yaml` `display_name`); None: the client names it (`Hermes` for default)."""
     description: str | None = None
     """Its role in a sentence or two (`profile.yaml` `description`)."""
+    section: AgentSection | None = None
+    pinned: bool = False
+    groups: tuple[str, ...] = ()
+    revision: int = 0
+    """Version of this profile's hermes-bots metadata. Required for edits to section, pinned or groups."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

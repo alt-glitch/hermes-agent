@@ -3,6 +3,8 @@
 import json
 import os
 import tarfile
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 from pathlib import Path
 
 import pytest
@@ -151,3 +153,56 @@ def test_default_profile_transfer_keeps_config_readable_when_export_masks_a_yaml
         assert (root / "config.yaml").read_text() == original + notes
     finally:
         client.close()
+
+
+def test_agent_metadata_conflicts_across_clients_and_survives_rename(root: Path) -> None:
+    from hermes.core.config import yaml
+
+    with closing(Client(root)) as first, closing(Client(root)) as second:
+        ref = {"name": "work"}
+        first.ok("profiles.create", ref)
+        meta = root / "profiles" / "work" / "profile.yaml"
+        meta.write_text("# custom header\nui_meta:\n  hermes-bots:\n    sectionId: sec-old\n"
+                        "    group: Team\n    opaque: abc  # keep me\n  other-plugin: {value: 3}\n"
+                        "_ui_meta_revisions: {hermes-bots: 4, other-plugin: 12}\n")
+        old = first.ok("profiles.list")["profiles"][1]
+        assert old["revision"] == 4 and old["groups"] == ["Team"]
+        assert old["section"] == {"id": "sec-old", "name": ""}
+        changes = {**ref, "revision": 4, "section": {"id": "sec-client", "name": "Clients"}}
+        with ThreadPoolExecutor(2) as pool:
+            writers = [pool.submit(client.call, "profiles.update", {**changes, "groups": [label]})
+                       for client, label in [(first, "A"), (second, "B")]]
+        replies = [writer.result() for writer in writers]
+        [winner] = [reply["result"] for reply in replies if "result" in reply]
+        [loser] = [reply["error"] for reply in replies if "error" in reply]
+        assert loser["data"]["kind"] == "conflict"
+        assert winner["revision"] == 5 and winner["section"] == changes["section"]
+        before = meta.read_bytes()
+        assert first.fails("profiles.update", {**ref, "pinned": True}) == "invalid_params"
+        assert first.fails("profiles.update", {**changes, "display_name": "Stale"}) == "conflict"
+        assert first.fails("profiles.update", {**ref, "groups": ["x" * 66000], "revision": 5}) == "invalid_params"
+        assert meta.read_bytes() == before
+        clear = {**ref, "revision": 5, "section": {"id": "", "name": ""}, "pinned": True}
+        updated = second.ok("profiles.update", clear)
+        assert updated["revision"] == 6 and updated["section"] is None and updated["pinned"]
+        assert first.fails("profiles.update", {**changes, "revision": 5}) == "conflict"
+        renamed = first.ok("profiles.rename", {**ref, "to": "office"})
+        assert renamed["groups"] == winner["groups"] and renamed["revision"] == 6
+        assert first.fails("profiles.update", {**clear, "revision": 6}) == "not_found"
+        saved = (root / "profiles" / "office" / "profile.yaml").read_text()
+        assert "# custom header" in saved and "opaque: abc  # keep me" in saved
+        fields = yaml.parse(saved)
+        assert fields["ui_meta"]["other-plugin"] == {"value": 3}
+        assert fields["ui_meta"]["hermes-bots"]["group"] == winner["groups"][0]
+        assert fields["_ui_meta_revisions"] == {"hermes-bots": 6, "other-plugin": 12}
+
+
+def test_unreadable_agent_metadata_never_overwritten_by_roster_edits(root: Path) -> None:
+    with closing(Client(root)) as client:
+        path = root / "profile.yaml"
+        for text in ["invalid: [", "ui_meta: [bad]", "ui_meta: {hermes-bots: raw}",
+                     "_ui_meta_revisions: {hermes-bots: not-a-number}"]:
+            path.write_text(text)
+            assert client.ok("profiles.list")["profiles"][0]["name"] == "default"
+            assert client.fails("profiles.update", {"name": "default", "revision": 0, "pinned": True}) == "conflict"
+            assert path.read_text() == text

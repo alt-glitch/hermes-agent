@@ -34,6 +34,7 @@ from hermes.rpc.foreign import ForeignImport, ForeignPage, ForeignPreview, Forei
 from hermes.rpc.links import LinkPreview, LinkRef
 from hermes.rpc.transport.codec import Json
 from hermes.rpc.types import (
+    AgentSection,
     Answer,
     Attachment,
     AttachmentId,
@@ -1121,6 +1122,10 @@ class UpdateProfile:
     name: str
     description: str | None = None
     display_name: str | None = None
+    section: AgentSection | None = None
+    pinned: bool | None = None
+    groups: tuple[str, ...] | None = None
+    revision: int | None = None
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
