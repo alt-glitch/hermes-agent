@@ -165,6 +165,11 @@ def test_models_list_and_set_default_write_the_model_section(home: Path) -> None
         assert next(iter(rows)) == "nous" and len(rows) >= 49 and list(rows)[-1] == "custom:lab"
         assert rows["custom"]["name"] == "Custom endpoint" and rows["custom"]["configured"] is True
         assert rows["anthropic"]["configured"] is False and rows["anthropic"]["models"]
+        assert "claude" in rows["anthropic"]["aliases"]
+        assert rows["nous"]["auth_type"] == "oauth_device_code"
+        assert rows["deepseek"]["auth_type"] == "api_key" and rows["deepseek"]["key_env"] == "DEEPSEEK_API_KEY"
+        assert rows["alibaba"]["key_env"] == "DASHSCOPE_API_KEY"
+        assert rows["custom:lab"]["key_env"] == "" and rows["custom:lab"]["auth_type"] == ""
         assert [x["id"] for x in rows["custom"]["models"]] == ["local-model"]
         assert [x["id"] for x in rows["custom:lab"]["models"]] == ["big", "small"]
         changed = client.ok("models.set_default", {"choice": {"provider": "custom:lab", "model": "big"}})

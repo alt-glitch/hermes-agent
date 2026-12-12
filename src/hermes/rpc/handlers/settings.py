@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING, Literal
 
 from hermes.core.config import layers, schema
 from hermes.core.config.env import NAME, UNWRITABLE, write_denied
+from hermes.core.endpoint import ALIASES
 from hermes.core.fs import LockTimeout
 from hermes.model import catalog, inventory
 from hermes.model.routing import fallback_ready
@@ -96,12 +97,18 @@ def _catalog(home: Home, merged: Mapping[str, object]) -> m.ModelCatalog:
     context = length if isinstance(length, int) else None
     entries: dict[str, ProviderEntry] = {}
     seen = inventory(home.path, merged, config_files.environ(home))
+    providers = catalog().providers
     for view in seen.picker:
+        provider = providers.get(view.id)
         models = tuple(ModelEntry(id=model, name=model) for model in view.models)
         if current_model and current_provider == view.id and current_model not in view.models:
             models = (ModelEntry(id=current_model, name=current_model, context_length=context), *models)
         configured = view.usable or (view.id == "custom" and bool(section.get("base_url")))
         entries[view.id] = ProviderEntry(id=view.id, name=view.label, configured=configured, models=models,
+                                         auth_type=provider.auth if provider else "",
+                                         key_env=provider.keys[0] if provider and provider.keys else "",
+                                         aliases=tuple(a for a, key in ALIASES.entries.items() if key == view.id
+                                                       and a != key),
                                          credential=Credential(state=view.state.value, until=view.until,
                                                                source=view.source))
     for slug, entry in _named_providers(merged):

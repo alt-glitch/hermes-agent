@@ -402,6 +402,11 @@ class ProviderEntry:
     name: str
     configured: bool
     """Credentials for it are present."""
+    auth_type: str = ""
+    """How this provider connects. Empty for a user-defined route."""
+    key_env: str = ""
+    """Its primary API-key variable name, if any. Never the value."""
+    aliases: tuple[str, ...] = ()
     models: tuple[ModelEntry, ...] = ()
     credential: Credential | None = None
     """Its credential's state (a provider of the model layer's catalogue); None for a named endpoint of the user's."""
