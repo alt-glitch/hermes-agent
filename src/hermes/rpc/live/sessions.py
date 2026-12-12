@@ -365,15 +365,30 @@ class Live:
     def unqueue(self, key: SessionId, request: RequestId) -> bool:
         live = self.session(key)
         with live.lock:
-            for entry in live.inbox:
-                if entry.request == request:
-                    live.inbox.remove(entry)
-                    admission = self.ledger.find(key, request)
-                    if admission is not None:
-                        self.ledger.finish(admission.id, "cancelled")
-                    self._queue_changed_locked(key, live)
-                    return True
-            return False
+            return self._unqueue_locked(key, live, request)
+
+    def cancel_request(self, key: SessionId, request: RequestId) -> bool:
+        """Cancel just this input, including a queued input as it becomes the running job.
+
+        A transport may lose the client before it reads TurnStarted. The claim
+        and the queue change under the same lock, so no turn ID or event is needed.
+        """
+        live = self.session(key)
+        with live.lock:
+            if live.claim is not None and live.claim.job.request == request:
+                return self._interrupt_locked(key, live, live.claim.turn) is not None
+            return self._unqueue_locked(key, live, request)
+
+    def _unqueue_locked(self, key: SessionId, live: SessionLive, request: RequestId) -> bool:
+        for entry in live.inbox:
+            if entry.request == request:
+                live.inbox.remove(entry)
+                admission = self.ledger.find(key, request)
+                if admission is not None:
+                    self.ledger.finish(admission.id, "cancelled")
+                self._queue_changed_locked(key, live)
+                return True
+        return False
 
     def respond(self, key: SessionId, prompt: PromptId, answer: Answer) -> bool:
         live = self.session(key)

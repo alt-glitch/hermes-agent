@@ -23,7 +23,6 @@ from typing import TYPE_CHECKING, Any
 
 from hermes.gateway.listener.server import Request, Response, Stream
 from hermes.rpc import events as ev
-from hermes.rpc.types import SessionId, TurnId
 
 if TYPE_CHECKING:
     from hermes.gateway.api.openai import Api, Turn
@@ -79,7 +78,7 @@ class Runs:
         run = Run(id="run_" + uuid.uuid4().hex, request="", created=time.time())
         if key:
             self.api.runtime.ledger.settle_request(f"run:{key}", json.dumps({"run_id": run.id}))
-        run.turn = await self.api._start(run.id, text)
+        run.turn = await self.api.start(run.id, text)
         run.request = run.turn.request
         self.runs[run.id] = run
         asyncio.get_running_loop().create_task(self._follow(run), name=f"run-{run.id}")
@@ -89,7 +88,7 @@ class Runs:
         from hermes.gateway.api.openai import _usage
 
         assert run.turn is not None
-        async for event in self.api._events(run.turn):
+        async for event in self.api.events(run.turn):
             match event:
                 case ev.TextDelta(text=text):
                     run.emit("message.delta", delta=text)
@@ -165,9 +164,9 @@ class Runs:
             return _missing(run_id)
         if not run.done:
             run.stopping = True
-            turn = run.turn.turn if run.turn is not None else None
-            live = self.api.runtime.app.services.live
-            await asyncio.to_thread(live.interrupt, SessionId(run.id), TurnId(turn) if turn else None)
+            if run.turn is not None:
+                live = self.api.runtime.app.services.live
+                await asyncio.to_thread(live.cancel_request, run.turn.session, run.turn.request)
         return _json(200, {"run_id": run.id, "status": "stopping" if not run.done else run.status,
                            "admission_id": run.request})
 

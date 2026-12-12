@@ -493,3 +493,12 @@ The 15 bounded models matched their expected verdicts with
   preserves multiline values and checks the parsed bindings. Regression
   tests caught a backup made after trimming. It now retains the original
   bytes. Five skipped comparisons reinstated, 241 checks passed.
+
+- An HTTP stream can close while sending headers, before TurnStarted is
+  read or the event iterator even runs. Apply the ownership rule from
+  main gateway/platforms/api_server.py:554 to queued requests too. The
+  live registry matches the exact request under the lock that promotes it.
+  The API releases its subscription and capacity once even if no frame
+  was read. Reproduced a leak of two active subscriptions after one client
+  left. Both queue orderings now pass. 80 checks passed and per-turn
+  session instructions remain an expected difference.

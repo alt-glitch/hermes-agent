@@ -420,7 +420,7 @@ class Sessions:
         runtime = _runtime(route)
         return Stream(200, (("Content-Type", "text/event-stream"), ("Cache-Control", "no-cache"),
                             ("X-Accel-Buffering", "no"), *_session_headers(session, chat.key)),
-                      self._frames(chat, turn, run, runtime, before), lambda: self.api.stop(session, turn))
+                      self._frames(chat, turn, run, runtime, before), lambda: self.api.stop(turn))
 
     async def _frames(self, chat: Chat, turn: Turn, run: _Run, runtime: dict[str, Any],
                       before: int) -> AsyncGenerator[bytes]:

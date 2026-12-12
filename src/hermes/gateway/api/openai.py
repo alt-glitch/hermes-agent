@@ -87,9 +87,10 @@ def usable(key: str) -> bool:
 class Turn:
     """One request's turn as its events arrive."""
 
-    request: str
+    session: SessionId
+    request: RequestId
     queue: asyncio.Queue[ev.Event] = field(default_factory=asyncio.Queue)
-    turn: str | None = None
+    turn: TurnId | None = None
     messages: set[str] = field(default_factory=set)
     texts: list[str] = field(default_factory=list)
     tools: dict[str, str] = field(default_factory=dict)
@@ -226,10 +227,10 @@ class Api:
                 result = json.loads(stored)
                 return _json(200, self._completion(result["text"], result["usage"], "stop"),
                              (("X-Hermes-Session-Id", session),))
-        turn = await self._start(session, text)
+        turn = await self.start(session, text)
         completion = _chunk_id()
         if body.get("stream"):
-            return self._chat_stream(session, turn, completion)
+            return self._chat_stream(turn, completion)
         outcome, error, usage = await self._wait(turn)
         content = "".join(turn.texts).strip() if outcome != "failed" else f"The model call failed: {error}"
         if key and outcome != "failed":
@@ -251,7 +252,7 @@ class Api:
                                                            "finish_reason": finish}],
                 "usage": dict(usage)}
 
-    def _chat_stream(self, session: str, turn: Turn, ident: str) -> Stream:
+    def _chat_stream(self, turn: Turn, ident: str) -> Stream:
         created, model = int(time.time()), self.settings.model
 
         def chunk(delta: dict[str, Any], finish: str | None = None, **extra: Any) -> bytes:
@@ -283,7 +284,7 @@ class Api:
                     case None:
                         yield b": keepalive\n\n"
 
-        return self._sse(session, turn, frames())
+        return self._sse(turn, frames())
 
     # --- responses -----------------------------------------------------------------------------
 
@@ -296,15 +297,15 @@ class Api:
         if previous and stored is None:
             return _not_found(str(previous))
         session = stored[0] if stored else str(uuid.uuid4())
-        turn = await self._start(session, text)
+        turn = await self.start(session, text)
         response_id = "resp_" + uuid.uuid4().hex[:28]
         if body.get("stream"):
-            return self._responses_stream(session, turn, response_id, body.get("store") is not False)
+            return self._responses_stream(turn, response_id, body.get("store") is not False)
         outcome, error, usage = await self._wait(turn)
         result = self._response(response_id, "".join(turn.texts).strip(), usage,
                                 "failed" if outcome == "failed" else "completed", error)
         if body.get("store") is not False:
-            self.runtime.ledger.keep_response(response_id, session, json.dumps(result))
+            self.runtime.ledger.keep_response(response_id, turn.session, json.dumps(result))
         return _json(200, result, (("X-Hermes-Session-Id", session),))
 
     def _response(self, response_id: str, text: str, usage: Mapping[str, int], status: str,
@@ -319,7 +320,7 @@ class Api:
             result["error"] = {"message": error, "code": "agent_error"}
         return result
 
-    def _responses_stream(self, session: str, turn: Turn, response_id: str, store: bool) -> Stream:
+    def _responses_stream(self, turn: Turn, response_id: str, store: bool) -> Stream:
         created, item = int(time.time()), "msg_" + uuid.uuid4().hex[:24]
         seq = iter(range(1_000_000))
 
@@ -347,12 +348,12 @@ class Api:
                         status = "failed" if outcome == "failed" else "completed"
                         result = self._response(response_id, text, _usage(usage), status, error)
                         if store:
-                            self.runtime.ledger.keep_response(response_id, session, json.dumps(result))
+                            self.runtime.ledger.keep_response(response_id, turn.session, json.dumps(result))
                         yield event(f"response.{status}", {"response": result})
                     case None:
                         yield b": keepalive\n\n"
 
-        return self._sse(session, turn, frames())
+        return self._sse(turn, frames())
 
     def _stored(self, response_id: str) -> Response:
         found = self.runtime.ledger.response(response_id)
@@ -360,31 +361,32 @@ class Api:
 
     # --- turns -----------------------------------------------------------------------------------
 
-    async def start(self, session: str, text: str) -> Turn:
-        return await self._start(session, text)
-
     def events(self, turn: Turn) -> AsyncIterator[ev.Event | None]:
         return self._events(turn)
 
-    def stop(self, session: str, turn: Turn) -> None:
-        """The client went away: the turn is interrupted, as a closed chat completion stream does."""
-        if turn.turn is not None:
-            self.runtime.app.services.live.interrupt(SessionId(session), TurnId(turn.turn))
+    def _release(self, turn: Turn) -> None:
+        if turn.unlisten is not None:
+            turn.unlisten()
+            turn.unlisten = None
+            self.active -= 1
 
-    async def _start(self, session: str, text: str) -> Turn:
-        turn = Turn(request=uuid.uuid4().hex)
+    def stop(self, turn: Turn) -> None:
+        """Also runs if writing the stream's headers failed, before iteration began."""
+        self._release(turn)
+        self.runtime.app.services.live.cancel_request(turn.session, turn.request)
+
+    async def start(self, session: str, text: str) -> Turn:
+        turn = Turn(session=SessionId(session), request=RequestId(uuid.uuid4().hex))
+        turn.unlisten = self.runtime.listen(session, turn.queue.put_nowait)
         self.active += 1
-        unlisten = self.runtime.listen(session, turn.queue.put_nowait)
         live, catalog = self.runtime.app.services.live, self.runtime.app.services.catalog
-        send = Send(session=SessionId(session), request=RequestId(turn.request), text=text, mode="queue",
+        send = Send(session=turn.session, request=turn.request, text=text, mode="queue",
                     create=NewSession(source="api_server"))
         try:
             await asyncio.to_thread(live.send, send, lambda s: catalog.get(s) is not None)
         except Exception:
-            unlisten()
-            self.active -= 1
+            self._release(turn)
             raise
-        turn.unlisten = unlisten
         return turn
 
     async def _events(self, turn: Turn) -> AsyncIterator[ev.Event | None]:
@@ -416,10 +418,7 @@ class Api:
                     case _:
                         pass
         finally:
-            if turn.unlisten is not None:
-                turn.unlisten()
-                turn.unlisten = None
-                self.active -= 1
+            self._release(turn)
 
     async def _wait(self, turn: Turn) -> tuple[str, str | None, dict[str, int]]:
         async for event in self._events(turn):
@@ -427,15 +426,10 @@ class Api:
                 return event.outcome, event.error, _usage(event.usage)
         return "failed", "the turn ended without an answer", _usage(None)
 
-    def _sse(self, session: str, turn: Turn, frames: AsyncGenerator[bytes]) -> Stream:
-        live = self.runtime.app.services.live
-
-        def closed() -> None:
-            if turn.turn is not None:
-                live.interrupt(SessionId(session), TurnId(turn.turn))
-
+    def _sse(self, turn: Turn, frames: AsyncGenerator[bytes]) -> Stream:
         return Stream(200, (("Content-Type", "text/event-stream"), ("Cache-Control", "no-cache"),
-                            ("X-Accel-Buffering", "no"), ("X-Hermes-Session-Id", session)), frames, closed)
+                            ("X-Accel-Buffering", "no"), ("X-Hermes-Session-Id", turn.session)), frames,
+                      lambda: self.stop(turn))
 
 
 def _json(status: int, value: Any, headers: tuple[tuple[str, str], ...] = ()) -> Response:
