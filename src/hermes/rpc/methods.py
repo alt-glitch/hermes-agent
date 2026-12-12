@@ -71,6 +71,7 @@ from hermes.store.kanban_workflow import TaskFields
 from hermes.store.projects import Project
 from hermes.store.queries import SessionQuery
 from hermes.store.rooms import Group, GroupEvent, GroupMember, GroupSettings, GroupVersion, RoomId
+from hermes.store.roster import BotActivity
 
 PROTOCOL = 1
 """Bumped when a change is not additive. `hello` refuses a client that speaks another number."""
@@ -1085,6 +1086,7 @@ class BotChat:
 
 
 BOTS_GET = Method("bots.get", Empty, BotChat, "Read the profile's permanent conversation.")
+BOTS_ACTIVITY = Method("bots.activity", Empty, BotActivity, "Read the profile's latest visible activity.")
 BOTS_OPEN = Method("bots.open", Empty, BotChat, "Open the profile's permanent chat, creating it if needed.",
                    Lane.WRITE, (ev.SessionsChanged,))
 
@@ -1971,7 +1973,7 @@ METHODS: tuple[Method, ...] = (
     PROVIDERS_ACCOUNTS, PROVIDERS_DISCONNECT, PROVIDERS_LOGIN, PROVIDERS_POLL, PROVIDERS_ANSWER,
     PROVIDERS_CANCEL, ENDPOINTS_PROBE, ENDPOINTS_LIST, ENDPOINTS_SAVE, ENDPOINTS_REMOVE, ENDPOINTS_ACTIVATE,
     USAGE_SUMMARY, LOGS_READ, GATEWAY_RESTART,
-    BOTS_GET, BOTS_OPEN, GROUPS_SEND, GROUPS_STOP, GROUPS_LIST, GROUPS_CREATE, GROUPS_RENAME, GROUPS_LOG,
+    BOTS_GET, BOTS_ACTIVITY, BOTS_OPEN, GROUPS_SEND, GROUPS_STOP, GROUPS_LIST, GROUPS_CREATE, GROUPS_RENAME, GROUPS_LOG,
     GROUPS_MEMBERS, GROUPS_SETTINGS, GROUPS_DISBAND,
     PROFILES_LIST, PROFILES_CREATE, PROFILES_DELETE, PROFILES_RENAME, PROFILES_ACTIVATE,
     PROFILES_UPDATE, PROFILES_DESCRIBE, PROFILES_GET_SOUL, PROFILES_SET_SOUL, PROFILES_EXPORT, PROFILES_IMPORT,

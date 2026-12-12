@@ -51,3 +51,37 @@ def test_reopen_an_archived_legacy_lineage(tmp_path: Path, automatic: bool, reas
         assert original.archived == retired
         assert original.title == (None if retired else "Bot Chat")
         assert bots.ensure(db) == opened.root
+
+
+def test_agent_activity_reads_only_the_latest_visible_words_on_the_winning_tip(tmp_path: Path) -> None:
+    from tests.integration.test_rpc_settings import Client
+
+    with closing(open_state(tmp_path)) as db, closing(Client(tmp_path)) as client:
+        empty = {"session": None, "tip": None, "last_active_at": 0, "preview": ""}
+        assert client.ok("bots.activity") == empty
+        assert client.ok("bots.get")["session"] is None
+        db.write(lambda conn: conn.executemany(
+            "INSERT INTO sessions(id, source, parent_session_id, started_at, title, archived,"
+            " hidden, end_reason, ended_at) VALUES (?, 'desktop', ?, ?, ?, ?, ?, ?, ?)",
+            [("bot", None, 1, "Bot Chat", 0, 1, "compression", 2),
+             ("tip", "bot", 3, None, 0, 1, None, None),
+             ("side", None, 4, "Side question", 0, 0, None, None),
+             ("plumbing", None, 90, None, 0, 1, None, None),
+             ("old", None, 95, None, 1, 0, None, None)]))
+        db.write(lambda conn: conn.executemany(
+            "INSERT INTO messages(session_id, role, content, timestamp, display_kind, _compressed_summary)"
+            " VALUES (?, ?, ?, ?, ?, ?)",
+            [("side", "user", "First prompt", 4, None, 0),
+             ("side", "assistant", "  Side\n  answer  ", 5, None, 0),
+             ("tip", "assistant", "New bot reply", 5, None, 0),
+             ("tip", "user", "Private prompt", 5, "hidden", 0),
+             ("tip", "assistant", "Internal summary", 5, None, 1),
+             ("tip", "tool", "Raw response", 5, None, 0)]))
+        db.write(lambda conn: conn.execute("UPDATE sessions SET last_activity_at=5 WHERE id IN ('tip','side')"))
+        assert client.ok("bots.activity") == {
+            "session": "bot", "tip": "tip", "last_active_at": 5, "preview": "New bot reply"}
+        db.write(lambda conn: conn.execute("UPDATE sessions SET last_activity_at=6 WHERE id='side'"))
+        assert client.ok("bots.activity") == {
+            "session": "side", "tip": "side", "last_active_at": 6, "preview": "Side answer"}
+        (tmp_path / "profile.yaml").write_text("ui_meta:\n  hermes-bots:\n    hidden: true\n")
+        assert client.ok("bots.activity") == empty

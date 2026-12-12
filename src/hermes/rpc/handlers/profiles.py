@@ -235,6 +235,14 @@ def _metadata(folder: Path) -> yaml.Document:
         return yaml.Document()
 
 
+def roster_hidden(folder: Path) -> bool:
+    """An agent hidden from the roster does not send notification previews."""
+    try:
+        return _metadata(folder).get((*_BOT, "hidden")) is True
+    except (OSError, ValueError):
+        return True
+
+
 def _groups(names: list[object] | tuple[str, ...]) -> tuple[str, ...]:
     return tuple(dict.fromkeys(name.strip() for name in names if isinstance(name, str) and name.strip()))
 

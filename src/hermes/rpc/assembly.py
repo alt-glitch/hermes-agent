@@ -54,6 +54,7 @@ class Services:
 # Opening and reading a conversation never waits for agent initialization or a skills sync.
 LIGHT = frozenset({"hello", "ping", "session.follow", "session.unfollow", "sessions.list", "sessions.query",
                    "sessions.get", "sessions.artifacts", "sessions.read_artifact", "bots.get", "bots.open",
+                   "bots.activity",
                    "sessions.messages", "sessions.search", "turn.interrupt", "turn.unqueue", "turn.respond"})
 
 
