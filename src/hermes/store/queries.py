@@ -841,14 +841,17 @@ def project_members(conn: sqlite3.Connection, projects: Sequence[Project], *,
         tips AS (SELECT w.root, w.id,
                         ROW_NUMBER() OVER (PARTITION BY w.root ORDER BY s.started_at DESC, s.rowid DESC) AS pos
                  FROM lineage_walk w JOIN sessions s ON s.id = w.id)
-        SELECT r.id, tip.project_id, COALESCE(tip.cwd, r.cwd), {lineage.branch_parent("r")}, r.archived, r.pinned
+        SELECT r.id, tip.project_id, COALESCE(tip.cwd, r.cwd), {lineage.branch_parent("r")},
+               r.archived, r.pinned, r.source
         FROM sessions r LEFT JOIN tips t ON t.root = r.id AND t.pos = 1
         JOIN sessions tip ON tip.id = COALESCE(t.id, r.id) WHERE {where}"""
     filed: dict[str, str | None] = {}
     parents: dict[str, str] = {}
     visible: list[str] = []
-    for root, project, cwd, parent, archived, pinned in conn.execute(sql, params):
-        if (archived and include_archived) or (not archived and not pinned):
+    for root, project, cwd, parent, archived, pinned, source in conn.execute(sql, params):
+        # Pins and routine runs are listed in their own sections outside project pages.
+        # Their filing still matters for any ordinary conversation branched from them.
+        if (archived and include_archived) or (not archived and not pinned and source.strip().lower() != "cron"):
             visible.append(root)
         if project is not None:
             filed[root] = project if project in groups else None  # includes explicit detachment ("")

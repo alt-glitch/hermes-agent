@@ -47,7 +47,9 @@ export const useEveryProfileSessions = (profiles: readonly string[], includeArch
       (archived ? [services.sessions, services.archivedSessions] : [services.sessions]).map(list =>
         derive(list(profile).state, state => ({
           profile,
-          incomplete: state.status !== 'ready' || !!state.value.next,
+          incomplete:
+            (!archived || list === services.archivedSessions) &&
+            (state.status !== 'ready' || !!state.value.next),
           rows: (state.value?.sessions ?? NONE).map(session => ({ profile, session })),
         })),
       ),

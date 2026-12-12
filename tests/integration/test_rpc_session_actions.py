@@ -192,6 +192,22 @@ def test_project_pages_survive_new_arrivals_and_keep_pins_and_archives_separate(
         assert [row["id"] for row in all_rows] == ["new", "old", "c", "b", "a"]
 
 
+def test_project_pages_exclude_current_routine_runs_without_hiding_their_branches(tmp_path: Path) -> None:
+    with closing(Client(tmp_path)) as client:
+        pid = client.ok("projects.create", {"name": "Review"})["id"]
+        with closing(open_state(tmp_path)) as db:
+            db.write(lambda conn: conn.executemany(
+                "INSERT INTO sessions(id,source,started_at,project_id,pinned,archived,ended_at) VALUES(?,?,?,?,?,?,5)",
+                [("regular", "desktop", 1, pid, 0, 0), ("run", "cron", 2, pid, 0, 0),
+                 ("starred", "cron", 3, pid, 1, 0), ("saved", "cron", 4, pid, 0, 1)]))
+        branch = client.ok("sessions.branch", {"session": "run", "request": "fork", "new_session": "copy"})["id"]
+        for scope, expected in [({}, [branch, "regular"]), ({"include_archived": True}, [branch, "saved", "regular"])]:
+            counts = client.ok("projects.counts", scope)["counts"]
+            assert counts == [{"id": pid, "count": len(expected)}]
+            page = client.ok("projects.sessions", {"id": pid, **scope})
+            assert [row["id"] for row in page["sessions"]] == expected
+
+
 def test_project_membership_uses_the_latest_segment_and_offline_folders(tmp_path: Path) -> None:
     work = tmp_path / "work"
     nested = work / "app"

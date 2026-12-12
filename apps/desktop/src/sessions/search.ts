@@ -64,13 +64,21 @@ export const searchPages = (fetch: (after: Cursor | null) => Promise<Conversatio
   return { state, more, refresh }
 }
 
-export const useSessionSearch = (profile: string, loaded: readonly Session[], query: string) => {
-  const { backends, sessionView, sessions } = useServices()
-  const { archived, hideMessaging } = useStore(sessionView)
+/** Chat management searches its active list. The Portal sidebar searches both
+ * active and archived chats unless the user selected the archive explicitly. */
+export const useSessionSearch = (
+  profile: string,
+  loaded: readonly Session[],
+  query: string,
+  { archived = false, hideMessaging = false }: { archived?: boolean | null; hideMessaging?: boolean } = {},
+) => {
+  const { backends, sessions, archivedSessions } = useServices()
   const text = query.trim()
-  // A row removed or archived from search must disappear even when the original hit was
-  // outside the loaded window. Refresh on committed list replacements, never on each render.
+  // A change outside the loaded window must still invalidate older server hits.
   const revision = useStore(sessions(profile).state, state => (text ? state.value : null))
+  const archiveRevision = useStore(archivedSessions(profile).state, state =>
+    text && archived !== false ? state.value : null,
+  )
   // Each profile and query has its own store. A late reply can only populate its old store.
   const pages = useMemo(
     () =>
@@ -82,10 +90,7 @@ export const useSessionSearch = (profile: string, loaded: readonly Session[], qu
           sort: 'discovery',
           after,
           limit: 50,
-          filters: [
-            { kind: 'archived', value: archived ? null : false },
-            { kind: 'sources', names: [], exclude: true },
-          ],
+          filters: [{ kind: 'archived', value: archived }],
         })
       }, profile),
     [backends, profile, text, archived],
@@ -95,10 +100,12 @@ export const useSessionSearch = (profile: string, loaded: readonly Session[], qu
     if (!text) return undefined
     const timer = setTimeout(() => void pages.refresh(), DEBOUNCE_MS)
     return () => clearTimeout(timer)
-  }, [pages, text, revision])
+  }, [pages, text, revision, archiveRevision])
   const rows = mergeSearch(loaded, text, page.rows)
   return {
-    rows: hideMessaging ? rows.filter(row => !isMessaging(row)) : rows,
+    rows: rows.filter(
+      row => (archived === null || row.archived === archived) && !(hideMessaging && isMessaging(row)),
+    ),
     loading: page.status === 'loading',
     failed: page.status === 'failed',
     more: page.next !== null || page.status === 'failed' ? pages.more : null,

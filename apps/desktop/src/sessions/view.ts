@@ -1,7 +1,7 @@
 /**
  * How the chat list is ordered and narrowed (main's sidebar filter menu, `filter-menu.tsx`): the
  * order (last activity, start, live state, tokens, cost), which live states show (waiting on the user, working,
- * idle), whether archived chats join the list, and whether chats from messaging platforms leave it.
+ * idle), whether to browse the archive, and whether chats from messaging platforms leave it.
  * One value per window; the default is main's.
  */
 
@@ -85,10 +85,15 @@ const key: Readonly<Record<Ordering, (session: Session) => number>> = {
 export const compareSessions = (view: SessionView, a: Session, b: Session) =>
   key[view.ordering](b) - key[view.ordering](a) || b.last_active_at - a.last_active_at
 
+/** The resting Portal list keeps routine history under Routines. Pinned runs
+ * have a separate shelf, and search can still find them and older archives. */
+export const onChatList = (view: SessionView, session: Session) =>
+  view.archived ? session.archived : !session.archived && session.source.trim().toLowerCase() !== 'cron'
+
 /** `sessions` in the view's order (largest first, then newest activity) without the ones it hides. */
 export const applyView = (view: SessionView, sessions: readonly Session[]): Session[] =>
   sessions
-    .filter(session => !(view.hideMessaging && isMessaging(session)))
+    .filter(session => onChatList(view, session) && !(view.hideMessaging && isMessaging(session)))
     .toSorted((a, b) => compareSessions(view, a, b))
 
 export const showsState = (view: SessionView, state: LiveState, unread = false, draft = false): boolean =>

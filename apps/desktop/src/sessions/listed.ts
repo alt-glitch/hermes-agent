@@ -4,15 +4,21 @@ import { useServices } from '../app/services'
 import { useStore } from '../core/react'
 import { useEveryProfileSessions } from './every-profile'
 import { useShownRows } from './open'
+import { onChatList } from './view'
 
 export const useListed = (profiles: readonly string[]) => {
   const { sessionView } = useServices()
-  const filtering = useStore(sessionView, view => !!view.status.length)
+  const view = useStore(sessionView)
+  const filtering = view.archived || !!view.status.length
   const { rows, incomplete } = useEveryProfileSessions(profiles)
   const visible = useShownRows(rows)
   const listed = Map.groupBy(rows, row => row.profile)
-  const matches = Map.groupBy(visible, row => row.profile)
+  const matches = Map.groupBy(
+    visible.filter(row => onChatList(view, row.session)),
+    row => row.profile,
+  )
   return {
+    incomplete,
     listed,
     matches,
     pinned: filtering ? [] : visible.filter(({ session }) => session.pinned && !session.archived),

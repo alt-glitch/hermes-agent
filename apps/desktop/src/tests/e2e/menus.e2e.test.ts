@@ -42,6 +42,65 @@ const projectHeading = (name: string) =>
 const dragProject = (name: string, event: string) =>
   `${projectHeading(name)}.dispatchEvent(new DragEvent('${event}',{bubbles:true,cancelable:true,dataTransfer:window.transfer}))`
 
+test('portal: archived history pages and search stay distinct from active chats and routine runs', async () => {
+  const w = await World.create([{ text: 'Current work.' }])
+  world = w
+  w.seed('Campaign active')
+  const db = new Database(join(w.home, 'state.db'))
+  try {
+    const insert = db.prepare(
+      'INSERT INTO sessions(id,title,source,started_at,archived,pinned) VALUES (?,?,?,?,?,?)',
+    )
+    const when = Math.floor(Date.now() / 1000) - 3600
+    for (let i = 0; i < 51; i++) insert.run('saved-' + i, 'Campaign archive ' + i, 'desktop', when + i, 1, 0)
+    insert.run('routine', 'Campaign schedule', 'cron', when + 65, 0, 0)
+    insert.run('starred', 'Campaign pinned', 'cron', when + 66, 0, 1)
+    insert.run('delegate', 'Campaign helper', 'subagent', when + 67, 0, 0)
+  } finally {
+    db.close()
+  }
+  const app = await w.launch()
+  const filter = "document.querySelector('button[aria-label=Filters]')"
+  const rows = "Array.from(document.querySelectorAll('.portal-chat-row-main')).map(row=>row.innerText)"
+  const archive = rows + ".filter(title=>title.includes('Campaign archive'))"
+  const more = '.portal-agent-group .session-search-more'
+  const search = async () => {
+    await app.click('[data-open-chat-search]')
+    await app.waitFor("document.activeElement?.matches('.portal-chat-search input')", 'chat search')
+    await app.type('Campaign')
+  }
+  await guard(w, app, 'archive-mixed', async () => {
+    await app.waitFor(`${has('Campaign active')} && ${has('Campaign pinned')}`, 'normal and pinned chats')
+    expect(await app.eval(`${has('Campaign schedule')} || ${has('Campaign archive')}`)).toBe(false)
+    await search()
+    await app.waitFor(
+      `${has('Campaign schedule')} && ${archive}.length>0 && !!document.querySelector('${more}')`,
+      'search spans active, archived and routine results',
+    )
+    await app.click(more)
+    await app.waitFor(
+      `${archive}.length===51 && !document.querySelector('${more}')`,
+      'all archived search hits',
+    )
+    expect(await app.eval(has('Campaign helper'))).toBe(false)
+    await app.click('[data-open-chat-search]')
+    await openMenu(app, filter, 'filters')
+    await pick(app, 'menuitemcheckbox', 'Archived')
+    await app.press('Escape')
+    await app.waitFor(`${archive}.length===50 && ${rows}.length===50`, 'only archived chats')
+    await app.click(more)
+    await app.waitFor(`${archive}.length===51 && ${rows}.length===51`, 'the last archived chat')
+    await search()
+    await app.waitFor(`!!document.querySelector('${more}')`, 'paged archive search')
+    await app.click(more)
+    await app.waitFor(
+      `!document.querySelector('${more}') && ${archive}.length===51 && ${rows}.length===51`,
+      'archive selection also applies to search results',
+    )
+    await app.screenshot(join(w.dir, 'archive-search.png'))
+  })
+}, 120_000)
+
 test('portal: active status filters count matching chats and leave an empty view recoverable', async () => {
   const w = await World.create([{ text: 'First reply.' }, { text: 'Second reply.' }])
   world = w

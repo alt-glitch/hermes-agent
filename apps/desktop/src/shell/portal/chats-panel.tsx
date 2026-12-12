@@ -255,24 +255,31 @@ const AgentGroup = ({
   )
   const listed = (history.listed.get(profile) ?? NONE).map(row => row.session)
   const searching = query.trim() !== ''
-  const search = useSessionSearch(profile, listed, query)
-  const { status, hideMessaging } = useStore(services.sessionView)
+  const { archived, status, hideMessaging } = useStore(services.sessionView)
+  const search = useSessionSearch(profile, listed, query, { archived: archived ? true : null, hideMessaging })
   const found = useShownRows(search.rows.map(session => ({ profile, session })))
   const matches = searching ? found : (history.matches.get(profile) ?? NONE)
   const sessions =
     searching || status.length
       ? matches
       : matches.filter(({ session }) => !session.pinned || session.archived)
-  const showDraft = openDraft && !searching && !status.length
+  const showDraft = openDraft && !searching && !status.length && !archived
   const projects = workspace.projectsFor(profile)
   useEffect(() => projects.ensure(), [projects])
   const names = useStore(projects.state, page => page.value?.projects ?? NONE)
-  const counts = useProjectCounts(profile, names, searching)
+  // Once the profile is fully loaded its matching rows are authoritative.
+  // Open those projects directly without replacing them with a mixed history page.
+  const matchingProjects = searching || ((archived || !!status.length) && !history.incomplete.has(profile))
+  const counts = useProjectCounts(profile, names, matchingProjects)
   const pending = useStore(workspace.tabs.active, tab =>
     showDraft && profile === tab.profile ? tab.project : null,
   )
-  const { groups, loose: rows, context } = fileProjects(names, sessions, listed)
-  const orderedProjects = useProjectOrder(profile, groups, searching)
+  const {
+    groups,
+    loose: rows,
+    context,
+  } = fileProjects(names, sessions, archived ? listed.filter(session => session.archived) : listed)
+  const orderedProjects = useProjectOrder(profile, groups, matchingProjects)
   const draft = showDraft ? (
     <div className="portal-chat-row" data-active="true">
       <button
@@ -297,9 +304,8 @@ const AgentGroup = ({
   )
   const count = matches.length
   const liveMore = useStore(services.sessions(profile).state, page => !!page.value?.next)
-  const archived = useStore(services.sessionView, view => view.archived)
   const archiveMore = useStore(services.archivedSessions(profile).state, page => !!page.value?.next)
-  const more = searching ? !!search.more : liveMore || (archived && archiveMore)
+  const more = searching ? !!search.more : archived ? archiveMore : liveMore
   const empty = !more && count === 0 && (searching || (!showDraft && !groups.size))
   if (searching && empty && !search.more) return null
   return (
@@ -322,7 +328,7 @@ const AgentGroup = ({
                 (empty
                   ? t.t('simplifiedAgents.noChats')
                   : t.t(
-                      more && !status.length && !hideMessaging && !searching
+                      more && !archived && !status.length && !hideMessaging && !searching
                         ? 'simplifiedAgents.chatCountAtLeast'
                         : 'simplifiedAgents.chatCount',
                       {
@@ -378,7 +384,7 @@ const AgentGroup = ({
               projectOrder={projectOrder}
               context={context.get(project) ?? NONE}
               draft={pending === project.id ? draft : null}
-              searching={searching}
+              searching={matchingProjects}
               render={(group, reorder) => (
                 <BranchRows
                   key={group.item.session.id}
@@ -428,7 +434,7 @@ const AgentGroup = ({
                   </button>
                 )
               })}
-          {searching ? <SearchMore search={search} /> : <ListMore profile={profile} />}
+          {searching ? <SearchMore search={search} /> : <ListMore profile={profile} archived={archived} />}
           {!searching && <span aria-live="polite" className="sr-only" role="status" />}
         </div>
       )}

@@ -20,7 +20,7 @@ import { historyRows, profileScope, rowKey } from '../../sessions/every-profile'
 import { figures } from '../../sessions/card'
 import { divisions } from '../../sessions/grouped'
 import { branchGroups, branchLabel, collapsedBranches } from '../../sessions/branches'
-import { DEFAULT_VIEW, readView, showsState, viewSettings } from '../../sessions/view'
+import { applyView, DEFAULT_VIEW, onChatList, readView, showsState, viewSettings } from '../../sessions/view'
 import { holds } from './support/holds'
 import { sessionAt } from './support/server-model'
 
@@ -150,6 +150,18 @@ test('grouping, sorting, card style and filters round-trip through an existing h
   expect(profileScope(['a', 'b'], null, ['deleted'])).toEqual(['a', 'b'])
   expect(profileScope(['a', 'b'], null, ['b'])).toEqual(['b'])
   expect(profileScope(['a', 'b'], 'a', ['b'])).toEqual(['a'])
+})
+
+test('Portal keeps the archive distinct and reserves unpinned routine runs for Routines and search', () => {
+  const active = chat(1)
+  const archived = { ...chat(2), archived: true }
+  const run = { ...chat(3), source: 'cron' }
+  const oldRun = { ...chat(4), source: 'cron', archived: true }
+  const rows = [active, archived, run, oldRun]
+  const archive = { ...DEFAULT_VIEW, archived: true }
+  expect(applyView(DEFAULT_VIEW, rows)).toEqual([active])
+  expect(new Set(applyView(archive, rows))).toEqual(new Set([archived, oldRun]))
+  expect(onChatList(DEFAULT_VIEW, { ...run, source: ' Cron ' })).toBe(false)
 })
 
 test('same-id rows stay separate across profiles and a fresh active copy wins against a stale archive', () => {
