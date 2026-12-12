@@ -11,8 +11,7 @@ import { say, subpageOf, tabDef } from '../catalog'
 import { Rows, type RowDef } from '../fields'
 import { PortalTabs } from '../portal/portal-tabs'
 import { RowSearch, SearchBox, SettingRow } from '../row'
-import { AppliesTo } from '../scope'
-import { settingsRoute } from '../tabs'
+import { useOpenSettings, AppliesTo } from '../scope'
 import { CONFIG_ROWS } from './config-rows'
 import { ResetConfirm, useConfigTransfer } from '../transfer'
 import type { PageViewProps } from './views'
@@ -26,7 +25,8 @@ const MORE = {
 } as const
 
 const PortalDesktopExtras = ({ rows }: { readonly rows: readonly RowDef[] }) => {
-  const { t, navigate } = useServices()
+  const { t } = useServices()
+  const openSettings = useOpenSettings()
   const transfer = useConfigTransfer()
   const [desktop, ...rest] = rows
   return (
@@ -68,17 +68,17 @@ const PortalDesktopExtras = ({ rows }: { readonly rows: readonly RowDef[] }) => 
           <LinkRow
             description={MORE.backup}
             label={t.t('settings.nav.backup')}
-            onClick={() => navigate(settingsRoute('backup'))}
+            onClick={() => openSettings('backup')}
           />
           <LinkRow
             description={MORE.keys}
             label={t.t('settings.nav.apiKeys')}
-            onClick={() => navigate(settingsRoute('keys'))}
+            onClick={() => openSettings('keys')}
           />
           <LinkRow
             description={MORE.plugins}
             label={t.t('settings.nav.plugins')}
-            onClick={() => navigate(settingsRoute('plugins'))}
+            onClick={() => openSettings('plugins')}
           />
         </Card>
       </Section>

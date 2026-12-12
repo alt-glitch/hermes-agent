@@ -62,6 +62,16 @@ for (const [count, mode] of [
       expect(readFileSync(config(1), 'utf8')).toBe(initial)
       expect(readFileSync(home, 'utf8')).toBe(original)
 
+      await window.click('.sp-tab[aria-selected=false]')
+      await window.waitFor("location.hash.includes('page=attachments')", 'another settings tab')
+      const hash = await window.eval<string>('location.hash')
+      expect(hash).toContain('agentProfile=' + profile(count))
+      expect(hash).toContain('connection=local')
+      await window.waitFor(
+        `document.querySelector('[data-scope-loud]')?.textContent.includes('Research Analyst')`,
+        'tab keeps the agent link',
+      )
+
       for (const [query, error] of [
         ['agentProfile=missing', 'missing'],
         ['agentProfile=default&connection=elsewhere', 'another machine'],

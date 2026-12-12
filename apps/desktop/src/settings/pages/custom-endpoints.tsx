@@ -7,15 +7,13 @@
  */
 
 import type { CustomEndpoint, EndpointList } from '@hermes/wire'
-import { IconChevronDown, IconPlayerPlay, IconDeviceFloppy, IconTrash, IconPencil } from '@tabler/icons-react'
+import { IconChevronDown, IconTrash, IconPencil } from '@tabler/icons-react'
 import { useEffect, useId, useRef, useState } from 'react'
 
 import { useServices } from '../../app/services'
 import { ConfirmDialog } from '../../menus/dialogs'
 import { NONE } from '../../core/store'
 import { useScopedConfig } from '../scope'
-
-type Shell = 'portal' | 'classic'
 
 const API_MODES = [
   ['', 'settings.customEndpoints.autoDetect'],
@@ -114,7 +112,7 @@ const Check = ({
   </label>
 )
 
-export const CustomEndpoints = ({ shell }: { readonly shell: Shell }) => {
+export const CustomEndpoints = () => {
   const services = useServices()
   const { t, settings, backends } = services
   const scope = useScopedConfig()
@@ -274,13 +272,11 @@ export const CustomEndpoints = ({ shell }: { readonly shell: Shell }) => {
 
   const act = (method: 'endpoints.activate' | 'endpoints.remove', id: string): Promise<void> =>
     change(async revision => (await backends.client(scope)).call(method, { revision, id }))
-  const portal = shell === 'portal'
-  const Heading = portal ? 'h3' : 'span'
   const options = [...new Set([...discovered, form.model].filter(item => item !== ''))]
   return (
     <div className="s-ce">
       <section className="s-ce-list">
-        {portal && <h3>{t.t('settings.customEndpoints.title')}</h3>}
+        <h3>{t.t('settings.customEndpoints.title')}</h3>
         {error !== null && (
           <p className="s-ce-status" role="alert">
             {error}{' '}
@@ -361,11 +357,10 @@ export const CustomEndpoints = ({ shell }: { readonly shell: Shell }) => {
           title={t.t('settings.customEndpoints.deleteConfirm', { name: deleting.name })}
         />
       )}
-      {!portal && <IconChevronDown className="s-ce-divider" size={14} />}
       <section className="s-ce-form">
-        <Heading className="s-ce-title">
+        <h3 className="s-ce-title">
           {t.t(editing ? 'settings.customEndpoints.editTitle' : 'settings.customEndpoints.addTitle')}
-        </Heading>
+        </h3>
         {editing && (
           <button className="s-text-button" disabled={saving} type="button" onClick={() => edit(null)}>
             {t.t('settings.customEndpoints.newEndpoint')}
@@ -495,7 +490,6 @@ export const CustomEndpoints = ({ shell }: { readonly shell: Shell }) => {
             onClick={() => void test()}
             type="button"
           >
-            {portal ? null : <IconPlayerPlay size={14} />}
             {t.t('settings.customEndpoints.test')}
           </button>
           <button
@@ -505,7 +499,6 @@ export const CustomEndpoints = ({ shell }: { readonly shell: Shell }) => {
             onClick={save}
             type="button"
           >
-            {portal ? null : <IconDeviceFloppy size={14} />}
             {t.t('settings.customEndpoints.save')}
           </button>
         </div>

@@ -50,8 +50,7 @@ const Preset = ({
   readonly current: string
   readonly pick: (next: string) => void
 }) => {
-  const { t, look, navigate, backends, settings } = useServices()
-  const portal = useStore(look, value => value.shell === 'portal')
+  const { t, navigate, backends, settings } = useServices()
   const profile = useStore(settings.scope)
   const source = isJsonObject(saved) ? saved : {}
   const input = source['reference_models']
@@ -93,7 +92,7 @@ const Preset = ({
     })
   }
   const status = (provider: string) =>
-    portal && disconnected(catalog, provider) ? (
+    disconnected(catalog, provider) ? (
       <>
         <span className="s-pill">{t.t('settings.model.moaNotConnected')}</span>{' '}
         <button

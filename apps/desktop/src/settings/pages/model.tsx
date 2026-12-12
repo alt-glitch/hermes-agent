@@ -15,8 +15,7 @@ import { Button, Card, LinkRow, Section } from '../blocks'
 import { Choice, NumberBox } from '../controls'
 import { fieldDescription, fieldLabel, useConfigValue } from '../fields'
 import { SettingRow } from '../row'
-import { AppliesTo } from '../scope'
-import { settingsRoute } from '../tabs'
+import { useOpenSettings, AppliesTo } from '../scope'
 import { ModelProvider } from './model-provider'
 import { Mixture } from './mixture'
 import { Auxiliary, AuxiliaryNotice, Delegation, fromConfig } from './model-routes'
@@ -60,8 +59,7 @@ const modelOptions = (catalog: ModelCatalog | null, provider: string) =>
     label: entry.name,
   }))
 
-/** `grouped`: the classic layout, the two rows in their own column above Apply. */
-const MainModelRows = ({ grouped = false }: { readonly grouped?: boolean }) => {
+const MainModelRows = () => {
   const { t, backends, settings, toasts } = useServices()
   const scope = useStore(settings.scope)
   const { catalog, provider, model, setDraft, update } = useMainModel()
@@ -155,7 +153,7 @@ const MainModelRows = ({ grouped = false }: { readonly grouped?: boolean }) => {
   )
   return (
     <>
-      {grouped ? <div className="sc-rows">{rows}</div> : rows}
+      {rows}
       <div className="s-actions s-apply-row">
         {error && <span role="alert">{error}</span>}
         {selected && !selected.configured && (
@@ -175,7 +173,7 @@ const MainModelRows = ({ grouped = false }: { readonly grouped?: boolean }) => {
   )
 }
 
-const ReasoningRow = ({ described }: { readonly described: boolean }) => {
+const ReasoningRow = () => {
   const { t } = useServices()
   const model = useConfigValue('model').value
   const { value, set } = useConfigValue(effortKey(model))
@@ -195,7 +193,7 @@ const ReasoningRow = ({ described }: { readonly described: boolean }) => {
           width="min"
         />
       }
-      description={described ? COPY.reasoningDesc : undefined}
+      description={COPY.reasoningDesc}
       label={label}
     />
   )
@@ -221,7 +219,8 @@ const ContextRow = () => {
 }
 
 const PortalModel = () => {
-  const { t, navigate } = useServices()
+  const { t } = useServices()
+  const openSettings = useOpenSettings()
   const fallbacks = useFallbackCount()
   const auxiliary = useConfigValue('auxiliary').value
   const pins = isJsonObject(auxiliary)
@@ -256,12 +255,12 @@ const PortalModel = () => {
           title={t.t('features.settingsPages.model.fallbacks')}
         >
           <Card>
-            <FallbackEditor variant="card" />
+            <FallbackEditor />
           </Card>
         </Section>
         <Section title={t.t('settings.model.defaultsLabel')}>
           <Card>
-            <ReasoningRow described />
+            <ReasoningRow />
             <ContextRow />
           </Card>
         </Section>
@@ -270,19 +269,19 @@ const PortalModel = () => {
             <LinkRow
               description={COPY.auxiliaryDesc}
               label={t.t('settings.subpages.modelAuxiliary')}
-              onClick={() => navigate(settingsRoute('config:model', 'auxiliary'))}
+              onClick={() => openSettings('config:model', 'auxiliary')}
               value={pins ? String(pins) : COPY.auxiliaryValue}
             />
             <LinkRow
               description={COPY.subagentsDesc}
               label={t.t('settings.subpages.advancedDelegation')}
-              onClick={() => navigate(settingsRoute('config:model', 'delegation'))}
+              onClick={() => openSettings('config:model', 'delegation')}
               value={childValue}
             />
             <LinkRow
               description={COPY.moaDesc}
               label={t.t('settings.subpages.modelMoa')}
-              onClick={() => navigate(settingsRoute('config:model', 'moa'))}
+              onClick={() => openSettings('config:model', 'moa')}
               value={'preset ' + String(preset ?? 'default')}
             />
           </Card>
@@ -292,39 +291,7 @@ const PortalModel = () => {
   )
 }
 
-const ClassicModel = () => {
-  const { t } = useServices()
-  const fallbackField = { kind: 'list', key: 'fallback_providers' } as const
-  return (
-    <>
-      <AppliesTo model />
-      <div className="s-model-classic">
-        <section>
-          <p className="s-note s-model-applies">{t.t('settings.model.appliesDesc')}</p>
-          <MainModelRows grouped />
-          <div className="s-model-defaults">
-            <p className="s-note">{t.t('settings.model.defaultsLabel')}</p>
-            <ReasoningRow described={false} />
-          </div>
-        </section>
-        <div className="sc-rows">
-          <ContextRow />
-          <div className="s-fallbacks">
-            <div className="s-row-copy">
-              <div className="s-row-title">
-                <span>{fieldLabel(t, fallbackField)}</span>
-              </div>
-              <div className="s-row-desc">{fieldDescription(t, fallbackField)}</div>
-            </div>
-            <FallbackEditor variant="inline" />
-          </div>
-        </div>
-      </div>
-    </>
-  )
-}
-
-export const ModelPage = ({ page, shell }: PageViewProps) => {
+export const ModelPage = ({ page }: PageViewProps) => {
   const { settings } = useServices()
   const profile = useStore(settings.scope)
   if (page === 'moa')
@@ -341,5 +308,5 @@ export const ModelPage = ({ page, shell }: PageViewProps) => {
         {page === 'auxiliary' ? <Auxiliary key={profile} /> : <Delegation key={profile} />}
       </>
     )
-  return shell === 'portal' ? <PortalModel key={profile} /> : <ClassicModel key={profile} />
+  return <PortalModel key={profile} />
 }

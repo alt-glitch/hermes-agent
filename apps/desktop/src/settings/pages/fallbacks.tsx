@@ -26,7 +26,7 @@ const modelsOf = (catalog: ModelCatalog | null, provider: string) =>
     label: model.name,
   }))
 
-export const FallbackEditor = ({ variant }: { readonly variant: 'card' | 'inline' }) => {
+export const FallbackEditor = () => {
   const { t, settings } = useServices()
   const profile = useStore(settings.scope)
   const config = useStore(settings.config(profile).state, state => state.value)
@@ -112,37 +112,19 @@ export const FallbackEditor = ({ variant }: { readonly variant: 'card' | 'inline
     </div>
   ))
 
-  if (variant === 'card')
-    return (
-      <>
-        {rows.length === 0 && <div className="s-empty">{t.t('settings.model.fallbackEmpty')}</div>}
-        {failed && (
-          <p className="s-note" role="alert">
-            {failed}
-          </p>
-        )}
-        {list}
-        <button className="s-add-row" disabled={busy} onClick={add} type="button">
-          <IconPlus aria-hidden size={16} />
-          <span>{t.t('settings.model.fallbackAdd')}</span>
-        </button>
-      </>
-    )
   return (
-    <div className="s-fallback-list">
-      {rows.length === 0 && <p className="s-note">{t.t('settings.model.fallbackEmpty')}</p>}
+    <>
+      {rows.length === 0 && <div className="s-empty">{t.t('settings.model.fallbackEmpty')}</div>}
       {failed && (
         <p className="s-note" role="alert">
           {failed}
         </p>
       )}
       {list}
-      <div>
-        <button className="s-add-link" disabled={busy} onClick={add} type="button">
-          <IconPlus size={14} />
-          <span>{t.t('settings.model.fallbackAdd')}</span>
-        </button>
-      </div>
-    </div>
+      <button className="s-add-row" disabled={busy} onClick={add} type="button">
+        <IconPlus aria-hidden size={16} />
+        <span>{t.t('settings.model.fallbackAdd')}</span>
+      </button>
+    </>
   )
 }

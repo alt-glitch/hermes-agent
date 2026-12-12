@@ -11,7 +11,24 @@ import { useStore } from '../core/react'
 import { profileLabel as displayName, DEFAULT_PROFILE } from '../profiles/label'
 import { AgentOrb } from '../ui/agent-orb'
 import { fallbackCount } from './fallbacks'
+import { settingsRoute, type SettingsTab } from './tabs'
 import './scope.css'
+
+/** Preserve the selected agent and machine when following a settings link or changing tabs. */
+export const useOpenSettings = () => {
+  const { route, navigate } = useServices()
+  return (tab: SettingsTab, page?: string) => {
+    const from = route.get()
+    const to = settingsRoute(tab, page)
+    if (from.kind !== 'page' || from.page !== 'settings') return navigate(to)
+    const query = { ...to.query }
+    for (const key of ['agentProfile', 'connection']) {
+      const value = from.query[key]
+      if (value !== undefined) query[key] = value
+    }
+    navigate({ ...to, query })
+  }
+}
 
 /** A short name for views that have only the profile ID. */
 export const profileLabel = (profile: string): string =>

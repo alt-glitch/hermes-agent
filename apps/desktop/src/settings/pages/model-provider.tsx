@@ -4,12 +4,12 @@ import type { ModelCatalog, ProviderEntry } from '@hermes/wire'
 import { Dialog } from 'radix-ui'
 import { useState } from 'react'
 
+import { useOpenSettings } from '../scope'
 import { useServices } from '../../app/services'
 import { Button } from '../blocks'
 import { useProviderAccounts } from '../provider-accounts'
 import providerKeys from '../provider-keys.json' with { type: 'json' }
 import { SignIn } from '../provider-login'
-import { settingsRoute } from '../tabs'
 
 const Connect = ({
   provider,
@@ -22,7 +22,8 @@ const Connect = ({
   readonly update: (value: ModelCatalog) => void
   readonly close: () => void
 }) => {
-  const { backends, bridge, t, navigate } = useServices()
+  const { backends, bridge, t } = useServices()
+  const openSettings = useOpenSettings()
   const { accounts, failed, reload } = useProviderAccounts(profile)
   const [login, setLogin] = useState(false)
   const [key, setKey] = useState('')
@@ -137,7 +138,7 @@ const Connect = ({
                   {t.t('common.apply')}
                 </button>
               ) : (
-                <Button onClick={() => navigate(settingsRoute('providers', 'keys'))}>
+                <Button onClick={() => openSettings('providers', 'keys')}>
                   {t.t('settings.nav.providerApiKeys')}
                 </Button>
               )}
@@ -158,11 +159,12 @@ export const ModelProvider = ({
   readonly profile: string
   readonly update: (value: ModelCatalog) => void
 }) => {
-  const { t, navigate } = useServices()
+  const { t } = useServices()
+  const openSettings = useOpenSettings()
   const [open, setOpen] = useState(false)
   const setup = () => {
     if (provider.id === 'custom' || provider.id.startsWith('custom:'))
-      navigate(settingsRoute('providers', 'custom-endpoints'))
+      openSettings('providers', 'custom-endpoints')
     else setOpen(true)
   }
   return (

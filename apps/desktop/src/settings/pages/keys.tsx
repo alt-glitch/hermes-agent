@@ -6,7 +6,7 @@
  */
 
 import type { SecretEntry } from '@hermes/wire'
-import { IconChevronDown, IconTrash } from '@tabler/icons-react'
+import { IconTrash } from '@tabler/icons-react'
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 
 import { useServices } from '../../app/services'
@@ -136,7 +136,6 @@ export const KeyRow = ({
   secret,
   entry,
   onSave,
-  shell,
   placeholder,
   details,
 }: {
@@ -145,7 +144,6 @@ export const KeyRow = ({
   readonly secret: boolean
   readonly entry: SecretEntry | undefined
   readonly onSave: (value: string | null) => Promise<void>
-  readonly shell: 'portal' | 'classic'
   readonly placeholder?: string
   readonly details?: ReactNode
 }) => {
@@ -200,7 +198,6 @@ export const KeyRow = ({
       <div className="s-key-name">
         <span className="s-key-dot" data-set={entry?.present === true} />
         <span className="s-key-label">{label}</span>
-        {shell === 'classic' && <IconChevronDown className="s-key-more" size={14} />}
       </div>
       <div className="s-key-field" onClick={event => event.stopPropagation()}>
         <input
@@ -348,7 +345,7 @@ const AddKey = ({
   )
 }
 
-const KeyList = ({ page, shell }: PageViewProps) => {
+const KeyList = ({ page }: Pick<PageViewProps, 'page'>) => {
   const { t } = useServices()
   const [secrets, save, status] = useSecrets()
   if (status !== null) return status
@@ -370,7 +367,6 @@ const KeyList = ({ page, shell }: PageViewProps) => {
         name={name}
         onSave={value => save(name, value)}
         secret={secret}
-        shell={shell}
       />
     ))
   ) : (
@@ -378,27 +374,20 @@ const KeyList = ({ page, shell }: PageViewProps) => {
   )
   return (
     <>
-      {shell === 'portal' ? <Card>{list}</Card> : <div className="s-key-list">{list}</div>}
+      <Card>{list}</Card>
       {custom && <AddKey save={save} secrets={secrets} />}
     </>
   )
 }
 
-export const KeysPage = ({ page, shell }: PageViewProps) => {
+export const KeysPage = ({ page }: PageViewProps) => {
   const { t } = useServices()
   const profile = useScopedConfig()
-  if (shell === 'classic')
-    return (
-      <>
-        <AppliesTo />
-        <KeyList key={profile} page={page} shell={shell} />
-      </>
-    )
   return (
     <>
       <AppliesTo />
       <PortalTabs def={tabDef('keys')} page={page} title={t.t('settings.nav.apiKeys')} />
-      <KeyList key={profile} page={page} shell={shell} />
+      <KeyList key={profile} page={page} />
     </>
   )
 }

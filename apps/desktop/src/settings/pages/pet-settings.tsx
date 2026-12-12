@@ -11,20 +11,20 @@ import { Toggle } from '../controls'
 import { useConfigValue } from '../fields'
 import { usePrefFlag } from '../machine'
 import { SettingRow } from '../row'
-import { AppliesTo, useScopedConfig } from '../scope'
-import { settingsRoute } from '../tabs'
+import { AppliesTo, useOpenSettings, useScopedConfig } from '../scope'
 import './pet-settings.css'
 
 const CAP = 80
 
 export const OpenPets = () => {
-  const { t, navigate } = useServices()
+  const { t } = useServices()
+  const openSettings = useOpenSettings()
   return (
     <SettingRow
       label={t.t('settings.appearance.pet.title')}
       description={t.t('settings.appearance.pet.intro')}
       control={
-        <Button onClick={() => navigate(settingsRoute('config:appearance', 'pet'))}>
+        <Button onClick={() => openSettings('config:appearance', 'pet')}>
           {t.t('settings.appearance.pet.chooseTitle')}
         </Button>
       }

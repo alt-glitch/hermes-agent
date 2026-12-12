@@ -10,8 +10,7 @@ import { Button, Card, Disclosure, Section } from '../blocks'
 import { Toggle } from '../controls'
 import { FieldRow, useConfigReady, useConfigValue, type FieldDef } from '../fields'
 import { SettingRow } from '../row'
-import { AppliesTo } from '../scope'
-import { settingsRoute } from '../tabs'
+import { useOpenSettings, AppliesTo } from '../scope'
 
 const METRICS_URL = 'https://hermes-agent.nousresearch.com/docs/developer-guide/relay-shared-metrics'
 const MODES = ['smart', 'manual', 'off'] as const
@@ -86,7 +85,8 @@ export const MetricsRow = () => {
 }
 
 export const SafetyPage = () => {
-  const { t, navigate } = useServices()
+  const { t } = useServices()
+  const openSettings = useOpenSettings()
   const ready = useConfigReady()
   const vault = t.t('features.agentSettingsLayout.rows.vault.title')
   return (
@@ -104,7 +104,7 @@ export const SafetyPage = () => {
                 control={
                   <Button
                     label={`${t.t('features.settingsPages.gateway.manage')}: ${vault}`}
-                    onClick={() => navigate(settingsRoute('vault'))}
+                    onClick={() => openSettings('vault')}
                   >
                     {t.t('features.settingsPages.gateway.manage')}
                   </Button>

@@ -4,16 +4,8 @@
  */
 
 import type { ProviderAccount, SecretEntry } from '@hermes/wire'
-import {
-  IconCheck,
-  IconChevronDown,
-  IconChevronRight,
-  IconSearch,
-  IconTerminal2,
-  IconTrash,
-  IconUser,
-} from '@tabler/icons-react'
-import { useState, type ReactElement } from 'react'
+import { IconCheck, IconChevronDown, IconChevronRight, IconTerminal2, IconTrash } from '@tabler/icons-react'
+import { useState } from 'react'
 
 import { useServices } from '../../app/services'
 import type { MessageKey } from '../../i18n/types'
@@ -25,15 +17,13 @@ import { subpageOf, tabDef } from '../catalog'
 import { useProviderAccounts } from '../provider-accounts'
 import { ProviderLogin } from '../provider-login'
 import { SetupGuide } from '../../onboarding/guide'
+import { SearchBox } from '../row'
 import { PortalTabs } from '../portal/portal-tabs'
 import providerKeys from '../provider-keys.json' with { type: 'json' }
-import { AppliesTo, useScopedConfig } from '../scope'
-import { settingsRoute } from '../tabs'
+import { useOpenSettings, AppliesTo, useScopedConfig } from '../scope'
 import { CustomEndpoints } from './custom-endpoints'
 import { KeyRow, useSecrets, type SaveSecret } from './keys'
 import type { PageViewProps } from './views'
-
-type Shell = 'portal' | 'classic'
 
 const FEATURED = 'nous'
 
@@ -65,14 +55,7 @@ const FLOW_SUBTITLES: Readonly<Record<ProviderAccount['flow'], MessageKey>> = {
   external: 'onboarding.flowSubtitles.external',
 }
 
-/** An icon main draws as decoration in the portal and as an image in classic. */
-const Glyph = ({ shell, children }: { readonly shell: Shell; readonly children: ReactElement }) =>
-  shell === 'portal' ? <span aria-hidden>{children}</span> : children
-
-// ------------------------------------------------------------------------------------------------
-// Rows.
-
-const FeaturedRow = ({ shell, onSelect }: { readonly shell: Shell; readonly onSelect: () => void }) => {
+const FeaturedRow = ({ onSelect }: { readonly onSelect: () => void }) => {
   const { t } = useServices()
   return (
     <button className="s-provider-card" onClick={onSelect} type="button">
@@ -87,32 +70,27 @@ const FeaturedRow = ({ shell, onSelect }: { readonly shell: Shell; readonly onSe
         </span>
         <p>{t.t('onboarding.featuredPitch')}</p>
       </span>
-      <Glyph shell={shell}>
+      <span aria-hidden>
         <IconChevronRight className="s-provider-go" size={16} />
-      </Glyph>
+      </span>
     </button>
   )
 }
 
-const GroupLabel = ({ shell, children }: { readonly shell: Shell; readonly children: string }) =>
-  shell === 'portal' ? (
-    <div className="s-provider-label">
-      <span>{children}</span>
-    </div>
-  ) : (
-    <p className="s-provider-label">{children}</p>
-  )
+const GroupLabel = ({ children }: { readonly children: string }) => (
+  <div className="s-provider-label">
+    <span>{children}</span>
+  </div>
+)
 
 const ConnectedRow = ({
   account,
-  shell,
   busy,
   onSelect,
   reconnect,
   onRemove,
 }: {
   readonly account: ProviderAccount
-  readonly shell: Shell
   readonly busy: boolean
   readonly onSelect: () => void
   readonly reconnect: () => void
@@ -135,9 +113,9 @@ const ConnectedRow = ({
         <span className="s-provider-row-head">
           <span className="s-provider-name">{name}</span>{' '}
           <span className="s-connected-tag">
-            <Glyph shell={shell}>
+            <span aria-hidden>
               <IconCheck size={12} />
-            </Glyph>
+            </span>
             {t.t('settings.providers.connected')}
           </span>
         </span>
@@ -151,9 +129,9 @@ const ConnectedRow = ({
           onClick={reconnect}
           type="button"
         >
-          <Glyph shell={shell}>
+          <span aria-hidden>
             <Trail size={16} />
-          </Glyph>
+          </span>
         </button>
         {account.disconnectable && (
           <button
@@ -163,9 +141,9 @@ const ConnectedRow = ({
             onClick={onRemove}
             type="button"
           >
-            <Glyph shell={shell}>
+            <span aria-hidden>
               <IconTrash size={12} />
-            </Glyph>
+            </span>
           </button>
         )}
       </span>
@@ -177,13 +155,11 @@ const PlainRow = ({
   name,
   subtitle,
   terminal,
-  shell,
   onClick,
 }: {
   readonly name: string
   readonly subtitle: string
   readonly terminal: boolean
-  readonly shell: Shell
   readonly onClick: () => void
 }) => {
   const Trail = terminal ? IconTerminal2 : IconChevronRight
@@ -193,9 +169,9 @@ const PlainRow = ({
         <span className="s-provider-name">{name}</span>
         <p>{subtitle}</p>
       </span>
-      <Glyph shell={shell}>
+      <span aria-hidden>
         <Trail size={16} />
-      </Glyph>
+      </span>
     </button>
   )
 }
@@ -205,12 +181,10 @@ const PlainRow = ({
 
 const Picker = ({
   accounts,
-  shell,
   onKeys,
   reload,
 }: {
   readonly accounts: readonly ProviderAccount[]
-  readonly shell: Shell
   readonly onKeys: () => void
   readonly reload: () => void
 }) => {
@@ -253,10 +227,10 @@ const Picker = ({
     <>
       {featured !== null && (
         <div className="s-provider-featured">
-          <FeaturedRow onSelect={() => setSignIn(featured)} shell={shell} />
+          <FeaturedRow onSelect={() => setSignIn(featured)} />
         </div>
       )}
-      {linked.length > 0 && <GroupLabel shell={shell}>{t.t('settings.providers.connected')}</GroupLabel>}
+      {linked.length > 0 && <GroupLabel>{t.t('settings.providers.connected')}</GroupLabel>}
       {linked.map(account => (
         <ConnectedRow
           account={account}
@@ -268,20 +242,16 @@ const Picker = ({
             setSignIn(account)
           }}
           reconnect={() => setSignIn(account)}
-          shell={shell}
         />
       ))}
       {showOthers && (
         <>
-          {linked.length > 0 && (
-            <GroupLabel shell={shell}>{t.t('settings.providers.otherProviders')}</GroupLabel>
-          )}
+          {linked.length > 0 && <GroupLabel>{t.t('settings.providers.otherProviders')}</GroupLabel>}
           {others.map(account => (
             <PlainRow
               key={account.id}
               name={title(account)}
               onClick={() => setSignIn(account)}
-              shell={shell}
               subtitle={t.t(FLOW_SUBTITLES[account.flow])}
               terminal={account.flow === 'external'}
             />
@@ -289,7 +259,6 @@ const Picker = ({
           <PlainRow
             name="Fireworks AI"
             onClick={onKeys}
-            shell={shell}
             subtitle={t.t('onboarding.fireworksPitch')}
             terminal={false}
           />
@@ -307,9 +276,9 @@ const Picker = ({
                     : 'settings.providers.otherProviders',
               )}
             </span>
-            <Glyph shell={shell}>
+            <span aria-hidden>
               <IconChevronDown size={14} />
-            </Glyph>
+            </span>
           </button>
         </div>
       )}
@@ -321,15 +290,9 @@ const Picker = ({
     </>
   )
   return (
-    <div className={shell === 'portal' ? 's-section' : 's-accounts'}>
+    <div className="s-section">
       <div className="s-section-head">
-        {shell === 'portal' ? (
-          <h3>{t.t('settings.providers.connectAccount')}</h3>
-        ) : (
-          <span className="s-block-title">
-            <IconUser size={16} /> {t.t('settings.providers.connectAccount')}
-          </span>
-        )}
+        <h3>{t.t('settings.providers.connectAccount')}</h3>
         <div className="s-section-aside">
           <button className="s-text-button" onClick={onKeys} type="button">
             {t.t('settings.providers.haveApiKey')}
@@ -337,7 +300,7 @@ const Picker = ({
         </div>
         <p>{t.t('settings.providers.intro')}</p>
       </div>
-      {shell === 'portal' ? <Card>{rows}</Card> : rows}
+      <Card>{rows}</Card>
       {signIn !== null && (
         <ProviderLogin
           profile={scope}
@@ -401,12 +364,10 @@ const GroupRow = ({
   group,
   secrets,
   save,
-  shell,
 }: {
   readonly group: KeyGroup
   readonly secrets: ReadonlyMap<string, SecretEntry>
   readonly save: SaveSecret
-  readonly shell: Shell
 }) => {
   const { t, bridge } = useServices()
   return (
@@ -431,7 +392,6 @@ const GroupRow = ({
               name={item.key}
               onSave={value => save(item.key, value)}
               secret={item.password}
-              shell={shell}
             />
           ))}
         </>
@@ -442,40 +402,11 @@ const GroupRow = ({
       onSave={value => save(group.key, value)}
       placeholder={t.t('settings.credentials.pasteLabelKey', { label: group.name })}
       secret={group.password}
-      shell={shell}
     />
   )
 }
 
-const SearchKeys = ({
-  value,
-  onChange,
-  shell,
-}: {
-  readonly value: string
-  readonly onChange: (next: string) => void
-  readonly shell: Shell
-}) => {
-  const { t } = useServices()
-  const label = t.t('settings.providers.searchKeys')
-  return (
-    <label className="s-search-box">
-      <Glyph shell={shell}>
-        <IconSearch size={16} />
-      </Glyph>
-      <input
-        aria-label={label}
-        onChange={event => onChange(event.target.value)}
-        onKeyDown={event => event.key === 'Escape' && onChange('')}
-        placeholder={label}
-        type="text"
-        value={value}
-      />
-    </label>
-  )
-}
-
-const LocalEndpointRow = ({ shell, onOpen }: { readonly shell: Shell; readonly onOpen: () => void }) => {
+const LocalEndpointRow = ({ onOpen }: { readonly onOpen: () => void }) => {
   const { t } = useServices()
   return (
     <button className="s-provider-row s-provider-plain" onClick={onOpen} type="button">
@@ -483,14 +414,14 @@ const LocalEndpointRow = ({ shell, onOpen }: { readonly shell: Shell; readonly o
         <span className="s-provider-name">{t.t('settings.providers.localEndpoint.title')}</span>{' '}
         <span className="s-provider-sub">{t.t('settings.providers.localEndpoint.description')}</span>
       </span>
-      <Glyph shell={shell}>
+      <span aria-hidden>
         <IconChevronRight size={16} />
-      </Glyph>
+      </span>
     </button>
   )
 }
 
-const ApiKeys = ({ shell, onEndpoints }: { readonly shell: Shell; readonly onEndpoints: () => void }) => {
+const ApiKeys = ({ onEndpoints }: { readonly onEndpoints: () => void }) => {
   const { t } = useServices()
   const [secrets, save, status] = useSecrets()
   const [query, setQuery] = useState('')
@@ -499,23 +430,7 @@ const ApiKeys = ({ shell, onEndpoints }: { readonly shell: Shell; readonly onEnd
   const needle = query.trim().toLowerCase()
   const set = (group: KeyGroup): boolean =>
     [group.key, ...group.advanced.map(item => item.key)].some(key => secrets.get(key)?.present === true)
-  const row = (group: KeyGroup) => (
-    <GroupRow group={group} key={group.name} save={save} secrets={secrets} shell={shell} />
-  )
-  if (shell === 'classic') {
-    const shown = GROUPS.filter(group => matches(group, needle))
-    return (
-      <div className="s-provider-keys">
-        <LocalEndpointRow onOpen={onEndpoints} shell={shell} />
-        <SearchKeys onChange={setQuery} shell={shell} value={query} />
-        {shown.length > 0 ? (
-          <div className="s-key-list">{shown.map(row)}</div>
-        ) : (
-          <p className="s-empty-row">{t.t('settings.providers.noKeysMatch')}</p>
-        )}
-      </div>
-    )
-  }
+  const row = (group: KeyGroup) => <GroupRow group={group} key={group.name} save={save} secrets={secrets} />
   const configured = GROUPS.filter(set)
   const others = GROUPS.filter(group => !set(group) && matches(group, needle))
   return (
@@ -536,9 +451,9 @@ const ApiKeys = ({ shell, onEndpoints }: { readonly shell: Shell; readonly onEnd
       </Card>
       {adding && (
         <>
-          <SearchKeys onChange={setQuery} shell={shell} value={query} />
+          <SearchBox placeholder={t.t('settings.providers.searchKeys')} onChange={setQuery} value={query} />
           <Card>
-            <LocalEndpointRow onOpen={onEndpoints} shell={shell} />
+            <LocalEndpointRow onOpen={onEndpoints} />
             {others.length > 0 ? (
               others.map(row)
             ) : (
@@ -555,11 +470,9 @@ const ApiKeys = ({ shell, onEndpoints }: { readonly shell: Shell; readonly onEnd
 // The page.
 
 const Accounts = ({
-  shell,
   onKeys,
   onEndpoints,
 }: {
-  readonly shell: Shell
   readonly onKeys: () => void
   readonly onEndpoints: () => void
 }) => {
@@ -577,35 +490,31 @@ const Accounts = ({
     )
   if (accounts === null) return null
   return accounts.length === 0 ? (
-    <ApiKeys onEndpoints={onEndpoints} shell={shell} />
+    <ApiKeys onEndpoints={onEndpoints} />
   ) : (
-    <Picker accounts={accounts} onKeys={onKeys} reload={reload} shell={shell} />
+    <Picker accounts={accounts} onKeys={onKeys} reload={reload} />
   )
 }
 
-export const ProvidersPage = ({ shell, page }: PageViewProps) => {
-  const { t, navigate } = useServices()
+export const ProvidersPage = ({ page }: PageViewProps) => {
+  const { t } = useServices()
+  const openSettings = useOpenSettings()
   const scope = useScopedConfig()
   const def = tabDef('providers')
   const current = subpageOf(def, page)?.id ?? 'accounts'
-  const go = (view: string) => () => navigate(settingsRoute('providers', view))
+  const go = (view: string) => () => openSettings('providers', view)
   const body =
     current === 'keys' ? (
-      <ApiKeys key={scope} onEndpoints={go('custom-endpoints')} shell={shell} />
+      <ApiKeys key={scope} onEndpoints={go('custom-endpoints')} />
     ) : current === 'custom-endpoints' ? (
-      <CustomEndpoints key={scope} shell={shell} />
+      <CustomEndpoints key={scope} />
     ) : (
-      <Accounts key={scope} onEndpoints={go('custom-endpoints')} onKeys={go('keys')} shell={shell} />
+      <Accounts key={scope} onEndpoints={go('custom-endpoints')} onKeys={go('keys')} />
     )
-  return shell === 'portal' ? (
+  return (
     <>
       <SetupGuide resume />
       <PortalTabs def={def} page={page} title={t.t('settings.nav.providers')} />
-      <AppliesTo />
-      {body}
-    </>
-  ) : (
-    <>
       <AppliesTo />
       {body}
     </>

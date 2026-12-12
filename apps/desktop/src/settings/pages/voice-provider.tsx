@@ -5,7 +5,7 @@ import { useId, useRef, useState, useEffect } from 'react'
 import { useServices } from '../../app/services'
 import { useStore } from '../../core/react'
 import { useLiveStatus } from '../../voice/live-status'
-import { settingsRoute } from '../tabs'
+import { useOpenSettings } from '../scope'
 import { Codicon } from '../../ui/icon'
 import { Choice } from '../controls'
 import { FieldRow, fieldLabel, fieldDescription, useConfigValue } from '../fields'
@@ -291,7 +291,8 @@ export const VoiceProvider = ({ section }: { readonly section: Section }) => {
 }
 
 export const LiveKeyHint = () => {
-  const { t, settings, navigate } = useServices()
+  const { t, settings } = useServices()
+  const openSettings = useOpenSettings()
   const profile = useStore(settings.scope)
   const status = useLiveStatus(profile)
   if (!status || status.available || status.mode !== 'gpt-live') return null
@@ -302,11 +303,7 @@ export const LiveKeyHint = () => {
         reason: t.t('composer.voiceEngineLiveNeedsKey'),
       })}
       control={
-        <button
-          className="s-button"
-          type="button"
-          onClick={() => navigate(settingsRoute('providers', 'keys'))}
-        >
+        <button className="s-button" type="button" onClick={() => openSettings('providers', 'keys')}>
           {t.t('settings.nav.providerApiKeys')}
         </button>
       }

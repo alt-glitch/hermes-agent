@@ -64,7 +64,7 @@ export const parsePlace = (query: Readonly<Record<string, string>>): SettingsPla
   return { view: 'home', page: null }
 }
 
-export const settingsRoute = (view: SettingsView, page?: string | null): Route => {
+export const settingsRoute = (view: SettingsView, page?: string | null): Extract<Route, { kind: 'page' }> => {
   const query: Record<string, string> = {}
   if (view === 'home') return { kind: 'page', page: 'settings', query }
   query['tab'] = view
