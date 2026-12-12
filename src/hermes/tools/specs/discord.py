@@ -19,7 +19,6 @@ from hermes.tools.specs import RenderContext, availability, fragments
 from hermes.tools.specs import discord_access as access
 from hermes.tools.specs.families import family_schemas
 
-_M = "hermes.tools.specs.discord"
 TOOLS = ("discord", "discord_admin")
 
 
@@ -65,5 +64,5 @@ def render(fn: JsonObject, rctx: RenderContext) -> JsonObject | None:
 
 
 def specs(s: Mapping[str, JsonObject]) -> tuple[ToolSpec, ...]:
-    return tuple(ToolSpec(name, name, s[name], handler=f"hermes.tools.discord:{name}", available=f"{_M}:available",
-                          render=f"{_M}:render") for name in TOOLS)
+    return tuple(ToolSpec(name, name, s[name], handler=f"hermes.tools.discord:{name}", available=available,
+                          render=render) for name in TOOLS)

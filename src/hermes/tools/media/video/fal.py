@@ -11,8 +11,8 @@ from hermes.tools.net import Endpoints, HttpError, TooLarge
 from hermes.tools.registry.types import ToolContext
 from hermes.tools.specs.video_models import Family, families
 
-_NO_BACKEND = ("No FAL backend available. Either set FAL_KEY (run `hermes tools` → Video Generation → FAL to configure) "
-               "or sign in to Nous (`hermes setup`) for managed gateway access.")
+_NO_BACKEND = ("No FAL backend available. Either set FAL_KEY (run `hermes tools` → Video Generation → FAL to "
+               "configure) or sign in to Nous (`hermes setup`) for managed gateway access.")
 _UPSCALE = "fal-ai/seedvr/upscale/video"
 _FAILURES = (HttpError, OSError, http.client.HTTPException, ValueError, TooLarge, fal_queue.Interrupted)
 
@@ -46,12 +46,12 @@ def _url(body: JsonObject) -> str | None:
     return as_str(value.get("url")) if isinstance(value, dict) else as_str(value)
 
 
-def _upscale(queue: fal_queue.Queue, url: str, request_id: str) -> str | None:
+def _upscale(queue: fal_queue.Queue, url: str, original: fal_queue.Result) -> str | None:
     params: JsonObject = {"video_url": url, "upscale_mode": "factor", "upscale_factor": 2}
     if queue.managed:
-        if not request_id:
+        if not original.request_id:
             return None
-        params["source_request_id"] = request_id
+        params["source_request_id"] = original.request_id
     try:
         return _url(queue.run(_UPSCALE, params).body)
     except _FAILURES:
@@ -79,7 +79,7 @@ def generate(ctx: ToolContext, request: shapes.Generation, endpoints: Endpoints)
     if not (url := _url(result.body)):
         return shapes.failure("FAL returned no video URL in response", "empty_response", "fal",
                               model=request.model, prompt=request.prompt)
-    upscaled = _upscale(queue, url, result.request_id) if request.upscale else None
+    upscaled = _upscale(queue, url, result) if request.upscale else None
     extra: JsonObject = {"endpoint": endpoint, "upscaled": bool(upscaled)}
     if upscaled:
         extra["upscale_factor"] = 2

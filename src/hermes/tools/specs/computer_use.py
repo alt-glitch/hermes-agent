@@ -1,12 +1,12 @@
 """computer_use."""
 
 import sys
-from typing import Any
+from collections.abc import Mapping
 
+from hermes.core.json import JsonObject
 from hermes.tools.registry.types import SurfaceContext, ToolSpec
 from hermes.tools.specs import availability
 
-_M = "hermes.tools.specs.computer_use"
 _STREAM_BACKENDS = frozenset({"docker", "ssh"})  # backends whose sandbox can host the screen
 
 
@@ -29,8 +29,9 @@ def computer_use_available(ctx: SurfaceContext) -> bool:
     return placement != "gateway" and availability.terminal_backend(ctx) in _STREAM_BACKENDS
 
 
-def specs(s: dict[str, Any]) -> tuple[ToolSpec, ...]:
+def specs(s: Mapping[str, JsonObject]) -> tuple[ToolSpec, ...]:
     return (
-        ToolSpec("computer_use", "computer_use", s["computer_use"], handler="hermes.tools.desktop.computer_use:computer_use",
-                 available=f"{_M}:computer_use_available"),
+        ToolSpec("computer_use", "computer_use", s["computer_use"],
+                 handler="hermes.tools.desktop.computer_use:computer_use",
+                 available=computer_use_available),
     )

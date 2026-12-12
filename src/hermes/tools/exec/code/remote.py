@@ -13,11 +13,13 @@ import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
 
+from hermes.core.units import Seconds, seconds
 from hermes.tools.exec.backends import Backend, BackendError
 from hermes.tools.exec.code import runner
 from hermes.tools.exec.spawn import Finished
 
 _POLL_S = 0.1
+_TRANSFER = seconds(30)
 
 
 @dataclass(frozen=True, slots=True)
@@ -26,7 +28,8 @@ class Ran:
     exit_code: int
 
 
-def _checked(backend: Backend, script: str, what: str, stdin: bytes | None = None, timeout: float = 30) -> Finished:
+def _checked(backend: Backend, script: str, what: str, stdin: bytes | None = None,
+             timeout: Seconds = _TRANSFER) -> Finished:
     done = backend.run(script, cwd="/", timeout=timeout, stop=lambda: False, stdin=stdin)
     if done.returncode != 0:
         raise BackendError(f"{what} failed: {done.output.decode('utf-8', 'replace')!r}")
@@ -78,7 +81,7 @@ def run(backend: Backend, code: str, tools: frozenset[str], answer: Callable[[st
     server: threading.Thread | None = None
     try:
         _checked(backend, f"umask 077 && mkdir -p {shlex.quote(rpc)} && chmod 700 {shlex.quote(base)} "
-                          f"{shlex.quote(rpc)}", "remote sandbox setup", timeout=10)
+                          f"{shlex.quote(rpc)}", "remote sandbox setup", timeout=seconds(10))
         _ship(backend, f"{base}/hermes_tools.py", runner.tools_module(tools, "files"))
         _ship(backend, f"{base}/script.py", code)
         _ship(backend, f"{base}/sandbox.env", "".join(

@@ -7,8 +7,11 @@ import os
 import re
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any
 
+from hermes.core.config.views import SecuritySection
+from hermes.core.json import JsonObject
+from hermes.core.redact import Mode, Redactor, RedactPolicy, Source
+from hermes.core.text import strip_ansi
 from hermes.tools.registry.types import ToolContext
 
 MAX_STDOUT_BYTES = 50_000
@@ -19,11 +22,8 @@ Redact = Callable[[str], str]
 
 
 def redactor(ctx: ToolContext) -> Redact:
-    from hermes.core.redact import Mode, Redactor, RedactPolicy, Source
-    from hermes.core.scalars import parse_bool
-    from hermes.core.text import strip_ansi
 
-    enabled = parse_bool(ctx.config.get("security.redact_secrets"), True)
+    enabled = ctx.config.view(SecuritySection).redact_secrets
     engine = Redactor(RedactPolicy(enabled=enabled), ctx.state.skill_env.values())
     return lambda text: str(engine.redact(strip_ansi(text), Mode(source=Source.CODE_OUTPUT)))
 
@@ -45,11 +45,11 @@ def _spill(text: str, home: Path) -> str | None:
         return None
 
 
-def capped(text: str, home: Path) -> tuple[str, dict[str, Any]]:
+def capped(text: str, home: Path) -> tuple[str, JsonObject]:
     """The text the result carries and the byte accounting beside it (a client may re-cut the text)."""
     data = text.encode("utf-8", "replace")
     total, kept = len(data), min(len(data), MAX_STDOUT_BYTES)
-    meta: dict[str, Any] = {"stdout_truncated": total > kept, "stdout_bytes_captured": kept,
+    meta: JsonObject = {"stdout_truncated": total > kept, "stdout_bytes_captured": kept,
                             "stdout_bytes_total": total, "stdout_bytes_omitted": total - kept}
     if total <= MAX_STDOUT_BYTES:
         return data.decode("utf-8", "replace"), meta

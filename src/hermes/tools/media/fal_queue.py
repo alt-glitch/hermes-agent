@@ -98,7 +98,8 @@ def queue(ctx: ToolContext, endpoints: Endpoints, section: str, no_backend: str)
     media = "Video" if section == "video_gen" else "Image"
     key = availability.env(ctx, "FAL_KEY")
     if selected != "nous" and key:
-        host = availability.env(ctx, "FAL_QUEUE_RUN_HOST") or f"queue.{availability.env(ctx, 'FAL_RUN_HOST') or 'fal.run'}"
+        domain = availability.env(ctx, "FAL_RUN_HOST") or "fal.run"
+        host = availability.env(ctx, "FAL_QUEUE_RUN_HOST") or f"queue.{domain}"
         return Queue(endpoints.url(f"https://{host}"), Secret(key), http, False, media)
     if selected not in (None, "nous"):
         raise ValueError(selection_error(selected, "FAL_KEY is not set", section))

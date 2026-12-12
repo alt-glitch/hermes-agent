@@ -14,7 +14,7 @@ from typing import Any
 
 from hermes.model import AuthStore, RouteRequest, resolve
 from hermes.tools.media.image import image_api
-from hermes.tools.media.image.providers import Request, failure, save, success
+from hermes.tools.media.image.providers import Request, failure, materialize, save, success
 from hermes.tools.media.vision import source
 from hermes.tools.net import DIRECT, Endpoints, Http, HttpError
 from hermes.tools.registry.types import ToolContext
@@ -89,7 +89,8 @@ def _chat(ctx: ToolContext, r: Request, provider: str, model: str, base: str, ke
             "image_config": {"aspect_ratio": _RATIOS.get(r.aspect, "1:1")}}
     try:
         reply = Http(ctx.environ, cancel=ctx.cancel, timeout=300.0).post(
-            f"{base}/chat/completions", json_body=body, redirects=0, headers={"Authorization": f"Bearer {key}", **_HEADERS}).json()
+            f"{base}/chat/completions", json_body=body, redirects=0,
+            headers={"Authorization": f"Bearer {key}", **_HEADERS}).json()
     except HttpError as error:
         detail = error.json()
         message = (detail.get("error", {}).get("message") if isinstance(detail, dict)
@@ -114,7 +115,6 @@ def _chat(ctx: ToolContext, r: Request, provider: str, model: str, base: str, ke
         if first.startswith("data:"):
             path = str(save(ctx, base64.b64decode(first.split(",", 1)[1] if "," in first else ""), f"{provider}_gen"))
         else:
-            from hermes.tools.media.image.providers import materialize
             path = materialize(ctx, {"url": first}, f"{provider}_gen") or first
     except Exception as error:
         return failure(f"Could not save generated image: {error}", "io_error", provider, r, model), None

@@ -1,11 +1,12 @@
 """vision_analyze, and its video sibling video_analyze (the `video` toolset)."""
 
-from typing import Any
 
+from collections.abc import Mapping
+
+from hermes.core.json import JsonObject
 from hermes.tools.registry.types import SurfaceContext, ToolSpec
 from hermes.tools.specs import availability
 
-_M = "hermes.tools.specs.vision"
 # The auto route's aggregators, tried after the main provider: OpenRouter, Nous Portal, DeepInfra.
 _AGGREGATOR_KEYS = ("OPENROUTER_API_KEY", "DEEPINFRA_API_KEY")
 
@@ -36,11 +37,11 @@ def aux_vision_available(ctx: SurfaceContext) -> bool:
     return any(availability.env(ctx, name) for name in _AGGREGATOR_KEYS)
 
 
-def specs(s: dict[str, Any]) -> tuple[ToolSpec, ...]:
+def specs(s: Mapping[str, JsonObject]) -> tuple[ToolSpec, ...]:
     return (
         ToolSpec("vision_analyze", "vision", s["vision_analyze"], handler="hermes.tools.media.vision:vision_analyze",
-                 available=f"{_M}:vision_available",
+                 available=vision_available,
                  parallel_safe=True),
         ToolSpec("video_analyze", "video", s["video_analyze"], handler="hermes.tools.media.vision:video_analyze",
-                 available=f"{_M}:aux_vision_available", parallel_safe=True),
+                 available=aux_vision_available, parallel_safe=True),
     )

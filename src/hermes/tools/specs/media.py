@@ -1,19 +1,20 @@
 """image_generate, text_to_speech, and video generation (video_generate, xai_video_edit, xai_video_extend)."""
 
 import copy
+import json
 import time
 from collections.abc import Mapping
 from pathlib import Path
-from typing import Any
 
+from hermes.core.json import JsonObject, as_object, as_str
 from hermes.model import AuthStore, Route, RouteError, RouteRequest, resolve
 from hermes.model.credentials import jwt_expiry
 from hermes.tools import xai_access
 from hermes.tools.registry.types import SurfaceContext, ToolSpec
 from hermes.tools.specs import RenderContext, availability
+from hermes.tools.specs.image_capabilities import Selection, capabilities, render
 from hermes.tools.specs.video_models import ROUTER_DEFAULT
 
-_M = "hermes.tools.specs.media"
 _V = "hermes.tools.specs.video_capabilities"   # video_generate's backend, availability and render
 
 
@@ -39,8 +40,6 @@ def media_route(home: Path, environ: Mapping[str, str], provider: str = "openrou
 def image_generation_available(ctx: SurfaceContext) -> bool:
     """FAL with `FAL_KEY` or a Nous login for the gateway; a named provider with its credential. Reads
     the environment and `auth.json` only (no SDK import, no network)."""
-    from hermes.tools.specs.image_capabilities import Selection
-
     section = availability.section(ctx, "image_gen")
     provider = Selection.read(section).provider
     if provider == "xai":
@@ -51,12 +50,10 @@ def image_generation_available(ctx: SurfaceContext) -> bool:
         return any(availability.env(ctx, key) for key in _IMAGE_KEYS[provider])
     if provider not in (None, "fal", "nous"):
         return False
-    return bool(availability.env(ctx, "FAL_KEY")) or login_present(Path(availability.home_path(ctx)), "nous")  # the FAL gateway needs a Nous login
+    return bool(availability.env(ctx, "FAL_KEY")) or login_present(Path(availability.home_path(ctx)), "nous")
 
 
 def login_present(home: Path, provider: str) -> bool:
-    import json
-
     try:
         store = json.loads((home / "auth.json").read_text(encoding="utf-8-sig"))
         state = store["providers"][provider]
@@ -66,11 +63,9 @@ def login_present(home: Path, provider: str) -> bool:
     return isinstance(tokens, dict) and bool(str(tokens.get("access_token") or "").strip())
 
 
-def render_image_generate(fn: dict[str, Any], rctx: RenderContext) -> dict[str, Any]:
+def render_image_generate(fn: JsonObject, rctx: RenderContext) -> JsonObject:
     """Description and parameters from what the configured image model can do: edit arguments, the
     reference cap, upscale and creative controls appear only when that model honours them."""
-    from hermes.tools.specs.image_capabilities import Selection, capabilities, render
-
     selection = Selection.read(availability.section(rctx.surface, "image_gen"))
     return render(fn, capabilities(selection, rctx.surface.environ))
 
@@ -90,7 +85,7 @@ _ELEVENLABS_VOICE = ("The provider is user-configured (ElevenLabs); pick a voice
                      "find_voices (one character per voice, e.g. for game NPCs).")
 
 
-def _find_voices_schema() -> dict[str, Any]:
+def _find_voices_schema() -> JsonObject:
     return {
         "type": "object",
         "description": (
@@ -120,35 +115,37 @@ def _find_voices_schema() -> dict[str, Any]:
     }
 
 
-def render_text_to_speech(fn: dict[str, Any], rctx: RenderContext) -> dict[str, Any]:
+def render_text_to_speech(fn: JsonObject, rctx: RenderContext) -> JsonObject:
     """The `output_path` default names the active profile's home, never one fixed at import. With ElevenLabs
     configured the model may pick a voice per call: `voice_id` and `find_voices` join the parameters."""
-    params = copy.deepcopy(fn["parameters"])
-    params["properties"]["output_path"]["description"] = (
+    params = copy.deepcopy(as_object(fn.get("parameters")) or {})
+    props = as_object(params.get("properties")) or {}
+    output = as_object(props.get("output_path")) or {}
+    output["description"] = (
         "Optional custom file path to save the audio. Defaults to "
         f"{availability.display_home(rctx.surface)}/audio_cache/<timestamp>.mp3")
     from hermes.tools.media.tts import elevenlabs_voices
 
     if not elevenlabs_voices(availability.section(rctx.surface, "tts")):
         return {**fn, "parameters": params}
-    params["properties"]["voice_id"] = {
+    props["voice_id"] = {
         "type": "string",
         "description": "ElevenLabs voice for this audio (a voice_id from find_voices). Omit to use the user's "
                        "configured voice."}
-    params["properties"]["find_voices"] = _find_voices_schema()
+    props["find_voices"] = _find_voices_schema()
     params["required"] = []   # a find_voices call carries no text
-    return {**fn, "description": fn["description"].replace(_CONFIGURED_VOICE, _ELEVENLABS_VOICE),
-            "parameters": params}
+    description = (as_str(fn.get("description")) or "").replace(_CONFIGURED_VOICE, _ELEVENLABS_VOICE)
+    return {**fn, "description": description, "parameters": params}
 
 
-def specs(s: dict[str, Any]) -> tuple[ToolSpec, ...]:
+def specs(s: Mapping[str, JsonObject]) -> tuple[ToolSpec, ...]:
     return (
         ToolSpec("image_generate", "image_gen", s["image_generate"], handler="hermes.tools.media.image:image_generate",
-                 available=f"{_M}:image_generation_available", render=f"{_M}:render_image_generate",
+                 available=image_generation_available, render=render_image_generate,
                  parallel_safe=True),
         ToolSpec("text_to_speech", "tts", s["text_to_speech"], handler="hermes.tools.media.tts:text_to_speech",
-                 available=f"{_M}:tts_available",
-                 render=f"{_M}:render_text_to_speech"),
+                 available=tts_available,
+                 render=render_text_to_speech),
         ToolSpec("video_generate", "video_gen", s["video_generate"], handler="hermes.tools.media.video:video_generate",
                  available=f"{_V}:generation_available", render=f"{_V}:render_schema"),
         ToolSpec("xai_video_edit", "video_gen", s["xai_video_edit"], handler="hermes.tools.media.video:xai_video_edit",

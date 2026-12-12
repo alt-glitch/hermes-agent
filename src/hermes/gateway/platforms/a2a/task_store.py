@@ -14,6 +14,7 @@ from dataclasses import dataclass, field, replace
 
 from hermes.gateway.platforms.a2a import wire as wire
 from hermes.tools.a2a.history import Logs as Logs
+from hermes.tools.a2a.wire import A2ATaskId
 
 KEEP_FINISHED = 500
 TURN_TTL = 3600.0
@@ -21,7 +22,7 @@ TURN_TTL = 3600.0
 
 @dataclass(frozen=True, slots=True)
 class Task:
-    id: str
+    id: A2ATaskId
     context: str
     peer: str
     owner: str

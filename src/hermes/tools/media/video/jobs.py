@@ -31,6 +31,12 @@ _DEFAULT = "https://api.deepinfra.com/v1/openai"
 
 
 @dataclass(frozen=True, slots=True)
+class Submission:
+    identifier: str
+    body: JsonObject
+
+
+@dataclass(frozen=True, slots=True)
 class Account:
     name: str
     base: str
@@ -44,11 +50,11 @@ class Account:
                             "X-Title": "Hermes Agent", "Content-Type": "application/json"})
         return headers
 
-    def poll(self, job_id: str, submitted: JsonObject) -> JsonObject:
-        url = f"{self.base}/videos/{quote(job_id, safe='')}"
+    def poll(self, submission: Submission) -> JsonObject:
+        url = f"{self.base}/videos/{quote(submission.identifier, safe='')}"
         deadline = time.monotonic() + 900
         interval = 10 if self.name == "openrouter" else 5
-        job = {} if self.name == "openrouter" else submitted
+        job = {} if self.name == "openrouter" else submission.body
         while True:
             status = str(job.get("status", "unknown")).lower()
             if status in _TERMINAL:
@@ -58,7 +64,8 @@ class Account:
             self.client.cancel.check()
             remaining = deadline - time.monotonic()
             if remaining <= 0:
-                raise TimeoutError(f"video job {job_id} did not finish within 900s (last status={status})")
+                raise TimeoutError(f"video job {submission.identifier} did not finish within 900s "
+                                   f"(last status={status})")
             result = self.client.get(url, headers=self.headers(), redirects=0, timeout=min(60.0, remaining))
             job = parse_object(result.body)
 
@@ -143,13 +150,13 @@ def deepinfra_fields(r: shapes.Generation) -> dict[str, str]:
     return fields
 
 
-def _save(ctx: ToolContext, account: Account, job_id: str, delivery: str) -> str:
+def _save(ctx: ToolContext, account: Account, submission: Submission, delivery: str) -> str:
     policy = UrlPolicy.from_settings(ctx.config, ctx.environ)
     client = replace(account.client, policy=policy)
     if delivery:
         response = client.get(delivery, max_bytes=_MAX_BYTES, timeout=180)
     else:
-        url = f"{account.base}/videos/{quote(job_id, safe='')}/content"
+        url = f"{account.base}/videos/{quote(submission.identifier, safe='')}/content"
         response = account.client.get(url, headers=account.headers(), redirects=0, max_bytes=_MAX_BYTES,
                                       timeout=180, raise_for_status=False)
         if response.status in (301, 302, 303, 307, 308) and (location := response.headers.get("location")):
@@ -184,7 +191,8 @@ def generate(ctx: ToolContext, r: shapes.Generation, provider: str, endpoints: E
     if router:
         route = media_route(ctx.home.path, ctx.environ)
         if route is None or not route.api_key:
-            return shapes.failure("No OpenRouter credential: set OPENROUTER_API_KEY or run `hermes auth add openrouter`",
+            return shapes.failure("No OpenRouter credential: set OPENROUTER_API_KEY or run "
+                                  "`hermes auth add openrouter`",
                                   "missing_credentials", provider, model=r.model, prompt=r.prompt,
                                   aspect_ratio=r.aspect_ratio)
         key, origin = route.api_key, route.endpoint.url.rstrip("/")
@@ -221,13 +229,14 @@ def generate(ctx: ToolContext, r: shapes.Generation, provider: str, endpoints: E
         job_id = (as_str(submitted.get("id")) or "").strip()
         if not job_id or job_id in (".", ".."):
             return fail(f"{'OpenRouter' if router else 'DeepInfra'} submit response did not contain a job id")
-        job = account.poll(job_id, submitted)
+        submission = Submission(job_id, submitted)
+        job = account.poll(submission)
         status = str(job.get("status", "")).lower()
         if status not in ("completed", "succeeded"):
             return fail(str(job.get("error") or f"video job ended with status={status!r}"), "job_failed")
         delivery = "" if router else _delivery(job)
         try:
-            video = _save(ctx, account, job_id, delivery)
+            video = _save(ctx, account, submission, delivery)
         except _ERRORS:
             ctx.cancel.check()
             if not delivery:
@@ -245,5 +254,6 @@ def generate(ctx: ToolContext, r: shapes.Generation, provider: str, endpoints: E
         if isinstance(error, HttpError):
             problem = as_object((as_object(error.json()) or {}).get("error")) or {}
             detail = as_str(problem.get("message")) or ""
-            return fail(f"{'OpenRouter' if router else 'DeepInfra'} rejected the request (HTTP {error.status}): {detail}")
+            service = "OpenRouter" if router else "DeepInfra"
+            return fail(f"{service} rejected the request (HTTP {error.status}): {detail}")
         return fail(f"{'OpenRouter' if router else 'deepinfra'} video generation failed: {error}")

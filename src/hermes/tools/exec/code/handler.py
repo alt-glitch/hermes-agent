@@ -13,21 +13,21 @@ import time
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
 
+from hermes.core.config.store import Config
+from hermes.core.config.views import CodeExecutionSection
+from hermes.core.json import JsonObject, to_json
+from hermes.tools.approval import Kind, Request
+from hermes.tools.exec import PolicyError, TerminalPolicy, child_environ, environment, isolated, policy
+from hermes.tools.exec.backends import BackendError
 from hermes.tools.exec.code import calls as _calls
 from hermes.tools.exec.code import kernel as _kernel
 from hermes.tools.exec.code import output, remote
+from hermes.tools.registry.dispatch import tool_error
 from hermes.tools.registry.types import ToolContext
 
 _KERNEL, _CLOSER = "code.kernel", "code.closer"
 _MODES = ("project", "strict")
-
-
-def _error(message: str) -> str:
-    from hermes.tools.registry.dispatch import tool_error
-
-    return tool_error(message)
 
 
 def _failure(error: str, *, made: int = 0, duration: float = 0) -> str:
@@ -45,49 +45,47 @@ class Settings:
     idle_timeout: float = 1800
 
     @classmethod
-    def parse(cls, config: Any) -> Settings:
-        section = config.get("code_execution")
-        section = section if isinstance(section, dict) else {}
+    def parse(cls, config: Config) -> Settings:
+        section = config.view(CodeExecutionSection)
 
         def number(key: str, default: float) -> float:
+            candidate = section.unknown.get(key)
             try:
-                return max(1.0, float(section.get(key, default)))
-            except (TypeError, ValueError):
+                return max(1.0, float(candidate)) if isinstance(candidate, (int, float, str)) else default
+            except (ValueError, OverflowError):
                 return default
-        mode = str(section.get("mode", "project")).strip().lower()
+
+        mode = section.mode.strip().lower()
         return cls(timeout=number("timeout", 300), max_tool_calls=int(number("max_tool_calls", 50)),
-                   mode=mode if mode in _MODES else "project", idle_timeout=number("kernel_idle_timeout", 1800))
+                   mode=mode if mode in _MODES else "project", idle_timeout=max(1, section.kernel_idle_timeout))
 
 
-def guard(args: Mapping[str, Any], ctx: ToolContext) -> Any:
+def guard(args: Mapping[str, object], ctx: ToolContext) -> Request | None:
     """The whole script is one approval request; a sandbox that cannot touch this host says so."""
     code = args.get("code")
     if not isinstance(code, str) or not code.strip():
         return None  # the handler refuses it before anything runs
-    from hermes.tools.approval import Kind, Request
-    from hermes.tools.exec import isolated
 
     return Request(Kind.CODE, code, isolated=isolated(ctx.config, ctx.environ))
 
 
-def execute_code(args: Mapping[str, Any], ctx: ToolContext) -> str:
+def execute_code(args: Mapping[str, object], ctx: ToolContext) -> str:
     if "code" not in args and "command" in args:
-        return _error("execute_code received a 'command' parameter, but it requires Python source in 'code'. Use "
-                      "terminal(command=...) for shell commands; for Python, retry as execute_code(code=...).")
+        return tool_error("execute_code received a 'command' parameter, but it requires Python source in 'code'. Use "
+                          "terminal(command=...) for shell commands; for Python, retry as execute_code(code=...).")
     code = args.get("code", "")
     if code is not None and not isinstance(code, str):
-        return _error(f"execute_code received a {type(code).__name__} in 'code', but it requires Python source as a "
-                      'string. Retry as execute_code(code="...").')
+        return tool_error(f"execute_code received a {type(code).__name__} in 'code', but it requires Python source "
+                          'as a string. Retry as execute_code(code="...").')
     if not code or not code.strip():
-        return _error("No code provided. execute_code requires a non-empty 'code' parameter containing Python source. "
-                      "To run shell commands, use terminal(command=...) instead.")
-    from hermes.tools.exec import PolicyError, policy
+        return tool_error("No code provided. execute_code requires a non-empty 'code' parameter containing Python "
+                          "source. To run shell commands, use terminal(command=...) instead.")
 
     try:
         terminal = policy(ctx.config, ctx.environ)
     except PolicyError as exc:
-        return _error(f"execute_code refused: {exc} (profile terminal policy unresolved; fix the profile's "
-                      "config.yaml / .env and retry)")
+        return tool_error(f"execute_code refused: {exc} (profile terminal policy unresolved; fix the profile's "
+                          "config.yaml / .env and retry)")
     settings = Settings.parse(ctx.config)
     calls = _calls.Calls(ctx, _calls.sandbox_tools(ctx), settings.max_tool_calls)
     if terminal.backend != "local":
@@ -124,7 +122,6 @@ def _directory(ctx: ToolContext, mode: str) -> tuple[str, str]:
 
 
 def _environ(ctx: ToolContext, passthrough: tuple[str, ...]) -> dict[str, str]:
-    from hermes.tools.exec import child_environ
 
     env = child_environ(ctx.environ, passthrough)
     env.update(PYTHONDONTWRITEBYTECODE="1", PYTHONIOENCODING="utf-8", PYTHONUTF8="1",
@@ -138,7 +135,6 @@ def _kernel_for(ctx: ToolContext, spec: _kernel.Spec, settings: Settings,
                 reset: bool) -> tuple[_kernel.Kernel, bool, bool]:
     """(kernel, reused, state_reset): the conversation's kernel for *spec*, replaced when asked, dead,
     idle past `kernel_idle_timeout`, or started for another spec."""
-    from hermes.tools.exec import policy
 
     current: _kernel.Kernel | None = ctx.state.extra.get(_KERNEL)
     state_reset = current is not None and current.spec == spec and (reset or not current.alive)
@@ -152,19 +148,19 @@ def _kernel_for(ctx: ToolContext, spec: _kernel.Spec, settings: Settings,
         return current, True, False
     if _CLOSER not in ctx.state.extra:
         ctx.state.extra[_CLOSER] = True
-        ctx.state.on_close(lambda: _close(ctx.state.extra))
+        ctx.state.on_close(lambda: _close(ctx))
     scratch = ctx.environ.get("TMPDIR") or None
     kernel = _kernel.Kernel(spec, _environ(ctx, policy(ctx.config, ctx.environ).env_passthrough), scratch)
     ctx.state.extra[_KERNEL] = kernel
     return kernel, False, state_reset
 
 
-def _close(extra: dict[str, Any]) -> None:
-    if (kernel := extra.pop(_KERNEL, None)) is not None:
+def _close(ctx: ToolContext) -> None:
+    if (kernel := ctx.state.extra.pop(_KERNEL, None)) is not None:
         kernel.close()
 
 
-def _run_local(code: str, ctx: ToolContext, settings: Settings, calls: _calls.Calls, *, reset: bool) -> dict[str, Any]:
+def _run_local(code: str, ctx: ToolContext, settings: Settings, calls: _calls.Calls, *, reset: bool) -> JsonObject:
     started = time.monotonic()
     mode = settings.mode
     cwd, missing = _directory(ctx, mode)
@@ -174,11 +170,11 @@ def _run_local(code: str, ctx: ToolContext, settings: Settings, calls: _calls.Ca
         settled = kernel.run(code, timeout=settings.timeout, cancelled=lambda: ctx.cancel.is_set,
                              dispatch=calls, skill_env=ctx.state.skill_env.copy())
     except OSError as exc:
-        _close(ctx.state.extra)
+        _close(ctx)
         return json.loads(_failure(str(exc), made=calls.made, duration=round(time.monotonic() - started, 2)))
     kernel.last_used = time.monotonic()
     if settled.status in ("timeout", "interrupted", "error") or settled.payload.get("status") == "exit":
-        _close(ctx.state.extra)
+        _close(ctx)
     result = _cell_result(ctx, settled, settings, calls, started, kernel={
         "mode": "session", "reused": reused, "execution_count": kernel.count, "state_reset": state_reset})
     if missing:
@@ -191,15 +187,15 @@ def _run_local(code: str, ctx: ToolContext, settings: Settings, calls: _calls.Ca
 
 
 def _cell_result(ctx: ToolContext, settled: _kernel.Settled, settings: Settings, calls: _calls.Calls, started: float,
-                 kernel: dict[str, Any]) -> dict[str, Any]:
+                 kernel: JsonObject) -> JsonObject:
     clean = output.redactor(ctx)
     payload = settled.payload
     text, meta = output.capped(clean(str(payload.get("stdout", "")) + settled.raw), Path(os.fspath(ctx.home)))
     stderr = clean(str(payload.get("stderr", "")) + settled.stderr)
-    result: dict[str, Any] = {"status": settled.status, "output": text, "exit_code": 0, "tool_calls_made": calls.made,
+    result: JsonObject = {"status": settled.status, "output": text, "exit_code": 0, "tool_calls_made": calls.made,
                               "duration_seconds": round(time.monotonic() - started, 2), "kernel": kernel, **meta}
     if calls.errors:
-        result["tool_errors"] = calls.errors
+        result["tool_errors"] = to_json(calls.errors)
     if settled.status == "timeout":
         message = (f"Cell timed out after {settings.timeout:g}s; the session kernel was killed and its state was lost. "
                    "The next execute_code call starts a fresh kernel.")
@@ -230,9 +226,7 @@ def _cell_result(ctx: ToolContext, settled: _kernel.Settled, settings: Settings,
 # --- other backends ------------------------------------------------------------------------------
 
 
-def _run_remote(code: str, ctx: ToolContext, terminal: Any, settings: Settings, calls: _calls.Calls) -> str:
-    from hermes.tools.exec import environment
-    from hermes.tools.exec.backends import BackendError
+def _run_remote(code: str, ctx: ToolContext, terminal: TerminalPolicy, settings: Settings, calls: _calls.Calls) -> str:
 
     started = time.monotonic()
     try:
@@ -246,11 +240,11 @@ def _run_remote(code: str, ctx: ToolContext, terminal: Any, settings: Settings, 
         return _failure(str(exc), made=calls.made, duration=round(time.monotonic() - started, 2))
     status = {124: "timeout", 130: "interrupted"}.get(ran.exit_code, "success")
     text, meta = output.capped(output.redactor(ctx)(ran.output), Path(os.fspath(ctx.home)))
-    result: dict[str, Any] = {"status": status, "output": text, "exit_code": ran.exit_code,
+    result: JsonObject = {"status": status, "output": text, "exit_code": ran.exit_code,
                               "tool_calls_made": calls.made, "duration_seconds": round(time.monotonic() - started, 2),
                               **meta}
     if calls.errors:
-        result["tool_errors"] = calls.errors
+        result["tool_errors"] = to_json(calls.errors)
     if status == "timeout":
         message = f"Script timed out after {settings.timeout:g}s and was killed."
         result.update(error=message, output=output.with_timeout(text, message))

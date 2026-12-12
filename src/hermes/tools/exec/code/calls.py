@@ -7,8 +7,12 @@ import json
 import logging
 import uuid
 from dataclasses import dataclass, field, replace
-from typing import Any
+from types import MappingProxyType
 
+from hermes.model import ToolCall
+from hermes.tools import registry
+from hermes.tools.registry.dispatch import run, tool_error
+from hermes.tools.registry.surface import ToolSurface
 from hermes.tools.registry.types import ToolContext
 
 logger = logging.getLogger(__name__)
@@ -20,12 +24,6 @@ _FOREGROUND_ONLY = ("background", "pty", "notify", "notify_on_complete", "watch_
                     "persist_on_release")
 
 
-def _error(message: str) -> str:
-    from hermes.tools.registry.dispatch import tool_error
-
-    return tool_error(message)
-
-
 def sandbox_tools(ctx: ToolContext) -> frozenset[str]:
     """The sandbox tools this conversation offers; every one when no surface is known."""
     surface = ctx.state.extra.get(SURFACE_KEY)
@@ -35,13 +33,8 @@ def sandbox_tools(ctx: ToolContext) -> frozenset[str]:
     return SANDBOX_TOOLS & frozenset(offered)
 
 
-def _surface(ctx: ToolContext, tools: frozenset[str]) -> Any:
+def _surface(ctx: ToolContext, tools: frozenset[str]) -> ToolSurface:
     """The conversation's surface, or one holding just the sandbox tools when the host keeps none."""
-    from types import MappingProxyType
-
-    from hermes.tools import registry
-    from hermes.tools.registry.surface import ToolSurface
-
     if (surface := ctx.state.extra.get(SURFACE_KEY)) is not None:
         return surface
     table = registry.load()
@@ -72,11 +65,12 @@ class Calls:
     made: int = 0
     errors: list[dict[str, str]] = field(default_factory=list)
 
-    def __call__(self, tool: str, args: Any) -> str:
+    def __call__(self, tool: str, args: object) -> str:
         if tool not in self.tools:
-            return _error(f"Tool '{tool}' is not available in execute_code. Available: {', '.join(sorted(self.tools))}")
+            available = ", ".join(sorted(self.tools))
+            return tool_error(f"Tool '{tool}' is not available in execute_code. Available: {available}")
         if self.made >= self.limit:
-            return _error(f"Tool call limit reached ({self.limit}). No more tool calls allowed in this execution.")
+            return tool_error(f"Tool call limit reached ({self.limit}). No more tool calls allowed in this execution.")
         if isinstance(args, dict):  # a stub sends None for every argument the script left out
             args = {k: v for k, v in args.items()
                     if v is not None and not (tool == "terminal" and k in _FOREGROUND_ONLY)}
@@ -86,10 +80,7 @@ class Calls:
             self.errors.append({"tool": tool, "error": error})
         return result
 
-    def _run(self, tool: str, args: Any) -> str:
-        from hermes.model import ToolCall
-        from hermes.tools.registry.dispatch import run
-
+    def _run(self, tool: str, args: object) -> str:
         try:
             arguments = json.dumps(args if isinstance(args, dict) else {}, ensure_ascii=False)
             call = ToolCall(f"code_{uuid.uuid4().hex[:12]}", tool, arguments)
@@ -97,4 +88,4 @@ class Calls:
             return run(call, _surface(self.ctx, self.tools), scripted).content
         except Exception as exc:  # a call that cannot run answers the script; the cell goes on
             logger.error("Tool call failed in sandbox: %s", exc, exc_info=True)
-            return _error(str(exc))
+            return tool_error(str(exc))

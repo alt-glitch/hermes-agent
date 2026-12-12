@@ -15,9 +15,9 @@ from hermes.model.credentials import credential_for
 def select(home: str | os.PathLike[str], environ: Mapping[str, str], *, metered: bool) -> Credential | None:
     """X Search prefers a metered API key. The other endpoints prefer the user's subscription."""
     store = AuthStore.at(home)
-    if not store.path.is_file() and (store.lender is None or not store.lender.path.is_file()):
-        if not environ.get("XAI_API_KEY", "").strip():
-            return None
+    if (not store.path.is_file() and (store.lender is None or not store.lender.path.is_file())
+            and not environ.get("XAI_API_KEY", "").strip()):
+        return None
     auth = store.read()
     order = ("xai", "xai-oauth") if metered else ("xai-oauth", "xai")
     for provider in order:

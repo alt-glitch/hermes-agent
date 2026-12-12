@@ -11,6 +11,7 @@ from hermes.tools.a2a.wire import INPUT_REQUIRED as INPUT_REQUIRED
 from hermes.tools.a2a.wire import ROLE_AGENT as ROLE_AGENT
 from hermes.tools.a2a.wire import (
     VERSION,
+    PeerMessageId,
     message,
     part,
 )
@@ -77,9 +78,9 @@ def terminal_events(task_id: str, context: str, state: str, text: str, req_id: A
     return b"".join(sse(e, req_id) for e in events) + b": done\n\n"
 
 
-def message_id_of(params: dict[str, Any]) -> str:
+def message_id_of(params: dict[str, Any]) -> PeerMessageId:
     found = params.get("message") or {}
-    return str(found.get("messageId") or "") if isinstance(found, dict) else ""
+    return PeerMessageId(str(found.get("messageId") or "") if isinstance(found, dict) else "")
 
 
 def context_of(params: dict[str, Any]) -> str:

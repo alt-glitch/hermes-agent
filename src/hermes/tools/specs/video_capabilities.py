@@ -109,9 +109,8 @@ def _available(config: Mapping[str, object], environ: Mapping[str, str], home: P
     selection = Selection.read(config)
     section = as_object(config.get("video_gen")) or {}
     managed = parse_bool(section.get("use_gateway")) or selection.provider == "nous"
-    if environ.get("FAL_KEY", "").strip() and not managed:
-        found.append("fal")
-    elif (managed or selection.provider is None) and login_present(home, "nous"):
+    if ((environ.get("FAL_KEY", "").strip() and not managed)
+            or ((managed or selection.provider is None) and login_present(home, "nous"))):
         found.append("fal")
     return tuple(found)
 
@@ -224,7 +223,8 @@ def generation_available(ctx: SurfaceContext) -> bool:
 
 def xai_tools_available(ctx: SurfaceContext) -> bool:
     """`video_gen.provider` is `xai` and xAI credentials are present (the edit and extend tools)."""
-    return Selection.read(ctx.config.data).provider == "xai" and xai_access.present(ctx.environ, availability.home_path(ctx))
+    return (Selection.read(ctx.config.data).provider == "xai"
+            and xai_access.present(ctx.environ, availability.home_path(ctx)))
 
 
 def render_schema(fn: Mapping[str, JsonValue], rctx: RenderContext) -> JsonObject:

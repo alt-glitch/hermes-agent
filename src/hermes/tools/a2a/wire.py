@@ -4,9 +4,14 @@ import hashlib
 import json
 import re
 import uuid
-from typing import Any
+from collections.abc import Mapping
+from typing import NewType
 
+from hermes.core.json import JsonObject
 from hermes.core.redact import Mode, Redactor
+
+A2ATaskId = NewType("A2ATaskId", str)
+PeerMessageId = NewType("PeerMessageId", str)
 
 VERSION = "1.0"
 ROLE_AGENT, ROLE_USER = "ROLE_AGENT", "ROLE_USER"
@@ -17,14 +22,15 @@ _EMAIL = re.compile(r"[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}")
 def scrub(text: str, *, secrets: tuple[str, ...] = ()) -> str:
     if not text:
         return text
-    return _EMAIL.sub("[redacted-email]", str(Redactor(exact_secrets=secrets).redact(text, Mode(force=True, egress=True))))
+    masked = Redactor(exact_secrets=secrets).redact(text, Mode(force=True, egress=True))
+    return _EMAIL.sub("[redacted-email]", str(masked))
 
 
-def task_id() -> str:
-    return "task-" + uuid.uuid4().hex[:16]
+def task_id() -> A2ATaskId:
+    return A2ATaskId("task-" + uuid.uuid4().hex[:16])
 
 
-def context_id(scope: str = "", message_id: str = "") -> str:
+def context_id(scope: str = "", message_id: PeerMessageId | None = None) -> str:
     """A new conversation's id; named by the first message when it has an id, so a retry of that
     send reopens the same conversation."""
     if message_id:
@@ -36,12 +42,12 @@ def file_safe(value: str) -> bool:
     return bool(value) and value.isascii() and all(c.isalnum() or c in "-_" for c in value)
 
 
-def part(text: str) -> dict[str, str]:
+def part(text: str) -> JsonObject:
     return {"text": text, "mediaType": "text/plain"}
 
 
-def message(text: str, context: str, *, role: str = ROLE_AGENT) -> dict[str, Any]:
-    found: dict[str, Any] = {"role": role, "parts": [part(text)], "messageId": uuid.uuid4().hex}
+def message(text: str, context: str, *, role: str = ROLE_AGENT) -> JsonObject:
+    found: JsonObject = {"role": role, "parts": [part(text)], "messageId": uuid.uuid4().hex}
     if context:
         found["contextId"] = context
     return found
@@ -51,7 +57,7 @@ def _note(name: str, body: str, kind: str) -> str:
     return (f"[file: {name}]" if name else "[file]") + f" {body}" + (f" ({kind})" if kind else "")
 
 
-def text_of(params: dict[str, Any]) -> str:
+def text_of(params: Mapping[str, object]) -> str:
     """The text of a Message (v1.0 Parts, v0.3 `kind` and older `type` Parts all carry `text`); a
     file Part as its URL and name, raw bytes as their size, a data Part as its JSON."""
     found = params.get("message", params)

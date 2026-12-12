@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from hermes.core.json import NotJson, as_str, parse_object
+from hermes.tools.a2a.wire import A2ATaskId
 
 
 @dataclass(frozen=True, slots=True)
@@ -21,7 +22,7 @@ class Logs:
         stem = "".join(c for c in (context or "default") if c.isalnum() or c in "-_") or "default"
         return self.home / "a2a_conversations" / f"{stem}.jsonl"
 
-    def append(self, context: str, role: str, text: str, task_id: str) -> None:
+    def append(self, context: str, role: str, text: str, task_id: A2ATaskId) -> None:
         """One message of a conversation; never raises."""
         with contextlib.suppress(OSError):
             path = self.conversation(context)
@@ -68,7 +69,7 @@ class Logs:
             out.flush()
             os.fsync(out.fileno())
 
-    def audit(self, direction: str, peer: str, task_id: str, summary: str) -> None:
+    def audit(self, direction: str, peer: str, task_id: A2ATaskId, summary: str) -> None:
         with contextlib.suppress(OSError):
             self.home.mkdir(parents=True, exist_ok=True)
             with (self.home / "a2a_audit.jsonl").open("a", encoding="utf-8") as out:
