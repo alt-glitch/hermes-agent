@@ -1,6 +1,0 @@
-#!/bin/sh
-# 125 tells s6 not to restart: the dashboard is off, or it exited with a configuration error (78).
-case "${HERMES_DASHBOARD:-}" in
-    1 | true | TRUE | True | yes | YES | Yes) [ "${1:-}" = 78 ] && exit 125; exit 0 ;;
-    *) exit 125 ;;
-esac

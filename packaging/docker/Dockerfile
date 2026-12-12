@@ -2,13 +2,13 @@
 # The Hermes Agent image: `docker build -f packaging/docker/Dockerfile .` from a git checkout.
 #
 #   docker run -it -v ~/.hermes-docker:/opt/data nousresearch/hermes-agent            # chat
-#   docker run -d -v ...:/opt/data -e HERMES_DASHBOARD=1 -p 9119:9119 ... sleep infinity
+#   docker run -d -v ~/.hermes-docker:/opt/data nousresearch/hermes-agent gateway run
 #   docker run ... -e HERMES_UID=$(id -u) -e HERMES_GID=$(id -g) ...   (or PUID/PGID)
 #
 # /opt/hermes is a `hermes pm bundle` payload (repo, tool store, relocatable venv), read-only at
 # run time; every write goes to the /opt/data volume. s6-overlay is PID 1: it runs the boot hook
-# (UID remap, volume ownership, first-run files), supervises the dashboard and the per-profile
-# gateways, and runs the container's command as its main program, so the command's exit ends
+# (UID remap, volume ownership, first-run files), supervises the per-profile gateways,
+# and runs the container's command as its main program, so the command's exit ends
 # the container.
 
 ARG DEBIAN=debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
@@ -68,7 +68,7 @@ COPY --chmod=0755 packaging/docker/hermes /usr/local/bin/hermes
 COPY packaging/docker/s6-rc.d/ /etc/s6-overlay/s6-rc.d/
 RUN mkdir -p /etc/cont-init.d \
     && printf '#!/command/with-contenv /bin/sh\nexec /opt/hermes/docker/boot.sh\n' > /etc/cont-init.d/01-hermes \
-    && chmod 0755 /etc/cont-init.d/01-hermes /etc/s6-overlay/s6-rc.d/*/run /etc/s6-overlay/s6-rc.d/*/finish \
+    && chmod 0755 /etc/cont-init.d/01-hermes /etc/s6-overlay/s6-rc.d/profile-gateways/run \
     && printf 'docker\n' > /opt/hermes/.install_method
 
 ENV HERMES_HOME=/opt/data \

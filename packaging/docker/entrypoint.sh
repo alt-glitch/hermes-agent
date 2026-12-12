@@ -9,7 +9,7 @@ if [ "$$" = 1 ]; then
     fi
     exec /init /opt/hermes/docker/main.sh "$@"
 fi
-echo "[hermes] not PID 1: running without supervised services (dashboard, profile gateways)" >&2
+echo "[hermes] running under another init, without supervised profile gateways" >&2
 export PATH="/command:$PATH"
 /opt/hermes/docker/boot.sh || exit 1
 exec /opt/hermes/docker/main.sh "$@"
