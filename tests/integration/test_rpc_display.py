@@ -273,3 +273,81 @@ def test_computer_tool_discovers_the_private_window_and_obeys_takeover(tmp_path:
                 assert result.status is Status.DENIED and "viewer controls" in result.content
             finally:
                 window.terminate()
+
+
+@pytest.mark.skipif(sys.platform != "linux" or not shutil.which("Xvfb"), reason="needs private Xvfb")
+def test_opt_in_is_headless_only_and_survives_passive_reads_without_starting(tmp_path: Path) -> None:
+    home = Home.at(tmp_path)
+    ctx = ToolContext(home, tmp_path, {}, Config({}), "private", "desktop", ConversationState())
+    with closing(assembly.start(home)) as app, closing(assembly.start(Home.at(tmp_path / "peer"))) as sibling:
+        viewer, peer = _desktop(app), _desktop(sibling)
+        assert not display.status(viewer, Empty()).running and not display.status(peer, Empty()).running
+        config = Config({"bot_desktop": {"auto_start": True, "geometry": "420x360", "min_free_memory_mb": 0,
+                                         "idle_stop_minutes": 0}})
+        automatic = replace(ctx, config=config)
+        for inactive in (ctx, replace(automatic, environ={"DISPLAY": ":unused"}),
+                         replace(automatic, environ={"WAYLAND_DISPLAY": "unused"})):
+            with agent_action(inactive, "computer_use") as plain:
+                assert plain is inactive
+        external = replace(automatic, environ={"BU_CDP_URL": "https://example.invalid"})
+        with pytest.raises(DisplayError, match="new local browser"), agent_action(external, "browser_exec"):
+            pytest.fail("a private Screen was started for an incompatible browser")
+        assert not display.frame(viewer, Empty()).status.running
+        with agent_action(automatic, "computer_use") as private:
+            assert private.environ.get("DISPLAY")
+            started = display.status(viewer, Empty())
+            assert started.running and started.width == 420 and started.height == 360
+            assert not display.status(peer, Empty()).running
+            assert display.frame(viewer, Empty()).jpeg
+            display.detach(viewer, Empty())
+            assert display.status(viewer, Empty()) == started
+        second = replace(automatic, state=ConversationState())
+        with agent_action(second, "computer_use") as same:
+            assert same.environ["DISPLAY"] == private.environ["DISPLAY"]
+        frame = display.frame(viewer, Empty())
+        display.acquire(viewer, DisplayChange(generation=frame.status.generation))
+        display.detach(viewer, Empty())
+        assert display.status(viewer, Empty()).control == "agent"
+        automatic.state.close()
+        assert display.status(viewer, Empty()).running
+        second.state.close()
+        assert not display.status(viewer, Empty()).running
+
+
+@pytest.mark.skipif(sys.platform != "linux" or not shutil.which("Xvfb"), reason="needs private Xvfb")
+def test_idle_stop_leaves_in_flight_actions_alone_then_restarts_a_fresh_display(tmp_path: Path) -> None:
+    home = Home.at(tmp_path)
+    config = Config({"bot_desktop": {"auto_start": True, "geometry": "420x360", "min_free_memory_mb": 0,
+                                     "idle_stop_minutes": 0.002}})
+    ctx = ToolContext(home, tmp_path, {}, config, "private", "desktop", ConversationState())
+    with closing(assembly.start(home)) as app, closing(ctx.state):
+        viewer = _desktop(app)
+        with agent_action(ctx, "computer_use") as first:
+            opened = display.status(viewer, Empty())
+            assert opened.running
+            time.sleep(0.3)
+            assert display.status(viewer, Empty()) == opened
+        deadline = time.monotonic() + 3
+        while display.status(viewer, Empty()).running:
+            assert time.monotonic() < deadline
+            time.sleep(0.02)
+        assert not Path(first.environ["HOME"]).exists()
+        next_owner = replace(ctx, state=ConversationState())
+        with agent_action(next_owner, "computer_use") as next_call:
+            assert next_call.environ["HOME"] != first.environ["HOME"]
+            current = display.status(viewer, Empty())
+            assert current.running and current.generation != opened.generation
+        next_owner.state.close()
+        assert not display.status(viewer, Empty()).running, "an expired owner kept the replacement alive"
+        with agent_action(ctx, "computer_use"):
+            current = display.frame(viewer, Empty()).status
+        display.acquire(viewer, DisplayChange(generation=current.generation))
+        time.sleep(0.3)
+        assert display.status(viewer, Empty()).control == "self"
+
+@pytest.mark.skipif(sys.platform != "linux" or not shutil.which("Xvfb"), reason="needs private Xvfb")
+def test_idle_deadline_handles_legacy_disabled_and_malformed_values() -> None:
+    for minutes, expected in [(0, 0), (-1, 0), (float("inf"), 0), (float("nan"), 0), (1e308, 0),
+                              (None, 1800), ("bad", 1800), ("2.5", 150)]:
+        config = Config({"bot_desktop": {"idle_stop_minutes": minutes, "min_free_memory_mb": 0}})
+        assert options(config, {})[2] == expected

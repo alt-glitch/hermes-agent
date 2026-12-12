@@ -37,7 +37,7 @@ def _access(call: Call[Services]) -> Generator[screen.Display]:
         raise Fail("unsupported", "Screen requires an authenticated gateway on loopback or through a secure tunnel.")
     with services.screen_lock:
         if services.screen is None:
-            services.screen = screen.Display(services.home.key)
+            services.screen = screen.Display.for_profile(services.home.key)
         display = services.screen
     with display.lock:
         with conn.lock:

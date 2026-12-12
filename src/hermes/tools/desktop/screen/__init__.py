@@ -6,12 +6,15 @@ is an exclusive lease tied to one authenticated connection. In-flight agent call
 before a takeover can succeed, and new calls are denied until hand-back.
 """
 
+import math
 import os
 import re
 import secrets
 import shutil
 import sys
 import threading
+import time
+import weakref
 from collections.abc import Generator, Mapping
 from contextlib import contextmanager
 from dataclasses import replace
@@ -26,7 +29,7 @@ if TYPE_CHECKING:
 
 __all__ = ["Display", "DisplayError", "agent_action", "options"]
 
-_active: dict[str, Display] = {}
+_profiles: weakref.WeakValueDictionary[str, Display] = weakref.WeakValueDictionary()
 _registry = threading.Lock()
 
 
@@ -65,7 +68,7 @@ def _placement(config: Config, environ: Mapping[str, str]) -> None:
         raise DisplayError("This terminal sandbox cannot host Screen here. Its desktop must run inside the sandbox.")
 
 
-def options(config: Config, environ: Mapping[str, str]) -> tuple[int, int]:
+def options(config: Config, environ: Mapping[str, str]) -> tuple[int, int, float]:
     _placement(config, environ)
     if sys.platform != "linux" or not shutil.which("Xvfb", path=os.defpath):
         raise DisplayError("Screen needs a Linux gateway with Xvfb, libXtst and Pillow XCB support.")
@@ -79,7 +82,11 @@ def options(config: Config, environ: Mapping[str, str]) -> tuple[int, int]:
     available = _available()
     if available is not None and available < required:
         raise DisplayError(f"Screen needs {required} MB free. Only {available} MB is available.")
-    return int(match[1]), int(match[2])
+    try:
+        idle = float(config.get("bot_desktop.idle_stop_minutes", 30)) * 60
+    except (TypeError, ValueError, OverflowError):
+        idle = 1800.0
+    return int(match[1]), int(match[2]), idle if math.isfinite(idle) and idle > 0 else 0.0
 
 
 class Display:
@@ -92,23 +99,74 @@ class Display:
         self.viewers: set[object] = set()
         self.busy = 0
         self.closed = False
+        self._owners: set[object] = set()
+        self._automatic = False
+        self._idle = 0.0
+        self._last = 0.0
+        self._timer: threading.Timer | None = None
 
-    def start(self, viewer: object, width: int, height: int) -> None:
+    @classmethod
+    def for_profile(cls, key: str) -> Display:
+        # A status probe and a tool may arrive in either order. Creating this
+        # handle never starts a display or a timer.
+        with _registry:
+            if current := _profiles.get(key):
+                return current
+            screen = cls(key)
+            _profiles[key] = screen
+            return screen
+
+    def _schedule(self, delay: float) -> None:
+        if delay > 0:
+            self._timer = threading.Timer(min(delay, threading.TIMEOUT_MAX / 2), self._expire)
+            self._timer.daemon = True
+            self._timer.start()
+
+    def _expire(self) -> None:
+        with self.lock:
+            if self._timer is not threading.current_thread():
+                return  # stopped, or a later start replaced this timer
+            self.reap()
+            if not self.process:
+                return
+            limit = self._idle if self.human is None else max(600, 4 * self._idle)
+            remaining = limit - (time.monotonic() - self._last)
+            if self.busy:
+                self._schedule(max(1.0, self._idle))
+            elif remaining > 0:
+                self._schedule(remaining)
+            else:
+                self.stop()
+
+    def _leave(self, owner: object) -> None:
+        with self.lock:
+            if owner not in self._owners:
+                return
+            self._owners.remove(owner)
+            if not self._owners and not self.viewers:
+                self.stop()
+
+    def start(self, viewer: object | None, width: int, height: int, idle: float = 1800.0) -> None:
         with self.lock:
             if self.closed:
                 raise DisplayError("This gateway is closing.")
             if not self.process:
                 with _registry:
-                    if self.key in _active:
+                    if _profiles.get(self.key, self) is not self:
                         raise DisplayError("This agent already has a screen.")
-                    _active[self.key] = self
+                    _profiles[self.key] = self
                 try:
                     self.process = Process(width, height)
+                    self._idle = idle
+                    self._automatic = viewer is None
+                    self._schedule(idle)
                 except BaseException:
                     self.stop()
                     raise
                 self.generation = secrets.token_hex(16)
-            self.viewers.add(viewer)
+            self._last = time.monotonic()
+            if viewer is not None:
+                self.viewers.add(viewer)
 
     def reap(self) -> None:
         if self.process and self.process.worker.poll() is not None:
@@ -124,6 +182,7 @@ class Display:
     def control(self, viewer: object, take: bool) -> None:
         if self.busy:
             raise DisplayError("The agent is using Screen. Try again after the current action finishes.")
+        self._last = time.monotonic()
         if take:
             self.human = viewer
         else:
@@ -136,6 +195,7 @@ class Display:
     def send(self, command: str) -> str:
         if not self.process:
             raise DisplayError("Start Screen first.")
+        self._last = time.monotonic()
         try:
             return self.process.send(command)
         except (OSError, DisplayError):
@@ -147,18 +207,19 @@ class Display:
             if viewer not in self.viewers:
                 return
             self.viewers.discard(viewer)
-            if not self.viewers:
+            if not self.viewers and not self._owners:
                 self.stop()
             elif self.human is viewer:
                 self.control(viewer, False)
 
     def stop(self) -> None:
         with self.lock:
-            with _registry:
-                if _active.get(self.key) is self:
-                    del _active[self.key]
+            if self._timer:
+                self._timer.cancel()
+                self._timer = None
             self.human = None
             self.viewers.clear()
+            self._owners.clear()
             process, self.process = self.process, None
             self.generation = secrets.token_hex(16)
             if process:
@@ -168,27 +229,22 @@ class Display:
         with self.lock:
             self.closed = True
             self.stop()
+            with _registry:
+                if _profiles.get(self.key) is self:
+                    del _profiles[self.key]
 
-
-@contextmanager
-def agent_action(ctx: ToolContext, tool: str) -> Generator[ToolContext]:
-    """A driver started on one display must never silently migrate to another."""
-    # Resolve policy before considering liveness. A stopped Screen cannot make the
-    # user's terminal boundary disappear.
-    _placement(ctx.config, ctx.environ)
-    with _registry:
-        screen = _active.get(ctx.home.key)
-    if not screen:
-        if ctx.state.extra.get("screen.target"):
-            raise DisplayError("The private display stopped. Restart Screen before continuing this conversation.")
-        yield ctx
-        return
-    with screen.lock:
-        screen.reap()
-        if screen.human is not None or screen.process is None:
-            raise DisplayError("A viewer controls Screen or the screen is closing. Wait for hand-back.")
-        process = screen.process
-        target = str(process.root)
+    def _prepare(self, ctx: ToolContext, tool: str) -> Process | None:
+        """Called under the display lock. Validate the route before starting anything."""
+        self.reap()
+        if self.human is not None:
+            raise DisplayError("A viewer controls Screen. Wait for hand-back.")
+        if self.process is None:
+            automatic = (tool in {"computer_use", "browser_exec"} and ctx.config.get("bot_desktop.auto_start") is True
+                         and not ctx.environ.get("DISPLAY") and not ctx.environ.get("WAYLAND_DISPLAY"))
+            if not automatic:
+                if ctx.state.extra.get("screen.target"):
+                    raise DisplayError("The private display stopped. Restart Screen to continue this conversation.")
+                return None
         if tool == "computer_use" and ctx.environ.get("HERMES_CUA_DRIVER_CMD"):
             raise DisplayError("Screen requires the local computer-use driver without a command override.")
         if tool.startswith("browser_"):
@@ -201,6 +257,19 @@ def agent_action(ctx: ToolContext, tool: str) -> Generator[ToolContext]:
                     or configured.cdp_override or configured.real_profile or configured.user_data_dir
                     or configured.cloud or configured.chromium_args or configured.engine != "auto"):
                 raise DisplayError("Screen requires a new local browser without a remote or personal profile.")
+        if self.process is None:
+            self.start(None, *options(ctx.config, ctx.environ))
+        process = self.process
+        assert process is not None
+        if self._automatic:
+            # Watching an agent-owned display does not transfer its lifetime to
+            # the viewer. Only conversations using this particular start count.
+            token = ctx.state.extra.setdefault("screen.owner", object())
+            if ctx.state.extra.get("screen.monitor") is not self:
+                ctx.state.extra["screen.monitor"] = self
+                ctx.state.on_close(lambda: self._leave(token))
+            self._owners.add(token)
+        target = str(process.root)
         if ctx.state.extra.get("screen.target") != target:
             from hermes.tools.browser import session
             from hermes.tools.desktop.computer_use.handler import release
@@ -209,7 +278,22 @@ def agent_action(ctx: ToolContext, tool: str) -> Generator[ToolContext]:
             release(ctx.state)
             browser.close()
             ctx.state.extra["screen.target"] = target
-        screen.busy += 1
+        self.busy += 1
+        return process
+
+
+@contextmanager
+def agent_action(ctx: ToolContext, tool: str) -> Generator[ToolContext]:
+    """A driver started on one display must never silently migrate to another."""
+    # Resolve policy before considering liveness. A stopped Screen cannot make the
+    # user's terminal boundary disappear.
+    _placement(ctx.config, ctx.environ)
+    screen = Display.for_profile(ctx.home.key)
+    with screen.lock:
+        process = screen._prepare(ctx, tool)
+    if process is None:
+        yield ctx
+        return
     try:
         # A harness daemon reuses a live browser by name. Keep its runtime directory,
         # configuration and desktop session distinct from the same chat outside Screen.
@@ -228,3 +312,5 @@ def agent_action(ctx: ToolContext, tool: str) -> Generator[ToolContext]:
     finally:
         with screen.lock:
             screen.busy -= 1
+            if screen.process is process:
+                screen._last = time.monotonic()
