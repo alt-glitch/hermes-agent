@@ -9,6 +9,7 @@ from typing import Any
 from hermes.cli.context import Context, NotBuilt
 from hermes.core.config.store import Config, ConfigStore, Unreadable
 from hermes.core.config.views import CuratorSection, SkillsSection
+from hermes.core.profiles.ownership import ProfileOwner
 from hermes.services import maintenance
 from hermes.tools.knowledge.skills import ESSENTIAL_SKILLS, SkillSettings, curator
 from hermes.tools.knowledge.skills import curator_library as library
@@ -63,17 +64,18 @@ def _run(ctx: Context, options: CuratorSection) -> int:
     args = ctx.args
     if args.consolidate or options.consolidate:
         raise NotBuilt("hermes curator run with model consolidation")
+    owner = ProfileOwner.bind(ctx.home.mkdir())
     env = dict(ctx.environ)
     if ctx.ignores_user_config:
         env["HERMES_IGNORE_USER_CONFIG"] = "1"
     if args.background and not args.dry_run:
         process = subprocess.Popen(
-            [sys.executable, "-I", "-m", "hermes.services.maintenance", "curator"],
+            [sys.executable, "-I", "-m", "hermes.services.maintenance", *maintenance.curator_args(owner)],
             env={**env, "HERMES_HOME": str(ctx.home.path)}, start_new_session=True,
             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         print(f"curator: started review {process.pid}")
     else:
-        result = maintenance.review(ctx.home, env, preview=args.dry_run)
+        result = maintenance.review(ctx.home, env, preview=args.dry_run, owner=owner)
         print(("auto (preview): " if args.dry_run else "auto: ") + result)
     return 0
 

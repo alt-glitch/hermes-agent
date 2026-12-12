@@ -19,18 +19,31 @@ from hermes.tools.knowledge.skills import curator
 from hermes.tools.scheduling import jobs
 
 
+def curator_args(owner: ProfileOwner) -> tuple[str, str, str]:
+    """A worker queued before a rename must not curate a new agent with the same name."""
+    owner.check()
+    assert owner.identity is not None
+    return "curator", str(owner.identity[0]), str(owner.identity[1])
+
+
 def review(home: Home, environ: Mapping[str, str], *, automatic: bool = False,
-           preview: bool = False) -> str:
+           preview: bool = False, owner: ProfileOwner | None = None) -> str:
+    owner = owner or ProfileOwner.bind(home.path)
+    if owner.path != home.path:
+        raise ValueError("The selected profile changed.")
+    owner.check()
     store = ConfigStore(home.path)
     if environ.get("HERMES_IGNORE_USER_CONFIG") == "1":
         env = dict(environ)
         config = Config({})
     else:
         env = {**environ, **store.env().resolve(environ)}
+        owner.check()
         config = store.load(lookup=env.get)
+    owner.check()
     if automatic:
         options = config.view(CuratorSection)
-        if not curator.due(home, options, datetime.now(UTC)):
+        if not curator.due(home, options, datetime.now(UTC), owner):
             return ""
         for name in ("state.db", "state.db-wal"):
             path = home.path / name
@@ -39,7 +52,7 @@ def review(home: Home, environ: Mapping[str, str], *, automatic: bool = False,
     cron = jobs.Store(home, lambda: datetime.now(UTC))
     protected = {skill for row in cron.read().records()
                  for skill in jobs.skills(row.get("skill"), row.get("skills"))} if cron.path.exists() else set()
-    return curator.review(home, config, env, protected, scheduled=automatic, preview=preview)
+    return curator.review(home, config, env, protected, owner=owner, scheduled=automatic, preview=preview)
 
 
 def run_due(home: Home, environ: Mapping[str, str], *, owner: ProfileOwner | None = None) -> None:
@@ -54,8 +67,8 @@ def run_due(home: Home, environ: Mapping[str, str], *, owner: ProfileOwner | Non
     try:
         diagnostics.expire(home, environ)
     finally:
-        if (home.path / "skills").is_dir():
-            review(home, environ, automatic=True)
+        if not owner.problem() and (home.path / "skills").is_dir():
+            review(home, environ, automatic=True, owner=owner)
 
 
 def main(args: list[str], environ: Mapping[str, str]) -> int:
@@ -63,6 +76,12 @@ def main(args: list[str], environ: Mapping[str, str]) -> int:
     match args:
         case ["tick", device, inode] if device.isdecimal() and inode.isdecimal():
             run_due(home, environ, owner=ProfileOwner(home.path, (int(device), int(inode))))
+        case ["curator", device, inode] if device.isdecimal() and inode.isdecimal():
+            owner = ProfileOwner(home.path, (int(device), int(inode)))
+            try:
+                review(home, environ, owner=owner)
+            except (OSError, ValueError):
+                return 1
         case ["curator"]:
             review(home, environ)
         case ["public-summary", "--consent", version]:

@@ -13,6 +13,7 @@ from hermes.core import fs
 from hermes.core.config.store import Config
 from hermes.core.config.views import CuratorSection
 from hermes.core.home import Home
+from hermes.core.profiles.ownership import ProfileOwner
 from hermes.tools.knowledge.skills import (
     ESSENTIAL_SKILLS,
     TIER_LOCAL,
@@ -56,12 +57,14 @@ def _due(options: CuratorSection, data: Mapping[str, Any], now: datetime) -> boo
     return bool(options.enabled and not data.get("paused") and last and now - last >= timedelta(hours=hours))
 
 
-def due(home: Home, options: CuratorSection, now: datetime) -> bool:
+def due(home: Home, options: CuratorSection, now: datetime, owner: ProfileOwner) -> bool:
     """Start the clock on first observation, so an upgrade cannot archive skills on startup."""
     if not options.enabled:
         return False
     path = contained(home.path, "skills/.curator_state")
+    owner.check()
     with fs.FileLock.beside(path):
+        owner.check()
         data = _read(path)
         if not data.get("paused") and library.date(data.get("last_run_at")) is None:
             data.update(last_run_at=now.isoformat(), last_run_summary="First review deferred for one interval.")
@@ -70,8 +73,9 @@ def due(home: Home, options: CuratorSection, now: datetime) -> bool:
         return _due(options, data, now)
 
 
-def _transition(data: dict[str, Any], *, entry: SkillEntry, options: CuratorSection,
+def _transition(data: dict[str, Any], *, entry: SkillEntry, options: CuratorSection, owner: ProfileOwner,
                 builtin: bool, now: datetime, counts: dict[str, int], changes: library.Changes | None) -> None:
+    owner.check()  # after both the skill lock and the usage sidecar lock
     name = entry.name
     row = data.get(name)
     if not isinstance(row, dict):
@@ -108,7 +112,8 @@ def _transition(data: dict[str, Any], *, entry: SkillEntry, options: CuratorSect
 
 
 def review(home: Home, config: Config, environ: Mapping[str, str], protected: set[str], *,
-           scheduled: bool = False, preview: bool = False) -> str:
+           owner: ProfileOwner, scheduled: bool = False, preview: bool = False) -> str:
+    owner.check()
     options = config.view(CuratorSection)
     if not options.enabled:
         raise ValueError("The skill curator is disabled.")
@@ -118,8 +123,9 @@ def review(home: Home, config: Config, environ: Mapping[str, str], protected: se
     counts = dict.fromkeys(("checked", "seeded", "stale", "archived", "reactivated"), 0)
     path = contained(home.path, "skills/.curator_state")
     if not preview:
-        path.parent.mkdir(parents=True, exist_ok=True)
+        home.mkdir("skills")
     with nullcontext() if preview else fs.FileLock.beside(path):
+        owner.check()
         state_data = _read(path)
         if scheduled and not _due(options, state_data, now):
             return ""
@@ -144,7 +150,7 @@ def review(home: Home, config: Config, environ: Mapping[str, str], protected: se
                 kind = library.origin(entry, manifest, hub.installed(settings.local))
                 if kind == "hub" or (kind == "bundled" and not options.prune_builtins):
                     continue
-                change = partial(_transition, entry=entry, options=options, builtin=kind == "bundled",
+                change = partial(_transition, entry=entry, options=options, owner=owner, builtin=kind == "bundled",
                                  now=now, counts=counts)
                 if preview:
                     change(stats, changes=None)
@@ -153,6 +159,7 @@ def review(home: Home, config: Config, environ: Mapping[str, str], protected: se
                     changes.apply(partial(change, changes=changes))
         summary = ", ".join(f"{value} {key}" for key, value in counts.items())
         if not preview:
+            owner.check()
             state_data.update(last_run_at=now.isoformat(), last_run_summary=summary,
                               last_run_duration_seconds=time.monotonic() - before,
                               run_count=usage._count(state_data.get("run_count")) + 1)

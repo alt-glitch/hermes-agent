@@ -108,8 +108,14 @@ def curator(call: Call[Services], params: m.Empty | m.CuratorPause) -> m.Curator
 
 
 def review(call: Call[Services], params: m.Empty) -> m.CuratorStatus:
+    from hermes.services import maintenance
+
     try:
-        process = _perform(call.services.home, "curator", worker=True, timeout=900)
+        args = maintenance.curator_args(call.services.profile_owner)
+        process = _perform(call.services.home, *args, worker=True, timeout=900)
+        call.services.profile_owner.check()
+    except ValueError as error:
+        raise Fail("conflict", str(error)) from None
     except (OSError, subprocess.TimeoutExpired):
         raise Fail("busy", "Could not finish the skill review. Please retry.") from None
     if process.returncode:
