@@ -390,3 +390,22 @@ The 15 bounded models matched their expected verdicts with
   Full Python run 035f00351e had 4,483 passes, 24 failures, 34 skips
   and 23 expected failures. This predates the session meter, reloading
   and terminal fixes above. An interrupted rerun has no verdict.
+- Worker interruption. A stop between the first running event and entering
+  the child turn still sent a model request. Give each child a Cancel
+  before announcing it, including its schema retry (cf4c6c324a). The
+  regression saw zero child requests after the fix. Keep only started
+  workers in the parent's registry, as in CPython threading.Thread.start.
+  The tree owns the call id and timestamp. The ledger owns delivery.
+  33 delegation tests passed with one existing budget warning comparison
+  marked expected failure. A second seed passed all 20 integration and
+  property tests after 5ba0fe4980.
+- Child controls (7c297c3c8d, e5fb31bb10) use the same cancellation and
+  steer operations as delegate_task, scoped by chat, run and child. The
+  parent remembers a successful request id even after the child exits.
+  This receipt lasts for the live parent. A fresh backend cannot restart
+  a child from an old request. 126 server checks passed after adding
+  late-retry coverage. Eight real Electron workflows passed in the two
+  shells. In the terminal agents panel, k stops and s steers. Reuse the
+  composer with a separate draft bound to the worker selected at edit
+  time, including when history arrives late. All three PTY workflows
+  passed. Local just check passed with 158 desktop and 78 terminal tests.

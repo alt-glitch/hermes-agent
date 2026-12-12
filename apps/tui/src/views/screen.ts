@@ -46,6 +46,7 @@ export interface ScreenInput {
   readonly completion: number
   readonly picker: Picker | null
   /** A full panel over the transcript (the session switcher, the processes panel): rows, top first. */
+  readonly editingPanel?: boolean
   readonly panel?: (height: number) => readonly Line[]
   readonly connection: string
   readonly model: string
@@ -343,7 +344,7 @@ export function screen(input: ScreenInput): Screen {
     pop.length +
     files.length
   const cursor =
-    input.picker === null && input.panel === undefined && prompt === undefined
+    input.editingPanel || (input.picker === null && input.panel === undefined && prompt === undefined)
       ? { row: composerTop + comp.cursor.row, col: comp.cursor.col }
       : null
   return { rows: rows.slice(0, input.rows), cursor }

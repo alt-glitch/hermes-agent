@@ -257,6 +257,10 @@ export class TerminalApp {
   }
 
   paste(text: string): void {
+    if (this.overlay?.kind === 'work' && this.overlay.panel.editor) {
+      this.overlay.panel.editor.paste(text)
+      return this.render()
+    }
     if (this.overlay !== null) return
     const path = imagePath(text)
     if (path !== null) {
@@ -681,19 +685,11 @@ export class TerminalApp {
 
   private workKey(panel: WorkPanel, k: Key): void {
     const { activity, work } = this.session
-    if (k.name === 'escape' || (k.ctrl && (k.name === 'c' || k.name === 'b'))) this.overlay = null
-    else if (k.name === 'tab') panel.tab = panel.tab === 'agents' ? 'processes' : 'agents'
-    else if (k.name === 'up' || k.name === 'down') panel.move(activity, k.name === 'up' ? -1 : 1)
-    else if (panel.tab === 'processes' && k.text === 'k') {
-      const selected = panel.running(activity)
-      if (selected !== null) void this.updateWork(work.stop(this.backend.client, selected))
-    } else if (panel.tab === 'agents' && (k.name === 'return' || k.name === 'enter')) {
-      const id = panel.child(activity)
-      if (id !== null) {
-        this.overlay = null
-        void this.updateWork(this.open(id))
-      }
-    }
+    const action = panel.key(activity, k)
+    if (action?.kind === 'close' || action?.kind === 'open') this.overlay = null
+    if (action?.kind === 'open') void this.updateWork(this.open(action.session))
+    if (action?.kind === 'stop') void this.updateWork(work.stop(this.backend.client, action.process))
+    if (action?.kind === 'control') void this.updateWork(panel.send(work, this.backend.client, action))
     this.render()
   }
 
@@ -758,6 +754,8 @@ export class TerminalApp {
           ? (height: number) =>
               o.panel.panel(this.session.activity, Math.max(1, cols - 1), height, this.look.theme)
           : undefined
+    const editor = o?.kind === 'work' ? o.panel.editor : undefined
+    const draft = editor ?? this.draft
     const s = screen({
       cols,
       rows,
@@ -766,9 +764,11 @@ export class TerminalApp {
       session: this.session,
       viewport: this.viewport,
       expanded: this.expanded,
-      draft: { units: this.draft.view(), cursor: this.draft.cursor },
-      completions:
-        this.fileChoices().length > 0
+      draft: { units: draft.view(), cursor: draft.cursor },
+      editingPanel: !!editor,
+      completions: editor
+        ? []
+        : this.fileChoices().length > 0
           ? this.fileChoices().map(f => ({ name: `@${f}`, description: f.endsWith('/') ? 'directory' : '' }))
           : this.matches().map(c => ({ name: `/${c.name}`, description: c.description })),
       completion: this.completion,

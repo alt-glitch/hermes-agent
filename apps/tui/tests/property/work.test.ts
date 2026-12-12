@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { parseId, type Process } from '@hermes/wire'
+import { newSessionId, parseId, type Delegation, type Process } from '@hermes/wire'
 import { WorkPanel } from '../../src/run/work'
 import { DARK } from '../../src/view/theme'
 
@@ -39,4 +39,48 @@ test('a completion or new job never transfers the stop key to another process', 
     panel.panel(ended, 80, 12, DARK)
     expect(panel.running(ended)).toBeNull()
   }
+})
+
+const key = (name: string) => ({
+  name,
+  text: name.length === 1 ? name : '',
+  ctrl: false,
+  alt: false,
+  shift: false,
+})
+
+test('replayed history and another run of the same child cannot take its stop key or steering draft', () => {
+  const parent = newSessionId()
+  const session = newSessionId()
+  const run = (id: string): Delegation => ({
+    id,
+    parent,
+    mode: 'background',
+    started_at: 1,
+    children: [
+      {
+        index: 0,
+        goal: 'count',
+        subagent: 'same-worker',
+        model: 'm',
+        session,
+        state: { kind: 'running', activity: null, since: 1, tools: 0 },
+      },
+    ],
+  })
+  const panel = new WorkPanel('agents')
+  const initial = { processes: [], delegations: [run('selected')] }
+  panel.panel(initial, 80, 10, DARK)
+  const replay = { processes: [], delegations: [run('earlier'), run('selected')] }
+  panel.panel(replay, 36, 10, DARK)
+  expect(panel.key(replay, key('k'))).toMatchObject({ kind: 'control', target: { delegation: 'selected' } })
+  panel.key(replay, key('s'))
+  panel.editor?.paste('notes only')
+  const replaced = { processes: [], delegations: [run('another')] }
+  panel.panel(replaced, 80, 10, DARK)
+  expect(panel.key(replaced, key('return'))).toMatchObject({
+    kind: 'control',
+    target: { delegation: 'selected' },
+    action: { kind: 'steer', message: 'notes only' },
+  })
 })

@@ -408,3 +408,38 @@ test('background work: stop the selected process and open the delegated transcri
   expect(child).not.toContain('Please start the work')
   expect(child).toContain('There are 3 files.')
 }, 60_000)
+
+for (const action of ['stop', 'steer'] as const) {
+  test(`background work: ${action} the selected child without touching the parent draft`, async () => {
+    const pause = { tool_calls: [{ name: 'terminal', arguments: { command: 'sleep 3' } }] }
+    const { pty, world } = await start('child-' + action, [
+      { tool_calls: [{ name: 'delegate_task', arguments: { goal: 'Review the files' } }] },
+      pause,
+      pause,
+      { text: 'Review finished.' },
+      { text: 'Review finished.' },
+      { text: 'Summary received.' },
+    ])
+    await waitFor(pty, '● ')
+    await type(pty, 'Please delegate the review\r')
+    await waitFor(pty, 'Review the files')
+    await type(pty, 'parent draft')
+    pty.write('\x02')
+    await waitFor(pty, 'Processes')
+    pty.write('\t')
+    await waitFor(pty, 'terminal ·')
+    if (action === 'steer') {
+      pty.write('s')
+      await waitFor(pty, 'Steer worker')
+      await type(pty, 'Include the appendix.\r')
+      await waitFor(pty, 'Steer queued')
+      await waitFor(pty, '1 done')
+      expect(readFileSync(world.requests, 'utf8')).toContain('Include the appendix.')
+    } else {
+      pty.write('k')
+      await waitFor(pty, '1 interrupted')
+    }
+    pty.write('\x02')
+    expect(await waitFor(pty, 'Review finished.')).toContain('parent draft')
+  }, 60_000)
+}
