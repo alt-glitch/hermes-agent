@@ -5,6 +5,7 @@ from dataclasses import replace
 from typing import TYPE_CHECKING
 
 from hermes.core import clock, fs, ids, proc
+from hermes.core.home import Home
 from hermes.core.json import JsonObject
 from hermes.rpc import cron_types as ct
 from hermes.rpc.handlers import config_files
@@ -12,7 +13,7 @@ from hermes.rpc.handlers.records import session_ref
 from hermes.rpc.server import Call, Fail
 from hermes.rpc.types import CronJobId
 from hermes.store import admissions
-from hermes.store.cron import OPEN, Execution, open_executions
+from hermes.store.cron import OPEN, Execution, open_executions, read_open_executions
 from hermes.tools.scheduling import cancellation
 from hermes.tools.scheduling.runs import host_liveness, job_zone, recent_documents
 
@@ -20,8 +21,8 @@ if TYPE_CHECKING:
     from hermes.rpc.assembly import Services
 
 
-def jobs(services: Services) -> list[JsonObject]:
-    raw = fs.read_json(services.home.path / "cron" / "jobs.json")
+def jobs(home: Home) -> list[JsonObject]:
+    raw = fs.read_json(home.path / "cron" / "jobs.json")
     if isinstance(raw, fs.Corrupt):
         raise Fail("internal", f"cron/jobs.json cannot be read: {raw.reason}")
     jobs = raw.get("jobs") if isinstance(raw, dict) else raw if isinstance(raw, list) else []
@@ -30,8 +31,8 @@ def jobs(services: Services) -> list[JsonObject]:
     return [job for job in (jobs or ()) if isinstance(job, dict) and job.get("id")]
 
 
-def _attempt(services: Services, row: Execution, session: str | None) -> ct.CronAttempt:
-    stopping = row.status in OPEN and cancellation.reason(services.home.path / "cron", row) is not None
+def _attempt(home: Home, row: Execution, session: str | None) -> ct.CronAttempt:
+    stopping = row.status in OPEN and cancellation.reason(home.path / "cron", row) is not None
     return ct.CronAttempt(id=CronJobId(row.job_id), execution=row.id, status=row.status.value,
                           session=session_ref(session) if session else None,
                           started_at=(row.started_at or row.claimed_at).epoch,
@@ -39,12 +40,18 @@ def _attempt(services: Services, row: Execution, session: str | None) -> ct.Cron
                           error=row.error, delivery=row.delivery, stopping=stopping)
 
 
+def profile_live(home: Home) -> tuple[ct.CronAttempt, ...]:
+    # Opening an attempt's chat belongs to the owner and goes through cron.history.
+    return tuple(_attempt(home, row, None) for row in read_open_executions(home.path)
+                 if host_liveness(row.owner) is not proc.Verdict.OTHER)
+
+
 def live(services: Services) -> tuple[ct.CronAttempt, ...]:
     if not (services.home.path / "cron" / "executions.db").exists():
         return ()
     with closing(open_executions(services.home.path)) as ledger:
         rows = ledger.open_rows()
-    return tuple(_attempt(services, row, admissions.run_session(services.state, row.job_id, row.id))
+    return tuple(_attempt(services.home, row, admissions.run_session(services.state, row.job_id, row.id))
                  for row in rows if host_liveness(row.owner) is not proc.Verdict.OTHER)
 
 
@@ -65,7 +72,7 @@ def history(call: Call[Services], params: ct.CronRuns) -> ct.CronHistory:
     runs = []
     for row in rows:
         chat = sessions.get(row.id)
-        run = _attempt(services, row, chat.id if chat else None)
+        run = _attempt(services.home, row, chat.id if chat else None)
         runs.append(replace(run, preview=chat.title) if chat else run)
     matched = {row.id for row in rows}
     for chat in chats:
@@ -100,7 +107,7 @@ def _outputs(services: Services, key: ids.JobId, runs: list[ct.CronAttempt], lim
     """Script jobs have no session. A job may change between agent and script mode."""
     home = services.home
     folder = home.path / "cron" / "output" / key
-    job = next((entry for entry in jobs(services) if entry.get("id") == key), {})
+    job = next((entry for entry in jobs(services.home) if entry.get("id") == key), {})
     if not folder.is_dir() and (runs or not job.get("last_run_at")):
         return
     environ = config_files.environ(home)

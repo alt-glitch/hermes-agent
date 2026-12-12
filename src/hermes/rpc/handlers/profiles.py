@@ -103,7 +103,7 @@ def _prepare_clone(home: Home, raw_source: str) -> clone.Prepared:
     """A clone leaves the source's bot tokens, allowlists and platform sections behind."""
     from hermes.agent.prompt import DEFAULT_IDENTITY, SEEDED_SOULS
 
-    source = _live(home.store, raw_source, "$.clone_from")
+    source = live_profile(home.store, raw_source, "$.clone_from")
     request = clone.CloneRequest(source=source, launch=home, soul=DEFAULT_IDENTITY, seeded_souls=SEEDED_SOULS)
     try:
         return clone.prepare(request)
@@ -113,7 +113,7 @@ def _prepare_clone(home: Home, raw_source: str) -> clone.Prepared:
         raise Fail("unsupported", f"Cannot clone {raw_source!r}: {refused.reason.value}", path="$.clone_from") from None
 
 
-def _live(store: ProfileStore, name: str, path: str = "$.name") -> Home:
+def live_profile(store: ProfileStore, name: str, path: str = "$.name") -> Home:
     profile = _profile_id(name, path)
     if store.state(profile) is not ProfileState.LIVE:
         raise Fail("not_found", f"no profile named {name!r}", path=path)
@@ -234,7 +234,7 @@ def _edit_meta(folder: Path, change: m.UpdateProfile) -> None:
 
 
 def update(call: Call[Services], params: m.UpdateProfile) -> Profile:
-    home = _live(call.services.home.store, params.name)
+    home = live_profile(call.services.home.store, params.name)
     try:
         with fs.FileLock.beside(home.path / "profile.yaml"):
             _edit_meta(home.path, params)
@@ -256,11 +256,11 @@ def _soul(path: Path) -> m.ProfileSoul:
 
 
 def get_soul(call: Call[Services], params: m.ProfileRef) -> m.ProfileSoul:
-    return _soul(_live(call.services.home.store, params.name).path / "SOUL.md")
+    return _soul(live_profile(call.services.home.store, params.name).path / "SOUL.md")
 
 
 def set_soul(call: Call[Services], params: m.SetProfileSoul) -> m.ProfileSoul:
-    path = _live(call.services.home.store, params.name).path / "SOUL.md"
+    path = live_profile(call.services.home.store, params.name).path / "SOUL.md"
     try:
         with fs.FileLock.beside(path):
             if _soul(path).revision != params.revision:
@@ -296,7 +296,7 @@ def _appearance(home: Home) -> m.ProfileAppearance | None:
 
 
 def export_profile(call: Call[Services], params: m.ExportProfile) -> m.ProfileArchive:
-    source = _live(call.services.home.store, params.name)
+    source = live_profile(call.services.home.store, params.name)
     target = Path(params.destination)
     if not target.is_absolute() or not target.name.lower().endswith((".tar.gz", ".tgz")):
         raise Fail("invalid_params", "Choose a .tar.gz or .tgz archive.", path="$.destination")
@@ -335,7 +335,7 @@ def import_profile(call: Call[Services], params: m.ImportProfile) -> m.ImportedP
 
 def describe(call: Call[Services], params: m.ProfileRef) -> Profile:
     home = call.services.home
-    target = _live(home.store, params.name)
+    target = live_profile(home.store, params.name)
     try:
         descriptions.describe(home, target, config_files.environ(), overwrite=True)
     except (OSError, Unreadable, ValueError) as error:

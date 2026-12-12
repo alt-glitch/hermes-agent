@@ -3834,6 +3834,8 @@ export interface Methods {
   "curator.run": { params: Empty; result: CuratorStatus };
   /** Scheduled jobs. */
   "cron.list": { params: Empty; result: CronJobs };
+  /** List scheduled jobs without starting the profile. */
+  "cron.profile": { params: ProfileRef; result: CronJobs };
   /** Create or change a scheduled job. */
   "cron.save": { params: SaveCronJob; result: CronJob };
   /** Delete a scheduled job. */
@@ -4736,6 +4738,12 @@ export const METHODS: { readonly [M in MethodName]: { readonly params: TypeName;
   },
   "cron.list": {
     "params": "Empty",
+    "result": "CronJobs",
+    "lane": "read",
+    "emits": []
+  },
+  "cron.profile": {
+    "params": "ProfileRef",
     "result": "CronJobs",
     "lane": "read",
     "emits": []

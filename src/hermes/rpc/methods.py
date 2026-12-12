@@ -1557,6 +1557,7 @@ class GatewayStatus:
 
 
 CRON_LIST = Method("cron.list", Empty, CronJobs, "Scheduled jobs.")
+CRON_PROFILE = Method("cron.profile", ProfileRef, CronJobs, "List scheduled jobs without starting the profile.")
 CRON_SAVE = Method("cron.save", SaveCronJob, CronJob, "Create or change a scheduled job.", Lane.WRITE)
 CRON_DELETE = Method("cron.delete", CronJobRef, Deleted, "Delete a scheduled job.", Lane.WRITE)
 CRON_REMOVAL = Method("cron.removal", ct.CronRemoval, ct.CronRemovalState, "Hold or undo deletion.", Lane.WRITE)
@@ -1815,7 +1816,7 @@ METHODS: tuple[Method, ...] = (
     SKILLS_LIST, SKILLS_VIEW, SKILLS_EDIT, SKILLS_LOCK, SKILLS_ENABLE, TOOLS_LIST, TOOLS_ENABLE, MEMORY_GET, MEMORY_SET,
     VAULT_LIST, VAULT_ADD, VAULT_UPDATE, VAULT_REMOVE,
     BILLING_STATE, MEMORY_RESET, MAINTENANCE_RUN, CURATOR_STATUS, CURATOR_PAUSE, CURATOR_RUN,
-    CRON_LIST, CRON_SAVE, CRON_DELETE, CRON_REMOVAL, CRON_RUN, CRON_TARGETS, CRON_HISTORY, CRON_CANCEL,
+    CRON_LIST, CRON_PROFILE, CRON_SAVE, CRON_DELETE, CRON_REMOVAL, CRON_RUN, CRON_TARGETS, CRON_HISTORY, CRON_CANCEL,
     CRON_BLUEPRINTS, CRON_INSTANTIATE,
     INBOX_LIST, INBOX_READ, GATEWAY_STATUS,
     MESSAGING_LIST, MESSAGING_UPDATE, TELEGRAM_START, TELEGRAM_POLL, TELEGRAM_APPLY, TELEGRAM_CANCEL,

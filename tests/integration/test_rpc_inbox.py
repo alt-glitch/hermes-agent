@@ -270,3 +270,39 @@ def test_repeat_limit_and_remember_keep_progress_and_other_inputs(home: Path, cl
     client.ok("cron.save", {"id": key, **args, "name": "Monthly receipts"})
     assert json.loads(path.read_text())["jobs"][0]["context_from"] == [created["id"]]
     assert client.fails("cron.save", {"id": key, **args, "run_limit": -3}) == "invalid_params"
+
+
+def test_routine_listing_uses_registered_owners_without_opening_or_upgrading_their_homes(
+        home: Path, client: rpc.Client) -> None:
+    from hermes.core.clock import Instant
+    from hermes.core.ids import JobId
+    from hermes.cron.scheduler import this_process
+    from hermes.store.cron import open_executions
+
+    owner = {"name": "work"}
+    client.ok("profiles.create", owner)
+    work = home / "profiles" / "work"
+    for root in (home, work):
+        (root / "cron").mkdir(exist_ok=True)
+        (root / "cron/jobs.json").write_text(json.dumps({"jobs": [{"id": "same", "name": root.name}]}))
+    assert client.ok("cron.profile", owner)["jobs"][0]["name"] == "work"
+    assert client.ok("cron.list")["jobs"][0]["name"] == "home"
+    assert not (work / "state.db").exists()
+    db = work / "cron/executions.db"
+    assert not db.exists()
+    with closing(open_executions(work)) as ledger:
+        row = ledger.claim(JobId("same"), None, "direct", this_process(), Instant.now(), lambda *_: False).execution
+        assert ledger.start(row.id, Instant.now())
+    with closing(sqlite3.connect(db)) as conn:
+        conn.execute("ALTER TABLE executions DROP COLUMN progress_at")
+    original = db.read_bytes()
+    live = client.ok("cron.profile", owner)["live"]
+    assert len(live) == 1 and live[0]["execution"] == row.id and live[0]["status"] == "running"
+    assert db.read_bytes() == original
+    assert not (work / "backups/cron").exists()
+    assert not (work / "state.db").exists()
+    assert client.fails("cron.profile", {"name": "../other"}) == "invalid_params"
+    assert client.fails("cron.profile", {"name": "missing"}) == "not_found"
+    (work / "cron/jobs.json").write_text("[")
+    assert client.fails("cron.profile", owner) == "internal"
+    assert client.ok("cron.list")["jobs"][0]["name"] == "home"

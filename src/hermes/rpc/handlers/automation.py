@@ -11,13 +11,13 @@ from typing import TYPE_CHECKING, Literal
 
 from hermes.core import ids
 from hermes.core.config.store import ConfigStore
-from hermes.core.home import ProfileId
+from hermes.core.home import Home, ProfileId
 from hermes.core.json import JsonMapping, JsonObject, JsonValue, parse_object
 from hermes.plugins import automation_blueprints
 from hermes.rpc import cron_types as ct
 from hermes.rpc import events as ev
 from hermes.rpc import methods as m
-from hermes.rpc.handlers import config_files, cron_runs
+from hermes.rpc.handlers import config_files, cron_runs, profiles
 from hermes.rpc.handlers.gateway_state import read as read_gateway
 from hermes.rpc.handlers.records import session_ref
 from hermes.rpc.server import Call, Fail, Handlers
@@ -37,6 +37,7 @@ _PLATFORM_STATES: Mapping[str, Literal["connected", "connecting", "disconnected"
 
 def register(handlers: Handlers[Services]) -> None:
     handlers.add(m.CRON_LIST)(cron_list)
+    handlers.add(m.CRON_PROFILE)(cron_profile)
     handlers.add(m.CRON_TARGETS)(cron_targets)
     handlers.add(m.CRON_BLUEPRINTS)(cron_blueprints)
     handlers.add(m.CRON_INSTANTIATE)(cron_instantiate)
@@ -126,8 +127,17 @@ def cron_targets(call: Call[Services], params: m.Empty) -> ct.CronTargets:
 
 
 def cron_list(call: Call[Services], params: m.Empty) -> m.CronJobs:
-    records = cron_runs.jobs(call.services)
-    return m.CronJobs(jobs=tuple(_job(job) for job in records), live=cron_runs.live(call.services),
+    return _snapshot(call.services.home, cron_runs.live(call.services))
+
+
+def cron_profile(call: Call[Services], params: m.ProfileRef) -> m.CronJobs:
+    home = profiles.live_profile(call.services.home.store, params.name)
+    return _snapshot(home, cron_runs.profile_live(home))
+
+
+def _snapshot(home: Home, live: tuple[ct.CronAttempt, ...]) -> m.CronJobs:
+    records = cron_runs.jobs(home)
+    return m.CronJobs(jobs=tuple(_job(job) for job in records), live=live,
                       options=tuple(_options(job) for job in records))
 
 

@@ -201,6 +201,25 @@ _PLAN = Plan((Step("executions.table", _table_due, _create_table),
              lambda conn: None, 0, None)  # one table, `main`'s: the copy and the log line say what changed
 
 
+def read_open_executions(home_path: Path) -> list[Execution]:
+    """Inspect a peer agent's live attempts without starting it or migrating its ledger."""
+    path = home_path / "cron" / "executions.db"
+    if not path.is_file():
+        return []
+    with contextlib.closing(sqlite3.connect(path.absolute().as_uri() + "?mode=ro", uri=True)) as conn:
+        if _table_due(conn):
+            return []
+        present = _have(conn)
+        missing = {name for name, _ in _LATER if name not in present}
+        columns = ", ".join("NULL" if name in missing else name for name in _COLUMNS.split(", "))
+        return _open_rows(conn, columns)
+
+
+def _open_rows(conn: sqlite3.Connection, columns: str = _COLUMNS) -> list[Execution]:
+    return [_execution(row) for row in conn.execute(
+        f"SELECT {columns} FROM executions WHERE status IN ('claimed','running')")]
+
+
 def open_executions(home_path: Path) -> ExecutionLedger:
     """`<home>/cron/executions.db`, created on `main`'s schema when missing."""
     path = home_path / "cron" / "executions.db"
@@ -335,8 +354,7 @@ class ExecutionLedger:
         return max(found) if found else None
 
     def open_rows(self) -> list[Execution]:
-        return self.db.read(lambda c: [_execution(r) for r in c.execute(
-            f"SELECT {_COLUMNS} FROM executions WHERE status IN ('claimed','running')")])
+        return self.db.read(_open_rows)
 
     def get(self, execution_id: str) -> Execution | None:
         row = self.db.read(lambda c: c.execute(f"SELECT {_COLUMNS} FROM executions WHERE id=?",
