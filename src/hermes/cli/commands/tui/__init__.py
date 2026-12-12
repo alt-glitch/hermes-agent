@@ -280,6 +280,32 @@ def _runtime_env(home: Home, env: dict[str, str]) -> dict[str, str]:
         return env
 
 
+def _prepared(env: dict[str, str]) -> Path | None:
+    """Use the same generation as this process, including during a concurrent upgrade."""
+    try:
+        from pm import Layout
+    except ImportError:
+        return None
+    layout = Layout.resolve(environ=env)
+    payload = layout.payload
+    if payload and Path(__file__).resolve().is_relative_to(payload / "venv"):
+        if not env.get("HERMES_TUI_BACKEND"):
+            # The relocatable interpreter is shared with pm. Reenter the packaged site
+            # explicitly, as the package launcher does, even from an unrelated project.
+            import json
+
+            site = Path(__file__).resolve().parents[4]
+            code = ("import runpy, site, sys; site.addsitedir(sys.argv.pop(1)); "
+                    "runpy.run_module('hermes.rpc', run_name='__main__')")
+            env["HERMES_TUI_BACKEND"] = json.dumps([sys.executable, "-I", "-S", "-B", "-c", code, str(site),
+                                                      "--stdio"])
+        return payload / "tui"
+    generation = env.get("HERMES_GENERATION")
+    if generation and (Path(generation) / "venv").resolve() == Path(sys.prefix).resolve():
+        return Path(generation) / "tui"
+    return None
+
+
 def _command(environ: Mapping[str, str], env: dict[str, str], *, dev: bool) -> list[str] | None:
     """`node <bundle>` (or the UI's sources under `--dev`), or None after saying what is missing."""
     import shutil
@@ -295,10 +321,13 @@ def _command(environ: Mapping[str, str], env: dict[str, str], *, dev: bool) -> l
     terminal = environ.get("HERMES_TERMINAL") != "0"  # the old `hermes-tui.js` only on request, until it goes
     custom = environ.get("HERMES_TUI_DIR")
     name = TERMINAL_BUNDLE if terminal else BUNDLE
-    candidates = ([Path(custom) / name] if custom else []) + [checkout / name]
+    prepared = _prepared(env)
+    candidates = ([Path(custom) / name] if custom else []) + [(prepared or checkout) / name]
     bundle = next((path for path in candidates if path.is_file()), None)
     if bundle is None:
-        raise NotBuilt("hermes --tui (building the TUI from source)")
+        print("Terminal UI files are missing. Run `hermes pm install` in a source checkout or reinstall "
+              "the runtime package. Use `hermes --cli` to continue in this terminal.")
+        return None
     node = _node(environ, env)
     if node is None:
         print("Node.js is required for the TUI but `node` was not found. Install it from https://nodejs.org (run "

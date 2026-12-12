@@ -213,6 +213,9 @@ importers:
       '@xterm/headless':
         specifier: 6.0.0
         version: 6.0.0
+      rolldown:
+        specifier: 1.2.19
+        version: 1.2.19
 
   packages/terminal-model:
     dependencies:

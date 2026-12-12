@@ -13,7 +13,7 @@ import json
 import os
 import sys
 import tomllib
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Final
 
@@ -97,7 +97,7 @@ def _run(command: list[str], *, env: Mapping[str, str], cwd: Path | None = None,
 
 def build(family: Family, lease: Lease, *, python: Path, uv: Path, checkout: Path, inputs: str,
           extras: frozenset[str], groups: Sequence[str], env: Mapping[str, str],
-          requirements: Sequence[str] = ()) -> Generation:
+          requirements: Sequence[str] = (), prepare: Callable[[Path], None] | None = None) -> Generation:
     """Build a new generation into the family and select it. A failure removes the partial tree
     (a kill leaves it to `collect`, which removes never-selected generations at once)."""
     path = family.begin(lease)
@@ -113,6 +113,8 @@ def build(family: Family, lease: Lease, *, python: Path, uv: Path, checkout: Pat
             command += [arg for group in groups for arg in ("--group", group)]
             _run(command, env={**env, "UV_PROJECT_ENVIRONMENT": str(venv)}, cwd=checkout, quiet=True)
         abi = _run([str(venv_python(venv)), "-I", "-c", _ABI_PROBE], env=env, quiet=True).strip()
+        if prepare is not None:
+            prepare(path)
         manifest = {"schema": 2, "inputs": inputs, "abi": abi, "extras": sorted(extras), "groups": list(groups),
                     "requirements": list(requirements), "python": str(python)}
         return family.commit(lease, path, manifest)

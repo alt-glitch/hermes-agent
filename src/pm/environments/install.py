@@ -18,6 +18,7 @@ from pm.artifacts.target import Target
 from pm.disk.lease import Lease, LeaseRecord
 from pm.disk.receipt import Receipt
 from pm.disk.store import EntryRecord, Store, StoreState, unpackable
+from pm.environments import terminal
 from pm.environments.generation import Family, Generation
 from pm.environments.project import Project
 from pm.environments.state import InstallState, StateDir
@@ -214,13 +215,19 @@ class Session:
         if python is None or uv is None:
             return None
         extras = self.project().default_selection(state.extras_added, state.extras_removed)
-        return inputs_digest(self.layout.checkout, extras=extras, groups=(), python=f"{python.name}:{python.digest}",
-                             uv=uv.name), extras
+        base = inputs_digest(self.layout.checkout, extras=extras, groups=(), python=f"{python.name}:{python.digest}",
+                             uv=uv.name)
+        return terminal.inputs(self.layout.checkout, self.target, base), extras
+
+    def _ready(self, generation: Generation, inputs: str) -> bool:
+        if generation.manifest.get("inputs") != inputs:
+            return False
+        return not terminal.included(self.layout.checkout, self.target) or terminal.ready(generation.path, self.target)
 
     def venv_current(self, state: InstallState, records: StoreState) -> bool:
         plan = self.venv_plan(state, records)
         selected = Family(self.layout.venv_family).selected()
-        return plan is not None and selected is not None and selected.manifest.get("inputs") == plan[0]
+        return plan is not None and selected is not None and self._ready(selected, plan[0])
 
     def runtime(self, install: Lease | None) -> tuple[Tool, Tool]:
         """The store Python and uv this install builds environments with; installed when missing
@@ -244,12 +251,21 @@ class Session:
         family = Family(self.layout.venv_family)
         selected = family.selected()
         receipt.feature_list = sorted(extras)
-        if selected is not None and selected.manifest.get("inputs") == inputs and not rebuild:
+        if selected is not None and self._ready(selected, inputs) and not rebuild:
             receipt.venv_rebuild = {"ok": False, "reason": "already in sync"}
             return selected
+        def prepare(path: Path) -> None:
+            if not terminal.included(self.layout.checkout, self.target):
+                return
+            tools = {tool.name: tool.executable for tool in selected_tools(self.layout, ("node", "pnpm"))}
+            terminal.build(self.layout.checkout, self.target, path, self.layout.environ, tools)
+            if self.venv_plan(state, records) != plan:
+                raise InstallError("terminal", "build inputs changed while installing")
+
         with family.acquire(on_wait=self.waiting("dependency environment")) as family_lease:
             generation = build_venv(family, family_lease, python=python.executable, uv=uv.executable,
                                     checkout=self.layout.checkout, inputs=inputs, extras=extras, groups=(),
+                                    prepare=prepare,
                                     env=child_env(self.layout.environ, uv_cache=self.layout.uv_cache,
                                                   extra=tool_env_of([python, uv])))
         receipt.venv_rebuild = {"ok": True, "reason": "rebuilt" if rebuild else "inputs changed"}

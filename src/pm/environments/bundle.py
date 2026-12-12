@@ -24,6 +24,7 @@ from pm.artifacts.packages import Role, get
 from pm.disk.fs import remove_tree, write_json
 from pm.disk.payload import staging_directory
 from pm.disk.store import StoreState
+from pm.environments import terminal
 from pm.environments.install import Session, tool_env_of
 from pm.environments.venv import child_env, site_packages
 from pm.errors import InstallError
@@ -43,6 +44,10 @@ def bundle(args: argparse.Namespace) -> int:
             python = next(e for e in entries if e.package == "python")
             uv = next(e for e in entries if e.package == "uv")
             _venv(session, staging, python.name, uv.name, args.cache or layout.uv_cache)
+            if terminal.included(staging / "repo", layout.target):
+                tools = {entry.package: session.tool(entry.package, entry).executable
+                         for entry in entries if entry.package in ("node", "pnpm")}
+                terminal.build(staging / "repo", layout.target, staging, layout.environ, tools)
             launcher = _launcher(staging, layout, python.name, _tool_env(session, entries, staging))
             write_json(staging / "manifest.json", {
                 "schema": 1, "repo": "repo", "venv": "venv", "store": "store", "target": layout.target.value,
