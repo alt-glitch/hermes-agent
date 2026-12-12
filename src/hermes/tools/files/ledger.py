@@ -8,6 +8,7 @@ import hashlib
 import os
 import stat
 from dataclasses import dataclass, field, replace
+from pathlib import Path
 
 from hermes.tools.registry.types import ToolContext
 
@@ -15,6 +16,7 @@ from hermes.tools.registry.types import ToolContext
 Meta = tuple[int, int, int, int, int]
 Version = tuple[int, int, int, int, int, bytes]
 _COVERAGE_CAP = 256
+_READ_FLAGS = os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
 
 
 @dataclass(frozen=True, slots=True)
@@ -45,7 +47,7 @@ def version(path: str) -> Version | None:
     """A byte snapshot, not only mtime (editors and copy tools can preserve it); None when the file
     is not regular or changed while it was hashed."""
     try:
-        fd = os.open(path, os.O_RDONLY | getattr(os, "O_NONBLOCK", 0))
+        fd = os.open(path, _READ_FLAGS)
         with os.fdopen(fd, "rb") as stream:
             before = os.fstat(stream.fileno())
             if not stat.S_ISREG(before.st_mode):
@@ -55,6 +57,34 @@ def version(path: str) -> Version | None:
         return None
     fields = (before.st_dev, before.st_ino, before.st_size, before.st_mtime_ns, before.st_ctime_ns)
     return (*fields, digest) if meta(path) == fields else None
+
+
+@dataclass(frozen=True, slots=True)
+class Source:
+    """The exact file an edit was prepared from."""
+
+    data: bytes
+    version: Version
+
+    def check(self, path: Path) -> None:
+        if path.resolve() != path or version(str(path)) != self.version:
+            raise OSError("File changed while preparing the edit. Re-read it before writing")
+
+
+def source(path: Path, *, limit: int | None = None) -> Source | None:
+    """Read a regular file through a single handle, refusing a concurrent change."""
+    try:
+        with os.fdopen(os.open(path, _READ_FLAGS), "rb") as stream:
+            st = os.fstat(stream.fileno())
+            if not stat.S_ISREG(st.st_mode) or (limit is not None and st.st_size > limit):
+                return None
+            data = stream.read(st.st_size + 1)
+    except (OSError, OverflowError, ValueError):
+        return None
+    fields = (st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns)
+    if len(data) != st.st_size or meta(str(path)) != fields:
+        return None
+    return Source(data, (*fields, hashlib.sha256(data).digest()))
 
 
 def _get(ctx: ToolContext, path: str) -> Seen:
@@ -80,17 +110,18 @@ def stale_reason(ctx: ToolContext, path: str) -> str | None:
     return None
 
 
-def overwrite_blocker(ctx: ToolContext, path: str) -> str | None:
-    """Why write_file must not replace *path*, else None: net-new files and files whose current
-    bytes are a baseline may be replaced."""
+def overwrite_source(ctx: ToolContext, path: str) -> Source | str | None:
+    """Return the approved source, a refusal message, or None for exclusive creation."""
     if stale := stale_reason(ctx, path):
         return stale
     if not os.path.exists(path):
         return None
-    seen, current = _get(ctx, path), version(path)
-    if seen.baseline is not None and current == seen.baseline:
-        return None
-    if seen.blind_sha is not None and current is not None and current[-1].hex() == seen.blind_sha:
+    seen = _get(ctx, path)
+    if seen.baseline is not None:
+        current = source(Path(path), limit=seen.baseline[2])
+        if current is not None and current.version == seen.baseline:
+            return current
+    if seen.blind_sha is not None and (disk := version(path)) is not None and disk[-1].hex() == seen.blind_sha:
         return ("Your patch changed this file without a full view of its current content. Read the current file "
                 "in full before a whole-file overwrite, or continue with targeted patches.")
     return (f"{path} exists but this task has not seen its full current content (never read, patched without a "

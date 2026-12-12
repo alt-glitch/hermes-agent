@@ -8,9 +8,7 @@ import hashlib
 import itertools
 import os
 import re
-import uuid
 from collections.abc import Mapping
-from contextlib import suppress
 from dataclasses import dataclass
 from difflib import SequenceMatcher
 from pathlib import Path
@@ -66,30 +64,6 @@ def with_ending(text: str, ending: str) -> str:
     return lf.replace("\n", "\r\n") if ending == "\r\n" else lf
 
 
-def _probe(path: Path) -> tuple[bool, str | None]:
-    """(has BOM, current text) of an existing regular file; (False, None) when there is none."""
-    try:
-        fd = os.open(path, os.O_RDONLY | getattr(os, "O_NONBLOCK", 0))
-    except (FileNotFoundError, NotADirectoryError):
-        return False, None
-    with os.fdopen(fd, "rb") as fh:
-        if not os.path.isfile(path):
-            return False, None
-        raw = fh.read()
-    return raw.startswith(b"\xef\xbb\xbf"), raw.decode("utf-8", "replace")
-
-
-def _create(path: Path, data: bytes) -> None:
-    """Publish a complete new file without replacing a name another writer just claimed."""
-    staged = os.path.join(os.path.dirname(path), f".hermes-{uuid.uuid4().hex}.tmp")
-    fs.atomic_write(staged, data)
-    try:
-        os.link(staged, path)
-    finally:
-        with suppress(OSError):
-            os.unlink(staged)
-
-
 def refusal(path: Path, content: str) -> str | None:
     if m := _LONE_SURROGATE.search(content):
         return (f"Refusing to write '{path}': content contains a lone surrogate character "
@@ -118,22 +92,24 @@ def record_edit(ctx: ToolContext, path: Path, before: str, after: str, *, host: 
     ctx.edited(FileEdit(str(path), len(new) - common, len(old) - common, host))
 
 
-def write_text(path: Path, content: str, ctx: ToolContext, *, create: bool = False) -> Written | Refused:
+def write_text(path: Path, content: str, ctx: ToolContext, *, source: ledger.Source | None) -> Written | Refused:
     """Write *content* to absolute *path* the way both edit tools do; never raises for I/O."""
     if refused := refusal(path, content):
         return Refused(error=refused)
-    has_bom, before = (False, None) if create else _probe(path)
+    before = source.data.decode("utf-8", "replace") if source else ""
     if before and line_ending(before) == "\r\n":
         content = with_ending(content, "\r\n")
-    if has_bom and not content.startswith(_BOM):
+    if before.startswith(_BOM) and not content.startswith(_BOM):
         content = _BOM + content
     data = content.encode("utf-8", "surrogateescape")
     try:
-        os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
-        if create:
-            _create(path, data)
+        if path.parent.resolve() != path.parent:
+            raise OSError("Folder changed while preparing the edit")
+        if source is None:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            fs.atomic_write(path, data, create_only=True)
         else:
-            fs.atomic_write(path, data)
+            fs.atomic_write(path, data, follow_symlinks=False, before_replace=lambda: source.check(path))
     except OSError as e:
         return Refused(error=f"Failed to write file: {e.strerror or e}: {e.filename or path}")
     sha = hashlib.sha256(data).hexdigest()
@@ -196,13 +172,14 @@ def write_file(args: Mapping[str, object], ctx: ToolContext) -> str:
 
 
 def _overwrite(raw: str, resolved: str, content: str, ctx: ToolContext) -> str:
-    if reason := ledger.overwrite_blocker(ctx, resolved):
+    source = ledger.overwrite_source(ctx, resolved)
+    if isinstance(source, str):
         return dumps({"error": (
-            f"Refusing to overwrite {raw}: {reason} The file was NOT modified. Reload the current contents with "
+            f"Refusing to overwrite {raw}: {source} The file was NOT modified. Reload the current contents with "
             "read_file (every page, for a file that needs offset/limit), merge the requested change, then call "
             "write_file again. For small edits, prefer patch so existing unrelated changes are preserved."),
             "stale_write_blocked": True, "path": raw, "resolved_path": resolved})
-    written = write_text(Path(resolved), content, ctx)
+    written = write_text(Path(resolved), content, ctx, source=source)
     out = written.to_dict()
     out["resolved_path"] = resolved
     if isinstance(written, Refused):

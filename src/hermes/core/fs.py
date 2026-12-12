@@ -20,6 +20,7 @@ import stat
 import threading
 import time
 from collections.abc import Callable
+from contextlib import suppress
 from pathlib import Path
 from typing import Any, Final, NamedTuple, TypeVar
 
@@ -182,20 +183,29 @@ def fsync_dir(path: str | os.PathLike[str]) -> None:
         return
     fd = os.open(path, os.O_RDONLY)
     try:
-        os.fsync(fd)
-    except OSError as error:
-        if error.errno not in (errno.EINVAL, errno.ENOTSUP):  # filesystems without dir fsync
-            raise
+        _sync_directory(fd)
     finally:
         os.close(fd)
 
 
-def _replace(tmp: str, target: str) -> None:
+def _sync_directory(fd: int) -> None:
+    try:
+        os.fsync(fd)
+    except OSError as error:
+        if error.errno not in (errno.EINVAL, errno.ENOTSUP):  # filesystems without dir fsync
+            raise
+
+
+def _replace(tmp: str, target: str, validate: Callable[[], None], *, create_only: bool) -> None:
     """`os.replace`, retried briefly on Windows where another open handle on the target refuses
     the rename (winerror 5/32/33). A cross-device rename is not atomic and is refused."""
     for attempt in range(5 if _NT else 1):
+        validate()
         try:
-            os.replace(tmp, target)
+            if create_only:  # Windows rename refuses any destination that already exists.
+                os.rename(tmp, target)
+            else:
+                os.replace(tmp, target)
             return
         except PermissionError as error:
             if not _NT or getattr(error, "winerror", None) not in (5, 32, 33) or attempt == 4:
@@ -204,7 +214,8 @@ def _replace(tmp: str, target: str) -> None:
 
 
 def atomic_write(path: str | os.PathLike[str], data: bytes | str, *, mode: int | None = None,
-                 encoding: str = "utf-8", follow_symlinks: bool = True) -> Path:
+                 encoding: str = "utf-8", follow_symlinks: bool = True,
+                 before_replace: Callable[[], None] | None = None, create_only: bool = False) -> Path:
     """Replace *path* with *data* so a crash leaves the old bytes or the new ones.
 
     By default a symlink at *path* is kept and its target is replaced. Application state can set
@@ -212,21 +223,58 @@ def atomic_write(path: str | os.PathLike[str], data: bytes | str, *, mode: int |
     *mode*: given, it is set on the temp
     file before the rename (the target never shows looser bits); omitted, an existing file keeps
     its mode and a new one gets the umask default. A root caller keeps the old file's owner.
+    *create_only* claims a new name and never replaces a file or follows a final symlink.
+    *before_replace* may raise to reject an intervening edit after staging, including on a
+    Windows retry. This narrows the race with outside editors. It does not lock their writes.
     The parent directory must exist. Returns the path that was replaced."""
     payload = data.encode(encoding) if isinstance(data, str) else data
-    target = _publish_target(os.fspath(path)) if follow_symlinks else os.fspath(path)
+    target = _publish_target(os.fspath(path)) if follow_symlinks and not create_only else os.fspath(path)
     directory = os.path.dirname(target) or "."
+    parent = None
+    if not _NT and (create_only or before_replace is not None):
+        # Keep staged bytes, rename and cleanup in one folder even if a project moves mid-save.
+        parent = os.open(directory, os.O_RDONLY | _O_NOFOLLOW | os.O_DIRECTORY)
     try:
-        old = os.stat(target, follow_symlinks=follow_symlinks)
+        _write_staged(target, payload, mode, follow_symlinks, before_replace, create_only, parent)
+    finally:
+        if parent is not None:
+            os.close(parent)
+    return Path(target)
+
+
+def _write_staged(target: str, payload: bytes, mode: int | None, follow_symlinks: bool,
+                  before_replace: Callable[[], None] | None, create_only: bool, parent: int | None) -> None:
+    directory, name = os.path.split(target)
+    directory = directory or "."
+    entry = name if parent is not None else target
+    try:
+        old = os.stat(entry, dir_fd=parent, follow_symlinks=follow_symlinks and not create_only)
+        if create_only:
+            raise FileExistsError(errno.EEXIST, "File already exists", target)
         if not follow_symlinks and not stat.S_ISREG(old.st_mode):
             raise OSError(errno.EINVAL, "Expected a regular file", target)
     except FileNotFoundError:
         old = None
     final_mode = mode if mode is not None else (stat.S_IMODE(old.st_mode) if old else _umask_mode())
-    tmp = os.path.join(directory, f".{os.path.basename(target)}.{os.urandom(6).hex()}.tmp")
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | _O_NOFOLLOW | _O_BINARY, 0o600)
+    tmp = f".{name}.{os.urandom(6).hex()}.tmp"
+    if parent is None:
+        tmp = os.path.join(directory, tmp)
+    staged = None
+
+    def same_temp() -> bool:
+        return staged is None or os.path.samestat(staged, os.stat(tmp, dir_fd=parent, follow_symlinks=False))
+
+    def validate() -> None:
+        if before_replace is not None:
+            before_replace()
+        if not same_temp():
+            raise OSError("Staged file changed while preparing the edit")
+
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | _O_NOFOLLOW | _O_BINARY, 0o600, dir_fd=parent)
     try:
         try:
+            if create_only or before_replace is not None:
+                staged = os.fstat(fd)
             view = memoryview(payload)
             while view:
                 view = view[os.write(fd, view):]
@@ -237,17 +285,29 @@ def atomic_write(path: str | os.PathLike[str], data: bytes | str, *, mode: int |
             os.fsync(fd)
         finally:
             os.close(fd)
-        _replace(tmp, target)
+        if parent is None:
+            _replace(tmp, target, validate, create_only=create_only)
+        else:
+            validate()
+            if not os.path.samestat(os.stat(directory, follow_symlinks=False), os.fstat(parent)):
+                raise OSError("Folder changed while preparing the edit")
+            if create_only:
+                os.link(tmp, name, src_dir_fd=parent, dst_dir_fd=parent, follow_symlinks=False)
+                if same_temp():
+                    os.unlink(tmp, dir_fd=parent)
+            else:
+                os.replace(tmp, name, src_dir_fd=parent, dst_dir_fd=parent)
     except BaseException:
-        try:
-            os.unlink(tmp)
-        except OSError:
-            pass
+        with suppress(OSError):
+            if same_temp():
+                os.unlink(tmp, dir_fd=parent)
         raise
     if _NT:
         os.chmod(target, final_mode)
-    fsync_dir(directory)
-    return Path(target)
+    if parent is None:
+        fsync_dir(directory)
+    else:
+        _sync_directory(parent)
 
 
 def write_secret(path: str | os.PathLike[str], data: bytes | str, *, encoding: str = "utf-8") -> Path:

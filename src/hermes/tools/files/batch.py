@@ -229,7 +229,10 @@ def _publish(change: Change, ctx: ToolContext, approved: Review) -> dict[str, st
     if change.after is not None:
         known = change.before is None or ledger.baseline_sha(ctx, key) == hashlib.sha256(change.before.data).hexdigest()
         content = change.after.text if change.before else change.after.data.decode("utf-8")
-        written = write.write_text(path, content, ctx, create=change.before is None)
+        source = ledger.source(path, limit=_LIMIT) if change.before else None
+        if change.before and (source is None or source.data != change.before.data):
+            raise ValueError("file changed since patch validation")
+        written = write.write_text(path, content, ctx, source=source)
         if isinstance(written, write.Refused):
             raise ValueError(written.error)
         ledger.note_write(ctx, key, written.sha256, vouched=known)

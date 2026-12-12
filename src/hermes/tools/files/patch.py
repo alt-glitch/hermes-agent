@@ -7,7 +7,6 @@ and last lines; every line 0.80 similar). A loose match re-indents the replaceme
 A V4A patch body is planned and validated as a batch by `batch`."""
 
 import difflib
-import hashlib
 import itertools
 import re
 from collections.abc import Callable, Mapping
@@ -274,20 +273,20 @@ def patch(args: Mapping[str, Any], ctx: ToolContext) -> str:
 
 def _apply(raw: str, resolved: str, old: str, new: str, replace_all: bool, ctx: ToolContext) -> dict[str, Any]:
     warning, known = ledger.stale_reason(ctx, resolved), ledger.baseline_sha(ctx, resolved)
-    try:
-        data = Path(resolved).read_bytes()
-    except OSError:
-        data = None
-    content = None if data is None else data.decode("utf-8", "surrogateescape").removeprefix("\ufeff")
-    if content is None:
+    source = ledger.source(Path(resolved))
+    if source is None:
         out: dict[str, Any] = {"success": False, "error": f"Failed to read file: {resolved}"}
-    elif (changed := replace(content, old, new, replace_all))[1] is not None:
+        if warning:
+            out["_warning"] = warning
+        return out
+    content = source.data.decode("utf-8", "surrogateescape").removeprefix("\ufeff")
+    if (changed := replace(content, old, new, replace_all))[1] is not None:
         out = _miss(resolved, content, old, new, changed[1] or "")
     else:
         updated = changed[0] or ""
         if ending := line_ending(content):
             updated = with_ending(updated, ending)
-        written = write_text(Path(resolved), updated, ctx)
+        written = write_text(Path(resolved), updated, ctx, source=source)
         if isinstance(written, Refused):
             out = {"success": False, "error": f"Failed to write changes: {written.error}"}
         else:
@@ -298,7 +297,7 @@ def _apply(raw: str, resolved: str, old: str, new: str, replace_all: bool, ctx: 
                     "where intended (a shifted boundary can duplicate or drop a line just outside the edited region)."
                     ) if changed[2] in SIMILARITY else None
             out = {"success": True, "note": note, "diff": diff, "files_modified": [resolved], "lint": written.lint}
-            read_sha = hashlib.sha256(data or b"").hexdigest()
+            read_sha = source.version[-1].hex()
             ledger.note_write(ctx, resolved, written.sha256, vouched=known == read_sha)
             out = {k: v for k, v in out.items() if v}
     if warning:
