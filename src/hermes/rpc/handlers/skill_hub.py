@@ -4,10 +4,14 @@ from collections.abc import Generator
 from contextlib import contextmanager
 from typing import TYPE_CHECKING
 
+from hermes.core.fs import LockTimeout
 from hermes.rpc import methods as m
 from hermes.rpc import skill_types as st
 from hermes.rpc.handlers import config_files
+from hermes.rpc.handlers.capabilities import _lookup, skill_catalog
 from hermes.rpc.server import Call, Fail, Handlers
+from hermes.tools.knowledge.skills import hub_index, hub_sources
+from hermes.tools.net import UrlPolicy
 
 if TYPE_CHECKING:
     from hermes.core.home import Home
@@ -27,12 +31,11 @@ def register(handlers: Handlers[Services]) -> None:
 
 @contextmanager
 def _errors() -> Generator[None]:
-    from hermes.core.fs import LockTimeout
-    from hermes.tools.knowledge.skills.hub import Conflict
+    from hermes.tools.knowledge.skills import hub
 
     try:
         yield
-    except Conflict as error:
+    except hub.Conflict as error:
         raise Fail("conflict", str(error)) from None
     except LockTimeout:
         raise Fail("busy", "Another program is managing skills. Try again.") from None
@@ -51,8 +54,6 @@ def _offers(home: Home, rows: tuple[Offer, ...]) -> tuple[st.SkillOffer, ...]:
 
 
 def catalog(call: Call[Services], params: m.Empty) -> st.SkillOffers:
-    from hermes.tools.knowledge.skills import hub_sources
-
     home = call.services.home
     with _errors():
         optional = hub_sources.optional_skills_dir(config_files.environ(home))
@@ -60,9 +61,6 @@ def catalog(call: Call[Services], params: m.Empty) -> st.SkillOffers:
 
 
 def search(call: Call[Services], params: st.SearchSkills) -> st.SkillMatches:
-    from hermes.tools.knowledge.skills import hub_index
-    from hermes.tools.net import UrlPolicy
-
     if not 1 <= params.limit <= 100 or params.page < 1:
         raise Fail("invalid_params", "Use a positive page and a limit of 1 to 100 skills.", path="$")
     home = call.services.home
@@ -76,9 +74,6 @@ def search(call: Call[Services], params: st.SearchSkills) -> st.SkillMatches:
 
 
 def _fetch(home: Home, identifier: str) -> Package:
-    from hermes.tools.knowledge.skills import hub_sources
-    from hermes.tools.net import UrlPolicy
-
     env = config_files.environ(home)
     config = config_files.store(home).load(lookup=env.get)
     return hub_sources.fetch(hub_sources.optional_skills_dir(env), identifier, env,
@@ -99,7 +94,6 @@ def preview(call: Call[Services], params: st.PreviewSkill) -> st.SkillPreview:
 
 
 def install(call: Call[Services], params: st.InstallSkill) -> m.Ok:
-    from hermes.rpc.handlers.capabilities import skill_catalog
     from hermes.tools.knowledge.skills import hub
     from hermes.tools.scheduling.blueprints import suggestions
 
@@ -114,7 +108,6 @@ def install(call: Call[Services], params: st.InstallSkill) -> m.Ok:
 
 
 def uninstall(call: Call[Services], params: st.UninstallSkill) -> m.Ok:
-    from hermes.rpc.handlers.capabilities import _lookup, skill_catalog
     from hermes.tools.knowledge.skills import hub
 
     home = call.services.home
@@ -128,7 +121,6 @@ def uninstall(call: Call[Services], params: st.UninstallSkill) -> m.Ok:
 
 def updates(call: Call[Services], params: m.Empty) -> st.SkillUpdates:
     from hermes.tools.knowledge.skills import hub
-    from hermes.tools.net import UrlPolicy
 
     home = call.services.home
     with _errors():
@@ -146,9 +138,7 @@ def updates(call: Call[Services], params: m.Empty) -> st.SkillUpdates:
 
 
 def update(call: Call[Services], params: st.UpdateSkill) -> st.SkillUpdated:
-    from hermes.rpc.handlers.capabilities import skill_catalog
     from hermes.tools.knowledge.skills import hub
-    from hermes.tools.net import UrlPolicy
 
     home = call.services.home
     with _errors():

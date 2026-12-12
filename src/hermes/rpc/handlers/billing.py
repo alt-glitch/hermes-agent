@@ -2,13 +2,17 @@
 
 from dataclasses import replace
 from decimal import Decimal, InvalidOperation
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Literal
 from urllib.parse import quote, urlparse
 
 import httpx
 
 from hermes.core import tls
 from hermes.core.home import account_home
+from hermes.core.json import JsonObject
+from hermes.model.credentials import AuthStore, GrantRef, Places, RefreshUnavailable, SignInRequired, refresh
+from hermes.model.credentials.login import nous
+from hermes.model.credentials.singletons import is_guest
 from hermes.rpc import methods as m
 from hermes.rpc.handlers import config_files
 from hermes.rpc.server import Call, Fail, Handlers
@@ -37,7 +41,7 @@ def _text(value: object) -> str | None:
     return value.strip() if isinstance(value, str) and value.strip() else None
 
 
-def _mapping(value: object) -> dict[str, Any]:
+def _mapping(value: object) -> JsonObject:
     return value if isinstance(value, dict) else {}
 
 
@@ -45,7 +49,7 @@ def _boolean(value: object) -> bool | None:
     return value if isinstance(value, bool) else None
 
 
-def _overview(portal: str, billing: dict[str, Any], plans: dict[str, Any]) -> m.BillingState:
+def _overview(portal: str, billing: JsonObject, plans: JsonObject) -> m.BillingState:
     org = _mapping(billing.get("org"))
     slug = _text(org.get("slug"))
     if slug in (".", ".."):
@@ -56,7 +60,8 @@ def _overview(portal: str, billing: dict[str, Any], plans: dict[str, Any]) -> m.
     options = plans.get("tiers")
     tiers = []
     for choice in options if isinstance(options, list) else ():
-        name = _text(_mapping(choice).get("name"))
+        choice = _mapping(choice)
+        name = _text(choice.get("name"))
         if name and choice.get("isEnabled") is not False:
             tiers.append(m.BillingTier(name=name, price_usd=_money(choice.get("dollarsPerMonthDisplay")),
                                        monthly_credits=_money(choice.get("monthlyCredits")),
@@ -74,10 +79,6 @@ def _overview(portal: str, billing: dict[str, Any], plans: dict[str, Any]) -> m.
 
 
 def state(call: Call[Services], _params: m.Empty) -> m.BillingState:
-    from hermes.model.credentials import AuthStore, GrantRef, Places, RefreshUnavailable, SignInRequired, refresh
-    from hermes.model.credentials.login import nous
-    from hermes.model.credentials.singletons import is_guest
-
     home = call.services.home
     store = AuthStore.at(home.path)
     snapshot = store.read()
@@ -108,7 +109,7 @@ def state(call: Call[Services], _params: m.Empty) -> m.BillingState:
     try:
         token = refresh(store, ref, places=places, spec=spec).access_token
         with httpx.Client(timeout=15, verify=tls.context(env)) as client:
-            def get(path: str) -> dict[str, Any]:
+            def get(path: Literal["state", "subscription"]) -> JsonObject:
                 nonlocal token
                 url = f"{portal}/api/billing/{path}"
                 check_account(token)

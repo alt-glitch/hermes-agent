@@ -2,6 +2,7 @@
 
 import json
 import os
+import sqlite3
 import sys
 import time
 from collections.abc import Mapping
@@ -19,6 +20,7 @@ from hermes.kanban import cleanup
 from hermes.kanban.boards import Boards
 from hermes.kanban.context import brief
 from hermes.model import Cancel, Reason
+from hermes.store import StoreError
 from hermes.store.kanban import KanbanStore, Task, open_board
 from hermes.store.kanban_writes import DEFAULT_CLAIM_TTL, BoardWriter, Claim, ClaimLost, claim_of
 from hermes.tools.net import held_secrets
@@ -68,11 +70,37 @@ _JUDGE = (
 
 
 def _turns(session: Session, store: KanbanStore, claim: Claim, task: Task, cancel: Cancel, redact: Redactor) -> None:
-    def event(item: Event) -> None:
-        if isinstance(item, ToolFinished) and not _owns(store, claim):
-            cancel.set("kanban claim ended")
+    # Seed the cursor from the exact snapshot in the brief. A note written during startup
+    # is either in that snapshot or in the next steer, never lost between two reads.
+    comments = store.comments(task.id)
+    seen = max((note.id for note in comments), default=0)
+    prompt = brief(store, task, comments=comments)
 
-    prompt = brief(store, task)
+    def event(item: Event) -> None:
+        nonlocal seen
+        if not isinstance(item, ToolFinished):
+            return
+        if not _owns(store, claim):
+            cancel.set("kanban claim ended")
+            return
+        try:
+            added = store.comments(task.id, after=seen)
+        except (sqlite3.Error, StoreError):
+            return  # retry after the next tool, leaving the cursor where it was
+        if not added:
+            return
+        lines = [
+            f"- {note.author or 'operator'}: {note.body.strip()}"
+            for note in added if note.author.strip() != task.assignee and note.body.strip()
+        ]
+        if lines:
+            label = "New note" if len(lines) == 1 else "New notes"
+            heading = f"{label} on your kanban task from the operator (delivered mid-run)."
+            text = heading + " Take it into account for the work you're doing right now:\n" + "\n".join(lines)
+            if not session.steer(text):
+                return
+        seen = max(note.id for note in added)
+
     turns = task.goal_max_turns or 20
     nudged = False
     for index in range(1, turns + 1):

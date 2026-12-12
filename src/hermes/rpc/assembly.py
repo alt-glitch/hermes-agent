@@ -4,7 +4,6 @@ Everything is built once in `start` and passed down; nothing is reached for. The
 for each process, so a client's cursor from a previous process gets a `reset`.
 """
 
-import importlib
 import os
 import threading
 import time
@@ -12,7 +11,7 @@ import uuid
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from importlib import metadata
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from hermes.core.background import Process, ProcId
 from hermes.core.delegation import Delegation
@@ -28,6 +27,7 @@ if TYPE_CHECKING:
     from hermes.rpc.handlers.attachments import Attachments
     from hermes.rpc.handlers.groups import GroupHost
     from hermes.rpc.handlers.messaging import MessagingHost
+    from hermes.rpc.live.engine import AgentEngine
     from hermes.rpc.live.sessions import Ended, Engine, Host, Job, Live
     from hermes.rpc.methods import NewSession
     from hermes.store.catalog import Catalog
@@ -50,8 +50,7 @@ class Services:
     messaging: MessagingHost | None = None
 
 
-# Verbs a client calls before anything else (open, list, read a session): they import nothing
-# beyond the store, so they never wait for `Modules`.
+# Opening and reading a conversation never waits for agent initialization or a skills sync.
 LIGHT = frozenset({"hello", "ping", "session.follow", "session.unfollow", "sessions.list", "sessions.query",
                    "sessions.get", "sessions.artifacts", "sessions.read_artifact", "bots.get", "bots.open",
                    "sessions.messages", "sessions.search", "turn.interrupt", "turn.unqueue", "turn.respond"})
@@ -67,23 +66,26 @@ class Modules:
     in one home (two copies of a new skill collide). Every verb outside `LIGHT`, and every turn,
     calls `load` before it runs, so both happen once, whole, before anything uses them."""
 
-    NAMES = ("hermes.core.config.store", "hermes.tools", "hermes.tools.knowledge.skills", "hermes.tools.registry",
-             "hermes.model", "hermes.agent", "hermes.slash", "hermes.rpc.live.engine")
-
     def __init__(self, home: Home) -> None:
         self.home = home
         self._lock = threading.Lock()
-        self._loaded = False
+        self._factory: type[AgentEngine] | None = None
 
-    def load(self) -> None:
-        if self._loaded:
-            return
+    def before(self, method: str) -> None:
+        if method not in LIGHT:
+            self.load()
+
+    def load(self) -> type[AgentEngine]:
+        if self._factory is not None:
+            return self._factory
         with self._lock:
-            if not self._loaded:
-                for name in self.NAMES:
-                    importlib.import_module(name)
+            if self._factory is None:
+                # Import the engine and its dependencies under one lock, including for recovered turns.
+                from hermes.rpc.live.engine import AgentEngine
+
                 self._sync_skills()
-                self._loaded = True
+                self._factory = AgentEngine
+            return self._factory
 
     def _sync_skills(self) -> None:
         from hermes.core.config.store import ConfigStore
@@ -150,19 +152,19 @@ def start(home: Home, *, engine: Engine | None = None, observer: Observer | None
                 leases=SessionLeases(home.path), describe=describe)
     services = Services(home=home, epoch=epoch, streams=streams, state=state, catalog=catalog, live=live,
                         engine=agent, attachments=attachments, version=_version())
+    # Finish loading the handlers before recovered turns start using them on worker threads.
+    handlers: Handlers[Services] = table()
+    _connection_verbs(handlers)
     live.orphans()
     if recover:
         live.recover()
-    handlers: Handlers[Services] = table()
-    _connection_verbs(handlers)
     dispatcher = Dispatcher(handlers, services, lambda connection, params: _hello(services, connection, params),
-                            services.streams, before=lambda method: None if method.name in LIGHT else modules.load())
+                            services.streams, before=lambda method: modules.before(method.name))
     return App(services, dispatcher)
 
 
 class _Engine:
-    """The agent adapter, imported on the first turn: `hermes.agent` costs ~65 ms to import, which a
-    client that only lists sessions should not wait for before `hello`."""
+    """The agent adapter, constructed on the first turn or session inspection."""
 
     def __init__(self, home: Home, catalog: Catalog, modules: Modules,
                  platform_of: Callable[[str], str | None] | None = None,
@@ -170,7 +172,7 @@ class _Engine:
                  background: Callable[[SessionId, Process | Delegation], None] | None = None) -> None:
         self.home, self.catalog, self.modules, self.platform_of = home, catalog, modules, platform_of
         self.notice, self.background = notice, background
-        self._engine: Any = None
+        self._engine: AgentEngine | None = None
         self._lock = threading.Lock()
 
     def run(self, job: Job, host: Host) -> Ended:
@@ -194,14 +196,12 @@ class _Engine:
     def control_child(self, params: methods.ControlChild) -> bool:
         return self._engine is not None and self._engine.control_child(params)
 
-    def _loaded(self) -> Any:
-        self.modules.load()
+    def _loaded(self) -> AgentEngine:
+        factory = self.modules.load()
         with self._lock:
             if self._engine is None:
-                from hermes.rpc.live.engine import AgentEngine
-
-                self._engine = AgentEngine(home=self.home, catalog=self.catalog, notice=self.notice,
-                                           background=self.background)
+                self._engine = factory(home=self.home, catalog=self.catalog, notice=self.notice,
+                                       background=self.background)
                 if self.platform_of is not None:
                     self._engine.platform_of = self.platform_of
             return self._engine

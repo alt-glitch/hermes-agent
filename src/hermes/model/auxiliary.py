@@ -5,24 +5,23 @@ from collections.abc import Mapping
 from hermes.core.config.store import Config
 from hermes.core.home import Home
 from hermes.core.units import Seconds, seconds
+from hermes.model import (
+    AuthStore,
+    ChatRequest,
+    ModelError,
+    RouteError,
+    auxiliary_request,
+    complete,
+    resolve,
+    turn_request,
+)
 
 
 def ask(
     home: Home, env: Mapping[str, str], config: Config, *, slot: str, system: str, user: str,
     max_tokens: int, timeout: Seconds,
 ) -> str:
-    from hermes.model import (
-        AuthStore,
-        ChatRequest,
-        ModelError,
-        RouteError,
-        RouteRequest,
-        auxiliary_request,
-        complete,
-        resolve,
-    )
-
-    main = RouteRequest.from_section(config.get("model"), config.get("agent"))
+    main = turn_request(config.data)
     extra = config.get(f"auxiliary.{slot}.extra_body")
     configured = config.get(f"auxiliary.{slot}.timeout")
     request = ChatRequest(

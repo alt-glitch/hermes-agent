@@ -37,6 +37,7 @@ from hermes.rpc.artifacts import WidgetOrigin
 from hermes.rpc.events import TurnOutcome
 from hermes.rpc.live.streams import Streams
 from hermes.rpc.methods import NewSession, Receipt, Send
+from hermes.rpc.server import Fail
 from hermes.rpc.types import (
     Answer,
     Attachment,
@@ -528,7 +529,7 @@ class Live:
             return Receipt(request=request, status="queued" if live.claim else "done", duplicate=True)
         try:
             attachments = self.resolve_attachments(tuple(payload.get("attachments", ())))
-        except Exception:  # a file it named is gone: the input cannot run as sent
+        except (Fail, OSError, TypeError, ValueError, OverflowError):  # absent upload or invalid metadata
             log.warning("queued input %s of %s names a missing attachment", admission.request, key)
             self.ledger.finish(admission.id, "failed")
             return Receipt(request=request, status="done", duplicate=True)

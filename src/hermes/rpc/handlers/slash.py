@@ -9,12 +9,16 @@ session goes back in `CommandResult.session`, an interrupt stops the running tur
 is sent as a turn under the command's own request id (so a retried command sends it once).
 """
 
+import hashlib
 from collections.abc import Mapping, Sequence
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
+from hermes.core.json import JsonMapping, JsonObject, JsonValue
 from hermes.rpc import methods as m
+from hermes.rpc.handlers import turns
 from hermes.rpc.types import Command, SessionId
+from hermes.slash import Effect, Surface, dispatch, registry
 
 if TYPE_CHECKING:
     from hermes.core.i18n import Strings
@@ -27,8 +31,6 @@ CLIENT = frozenset({"quit", "new", "clear", "redraw", "skin"})
 
 
 def listed(strings: Strings) -> tuple[Command, ...]:
-    from hermes.slash import Surface, registry
-
     table = registry()
     hidden = table.terminal_ui_hidden
     return tuple(
@@ -45,9 +47,7 @@ class RpcHost:
     config.yaml through the handlers themselves."""
 
     def __init__(self, services: Services, session: SessionId | None, environ: Mapping[str, str],
-                 config: Mapping[str, Any], strings: Strings) -> None:
-        from hermes.slash import Surface
-
+                 config: JsonMapping, strings: Strings) -> None:
         self.surface = Surface.CLI
         self.home = services.home
         self.environ = environ
@@ -56,7 +56,7 @@ class RpcHost:
         self.cwd = Path.cwd()
         self._services = services
         self._session = session
-        self._settings: dict[str, Any] = {}
+        self._settings: JsonObject = {}
 
     @property
     def busy(self) -> bool:
@@ -66,24 +66,22 @@ class RpcHost:
     def session_id(self) -> str | None:
         return self._session
 
-    def messages(self) -> Sequence[Mapping[str, Any]]:
+    def messages(self) -> Sequence[Mapping[str, object]]:
         if self._session is None:
             return ()
         rows, _more = self._services.catalog.messages(self._session, before=None, limit=10_000)
         return [{"role": row.role, "content": row.content, "timestamp": row.timestamp,
                  **({"tool_calls": row.tool_calls} if row.tool_calls else {})} for row in rows]
 
-    def setting(self, name: str) -> Any:
+    def setting(self, name: str) -> JsonValue:
         return self._settings.get(name)
 
-    def set_setting(self, name: str, value: Any) -> None:
+    def set_setting(self, name: str, value: JsonValue) -> None:
         self._settings[name] = value
 
 
-def run(call: Call[Services], params: m.RunCommand, environ: Mapping[str, str], config: Mapping[str, Any],
+def run(call: Call[Services], params: m.RunCommand, environ: Mapping[str, str], config: JsonMapping,
         strings: Strings) -> m.CommandResult:
-    from hermes.slash import dispatch
-
     host = RpcHost(call.services, params.session, environ, config, strings)
     if call.connection.authenticated_socket and call.connection.client in ("desktop", "web"):
         host.set_setting("platform", call.connection.client)
@@ -92,8 +90,6 @@ def run(call: Call[Services], params: m.RunCommand, environ: Mapping[str, str], 
 
 
 def _applied(call: Call[Services], params: m.RunCommand, reply: Reply) -> m.CommandResult:
-    from hermes.slash import Effect
-
     output = reply.plain()
     if reply.confirm is not None:
         output = "\n".join(filter(None, (output, reply.confirm.title, reply.confirm.detail)))
@@ -103,16 +99,10 @@ def _applied(call: Call[Services], params: m.RunCommand, reply: Reply) -> m.Comm
         case Effect.INTERRUPT if params.session is not None:
             call.services.live.interrupt(params.session, None)
         case Effect.SUBMIT if params.session is None and reply.payload:
-            import hashlib
-
-            from hermes.rpc.handlers import turns
-
             key = SessionId("setup_" + hashlib.sha256(params.request.encode()).hexdigest()[:20])
             turns.send(call, m.Send(session=key, request=params.request, text=reply.payload, create=m.NewSession()))
             return m.CommandResult(output=output, session=key)
         case Effect.SUBMIT | Effect.QUEUE | Effect.STEER if params.session is not None and reply.payload:
-            from hermes.rpc.handlers import turns
-
             mode = "steer" if reply.effect is Effect.STEER else "queue"
             turns.send(call, m.Send(session=params.session, request=params.request, text=reply.payload, mode=mode))
         case _:

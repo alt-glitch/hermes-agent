@@ -7,12 +7,14 @@ configuration path separator. New keys belong in .env, never in a list result or
 import re
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from hermes.core.config import layers
 from hermes.core.config.env import UNWRITABLE
 from hermes.core.endpoint import Endpoint
 from hermes.core.fs import CorruptFile, LockTimeout
+from hermes.model.credentials.store import AuthStore
+from hermes.model.custom_endpoints import aliases, slug
 from hermes.rpc import methods as m
 from hermes.rpc.handlers import config_files
 from hermes.rpc.server import Call, Fail, Handlers
@@ -22,7 +24,7 @@ if TYPE_CHECKING:
     from hermes.core.home import Home
     from hermes.rpc.assembly import Services
 
-type Entry = dict[str, Any]
+type Entry = dict[str, object]
 type Mutation = m.SaveEndpoint | m.EndpointRef
 _ADDRESS = ("api", "url", "base_url", "baseUrl")
 _CREDENTIAL = ("key_env", "api_key_env", "api_key", "key_cmd", "keyEnv", "apiKeyEnv", "apiKey")
@@ -45,11 +47,11 @@ def _env_name(key: str) -> str:
     return f"HERMES_CUSTOM_{slug}_API_KEY" if slug else "HERMES_CUSTOM_API_KEY"
 
 
-def _text(entry: Mapping[str, Any], *names: str) -> str:
+def _text(entry: Mapping[str, object], *names: str) -> str:
     return next((str(entry[name]).strip() for name in names if entry.get(name)), "")
 
 
-def _map(value: Any) -> Entry:
+def _map(value: object) -> Entry:
     return value if isinstance(value, dict) else {}
 
 
@@ -99,18 +101,18 @@ class Record:
             active=self.active, has_key=bool(_text(entry, *_CREDENTIAL)))
 
 
-def _records(config: Mapping[str, Any]) -> dict[str, Record]:
-    from hermes.model.custom_endpoints import aliases, slug
-
-    model = _map(config.get("model"))
+def _records(config: Mapping[str, object]) -> dict[str, Record]:
+    # Inspect only the user's entries. Saving an endpoint must preserve legacy spelling,
+    # unrecognized fields and credentials without inserting provider defaults.
+    model = _map(layers.get(config, "model"))
     provider = slug(_text(model, "provider"))
     found: dict[str, Record] = {}
-    for key, value in _map(config.get("providers")).items():
+    for key, value in _map(layers.get(config, "providers")).items():
         entry = _map(value)
         if _text(entry, *_ADDRESS):
             active = provider in aliases(_text(entry, "name"), str(key))
             found[str(key)] = Record(str(key), ("providers", str(key)), entry, active)
-    legacy = config.get("custom_providers")
+    legacy = layers.get(config, "custom_providers")
     for index, item in enumerate(legacy if isinstance(legacy, list) else []):
         entry = _map(item)
         name, address = _text(entry, "name"), _text(entry, *_ADDRESS)
@@ -141,8 +143,6 @@ def _find(doc: Document, key: str) -> Record:
 
 
 def _select(doc: Document, key: str, entry: Entry) -> None:
-    from hermes.model.custom_endpoints import slug
-
     models = _models(entry)
     if not models:
         raise Fail("invalid_params", "Choose a default model first.", path="$.model")
@@ -154,7 +154,7 @@ def _select(doc: Document, key: str, entry: Entry) -> None:
         doc.set(("model", "context_length"), entry["context_length"])
 
 
-def _used(value: Any, name: str) -> bool:
+def _used(value: object, name: str) -> bool:
     if isinstance(value, Mapping):
         return any(_used(v, name) for v in value.values())
     if isinstance(value, list):
@@ -164,9 +164,6 @@ def _used(value: Any, name: str) -> bool:
 
 def _bind_pool(home: Home, record: Record, *, changing: bool) -> None:
     """Bind older, unaddressed pool rows before moving an endpoint or freeing its name."""
-    from hermes.model.credentials.store import AuthStore
-    from hermes.model.custom_endpoints import slug
-
     names = {"custom:" + slug(name).removeprefix("custom:")
              for name in (record.key, _text(record.entry, "name")) if name}
     store = AuthStore.at(home.path)
@@ -185,7 +182,10 @@ def _bind_pool(home: Home, record: Record, *, changing: bool) -> None:
     def bind(document: Entry) -> None:
         pools = _map(document.get("credential_pool"))
         for name in unbound:
-            for row in pools.get(name, []):
+            entries = pools.get(name, [])
+            if not isinstance(entries, list):
+                raise Fail("conflict", "Restore the credential pool before changing the endpoint address.")
+            for row in entries:
                 if isinstance(row, dict) and not row.get("base_url"):
                     row["base_url"] = record.url
 

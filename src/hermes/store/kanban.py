@@ -273,10 +273,10 @@ class KanbanStore:
             "SELECT id, filename, stored_path, content_type, size, uploaded_by, created_at FROM task_attachments "
             "WHERE task_id = ? ORDER BY created_at, id", (task_id,))]
 
-    def comments(self, task_id: str) -> list[TaskComment]:
+    def comments(self, task_id: str, *, after: int = 0) -> list[TaskComment]:
         return [TaskComment(r["id"], r["task_id"], _text(r["author"]), _text(r["body"]), _epoch(r["created_at"]) or 0)
-                for r in self._rows("SELECT * FROM task_comments WHERE task_id = ? ORDER BY created_at, id",
-                                    (task_id,))]
+                for r in self._rows("SELECT * FROM task_comments WHERE task_id = ? AND id > ? ORDER BY created_at, id",
+                                    (task_id, after))]
 
     def _history(self, table: str, task_id: str | None) -> list[sqlite3.Row]:
         if task_id is not None:

@@ -10,7 +10,7 @@ import hashlib
 import os
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from hermes.core.config import layers, schema
 from hermes.core.config.store import ConfigStore, Unreadable
@@ -30,12 +30,12 @@ _SECRET_SUFFIXES = ("_key", "_token", "_secret", "password")
 
 @dataclass(frozen=True, slots=True)
 class Snapshot:
-    user: Mapping[str, Any]
+    user: Mapping[str, object]
     """The file's own tree."""
     revision: str
 
     @property
-    def merged(self) -> dict[str, Any]:
+    def merged(self) -> dict[str, object]:
         """Defaults with the file on top, `${VAR}` references left as written."""
         return layers.user_layer(self.user)
 
@@ -104,7 +104,7 @@ def is_secret(path: tuple[str, ...]) -> bool:
     return schema.is_secret(path) or leaf in schema.SECRET_LEAVES or leaf.endswith(_SECRET_SUFFIXES)
 
 
-def public(value: Any, path: tuple[str, ...]) -> Json:
+def public(value: object, path: tuple[str, ...]) -> Json:
     """*value* as JSON with every secret leaf below *path* left out."""
     if isinstance(value, Mapping):
         return {str(k): public(v, (*path, str(k))) for k, v in value.items() if not is_secret((*path, str(k)))}

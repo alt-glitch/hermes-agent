@@ -13,21 +13,42 @@ import binascii
 import hashlib
 import os
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from hermes.core import fs
+from hermes.core.config import layers
+from hermes.core.config.store import ConfigStore, Unreadable
+from hermes.core.i18n import Strings
+from hermes.core.json import JsonObject
+from hermes.core.paths import TaskHome, effective_cwd, expand_user, parse_cwd
+from hermes.core.scalars import parse_bool
+from hermes.plugins import profile_skill_dirs
 from hermes.rpc import methods as m
-from hermes.rpc.handlers import config_files, dictation, voice, wake
+from hermes.rpc.handlers import config_files, dictation, projects, sessions, settings, turns, voice, wake
+from hermes.rpc.handlers import slash as _slash
 from hermes.rpc.server import Call, Fail, Handlers
 from hermes.rpc.types import Attachment, Command, ModelChoice, RequestId, SessionId, Skill, Toolset
+from hermes.slash import registry, split
+from hermes.slash.skills import command_entries
+from hermes.tools.knowledge.skills import (
+    ESSENTIAL_SKILLS,
+    TIER_EXTERNAL,
+    TIER_LOCAL,
+    Ambiguous,
+    SkillSettings,
+    load_catalog,
+    string_list,
+)
+from hermes.tools.knowledge.skills.sync import MANIFEST, read_manifest_file
 from hermes.tools.media.tts import SynthesisError, speech_clips, spoken_text
+from hermes.tools.toolsets import Facts, Table, platform_toolsets, rows
+from hermes.tools.toolsets.commands import save_platform
 
 if TYPE_CHECKING:
     from hermes.core.config.yaml import Document
     from hermes.core.home import Home
     from hermes.rpc.assembly import Services
-    from hermes.tools.knowledge.skills import Catalog, SkillEntry, SkillSettings
-    from hermes.tools.toolsets import Facts, Table
+    from hermes.tools.knowledge.skills import Catalog, SkillEntry
 
 _MEMORY_FILES = {"memory": "MEMORY.md", "user": "USER.md"}
 
@@ -68,10 +89,6 @@ def register(handlers: Handlers[Services]) -> None:
 def skill_catalog(home: Home, *, cwd: Path | None = None) -> tuple[SkillSettings, Catalog]:
     """The home's skills (the bundled ones were synced in when the server first used the agent
     stack, `_app.Modules`)."""
-    from hermes.core.config.store import ConfigStore
-    from hermes.plugins import profile_skill_dirs
-    from hermes.tools.knowledge.skills import SkillSettings, load_catalog
-
     environ = config_files.environ(home)
     config = ConfigStore(home.path).load(lookup=environ.get)
     settings = SkillSettings.parse(home, config, environ, cwd=cwd,
@@ -139,8 +156,6 @@ def skills_lock(call: Call[Services], params: m.LockSkill) -> m.SkillDocument:
 
 
 def _switch_skills(call: Call[Services], names: tuple[str, ...], enabled: bool) -> tuple[str, ...]:
-    from hermes.tools.knowledge.skills import ESSENTIAL_SKILLS, string_list
-
     _, catalog = skill_catalog(call.services.home)
     entries = [_lookup(catalog, name) for name in names]
     load_names = tuple(entry.load_name or entry.name for entry in entries)
@@ -172,8 +187,6 @@ def skills_enable(call: Call[Services], params: m.EnableSkill) -> Skill:
 
 
 def _lookup(catalog: Catalog, name: str) -> SkillEntry:
-    from hermes.tools.knowledge.skills import Ambiguous
-
     found = catalog.lookup(name.strip())
     if found is None:
         raise Fail("not_found", f"no skill named {name!r}", path="$.name")
@@ -188,8 +201,6 @@ type Activity = dict[str, tuple[int, bool]] | None
 
 def _skill(entry: SkillEntry, settings: SkillSettings, bundled: frozenset[str], installed: frozenset[str],
            activity: Activity, command: str | None) -> Skill:
-    from hermes.tools.knowledge.skills import ESSENTIAL_SKILLS, TIER_EXTERNAL, TIER_LOCAL
-
     record = entry.record
     local = entry.root.tier == TIER_LOCAL
     name = entry.load_name or entry.name
@@ -208,8 +219,6 @@ def _skill(entry: SkillEntry, settings: SkillSettings, bundled: frozenset[str], 
 
 def _sources(settings: SkillSettings) -> tuple[frozenset[str], frozenset[str], Activity]:
     from hermes.tools.knowledge.skills import hub, manage
-    from hermes.tools.knowledge.skills.sync import MANIFEST, read_manifest_file
-
     try:
         installed = frozenset(str(r.get("install_path", "")) for r in hub.installed(settings.local).values())
     except (OSError, ValueError):
@@ -225,17 +234,13 @@ def _platform(table: Table, name: str) -> str:
     return "cli" if table.allowed(name, "cli") else min(table.restrictions[name])
 
 
-def _toolsets(table: Table, config: dict[str, Any], facts: Facts) -> tuple[Toolset, ...]:
-    from hermes.core.config.layers import get
-    from hermes.core.scalars import parse_bool
-    from hermes.tools.toolsets import platform_toolsets, rows
-
+def _toolsets(table: Table, config: dict[str, object], facts: Facts) -> tuple[Toolset, ...]:
     checklist = rows(table)
     active = {platform: platform_toolsets(table, config, platform, facts, include_default_mcp=False)
               for platform in {_platform(table, key) for key, _, _ in checklist}}
     result = []
     for name, label, _ in checklist:
-        enabled = (parse_bool(get(config, name, "enabled"), True) if name in table.config_only
+        enabled = (parse_bool(layers.get(config, name, "enabled"), True) if name in table.config_only
                    else name in active[_platform(table, name)])
         # The CLI checklist has a leading icon. Keep the text and authored tool order in the GUI.
         title = label.partition(" ")[2].lstrip() if not label[0].isalnum() else label
@@ -246,8 +251,6 @@ def _toolsets(table: Table, config: dict[str, Any], facts: Facts) -> tuple[Tools
 
 
 def tools_list(call: Call[Services], params: m.Empty) -> m.Toolsets:
-    from hermes.tools.toolsets import Facts, Table
-
     home = call.services.home
     facts = Facts.read(home.path, config_files.environ(home))
     return m.Toolsets(toolsets=_toolsets(Table.load(), config_files.read(home).merged, facts))
@@ -259,10 +262,6 @@ def tools_enable(call: Call[Services], params: m.EnableToolset) -> Toolset:
 
 
 def tools_set_enabled(call: Call[Services], params: m.CapabilitySwitches) -> m.Toolsets:
-    from hermes.core.config import layers
-    from hermes.tools.toolsets import Facts, Table, platform_toolsets
-    from hermes.tools.toolsets.commands import save_platform
-
     table = Table.load()
     platforms: dict[str, set[str]] = {}
     standalone = set()
@@ -337,11 +336,9 @@ def complete_path(prefix: str, base: str, limit: int) -> tuple[str, ...]:
     """Entries of the one directory *prefix* names that extend it, spelled as typed (a directory
     ends in "/"). Hidden entries only when the typed name starts with "."; lowercase text matches
     any case."""
-    from hermes.core.paths import expand_user
-
     typed_dir, slash, partial = prefix.rpartition("/")
     shown = typed_dir + slash
-    directory = os.path.join(base, expand_user(shown, os.environ) if shown else ".")
+    directory = os.path.join(base, expand_user(shown, config_files.environ()) if shown else ".")
     fold = partial == partial.lower()
     try:
         with os.scandir(directory) as entries:
@@ -362,9 +359,6 @@ def _is_dir(entry: os.DirEntry[str]) -> bool:
 
 
 def _working_dir(home: Home) -> str:
-    from hermes.core.config import layers
-    from hermes.core.paths import TaskHome, effective_cwd, parse_cwd
-
     raw = layers.get(config_files.read(home).merged, "terminal", "cwd")
     try:
         cwd = parse_cwd(raw, TaskHome(str(Path.home())))
@@ -440,8 +434,6 @@ def voice_speak(call: Call[Services], params: m.Speak) -> m.Speech:
 
 
 def _commands(settings: SkillSettings, catalog: Catalog) -> dict[str, SkillEntry]:
-    from hermes.slash.skills import command_entries
-
     return command_entries(settings, catalog, "cli")
 
 
@@ -477,19 +469,15 @@ def skill_context(home: Home, session: SessionId, line: str, *, cwd: Path | None
 _OWN = frozenset({"title", "branch", "model"})
 
 
-def _command_folder(call: Call[Services], session: SessionId | None, cwd: str | None = None) -> Path | None:
-    from hermes.rpc.handlers.projects import directory
-
-    if session is not None and (row := call.services.catalog.get(session)) is not None:
+def _command_folder(call: Call[Services], params: m.CommandScope | m.RunCommand) -> Path | None:
+    if params.session is not None and (row := call.services.catalog.get(params.session)) is not None:
         return Path(row.cwd) if row.cwd else None
-    return directory(cwd) if cwd else None
+    return projects.directory(params.cwd) if isinstance(params, m.CommandScope) and params.cwd else None
 
 
 def commands_list(call: Call[Services], params: m.CommandScope) -> m.Commands:
-    from hermes.rpc.handlers import slash as _slash
-
     listed = _slash.listed(_strings(call.services.home)[0])
-    cwd = _command_folder(call, params.session, params.cwd)
+    cwd = _command_folder(call, params)
     skills = _commands(*skill_catalog(call.services.home, cwd=cwd))
     extra = (Command(name=key[1:], description=entry.record.index_description(), category="Skills")
              for key, entry in sorted(skills.items()))
@@ -497,9 +485,6 @@ def commands_list(call: Call[Services], params: m.CommandScope) -> m.Commands:
 
 
 def commands_run(call: Call[Services], params: m.RunCommand) -> m.CommandResult:
-    from hermes.rpc.handlers import slash as _slash
-    from hermes.slash import registry, split
-
     line = params.line.strip()
     if not line.startswith("/") or len(line) < 2:
         raise Fail("invalid_params", "a command starts with /", path="$.line")
@@ -515,10 +500,8 @@ def commands_run(call: Call[Services], params: m.RunCommand) -> m.CommandResult:
                 return _branch(call, params.session, params.request, rest)
             case _:
                 return _model(call, params.session, rest)
-    cwd = _command_folder(call, params.session) if command is None else None
+    cwd = _command_folder(call, params) if command is None else None
     if command is None and f"/{word.lower()}" in _commands(*skill_catalog(call.services.home, cwd=cwd)):
-        from hermes.rpc.handlers import turns
-
         session = params.session or SessionId("skill_" + hashlib.sha256(params.request.encode()).hexdigest()[:20])
         create = None if params.session else m.NewSession()
         turns.send(call, m.Send(session=session, request=params.request, text=line, skill=True, create=create))
@@ -527,11 +510,8 @@ def commands_run(call: Call[Services], params: m.RunCommand) -> m.CommandResult:
     return _slash.run(call, params, environ, config, strings)
 
 
-def _strings(home: Home) -> tuple[Any, dict[str, str], dict[str, Any]]:
+def _strings(home: Home) -> tuple[Strings, dict[str, str], JsonObject]:
     """(strings in the profile's language, the environment a turn sees, the effective config)."""
-    from hermes.core.config.store import ConfigStore, Unreadable
-    from hermes.core.i18n import Strings
-
     environ = config_files.environ(home)
     try:
         config = ConfigStore(home.path).load(lookup=environ.get).to_dict()
@@ -547,8 +527,6 @@ def _session(session: SessionId | None, command: str) -> SessionId:
 
 
 def _title(call: Call[Services], session: SessionId | None, rest: str) -> m.CommandResult:
-    from hermes.rpc.handlers import sessions
-
     session = _session(session, "title")
     if not rest:
         title = sessions.get(call, m.SessionRef(session=session)).title
@@ -558,8 +536,6 @@ def _title(call: Call[Services], session: SessionId | None, rest: str) -> m.Comm
 
 
 def _branch(call: Call[Services], session: SessionId | None, request: RequestId, rest: str) -> m.CommandResult:
-    from hermes.rpc.handlers import sessions
-
     session = _session(session, "branch")
     # The new id follows from the request, so a retried /branch finds the branch it made.
     new = SessionId("branch_" + hashlib.sha256(f"{session}\0{request}".encode()).hexdigest()[:20])
@@ -569,8 +545,6 @@ def _branch(call: Call[Services], session: SessionId | None, request: RequestId,
 
 
 def _model(call: Call[Services], session: SessionId | None, rest: str) -> m.CommandResult:
-    from hermes.rpc.handlers import sessions, settings
-
     words = rest.split()
     persist = "--global" in words
     provider = words[words.index("--provider") + 1] if "--provider" in words[:-1] else None

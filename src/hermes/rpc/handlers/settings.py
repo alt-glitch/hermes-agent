@@ -1,11 +1,13 @@
 """Settings, model catalog, configuration and credentials in the serving profile."""
 
 from collections.abc import Mapping
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Literal
 
 from hermes.core.config import layers, schema
 from hermes.core.config.env import NAME, UNWRITABLE, write_denied
 from hermes.core.fs import LockTimeout
+from hermes.model import catalog, inventory
+from hermes.model.routing import fallback_ready
 from hermes.rpc import methods as m
 from hermes.rpc.handlers import (
     billing,
@@ -20,13 +22,16 @@ from hermes.rpc.handlers import (
 from hermes.rpc.server import Call, Fail, Handlers
 from hermes.rpc.transport.codec import Json
 from hermes.rpc.types import ConfigField, Credential, ModelChoice, ModelEntry, ProviderEntry, SecretEntry
+from hermes.tools.knowledge.skills import string_list
 
 if TYPE_CHECKING:
     from hermes.core.config.yaml import Document
     from hermes.core.home import Home
     from hermes.rpc.assembly import Services
 
-_KINDS: Mapping[schema.Kind, Any] = {
+type FieldType = Literal["string", "integer", "number", "boolean", "list", "mapping", "any"]
+
+_KINDS: Mapping[schema.Kind, FieldType] = {
     schema.Kind.TEXT: "string", schema.Kind.STR: "string", schema.Kind.INT: "integer", schema.Kind.FLOAT: "number",
     schema.Kind.BOOL: "boolean", schema.Kind.LIST: "list", schema.Kind.MAP: "mapping", schema.Kind.ANY: "any"}
 _ACCEPTS: Mapping[schema.Kind, tuple[type, ...]] = {
@@ -87,16 +92,15 @@ def models_set_default(call: Call[Services], params: m.SetDefaultModel) -> m.Mod
     return _catalog(home, snapshot.merged)
 
 
-def _catalog(home: Home, merged: Mapping[str, Any]) -> m.ModelCatalog:
+def _catalog(home: Home, merged: Mapping[str, object]) -> m.ModelCatalog:
     """The providers `main`'s picker lists, in its order, with their labels and whether each has a
     usable credential (`hermes.model.inventory(...).picker`, read-only), then the user's named endpoints."""
-    from hermes.model import inventory
-
     raw = merged.get("model")
-    section: Mapping[str, Any] = raw if isinstance(raw, dict) else {"default": raw} if isinstance(raw, str) else {}
+    section: Mapping[str, object] = raw if isinstance(raw, dict) else {"default": raw} if isinstance(raw, str) else {}
     current_model = str(section.get("default") or "").strip()
     current_provider = str(section.get("provider") or "").strip() or "auto"
-    context = section.get("context_length") if isinstance(section.get("context_length"), int) else None
+    length = section.get("context_length")
+    context = length if isinstance(length, int) else None
     entries: dict[str, ProviderEntry] = {}
     seen = inventory(home.path, merged, config_files.environ(home))
     for view in seen.picker:
@@ -112,8 +116,6 @@ def _catalog(home: Home, merged: Mapping[str, Any]) -> m.ModelCatalog:
             id=slug, name=str(entry.get("name") or slug.removeprefix("custom:")),
             configured=bool(entry.get("base_url")), models=_entry_models(entry)))
     if current_model and current_provider not in entries:
-        from hermes.model.routing import fallback_ready
-
         ready = bool(seen.route and fallback_ready(seen.route))
         entries[current_provider] = ProviderEntry(id=current_provider, name=current_provider, configured=ready,
                                                   models=(ModelEntry(id=current_model, name=current_model),))
@@ -123,9 +125,9 @@ def _catalog(home: Home, merged: Mapping[str, Any]) -> m.ModelCatalog:
         providers=tuple(entry for key, entry in entries.items() if key not in hidden or key == current_provider))
 
 
-def _named_providers(merged: Mapping[str, Any]) -> list[tuple[str, Mapping[str, Any]]]:
+def _named_providers(merged: Mapping[str, object]) -> list[tuple[str, Mapping[str, object]]]:
     """`providers:` entries and the legacy `custom_providers:` list, as `custom:<name>` slugs."""
-    found: list[tuple[str, Mapping[str, Any]]] = []
+    found: list[tuple[str, Mapping[str, object]]] = []
     named = merged.get("providers")
     for name, entry in (named.items() if isinstance(named, dict) else ()):
         if isinstance(entry, dict):
@@ -142,19 +144,18 @@ def _slug(name: str) -> str:
     return normalized if normalized.startswith("custom:") else f"custom:{normalized}"
 
 
-def _entry_models(entry: Mapping[str, Any]) -> tuple[ModelEntry, ...]:
+def _entry_models(entry: Mapping[str, object]) -> tuple[ModelEntry, ...]:
     ids: list[str] = []
     for key in ("model", "default_model"):
-        if isinstance(entry.get(key), str) and entry[key].strip():
-            ids.append(entry[key].strip())
+        value = entry.get(key)
+        if isinstance(value, str) and value.strip():
+            ids.append(value.strip())
     listed = entry.get("models")
     ids += [str(name) for name in (listed if isinstance(listed, (list, dict)) else ())]
     return tuple(ModelEntry(id=name, name=name) for name in dict.fromkeys(ids))
 
 
-def _names(value: Any) -> list[str]:
-    from hermes.tools.knowledge.skills import string_list
-
+def _names(value: object) -> list[str]:
     return string_list(value)
 
 
@@ -204,7 +205,7 @@ def config_schema(call: Call[Services], params: m.Empty) -> m.ConfigSchema:
         for field in schema.fields()))
 
 
-def _values(merged: Mapping[str, Any], keys: tuple[str, ...]) -> dict[str, Json]:
+def _values(merged: Mapping[str, object], keys: tuple[str, ...]) -> dict[str, Json]:
     if not keys:
         return {key: config_files.public(value, (key,)) for key, value in merged.items()
                 if not key.startswith("_") and not config_files.is_secret((key,))}
@@ -218,7 +219,7 @@ def _values(merged: Mapping[str, Any], keys: tuple[str, ...]) -> dict[str, Json]
     return values
 
 
-def _explicit(user: Mapping[str, Any], values: Mapping[str, Json]) -> tuple[str, ...]:
+def _explicit(user: Mapping[str, object], values: Mapping[str, Json]) -> tuple[str, ...]:
     """The keys config.yaml itself sets, so a client can tell `display.busy_input_mode: queue`
     written by the user from the default it falls back to."""
     missing = object()
@@ -248,8 +249,6 @@ def _check_kind(key: str, path: tuple[str, ...], value: Json) -> None:
 
 
 def secrets_list(call: Call[Services], params: m.Empty) -> m.Secrets:
-    from hermes.model import catalog
-
     home = call.services.home
     names = set(config_files.store(home).env().raw)
     names.update(layers.refs(config_files.read(home).user))

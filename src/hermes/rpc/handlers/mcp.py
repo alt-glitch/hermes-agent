@@ -3,7 +3,7 @@ or starting a browser sign-in requires an explicit request against the reviewed 
 
 import os
 from collections.abc import Callable, Mapping
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 from urllib.parse import urlsplit
 
 from hermes.rpc import mcp_types as mt
@@ -29,7 +29,7 @@ def register(handlers: Handlers[Services]) -> None:
     handlers.add(m.MCP_LOGOUT)(logout)
 
 
-def _entries(tree: Mapping[str, Any]) -> Mapping[str, Any]:
+def _entries(tree: Mapping[str, object]) -> Mapping[str, object]:
     entries = tree.get("mcp_servers")
     if entries is None:
         return {}
@@ -38,7 +38,7 @@ def _entries(tree: Mapping[str, Any]) -> Mapping[str, Any]:
     return entries
 
 
-def _parse(home: Home, name: str, raw: Any, env: Mapping[str, str]) -> tuple[ServerConfig | None, str]:
+def _parse(home: Home, name: str, raw: object, env: Mapping[str, str]) -> tuple[ServerConfig | None, str]:
     from hermes.tools.mcp.config import Context, parse
 
     ctx = Context(env, os.getcwd(), env.get("HOME", ""), str(home.path))
@@ -57,7 +57,7 @@ def _parse(home: Home, name: str, raw: Any, env: Mapping[str, str]) -> tuple[Ser
     return server, ""
 
 
-def _summary(home: Home, name: str, raw: Any, env: Mapping[str, str]) -> mt.McpServer:
+def _summary(home: Home, name: str, raw: object, env: Mapping[str, str]) -> mt.McpServer:
     from hermes.tools.mcp.commands import signed_in
     from hermes.tools.mcp.config import ToolFilter, server_enabled
 
@@ -88,7 +88,7 @@ def servers(call: Call[Services], params: m.Empty) -> mt.McpServers:
     return mt.McpServers(servers=rows, revision=snapshot.revision)
 
 
-def _entry(tree: Mapping[str, Any], name: str) -> Any:
+def _entry(tree: Mapping[str, object], name: str) -> object:
     rows = _entries(tree)
     if name not in rows:
         raise Fail("not_found", f"No MCP server named {name!r}.", path="$.name")
@@ -172,7 +172,7 @@ def remove(call: Call[Services], params: mt.McpRef) -> m.Ok:
     return result
 
 
-def _reviewed(home: Home, params: mt.McpRef) -> Any:
+def _reviewed(home: Home, params: mt.McpRef) -> object:
     snapshot = config_files.read(home)
     if snapshot.revision != params.revision:
         raise Fail("conflict", "Server configuration changed. Refresh and review it.", revision=snapshot.revision)

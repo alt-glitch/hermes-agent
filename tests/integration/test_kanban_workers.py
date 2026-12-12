@@ -482,3 +482,48 @@ def test_desktop_estimation_and_specification_use_local_auxiliary_routes(tmp_pat
         spec.server_close()
         estimate.shutdown()
         estimate.server_close()
+
+
+def test_worker_receives_fresh_desktop_notes_once_without_echoing_its_own(tmp_path: Path) -> None:
+    from tests.integration.test_rpc_settings import Client
+
+    home = tmp_path / "home"
+    home.mkdir()
+    requests = tmp_path / "notes.jsonl"
+    steps = [
+        {**_tool("kanban_heartbeat"), "delay": 2},
+        _tool("kanban_heartbeat"),
+        _tool("kanban_complete", summary="checked"),
+    ]
+    server = routed_provider.serve({"": steps}, requests)
+    try:
+        (home / "config.yaml").write_text(
+            "model:\n  provider: custom\n  default: fake-model\n"
+            f"  base_url: http://127.0.0.1:{server.server_address[1]}/v1\nplatform_toolsets:\n  cli: [kanban]\n"
+        )
+        with closing(Client(home)) as client, closing(open_board(home / "kanban.db")) as store:
+            writer = BoardWriter(store.db)
+            task = writer.create("Check the build", epoch_seconds(time.time()), assignee="default")
+            ref = {"board": "default", "task": task}
+            client.ok("kanban.comment", {**ref, "body": "Existing note"})
+            assert _dispatch(_env(home))["spawned"]
+            deadline = time.monotonic() + 20
+            while not requests.exists() and time.monotonic() < deadline:
+                time.sleep(0.05)
+            assert requests.exists()
+            posted = client.ok("kanban.comment", {**ref, "body": "Use the revised requirements"})
+            assert posted["author"] == "dashboard"
+            writer.comment(task, "default", "My own progress", epoch_seconds(time.time()))
+            result = _wait(store, task, home / "kanban" / "logs" / f"{task}.log")
+            assert result.status == "done"
+            calls = [json.loads(line)["body"] for line in requests.read_text().splitlines()]
+            prompts = [json.dumps(call["messages"]) for call in calls if call.get("tools")]
+            assert len(prompts) == 3
+            assert "Existing note" in prompts[0] and "Use the revised requirements" not in prompts[0]
+            for prompt in prompts[1:]:
+                assert prompt.count("Existing note") == 1
+                assert prompt.count("Use the revised requirements") == 1
+                assert "My own progress" not in prompt
+    finally:
+        server.shutdown()
+        server.server_close()

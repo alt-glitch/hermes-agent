@@ -11,13 +11,19 @@ from typing import TYPE_CHECKING, Literal, assert_never
 
 from hermes.core import fs
 from hermes.core.home import Home, account_home
+from hermes.core.redact import Mode, Redactor
+from hermes.model.credentials import signin, singletons
+from hermes.model.credentials.login import Console
+from hermes.model.credentials.oauth import system_keychain
+from hermes.model.credentials.seed import Sources
+from hermes.model.credentials.store import AuthStore, RowStatus
+from hermes.model.custom_endpoints import discover
+from hermes.model.views import borrowed, inventory
 from hermes.rpc import methods as m
 from hermes.rpc.handlers import config_files
 from hermes.rpc.server import Call, Fail, Handlers
 
 if TYPE_CHECKING:
-    from hermes.model.credentials import signin
-    from hermes.model.credentials.seed import Sources
     from hermes.rpc.assembly import Services
 
 type Flow = Literal["pkce", "device_code", "external"]
@@ -45,18 +51,11 @@ def register(handlers: Handlers[Services]) -> None:
 
 
 def _sources(home: Home) -> Sources:
-    from hermes.model.credentials.oauth import system_keychain
-    from hermes.model.credentials.seed import Sources
-
     env = config_files.environ(home)
     return Sources(env, config_files.read(home).merged, home.path, account_home(env), system_keychain())
 
 
 def _accounts(home: Home) -> m.ProviderAccounts:
-    from hermes.model.credentials import singletons
-    from hermes.model.credentials.store import AuthStore, RowStatus
-    from hermes.model.views import borrowed, inventory
-
     sources = _sources(home)
     auth = AuthStore.at(home.path).read()
     if auth.corrupt:
@@ -110,8 +109,6 @@ def accounts(call: Call[Services], params: m.Empty) -> m.ProviderAccounts:
 
 
 def disconnect(call: Call[Services], params: m.ProviderRef) -> m.ProviderAccounts:
-    from hermes.model.credentials.store import AuthStore
-
     home = call.services.home
     account = next((a for a in _accounts(home).accounts if a.id == params.id), None)
     if account is None:
@@ -136,10 +133,6 @@ def disconnect(call: Call[Services], params: m.ProviderRef) -> m.ProviderAccount
 
 
 def login(call: Call[Services], params: m.ProviderRef) -> m.LoginProgress:
-    from hermes.model.credentials import signin
-    from hermes.model.credentials.login import Console
-    from hermes.model.credentials.store import AuthStore
-
     if params.id not in _CARDS or _CARDS[params.id][1] == "external":
         raise Fail("invalid_params", "This provider has no in-app sign-in.", path="$.id")
     connection, home = call.connection, call.services.home
@@ -169,8 +162,6 @@ def poll(call: Call[Services], params: m.LoginRef) -> m.LoginProgress:
 
 
 def answer(call: Call[Services], params: m.LoginAnswer) -> m.LoginProgress:
-    from hermes.model.credentials import signin
-
     with call.connection.lock:
         attempt = _attempt(call, params.attempt)
         if not isinstance(attempt.progress(), signin.AwaitingAnswer):
@@ -187,8 +178,6 @@ def cancel(call: Call[Services], params: m.LoginRef) -> m.Ok:
 
 
 def _progress(token: str, phase: signin.Progress) -> m.LoginProgress:
-    from hermes.model.credentials import signin
-
     step: m.LoginStep
     match phase:
         case signin.Working():
@@ -202,8 +191,6 @@ def _progress(token: str, phase: signin.Progress) -> m.LoginProgress:
         case signin.Done():
             step = m.LoginDone(label=phase.signed_in.label)
         case signin.Denied() | signin.Expired() | signin.Failed() | signin.Cancelled():
-            from hermes.core.redact import Mode, Redactor
-
             step = m.LoginFailure(reason=phase.kind.value,
                                   message=Redactor().redact(phase.failure.message, Mode(force=True, urls=True)))
         case _:
@@ -212,8 +199,6 @@ def _progress(token: str, phase: signin.Progress) -> m.LoginProgress:
 
 
 def probe(call: Call[Services], params: m.ProbeEndpoint) -> m.EndpointModels:
-    from hermes.model.custom_endpoints import discover
-
     try:
         url, models = discover(params.base_url, params.api_key.strip(), params.api_mode, config_files.environ(),
                                model=params.model)

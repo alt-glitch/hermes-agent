@@ -1,11 +1,12 @@
 """One task brief for the dispatcher, the show tool and the CLI."""
 
 import json
+from collections.abc import Sequence
 from dataclasses import asdict
 from typing import TypedDict
 
 from hermes.core.ids import task_id
-from hermes.store.kanban import KanbanStore, Task, TaskRun, TaskStatus
+from hermes.store.kanban import KanbanStore, Task, TaskComment, TaskRun, TaskStatus
 from hermes.store.kanban_writes import BoardWriter
 
 
@@ -61,7 +62,7 @@ def _handoff(run: TaskRun) -> str:
     return "\n".join(parts)
 
 
-def brief(store: KanbanStore, task: Task) -> str:
+def brief(store: KanbanStore, task: Task, *, comments: Sequence[TaskComment] | None = None) -> str:
     lines = [
         f"# Kanban task {task.id}: {task.title}",
         "",
@@ -89,7 +90,9 @@ def brief(store: KanbanStore, task: Task) -> str:
             lines.extend(("", f"## Parent task results — {parent}: {upstream.title}"))
             done = next((r for r in reversed(store.runs(parent)) if r.outcome == "completed"), None)
             lines.append(_handoff(done) if done else (upstream.result or "")[:4000])
-    if comments := store.comments(task.id):
+    if comments is None:
+        comments = store.comments(task.id)
+    if comments:
         lines.extend(("", "## Comments"))
         lines.extend(f"**{c.author}** ({c.created_at}): {c.body[:4000]}" for c in comments[-30:])
     return "\n".join(lines).rstrip() + "\n"

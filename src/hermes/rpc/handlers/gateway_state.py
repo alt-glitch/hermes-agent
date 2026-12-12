@@ -8,12 +8,11 @@ this reader is the seam to replace with its status call.
 """
 
 import os
-from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
 
 from hermes.core import fs, liveness, proc
+from hermes.core.json import JsonMapping
 
 _STOPPED = (None, "stopped", "startup_failed")
 
@@ -21,13 +20,13 @@ _STOPPED = (None, "stopped", "startup_failed")
 @dataclass(frozen=True, slots=True)
 class GatewayFacts:
     pid: int | None
-    state: Mapping[str, Any] = field(default_factory=dict)
+    state: JsonMapping = field(default_factory=dict)
     """`gateway_state.json` as written, `{}` when absent or unreadable."""
 
 
 def read(home: Path) -> GatewayFacts:
     raw = fs.read_json(home / "gateway_state.json")
-    state: Mapping[str, Any] = raw if isinstance(raw, dict) else {}
+    state: JsonMapping = raw if isinstance(raw, dict) else {}
     live = liveness.gateway(home)
     pid = live.pid if live and live.owner else None
     if pid is None and _lock_held(home / "gateway.lock"):
@@ -56,7 +55,7 @@ def _lock_held(lock: Path) -> bool:
         os.close(fd)
 
 
-def _live_pid(record: Any) -> int | None:
+def _live_pid(record: object) -> int | None:
     if not isinstance(record, dict):
         return None
     try:

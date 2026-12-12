@@ -99,7 +99,7 @@ def _errors() -> Generator[None]:
 
 
 def _boards(call: Call[Services]) -> Boards:
-    return Boards.at(call.services.home.root, os.environ)
+    return Boards.at(call.services.home.root, config_files.environ())
 
 
 def board(call: Call[Services], params: m.GetBoard) -> m.KanbanBoard:
@@ -205,7 +205,8 @@ def edit(call: Call[Services], params: m.EditTask) -> KanbanTask:
 def comment(call: Call[Services], params: m.CommentTask) -> TaskComment:
     with _open(call, params.board) as (_, store):
         task = task_id(params.task)
-        author = call.services.home.profile.name
+        # An operator in the worker's own profile must still reach that worker.
+        author = "dashboard"
         now = epoch_seconds(time.time())
         key = BoardWriter(store.db).comment(task, author, params.body, now)
         return TaskComment(id=key, task_id=task, author=author, body=params.body.strip(), created_at=int(now))
@@ -427,7 +428,7 @@ def estimate(call: Call[Services], params: kt.EstimateTask) -> kt.TaskEstimate:
         raise Fail("invalid_params", "enter a title to estimate a task")
     try:
         files = ConfigStore(home.path)
-        env = {**os.environ, **files.env().resolve(os.environ)}
+        env = config_files.environ(home)
         raw = ask(
             home, env, files.load(lookup=env.get), slot="kanban_estimator", max_tokens=300, timeout=seconds(60),
             system="Estimate a coding agent's total tokens across all turns, including edits, tools and retries. "
