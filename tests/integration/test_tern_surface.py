@@ -21,6 +21,7 @@ from tests.integration.test_plugins_tern import HERMES, TERN, bodies, env_for, h
 from hermes.plugins.runtime.sessions import StoredSessions
 
 pytestmark = pytest.mark.skipif(os.name != "posix", reason="needs a POSIX pseudo-terminal")
+_DRAFT = "Discard-temp-draft-793"
 
 
 def _drawn(data: bytes, needle: bytes) -> bool:
@@ -77,8 +78,8 @@ def _pane(home: Path, work: Path, *args: str, resumed: str = "", native: bool = 
             assert session == resumed and b"First prompt" in first
             _until(master, b'"sendable":true', first)
             if native:
-                _editor_event(master, "edit", **{"from": 0, "to": 0, "text": "Discard", "cursor": 7, "len": 0})
-                _until(master, b"Discard")
+                _editor_event(master, "edit", **{"from": 0, "to": 0, "text": _DRAFT, "cursor": len(_DRAFT), "len": 0})
+                _until(master, _DRAFT.encode())
                 # Replace this test's gateway with the draft still in the pane. The SDK,
                 # session follow cursor, viewer registration and editor must all survive.
                 endpoint = home / "rpc" / "endpoint.json"
@@ -92,7 +93,11 @@ def _pane(home: Path, work: Path, *args: str, resumed: str = "", native: bool = 
                 _editor_event(master, "send", text="Second prompt")
             else:
                 os.write(master, b"Second prompt\r")
-            _until(master, b"Second reply")
+            second = _until(master, b"Second reply")
+            if native:
+                _until(master, b"Chart redacted output with model", second)
+                os.write(master, b"/chart\r")
+                _until(master, b'"series":[14,12]')
         os.write(master, b"/quit\r")
         _until(master, f"Resume this session with: hermes tern -r {session}".encode())
         assert proc.wait(timeout=10) == 0
@@ -124,7 +129,11 @@ def test_hermes_tern_streams_quits_and_resumes(tmp_path: Path, worktree: bool) -
     plain = hermes(home, "tern", cwd=work)
     assert plain.returncode == 1 and "did not answer the Tern Surface Protocol" in plain.stderr
     log = tmp_path / "requests.jsonl"
-    server = fake_provider.serve([{"text": "First reply"}, {"text": "Second reply"}], log)
+    process = {"name": "terminal", "arguments": {
+        "command": "printf 'latency=14ms\\nlatency=12ms\\n'", "background": True}}
+    chart = {"title": "Latency", "unit": "ms", "marker": "latency=", "column": 1}
+    steps = [{"text": "First reply"}, *([] if worktree else [{"tool_calls": [process]}]), {"text": "Second reply"}]
+    server = fake_provider.serve(steps, log, aux_text=json.dumps(chart))
     try:
         with (home / "config.yaml").open("a") as config:
             config.write("\nmodel:\n  provider: custom\n  default: fake-model\n"
@@ -142,10 +151,16 @@ def test_hermes_tern_streams_quits_and_resumes(tmp_path: Path, worktree: bool) -
         if worktree:
             assert (Path(row.cwd) / "edits.txt").read_text() == "keep these changes"
             assert not (work / "edits.txt").exists()
-        requests = bodies(log)
+        calls = bodies(log)
+        requests = [body for body in calls if body.get("tools")]
         assert "<tern_rendering>" in requests[0]["messages"][0]["content"]
         assert "Second prompt" in json.dumps(requests[-1]["messages"])
-        assert "Discard" not in json.dumps(requests[-1]["messages"])
+        assert _DRAFT not in json.dumps(calls)
+        if not worktree:
+            samples = [body["messages"] for body in calls if not body.get("tools") and
+                       "Choose one useful measurement" in json.dumps(body)]
+            assert len(samples) == 1 and "latency=14ms" in json.dumps(samples[0])
+            assert "printf" not in json.dumps(samples[0])
     finally:
         endpoint = home / "rpc" / "endpoint.json"
         if endpoint.exists():

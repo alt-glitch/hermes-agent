@@ -57,4 +57,11 @@ share the transcript model and prompt history through `@hermes/terminal-model`.
 The frontend obtains a single-use ticket with `hermes gateway attach --json --start` and follows
 the session with `@hermes/wire`. Viewer registration and pull request links use `plugin.call`
 and `plugin.event`. Each pane keeps a recovery record until the user quits. Reconnection uses
-the wire client's replay cursor and renews the viewer registration.
+the wire client's replay cursor and renews the viewer registration. A send interrupted
+before its receipt retries the same request id and payload so an admitted message stays unique.
+
+Job charts retain the `charts.author` request and `charts.authored` event. This frontend
+uses an opaque per-request identifier in `job` so two viewers can chart the same process
+independently. It sends the gateway’s redacted output tail when requested, or automatically
+with the existing `jobCharts: true` preference. The pane accepts a literal marker and numeric
+column for one measurement. It has no model-supplied regular expressions or file readers.

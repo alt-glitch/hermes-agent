@@ -110,6 +110,7 @@ class Conversation {
       case 'plugin.event':
         if (event.plugin !== PLUGIN) break
         if (event.event === 'pull_requests.changed') this.links = event.payload
+        if (event.event === 'charts.authored') this.activity.charts.receive(event.payload)
         if (event.event === 'figures.checked') {
           for (const issue of problems(event.payload)) this.transcript.note('warn', issue)
         }
@@ -197,6 +198,7 @@ export class Pane {
       ['sessions', 'Switch conversations'],
       ['agents', 'Show delegated work'],
       ['ps', 'Show background processes'],
+      ['chart', 'Chart redacted process output with the chart model'],
       ['steer', 'Send further prompts at the next tool boundary'],
       ['queue', 'Wait for this turn to finish before sending further prompts'],
       ['interrupt', 'Stop the active turn when sending further prompts'],
@@ -399,6 +401,15 @@ export class Pane {
         if (!this.chat.activity.delegations.size && !this.chat.activity.processes.size)
           this.chat.transcript.note('system', 'No background work in this conversation.')
         return
+      case '/chart': {
+        if (this.spec.charts === 'off')
+          throw new Error('Job charts are disabled in hermes-tern/settings.json.')
+        const { id, activity } = this.chat
+        const candidates = [...activity.processes.values()].filter(job => job.output.tail)
+        const job = args ? activity.processes.get(args) : candidates.length === 1 ? candidates[0] : undefined
+        if (!job?.output.tail) throw new Error('Use /chart with a process ID from /ps that has output.')
+        return activity.charts.request(this.client, id, job)
+      }
       case '/details':
         this.progress =
           args === 'off' || args === 'none' ? 'off' : args === 'all' || args === 'verbose' ? 'verbose' : ''

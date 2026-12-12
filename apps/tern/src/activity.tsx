@@ -9,24 +9,79 @@ import {
   type WireClient,
 } from '@hermes/wire'
 import type { Pane } from './pane'
+import { Charts, points } from './charts'
 
 export class Activity {
   readonly processes = new Map<string, Process>()
   readonly delegations = new Map<string, Delegation>()
+  readonly charts = new Charts()
+  private refreshing = false
 
   async load(client: WireClient, session: SessionId) {
-    const beforeJobs = new Map(this.processes)
     const beforeTeams = new Map(this.delegations)
-    const [jobs, teams] = await Promise.all([
-      client.call('processes.list', { session }),
+    const [, teams] = await Promise.all([
+      this.jobs(client, session),
       client.call('delegations.list', { session }),
     ])
-    // An event delivered while loading is newer than the list response.
-    for (const job of jobs.processes)
-      if (this.processes.get(job.id) === beforeJobs.get(job.id)) this.processes.set(job.id, job)
     for (const team of teams.delegations)
       if (this.delegations.get(team.id) === beforeTeams.get(team.id)) this.delegations.set(team.id, team)
   }
+
+  private async jobs(client: WireClient, session: SessionId) {
+    const beforeJobs = new Map(this.processes)
+    const jobs = await client.call('processes.list', { session })
+    // An event delivered while loading is newer than the list response.
+    for (const job of jobs.processes)
+      if (this.processes.get(job.id) === beforeJobs.get(job.id)) this.processes.set(job.id, job)
+  }
+
+  // process.changed delivers starts, watch matches and exits. Poll only while a command
+  // runs so the visible log and chart can also advance between those events.
+  async tick(app: Pane) {
+    if (this.refreshing || !app.online || app.closed) return
+    if (this.charts.expire(Date.now())) app.draw()
+    if (![...this.processes.values()].some(job => job.state.kind === 'running')) return
+    this.refreshing = true
+    try {
+      const chat = app.chat
+      await this.jobs(app.client, chat.id)
+      if (chat !== app.chat || !app.online || app.closed) return
+      if (app.spec.charts === 'auto') {
+        const candidate = [...this.processes.values()].find(
+          job =>
+            job.state.kind === 'running' &&
+            Date.now() / 1000 - job.started_at >= 20 &&
+            !this.charts.states.has(job.id) &&
+            job.output.tail.split(/[\r\n]/).filter(line => /\d/.test(line)).length >= 2,
+        )
+        if (candidate) await this.charts.request(app.client, chat.id, candidate)
+      }
+      app.draw()
+    } finally {
+      this.refreshing = false
+    }
+  }
+}
+
+function processChart(app: Pane, job: Process) {
+  if (app.spec.charts === 'off' || !job.output.tail) return null
+  const chat = app.chat
+  const charts = chat.activity.charts
+  const state = charts.states.get(job.id)
+  if (state?.kind === 'chart') {
+    const series = points(state.rule, job.output.tail)
+    if (series.length >= 2)
+      return <chart kind="line" summary={state.rule.title} unit={state.rule.unit} series={series} />
+  }
+  if (state?.kind === 'pending') return <text tone="muted">Choosing a measurement…</text>
+  return (
+    <row>
+      {state?.kind === 'failed' && <text tone="muted">{state.message}</text>}
+      <button onClick={() => app.run(() => charts.request(app.client, chat.id, job))}>
+        Chart redacted output with model
+      </button>
+    </row>
+  )
 }
 
 function processCard(app: Pane, job: Process) {
@@ -38,11 +93,12 @@ function processCard(app: Pane, job: Process) {
       key={'proc-' + job.id}
       status={status}
       head={job.command}
-      meta={job.state.kind}
+      meta={job.id + ' · ' + job.state.kind}
       icon="terminal"
       collapsible
       collapsed={!live}
     >
+      {processChart(app, job)}
       <code>{job.output.tail || job.cwd}</code>
       {live && (
         <button

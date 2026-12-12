@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from 'bun:test'
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { decode, field, lineTransport, parseJson, WireClient, type Json } from '@hermes/wire'
@@ -13,9 +13,13 @@ afterEach(() => {
   for (const folder of scratch.splice(0)) rmSync(folder, { recursive: true, force: true })
 })
 
-function setup(lostReply?: 'accepted' | 'refused') {
+function setup(lostReply?: 'accepted' | 'refused', jobCharts?: boolean) {
   const home = mkdtempSync(join(tmpdir(), 'hermes-tern-'))
   scratch.push(home)
+  if (jobCharts !== undefined) {
+    mkdirSync(join(home, 'hermes-tern'))
+    writeFileSync(join(home, 'hermes-tern', 'settings.json'), JSON.stringify({ jobCharts }))
+  }
   const spec = launch({
     HERMES_HOME: home,
     TERM: 'xterm',
@@ -106,6 +110,7 @@ function setup(lostReply?: 'accepted' | 'refused') {
               parts: [{ kind: 'text', text: field(lost, 'text') ?? null }],
               created_at: 1,
               display_kind: null,
+              widget: null,
             },
             {
               id: 'reply1',
@@ -113,6 +118,7 @@ function setup(lostReply?: 'accepted' | 'refused') {
               parts: [{ kind: 'text', text: 'Already answered' }],
               created_at: 2,
               display_kind: null,
+              widget: null,
             },
           ],
         }
@@ -279,29 +285,7 @@ test('palette completion, background controls and a live review guide share one 
     ],
   }
   app.chat.apply(decode('Event', { kind: 'delegation.changed', delegation }))
-  const process = {
-    id: 'job1',
-    command: 'check',
-    cwd: '/work',
-    backend: 'local',
-    pty: false,
-    started_by: { session: app.chat.id, turn: 1, via: 'terminal' },
-    started_at: 1,
-    notify: true,
-    heartbeat_s: 0,
-    persist: false,
-    state: { kind: 'running', since: 1 },
-    watch: { patterns: [], hits: 0, off: null },
-    output: {
-      seen: 1,
-      kept: 1,
-      tail: 'Checking files',
-      tail_cut: 0,
-      truncated: false,
-      receipt: null,
-      read: false,
-    },
-  }
+  const process = job(app.chat.id)
   app.chat.apply(decode('Event', { kind: 'process.changed', process }))
   const payload = {
     linked: [{ url: 'https://github.com/owner/repo/pull/2', repository: 'Owner/repo', number: 2 }],
@@ -319,5 +303,112 @@ test('palette completion, background controls and a live review guide share one 
   for (const label of ['Stop process', 'Send draft to agent', 'View chat', 'Review together', 'Start here'])
     expect(text).toContain(label)
   expect(display().find('main.activity')?.children).toHaveLength(2)
+  await app.close()
+})
+
+function job(session: string) {
+  return {
+    id: 'job1',
+    command: 'check',
+    cwd: '/work',
+    backend: 'local',
+    pty: false,
+    started_by: { session, turn: 1, via: 'terminal' },
+    started_at: 1,
+    notify: true,
+    heartbeat_s: 0,
+    persist: false,
+    state: { kind: 'running', since: 1 },
+    watch: { patterns: [], hits: 0, off: null },
+    output: {
+      seen: 1,
+      kept: 1,
+      tail: 'latency=14ms\nlatency=12ms',
+      tail_cut: 0,
+      truncated: false,
+      receipt: null,
+      read: false,
+    },
+  }
+}
+
+for (const preference of [true, false, undefined]) {
+  test('redacted process charts with jobCharts ' + String(preference), async () => {
+    const { app, display, client, io, sent } = setup(undefined, preference)
+    await client.attach(io.transport)
+    await app.start()
+    const chat = app.chat
+    const process = job(chat.id)
+    chat.apply(decode('Event', { kind: 'process.changed', process }))
+    const charts = chat.activity.charts
+    const tree = () => JSON.stringify(display().regions[0]?.wire())
+    await chat.activity.tick(app)
+    if (preference === false) {
+      expect(charts.states.size).toBe(0)
+      expect(tree()).not.toContain('Chart redacted')
+      await app.close()
+      return
+    }
+    if (preference === undefined) {
+      expect(tree()).toContain('Chart redacted')
+      expect(charts.states.size).toBe(0)
+      await charts.request(client, chat.id, decode('Process', process))
+    }
+    const state = charts.states.get(process.id)
+    if (state?.kind !== 'pending') throw new Error('Missing model request')
+    const params = field(sent.at(-1), 'params')
+    expect(field(params, 'method')).toBe('charts.author')
+    expect(field(field(params, 'params'), 'user')).toBe(process.output.tail)
+    const answer = { title: 'Latency', unit: 'ms', marker: 'latency=', column: 1 }
+    function result(request: string) {
+      chat.apply(
+        decode('Event', {
+          kind: 'plugin.event',
+          plugin: 'hermes-tern',
+          event: 'charts.authored',
+          payload: { job: request, answer },
+        }),
+      )
+    }
+    result('another-pane')
+    expect(charts.states.get(process.id)?.kind).toBe('pending')
+    result(state.request)
+    expect(tree()).toContain('"series":[14,12]')
+    process.output.tail += '\nlatency=8ms'
+    chat.apply(decode('Event', { kind: 'process.changed', process }))
+    expect(tree()).toContain('"series":[14,12,8]')
+    await app.close()
+  })
+}
+
+test('a chart model cannot supply code and late replies cannot overwrite new requests', async () => {
+  const { app, client, io } = setup()
+  await client.attach(io.transport)
+  await app.start()
+  const { id, activity } = app.chat
+  const charts = activity.charts
+  const process = decode('Process', job(id))
+  async function request() {
+    await charts.request(client, id, process)
+    const pending = charts.states.get(process.id)
+    if (pending?.kind !== 'pending') throw new Error('Missing model request')
+    return pending
+  }
+  const first = await request()
+  charts.receive({
+    job: first.request,
+    answer: {
+      title: 'Latency',
+      unit: 'ms',
+      marker: '(a+)+$',
+      column: 1,
+    },
+  })
+  expect(charts.states.get(process.id)?.kind).toBe('failed')
+  const retry = await request()
+  expect(charts.expire(retry.expires)).toBe(true)
+  const next = await request()
+  charts.receive({ job: retry.request, error: true })
+  expect(charts.states.get(process.id)).toEqual(next)
   await app.close()
 })

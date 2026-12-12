@@ -58,6 +58,9 @@ async function main() {
     }
   }
 
+  const refresh = setInterval(() => {
+    void app.chat.activity.tick(app).catch((error: unknown) => app.report(error))
+  }, 2500)
   try {
     app.draw()
     await attach(client, spec, signal)
@@ -68,6 +71,7 @@ async function main() {
     }
     return 0
   } finally {
+    clearInterval(refresh)
     abort.abort()
     client.detach()
     await terminal.close()

@@ -1,7 +1,7 @@
 """Writes the spec of a background process's live chart with the side-task model ``tern_charts``.
 
-The frontend (``frontend/src/processes/widgets/author.ts``) calls ``plugin.call {plugin: "hermes-tern",
-method: "charts.author", session, params}`` once per process that has run for a while with output::
+The frontend (``apps/tern/src/charts.ts``) calls ``plugin.call {plugin: "hermes-tern",
+method: "charts.author", session, params}`` to choose a measurement in a process's output::
 
     {"job": "<id>", "system": "...", "user": "..."}
 
@@ -10,18 +10,16 @@ order, and a model call can take a minute, which would hold up the pane's prompt
 runs in a thread here. Its reply goes to the viewers of that session as the event ``charts.authored``
 (``plugin.event``), with ``job`` and one of:
 
-- ``answer``: the spec (a JSON object; the frontend validates it against the spec schema and the
-  process's output, and asks once more with the errors when it does not fit);
-- ``rejected``: ``{"answer", "errors"}``, when the model's text is not one JSON object (the frontend
-  asks once more with the errors);
+- ``answer``: a rule that the frontend checks against the sample;
+- ``rejected``: ``{"answer", "errors"}``, when the model's text is not one JSON object;
 - ``unavailable``: no auxiliary model is configured;
-- ``error``: anything else (the frontend counts it as one failed attempt).
+- ``error``: anything else.
 
 The request is JSON mode without a schema: small open models answer a pasted schema with the schema
 itself (Llama 3.1 8B, Gemma 3 12B and Qwen3 14B did, every time, retry included). The system prompt
 documents the spec with examples instead.
 
-The user text (the command and samples of its output) is redacted before it is sent. The task is
+The user text (sampled output) is redacted before it is sent. The task is
 ``tern_charts`` (declared in plugin.toml), so ``auxiliary.tern_charts`` in config.yaml picks its model;
 without it, Hermes' side-task chain does (the main model first).
 """
@@ -45,7 +43,7 @@ TIMEOUT_S = 90
 # Model calls at once, across the gateway's panes; more wait their turn, up to MAX_PENDING in all.
 WORKERS = 2
 MAX_PENDING = 8
-# The pane stops waiting after 120 s (author.ts REQUEST_TIMEOUT_MS), queue time included: a call
+# The pane stops waiting after 120 s (charts.ts), queue time included: a call
 # that waited too long in the queue is answered at once instead of spending a model request.
 DEADLINE_S = 110
 MIN_CALL_S = 20
