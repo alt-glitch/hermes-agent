@@ -22,41 +22,27 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from hermes.core.config.store import Config
+from hermes.core.config.views import BotDesktopSection
 from hermes.core.profiles.ownership import ProfileOwner
 from hermes.tools.desktop.screen.process import DisplayError, Process
+from hermes.tools.desktop.screen.resources import Memory, memory
 
 if TYPE_CHECKING:
     from hermes.tools.registry.types import ToolContext
 
-__all__ = ["Display", "DisplayError", "agent_action", "options"]
+__all__ = ["Display", "DisplayError", "Memory", "agent_action", "memory", "options"]
 
 _profiles: weakref.WeakValueDictionary[ProfileOwner, Display] = weakref.WeakValueDictionary()
 _registry = threading.Lock()
 
 
-def _available() -> int | None:
-    """Use the tighter of host and container memory, as the original Screen launcher does."""
-    bounds: list[int] = []
-    try:
-        for line in Path("/proc/meminfo").read_text().splitlines():
-            if line.startswith("MemAvailable:"):
-                bounds.append(int(line.split()[1]) // 1024)
-    except (OSError, ValueError, IndexError):
-        pass
-    for limit, used in (("memory.max", "memory.current"),
-                        ("memory/memory.limit_in_bytes", "memory/memory.usage_in_bytes")):
-        base = Path("/sys/fs/cgroup")
-        try:
-            bounds.append((int((base / limit).read_text()) - int((base / used).read_text())) // 2**20)
-        except (OSError, ValueError):
-            continue
-    return min(bounds) if bounds else None
-
-
 def _placement(config: Config, environ: Mapping[str, str]) -> None:
     from hermes.tools.exec import PolicyError, policy
 
-    placement = str(config.get("bot_desktop.placement", "auto")).strip().lower()
+    settings = config.view(BotDesktopSection)
+    if any(issue.path in {"bot_desktop", "bot_desktop.placement"} for issue in settings.problems):
+        raise DisplayError("Choose auto, terminal or gateway for Screen placement.")
+    placement = settings.placement.strip().lower()
     if placement not in {"gateway", "auto", "terminal"}:
         raise DisplayError("Choose auto, terminal or gateway for Screen placement.")
     if placement == "gateway":
@@ -69,20 +55,24 @@ def _placement(config: Config, environ: Mapping[str, str]) -> None:
         raise DisplayError("This terminal sandbox cannot host Screen here. Its desktop must run inside the sandbox.")
 
 
-def options(config: Config, environ: Mapping[str, str]) -> tuple[int, int, float]:
+def options(config: Config, environ: Mapping[str, str], *, resources: Memory | None = None) -> tuple[int, int, float]:
     _placement(config, environ)
     if sys.platform != "linux" or not shutil.which("Xvfb", path=os.defpath):
         raise DisplayError("Screen needs a Linux gateway with Xvfb, libXtst and Pillow XCB support.")
-    size = str(config.get("bot_desktop.geometry", "1440x900"))
+    settings = config.view(BotDesktopSection)
+    invalid = {issue.path for issue in settings.problems}
+    size = settings.geometry
     match = re.fullmatch(r"(\d{3,4})x(\d{3,4})", size)
-    if not match or not 320 <= int(match[1]) <= 2560 or not 240 <= int(match[2]) <= 1600:
+    if ("bot_desktop.geometry" in invalid or not match or not 320 <= int(match[1]) <= 2560
+            or not 240 <= int(match[2]) <= 1600):
         raise DisplayError("Choose a screen size between 320x240 and 2560x1600.")
-    required = config.get("bot_desktop.min_free_memory_mb", 1536)
-    if not isinstance(required, int) or required < 0:
+    required = settings.min_free_memory_mb
+    if "bot_desktop.min_free_memory_mb" in invalid or required < 0:
         raise DisplayError("Set bot_desktop.min_free_memory_mb to a non-negative integer.")
-    available = _available()
+    available = (resources or memory()).available_mb
     if available is not None and available < required:
         raise DisplayError(f"Screen needs {required} MB free. Only {available} MB is available.")
+    # Existing fractional idle deadlines predate the integer config view.
     try:
         idle = float(config.get("bot_desktop.idle_stop_minutes", 30)) * 60
     except (TypeError, ValueError, OverflowError):

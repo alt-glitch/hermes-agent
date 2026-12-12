@@ -36,7 +36,16 @@ const gateway = (profile: string, frame: () => Promise<DisplayFrame>, screenSecu
 }
 
 const frame = (jpeg: string): DisplayFrame => ({
-  status: { running: true, control: 'self', width: 640, height: 480, generation: 'one' },
+  status: {
+    running: true,
+    control: 'self',
+    width: 640,
+    height: 480,
+    generation: 'one',
+    blocker: null,
+    memory_available_mb: null,
+    memory_limit_mb: null,
+  },
   jpeg,
 })
 
@@ -306,4 +315,29 @@ test('a new secure handshake drops old sidebar authority even if the wire and se
   expect(current?.client).toBe(previous?.client)
   expect(current?.sequence).not.toBe(previous?.sequence)
   expect(next.calls).toEqual(['hello'])
+})
+
+test('Start never sends a request while this profile reports a resource blocker', async () => {
+  const status = {
+    ...frame('ready').status,
+    running: false,
+    control: 'agent' as const,
+    width: 0,
+    height: 0,
+    blocker: 'Screen needs 1536 MB free. Only 900 MB is available.',
+    memory_available_mb: 900,
+    memory_limit_mb: 2048,
+  }
+  const remote = gateway('work', async () => ({ status, jpeg: null }))
+  const panel = screenPanel(await createBackends(async () => remote, '1'))
+  try {
+    panel.open('work')
+    await settled()
+    expect(panel.view.get()?.frame?.status.blocker).toBe(status.blocker)
+    panel.act('display.start')
+    await settled()
+    expect(remote.calls).toEqual(['hello', 'display.frame'])
+  } finally {
+    panel.close()
+  }
 })

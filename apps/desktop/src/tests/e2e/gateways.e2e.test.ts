@@ -1481,6 +1481,16 @@ test('portal: a remote agent Screen uses its own profile and closes when the cha
     expect(readFileSync(join(remote.home, 'config.yaml'), 'utf8')).not.toContain('auto_start: true')
     expect(readFileSync(join(local.home, 'config.yaml'), 'utf8')).not.toContain('auto_start: true')
     await app.screenshot(join(local.dir, 'remote-screen-startup.png'))
+    const saved = readFileSync(config, 'utf8')
+    writeFileSync(config, saved.replace('min_free_memory_mb: 0', 'min_free_memory_mb: 999999999'))
+    const start = "document.querySelector('.screen-panel .workspace-empty button')"
+    await app.waitFor(
+      `${start}?.disabled && document.querySelector('.screen-panel')?.innerText.includes('999999999 MB')`,
+      'low memory disables Start and explains the remote resource requirement',
+    )
+    await app.screenshot(join(local.dir, 'remote-screen-blocked.png'))
+    writeFileSync(config, saved)
+    await app.waitFor(`${start}?.disabled===false`, 'free memory allows Start again')
     await app.click('.screen-panel .workspace-empty button')
     await app.waitFor(
       "document.querySelector('.screen-stage img')?.naturalWidth===640 && document.querySelector('.screen-stage img').naturalHeight===480",

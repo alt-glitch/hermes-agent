@@ -11,7 +11,7 @@ from hermes.core.config.store import Unreadable
 from hermes.rpc import display_types as dt
 from hermes.rpc import methods as m
 from hermes.rpc.handlers import config_files
-from hermes.rpc.server import Call, Connection, Fail, Handlers
+from hermes.rpc.server import Call, Fail, Handlers
 from hermes.tools.desktop import screen
 
 if TYPE_CHECKING:
@@ -62,31 +62,49 @@ def _access(call: Call[Services]) -> Generator[screen.Display]:
             raise Fail("unsupported", "Screen stopped. Check the Linux display dependencies.") from None
 
 
-def _status(display: screen.Display, viewer: Connection) -> dt.DisplayStatus:
+def _options(call: Call[Services], resources: screen.Memory) -> tuple[int, int, float]:
+    home = call.services.home
+    env = config_files.environ(home)
+    config = config_files.store(home).load(lookup=env.get)
+    return screen.options(config, env, resources=resources)
+
+
+def _status(display: screen.Display, call: Call[Services]) -> dt.DisplayStatus:
     process = display.process
-    ours = display.human is viewer
+    ours = display.human is call.connection
+    # A running screen has already been allocated. Avoid polling procfs on every live frame.
+    resources = screen.memory() if process is None else None
+    blocker = None
+    if resources is not None:
+        try:
+            _options(call, resources)
+        except Unreadable:
+            blocker = "Check config.yaml before choosing the Screen host."
+        except screen.DisplayError as error:
+            blocker = str(error)
     return dt.DisplayStatus(generation=display.generation, running=bool(process),
                             control="agent" if display.human is None else "self" if ours else "other",
-                            width=process.width if process else 0, height=process.height if process else 0)
+                            width=process.width if process else 0, height=process.height if process else 0,
+                            blocker=blocker, memory_available_mb=resources.available_mb if resources else None,
+                            memory_limit_mb=resources.limit_mb if resources else None)
 
 
 def status(call: Call[Services], params: m.Empty) -> dt.DisplayStatus:
     with _access(call) as display:
-        return _status(display, call.connection)
+        return _status(display, call)
 
 
 def start(call: Call[Services], params: m.Empty) -> dt.DisplayStatus:
     with _access(call) as display:
-        home = call.services.home
-        env = config_files.environ(home)
-        config = config_files.store(home).load(lookup=env.get)
-        display.start(call.connection, *screen.options(config, env))
-        return _status(display, call.connection)
+        # Recheck placement on every join. The memory gate guards only new allocations.
+        resources = screen.Memory(None, None) if display.process else screen.memory()
+        display.start(call.connection, *_options(call, resources))
+        return _status(display, call)
 
 
 def frame(call: Call[Services], params: m.Empty) -> dt.DisplayFrame:
     with _access(call) as display:
-        current = _status(display, call.connection)
+        current = _status(display, call)
         jpeg = None
         if current.running:
             display.viewers.add(call.connection)
@@ -98,7 +116,7 @@ def frame(call: Call[Services], params: m.Empty) -> dt.DisplayFrame:
 def thumbnail(call: Call[Services], params: dt.DisplayChange) -> dt.DisplayFrame:
     """A sidebar preview never joins the viewers or shows a human-controlled display."""
     with _access(call) as display:
-        current = _status(display, call.connection)
+        current = _status(display, call)
         jpeg = None
         if current.running and current.control == "agent" and current.generation == params.generation:
             jpeg = display.send("thumbnail")
@@ -109,21 +127,21 @@ def stop(call: Call[Services], params: dt.DisplayChange) -> dt.DisplayStatus:
     with _access(call) as display:
         display.check(params.generation, call.connection)
         display.stop()
-        return _status(display, call.connection)
+        return _status(display, call)
 
 
 def acquire(call: Call[Services], params: dt.DisplayChange) -> dt.DisplayStatus:
     with _access(call) as display:
         display.check(params.generation, call.connection)
         display.control(call.connection, True)
-        return _status(display, call.connection)
+        return _status(display, call)
 
 
 def release(call: Call[Services], params: dt.DisplayChange) -> dt.DisplayStatus:
     with _access(call) as display:
         display.check(params.generation, call.connection)
         display.control(call.connection, False)
-        return _status(display, call.connection)
+        return _status(display, call)
 
 
 def send(call: Call[Services], params: dt.DisplayInput) -> m.Ok:

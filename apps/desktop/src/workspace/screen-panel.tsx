@@ -139,8 +139,12 @@ export const ScreenPanel = () => {
         <div className="workspace-empty">
           <Codicon name="device-desktop" />
           <strong>{t.t('plugins.hermesBots.screen.stoppedTitle')}</strong>
-          <p>{t.t('plugins.hermesBots.screen.stoppedBody')}</p>
-          <button type="button" disabled={busy} onClick={() => screen.act('display.start')}>
+          <p>{status.blocker ?? t.t('plugins.hermesBots.screen.stoppedBody')}</p>
+          <button
+            type="button"
+            disabled={busy || Boolean(status.blocker)}
+            onClick={() => screen.act('display.start')}
+          >
             {t.t('plugins.hermesBots.screen.start')}
           </button>
           <ScreenStartup profile={state.profile} machine={machine} />

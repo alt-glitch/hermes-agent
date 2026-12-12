@@ -134,6 +134,7 @@ export const screenPanel = (backends: Pick<Backends, 'client' | 'screenAllowed' 
   const act = (action: Action) => {
     const current = view.get()
     if (current?.busy || !current?.frame) return
+    if (action === 'display.start' && current.frame.status.blocker) return
     const { generation } = current.frame.status
     clearTimeout(timer)
     pending = []
@@ -144,6 +145,7 @@ export const screenPanel = (backends: Pick<Backends, 'client' | 'screenAllowed' 
       return () => {
         update({ frame: { status, jpeg: null }, busy: false })
         if (status.running) watch()
+        else timer = setTimeout(watch, 1000)
       }
     })
   }

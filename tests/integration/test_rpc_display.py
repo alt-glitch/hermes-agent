@@ -517,3 +517,70 @@ def test_viewers_and_agent_lose_the_private_display_on_profile_handoff(tmp_path:
         assert process.worker.poll() is not None
         with pytest.raises(DisplayError, match=reason), agent_action(ctx, "computer_use"):
             pytest.fail("old tools should not follow the replacement")
+
+
+@pytest.mark.skipif(sys.platform != "linux" or not shutil.which("Xvfb"), reason="needs private Xvfb")
+@pytest.mark.parametrize("memory", [False, True])
+def test_a_boolean_cannot_silently_disable_screen_memory_limits(memory: bool) -> None:
+    with pytest.raises(DisplayError, match="min_free_memory_mb"):
+        options(Config({"bot_desktop": {"min_free_memory_mb": memory}}), {})
+
+
+@pytest.mark.skipif(sys.platform != "linux" or not shutil.which("Xvfb"), reason="needs private Xvfb")
+def test_before_start_screen_reports_memory_pressure_and_rechecks_when_joining(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    files = {
+        "/proc/meminfo": "MemAvailable: 3145728 kB\nMemTotal: 4194304 kB\n",
+        "/sys/fs/cgroup/memory.max": str(2048 << 20),
+        "/sys/fs/cgroup/memory.current": str(1300 << 20),
+        "/sys/fs/cgroup/memory.stat": f"inactive_file {152 << 20}\n",
+    }
+    real = Path.read_text
+
+    def read(path: Path, *args, **kwargs):
+        return files[str(path)] if str(path) in files else real(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", read)
+    (tmp_path / "config.yaml").write_text("bot_desktop:\n  geometry: 640x480\n  min_free_memory_mb: '1536'\n")
+    with closing(assembly.start(Home.at(tmp_path))) as app:
+        viewer = _desktop(app)
+        stopped = display.status(viewer, Empty())
+        assert stopped.blocker and "900 MB" in stopped.blocker and "1536 MB" in stopped.blocker
+        assert (stopped.memory_available_mb, stopped.memory_limit_mb) == (900, 2048)
+        assert display.frame(viewer, Empty()).status.blocker == stopped.blocker
+        with pytest.raises(Fail, match="900 MB"):
+            display.start(viewer, Empty())
+        assert app.services.screen and not app.services.screen.process
+        files["/sys/fs/cgroup/memory.current"] = str(664 << 20)
+        ready = display.status(viewer, Empty())
+        assert ready.blocker is None and ready.memory_available_mb == 1536
+        running = display.start(viewer, Empty())
+        files["/sys/fs/cgroup/memory.current"] = str(2020 << 20)
+        assert display.status(viewer, Empty()).blocker is None
+        assert display.start(_desktop(app), Empty()).generation == running.generation
+        after = display.stop(viewer, DisplayChange(generation=running.generation))
+        assert after.blocker and "1536 MB" in after.blocker and "180 MB" in after.blocker
+        assert (after.memory_available_mb, after.memory_limit_mb) == (180, 2048)
+        assert display.frame(viewer, Empty()).status == after
+
+
+def test_screen_memory_bounds_include_only_the_working_set(tmp_path: Path) -> None:
+    from hermes.tools.desktop.screen import Memory, memory
+
+    host, groups = tmp_path / "meminfo", tmp_path / "cgroup"
+    assert memory(host, groups) == Memory(None, None)
+    host.write_text("MemAvailable: 1048576 kB\nMemTotal: 4194304 kB\n")
+    group = groups / "memory"
+    group.mkdir(parents=True)
+    (group / "memory.limit_in_bytes").write_text(str(1 << 62))
+    (group / "memory.usage_in_bytes").write_text(str(2400 << 20))
+    assert memory(host, groups) == Memory(1024, 4096)
+    (group / "memory.limit_in_bytes").write_text(str(2048 << 20))
+    assert memory(host, groups) == Memory(0, 2048)
+    (group / "memory.stat").write_text(f"total_inactive_file {512 << 20}\n")
+    assert memory(host, groups) == Memory(160, 2048)
+    (groups / "memory.max").write_text("max")
+    (groups / "memory.current").write_text(str(1900 << 20))
+    assert memory(host, groups) == Memory(1024, 4096)
+    (groups / "memory.max").write_text(str(4096 << 20))
+    assert memory(host, groups) == Memory(1024, 4096)

@@ -12,6 +12,10 @@ class DisplayStatus:
     control: Literal["agent", "self", "other"]
     width: int
     height: int
+    blocker: str | None = None
+    """Why this profile cannot start a new screen right now."""
+    memory_available_mb: int | None = None
+    memory_limit_mb: int | None = None
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
