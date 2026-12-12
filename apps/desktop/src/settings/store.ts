@@ -20,6 +20,7 @@ export interface ConfigView {
   /** The merged config, nested as config.yaml is. */
   readonly values: Readonly<Record<string, Json>>
   readonly revision: string
+  readonly auxiliaryPins: Readonly<Record<string, string>>
 }
 
 export type WriteResult =
@@ -62,7 +63,11 @@ export const createSettingsStore = (deps: {
     if (resource === undefined) {
       resource = createResource(async () => {
         const snapshot = await (await deps.client(profile)).call('config.get', {})
-        return { values: snapshot.values, revision: snapshot.revision }
+        return {
+          values: snapshot.values,
+          revision: snapshot.revision,
+          auxiliaryPins: snapshot.auxiliary_pins,
+        }
       })
       configs.set(profile, resource)
     }

@@ -8,7 +8,9 @@ import { useStore } from '../../core/react'
 import { Button, Card, Section } from '../blocks'
 import { Choice } from '../controls'
 import { FieldRow, useConfigValue } from '../fields'
+import { usePrefText } from '../machine'
 import { SettingRow } from '../row'
+import { pick } from '../store'
 import { useScopedConfig } from '../scope'
 import { useScopeCatalog } from './model-catalog'
 import './model-routes.css'
@@ -278,9 +280,24 @@ const Pin = ({ task, catalog }: { readonly task: Task | null; readonly catalog: 
   )
 }
 
-export const Auxiliary = () => {
-  const { t } = useServices()
-  const [catalog] = useScopeCatalog()
+/** An intentional pin can be acknowledged for this exact set of routes.
+ * A notice immediately after changing the main provider always appears. */
+export const AuxiliaryNotice = ({ switched }: { readonly switched?: string }) => {
+  const { settings, backends, t } = useServices()
+  const profile = useStore(settings.scope)
+  const config = useStore(settings.config(profile).state, state => state.value)
+  const key =
+    'hermes.desktop.staleAuxDismissal.v1.profile.' +
+    encodeURIComponent(JSON.stringify([backends.connection, profile]))
+  const [dismissal, dismiss] = usePrefText(key, '')
+  const tasks = TASKS.filter(task => config?.auxiliaryPins[task])
+  const fingerprint = tasks.map(task => config?.auxiliaryPins[task]).join('|')
+  const names = tasks.map(task => t.t(`settings.model.tasks.${task}.label`)).join(', ')
+  const providers = new Set(
+    tasks.map(task => String(pick(config?.values ?? {}, 'auxiliary.' + task + '.provider'))),
+  )
+  const provider = providers.size === 1 ? [...providers][0] : t.t('settings.model.staleAuxOtherProviders')
+  const show = tasks.length > 0 && (switched !== undefined || dismissal !== fingerprint)
   const { busy, failed, commit } = useRouteSave()
   const [confirm, setConfirm] = useState(false)
   const reset = async () => {
@@ -290,16 +307,27 @@ export const Auxiliary = () => {
     if (await commit((client, revision) => client.call('config.set', { changes, revision })))
       setConfirm(false)
   }
+  if (switched !== undefined && (!show || !config || pick(config.values, 'model.provider') !== switched))
+    return null
   return (
-    <Section
-      title={t.t('settings.model.auxiliaryTitle')}
-      description={t.t('settings.model.auxiliaryDesc')}
-      aside={
+    <>
+      <div className="s-pin-notice" data-warning={show || undefined}>
+        {show && (
+          <span role="status">
+            {t.t('settings.model.staleAuxBefore', { count: tasks.length, names })}
+            <strong>{provider}</strong>
+            {t.t('settings.model.staleAuxAfter')}
+          </span>
+        )}
         <Button disabled={busy} size="sm" onClick={() => setConfirm(true)}>
           {t.t('settings.model.resetAllToMain')}
         </Button>
-      }
-    >
+        {show && switched === undefined && (
+          <Button disabled={busy} size="sm" onClick={() => dismiss(fingerprint)}>
+            {t.t('settings.model.staleAuxDismiss')}
+          </Button>
+        )}
+      </div>
       {confirm && (
         <div className="s-route-edit">
           <p>{t.t('settings.model.subagents.directClear')}</p>
@@ -314,6 +342,16 @@ export const Auxiliary = () => {
         </div>
       )}
       {failed && <div role="alert">{failed}</div>}
+    </>
+  )
+}
+
+export const Auxiliary = () => {
+  const { t } = useServices()
+  const [catalog] = useScopeCatalog()
+  return (
+    <Section title={t.t('settings.model.auxiliaryTitle')} description={t.t('settings.model.auxiliaryDesc')}>
+      <AuxiliaryNotice />
       <Card>
         {TASKS.map(task => (
           <Pin key={task} task={task} catalog={catalog} />

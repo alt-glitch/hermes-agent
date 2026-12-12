@@ -18,7 +18,7 @@ import { AppliesTo } from '../scope'
 import { settingsRoute } from '../tabs'
 import { ModelProvider } from './model-provider'
 import { Mixture } from './mixture'
-import { Auxiliary, Delegation, fromConfig } from './model-routes'
+import { Auxiliary, AuxiliaryNotice, Delegation, fromConfig } from './model-routes'
 import { useScopeCatalog } from './model-catalog'
 import { FallbackEditor, useFallbackCount } from './fallbacks'
 import type { PageViewProps } from './views'
@@ -79,6 +79,7 @@ const MainModelRows = ({ grouped = false }: { readonly grouped?: boolean }) => {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [manual, setManual] = useState(false)
+  const [switched, setSwitched] = useState<string | null>(null)
   const selected = catalog?.providers.find(entry => entry.id === provider)
   const choices = modelOptions(catalog, provider)
   const custom = manual || !choices.length || (!!model && !choices.some(entry => entry.value === model))
@@ -95,6 +96,7 @@ const MainModelRows = ({ grouped = false }: { readonly grouped?: boolean }) => {
       const client = await backends.client(scope)
       update(await client.call('models.set_default', { choice: { provider, model: id } }))
       await settings.config(scope).load(scope)
+      if (catalog?.current?.provider !== provider) setSwitched(provider)
       setManual(false)
       toasts.show({ kind: 'success', message: t.t('settings.model.mainAppliedMessage', { model: id }) })
     } catch (reason) {
@@ -179,6 +181,7 @@ const MainModelRows = ({ grouped = false }: { readonly grouped?: boolean }) => {
           {t.t(busy ? 'settings.model.applying' : 'common.apply')}
         </Button>
       </div>
+      {switched && <AuxiliaryNotice switched={switched} />}
     </>
   )
 }

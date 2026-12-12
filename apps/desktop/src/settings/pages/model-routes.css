@@ -27,3 +27,20 @@
 .s-route .s-row-desc {
   overflow-wrap: anywhere;
 }
+.s-pin-notice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+}
+.s-pin-notice[data-warning] {
+  padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, var(--ds-warning, #c78028) 60%, transparent);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--ds-warning, #c78028) 12%, transparent);
+  font-size: 13px;
+}
+.s-pin-notice [role='status'] {
+  flex: 1 1 230px;
+}

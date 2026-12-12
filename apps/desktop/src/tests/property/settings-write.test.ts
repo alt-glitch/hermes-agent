@@ -29,6 +29,7 @@ test('closing the menu during a write leaves the saved profile visible on the ne
   const config = settings.config('alpha')
   const snapshot = {
     revision: 'next',
+    auxiliary_pins: {},
     values: { wake_word: { enabled: true } },
     explicit: ['wake_word.enabled'],
   }
@@ -48,5 +49,5 @@ test('closing the menu during a write leaves the saved profile visible on the ne
   expect(seen).toBe(0)
   expect(settings.pending.get().size).toBe(0)
   expect(settings.config('beta').state.get().value).toBeNull()
-  expect(config.state.get().value).toEqual({ values: snapshot.values, revision: 'next' })
+  expect(config.state.get().value).toEqual({ values: snapshot.values, revision: 'next', auxiliaryPins: {} })
 })
