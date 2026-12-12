@@ -1,4 +1,5 @@
 import type { Bridge, DataUrlFile, TextPreview } from '@hermes/desktop-ipc'
+import { isProfileId } from '@hermes/desktop-ipc'
 import { lazy, Suspense, useCallback, useMemo, useState } from 'react'
 import { useServices } from '../app/services'
 import { createResource } from '../core/latest'
@@ -13,8 +14,10 @@ const CodeEditor = lazy(async () => ({ default: (await import('../ui/code-editor
 
 type Preview = { kind: 'text'; file: TextPreview } | { kind: 'media'; file: DataUrlFile }
 
-const read = async (bridge: Bridge, path: string): Promise<Preview> => {
-  const file = unwrap(await bridge.invoke('fs.readText', { path }))
+const read = async (bridge: Bridge, path: string, profile: string): Promise<Preview> => {
+  const file = unwrap(
+    await bridge.invoke('fs.readText', { path, ...(isProfileId(profile) ? { profile } : {}) }),
+  )
   if (/^(image|video|audio)\//.test(file.mime))
     return { kind: 'media', file: unwrap(await bridge.invoke('fs.readDataUrl', { path })) }
   return { kind: 'text', file }
@@ -43,7 +46,10 @@ export const FilePreview = ({
     toasts,
   } = useServices()
   const [source, setSource] = useState(false)
-  const content = useMemo(() => createResource((file: string) => read(bridge, file)), [bridge])
+  const content = useMemo(
+    () => createResource((file: string) => read(bridge, file, profile)),
+    [bridge, profile],
+  )
   const result = useStore(content.state)
   const reload = useCallback(() => {
     void content.load(path)
@@ -60,6 +66,7 @@ export const FilePreview = ({
   const diagram = file && !file.truncated && !file.binary && /\.(?:mmd|mermaid)$/i.test(name)
   const editable =
     result.status === 'ready' && file && !file.truncated && !file.binary && !file.text.includes('\uFFFD')
+  const recovery = !edit && result.status === 'ready' && file?.recovery
   const changed =
     edit?.state === 'editing' && result.status === 'ready' && (!editable || edit.original !== file.text)
   const save = async (force = false) => {
@@ -67,6 +74,7 @@ export const FilePreview = ({
       await edits.save(key, async current => {
         const response = await bridge.invoke('fs.writeText', {
           path: target,
+          ...(isProfileId(profile) ? { profile } : {}),
           text: current.text,
           expected: force ? (current.observed ?? current.original) : current.original,
         })
@@ -136,6 +144,30 @@ export const FilePreview = ({
           <Codicon name="close" />
         </button>
       </header>
+      {recovery && (
+        <div className="workspace-recovery" role="status">
+          <span>Recovery copy · {new Date(recovery.modified).toLocaleString()}</span>
+          <div>
+            {editable && (
+              <button
+                type="button"
+                onClick={() =>
+                  edits.write(key, { state: 'editing', original: file.text, text: recovery.text })
+                }
+              >
+                Review copy
+              </button>
+            )}
+            <button
+              type="button"
+              title={recovery.path}
+              onClick={() => bridge.send('shell.reveal', { path: recovery.path })}
+            >
+              Show in folder
+            </button>
+          </div>
+        </div>
+      )}
       {edit?.state === 'conflict' && <p role="alert">{t.t('preview.diskChangedBody')}</p>}
       {changed && <p role="alert">{t.t('preview.diskChangedTitle')}</p>}
       {edit && result.status === 'failed' && (

@@ -5,12 +5,13 @@
  */
 
 import { existsSync } from 'node:fs'
-import { lstat, open, readdir, readFile, rename, stat } from 'node:fs/promises'
+import { lstat, open, readdir, readFile, rename, stat, unlink } from 'node:fs/promises'
 import { basename, dirname, extname, join } from 'node:path'
 import type { DataUrlFile, DirEntry, FsError, FsErrorKind, FsResult, TextPreview } from '@hermes/desktop-ipc'
 import { entryPath, lexical, resolvePath } from './paths.ts'
 import { errnoCode, errorMessage } from '../errors.ts'
 import { saveTarget, saveText } from './save-text.ts'
+import { recoveryCopy } from './recovery.ts'
 import type { Git } from './git/run.ts'
 
 const TEXT_MAX_BYTES = 512 * 1024
@@ -148,6 +149,7 @@ class Refusal extends Error {
 
 export interface FileOpsDeps {
   readonly home: string
+  readonly recoveryDir?: string
   /** The largest file read as a data URL, in MB (Settings > Chat; `main`'s default 16). */
   readonly dataUrlMaxMb: () => number
   /** Electron's `shell.trashItem`. */
@@ -203,7 +205,7 @@ export class FileOps {
     }
   }
 
-  readText(input: string): Promise<FsResult<TextPreview>> {
+  readText(input: string, profile?: string): Promise<FsResult<TextPreview>> {
     return attempt(async () => {
       const { path, shown } = await resolvePath(input, this.#deps.home)
       const info = await stat(path)
@@ -213,9 +215,19 @@ export class FileOps {
         const buffer = Buffer.alloc(Math.min(info.size, TEXT_MAX_BYTES))
         const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0)
         const bytes = buffer.subarray(0, bytesRead)
+        const text = bytes.toString('utf8')
+        const original = profile && this.#deps.recoveryDir ? await handle.stat({ bigint: true }) : null
+        const recovery =
+          original &&
+          profile &&
+          this.#deps.recoveryDir &&
+          !this.#writing.has(`${original.dev}:${original.ino}`)
+            ? await recoveryCopy(this.#deps.recoveryDir, path, original, profile)
+            : null
         return {
           path: shown,
-          text: bytes.toString('utf8'),
+          text,
+          ...(recovery && recovery.text !== text ? { recovery } : {}),
           truncated: info.size > TEXT_MAX_BYTES,
           binary: bytes.subarray(0, 4096).includes(0),
           size: info.size,
@@ -246,7 +258,7 @@ export class FileOps {
     })
   }
 
-  writeText(input: string, text: string, expected?: string): Promise<FsResult<string>> {
+  writeText(input: string, text: string, expected?: string, profile?: string): Promise<FsResult<string>> {
     return attempt(async () => {
       const shown = lexical(input, this.#deps.home)
       const { path, existing } = await saveTarget(shown, this.#deps.home)
@@ -259,8 +271,13 @@ export class FileOps {
       if (this.#writing.has(key)) throw new Refusal('changed', 'A save is already in progress.')
       this.#writing.add(key)
       try {
-        if (!(await saveText(path, existing, text, expected)))
+        if (!(await saveText(path, existing, text, expected, this.#deps.recoveryDir, profile)))
           throw new Refusal('changed', 'This file changed on disk.')
+        // Only retire an intact copy once those exact bytes are safely on disk.
+        if (existing && profile && this.#deps.recoveryDir) {
+          const previous = await recoveryCopy(this.#deps.recoveryDir, path, existing, profile)
+          if (previous?.text === text) await unlink(previous.path).catch(() => undefined)
+        }
       } finally {
         this.#writing.delete(key)
       }

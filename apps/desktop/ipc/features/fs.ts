@@ -6,7 +6,7 @@
  */
 
 import * as s from '../schema.ts'
-import { invoke, out, path, push, send } from '../define.ts'
+import { invoke, out, path, profileId, push, send } from '../define.ts'
 
 export type FsErrorKind =
   | 'missing'
@@ -35,6 +35,8 @@ export interface DirEntry {
 
 export interface TextPreview {
   readonly path: string
+  /** Verified preview of an interrupted save, only requested by the local editor. */
+  readonly recovery?: { readonly path: string; readonly modified: number; readonly text: string }
   /** At most the first 512 KB, decoded as UTF-8. */
   readonly text: string
   readonly truncated: boolean
@@ -89,7 +91,7 @@ export const fsChannels = {
   ),
   /** The nearest folder at or above `path` holding `.git`, or null. */
   'fs.gitRoot': invoke(s.object({ path }), out<string | null>()),
-  'fs.readText': invoke(s.object({ path }), out<FsResult<TextPreview>>()),
+  'fs.readText': invoke(s.object({ path, profile: s.optional(profileId) }), out<FsResult<TextPreview>>()),
   /** Up to the size Settings > Chat allows (`settings.dataUrlReadMaxMb`, 16 MB by default, as `main`). */
   'fs.readDataUrl': invoke(s.object({ path }), out<FsResult<DataUrlFile>>()),
   /** Open a generated, sandboxed preview. The renderer never chooses a path or a URL. */
@@ -98,6 +100,7 @@ export const fsChannels = {
   'fs.writeText': invoke(
     s.object({
       path,
+      profile: s.optional(profileId),
       text: s.string({ max: 1_000_000 }),
       expected: s.optional(s.string({ max: 1_000_000 })),
     }),

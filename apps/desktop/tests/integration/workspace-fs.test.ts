@@ -9,6 +9,7 @@
 
 import { afterAll, describe, expect, spyOn, test } from 'bun:test'
 import {
+  chmodSync,
   existsSync,
   fstatSync,
   linkSync,
@@ -26,7 +27,7 @@ import {
   writeSync,
 } from 'node:fs'
 import { type FileHandle, open } from 'node:fs/promises'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import type { FsResult, WatchChange } from '@hermes/desktop-ipc'
 import { FileOps, mimeOf } from '../../main/workspace/fs.ts'
 import { saveText } from '../../main/workspace/save-text.ts'
@@ -214,6 +215,57 @@ describe('file channels', () => {
       expect(failure.error.message).toContain(recovery)
       expect(readFileSync(recovery, 'utf8')).toBe('short')
       if (process.platform !== 'win32') expect(lstatSync(recovery).mode & 0o077).toBe(0)
+
+      // Desktop keeps these copies in its own state, outside the Git checkout.
+      const recoveryDir = join(dir, 'recovery')
+      const launch = () =>
+        new FileOps({ home: dir, recoveryDir, dataUrlMaxMb: () => 16, trash: async () => {} })
+      const failed = await launch().writeText(path, 'saved', undefined, 'default')
+      expect(kind(failed)).toBe('failed')
+      expect(readdirSync(folder).toSorted()).toEqual([copy, 'notes'].toSorted())
+      const restarted = launch()
+      const read = async (profile = 'default') => value(await restarted.readText(path, profile)).recovery
+      expect(value(await restarted.readText(path)).recovery).toBeUndefined()
+      expect(await read('work')).toBeUndefined()
+      const saved = await read()
+      expect(saved?.text).toBe('saved')
+      if (!saved) throw new Error('Missing recovery after restart')
+      expect(dirname(dirname(saved.path))).toBe(dir)
+      const otherProfile = await launch().writeText(path, 'other', undefined, 'work')
+      expect(kind(otherProfile)).toBe('failed')
+      const workCopy = await read('work')
+      if (!workCopy) throw new Error('Missing other profile copy')
+      expect(workCopy.text).toBe('other')
+      expect(dirname(workCopy.path)).not.toBe(dirname(saved.path))
+      if (process.platform !== 'win32') {
+        expect(lstatSync(dirname(saved.path)).mode & 0o077).toBe(0)
+        chmodSync(saved.path, 0o644)
+        expect(await read()).toBeUndefined()
+        chmodSync(saved.path, 0o600)
+      }
+      writeFileSync(saved.path, 'save')
+      expect(await read()).toBeUndefined()
+      writeFileSync(saved.path, 'saved')
+      const alternate = join(dir, 'other')
+      renameSync(saved.path, alternate)
+      symlinkSync(alternate, saved.path)
+      expect(await read()).toBeUndefined()
+      unlinkSync(saved.path)
+      renameSync(alternate, saved.path)
+      expect((await read())?.text).toBe('saved')
+      renameSync(path, path + '.first')
+      writeFileSync(path, original)
+      expect(await read()).toBeUndefined()
+      renameSync(path + '.first', path)
+      writes.mockRestore()
+      expect(kind(await restarted.writeText(path, 'saved', 'stale', 'default'))).toBe('changed')
+      expect(readFileSync(saved.path, 'utf8')).toBe('saved')
+      expect(value(await restarted.writeText(path, 'different', undefined, 'default'))).toBe(path)
+      expect(readFileSync(saved.path, 'utf8')).toBe('saved')
+      expect(value(await restarted.writeText(path, 'saved', 'different', 'default'))).toBe(path)
+      expect(existsSync(saved.path)).toBe(false)
+      expect(readFileSync(workCopy.path, 'utf8')).toBe('other')
+      expect(readFileSync(recovery, 'utf8')).toBe('short')
     } finally {
       writes.mockRestore()
     }

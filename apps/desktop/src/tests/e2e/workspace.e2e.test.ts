@@ -2,10 +2,11 @@
 import { afterEach, expect, test } from 'bun:test'
 import { spawnSync } from 'node:child_process'
 import { once } from 'node:events'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 import { pressKeys } from '../../../tests/e2e/harness'
+import { recoveryPath } from '../../../main/workspace/recovery'
 import { guard, sendPrompt } from './conversation.e2e.test'
 import { HERMES, World, AppWindow, Page, until } from './world'
 
@@ -245,6 +246,71 @@ const pressButton = async (app: AppWindow, button: string) => {
   await app.waitFor(`!!(${button}) && !(${button}).disabled`, button, 8_000)
   await app.eval(`(${button}).click()`)
 }
+
+test('portal: review an interrupted save after restart without replacing newer edits', async () => {
+  const w = await World.create([])
+  world = w
+  const root = project(w, 'Restore')
+  const path = join(root, 'marker.txt')
+  const app = await w.launch()
+  await guard(w, app, 'before-recovery', async () => {
+    await folderShown(app, 'Home')
+    await choose(app, 'Restore')
+    await folderShown(app, root)
+  })
+  // A crash after sync and a short rewrite leaves a complete private copy.
+  const text = 'Recovered draft'
+  const copy = await recoveryPath(
+    join(w.userData, 'recovery'),
+    path,
+    statSync(path, { bigint: true }),
+    [w.home, 'default'].join('\0'),
+    Buffer.from(text),
+  )
+  writeFileSync(copy, text, { mode: 0o600 })
+  writeFileSync(path, 'partial')
+  const next = await w.launch()
+  await guard(w, next, 'file-recovery', async () => {
+    await next.waitFor(`!!document.querySelector('${chip}')`, 'workspace picker')
+    if (await next.eval(`document.querySelector('${chip}').title==='Home'`)) await choose(next, 'Restore')
+    await folderShown(next, root)
+    await next.click('button[aria-label="Show right sidebar"]')
+    await pressButton(next, fileButton('marker.txt'))
+    const review = previewButton('Review copy')
+    await next.waitFor(`!!(${review})`, 'offer the recovery copy', 5000)
+    expect(
+      await next.eval(
+        `window.hermes.invoke('fs.readText', {path:${JSON.stringify(path)},profile:'elsewhere'}).then(file=>file.ok && !file.value.recovery)`,
+      ),
+    ).toBe(true)
+    await next.screenshot(join(w.dir, 'recovery-copy.png'))
+    expect(await next.text('.workspace-source')).toContain('partial')
+    expect(await next.text('.workspace-preview')).not.toContain(text)
+    const openDraft = async () => {
+      await pressButton(next, review)
+      await next.waitFor(
+        `document.querySelector('.cm-content')?.innerText.includes('${text}')`,
+        'review recovered text',
+      )
+    }
+    await openDraft()
+    await pressButton(next, previewButton('Cancel'))
+    expect(readFileSync(path, 'utf8')).toBe('partial')
+    expect(readFileSync(copy, 'utf8')).toBe(text)
+    await openDraft()
+    writeFileSync(path, 'changed elsewhere')
+    await pressButton(next, previewButton('Save'))
+    await next.waitFor(`!!(${previewButton('Discard & reload')})`, 'conflict')
+    expect(readFileSync(path, 'utf8')).toBe('changed elsewhere')
+    await pressButton(next, previewButton('Discard & reload'))
+    await openDraft()
+    await pressButton(next, previewButton('Save'))
+    await next.waitFor("!document.querySelector('.cm-editor')", 'restored file')
+    expect(readFileSync(path, 'utf8')).toBe(text)
+    expect(existsSync(copy)).toBe(false)
+    expect(await next.eval(`!!(${review})`)).toBe(false)
+  })
+}, 120_000)
 
 test('portal: a relative delivery and its workspace file share the unsaved edit', async () => {
   const w = await World.create([{ text: 'Your notes.\nMEDIA:./marker.txt' }], { aux: 'Notes' })

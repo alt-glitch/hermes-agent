@@ -115,7 +115,12 @@ export function workspaceFeatures(deps: WorkspaceDeps): WorkspaceFeatures {
   const checks = worktreeChecks(deps.localChatWindows, (id, request) =>
     deps.pushTo(id, 'git.worktreeCheck', request),
   )
-  const files = new FileOps({ home, dataUrlMaxMb: deps.dataUrlMaxMb, trash: path => shell.trashItem(path) })
+  const files = new FileOps({
+    home,
+    recoveryDir: join(app.getPath('userData'), 'recovery'),
+    dataUrlMaxMb: deps.dataUrlMaxMb,
+    trash: path => shell.trashItem(path),
+  })
   const previews = new BrowserPreviews(app.getPath('temp'), url => shell.openExternal(url))
   const watches = new Watches({
     home,
@@ -139,15 +144,21 @@ export function workspaceFeatures(deps: WorkspaceDeps): WorkspaceFeatures {
   })
   const git = new Git({ children, env: () => deps.env, git: tool(deps.env, 'git'), gh: tool(deps.env, 'gh') })
   const repo = (path: string): Promise<string> => canonical(path, home)
+  const localProfile = (windowId: number, profile?: string) =>
+    profile && deps.localChatWindows()?.includes(windowId)
+      ? [deps.env['HERMES_HOME'] ?? home, profile].join('\0')
+      : undefined
 
   const handlers: WorkspaceFeatures['handlers'] = {
     'fs.list': ({ path, showIgnored }) =>
       files.list(path, showIgnored === undefined ? undefined : { git, showIgnored }),
     'fs.gitRoot': ({ path }) => files.gitRoot(path),
-    'fs.readText': ({ path }) => files.readText(path),
+    'fs.readText': ({ path, profile }, caller) =>
+      files.readText(path, localProfile(caller.windowId, profile)),
     'fs.readDataUrl': ({ path }) => files.readDataUrl(path),
     'fs.previewHtml': ({ html }) => previews.open(html),
-    'fs.writeText': ({ path, text, expected }) => files.writeText(path, text, expected),
+    'fs.writeText': ({ path, text, expected, profile }, caller) =>
+      files.writeText(path, text, expected, localProfile(caller.windowId, profile)),
     'fs.rename': ({ path, name }) => files.rename(path, name),
     'fs.trash': ({ path }) => files.trash(path),
     'watch.start': ({ path }, caller) => watches.start(caller.windowId, path),

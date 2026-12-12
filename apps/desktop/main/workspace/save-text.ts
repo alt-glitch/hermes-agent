@@ -6,6 +6,7 @@ import { type FileHandle, copyFile, link, lstat, open, readlink, unlink } from '
 import { dirname, join, resolve } from 'node:path'
 import { errnoCode, errorMessage } from '../errors.ts'
 import { canonical } from './paths.ts'
+import { recoveryPath } from './recovery.ts'
 
 const sameFile = (a: BigIntStats, b: BigIntStats) => a.dev === b.dev && a.ino === b.ino
 
@@ -41,11 +42,20 @@ async function writeRange(handle: FileHandle, data: Buffer, start: number, end: 
 
 /** False means the original changed. On a late failure preserve the complete
  * staged bytes and tell the user where they are. This is not a crash-atomic edit. */
-export async function saveText(path: string, original: BigIntStats | null, text: string, expected?: string) {
+export async function saveText(
+  path: string,
+  original: BigIntStats | null,
+  text: string,
+  expected?: string,
+  recoveryDir?: string,
+  profile?: string,
+) {
   const data = Buffer.from(text)
   const previous = expected === undefined ? null : Buffer.from(expected)
   if (previous && original?.size !== BigInt(previous.length)) return false
-  const staged = join(dirname(path), `.hermes-${randomUUID()}.tmp`)
+  const staged = recoveryDir
+    ? await recoveryPath(recoveryDir, path, original, profile, data)
+    : join(dirname(path), `.hermes-${randomUUID()}.tmp`)
   const copy = await open(staged, 'wx', 0o600)
   let preserve = false
   try {
@@ -61,7 +71,7 @@ export async function saveText(path: string, original: BigIntStats | null, text:
         await link(staged, path).catch(async (error: unknown) => {
           // Some removable drives and network shares do not support hard links.
           const code = errnoCode(error)
-          if (code !== 'ENOTSUP' && code !== 'EOPNOTSUPP' && code !== 'EPERM') throw error
+          if (code !== 'EXDEV' && code !== 'ENOTSUP' && code !== 'EOPNOTSUPP' && code !== 'EPERM') throw error
           await copyFile(staged, path, constants.COPYFILE_EXCL)
         })
         return true
