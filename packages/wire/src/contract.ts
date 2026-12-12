@@ -418,8 +418,8 @@ export interface Usage {
   readonly api_calls: number;
   readonly cost_usd: number | null;
   /**
-   * Tokens the newest model request carried (prompt and cache): how full the context window is
-   * now. Not a sum: the latest request's, 0 before the first.
+   * Current context occupancy. A completed turn uses the agent's reading including reply and
+   * tool rows. While running, the newest request's prompt count. Zero before the first reading.
    */
   readonly context_tokens: number;
   /**

@@ -54,6 +54,7 @@ from hermes.agent import (
     ToolFinished,
     ToolProgress,
     ToolStarted,
+    TurnEnded,
     UsageReported,
     UserMessage,
     local_chat,
@@ -417,6 +418,8 @@ class _Relay:
                                       reasoning_tokens=usage.reasoning_tokens, api_calls=1,
                                       context_tokens=usage.prompt_tokens,
                                       model_seconds=time.monotonic() - self.asked))
+            case TurnEnded(context=context) if context is not None:
+                self.host.usage(Usage(context_tokens=context.tokens))
             case Retrying(reason, delay, attempt):
                 self.host.notice("warning", f"The model call failed ({reason}); retry {attempt} in {delay:.0f} s.")
             case SteersLanded(uids):

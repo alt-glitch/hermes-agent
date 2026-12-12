@@ -336,6 +336,8 @@ class Session:
                 explained = failures.explained(result.text, result.exit_reason, self._caller.route.model)
                 result = replace(result, text=explained)
             self._close_failed(result, start)
+            context = context_usage.occupancy(self._readings, self.transcript.messages, self.transcript.uids,
+                                              self._compaction.policy.context_length)
             self.surface = turn.surface
             self._route = self._caller.route
             self._review.turn_ended(result.reason in (EndReason.ANSWER, EndReason.BUDGET) and bool(result.text),
@@ -354,7 +356,7 @@ class Session:
         if self._memory is not None and result.reason is EndReason.ANSWER:
             self._memory.turn_answered(typed, result.text)
         result = replace(result, text=fence_reply(result.text))
-        emit(TurnEnded(result))
+        emit(TurnEnded(result, context))
         self._hook_turn(typed, result)
         return result
 

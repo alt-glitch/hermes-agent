@@ -66,8 +66,8 @@ class Usage:
     api_calls: int = 0
     cost_usd: float | None = None
     context_tokens: int = 0
-    """Tokens the newest model request carried (prompt and cache): how full the context window is
-    now. Not a sum: the latest request's, 0 before the first."""
+    """Current context occupancy. A completed turn uses the agent's reading including reply and
+    tool rows. While running, the newest request's prompt count. Zero before the first reading."""
     model_seconds: float = 0.0
     """Seconds the model calls took, request to last streamed token, summed: with `api_calls` the
     average latency, with `output_tokens` the tokens per second a status line shows."""

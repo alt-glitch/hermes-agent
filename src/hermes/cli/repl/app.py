@@ -47,9 +47,6 @@ class _Turn:
     stream: markdown.Stream | None = None
     tally: Tally = field(default_factory=Tally)
     calls: dict[str, float] = field(default_factory=dict)   # tool call id -> when it started
-    rows: list[Mapping[str, Any]] = field(default_factory=list)
-    anchor: int | None = None                               # tokens of the turn's first model call
-    priced: int = 0                                         # rows the anchor covers
     asked: float = 0.0                                      # when the current model call was sent
     redirected: list[str] = field(default_factory=list)     # text that interrupted this turn
     text: str = ""                                          # what the user sent
@@ -692,7 +689,6 @@ class Repl:
         elif isinstance(event, UsageReported):
             self._usage(event)
         elif isinstance(event, RowStored):
-            turn.rows.append(event.row)
             if not turn.titled and self.host is not None:   # the conversation's row exists now
                 turn.titled = True
                 self.titler.started(self.host.session.id, turn.text)
@@ -744,10 +740,6 @@ class Repl:
         turn, meter, usage = self._turn, self._meter, event.usage
         meter.latencies.append(max(self._clock() - turn.asked, 0.001))
         meter.outputs.append(usage.completion_tokens)
-        if turn.anchor is None:
-            turn.anchor = usage.prompt_tokens + usage.completion_tokens
-            # the anchor prices the rows stored so far and the reply it counted (stored before or after it)
-            turn.priced = len(turn.rows) + (0 if any(row.get("role") == "assistant" for row in turn.rows) else 1)
         meter.context, meter.estimated = usage.prompt_tokens, False   # the turn's own count, until it ends
         meter.prompt = usage.prompt_tokens
 
@@ -765,7 +757,8 @@ class Repl:
         now = self._clock()
         if summary := turn.tally.summary(now - turn.started):
             self._print(self.view.turn_footer(summary), pay_gap=True)
-        self._account(turn)
+        if event.context is not None:
+            meter.context, meter.estimated = event.context.tokens, event.context.estimated
         meter.prompt_seconds = now - (meter.prompt_started or turn.started)
         meter.answered_at = now
         self._store_pending_title()
@@ -782,17 +775,6 @@ class Repl:
             self.settings.set("pending_title", None)
         if refused:
             self.view.write(self.view.error_line(refused))
-
-    def _account(self, turn: _Turn) -> None:
-        """The context the next request will carry: the turn's first count plus a rough estimate of
-        the rows stored after its reply (four bytes a token)."""
-        meter = self._meter
-        if turn.anchor is None:
-            meter.context = meter.context or 0
-            return
-        later = turn.rows[turn.priced:]
-        meter.context = turn.anchor + sum((len(str(dict(row))) + 3) // 4 for row in later)
-        meter.estimated = bool(later)
 
     def _titled(self, session_id: SessionId) -> None:
         """A title was stored (any thread): show it on the next repaint."""

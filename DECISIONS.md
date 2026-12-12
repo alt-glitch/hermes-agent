@@ -308,3 +308,21 @@ The 15 bounded models matched their expected verdicts with
   contract. Updated the demo fixture for tool ends and rendered the gallery.
   History and model menus share one filtered selection. Local checks passed
   156 desktop and 75 terminal tests.
+- A toolset enabled and disabled again preserves the user's earlier opt-outs
+  in both settings formats (210dc0546f). The setup offer precedes launch
+  checks in an unconfigured home (efe81fc634). Both paths are covered.
+  Doctor now checks the route the agent will use when a custom endpoint
+  owns a built-in name (30f6ef354c). The local checks passed 28 routing
+  and diagnostics cases and 26 launch and setup cases.
+- Replaying the eighth file read at a 64k window shows how a longer recall
+  fence moves the cut (035f00351e). Both compressors retain the same rows
+  for each format. The 65k run compares every request and memory hook.
+- After a tool turn, clients were showing different context counts. Following
+  pi-mono's agent-loop.ts end event, the agent publishes the transcript's
+  occupancy with TurnEnded, before another turn can change the measurement.
+  It shares the first valid reading and subsequent row prices with /context.
+  The CLI no longer accumulates a second list of rows. RPC reports the same
+  reading without adding a billed call. The original terminal also charged
+  storage flags (contracts/intended/REASONS.md). The RPC test first saw
+  10 instead of 85, then passed along with 20 other checks including the
+  original agent comparison, prompt lifecycle and conversation tests.

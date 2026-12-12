@@ -46,6 +46,14 @@ class ContextBreakdown:
 
 
 @dataclass(frozen=True, slots=True)
+class ContextOccupancy:
+    """Provider reading plus any rows since it. Display only, independent of billed usage."""
+
+    tokens: int
+    estimated: bool
+
+
+@dataclass(frozen=True, slots=True)
 class Reading:
     """A provider's token count for a request and its reply, covering the first *rows* rows (the
     reply included); *anchor* is the uid of the last of them, to tell it still prices them."""
@@ -62,10 +70,10 @@ def breakdown(snapshot: PromptSnapshot, tools: Sequence[Mapping[str, Any]], rows
     tokens = categories(snapshot.tier("stable"), snapshot.tier("context"), snapshot.tier("volatile"), memory, tools,
                         rows)
     total = sum(tokens.values())
-    used, source = next((found for r in readings if r is not None and (found := _occupancy(r, rows, uids))),
-                        (total, "local_estimate"))
-    if window:
-        used = min(used, window)
+    current = occupancy(readings, rows, uids, window)
+    used = current.tokens if current else min(total, window) if window else total
+    source = "local_estimate" if current is None else (
+        "provider_usage_plus_estimate" if current.estimated else "provider_usage")
     return ContextBreakdown(
         categories=tuple(ContextCategory(c, tokens[c]) for c in CATEGORIES if tokens[c] > 0 or c in _ALWAYS),
         estimated_total=total, context_max=window, context_used=used,
@@ -86,14 +94,20 @@ def categories(stable: str, context: str, volatile: str, memory: Sequence[str], 
             "memory": rough(_join(*memory)), "conversation": rough_rows(rows)}
 
 
-def _occupancy(reading: Reading, rows: Sequence[Mapping[str, Any]], uids: Sequence[str]) -> tuple[int, str] | None:
-    """A reading while it still prices the rows (a compaction rewrote them otherwise): exact at its
-    own position, plus the estimate of what followed."""
-    if reading.tokens <= 0 or not 0 < reading.rows <= len(rows) or uids[reading.rows - 1] != reading.anchor:
-        return None
-    after = len(rows) > reading.rows
-    return (reading.tokens + rough_rows(rows, start=reading.rows),
-            "provider_usage_plus_estimate" if after else "provider_usage")
+def occupancy(readings: Sequence[Reading | None], rows: Sequence[Mapping[str, Any]], uids: Sequence[str],
+              window: int) -> ContextOccupancy | None:
+    """Use the first reading that still prices this transcript. Compaction can retire an anchor."""
+    for reading in readings:
+        if reading is None or reading.tokens <= 0 or not 0 < reading.rows <= len(rows):
+            continue
+        if uids[reading.rows - 1] != reading.anchor:
+            continue
+        tokens = reading.tokens
+        after = len(rows) > reading.rows
+        if after:
+            tokens += rough_rows(rows, start=reading.rows)
+        return ContextOccupancy(min(tokens, window) if window else tokens, estimated=after)
+    return None
 
 
 def _split(tools: Sequence[Mapping[str, Any]]) -> tuple[list[Mapping[str, Any]], ...]:

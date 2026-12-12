@@ -43,7 +43,11 @@ def test_a_new_conversation_is_described_before_its_first_message_and_titled_aft
     peer.call("session.follow", {"session": "chat-1"})
     peer.call("turn.send", {"session": "chat-1", "request": "r1", "text": "Run echo.", "create": create})
     usage = peer.until("turn.finished")["event"]["usage"]
-    assert usage["api_calls"] == 2 and 0 < usage["model_seconds"] < 30 and usage["context_tokens"] > 0
+    assert usage["api_calls"] == 2 and 0 < usage["model_seconds"] < 30
+    # Ten input tokens and five output tokens per call. The context display counts the first
+    # reading plus the tool result and final reply, separately from the two billed calls.
+    assert (usage["input_tokens"], usage["output_tokens"]) == (20, 10)
+    assert usage["context_tokens"] == 85
     titled = peer.until("session.updated", timeout=30, since=0)["event"]["session"]
     # With the turn's end (the derived title, unless the model's has landed already).
     assert titled["title"] in ("Run echo.", "Fake title") and titled["system_prompt_chars"] is not None

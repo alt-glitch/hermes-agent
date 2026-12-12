@@ -18,6 +18,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from hermes.agent.context_usage import ContextOccupancy
 from hermes.agent.conversation.parts import Message
 from hermes.agent.questions import QuestionClosed, QuestionOpened
 from hermes.model import Classified, ReasoningDelta, TextDelta, ToolCall, Usage
@@ -173,6 +174,7 @@ class SteersLanded:
 @dataclass(frozen=True, slots=True)
 class TurnEnded:
     result: TurnResult
+    context: ContextOccupancy | None = None
 
 
 @dataclass(frozen=True, slots=True)

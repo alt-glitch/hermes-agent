@@ -38,7 +38,7 @@ if TYPE_CHECKING:
     )
     from hermes.agent.compaction import CompactionPolicy
     from hermes.agent.context_usage import CATEGORIES as CONTEXT_CATEGORIES
-    from hermes.agent.context_usage import ContextBreakdown, ContextCategory
+    from hermes.agent.context_usage import ContextBreakdown, ContextCategory, ContextOccupancy
     from hermes.agent.conversation.legacy import Recognised, find, parse, recognise, user_typed
     from hermes.agent.conversation.parts import Relayed, Typed, UserMessage
     from hermes.agent.events import (
@@ -130,6 +130,7 @@ _LAZY: dict[str, tuple[str, str]] = {
     "CompletionReady": ("hermes.agent.events", "CompletionReady"),
     "ContextBreakdown": ("hermes.agent.context_usage", "ContextBreakdown"),
     "ContextCategory": ("hermes.agent.context_usage", "ContextCategory"),
+    "ContextOccupancy": ("hermes.agent.context_usage", "ContextOccupancy"),
     "Decision": ("hermes.tools", "Decision"),
     "DisplayKind": ("hermes.agent.notices", "DisplayKind"),
     "EndReason": ("hermes.agent.events", "EndReason"),
@@ -237,6 +238,7 @@ __all__ = [
     "CompletionReady",
     "ContextBreakdown",
     "ContextCategory",
+    "ContextOccupancy",
     "Decision",
     "DisplayKind",
     "EndReason",
@@ -284,9 +286,9 @@ __all__ = [
     "ToolProgress",
     "ToolStarted",
     "Transcript",
-    "Typed",
     "TurnEnded",
     "TurnResult",
+    "Typed",
     "UnknownPersonality",
     "Urgency",
     "UsageReported",

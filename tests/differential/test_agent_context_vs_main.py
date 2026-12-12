@@ -18,7 +18,7 @@ import pytest
 from tests.differential import oneshot
 from tests.e2e import fake_provider
 
-from hermes.agent import ContextBreakdown, Session, SessionOptions
+from hermes.agent import ContextBreakdown, Session, SessionOptions, TurnEnded
 from hermes.agent.context_usage import categories
 from hermes.core.home import Home
 
@@ -65,9 +65,14 @@ def converse(side: str, root: Path, case: str) -> Any:
             assert done.returncode == 0, done.stderr[-3000:]
             return json.loads(done.stdout.strip().splitlines()[-1])
         with Session.open(Home.at(home), environ=env, cwd=work, options=SessionOptions(source="cli")) as session:
+            events = []
             for prompt in prompts:
-                session.run_turn(prompt)
-            return session.context_breakdown()
+                session.run_turn(prompt, events.append)
+            context = session.context_breakdown()
+            end = events[-1]
+            assert isinstance(end, TurnEnded) and end.context is not None
+            assert (end.context.tokens, end.context.estimated) == (context.context_used, context.estimated)
+            return context
     finally:
         server.shutdown()
         server.server_close()
