@@ -241,3 +241,20 @@ def test_renamed_profile_stays_gone_for_stale_clients_and_servers(home: Path) ->
         daemon.record(stale, "ws://127.0.0.1:1234", "unused")
     assert not stale.path.exists()
     assert (home / "profiles" / "ranger").is_dir()
+
+
+def test_malformed_frames_do_not_disconnect_the_next_request(home: Path) -> None:
+    client = Stdio(home)
+    try:
+        assert client.proc.stdin is not None
+        for malformed in (b'{"id":NaN}', b'{"id":1e999}', b'[' * 2000 + b']' * 1999):
+            client.proc.stdin.write(malformed + b"\n")
+            client.proc.stdin.flush()
+            assert client.read()["error"]["data"]["kind"] == "parse_error"
+        for bad_id in (True, {"unexpected": "key"}, [1, 2]):
+            client.send({"jsonrpc": "2.0", "id": bad_id, "method": "hello"})
+            reply = client.read()
+            assert reply["id"] is None and reply["error"]["data"]["kind"] == "invalid_request"
+        assert "result" in client.call("hello", {"protocol": 1, "client": "test"})
+    finally:
+        client.close()

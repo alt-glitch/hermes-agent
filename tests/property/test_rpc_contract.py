@@ -124,3 +124,25 @@ def test_the_wires_projections_say_what_their_owners_declare() -> None:
     from hermes.rpc.types import CredentialState as WireCredentialState
 
     assert set(get_args(WireCredentialState.__value__)) == {state.value for state in CredentialState}
+
+
+@pytest.mark.parametrize("key", ["file.name", "files[0]", 'a"b', "", "line\nbreak"])
+def test_optional_mappings_report_the_exact_key_and_array_index(key: str) -> None:
+    @dataclasses.dataclass(frozen=True)
+    class Record:
+        items: Mapping[str, tuple[int, ...]] | None
+
+    with pytest.raises(WireError) as caught:
+        decode(Record, {"items": {key: [1, False]}})
+    assert caught.value.path == f"$.items[{json.dumps(key)}][1]"
+
+
+def test_a_mapping_only_accepts_string_keys() -> None:
+    with pytest.raises(WireError):
+        decode(dict[str, int], {1: 2})
+
+
+@pytest.mark.parametrize("value", [float("inf"), float("nan"), 10**500])
+def test_non_finite_wire_numbers_are_refused(value: float) -> None:
+    with pytest.raises(WireError):
+        decode(float, value)

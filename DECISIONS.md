@@ -474,3 +474,11 @@ The 15 bounded models matched their expected verdicts with
   backwards through replay rows, which could also include an older turn.
   Verified both stop paths and session resume. 44 passed, with the known
   difference in child budget warnings still open.
+
+- RPC keeps validation locations as keys and indexes until an error
+  occurs, as in pydantic/docs/errors/errors.md:223. Render quoted map
+  keys when dot notation would be ambiguous. Keep a nested error when
+  the only other allowed value is null. Reject nonfinite JSON numbers
+  before dispatch, including overflow, and do not echo malformed request
+  IDs. Ten failing cases now pass, including a second request over the
+  same stdio connection. All 142 selected checks passed.

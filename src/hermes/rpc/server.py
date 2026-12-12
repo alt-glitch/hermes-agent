@@ -12,6 +12,7 @@ ordered queue from the handler's thread.
 
 import json
 import logging
+import math
 import threading
 from collections.abc import Callable, Mapping
 from concurrent.futures import ThreadPoolExecutor
@@ -31,7 +32,7 @@ POOL_SIZES = {Lane.READ: 8, Lane.WRITE: 8, Lane.CONTROL: 4, Lane.PLUGIN: 2}
 class Fail(Exception):
     """A handler's refusal, sent as a JSON-RPC error with `data.kind`."""
 
-    def __init__(self, kind: ErrorKind, message: str, **data: Any) -> None:
+    def __init__(self, kind: ErrorKind, message: str, **data: object) -> None:
         super().__init__(message)
         self.kind = kind
         self.message = message
@@ -93,6 +94,16 @@ class Handlers[S]:
         return frozenset(self._table)
 
 
+type RpcId = str | int | float | None
+
+
+def _number(token: str) -> float:
+    number = float(token)
+    if not math.isfinite(number):
+        raise ValueError("non-finite JSON number")
+    return number
+
+
 class Dispatcher[S]:
     def __init__(self, handlers: Handlers[S], services: S, hello: Callable[[Connection, methods.HelloParams],
                  methods.Hello], streams: Streams,
@@ -108,15 +119,19 @@ class Dispatcher[S]:
     def receive(self, connection: Connection, text: str) -> None:
         """Handle one frame. Never blocks on a handler; never raises."""
         try:
-            message = json.loads(text)
-        except ValueError:
+            message = json.loads(text, parse_float=_number, parse_constant=_number)
+        except ValueError, RecursionError:
             connection.send(_error(None, "parse_error", "the frame is not JSON"))
+            return
+        request_id = message.get("id") if isinstance(message, dict) else None
+        if isinstance(request_id, bool) or not isinstance(request_id, str | int | float | None):
+            connection.send(_error(None, "invalid_request", "expected a string, number or null request id"))
             return
         well_formed = isinstance(message, dict) and message.get("jsonrpc") == "2.0"
         if not well_formed or not isinstance(message.get("method"), str):
-            connection.send(_error(_id(message), "invalid_request", "expected a JSON-RPC 2.0 request object"))
+            connection.send(_error(request_id, "invalid_request", "expected a JSON-RPC 2.0 request object"))
             return
-        request_id, name, params = message.get("id"), message["method"], message.get("params", {})
+        name, params = message["method"], message.get("params", {})
         if name == methods.HELLO.name:
             self._run(connection, request_id, methods.HELLO, lambda call, p: self.hello(call.connection, p), params)
             return
@@ -130,10 +145,13 @@ class Dispatcher[S]:
         method, handler = entry
         self._pools[method.lane].submit(self._run, connection, request_id, method, handler, params)
 
-    def _run(self, connection: Connection, request_id: Any, method: Method[Any, Any],
-             handler: Handler[S, Any, Any], raw: Any) -> None:
+    def _run(self, connection: Connection, request_id: RpcId, method: Method[Any, Any],
+             handler: Handler[S, Any, Any], raw: object) -> None:
         try:
             params = decode(method.params, raw if raw is not None else {})
+        except RecursionError:
+            connection.send(_error(request_id, "invalid_params", "parameters nested too deeply"))
+            return
         except WireError as error:
             connection.send(_error(request_id, "invalid_params", str(error), path=error.path))
             return
@@ -143,7 +161,7 @@ class Dispatcher[S]:
             if not isinstance(result, method.result):
                 raise TypeError(f"{method.name} returned {type(result).__name__}, not {method.result.__name__}")
             reply = json.dumps({"jsonrpc": "2.0", "id": request_id, "result": encode(result)}, ensure_ascii=False,
-                               separators=(",", ":"))
+                               separators=(",", ":"), allow_nan=False)
         except Fail as failure:
             reply = _error(request_id, failure.kind, failure.message, **failure.data)
         except Exception:
@@ -162,12 +180,8 @@ class Dispatcher[S]:
             pool.shutdown(wait=False, cancel_futures=True)
 
 
-def _id(message: Any) -> Any:
-    return message.get("id") if isinstance(message, dict) else None
-
-
-def _error(request_id: Any, kind: ErrorKind, message: str, **data: Any) -> str:
-    payload: Mapping[str, Any] = {"kind": kind, **data}
+def _error(request_id: RpcId, kind: ErrorKind, message: str, **data: object) -> str:
+    payload: Mapping[str, object] = {"kind": kind, **data}
     return json.dumps({"jsonrpc": "2.0", "id": request_id,
                        "error": {"code": ERROR_CODES[kind], "message": message, "data": payload}},
                       ensure_ascii=False, separators=(",", ":"))
