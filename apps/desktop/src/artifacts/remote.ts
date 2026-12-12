@@ -44,6 +44,7 @@ export const remoteUrl = (file: ArtifactFile): string => {
 }
 
 export const remotePreview = (file: ArtifactFile) => {
+  if (file.mime === 'application/pdf') return { kind: 'pdf', src: remoteUrl(file) } as const
   for (const kind of ['image', 'audio', 'video'] as const)
     if (file.mime.startsWith(kind + '/')) return { kind, src: remoteUrl(file) }
   const bytes = Uint8Array.fromBase64(file.data)

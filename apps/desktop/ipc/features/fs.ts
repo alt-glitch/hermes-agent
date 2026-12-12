@@ -96,6 +96,14 @@ export const fsChannels = {
   'fs.readDataUrl': invoke(s.object({ path }), out<FsResult<DataUrlFile>>()),
   /** Open a generated, sandboxed preview. The renderer never chooses a path or a URL. */
   'fs.previewHtml': invoke(s.object({ html: s.string({ min: 1, max: 8 << 20 }) }), out<void>()),
+  /** One in-memory PDF for a child frame of the requesting app page. */
+  'fs.previewPdf': invoke(
+    s.union(
+      s.object({ dataUrl: s.string({ min: 1, max: 24 << 20 }) }),
+      s.object({ release: s.string({ min: 1, max: 180 }) }),
+    ),
+    out<{ readonly url: string; readonly name: string } | null>(),
+  ),
   /** Existing edits carry the exact text that was opened. A conflicting write returns 'changed'. */
   'fs.writeText': invoke(
     s.object({

@@ -20,6 +20,7 @@ import type { ChildRegistry, Spawner } from '../children.ts'
 import type { Logger } from '../log.ts'
 import { FileOps } from './fs.ts'
 import { BrowserPreviews } from './browser-previews.ts'
+import type { PdfPreviews } from './pdf.ts'
 import {
   addWorktree,
   branches,
@@ -42,6 +43,7 @@ import type { HostPort, LaunchHost, TerminalTarget } from './terminal.ts'
 import { WATCH_DEFAULTS, Watches } from './watch.ts'
 
 export interface WorkspaceDeps {
+  readonly pdfs: PdfPreviews
   readonly children: ChildRegistry
   readonly log: Logger
   /** The environment every child gets (its PATH widened once the login shell answers). */
@@ -157,6 +159,11 @@ export function workspaceFeatures(deps: WorkspaceDeps): WorkspaceFeatures {
       files.readText(path, localProfile(caller.windowId, profile)),
     'fs.readDataUrl': ({ path }) => files.readDataUrl(path),
     'fs.previewHtml': ({ html }) => previews.open(html),
+    'fs.previewPdf': (input, caller) => {
+      if ('dataUrl' in input) return deps.pdfs.prepare(caller.windowId, input.dataUrl)
+      deps.pdfs.release(caller.windowId, input.release)
+      return null
+    },
     'fs.writeText': ({ path, text, expected, profile }, caller) =>
       files.writeText(path, text, expected, localProfile(caller.windowId, profile)),
     'fs.rename': ({ path, name }) => files.rename(path, name),
@@ -223,6 +230,7 @@ export function workspaceFeatures(deps: WorkspaceDeps): WorkspaceFeatures {
   return {
     handlers,
     forgetWindow: windowId => {
+      deps.pdfs.forget(windowId)
       checks.forgetWindow(windowId)
       terminals.forgetWindow(windowId)
       watches.forgetWindow(windowId)

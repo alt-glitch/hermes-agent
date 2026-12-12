@@ -4,6 +4,7 @@ import { PreviewMarkdown } from '../conversation/markdown'
 import { createResource } from '../core/latest'
 import { useStore } from '../core/react'
 import { unwrap, watchPath } from '../workspace/watch'
+import { PdfPreview } from '../workspace/pdf-preview'
 import { localPath, type LibraryItem } from './library'
 import { readRemote, remotePreview } from './remote'
 import { Diagram } from './embeds'
@@ -26,6 +27,8 @@ export const DeliveredPreview = ({
         if (path === null)
           return remotePreview(await readRemote(backends, { chat, identity, message, value, source, reader }))
         const file = unwrap(await bridge.invoke('fs.readText', { path }))
+        if (file.mime === 'application/pdf')
+          return { kind: 'pdf', src: unwrap(await bridge.invoke('fs.readDataUrl', { path })).dataUrl }
         if (file.binary) return { kind: 'binary' }
         return { kind: 'text', markdown: true, text: file.text, truncated: file.truncated }
       }),
@@ -97,6 +100,8 @@ export const RemoteFileContent = ({
         <pre>{file.text}</pre>
       )}
     </>
+  ) : file.kind === 'pdf' ? (
+    <PdfPreview dataUrl={file.src} name={name} />
   ) : file.kind === 'image' ? (
     <img src={file.src} alt={name} />
   ) : file.kind === 'audio' ? (

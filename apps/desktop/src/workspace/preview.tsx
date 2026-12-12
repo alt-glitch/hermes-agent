@@ -10,6 +10,7 @@ import { Codicon } from '../ui/icon'
 import { leaf } from './state'
 import { unwrap, useWatch } from './watch'
 import { writeEdit } from './file-write'
+import { PdfPreview } from './pdf-preview'
 
 const CodeEditor = lazy(async () => ({ default: (await import('../ui/code-editor')).CodeEditor }))
 
@@ -19,12 +20,13 @@ const read = async (bridge: Bridge, path: string, profile: string): Promise<Prev
   const file = unwrap(
     await bridge.invoke('fs.readText', { path, ...(isProfileId(profile) ? { profile } : {}) }),
   )
-  if (/^(image|video|audio)\//.test(file.mime))
+  if (file.mime === 'application/pdf' || /^(image|video|audio)\//.test(file.mime))
     return { kind: 'media', file: unwrap(await bridge.invoke('fs.readDataUrl', { path })) }
   return { kind: 'text', file }
 }
 
 const Media = ({ file }: { readonly file: DataUrlFile }) => {
+  if (file.mime === 'application/pdf') return <PdfPreview dataUrl={file.dataUrl} name={file.name} />
   if (file.mime.startsWith('image/')) return <img src={file.dataUrl} alt={file.name} />
   if (file.mime.startsWith('audio/')) return <audio controls src={file.dataUrl} />
   return <video controls src={file.dataUrl} />

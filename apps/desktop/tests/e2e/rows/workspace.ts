@@ -97,6 +97,27 @@ export const workspaceRows = (d: () => Driver): Rows => {
       )
       expect(await d().refused('fs.previewHtml', { html: '' })).toContain('html')
     },
+    'fs.previewPdf': async () => {
+      for (const value of [
+        'data:text/html;base64,JVBERi0=',
+        'data:application/pdf;base64,PGh0bWw+',
+        'data:application/pdf;base64,JVBERi0=extra',
+      ]) {
+        // oxlint-disable-next-line no-await-in-loop -- check each rejected payload individually
+        expect(await d().invoke('fs.previewPdf', { dataUrl: value })).toBeNull()
+      }
+      expect(
+        await d().refused('fs.previewPdf', {
+          dataUrl: 'data:application/pdf;base64,JVBERi0=',
+          path: p().outside,
+        }),
+      ).toContain('path')
+      const ticket = await d().invoke<{ url: string }>('fs.previewPdf', {
+        dataUrl: 'data:application/pdf;base64,JVBERi0=',
+      })
+      expect(ticket.url).toStartWith('hermes-media://pdf/')
+      expect(await d().invoke('fs.previewPdf', { release: ticket.url })).toBeNull()
+    },
     'fs.writeText': async () => {
       const wrote = await d().invoke<Result<string>>('fs.writeText', {
         path: join(p().root, 'notes.txt'),

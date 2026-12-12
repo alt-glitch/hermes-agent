@@ -22,6 +22,7 @@ import { unsavedChat, draftDecision } from './chat-tabs.e2e.test'
 import { dropFile, dragFile } from './flows.e2e.test'
 import { choose as chooseProject, project as createProject } from './workspace.e2e.test'
 import { HERMES, World, type AppWindow } from './world'
+import { nativePdf, pdfSample } from './pdf'
 
 const worlds: World[] = []
 afterEach(() => {
@@ -546,6 +547,7 @@ test('portal: a disconnected workspace drops its file preview and reloads the tr
   const remote = await World.create([{ text: 'A project on the gateway.' }])
   worlds.push(remote)
   const folder = createProject(remote, 'Gateway project')
+  writeFileSync(join(folder, 'remote-report.pdf'), pdfSample())
   const endpoint = launchGateway(remote)
   const proxy = await accessProxy(endpoint.http_origin)
   try {
@@ -577,6 +579,15 @@ test('portal: a disconnected workspace drops its file preview and reloads the tr
         'new listing after reconnect',
       )
       expect(await app.eval(`!!document.querySelector('${marker}, .workspace-preview')`)).toBe(false)
+      await app.click('.workspace-remote button[title="remote-report.pdf"]')
+      await nativePdf(app)
+      await app.screenshot(join(local.dir, 'pdf-remote.png'))
+      proxy.drop()
+      await app.waitFor(
+        "document.querySelector('.workspace-panel')?.innerText.includes('Offline') && !document.querySelector('iframe.workspace-pdf')",
+        'disconnected PDF disappears',
+        5000,
+      )
       expect(local.requests()).toHaveLength(0)
     })
   } finally {

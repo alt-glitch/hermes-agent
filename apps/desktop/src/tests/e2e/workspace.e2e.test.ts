@@ -9,6 +9,7 @@ import { pressKeys } from '../../../tests/e2e/harness'
 import { recoveryPath } from '../../../main/workspace/recovery'
 import { guard, sendPrompt } from './conversation.e2e.test'
 import { HERMES, World, AppWindow, Page, until } from './world'
+import { nativePdf, pdfSample } from './pdf'
 
 let world: World | null = null
 afterEach(() => {
@@ -246,6 +247,35 @@ const pressButton = async (app: AppWindow, button: string) => {
   await app.waitFor(`!!(${button}) && !(${button}).disabled`, button, 8_000)
   await app.eval(`(${button}).click()`)
 }
+
+test('portal: the workspace PDF viewer opens a local document, rejects a disguised page and drops stale bytes', async () => {
+  const w = await World.create([])
+  world = w
+  const root = project(w, 'Documents')
+  const path = join(root, 'report.pdf')
+  writeFileSync(path, pdfSample())
+  const app = await w.launch()
+  await guard(w, app, 'pdf-local', async () => {
+    await folderShown(app, 'Home')
+    await choose(app, 'Documents')
+    await folderShown(app, root)
+    await app.click('button[aria-label="Show right sidebar"]')
+    await pressButton(app, fileButton('report.pdf'))
+    const first = await nativePdf(app)
+    expect(await app.eval(`!!(${previewButton('Edit')})`)).toBe(false)
+    await app.screenshot(join(w.dir, 'pdf-local.png'))
+    writeFileSync(path, '<html><title>Disguised page</title></html>')
+    await app.waitFor(
+      "!!document.querySelector('.workspace-source [role=alert]') && !document.querySelector('iframe.workspace-pdf')",
+      'non-PDF refused',
+    )
+    expect(await app.text('.workspace-preview')).not.toContain('Disguised page')
+    writeFileSync(path, pdfSample())
+    expect(await nativePdf(app)).not.toBe(first)
+    await pressButton(app, fileButton('marker.txt'))
+    await app.waitFor("!document.querySelector('iframe.workspace-pdf')", 'PDF closed')
+  })
+}, 120_000)
 
 test('portal: review an interrupted save after restart without replacing newer edits', async () => {
   const w = await World.create([])

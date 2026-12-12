@@ -65,6 +65,7 @@ import { toggleDevTools, Windows } from './windows.ts'
 import type { RendererSource } from './windows.ts'
 import { windowFeatures } from './windows/features.ts'
 import { workspaceFeatures } from './workspace/index.ts'
+import { PdfPreviews } from './workspace/pdf.ts'
 import { supportOf, WindowLook } from './translucency.ts'
 import { systemProbe, UpdateGate } from './updates/hold.ts'
 import { reportHandoff } from './updates/report.ts'
@@ -210,7 +211,9 @@ export async function start(
     contentsOf: caller => windows.window(caller.windowId)?.webContents ?? null,
     isOurs: contents => windows.ids().includes(BrowserWindow.fromWebContents(contents)?.id ?? -1),
   })
+  const pdfs = new PdfPreviews()
   const workspace = workspaceFeatures({
+    pdfs,
     children,
     log,
     env: childEnv,
@@ -266,7 +269,10 @@ export async function start(
     },
     onStatus: status => windows.broadcast('backend.changed', status),
     onExit: profile => windows.broadcast('backend.exited', { profile, code: null, signal: null }),
-    onConnections: view => windows.broadcast('connections.changed', view),
+    onConnections: view => {
+      pdfs.generation(view.generation)
+      windows.broadcast('connections.changed', view)
+    },
     protectEdits: () => windows.protectEdits(),
   })
   const gatewayService = new GatewayService({
@@ -524,10 +530,8 @@ export async function start(
   )
   lifecycle.onTeardown('power', () => power?.stop())
   installDownloads(session.defaultSession, app.getPath('downloads'))
-  protocol.handle(
-    MEDIA_SCHEME,
-    mediaHandler(() => connections.mediaSource()),
-  )
+  const media = mediaHandler(() => connections.mediaSource())
+  protocol.handle(MEDIA_SCHEME, request => pdfs.serve(request) ?? media(request))
   // A launch after an update the app handed to `hermes update`: say how it ended.
   void reportHandoff({
     userData: app.getPath('userData'),
@@ -567,6 +571,7 @@ export async function start(
   await connections.load()
   lifecycle.onTeardown('connections', connections.watch())
   installGuard({
+    pdfs,
     isAppUrl: url => windows.isAppUrl(url),
     mayBrowse: contents => oauthWindows.owns(contents),
     isOurs: contents => windows.ids().includes(BrowserWindow.fromWebContents(contents)?.id ?? -1),
