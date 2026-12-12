@@ -2,7 +2,15 @@
  * and return to the chat after a clean renderer restart. */
 import { afterEach, expect, test } from 'bun:test'
 import { spawnSync } from 'node:child_process'
-import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import {
+  appendFileSync,
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  writeFileSync,
+} from 'node:fs'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { guard, sendPrompt } from './conversation.e2e.test'
@@ -298,28 +306,41 @@ test('portal: artifact library previews an imported profile without starting its
     '<svg xmlns="http://www.w3.org/2000/svg" width="53" height="22"><circle r="6"/></svg>',
   )
   for (const name of ['config.yaml', '.env']) copyFileSync(join(w.home, name), join(peer, name))
+  // Normal siblings join the gateway at boot. A standalone profile can
+  // stay offline until a client explicitly opens its chat.
+  appendFileSync(join(peer, 'config.yaml'), '\ngateway:\n  standalone: true\n')
   renameSync(join(w.home, 'state.db'), join(peer, 'state.db'))
   const before = readFileSync(join(peer, 'state.db'))
   const app = await w.launch({ env })
-  await guard(w, app, 'dormant-library', async () => {
-    await library(app)
-    await app.waitFor(
-      'document.querySelector(".library-tile img")?.naturalWidth === 53',
-      'work image from the primary reader',
-    )
-    await app.click('.library-table button[title="brief.md"]')
-    await app.waitFor(
-      'document.querySelector(".library-detail [data-streamdown=strong]")?.textContent === "private brief"',
-      'work preview',
-    )
-    expect(existsSync(join(peer, 'rpc', 'endpoint.json'))).toBe(false)
-    expect(readFileSync(join(peer, 'state.db')).equals(before)).toBe(true)
-    await app.click('.library-detail button[aria-label="Open chat"]')
-    await app.waitFor(
-      "location.hash.includes('profile=work') && document.querySelector('.thread-scroll')?.innerText.includes('Work output.')",
-      'only opening the chat routes to the work agent',
-    )
-  })
+  try {
+    await guard(w, app, 'dormant-library', async () => {
+      await library(app)
+      await app.waitFor(
+        'document.querySelector(".library-tile img")?.naturalWidth === 53',
+        'work image from the primary reader',
+      )
+      await app.click('.library-table button[title="brief.md"]')
+      await app.waitFor(
+        'document.querySelector(".library-detail [data-streamdown=strong]")?.textContent === "private brief"',
+        'work preview',
+      )
+      expect(existsSync(join(peer, 'rpc', 'endpoint.json'))).toBe(false)
+      expect(readFileSync(join(peer, 'state.db')).equals(before)).toBe(true)
+      await app.click('.library-detail button[aria-label="Open chat"]')
+      await app.waitFor(
+        "location.hash.includes('profile=work') && document.querySelector('.thread-scroll')?.innerText.includes('Work output.')",
+        'only opening the chat routes to the work agent',
+      )
+      expect(existsSync(join(peer, 'rpc', 'endpoint.json'))).toBe(true)
+    })
+  } finally {
+    if (existsSync(join(peer, 'rpc', 'endpoint.json')))
+      spawnSync(HERMES, ['--profile', 'work', 'gateway', 'stop'], {
+        env: { ...process.env, ...env },
+        cwd: w.dir,
+        timeout: 30_000,
+      })
+  }
 }, 120_000)
 
 test('portal: artifact library pages and zooms without losing the active collection', async () => {
