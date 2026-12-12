@@ -6,6 +6,7 @@
  * ours (`rank.ts`), so cmdk's own filter is off.
  */
 
+import { composing } from '../core/ime'
 import { IconChevronLeft, IconChevronRight } from '@tabler/icons-react'
 import { useCommandState } from 'cmdk'
 import { Dialog } from 'radix-ui'
@@ -169,7 +170,7 @@ const PaletteBody = ({
   }
 
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
-    if (page === 'root' || event.nativeEvent.isComposing) return
+    if (page === 'root' || composing(event.nativeEvent)) return
     if (event.key === 'Backspace' && query === '') {
       event.preventDefault()
       event.stopPropagation()

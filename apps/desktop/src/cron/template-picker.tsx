@@ -1,3 +1,4 @@
+import { composing } from '../core/ime'
 import type { AutomationBlueprint } from '@hermes/wire'
 import { useEffect, useRef, useState } from 'react'
 
@@ -73,7 +74,7 @@ export const TemplatePicker = ({
               onChange={event => setQuery(event.target.value)}
               placeholder={t.t('features.routines.searchTemplates')}
               onKeyDown={event => {
-                if (event.key === 'Enter') {
+                if (event.key === 'Enter' && !composing(event.nativeEvent)) {
                   event.preventDefault()
                   const first = groups[0]?.[1][0]
                   if (first) pick(first.key)

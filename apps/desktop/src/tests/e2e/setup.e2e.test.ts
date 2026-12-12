@@ -12,6 +12,7 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 import { HERMES, World, type AppWindow } from './world'
+import { candidateKeys } from './fixture/candidates'
 
 const FIXTURE = join(import.meta.dir, 'fixture')
 
@@ -376,5 +377,24 @@ test('portal: first run offers catalog keys and only the selected provider’s s
     expect(config).not.toContain('synthetic-catalog-key')
     expect(readFileSync(join(local.home, '.env'), 'utf8')).toContain('DEEPSEEK_API_KEY')
     expect(local.requests()).toEqual([])
+  })
+}, 120_000)
+
+test('portal: accepting a conversion cannot save a private API key', async () => {
+  const local = await World.create([], { configured: false })
+  world = local
+  const session = await local.launch()
+  await inspect(session, 'candidate-setup', async () => {
+    await session.waitFor(portalSetup, 'first run')
+    await press(session, 'I have an API key')
+    await pickProvider(session, 'DeepSeek')
+    await session.type('synthetic-candidate-credential')
+    await session.waitFor('!document.querySelector(".setup-save button").disabled', 'a usable model')
+    expect(await session.eval(candidateKeys('Enter'))).toEqual([true, true, true])
+    expect(await session.eval('document.querySelector(".setup-save button")?.disabled')).toBe(false)
+    await session.press('Enter')
+    await session.waitFor('!document.querySelector(".setup-card")', 'saved after explicit Enter')
+    expect(readFileSync(join(local.home, '.env'), 'utf8')).toContain('DEEPSEEK_API_KEY')
+    expect(local.requests()).toHaveLength(0)
   })
 }, 120_000)

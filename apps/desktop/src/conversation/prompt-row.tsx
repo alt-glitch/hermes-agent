@@ -6,6 +6,7 @@
  * conversation back to this prompt and run it again (`LiveSession.rerun`); staged files reopen through their owning chat.
  */
 
+import { composing } from '../core/ime'
 import type { Attachment, MessageId } from '@hermes/wire'
 import { createContext, useContext, useEffect, useRef, useState, type KeyboardEvent } from 'react'
 
@@ -74,7 +75,7 @@ const EditBubble = ({
     }
   }
   const keys = (event: KeyboardEvent<HTMLDivElement>): void => {
-    if (event.nativeEvent.isComposing) return
+    if (composing(event.nativeEvent)) return
     if (event.key === 'Escape') {
       event.preventDefault()
       onCancel()

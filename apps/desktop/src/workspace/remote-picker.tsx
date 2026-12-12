@@ -1,5 +1,6 @@
 /** No native path or dialog crosses the machine boundary. A folder page is
  * scoped to the profile, conversation and gateway's observed directory. */
+import { composing } from '../core/ime'
 import type { FolderPage, SessionId, WireClient } from '@hermes/wire'
 import { useEffect, useMemo, useState } from 'react'
 import { useServices } from '../app/services'
@@ -161,7 +162,7 @@ export const RemoteFolderPicker = ({ profile, session, cwd, close, choose }: Pro
             }}
             onChange={event => setName(event.target.value)}
             onKeyDown={event => {
-              if (event.key === 'Enter' && !event.nativeEvent.isComposing) void create()
+              if (event.key === 'Enter' && !composing(event.nativeEvent)) void create()
             }}
           />
         )}

@@ -1,5 +1,6 @@
 /** The repository owns paths and mutations. The chat only chooses a starting
  * folder, which can be several levels down from the root. */
+import { composing } from '../core/ime'
 import type { Bridge } from '@hermes/desktop-ipc'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useServices } from '../app/services'
@@ -444,7 +445,7 @@ const Changes = ({
               if (
                 event.key === 'Enter' &&
                 (event.ctrlKey || event.metaKey) &&
-                !event.nativeEvent.isComposing
+                !composing(event.nativeEvent)
               ) {
                 event.preventDefault()
                 commit(false)

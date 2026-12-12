@@ -1,5 +1,6 @@
 /** Both project menus operate on the profile that owns the row. Keep the
  * original snapshot through a rename, picker or confirmation in another window. */
+import { composing } from '../../core/ime'
 import type { Project, UpdateProject, WireClient } from '@hermes/wire'
 import { DropdownMenu } from 'radix-ui'
 import { useEffect, useRef, useState } from 'react'
@@ -107,7 +108,7 @@ const ProjectName = ({
             if (!editing.current) finish(event.currentTarget.value)
           }}
           onKeyDown={event => {
-            if (event.nativeEvent.isComposing || !['Enter', 'Escape'].includes(event.key)) return
+            if (composing(event.nativeEvent) || !['Enter', 'Escape'].includes(event.key)) return
             event.stopPropagation()
             event.preventDefault()
             finish(event.key === 'Enter' ? event.currentTarget.value : undefined)

@@ -1,3 +1,4 @@
+import { composing } from '../core/ime'
 import { parseId, type Group, type GroupLog, type ResolveGroupPause, type RoomId } from '@hermes/wire'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 
@@ -320,7 +321,7 @@ const Room = ({ room }: { readonly room: RoomId }) => {
                   readOnly={pending}
                   onChange={e => change(e.target.value)}
                   onKeyDown={e => {
-                    if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+                    if (e.key === 'Enter' && !e.shiftKey && !composing(e.nativeEvent)) {
                       e.preventDefault()
                       e.currentTarget.form?.requestSubmit()
                     }

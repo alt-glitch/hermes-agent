@@ -1,5 +1,6 @@
 /** Voice settings belong to the selected profile. The engine picker is closed over
  * available implementations, while a provider's model and voice IDs are open-ended. */
+import { composing } from '../../core/ime'
 import type { Json } from '@hermes/wire'
 import { useId, useRef, useState, useEffect } from 'react'
 import { useServices } from '../../app/services'
@@ -230,7 +231,7 @@ export const VoiceId = ({ name }: { readonly name: string }) => {
             }}
             onChange={event => setDraft(event.target.value)}
             onKeyDown={event => {
-              if (event.key === 'Enter') event.currentTarget.blur()
+              if (event.key === 'Enter' && !composing(event.nativeEvent)) event.currentTarget.blur()
             }}
             placeholder={t.t('settings.config.notSet')}
             value={draft}

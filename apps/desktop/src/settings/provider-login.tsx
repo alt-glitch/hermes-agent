@@ -1,4 +1,5 @@
 /** The server owns the sign-in attempt. Only the next browser or code step crosses the wire. */
+import { composing } from '../core/ime'
 import type { LoginProgress, LoginTransfer, ProviderAccount, WireClient } from '@hermes/wire'
 import { Dialog } from 'radix-ui'
 import { useEffect, useId, useRef, useState } from 'react'
@@ -86,7 +87,7 @@ const ChooseModel = ({ profile, account, onDone }: LoginProps) => {
               aria-label={t.t('onboarding.defaultModel')}
               list={list}
               onChange={event => setModel(event.target.value)}
-              onKeyDown={event => event.key === 'Enter' && !event.nativeEvent.isComposing && void choose()}
+              onKeyDown={event => event.key === 'Enter' && !composing(event.nativeEvent) && void choose()}
               disabled={busy}
               value={model}
             />

@@ -9,6 +9,7 @@
  * (files pasted are the parent's, `attachments.tsx`).
  */
 
+import { composing } from '../core/ime'
 import { forwardRef, useImperativeHandle, useLayoutEffect, useRef, type KeyboardEvent } from 'react'
 
 import {
@@ -216,11 +217,12 @@ export const ComposerEditor = forwardRef<EditorHandle, EditorProps>(function Com
       onInput={read}
       onClick={event => expandPaste(event.target)}
       onKeyDown={event => {
+        if (composing(event.nativeEvent)) return
         if ((event.key === 'Enter' || event.key === ' ') && expandPaste(event.target)) {
           event.preventDefault()
           return
         }
-        if (event.key === 'Enter' && event.shiftKey && !event.nativeEvent.isComposing) {
+        if (event.key === 'Enter' && event.shiftKey) {
           event.preventDefault()
           insertHere([{ kind: 'text', text: '\n' }])
           return

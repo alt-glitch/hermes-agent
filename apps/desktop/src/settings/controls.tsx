@@ -5,6 +5,7 @@
  * written. Both shells use these; each shell's stylesheet draws them.
  */
 
+import { composing } from '../core/ime'
 import { Select, Switch } from 'radix-ui'
 import { useEffect, useState, type KeyboardEvent } from 'react'
 
@@ -93,7 +94,7 @@ export const Choice = ({
 )
 
 const commitOnEnter = (event: KeyboardEvent<HTMLInputElement>): void => {
-  if (event.key === 'Enter') event.currentTarget.blur()
+  if (event.key === 'Enter' && !composing(event.nativeEvent)) event.currentTarget.blur()
 }
 
 /** A text box whose draft follows the value until the user types, and reports on blur or Enter. */

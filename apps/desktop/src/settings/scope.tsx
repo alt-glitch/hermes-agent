@@ -1,4 +1,5 @@
 /** The same concrete profile owns every scoped read, draft and write across settings pages. */
+import { composing } from '../core/ime'
 import type { Profile } from '@hermes/wire'
 import { IconChevronDown, IconSearch } from '@tabler/icons-react'
 import { Popover } from 'radix-ui'
@@ -89,7 +90,7 @@ const MoreProfiles = ({
     if (open && active >= 0) document.getElementById(id + '-' + active)?.scrollIntoView({ block: 'nearest' })
   }, [id, active, open])
   const key = (e: KeyboardEvent<HTMLInputElement>) => {
-    if (e.nativeEvent.isComposing || !filtered.length) return
+    if (composing(e.nativeEvent) || !filtered.length) return
     if (e.key === 'ArrowDown') setHighlight((active + 1) % filtered.length)
     else if (e.key === 'ArrowUp') setHighlight((active + filtered.length - 1) % filtered.length)
     else if (e.key === 'Enter' && filtered[active]) pick(filtered[active].name)

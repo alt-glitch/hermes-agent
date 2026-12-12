@@ -3,6 +3,7 @@
  * backend starts, installs or fails, then the app on the services the boot built.
  */
 
+import { guardCandidateEscape } from '../core/ime'
 import { StrictMode, useEffect, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 
@@ -97,6 +98,7 @@ export const mount = async (
   deps: AppDeps,
   switching: ReadStore<boolean> = createStore(false),
 ): Promise<void> => {
+  window.addEventListener('keydown', guardCandidateEscape, true)
   const basics = await createWindow(deps)
   const root = document.documentElement
   const paint = (): void => {

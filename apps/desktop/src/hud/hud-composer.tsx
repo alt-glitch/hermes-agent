@@ -6,6 +6,7 @@
  * composer's shared parts: the attachments, the model and effort menus.
  */
 
+import { composing } from '../core/ime'
 import type { Attachment } from '@hermes/wire'
 import { IconChevronDown, IconWaveSine } from '@tabler/icons-react'
 import { AudioLines, Plus } from 'lucide-react'
@@ -237,7 +238,7 @@ export const HudComposer = ({
               data-placeholder={placeholder}
               onInput={event => setTyped(event.currentTarget.textContent ?? '')}
               onKeyDown={event => {
-                if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return
+                if (event.key !== 'Enter' || event.shiftKey || composing(event.nativeEvent)) return
                 event.preventDefault()
                 send(route.enter)
               }}

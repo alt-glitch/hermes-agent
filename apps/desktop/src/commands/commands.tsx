@@ -4,6 +4,7 @@
  * button and the chord reach the same `startAgentChat` through `useCommands`.
  */
 
+import { composing } from '../core/ime'
 import type { Session, SessionId } from '@hermes/wire'
 import { createContext, useCallback, useContext, useEffect, useMemo, type ReactNode } from 'react'
 
@@ -164,7 +165,7 @@ const useKeyboard = (layer: CommandLayer, services: Services): void => {
   useEffect(() => {
     const platform = services.bridge.boot.platform
     const onKey = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || event.isComposing || event.repeat) return
+      if (event.defaultPrevented || composing(event) || event.repeat) return
       const chord = chordOfPress(event, platform)
       if (chord === null || keepForControl(event, chord)) return
       // Readline control letters (history, clear, EOF, word erase…) belong to

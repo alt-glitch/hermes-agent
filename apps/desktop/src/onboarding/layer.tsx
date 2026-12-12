@@ -1,5 +1,6 @@
 /** Provider setup sits above Portal until the home profile has a working route or setup is skipped. */
 
+import { composing } from '../core/ime'
 import type { ProviderAccount } from '@hermes/wire'
 import { ChevronLeft, ChevronRight, ExternalLink, KeyRound, Loader2 } from 'lucide-react'
 import {
@@ -201,7 +202,7 @@ const KeyForm = ({
   const suggestion = option.models[0]
   const local = option.id === 'local'
   const submitOnEnter = (event: { readonly key: string; readonly nativeEvent: KeyboardEvent }): void => {
-    if (event.key === 'Enter' && !event.nativeEvent.isComposing) onSave()
+    if (event.key === 'Enter' && !composing(event.nativeEvent)) onSave()
   }
   return (
     <div className="setup-key-step">

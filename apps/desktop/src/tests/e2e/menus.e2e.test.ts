@@ -14,6 +14,7 @@ import { join } from 'node:path'
 import { pressKeys } from '../../../tests/e2e/harness'
 import { guard, sendPrompt } from './conversation.e2e.test'
 import { HERMES, until, World, type AppWindow } from './world'
+import { candidateKeys } from './fixture/candidates'
 
 let world: World | null = null
 afterEach(() => {
@@ -1554,5 +1555,43 @@ test('portal: rename holds the draft through IME and Escape during submission', 
     expect(await app.eval('window.pendingActions.length')).toBe(1)
     await app.press('Escape')
     await app.waitFor('!' + pendingDialog, 'dismiss rename')
+  })
+}, 120_000)
+
+test('portal: cancel a conversion in the rename field before dismissing its dialog', async () => {
+  const w = await World.create([{ text: 'Stored.' }])
+  world = w
+  w.seed('Review draft')
+  const app = await w.launch()
+  await guard(w, app, 'candidate-cancel', async () => {
+    await openMenu(app, dialogTrigger, 'the stored review draft')
+    await pick(app, 'menuitem', 'Rename…')
+    await app.waitFor(
+      'document.activeElement?.classList.contains("app-dialog-input") && document.activeElement.selectionEnd > 0',
+      'selected title',
+    )
+    await app.type('作業中')
+    expect(await app.eval(candidateKeys('Escape'))).toEqual([true, true, true])
+    expect(await app.eval(pendingDialog)).toBe(true)
+    expect(await app.eval('document.activeElement.value')).toBe('作業中')
+    await app.press('Escape')
+    await app.waitFor('!' + pendingDialog, 'dismiss on ordinary Escape')
+  })
+}, 120_000)
+
+test('portal: accepting a conversion leaves the message in the composer until ordinary Enter', async () => {
+  const w = await World.create([{ text: 'Message received.' }], { aux: 'Key test' })
+  world = w
+  const app = await w.launch()
+  await guard(w, app, 'candidate-enter', async () => {
+    await app.waitFor('!!document.querySelector("[data-composer-input]")', 'the composer')
+    await app.eval('document.querySelector("[data-composer-input]").focus()')
+    await app.type('こんにちは')
+    expect(await app.eval(candidateKeys('Enter'))).toEqual([true, true, true])
+    expect(await app.eval('document.activeElement.textContent')).toBe('こんにちは')
+    expect(w.requests()).toHaveLength(0)
+    await app.press('Enter')
+    await app.waitFor(has('Message received.'), 'one message')
+    expect(w.requests().filter(r => r.body['stream'] === true)).toHaveLength(1)
   })
 }, 120_000)

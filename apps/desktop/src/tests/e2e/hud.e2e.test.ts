@@ -12,6 +12,7 @@ import { join } from 'node:path'
 import { guard } from './conversation.e2e.test'
 import { dropFile } from './flows.e2e.test'
 import { AppWindow, Page, until, World } from './world'
+import { candidateKeys } from './fixture/candidates'
 
 let world: World | null = null
 afterEach(() => {
@@ -100,6 +101,8 @@ test(`portal: HUD mode on an open chat: send from the HUD, then back to the main
       await dropFile(hud, file)
       await hud.eval('document.querySelector("[data-composer-input]").focus()')
       await hud.type('Asked from the HUD')
+      expect(await hud.eval(candidateKeys('Enter'))).toEqual([true, true, true])
+      expect(await hud.eval('document.activeElement.textContent')).toBe('Asked from the HUD')
       await hud.press('Enter')
       await hud.waitFor(has('Asked from the HUD'), 'the prompt in the HUD')
       // Streaming: the Stop button shows while the reply arrives, then the whole reply lands.

@@ -5,6 +5,7 @@
  * last four characters the server hands out, and an empty field leaves the key as it is.
  */
 
+import { composing } from '../../core/ime'
 import type { SecretEntry } from '@hermes/wire'
 import { IconTrash } from '@tabler/icons-react'
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
@@ -213,6 +214,7 @@ export const KeyRow = ({
             setFailure(null)
           }}
           onKeyDown={event => {
+            if (composing(event.nativeEvent)) return
             if (event.key === 'Enter') event.currentTarget.blur()
             if (event.key === 'Escape') {
               setDraft('')

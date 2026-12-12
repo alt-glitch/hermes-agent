@@ -4,6 +4,7 @@
  * `display.language` as in main.
  */
 
+import { composing } from '../../core/ime'
 import { Popover } from 'radix-ui'
 import { useId, useMemo, useState, type KeyboardEvent, type ReactNode } from 'react'
 
@@ -134,6 +135,7 @@ const LanguageButton = () => {
     if (code !== current) void setLocale(code)
   }
   const onKey = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (composing(event.nativeEvent)) return
     if (event.key === 'ArrowDown') setActive(index => Math.min(index + 1, matches.length - 1))
     else if (event.key === 'ArrowUp') setActive(index => Math.max(index - 1, 0))
     else if (event.key === 'Enter') {
