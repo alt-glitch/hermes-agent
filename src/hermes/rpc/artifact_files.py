@@ -78,8 +78,12 @@ def _allowed(home: Home, cwd: Path | None, path: Path) -> bool:
     return not path.as_posix().startswith(("/proc/", "/sys/", "/dev/", "/etc/", "/boot/"))
 
 
-def _aliases(home: Home) -> Iterator[Path]:
+def credential_aliases(home: Home) -> Iterator[Path]:
     """E.g. ~/.ssh -> ~/keys, with the file requested under ~/keys."""
+    for directory in {home.root, home.path}:
+        resolved = directory.resolve()
+        if resolved != directory:
+            yield resolved
     for root, names in ((Path.home(), _PERSONAL), (home.root, _STORES), (home.path, _STORES)):
         for name in names:
             store = root / name
@@ -97,10 +101,10 @@ class DirectoryIdentity(NamedTuple):
             raise Fail("conflict", "The workspace changed. Refresh the project files.")
 
     @contextmanager
-    def opened(self) -> Generator[int]:
-        """Pin this listed directory through an operation relative to its open descriptor."""
+    def opened(self, directory: Path | None = None) -> Generator[int]:
+        """Pin this listed directory or a descendant through an operation on its descriptor."""
         with ExitStack() as stack:
-            fd = _directory(stack, self.path, self)
+            fd = _directory(stack, directory or self.path, self)
             if fd is None:
                 raise Fail("unsupported", "This host cannot pin the listed folder.")
             yield fd
@@ -279,7 +283,7 @@ def checked_path(home: Home, folder: str | None, value: str) -> Path:
         path = cwd / path
     if (not path.is_absolute() or ".." in path.parts or ":" in str(path)[len(path.drive):]
             or not _allowed(home, cwd, path) or path.resolve(strict=True) != path
-            or any(path.is_relative_to(alias) for alias in _aliases(home))):
+            or any(path.is_relative_to(alias) for alias in credential_aliases(home))):
         raise PermissionError
     return path
 
@@ -290,7 +294,7 @@ def folder_entries(home: Home, path: Path, *, scan_limit: int | None = None,
     with ExitStack() as stack:
         fd = _directory(stack, path, root)
         entries = stack.enter_context(os.scandir(fd if fd is not None and os.scandir in os.supports_fd else path))
-        aliases = set(_aliases(home))
+        aliases = set(credential_aliases(home))
         for index, entry in enumerate(entries):
             if index == scan_limit:
                 raise OverflowError

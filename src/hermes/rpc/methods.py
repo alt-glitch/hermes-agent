@@ -1961,6 +1961,25 @@ class WorkspaceDirectory:
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
+class WorkspaceBrowse(WorkspaceDirectory):
+    rename_versions: Mapping[str, str]
+    """Entry names eligible for in-place rename on this host and their listing versions."""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class RenameWorkspace:
+    session: SessionId
+    cwd: str
+    path: str
+    """The exact relative path displayed in this session's listing."""
+    source: str
+    version: str
+    """The listed entry's rename version."""
+    name: str
+    """A single new name in the same folder."""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
 class PreviewWorkspace:
     session: SessionId
     cwd: str
@@ -2040,7 +2059,11 @@ FILES_COMPLETE = Method("files.complete", CompletePath, Completions, "Complete a
 FOLDERS_LIST = Method("folders.list", BrowseFolders, FolderPage, "Choose a working directory on the gateway.")
 FOLDERS_CREATE = Method("folders.create", CreateFolder, FolderPage, "Create a child of a listed folder.", Lane.WRITE)
 FILES_LIST = Method("files.list", ListWorkspace, WorkspaceDirectory, "Browse the active conversation's workspace.")
+FILES_BROWSE = Method("files.browse", ListWorkspace, WorkspaceBrowse,
+                      "Browse a workspace and return entry versions where in-place rename is supported.")
 FILES_PREVIEW = Method("files.preview", PreviewWorkspace, ArtifactFile, "Read a file from a workspace listing.")
+FILES_RENAME = Method("files.rename", RenameWorkspace, WorkspaceEntry,
+                      "Rename a listed workspace entry without replacing any existing name.", Lane.WRITE)
 ATTACHMENTS_PUT = Method("attachments.put", PutAttachment, Attachment, "Upload a file to attach to the next send.",
                          Lane.WRITE)
 ATTACHMENTS_ADD_PATH = Method("attachments.add_path", AttachPath, Attachment,
@@ -2139,7 +2162,8 @@ METHODS: tuple[Method, ...] = (
     KANBAN_LOG, KANBAN_RECLAIM, KANBAN_REASSIGN, KANBAN_ATTACH, KANBAN_DOWNLOAD,
     KANBAN_DETACH, KANBAN_ESTIMATE, KANBAN_DEPENDENCY, KANBAN_PLAN, KANBAN_EXPORT_BOARD, KANBAN_IMPORT_BOARD,
     FOLDERS_LIST, FOLDERS_CREATE,
-    COMMANDS_LIST, COMMANDS_RUN, FILES_COMPLETE, FILES_LIST, FILES_PREVIEW, ATTACHMENTS_PUT, ATTACHMENTS_ADD_PATH,
+    COMMANDS_LIST, COMMANDS_RUN, FILES_COMPLETE, FILES_LIST, FILES_BROWSE, FILES_PREVIEW, FILES_RENAME,
+    ATTACHMENTS_PUT, ATTACHMENTS_ADD_PATH,
     VOICE_TRANSCRIBE, VOICE_SPEAK,
     VOICE_STREAM, VOICE_RENDER, VOICE_LIVE_STATUS, VOICE_LIVE_SESSION, WAKE_CONTROL,
     CONNECTORS_LIST, CONNECTORS_CONNECT, CONNECTORS_STATUS, CONNECTORS_RENAME, CONNECTORS_REMOVE,

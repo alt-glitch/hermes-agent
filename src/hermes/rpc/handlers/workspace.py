@@ -1,4 +1,4 @@
-"""Read-only project files on the machine that owns the selected conversation.
+"""Project files on the machine that owns the selected conversation.
 
 The caller presents the cwd it saw on the session. The stored session decides
 where a lookup starts. Carry the listing's source through every descent and
@@ -13,26 +13,31 @@ from typing import TYPE_CHECKING
 from hermes.rpc import methods as m
 from hermes.rpc.artifact_files import DirectoryIdentity, checked_path, folder_entries, read
 from hermes.rpc.artifacts import ArtifactFile
-from hermes.rpc.handlers import folders
+from hermes.rpc.handlers import folders, workspace_rename
 from hermes.rpc.handlers.completion import terminal
+from hermes.rpc.handlers.records import session_ref
+from hermes.rpc.live.sessions import Busy, BusyElsewhere
 from hermes.rpc.server import Call, Fail, Handlers
+from hermes.tools import ToolContext
 from hermes.tools.files.routing import host_files
 
 if TYPE_CHECKING:
     from hermes.rpc.assembly import Services
 
 _PAGE = 256
-_SKIP = frozenset({"node_modules", "bower_components", "build", "dist", "target", "venv", "__pycache__", "Pods"})
 
 
 def register(handlers: Handlers[Services]) -> None:
     handlers.add(m.FOLDERS_LIST)(folders.browse)
     handlers.add(m.FOLDERS_CREATE)(folders.create)
     handlers.add(m.FILES_LIST)(list_files)
+    handlers.add(m.FILES_BROWSE)(browse)
     handlers.add(m.FILES_PREVIEW)(preview_file)
+    handlers.add(m.FILES_RENAME)(rename)
 
 
-def _workspace(call: Call[Services], params: m.ListWorkspace | m.PreviewWorkspace) -> tuple[DirectoryIdentity, str]:
+def _workspace(call: Call[Services], params: m.ListWorkspace | m.PreviewWorkspace | m.RenameWorkspace
+               ) -> tuple[DirectoryIdentity, str, ToolContext]:
     services = call.services
     row = services.catalog.get(params.session)
     if row is None:
@@ -51,35 +56,68 @@ def _workspace(call: Call[Services], params: m.ListWorkspace | m.PreviewWorkspac
     info = root.lstat()
     if not stat.S_ISDIR(info.st_mode):
         raise PermissionError
-    identity = "\0".join((services.epoch, params.session, row.cwd, "host", str(info.st_dev), str(info.st_ino)))
+    identity = "\0".join((services.epoch, str(services.home.path), params.session, row.cwd, "host",
+                           str(info.st_dev), str(info.st_ino)))
     source = hashlib.sha256(identity.encode()).hexdigest()
     if params.source != source and (params.source is not None or params.path):
         raise Fail("conflict", "The workspace changed. Refresh the project files.")
-    return DirectoryIdentity(root, info), source
+    return DirectoryIdentity(root, info), source, ctx
 
 
 def list_files(call: Call[Services], params: m.ListWorkspace) -> m.WorkspaceDirectory:
+    page = browse(call, params, versions=False)
+    return m.WorkspaceDirectory(entries=page.entries, more=page.more, source=page.source)
+
+
+def browse(call: Call[Services], params: m.ListWorkspace, *, versions: bool = True) -> m.WorkspaceBrowse:
     if params.after is not None and not params.source:
         raise Fail("invalid_params", "Refresh the directory before requesting another page.")
     try:
-        root, source = _workspace(call, params)
+        root, source, _ = _workspace(call, params)
         home = call.services.home
         directory = checked_path(home, params.cwd, str(root.path / params.path)) if params.path else root.path
         entries = (
             m.WorkspaceEntry(name=name, directory=item.endswith("/"))
             for item in folder_entries(home, directory, root=root)
             if (name := item.removesuffix("/")) > (params.after or "")
-            and name not in _SKIP and ":" not in name and "\\" not in name
+            and not workspace_rename.hidden(name)
         )
         page = heapq.nsmallest(_PAGE + 1, entries, key=lambda item: item.name)
-        return m.WorkspaceDirectory(entries=tuple(page[:_PAGE]), more=len(page) > _PAGE, source=source)
+        rows = tuple(page[:_PAGE])
+        return m.WorkspaceBrowse(entries=rows, more=len(page) > _PAGE, source=source,
+                                 rename_versions=workspace_rename.versions(root, directory, source, rows)
+                                 if versions else {})
     except (OSError, RuntimeError, ValueError):
         raise Fail("not_found", "This workspace folder is unavailable.") from None
 
 
 def preview_file(call: Call[Services], params: m.PreviewWorkspace) -> ArtifactFile:
     try:
-        root, _ = _workspace(call, params)
+        root, _, _ = _workspace(call, params)
         return read(call.services.home, params.cwd, str(root.path / params.path), root=root)
     except (OSError, RuntimeError, ValueError):
         raise Fail("not_found", "This workspace file is unavailable.") from None
+
+
+def rename(call: Call[Services], params: m.RenameWorkspace) -> m.WorkspaceEntry:
+    services = call.services
+    row = services.catalog.get(params.session)
+    if row is None:
+        raise Fail("not_found", "This conversation is unavailable.")
+    key = session_ref(row.id)
+
+    def apply() -> tuple[m.WorkspaceEntry, None]:
+        if (any(not proc.finished for proc in services.engine.processes(key))
+                or any(not tree.settled for tree in services.engine.delegations(key))):
+            raise Fail("busy", "Wait for background work to finish before renaming.")
+        root, _, ctx = _workspace(call, params)
+        return workspace_rename.rename(ctx, root, params), None
+
+    try:
+        return services.live.exclusive(key, apply)
+    except (Busy, BusyElsewhere):
+        raise Fail("busy", "Wait for this turn to finish before renaming.") from None
+    except FileExistsError:
+        raise Fail("conflict", "That name is already taken.") from None
+    except (OSError, RuntimeError, ValueError):
+        raise Fail("not_found", "This file or folder cannot be renamed.") from None

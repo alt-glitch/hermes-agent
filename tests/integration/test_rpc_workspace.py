@@ -1,6 +1,8 @@
 """Project browsing through the real profile-bound dispatcher with synthetic files."""
 
 import base64
+import os
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -11,13 +13,13 @@ from tests.integration.test_rpc_settings import Client
 from hermes.core.home import Home
 from hermes.rpc import assembly, methods
 from hermes.rpc.artifact_files import DirectoryIdentity, folder_entries, read
-from hermes.rpc.handlers import workspace
+from hermes.rpc.handlers import workspace, workspace_rename
 from hermes.rpc.handlers.completion import Files
 from hermes.rpc.server import Call, Connection, Fail
 from hermes.rpc.types import SessionId
 from hermes.store.records import MessageRecord, SessionRecord
 from hermes.store.sessions import SessionStore, open_state
-from hermes.tools import ConversationState
+from hermes.tools import ConversationState, ToolContext
 
 
 def _chat(home: Path, key: str, cwd: Path) -> None:
@@ -134,6 +136,10 @@ def test_guest_owns_compressed_session_paths(tmp_path: Path, monkeypatch: pytest
         with pytest.raises(Fail, match="separate filesystem"):
             workspace.preview_file(call, methods.PreviewWorkspace(
                 session=tip, cwd=str(root), path="host.txt", source=page.source))
+        with pytest.raises(Fail, match="separate filesystem"):
+            workspace.rename(call, methods.RenameWorkspace(
+                session=tip, cwd=str(root), path="host.txt", source=page.source, name="moved", version="stale"))
+        assert (root / "host.txt").read_text() == "host only"
         params = methods.CompletePath(prefix="host", reference="file", session=tip)
         assert Files().complete(call, params).items == ()
     finally:
@@ -281,5 +287,187 @@ def test_picker_rechecks_both_folders_at_the_session_move(tmp_path: Path, monkey
         assert client.fails("sessions.update", second) == "conflict"
         assert client.fails("sessions.update", {**chat, "cwd_source": "stale"}) == "invalid_params"
         assert client.ok("sessions.update", picker())["cwd"] == str(new)
+    finally:
+        client.close()
+
+
+def test_workspace_rename_is_bound_to_one_live_entry_and_never_replaces(tmp_path: Path) -> None:
+    home, root = tmp_path / "home", tmp_path / "workspace"
+    home.mkdir()
+    sub = root / "my notes"
+    sub.mkdir(parents=True)
+    draft = sub / "draft #1.txt"
+    draft.write_text("first")
+    (sub / "keep.txt").write_text("keep")
+    _chat(home, "here", root)
+    _chat(home, "sibling", root)
+    client = Client(home)
+    params = {"session": "here", "cwd": str(root)}
+    try:
+        listing = client.ok("files.browse", params)
+        folder = {**params, "source": listing["source"], "path": "my notes"}
+        page = client.ok("files.browse", folder)
+        if not workspace_rename._available():
+            assert not listing["rename_versions"] and not page["rename_versions"]
+            return
+        request = {**folder, "path": "my notes/draft #1.txt", "version": page["rename_versions"][draft.name],
+                   "name": "done.txt"}
+        assert client.fails("files.rename", {**request, "session": "sibling"}) == "conflict"
+        assert client.fails("files.rename", {**request, "name": "keep.txt"}) == "conflict"
+        assert (sub / "keep.txt").read_text() == "keep"
+        for name in ("", ".", "..", ".env", "auth.json", "path/sub", "a:b", "a\\b", "bad\x00"):
+            assert client.fails("files.rename", {**request, "name": name}) == "invalid_params"
+        draft.rename(sub / "first")
+        draft.write_text("second")
+        assert client.fails("files.rename", request) == "conflict"
+        fresh = client.ok("files.browse", folder)
+        request["version"] = fresh["rename_versions"][draft.name]
+        assert client.ok("files.rename", request) == {"name": "done.txt", "directory": False}
+        assert not draft.exists()
+        assert (sub / "done.txt").read_text() == "second"
+        assert (sub / "first").read_text() == "first"
+        assert client.fails("files.rename", {**folder, "version": listing["rename_versions"][sub.name],
+                                              "name": "finished"}) == "conflict"
+        latest = client.ok("files.browse", params)
+        assert client.ok("files.rename", {**folder, "version": latest["rename_versions"][sub.name],
+                                           "name": "finished"}) == {"name": "finished", "directory": True}
+        assert (root / "finished" / "done.txt").read_text() == "second"
+        assert (root / "finished" / "keep.txt").read_text() == "keep"
+    finally:
+        client.close()
+
+
+def test_workspace_rename_inspects_both_names_and_all_children(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    if not workspace_rename._available():
+        pytest.skip("exclusive directory-relative rename unavailable on this host")
+    monkeypatch.setenv("HOME", str(tmp_path))
+    home, root = tmp_path / "agent", tmp_path / "project"
+    home.mkdir()
+    sub = root / "sub"
+    sub.mkdir(parents=True)
+    child = sub / "readme.txt"
+    child.write_text("ok")
+    _chat(home, "chat", root)
+    client = Client(home)
+    try:
+        params = {"session": "chat", "cwd": str(root)}
+
+        def denied() -> None:
+            page = client.ok("files.browse", params)
+            request = {**params, "source": page["source"], "path": "sub",
+                       "version": page["rename_versions"]["sub"], "name": "moved"}
+            assert client.fails("files.rename", request) == "not_found"
+            assert sub.exists() and child.read_text() == "ok" and not (root / "moved").exists()
+
+        for name in ("AGENTS.md", "sub.key", ".hidden", "data.sqlite3", "orders-wal"):
+            (sub / name).touch()
+            denied()
+            (sub / name).unlink()
+        extra = sub / "extra"
+        extra.symlink_to(tmp_path)
+        denied()
+        extra.unlink()
+        extra.hardlink_to(child)
+        denied()
+        extra.unlink()
+        extra.write_bytes(b"SQLite format 3\x00")
+        denied()
+        extra.unlink()
+        (tmp_path / ".ssh").symlink_to(root / "moved" / "keys")
+        denied()
+        (tmp_path / ".ssh").unlink()
+        page = client.ok("files.browse", params)
+        request = {**params, "source": page["source"], "path": "sub", "version": page["rename_versions"]["sub"]}
+        assert client.fails("files.rename", {**request, "name": "AGENTS.md"}) == "not_found"
+        assert client.fails("files.rename", {**request, "path": "../sub", "name": "ok"}) == "invalid_params"
+        assert client.fails("files.rename", {**request, "path": "", "name": "ok"}) == "invalid_params"
+        (home / "config.yaml").write_text("terminal:\n  backend: ssh\n")
+        assert client.fails("files.rename", {**request, "name": "moved"}) == "unsupported"
+        assert child.read_text() == "ok"
+    finally:
+        client.close()
+
+
+def test_rename_rechecks_owner_parent_and_destination(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    root = tmp_path / "repo"
+    docs = root / "docs"
+    docs.mkdir(parents=True)
+    item = docs / "file"
+    item.write_text("first")
+    home = tmp_path / "home"
+    home.mkdir()
+    _chat(home, "key", root)
+    app = assembly.start(Home.at(home))
+    try:
+        services = app.services
+        call = Call(Connection(send=lambda _: None), services)
+        params = methods.ListWorkspace(session=SessionId("key"), cwd=str(root))
+        page = workspace.browse(call, params)
+        nested = replace(params, path="docs", source=page.source)
+        entry = workspace.browse(call, nested)
+        request = methods.RenameWorkspace(session=params.session, cwd=params.cwd, source=page.source, path="docs/file",
+                                           name="renamed", version=entry.rename_versions.get("file", "unavailable"))
+        with monkeypatch.context() as patch:
+            patch.setattr(workspace_rename, "_available", lambda: False)
+            assert workspace.browse(call, nested).rename_versions == {}
+            with pytest.raises(Fail, match="cannot rename"):
+                workspace.rename(call, request)
+        if not workspace_rename._available():
+            return
+        with monkeypatch.context() as patch:
+            patch.setattr(services, "home", Home.at(tmp_path / "another"))
+            with pytest.raises(Fail, match="workspace changed"):
+                workspace.rename(call, request)
+        with monkeypatch.context() as patch:
+            patch.setattr(services.engine, "processes", lambda _: [SimpleNamespace(finished=False)])
+            with pytest.raises(Fail, match="background work"):
+                workspace.rename(call, request)
+        move = workspace_rename._move
+
+        def race(fd: int, old: str, new: str) -> None:
+            with os.fdopen(os.open(new, os.O_WRONLY | os.O_CREAT | os.O_EXCL, dir_fd=fd), "w") as other:
+                other.write("other")
+            move(fd, old, new)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(workspace_rename, "_move", race)
+            with pytest.raises(Fail, match="already taken"):
+                workspace.rename(call, request)
+        assert item.read_text() == "first" and (docs / "renamed").read_text() == "other"
+        inspect = workspace_rename._inspect
+
+        def swap(ctx: ToolContext, fd: int, old: Path, new: Path) -> os.stat_result:
+            info = inspect(ctx, fd, old, new)
+            docs.rename(root / "previous")
+            docs.mkdir()
+            item.write_text("replacement")
+            return info
+
+        monkeypatch.setattr(workspace_rename, "_inspect", swap)
+        with pytest.raises(Fail, match="entry changed"):
+            workspace.rename(call, replace(request, name="alternate"))
+        assert item.read_text() == "replacement"
+        assert (root / "previous/file").read_text() == "first"
+    finally:
+        app.close()
+
+
+def test_gateway_workspace_never_renames_the_real_home_behind_a_link(tmp_path: Path) -> None:
+    root = tmp_path / "repo"
+    actual = root / "nested" / "real"
+    actual.mkdir(parents=True)
+    home = tmp_path / "agent"
+    home.symlink_to(actual)
+    _chat(home, "chat", root)
+    client = Client(home)
+    try:
+        params = {"session": "chat", "cwd": str(root)}
+        page = client.ok("files.browse", params)
+        folder = {**params, "source": page["source"], "path": "nested"}
+        assert client.ok("files.browse", folder)["entries"] == []
+        if workspace_rename._available():
+            request = {**folder, "version": page["rename_versions"]["nested"], "name": "moved"}
+            assert client.fails("files.rename", request) == "not_found"
+            assert home.samefile(actual) and not (root / "moved").exists()
     finally:
         client.close()

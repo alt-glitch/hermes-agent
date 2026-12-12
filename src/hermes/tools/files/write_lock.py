@@ -12,6 +12,10 @@ _EDIT_LOCKS = tuple(threading.RLock() for _ in range(128))
 
 @contextmanager
 def editing(*paths: str) -> Generator[None]:
+    """Hold every affected canonical path together for the full check and write in this process.
+
+    Include both names for a rename. Locks cover exact paths, not their descendants.
+    """
     with ExitStack() as held:
         for i in sorted({hash(os.path.normcase(path)) % len(_EDIT_LOCKS) for path in paths}):
             held.enter_context(_EDIT_LOCKS[i])
