@@ -4,7 +4,7 @@ import { Codicon } from '../ui/icon'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '../ui/dialog'
 import { FilePreview } from '../workspace/preview'
 import { unwrap } from '../workspace/watch'
-import { saveDelivery } from './download'
+import { saveDelivery, saveWithFeedback } from './download'
 import { useAvailable } from './use-outputs'
 import { isUpload, localPath, type LibraryItem } from './library'
 import { served, readRemote, remoteUrl } from './remote'
@@ -122,20 +122,10 @@ const LoadedPicture = ({ item, full = false, wrap }: PictureProps) => {
 }
 
 export const download = async (services: Services, item: LibraryItem) => {
-  const { bridge, t, toasts } = services
-  try {
-    if (web(item) && item.kind !== 'image') return openWeb(services, item)
-    const saved = web(item)
-      ? await bridge.invoke('image.save', { url: item.value })
-      : await saveDelivery(services, item)
-    if (saved) toasts.show({ kind: 'success', title: t.t('fileMenu.downloadSaved'), message: item.label })
-  } catch (error) {
-    toasts.show({
-      kind: 'error',
-      title: t.t('fileMenu.downloadFailed'),
-      message: error instanceof Error ? error.message : String(error),
-    })
-  }
+  if (web(item) && item.kind !== 'image') return openWeb(services, item)
+  return saveWithFeedback(services, item.label, () =>
+    web(item) ? services.bridge.invoke('image.save', { url: item.value }) : saveDelivery(services, item),
+  )
 }
 
 export const ItemPreview = ({

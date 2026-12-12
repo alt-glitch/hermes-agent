@@ -639,6 +639,92 @@ test('portal: browse the remote project, reject a stale file and refresh a repla
 
 const remoteEntry = (path: string) => '.workspace-remote button[title="' + path + '"]'
 
+test('portal: download a gateway workspace file beyond the preview limit and discard interrupted saves', async () => {
+  const local = await World.create([])
+  worlds.push(local)
+  const remote = await World.create([{ text: 'Here are the files.' }])
+  worlds.push(remote)
+  const folder = createProject(remote, 'Reports')
+  const name = 'ledger #1.bin'
+  const source = join(folder, name)
+  const original = Buffer.alloc(16 * 1024 * 1024 + 33, 37)
+  writeFileSync(source, original)
+  const endpoint = launchGateway(remote)
+  const proxy = await accessProxy(endpoint.http_origin)
+  try {
+    useLab(local, endpoint, proxy.url)
+    const app = await local.launch({ entry: join(import.meta.dir, 'fixture', 'session-picker.mjs') })
+    await guard(local, app, 'remote-file-download', async () => {
+      const target = join(local.userData, name)
+      const held = () =>
+        readdirSync(local.userData).some(file => file.startsWith('.hermes-') && file.endsWith('.tmp'))
+      writeFileSync(target, 'keep me')
+      await app.waitFor("!!document.querySelector('button[aria-label=Workspace]')", 'remote workspace')
+      await chooseProject(app, 'Reports')
+      await sendPrompt(app, 'Find the report.')
+      await app.waitFor("document.body.innerText.includes('Here are the files.')", 'remote transcript')
+      await app.click('button[aria-label="Show right sidebar"]')
+      const ready = "!!document.querySelector('" + remoteEntry(name) + "')"
+      await app.waitFor(ready, 'remote report')
+      await app.eval(`(() => {
+        const send=WebSocket.prototype.send
+        window.hold=true
+        window.blocks=[]
+        WebSocket.prototype.send=function(raw){
+          const frame=JSON.parse(raw)
+          if(frame.method==='files.download'){
+            window.blocks.push(frame.params.offset)
+            if(frame.params.offset>0 && window.hold){
+              window.resume=()=>send.call(this,raw)
+              return
+            }
+          }
+          return send.call(this,raw)
+        }
+      })()`)
+      await fileMenu(app, name, 'Download')
+      await app.waitFor('!!window.resume', 'workspace transfer staged')
+      expect(held()).toBe(true)
+      expect(readFileSync(target, 'utf8')).toBe('keep me')
+      appendFileSync(source, 'a newer version')
+      await app.eval('window.hold=false; window.resume(); window.resume=null')
+      await app.waitFor('document.body.innerText.includes("Download failed")', 'stale workspace file refused')
+      expect(held()).toBe(false)
+      expect(readFileSync(target, 'utf8')).toBe('keep me')
+      writeFileSync(source, original)
+      await app.click('.workspace-panel button[aria-label="Refresh tree"]')
+      await app.waitFor(ready, 'fresh file version')
+      await app.eval('window.blocks=[]')
+      await fileMenu(app, name, 'Download')
+      expect(await eventually(() => statSync(target).size === original.length, 15000)).toBe(true)
+      expect(readFileSync(target).equals(original)).toBe(true)
+      expect(await app.eval('window.blocks')).toEqual(Array.from({ length: 17 }, (_, i) => i * 1024 * 1024))
+      expect(await app.eval("!!document.querySelector('.workspace-preview')")).toBe(false)
+      await app.click(remoteEntry('marker.txt'))
+      const download = '.workspace-preview button[aria-label="Download"]'
+      await app.waitFor("!!document.querySelector('" + download + "')", 'download displayed preview')
+      writeFileSync(join(folder, 'marker.txt'), 'superseded')
+      await app.click(download)
+      const displayed = join(local.userData, 'marker.txt')
+      expect(await eventually(() => existsSync(displayed), 5000)).toBe(true)
+      expect(readFileSync(displayed, 'utf8')).toBe('Reports file contents')
+      await app.eval('window.hold=true')
+      await fileMenu(app, name, 'Download')
+      await app.waitFor('!!window.resume', 'another transfer pending')
+      proxy.drop()
+      await app.waitFor("!document.querySelector('.workspace-remote')", 'offline')
+      expect(await eventually(() => !held(), 5000)).toBe(true)
+      expect(readFileSync(target).equals(original)).toBe(true)
+      proxy.resume()
+      await app.waitFor(ready, 'workspace available after reconnect')
+      expect(held()).toBe(false)
+      expect(local.requests()).toHaveLength(0)
+    })
+  } finally {
+    proxy.close()
+  }
+}, 120_000)
+
 test('portal: rename on the gateway follows previews and rejects stale selections or name collisions', async () => {
   const local = await World.create([])
   worlds.push(local)

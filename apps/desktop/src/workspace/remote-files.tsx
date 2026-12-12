@@ -4,6 +4,7 @@ import { RpcError, type SessionId, type WorkspaceBrowse, type WireClient } from 
 import { ContextMenu } from 'radix-ui'
 import { useEffect, useMemo, useState } from 'react'
 import { useServices } from '../app/services'
+import { saveFile, saveWithFeedback } from '../artifacts/download'
 import { remotePreview } from '../artifacts/remote'
 import { RemoteFileContent } from '../artifacts/remote-preview'
 import { createResource } from '../core/latest'
@@ -40,13 +41,14 @@ const Preview = ({
   source,
   close,
 }: Workspace & Selection & { readonly close: () => void }) => {
-  const { backends, t } = useServices()
+  const services = useServices()
+  const { backends, t } = services
   const content = useMemo(
     () =>
       createResource(async () => {
         const client = await backends.client(profile)
         const file = await client.call('files.preview', { session, cwd, path, source })
-        return { body: remotePreview(file), download: 'data:application/octet-stream;base64,' + file.data }
+        return { body: remotePreview(file), inline: file.data }
       }),
     [backends, profile, session, cwd, path, source],
   )
@@ -60,14 +62,19 @@ const Preview = ({
       <header className="workspace-heading">
         <span title={path}>{name}</span>
         {state.status === 'ready' && (
-          <a
-            href={state.value.download}
-            download={name}
+          <button
+            type="button"
             aria-label={t.t('fileMenu.download')}
             title={t.t('fileMenu.download')}
+            onClick={() => {
+              if (!backends.attached(profile).get()) return
+              void saveWithFeedback(services, name, () =>
+                saveFile(services, profile, name, { inline: state.value.inline }),
+              )
+            }}
           >
             <Codicon name="cloud-download" />
-          </a>
+          </button>
         )}
         <button type="button" aria-label={t.t('preview.closePane')} onClick={close}>
           <Codicon name="close" />
@@ -117,7 +124,8 @@ const Folder = ({
   expanded,
   setExpanded,
 }: FolderProps) => {
-  const { backends, t, bridge } = useServices()
+  const services = useServices()
+  const { backends, t, bridge } = services
   const [more, setMore] = useState(false)
   const listing = useMemo(
     () =>
@@ -214,6 +222,29 @@ const Folder = ({
                   >
                     {t.t('fileMenu.copyRelativePath')}
                   </ContextMenu.Item>
+                  {!entry.directory && typeof version === 'string' && (
+                    <ContextMenu.Item
+                      className="menu-item"
+                      onSelect={() => {
+                        void saveWithFeedback(services, entry.name, () =>
+                          saveFile(services, profile, entry.name, {
+                            version,
+                            read: (owner, offset) =>
+                              owner.call('files.download', {
+                                session,
+                                cwd,
+                                path: relative,
+                                source: origin,
+                                version,
+                                offset,
+                              }),
+                          }),
+                        )
+                      }}
+                    >
+                      {t.t('fileMenu.download')}
+                    </ContextMenu.Item>
+                  )}
                 </ContextMenu.Content>
               </ContextMenu.Portal>
             </ContextMenu.Root>
