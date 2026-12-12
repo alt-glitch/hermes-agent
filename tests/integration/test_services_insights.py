@@ -274,3 +274,43 @@ def test_the_terminal_slash_command_shows_the_same_page(home: Path, monkeypatch:
     for line in ("/insights 36500", "/insights --days 36500"):
         assert dispatch(line, host, HANDLERS).plain() + "\n" == PAGE
     assert dispatch("/insights --days soon", host, HANDLERS).plain() == "  Invalid --days value: soon"
+
+
+def test_reading_a_snapshot_without_the_assistant_index_has_the_same_report(home: Path) -> None:
+    from hermes.services.insights import history, report, terminal
+    from hermes.services.insights.pricing import PriceBook
+
+    conn = sqlite3.connect(home / "state.db", isolation_level=None)
+    windows = [history.Window(0, source) for source in (None, "cli")]
+
+    def pages() -> list[str]:
+        return [terminal(report.build(history.read(conn, window), 36500, window.source, PriceBook(home)))
+                for window in windows]
+
+    try:
+        before = pages()
+        conn.execute("DROP INDEX idx_messages_assistant_calls_by_session")
+        conn.execute("PRAGMA query_only=1")
+        assert pages() == before
+    finally:
+        conn.close()
+
+
+def test_clock_drift_cannot_create_a_negative_longest_session(home: Path) -> None:
+    conn = sqlite3.connect(home / "state.db", isolation_level=None)
+    try:
+        conn.execute("UPDATE sessions SET ended_at=started_at-60")
+    finally:
+        conn.close()
+    code, out, _ = run(home, *WIDE)
+    assert code == 0 and "Sessions:          5" in out
+    assert "Active time:" not in out and "Longest session" not in out
+
+
+def test_skill_totals_follow_the_call_even_with_escaped_json(home: Path) -> None:
+    conn = sqlite3.connect(home / "state.db", isolation_level=None)
+    try:
+        conn.execute("UPDATE messages SET tool_calls=replace(tool_calls, 'skill_view', ?)", (r"skill_\u0076iew",))
+    finally:
+        conn.close()
+    assert run(home, *WIDE) == (0, PAGE, "")

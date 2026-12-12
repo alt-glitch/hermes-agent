@@ -5,13 +5,14 @@ from datetime import datetime
 from decimal import Decimal
 
 from hermes.core.clock import safe_strftime
+from hermes.core.units import EpochSeconds, seconds
 from hermes.services.insights.pricing import cost_label
-from hermes.services.insights.report import DAY_NAMES, Overview, Report, duration
+from hermes.services.insights.report import DAY_NAMES, Empty, Overview, Report, Summary, duration
 
 _RULE = "  " + "─" * 56
 
 
-def _day(at: float | None) -> str:
+def _day(at: EpochSeconds | None) -> str:
     return safe_strftime(datetime.fromtimestamp(at), "%b %d") if at else "?"
 
 
@@ -34,10 +35,10 @@ def _costs(o: Overview, shapes: tuple[str, str, str]) -> list[str]:
 
 
 def terminal(report: Report) -> str:
-    o = report.overview
-    if o is None:
+    if isinstance(report, Empty):
         scope = f" (source: {report.source})" if report.source else ""
         return f"  No sessions found in the last {report.days} days{scope}."
+    o = report.overview
     period = f"Last {report.days} days" + (f" ({report.source})" if report.source else "")
     padding = 58 - len(period) - 2
     lines = ["", "  ╔" + "═" * 58 + "╗", "  ║                    📊 Hermes Insights                    ║",
@@ -52,7 +53,7 @@ def terminal(report: Report) -> str:
               f"  Total tokens:      {o.total_tokens:,}"]
     if o.active_seconds > 0:
         lines.append(f"  Active time:       ~{duration(o.active_seconds):<11}  "
-                     f"Avg session:     ~{duration(o.active_seconds / o.timed_sessions)}")
+                     f"Avg session:     ~{duration(seconds(o.active_seconds / o.timed_sessions))}")
     lines += [f"  Avg msgs/session:  {o.messages / o.sessions:.1f}", ""]
     costs = _costs(o, ("  Estimated:          {}",
                        "  Included:           {} session(s) (subscription — no provider invoice)",
@@ -78,7 +79,7 @@ def terminal(report: Report) -> str:
     return "\n".join(lines)
 
 
-def _terminal_tools(report: Report) -> list[str]:
+def _terminal_tools(report: Summary) -> list[str]:
     if not report.tools:
         return []
     total = sum(n for _, n in report.tools)
@@ -89,7 +90,7 @@ def _terminal_tools(report: Report) -> list[str]:
     return [*lines, ""]
 
 
-def _terminal_skills(report: Report) -> list[str]:
+def _terminal_skills(report: Summary) -> list[str]:
     if not report.skills:
         return []
     lines = ["  🧠 Top Skills", _RULE, f"  {'Skill':<28} {'Loads':>7} {'Edits':>7} {'Last used':>11}"]
@@ -100,10 +101,8 @@ def _terminal_skills(report: Report) -> list[str]:
     return [*lines, f"  Distinct skills: {len(report.skills)}  Loads: {loads:,}  Edits: {edits:,}", ""]
 
 
-def _terminal_activity(report: Report) -> list[str]:
+def _terminal_activity(report: Summary) -> list[str]:
     act = report.activity
-    if act is None:
-        return []
     lines = ["  📅 Activity Patterns", _RULE]
     bars = _bars(act.by_day, 15)
     lines += [f"  {day}  {bar:<15} {n}" for day, bar, n in zip(DAY_NAMES, bars, act.by_day, strict=True)]
@@ -121,15 +120,15 @@ def _terminal_activity(report: Report) -> list[str]:
 
 def chat(report: Report) -> str:
     """The shorter form a messaging platform shows (Markdown bold, top five or eight of each list)."""
-    o = report.overview
-    if o is None:
+    if isinstance(report, Empty):
         return f"No sessions found in the last {report.days} days."
+    o = report.overview
     lines = [f"📊 **Hermes Insights** — Last {report.days} days\n",
              f"**Sessions:** {o.sessions} | **Messages:** {o.messages:,} | **Tool calls:** {o.tool_calls:,}",
              f"**Tokens:** {o.total_tokens:,} (in: {o.tokens.input:,} / out: {o.tokens.output:,})"]
     if o.active_seconds > 0:
         lines.append(f"**Active time:** ~{duration(o.active_seconds)} | "
-                     f"**Avg session:** ~{duration(o.active_seconds / o.timed_sessions)}")
+                     f"**Avg session:** ~{duration(seconds(o.active_seconds / o.timed_sessions))}")
     lines.append("")
     costs = _costs(o, ("{} estimated", "{} included (subscription)", "{} unknown"))
     if costs:
@@ -155,13 +154,12 @@ def chat(report: Report) -> str:
             lines.append(f"  {s.skill} — {s.loads:,} loads, {s.edits:,} edits{suffix}")
         lines.append("")
     act = report.activity
-    if act is not None:
-        day = max(range(7), key=lambda d: act.by_day[d])
-        hour = max(range(24), key=lambda h: act.by_hour[h])
-        lines.append(f"**📅 Busiest:** {DAY_NAMES[day]}s ({act.by_day[day]} sessions), "
-                     f"{_hour(hour)} ({act.by_hour[hour]} sessions)")
-        if act.active_days:
-            lines.append(f"**Active days:** {act.active_days}")
-        if act.best_streak > 1:
-            lines.append(f"**Best streak:** {act.best_streak} consecutive days")
+    day = max(range(7), key=lambda d: act.by_day[d])
+    hour = max(range(24), key=lambda h: act.by_hour[h])
+    lines.append(f"**📅 Busiest:** {DAY_NAMES[day]}s ({act.by_day[day]} sessions), "
+                 f"{_hour(hour)} ({act.by_hour[hour]} sessions)")
+    if act.active_days:
+        lines.append(f"**Active days:** {act.active_days}")
+    if act.best_streak > 1:
+        lines.append(f"**Best streak:** {act.best_streak} consecutive days")
     return "\n".join(lines)

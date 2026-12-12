@@ -440,3 +440,11 @@ The 15 bounded models matched their expected verdicts with
   Both cases read the host region before the change. Verified the region
   and fake credentials across profile switches locally. 163 provider
   checks passed, with one expected failure for a message rewriting hook.
+
+- Insights uses the original partial index when present, with the unpinned
+  read for older snapshots covered by main tests/agent/test_insights.py.
+  Decode each assistant call once for both tool and skill totals. The
+  overview and longest session now share one positive elapsed time rule.
+  The original guard in agent/insights.py:225 missed the separate longest
+  session calculation at line 377. Three failing cases now pass with
+  all 15 integration and original comparison checks.
