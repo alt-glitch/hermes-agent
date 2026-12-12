@@ -31,7 +31,8 @@ type Entry = dict[str, object]
 type Mutation = m.SaveEndpoint | m.EndpointRef
 _ADDRESS = ("api", "url", "base_url", "baseUrl")
 _CREDENTIAL = ("key_env", "api_key_env", "api_key", "key_cmd", "keyEnv", "apiKeyEnv", "apiKey")
-_MIRROR = (*_CREDENTIAL, "base_url", "api_mode", "extra_headers", "context_length")
+_HEADERS = ("headers", "extra_headers", "default_headers")
+_MIRROR = (*_CREDENTIAL, *_HEADERS, "base_url", "api_mode", "context_length")
 
 
 def register(handlers: Handlers[Services]) -> None:
@@ -107,10 +108,14 @@ class Record:
             active=self.active, has_key=bool(_text(entry, *_CREDENTIAL)))
 
 
+def _model(config: Mapping[str, object]) -> Entry:
+    return _map(layers.canonical_model(dict(config)).get("model"))
+
+
 def _records(config: Mapping[str, object]) -> dict[str, Record]:
     # Inspect only the user's entries. Saving an endpoint must preserve legacy spelling,
     # unrecognized fields and credentials without inserting provider defaults.
-    model = _map(config.get("model"))
+    model = _model(config)
     provider = slug(_text(model, "provider"))
     found: dict[str, Record] = {}
     for key, value in _map(config.get("providers")).items():
@@ -142,7 +147,7 @@ def _revision(home: Home, snapshot: config_files.Snapshot) -> str:
 
 
 def _describe(home: Home, snapshot: config_files.Snapshot) -> m.EndpointList:
-    main = _map(snapshot.user.get("model"))
+    main = _model(snapshot.user)
     return m.EndpointList(revision=_revision(home, snapshot),
                           endpoints=tuple(row.describe(main) for row in _records(snapshot.user).values()))
 
@@ -159,12 +164,26 @@ def _find(doc: Document, key: str) -> Record:
     return record
 
 
+def clear_model_route(doc: Document, *, clear_context: bool) -> None:
+    """Remove every mirror of the previous provider before the next route is resolved.
+
+    Canonicalization brings legacy root addresses back under model; a surviving
+    address or credential header there takes precedence over a named endpoint.
+    """
+    for name in ("provider", "base_url", "api_base"):
+        doc.delete((name,))
+    for name in ("provider", *_ADDRESS, "api_base", "api_mode", "apiMode", "transport", *_CREDENTIAL, *_HEADERS):
+        doc.delete(("model", name))
+    if clear_context:
+        doc.delete(("context_length",))
+        doc.delete(("model", "context_length"))
+
+
 def _select(doc: Document, key: str, entry: Entry) -> None:
     models = _models(entry)
     if not models:
         raise Fail("invalid_params", "Choose a default model first.", path="$.model")
-    for name in _MIRROR:
-        doc.delete(("model", name))
+    clear_model_route(doc, clear_context=True)
     doc.set(("model", "provider"), "custom:" + slug(key).removeprefix("custom:"))
     doc.set(("model", "default"), models[0])
     if entry.get("context_length"):
@@ -240,10 +259,11 @@ def _save(home: Home, doc: Document, params: m.SaveEndpoint) -> tuple[str, str] 
     moving = before and any(_endpoint(str(before.entry[field])).origin != url.origin
                             for field in _ADDRESS if before.entry.get(field))
     if before and moving:
-        if submitted is None and _text(entry, *_CREDENTIAL, "extra_headers"):
+        if submitted is None and _text(entry, *_CREDENTIAL, *_HEADERS):
             raise Fail("conflict", "Set a new key or clear the old one before changing the endpoint address.")
         _bind_pool(home, before, changing=submitted is None)
-        entry.pop("extra_headers", None)
+        for field in _HEADERS:
+            entry.pop(field, None)
     for field in (*_ADDRESS, "api_mode", "transport"):
         entry.pop(field, None)
     entry.update(name=name, model=model, base_url=url.url, discover_models=params.discover_models)
@@ -275,7 +295,7 @@ def _save(home: Home, doc: Document, params: m.SaveEndpoint) -> tuple[str, str] 
     if before and before.path[0] == "custom_providers":
         doc.delete(before.path)
     if params.make_default or (before and before.active):
-        main = _map(doc.get(("model",)))
+        main = _model(doc.data)
         unchanged = before and before.active and main.get("default") == model and params.context_length == "keep"
         previous = main.get("context_length")
         _select(doc, key, entry)
@@ -362,8 +382,7 @@ def remove(call: Call[Services], params: m.EndpointRef) -> m.EndpointList:
         if record.path != ("model",):
             doc.delete(record.path)
         if record.active:
-            for name in ("provider", *_MIRROR):
-                doc.delete(("model", name))
+            clear_model_route(doc, clear_context=True)
     return _publish(call, params, change)
 
 

@@ -106,6 +106,8 @@ def is_secret(path: tuple[str, ...]) -> bool:
     if known is not None:
         return known.secret
     leaf = path[-1].lower().replace("-", "_") if path else ""
+    if leaf in ("apikey", "key_cmd", "authorization", "cookie"):
+        return True
     return schema.is_secret(path) or leaf in schema.SECRET_LEAVES or leaf.endswith(_SECRET_SUFFIXES)
 
 

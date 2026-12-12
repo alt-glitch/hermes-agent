@@ -340,3 +340,39 @@ def test_config_set_keeps_custom_provider_keys_separate(tmp_path: Path) -> None:
     before = storage.config_path.read_bytes(), storage.env_path.read_bytes()
     change(0, "refused-private", code=1)
     assert (storage.config_path.read_bytes(), storage.env_path.read_bytes()) == before
+
+
+def test_endpoint_aliases_clear_legacy_address_and_headers_on_activation(backend: Client, tmp_path: Path) -> None:
+    (tmp_path / "config.yaml").write_text(
+        "provider: custom\napi_base: https://previous.example/v1\n"
+        "model:\n  default: old\n  default_headers: {Authorization: old-header}\n  api_key_env: OLD_KEY\n"
+        "providers:\n  lab:\n    base_url: https://next.example/v1\n    model: one\n"
+        "    extra_headers: {X-Lab: next-header}\n"
+    )
+    first = backend.ok("endpoints.list")
+    current = backend.ok("endpoints.activate", {"revision": first["revision"], "id": "lab"})
+    stored = ConfigStore(tmp_path).document().data
+    assert "api_base" not in stored and "provider" not in stored
+    assert stored["model"] == {"provider": "custom:lab", "default": "one"}
+    route = resolve(RouteRequest.from_section(stored["model"], config=stored), {})
+    assert route.endpoint.url == "https://next.example/v1"
+    assert ("X-Lab", "next-header") in route.headers and ("Authorization", "old-header") not in route.headers
+    backend.ok("endpoints.remove", {"revision": current["revision"], "id": "lab"})
+    assert "previous.example" not in (tmp_path / "config.yaml").read_text()
+
+
+def test_endpoint_aliases_redact_and_never_copy_handwritten_headers_to_a_new_origin(
+    backend: Client, tmp_path: Path,
+) -> None:
+    path = tmp_path / "config.yaml"
+    path.write_text(
+        "providers:\n  lab:\n    base_url: https://old.example\n    model: old\n"
+        "    apiKey: synthetic-secret\n    default_headers: {X-Test: synthetic-header}\n"
+    )
+    assert "synthetic-" not in json.dumps(backend.ok("config.get"))
+    assert not backend.ok("config.get", {"keys": ["providers.lab.apiKey"]})["values"]
+    first = backend.ok("endpoints.list")
+    change = {**BASE, "revision": first["revision"], "editing": True}
+    assert backend.fails("endpoints.save", change) == "conflict"
+    backend.ok("endpoints.save", {**change, "api_key": ""})
+    assert "synthetic-" not in path.read_text()

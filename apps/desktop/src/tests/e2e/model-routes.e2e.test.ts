@@ -29,6 +29,8 @@ for (const shell of ['classic', 'portal'] as const) {
 delegation:
   base_url: http://127.0.0.1:1/v1
   api_key: synthetic-private
+  default_headers: {Authorization: synthetic-header}
+  key_env: OLD_KEY_ENV
   max_iterations: 19
 `,
       )
@@ -69,6 +71,8 @@ delegation:
         10_000,
         'removed endpoint key',
       )
+      expect(readFileSync(config, 'utf8')).not.toContain('synthetic-header')
+      expect(readFileSync(config, 'utf8')).not.toContain('OLD_KEY_ENV')
       expect(readFileSync(config, 'utf8')).toContain('max_iterations: 19')
       await page('moa')
       await fill(window, ".s-preset input[aria-label='new preset']", 'fixture-mix')

@@ -37,8 +37,6 @@ _KINDS: Mapping[schema.Kind, FieldType] = {
 _ACCEPTS: Mapping[schema.Kind, tuple[type, ...]] = {
     schema.Kind.TEXT: (str,), schema.Kind.STR: (str,), schema.Kind.INT: (int,), schema.Kind.FLOAT: (int, float),
     schema.Kind.BOOL: (bool,), schema.Kind.LIST: (list,), schema.Kind.MAP: (dict,)}
-# Endpoint settings that belong to the provider being left (`hermes model` clears them too).
-_ENDPOINT_LEAVES = ("base_url", "api_base", "api_key", "key_env", "api_mode", "default_headers", "extra_headers")
 
 
 def register(handlers: Handlers[Services]) -> None:
@@ -78,12 +76,7 @@ def models_set_default(call: Call[Services], params: m.SetDefaultModel) -> m.Mod
         current = layers.canonical_model(dict(doc.data)).get("model")
         previous = current.get("provider") if isinstance(current, Mapping) else None
         if previous != choice.provider:
-            # Legacy root aliases would otherwise become active again the next
-            # time the model block is loaded. They belong to the old route.
-            for alias in ("provider", "base_url", "api_base"):
-                doc.delete((alias,))
-            for leaf in _ENDPOINT_LEAVES:
-                doc.delete(("model", leaf))
+            endpoints.clear_model_route(doc, clear_context=False)
         doc.set(("model", "default"), choice.model.strip())
         doc.set(("model", "provider"), choice.provider)
 

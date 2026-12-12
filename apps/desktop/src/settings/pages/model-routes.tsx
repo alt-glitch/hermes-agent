@@ -163,9 +163,24 @@ const changesFor = (
   }
   if (effort) changes[path + '.reasoning_effort'] = route.reasoning_effort
   if (clearEndpoint) {
-    changes[path + '.base_url'] = null
-    changes[path + '.api_key'] = null
-    changes[path + '.api_mode'] = null
+    for (const field of [
+      'base_url',
+      'api_base',
+      'baseUrl',
+      'api_key',
+      'key_env',
+      'api_key_env',
+      'apiKey',
+      'keyEnv',
+      'apiKeyEnv',
+      'key_cmd',
+      'api_mode',
+      'apiMode',
+      'headers',
+      'default_headers',
+      'extra_headers',
+    ])
+      changes[path + '.' + field] = null
   }
   return changes
 }
