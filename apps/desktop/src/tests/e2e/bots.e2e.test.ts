@@ -313,3 +313,133 @@ test('portal: incomplete group history preserves the draft but blocks sending un
     expect(w.requests().filter(r => r.body['tools'])).toHaveLength(1)
   })
 }, 120_000)
+
+test('portal: interrupted group sends survive process loss and retry only the original message', async () => {
+  const w = await World.create([{ text: 'Read once.' }], { aux: 'Notes' })
+  world = w
+  createPeers(w, ['work'])
+  const app = await w.launch()
+  let original = ''
+  await guard(w, app, 'group-interrupted', async () => {
+    await click(app, '.group-create')
+    await fill(app, '.group-editor input[name=name]', 'Workshop')
+    await click(app, '.group-choice input[value=default]')
+    await click(app, '.group-choice input[value=work]')
+    await click(app, '.group-editor button[type=submit]')
+    await fill(app, '.group-compose textarea', '@work exact words')
+    await app.eval(`(() => {
+      const send = WebSocket.prototype.send
+      WebSocket.prototype.send = function (raw) {
+        const frame = JSON.parse(raw)
+        if (frame.method === 'groups.send') {
+          window.interrupted = JSON.stringify(frame.params)
+          return
+        }
+        send.call(this,raw)
+      }
+    })()`)
+    await click(app, '.group-compose button')
+    original = await app.waitFor<string>('window.interrupted', 'submitted group request')
+    expect(w.requests().filter(r => r.body['tools'])).toHaveLength(0)
+  })
+  const next = await w.launch()
+  await guard(w, next, 'group-retry', async () => {
+    await next.eval(`(() => {
+      const send = WebSocket.prototype.send
+      window.sentGroups = []
+      WebSocket.prototype.send = function (raw) {
+        const frame = JSON.parse(raw)
+        if (frame.method === 'groups.send') {
+          window.sentGroups.push(JSON.stringify(frame.params))
+          queueMicrotask(() => this.dispatchEvent(new MessageEvent('message', {
+            data: JSON.stringify({jsonrpc:'2.0',id:frame.id,result:{}})
+          })))
+        }
+        send.call(this,raw)
+      }
+    })()`)
+    await click(next, '.group-row')
+    await next.waitFor("!!document.querySelector('.group-compose textarea')", 'reopened room')
+    expect(await next.text('.group-recovery')).toContain('@work exact words')
+    expect(await next.eval('window.sentGroups')).toEqual([])
+    expect(w.requests().filter(r => r.body['tools'])).toHaveLength(0)
+    await fill(next, '.group-compose textarea', 'Newer unsent words')
+    expect(await next.eval("document.querySelector('.group-compose button').disabled")).toBe(true)
+    await click(next, '.group-retry')
+    await next.waitFor(
+      "document.querySelector('.group-history')?.innerText.includes('Read once.') && !document.querySelector('.group-recovery')",
+      'accepted post despite lost reply',
+    )
+    expect(await next.eval('window.sentGroups')).toEqual([original])
+    expect(await next.eval("document.querySelector('.group-compose textarea').value")).toBe(
+      'Newer unsent words',
+    )
+    expect(w.requests().filter(r => r.body['tools'])).toHaveLength(1)
+  })
+  const final = await w.launch()
+  await guard(w, final, 'group-acknowledged', async () => {
+    await click(final, '.group-row')
+    await final.waitFor(
+      "document.querySelector('.group-history')?.innerText.includes('Read once.')",
+      'restored accepted post',
+    )
+    expect(await final.text('.group-recovery')).toBeNull()
+    expect(await final.eval("document.querySelectorAll('.group-history article').length")).toBe(2)
+    expect(w.requests().filter(r => r.body['tools'])).toHaveLength(1)
+  })
+}, 120_000)
+
+test('portal: a refused group post reopens for editing and only the edited message is sent', async () => {
+  const w = await World.create([{ text: 'Edited once.' }], { aux: 'Notes' })
+  world = w
+  createPeers(w, ['work'])
+  const app = await w.launch()
+  await guard(w, app, 'group-refusal', async () => {
+    await click(app, '.group-create')
+    await fill(app, '.group-editor input[name=name]', 'Workshop')
+    await click(app, '.group-choice input[value=default]')
+    await click(app, '.group-choice input[value=work]')
+    await click(app, '.group-editor button[type=submit]')
+    await fill(app, '.group-compose textarea', '@work refused words')
+    await app.eval(`(() => {
+      const send = WebSocket.prototype.send
+      WebSocket.prototype.send = function (raw) {
+        const frame = JSON.parse(raw)
+        if (frame.method === 'groups.send') {
+          queueMicrotask(() => this.dispatchEvent(new MessageEvent('message', {
+            data: JSON.stringify({jsonrpc:'2.0',id:frame.id,error:{code:-32602,message:'refused',data:{kind:'conflict'}}})
+          })))
+          return
+        }
+        send.call(this,raw)
+      }
+    })()`)
+    await click(app, '.group-compose button')
+    await app.waitFor(
+      "document.querySelector('.group-page [role=alert]')?.innerText.includes('Edit it')",
+      'editable refusal',
+    )
+    expect(await app.eval("document.querySelector('.group-compose textarea').value")).toBe(
+      '@work refused words',
+    )
+  })
+  const next = await w.launch()
+  await guard(w, next, 'group-edit', async () => {
+    await click(next, '.group-row')
+    await next.waitFor(
+      "document.querySelector('.group-compose textarea')?.value==='@work refused words'",
+      'recover refused draft',
+    )
+    expect(await next.text('.group-recovery')).toBeNull()
+    expect(w.requests().filter(r => r.body['tools'])).toHaveLength(0)
+    await fill(next, '.group-compose textarea', '@work corrected words')
+    await click(next, '.group-compose button')
+    await next.waitFor(
+      "document.querySelector('.group-history')?.innerText.includes('Edited once.')",
+      'corrected post',
+    )
+    expect(await next.text('.group-history')).not.toContain('refused words')
+    expect(await next.text('.group-history')).toContain('corrected words')
+    expect(w.requests().filter(r => r.body['tools'])).toHaveLength(1)
+  })
+}, 120_000)

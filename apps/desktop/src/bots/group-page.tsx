@@ -1,11 +1,4 @@
-import {
-  newRequestId,
-  parseId,
-  type Group,
-  type GroupLog,
-  type ResolveGroupPause,
-  type RoomId,
-} from '@hermes/wire'
+import { parseId, type Group, type GroupLog, type ResolveGroupPause, type RoomId } from '@hermes/wire'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 
 import type { PageProps } from '../app/pages'
@@ -18,18 +11,27 @@ import { AgentOrb } from '../ui/agent-orb'
 import { Button } from '../ui/button'
 import { Codicon } from '../ui/icon'
 import { readGroup } from './group-history'
+import { useGroupRecovery } from './group-recovery'
 import './group.css'
 
 const describe = (error: unknown) => (error instanceof Error ? error.message : String(error))
 
 export const GroupPage = ({ query }: PageProps) => {
+  const { backends } = useServices()
   const room = parseId('RoomId', query['room'] ?? '')
   const seed = useStore(useServices().profiles.state, state =>
     state.value?.profiles.find(p => p.name === query['member']),
   )
   return (
     <section className="group-page">
-      {room ? <Room key={room} room={room} /> : <GroupEditor key={seed?.name} seed={seed} />}
+      {room ? (
+        <Room
+          key={JSON.stringify([backends.connection, backends.terminal?.generation, backends.home(), room])}
+          room={room}
+        />
+      ) : (
+        <GroupEditor key={seed?.name} seed={seed} />
+      )}
     </section>
   )
 }
@@ -48,8 +50,7 @@ const Room = ({ room }: { readonly room: RoomId }) => {
   const [deleting, setDeleting] = useState<Group | null>(null)
   const [deleteError, setDeleteError] = useState('')
   const [rename, setRename] = useState<string | null>(null)
-  const [draft, setDraft] = useState('')
-  const [request, setRequest] = useState(newRequestId)
+  const failed = useRef(false)
   const [refresh, setRefresh] = useState(0)
   const latest = useRef<GroupLog | null>(null)
   const editor = useRef<HTMLTextAreaElement>(null)
@@ -64,11 +65,15 @@ const Room = ({ room }: { readonly room: RoomId }) => {
         const next = await readGroup(backends, room, old, signal)
         if (signal.aborted) return
         if (old && old.group.revision !== next.group.revision) void bots.groups.load(backends.home())
+        failed.current = false
         latest.current = next
         setLog(next)
         setReadError('')
       } catch (reason) {
-        if (!signal.aborted) setReadError(describe(reason))
+        if (!signal.aborted) {
+          failed.current = true
+          setReadError(describe(reason))
+        }
       } finally {
         if (!signal.aborted)
           timer = window.setTimeout(
@@ -85,7 +90,9 @@ const Room = ({ room }: { readonly room: RoomId }) => {
   }, [room, backends, bots, refresh])
 
   const stale = !!readError || behind(log)
-  const act = async (group: Group, kind: 'post' | 'rename' | 'stop' | ResolveGroupPause) => {
+  const delivery = useGroupRecovery(room, log, pending || stale)
+  const { draft, change } = delivery
+  const act = async (group: Group, kind: 'post' | 'retry' | 'rename' | 'stop' | ResolveGroupPause) => {
     if (pending || (stale && kind !== 'stop')) return
     setPending(true)
     setError('')
@@ -97,10 +104,17 @@ const Room = ({ room }: { readonly room: RoomId }) => {
       } else if (kind === 'rename' && rename !== null) {
         await client.call('groups.rename', { room_id: room, revision, name: rename })
         setRename(null)
-      } else if (kind === 'post') {
-        await client.call('groups.send', { room_id: room, epoch, revision, request, text: draft })
-        setDraft('')
-        setRequest(newRequestId())
+      } else if (kind === 'post' || kind === 'retry') {
+        await delivery.send(client, group, kind === 'retry', () => {
+          const current = latest.current
+          return (
+            !failed.current &&
+            !behind(current) &&
+            current?.group.epoch === epoch &&
+            current.group.revision === revision &&
+            current.group.local
+          )
+        })
       } else if (kind === 'stop' && log?.pending[0]) {
         await client.call('groups.stop', { room_id: room, epoch, discussion: log.pending[0] })
       }
@@ -134,10 +148,6 @@ const Room = ({ room }: { readonly room: RoomId }) => {
     }
   }
   const group = log?.group
-  const change = (text: string) => {
-    setDraft(text)
-    setRequest(newRequestId())
-  }
   if (preferences)
     return (
       <GroupPreferences
@@ -289,40 +299,43 @@ const Room = ({ room }: { readonly room: RoomId }) => {
               </button>
             </div>
           )}
+          {delivery.recovery(() => void act(group, 'retry'))}
           {!group.local ? (
             <p>This group needs a gateway with peer support.</p>
           ) : (
-            <form
-              className="group-compose"
-              onSubmit={e => {
-                e.preventDefault()
-                if (!pending && !stale && draft.trim()) void act(group, 'post')
-              }}
-            >
-              <textarea
-                ref={editor}
-                rows={2}
-                placeholder={t.t('plugins.hermesBots.group.composerPlaceholder')}
-                aria-label="Group message"
-                value={draft}
-                readOnly={pending}
-                onChange={e => change(e.target.value)}
-                onKeyDown={e => {
-                  if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
-                    e.preventDefault()
-                    e.currentTarget.form?.requestSubmit()
-                  }
+            delivery.ready && (
+              <form
+                className="group-compose"
+                onSubmit={e => {
+                  e.preventDefault()
+                  if (!pending && !stale && !delivery.pending && draft.trim()) void act(group, 'post')
                 }}
-              />
-              <button
-                className="group-primary"
-                type="submit"
-                disabled={pending || stale || !draft.trim()}
-                aria-label="Send group message"
               >
-                <Codicon name="send" />
-              </button>
-            </form>
+                <textarea
+                  ref={editor}
+                  rows={2}
+                  placeholder={t.t('plugins.hermesBots.group.composerPlaceholder')}
+                  aria-label="Group message"
+                  value={draft}
+                  readOnly={pending}
+                  onChange={e => change(e.target.value)}
+                  onKeyDown={e => {
+                    if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+                      e.preventDefault()
+                      e.currentTarget.form?.requestSubmit()
+                    }
+                  }}
+                />
+                <button
+                  className="group-primary"
+                  type="submit"
+                  disabled={pending || stale || delivery.pending || !draft.trim()}
+                  aria-label="Send group message"
+                >
+                  <Codicon name="send" />
+                </button>
+              </form>
+            )
           )}
         </>
       )}

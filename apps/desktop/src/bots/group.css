@@ -234,3 +234,21 @@
   overflow-wrap: anywhere;
   flex: 1;
 }
+.group-recovery {
+  padding: 10px 12px;
+  background: var(--ui-bg-secondary);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+}
+.group-recovery .group-saved-text {
+  max-height: 18vh;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  margin: 8px 0;
+}
+.group-recovery > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
