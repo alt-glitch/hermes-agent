@@ -213,3 +213,21 @@ def test_failed_directory_delete_keeps_routes_for_repair(peer: Home, monkeypatch
         route = root.read(lambda c: c.execute("SELECT session_key FROM gateway_routing").fetchone()[0])
         assert route == "agent:work:chat"
         _intact(peer)
+
+
+def test_create_preserves_a_retired_shell_still_owned_by_a_gateway(peer: Home) -> None:
+    root = Home.at(peer.root)
+    peer.store.delete(peer.profile)
+    peer.path.mkdir()
+    assert peer.store.state(peer.profile) is ProfileState.RETIRED_SHELL
+    with closing(assembly.start(root)) as app:
+        call = Call(Connection(send=lambda _: None), app.services)
+        request = methods.CreateProfile(name="work")
+        lease = proc.acquire(peer.path / "gateway.lock")
+        assert isinstance(lease, proc.Lease)
+        with lease:
+            with pytest.raises(Fail, match="running gateway"):
+                profiles.profiles_create(call, request)
+            assert liveness.gateway(peer.path) is not None
+        assert peer.store.state(peer.profile) is ProfileState.RETIRED_SHELL
+        assert profiles.profiles_create(call, request).name == "work"

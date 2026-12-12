@@ -513,7 +513,7 @@ class ProfileStore(_Value):
         filesystem, which is published with one rename, so no reader ever sees a half-built home.
         A name with a live home, an unfinished delete or identity-less files is taken
         (`ProfileExists`); the empty shell a stale writer left after a finished delete is replaced
-        (the caller checks that no runtime still owns it). The record is cleared just before the
+        only after its gateway lets go. The record is cleared just before the
         publish, so a build that fails leaves a deleted name deleted."""
         if profile.is_default:
             raise ValueError("Cannot create a profile named 'default': it is the built-in profile.")
@@ -521,7 +521,12 @@ class ProfileStore(_Value):
         state = self.state(profile)
         if state in (ProfileState.LIVE, ProfileState.DELETE_INCOMPLETE, ProfileState.SHELL):
             raise self._taken(profile)
+        # Only profile publication needs process leases. Keep ordinary home resolution lightweight.
+        from hermes.core import liveness
+
         if state is ProfileState.RETIRED_SHELL:
+            if liveness.gateway(home.path) is not None:
+                raise ProfileExists(f"Cannot create profile '{profile}': a running gateway still owns {home.path}")
             remove_tree(home.path)
         staging = self.profiles_dir / f".{profile.name}.staging-{os.getpid()}-{os.urandom(4).hex()}"
         self.profiles_dir.mkdir(parents=True, exist_ok=True)
@@ -530,8 +535,6 @@ class ProfileStore(_Value):
             build(staging)
             # A rename can still have to roll the directory back if rekeying
             # its conversations fails. Neither name is free until it settles.
-            from hermes.core import liveness
-
             if liveness.changing(home):
                 raise ProfileExists(f"Profile '{profile}' is being changed. Try again.")
             self.mark(profile, Tomb.NONE)
