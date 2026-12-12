@@ -3,14 +3,18 @@ locked change every write goes through."""
 
 import logging
 import sqlite3
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
 from contextlib import closing
 from dataclasses import dataclass
 from datetime import datetime, tzinfo
-from typing import Any
 
 from hermes.core import clock, scalars
 from hermes.core.config.views import ConfigRoot, ModelSection
+from hermes.core.ids import JobId, stored_session_id
+from hermes.core.json import JsonMapping, JsonObject, JsonValue
+from hermes.store import bot_chat, lineage
+from hermes.store.db import StoreError
+from hermes.store.sessions import open_state_reader
 from hermes.tools.registry.types import ToolContext
 from hermes.tools.scheduling import jobs as _store
 from hermes.tools.scheduling.jobs import Store
@@ -28,13 +32,13 @@ _WRAP = {"on": True, "off": False, "inherit": None}
 
 @dataclass(frozen=True, slots=True)
 class Call:
-    a: dict[str, Any]
+    a: JsonObject
     ctx: ToolContext
     store: Store
     zone: tzinfo
 
     @classmethod
-    def of(cls, args: Mapping[str, Any], ctx: ToolContext) -> Call:
+    def of(cls, args: JsonMapping, ctx: ToolContext) -> Call:
         a = {key: args.get(key) for key in _FORWARDED}
         a["monitor_script"], a["monitor_url"] = _split_monitor(args)
         a["include_disabled"] = args.get("include_disabled", True)
@@ -46,14 +50,14 @@ class Call:
     def now(self) -> datetime:
         return self.store.now()
 
-    def job_zone(self, pinned: Any) -> tzinfo:
+    def job_zone(self, pinned: JsonValue) -> tzinfo:
         """The zone a job's schedule and offset-less timestamps are read in (CRON-2)."""
         try:
             return clock.named_zone(pinned) if isinstance(pinned, str) and pinned.strip() else self.zone
         except clock.UnknownZone:
             return self.zone
 
-    def wrap_response(self) -> Any:
+    def wrap_response(self) -> JsonValue:
         """`on`/`off`/`inherit` as true/false/null; anything else is left for the check to refuse."""
         value = self.a["wrap_response"]
         return _WRAP.get(value.strip().lower(), value) if isinstance(value, str) else value
@@ -89,11 +93,6 @@ class Call:
         A local origin is useful even on an Inbox job: a setup failure before the
         first stored turn has no result session to file.
         """
-        from hermes.core.ids import SessionId
-        from hermes.store import bot_chat, lineage
-        from hermes.store.db import StoreError
-        from hermes.store.sessions import open_state_reader
-
         ctx = self.ctx
         if (not ctx.async_delivery or ctx.platform not in ("desktop", "web", "cli", "tui")
                 or scalars.parse_bool(ctx.environ.get("HERMES_CRON_SESSION"), False)):
@@ -102,7 +101,7 @@ class Call:
         def lookup(conn: sqlite3.Connection) -> tuple[str | None, bool]:
             with conn:
                 conn.execute("BEGIN")
-                root = lineage.root_of(conn, SessionId(ctx.session_id))
+                root = lineage.root_of(conn, stored_session_id(ctx.session_id))
                 bot = bot_chat.holder(conn)
                 return root, bot is not None and root == bot.root
 
@@ -112,7 +111,7 @@ class Call:
                 return deliver, origin
             with closing(db):
                 root, is_bot = db.read(lookup)
-        except (OSError, sqlite3.Error, StoreError, LookupError):
+        except (OSError, sqlite3.Error, StoreError, LookupError, ValueError):
             logging.getLogger(__name__).warning("Cannot identify the creating chat, keeping delivery",
                                                      exc_info=True)
             return deliver, origin
@@ -125,16 +124,16 @@ class Call:
             deliver = "inbox"
         return deliver, origin
 
-    def missing_ref(self, refs: Any) -> str | None:
+    def missing_ref(self, refs: object) -> str | None:
         """Every `context_from` job but `self` must exist now."""
         jobs = self.store.read()
-        for ref in [refs] if isinstance(refs, str) else refs:
+        for ref in refs if isinstance(refs, list) else [refs]:
             if not (isinstance(ref, str) and ref.strip().lower() == "self") and jobs.find(ref) is None:
                 return f"context_from job '{ref}' not found. Use cronjob(action='list') to see available jobs."
         return None
 
-    def change(self, job_id: str, updates: dict[str, Any],
-               merge: Callable[[dict[str, Any], dict[str, Any]], dict[str, Any]] | None = None) -> dict[str, Any]:
+    def change(self, job_id: JobId, updates: JsonObject,
+               merge: Callable[[JsonObject, JsonObject], JsonObject] | None = None) -> JsonObject:
         """Merge *updates* into the stored record under the lock (`main`'s `update_job`): keys keep
         their place, new keys follow, the skill fields stay aligned, a finished job is not revived,
         and an enabled job never keeps a missing next run."""
@@ -151,7 +150,7 @@ class Call:
             jobs.put(merged)
         return _store.view(merged)
 
-    def _fill_next_run(self, record: dict[str, Any]) -> None:
+    def _fill_next_run(self, record: JsonObject) -> None:
         if not record.get("enabled", True) or record.get("state") == "paused" or record.get("next_run_at"):
             return
         zone = self.job_zone(record.get("timezone"))
@@ -163,7 +162,7 @@ class Call:
         record["next_run_at"] = nxt
 
 
-def _split_monitor(args: Mapping[str, Any]) -> tuple[Any, Any]:
+def _split_monitor(args: JsonMapping) -> tuple[JsonValue, JsonValue]:
     """`monitor` is a URL (http/https) or a script path; setting one clears the other."""
     monitor = args.get("monitor")
     if monitor is None:
@@ -174,17 +173,18 @@ def _split_monitor(args: Mapping[str, Any]) -> tuple[Any, Any]:
     return ("", value) if value.lower().startswith(("http://", "https://")) else (value, "")
 
 
-def _merge(raw: dict[str, Any], updates: dict[str, Any]) -> dict[str, Any]:
+def _merge(raw: JsonObject, updates: JsonObject) -> JsonObject:
     return align_skills({**raw, **updates})
 
 
-def align_skills(record: dict[str, Any]) -> dict[str, Any]:
-    record["skills"] = names = _store.skills(record.get("skill"), record.get("skills"))
+def align_skills(record: JsonObject) -> JsonObject:
+    names = _store.skills(record.get("skill"), record.get("skills"))
+    record["skills"] = [*names]
     record["skill"] = names[0] if names else None
     return record
 
 
-def guard_terminal(before: dict[str, Any], after: dict[str, Any], job_id: str) -> None:
+def guard_terminal(before: JsonObject, after: JsonObject, job_id: JobId) -> None:
     """A finished job is revived only by an explicit resume or re-arm, never by an edit."""
     if _store.terminal(before) and not _store.recoverable_error(before) and (
             after.get("state") not in _store.TERMINAL or after.get("enabled") is True

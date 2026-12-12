@@ -4,10 +4,10 @@ import json
 import shlex
 from collections.abc import Mapping
 from dataclasses import asdict
-from typing import Any
 
 from hermes_plugin import Blueprint
 
+from hermes.core.json import JsonMapping, JsonObject
 from hermes.slash.reply import Call, Effect, Host, Reply, Tone
 from hermes.tools.scheduling.blueprints import catalog, suggestions
 
@@ -24,7 +24,7 @@ def _matches(items: Mapping[str, Blueprint], query: str) -> list[Blueprint]:
     return contains or [items[key] for key in difflib.get_close_matches(query, items)]
 
 
-def _schedule(host: Host, spec: Mapping[str, Any], suggestion: str | None = None) -> str:
+def _schedule(host: Host, spec: JsonMapping, suggestion: str | None = None) -> str:
     from hermes.core.config.store import Config
     from hermes.core.config.views import ModelSection
     from hermes.tools.registry.types import ConversationState, ToolContext
@@ -41,13 +41,13 @@ def _schedule(host: Host, spec: Mapping[str, Any], suggestion: str | None = None
         provider = spec.get("provider") or context.config.view(ModelSection).provider
         pin = (str(provider or ""), str(spec["model"]))
     allowed = ("name", "prompt", "schedule", "deliver", "skills", "enabled_toolsets", "no_agent", "script")
-    fields = {key: spec[key] for key in allowed if spec.get(key) is not None}
+    fields: JsonObject = {key: spec[key] for key in allowed if spec.get(key) is not None}
     # A command on the welcome screen has no stored chat yet. Existing
     # conversations resolve inside the tool so Bot Chat keeps its own target.
     if (not host.session_id and platform in ("desktop", "web")
             and fields.get("deliver") in (None, "origin") and not fields.get("no_agent")):
         fields["deliver"] = "inbox"
-    options = OperatorOptions(pin=pin, suggestion=suggestion)
+    options = OperatorOptions(pin=pin, suggestion=suggestion or "")
     result = json.loads(cronjob_manage({"action": "create", **fields}, context, editor=options))
     if not result.get("success"):
         raise ValueError(result.get("error") or "The job could not be scheduled.")

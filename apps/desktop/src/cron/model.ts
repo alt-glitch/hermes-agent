@@ -3,7 +3,7 @@
  * blueprints a new job can start from. Pure functions over `@hermes/wire`'s `CronJob`.
  */
 
-import type { CronJob } from '@hermes/wire'
+import type { CronJob, CronOptions } from '@hermes/wire'
 
 import type { MessageArgs } from '../i18n/format'
 import type { MessageKey } from '../i18n/types'
@@ -145,3 +145,55 @@ export const scheduleSummary = (expr: string, t: Words): string => {
 /** A time the backend gave in Unix seconds, in the user's locale; main's dash when there is none. */
 export const formatRunTime = (seconds: number | null): string =>
   seconds === null ? '—' : new Date(seconds * 1000).toLocaleString()
+
+export const ROUTINE_GROUPS = ['attention', 'scheduled', 'paused', 'finished'] as const
+type Group = (typeof ROUTINE_GROUPS)[number]
+type Routine = {
+  readonly job: CronJob
+  readonly status: JobState | 'finished' | 'delivery' | 'overdue'
+}
+
+export const routineGroups = (
+  jobs: readonly CronJob[],
+  options: readonly CronOptions[],
+  search: string,
+  now = Date.now(),
+): Record<Group, Routine[]> => {
+  const extras = new Map(options.map(row => [row.id, row]))
+  const groups: Record<Group, Routine[]> = { attention: [], scheduled: [], paused: [], finished: [] }
+  const needle = search.trim().toLocaleLowerCase()
+  for (const job of jobs) {
+    if (
+      needle &&
+      ![jobTitle(job), job.prompt, job.schedule, job.deliver].some(text =>
+        text.toLocaleLowerCase().includes(needle),
+      )
+    )
+      continue
+    const saved = extras.get(job.id)
+    const live = job.last_status === 'running'
+    const failed = !saved?.cancelled && (job.last_status === 'error' || saved?.last_error)
+    const overdue = job.enabled && job.next_run_at !== null && now - job.next_run_at * 1000 > 15 * 60_000
+    const status = live
+      ? 'running'
+      : failed
+        ? 'error'
+        : saved?.delivery_error
+          ? 'delivery'
+          : saved?.completed
+            ? 'finished'
+            : overdue
+              ? 'overdue'
+              : jobState(job)
+    const group =
+      status === 'error' || status === 'delivery' || status === 'overdue'
+        ? 'attention'
+        : status === 'running'
+          ? 'scheduled'
+          : status
+    groups[group].push({ job, status })
+  }
+  for (const group of ROUTINE_GROUPS)
+    groups[group].sort((one, two) => jobTitle(one.job).localeCompare(jobTitle(two.job)))
+  return groups
+}

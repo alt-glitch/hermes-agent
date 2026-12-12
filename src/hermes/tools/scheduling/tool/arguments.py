@@ -6,6 +6,7 @@ from pathlib import Path
 
 from hermes.core import clock, paths
 from hermes.core.home import Home, InvalidProfileName, ProfileId, ProfileState
+from hermes.core.json import JsonArray
 
 MAX_GRACE_MINUTES = 24 * 60
 
@@ -96,7 +97,7 @@ def tristate(value: object, name: str, hint: str) -> bool | None:
     raise ValueError(f"{name} must be true, false, or null ({hint}).")
 
 
-def toolsets(value: object) -> list[str] | None:
+def toolsets(value: object) -> JsonArray | None:
     """[] is an explicit empty allowlist and stays []; None is no restriction."""
     if value is None:
         return None

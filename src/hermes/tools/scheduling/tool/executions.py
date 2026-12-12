@@ -4,10 +4,11 @@ running job polls) and the per-job notepad (`cron/notepad.db`, cleared when a jo
 
 import contextlib
 import sqlite3
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
 
 from hermes.core import proc
+from hermes.core.ids import JobId
 from hermes.tools.scheduling.cancellation import request_cancel as request_cancel
 
 # Start times read on one host can drift by a few ticks between readings.
@@ -24,7 +25,14 @@ def _owner_live(row: sqlite3.Row) -> bool:
     return abs(int(live.start_ticks) - int(row["process_started_at"])) <= _START_DRIFT_TICKS
 
 
-def live_execution(cron_dir: Path, job_id: str) -> dict[str, Any] | None:
+@dataclass(frozen=True, slots=True)
+class Active:
+    id: str
+    status: str
+    pid: int
+
+
+def live_execution(cron_dir: Path, job_id: JobId) -> Active | None:
     """The job's newest claimed or running attempt whose owner is alive."""
     db = cron_dir / "executions.db"
     if not db.exists():
@@ -35,12 +43,12 @@ def live_execution(cron_dir: Path, job_id: str) -> dict[str, Any] | None:
             rows = conn.execute(
                 "SELECT * FROM executions WHERE job_id = ? AND status IN ('claimed', 'running') "
                 "ORDER BY julianday(claimed_at) DESC, claimed_at DESC, id DESC", (job_id,)).fetchall()
-            return next((dict(row) for row in rows if _owner_live(row)), None)
+            return next((Active(row["id"], row["status"], row["pid"]) for row in rows if _owner_live(row)), None)
     except (sqlite3.Error, ValueError):
         return None
 
 
-def clear_notepad(cron_dir: Path, job_id: str) -> None:
+def clear_notepad(cron_dir: Path, job_id: JobId) -> None:
     db = cron_dir / "notepad.db"
     if not db.exists():
         return

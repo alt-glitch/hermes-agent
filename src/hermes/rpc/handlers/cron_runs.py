@@ -31,7 +31,7 @@ def _attempt(services: Services, row: Execution, session: str | None) -> ct.Cron
     from hermes.store.cron import OPEN
     from hermes.tools.scheduling import cancellation
 
-    stopping = row.status in OPEN and cancellation.reason(services.home.path / "cron", row.id) is not None
+    stopping = row.status in OPEN and cancellation.reason(services.home.path / "cron", row) is not None
     return ct.CronAttempt(id=CronJobId(row.job_id), execution=row.id, status=row.status.value,
                           session=session_ref(session) if session else None,
                           started_at=(row.started_at or row.claimed_at).epoch,
@@ -156,9 +156,9 @@ def cancel(call: Call[Services], params: ct.CancelCron) -> ct.CronCancellation:
             raise Fail("not_found", "No such execution for this job.")
         requested = row.status in OPEN
         if requested:
-            cancellation.request_cancel(home / "cron", row.id, "Stopped from the Desktop")
+            cancellation.request_cancel(home / "cron", row, "Stopped from the Desktop")
             latest = ledger.get(row.id)
             if latest is None or latest.status not in OPEN:
-                cancellation.clear(home / "cron", row.id)
+                cancellation.clear(home / "cron", row)
                 requested = latest is not None and latest.status == "cancelled"
     return ct.CronCancellation(execution=params.execution, requested=requested)

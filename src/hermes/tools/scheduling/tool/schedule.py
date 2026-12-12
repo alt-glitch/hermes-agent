@@ -5,9 +5,9 @@ refuses it. Interval arithmetic stays on datetimes so a stored `next_run_at` kee
 """
 
 from datetime import UTC, datetime, timedelta, tzinfo
-from typing import Any
 
 from hermes.core.clock import Instant
+from hermes.core.json import JsonValue
 from hermes.tools.scheduling import schedule as sch
 from hermes.tools.scheduling.schedule import Cron, Every, Once, Schedule, ScheduleError
 
@@ -21,7 +21,7 @@ def parse(text: str, zone: tzinfo, now: datetime) -> Schedule:
     return sch.parse(text, zone, Instant.of(now))
 
 
-def from_json(value: Any, zone: tzinfo) -> Schedule | None:
+def from_json(value: JsonValue, zone: tzinfo) -> Schedule | None:
     """A stored schedule, or None when the record is not one this build can compute."""
     try:
         return sch.from_stored(value, zone)
@@ -29,7 +29,7 @@ def from_json(value: Any, zone: tzinfo) -> Schedule | None:
         return None
 
 
-def instant(value: Any, zone: tzinfo) -> datetime | None:
+def instant(value: JsonValue, zone: tzinfo) -> datetime | None:
     """A stored timestamp as an aware datetime; an offset-less one is wall time in *zone*."""
     if not isinstance(value, str):
         return None

@@ -12,6 +12,7 @@ import pytest
 from hermes.core.clock import Instant
 from hermes.core.config.store import ConfigStore
 from hermes.core.home import Home
+from hermes.core.json import JsonValue
 from hermes.cron.deliver import Report, Target, resolve
 from hermes.cron.host import Config, Work
 from hermes.cron.ledger import Execution, Owner, Source, Status
@@ -53,7 +54,7 @@ def test_default_is_only_for_interactive_non_bot_agent_jobs(home: Home) -> None:
     ctx = ToolContext(home=home, cwd=home.path, environ={}, config=ConfigStore(home.path).load(lookup={}.get),
                       session_id="tip", platform="desktop", state=ConversationState())
 
-    def create(context: ToolContext, **extra: object) -> dict:
+    def create(context: ToolContext, **extra: JsonValue) -> dict:
         result = json.loads(cronjob_manage({"action": "create", "schedule": "every 5m", "prompt": "check", **extra},
                                            context))
         assert result["success"], result
@@ -191,7 +192,7 @@ def test_cancel_fences_the_named_attempt_without_sending_or_increasing_failures(
 
     def run(job, row, lost):
         assert not before
-        cancellation.request_cancel(store.cron_dir, row.id, "stop requested")
+        cancellation.request_cancel(store.cron_dir, row, "stop requested")
         assert lost.wait(4)
         return Outcome(Result("ignored"))
 
@@ -200,17 +201,17 @@ def test_cancel_fences_the_named_attempt_without_sending_or_increasing_failures(
         job = _job()
         row = ledger.claim(job.id, None, Source.MANUAL, owner, now, lambda *_: False).execution
         if before:
-            cancellation.request_cancel(store.cron_dir, row.id, "stop requested")
-            cancellation.request_cancel(store.cron_dir, row.id, "another")
+            cancellation.request_cancel(store.cron_dir, row, "stop requested")
+            cancellation.request_cancel(store.cron_dir, row, "another")
         assert scheduler.execute(Fire(job, row), run, deliver) is None
         cancelled = ledger.get(row.id)
         assert cancelled and cancelled.status == Status.CANCELLED and cancelled.error == "stop requested"
-        assert cancellation.reason(store.cron_dir, row.id) is None
+        assert cancellation.reason(store.cron_dir, row) is None
         assert sent == []
         stored = json.loads(path.read_text())["jobs"][0]
         assert stored["last_status"] == "cancelled" and stored["failure_streak"] == 2
         # A late Stop racing a completed run can never reach a later attempt.
-        cancellation.request_cancel(store.cron_dir, row.id, "late")
+        cancellation.request_cancel(store.cron_dir, row, "late")
         next_row = ledger.claim(job.id, None, Source.MANUAL, owner, now, lambda *_: False).execution
         scheduler.execute(Fire(job, next_row), lambda *_: Outcome(Result("next")), deliver)
         assert sent == ["next"]

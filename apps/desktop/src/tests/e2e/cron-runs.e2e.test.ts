@@ -173,6 +173,18 @@ for (const shell of ['classic', 'portal'] as const) {
           select.value = 'weekly-review'
           select.dispatchEvent(new Event('change', {bubbles:true}))
         })()`)
+        await app.waitFor("!!document.querySelector('.cron-form [name=day]')", 'the dropdown selection')
+        await app.click('.cron-browse')
+        await app.waitFor(
+          "document.activeElement?.classList.contains('cron-template-query')",
+          'template search',
+        )
+        await app.type('weekly review')
+        await app.waitFor(
+          "document.querySelector('.cron-templates button strong')?.textContent==='Weekly review'",
+          'category and title search',
+        )
+        await app.click('.cron-templates button')
       }
       await app.waitFor(`!!document.querySelector('.cron-form [name=day]')`, 'the weekday field')
       expect(await app.eval(`document.querySelector('.cron-form input[type=time]').value`)).toBe('18:00')
@@ -196,3 +208,92 @@ for (const shell of ['classic', 'portal'] as const) {
     })
   })
 }
+
+test('routines: portal groups, detail and Undo restore a paused routine on its agent', async () => {
+  const w = await World.create([])
+  world = w
+  const path = join(w.home, 'cron/jobs.json')
+  mkdirSync(join(w.home, 'cron'))
+  const jobs = Array.from({ length: 9 }, (_, index) => ({
+    id: 'test' + index,
+    name: 'Invoices ' + index,
+    state: index === 0 ? 'paused' : index === 1 ? 'completed' : 'scheduled',
+    enabled: index > 1,
+    prompt: 'Review receipts from the previous week',
+    deliver: 'inbox',
+    schedule: { kind: 'cron', expr: '0 17 * * 5', display: '0 17 * * 5' },
+    created_at: new Date().toISOString(),
+    repeat: { completed: index, times: 15 },
+    tags: ['billing'],
+  }))
+  writeFileSync(path, JSON.stringify({ jobs }))
+  const app = await w.launch()
+  await guard(w, app, 'routines-undo', async () => {
+    await app.eval('location.hash="#/cron"')
+    await app.waitFor(`document.querySelectorAll('.routines-group').length === 3`, 'grouped routines')
+    await app.eval(`document.querySelector('.routines-list input[type="search"]').focus()`)
+    await app.type('Invoices 0')
+    await app.waitFor("document.querySelectorAll('.routines-card').length===1", 'filtered jobs')
+    await app.click('.routines-card h2 button')
+    await app.waitFor(
+      "document.querySelector('.routines-prompt')?.innerText.includes('Review receipts')",
+      'full details',
+    )
+    await app.click('.routines-card [aria-label="Delete"]')
+    await app.waitFor(
+      "!!document.querySelector('.app-dialog-button[data-variant=danger]')",
+      'the delete question',
+    )
+    await app.click('.app-dialog-button[data-variant=danger]')
+    await app.waitFor("!!document.querySelector('.routines-deleted')", 'the Undo banner')
+    expect(JSON.parse(readFileSync(path, 'utf8')).jobs).toHaveLength(8)
+    await app.click('.routines-deleted button')
+    await app.waitFor("!document.querySelector('.routines-deleted')", 'undo confirmation')
+    expect(JSON.parse(readFileSync(path, 'utf8')).jobs[0]).toEqual(jobs[0])
+    await app.waitFor("!!document.querySelector('.routines-path button')", 'the neighboring routine')
+    await app.click('.routines-path button')
+    await app.waitFor(
+      "document.querySelector('.routines-card h2')?.innerText.includes('Invoices 0')",
+      'return to filtered list',
+    )
+    expect(await app.eval("document.querySelector('.routines-card .panel-pill').textContent")).toBe('paused')
+  })
+})
+
+test('routines: portal sets a weekday, clock, run limit and previous-run context', async () => {
+  const w = await World.create([])
+  world = w
+  const app = await w.launch()
+  await guard(w, app, 'routine-clock', async () => {
+    await app.eval('location.hash="#/cron"')
+    await app.waitFor("!!document.querySelector('.routines-new')", 'new routine')
+    await app.click('.routines-new')
+    await app.waitFor("!!document.querySelector('.cron-form textarea')", 'routine form')
+    await app.eval("document.querySelector('.cron-form textarea').focus()")
+    await app.type('File receipts')
+    const choose = async (selector: string, value: string) => {
+      await app.waitFor(`!!document.querySelector(${JSON.stringify(selector)})`, selector)
+      await app.eval(
+        `((e)=>{ Object.getOwnPropertyDescriptor(Object.getPrototypeOf(e),'value').set.call(e,${JSON.stringify(value)}); e.dispatchEvent(new Event('input',{bubbles:true})); e.dispatchEvent(new Event('change',{bubbles:true})) })(document.querySelector(${JSON.stringify(selector)}))`,
+      )
+    }
+    await choose('.cron-frequency', 'weekly')
+    await choose('.cron-weekday', '5')
+    await choose('.cron-form input[type=time]', '14:20')
+    await app.click('.cron-advanced summary')
+    await choose('.cron-limit', '6')
+    await app.click('.cron-remember')
+    await app.click('.cron-form .app-dialog-button[data-variant=primary]')
+    await app.waitFor("!!document.querySelector('.routines-card')", 'saved routine')
+    const job = JSON.parse(readFileSync(join(w.home, 'cron/jobs.json'), 'utf8')).jobs[0]
+    expect(job.schedule.expr).toBe('20 14 * * 5')
+    expect(job.repeat.times).toBe(6)
+    expect(job.context_from).toEqual(['self'])
+    await app.click('.routines-card .routines-icon')
+    await app.waitFor(
+      "document.querySelector('.cron-limit')?.value==='6' && document.querySelector('.cron-remember')?.checked",
+      'advanced settings restored',
+    )
+    expect(await app.eval("document.querySelector('.cron-form input[type=time]').value")).toBe('14:20')
+  })
+})

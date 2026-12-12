@@ -2,26 +2,27 @@
 failing field is the answer), then merged into the stored record under the lock."""
 
 from collections.abc import Callable
-from typing import Any
 
+from hermes.core.ids import JobId
+from hermes.core.json import JsonObject, JsonValue
 from hermes.tools.scheduling import jobs as _store
 from hermes.tools.scheduling.schedule import to_stored
 from hermes.tools.scheduling.tool import arguments, scan
 from hermes.tools.scheduling.tool import schedule as _schedule
 from hermes.tools.scheduling.tool.context import Call, align_skills, guard_terminal
 
-Updates = dict[str, Any]
+Updates = JsonObject
 _MODE_KEYS = frozenset({"monitor_script", "monitor_url", "no_agent", "script"})
 _PAYLOAD_KEYS = frozenset({"prompt", "script", "skill", "skills", "no_agent"})
 EMPTY_PAYLOAD = ("Cron job has nothing to run: the prompt is blank and no script or skill(s) are set. Provide a "
                  "prompt, a script, or at least one skill.")
 
 
-def _pick(updates: Updates, job: dict[str, Any], key: str) -> Any:
+def _pick(updates: Updates, job: JsonObject, key: str) -> JsonValue:
     return updates[key] if key in updates else job.get(key)
 
 
-def _core(c: Call, job: dict[str, Any], u: Updates) -> str | None:
+def _core(c: Call, job: JsonObject, u: Updates) -> str | None:
     a = c.a
     if a["prompt"] is not None:
         if blocked := scan.scan_prompt(str(a["prompt"])):
@@ -44,14 +45,15 @@ def _core(c: Call, job: dict[str, Any], u: Updates) -> str | None:
     if a["wrap_response"] is not None:
         u["wrap_response"] = c.wrap_response()
     if a["skills"] is not None or a["skill"] is not None:
-        u["skills"] = names = _store.skills(a["skill"], a["skills"])
+        names = _store.skills(a["skill"], a["skills"])
+        u["skills"] = [*names]
         u["skill"] = names[0] if names else None
     if a["pinned"] is not None:
         u["pinned"] = bool(a["pinned"])
     return None
 
 
-def _scripts(c: Call, job: dict[str, Any], u: Updates) -> str | None:
+def _scripts(c: Call, job: JsonObject, u: Updates) -> str | None:
     """'' clears a script or monitor source."""
     for key in ("script", "monitor_script"):
         if (value := c.a[key]) is not None:
@@ -66,7 +68,7 @@ def _scripts(c: Call, job: dict[str, Any], u: Updates) -> str | None:
     return None
 
 
-def _context(c: Call, job: dict[str, Any], u: Updates) -> str | None:
+def _context(c: Call, job: JsonObject, u: Updates) -> str | None:
     """[] clears; `continuity` adds or drops `self`; every other ref must exist."""
     refs, continuity = c.a["context_from"], c.a["continuity"]
     if refs is None and continuity is None:
@@ -77,11 +79,11 @@ def _context(c: Call, job: dict[str, Any], u: Updates) -> str | None:
         refs = arguments.continuity(refs, bool(continuity)) or []
     if refs and (missing := c.missing_ref(refs)):
         return missing
-    u["context_from"] = refs or None
+    u["context_from"] = [*refs] if refs else None
     return None
 
 
-def _run_fields(c: Call, job: dict[str, Any], u: Updates) -> str | None:
+def _run_fields(c: Call, job: JsonObject, u: Updates) -> str | None:
     a = c.a
     if a["enabled_toolsets"] is not None:
         u["enabled_toolsets"] = a["enabled_toolsets"]  # [] stays an explicit empty allowlist
@@ -101,7 +103,8 @@ def _run_fields(c: Call, job: dict[str, Any], u: Updates) -> str | None:
     if (grace := a["grace_minutes"]) is not None:
         u["grace_minutes"] = None if isinstance(grace, str) and not grace.strip() else grace
         schedule = _pick(u, job, "schedule")
-        if _pick(u, job, "grace_minutes") is not None and (schedule or {}).get("kind") != "cron":
+        if (_pick(u, job, "grace_minutes") is not None
+                and (not isinstance(schedule, dict) or schedule.get("kind") != "cron")):
             return "grace_minutes only applies to cron schedules."
     if a["schedule"] is not None:
         parsed = _schedule.parse(str(a["schedule"]), c.job_zone(_pick(u, job, "timezone")), c.now())
@@ -111,7 +114,7 @@ def _run_fields(c: Call, job: dict[str, Any], u: Updates) -> str | None:
     return None
 
 
-def updates_for(c: Call, job: dict[str, Any]) -> Updates | str:
+def updates_for(c: Call, job: JsonObject) -> Updates | str:
     """The changes, or the refusal of the first field that fails."""
     updates: Updates = {}
     for step in (_core, _scripts, _context, _run_fields):
@@ -120,17 +123,17 @@ def updates_for(c: Call, job: dict[str, Any]) -> Updates | str:
     return updates
 
 
-def _normalize(c: Call, raw: dict[str, Any], u: Updates) -> None:
+def _normalize(c: Call, raw: JsonObject, u: Updates) -> None:
     """Re-derive `repeat` when the schedule kind flips, normalize each field, and turn `pinned`
     into the model pin it stands for."""
-    old, new = _store.schedule_kind(raw), (u.get("schedule") or {}).get("kind")
+    old, new = _store.schedule_kind(raw), _store.schedule_kind(u)
     if "schedule" in u and "repeat" not in u and old != new:
         rep = dict(_store.repeat(raw))
         if new == "once" and rep.get("times") is None:
             u["repeat"] = {**rep, "times": 1, "completed": rep.get("completed", 0)}
         elif new != "once" and old == "once" and rep.get("times") == 1:
             u["repeat"] = {**rep, "times": None, "completed": rep.get("completed", 0)}
-    checks: dict[str, Callable[[Any], Any]] = {
+    checks: dict[str, Callable[[JsonValue], JsonValue]] = {
         "enabled_toolsets": arguments.toolsets,
         "workdir": lambda v: None if v in (None, "", False) else arguments.workdir(v, c.ctx.environ),
         "monitor_script": _text, "monitor_url": _text, "timezone": arguments.timezone,
@@ -140,10 +143,10 @@ def _normalize(c: Call, raw: dict[str, Any], u: Updates) -> None:
     for key, check in checks.items():
         if key in u:
             u[key] = check(u[key])
-    if isinstance(u.get("repeat"), dict):
+    if isinstance(repeat := u.get("repeat"), dict):
         done = _store.repeat(raw).get("completed", 0)
-        u["repeat"] = {**u["repeat"], "times": arguments.repeat_times(u["repeat"].get("times"))}
-        u["repeat"].setdefault("completed", done)
+        u["repeat"] = {**repeat, "times": arguments.repeat_times(repeat.get("times")),
+                       "completed": repeat.get("completed", done)}
     if "pinned" in u and "model" not in u:
         if not u.pop("pinned"):
             u["provider"], u["model"] = None, None
@@ -151,12 +154,12 @@ def _normalize(c: Call, raw: dict[str, Any], u: Updates) -> None:
             u["provider"], u["model"] = c.main_pin()
 
 
-def _text(value: Any) -> str | None:
+def _text(value: JsonValue) -> str | None:
     return value.strip() or None if isinstance(value, str) else None
 
 
-def merger(c: Call, job_id: str) -> Callable[[dict[str, Any], Updates], dict[str, Any]]:
-    def merge(raw: dict[str, Any], u: Updates) -> dict[str, Any]:
+def merger(c: Call, job_id: JobId) -> Callable[[JsonObject, Updates], JsonObject]:
+    def merge(raw: JsonObject, u: Updates) -> JsonObject:
         _normalize(c, raw, u)
         merged = align_skills({**raw, **u})
         guard_terminal(raw, merged, job_id)
@@ -176,13 +179,13 @@ def merger(c: Call, job_id: str) -> Callable[[dict[str, Any], Updates], dict[str
     return merge
 
 
-def _empty(record: dict[str, Any]) -> bool:
+def _empty(record: JsonObject) -> bool:
     if _store.text(record.get("prompt")).strip() or _store.text(record.get("script")).strip():
         return False
     return not _store.skills(record.get("skill"), record.get("skills"))
 
 
-def _reschedule(c: Call, merged: dict[str, Any], u: Updates) -> None:
+def _reschedule(c: Call, merged: JsonObject, u: Updates) -> None:
     """A new schedule, or a new zone for the same one, moves the next run (unless paused)."""
     zone = c.job_zone(merged.get("timezone"))
     schedule = _schedule.from_json(merged.get("schedule"), zone)

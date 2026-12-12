@@ -6,17 +6,18 @@ persists the job before acknowledging the offer. A dismissed key stays dismissed
 import json
 import logging
 import uuid
-from collections.abc import Callable, Generator, Mapping
+from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Any
 
 from hermes.core import clock, fs
 from hermes.core.home import Home
+from hermes.core.json import JsonMapping, JsonObject
+from hermes.tools.knowledge.skills.manifest import Manifest, read_manifest
 
 log = logging.getLogger(__name__)
 MAX_PENDING = 5
-type Sheet = list[dict[str, Any]]
+type Sheet = list[JsonObject]
 
 
 def _read(path: Path) -> Sheet:
@@ -49,7 +50,7 @@ def pending(home: Home) -> Sheet:
     return _pending(_read(home.path / "cron" / "suggestions.json"))
 
 
-def _offer(rows: Sheet, source: str, key: str, title: str, description: str, job_spec: Mapping[str, Any]) -> bool:
+def _offer(rows: Sheet, source: str, key: str, title: str, description: str, job_spec: JsonMapping) -> bool:
     if any(row.get("dedup_key") == key for row in rows) or len(_pending(rows)) >= MAX_PENDING:
         return False
     rows.append({"id": uuid.uuid4().hex[:12], "title": title, "description": description, "source": source,
@@ -68,8 +69,6 @@ def installed(home: Home, directory: Path) -> bool:
     """A skill with metadata.hermes.blueprint can opt in to a scheduling offer.
     Detecting one must not make an already successful installation fail.
     """
-    from hermes.tools.knowledge.skills.manifest import Manifest, read_manifest
-
     try:
         manifest = read_manifest(directory / "SKILL.md", lenient=True)
         if not isinstance(manifest, Manifest):
@@ -83,7 +82,7 @@ def installed(home: Home, directory: Path) -> bool:
         name = manifest.name or directory.name
         schedule = block["schedule"].strip()
         deliver = str(block.get("deliver") or "origin").strip() or "origin"
-        spec = {field: block.get(field) for field in ("prompt", "model", "provider", "enabled_toolsets")}
+        spec: JsonObject = {field: block.get(field) for field in ("prompt", "model", "provider", "enabled_toolsets")}
         if spec["enabled_toolsets"] is not None and not isinstance(spec["enabled_toolsets"], list):
             raise ValueError("blueprint.enabled_toolsets must be a list")
         spec.update(name=f"blueprint:{name}", schedule=schedule, skills=[name], deliver=deliver,
@@ -96,7 +95,7 @@ def installed(home: Home, directory: Path) -> bool:
         return False
 
 
-def resolve(home: Home, ref: str, accept: Callable[[str, Mapping[str, Any]], str] | None) -> str:
+def resolve(home: Home, ref: str, accept: Callable[[str, JsonMapping], str] | None) -> str:
     """Resolve an id, a one-based pending number or a case-insensitive title."""
     with _editing(home) as rows:
         options = _pending(rows)

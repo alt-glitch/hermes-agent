@@ -21,6 +21,7 @@ from pathlib import Path
 
 from hermes.core import fs
 from hermes.core.home import Home
+from hermes.core.ids import JobId
 from hermes.core.json import JsonMapping, JsonObject, JsonValue
 
 LOCK_TIMEOUT = 30.0
@@ -50,7 +51,9 @@ class Jobs:
     def records(self) -> list[JsonObject]:
         return [e for e in self.entries if isinstance(e, dict)]
 
-    def find(self, job_id: str) -> JsonObject | None:
+    def find(self, job_id: object) -> JsonObject | None:
+        if not isinstance(job_id, str):
+            return None
         return next((r for r in self.records() if r.get("id") == job_id), None)
 
     def resolve(self, ref: str) -> JsonObject | None:
@@ -74,7 +77,7 @@ class Jobs:
         self.entries = [record if isinstance(e, dict) and e.get("id") == record["id"] else e for e in self.entries]
         self.changed = True
 
-    def drop(self, job_id: str) -> None:
+    def drop(self, job_id: JobId) -> None:
         self.entries = [e for e in self.entries if not (isinstance(e, dict) and e.get("id") == job_id)]
         self.changed = True
 
@@ -92,7 +95,7 @@ class Store:
     def path(self) -> Path:
         return self.cron_dir / "jobs.json"
 
-    def output_dir(self, job_id: str) -> Path:
+    def output_dir(self, job_id: JobId) -> Path:
         return self.cron_dir / "output" / job_id
 
     def _dirs(self) -> None:

@@ -29,6 +29,7 @@ export interface CronPage {
   readonly templates: Resource<CronBlueprints>
   /** The jobs a write is running on (their controls wait). */
   readonly busy: ReadStore<ReadonlySet<CronJobId>>
+  readonly triggering: ReadStore<ReadonlySet<CronJobId>>
   readonly outcome: ReadStore<PageOutcome | null>
   reload(): Promise<void>
   loadTemplates(): Promise<void>
@@ -44,6 +45,11 @@ export interface CronPage {
 }
 
 const SCOPE = 'cron'
+
+/** The scheduler clears manual_run_at as it claims the run. Allow two ticks
+ * for a sleeping scheduler, then enable a retry instead of blocking forever. */
+export const queued = (stamp: number | null | undefined, now = Date.now()): boolean =>
+  typeof stamp === 'number' && Math.abs(now - stamp * 1000) < 120_000
 
 /** The server's own words for a refusal (`unsupported`: no scheduler; `conflict`: run skipped). */
 const said = (error: unknown): string =>
@@ -70,7 +76,7 @@ export const createCronPage = (deps: {
   const busy = createStore<ReadonlySet<CronJobId>>(new Set())
   const outcome = createStore<PageOutcome | null>(null)
   const stopping = new Map<CronJobId, { readonly execution: string; readonly job: CronJob }>()
-  let triggered = 0
+  const triggering = createStore<ReadonlySet<CronJobId>>(new Set())
   const reload = async () => {
     await jobs.load(SCOPE)
     const current = jobs.state.get()
@@ -105,7 +111,11 @@ export const createCronPage = (deps: {
       clearTimeout(timer)
       const current = jobs.state.get()
       if (closed || current.status === 'loading') return
-      const fast = stopping.size || current.value?.live?.length || triggered > Date.now()
+      const fast =
+        stopping.size ||
+        current.value?.live?.length ||
+        triggering.get().size ||
+        current.value?.options?.some(row => queued(row.queued_at))
       timer = setTimeout(() => void reload(), fast ? 1500 : 8000)
     }
     const unsubscribe = jobs.state.subscribe(schedule)
@@ -151,6 +161,7 @@ export const createCronPage = (deps: {
     client: deps.client,
     jobs,
     busy,
+    triggering,
     outcome,
     reload,
     templates,
@@ -200,16 +211,25 @@ export const createCronPage = (deps: {
         t.t('cron.deleted'),
         t.t('cron.failedDelete'),
       ),
-    run: job =>
-      write(
-        job,
-        client => {
-          triggered = Date.now() + 12_000
-          return client.call('cron.run', { id: job.id })
-        },
-        t.t('cron.triggered'),
-        t.t('cron.failedTrigger'),
-      ),
+    run: async job => {
+      const stamp = jobs.state.get().value?.options?.find(item => item.id === job.id)?.queued_at
+      if (busy.get().has(job.id) || triggering.get().has(job.id) || queued(stamp)) return
+      triggering.update(ids => new Set(ids).add(job.id))
+      try {
+        await write(
+          job,
+          client => client.call('cron.run', { id: job.id }),
+          t.t('cron.triggered'),
+          t.t('cron.failedTrigger'),
+        )
+      } finally {
+        triggering.update(ids => {
+          const next = new Set(ids)
+          next.delete(job.id)
+          return next
+        })
+      }
+    },
     stop: async (job, execution) => {
       if (busy.get().has(job.id)) return
       mark(job.id, true)

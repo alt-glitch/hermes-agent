@@ -38,8 +38,19 @@ import {
 import { Codicon } from '../ui/icon'
 import { CronEditor, type EditorTarget } from './editor'
 import { History } from './history'
-import { STATE_LABEL, STATE_TONE, formatRunTime, jobState, jobTitle } from './model'
-import { createCronPage, type CronPage as CronPageState } from './store'
+import {
+  ROUTINE_GROUPS,
+  STATE_LABEL,
+  STATE_TONE,
+  formatRunTime,
+  jobState,
+  jobTitle,
+  routineGroups,
+  frequencyOf,
+  scheduleSummary,
+} from './model'
+import { createCronPage, queued, type CronPage as CronPageState } from './store'
+import { useRemoval } from './removal'
 import './cron.css'
 
 export const CronPage = () => {
@@ -67,10 +78,15 @@ export const CronPage = () => {
 }
 
 /** The dialogs both shells share: the editor and the delete question. */
-const useJobDialogs = (page: CronPageState) => {
+const useJobDialogs = (page: CronPageState, remove?: (job: CronJob, revision: string) => Promise<void>) => {
   const { t } = useServices()
   const [editor, setEditor] = useState<EditorTarget>({ mode: 'closed' })
   const [deleting, setDeleting] = useState<CronJob | null>(null)
+  const revision = useRef('')
+  const confirm = (job: CronJob) => {
+    revision.current = page.jobs.state.get().value?.options?.find(item => item.id === job.id)?.revision ?? ''
+    setDeleting(job)
+  }
   const dialogs = (
     <>
       <CronEditor
@@ -89,7 +105,7 @@ const useJobDialogs = (page: CronPageState) => {
         }
         failedLabel={t.t('cron.failedDelete')}
         onConfirm={async () => {
-          if (deleting !== null) await page.remove(deleting)
+          if (deleting !== null) await (remove ? remove(deleting, revision.current) : page.remove(deleting))
         }}
         onOpenChange={open => !open && setDeleting(null)}
         open={deleting !== null}
@@ -97,13 +113,16 @@ const useJobDialogs = (page: CronPageState) => {
       />
     </>
   )
-  return { dialogs, setEditor, setDeleting }
+  return { dialogs, setEditor, setDeleting: confirm }
 }
 
 const JobActions = ({ page, job }: { readonly page: CronPageState; readonly job: CronJob }) => {
   const { t } = useServices()
   const busy = useStore(page.busy, ids => ids.has(job.id))
   const current = useStore(page.jobs.state, state => state.value?.live?.find(run => run.id === job.id))
+  const saved = useStore(page.jobs.state, state => state.value?.options?.find(item => item.id === job.id))
+  const sending = useStore(page.triggering, ids => ids.has(job.id))
+  const waiting = !current && (sending || queued(saved?.queued_at))
   const paused = !job.enabled
   return (
     <div className="cron-actions">
@@ -116,15 +135,22 @@ const JobActions = ({ page, job }: { readonly page: CronPageState; readonly job:
           {t.t(current.stopping ? 'cron.control.stopping' : 'cron.control.stop')}
         </PanelAction>
       )}
+      {!saved?.spent && (
+        <PanelAction
+          disabled={busy}
+          icon={paused ? 'play' : 'debug-pause'}
+          onClick={() => void page.setEnabled(job, paused)}
+        >
+          {paused ? t.t('cron.resumeTitle') : t.t('cron.pauseTitle')}
+        </PanelAction>
+      )}
       <PanelAction
-        disabled={busy}
-        icon={paused ? 'play' : 'debug-pause'}
-        onClick={() => void page.setEnabled(job, paused)}
+        disabled={busy || !!current || waiting}
+        icon="zap"
+        onClick={() => void page.run(job)}
+        primary
       >
-        {paused ? t.t('cron.resumeTitle') : t.t('cron.pauseTitle')}
-      </PanelAction>
-      <PanelAction disabled={busy || !!current} icon="zap" onClick={() => void page.run(job)} primary>
-        {t.t('cron.triggerNow')}
+        {t.t(waiting ? 'cron.queuedRun' : 'cron.triggerNow')}
       </PanelAction>
     </div>
   )
@@ -133,7 +159,7 @@ const JobActions = ({ page, job }: { readonly page: CronPageState; readonly job:
 const JobFacts = ({ job, page }: { readonly job: CronJob; readonly page: CronPageState }) => {
   const { t } = useServices()
   const saved = useStore(page.jobs.state, state => state.value?.options?.find(row => row.id === job.id))
-  const overdue = job.next_run_at !== null && job.enabled && job.next_run_at * 1000 < Date.now()
+  const overdue = job.next_run_at !== null && job.enabled && job.next_run_at * 1000 + 15 * 60_000 < Date.now()
   const destinations = job.deliver.split(',').map(token => {
     const id = token.trim()
     return id === 'local' ? t.t('cron.deliveryLabels.local') : id === 'inbox' ? t.t('inbox.title') : id
@@ -329,31 +355,161 @@ const ScheduledJobs = ({ page, target }: JobsProps) => {
   )
 }
 
-/** The portal's Routines page: the routines as cards, each with its actions. */
+/** Portal starts on the profile's routines grouped by state. An incoming link
+ * opens its target directly. Returning to the list keeps the current search. */
 const Routines = ({ page, target }: JobsProps) => {
-  const { t } = useServices()
+  const { t, profiles, navigate } = useServices()
+  const agents = useStore(profiles.state).value?.profiles ?? NONE
   const state = useStore(page.jobs.state)
   const outcome = useStore(page.outcome)
+  const [selected, select] = useState<CronJobId | null>(target)
+  const [query, setQuery] = useState('')
+  const { banner, hold } = useRemoval(page)
   const jobs = state.value?.jobs ?? NONE
+  const searching = jobs.length >= 9
+  const groups = routineGroups(jobs, state.value?.options ?? NONE, searching && !selected ? query : '')
+  const ordered = ROUTINE_GROUPS.flatMap(group => groups[group])
+  const current = ordered.find(row => row.job.id === selected)
   const destination = useRef<HTMLElement>(null)
-  const named = jobs.some(job => job.id === target)
+  const id = current?.job.id
   useEffect(() => {
-    if (named) destination.current?.focus()
-  }, [named])
-  const { dialogs, setEditor, setDeleting } = useJobDialogs(page)
-  const create = () => setEditor({ mode: 'create', blueprint: null })
-  const newRoutine = (
-    <button className="routines-new" onClick={create} type="button">
+    if (id) destination.current?.focus()
+  }, [id])
+
+  const { dialogs, setEditor, setDeleting } = useJobDialogs(page, async (job, revision) => {
+    const index = ordered.findIndex(row => row.job.id === job.id)
+    await hold(job, revision)
+    if (selected === job.id) select((ordered[index + 1] ?? ordered[index - 1])?.job.id ?? null)
+  })
+  const create = (
+    <button
+      className="routines-new"
+      onClick={() => setEditor({ mode: 'create', blueprint: null })}
+      type="button"
+    >
       <Codicon name="add" />
       {t.t('cron.newCron')}
     </button>
   )
+  const agent = agents.length > 1 && (
+    <label className="routines-agent">
+      {t.t('features.routines.agent')}
+      <select
+        value={page.profile}
+        onChange={event => navigate({ kind: 'page', page: 'cron', query: { profile: event.target.value } })}
+      >
+        {agents.map(profile => (
+          <option key={profile.name} value={profile.name}>
+            {profile.name}
+          </option>
+        ))}
+      </select>
+    </label>
+  )
+
+  const card = ({ job, status }: (typeof ordered)[number], detail: boolean) => {
+    const problem = status === 'overdue' || status === 'delivery'
+    const label = problem
+      ? t.t(`features.routines.status.${status}`)
+      : status === 'finished'
+        ? t.t('features.routines.status.finished')
+        : t.t(STATE_LABEL[status])
+    const tone = problem ? 'bad' : status === 'finished' ? 'good' : STATE_TONE[status]
+    const title = jobTitle(job)
+    const when = frequencyOf(job.schedule) === 'custom' ? job.schedule : scheduleSummary(job.schedule, t)
+    return (
+      <article
+        key={job.id}
+        aria-label={title}
+        className="routines-card"
+        data-detail={detail}
+        ref={detail ? destination : null}
+        tabIndex={detail ? -1 : undefined}
+      >
+        <div className="routines-card-head">
+          <div className="routines-copy">
+            <h2>
+              {detail ? (
+                title
+              ) : (
+                <button type="button" onClick={() => select(job.id)}>
+                  {title}
+                </button>
+              )}
+            </h2>
+            {!detail && <span>{when}</span>}
+          </div>
+          <PanelPill tone={tone}>{label}</PanelPill>
+          <JobActions job={job} page={page} />
+          <button
+            aria-label={t.t('cron.edit')}
+            title={t.t('cron.edit')}
+            className="routines-icon"
+            onClick={() => setEditor({ mode: 'edit', job })}
+            type="button"
+          >
+            <Codicon name="edit" />
+          </button>
+          <button
+            aria-label={t.t('common.delete')}
+            title={t.t('common.delete')}
+            className="routines-icon"
+            onClick={() => setDeleting(job)}
+            type="button"
+          >
+            <Codicon name="trash" />
+          </button>
+          {!detail && (
+            <button
+              className="routines-icon"
+              type="button"
+              onClick={() => select(job.id)}
+              aria-label={t.t('features.routines.actions.view')}
+            >
+              <Codicon name="chevron-right" />
+            </button>
+          )}
+        </div>
+        {detail && (
+          <>
+            <JobFacts page={page} job={job} />
+            {job.prompt !== '' && <p className="routines-prompt">{job.prompt}</p>}
+            {status === 'overdue' && (
+              <p className="cron-last-error">{t.t('features.routines.banner.overdueHint')}</p>
+            )}
+          </>
+        )}
+        <History page={page} id={job.id} expanded={detail} />
+      </article>
+    )
+  }
+
   return (
     <OverlayFrame closeLabel={t.t('cron.close')} hideClose>
       <div className="panel">
-        {state.value === null && state.status === 'failed' ? (
-          <>
-            <PageHeader title={t.t('cron.title')} />
+        {current ? (
+          <nav className="routines-path">
+            <button type="button" onClick={() => select(null)}>
+              {t.t('cron.title')}
+            </button>
+            <span aria-hidden>/</span>
+            <span>{jobTitle(current.job)}</span>
+          </nav>
+        ) : (
+          <PageHeader
+            title={t.t('cron.title')}
+            actions={
+              <>
+                {agent}
+                {jobs.length > 0 && create}
+              </>
+            }
+          />
+        )}
+        {banner}
+        <Outcome outcome={outcome} />
+        {state.value === null ? (
+          state.status === 'failed' ? (
             <div className="panel-empty-card">
               <EmptyState
                 action={
@@ -364,67 +520,45 @@ const Routines = ({ page, target }: JobsProps) => {
                 title={t.t('cron.failedLoad')}
               />
             </div>
-          </>
+          ) : (
+            <div role="status">{t.t('cron.loading')}</div>
+          )
+        ) : current ? (
+          card(current, true)
         ) : jobs.length === 0 ? (
-          <>
-            <PageHeader title={t.t('cron.title')} />
-            <Outcome outcome={outcome} />
-            {state.value !== null && (
-              <div className="panel-empty-card">
-                <EmptyState
-                  action={newRoutine}
-                  description={t.t('features.routines.emptyDescription')}
-                  title={t.t('cron.emptyTitleNew')}
-                />
-              </div>
-            )}
-          </>
-        ) : (
-          <>
-            <PageHeader
-              actions={newRoutine}
+          <div className="panel-empty-card">
+            <EmptyState
+              action={create}
               description={t.t('features.routines.emptyDescription')}
-              title={t.t('cron.title')}
+              title={t.t('cron.emptyTitleNew')}
             />
-            <Outcome outcome={outcome} />
-            <div className="routines-list">
-              {jobs.map(job => (
-                <article
-                  aria-label={jobTitle(job)}
-                  className="routines-card"
-                  key={job.id}
-                  ref={job.id === target ? destination : null}
-                  tabIndex={job.id === target ? -1 : undefined}
-                >
-                  <div className="routines-card-head">
-                    <span aria-hidden className="cron-dot" data-state={jobState(job)} />
-                    <h2>{jobTitle(job)}</h2>
-                    <PanelPill tone={STATE_TONE[jobState(job)]}>{t.t(STATE_LABEL[jobState(job)])}</PanelPill>
-                    <JobActions job={job} page={page} />
-                    <button
-                      aria-label={t.t('cron.edit')}
-                      className="routines-icon"
-                      onClick={() => setEditor({ mode: 'edit', job })}
-                      type="button"
-                    >
-                      <Codicon name="edit" />
-                    </button>
-                    <button
-                      aria-label={t.t('common.delete')}
-                      className="routines-icon"
-                      onClick={() => setDeleting(job)}
-                      type="button"
-                    >
-                      <Codicon name="trash" />
-                    </button>
-                  </div>
-                  <JobFacts page={page} job={job} />
-                  {job.prompt !== '' && <p className="routines-prompt">{job.prompt}</p>}
-                  <History page={page} id={job.id} expanded={target === job.id} />
-                </article>
-              ))}
-            </div>
-          </>
+          </div>
+        ) : (
+          <div className="routines-list">
+            {searching && (
+              <input
+                type="search"
+                className="cron-input"
+                aria-label={t.t('features.routines.search')}
+                placeholder={t.t('features.routines.search')}
+                value={query}
+                onChange={event => setQuery(event.target.value)}
+              />
+            )}
+            {!ordered.length && <p>{t.t('features.routines.noMatchesDescription')}</p>}
+            {ROUTINE_GROUPS.map(
+              group =>
+                groups[group].length > 0 && (
+                  <section key={group} className="routines-group">
+                    <div className="routines-heading">
+                      <span>{t.t(`features.routines.groups.${group}`)}</span>
+                      <span>{groups[group].length}</span>
+                    </div>
+                    {groups[group].map(row => card(row, false))}
+                  </section>
+                ),
+            )}
+          </div>
         )}
       </div>
       {dialogs}

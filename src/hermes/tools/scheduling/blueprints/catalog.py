@@ -14,6 +14,8 @@ from pathlib import Path
 
 from hermes_plugin import Blueprint, BlueprintSlot
 
+from hermes.tools.scheduling.tool.schedule import parse
+
 log = logging.getLogger(__name__)
 _DAYS = ("sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday")
 _PRESETS = {"everyday": "*", "weekdays": "1-5", "weekends": "0,6", "monday": "1"}
@@ -43,8 +45,6 @@ def builtins() -> tuple[Blueprint, ...]:
 
 
 def available(contributed: tuple[Blueprint, ...]) -> dict[str, Blueprint]:
-    from hermes.tools.scheduling.tool.schedule import parse
-
     items = {item.key: item for item in builtins()}
     for template in contributed:
         if all(slot.default or slot.optional for slot in template.slots):

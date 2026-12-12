@@ -8,7 +8,7 @@ import { useStore } from '../core/react'
 import type { MessageKey } from '../i18n/types'
 import { Codicon } from '../ui/icon'
 import { formatRunTime } from './model'
-import type { CronPage } from './store'
+import { queued, type CronPage } from './store'
 
 const status: Record<CronAttempt['status'], MessageKey> = {
   claimed: 'cron.queuedRun',
@@ -36,6 +36,9 @@ export const History = ({
   const [open, setOpen] = useState(expanded)
   const [limit, setLimit] = useState(BATCH)
   const snapshot = useStore(page.jobs.state, state => state.value)
+  const sending = useStore(page.triggering, ids => ids.has(id))
+  const requested = snapshot?.options?.find(row => row.id === id)?.queued_at
+  const waiting = !snapshot?.live?.some(run => run.id === id) && (sending || queued(requested))
   const history = useMemo(
     () =>
       createResource<CronHistory>(async batch =>
@@ -69,7 +72,14 @@ export const History = ({
             </button>
           )}
           {!runs && state.status === 'loading' && <span role="status">{t.t('cron.loading')}</span>}
-          {runs?.length === 0 && <p>{t.t('cron.noRuns')}</p>}
+          {waiting && (
+            <div className="cron-attempt" role="status">
+              <span>{requested ? formatRunTime(requested) : '—'}</span>
+              <span>—</span>
+              <span>{t.t('cron.queuedRun')}</span>
+            </div>
+          )}
+          {!waiting && runs?.length === 0 && <p>{t.t('cron.noRuns')}</p>}
           {!!runs?.length && (
             <>
               <div className="cron-attempt cron-attempt-columns">

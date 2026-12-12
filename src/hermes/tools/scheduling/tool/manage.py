@@ -14,8 +14,10 @@ import shutil
 import uuid
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Any, Literal
+from typing import Literal
 
+from hermes.core import ids
+from hermes.core.json import JsonMapping, JsonObject
 from hermes.tools.registry.dispatch import tool_error
 from hermes.tools.registry.types import ToolContext
 from hermes.tools.scheduling import jobs as _store
@@ -37,7 +39,7 @@ NO_SCHEDULER = ("This job cannot run now: no scheduler is running for this profi
                 "ticker runs the job on schedule, and a run requested then starts within a minute.")
 
 
-def _dumps(payload: dict[str, Any]) -> str:
+def _dumps(payload: Mapping[str, object]) -> str:
     return json.dumps(payload, indent=2)
 
 
@@ -51,9 +53,9 @@ class OperatorOptions:
     pin: tuple[str, str] | None = None
     reset_model: bool = False
     catch_up: Literal["default", "run", "skip"] | None = None
-    suggestion: str | None = None
+    suggestion: str = ""
 
-    def apply(self, record: dict[str, Any]) -> None:
+    def apply(self, record: JsonObject) -> None:
         if self.pin is not None:
             provider, model = (part.strip() for part in self.pin)
             if self.reset_model or not provider or not model:
@@ -65,7 +67,7 @@ class OperatorOptions:
             record["catch_up"] = {"default": None, "run": True, "skip": False}[self.catch_up]
 
 
-def cronjob_manage(args: Mapping[str, Any], ctx: ToolContext, *, editor: OperatorOptions | None = None) -> str:
+def cronjob_manage(args: JsonMapping, ctx: ToolContext, *, editor: OperatorOptions | None = None) -> str:
     call = Call.of(args, ctx)
     action = str(args.get("action") or "")
     verb = action.strip().lower()
@@ -109,12 +111,12 @@ def _create_refusal(c: Call, deliver: str | None, failure: str | None, skills: l
                 "stdout sends nothing (watchdog pattern), and a non-zero exit or timeout sends an error alert.")
     if not a["no_agent"] and not a["prompt"] and not skills:
         return "create requires either prompt or at least one skill"
-    return ((a["prompt"] and scan.scan_prompt(str(a["prompt"])))
-            or (a["script"] and arguments.script_path(str(a["script"]), c.ctx.home))
-            or (a["monitor_script"] and arguments.script_path(str(a["monitor_script"]), c.ctx.home))
+    return ((scan.scan_prompt(str(a["prompt"])) if a["prompt"] else None)
+            or (arguments.script_path(str(a["script"]), c.ctx.home) if a["script"] else None)
+            or (arguments.script_path(str(a["monitor_script"]), c.ctx.home) if a["monitor_script"] else None)
             or arguments.bot_chat(deliver, c.ctx.home) or arguments.bot_chat(failure, c.ctx.home)
             or arguments.inbox_for_script(bool(a["no_agent"]), deliver, failure)
-            or (a["context_from"] and c.missing_ref(a["context_from"])) or None)
+            or (c.missing_ref(a["context_from"]) if a["context_from"] else None))
 
 
 def _create(c: Call, editor: OperatorOptions | None) -> str:
@@ -149,7 +151,7 @@ def _create(c: Call, editor: OperatorOptions | None) -> str:
     return _dumps(result)
 
 
-def _new_record(c: Call, deliver: str | None, failure: str | None, skills: list[str]) -> dict[str, Any]:
+def _new_record(c: Call, deliver: str | None, failure: str | None, skills: list[str]) -> JsonObject:
     a, paused = c.a, c.a["paused"]
     if not isinstance(paused, bool):
         raise ValueError("paused must be a boolean.")
@@ -167,7 +169,7 @@ def _new_record(c: Call, deliver: str | None, failure: str | None, skills: list[
     origin = summary.origin(c.ctx.environ, c.ctx.async_delivery, first, now)
     deliver, origin = c.chat_delivery(c.session_deliver(deliver), origin)
     script = arguments.optional_text(a["script"])
-    knobs = {"enabled_toolsets": arguments.toolsets(a["enabled_toolsets"]),
+    knobs: JsonObject = {"enabled_toolsets": arguments.toolsets(a["enabled_toolsets"]),
              "workdir": arguments.workdir(arguments.optional_text(a["workdir"]), c.ctx.environ),
              "grace_minutes": arguments.grace_minutes(a["grace_minutes"]),
              "catch_up": arguments.tristate(a["catch_up"], "catch_up", "use the default"),
@@ -185,14 +187,16 @@ def _new_record(c: Call, deliver: str | None, failure: str | None, skills: list[
     provider, model = c.main_pin() if a["pinned"] else (None, None)
     next_run = _schedule.first_run(schedule, c.job_zone(zone_name), now)
     stamp = c.now().isoformat()
-    refs = a["context_from"] if a["continuity"] is None else arguments.continuity(a["context_from"], a["continuity"])
+    refs = a["context_from"]
+    if a["continuity"] is not None:
+        refs = arguments.continuity(refs, bool(a["continuity"]))
     refs = [refs] if isinstance(refs, str) else refs
-    record: dict[str, Any] = {
-        "id": uuid.uuid4().hex[:12], "name": a["name"] or label[:50].strip(), "prompt": prompt, "skills": skills,
+    record: JsonObject = {
+        "id": uuid.uuid4().hex[:12], "name": a["name"] or label[:50].strip(), "prompt": prompt, "skills": [*skills],
         "skill": skills[0] if skills else None, "model": model, "provider": provider, "base_url": None,
         "script": script, "no_agent": bool(a["no_agent"]), "monitor_script": monitor_script,
         "monitor_url": monitor_url, "monitor_state": None,
-        "context_from": (arguments.str_list(refs) or None) if isinstance(refs, list) else None,
+        "context_from": ([*arguments.str_list(refs)] or None) if isinstance(refs, list) else None,
         "schedule": to_stored(schedule), "schedule_display": schedule.display,
         "repeat": {"times": times, "completed": 0}, "enabled": not paused,
         "state": "paused" if paused else "scheduled", "paused_at": stamp if paused else None,
@@ -219,14 +223,14 @@ def _list(c: Call) -> str:
     if not c.a["include_disabled"]:
         records = [r for r in records if r.get("enabled", True)]
     jobs = [summary.summary(_store.view(r)) for r in records]
-    result: dict[str, Any] = {"success": True, "count": len(jobs), "jobs": jobs}
+    result: JsonObject = {"success": True, "count": len(jobs), "jobs": [*jobs]}
     if jobs:
         result.update(summary.liveness(c.ctx.home, plural=True))
     return _dumps(result)
 
 
-def _remove(c: Call, job: dict[str, Any]) -> str:
-    job_id = job["id"]
+def _remove(c: Call, job: JsonObject) -> str:
+    job_id = ids.job_id(job["id"])
     if any(sep in job_id for sep in "/\\") or job_id in (".", ".."):
         raise ValueError(f"Invalid cron job id for output path: {job_id!r}")
     with c.store.editing() as jobs:
@@ -234,23 +238,23 @@ def _remove(c: Call, job: dict[str, Any]) -> str:
             return _refuse(f"Failed to remove job '{job_id}'")
         jobs.drop(job_id)
     if (live := executions.live_execution(c.store.cron_dir, job_id)) is not None:
-        executions.request_cancel(c.store.cron_dir, str(live["id"]), "job removed while running")
+        executions.request_cancel(c.store.cron_dir, live, "job removed while running")
     shutil.rmtree(c.store.output_dir(job_id), ignore_errors=True)
     executions.clear_notepad(c.store.cron_dir, job_id)
     return _dumps({"success": True, "message": f"Cron job '{job['name']}' removed.",
                    "removed_job": {"id": job_id, "name": job["name"], "schedule": job.get("schedule_display")}})
 
 
-def _pause(c: Call, job: dict[str, Any]) -> str:
+def _pause(c: Call, job: JsonObject) -> str:
     if _store.terminal(job) and not _store.recoverable_error(job):
         raise ValueError(f"Cannot pause '{job.get('name', job['id'])}': it has finished and has no scheduled runs "
                          "left.")
-    updated = c.change(job["id"], {"enabled": False, "state": "paused", "paused_at": c.now().isoformat(),
+    updated = c.change(ids.job_id(job["id"]), {"enabled": False, "state": "paused", "paused_at": c.now().isoformat(),
                                      "paused_reason": c.a["reason"]})
     return _dumps({"success": True, "job": summary.summary(updated)})
 
 
-def _resume(c: Call, job: dict[str, Any]) -> str:
+def _resume(c: Call, job: JsonObject) -> str:
     zone = c.job_zone(job.get("timezone"))
     schedule = _schedule.from_json(job.get("schedule"), zone)
     now, skip_missed = c.now(), bool(job.get(_SKIP_MISSED))
@@ -264,25 +268,26 @@ def _resume(c: Call, job: dict[str, Any]) -> str:
     if isinstance(schedule, _schedule.Once) and (nxt is None or (skip_missed and due and due <= now)):
         raise ValueError(f"Cannot resume: one-shot time {schedule.run_at} is in the past (grace window: "
                          f"{0 if skip_missed else _schedule.ONESHOT_GRACE_SECONDS}s) and will never fire.")
-    updates = {"enabled": True, "state": "scheduled", "paused_at": None, "paused_reason": None, "next_run_at": nxt}
+    updates: JsonObject = {"enabled": True, "state": "scheduled", "paused_at": None, "paused_reason": None,
+                           "next_run_at": nxt}
     if skip_missed:
         updates |= {_SKIP_MISSED: None, _RESUMED_AT: now.isoformat()}
-    return _dumps({"success": True, "job": summary.summary(c.change(job["id"], updates))})
+    return _dumps({"success": True, "job": summary.summary(c.change(ids.job_id(job["id"]), updates))})
 
 
-def _claim_live(job: dict[str, Any], c: Call) -> bool:
+def _claim_live(job: JsonObject, c: Call) -> bool:
     claim = job.get("fire_claim")
     at = _schedule.instant(claim.get("at"), c.zone) if isinstance(claim, dict) else None
     return at is not None and 0 <= (c.now() - at).total_seconds() < _CLAIM_TTL_SECONDS
 
 
-def _run(c: Call, job: dict[str, Any]) -> str:
+def _run(c: Call, job: JsonObject) -> str:
     """Stamp the job due now for the scheduler serving this home, as `main`'s `trigger_job` does: the
     slot it replaces is kept in `manual_run_restore_at`, and `manual_run_prompt` rides one fire."""
     extra = c.a["prompt"] or None
     if extra and (blocked := scan.scan_prompt(str(extra))):
         return _refuse(blocked)
-    raw = c.store.read().find(job["id"]) or job  # the stored flags, not the derived state
+    raw = c.store.read().find(ids.job_id(job["id"])) or job  # the stored flags, not the derived state
     skipped = (NOT_RUNNABLE if not _store.runnable(raw) or (_store.terminal(raw) and not _store.recoverable_error(raw))
                else "Job is already being fired by the scheduler; not run again." if _claim_live(raw, c) else None)
     if skipped:
@@ -293,28 +298,30 @@ def _run(c: Call, job: dict[str, Any]) -> str:
     stamp = c.now().isoformat()
     queued = job.get("manual_run_at") is not None and job.get("manual_run_at") == job.get("next_run_at") and \
         _RESTORE in job
-    updates = {"enabled": True, "state": "scheduled", "paused_at": None, "paused_reason": None, "next_run_at": stamp,
-               "manual_run_at": stamp, _RESTORE: job.get(_RESTORE) if queued else job.get("next_run_at"),
-               "manual_run_prompt": extra}
+    updates: JsonObject = {"enabled": True, "state": "scheduled", "paused_at": None, "paused_reason": None,
+                           "next_run_at": stamp, "manual_run_at": stamp,
+                           _RESTORE: job.get(_RESTORE) if queued else job.get("next_run_at"),
+                           "manual_run_prompt": extra}
     if job.get(_SKIP_MISSED):
         updates[_SKIP_MISSED] = None
-    return _dumps({"success": True, "job": summary.summary(c.change(job["id"], updates)), "note": QUEUED_NOTE})
+    changed = c.change(ids.job_id(job["id"]), updates)
+    return _dumps({"success": True, "job": summary.summary(changed), "note": QUEUED_NOTE})
 
 
-def _cancel(c: Call, job: dict[str, Any]) -> str:
+def _cancel(c: Call, job: JsonObject) -> str:
     """Stops the job's live run; its schedule is untouched."""
-    live = executions.live_execution(c.store.cron_dir, job["id"])
+    live = executions.live_execution(c.store.cron_dir, ids.job_id(job["id"]))
     if live is None:
-        outcome: dict[str, Any] = {"success": True, "cancelled": False, "execution_id": None,
+        outcome: JsonObject = {"success": True, "cancelled": False, "execution_id": None,
                                    "detail": "No run of this job is in flight — nothing to cancel."}
     else:
-        executions.request_cancel(c.store.cron_dir, str(live["id"]), c.a["reason"])
-        outcome = {"success": True, "cancelled": True, "execution_id": live["id"], "status": live.get("status"),
-                   "pid": live.get("pid"), "detail": "Cancel requested; the run stops at its next cancel check."}
+        executions.request_cancel(c.store.cron_dir, live, arguments.optional_text(c.a["reason"]))
+        outcome = {"success": True, "cancelled": True, "execution_id": live.id, "status": live.status,
+                   "pid": live.pid, "detail": "Cancel requested; the run stops at its next cancel check."}
     return _dumps({"job": summary.summary(job), **outcome})
 
 
-def _update(c: Call, job: dict[str, Any], editor: OperatorOptions | None) -> str:
+def _update(c: Call, job: JsonObject, editor: OperatorOptions | None) -> str:
     updates = _update_mod.updates_for(c, job)
     if isinstance(updates, str):
         return _refuse(updates)
@@ -323,10 +330,11 @@ def _update(c: Call, job: dict[str, Any], editor: OperatorOptions | None) -> str
     if not updates:
         return _refuse("No updates provided.")
     effective = {**job, **updates}
-    if blocked := arguments.inbox_for_script(bool(effective.get("no_agent")), effective.get("deliver"),
-                                           effective.get("failure_deliver")):
+    if blocked := arguments.inbox_for_script(bool(effective.get("no_agent")),
+                                             arguments.deliver_param(effective.get("deliver")),
+                                           arguments.deliver_param(effective.get("failure_deliver"))):
         return _refuse(blocked)
-    updated = c.change(job["id"], updates, _update_mod.merger(c, job["id"]))
+    updated = c.change(ids.job_id(job["id"]), updates, _update_mod.merger(c, ids.job_id(job["id"])))
     result = {"success": True, "job": summary.summary(updated)}
     if notes := summary.guidance(updated, arguments.deliver_param(c.a["deliver"])):
         result["guidance"] = notes

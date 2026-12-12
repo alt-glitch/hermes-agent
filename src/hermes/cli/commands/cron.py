@@ -444,6 +444,7 @@ ONESHOT_GRACE = 120.0
 def _rearm(ctx: Context, ref: str, run_at: str | None) -> int:
     """`resume --at <time>` / `--run-now`: a one-shot gets a new instant and runs again, as `main`'s
     `rearm_oneshot` does (its repeat count starts over; a recurring job is refused)."""
+    from hermes.core import ids
     from hermes.core.clock import Instant
     from hermes.tools.scheduling import schedule
     from hermes.tools.scheduling.jobs import AmbiguousReference, Store
@@ -467,7 +468,7 @@ def _rearm(ctx: Context, ref: str, run_at: str | None) -> int:
             if now - parsed.at > ONESHOT_GRACE:
                 raise ValueError(f"Requested one-shot time {parsed.run_at} is more than {int(ONESHOT_GRACE)}s in "
                                  "the past and cannot be scheduled.")
-            if live_execution(store.cron_dir, str(job["id"])) is not None:
+            if live_execution(store.cron_dir, ids.job_id(job["id"])) is not None:
                 raise ValueError("Cannot re-arm one-shot over a live run claim.")
             stored_repeat = job.get("repeat")
             repeat = {**(stored_repeat if isinstance(stored_repeat, dict) else {}), "completed": 0}

@@ -12,8 +12,9 @@ import { useStore } from '../core/react'
 import { DialogFrame } from '../menus/dialogs'
 import { usePageRead } from '../overlay/read'
 import { BlueprintFields, Destinations, valueOf } from './blueprint-fields'
-import { FREQUENCIES, frequencyOf, scheduleSummary, type Frequency } from './model'
+import { TimingFields, timingFor, expression, type Timing } from './timing'
 import type { CronPage } from './store'
+import { TemplatePicker } from './template-picker'
 import './cron.css'
 
 /** What the editor is open on. */
@@ -28,20 +29,17 @@ interface Draft {
   readonly template: string
   readonly name: string
   readonly prompt: string
-  readonly frequency: Frequency
-  readonly custom: string
+  readonly timing: Timing
   readonly deliver: string
 }
 
 const draftFor = (target: EditorTarget): Draft => {
   if (target.mode === 'edit') {
-    const frequency = frequencyOf(target.job.schedule)
     return {
       template: CUSTOM_TEMPLATE,
       name: target.job.name,
       prompt: target.job.prompt,
-      frequency,
-      custom: target.job.schedule,
+      timing: timingFor(target.job.schedule),
       deliver: target.job.deliver,
     }
   }
@@ -49,23 +47,10 @@ const draftFor = (target: EditorTarget): Draft => {
     template: target.mode === 'create' ? (target.blueprint ?? CUSTOM_TEMPLATE) : CUSTOM_TEMPLATE,
     name: '',
     prompt: '',
-    frequency: 'daily',
-    custom: '',
+    timing: timingFor(''),
     deliver: 'local',
   }
 }
-
-/** The schedule the draft names: the frequency's own expression, or what the user typed. */
-const scheduleOf = (draft: Draft): string => {
-  const option = FREQUENCIES.find(item => item.value === draft.frequency)
-  const own = option?.expr ?? null
-  // An edited or blueprint job keeps its exact time when its frequency is still the one chosen.
-  if (own !== null && frequencyOf(draft.custom) === draft.frequency && draft.custom.trim() !== '')
-    return draft.custom.trim()
-  return own ?? draft.custom.trim()
-}
-
-const isFrequency = (value: string): value is Frequency => FREQUENCIES.some(option => option.value === value)
 
 const choices = ['default', 'run', 'skip'] as const
 type CatchUp = (typeof choices)[number]
@@ -130,9 +115,18 @@ export const CronEditor = ({
   const [model, setModel] = useState<ModelChoice | null>(null)
   const [scriptOnly, setScriptOnly] = useState(false)
   const [catchUp, setCatchUp] = useState<CatchUp>('default')
-  const [original, setOriginal] = useState<{ model: ModelChoice | null; catchUp: CatchUp }>({
+  const [runLimit, setRunLimit] = useState('')
+  const [remember, setRemember] = useState(false)
+  const [original, setOriginal] = useState<{
+    model: ModelChoice | null
+    catchUp: CatchUp
+    runLimit: string
+    remember: boolean
+  }>({
     model: null,
     catchUp: 'default',
+    runLimit: '',
+    remember: false,
   })
   const [error, setError] = useState<string | null>(null)
   useEffect(() => {
@@ -148,12 +142,16 @@ export const CronEditor = ({
     setScriptOnly(saved?.script_only === true)
     setModel(current)
     setCatchUp(missed)
-    setOriginal({ model: current, catchUp: missed })
+    const limit = saved?.run_limit ? String(saved.run_limit) : ''
+    const continued = saved?.remember ?? false
+    setRunLimit(limit)
+    setRemember(continued)
+    setOriginal({ model: current, catchUp: missed, runLimit: limit, remember: continued })
     setError(null)
   }, [target, page])
   const edit = (change: Partial<Draft>): void => setDraft(current => ({ ...current, ...change }))
   const editing = target.mode === 'edit'
-  const schedule = scheduleOf(draft)
+  const schedule = expression(draft.timing)
   const form = blueprint && !customized ? blueprint : null
   const prefill = (template: AutomationBlueprint) => {
     const input = template.prefill
@@ -162,8 +160,7 @@ export const CronEditor = ({
       template: template.key,
       name: template.title,
       prompt: input.prompt,
-      frequency: frequencyOf(input.schedule),
-      custom: input.schedule,
+      timing: timingFor(input.schedule),
       deliver: input.deliver === 'origin' ? 'local' : input.deliver,
     })
     setCustomized(true)
@@ -203,6 +200,10 @@ export const CronEditor = ({
           enabled: target.mode === 'edit' ? target.job.enabled : true,
           ...(sameModel(model, original.model) ? {} : model === null ? { reset_model: true } : { model }),
           ...(catchUp === original.catchUp ? {} : { catch_up: catchUp }),
+          ...(runLimit === original.runLimit || draft.timing.frequency === 'once'
+            ? {}
+            : { run_limit: Number(runLimit) }),
+          ...(remember === original.remember ? {} : { remember }),
         })
       onClose()
     } catch (failure) {
@@ -220,30 +221,18 @@ export const CronEditor = ({
       title={editing ? t.t('cron.editTitle') : t.t('cron.createTitle')}
     >
       <form className="cron-form" onSubmit={event => void submit(event)}>
-        {!editing && (
-          <label className="cron-field">
-            <span className="cron-field-label">{t.t('cron.blueprints.startFrom')}</span>
-            <select
-              className="app-dialog-input"
-              disabled={busy}
-              onChange={event => {
-                setError(null)
-                setCustomized(false)
-                setSlots({})
-                const key = event.currentTarget.value
-                setDraft(draftFor({ mode: 'create', blueprint: key === CUSTOM_TEMPLATE ? null : key }))
-              }}
-              value={draft.template}
-            >
-              <option value={CUSTOM_TEMPLATE}>{t.t('cron.blueprints.custom')}</option>
-              {templates.value?.blueprints.map(item => (
-                <option key={item.key} value={item.key}>
-                  {item.title}
-                  {item.plugin && ` · ${item.plugin}`}
-                </option>
-              ))}
-            </select>
-          </label>
+        {!editing && target.mode !== 'closed' && (
+          <TemplatePicker
+            catalog={templates.value?.blueprints ?? []}
+            selected={draft.template}
+            disabled={busy}
+            choose={key => {
+              setError(null)
+              setCustomized(false)
+              setSlots({})
+              setDraft(draftFor({ mode: 'create', blueprint: key === CUSTOM_TEMPLATE ? null : key }))
+            }}
+          />
         )}
         {!editing && templates.status === 'failed' && (
           <button type="button" className="panel-action" onClick={() => void page.loadTemplates()}>
@@ -292,25 +281,7 @@ export const CronEditor = ({
               />
             </label>
             <div className="cron-field-row">
-              <label className="cron-field">
-                <span className="cron-field-label">{t.t('cron.frequencyLabel')}</span>
-                <select
-                  className="app-dialog-input"
-                  disabled={busy}
-                  onChange={event => {
-                    const value = event.currentTarget.value
-                    if (isFrequency(value)) edit({ frequency: value })
-                  }}
-                  value={draft.frequency}
-                >
-                  {FREQUENCIES.map(option => (
-                    <option key={option.value} value={option.value}>
-                      {t.t(`cron.scheduleLabels.${option.value}`)}
-                    </option>
-                  ))}
-                </select>
-                <span className="cron-field-hint">{scheduleSummary(schedule === '' ? '' : schedule, t)}</span>
-              </label>
+              <TimingFields value={draft.timing} disabled={busy} change={timing => edit({ timing })} />
               {target.mode !== 'closed' && (
                 <Destinations
                   page={page}
@@ -321,48 +292,86 @@ export const CronEditor = ({
                 />
               )}
             </div>
-            {!scriptOnly && (
-              <label className="cron-field">
-                <span className="cron-field-label">
-                  {t.t('cron.modelLabel')} <span className="cron-field-optional">{t.t('cron.optional')}</span>
-                </span>
-                {target.mode !== 'closed' && (
-                  <ModelSelect page={page} value={model} change={setModel} disabled={busy} />
-                )}
-              </label>
-            )}
-            <label className="cron-field">
-              <span className="cron-field-label">{t.t('cron.control.catchUpLabel')}</span>
-              <select
-                className="app-dialog-input"
-                disabled={busy}
-                value={catchUp}
-                onChange={event => {
-                  const selected = choices.find(choice => choice === event.currentTarget.value)
-                  if (selected) setCatchUp(selected)
-                }}
-              >
-                {choices.map(choice => (
-                  <option value={choice} key={choice}>
-                    {t.t(`cron.control.catchUpChoices.${choice}`)}
-                  </option>
-                ))}
-              </select>
-              <span className="cron-field-hint">{t.t('cron.control.catchUpHint')}</span>
-            </label>
-            {draft.frequency === 'custom' && (
+            {draft.timing.frequency === 'custom' && (
               <label className="cron-field">
                 <span className="cron-field-label">{t.t('cron.customScheduleLabel')}</span>
                 <input
                   className="app-dialog-input cron-mono"
                   disabled={busy}
-                  onChange={event => edit({ custom: event.currentTarget.value })}
+                  onChange={event =>
+                    edit({ timing: { ...draft.timing, original: '', custom: event.currentTarget.value } })
+                  }
                   placeholder={t.t('cron.customPlaceholder')}
-                  value={draft.custom}
+                  value={draft.timing.custom}
                 />
                 <span className="cron-field-hint">{t.t('cron.customHint')}</span>
               </label>
             )}
+            <details className="cron-advanced">
+              <summary>{t.t('features.routines.advanced')}</summary>
+              <div className="cron-field">
+                {!scriptOnly && (
+                  <label className="cron-field">
+                    <span className="cron-field-label">
+                      {t.t('cron.modelLabel')}{' '}
+                      <span className="cron-field-optional">{t.t('cron.optional')}</span>
+                    </span>
+                    {target.mode !== 'closed' && (
+                      <ModelSelect page={page} value={model} change={setModel} disabled={busy} />
+                    )}
+                  </label>
+                )}
+                <label className="cron-field">
+                  <span className="cron-field-label">{t.t('cron.control.catchUpLabel')}</span>
+                  <select
+                    className="app-dialog-input"
+                    disabled={busy}
+                    value={catchUp}
+                    onChange={event => {
+                      const selected = choices.find(choice => choice === event.currentTarget.value)
+                      if (selected) setCatchUp(selected)
+                    }}
+                  >
+                    {choices.map(choice => (
+                      <option value={choice} key={choice}>
+                        {t.t(`cron.control.catchUpChoices.${choice}`)}
+                      </option>
+                    ))}
+                  </select>
+                  <span className="cron-field-hint">{t.t('cron.control.catchUpHint')}</span>
+                </label>
+                {draft.timing.frequency !== 'once' && (
+                  <label className="cron-field">
+                    <span className="cron-field-label">{t.t('features.routines.runLimit')}</span>
+                    <input
+                      className="app-dialog-input cron-limit"
+                      type="number"
+                      min={1}
+                      step={1}
+                      disabled={busy}
+                      value={runLimit}
+                      onChange={e => setRunLimit(e.currentTarget.value)}
+                    />
+                    <span className="cron-field-hint">{t.t('features.routines.runLimitHint')}</span>
+                  </label>
+                )}
+                {!scriptOnly && (
+                  <label className="cron-field">
+                    <span className="cron-field-label">
+                      <input
+                        type="checkbox"
+                        className="cron-remember"
+                        disabled={busy}
+                        checked={remember}
+                        onChange={e => setRemember(e.currentTarget.checked)}
+                      />{' '}
+                      {t.t('features.routines.rememberLastRun')}
+                    </span>
+                    <span className="cron-field-hint">{t.t('features.routines.rememberHint')}</span>
+                  </label>
+                )}
+              </div>
+            </details>
           </>
         )}
         {error !== null && (
