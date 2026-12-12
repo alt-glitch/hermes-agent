@@ -102,20 +102,25 @@ class Policy:
         )
 
 
-def read_allowlist(raw: Any) -> frozenset[str]:
+def read_allowlist(raw: object) -> frozenset[str]:
     """`command_allowlist` as a set of strings. A legacy scalar YAML string holding a list is
     recovered; anything else malformed counts as empty (as main reads it)."""
+    return parse_allowlist(raw) or frozenset()
+
+
+def parse_allowlist(raw: object) -> frozenset[str] | None:
+    """Keep invalid data distinct from an empty list for callers about to write the key."""
     if isinstance(raw, str):
         from hermes.core.config.yaml import YamlError, parse
 
         try:
             raw = parse("v:\n" + textwrap.indent(raw, "  ")).get("v")
         except YamlError:
-            return frozenset()
+            return None
     if raw is None:
         return frozenset()
     if not isinstance(raw, list) or not all(isinstance(item, str) for item in raw):
-        return frozenset()
+        return None
     return frozenset(raw)
 
 

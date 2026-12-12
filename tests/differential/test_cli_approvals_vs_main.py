@@ -3,10 +3,14 @@
 import json
 import subprocess
 import sys
+from contextlib import closing
 from pathlib import Path
 
 import pytest
 from main_tree import hermes, launcher, requires_main
+from tests.integration.test_cli_approval_suggestions import seed
+
+from hermes.store import open_state
 
 pytestmark = requires_main
 
@@ -49,3 +53,26 @@ def test_verdict(tmp_path: Path, config: str, args: list[str]) -> None:
         payload = json.loads(ours[1])
         assert payload["exit_code"] == ours[0]
     assert ours == main
+
+
+@pytest.mark.parametrize("args", [
+    ["suggest"],
+    ["suggest", "--json", "--min-count", "1"],
+    ["suggest", "--apply", "1,1", "--json"],
+    ["suggest", "--apply", "1,4"],
+    ["suggest", "--days", "0", "--min-count", "1", "--json"],
+])
+def test_reviewed_proposals(tmp_path: Path, args: list[str]) -> None:
+    config = "command_allowlist: ['git status']\n"
+    outputs = []
+    for side in ("main", "rewrite"):
+        root = tmp_path / side
+        home = root / "home"
+        home.mkdir(parents=True)
+        with closing(open_state(home)) as db:
+            db.write(seed)
+        result = _run(root, side, config, *args)
+        outputs.append(result)
+        assert result[0] == (1 if "1,4" in args else 0), result
+        assert ("docker restart *" in (home / "config.yaml").read_text()) == ("1,1" in args)
+    assert outputs[0] == outputs[1]

@@ -30,6 +30,7 @@ NODES = (
         S(dest='approvals_command', metavar='<subcommand>'),
     )),
     C(('approvals', 'suggest'),
+      handler=_approvals('recommend'), migrate_config=False,
       help='Propose command_allowlist entries from past approvals',
       description='Scan the session database for dangerous-classified commands you approved at the prompt, rank the recurring patterns, and print a numbered allowlist proposal. Nothing is written unless --apply is given. Only reviewed routine patterns (docker restart/stop/kill) are ever proposed.',
       arguments=Suggest),

@@ -55,4 +55,4 @@ __all__ = [
 ]
 
 # The submodules other packages may import (scripts/lint/boundaries.py checks it).
-__all__ += ["detect", "display", "gate", "grants", "policy"]
+__all__ += ["detect", "display", "gate", "grants", "policy", "suggest"]

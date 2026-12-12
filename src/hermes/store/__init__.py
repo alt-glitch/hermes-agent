@@ -30,6 +30,7 @@ __all__ = [
 # The submodules other packages may import (scripts/lint/boundaries.py checks it).
 __all__ += [
     "admissions",
+    "approval_history",
     "bot_chat",
     "catalog",
     "cron",

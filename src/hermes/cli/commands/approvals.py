@@ -1,15 +1,19 @@
 """Inspect the decision a terminal request would receive, without entering the prompt or execution loop."""
 
 import json
+import sqlite3
 from dataclasses import replace
 from pathlib import Path
 from typing import NamedTuple
 
 from hermes.cli.commands.config.effective import secrets
 from hermes.cli.context import Context
-from hermes.cli.table.approvals import Test
+from hermes.cli.table.approvals import Suggest, Test
+from hermes.core.clock import Instant
 from hermes.core.config.store import Config, ConfigStore, Unreadable
-from hermes.tools.approval import Allow, Ask, Assessment, Policy, assess, detect, visible
+from hermes.core.units import epoch_seconds
+from hermes.store import approval_history
+from hermes.tools.approval import Allow, Ask, Assessment, Policy, assess, detect, grants, suggest, visible
 from hermes.tools.exec.policy import isolated
 
 
@@ -114,3 +118,81 @@ def preview(ctx: Context[Test]) -> int:
         for variant in variants:
             print(f"  - {visible(variant)}")
     return verdict.exit_code
+
+
+def _selection(raw: str, proposals: list[suggest.Proposal]) -> list[str]:
+    selected: list[str] = []
+    for part in raw.split(","):
+        if not (value := part.strip()):
+            continue
+        try:
+            index = int(value)
+        except ValueError:
+            raise ValueError(f"invalid selection {value!r} — expected numbers like 1,3") from None
+        if not 1 <= index <= len(proposals):
+            raise ValueError(f"selection {index} out of range (1..{len(proposals)})")
+        pattern = proposals[index - 1].pattern
+        if pattern not in selected:
+            selected.append(pattern)
+    if not selected:
+        raise ValueError("no valid selections in --apply")
+    return selected
+
+
+def _show(proposals: list[suggest.Proposal], days: int) -> None:
+    window = "all history" if days <= 0 else f"last {days} days"
+    if not proposals:
+        print(f"No allowlist candidates found in approval history ({window}).\n"
+              "Either nothing dangerous was approved often enough "
+              "(see --min-count/--days), or the approved classes are excluded for safety.")
+        return
+    print(f"Proposed command_allowlist additions (from approval history, {window}):\n")
+    for index, proposal in enumerate(proposals, 1):
+        print(f"  {index}. {proposal.pattern}    — approved {proposal.count}x")
+        print(f"       class: {suggest.CLASS}")
+        for example in proposal.examples:
+            print(f"       e.g. {visible(example)}")
+    print("\nNothing has been changed. Apply selected entries with:\n"
+          "  hermes approvals suggest --apply 1,3\n"
+          "Entries are merged into command_allowlist in ~/.hermes/config.yaml.")
+
+
+def recommend(ctx: Context[Suggest]) -> int:
+    args = ctx.args
+    path = Path(args.db) if args.db else ctx.home.path / "state.db"
+    if not path.is_file():
+        print(f"Session database not found: {path}")
+        return 1
+    try:
+        env = secrets(ctx)
+        config = ConfigStore(ctx.home.path).load(lookup=env.get)
+        policy = Policy.read(config, env, platform="cli", oneshot=False, human=True,
+                             hermes_home=str(ctx.home.path), cwd=str(Path.cwd()))
+        now = Instant.now().epoch_seconds
+        cutoff = epoch_seconds(now - args.days * 86400 if 0 < args.days <= now / 86400 else 0)
+        history = approval_history.read(path, cutoff)
+    except (sqlite3.Error, Unreadable, OSError, UnicodeError) as error:
+        print(f"Cannot read approval history: {error}")
+        return 1
+    proposals = suggest.proposals(history, policy, min_count=args.min_count, limit=args.limit)
+    if args.apply_indices is not None:
+        try:
+            applied = _selection(args.apply_indices, proposals)
+            merged = grants.merge(ctx.home.path, applied)
+        except (ValueError, OSError, Unreadable) as error:
+            print(f"--apply error: {error}")
+            return 1
+        if args.json:
+            print(json.dumps({"applied": applied, "allowlist_size": len(merged)}))
+        else:
+            print("Added to command_allowlist:")
+            for pattern in applied:
+                print(f"  + {pattern}")
+            print(f"\ncommand_allowlist now has {len(merged)} entries (~/.hermes/config.yaml).")
+    elif args.json:
+        rows = [{"n": index, "pattern": p.pattern, "kind": "glob", "count": p.count,
+                 "classes": [suggest.CLASS], "examples": p.examples} for index, p in enumerate(proposals, 1)]
+        print(json.dumps({"db": str(path), "days": args.days, "proposals": rows}, indent=2))
+    else:
+        _show(proposals, args.days)
+    return 0
