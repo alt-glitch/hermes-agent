@@ -64,6 +64,12 @@ class Route:
     local_runtime: bool = False        # the llama-server Hermes manages
     credential: Credential | None = field(default=None, repr=False)  # where api_key came from (pool row, login)
     client_version: str = "0.0.0"
+    named_provider: str | None = None
+
+    @property
+    def session_provider(self) -> str:
+        """The choice to reopen. Multiple named endpoints share the same custom wire."""
+        return self.named_provider or self.provider
 
     def bearer(self) -> tuple[tuple[str, str], ...]:
         """The key as a Bearer header. A route with no key sends no header: an empty value is not a legal

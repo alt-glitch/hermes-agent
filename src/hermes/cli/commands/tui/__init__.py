@@ -36,12 +36,12 @@ _TRUE = ("1", "true", "yes", "on")
 # profile's own endpoint, credentials or effort.
 _UNFORWARDED = {"api_key": "--api-key", "base_url": "--base-url", "reasoning": "--reasoning"}
 # Flags main hands to the UI's session that this UI and its backend do not take yet.
-_NOT_CARRIED = {"query": "-q", "query_file": "--query-file", "image": "--image", "model": "--model",
-                "provider": "--provider", "tui_native": "--native",
+_NOT_CARRIED = {"query": "-q", "query_file": "--query-file", "image": "--image",
+                "tui_native": "--native",
                 "verbose": "--verbose", "quiet": "--quiet", "source": "--source",
                 "run_budget": "--run-budget", "oneshot_exit": "--oneshot"}
 # Internal hand-offs to the UI: a value inherited from an outer launch must never leak into this one.
-_HANDOFFS = ("HERMES_TUI_RESUME_CWD", "HERMES_TUI_RESUME",
+_HANDOFFS = ("HERMES_TUI_PROVIDER", "HERMES_TUI_RESUME_CWD", "HERMES_TUI_RESUME",
              "HERMES_TUI_OWNER_PID", "HERMES_TUI_RESUME_ARGV", "HERMES_TUI_RESUME_SESSION_ONLY",
              "HERMES_TUI_TOOLSETS", "HERMES_TUI_SKILLS", "HERMES_TUI_MAX_TURNS", "HERMES_TUI_CHECKPOINTS",
              "HERMES_TUI_PASS_SESSION_ID", "HERMES_TUI_IGNORE_RULES", "HERMES_TUI_ACCEPT_HOOKS", "HERMES_TUI_YOLO")
@@ -104,7 +104,7 @@ def main(ctx: Context) -> int:
     if not go:
         return 1
     if _bypass(ctx.environ, args):
-        if session is None and not ctx.environ.get("HERMES_MODEL", "").strip():
+        if session is None and not getattr(args, "model", None) and not ctx.environ.get("HERMES_MODEL", "").strip():
             sys.stderr.write("Error: --safe-mode / --ignore-user-config (or HERMES_IGNORE_USER_CONFIG=1) read no "
                              "profile default model: pass --model explicitly.\n  Example: hermes --tui --safe-mode "
                              "--provider openrouter --model anthropic/claude-sonnet-4\n")
@@ -216,6 +216,15 @@ def _creation_options(ctx: Context) -> dict[str, str]:
     flags = {"CHECKPOINTS": selected.checkpoints, "PASS_SESSION_ID": selected.pass_session_id,
              "ACCEPT_HOOKS": selected.accept_hooks, "IGNORE_RULES": selected.ignore_rules, "YOLO": selected.yolo}
     env = {f"HERMES_TUI_{key}": "1" for key, value in flags.items() if value}
+    model = (selected.model or ctx.environ.get("HERMES_MODEL")
+             or ctx.environ.get("HERMES_INFERENCE_MODEL") or "").strip()
+    provider = (selected.provider or "").strip()
+    if not provider and ":" in model:
+        provider, model = _qualified(ctx, model)
+    if model:
+        env["HERMES_MODEL"] = model
+    if provider:
+        env["HERMES_TUI_PROVIDER"] = provider
     if selected.max_turns is not None:
         env["HERMES_TUI_MAX_TURNS"] = str(selected.max_turns)
     if selected.skills:
@@ -223,6 +232,28 @@ def _creation_options(ctx: Context) -> dict[str, str]:
     if selected.toolsets is not None:
         env["HERMES_TUI_TOOLSETS"] = ",".join(selected.toolsets)
     return env
+
+
+def _qualified(ctx: Context, raw: str) -> tuple[str, str]:
+    """Split only a known provider prefix. Model versions such as qwen:7b are opaque."""
+    from hermes.core.endpoint import provider_id
+    from hermes.model import catalog, custom_endpoints
+
+    prefix, _, suffix = raw.partition(":")
+    if not prefix.strip() or not suffix.strip():
+        return "", raw
+    provider = provider_id(prefix)
+    known = frozenset(catalog().providers)
+    if provider not in known:
+        return "", raw
+    if provider == "custom" and ":" in suffix:
+        config = _config(ctx.home.path, ctx.environ)
+        # A configured name may itself contain colons. Prefer the longest match.
+        for at in reversed([i for i, char in enumerate(suffix) if char == ":"]):
+            target = f"custom:{suffix[:at].strip().lower()}"
+            if suffix[at + 1:].strip() and custom_endpoints.select(config, target, known):
+                return target, suffix[at + 1:].strip()
+    return provider, suffix.strip()
 
 
 def _runtime_env(home: Home, env: dict[str, str]) -> dict[str, str]:

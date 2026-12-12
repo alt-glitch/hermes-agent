@@ -289,9 +289,14 @@ class SessionStore:
             self._pricing = updated
         return retired
 
-    def reopen(self, session_id: str) -> bool:
+    def reopen(self, session_id: str, *, bind: SessionRecord | None = None) -> bool:
         """A resumed session is live again: its end mark is cleared. False when it was not ended."""
         def change(conn: sqlite3.Connection) -> bool:
+            if bind is not None:
+                # Pin a new explicit choice only while that choice still owns the row.
+                conn.execute("UPDATE sessions SET billing_base_url=? WHERE id=? AND model=?"
+                             " AND billing_provider=? AND billing_base_url IS NULL",
+                             (bind.billing_base_url, session_id, bind.model, bind.billing_provider))
             cursor = conn.execute("UPDATE sessions SET ended_at = NULL, end_reason = NULL WHERE id = ? "
                                   "AND ended_at IS NOT NULL", (session_id,))
             return cursor.rowcount == 1
@@ -361,7 +366,7 @@ _MESSAGE_COLUMNS = ("role, content, timestamp, tool_calls, tool_call_id, tool_na
 def _load_session(conn: sqlite3.Connection, session_id: str) -> StoredSession | None:
     row = conn.execute(
         "SELECT s.source, s.model, s.cwd, COALESCE(p.prompt, s.system_prompt, ''), COALESCE(t.prompt, ''),"
-        " s.started_at, s.billing_provider, s.model_config"
+        " s.started_at, s.billing_provider, s.model_config, s.billing_base_url"
         " FROM sessions s LEFT JOIN system_prompts p ON p.hash = s.system_prompt_hash"
         " LEFT JOIN system_prompts t ON t.hash = s.tool_names WHERE s.id = ?", (session_id,)).fetchone()
     if row is None:
@@ -369,6 +374,7 @@ def _load_session(conn: sqlite3.Connection, session_id: str) -> StoredSession | 
     messages = _messages(conn, session_id)
     config = decode_metadata(row[7]) or {}
     return StoredSession(session_id, *row[:5], messages=messages, started_at=row[5], provider=row[6] or None,
+                         billing_base_url=row[8] or None,
                          usage_anchor=_usage_anchor(config, messages),
                          reasoning=pinned_effort(config, row[1], row[6]),
                          preloaded_skills=as_str(config.get("_preloaded_skills")) or "")

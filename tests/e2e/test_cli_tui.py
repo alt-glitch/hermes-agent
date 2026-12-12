@@ -170,3 +170,82 @@ def test_a_closed_terminal_leaves_no_active_session_file(world: World) -> None:
     # leaving the block hung up the terminal (SIGHUP to its process group)
     launcher.wait(10)
     assert world.leftovers() == []
+
+
+@needs_ui
+@pytest.mark.parametrize(("flags", "expected"), [
+    (["--model", "vendor/other:beta"], "vendor/other:beta"),
+    (["--provider", "custom:lab"], "fake-model"),
+    (["--provider", "custom:lab", "-m", "other"], "other"),
+    (["-m", "custom:lab:other:beta"], "other:beta"),
+])
+def test_tui_model_selection_reaches_only_the_chosen_provider(world: World, flags: list[str], expected: str) -> None:
+    config = world.home / "config.yaml"
+    log = world.home.parent / "requests.jsonl"
+    named = "custom:lab" in " ".join(flags)
+    port = world.server.server_address[1]
+    base = config.read_text()
+    if named:
+        base = base.replace(f":{port}/v1", ":1/v1")
+    settings = base + (f"providers:\n  lab:\n    base_url: http://127.0.0.1:{port}/v1\n"
+                       "    api_key: synthetic-lab-key\n")
+    config.write_text(settings)
+    done = subprocess.run([str(NEW), "--tui", *flags], env={**world.env, "HERMES_TUI_PROVIDER": "stale"},
+                          cwd=world.work, input="Hi there\n", capture_output=True, text=True, timeout=60, check=False)
+    assert done.returncode == 0, done.stderr
+    assert "Hello from the fake model." in done.stdout
+    first = _fake().requests(log)[0]
+    assert first["body"]["model"] == expected
+    if named:
+        assert first["headers"]["authorization"] == "Bearer synthetic-lab-key"
+    assert config.read_text() == settings
+
+
+@pytest.fixture
+def other_provider(tmp_path: Path):
+    log = tmp_path / "other.jsonl"
+    server = _fake().serve([{"text": "Wrong endpoint."}], log)
+    try:
+        yield server.server_address[1], log
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+@needs_ui
+@pytest.mark.parametrize("named", [False, True])
+def test_open_terminal_shows_launch_model_and_resumes_the_saved_route(
+    world: World, named: bool, other_provider: tuple[int, Path],
+) -> None:
+    other_port, other_log = other_provider
+    config = world.home / "config.yaml"
+    flags = ["--model", "picked-here"]
+    settings = config.read_text()
+    if named:
+        port = world.server.server_address[1]
+        settings = settings.replace(f":{port}/v1", f":{other_port}/v1") + (
+            f"providers:\n  lab:\n    base_url: http://127.0.0.1:{port}/v1\n    api_key: synthetic-lab-key\n")
+        config.write_text(settings)
+        flags.extend(["--provider", "custom:lab"])
+    log = world.home.parent / "requests.jsonl"
+    with Terminal.spawn([str(NEW), "--tui", *flags], env=world.env, cwd=world.work,
+                        columns=100, lines=30) as term:
+        term.wait_text(READY, timeout=60)
+        term.wait_text("picked-here", timeout=30)
+        term.type("first user message")
+        term.press("enter")
+        term.wait_text("Hello from the fake model.", timeout=60)
+        term.wait_text("Fake title", timeout=30)
+        term.press("ctrl-c")
+        assert term.wait_exit(30) in (0, 130)
+        sid = re.search(r"--resume (\S+)", term.raw.decode("utf-8", "replace"))
+    assert sid
+    done = subprocess.run([str(NEW), "--tui", "--resume", sid[1], "--model", "fresh-only"], env=world.env,
+                          cwd=world.work, input="second user message\n", capture_output=True, text=True,
+                          timeout=60, check=False)
+    assert done.returncode == 0, done.stderr
+    assert not _fake().requests(other_log)
+    assert "done" in done.stdout
+    requests = [r["body"] for r in _fake().requests(log) if r["body"].get("stream")]
+    assert [body["model"] for body in requests] == ["picked-here", "picked-here"]
+    assert config.read_text() == settings

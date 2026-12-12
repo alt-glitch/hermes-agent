@@ -37,3 +37,21 @@ test('tool selection and approval flags remain scoped to new sessions in this UI
   })
   expect(backendEnv(env, launch)).toEqual({ HERMES_HOME: launch.home })
 })
+
+test('a launch model or provider seeds new chats without becoming backend preferences', () => {
+  for (const [model, provider] of [
+    ['vendor/model:beta', 'custom:one'],
+    ['other', ''],
+    ['', 'custom:one'],
+  ] as const) {
+    const env = { HERMES_MODEL: model, HERMES_TUI_PROVIDER: provider, HERMES_INFERENCE_MODEL: model }
+    const launch = parseLaunch(env, [], '/work', '1')
+    expect(launch.creation).toEqual({ model: { model, provider } })
+    expect(backendEnv(env, launch)).toEqual({ HERMES_HOME: launch.home })
+  }
+  expect(parseLaunch({ HERMES_INFERENCE_MODEL: 'fallback' }, [], '/work', '1').creation.model).toEqual({
+    model: 'fallback',
+    provider: '',
+  })
+  expect(parseLaunch({ HERMES_INFERENCE_PROVIDER: 'unrelated' }, [], '/work', '1').creation).toEqual({})
+})

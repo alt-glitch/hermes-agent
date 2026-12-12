@@ -235,7 +235,7 @@ class Session:
                 id=sid, source=options.source, model=setup.route.model, started_at=started,
                 cwd=str(cwd) if options.record_cwd else None, project=options.project,
                 profile_name=home.profile.name, user_id=options.user_id, system_prompt=pinned.prompt,
-                tool_surface=pinned.tools_document, billing_provider=setup.route.provider,
+                tool_surface=pinned.tools_document, billing_provider=setup.route.session_provider,
                 billing_base_url=setup.route.endpoint.url,
                 reasoning=options.reasoning,
                 model_config=options.child.model_config if options.child else (
@@ -296,7 +296,8 @@ class Session:
             record = SessionRecord(id=sid, source=stored.source, model=stored.model or setup.route.model,
                                    started_at=0.0, cwd=str(cwd), profile_name=home.profile.name, user_id=None,
                                    system_prompt=stored.system_prompt, tool_surface=stored.tool_surface,
-                                   billing_provider=setup.route.provider, billing_base_url=setup.route.endpoint.url)
+                                   billing_provider=setup.route.session_provider,
+                                   billing_base_url=setup.route.endpoint.url)
             sent, anchor = stored.replay()
             rows = [_open.wire(m) for m in sent]
             typed = [stored_rows.decode(m) for m in sent]
@@ -316,7 +317,7 @@ class Session:
             if adopt is not None:
                 adopt(record)
             elif reopen:
-                setup.store.reopen(sid)
+                setup.store.reopen(sid, bind=record if setup.route.provider == "custom" else None)
             restore_todos(transcript.messages, session._tools.state)
             if unchanged:
                 setup.store.track_usage(sid, sent)

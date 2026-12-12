@@ -483,7 +483,10 @@ class Catalog:
                     current = True
                 if current:
                     lineage.mark_read(conn, members, read=not unread)
-            on_tip = {key: value for key, value in (("model", model), ("billing_provider", provider)) if value}
+            on_tip: dict[str, Any] = {k: v for k, v in (("model", model), ("billing_provider", provider)) if v}
+            if provider:
+                # An explicit switch authorizes this provider's current destination.
+                on_tip["billing_base_url"] = None
             if on_tip or effort is not None:
                 _change_effort(conn, tip, model, provider, effort)
             _set(conn, tip, on_tip)

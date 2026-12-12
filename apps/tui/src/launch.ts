@@ -48,6 +48,9 @@ export interface ResumeReport {
 /** Variables meant for the UI alone; the backend child never sees them. */
 const UI_ONLY = [
   'OSC7577_TOKEN',
+  'HERMES_MODEL',
+  'HERMES_INFERENCE_MODEL',
+  'HERMES_TUI_PROVIDER',
   'HERMES_TUI_OWNER_PID',
   'HERMES_TUI_RESUME_ARGV',
   'HERMES_TUI_RESUME_SESSION_ONLY',
@@ -124,6 +127,8 @@ const names = (value: string) =>
     .filter(Boolean)
 
 function creationOptions(env: NodeJS.ProcessEnv): NewSession {
+  const model = env['HERMES_MODEL']?.trim() || env['HERMES_INFERENCE_MODEL']?.trim() || ''
+  const provider = env['HERMES_TUI_PROVIDER']?.trim() ?? ''
   const turns = env['HERMES_TUI_MAX_TURNS']?.trim()
   const max = turns === undefined || turns === '' ? undefined : Number(turns)
   if (max !== undefined && !Number.isSafeInteger(max)) {
@@ -132,6 +137,7 @@ function creationOptions(env: NodeJS.ProcessEnv): NewSession {
   const skills = [...new Set(names(env['HERMES_TUI_SKILLS'] ?? ''))]
   const toolsets = env['HERMES_TUI_TOOLSETS']
   return Object.freeze({
+    ...(model || provider ? { model: { model, provider } } : {}),
     ...(max === undefined ? {} : { max_turns: max }),
     ...(toolsets === undefined ? {} : { toolsets: names(toolsets) }),
     ...(skills.length ? { skills } : {}),

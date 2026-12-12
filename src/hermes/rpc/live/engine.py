@@ -285,7 +285,7 @@ class AgentEngine:
         route = session.route
         configured = config_files.read(self.home).merged.get("model")
         length = configured.get("context_length") if isinstance(configured, dict) else None
-        return SessionInfo(session=key, model=route.model, provider=route.provider,
+        return SessionInfo(session=key, model=route.model, provider=route.session_provider,
                            reasoning=("none" if route.reasoning.off else route.reasoning.requested)
                            if route.reasoning else None,
                            reasoning_levels=supported_efforts(route.provider, route.model),
@@ -375,7 +375,7 @@ class AgentEngine:
                                  cwd=cwd, adopt=adopt,
                                  options=SessionOptions(source=source, platform=self._platform(source)))
         if adopt is not None:
-            choice = session.route.model, session.route.provider, None
+            choice = session.route.model, session.route.session_provider, None
         return self._remember(key, _Open(session, choice, row.cwd, self.catalog.last_message(row.tip))), False
 
     def _reserved(self, key: SessionId) -> bool:
@@ -406,7 +406,7 @@ class AgentEngine:
         cwd = Path(create.cwd) if create and create.cwd else self.home.path
         session = Session.open(self.home, environ=self.environ, cwd=cwd, options=options, session_id=key,
                                ask=_ask)
-        return _Open(session, (session.route.model, session.route.provider, options.reasoning),
+        return _Open(session, (session.route.model, session.route.session_provider, options.reasoning),
                      str(session.cwd) if options.record_cwd else None, 0, create)
 
     def _platform(self, source: str) -> str:

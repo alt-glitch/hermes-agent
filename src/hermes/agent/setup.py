@@ -32,7 +32,7 @@ from hermes.core.config.env import EnvFile
 from hermes.core.config.layers import effective
 from hermes.core.config.store import Config, ConfigStore
 from hermes.core.config.views import MemorySection, SkillsSection
-from hermes.core.endpoint import provider_id
+from hermes.core.endpoint import Endpoint, provider_id
 from hermes.core.home import Home
 from hermes.core.ids import SessionId
 from hermes.core.profiles.ownership import ProfileOwner, require_local
@@ -47,6 +47,7 @@ from hermes.model import (
     RetryPolicy,
     Route,
     RouteError,
+    RouteProblem,
     RouteRequest,
     Usage,
     auxiliary_request,
@@ -269,10 +270,24 @@ def _session_route(home: Home, config: Config, options: SessionOptions, environ:
         level = resume.history.reasoning
         if level and not saved.reasoning and level in supported_efforts(saved.provider or "", resume.history.model):
             saved = replace(saved, reasoning=level)
+        custom = (saved.provider or "").strip().lower().partition(":")[0] == "custom"
         try:
-            return resolve(_route_request(config, saved), environ, auth=auth, table=table), saved
+            route = resolve(_route_request(config, saved), environ, auth=auth, table=table)
         except RouteError:
+            if custom:
+                raise
             log.warning("Saved session route unavailable. Using the configured model.")
+        else:
+            # Never use a URL from history as a request target. Only the currently
+            # configured route may supply credentials, and its destination must match.
+            if custom and resume.history.billing_base_url:
+                try:
+                    previous = Endpoint.parse(resume.history.billing_base_url)
+                except ValueError:
+                    previous = None
+                if route.endpoint != previous:
+                    raise RouteError(RouteProblem.INVALID, "This chat's endpoint changed. Select a model to continue.")
+            return route, saved
     return resolve(_route_request(config, options), environ, auth=auth, table=table), options
 
 
@@ -358,7 +373,9 @@ def _route_request(config: Config, options: SessionOptions) -> RouteRequest:
         section["default"] = options.model
     if options.provider:
         configured = section.get("provider")
-        if configured and provider_id(configured) not in ("auto", provider_id(options.provider)):
+        current = provider_id(configured) if configured else "auto"
+        requested = provider_id(options.provider)
+        if current != requested and (current != "auto" or requested.startswith("custom:")):
             # An endpoint and its credentials belong to the provider they were configured for.
             for key in ("base_url", "api_key", "default_headers", "extra_headers"):
                 section.pop(key, None)
