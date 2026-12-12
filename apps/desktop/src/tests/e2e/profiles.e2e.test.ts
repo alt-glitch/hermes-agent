@@ -259,14 +259,38 @@ test('portal: agent artwork rejects stale edits, keeps draft names and persists 
     expect(meta).toContain('orb:137:inv')
     expect(meta).toContain('#00f279')
     expect(meta).not.toContain('My draft')
+    const png = readFileSync(join(import.meta.dir, '../../../../../tests/differential/fixtures/red.png'))
+    await first.eval(`(() => {
+      const picker = document.querySelector('.avatar-picker input[type=file]')
+      const files = new DataTransfer()
+      const data = Uint8Array.from(atob('${png.toString('base64')}'), c => c.charCodeAt(0))
+      files.items.add(new File([data], 'agent.png', { type: 'image/png' }))
+      picker.files = files.files
+      picker.dispatchEvent(new Event('change', {bubbles:true}))
+    })()`)
+    await first.waitFor(
+      `${ready} && document.querySelector('.avatar-preview img')?.naturalWidth===256`,
+      'normalized avatar photo',
+    )
+    expect(existsSync(join(w.home, 'assets/avatar.png'))).toBe(true)
   })
   const second = await w.launch()
   await guard(w, second, 'agent-artwork-restart', async () => {
     await second.eval('location.hash="#/profiles"')
     await second.waitFor(
-      `!!document.querySelector('.agent-directory-orb[data-avatar-index="137"][data-mask=green][data-inverted=true]')`,
-      'artwork in the directory after restart',
+      "document.querySelector('.agent-directory-orb img')?.naturalHeight===256",
+      'custom avatar after restart',
     )
+    await second.click('.agent-directory-agent')
+    await second.waitFor("!!document.querySelector('[data-agent-link=identity]')", 'identity controls')
+    await second.click('[data-agent-link=identity]')
+    await second.waitFor("!!document.querySelector('.avatar-preview img')", 'custom avatar preview')
+    await second.click('.avatar-controls:has(input[type=file]) button:last-child')
+    await second.waitFor(
+      `!!document.querySelector('.avatar-preview[data-avatar-index="137"][data-mask=green][data-inverted=true] .agent-orb-art') && !document.querySelector('.avatar-controls:has(input[type=file]) button + button')`,
+      'removing a photo restores the chosen artwork',
+    )
+    expect(existsSync(join(w.home, 'assets/avatar.png'))).toBe(false)
     expect(w.requests()).toHaveLength(0)
   })
 })

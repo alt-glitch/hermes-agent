@@ -45,3 +45,9 @@
 .agent-orb[data-inverted='true'] > .agent-orb-art {
   filter: invert(1);
 }
+
+.agent-orb-photo {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
