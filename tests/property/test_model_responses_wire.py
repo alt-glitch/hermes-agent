@@ -19,7 +19,8 @@ from typing import Any
 from hypothesis import example, given
 from hypothesis import strategies as st
 
-from hermes.model import ChatRequest, Finish, RouteRequest, TruncatedCall, build_request, resolve
+from hermes.model import ChatRequest, Finish, RouteRequest, build_request, resolve
+from hermes.model.types import TruncatedCall
 from hermes.model.wire.responses_stream import Accumulator
 
 ROUTES = {

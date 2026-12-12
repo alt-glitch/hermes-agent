@@ -33,6 +33,7 @@ from hermes.core.endpoint import provider_id
 from hermes.core.home import Home
 from hermes.core.ids import SessionId
 from hermes.core.scalars import parse_bool, parse_float, parse_int
+from hermes.core.text import strip_unicode_tags
 from hermes.model import (
     ApiMode,
     AuthStore,
@@ -50,6 +51,7 @@ from hermes.model import (
     parse_reasoning,
     resolve,
 )
+from hermes.plugins import mcp_servers
 from hermes.store import MessageRecord, SessionRecord, SessionStore, StoredSession, UsageDelta, open_state
 from hermes.tools import (
     ConversationState,
@@ -245,8 +247,6 @@ def sampler(setup: Setup) -> Sampler:
     route's. Returns the reply's text and the model that answered. Raises on failure (the server is told)."""
 
     def sample(system: str, messages: list[tuple[str, str]], max_tokens: int, model: str | None) -> tuple[str, str]:
-        from hermes.core.text import strip_unicode_tags
-
         section = config_section(setup.config, "auxiliary", "mcp")
         aux = auxiliary_request(setup.config.data, "mcp", _route_request(setup.config, setup.options))
         route = resolve(replace(aux, model=model) if model else aux, setup.environ,
@@ -286,8 +286,6 @@ def _route_request(config: Config, options: SessionOptions) -> RouteRequest:
 
 def with_mcp(setup: Setup, cwd: Path, opening: ExitStack) -> Setup:
     """Keep discovery, tool calls and connections in this session's environment."""
-    from hermes.plugins import mcp_servers
-
     plugins = mcp_servers(setup.plugins) if setup.plugins else {}
     if not plugins and not setup.config.get("mcp_servers"):
         return setup

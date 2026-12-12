@@ -40,7 +40,7 @@ logger = logging.getLogger(__name__)
 
 CACHE_FILE = "mcp_schema_cache.json"
 _KEYS = ("mcp_servers", "mcp", "mcp_discovery_timeout", "mcp_single_query_discovery_timeout", "timeouts",
-         "tool_budget")
+         "tool_budget", "plugins")
 
 Pick = Callable[[str], bool]
 
@@ -104,8 +104,7 @@ class Hub:
         if not self._plugins:
             return tree
         servers = dict(section(tree, "mcp_servers"))
-        plugins = config.get("plugins")
-        filters = section(plugins, "mcp_tools") if isinstance(plugins, Mapping) else {}
+        filters = section(section(tree, "plugins"), "mcp_tools")
         for name, entry in self._plugins.items():
             if name in servers:
                 continue

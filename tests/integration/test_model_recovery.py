@@ -207,7 +207,8 @@ def test_a_call_broken_while_written_is_reopened_with_main_s_mark(tmp_path: Path
 
 def test_a_clean_close_mid_answer_is_a_partial_reply_whose_call_never_runs(tmp_path: Path) -> None:
     """`main`'s clean-EOF rules: text and no finish is partial; an unclosed call is never dispatched."""
-    from hermes.model import Finish, TruncatedCall
+    from hermes.model import Finish
+    from hermes.model.types import TruncatedCall
 
     reply, _, sent, _ = _stream_drop(tmp_path, [{"drop": "tool", "text": "Let me"}], display=False)
     assert len(sent) == 1

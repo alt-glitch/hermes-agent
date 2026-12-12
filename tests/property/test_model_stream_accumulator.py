@@ -13,7 +13,8 @@ import json
 from hypothesis import example, given
 from hypothesis import strategies as st
 
-from hermes.model import Finish, TruncatedCall, canonical_arguments
+from hermes.model import Finish, canonical_arguments
+from hermes.model.types import TruncatedCall
 from hermes.model.wire.chat import Accumulator
 
 TRICKY = st.text(alphabet=st.sampled_from(list('ab }]{[",\\:\n\N{LINE SEPARATOR}é')), max_size=12)
