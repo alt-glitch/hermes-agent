@@ -93,10 +93,40 @@ export const createCronPage = (deps: {
   const outcome = createStore<PageOutcome | null>(null)
   const stopping = new Map<CronJobId, { readonly execution: string; readonly job: CronJob }>()
   const triggering = createStore<ReadonlySet<CronJobId>>(new Set())
+  const pending = new Map<CronJobId, { job: CronJob; accepted: number; message: PageOutcome }>()
+  const release = (id: CronJobId) => {
+    pending.delete(id)
+    triggering.update(ids => {
+      const next = new Set(ids)
+      next.delete(id)
+      return next
+    })
+  }
   const reload = async () => {
     await jobs.load(SCOPE)
     const current = jobs.state.get()
     if (current.status !== 'ready') return
+    // cron.run only enqueues a request. A successful trigger needs the scheduler's
+    // result and the freshly persisted job revision, so the next action sees it.
+    for (const [id, request] of pending) {
+      if (current.value.live?.some(attempt => attempt.id === id)) continue
+      const latest = current.value.jobs.find(row => row.id === id)
+      const waiting = queued(current.value.options?.find(row => row.id === id)?.queued_at)
+      const finished = latest && !waiting && latest.last_run_at !== request.job.last_run_at
+      if (latest && !finished && queued(request.accepted)) continue
+      release(id)
+      if (outcome.get() === request.message && !stopping.has(id)) {
+        outcome.set(
+          latest
+            ? {
+                tone: finished ? 'success' : 'error',
+                title: t.t(finished ? 'cron.triggered' : 'cron.failedTrigger'),
+                detail: jobTitle(latest),
+              }
+            : null,
+        )
+      }
+    }
     await Promise.all(
       Array.from(stopping, async ([id, target]) => {
         if (current.value.live?.some(item => item.execution === target.execution)) return
@@ -232,19 +262,18 @@ export const createCronPage = (deps: {
       const stamp = jobs.state.get().value?.options?.find(item => item.id === job.id)?.queued_at
       if (busy.get().has(job.id) || triggering.get().has(job.id) || queued(stamp)) return
       triggering.update(ids => new Set(ids).add(job.id))
+      mark(job.id, true)
       try {
-        await write(
-          job,
-          client => client.call('cron.run', reference(job)),
-          t.t('cron.triggered'),
-          t.t('cron.failedTrigger'),
-        )
+        await (await deps.client()).call('cron.run', reference(job))
+        const message: PageOutcome = { tone: 'success', title: t.t('cron.queuedRun'), detail: jobTitle(job) }
+        pending.set(job.id, { job, accepted: Date.now() / 1000, message })
+        outcome.set(message)
+      } catch (error) {
+        release(job.id)
+        outcome.set({ tone: 'error', title: t.t('cron.failedTrigger'), detail: said(error) })
       } finally {
-        triggering.update(ids => {
-          const next = new Set(ids)
-          next.delete(job.id)
-          return next
-        })
+        mark(job.id, false)
+        await reload()
       }
     },
     stop: async (job, execution) => {

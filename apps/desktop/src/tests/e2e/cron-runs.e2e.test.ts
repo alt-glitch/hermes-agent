@@ -466,3 +466,48 @@ test('routines: portal creates on the chosen agent and preserves a stale editor 
     expect(field(storedJobs(work)[0], 'prompt')).toBe('Review travel expenses')
   })
 })
+
+test('routines: portal refresh retries a failed read without reviving a missing link', async () => {
+  const w = await World.create([])
+  world = w
+  const path = join(w.home, 'cron/jobs.json')
+  mkdirSync(join(w.home, 'cron'))
+  const jobs = Array.from({ length: 9 }, (_, index) => ({
+    id: 'saved' + index,
+    name: index === 0 ? 'Receipts' : 'Other ' + index,
+    state: 'paused',
+    enabled: false,
+    prompt: 'Review the report',
+    deliver: 'inbox',
+    schedule: { kind: 'cron', expr: '0 16 * * 1', display: '0 16 * * 1' },
+  }))
+  writeFileSync(path, JSON.stringify({ jobs }))
+  const app = await w.launch()
+  await guard(w, app, 'routines-refresh', async () => {
+    await app.eval('location.hash="#/cron?profile=default&job=missing"')
+    const search = "document.querySelector('.routines-list input[type=search]')"
+    await app.waitFor(`!!${search}`, 'the list after an obsolete link')
+    await app.eval(`${search}.focus()`)
+    const key = "new KeyboardEvent('keydown',{key:'r',bubbles:true,cancelable:true})"
+    expect(await app.eval(`${search}.dispatchEvent(${key})`)).toBe(true)
+    await app.type('Receipts')
+    await app.waitFor(
+      "document.querySelectorAll('.routines-card').length===1",
+      'the list can still be filtered',
+    )
+    writeFileSync(path, '[')
+    expect(await app.eval(`document.body.dispatchEvent(${key})`)).toBe(false)
+    await app.waitFor("!!document.querySelector('.panel [role=alert] button')", 'failed refresh with retry')
+    expect(await app.eval("document.querySelector('.routines-card h2').textContent")).toBe('Receipts')
+    writeFileSync(
+      path,
+      JSON.stringify({ jobs: [...jobs, { ...jobs[0], id: 'missing', name: 'Other receipts' }] }),
+    )
+    await app.click('.panel [role=alert] button')
+    await app.waitFor(
+      "document.querySelectorAll('.routines-card').length===2",
+      'updated list, old link is consumed',
+    )
+    expect(await app.eval(`${search}.value`)).toBe('Receipts')
+  })
+})

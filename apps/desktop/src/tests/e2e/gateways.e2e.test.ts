@@ -568,15 +568,28 @@ test('agent overview: a remote routine cannot follow a same-name profile to anot
     )
     expect(await app.eval<string>('location.hash')).toContain('connection=lab')
     expect(await app.eval<string>('location.hash')).toContain('profile=work')
-    for (const route of ['cron?profile=work&job=invoices', 'settings?agentProfile=work']) {
+    await app.eval('location.hash="#/settings?agentProfile=work&connection=lab&tab=routines"')
+    await app.waitFor("!!document.querySelector('[data-agent-link=new-routine]')", 'the remote creation link')
+    await app.click('[data-agent-link=new-routine]')
+    await app.waitFor(
+      "document.querySelector('.cron-form .routines-agent select')?.value==='work'",
+      'the selected agent in the new routine draft',
+    )
+    await app.press('Escape')
+    await app.waitFor("!document.querySelector('.cron-form')", 'dismiss the unsent draft')
+    for (const route of [
+      'cron?profile=work&job=invoices',
+      'settings?agentProfile=work',
+      'inbox?profile=work',
+    ]) {
       await app.eval(`location.hash = '#/${route}&connection=local'`)
       await app.waitFor(
-        "document.querySelector('[role=alert]')?.textContent.includes('another machine')",
+        "document.querySelector('.s-scope-error[role=alert]')?.textContent.includes('another machine')",
         'a stale local link is refused',
       )
-      expect(await app.eval("!!document.querySelector('.routines-card, [data-agent-link=routines]')")).toBe(
-        false,
-      )
+      expect(
+        await app.eval("!!document.querySelector('.routines-card, [data-agent-link=routines], .inbox-page')"),
+      ).toBe(false)
     }
     expect(local.requests()).toHaveLength(0)
     expect(remote.requests()).toHaveLength(0)

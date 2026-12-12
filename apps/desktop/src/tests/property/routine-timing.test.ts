@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test'
-import { parseId, type CronJob, type CronJobs } from '@hermes/wire'
+import { parseId, type CronJob, type CronJobs, type Transport, field, parseJson } from '@hermes/wire'
 
+import { createBackends } from '../../app/backends'
 import { createTranslator } from '../../i18n/load'
 import { routineGroups } from '../../cron/model'
 import { createCronPage, queued } from '../../cron/store'
@@ -117,4 +118,83 @@ test('listing a peer starts no agent, and a stale success cannot erase a read fa
   } finally {
     stop()
   }
+})
+
+test('Run now remains queued until this job has a fresh result, then preserves each viewed revision', async () => {
+  const id = parseId('CronJobId', 'receipts')
+  if (!id) throw new Error('invalid test fixture')
+  const job: CronJob = {
+    id,
+    name: 'Receipts',
+    prompt: 'Review',
+    schedule: '0 9 * * *',
+    deliver: 'local',
+    enabled: true,
+    next_run_at: 1000,
+    last_status: null,
+    last_run_at: null,
+  }
+  let answer: (text: string) => void
+  let count = 0
+  let done = false
+  const transport: Transport = {
+    listen: listener => {
+      answer = listener
+    },
+    close: () => {},
+    send: text => {
+      const request = parseJson(text)
+      const method = field(request, 'method')
+      const result =
+        method === 'hello'
+          ? { profile: 'work', home: '/test', pid: 1, protocol: 1, epoch: 'test', server_version: 'dev' }
+          : { session: null }
+      if (method === 'cron.run') count += 1
+      answer(JSON.stringify({ jsonrpc: '2.0', id: field(request, 'id'), result }))
+    },
+  }
+  const backends = await createBackends(async () => ({ profile: 'work', transport }), '0')
+  const page = createCronPage({
+    profile: 'work',
+    client: () => backends.client(),
+    t: createTranslator('en', [], 'portal'),
+    overview: async () => ({
+      jobs: [done ? { ...job, last_run_at: 420, last_status: 'ok' } : { ...job }],
+      live: [],
+      options: [
+        {
+          id,
+          model: null,
+          catch_up: null,
+          script: null,
+          script_only: false,
+          last_error: null,
+          cancelled: false,
+          completed: false,
+          spent: false,
+          delivery_error: false,
+          run_limit: null,
+          remember: false,
+          revision: done ? 'new' : 'initial',
+          queued_at: count && !done ? Date.now() / 1000 : null,
+        },
+      ],
+    }),
+  })
+  const current = () => {
+    const value = page.jobs.state.get().value?.jobs[0]
+    if (!value) throw new Error('missing job')
+    return value
+  }
+  await page.reload()
+  const original = current()
+  await page.run(original)
+  expect(page.outcome.get()?.title).toBe('cron.queuedRun')
+  await page.run(current())
+  expect(count).toBe(1)
+  done = true
+  await page.reload()
+  expect(page.outcome.get()?.title).toBe('cron.triggered')
+  expect(page.reference(original).revision).toBe('initial')
+  expect(page.reference(current()).revision).toBe('new')
 })

@@ -19,6 +19,7 @@ import { NONE } from '../core/store'
 import { useStore } from '../core/react'
 import { ConfirmDialog } from '../menus/dialogs'
 import type { MenuEntry } from '../menus/menu'
+import { useRefreshShortcut } from '../overlay/refresh'
 import { OverlayFrame } from '../overlay/frame'
 import {
   EmptyState,
@@ -238,6 +239,7 @@ const ScheduledJobs = ({ page, target, creating }: JobsProps) => {
   const state = useStore(page.jobs.state)
   const outcome = useStore(page.outcome)
   const jobs = state.value?.jobs ?? NONE
+  useRefreshShortcut(() => void page.reload())
   const { dialogs, setEditor, setDeleting } = useJobDialogs(page, creating)
   const [selected, setSelected] = useState<CronJobId | null>(target)
   const [query, setQuery] = useState('')
@@ -374,6 +376,14 @@ const ScheduledJobs = ({ page, target, creating }: JobsProps) => {
     <OverlayFrame closeLabel={t.t('cron.close')}>
       <div className="panel">
         <PanelHeader subtitle={t.t('cron.count', { count: jobs.length })} title={t.t('cron.title')} />
+        {state.status === 'failed' && state.value && (
+          <div className="routines-deleted" role="alert">
+            <span>{t.t('cron.failedLoad')}</span>
+            <button type="button" onClick={() => void page.reload()}>
+              {t.t('common.retry')}
+            </button>
+          </div>
+        )}
         {current === null && <Outcome outcome={outcome} />}
         {body}
       </div>
@@ -389,6 +399,9 @@ const routineKey = (page: CronPageState, id: CronJobId) => page.profile + '\0' +
 const Routines = ({ page, target, creating }: JobsProps) => {
   const { t } = useServices()
   const { owners, snapshots, outcome, retry, failed, failureLabels, loading } = useRoutineSources(page)
+  useRefreshShortcut(() => {
+    for (const owner of owners) void owner.page.reload()
+  })
   const [selected, select] = useState<string | null>(target ? routineKey(page, target) : null)
   const [query, setQuery] = useState('')
   const { banner, hold } = useRemoval()
@@ -422,7 +435,8 @@ const Routines = ({ page, target, creating }: JobsProps) => {
   const id = current?.key
   useEffect(() => {
     if (id) destination.current?.focus()
-  }, [id])
+    else if (!loading && selected) select(null)
+  }, [id, loading, selected])
 
   const { dialogs, setEditor, setDeleting } = useJobDialogs(
     page,

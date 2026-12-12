@@ -14,13 +14,17 @@ const Context = createContext<Inbox | null>(null)
 const ALERT = 'inbox:'
 
 export const InboxProvider = ({ children }: { readonly children: ReactNode }) => {
-  const { backends, bridge, translator, toasts, prefs, kv, route, navigate } = useServices()
+  const { backends, bridge, translator, toasts, prefs, kv, route, navigate, profiles } = useServices()
   const prefix = `${ALERT}${encodeURIComponent(backends.connection)}:`
   const active = useChatProfile()
-  const named = useStore(route, value =>
-    value.kind === 'page' && value.page === 'inbox' ? parseProfileId(value.query['profile'] ?? '') : null,
+  const query = useStore(route, value =>
+    value.kind === 'page' && value.page === 'inbox' ? value.query : null,
   )
-  const profile = named ?? active
+  const machine = query?.['connection']
+  const named = parseProfileId(query?.['profile'] ?? '')
+  const known = useStore(profiles.state, state => state.value?.profiles.some(owner => owner.name === named))
+  const profile =
+    named && known && (machine === undefined || machine === backends.connection) ? named : active
   const inbox = useMemo(
     () =>
       createInbox(
@@ -55,9 +59,14 @@ export const InboxProvider = ({ children }: { readonly children: ReactNode }) =>
       bridge.on('notify.clicked', ({ id }) => {
         if (!id.startsWith(prefix)) return
         const owner = parseProfileId(id.slice(prefix.length).split(':')[0] ?? '')
-        if (owner) navigate({ kind: 'page', page: 'inbox', query: { profile: owner } })
+        if (owner)
+          navigate({
+            kind: 'page',
+            page: 'inbox',
+            query: { profile: owner, connection: backends.connection },
+          })
       }),
-    [bridge, navigate, prefix],
+    [bridge, navigate, prefix, backends],
   )
   return <Context value={inbox}>{children}</Context>
 }

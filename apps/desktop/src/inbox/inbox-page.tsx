@@ -1,14 +1,28 @@
 import { useEffect, useState } from 'react'
 
+import type { PageProps } from '../app/pages'
 import { useServices } from '../app/services'
 import { useStore } from '../core/react'
 import { EmptyState, PageHeader, PanelPill } from '../overlay/panel'
+import { useRefreshShortcut } from '../overlay/refresh'
+import { ResolveProfile } from '../profiles/resolve'
 import { Codicon } from '../ui/icon'
 import { rowAge } from '../ui/time'
 import { useInbox } from './context'
 import './inbox.css'
 
-export const InboxPage = () => {
+export const InboxPage = ({ query }: PageProps) => {
+  const inbox = useInbox()
+  const owner = query['profile']
+  if (owner === undefined && query['connection'] === undefined) return <Results />
+  return (
+    <ResolveProfile name={owner ?? inbox.profile} connection={query['connection']}>
+      {() => <Results />}
+    </ResolveProfile>
+  )
+}
+
+const Results = () => {
   const { t, clock, navigate, backends } = useServices()
   const inbox = useInbox()
   const state = useStore(inbox.state)
@@ -21,32 +35,9 @@ export const InboxPage = () => {
   useEffect(() => {
     void inbox.refresh()
     const timer = setInterval(() => setNow(clock()), 60_000)
-    const key = (event: KeyboardEvent) => {
-      if (
-        event.key.toLowerCase() !== 'r' ||
-        event.repeat ||
-        event.defaultPrevented ||
-        event.metaKey ||
-        event.altKey ||
-        event.shiftKey ||
-        event.ctrlKey
-      )
-        return
-      const target = event.target
-      if (
-        target instanceof HTMLElement &&
-        (target.isContentEditable || target.closest('input,textarea,select'))
-      )
-        return
-      event.preventDefault()
-      void inbox.refresh()
-    }
-    window.addEventListener('keydown', key)
-    return () => {
-      clearInterval(timer)
-      window.removeEventListener('keydown', key)
-    }
+    return () => clearInterval(timer)
   }, [inbox, clock])
+  useRefreshShortcut(() => void inbox.refresh())
 
   const control = (
     <button
@@ -75,6 +66,7 @@ export const InboxPage = () => {
           {control}
         </header>
       )}
+      {items !== undefined && state.status === 'failed' && <p role="alert">{t.t('inbox.loadFailed')}</p>}
       {items === undefined ? (
         state.status === 'failed' ? (
           <div className="inbox-empty" role="alert">
@@ -100,7 +92,13 @@ export const InboxPage = () => {
             action={
               <button
                 className="panel-action"
-                onClick={() => navigate({ kind: 'page', page: 'cron', query: { profile: inbox.profile } })}
+                onClick={() =>
+                  navigate({
+                    kind: 'page',
+                    page: 'cron',
+                    query: { profile: inbox.profile, connection: backends.connection },
+                  })
+                }
                 type="button"
               >
                 {t.t('sidebar.nav.cron')}

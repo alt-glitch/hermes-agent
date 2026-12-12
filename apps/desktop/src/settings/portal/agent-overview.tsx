@@ -6,6 +6,7 @@ import type { ReactNode } from 'react'
 import type { Route } from '../../app/routes'
 import { useServices } from '../../app/services'
 import { jobTitle, routineGroups, ROUTINE_GROUPS, routineSchedule } from '../../cron/model'
+import { useRefreshShortcut } from '../../overlay/refresh'
 import { usePageRead } from '../../overlay/read'
 import { displayPath, profileLabel } from '../../profiles/label'
 import { Codicon } from '../../ui/icon'
@@ -87,6 +88,7 @@ export const AgentOverview = ({
   const { state, reload } = usePageRead(async () =>
     (await backends.client()).call('cron.profile', { name: agent.name }),
   )
+  useRefreshShortcut(() => void reload())
   const data = state.value
   const running = new Set(data?.live.map(attempt => attempt.id))
   const jobs = (data?.jobs ?? []).map(job =>
