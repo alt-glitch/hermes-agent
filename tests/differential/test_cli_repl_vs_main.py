@@ -380,8 +380,7 @@ class Side:
 
     def requests(self) -> list[dict]:
         log = self.run / "requests.jsonl"
-        bodies = [json.loads(line) for line in log.read_text().split("\n") if line] if log.exists() else []
-        return [r["body"] for r in bodies
+        return [r["body"] for r in fake_provider.requests(log)
                 if r["path"].rstrip("/").endswith("/chat/completions") and r["body"].get("tools")]
 
 
@@ -538,6 +537,11 @@ def interrupt_frames(text: str, *, main: bool) -> str:
             prefix, rule, rest = body.partition("─" * 40 + f"\n{PROMPT} ")
             assert rule
             rows = prefix.rstrip("\n").splitlines()
+            # Cancelling a clarification can leave a duplicate of the tool timer
+            # over the banner. Its actual row below the prompt still has to match.
+            if main and rows and rows[-1] == "─ $T · called 1 tool · $TIME":
+                assert rest.splitlines().count(rows[-1]) == 1
+                rows.pop()
             assert rows == expected[:len(rows)]
             assert len(expected) - len(rows) <= (14 if main else 0)
             frames[i] = title + "\n" + rule + rest
@@ -565,6 +569,17 @@ def test_repl_matches_main(name: str, record: Path, tmp_path: Path) -> None:
         theirs = interrupt_frames(theirs, main=True)
         ours = interrupt_frames(ours, main=False)
     if name == "ctrl-c-streaming":
+        # Main can start the deferred title request on Ctrl+C. Keep the local
+        # title and don't send another request after the user stopped the chat.
+        sent = fake_provider.requests(root / name / "new" / "requests.jsonl")
+        assert len([r for r in sent if r["body"].get("messages")]) == 1
+        local = " talk slowly ─".rjust(COLUMNS, "─")
+        upgraded = " Fake title ─".rjust(COLUMNS, "─")
+        assert local in ours.splitlines()
+        if upgraded in theirs.splitlines():
+            sent = fake_provider.requests(root / name / "main" / "requests.jsonl")
+            assert any("You name chat sessions." in str(r["body"].get("messages", "")) for r in sent)
+            theirs = theirs.replace(upgraded, local)
         # Main prints this too, but the repaint can erase it from scrollback.
         hint = "⚡ Interrupting agent... (press Ctrl+C again to force exit)"
         assert hint.encode() in (root / name / "main" / "pty.raw").read_bytes()

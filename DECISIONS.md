@@ -510,3 +510,12 @@ The 15 bounded models matched their expected verdicts with
   and also reproduced corruption of a multibyte character. Decode complete
   characters before masking. Windows uses Python 3.14 getpass. Thirteen
   Linux checks passed including the first request to a local provider.
+
+- In the classic prompt, Ctrl+C leaves the title derived locally from the
+  opening line. Main's agent/turn_finalizer.py can still send that line to
+  the title model after cancellation, and its next repaint can show either
+  title. Avoid a fresh provider request on stop. A later answered turn can
+  still name the chat. The PTY comparison checks both the local title and
+  the number of requests, and verifies any upgraded title against the
+  original provider log. It also checks the timer that main sometimes
+  duplicates over the welcome banner during a cancelled question.
