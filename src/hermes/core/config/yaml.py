@@ -75,7 +75,7 @@ def _c_loader_class() -> type | None:
 
 
 def _compose(text: str) -> tuple[Any, Any]:
-    from ruamel.yaml.error import YAMLError as RuamelError
+    from ruamel.yaml import YAMLError as RuamelError
 
     for pure in (False, True):
         loader = _loader(text, pure)
@@ -136,7 +136,8 @@ def _key_text(node: Any) -> str:
 
 def parse(text: str) -> dict[str, Any]:
     """The mapping a config text holds (``{}`` for an empty or comment-only text)."""
-    from ruamel.yaml.error import YAMLError as RuamelError
+    # Wait for the package initializer, including libyaml, before importing any of its submodules.
+    from ruamel.yaml import YAMLError as RuamelError
 
     text = text.removeprefix("\ufeff")
     node, loader = _compose(text)

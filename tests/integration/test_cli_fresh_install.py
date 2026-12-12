@@ -40,6 +40,40 @@ def _child(code: str, home: Path, *argv: str) -> subprocess.CompletedProcess[str
                           check=False)
 
 
+def test_simultaneous_first_reads_wait_for_the_yaml_package(tmp_path: Path) -> None:
+    # During package initialization the error classes are visible before the constructors.
+    # A second parse used to claim the constructor import while waiting for the first,
+    # whose C extension was itself about to import the constructor.
+    probe = textwrap.dedent("""
+        import sys
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Event
+        from hermes.core.config.yaml import parse
+
+        midway, resume = Event(), Event()
+        def pause(event, args):
+            if event == 'import' and args[0] == 'ruamel.yaml.reader' and not midway.is_set():
+                midway.set()
+                assert resume.wait(10)
+
+        sys.addaudithook(pause)
+        with ThreadPoolExecutor(2) as pool:
+            first = pool.submit(parse, 'flag: yes')
+            assert midway.wait(5)
+            second = pool.submit(parse, 'flag: off')
+            try:
+                second.result(timeout=0.2)
+            except TimeoutError:
+                pass
+            finally:
+                resume.set()
+            assert first.result() == {'flag': True}
+            assert second.result() == {'flag': False}
+    """)
+    result = _child(probe, tmp_path)
+    assert result.returncode == 0, result.stderr
+
+
 def test_config_reads_the_same_without_the_c_extension(tmp_path: Path) -> None:
     probe = "import json, sys\nfrom hermes.core.config import yaml\n" \
             "print(json.dumps([repr(yaml.parse(d)) for d in json.loads(sys.argv[1])]))\n"
