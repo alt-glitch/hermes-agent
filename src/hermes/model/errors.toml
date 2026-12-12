@@ -145,6 +145,12 @@ phrases = ["roles must alternate", "role must alternate", "must alternate betwee
            "consecutive messages with the same role", "consecutive messages of the same role", "same role in a row",
            "multiple user messages in a row", "adjacent messages with the same role"]
 
+# Codex rejects this model for this account. Other accounts may have access (#71970).
+[[rule]]
+reason = "model_entitlement"
+statuses = [400]
+phrases = ["model is not supported when using codex with a chatgpt account"]
+
 [[rule]]
 reason = "model_not_found"
 statuses = [400, 403, 404, 422]

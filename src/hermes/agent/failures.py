@@ -36,6 +36,8 @@ def model_error(classified: Classified, route: Route, *, attempts: int, partial:
                              "relogin": _relogin(route.provider)}
     reason = classified.reason
     summary = f"HTTP {classified.status}: {classified.message[:300]}" if classified.status else classified.message
+    if classified.usage_window:
+        return closed(classified.message, partial)
     if reason is Reason.billing:
         return closed(f"Billing or credits exhausted: {summary}\n\n{billing_guidance(route)}"
                       f"{_limit_reset(classified)}", partial)

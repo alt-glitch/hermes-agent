@@ -20,6 +20,7 @@ from urllib.parse import urlparse
 
 from hermes.core.fs import write_secret
 from hermes.core.paths import expand_user
+from hermes.core.secret import Secret
 from hermes.core.units import EpochSeconds, Seconds, UnitError, epoch_seconds, seconds
 from hermes.model.credentials.login.flow import (
     DEVICE_GRANT,
@@ -45,7 +46,7 @@ from hermes.model.credentials.oauth import (
     jwt_claims,
     read_file,
 )
-from hermes.model.credentials.store import epoch
+from hermes.model.credentials.store import AuthStore, epoch
 
 PORTAL = "https://portal.nousresearch.com"
 INFERENCE = "https://inference-api.nousresearch.com/v1"
@@ -96,7 +97,7 @@ def later(now: EpochSeconds, wait: float) -> EpochSeconds:
     return epoch_seconds(now + wait)
 
 
-def scopes(raw: Any) -> set[str]:
+def scopes(raw: object) -> set[str]:
     if isinstance(raw, str):
         return {p for p in raw.replace(",", " ").split() if p.strip()}
     if isinstance(raw, list | tuple | set | frozenset):
@@ -150,7 +151,7 @@ def invoke_deadline(state: Mapping[str, Any]) -> float:
     return deadline if deadline is not None else (epoch(state.get("expires_at")) or 0.0)
 
 
-def invoke_problem(token: str, state: Mapping[str, Any], now: EpochSeconds) -> str | None:
+def invoke_problem(token: str, state: Mapping[str, object], now: EpochSeconds) -> str | None:
     """None when *token* is a usable inference JWT for two more minutes, else why not."""
     claims = jwt_claims(token)
     if not claims:
@@ -199,7 +200,7 @@ def _ttl(value: Any) -> int:
         return 0
 
 
-def inference_url(raw: Any, environ: Mapping[str, str]) -> str | None:
+def inference_url(raw: object, environ: Mapping[str, str]) -> str | None:
     """A Portal-named inference URL, only if https and a Nous host (or the host the user set)."""
     cleaned = raw.strip() if isinstance(raw, str) else ""
     parsed = urlparse(cleaned) if cleaned else None
@@ -597,6 +598,33 @@ def settle_login(login: dict[str, Any], environ: Mapping[str, str]) -> None:
     guest = login.get("auth_method") == "anonymous"
     login["inference_base_url"] = inference_url(login.get("inference_base_url"), environ) or (
         WELCOME if guest else INFERENCE)
+
+
+def prepare_inference(store: AuthStore, selected: Secret, environ: Mapping[str, str], now: EpochSeconds) -> None:
+    """Validate a paid login at use time, before its pool mirror is seeded.
+
+    Only the owner can settle the persisted inference URL. A caller's environment override
+    is a runtime destination and never replaces the saved URL.
+    """
+    def settle_active(document: dict[str, object]) -> None:
+        providers = document.get("providers")
+        login = providers.get("nous") if isinstance(providers, dict) else None
+        if not isinstance(login, dict) or login.get("auth_method") == "anonymous":
+            return
+        token = login.get("access_token")
+        if not isinstance(token, str) or Secret(token) != selected or invoke_problem(token, login, now):
+            return
+        updated = with_agent_key(dict(login), now)
+        settle_login(updated, environ)
+        updated.setdefault("client_id", CLIENT_ID)
+        updated.setdefault("portal_base_url", PORTAL)
+        # A ticking lifetime alone is not a new login and must not invalidate read caches.
+        if any(login.get(k) != v for k, v in updated.items() if k not in ("expires_in", "agent_key_expires_in")):
+            login.update(updated)
+
+    with store.lock():
+        if store.holder("nous") is store:
+            store.transact(settle_active, now=now)
 
 
 def after(event: str, home: Mapping[str, Any], places: Places, now: EpochSeconds) -> None:

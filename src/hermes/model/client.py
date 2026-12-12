@@ -21,10 +21,10 @@ import httpx_sse
 
 from hermes.core import tls, units
 from hermes.core.endpoint import Endpoint
-from hermes.core.units import Seconds
+from hermes.core.units import EpochSeconds, Seconds
 from hermes.model import wire
 from hermes.model.cancel import Cancel
-from hermes.model.errors import ModelError, classify, limit_resets_at, rejected_window
+from hermes.model.errors import Classified, ModelError, Reason, classify, limit_resets_at, rejected_window
 from hermes.model.repetition import StreamWatch
 from hermes.model.types import (
     ApiMode,
@@ -130,7 +130,7 @@ def _post_events(route: Route, request: HttpRequest, environ: Mapping[str, str],
                                    extensions={"trace": trace}) as response:
                     cancel.check()  # set between the connect and the hold: nothing would cut the read
                     if response.status_code != 200:
-                        raise ModelError(_http_error(response))
+                        raise ModelError(_http_error(response, route))
                     stage[0] = "stream"
                     kind = response.headers.get("content-type") or ""
                     if kind.startswith("application/vnd.amazon.eventstream"):
@@ -168,7 +168,7 @@ def _cut(sockets: list[socket.socket]) -> None:
             sock.shutdown(socket.SHUT_RDWR)
 
 
-def _http_error(response: httpx.Response) -> Any:
+def _http_error(response: httpx.Response, route: Route | None = None) -> Classified:
     body = bytearray()
     for chunk in response.iter_bytes():
         body += chunk
@@ -179,7 +179,7 @@ def _http_error(response: httpx.Response) -> Any:
     try:
         parsed = json.loads(raw)
         error = parsed.get("error")
-        message = error.get("message", raw) if isinstance(error, dict) else str(error or raw)
+        message = str(error.get("message") or raw) if isinstance(error, dict) else str(error or raw)
         # The error's own name, as `main` keeps it on a benched key: `code`, else `type`, else a bare
         # string `error` beside them (xAI); a number is not a name.
         holder = error if isinstance(error, dict) else parsed if isinstance(parsed, dict) else {}
@@ -197,12 +197,67 @@ def _http_error(response: httpx.Response) -> Any:
     named = {"retry-after": headers["retry-after"]} if "retry-after" in headers and status == 429 else {}
     window = limit_resets_at(named, parsed if status == 429 else None, message, now) \
         if status in (403, 429) else None
+    reset = limit_resets_at(headers, parsed, message, now)
+    if status == 402 and code == "usage_window_and_credits_exhausted" and route is not None and (
+            route.provider == "nous" or route.endpoint.host == "nousresearch.com"
+            or route.endpoint.host.endswith(".nousresearch.com")):
+        # The structured refusal wins even when the prose looks like a transient throttle.
+        reset = _allowance_reset(headers, now) or reset
+        return Classified(Reason.billing, status, _allowance_message(parsed, message), code=code,
+                          resets_at=reset, fallback=False, usage_window=True)
     return classify(status, message, _retry_after(headers.get("retry-after"), parsed), code=code,
-                    resets_at=limit_resets_at(headers, parsed, message, now), window_at=window,
+                    resets_at=reset, window_at=window,
                     plan_window=rejected_window(headers) if status == 429 else "")
 
 
-def _retry_after(header: str | None, body: Any) -> Seconds | None:
+def _allowance_message(body: object, message: str) -> str:
+    if isinstance(body, dict):
+        for holder in (body, body.get("error")):
+            display = holder.get("display_message") if isinstance(holder, dict) else None
+            if isinstance(display, str) and display.strip():
+                return display.strip()[:500]
+    return message
+
+
+def _allowance_reset(headers: Mapping[str, str], now: EpochSeconds) -> EpochSeconds | None:
+    """A full daily and a full monthly allowance both have to reset before a request can succeed."""
+    try:
+        gauges = json.loads(headers.get("x-nous-credits-window-gauges", ""))
+    except (ValueError, RecursionError):
+        return None
+    if not isinstance(gauges, list):
+        return None
+    seen: set[str] = set()
+    includes_all = False
+    latest: int | None = None
+    tier: int | None = None
+    for item in gauges:
+        if not isinstance(item, dict):
+            continue
+        key, scope, used = item.get("id"), item.get("scope"), item.get("used_bp")
+        if not isinstance(key, str) or not key or key in seen or scope not in ("all", "top_tier"):
+            continue
+        if type(used) is not int or not 0 <= used <= 10000:
+            continue
+        seen.add(key)
+        ms = item.get("resets_at_ms")
+        if type(ms) is not int or not now * 1000 < ms <= (now + 365 * 86400) * 1000:
+            ms = 0
+        if scope == "all":
+            includes_all = True
+            if used == 10000:
+                latest = max(latest or 0, ms)
+        elif tier is None:
+            tier = ms if used == 10000 else 0
+    if not includes_all:
+        return None
+    # Only a refusal with no other explanation can be attributed to the top-tier allowance.
+    if latest is None and headers.get("x-nous-credits-spend-source") not in ("included", "payg"):
+        latest = tier
+    return units.epoch_seconds(latest / 1000) if latest else None
+
+
+def _retry_after(header: str | None, body: object) -> Seconds | None:
     """The provider's own cooldown in seconds: the `Retry-After` header (seconds or an HTTP date),
     else a `retry_after` field in the body (under `error` or at the top). None when absent or not
     in the future: a zero wait would hot-loop the provider."""

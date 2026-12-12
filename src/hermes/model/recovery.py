@@ -55,6 +55,7 @@ from hermes.model.credentials import (
     seed,
     urllib_post,
 )
+from hermes.model.credentials.login import nous
 from hermes.model.errors import Classified, ModelError, Reason, spends_allowance
 from hermes.model.provider_table import Catalog
 from hermes.model.routing import RouteError, RouteRequest, fallback_ready, resolve
@@ -599,6 +600,8 @@ class Caller:
             return None
         pool = self._pools.get(route.provider)
         if pool is None:
+            if route.provider == "nous" and credential.grant == GrantRef("nous"):
+                nous.prepare_inference(self.store, credential.secret, self.environ, units.epoch_seconds(self.wall()))
             self._load(route.provider)
             pool = Pool(self.store, route.provider, self.environ, binding=Binding.of(route.quirks, self.environ),
                         strategy=Strategy.from_config(self.config, route.provider), clock=self.wall)
@@ -652,8 +655,9 @@ class Caller:
         # have replaced that key under the same id while the turn was in flight.
         if row.secret == self.route.api_key:
             text = f"{found.code} {found.message}"
+            scope = "usage_window" if found.usage_window else reason.value
             failure = Failure(found.status or (402 if reason is R.billing else 429), found.code, found.message,
-                              reason.value, found.resets_at, quota=spends_allowance(text))
+                              scope, found.resets_at, quota=spends_allowance(text))
             pool.mark(row.id, failure, model="" if found.account_window else self.route.model)
         following = pool.select(self.route.endpoint, model=self.route.model, exclude=self.route.api_key)
         if following is None:

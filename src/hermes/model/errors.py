@@ -126,6 +126,8 @@ class Classified:
     fallback: bool = True
     # The window named by a rejected Claude plan. Some apply to the entire login.
     plan_window: str = ""
+    # Nous refused this model until the plan allowance resets. A paid fallback needs user action.
+    usage_window: bool = False
 
     @property
     def account_window(self) -> bool:
@@ -165,6 +167,9 @@ class _Rule:
     also: tuple[str, ...] = ()           # when given, one of these must be found too
 
     def matches(self, status: int | None, lowered: str) -> bool:
+        # A year-long plan exclusion requires a real response from the provider.
+        if status is None and self.reason is R.model_entitlement:
+            return False
         return (status is None or not self.statuses or status in self.statuses) \
             and any(p in lowered for p in self.phrases) and (not self.also or any(p in lowered for p in self.also))
 
