@@ -49,6 +49,11 @@ describe('the app', () => {
 
   // Every channel of the table must appear here, so a new channel cannot skip this test.
   const coreRows: Partial<Record<ChannelName, () => Promise<void>>> = {
+    'desktopPlugins.remove': async () => {
+      expect(await refused('desktopPlugins.remove', { id: '../other', digest: '0'.repeat(64) })).toContain(
+        'id',
+      )
+    },
     'backend.recycle': async () => {
       expect(await refused('backend.recycle', { profile: 'Not A Profile' })).toContain('profile')
     },

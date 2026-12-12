@@ -47,10 +47,11 @@ export default {
 3. Open the command palette and choose **Record walk**. The status chip
    updates. Open **Walk journal** from the palette or the plugin card.
    The page has a stable route at `#/plugins/walks/journal`.
-4. Edit the module and reload. A changed version stays off until reviewed.
-   **Disable** removes active contributions and forgets consent. To remove
-   the plugin, move its folder out of the local plugin directory and reload.
-   Its saved values are kept.
+4. Edit the module. Hermes watches this folder and stops changed code until
+   reviewed. **Disable** removes active contributions and forgets consent.
+   **Uninstall desktop plugin** asks before moving a standalone plugin's
+   folder to the trash. For a linked checkout it removes the link. Settings
+   are retained. Restoring a removed plugin requires a fresh review.
 
 ## Contract
 

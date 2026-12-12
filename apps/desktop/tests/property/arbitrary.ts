@@ -2,6 +2,7 @@
 
 import fc from 'fast-check'
 import { FILE_NAME } from '../../ipc/features/fs.ts'
+import { MODULE_SHA256, PLUGIN_ID } from '../../ipc/features/plugins.ts'
 import { BRANCH, REVISION } from '../../ipc/features/git.ts'
 import type { Node } from '../../ipc/schema.ts'
 
@@ -67,6 +68,8 @@ const SAMPLES: readonly (readonly [RegExp, readonly string[]])[] = [
     ['hermes', "don't", 'naïve', 'x-ray', 'Zürich2'],
   ],
   [FILE_NAME, ['b.txt', 'New Folder', '.env', '..x']],
+  [PLUGIN_ID, ['walks', 'my-Plugin.2', '0'.repeat(96)]],
+  [MODULE_SHA256, ['0'.repeat(64), 'deadbeef'.repeat(8)]],
   [BRANCH, ['main', 'feature/x', 'hermes/work-1', 'v1.2']],
   [REVISION, ['HEAD', 'HEAD~1', 'origin/main', 'a1b2c3d']],
   [

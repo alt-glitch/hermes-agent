@@ -27,6 +27,9 @@ export const DesktopInventory = ({ needle }: { needle: string }) => {
   }
   const root = bridge.boot.desktopPlugins
   if (!root) return null
+  const uninstall = async ({ id, digest }: DesktopPlugin) => {
+    if (await bridge.invoke('desktopPlugins.remove', { id, digest })) await desktopPlugins.refresh()
+  }
   const matches = plugins.filter(row => (row.name + ' ' + row.id).toLowerCase().includes(needle))
   return (
     <details className="my-2 text-xs">
@@ -56,7 +59,7 @@ export const DesktopInventory = ({ needle }: { needle: string }) => {
             <div className="flex flex-wrap items-center gap-2">
               <strong>{row.name}</strong>
               <span>{row.state}</span>
-              <div className="ms-auto flex gap-2">
+              <div className="ms-auto flex flex-wrap gap-2">
                 {row.slots
                   .filter(slot => slot.kind !== 'status')
                   .map(slot => (
@@ -96,6 +99,23 @@ export const DesktopInventory = ({ needle }: { needle: string }) => {
                     onClick={() => void change(() => desktopPlugins.disable(row.id))}
                   >
                     Disable
+                  </Button>
+                )}
+                <Button
+                  size="xs"
+                  variant="ghost"
+                  onClick={() => bridge.send('shell.reveal', { path: row.path })}
+                >
+                  Show in folder
+                </Button>
+                {row.digest && (
+                  <Button
+                    size="xs"
+                    variant="outline"
+                    disabled={pending || working}
+                    onClick={() => void change(() => uninstall(row))}
+                  >
+                    Uninstall desktop plugin
                   </Button>
                 )}
               </div>

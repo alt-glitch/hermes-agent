@@ -20,13 +20,14 @@ import { existsSync } from 'node:fs'
 import { homedir, release } from 'node:os'
 import { join } from 'node:path'
 import type { BootFacts, Platform, ProfileId, WindowRole } from '@hermes/desktop-ipc'
-import { DEFAULT_PROFILE } from '@hermes/desktop-ipc'
+import { DEFAULT_PROFILE, pluginReviewKey } from '@hermes/desktop-ipc'
 import { s } from '@hermes/desktop-ipc'
 import type { JsonRecord } from '@hermes/desktop-ipc'
 import { ChildRegistry, nodeSpawner } from './children.ts'
 import { SSH_DEFAULTS } from './connections/ssh.ts'
 import { wireConnections } from './connections/wire.ts'
 import { DeepLinks } from './deep-links.ts'
+import { desktopPluginHandlers } from './desktop-plugins.ts'
 import { installGuard } from './guard.ts'
 import { browserFeatures } from './browser.ts'
 import { resumeInTerminal } from './session-terminal.ts'
@@ -127,13 +128,14 @@ export async function start(
   })
   // The theme the user pinned, before the first window takes its backing from it.
   nativeTheme.themeSource = look.themeSource
+  const desktopPlugins = join(startup.hermesHome, 'desktop-plugins')
   const facts = (role: WindowRole): BootFacts => ({
     window: role,
     platform,
     arch: process.arch,
     version: app.getVersion(),
     packaged: app.isPackaged,
-    desktopPlugins: join(startup.hermesHome, 'desktop-plugins'),
+    desktopPlugins,
     locale: app.getLocale(),
     dark: nativeTheme.shouldUseDarkColors,
     titleBar: platform === 'darwin' ? 'native' : 'custom',
@@ -390,6 +392,29 @@ export async function start(
             log,
           ),
           ...preferencesHandlers(preferences, snapshot => windows.broadcast('prefs.changed', snapshot)),
+          ...desktopPluginHandlers({
+            root: desktopPlugins,
+            confirm: async (windowId, id, folder) => {
+              const parent = windows.window(windowId)
+              if (!parent) return false
+              const result = await dialog.showMessageBox(parent, {
+                type: 'warning',
+                message: 'Move ' + id + ' to the trash?',
+                detail:
+                  folder +
+                  '\n\nThis removes the local desktop plugin for all profiles. Saved settings are kept.',
+                buttons: ['Cancel', 'Move to Trash'],
+                defaultId: 0,
+                cancelId: 0,
+              })
+              return result.response === 1 && !parent.isDestroyed()
+            },
+            trash: path => shell.trashItem(path),
+            forget: async id => {
+              const written = await preferences.write([{ key: pluginReviewKey(id), value: null }])
+              windows.broadcast('prefs.changed', written.snapshot)
+            },
+          }),
           ...editing.handlers(),
           ...powerHandlers(() => power),
           ...features.handlers,

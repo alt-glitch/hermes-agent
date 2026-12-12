@@ -234,3 +234,34 @@ test('desktop plugin folder changes retire stale views without restarting unaffe
     expect(await app.eval(`${saved}.then(value=>value?.starts)`)).toBe(1)
   })
 }, 120_000)
+
+test('desktop plugin uninstall retires commands and requires a fresh review after restore', async () => {
+  const w = await World.create([])
+  world = w
+  const folder = join(w.home, 'desktop-plugins', 'trail')
+  mkdirSync(folder, { recursive: true })
+  writeFileSync(join(folder, 'plugin.js'), code)
+  const app = await w.launch({ entry: join(import.meta.dir, 'fixture', 'plugin-trash.mjs') })
+  await guard(w, app, 'desktop-plugin-trash', async () => {
+    await inventory(app)
+    await action(app, 'Review code')
+    await action(app, 'Enable this version')
+    await app.waitFor(`${saved}.then(value=>value?.lastChip===0)`, 'plugin started')
+    await action(app, 'Uninstall desktop plugin')
+    await app.waitFor(
+      `!document.querySelector('${row}') && !document.querySelector('iframe[title=trail]')`,
+      'uninstalled and stopped',
+    )
+    await app.waitFor(
+      `window.hermes.invoke('prefs.read').then(({values})=>!values["hermes.desktop.plugin.approved.v1/trail"])`,
+      'consent retired',
+    )
+    renameSync(join(w.home, 'Trash'), folder)
+    await app.waitFor(
+      `document.querySelector('${row}')?.innerText.includes('disabled')`,
+      'restored plugin requires a fresh review',
+    )
+    expect(await app.eval(`${saved}.then(value=>value?.starts)`)).toBe(1)
+    expect(await app.eval(`!!document.querySelector('iframe[title=trail]')`)).toBe(false)
+  })
+}, 120_000)

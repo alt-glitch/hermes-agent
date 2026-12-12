@@ -1,6 +1,6 @@
 /** The native launcher chooses one local root. Discovery reads data only, including
  * when a package was installed by an earlier release or linked from a checkout. */
-import type { Bridge } from '@hermes/desktop-ipc'
+import { PLUGIN_ID, pluginReviewKey, type Bridge } from '@hermes/desktop-ipc'
 
 export interface Candidate {
   readonly id: string
@@ -10,9 +10,8 @@ export interface Candidate {
   readonly problem?: string
 }
 
-export const slug = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$/
-
-export const reviewKey = (id: string) => 'hermes.desktop.plugin.approved.v1/' + id
+export const slug = PLUGIN_ID
+export const reviewKey = pluginReviewKey
 export const storageKey = (id: string) => 'hermes.desktop.plugin.values.v1/' + id
 
 export async function readCandidate(bridge: Bridge, id: string, path: string): Promise<Candidate> {

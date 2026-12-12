@@ -206,6 +206,7 @@ export const createRuntime = (io: Runtime) => {
   return {
     state,
     reload,
+    refresh: () => reconcile(),
     enable,
     disable,
     start() {

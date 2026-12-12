@@ -21,10 +21,10 @@ terminal commands or chat-platform integrations, use the Python plugin SDK.
    updates. Open **Walk journal** from the palette or plugin card. Change
    **Walk preferences** and return to the chat to check the chip. Restart
    the app to verify the saved count.
-5. After changing the file, reload and review the new version. **Disable**
-   ends its activity and clears approval. Moving its folder out of the
-   desktop plugin directory and reloading removes it from the list. Settings
-   are retained.
+5. Hermes watches the file. After an edit, review the new version.
+   **Disable** stops the plugin and clears approval. **Uninstall desktop
+   plugin** asks before moving a standalone plugin's folder to the trash.
+   For linked checkouts it removes the link. Settings are retained.
 
 ## Module contract
 

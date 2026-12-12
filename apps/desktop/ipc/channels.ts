@@ -31,6 +31,7 @@ import { powerChannels } from './features/power.ts'
 import { fsChannels } from './features/fs.ts'
 import { gitChannels } from './features/git.ts'
 import { preferencesChannels } from './features/preferences.ts'
+import { desktopPluginChannels } from './features/plugins.ts'
 import { connectionsChannels } from './features/connections.ts'
 import { runtimeChannels } from './features/runtime.ts'
 import { terminalChannels } from './features/terminal.ts'
@@ -188,6 +189,7 @@ export const channels = {
   ...coreChannels,
   ...runtimeChannels,
   ...preferencesChannels,
+  ...desktopPluginChannels,
   ...editChannels,
   ...powerChannels,
   ...windowChannels,
