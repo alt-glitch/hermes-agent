@@ -27,6 +27,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from hermes.core.home import Home
+from hermes.core.profiles.ownership import marker
 
 if TYPE_CHECKING:
     from hermes.core.proc import ProcessId
@@ -98,14 +99,14 @@ def wait_for_adoption(home: Home, environ: Mapping[str, str], owner: ProcessId, 
     """
     from hermes.core.fs import read_json
     from hermes.core.liveness import gateway
-    from hermes.gateway.process.host import standalone
-    from hermes.gateway.process.serve import load_config, profile_environ
 
-    tree, _ = load_config(home, profile_environ(home, environ), quiet=True)
-    if standalone(tree):
+    target = _target(home, environ)
+    if isinstance(target, GatewayStart) or target.path == home.path:
         return None
     deadline = time.monotonic() + timeout
     while True:
+        if marker(home) or marker(target):
+            return None
         host, peer = gateway(home.root), gateway(home.path)
         if not host or host.owner != owner or (peer and peer.owner != owner):
             return None
@@ -174,7 +175,9 @@ def start_if_installed(home: Home, environ: Mapping[str, str]) -> GatewayStart:
     from hermes.gateway import commands
     from hermes.gateway.service import systemd
 
-    root = _root(home)
+    root = _target(home, environ)
+    if isinstance(root, GatewayStart):
+        return root
     if commands.running(root) is not None or commands._hosted(home) is not None:
         return GatewayStart(StartOutcome.RUNNING)
     if is_container():
@@ -185,6 +188,8 @@ def start_if_installed(home: Home, environ: Mapping[str, str]) -> GatewayStart:
     if not systemd.installed(root, environ):
         return GatewayStart(StartOutcome.NOT_INSTALLED,
                             ("No service installed. Run: hermes gateway run", NO_SERVICE_NOTE))
+    if refusal := _recheck(home, environ, root):
+        return refusal
     done = systemd.control(root, environ, "start")
     if done.returncode != 0:
         why = done.stderr.strip() or done.returncode
@@ -200,15 +205,22 @@ def restart_running(home: Home, environ: Mapping[str, str], *, wait: float = STO
     from hermes.gateway import commands
     from hermes.gateway.service import systemd
 
-    root = _root(home)
-    theirs = legacy_holder(root)   # first: looking at our lock rewrites `gateway.lock` (see `commands.running`)
+    root = _target(home, environ)
+    if isinstance(root, GatewayStart):
+        return root
+    theirs = legacy_holder(root)
     ours = commands.running(root) if theirs is None else None
     if ours is None and theirs is None:   # `main`'s update may have stopped it for the swap
         return resume_paused(root, environ)
-    if systemd.installed(root, environ) and systemd.active(root, environ):
+    managed = systemd.installed(root, environ) and systemd.active(root, environ)
+    if refusal := _recheck(home, environ, root):
+        return refusal
+    if managed:
         if systemd.manager() == "systemd" and systemd.unit_path(root, environ).read_text(encoding="utf-8") != \
                 systemd.unit_text(root, environ):
             systemd.install(root, environ, force=True, start_now=False, start_on_login=None, if_missing=False)
+            if refusal := _recheck(home, environ, root):
+                return refusal
         done = systemd.control(root, environ, "restart")
         if done.returncode != 0:
             return GatewayStart(StartOutcome.FAILED, (f"✗ Could not restart the gateway service: {done.stderr.strip()}",
@@ -220,6 +232,8 @@ def restart_running(home: Home, environ: Mapping[str, str], *, wait: float = STO
         return GatewayStart(StartOutcome.FAILED, ("✗ The running gateway did not stop; run: hermes gateway restart",))
     from hermes.rpc import ensure_server
 
+    if refusal := _recheck(home, environ, root):
+        return refusal
     started = ensure_server(root)
     if started.get("state") != "ready":
         return GatewayStart(StartOutcome.FAILED, (f"✗ The gateway did not start again: {started.get('detail')}",
@@ -321,11 +335,36 @@ def _stop(root: Home, pid: int, *, legacy: bool, wait: float) -> bool:
     return False
 
 
-def _root(home: Home) -> Home:
-    """The home whose gateway serves *home*: the root's (one gateway serves every profile)."""
+def _target(home: Home, environ: Mapping[str, str]) -> Home | GatewayStart:
+    """Select the service that owns this profile, under the same rule as gateway run."""
     from hermes.gateway.process import fleet
+    from hermes.gateway.process.host import standalone
+    from hermes.gateway.process.serve import load_config, profile_environ
 
-    return home if home.profile.is_default else fleet.root_home(home)
+    if owner := marker(home):
+        return GatewayStart(StartOutcome.FAILED, (owner.message(),))
+    if home.profile.is_default:
+        return home
+    tree, _ = load_config(home, profile_environ(home, environ), quiet=True)
+    if standalone(tree):
+        hosted = fleet.serving(home)
+        if hosted is not None and home.profile.name in hosted.served:
+            return GatewayStart(StartOutcome.FAILED, (fleet.standalone_pending(home),))
+        return home
+    host = fleet.root_home(home)
+    if owner := marker(host):
+        return GatewayStart(StartOutcome.FAILED, (owner.message(),))
+    return host
+
+
+def _recheck(home: Home, environ: Mapping[str, str], expected: Home) -> GatewayStart | None:
+    """A service manager check or the old gateway draining can take seconds."""
+    target = _target(home, environ)
+    if isinstance(target, GatewayStart):
+        return target
+    if target.path != expected.path:
+        return GatewayStart(StartOutcome.FAILED, ("The profile's gateway settings changed. Try again.",))
+    return None
 
 
 def _supported(environ: Mapping[str, str]) -> bool:

@@ -15,6 +15,8 @@ import time
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any, Protocol
 
+from hermes.core.profiles.ownership import marker
+
 if TYPE_CHECKING:
     from hermes.core.home import Home
     from hermes.core.proc import ProcessId
@@ -76,6 +78,9 @@ def _refuse(ctx: Invocation, verb: str) -> int | None:
 
     tree, _user = load_config(ctx.home, profile_environ(ctx.home, ctx.environ), quiet=True)
     if _host.standalone(tree):
+        if _hosted(ctx.home) is not None:
+            print(fleet.standalone_pending(ctx.home), file=sys.stderr)
+            return 78
         return None
     sys.stdout.write(fleet.refusal(ctx.home, fleet.serving(ctx.home), verb))
     return 78
@@ -353,9 +358,18 @@ def _allow(home: Home, platform: str, user: str, *, remove: bool = False) -> Non
 # --- the service ----------------------------------------------------------------------------------
 
 
+def _runs_elsewhere(home: Home) -> bool:
+    if owner := marker(home):
+        print(owner.message(), file=sys.stderr)
+        return True
+    return False
+
+
 def install(ctx: Invocation) -> int:
     from hermes.gateway.service.systemd import install as do_install
 
+    if _runs_elsewhere(ctx.home):
+        return 78
     refused = _refuse(ctx, "install")
     if refused is not None:
         return refused
@@ -375,6 +389,8 @@ def start(ctx: Invocation) -> int:
     from hermes.gateway.process import fleet
     from hermes.gateway.service.systemd import control, installed
 
+    if _runs_elsewhere(ctx.home):
+        return 78
     if not ctx.home.profile.is_default and fleet.parked(ctx.home) and fleet.serving(ctx.home) is not None:
         print(fleet.unpark(ctx.home))
         return 0
@@ -399,6 +415,8 @@ def restart(ctx: Invocation) -> int:
     from hermes.gateway.process import fleet
     from hermes.gateway.service.systemd import control, installed
 
+    if _runs_elsewhere(ctx.home):
+        return 78
     if _hosted(ctx.home) is not None and not getattr(ctx.args, "force", False):
         print(fleet.unpark(ctx.home) if fleet.parked(ctx.home) else fleet.restart_profile(ctx.home))
         return 0

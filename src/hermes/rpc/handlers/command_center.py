@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING
 
 from hermes.core import liveness
 from hermes.core.log_tail import Filters, path_of, tail
+from hermes.core.profiles.ownership import marker
 from hermes.core.redact import Mode, Redactor
 from hermes.rpc import methods as m
 from hermes.rpc.server import Call, Fail, Handlers
@@ -86,6 +87,8 @@ def restart(call: Call[Services], params: m.Empty) -> m.Ok:
     The caller confirms completion by reconnecting and checking the new server's epoch.
     """
     home = call.services.home
+    if owner := marker(home):
+        raise Fail("conflict", owner.message())
     if liveness.gateway(home.path) is None:
         raise Fail("conflict", "No running gateway for this profile.")
     env = {**os.environ, "HERMES_HOME": str(home.path)}

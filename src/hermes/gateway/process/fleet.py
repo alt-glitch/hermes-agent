@@ -53,6 +53,11 @@ def attach_text(name: str, host: Serving) -> str:
             "  One gateway per host serves every profile; manage it with `hermes -p default gateway restart`.\n")
 
 
+def standalone_pending(home: Home) -> str:
+    return (f"The host gateway still serves profile '{home.profile.name}'. The standalone setting is pending. "
+            "Wait for the host gateway to rescan (up to 30 seconds) before starting this profile's gateway.")
+
+
 def refusal(home: Home, host: Serving | None, verb: str = "install") -> str:
     name = home.profile.name
     if host is not None and name in host.served:

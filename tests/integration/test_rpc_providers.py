@@ -223,3 +223,23 @@ def test_logs_read_filters_masks_and_blocks_escape(tmp_path: Path, backend: Clie
     assert backend.ok("logs.read", {"file": "desktop", "search": "abc"})["lines"] == result[:1]
     assert backend.fails("logs.read", {"file": "../.env"}) == "invalid_params"
     assert backend.fails("gateway.restart") == "conflict"
+
+
+def test_a_profile_handoff_blocks_restart_before_the_rpc_handler_spawns_a_process(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from tests.integration.test_profile_ownership import _mark
+
+    from hermes.rpc.handlers import command_center
+    from hermes.rpc.server import Fail
+
+    app = assembly.start(Home.at(tmp_path))
+    try:
+        call = Call(Connection(send=lambda _: None), app.services)
+        _mark(tmp_path, "default")
+        monkeypatch.setattr(command_center.liveness, "gateway", lambda _: object())
+        monkeypatch.setattr(command_center.subprocess, "Popen", lambda *_a, **_kw: pytest.fail("spawned a restart"))
+        with pytest.raises(Fail, match="runs elsewhere"):
+            command_center.restart(call, m.Empty())
+        assert not (tmp_path / "logs/gateway.log").exists()
+    finally:
+        app.close()

@@ -121,3 +121,116 @@ def test_a_gateway_main_started_is_never_run_beside_and_restart_replaces_it(tmp_
         if pid:
             with __import__("contextlib").suppress(ProcessLookupError):
                 os.kill(pid, signal.SIGTERM)
+
+
+@pytest.mark.parametrize("verb", ["start", "restart", "install"])
+def test_a_marked_home_refuses_service_launch_without_asking_the_manager(tmp_path: Path, verb: str) -> None:
+    from tests.integration.test_profile_ownership import _mark
+
+    env = _env(tmp_path)
+    root = Path(env["HERMES_HOME"])
+    assert _hermes(env, "gateway", "install", "--no-start-now").returncode == 0
+    log = tmp_path / "systemctl.log"
+    before = log.read_text()
+    mark = _mark(root, "default")
+    done = _hermes(env, "gateway", verb, "--force")
+    assert done.returncode == 78, done
+    assert "runs elsewhere" in done.stderr and str(mark) in done.stderr
+    assert log.read_text() == before
+    mark.unlink()
+    assert _hermes(env, "gateway", verb, "--force").returncode == 0
+
+
+@pytest.mark.parametrize("marked", ["default", "work"])
+def test_on_demand_does_not_start_or_restart_a_shared_service_for_a_marked_profile(
+        tmp_path: Path, marked: str) -> None:
+    from tests.integration.test_profile_ownership import _mark
+
+    from hermes.gateway import restart_running
+
+    env = _env(tmp_path)
+    root = Path(env["HERMES_HOME"])
+    named = root / "profiles" / "work"
+    named.mkdir(parents=True)
+    (named / "config.yaml").write_text("{}\n")
+    assert _hermes(env, "gateway", "install", "--no-start-now").returncode == 0
+    log = tmp_path / "systemctl.log"
+    before = log.read_text()
+    marker = _mark(root, marked)
+    for operation in (start_if_installed, restart_running):
+        answer = operation(Home.at(named), env)
+        assert answer.outcome is StartOutcome.FAILED
+        assert str(marker) in answer.lines[0]
+    assert log.read_text() == before
+
+
+def test_an_independent_profile_uses_its_own_service_even_when_the_root_runs_elsewhere(tmp_path: Path) -> None:
+    from tests.integration.test_profile_ownership import _mark
+
+    env = _env(tmp_path)
+    root = Path(env["HERMES_HOME"])
+    named = root / "profiles" / "work"
+    named.mkdir(parents=True)
+    (named / "config.yaml").write_text("gateway:\n  standalone: true\n")
+    _mark(root, "default")
+    assert _hermes(env, "-p", "work", "gateway", "install", "--no-start-now").returncode == 0
+    result = start_if_installed(Home.at(named), env)
+    assert result.outcome is StartOutcome.STARTED
+    assert (tmp_path / "systemctl.log").read_text().splitlines()[-1] == "--user start hermes-gateway-work"
+
+
+def test_restarting_a_standalone_profile_never_controls_the_default_service(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from hermes.core.proc import ProcessId
+    from hermes.gateway import commands, ondemand
+    from hermes.gateway.service import systemd
+
+    env = _env(tmp_path)
+    root = Path(env["HERMES_HOME"])
+    named = root / "profiles" / "work"
+    named.mkdir(parents=True)
+    (named / "config.yaml").write_text("gateway:\n  standalone: true\n")
+    for profile in ("default", "work"):
+        assert _hermes(env, "-p", profile, "gateway", "install", "--no-start-now").returncode == 0
+    monkeypatch.setattr(ondemand, "legacy_holder", lambda _: None)
+    monkeypatch.setattr(commands, "running", lambda _: ProcessId.current())
+    monkeypatch.setattr(systemd, "active", lambda *_: True)
+    result = ondemand.restart_running(Home.at(named), env)
+    assert result.outcome is StartOutcome.RESTARTED
+    assert (tmp_path / "systemctl.log").read_text().splitlines()[-1] == "--user restart hermes-gateway-work"
+
+
+def test_a_running_host_keeps_the_claim_until_it_releases_a_newly_standalone_profile(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from hermes.gateway import restart_running
+    from hermes.gateway.process import fleet
+
+    env = _env(tmp_path)
+    home = Home.at(Path(env["HERMES_HOME"]) / "profiles/work")
+    home.path.mkdir(parents=True)
+    (home.path / "config.yaml").write_text("gateway:\n  standalone: true\n")
+    monkeypatch.setattr(fleet, "serving", lambda _: fleet.Serving(1234, "default", ("default", "work")))
+    for operation in (start_if_installed, restart_running):
+        answer = operation(home, env)
+        assert answer.outcome is StartOutcome.FAILED
+        assert "rescan" in answer.lines[0]
+    assert not (tmp_path / "systemctl.log").exists()
+
+
+def test_service_discovery_rechecks_a_handoff_before_start(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from tests.integration.test_profile_ownership import _mark
+
+    from hermes.gateway.service import systemd
+
+    env = _env(tmp_path)
+    home = Home.at(Path(env["HERMES_HOME"]))
+
+    def installed(*_args) -> bool:
+        _mark(home.path, "default")
+        return True
+
+    monkeypatch.setattr(systemd, "installed", installed)
+    result = start_if_installed(home, env)
+    assert result.outcome is StartOutcome.FAILED and "runs elsewhere" in result.lines[0]
+    assert not (tmp_path / "systemctl.log").exists()
