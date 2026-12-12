@@ -14,6 +14,7 @@ import html
 import json
 import re
 from html.parser import HTMLParser
+from itertools import count
 from typing import Any
 
 CONTENT_BUDGET = 45_000
@@ -34,6 +35,7 @@ _TEX_INLINE = re.compile(r"(?<![\\$\w])\$([^\n$]+?)\$(?!\w)")
 # one starts that many characters late (Python-Markdown's rule), and `main` then showed the rest
 # of the token as text (`` `$x$`` `` read `ERMESTEXINLINE0HERMESTEXEND`, GD-02).
 _TEX_TOKEN = re.compile(r"(?:H?E?R?M?E?S?TEX|E?X)?(?:DISPLAY|INLINE)(\d+)HERMESTEXEND")
+type _Maths = dict[str, tuple[str, str]]
 _ALLOWED = frozenset({"a", "b", "blockquote", "br", "code", "del", "em", "h1", "h2", "h3", "h4", "h5", "h6", "hr",
                       "i", "li", "ol", "p", "pre", "s", "strike", "strong", "table", "tbody", "td", "th", "thead",
                       "tr", "ul"})
@@ -75,7 +77,10 @@ def formatted_body(body: str) -> str:
     """The sanitized HTML of *body*, mention links and maths included."""
     text = _link_mentions(body)
     text = _SCRIPT_URL.sub("", _HANDLER.sub("", _SCRIPT.sub("", text)))
-    text, maths = _tex_tokens(text)
+    try:
+        text, maths = _tex_tokens(text)
+    except ValueError:   # An oversized numeric character reference cannot be decoded.
+        return ""
     converted = to_html(text)
     if converted.count("<p>") == 1:
         converted = converted.replace("<p>", "").replace("</p>", "")
@@ -120,14 +125,15 @@ def _link_mentions(text: str) -> str:
     return linked
 
 
-def _tex_tokens(text: str) -> tuple[str, list[tuple[str, str]]]:
+def _tex_tokens(text: str) -> tuple[str, _Maths]:
     """`$$tex$$` and `$tex$` as letter tokens Markdown passes through untouched."""
     if "$" not in text:
-        return text, []
-    # Numbers a token in the text already uses stay free (a reply quoting a token, GD-02): those
-    # slots hold ("", "") and their tokens stay text.
-    taken = [int(m.group(1)) for m in _TEX_TOKEN.finditer(text)]
-    maths: list[tuple[str, str]] = [("", "")] * (max(taken) + 1 if taken else 0)
+        return text, {}
+    # Reserve literal keys as written and as the client will see them. A quoted
+    # number is arbitrary text, never an array size or an integer to parse.
+    taken = {m[1] for source in (text, html.unescape(text)) for m in _TEX_TOKEN.finditer(source)}
+    free = (key for key in map(str, count()) if key not in taken)
+    maths: _Maths = {}
 
     def token(kind: str, tag: str) -> Any:
         def put(m: re.Match[str]) -> str:
@@ -135,38 +141,43 @@ def _tex_tokens(text: str) -> tuple[str, list[tuple[str, str]]]:
                 # `$a $$b$$ c$`: an inline pair around display maths would wrap its token, which
                 # `main` then showed as text (GD-02); the dollars stay as written.
                 return m.group(0)
-            maths.append((tag, m.group(1).strip()))
-            return f"HERMESTEX{kind}{len(maths) - 1}HERMESTEXEND"
+            key = next(free)
+            maths[key] = tag, m.group(1).strip()
+            return f"HERMESTEX{kind}{key}HERMESTEXEND"
         return put
 
     text = _TEX_DISPLAY.sub(token("DISPLAY", "div"), text)
     return _TEX_INLINE.sub(token("INLINE", "span"), text), maths
 
 
-def sanitize(markup: str, maths: list[tuple[str, str]] | None = None) -> str:
+def sanitize(markup: str, maths: _Maths | None = None) -> str:
     """Only Matrix's safe tags and attributes; maths tokens become `data-mx-maths` in text and
     their `$source$` in an attribute (markup there would break out of the quoted value)."""
-    cleaner = _Allowlist(maths or [])
+    cleaner = _Allowlist(maths or {})
     try:
         cleaner.feed(markup)
         cleaner.close()
     except Exception:
-        return html.escape(markup)
+        return "" if maths else html.escape(markup)
     return "".join(cleaner.parts)
 
 
 class _Allowlist(HTMLParser):
-    def __init__(self, maths: list[tuple[str, str]]) -> None:
-        super().__init__(convert_charrefs=False)
+    def __init__(self, maths: _Maths) -> None:
+        super().__init__()
         self.parts: list[str] = []
         self.hidden = 0
         self.maths = maths
+        self.address: str | None = None
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         tag = tag.lower()
         if tag in ("script", "style"):
             self.hidden += 1
         elif not self.hidden and tag in _ALLOWED:
+            if tag == "a":
+                href = dict(attrs).get("href") or ""
+                self.address = href[7:] if href.startswith("mailto:") else None
             self.parts.append(f"<{tag}>" if tag in _VOID else f"<{tag}{self._attrs(tag, attrs)}>")
 
     def handle_endtag(self, tag: str) -> None:
@@ -174,33 +185,32 @@ class _Allowlist(HTMLParser):
         if tag in ("script", "style") and self.hidden:
             self.hidden -= 1
         elif not self.hidden and tag in _ALLOWED and tag not in _VOID:
+            if tag == "a":
+                self.address = None
             self.parts.append(f"</{tag}>")
 
     def handle_data(self, data: str) -> None:
-        if not self.hidden:
+        if self.hidden:
+            return
+        # Python-Markdown spells every letter of an automatic email link
+        # as an entity. Decode the complete label before restoring dollars,
+        # then escape the literal address just as we escape its href.
+        if data == self.address:
+            self.parts.append(html.escape(_TEX_TOKEN.sub(self._source, data)))
+        else:
             self.parts.append(_TEX_TOKEN.sub(self._maths, html.escape(data)))
 
-    def handle_entityref(self, name: str) -> None:
-        if not self.hidden:
-            self.parts.append(f"&{name};")
-
-    def handle_charref(self, name: str) -> None:
-        if not self.hidden:
-            self.parts.append(f"&#{name};")
-
     def _maths(self, m: re.Match[str]) -> str:
-        index = int(m.group(1))
-        if index >= len(self.maths) or not self.maths[index][0]:
+        if m[1] not in self.maths:
             return m.group(0)
-        tag, tex = self.maths[index]
+        tag, tex = self.maths[m[1]]
         escaped = html.escape(tex, quote=True)
         return f'<{tag} data-mx-maths="{escaped}">{escaped}</{tag}>'
 
     def _source(self, m: re.Match[str]) -> str:
-        index = int(m.group(1))
-        if index >= len(self.maths) or not self.maths[index][0]:
+        if m[1] not in self.maths:
             return m.group(0)
-        tag, tex = self.maths[index]
+        tag, tex = self.maths[m[1]]
         return f"$${tex}$$" if tag == "div" else f"${tex}$"
 
     def _attrs(self, tag: str, attrs: list[tuple[str, str | None]]) -> str:
