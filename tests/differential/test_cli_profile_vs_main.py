@@ -1227,6 +1227,11 @@ def modes(spec: dict[str, int]):
 
 
 CLONE = {
+    "--clone with --isolated-auth and logins": (home_where(home_with(), files("h", {"auth.json": "{}"})),
+                                                ["profile", "create", "work", "--clone", "--isolated-auth"]),
+    "--clone of a profile's own logins": (
+        home_where(home_with("coder"), files("h/profiles/coder", {"auth.json": "{}"})),
+        ["profile", "create", "work", "--clone-from", "coder"]),
     "--clone-from inheriting a custom voice and preserving the source stt": (
         home_where(home_with("coder", root_config="tts:\n  provider: gemini\nstt:\n  provider: openai\n"),
                    files("h/profiles/coder", {"config.yaml": "stt:\n  provider: groq\n"})),
@@ -1316,9 +1321,32 @@ def test_profile_clone_matches_original(case: str, tmp_path: Path) -> None:
     both(tmp_path, prepare, argv, normalize=without_main_internals, copies=(where, "h/profiles/work"))
 
 
+def test_profile_clone_all_of_logins_matches_original_except_for_private_mode(tmp_path: Path) -> None:
+    """Main's copytree carries a loose source mode into the clone. The credential writer
+    in this build publishes owner-only, even when no grants need filtering."""
+    def prepare(case: Path) -> None:
+        home_where(home_with(), files("h", {"auth.json": "{}"}))(case)
+        (case / "h" / "auth.json").chmod(0o664)
+
+    modes: list[int] = []
+
+    def checked(out: tuple, entries: Tree) -> tuple[tuple, Tree]:
+        output, kept = without_main_internals(out, entries)
+        key = "h/profiles/work/auth.json"
+        if os.name == "posix":
+            expected = 0o600 if not modes else 0o664  # both() compares new, then main
+            assert kept[key] == ("file", expected, b"{}")
+            modes.append(expected)
+            kept[key] = ("file", 0o600, b"{}")
+        return output, kept
+
+    both(tmp_path, prepare, ["profile", "create", "work", "--clone-all"], normalize=checked,
+         copies=("h", "h/profiles/work"))
+    if os.name == "posix":
+        assert modes == [0o600, 0o664]
+
+
 CLONE_NOT_BUILT = {  # each says so on stderr, exits 69 and writes nothing
-    "--clone-all of logins": (home_where(home_with(), files("h", {"auth.json": "{}"})),
-                              ["profile", "create", "work", "--clone-all"]),
     "--clone-all of a vault": (home_where(home_with(), files("h", {"vault/x": "v"})),
                                ["profile", "create", "work", "--clone-all"]),
     "--clone of plugins": (home_where(home_with(), files("h", {"plugins/p/plugin.yaml": "name: p\n"})),
@@ -1331,11 +1359,6 @@ CLONE_NOT_BUILT = {  # each says so on stderr, exits 69 and writes nothing
         ["profile", "create", "work", "--clone-from", "coder"]),
     "--clone of a .env naming another variable": (home_where(home_with(), env_file("A=${B}\n")),
                                                   ["profile", "create", "work", "--clone"]),
-    "--clone with --isolated-auth and logins": (home_where(home_with(), files("h", {"auth.json": "{}"})),
-                                                ["profile", "create", "work", "--clone", "--isolated-auth"]),
-    "--clone of a profile's own logins": (
-        home_where(home_with("coder"), files("h/profiles/coder", {"auth.json": "{}"})),
-        ["profile", "create", "work", "--clone-from", "coder"]),
 }
 
 

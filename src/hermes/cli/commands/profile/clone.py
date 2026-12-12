@@ -15,6 +15,8 @@ from hermes.core.profiles import clone as cloning
 from hermes.core.profiles import names
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from hermes.cli.context import Context
 
 _WORDS = {
@@ -37,7 +39,7 @@ class Source:
     prepared: cloning.Prepared
 
 
-def prepare(ctx: Context) -> Source:
+def prepare(ctx: Context, *, copy_logins: Callable[[Path, Path], None]) -> Source:
     """Read the source and decide every refusal, in the old words, before anything is written."""
     from hermes.agent.prompt import DEFAULT_IDENTITY, SEEDED_SOULS
 
@@ -53,7 +55,7 @@ def prepare(ctx: Context) -> Source:
     request = cloning.CloneRequest(
         source=source, launch=ctx.home, mode=cloning.CloneMode.CLONE_ALL if args.clone_all else cloning.CloneMode.CLONE,
         keep_channels=bool(args.clone_channels), isolated_auth=bool(args.isolated_auth),
-        recover_incomplete=raw is not None,
+        recover_incomplete=raw is not None, copy_logins=copy_logins,
         sync_imports=bool(args.sync_imports), soul=DEFAULT_IDENTITY, seeded_souls=SEEDED_SOULS)
     try:
         return Source(label, cloning.prepare(request))

@@ -24,7 +24,14 @@ from hermes.cli.commands.profile.names import Refused, initialize_home, write_me
 from hermes.cli.context import NotBuilt
 from hermes.core import home as homes
 from hermes.core.profiles import channels, names
-from hermes.core.profiles.clone import PLACEHOLDER_ENV, PROFILE_DIRS, copy_accounts, seed_sections
+from hermes.core.profiles.clone import (
+    PLACEHOLDER_ENV,
+    PROFILE_DIRS,
+    CloneRefused,
+    copy_accounts,
+    seed_sections,
+    source_identity,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -58,10 +65,19 @@ def create_profile(ctx: Context) -> int:
         return _create_clone(ctx, profile)
     _not_built_forms(ctx)
     launch = ctx.home
-    seed = {} if args.no_credentials else seed_sections(_launch_tree(launch.path))
     try:
+        identity = None if args.no_credentials or not launch.path.exists() else source_identity(launch)
+        seed = {} if args.no_credentials else seed_sections(_launch_tree(launch.path))
         made = _Made(store.home(profile).path)
-        store.create(profile, lambda staging: _build(staging, ctx, seed or None, made))
+
+        def build(staging: Path) -> None:
+            _build(staging, ctx, seed or None, made)
+            if identity is not None and not os.path.samestat(identity, source_identity(launch)):
+                raise ValueError("The source profile changed during creation. Try again.")
+
+        store.create(profile, build)
+    except CloneRefused:
+        return Refused("Error: The source profile changed during creation. Try again.").report()
     except (homes.ProfileExists, OSError, ValueError) as error:
         return Refused(f"Error: {error}").report()
     _announce(ctx, profile, made)
@@ -76,8 +92,14 @@ def _create_clone(ctx: Context, profile: homes.ProfileId) -> int:
     taken = (homes.ProfileState.LIVE, homes.ProfileState.DELETE_INCOMPLETE, homes.ProfileState.SHELL)
     try:
         source = None
+
+        def copy_logins(path: Path, staging: Path) -> None:
+            assert source is not None
+            included = ctx.args.clone_all and source.prepared.request.source.path == path.parent
+            _copy_logins(ctx, made, path, staging, included=included)
+
         if store.state(profile) not in taken:  # a taken name is refused first, by the publish
-            source = clone.prepare(ctx)
+            source = clone.prepare(ctx, copy_logins=copy_logins)
 
         def build(staging: Path) -> None:
             assert source is not None
@@ -173,14 +195,15 @@ def _launch_tree(launch: Path) -> Mapping[str, Any]:
 # --- the build, inside the staging directory ----------------------------------------------------
 
 
-def _copy_logins(ctx: Context, made: _Made, source: Path, staging: Path) -> None:
+def _copy_logins(ctx: Context, made: _Made, source: Path, staging: Path, *, included: bool = False) -> None:
     from hermes.model.credentials import AuthStore
 
     try:
         omitted = AuthStore(source).copy_logins(staging)
     except (OSError, ValueError):
         raise ValueError("The source account file could not be copied safely.") from None
-    made.auth_source = ctx.args.clone_from or _launch_label(ctx.home)
+    if not included:
+        made.auth_source = ctx.args.clone_from or _launch_label(ctx.home)
     if source.parent == ctx.home.root:
         return
     for keyed, uses in ((False, "the default profile's login"), (True, "the credential copied with it")):
@@ -294,7 +317,7 @@ def _announce(ctx: Context, profile: homes.ProfileId, made: _Made) -> None:
         out.append(f"Copied API keys from '{_launch_label(ctx.home)}' (bot tokens and allowlists left out).")
     if made.auth_source:
         out.append(f"Copied logins from '{made.auth_source}' (single-use OAuth logins are not copied).")
-    else:
+    elif not (made.path / "auth.json").exists():
         hint = " (--isolated-auth copies them)" if not args.isolated_auth and not args.no_credentials else ""
         out.append(f"Logins and subscriptions are shared with the default profile{hint}.")
     out += [f"⚠ {w}" for w in made.warnings]

@@ -9,15 +9,11 @@ platform sections in config.yaml, and (`CLONE_ALL`) the bots' runtime state, bec
 one bot token fight over it. A `CLONE` config is migrated to the current schema; a `CLONE_ALL` copy
 stays as it was.
 
-`prepare` reads the source and decides every refusal before anything is written; a refusal is a
-`CloneRefused` carrying a `Refusal`, which the caller words. The refusals that are not "no such
-source" name forms whose outcome depends on parts not rebuilt: a copy of logins (their single-use
-grants must be dropped), a keychain vault, plugins or a memory provider in a `CLONE` source, a
-launch model the clone would inherit, a config the migration cannot settle
-without effects.
+`prepare` reads the source and checks which forms this build can clone. Logins are always
+handled by the caller's credential filter. Even a full clone does not stage unfiltered grants.
+`build` checks the identity of the source homes again before publishing the result.
 """
 
-import contextlib
 import enum
 import os
 import re
@@ -50,6 +46,7 @@ _HISTORY = frozenset({"state.db", "state.db-wal", "state.db-shm", "sessions", "b
 _INSTALL = frozenset({"hermes-agent", ".worktrees", "profiles", "bin", "node_modules", ".hermes-runtime", "node",
                       "models", "runtimes", "portal-recovery", "lost+found"})
 _GATEWAY_STORES = re.compile(r"gateway-connections?(?:-tokens)?\.json(?:\..+)?")
+_LOGIN_STORES = re.compile(r"(?:auth|\.anthropic_oauth)\.json(?:\..+)?")
 # Runtime identity of the source's processes: a clone that kept them could stop the source's.
 _RUNTIME = ("gateway.pid", "gateway_state.json", "processes.json", "bot-desktop/launcher.pid", "bot-desktop/env",
             "bot-desktop/rfb.sock", "bot-desktop/lease.json", "bot-desktop/lease.lock",
@@ -188,7 +185,10 @@ def _refusal(prepared: Prepared) -> Refusal | None:
     if (source / "config.yaml").exists() and not prepared.config and _read(source / "config.yaml").strip():
         return Refusal.UNREADABLE_CONFIG
     if request.mode is CloneMode.CLONE_ALL:
-        if any(os.path.lexists(source / held) for held in ("auth.json", ".anthropic_oauth.json", "vault")):
+        if os.path.lexists(source / "vault"):
+            return Refusal.SOURCE_LOGINS
+        if request.copy_logins is None and any(os.path.lexists(source / held)
+                                               for held in ("auth.json", ".anthropic_oauth.json")):
             return Refusal.SOURCE_LOGINS
     else:
         if _has_entries(source / "plugins"):
@@ -236,7 +236,8 @@ def build(staging: Path, prepared: Prepared) -> bool:
                 _remove(entry)
     _finish(staging, prepared)
     if request.copy_logins is not None:
-        copy_accounts(request.source, staging, request.copy_logins, isolated=request.isolated_auth)
+        own_store = whole and os.path.lexists(source / "auth.json")
+        copy_accounts(request.source, staging, request.copy_logins, isolated=request.isolated_auth or own_store)
     copied = mirror_launch_env(staging, request.launch, keep_channels=request.keep_channels)
     prepared.check_source()
     return copied
@@ -257,23 +258,26 @@ def _copy_file(source: Path, staging: Path, relative: str) -> None:
     if not (source / relative).exists():
         return
     (staging / relative).parent.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(source / relative, staging / relative)
     if relative == ".env":
-        with contextlib.suppress(OSError):
-            os.chmod(staging / relative, 0o600)
+        from hermes.core.fs import write_secret
+
+        if not (source / relative).is_file():
+            raise ValueError("Expected a regular .env file.")
+        write_secret(staging / relative, (source / relative).read_bytes())
+    else:
+        shutil.copy2(source / relative, staging / relative)
 
 
 def _copy_everything(source: Path, staging: Path, *, is_root: bool) -> None:
     shutil.copytree(source, staging, symlinks=True, ignore=_whole_home_skip(source, is_root), dirs_exist_ok=True)
-    for name in (".env", "config.yaml", "auth.json", "SOUL.md"):  # edited below: never through a link
+    _copy_file(source, staging, ".env")
+    for name in ("config.yaml", "SOUL.md"):  # edited below: never through a link
         path = staging / name
         if path.is_symlink():
             target = Path(os.path.realpath(source / name))
             path.unlink()
             if target.is_file():
                 shutil.copy2(target, path)
-    with contextlib.suppress(OSError):
-        os.chmod(staging / ".env", 0o600)
     for part in PROFILE_DIRS:  # the history folders left out still exist, empty, so the clone runs
         (staging / part).mkdir(parents=True, exist_ok=True)
     for stale in _RUNTIME:
@@ -286,6 +290,10 @@ def _whole_home_skip(source: Path, is_root: bool) -> Callable[[str, list[str]], 
 
     def skip(parent: str, entries: list[str]) -> set[str]:
         skipped = _uncopyable(parent, entries)
+        # A raw copy, even temporarily, could expose a rotating token before filtering or
+        # inherit a permissive source mode. Only the credential writer creates auth.json.
+        if Path(parent) == source:
+            skipped |= {name for name in entries if _LOGIN_STORES.fullmatch(name.casefold()) or name == ".env"}
         try:
             here = Path(parent).resolve()
         except (OSError, ValueError):
