@@ -73,6 +73,7 @@ if TYPE_CHECKING:
     from hermes.model.credentials.signin import begin as begin_sign_in
     from hermes.model.credentials.signin import providers as sign_in_providers
     from hermes.model.credentials.store import RowId, row_id
+    from hermes.model.efforts import supported_efforts
     from hermes.model.errors import CALLER_STEPS, Action, Classified, ModelError, Reason, classify
     from hermes.model.fallback import auxiliary_request, dropped_entries, fallback_chain, scoped_chain
     from hermes.model.metadata import context_window
@@ -220,6 +221,7 @@ _WHERE = {
     "remember_window": "hermes.model.context_probe",
     "repair": "hermes.model.wire",
     "resolve": "hermes.model.routing",
+    "supported_efforts": "hermes.model.efforts",
     "scoped_chain": "hermes.model.fallback",
     "start_tier": "hermes.model.cache_tier",
     "supports_vision": "hermes.model.vision",
@@ -329,6 +331,7 @@ __all__ = [
     "sign_in",
     "sign_in_providers",
     "start_tier",
+    "supported_efforts",
     "supports_vision",
     "tool_result_images",
     "touched",

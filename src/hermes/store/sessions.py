@@ -44,6 +44,7 @@ from hermes.store.records import (
     UsageAnchor,
     UsageDelta,
     decode_metadata,
+    pinned_effort,
 )
 from hermes.store.state_upgrade import MAIN_VERSION as SCHEMA_VERSION
 from hermes.store.state_upgrade import plan as upgrade_plan
@@ -199,6 +200,7 @@ class SessionStore:
             config = decode_metadata(row[7]) or {}
             return StoredSession(session_id, *row[:5], messages=messages, started_at=row[5], provider=row[6] or None,
                                  usage_anchor=_usage_anchor(config, messages),
+                                 reasoning=pinned_effort(config, row[1], row[6]),
                                  preloaded_skills=as_str(config.get("_preloaded_skills")) or "")
 
         return self.db.read(query)
@@ -308,7 +310,7 @@ def insert_session(conn: sqlite3.Connection, record: SessionRecord) -> None:
         " parent_session_id, session_key, chat_id, chat_type, thread_id, display_name, origin_json, project_id)"
         " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         (record.id, record.source, record.source, record.user_id, record.model,
-         json.dumps(dict(record.model_config)) if record.model_config else None, prompt_hash,
+         json.dumps(config) if (config := record.config()) else None, prompt_hash,
          record.started_at, record.cwd, record.billing_provider, record.billing_base_url,
          record.profile_name, tools_hash, record.started_at, record.parent_session_id, chat.session_key,
          chat.chat_id, chat.chat_type, chat.thread_id, chat.display_name,
@@ -325,7 +327,7 @@ def _fill_reserved(conn: sqlite3.Connection, record: SessionRecord, prompt_hash:
         " tool_names = ?, parent_session_id = ?, session_key = ?, chat_id = ?, chat_type = ?, thread_id = ?,"
         " display_name = ?, origin_json = ? WHERE id = ? AND system_prompt_hash IS NULL"
         " AND NOT EXISTS (SELECT 1 FROM messages WHERE session_id = ?)",
-        (record.user_id, record.model, json.dumps(dict(record.model_config)), prompt_hash, record.cwd,
+        (record.user_id, record.model, json.dumps(record.config()), prompt_hash, record.cwd,
          record.billing_provider, record.billing_base_url, record.profile_name, tools_hash,
          record.parent_session_id, chat.session_key, chat.chat_id, chat.chat_type, chat.thread_id,
          chat.display_name, json.dumps(dict(chat.origin)) if chat.origin else None, record.id, record.id))

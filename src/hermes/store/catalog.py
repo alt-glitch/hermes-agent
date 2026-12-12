@@ -17,7 +17,7 @@ from hermes.core.ids import SessionId
 from hermes.core.json import JsonObject
 from hermes.store import bot_chat, lineage
 from hermes.store.db import Database, StoreError
-from hermes.store.records import decode_metadata
+from hermes.store.records import decode_metadata, effort_pin, pinned_effort
 from hermes.store.titles import next_title_in_lineage
 
 CONTENT_JSON_PREFIX: Final = "\x00json:"
@@ -28,6 +28,17 @@ HIDDEN_SOURCES: Final = ("subagent", "tool")
 DISCOVERABLE_MESSAGE: Final = "(m.active = 1 OR m.compacted = 1) AND COALESCE(m.display_kind, '') <> 'hidden'"
 _TEXT_PARTS: Final = frozenset({"text", "input_text", "output_text"})
 _IMAGE_PARTS: Final = frozenset({"image_url", "input_image", "image"})
+
+
+class EffortConflict(StoreError):
+    """The target route changed, or its previous settings are unreadable."""
+
+
+@dataclass(frozen=True, slots=True)
+class EffortChange:
+    model: str
+    provider: str
+    level: str | None
 
 
 class BotChatProtected(StoreError):
@@ -95,6 +106,7 @@ class SessionRow:
     unread: bool = False
     project: str | None = None
     branch_parent: str | None = None    # visible conversation the user forked
+    reasoning: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -209,7 +221,8 @@ SELECT r.id, tip.id, r.title, r.source, tip.model, tip.billing_provider, r.start
        COALESCE((SELECT length(p.prompt) FROM system_prompts p WHERE p.hash = tip.system_prompt_hash),
                 length(tip.system_prompt)),
        COALESCE(tip.last_read_at = 0 OR agg.activity > tip.last_read_at, 0),
-       tip.project_id, {lineage.branch_parent("r")}
+       tip.project_id, {lineage.branch_parent("r")},
+       CASE WHEN instr(tip.model_config, '"_reasoning"') > 0 THEN tip.model_config END
 FROM page JOIN sessions r ON r.id = page.id
 JOIN sessions tip ON tip.id = (SELECT t.id FROM lineage_members lm JOIN sessions t ON t.id = lm.id
                                WHERE lm.root = r.id ORDER BY t.started_at DESC, t.rowid DESC LIMIT 1)
@@ -232,10 +245,11 @@ _MESSAGE_COLUMNS = ("m.id, m.message_uid, m.session_id, m.role, m.content, m.too
 def _session_row(row: Sequence[Any]) -> SessionRow:
     (ident, tip, title, source, model, provider, started, active, count, first, pinned, archived, parent, cwd,
      ended, input_tokens, output_tokens, cache_read, reasoning, calls, cost, title_source, prompt_chars,
-     unread, project, branch_parent) = row
+     unread, project, branch_parent, config) = row
     return SessionRow(ident, tip, title, title_source, source, model, provider, started, active, count, _preview(first),
                       bool(pinned), bool(archived), parent, cwd, bool(ended), input_tokens, output_tokens,
-                      cache_read, reasoning, calls, cost, prompt_chars or None, bool(unread), project, branch_parent)
+                      cache_read, reasoning, calls, cost, prompt_chars or None, bool(unread), project, branch_parent,
+                      pinned_effort(decode_metadata(config) or {}, model, provider) if config else None)
 
 
 def _rows_by_id(conn: sqlite3.Connection, ids: Iterable[str]) -> dict[str, SessionRow]:
@@ -386,7 +400,7 @@ class Catalog:
     def update(self, session_id: str, *, title: str | Unset | None = UNSET, pinned: bool | None = None,
                archived: bool | None = None, model: str | None = None, provider: str | None = None,
                cwd: str | None = None, unread: bool | None = None, project: ProjectMove | str | None = None,
-               seen_through: str | None = None) -> SessionRow:
+               seen_through: str | None = None, effort: EffortChange | None = None) -> SessionRow:
         """Change a conversation's title, lineage-wide flags, or the model and folder of its next turn."""
         def change(conn: sqlite3.Connection) -> SessionRow:
             root = _root(conn, session_id)
@@ -428,6 +442,8 @@ class Catalog:
                 if current:
                     lineage.mark_read(conn, members, read=not unread)
             on_tip = {key: value for key, value in (("model", model), ("billing_provider", provider)) if value}
+            if on_tip or effort is not None:
+                _change_effort(conn, tip, model, provider, effort)
             _set(conn, tip, on_tip)
             if cwd is not None:
                 # Invalidate outstanding git probes and the old folder's project assignment together.
@@ -551,6 +567,28 @@ def _set(conn: sqlite3.Connection, session_id: str, values: dict[str, Any]) -> N
         if "sessions.title" in str(error):
             raise TitleTaken(values["title"]) from error
         raise
+
+
+def _change_effort(conn: sqlite3.Connection, tip: str, model: str | None, provider: str | None,
+                   change: EffortChange | None) -> None:
+    old_model, old_provider, raw = conn.execute(
+        "SELECT model, billing_provider, model_config FROM sessions WHERE id = ?", (tip,)).fetchone()
+    previous = (old_model or "", old_provider or "")
+    target = (model or previous[0], provider or previous[1])
+    if change is not None and target != (change.model, change.provider):
+        raise EffortConflict("The session model changed. Reload before choosing an effort level.")
+    config = decode_metadata(raw) if raw is not None else {}
+    if config is None:
+        if change is not None:
+            raise EffortConflict("The stored model settings are unreadable. Repair them before changing effort.")
+        return
+    if change and change.level:
+        config["_reasoning"] = effort_pin(change.model, change.provider, change.level)
+    elif "_reasoning" in config and (change or previous != target):
+        del config["_reasoning"]
+    else:
+        return
+    conn.execute("UPDATE sessions SET model_config = ? WHERE id = ?", (json.dumps(config), tip))
 
 
 def _config(raw: str | None) -> dict[str, Any]:

@@ -199,16 +199,28 @@ def widget_source(message: Message, identity: str) -> bool:
 
 
 _PROMPT_TOKEN = re.compile(
-    r"(`+)|(?<![\w/])@(file|folder|image|url|tool|line|terminal|session|git):"
+    r"(`+|~{3,})|(?<![\w/])@(file|folder|image|url|tool|line|terminal|session|git):"
     r'''(`[^`\n]+`|"(?:\\.|[^"\\\n])+"|'[^'\n]+'|[^\s`"']+)'''
     r"|:([\w-]{1,64})\[([^\]\n]{1,1024})\](?:\{name=([^}\n]{1,1024})\})?")
 
 
-def _prompt_targets(text: str) -> Iterator[str]:
+@dataclass(frozen=True, slots=True)
+class PromptReference:
+    kind: str
+    value: str
+    path: str
+    start: int | None = None
+    end: int | None = None
+
+
+_LINES = re.compile(r":([1-9]\d{0,8})(?:-([1-9]\d{0,8}))?(?=$|[\s,.;!?])")
+
+
+def prompt_references(text: str, *, approved: set[str] | None = None) -> Iterator[PromptReference]:
     # Keep in step with the prompt renderer. Consume code and quoted directives
     # whole, so an example or another token's label can never confer access.
     at = 0
-    while match := _PROMPT_TOKEN.search(text, at):
+    while (approved is None or approved) and (match := _PROMPT_TOKEN.search(text, at)):
         at = match.end()
         ticks, kind, raw, canonical, label, name = match.groups()
         if ticks:
@@ -216,18 +228,53 @@ def _prompt_targets(text: str) -> Iterator[str]:
             if end < 0:
                 return
             at = end + len(ticks)
-        elif canonical in ("file", "image"):
-            yield name or label
-        elif kind in ("file", "image"):
-            if raw.startswith('"') and '\\"' in raw:
-                try:
-                    yield json.loads(raw)
-                except ValueError:
+            continue
+        if canonical in ("file", "image") and approved is None:
+            yield PromptReference(canonical, name or label, name or label)
+            continue
+        if kind not in ("file", "folder", "image"):
+            continue
+        if approved is not None:
+            if kind == "image":
+                continue
+            if match.start() and not text[match.start() - 1].isspace():
+                continue
+        quoted = raw[0] in "`'\""
+        if raw.startswith('"') and '\\"' in raw:
+            try:
+                value = json.loads(raw)
+            except ValueError:
+                continue
+        elif quoted:
+            value = raw[1:-1]
+        else:
+            value = raw if raw == "." or raw.endswith("..") else raw.rstrip(",.;!?")
+        suffix = None
+        if kind == "file":
+            if quoted and text.startswith(":", at):
+                suffix = _LINES.match(text, at)
+                if not suffix:
                     continue
-            elif raw[0] in "`'\"":
-                yield raw[1:-1]
-            else:
-                yield raw.rstrip(",.;!?")
+                at = suffix.end()
+            elif not quoted:
+                suffix = _LINES.fullmatch(value, max(0, value.rfind(":")))
+        if approved is not None:
+            token = text[match.start():at]
+            if token not in approved:
+                continue
+            start = text.rfind("\n", 0, match.start()) + 1
+            if text.startswith(("    ", "\t"), start) or text[start:start + 4].lstrip().startswith(">"):
+                continue
+            if quoted and at < len(text) and not text[at].isspace() and text[at] not in ",.;!?)]}":
+                continue
+            approved.remove(token)
+        if suffix:
+            first = int(suffix[1])
+            last = int(suffix[2] or suffix[1])
+            path = value if quoted else value[:suffix.start()]
+            yield PromptReference(kind, value, path, first, last)
+        else:
+            yield PromptReference(kind, value, value)
 
 
 def prompt_file(message: Message, target: str) -> str | None:
@@ -235,8 +282,10 @@ def prompt_file(message: Message, target: str) -> str | None:
     if not target or message.role != "user" or message.display_kind == "hidden":
         return None
     for part in message.parts:
-        if isinstance(part, TextPart) and target in _prompt_targets(part.text):
-            return target
+        if isinstance(part, TextPart):
+            for ref in prompt_references(part.text):
+                if ref.kind in ("file", "image") and ref.value == target:
+                    return ref.path
     return None
 
 

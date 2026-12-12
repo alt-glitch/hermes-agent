@@ -65,7 +65,8 @@ from hermes.agent import (
 from hermes.core import ids
 from hermes.core.background import Process, ProcId
 from hermes.core.delegation import Delegation
-from hermes.model import context_window
+from hermes.model import Cancelled, context_window, supported_efforts
+from hermes.rpc import prompt_context
 from hermes.rpc.events import TurnOutcome, WithdrawReason
 from hermes.rpc.handlers import config_files
 from hermes.rpc.handlers.records import tool_end, transcript_message
@@ -114,7 +115,7 @@ _OUTCOMES: dict[str, TurnOutcome] = {"answer": "answered", "model_error": "faile
 @dataclass
 class _Open:
     session: Session
-    choice: tuple[str | None, str | None]      # the (model, provider) it was opened with
+    choice: tuple[str | None, str | None, str | None]  # model, provider and session effort pin
     cwd: str | None                           # the stored folder. None for a detached desktop chat
     last: int                                  # the newest messages.id when it last ran
     create: NewSession | None = None           # opened ahead of its first send (`session.info`) with this
@@ -147,10 +148,28 @@ class AgentEngine:
             message = (UserMessage((Relayed(job.text),)) if job.notice
                        else UserMessage.typed(job.text, uploads=uploads,
                                               widget=job.widget.identity if job.widget else None))
-            opened, created = self._session(job.session, job.create)
+            opened, created = self._session(job.session, job.create, for_turn=True)
             if job.skill:
                 context = invocation(job.text, opened.session.skill_context())
                 message = message.with_context(context)
+            if job.context_paths and not (job.notice or job.widget or job.instructions):
+                try:
+                    job.cancel.check()
+                    if opened.cwd:
+                        ctx = opened.session.skill_context()
+                        route = opened.session.route
+                        length = ctx.config.get("model.context_length")
+                        window = context_window(route.model, route.provider,
+                                                length if isinstance(length, int) else None)
+                        extra = prompt_context.expand(ctx, job.text, job.context_paths, window, job.cancel)
+                    else:
+                        extra = "No workspace was selected. Workspace references were not read."
+                    if extra:
+                        message = message.with_context(extra)
+                except Cancelled:
+                    return Ended("interrupted")
+                except prompt_context.TooLarge as error:
+                    return Ended("failed", str(error))
             if created:
                 _previous_api_notice(self.home, host)
             stop = _Stop(job, opened.session)
@@ -238,6 +257,9 @@ class AgentEngine:
         configured = config_files.read(self.home).merged.get("model")
         length = configured.get("context_length") if isinstance(configured, dict) else None
         return SessionInfo(session=key, model=route.model, provider=route.provider,
+                           reasoning=("none" if route.reasoning.off else route.reasoning.requested)
+                           if route.reasoning else None,
+                           reasoning_levels=supported_efforts(route.provider, route.model),
                            tools=tuple(ToolGroup(toolset=name, tools=tuple(tools)) for name, tools in groups.items()),
                            context_window=context_window(route.model, route.provider,
                                                          length if isinstance(length, int) else None),
@@ -275,12 +297,18 @@ class AgentEngine:
         for entry in opened:
             entry.session.close()
 
-    def _session(self, key: SessionId, create: NewSession | None) -> tuple[_Open, bool]:
+    def _session(self, key: SessionId, create: NewSession | None, *, for_turn: bool = False) -> tuple[_Open, bool]:
         """The conversation's open `Session`, reused while nobody else wrote to it; (it, whether it is
         new). One opening per conversation at a time: `session.info` and the first send may race."""
         with self._lock:
             opening = self._opening.setdefault(key, threading.Lock())
         with opening:
+            # Inspecting a live turn must never close its tools or replace its
+            # route. The next turn picks up any model or effort change.
+            if not for_turn:
+                with self._lock:
+                    if key in self._running and (current := self._open.get(key)) is not None:
+                        return current, False
             return self._session_locked(key, create)
 
     def _session_locked(self, key: SessionId, create: NewSession | None) -> tuple[_Open, bool]:
@@ -295,7 +323,7 @@ class AgentEngine:
             if cached is not None:  # deleted since, or asked for with other settings: forget it
                 self._forget(key)
             return self._remember(key, self._new(key, create)), True
-        choice = (row.model, row.provider)
+        choice = (row.model, row.provider, row.reasoning)
         if (cached is not None and cached.choice == choice and cached.cwd == row.cwd
                 and cached.last == self.catalog.last_message(row.tip)):
             return self._remember(key, cached), False
@@ -318,7 +346,7 @@ class AgentEngine:
                                  cwd=cwd, adopt=adopt,
                                  options=SessionOptions(source=source, platform=self._platform(source)))
         if adopt is not None:
-            choice = session.route.model, session.route.provider
+            choice = session.route.model, session.route.provider, None
         return self._remember(key, _Open(session, choice, row.cwd, self.catalog.last_message(row.tip))), False
 
     def _reserved(self, key: SessionId) -> bool:
@@ -349,7 +377,7 @@ class AgentEngine:
         cwd = Path(create.cwd) if create and create.cwd else self.home.path
         session = Session.open(self.home, environ=self.environ, cwd=cwd, options=options, session_id=key,
                                ask=_ask)
-        return _Open(session, (session.route.model, session.route.provider),
+        return _Open(session, (session.route.model, session.route.provider, options.reasoning),
                      str(session.cwd) if options.record_cwd else None, 0, create)
 
     def _platform(self, source: str) -> str:

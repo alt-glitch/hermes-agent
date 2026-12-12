@@ -112,6 +112,7 @@ class Job:
     widget: WidgetOrigin | None = None
     instructions: str = ""
     skill: bool = False
+    context_paths: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -220,6 +221,7 @@ class Entry:
     widget: WidgetOrigin | None = None
     instructions: str = ""
     skill: bool = False
+    context_paths: tuple[str, ...] = ()
     note: Admission | None = None   # a finished local result, stored in order without a model turn
 
 
@@ -242,6 +244,8 @@ def _payload(item: Send | Entry | Job) -> dict[str, Any]:
     ids = list(item.attachments) if isinstance(item, Send) else [a.id for a in item.attachments]
     payload: dict[str, Any] = {"text": item.text, "attachments": ids}
     # Omit absent options so older admissions keep their original digest.
+    if item.context_paths:
+        payload["context_paths"] = list(item.context_paths)
     if item.skill:
         payload["skill"] = True
     if item.notice:
@@ -295,7 +299,7 @@ class Live:
             entry = Entry(request=params.request, text=params.text, mode=params.mode, desktop=desktop,
                           attachments=self.resolve_attachments(tuple(params.attachments)), create=params.create,
                           notice=params.notice, widget=params.widget, instructions=params.instructions,
-                          skill=params.skill)
+                          skill=params.skill, context_paths=params.context_paths)
             if not exists(params.session) and params.create is None and live.claim is None:
                 raise KeyError(params.session)
             if live.claim is None and not live.inbox:
@@ -376,7 +380,7 @@ class Live:
         """Give *entry* to the running turn when it is the only thing waiting and the turn takes it."""
         claim = live.claim
         if (claim is None or claim.job.cancel.is_set or live.inbox or entry.attachments
-                or entry.instructions or entry.skill):
+                or entry.instructions or entry.skill or entry.context_paths):
             return False
         return claim.job.redirect(entry.text, entry.request)
 
@@ -540,7 +544,7 @@ class Live:
         entry = Entry(request=request, text=payload.get("text", ""), widget=widget,
                       mode=_MODES.get(admission.intent.value, "queue"), attachments=attachments,
                       notice=payload.get("notice") is True, instructions=payload.get("instructions", ""),
-                      skill=payload.get("skill") is True)
+                      skill=payload.get("skill") is True, context_paths=tuple(payload.get("context_paths", ())))
         if live.claim is None and not live.inbox:
             return Receipt(request=request, status="started", turn=self._start_locked(key, live, entry),
                            duplicate=True)
@@ -589,7 +593,8 @@ class Live:
         turn = TurnId(uuid.uuid4().hex)
         job = Job(session=key, request=entry.request, text=entry.text, turn=turn, cancel=Cancel(),
                   attachments=entry.attachments, create=entry.create, notice=entry.notice,
-                  widget=entry.widget, instructions=entry.instructions, skill=entry.skill, desktop=entry.desktop)
+                  widget=entry.widget, instructions=entry.instructions, skill=entry.skill, desktop=entry.desktop,
+                  context_paths=entry.context_paths)
         claim = Claim(turn=turn, job=job, generation=live.generation)
         live.claim = claim
         from hermes.core.home import carry

@@ -237,6 +237,7 @@ class Session:
                 profile_name=home.profile.name, user_id=options.user_id, system_prompt=pinned.prompt,
                 tool_surface=pinned.tools_document, billing_provider=setup.route.provider,
                 billing_base_url=setup.route.endpoint.url,
+                reasoning=options.reasoning,
                 model_config=options.child.model_config if options.child else (
                     {"_preloaded_skills": setup.skills.text} if setup.skills.text else {}),
                 parent_session_id=options.child.parent_id if options.child else None, chat=options.chat,

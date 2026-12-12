@@ -8,6 +8,7 @@ from dataclasses import replace
 from typing import TYPE_CHECKING
 
 from hermes.rpc import methods as m
+from hermes.rpc.handlers import effort
 from hermes.rpc.handlers.projects import directory, require_project
 from hermes.rpc.server import Call, Fail, Handlers
 from hermes.rpc.types import SessionId, SessionInfo
@@ -36,6 +37,13 @@ def send(call: Call[Services], params: m.Send) -> m.Receipt:
     if params.create is not None and not SESSION_ID.fullmatch(params.session):
         raise Fail("invalid_params", "a new session id is 1-128 letters, digits and _ . : -", path="$.session")
     row = services.catalog.get(params.session)
+    if params.create and row is None:
+        effort.validate_create(services.home, params.create)
+    if params.context_paths and (not call.connection.authenticated_socket or call.connection.client != "desktop"
+                                 or params.notice or params.widget or params.mode == "steer"
+                                 or params.instructions or len(params.context_paths) > 16):
+        raise Fail("invalid_params", "file context requires an explicit user turn and at most 16 paths",
+                   path="$.context_paths")
     if widget := params.widget:
         from hermes.rpc.artifacts import widget_source
         from hermes.rpc.handlers.records import message_of
@@ -88,6 +96,7 @@ def info(call: Call[Services], params: m.InfoParams) -> SessionInfo:
             raise Fail("not_found", f"no session {params.session}; pass `create` to describe a new one")
         if not SESSION_ID.fullmatch(params.session):
             raise Fail("invalid_params", "a new session id is 1-128 letters, digits and _ . : -", path="$.session")
+        effort.validate_create(services.home, params.create)
     try:
         return services.engine.info(key, params.create)
     except SessionNotFound:

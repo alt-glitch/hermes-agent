@@ -4,6 +4,7 @@ from typing import TYPE_CHECKING, Any, assert_never
 
 from hermes.agent import Typed
 from hermes.agent.conversation import codec
+from hermes.model import supported_efforts
 from hermes.rpc.types import (
     AttachmentId,
     AttachmentPart,
@@ -37,13 +38,16 @@ def message_ref(stored: str) -> MessageId:
 
 
 def session_of(row: SessionRow) -> Session:
+    level = row.reasoning
+    if level and level not in supported_efforts(row.provider or "", row.model or ""):
+        level = None
     return Session(
         id=session_ref(row.id), title=row.title, source=row.source, model=row.model, provider=row.provider,
         started_at=row.started_at, last_active_at=row.last_active_at, message_count=row.message_count,
         preview=row.preview, pinned=row.pinned, archived=row.archived,
         unread=row.unread, project=row.project,
         parent=session_ref(row.branch_parent) if row.branch_parent else None, cwd=row.cwd, ended=row.ended,
-        system_prompt_chars=row.system_prompt_chars,
+        system_prompt_chars=row.system_prompt_chars, reasoning=level,
         usage=Usage(input_tokens=row.input_tokens, output_tokens=row.output_tokens,
                     cache_read_tokens=row.cache_read_tokens, reasoning_tokens=row.reasoning_tokens,
                     api_calls=row.api_calls, cost_usd=row.cost_usd))

@@ -51,6 +51,7 @@ from hermes.model import (
     fallback_chain,
     parse_reasoning,
     resolve,
+    supported_efforts,
 )
 from hermes.plugins import mcp_servers, profile_skill_dirs, skill_dirs
 from hermes.store import MessageRecord, SessionRecord, SessionStore, StoredSession, UsageDelta, open_state
@@ -214,6 +215,9 @@ def _session_route(home: Home, config: Config, options: SessionOptions, environ:
     auth = AuthStore.at(home.path).read()
     if resume and resume.history.model and not (options.child or options.model or options.provider):
         saved = replace(options, model=resume.history.model, provider=resume.history.provider)
+        level = resume.history.reasoning
+        if level and not saved.reasoning and level in supported_efforts(saved.provider or "", resume.history.model):
+            saved = replace(saved, reasoning=level)
         try:
             return resolve(_route_request(config, saved), environ, auth=auth, table=table), saved
         except RouteError:
@@ -310,7 +314,7 @@ def _route_request(config: Config, options: SessionOptions) -> RouteRequest:
         section["provider"] = options.provider
     agent = dict(config.get("agent") or {})
     if options.reasoning:
-        agent["reasoning_effort"] = options.reasoning
+        section["reasoning_effort"] = options.reasoning
     return RouteRequest.from_section(section, agent, config=config.data)
 
 

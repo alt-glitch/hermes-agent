@@ -10,9 +10,11 @@ import mimetypes
 import os
 import re
 import stat
-from contextlib import ExitStack
+from collections.abc import Generator, Iterator
+from contextlib import ExitStack, contextmanager
 from io import BytesIO
 from pathlib import Path, PurePath, PurePosixPath
+from typing import BinaryIO
 
 from hermes.core.home import Home
 from hermes.rpc.artifacts import ArtifactFile
@@ -53,28 +55,34 @@ def _allowed(home: Home, cwd: Path | None, path: Path) -> bool:
     return not path.as_posix().startswith(("/proc/", "/sys/", "/dev/", "/etc/", "/boot/"))
 
 
-def _alias(home: Home, path: Path) -> bool:
+def _aliases(home: Home) -> Iterator[Path]:
     """E.g. ~/.ssh -> ~/keys, with the file requested under ~/keys."""
     for root, names in ((Path.home(), _PERSONAL), (home.root, _STORES), (home.path, _STORES)):
         for name in names:
             store = root / name
-            if store.is_symlink() and path.is_relative_to(store.resolve()):
-                return True
-    return False
+            if store.is_symlink():
+                yield store.resolve()
 
 
-def _regular(path: Path) -> bytes:
+def _directory(stack: ExitStack, path: Path) -> int | None:
+    if os.open not in os.supports_dir_fd or not hasattr(os, "O_NOFOLLOW"):
+        return None
+    at: int | None = None
+    for part in path.parts:
+        at = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=at)
+        stack.callback(os.close, at)
+    return at
+
+
+@contextmanager
+def open_regular(path: Path) -> Generator[BinaryIO]:
     with ExitStack() as stack:
         # Walk the absolute path via open directories on POSIX. Renaming an ancestor between
         # checks cannot redirect the next open. Check file identity on every platform.
         before = path.lstat()
         if not stat.S_ISREG(before.st_mode) or before.st_nlink != 1:
             raise PermissionError
-        if os.open in os.supports_dir_fd and hasattr(os, "O_NOFOLLOW"):
-            at: int | None = None
-            for part in path.parts[:-1]:
-                at = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=at)
-                stack.callback(os.close, at)
+        if (at := _directory(stack, path.parent)) is not None:
             fd = os.open(path.name, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW, dir_fd=at)
         else:
             fd = os.open(path, os.O_RDONLY | getattr(os, "O_BINARY", 0))
@@ -82,7 +90,12 @@ def _regular(path: Path) -> bytes:
         opened = os.fstat(fd)
         if not os.path.samestat(before, opened) or opened.st_nlink != 1 or path.resolve(strict=True) != path:
             raise PermissionError
-        data = file.read(_LIMIT + 1) if opened.st_size <= _LIMIT else None
+        yield file
+
+
+def _regular(path: Path) -> bytes:
+    with open_regular(path) as file:
+        data = file.read(_LIMIT + 1) if os.fstat(file.fileno()).st_size <= _LIMIT else None
         if data is None or len(data) > _LIMIT:
             raise Fail("invalid_params", "This file exceeds the 16 MiB remote preview limit.")
         return data
@@ -142,7 +155,7 @@ def read_embedded(value: str, *, thumbnail: bool) -> ArtifactFile:
     return _file(head[5:-7].lower(), data, thumbnail)
 
 
-def read(home: Home, folder: str | None, value: str, *, thumbnail: bool = False) -> ArtifactFile:
+def checked_path(home: Home, folder: str | None, value: str) -> Path:
     if any(part.replace("\\", "/").startswith(("//", "/??/")) for part in (value, folder or "")):
         raise PermissionError
     cwd = Path(folder) if folder else None
@@ -150,8 +163,34 @@ def read(home: Home, folder: str | None, value: str, *, thumbnail: bool = False)
     if not path.is_absolute() and cwd:
         path = cwd / path
     if (not path.is_absolute() or ".." in path.parts or ":" in str(path)[len(path.drive):]
-            or not _allowed(home, cwd, path) or path.resolve(strict=True) != path or _alias(home, path)):
+            or not _allowed(home, cwd, path) or path.resolve(strict=True) != path
+            or any(path.is_relative_to(alias) for alias in _aliases(home))):
         raise PermissionError
+    return path
+
+
+def folder_entries(home: Home, path: Path) -> Iterator[str]:
+    """A bounded list of names for the model. No file contents, links or hidden entries."""
+    with ExitStack() as stack:
+        fd = _directory(stack, path)
+        entries = stack.enter_context(os.scandir(fd if fd is not None and os.scandir in os.supports_fd else path))
+        aliases = set(_aliases(home))
+        for index, entry in enumerate(entries):
+            if index == 5000:
+                raise OverflowError
+            target = path / entry.name
+            if (not entry.name.isprintable() or _sensitive(target) or entry.is_symlink()
+                    or target.is_relative_to(home.root) or target in aliases):
+                continue
+            info = entry.stat(follow_symlinks=False)
+            if stat.S_ISDIR(info.st_mode) and not target.is_junction():
+                yield entry.name + "/"
+            elif stat.S_ISREG(info.st_mode) and info.st_nlink == 1:
+                yield entry.name
+
+
+def read(home: Home, folder: str | None, value: str, *, thumbnail: bool = False) -> ArtifactFile:
+    path = checked_path(home, folder, value)
     mime = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
     return _file(mime, _regular(path), thumbnail)
 

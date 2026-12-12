@@ -26,6 +26,27 @@ class SessionRecord:
     chat: ChatColumns | None = None    # the messaging chat a gateway session belongs to
     cron: tuple[str, str] | None = None   # scheduler job and execution id of a run
     project: str | None = None
+    reasoning: str | None = None
+
+    def config(self) -> dict[str, Any]:
+        values = dict(self.model_config)
+        if self.reasoning:
+            values["_reasoning"] = effort_pin(self.model, self.billing_provider, self.reasoning)
+        return values
+
+
+def effort_pin(model: str, provider: str, level: str) -> JsonObject:
+    return {"model": model, "provider": provider, "level": level}
+
+
+def pinned_effort(config: Mapping[str, Any], model: str | None, provider: str | None) -> str | None:
+    """Never apply a previous model's override to another route, even after external edits."""
+    value = config.get("_reasoning")
+    if isinstance(value, dict) and value.get("model") == model and value.get("provider") == (provider or ""):
+        level = value.get("level")
+        if isinstance(level, str) and level:
+            return level
+    return None
 
 
 @dataclass(frozen=True, slots=True)
@@ -108,6 +129,7 @@ class StoredSession:
     provider: str | None = None        # `sessions.billing_provider`: the provider the conversation ran on
     usage_anchor: UsageAnchor | None = None
     preloaded_skills: str = ""
+    reasoning: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
