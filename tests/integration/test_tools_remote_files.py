@@ -1,5 +1,7 @@
 """File tools on the terminal's filesystem. Only the backend knows where a relative path lives."""
 
+import base64
+import hashlib
 import json
 import os
 from dataclasses import replace
@@ -164,3 +166,56 @@ def test_reference_picker_uses_only_the_connected_terminals_filesystem(tmp_path:
     _mount(ctx, sandbox, python=False)
     assert complete_remote(ctx, selected, "re", "any", 10) == ()
     assert complete_remote(replace(ctx, state=ConversationState()), selected, "re", "any", 10) == ()
+
+
+@pytest.mark.parametrize("swap", ["parent", "stage"])
+@pytest.mark.parametrize("existing", [False, True])
+def test_worker_rejects_a_replaced_folder_or_staging_entry(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, swap: str, existing: bool) -> None:
+    from hermes.tools.files import remote, worker
+
+    ctx = _context(tmp_path)
+    guest = tmp_path / "sandbox"
+    monkeypatch.setenv("HOME", str(guest))
+    project = guest / "project"
+    project.mkdir()
+    target = project / "doc"
+    if existing:
+        target.write_bytes(b"old")
+    expected = {"sha": hashlib.sha256(b"old").hexdigest()} if existing else {"absent": True}
+    request = {"resolved": str(target), "expected": expected, "data": base64.b64encode(b"mine").decode()}
+    peer = remote.Peer(ctx.state.extra["exec.environment"], ctx)
+    guard = worker.Guard(peer._guard(), guest / ".hermes")
+    sync = os.fsync
+    swapped: list[Path] = []
+
+    def change(fd: int) -> None:
+        sync(fd)
+        if swapped:
+            return
+        for staged in project.iterdir():
+            if staged != target and os.path.samestat(staged.stat(), os.fstat(fd)):
+                if swap == "parent":
+                    project.rename(guest / "retired")
+                    project.mkdir()
+                    if existing:
+                        target.write_bytes(b"old")
+                else:
+                    staged.rename(guest / "moved")
+                staged.write_bytes(b"someone else")
+                staged.chmod(0o600)
+                swapped.append(staged)
+                break
+
+    monkeypatch.setattr(os, "fsync", change)
+    with pytest.raises((OSError, ValueError)):
+        worker._apply(target, request, guard)
+    assert swapped and swapped[0].read_bytes() == b"someone else"
+    assert swapped[0].stat().st_mode & 0o777 == 0o600
+    assert not (ctx.cwd / "doc").exists()
+    if existing:
+        assert target.read_bytes() == b"old"
+    else:
+        assert not target.exists()
+    if swap == "parent":
+        assert {p.name for p in (guest / "retired").iterdir()} == ({"doc"} if existing else set())

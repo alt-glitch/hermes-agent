@@ -6,6 +6,7 @@ The caller does validation and text edits, this peer checks file identity again 
 """
 
 import base64
+import errno
 import hashlib
 import json
 import os
@@ -14,6 +15,7 @@ import subprocess
 import sys
 import tempfile
 from collections.abc import Iterator
+from contextlib import suppress
 from pathlib import Path
 from typing import IO, TYPE_CHECKING, Any
 
@@ -169,28 +171,58 @@ def _matches(path: Path, expected: Request) -> bool:
     return _digest(path) == expected["sha"]
 
 
+def _publish(path: Path, data: bytes, expected: Request) -> None:
+    """The peer runs without Hermes installed. Keep the staging file in the approved directory."""
+    if path.parent.resolve() != path.parent:
+        raise ValueError("Folder changed since patch validation.")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    parent = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        old = None if expected.get("absent") else os.stat(path.name, dir_fd=parent, follow_symlinks=False)
+        if old is not None and not stat.S_ISREG(old.st_mode):
+            raise ValueError("Expected a regular file.")
+        temp = f".hermes-{os.urandom(12).hex()}.tmp"
+        fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=parent)
+        with os.fdopen(fd, "wb") as stage:
+            original = os.fstat(fd)
+
+            def own_stage() -> bool:
+                return os.path.samestat(original, os.stat(temp, dir_fd=parent, follow_symlinks=False))
+
+            try:
+                stage.write(data)
+                stage.flush()
+                if old is not None:
+                    os.fchmod(fd, stat.S_IMODE(old.st_mode))
+                os.fsync(fd)
+                if (not os.path.samestat(path.parent.lstat(), os.fstat(parent))
+                        or path.parent.resolve() != path.parent or not _matches(path, expected)
+                        or (old is not None and not os.path.samestat(old, path.lstat())) or not own_stage()):
+                    raise ValueError("File changed while writing. Read it again.")
+                if old is None:
+                    os.link(temp, path.name, src_dir_fd=parent, dst_dir_fd=parent, follow_symlinks=False)
+                else:
+                    os.replace(temp, path.name, src_dir_fd=parent, dst_dir_fd=parent)
+            finally:
+                with suppress(FileNotFoundError):
+                    if own_stage():
+                        os.unlink(temp, dir_fd=parent)
+        try:
+            os.fsync(parent)
+        except OSError as exc:
+            if exc.errno not in (errno.EINVAL, errno.ENOTSUP):
+                raise
+    finally:
+        os.close(parent)
+
+
 def _apply(path: Path, request: Request, guard: Guard) -> Request:
     expected = request["expected"]
     if str(path) != request["resolved"] or not _matches(path, expected):
         raise ValueError("File changed since patch validation.")
     if "data" in request:
         data = base64.b64decode(request["data"], validate=True)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as stage:
-            temp = Path(stage.name)
-            try:
-                stage.write(data)
-                stage.flush()
-                os.fsync(stage.fileno())
-                if expected.get("absent"):
-                    os.link(temp, path)
-                else:
-                    if not _matches(path, expected):
-                        raise ValueError("File changed while writing. Read it again.")
-                    os.chmod(temp, stat.S_IMODE(path.stat().st_mode))
-                    os.replace(temp, path)
-            finally:
-                temp.unlink(missing_ok=True)
+        _publish(path, data, expected)
         if _digest(path) != hashlib.sha256(data).hexdigest():
             raise ValueError("Post-write verification failed. Read the file again.")
     elif "destination" in request:
