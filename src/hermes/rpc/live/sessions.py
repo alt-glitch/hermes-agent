@@ -28,7 +28,8 @@ import threading
 import time
 import uuid
 from collections import deque
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Generator, Iterable
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Literal, Protocol
 
@@ -164,6 +165,10 @@ class Leases(Protocol):
     def holder(self, session: SessionId) -> int | None: ...
 
 
+class _Closing(RuntimeError):
+    """Shutdown won the race to start a turn."""
+
+
 class Busy(Exception):
     """A turn runs (or inputs wait) in this session in this process."""
 
@@ -234,6 +239,11 @@ class SessionLive:
     generation: int = 0
     lease: Held | None = None
 
+    def release_if_idle(self) -> None:
+        if self.claim is None and self.lease is not None:
+            self.lease.release()
+            self.lease = None
+
 
 def _payload(item: Send | Entry | Job) -> dict[str, Any]:
     """The same request identity before admission, while waiting and after recovery.
@@ -296,6 +306,8 @@ class Live:
             duplicate = self._duplicate_locked(live, params)
             if duplicate is not None:
                 return duplicate
+            if self.closed:
+                raise _Closing("the server is shutting down")
             entry = Entry(request=params.request, text=params.text, mode=params.mode, desktop=desktop,
                           attachments=self.resolve_attachments(tuple(params.attachments)), create=params.create,
                           notice=params.notice, widget=params.widget, instructions=params.instructions,
@@ -303,15 +315,14 @@ class Live:
             if not exists(params.session) and params.create is None and live.claim is None:
                 raise KeyError(params.session)
             if live.claim is None and not live.inbox:
-                if params.notice and exists(params.session):
-                    # Nobody watches a notice to resend it: stored before its turn starts, so a stop in
-                    # between runs it at the next start (`orphans`, `recover`) instead of losing it. The
-                    # session is held first: a notice refused here is not stored to run later.
-                    self._hold_locked(params.session, live)
-                    self.ledger.queue(params.session, params.request, Intent(_INTENT[params.mode]),
-                                      _payload(entry))
-                return Receipt(request=params.request, status="started", turn=self._start_locked(params.session, live,
-                                                                                                 entry))
+                with self._held_locked(params.session, live):
+                    if params.notice and exists(params.session):
+                        # No client resends a notice. Store it after acquiring the lease and before
+                        # starting the turn so a shutdown in between leaves it for recovery.
+                        self.ledger.queue(params.session, params.request, Intent(_INTENT[params.mode]),
+                                          _payload(entry))
+                    turn = self._start_locked(params.session, live, entry)
+                    return Receipt(request=params.request, status="started", turn=turn)
             if exists(params.session):
                 admission, _ = self.ledger.queue(params.session, params.request, Intent(_INTENT[params.mode]),
                                                  _payload(entry))
@@ -333,19 +344,13 @@ class Live:
         from hermes.store.admissions import Intent, Status
 
         live = self.session(key)
-        with live.lock:
-            self._hold_locked(key, live)
-            try:
-                payload = {"note": True, "text": text, "diagnostic": diagnostic}
-                admission, _ = self.ledger.queue(key, request, Intent.QUEUE, payload)
-                if admission.status is Status.QUEUED:
-                    with self._lock:
-                        self._orphans.pop((key, request), None)
-                    self._place_note_locked(key, live, admission)
-            finally:
-                if live.claim is None and live.lease is not None:
-                    live.lease.release()
-                    live.lease = None
+        with live.lock, self._held_locked(key, live):
+            payload = {"note": True, "text": text, "diagnostic": diagnostic}
+            admission, _ = self.ledger.queue(key, request, Intent.QUEUE, payload)
+            if admission.status is Status.QUEUED:
+                with self._lock:
+                    self._orphans.pop((key, request), None)
+                self._place_note_locked(key, live, admission)
 
     def _place_note_locked(self, key: SessionId, live: SessionLive, admission: Admission) -> None:
         if live.claim is not None:
@@ -523,13 +528,8 @@ class Live:
             return Receipt(request=request, status="done", duplicate=True)
         payload = admission.payload
         if payload.get("note") is True:
-            self._hold_locked(key, live)
-            try:
+            with self._held_locked(key, live):
                 self._place_note_locked(key, live, admission)
-            finally:
-                if live.claim is None and live.lease is not None:
-                    live.lease.release()
-                    live.lease = None
             return Receipt(request=request, status="queued" if live.claim else "done", duplicate=True)
         try:
             attachments = self.resolve_attachments(tuple(payload.get("attachments", ())))
@@ -546,8 +546,9 @@ class Live:
                       notice=payload.get("notice") is True, instructions=payload.get("instructions", ""),
                       skill=payload.get("skill") is True, context_paths=tuple(payload.get("context_paths", ())))
         if live.claim is None and not live.inbox:
-            return Receipt(request=request, status="started", turn=self._start_locked(key, live, entry),
-                           duplicate=True)
+            with self._held_locked(key, live):
+                turn = self._start_locked(key, live, entry)
+                return Receipt(request=request, status="started", turn=turn, duplicate=True)
         live.inbox.append(entry)
         self._queue_changed_locked(key, live)
         return Receipt(request=request, status="queued", duplicate=True)
@@ -577,17 +578,21 @@ class Live:
 
     # Turn lifecycle.
 
-    def _hold_locked(self, key: SessionId, live: SessionLive) -> None:
-        """This process may start a turn in *key*: it is not shutting down and holds the session's lease."""
+    @contextmanager
+    def _held_locked(self, key: SessionId, live: SessionLive) -> Generator[None]:
+        """Keep the lease only if a running turn takes responsibility for it."""
         if self.closed:
-            raise RuntimeError("the server is shutting down")
+            raise _Closing("the server is shutting down")
         if live.lease is None and self.leases is not None:
             live.lease = self.leases.take(key)
             if live.lease is None:
                 raise BusyElsewhere(key, self.leases.holder(key))
+        try:
+            yield
+        finally:
+            live.release_if_idle()
 
     def _start_locked(self, key: SessionId, live: SessionLive, entry: Entry) -> TurnId:
-        self._hold_locked(key, live)
         from hermes.model import Cancel  # the model package loads with the first turn, not before `hello`
 
         turn = TurnId(uuid.uuid4().hex)
@@ -596,16 +601,24 @@ class Live:
                   widget=entry.widget, instructions=entry.instructions, skill=entry.skill, desktop=entry.desktop,
                   context_paths=entry.context_paths)
         claim = Claim(turn=turn, job=job, generation=live.generation)
-        live.claim = claim
         from hermes.core.home import carry
 
         # The turn runs in the sender's context: a host serving several profiles binds each one's
         # home there, so the turn's log records reach that profile's own files.
         thread = threading.Thread(target=carry(self._run), args=(key, live, claim, entry), name=f"turn-{key}",
                                   daemon=True)
+        # Publish and start under the same lock as close() and join(). Neither may
+        # miss an accepted turn between registration and Thread.start().
         with self._lock:
+            if self.closed:
+                raise _Closing("the server is shutting down")
+            live.claim = claim
+            try:
+                thread.start()
+            except BaseException:
+                live.claim = None
+                raise
             self._threads = {t for t in self._threads if t.is_alive()} | {thread}
-        thread.start()
         return turn
 
     def _run(self, key: SessionId, live: SessionLive, claim: Claim, entry: Entry) -> None:
@@ -638,12 +651,11 @@ class Live:
                         notes.append(event)
                 except Exception:  # its ledger row stays queued for recovery
                     log.exception("could not write queued completion %s of %s", note.request, key)
-            following = live.inbox.popleft() if live.claim is None and live.inbox and not self.closed else None
-            if following is None and live.claim is None and live.lease is not None:
+            following = live.inbox[0] if live.claim is None and live.inbox and not self.closed else None
+            if following is None:
                 # Released before `turn.finished` goes out: a client told the turn ended may send
                 # through another process at once.
-                live.lease.release()
-                live.lease = None
+                live.release_if_idle()
             self.streams.emit(key, ev.TurnFinished(turn=claim.turn, outcome=ended.outcome, error=ended.error,
                                                    usage=host.total))
             for event in notes:
@@ -651,7 +663,13 @@ class Live:
             if self._updated_locked(key) and notes:
                 self.streams.emit(None, ev.SessionsChanged(session=key, change="updated"))
             if following is not None:
-                self._start_locked(key, live, following)
+                try:
+                    self._start_locked(key, live, following)
+                except _Closing:
+                    return  # The next process adopts the still-queued ledger row.
+                finally:
+                    live.release_if_idle()
+                live.inbox.popleft()
                 self._queue_changed_locked(key, live)
 
     def updated(self, key: SessionId) -> None:

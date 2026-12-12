@@ -29,6 +29,7 @@ from hypothesis import settings
 from hypothesis import strategies as st
 from hypothesis.stateful import RuleBasedStateMachine, initialize, invariant, precondition, rule
 
+from hermes.rpc.live.busy import SessionLeases
 from hermes.rpc.live.sessions import Ended, Host, Job, Live
 from hermes.rpc.live.streams import Streams
 from hermes.rpc.methods import NewSession, Send
@@ -230,6 +231,59 @@ def test_the_baseline_schedule_stop_then_send_runs_one_body_at_a_time() -> None:
         machine.drain()
         machine.no_request_runs_twice()
     finally:
+        machine.teardown()
+
+
+def test_shutdown_between_finish_and_promotion_releases_the_session_for_recovery() -> None:
+    """Stop while the session header is being refreshed after TurnFinished."""
+    machine = TurnClaims()
+    machine.start()
+    registry = machine.live
+    leases = SessionLeases(machine.world.path)
+    registry.leases = leases
+    refreshing = threading.Event()
+    resume = threading.Event()
+
+    def describe(_key: SessionId) -> None:
+        refreshing.set()
+        assert resume.wait(10)
+
+    try:
+        machine.send(REQUESTS[0], "queue")
+        deadline = time.monotonic() + 5
+        while not machine.world.session_exists() and time.monotonic() < deadline:
+            time.sleep(0.002)
+        machine.send(REQUESTS[1], "queue")
+        assert [row.request for row in registry.ledger.queued()] == [REQUESTS[1]]
+        registry.describe = describe
+        machine.agent.gates[REQUESTS[0]].set()
+        assert refreshing.wait(5)
+        closing = threading.Thread(target=registry.close)
+        closing.start()
+        deadline = time.monotonic() + 5
+        while not registry.closed and time.monotonic() < deadline:
+            time.sleep(0.002)
+        assert registry.closed
+        resume.set()
+        closing.join(5)
+        assert not closing.is_alive()
+        registry.join(timeout=5)
+        assert registry.session(SESSION).lease is None
+        assert machine.world.starts == {REQUESTS[0]: 1}
+
+        # The next owner recovers from SQLite with no client resend.
+        machine.agent = GatedAgent(machine.world)
+        machine.live = Live(Streams(Epoch("00000002")), Admissions(machine.world.db),
+                            machine.agent, epoch=2, leases=leases)
+        machine.live.orphans()
+        machine.live.recover()
+        machine._settle()
+        machine.drain()
+        assert machine.world.starts == {REQUESTS[0]: 1, REQUESTS[1]: 1}
+        assert not machine.live.ledger.queued()
+        assert machine.live.session(SESSION).lease is None
+    finally:
+        resume.set()
         machine.teardown()
 
 
