@@ -114,6 +114,7 @@ class SessionOptions:
     source: str = "cli"                # `sessions.source`: cli, tui, oneshot, telegram, ...
     platform: str = "cli"              # the surface the prompt and the toolsets are built for
     oneshot: bool = False              # nobody can answer a question or see a later result
+    stream_deltas: bool = False        # a one-shot caller consumes live events (e.g. JSON lines)
     model: str | None = None
     provider: str | None = None
     reasoning: str | None = None
@@ -419,7 +420,7 @@ class Session:
         live display, so a dropped stream is asked again whole); a child's deltas are its parent's sign
         of life (`delegation.watch`), so a child streams."""
         options = self._setup.options
-        return not options.oneshot or options.child is not None
+        return not options.oneshot or options.stream_deltas or options.child is not None
 
     def _display_flag(self, key: str, variable: str) -> bool:
         """`display.<key>` (default on); the environment *variable* wins when set, as in `main`."""

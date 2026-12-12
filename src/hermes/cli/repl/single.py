@@ -13,35 +13,45 @@ from hermes.cli.repl.host import Host
 from hermes.cli.repl.launch import Launch, Mode
 
 if TYPE_CHECKING:
+    from hermes.agent import TurnResult
     from hermes.cli.repl.conversation import Conversation
+    from hermes.cli.repl.stream_json import Stream
 
 
-def run(conversation: Conversation, launch: Launch) -> int:
+def run(conversation: Conversation, launch: Launch, stream: Stream | None = None) -> int:
     quiet = launch.mode is Mode.QUIET
     view, strings = conversation.view, conversation.strings
     if not quiet:
         view.write(view.query_line(launch.query or ""))
     if conversation.missing is not None:
+        if stream:
+            stream.error = strings("cli.resume.session_not_found", session_id=conversation.missing)
         return _missing(conversation, quiet)
     from hermes.cli.gateway_demand import ensure_behind
     from hermes.cli.repl.launch import new_session_id
 
     ensure_behind(conversation.home, conversation.environ)   # main's `chat -q` ensures its gateway first
     host = Host(conversation.open(new_session_id()))
+    if stream:
+        stream.session = host.session.id
     if conversation.resumed and (line := conversation.resumed_line()):
         if quiet:
             print(line.plain, file=sys.stderr)
         else:
             view.write(line.styled)
-    host.submit(launch.query or "")
     try:
-        result = _drain(host, conversation, quiet)
-    except KeyboardInterrupt:
-        host.interrupt()
-        result = _drain(host, conversation, quiet)
-    host.session.end("cli_close")
-    host.session.close()
-    if quiet:
+        host.submit(launch.query or "")
+        try:
+            result = _drain(host, conversation, quiet, stream)
+        except KeyboardInterrupt:
+            host.interrupt()
+            result = _drain(host, conversation, quiet, stream)
+        host.session.end("cli_close")
+    finally:
+        host.session.close()
+    if stream:
+        stream.session = host.session.id
+    elif quiet:
         if result.reason in (EndReason.ANSWER, EndReason.BUDGET) and result.text:
             print(result.text)
         elif result.error:
@@ -58,14 +68,16 @@ def run(conversation: Conversation, launch: Launch) -> int:
     return 130 if result.reason is EndReason.INTERRUPTED else 1
 
 
-def _drain(host: Host, conversation: Conversation, quiet: bool):
+def _drain(host: Host, conversation: Conversation, quiet: bool, stream: Stream | None) -> TurnResult:
     view = conversation.view
     while True:
         event = host.wait(0.1)
         if event is None:
             continue
         host.settle(event)
-        if isinstance(event, ToolStarted) and not quiet and (line := view.tool_progress(event.call)):
+        if stream:
+            stream.event(event)
+        elif isinstance(event, ToolStarted) and not quiet and (line := view.tool_progress(event.call)):
             view.write(line)
         if isinstance(event, TurnEnded):
             return event.result

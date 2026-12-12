@@ -14,5 +14,6 @@ __all__ = [
     "settings",
     "single",
     "slash_host",
+    "stream_json",
     "titling",
 ]

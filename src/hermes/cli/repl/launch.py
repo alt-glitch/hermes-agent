@@ -39,7 +39,6 @@ class Launch:
     continue_name: str | bool       # `--continue [NAME]`: False when absent, True for the most recent
     create_if_missing: bool
     options: Options
-    stream_json: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -49,6 +48,7 @@ class Options:
 
     source: str = "cli"
     oneshot: bool = False
+    stream_deltas: bool = False
     model: str | None = None
     provider: str | None = None
     reasoning: str | None = None
@@ -83,10 +83,9 @@ def parse(ctx: Context) -> Launch:
     command = "hermes chat" if ctx.invocation.command_word == "chat" else "hermes"
     if other:
         raise NotBuilt(f"{command} {other}")
-    if getattr(args, "format", "text") == "stream-json":
-        raise NotBuilt(f"{command} --format stream-json")
     query = _query(args)
-    quiet = bool(getattr(args, "quiet", False))
+    streaming = getattr(args, "output_format", None) == "stream-json"
+    quiet = bool(getattr(args, "quiet", False)) or streaming
     oneshot = getattr(args, "oneshot_exit", False) is True
     terminal = _isatty(sys.stdin) and _isatty(sys.stdout)
     if query is None:
@@ -103,7 +102,7 @@ def parse(ctx: Context) -> Launch:
     return Launch(mode=mode, query=query, resume=getattr(args, "resume", None),
                   continue_name=getattr(args, "continue_last", False) or False,
                   create_if_missing=bool(getattr(args, "create_if_missing", False)),
-                  options=replace(chosen, oneshot=True) if single else chosen)
+                  options=replace(chosen, oneshot=True, stream_deltas=streaming) if single else chosen)
 
 
 def options(args: Any, environ: Mapping[str, str], *, source: str) -> Options:
@@ -122,11 +121,21 @@ def options(args: Any, environ: Mapping[str, str], *, source: str) -> Options:
         ignore_rules=safe or bool(getattr(args, "ignore_rules", False)))
 
 
+class QueryError(ValueError):
+    """The requested query did not make it into the process."""
+
+
 def _query(args: Any) -> str | None:
     path = getattr(args, "query_file", None)
-    if path:
-        return sys.stdin.read() if path == "-" else Path(path).read_text(encoding="utf-8")
-    return getattr(args, "query", None)
+    if not path:
+        return getattr(args, "query", None)
+    try:
+        text = sys.stdin.read() if path == "-" else Path(path).read_text(encoding="utf-8-sig", errors="replace")
+    except OSError as exc:
+        raise QueryError(f"cannot read --query-file {path}: {exc}") from exc
+    if not text.strip():
+        raise QueryError(f"--query-file {path} is empty")
+    return text
 
 
 def _isatty(stream: object) -> bool:

@@ -8,24 +8,41 @@ from hermes.cli.context import NotBuilt
 
 if TYPE_CHECKING:
     from hermes.cli.context import Context
+    from hermes.cli.repl.stream_json import Stream
 
 
 def main(ctx: Context) -> int:
+    if getattr(ctx.args, "output_format", None) == "stream-json":
+        from hermes.cli.repl import stream_json
+
+        return stream_json.run(ctx, _chat)
+    return _chat(ctx)
+
+
+def _chat(ctx: Context, stream: Stream | None = None) -> int:
     from hermes.cli.commands import tui
 
     if getattr(ctx.args, "oneshot", False) is not True and not ctx.ignores_user_config \
             and (code := _first_run(ctx)) is not None:  # `-z` goes straight to its query, as main
-        return code
+        return 1 if stream else code
     if tui.wanted(ctx):
         return tui.main(ctx)
     from hermes.cli.repl.conversation import Conversation
-    from hermes.cli.repl.launch import Mode, parse
+    from hermes.cli.repl.launch import Mode, QueryError, parse
 
-    launch = parse(ctx)
+    try:
+        launch = parse(ctx)
+    except QueryError as error:
+        print(f"Error: {error}", file=sys.stderr)
+        if stream:
+            stream.error = str(error)
+        return 2
     if launch.create_if_missing and isinstance(launch.continue_name, str):
         raise NotBuilt("hermes chat --continue NAME --create-if-missing")
     conversation = Conversation(ctx.home, ctx.environ, launch)
     if (refusal := conversation.refusal()) is not None:
+        if stream:
+            stream.error = refusal
         sys.stderr.write(refusal + "\n")
         return 1
     if launch.mode is Mode.REPL:
@@ -36,7 +53,7 @@ def main(ctx: Context) -> int:
         return app.run(conversation, launch)
     from hermes.cli.repl import single
 
-    return single.run(conversation, launch)
+    return single.run(conversation, launch, stream)
 
 
 def _first_run(ctx: Context) -> int | None:
