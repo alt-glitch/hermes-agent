@@ -212,10 +212,7 @@ class Session:
         self._notices = (MemoryUnavailable(setup.options.memory.name, setup.memory_notice),) \
             if setup.memory_notice and setup.options.memory is not None else ()
         if self._memory is not None:
-            self._memory.session_id = session_id
-            memory = self._memory
-            memory._guarded("initialize", lambda: memory.provider.initialize(
-                session_id, platform=setup.options.platform, cwd=str(cwd), model=setup.route.model), None)
+            self._memory.initialize(session_id, cwd=cwd, model=setup.route.model)
 
     @classmethod
     def open(cls, home: Home, *, environ: Mapping[str, str], cwd: Path, options: SessionOptions = _DEFAULTS,

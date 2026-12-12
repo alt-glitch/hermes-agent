@@ -6,9 +6,12 @@ also be created for a configuration or availability check.
 """
 
 from collections.abc import Callable, Mapping, Sequence
-from typing import Any
+from typing import Literal, NewType
 
-type JsonMapping = Mapping[str, Any]
+type JsonValue = bool | int | float | str | list[JsonValue] | dict[str, JsonValue] | None
+type JsonMapping = Mapping[str, JsonValue]
+MemorySessionId = NewType("MemorySessionId", str)
+"""An opaque conversation ID from Hermes. The original callbacks accept "" for an absent ID."""
 
 
 def is_core_memory_provider(name: str | None) -> bool:
@@ -25,7 +28,7 @@ class MemoryProvider:
     # summary. Providers may also accept the keyword require_checkpoint.
     pre_compress_checkpoint_api_version = 1
 
-    def configure(self, settings: JsonMapping) -> None:
+    def configure(self, settings: Mapping[str, object]) -> None:
         """This provider's own profile settings, before the availability probe."""
 
     def is_available(self) -> bool:
@@ -35,7 +38,7 @@ class MemoryProvider:
         """Why `is_available` is false, in a sentence the user is shown ("" when there is no hint)."""
         return ""
 
-    def initialize(self, session_id: str, **kwargs: object) -> None:
+    def initialize(self, session_id: MemorySessionId, **kwargs: object) -> None:
         """Once, when a conversation opens with this provider (`platform`, `cwd`, `model`)."""
 
     def system_prompt_block(self) -> str:
@@ -56,13 +59,13 @@ class MemoryProvider:
     def on_turn_start(self, turn: int, message: str, **kwargs: object) -> None:
         """`model`, `previous_message`."""
 
-    def prefetch(self, query: str, *, session_id: str = "") -> str:
+    def prefetch(self, query: str, *, session_id: MemorySessionId | Literal[""] = "") -> str:
         return ""
 
-    def queue_prefetch(self, query: str, *, session_id: str = "") -> None:
+    def queue_prefetch(self, query: str, *, session_id: MemorySessionId | Literal[""] = "") -> None:
         pass
 
-    def sync_turn(self, user: str, assistant: str, *, session_id: str = "") -> None:
+    def sync_turn(self, user: str, assistant: str, *, session_id: MemorySessionId | Literal[""] = "") -> None:
         pass
 
     def on_memory_write(self, action: str, target: str, content: str, metadata: JsonMapping) -> None:
@@ -74,7 +77,7 @@ class MemoryProvider:
         """The rows about to be compacted; what to keep from them, for the summarizer ("" for nothing)."""
         return ""
 
-    def on_delegation(self, task: str, result: str, *, child_session_id: str = "") -> None:
+    def on_delegation(self, task: str, result: str, *, child_session_id: MemorySessionId | Literal[""] = "") -> None:
         """A delegated child finished *task* with *result*."""
 
     def on_session_end(self, messages: Sequence[JsonMapping]) -> None:

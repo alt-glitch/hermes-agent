@@ -37,6 +37,7 @@ from types import MappingProxyType
 from typing import TYPE_CHECKING, Any
 
 from hermes_plugin.memory import MemoryProvider as MemoryProvider
+from hermes_plugin.memory import MemorySessionId
 
 from hermes.agent.failures import only_explainer
 from hermes.agent.notices import Kind, Notice, render
@@ -51,6 +52,8 @@ from hermes.tools import ToolContext, ToolSpec, ToolSurface
 from hermes.tools.scheduling.replies import NO_RESPONSE, silent
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     from hermes.agent.events import Event, EventSink
     from hermes.plugins import MemoryBinding
     from hermes.tools.registry.types import ToolHooks
@@ -226,12 +229,17 @@ class Memory:
                  binding: MemoryBinding | None = None) -> None:
         self._binding = binding
         self._cron_delivered: bool | None = None
-        self.provider, self.session_id, self.platform = provider, session_id, platform
+        self.provider, self.session_id, self.platform = provider, MemorySessionId(session_id), platform
         self._pool = ThreadPoolExecutor(1, thread_name_prefix="memory-sync")
         self._pending: list[Future[None]] = []
         self._lock = threading.Lock()
         self._redactor = Redactor()
         self._closed = False
+
+    def initialize(self, session_id: SessionId, *, cwd: Path, model: str) -> None:
+        self.session_id = MemorySessionId(session_id)
+        self._guarded("initialize", lambda: self.provider.initialize(
+            self.session_id, platform=self.platform, cwd=str(cwd), model=model), None)
 
     def _guarded[T](self, hook: str, call: Callable[[], T], default: T) -> T:
         if self._binding is not None:
@@ -389,7 +397,7 @@ class Memory:
     def delegated(self, task: str, result: str, child_session_id: SessionId | None) -> None:
         task, result = self.scrubbed_texts(task, result)
         self._guarded("on_delegation", lambda: self.provider.on_delegation(
-            task, result, child_session_id=child_session_id or ""), None)
+            task, result, child_session_id=MemorySessionId(child_session_id) if child_session_id else ""), None)
 
     def ended(self, rows: Sequence[JsonMapping]) -> None:
         """`on_session_end` with *rows* (the conversation's, or those a compaction took away)."""
