@@ -340,6 +340,11 @@ export function view(app: Pane): ViewInput {
     dock: [
       results && choices,
       !form && modelPicker(app),
+      !form && app.reminder.hint && (
+        <text key="low-disk" tone="warning">
+          {app.reminder.hint}
+        </text>
+      ),
       app.error !== '' && (
         <text key="error" tone="error">
           {app.error}

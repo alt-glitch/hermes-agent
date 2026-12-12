@@ -5,6 +5,7 @@
  * `prompt-card.ts`; slash commands are `commands.ts`; what was sent and waits is `queue.ts`.
  */
 
+import { PruneReminder } from '@hermes/terminal-model/prune-reminder'
 import { createHash } from 'node:crypto'
 import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -103,6 +104,15 @@ export interface Confirm extends ConfirmState {
 const DEFAULT_CONTEXT = 256_000
 
 export class App {
+  private readonly reminder = new PruneReminder()
+  checkDisk(): void {
+    void this.reminder.refresh(this.backend.client, detail => {
+      if (this.exiting) return
+      if (detail) this.transcript.note('warn', detail)
+      this.render()
+    })
+  }
+
   readonly transcript = new Transcript()
   readonly prompts = new Prompts()
   readonly draft = new Draft()
@@ -260,6 +270,7 @@ export class App {
     await Promise.all([this.loadFacts(), this.loadCommands()])
     this.inputs.reload(request => this.delivered(request))
     this.status = 'ready'
+    this.checkDisk()
     this.render()
   }
 
@@ -558,7 +569,7 @@ export class App {
   hint(): string | null {
     return this.escPrimed && this.transcript.rows().some(r => r.kind === 'user')
       ? 'esc again to edit previous message'
-      : null
+      : this.reminder.hint
   }
 
   // ---- palette -----------------------------------------------------------------------------------

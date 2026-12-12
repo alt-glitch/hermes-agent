@@ -10,7 +10,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import { join } from 'node:path'
 import { launchFor } from '../../judge/targets'
 import { Pty } from '../../judge/terminal'
-import { makeWorld, type World } from '../../judge/world'
+import { makeWorld, REPO, type World } from '../../judge/world'
 
 const READY = '· /help for commands'
 const worlds: World[] = []
@@ -102,7 +102,13 @@ describe('busy input against the real backend', () => {
   }, 60_000)
 
   test('Ctrl+G hands the draft to $EDITOR; what it saves is sent and the screen comes back', async () => {
-    const world = await makeWorld('it-editor', [{ text: 'Edited reply.' }], '')
+    // This assertion includes the top of a 30-row screen. Keep the optional low-disk
+    // notice deterministic here, then exercise the same edit with the notice below.
+    const world = await makeWorld(
+      'it-editor',
+      [{ text: 'Edited reply.' }],
+      'sessions:\n  auto_prune: false\n',
+    )
     worlds.push(world)
     // An editor that appends a line to the draft it was given.
     const editor = join(world.root, 'editor.sh')
@@ -114,6 +120,35 @@ describe('busy input against the real backend', () => {
     const text = await waitFor(pty, 'Edited reply.')
     expect(text).toContain('❯ typed from the editor')
     expect(text).toContain('Hermes Agent')
+  }, 60_000)
+
+  test('low disk on a small screen leaves the editor and explicit snooze usable', async () => {
+    const world = await makeWorld('it-editor-low', [{ text: 'Edited reply.' }], '')
+    worlds.push(world)
+    const editor = join(world.root, 'editor.sh')
+    writeFileSync(editor, '#!/bin/sh\nprintf "%s from the editor" "$(cat "$1")" > "$1"\n', { mode: 0o755 })
+    // Only the free space is simulated. Exercise the real offer, slash handler and durable choice.
+    const script = [
+      'import runpy',
+      'from hermes.store import prune_advisor',
+      'prune_advisor.disk = lambda home: prune_advisor.Disk(0, 2**30, 100 * 2**30)',
+      'runpy.run_module("hermes.rpc", run_name="__main__")',
+    ].join('\n')
+    const pty = launch(world, [], {
+      EDITOR: editor,
+      HERMES_TUI_BACKEND: JSON.stringify([join(REPO, '.venv/bin/python'), '-c', script, '--stdio']),
+    })
+    pty.resize(74, 16)
+    await waitFor(pty, '/autoprune on|off|later')
+    await type(pty, 'typed')
+    pty.write('\x07')
+    const text = await waitFor(pty, 'Edited reply.')
+    expect(text).toContain('❯ typed from the editor')
+    expect(text).toContain('/autoprune on|off|later')
+    await waitFor(pty, '─ ready │')
+    await type(pty, '/autoprune later\r')
+    await waitFor(pty, 'again in a week')
+    await waitFor(pty, /^(?![\s\S]*\/autoprune on\|off\|later)/)
   }, 60_000)
 
   test('an input a crash left in the journal comes back unconfirmed; Alt+K sends it once', async () => {

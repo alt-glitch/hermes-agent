@@ -300,6 +300,7 @@ async function serverCommand(app: App, line: string): Promise<void> {
       line,
       session: app.session,
     })
+    if (/^\/autoprune(?:\s|$)/i.test(line)) app.checkDisk()
     if (result.output.trim() !== '') say(app, result.output.trimEnd())
     if (result.session !== null && result.session !== app.session) await app.switchTo(result.session)
   } catch (error) {

@@ -39,6 +39,7 @@ function setup(lostReply?: 'accepted' | 'refused', jobCharts?: boolean) {
   })
   const sent: Json[] = []
   const reviews: { linked: Json } = { linked: {} }
+  const reminder = { active: false }
   const refused = new Set<string>()
   const config: Record<string, Json> = {}
   let lost: Json | null = null
@@ -48,6 +49,14 @@ function setup(lostReply?: 'accepted' | 'refused', jobCharts?: boolean) {
     switch (method) {
       case 'hello':
         return { protocol: 1, server_version: 'test', home, profile: 'test', pid: 7, epoch: 'epoch' }
+      case 'sessions.prune_advice':
+        return reminder.active
+          ? { offer: 'A', lines: ['Only 1 GB remains.', 'Pruning deletes old sessions.'] }
+          : { offer: null, lines: [] }
+      case 'commands.run':
+        if (field(params, 'line') !== '/autoprune later') throw new Error('Unexpected command')
+        reminder.active = false
+        return { output: 'Snoozed', session: null }
       case 'commands.list':
         return {
           commands: [
@@ -202,7 +211,7 @@ function setup(lostReply?: 'accepted' | 'refused', jobCharts?: boolean) {
     () => client.detach(),
     css => sheets.push(css),
   )
-  return { home, spec, client, io, sent, app, display, reviews, refused, config, sheets }
+  return { home, spec, client, io, sent, app, display, reviews, refused, config, sheets, reminder }
 }
 
 for (const outcome of ['accepted', 'refused'] as const) {
@@ -731,5 +740,21 @@ test('reasoning cards follow Tern preferences across chats without changing the 
   expect(sent.map(call => field(call, 'method'))).not.toContain('commands.run')
   expect(sent.map(call => field(call, 'method'))).not.toContain('config.set')
   expect(sent.map(call => field(call, 'method'))).not.toContain('sessions.update')
+  await app.close()
+})
+
+test('a low disk reminder stays in the dock until the profile accepts a choice', async () => {
+  const { app, client, io, sent, display, reminder } = setup()
+  reminder.active = true
+  await client.attach(io.transport)
+  await app.start()
+  await new Promise(resolve => setTimeout(resolve, 0))
+  expect(display().find('dock.low-disk')?.props['text']).toContain('/autoprune on|off|later')
+  expect(JSON.stringify(display().find('main')?.wire())).toContain('Pruning deletes old sessions.')
+  await app.command('/autoprune later')
+  await new Promise(resolve => setTimeout(resolve, 0))
+  expect(display().find('dock.low-disk')).toBeUndefined()
+  expect(sent.filter(call => field(call, 'method') === 'commands.run')).toHaveLength(1)
+  expect(sent.filter(call => field(call, 'method') === 'sessions.prune_decide')).toHaveLength(0)
   await app.close()
 })

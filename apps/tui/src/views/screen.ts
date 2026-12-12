@@ -12,6 +12,7 @@ import { padEnd, textWidth, truncate } from '../text/width'
 import type { Density, LayoutOptions } from '../transcript/layout'
 import type { Viewport } from '../transcript/viewport'
 import { sanitize } from '../text/sanitize'
+import { wrapLines } from '../text/wrap'
 import { composer } from '../view/chrome'
 import type { Theme } from '../view/theme'
 
@@ -271,14 +272,13 @@ export function screen(input: ScreenInput): Screen {
   for (const n of input.notices ?? []) {
     const style: Style = { fg: n.level === 'error' ? t.error : n.level === 'warning' ? t.warn : t.muted }
     const lines = sanitize(n.text).split('\n')
-    lines
-      .slice(0, 12)
-      .forEach((l, i) =>
-        notes.push([
-          sp(i === 0 ? (n.level === 'info' ? '· ' : '! ') : '  ', style),
-          sp(truncate(l, width - 3), style),
-        ]),
-      )
+    lines.slice(0, 12).forEach((line, index) => {
+      const first = index === 0 ? (n.level === 'info' ? '· ' : '! ') : '  '
+      if (n.level === 'warning') {
+        const wrapped = wrapLines([sp(line, style)], Math.max(1, width - 3))
+        wrapped.forEach((part, i) => notes.push([sp(i ? '  ' : first, style), ...part]))
+      } else notes.push([sp(first, style), sp(truncate(line, width - 3), style)])
+    })
     if (lines.length > 12)
       notes.push([sp(`  … ${lines.length - 12} more lines`, { fg: t.muted, italic: true })])
   }
@@ -308,7 +308,6 @@ export function screen(input: ScreenInput): Screen {
     input.look.status === 'header' ? [statusLine(input), [sp('─'.repeat(width), { fg: t.border })]] : []
   const footer: Line[] = input.look.status === 'line' ? [statusLine(input)] : []
   const below = [
-    ...notes,
     ...card,
     ...queue,
     ...(act === null ? [] : [[], act]),
@@ -317,6 +316,10 @@ export function screen(input: ScreenInput): Screen {
     ...comp.lines,
     ...footer,
   ]
+  // Keep the newest notices that fit without pushing the prompt or cursor off screen.
+  const room = Math.max(0, input.rows - below.length - header.length - 1)
+  if (notes.length > room) notes.splice(0, notes.length - room)
+  below.unshift(...notes)
   const height = Math.max(1, input.rows - below.length - header.length)
   const win = input.viewport.window(height, layoutOptions(input), optionsKey(input.look))
   const body: readonly Line[] =

@@ -4,6 +4,7 @@
  * buffer. Pages of history are fetched when the reader nears the oldest loaded message.
  */
 
+import { PruneReminder } from '@hermes/terminal-model/prune-reminder'
 import { appendFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import {
@@ -38,6 +39,15 @@ type Overlay =
 const PAGE = 200
 
 export class TerminalApp {
+  private readonly reminder = new PruneReminder()
+  private checkDisk(): void {
+    void this.reminder.refresh(this.backend.client, detail => {
+      if (this.stopped) return
+      if (detail) this.note('warning', detail)
+      this.render()
+    })
+  }
+
   private session: SessionState
   private viewport: Viewport
   private readonly draft = new Draft()
@@ -157,6 +167,7 @@ export class TerminalApp {
     if (info !== null) this.model = info.model
     this.render()
     this.trace('ready')
+    this.checkDisk()
   }
 
   private create(): NewSession {
@@ -670,6 +681,7 @@ export class TerminalApp {
         output: error instanceof Error ? error.message : String(error),
         session: null,
       }))
+    if (/^\/autoprune(?:\s|$)/i.test(line)) this.checkDisk()
     if (result.output !== '')
       this.session.notices = [...this.session.notices, { level: 'info', text: result.output }]
     if (result.session !== null && result.session !== this.session.id) await this.open(result.session)
@@ -778,7 +790,10 @@ export class TerminalApp {
       model: this.model === '' ? '…' : this.model,
       cwd: this.launch.cwd.replace(this.launch.userHome, '~'),
       placeholder: this.connection.s === 'ready' ? '' : 'starting Hermes…',
-      notices: this.session.notices.slice(this.noticesFrom).slice(-3),
+      notices: [
+        ...this.session.notices.slice(this.noticesFrom).slice(-3),
+        ...(this.reminder.hint ? [{ level: 'warning' as const, text: this.reminder.hint }] : []),
+      ],
       attachments: this.attached.map(
         a =>
           `${a.name} · ${a.size >= 1024 * 1024 ? `${(a.size / 1024 / 1024).toFixed(1)} MB` : `${Math.ceil(a.size / 1024)} KB`}`,

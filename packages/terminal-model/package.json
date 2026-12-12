@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./prune-reminder": "./src/prune-reminder.ts",
     "./palette": "./src/palette.ts",
     "./skins": "./src/skins.ts",
     "./history": "./src/history.ts",

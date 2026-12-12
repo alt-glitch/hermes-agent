@@ -1,3 +1,4 @@
+import { PruneReminder } from '@hermes/terminal-model/prune-reminder'
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { offered, paletteItems, type Item } from '@hermes/terminal-model/palette'
@@ -36,6 +37,15 @@ interface Results {
 }
 
 export class Pane {
+  readonly reminder = new PruneReminder()
+  private checkDisk(): void {
+    void this.reminder.refresh(this.client, detail => {
+      if (this.closed) return
+      if (detail) this.chat.transcript.note('warn', detail)
+      this.draw()
+    })
+  }
+
   private readonly history: History
   private items: Item[] = []
   private readonly drafts = new Map<SessionId, { text: string; attachments: Attachment[] }>()
@@ -138,12 +148,14 @@ export class Pane {
     // Config edits are sent on the profile stream, separate from chat events.
     this.leaveServer = await this.client.follow(null, event => {
       if (event.kind !== 'config.changed' || !this.online) return
+      this.checkDisk()
       void this.commands().catch((error: unknown) => this.report(error))
       if (this.colors.mode === 'skin' || this.colors.preview === 'skin')
         void this.colors.skinCommand('').catch((error: unknown) => this.report(error))
     })
     await this.open(id)
     this.online = true
+    this.checkDisk()
     if (resume && this.spec.restored)
       this.chat.transcript.note('system', 'Restored this pane’s conversation.')
     this.chat.draft.set(this.spec.query)
@@ -203,6 +215,7 @@ export class Pane {
     if (this.colors.mode === 'skin' || this.colors.preview === 'skin')
       await this.colors.skinCommand('').catch((error: unknown) => this.report(error))
     this.online = true
+    this.checkDisk()
     this.draw()
   }
 
@@ -416,6 +429,7 @@ export class Pane {
       request: newRequestId(),
       line,
     })
+    if (verb.toLowerCase() === '/autoprune') this.checkDisk()
     if (reply.session) await this.open(reply.session)
     if (reply.output) this.chat.transcript.note('panel', reply.output)
     if (verb === '/help')
