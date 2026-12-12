@@ -4,7 +4,17 @@
  */
 
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
-import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import {
+  existsSync,
+  linkSync,
+  lstatSync,
+  readdirSync,
+  readFileSync,
+  statSync,
+  symlinkSync,
+  unlinkSync,
+  writeFileSync,
+} from 'node:fs'
 import { join } from 'node:path'
 import { channels } from '@hermes/desktop-ipc'
 import type { ChannelName } from '@hermes/desktop-ipc'
@@ -45,6 +55,35 @@ describe('the app', () => {
     expect(boot.platform).toBe('linux')
     expect(boot.titleBar).toBe('custom')
     console.log(`first window with the bridge after ${Math.round(firstWindowMs)} ms`)
+  })
+
+  test('text exports stage before updating linked files and a stale editor cannot overwrite them', async () => {
+    const target = join(app.dir, 'report.md')
+    const path = join(app.dir, 'export.md')
+    const alias = join(app.dir, 'alias.md')
+    writeFileSync(target, 'original', { mode: 0o640 })
+    symlinkSync(target, path)
+    linkSync(target, alias)
+    const before = statSync(target)
+    // Block the private staging folder before the first write.
+    const recovery = join(app.userData, 'recovery')
+    writeFileSync(recovery, 'unavailable', { flag: 'wx' })
+    try {
+      const message = await refused('file.write', { path, text: 'replacement' })
+      expect(readFileSync(target, 'utf8')).toBe('original')
+      expect(message).not.toBe('accepted')
+    } finally {
+      unlinkSync(recovery)
+    }
+    await invoke('file.write', { path, text: 'exported' })
+    expect(lstatSync(path).isSymbolicLink()).toBe(true)
+    expect(statSync(target)).toMatchObject({ ino: before.ino, mode: before.mode })
+    expect(readFileSync(alias, 'utf8')).toBe('exported')
+    expect(await invoke('fs.writeText', { path: alias, expected: 'original', text: 'draft' })).toMatchObject({
+      ok: false,
+      error: { kind: 'changed' },
+    })
+    expect(readFileSync(target, 'utf8')).toBe('exported')
   })
 
   // Every channel of the table must appear here, so a new channel cannot skip this test.

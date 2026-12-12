@@ -14,7 +14,6 @@ import {
   rename,
   stat,
   unlink,
-  writeFile,
   type FileHandle,
 } from 'node:fs/promises'
 import { basename, dirname, extname, join, resolve } from 'node:path'
@@ -67,10 +66,6 @@ export async function readFileContent(input: string, home: string): Promise<File
     size: bytes.length,
     base64: bytes.toString('base64'),
   }
-}
-
-export async function writeFileText(input: string, text: string, home: string): Promise<void> {
-  await writeFile((await resolvePath(input, home)).path, text, 'utf8')
 }
 
 async function destination(path: string) {

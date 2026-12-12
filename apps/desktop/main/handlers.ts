@@ -19,7 +19,7 @@ import type { Caller, coreChannels, Handlers, HandlersOf, ParamsOf, ProfileId } 
 import type { Backends } from './backends.ts'
 import type { DeepLinks } from './deep-links.ts'
 import { join, resolve } from 'node:path'
-import { pickedFiles, readFileContent, writeFileText } from './files.ts'
+import { pickedFiles, readFileContent } from './files.ts'
 import type { Lifecycle } from './lifecycle.ts'
 import type { Logger } from './log.ts'
 import type { TerminalSession } from './session-terminal.ts'
@@ -65,10 +65,13 @@ export async function openExternal(url: string): Promise<boolean> {
 export type FeatureHandlers = Omit<Handlers, keyof HandlersOf<typeof coreChannels>>
 
 export function buildHandlers(ctx: HandlerContext, features: FeatureHandlers): Handlers {
-  return { ...coreHandlers(ctx), ...features }
+  return { ...coreHandlers(ctx, features['fs.writeText']), ...features }
 }
 
-function coreHandlers(ctx: HandlerContext): HandlersOf<typeof coreChannels> {
+function coreHandlers(
+  ctx: HandlerContext,
+  saveText: FeatureHandlers['fs.writeText'],
+): HandlersOf<typeof coreChannels> {
   const windowOf = (caller: Caller): BrowserWindow => {
     const window = ctx.windows.window(caller.windowId)
     if (window === null) throw new Error('That window is gone.')
@@ -204,7 +207,11 @@ function coreHandlers(ctx: HandlerContext): HandlersOf<typeof coreChannels> {
       return result.canceled || result.filePath === undefined ? null : resolve(result.filePath)
     },
     'file.read': ({ path }) => readFileContent(path, ctx.home),
-    'file.write': ({ path, text }) => writeFileText(path, text, ctx.home),
+    // Exports and editor saves share staging and the same hard-link reservations.
+    'file.write': async (params, caller) => {
+      const result = await saveText(params, caller)
+      if (!result.ok) throw new Error(result.error.message)
+    },
     'clipboard.writeText': ({ text }) => void clipboard.writeText(text),
     'clipboard.readText': () => clipboard.readText(),
     'clipboard.writeImage': async ({ dataUrl }) => {
