@@ -4,21 +4,24 @@
  * Rows whose feature the app does not have yet are listed as main lists them and do nothing.
  */
 
-import { owner } from '../core/ids'
-import { useStore } from '../core/react'
-import { hideAgent } from '../sessions/agent-list'
-import type { SidebarOrder } from '../sessions/order'
-import { openChatTab, runAction } from './session-actions'
+import type { Profile } from '@hermes/wire'
 import { DropdownMenu } from 'radix-ui'
 import { useRef, useState, type ReactNode } from 'react'
 
+import { owner } from '../core/ids'
+import { useStore } from '../core/react'
+import { profileLabel } from '../profiles/label'
+import { useAgentSections } from '../profiles/sections'
+import { hideAgent } from '../sessions/agent-list'
+import type { SidebarOrder } from '../sessions/order'
+import { openChatTab, runAction } from './session-actions'
 import { useCommands } from '../commands/commands'
 import { useServices } from '../app/services'
 import { MenuEntries, MenuSurface, type MenuEntry, type useRowMenu } from './menu'
 import { ProjectDialog } from './project-dialog'
 
 export interface AgentMenuProps {
-  readonly profile: string
+  readonly agent: Profile
   /** The trigger's accessible name; the menu is named by it. */
   readonly label: string
   readonly className: string
@@ -38,10 +41,32 @@ const item = (key: string, label: string, icon: string, extra: Partial<ItemEntry
   ...extra,
 })
 
-export const AgentMenu = ({ profile, label, className, order, hidden, menu, children }: AgentMenuProps) => {
+export const AgentMenu = ({ agent, label, className, order, hidden, menu, children }: AgentMenuProps) => {
   const { bots, context } = useCommands()
   const services = useServices()
-  const { t, bridge, navigate, backends, sessions } = services
+  const { t, bridge, navigate, backends, sessions, profiles } = services
+  const profile = agent.name
+  const filing = useAgentSections()
+  const pin = () =>
+    void runAction(services, 'plugins.hermesBots.bot.metadataLoadFailed', async () => {
+      try {
+        const client = await backends.client()
+        const saved = await client.call('profiles.update', {
+          name: profile,
+          revision: agent.revision,
+          pinned: !agent.pinned,
+        })
+        services.toasts.show({
+          kind: 'info',
+          message: t.t(
+            saved.pinned ? 'plugins.hermesBots.bot.pinnedToast' : 'plugins.hermesBots.bot.unpinnedToast',
+            { name: profileLabel(saved) },
+          ),
+        })
+      } finally {
+        await profiles.load(backends.home())
+      }
+    })
   const recent = useStore(
     sessions(profile).state,
     state => state.value?.sessions.toSorted((a, b) => b.last_active_at - a.last_active_at)[0],
@@ -79,10 +104,54 @@ export const AgentMenu = ({ profile, label, className, order, hidden, menu, chil
         if (recent) openChatTab(services, { profile, session: recent.id })
       },
     }),
-    item('pin', t.t('plugins.hermesBots.bot.pinToTop'), 'pinned'),
+    item(
+      'pin',
+      t.t(agent.pinned ? 'plugins.hermesBots.bot.unpin' : 'plugins.hermesBots.bot.pinToTop'),
+      'pinned',
+      { onSelect: pin },
+    ),
     item('edit', t.t('plugins.hermesBots.bot.editMenu'), 'edit', { onSelect: () => bots.edit(profile) }),
     item('groups', t.t('plugins.hermesBots.bot.manageGroups'), 'organization'),
-    item('section', t.t('plugins.hermesBots.sections.moveTo'), 'move', { more: true }),
+    {
+      kind: 'submenu',
+      key: 'section',
+      label: t.t('plugins.hermesBots.sections.moveTo'),
+      icon: 'folder',
+      children: (
+        <>
+          {filing.sections.map(section => (
+            <DropdownMenu.Item
+              className="menu-item"
+              key={section.id}
+              disabled={filing.busy || section.id === agent.section?.id}
+              onSelect={() => void filing.move(agent, section)}
+            >
+              {section.name}
+            </DropdownMenu.Item>
+          ))}
+          {filing.sections.length > 0 && <DropdownMenu.Separator className="menu-separator" />}
+          <DropdownMenu.Item
+            className="menu-item"
+            disabled={filing.busy}
+            onSelect={() => {
+              opening.current = true
+              filing.create(agent)
+            }}
+          >
+            {t.t('plugins.hermesBots.sections.newSectionEllipsis')}
+          </DropdownMenu.Item>
+          {agent.section && (
+            <DropdownMenu.Item
+              className="menu-item"
+              disabled={filing.busy}
+              onSelect={() => void filing.move(agent, null)}
+            >
+              {t.t('plugins.hermesBots.sections.removeFromSection')}
+            </DropdownMenu.Item>
+          )}
+        </>
+      ),
+    },
     { kind: 'separator', key: 's2' },
     item('screen', t.t('plugins.hermesBots.screen.menu'), 'device-desktop'),
     {
@@ -131,6 +200,7 @@ export const AgentMenu = ({ profile, label, className, order, hidden, menu, chil
           <MenuEntries entries={entries} />
         </MenuSurface>
       </DropdownMenu.Root>
+      {filing.dialog}
       {project && <ProjectDialog profile={profile} close={() => setProject(false)} />}
     </>
   )

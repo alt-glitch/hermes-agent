@@ -427,3 +427,15 @@
 .portal-hidden-dot:is([data-attention='approval'], [data-attention='input']) {
   background: #b25e00;
 }
+
+.portal-agent-section {
+  display: flex;
+  flex-direction: column;
+}
+
+.portal-agent-section > .portal-section-toggle span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

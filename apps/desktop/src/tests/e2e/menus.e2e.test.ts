@@ -487,6 +487,57 @@ test(`portal: mark, color, export and restore a chat from its row menu`, async (
   })
 }, 120_000)
 
+test('portal: pin an agent, create a section, and return it to its unpinned place', async () => {
+  const w = await World.create([])
+  world = w
+  const env = { HOME: w.dir, USERPROFILE: w.dir, HERMES_HOME: w.home }
+  const created = spawnSync(HERMES, ['profile', 'create', 'work'], {
+    env: { ...process.env, ...env },
+    cwd: w.dir,
+    timeout: 60_000,
+  })
+  expect(created.status).toBe(0)
+  const work = "document.querySelector('.portal-agent-card-main[aria-label=Work]')"
+  const menu = work + "?.closest('.portal-agent-card')?.querySelector('[aria-haspopup=menu]')"
+  const names = "Array.from(document.querySelectorAll('.portal-agent-card-name'), el=>el.innerText).join(',')"
+  const team = "document.querySelector('.portal-agent-section[aria-label=Team]')"
+  const toggle = '.portal-agent-section[aria-label=Team] > .portal-section-toggle'
+  const first = await w.launch({ env })
+  await guard(w, first, 'pin-and-file', async () => {
+    await first.waitFor(`${names}==='Hermes,Work'`, 'alphabetical order')
+    await openMenu(first, menu, 'Work menu')
+    await pick(first, 'menuitem', 'Pin to top')
+    await first.waitFor(`${names}==='Work,Hermes'`, 'Work first')
+    await openMenu(first, menu, 'pinned agent menu')
+    await pick(first, 'menuitem', 'Move to section')
+    await pick(first, 'menuitem', 'New section…')
+    await first.waitFor("document.activeElement?.matches('.agent-section-form input')", 'section dialog')
+    await first.type('Team')
+    await first.press('Enter')
+    await first.waitFor(`${team}?.contains(${work})`, 'Work filed in Team')
+    await first.click(toggle)
+    await first.waitFor(`${team} && !${work}`, 'folded section')
+    if (!first.process) throw new Error('Missing Electron process')
+    const exited = once(first.process, 'exit')
+    await first.eval("window.hermes.send('app.quit')")
+    expect((await exited)[0]).toBe(0)
+  })
+  const again = await w.launch({ env })
+  await guard(w, again, 'restore-agent-section', async () => {
+    await again.waitFor(`${team} && !${work}`, 'section remained folded')
+    await again.click(toggle)
+    await again.waitFor(`${team}?.contains(${work})`, 'restored membership')
+    await again.screenshot(join(w.dir, 'portal-agent-sections.png'))
+    await openMenu(again, menu, 'filed agent menu')
+    await pick(again, 'menuitem', 'Move to section')
+    await pick(again, 'menuitem', 'Remove from section')
+    await again.waitFor(`!${team} && ${names}==='Work,Hermes'`, 'unfiled and still pinned')
+    await openMenu(again, menu, 'pinned agent menu')
+    await pick(again, 'menuitem', 'Unpin')
+    await again.waitFor(`${names}==='Hermes,Work'`, 'returned to unpinned position')
+  })
+}, 120_000)
+
 test('portal: reorder agents, hide one across restart and find its chats before restoring it', async () => {
   const w = await World.create([{ text: 'Still here.' }])
   world = w

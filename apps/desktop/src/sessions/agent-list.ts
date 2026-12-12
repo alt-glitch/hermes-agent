@@ -45,11 +45,12 @@ export const hideAgent = (services: Services, profile: string, hide: boolean) =>
   commit(services, HIDDEN, [...hidden])
 }
 
-export const expandedAgent = (prefs: Preferences, connection: string, profile: string) =>
-  record(prefs[EXPANDED])[agentKey(connection, profile)] !== false
+export const expandedSidebarRow = (prefs: Preferences, key: string) => record(prefs[EXPANDED])[key] !== false
 
-export const expandAgent = (services: Services, profile: string, open: boolean) => {
-  const key = agentKey(services.backends.connection, profile)
+export const expandedAgent = (prefs: Preferences, connection: string, profile: string) =>
+  expandedSidebarRow(prefs, agentKey(connection, profile))
+
+export const expandSidebarRow = (services: Services, key: string, open: boolean) => {
   commit(services, EXPANDED, { ...record(services.prefs.get()[EXPANDED]), [key]: open })
 }
 

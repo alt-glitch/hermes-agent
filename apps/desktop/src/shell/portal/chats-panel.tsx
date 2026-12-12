@@ -4,7 +4,7 @@
  * not yet sent counts) is shown under its agent.
  */
 
-import type { Session } from '@hermes/wire'
+import type { Profile, Session } from '@hermes/wire'
 import { createContext, useContext, useEffect, useRef, useState } from 'react'
 
 import { useServices } from '../../app/services'
@@ -19,13 +19,14 @@ import { HiddenAgents } from './hidden-agents'
 import {
   agentKey,
   expandedAgent,
-  expandAgent,
+  expandSidebarRow,
   hiddenAgents,
   HIDDEN,
   PINNED_OPEN,
   showSection,
 } from '../../sessions/agent-list'
-import { useAgentOrder, useProjectOrder, type SidebarOrder, type OrderHandlers } from '../../sessions/order'
+import { AgentSections } from './agent-sections'
+import { useProjectOrder, type SidebarOrder, type OrderHandlers } from '../../sessions/order'
 import '../../sessions/order.css'
 import { useDivisions } from '../../sessions/grouped'
 import { fileProjects } from '../../sessions/project-groups'
@@ -225,7 +226,7 @@ const BranchRows = ({
 }
 
 const AgentGroup = ({
-  profile,
+  agent,
   machine,
   openDraft,
   now,
@@ -235,14 +236,15 @@ const AgentGroup = ({
 }: {
   readonly agentOrder: SidebarOrder | undefined
   readonly isHidden: boolean
-  readonly profile: string
+  readonly agent: Profile
   readonly machine: string
   readonly openDraft: boolean
   readonly now: number
   readonly query: string
 }) => {
   const services = useServices()
-  const { t, profiles, workspace } = services
+  const { t, workspace } = services
+  const profile = agent.name
   const contextMenu = useRowMenu()
   const { bots, newChat } = useCommands()
   const opening = useStore(bots.opening, name => name === profile)
@@ -288,11 +290,7 @@ const AgentGroup = ({
   const { entries: grouped, order } = useDivisions(rows, [profile], now)
   const [closed, setClosed] = useState<ReadonlySet<string>>(new Set())
   let hidden = false
-  const display = useStore(
-    profiles.state,
-    state => state.value?.profiles.find(p => p.name === profile)?.display_name,
-  )
-  const name = display || agentName(profile)
+  const name = agent.display_name || agentName(profile)
   const count = searching ? search.rows.length : listed.length
   const liveMore = useStore(services.sessions(profile).state, page => !!page.value?.next)
   const archived = useStore(services.sessionView, view => view.archived)
@@ -328,7 +326,7 @@ const AgentGroup = ({
           hidden={isHidden}
           menu={contextMenu.menu}
           label={`${t.t('features.hiddenAgent.actions')}: ${name} · ${machine}`}
-          profile={profile}
+          agent={agent}
         >
           <Codicon name="ellipsis" />
         </AgentMenu>
@@ -346,7 +344,9 @@ const AgentGroup = ({
             aria-label={`${t.t('common.collapse')}: ${name}`}
             className="portal-agent-card-toggle"
             disabled={searching}
-            onClick={() => expandAgent(services, profile, folded)}
+            onClick={() =>
+              expandSidebarRow(services, agentKey(services.backends.connection, profile), folded)
+            }
             type="button"
           >
             <Codicon name="chevron-down" />
@@ -461,12 +461,7 @@ export const ChatsPanel = ({ now }: { readonly now: number }) => {
   )
   const key = (name: string) => agentKey(backends.connection, name)
   const tucked = sorted.filter(profile => hidden.has(key(profile.name)))
-  const visible = new Map(
-    sorted
-      .filter(profile => searching || !hidden.has(key(profile.name)))
-      .map(profile => [key(profile.name), profile.name]),
-  )
-  const agents = useAgentOrder(backends.connection, [...visible.keys()])
+  const agents = sorted.filter(profile => searching || !hidden.has(key(profile.name)))
   const [machineFolded, setMachineFolded] = useState(false)
   const closeSearch = (): void => {
     setQuery('')
@@ -597,7 +592,7 @@ export const ChatsPanel = ({ now }: { readonly now: number }) => {
                 >
                   <Codicon name="ellipsis" />
                 </button>
-              <BackendMenu />
+                <BackendMenu />
                 <button
                   aria-label={`New agent: ${machine}`}
                   className="portal-icon-button"
@@ -619,23 +614,22 @@ export const ChatsPanel = ({ now }: { readonly now: number }) => {
               </div>
             </div>
           )}
-          {(machineFolded && !searching ? NONE : agents).map(({ id, order }) => {
-            const profile = visible.get(id)
-            return (
-              profile && (
+          {(!machineFolded || searching) && (
+            <AgentSections agents={agents} searching={searching}>
+              {(agent, order) => (
                 <AgentGroup
-                  agentOrder={searching ? undefined : order}
-                  isHidden={hidden.has(id)}
-                  key={id}
+                  agentOrder={order}
+                  isHidden={hidden.has(key(agent.name))}
+                  key={key(agent.name)}
                   machine={machine}
                   now={now}
-                  openDraft={route.kind === 'new-chat' && profile === draft}
-                  profile={profile}
+                  openDraft={route.kind === 'new-chat' && agent.name === draft}
+                  agent={agent}
                   query={query}
                 />
-              )
-            )
-          })}
+              )}
+            </AgentSections>
+          )}
           {!searching && tucked.length > 0 && <HiddenAgents profiles={tucked} machine={machine} />}
         </section>
         {announcement !== null && <p className="sr-only">{announcement}</p>}
