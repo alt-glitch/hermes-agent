@@ -17,6 +17,7 @@ export async function readGroup(
   let retained = previous?.events ?? []
   for (;;) {
     signal.throwIfAborted()
+    // oxlint-disable-next-line no-await-in-loop -- each page supplies the next cursor
     const log = await client.call('groups.log', { room_id: room, after, epoch })
     if (log.group.room_id !== room) throw new Error('Received history from a different group.')
     if (epoch !== log.group.epoch) {

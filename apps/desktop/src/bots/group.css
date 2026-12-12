@@ -48,6 +48,15 @@
 .group-row[aria-current='true'] {
   background: var(--ui-control-active-background);
 }
+.group-page header {
+  flex-wrap: wrap;
+}
+.group-manage {
+  margin-inline-start: auto;
+}
+.group-disband {
+  color: var(--destructive);
+}
 .group-page h2 {
   font-size: 17px;
   font-weight: 600;

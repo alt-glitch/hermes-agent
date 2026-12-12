@@ -1,20 +1,11 @@
-import {
-  newRequestId,
-  parseId,
-  type Group,
-  type GroupEvent,
-  type GroupLog,
-  type GroupMember,
-  type RoomId,
-} from '@hermes/wire'
+import { newRequestId, parseId, type Group, type GroupEvent, type GroupLog, type RoomId } from '@hermes/wire'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 
 import type { PageProps } from '../app/pages'
 import { useServices } from '../app/services'
 import { useCommands } from '../commands/commands'
-import { useStore } from '../core/react'
-import { NONE } from '../core/store'
-import { profileLabel } from '../profiles/label'
+import { ConfirmDialog } from '../menus/dialogs'
+import { GroupEditor, observed } from './group-editor'
 import { AgentOrb } from '../ui/agent-orb'
 import { Codicon } from '../ui/icon'
 import { readGroup } from './group-history'
@@ -24,116 +15,19 @@ const describe = (error: unknown) => (error instanceof Error ? error.message : S
 
 export const GroupPage = ({ query }: PageProps) => {
   const room = parseId('RoomId', query['room'] ?? '')
-  return <section className="group-page">{room ? <Room key={room} room={room} /> : <NewGroup />}</section>
-}
-
-const NewGroup = () => {
-  const { profiles, backends, t, route } = useServices()
-  const { bots } = useCommands()
-  const people = useStore(profiles.state, s => s.value?.profiles ?? NONE)
-  const [name, setName] = useState('')
-  const [members, setMembers] = useState<readonly GroupMember[]>([])
-  const [error, setError] = useState('')
-  const [saving, setSaving] = useState(false)
-  const [room] = useState(() => parseId('RoomId', crypto.randomUUID()))
-  const save = async () => {
-    if (saving || !room) return
-    const before = route.get()
-    setSaving(true)
-    setError('')
-    try {
-      const client = await backends.client()
-      await client.call('groups.create', { room_id: room, name, members })
-      void bots.groups.load(backends.home())
-      if (route.get() === before) bots.group(room)
-    } catch (reason) {
-      setError(describe(reason))
-    } finally {
-      setSaving(false)
-    }
-  }
-  return (
-    <form
-      className="group-editor"
-      onSubmit={e => {
-        e.preventDefault()
-        void save()
-      }}
-    >
-      <h2>{t.t('plugins.hermesBots.group.newTitle')}</h2>
-      <label>
-        {t.t('plugins.hermesBots.group.nameLabel')}
-        <input
-          name="name"
-          placeholder={t.t('plugins.hermesBots.group.namePlaceholder')}
-          required
-          maxLength={200}
-          value={name}
-          disabled={saving}
-          onChange={e => setName(e.target.value)}
-        />
-      </label>
-      <fieldset disabled={saving}>
-        <legend>Choose 2–6 agents</legend>
-        {people.map(p => {
-          const label = profileLabel(p)
-          const selected = members.find(m => m.profile === p.name)
-          return (
-            <div className="group-choice" key={p.name}>
-              <label>
-                <input
-                  name="member"
-                  type="checkbox"
-                  value={p.name}
-                  checked={!!selected}
-                  disabled={!selected && members.length >= 6}
-                  onChange={() =>
-                    setMembers(
-                      selected
-                        ? members.filter(m => m !== selected)
-                        : [...members, { profile: p.name, handle: p.name, display_name: label }],
-                    )
-                  }
-                />
-                <AgentOrb className="group-orb" profile={p.name} />
-                {label}
-              </label>
-              {selected && (
-                <label>
-                  @
-                  <input
-                    aria-label={'Handle for ' + label}
-                    maxLength={128}
-                    required
-                    value={selected.handle}
-                    onChange={e =>
-                      setMembers(members.map(m => (m === selected ? { ...m, handle: e.target.value } : m)))
-                    }
-                  />
-                </label>
-              )}
-            </div>
-          )
-        })}
-        <button type="button" onClick={bots.startCreation}>
-          <Codicon name="add" /> {t.t('plugins.hermesBots.bot.newTitle')}
-        </button>
-      </fieldset>
-      {error && <p role="alert">{error}</p>}
-      <button type="submit" className="group-primary" disabled={saving || members.length < 2 || !name.trim()}>
-        {t.t('plugins.hermesBots.group.createAction')}
-      </button>
-    </form>
-  )
+  return <section className="group-page">{room ? <Room key={room} room={room} /> : <GroupEditor />}</section>
 }
 
 const Room = ({ room }: { readonly room: RoomId }) => {
-  const { backends, t } = useServices()
-  const { bots } = useCommands()
+  const { backends, route, t, toasts } = useServices()
+  const { bots, newChat } = useCommands()
   const [log, setLog] = useState<GroupLog | null>(null)
   const [error, setError] = useState('')
   const [readError, setReadError] = useState('')
   const [pending, setPending] = useState(false)
+  const [edit, setEdit] = useState<Group | null>(null)
+  const [deleting, setDeleting] = useState<Group | null>(null)
+  const [deleteError, setDeleteError] = useState('')
   const [rename, setRename] = useState<string | null>(null)
   const [draft, setDraft] = useState('')
   const [request, setRequest] = useState(newRequestId)
@@ -192,11 +86,40 @@ const Room = ({ room }: { readonly room: RoomId }) => {
       reload()
     }
   }
+  const disband = async () => {
+    if (!deleting) return
+    const before = route.get()
+    try {
+      const client = await backends.client()
+      await client.call('groups.disband', observed(deleting))
+      void bots.groups.load(backends.home())
+      if (route.get() === before) newChat()
+      toasts.show({
+        kind: 'success',
+        message: t.t('plugins.hermesBots.group.disbanded', { group: deleting.name }),
+      })
+    } catch (reason) {
+      setDeleteError(describe(reason))
+      throw reason
+    }
+  }
   const group = log?.group
   const change = (text: string) => {
     setDraft(text)
     setRequest(newRequestId())
   }
+  if (edit)
+    return (
+      <GroupEditor
+        edit={{
+          group: edit,
+          close: () => {
+            setEdit(null)
+            reload()
+          },
+        }}
+      />
+    )
   return (
     <>
       {readError && (
@@ -217,6 +140,45 @@ const Room = ({ room }: { readonly room: RoomId }) => {
                 <button aria-label="Rename group" type="button" onClick={() => setRename(group.name)}>
                   <Codicon name="edit" />
                 </button>
+                <button
+                  type="button"
+                  className="group-manage"
+                  onClick={() => setEdit(group)}
+                  disabled={pending || !group.local || log.pending.length > 0}
+                >
+                  {t.t('plugins.hermesBots.group.manageMembers')}
+                </button>
+                <button
+                  type="button"
+                  className="group-disband"
+                  disabled={pending || !group.local || log.pending.length > 0}
+                  aria-label={t.t('plugins.hermesBots.group.disbandLabel', { group: group.name })}
+                  title={t.t('plugins.hermesBots.group.disbandAction')}
+                  onClick={() => {
+                    setDeleteError('')
+                    setDeleting(group)
+                  }}
+                >
+                  <Codicon name="trash" />
+                </button>
+                {deleting && (
+                  <ConfirmDialog
+                    open
+                    onOpenChange={open => {
+                      if (!open) setDeleting(null)
+                    }}
+                    title={t.t('plugins.hermesBots.group.disbandTitle')}
+                    description={
+                      t.t('plugins.hermesBots.group.disbandDescPrefix') +
+                      deleting.name +
+                      t.t('plugins.hermesBots.group.disbandDescSuffix')
+                    }
+                    confirmLabel={t.t('plugins.hermesBots.group.disbandAction')}
+                    busyLabel={t.t('plugins.hermesBots.group.disbanding')}
+                    failedLabel={deleteError}
+                    onConfirm={disband}
+                  />
+                )}
               </>
             ) : (
               <form
@@ -343,7 +305,11 @@ const History = ({ events }: { readonly events: readonly GroupEvent[] }) => {
         </button>
       )}
       {events.slice(-count).map(event => {
-        if (event.kind === 'turn.failed' || event.kind === 'turn.cancelled')
+        if (
+          event.kind === 'turn.failed' ||
+          event.kind === 'turn.cancelled' ||
+          event.kind === 'room.members_changed'
+        )
           return (
             <p key={event.event_id} role="status">
               {event.text || (event.kind === 'turn.failed' ? 'Agent could not reply.' : 'Stopped')}

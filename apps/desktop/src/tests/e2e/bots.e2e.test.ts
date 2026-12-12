@@ -126,15 +126,17 @@ for (const shell of ['portal', 'classic'] as const) {
         { aux: 'Design' },
       )
       world = w
-      expect(
-        spawnSync(HERMES, ['profile', 'create', 'work'], {
-          cwd: w.dir,
-          env: { ...process.env, HOME: w.dir, USERPROFILE: w.dir, HERMES_HOME: w.home },
-          timeout: 30000,
-        }).status,
-      ).toBe(0)
-      for (const file of ['config.yaml', '.env'])
-        copyFileSync(join(w.home, file), join(w.home, 'profiles', 'work', file))
+      for (const profile of ['work', 'review']) {
+        expect(
+          spawnSync(HERMES, ['profile', 'create', profile], {
+            cwd: w.dir,
+            env: { ...process.env, HOME: w.dir, USERPROFILE: w.dir, HERMES_HOME: w.home },
+            timeout: 30000,
+          }).status,
+        ).toBe(0)
+        for (const file of ['config.yaml', '.env'])
+          copyFileSync(join(w.home, file), join(w.home, 'profiles', profile, file))
+      }
       const prefs = shell === 'classic' ? { 'hermes.desktop.agentShell.v1': 'false' } : {}
       const first = await w.launch({ prefs })
       await guard(w, first, 'group-create-' + shell, async () => {
@@ -164,6 +166,17 @@ for (const shell of ['portal', 'classic'] as const) {
           "document.querySelector('.group-history').getBoundingClientRect().height > 60",
           'visible group history',
         )
+        await click(first, '.group-manage')
+        expect(await first.eval("document.querySelector('.group-choice input[value=work]').checked")).toBe(
+          true,
+        )
+        await click(first, '.group-choice input[value=work]')
+        await click(first, '.group-choice input[value=review]')
+        await click(first, '.group-editor button[type=submit]')
+        await first.waitFor(
+          "document.querySelector('.group-history')?.innerText.includes('Added @review · Removed @work')",
+          'the new roster is in the shared history',
+        )
       })
       const second = await w.launch({ prefs })
       await guard(w, second, 'group-reopen-' + shell, async () => {
@@ -173,12 +186,23 @@ for (const shell of ['portal', 'classic'] as const) {
           "document.querySelector('.group-page h2')?.innerText==='Research' && document.querySelector('.group-history')?.innerText.includes('Inert group reply')",
           'recovered group',
         )
-        await fill(second, '.group-compose textarea', 'Second question')
+        expect(await second.text('.group-members')).toContain('@review')
+        expect(await second.text('.group-members')).not.toContain('@work')
+        await fill(second, '.group-compose textarea', '@review Second question')
         await click(second, '.group-compose button')
         await click(second, '.group-working button')
         await second.waitFor(
           "!document.querySelector('.group-working') && document.querySelector('.group-history')?.innerText.includes('Stopped')",
           'group stopped',
+        )
+        await click(second, '.group-disband')
+        await click(second, '.app-dialog-footer button:first-child')
+        expect(await second.text('.group-page h2')).toBe('Research')
+        await click(second, '.group-disband')
+        await click(second, '.app-dialog-footer button[data-variant=danger]')
+        await second.waitFor(
+          "!document.querySelector('.group-page') && !document.querySelector('.group-row')",
+          'a confirmed disband leaves the room and clears the sidebar',
         )
       })
     },
