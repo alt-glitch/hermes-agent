@@ -10,7 +10,7 @@ import {
   type RequestId,
   type Send,
 } from '@hermes/wire'
-import { parseDraft } from '../composer/drafts'
+import { createDrafts, draftStorageKey, parseDraft } from '../composer/drafts'
 import { emptyDraft, insertText, outgoing, type Draft } from '../composer/draft'
 import type { ComposerBuffer } from '../composer/buffer'
 import { refKey, type SessionRef } from '../core/ids'
@@ -34,6 +34,9 @@ export function recoverSends(
   report: (error: unknown) => void,
 ) {
   const scope = refKey(ref)
+  const drafts = createDrafts(kv)
+  const draftKey = draftStorageKey(scope)
+  const restored = () => drafts.read(scope)?.restored ?? []
   const prefix = 'hermes.desktop.send.v1:' + scope + '/'
   const key = (request: RequestId) => prefix + encodeURIComponent(request)
   const pending = createStore<readonly InterruptedSend[]>([])
@@ -85,8 +88,10 @@ export function recoverSends(
       report(error)
     }
   }
-  const reconcile = () => {
-    for (const { input } of pending.get()) if (confirmed(input.request)) dismiss(input.request)
+  const reconcile = (returned: readonly string[] = []) => {
+    for (const { input } of pending.get()) {
+      if (confirmed(input.request) || returned.includes(input.request)) dismiss(input.request)
+    }
   }
   const refresh = () => {
     pending.set(
@@ -96,12 +101,15 @@ export function recoverSends(
         .filter((entry): entry is InterruptedSend => !!entry && !active.has(entry.input.request))
         .toSorted((a, b) => a.at - b.at),
     )
-    reconcile()
+    // A refused prompt can have reached the draft before journal removal failed.
+    // Its restore receipt survives even when the user has since sent that draft.
+    if (pending.get().length) reconcile(restored())
   }
   refresh()
   const stop = transcript.subscribe(reconcile)
   const unlisten = kv.subscribe(changed => {
     if (changed.startsWith(prefix)) refresh()
+    else if (changed === draftKey && pending.get().length) reconcile(restored())
   })
   return {
     pending,
@@ -121,7 +129,7 @@ export function recoverSends(
     claim(request: RequestId) {
       if (active.has(request) || !pending.get().some(entry => entry.input.request === request)) return null
       const saved = read(key(request))
-      if (!saved || saved.refused || confirmed(request)) {
+      if (!saved || saved.refused || confirmed(request) || restored().includes(request)) {
         refresh()
         return null
       }

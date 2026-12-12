@@ -22,7 +22,11 @@ export const createBuffer = (drafts: Drafts, initialKey: string) => {
     edit: (draft: Draft) => write(draft, state.get().files),
     files: (update: (files: readonly Attachment[]) => readonly Attachment[]) =>
       write(state.get().draft, update(state.get().files)),
-    clear: () => write(emptyDraft, NONE),
+    clear: () => {
+      // A failed send preparation leaves the visible prompt available for retry.
+      drafts.discard(key)
+      state.set({ draft: emptyDraft, files: NONE })
+    },
     restore: (sent: Draft, files: readonly Attachment[]) => {
       const current = state.get()
       write({ segments: [...sent.segments, ...current.draft.segments] }, [...files, ...current.files])

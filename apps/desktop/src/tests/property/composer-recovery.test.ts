@@ -356,3 +356,67 @@ test('explicit Restore checks the live owner and preserves chips, staged files a
   second.live.close()
   stale.live.close()
 })
+
+test('failed cleanup cannot reoffer a refused prompt after the restored draft is sent', async () => {
+  const storage = sharedStorage()
+  const key = refKey({ owner: scope, sessionId: session })
+  const buffer = createBuffer(createDrafts(storage.view('first')), key)
+  const draft = insertText(emptyDraft, 0, prompt.text)
+  buffer.edit(draft)
+  const first = await pane(storage, 'first')
+  const stale = await pane(storage, 'stale')
+  first.outcome('refused')
+  const remove = storage.data.delete
+  try {
+    storage.data.delete = () => {
+      throw new Error('Cleanup blocked')
+    }
+    await first.live.send({
+      ...prompt,
+      prepared: () => {
+        buffer.clear()
+        storage.deliver('stale', false)
+      },
+      restore: (target, request) => buffer.restoreOnce(target, request, draft, files),
+    })
+  } finally {
+    storage.data.delete = remove
+  }
+  const request = first.sent[0]?.request
+  if (!request) throw new Error('Missing request')
+  expect(stale.live.recovery.get()).toHaveLength(1)
+  first.outcome('accepted')
+  await first.live.send({ ...prompt, prepared: buffer.clear })
+  first.live.close()
+  stale.outcome('accepted')
+  await stale.live.retry(request)
+  expect(stale.sent).toEqual([])
+  stale.live.close()
+  const reopened = await pane(storage, 'third')
+  expect(reopened.live.recovery.get()).toEqual([])
+  reopened.live.close()
+})
+
+test('failure to clear a journaled draft leaves the composer text and files ready for another attempt', async () => {
+  const storage = sharedStorage()
+  const key = refKey({ owner: scope, sessionId: session })
+  const buffer = createBuffer(createDrafts(storage.view('first')), key)
+  const draft = insertText(emptyDraft, 0, prompt.text)
+  buffer.edit(draft)
+  buffer.files(() => files)
+  const first = await pane(storage, 'first')
+  const set = storage.data.set
+  try {
+    storage.data.set = (path, value) => {
+      if (path.startsWith('hermes.desktop.draft.')) throw new Error('Draft unavailable')
+      return set.call(storage.data, path, value)
+    }
+    await expect(first.live.send({ ...prompt, prepared: buffer.clear })).rejects.toThrow('Draft unavailable')
+    expect(first.sent).toEqual([])
+    expect(buffer.state.get()).toEqual({ draft, files })
+    expect(storage.data.size).toBe(1)
+  } finally {
+    storage.data.set = set
+    first.live.close()
+  }
+})
