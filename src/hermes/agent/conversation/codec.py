@@ -13,6 +13,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import assert_never
 
+from hermes.agent.conversation import edits
 from hermes.agent.conversation.parts import (
     Bare,
     Detail,
@@ -38,6 +39,7 @@ from hermes.agent.conversation.parts import (
 )
 from hermes.agent.conversation.wire import Stored, stored
 from hermes.agent.notices import Intent, Kind, Notice, notice_ref
+from hermes.core.edits import FileEdit
 from hermes.core.ids import InvalidId
 from hermes.core.json import JsonObject, JsonValue
 from hermes.tools import Status
@@ -166,13 +168,17 @@ def _stub(stub: Stub) -> JsonObject:
     return out
 
 
-def tool_parts(state: Status | None, stub: Stub | None, content: str) -> JsonObject | None:
+def tool_parts(state: Status | None, stub: Stub | None, content: str,
+               changes: tuple[FileEdit, ...] = ()) -> JsonObject | None:
     """The outcome belongs to the call, even when compaction shortens the result."""
-    if state is None and stub is None:
+    if state is None and stub is None and not changes:
         return None
     part: JsonObject = _stub(stub) if stub else {"t": "output"}
     if state is not None:
         part["status"] = state.value
+    if changes:
+        part["edits"] = [{"path": change.path, "added": change.added, "removed": change.removed,
+                          "host_path": change.host_path} for change in changes]
     return {KEY: {"v": VERSION, "parts": [part], "digest": digest(content, None)}}
 
 
@@ -218,6 +224,22 @@ def decode_tool(metadata: Mapping[str, object] | None, content: str) -> tuple[St
     except ValueError:  # unreadable metadata or a status from a different version
         return None, None
     return None, None
+
+
+def file_edits(name: str, content: str, metadata: Mapping[str, object] | None,
+               state: Status | None) -> tuple[FileEdit, ...]:
+    if name not in {"write_file", "patch", "edit_file", "tool_call"} or state not in (None, Status.OK):
+        return ()
+    if metadata and KEY in metadata:
+        try:
+            part = _kept_part(metadata, content)
+        except Undecodable:
+            return ()
+        if part is None:
+            return ()
+        if "edits" in part:
+            return edits.restore(part["edits"])
+    return edits.historical(name, content, metadata)
 
 
 def _decode_stub(part: Mapping[str, object], content: str) -> Stub:

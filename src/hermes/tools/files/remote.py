@@ -183,6 +183,9 @@ class Peer:
         elif target.destination is not None:
             params.update(destination=self._name(op.destination), resolved_destination=str(target.destination))
         result = self.request("apply", op.path, approved=approved.targets, **params)
+        if target.destination is None:
+            write.record_edit(self.ctx, target.path, before.text if before else "", after.text if after else "",
+                              host=False)
         known = self._known(target.path, before)
         for name in target.paths():
             key = self._key(name)

@@ -1,10 +1,26 @@
-"""Read old edit previews without exposing the patch or its ANSI markup to a client."""
+"""Restore verified line counts, or derive them from an old edit preview."""
 
 import json
 import re
 from collections.abc import Mapping
 
 from hermes.core.edits import FileEdit
+
+
+def restore(raw: object) -> tuple[FileEdit, ...]:
+    if not isinstance(raw, list):
+        return ()
+    changes = []
+    for record in raw:
+        match record:
+            case {"path": str(path), "host_path": bool(host), "added": int(added), "removed": int(removed)}:
+                if (not path or not path.isprintable() or isinstance(added, bool) or isinstance(removed, bool)
+                        or not (0 <= added <= 2**31 and 0 <= removed <= 2**31)):
+                    return ()
+                changes.append(FileEdit(path, added, removed, host))
+            case _:
+                return ()
+    return tuple(changes)
 
 
 def historical(name: str, content: str, metadata: Mapping[str, object] | None) -> tuple[FileEdit, ...]:

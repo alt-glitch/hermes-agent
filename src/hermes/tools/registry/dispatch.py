@@ -19,6 +19,7 @@ from dataclasses import replace
 from difflib import SequenceMatcher
 from typing import Any
 
+from hermes.core.edits import FileEdit
 from hermes.core.json import JsonObject, NotJson, parse_object
 from hermes.model import ToolCall
 from hermes.tools import registry, shell_hooks
@@ -238,6 +239,9 @@ def _handler_result(spec: ToolSpec, args: dict[str, Any], ctx: ToolContext) -> T
     if spec.handler is None:
         return ToolOutcome(tool_error(f"{spec.name} is not available in this build. The tool was NOT invoked."),
                            Status.ERROR)
+    edits: list[FileEdit] = []
+    if spec.name in {"write_file", "patch"}:
+        ctx = replace(ctx, edited=edits.append)
     try:
         result = resolve_ref(spec.handler)(args, ctx)
     except (Exception, SystemExit) as e:  # a handler's sys.exit() ends its call, not the host
@@ -251,7 +255,7 @@ def _handler_result(spec: ToolSpec, args: dict[str, Any], ctx: ToolContext) -> T
         text = tool_error(f"Tool handler returned unsupported result type: {kind}",
                           error_type="tool_result_contract", tool=spec.name, result_type=kind)
         return ToolOutcome(text, Status.ERROR)
-    return ToolOutcome(_bound_json_error(result), Status.OK)
+    return ToolOutcome(_bound_json_error(result), Status.OK, edits=tuple(edits))
 
 
 def _invoke(spec: ToolSpec, args: dict[str, Any], surface: ToolSurface, ctx: ToolContext,
@@ -296,7 +300,7 @@ def _invoke(spec: ToolSpec, args: dict[str, Any], surface: ToolSurface, ctx: Too
         outcome = outcome if replaced is None else ToolOutcome(replaced, outcome.status)   # text replaces all
     if outcome.parts:  # as `main`: only a text result is flagged
         return outcome
-    return ToolOutcome(_flag_unknown(outcome.content, spec.name, unknown, valid), outcome.status)
+    return replace(outcome, content=_flag_unknown(outcome.content, spec.name, unknown, valid))
 
 
 def _guard(spec: ToolSpec, args: dict[str, Any], ctx: ToolContext) -> ToolContext | ToolOutcome:

@@ -12,9 +12,11 @@ import uuid
 from collections.abc import Mapping
 from contextlib import suppress
 from dataclasses import dataclass
+from difflib import SequenceMatcher
 from pathlib import Path
 
 from hermes.core import fs
+from hermes.core.edits import FileEdit
 from hermes.tools.files import ledger as ledger
 from hermes.tools.files import lint as lint
 from hermes.tools.files.paths import before_write, dumps, error, nt_namespace_error, resolve, write_block_error, wrote
@@ -107,6 +109,15 @@ def binary_refusal(path: Path, *, existing: bool) -> str | None:
     return None
 
 
+def record_edit(ctx: ToolContext, path: Path, before: str, after: str, *, host: bool) -> None:
+    """Count changed lines before any follow-up tool can change the file."""
+    if not ctx.edited or before == after or len(before) + len(after) > 1024 * 1024:
+        return
+    old, new = before.splitlines(keepends=True), after.splitlines(keepends=True)
+    common = sum(block.size for block in SequenceMatcher(None, old, new).get_matching_blocks())
+    ctx.edited(FileEdit(str(path), len(new) - common, len(old) - common, host))
+
+
 def write_text(path: Path, content: str, ctx: ToolContext, *, create: bool = False) -> Written | Refused:
     """Write *content* to absolute *path* the way both edit tools do; never raises for I/O."""
     if refused := refusal(path, content):
@@ -130,6 +141,7 @@ def write_text(path: Path, content: str, ctx: ToolContext, *, create: bool = Fal
     if on_disk is not None and on_disk[-1].hex() != sha:
         return Refused(error=(f"Post-write verification failed for {path}: on-disk content hash differs from the "
                               "intended write. The write did not persist correctly — re-read the file and retry."))
+    record_edit(ctx, path, before or "", content, host=True)
     ext = os.path.splitext(path)[1].lower()
     return Written(bytes_written=len(data), verified=True if on_disk is not None else None, sha256=sha,
                    lint=lint.verdict(path, before if ext in lint.INPROC else None, content, ctx))

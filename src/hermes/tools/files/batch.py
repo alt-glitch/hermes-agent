@@ -258,6 +258,8 @@ def _publish(change: Change, ctx: ToolContext, approved: Review) -> dict[str, st
         wrote(str(dest), ctx)
     ctx.state.read_stamps.pop(key, None)
     ledger.forget_served(ctx, key)
+    if dest is None and change.before:
+        write.record_edit(ctx, path, change.before.text, "", host=True)
     wrote(key, ctx)
     return None
 

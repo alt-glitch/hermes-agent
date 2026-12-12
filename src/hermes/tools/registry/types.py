@@ -17,6 +17,7 @@ if TYPE_CHECKING:
     from hermes.core.background import Process
     from hermes.core.config.store import Config
     from hermes.core.delegation import Delegation
+    from hermes.core.edits import FileEdit
     from hermes.core.home import Home
     from hermes.tools.mcp import Hub
     from hermes.tools.questions.types import Asker
@@ -156,6 +157,7 @@ class ToolOutcome:
     status: Status
     parts: tuple[Mapping[str, Any], ...] = ()
     deferred_tool: str | None = None  # actual source when the model invoked tool_call
+    edits: tuple[FileEdit, ...] = ()  # display only, excludes unchanged and refused writes
 
 
 @dataclass(slots=True)
@@ -298,6 +300,7 @@ class ToolContext:
     # run a delegate_task call (the agent's delegation); None where no conversation can spawn children
     delegate: Callable[[Mapping[str, Any], ToolContext], str] | None = None
     mutations: Mutations | None = None  # told before files change (checkpoints); None: nobody watches
+    edited: Callable[[FileEdit], None] | None = None  # per call, after publication
     hooks: ToolHooks | None = None     # plugin hooks around every call; None when the profile has none
     shell_hooks: Live | None = None   # local commands authorized for this profile
     plugin_skills: tuple[tuple[str, Path], ...] = ()  # (namespace, read-only skill root) from enabled manifests

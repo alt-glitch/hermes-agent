@@ -34,3 +34,15 @@ def test_patches_need_landed_edits_and_exclude_unified_diff_headers() -> None:
         result, = message_of(row).parts
         assert isinstance(result, ToolResultPart)
         assert result.edits == ((FileEdit("a", 1, 1, True),) if status is Status.OK else ())
+
+
+def test_changed_or_malformed_metadata_cannot_claim_another_edits_counts() -> None:
+    counts = (FileEdit("a", 3, 2, False),)
+    metadata = codec.tool_parts(Status.OK, None, "{}", counts)
+    assert metadata
+    assert codec.file_edits("write_file", "{}", metadata, Status.OK) == counts
+    assert codec.file_edits("write_file", "changed", metadata, Status.OK) == ()
+    damaged = json.loads(json.dumps(metadata))
+    for invalid in (True, -1, 2**63, None, "3"):
+        damaged[codec.KEY]["parts"][0]["edits"][0]["added"] = invalid
+        assert codec.file_edits("write_file", "{}", damaged, Status.OK) == ()

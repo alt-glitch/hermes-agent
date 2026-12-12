@@ -7,7 +7,7 @@ Plus the elision marker and the redaction every text crossing into a summary goe
 
 import json
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import cache
 from typing import Any
 
@@ -74,7 +74,7 @@ class Entry:
         """This tool row shortened to *stub*."""
         assert isinstance(self.message, ToolResult)
         content = stub.content if isinstance(stub.content, str) else [dict(p) for p in stub.content]
-        result = ToolResult(self.message.call, self.message.name, stub, self.message.state)
+        result = replace(self.message, body=stub)
         return self.with_row({**self.row, "content": content}, result)
 
     def with_row(self, row: Mapping[str, Any], message: Message | None = None) -> Entry:

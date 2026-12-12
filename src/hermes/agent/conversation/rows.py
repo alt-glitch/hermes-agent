@@ -99,7 +99,9 @@ def result(record: MessageRecord) -> ToolResult:
     state, stub = codec.decode_tool(record.display_metadata, content)
     if state is None and stub is None:
         stub = legacy.stub(content)
-    return ToolResult(record.tool_call_id or "", record.tool_name or "", stub or Output(content), state)
+    name = record.tool_name or ""
+    return ToolResult(record.tool_call_id or "", name, stub or Output(content), state,
+                      codec.file_edits(name, content, record.display_metadata, state))
 
 
 def reply_of(row: Mapping[str, Any]) -> AssistantMessage:

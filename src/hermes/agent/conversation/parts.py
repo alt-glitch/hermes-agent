@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from hermes.agent.notices import Kind, Notice
+from hermes.core.edits import FileEdit
 from hermes.core.json import JsonObject
 from hermes.model import Finish
 from hermes.tools import Status
@@ -404,6 +405,7 @@ class ToolResult:
     name: str
     body: Output | Stub
     state: Status | None = None  # Older rows may have no recorded outcome.
+    edits: tuple[FileEdit, ...] = ()
 
     @property
     def content(self) -> str | tuple[JsonObject, ...]:
