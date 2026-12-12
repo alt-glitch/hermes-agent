@@ -699,6 +699,62 @@ const fileMenu = async (app: AppWindow, name: string, action: string) => {
 }
 
 for (const shell of ['classic', 'portal'] as const) {
+  test(`${shell}: workspace file tabs keep unsaved edits through swaps, close requests and folder rename`, async () => {
+    const w = await World.create([])
+    world = w
+    const root = project(w, 'Open files')
+    mkdirSync(join(root, 'notes'))
+    writeFileSync(join(root, 'notes', 'intro.md'), '# Intro')
+    const app = await w.launch({
+      prefs: shell === 'classic' ? { 'hermes.desktop.agentShell.v1': 'false' } : {},
+    })
+    const selected = `document.querySelector('.workspace-file-tabs [role=tab][aria-selected=true]')`
+    const count = "document.querySelectorAll('.workspace-file-tabs [role=tab]').length"
+    const draft = "document.querySelector('.workspace-preview .cm-content')?.textContent"
+    await guard(w, app, 'file-tabs-' + shell, async () => {
+      await folderShown(app, 'Home')
+      await choose(app, 'Open files')
+      await folderShown(app, root)
+      await app.click('button[aria-label="Show right sidebar"]')
+      await pressButton(app, fileButton('notes'))
+      await pressButton(app, fileButton('intro.md'))
+      await app.waitFor("document.querySelector('.workspace-source h1')?.textContent==='Intro'", 'intro file')
+      await pressButton(app, fileButton('marker.txt'))
+      await app.waitFor(count + '===2 && ' + selected + "?.title.endsWith('/marker.txt')", 'second tab')
+      await pressButton(app, previewButton('Edit'))
+      await app.waitFor("document.activeElement.matches('.cm-content')", 'editable file')
+      await app.type('Edited ')
+      await app.waitFor(draft + "?.startsWith('Edited ')", 'unsaved text')
+      await app.click('.workspace-file-tabs [role=tab]')
+      await app.waitFor(selected + "?.title.endsWith('/notes/intro.md')", 'first tab')
+      await fileMenu(app, 'notes', 'Rename…')
+      const input = 'document.querySelector(\'.app-dialog input[aria-label="New name"]\')'
+      await app.waitFor('!!' + input, 'renaming folder')
+      await app.eval(input + '.select()')
+      await app.type('manual')
+      await app.press('Enter')
+      await app.waitFor(selected + "?.title.endsWith('/manual/intro.md')", 'retargeted file tab')
+      await app.click('.workspace-file-tabs button[aria-label="Close marker.txt"]')
+      await app.waitFor(
+        count + '===2 && ' + draft + "?.startsWith('Edited ')",
+        'closing brings back dirty editor',
+      )
+      await app.click('button[aria-label="Hide right sidebar"]')
+      await app.waitFor("!document.querySelector('.workspace-panel')", 'hidden')
+      await app.click('button[aria-label="Show right sidebar"]')
+      await app.waitFor(draft + "?.startsWith('Edited ')", 'draft restored')
+      expect(readFileSync(join(root, 'marker.txt'), 'utf8')).toBe('Open files file contents')
+      await pressButton(app, previewButton('Save'))
+      await app.waitFor("!document.querySelector('.cm-editor')", 'edit saved')
+      expect(readFileSync(join(root, 'marker.txt'), 'utf8')).toBe('Edited Open files file contents')
+      await app.click('.workspace-file-tabs button[aria-label="Close marker.txt"]')
+      await app.waitFor(
+        count + '===1 && ' + selected + "?.title.endsWith('/manual/intro.md')",
+        'other preview',
+      )
+    })
+  }, 120000)
+
   test(`${shell}: workspace files copy relative paths, add references and drag into the draft without uploading`, async () => {
     const w = await World.create([{ text: 'I received the paths.' }], { aux: 'File refs' })
     world = w

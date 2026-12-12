@@ -11,6 +11,7 @@ import { memoryKeyValue } from '../../core/kv'
 import { createStore } from '../../core/store'
 import { createChatTabs } from '../../panes/tabs'
 import { leaves, type Split } from '../../panes/split'
+import { fileStrip } from '../../workspace/file-tabs'
 import { holds } from './support/holds'
 import { sharedStorage } from './support/shared-storage'
 
@@ -51,6 +52,62 @@ test('only a blank draft of the right agent is reused and plus on a typed chat l
   expect(typed()).toBe('')
   tabs.slot(0)
   expect(typed()).toBe('kept')
+})
+
+test('file previews follow a promoted draft and only share pins within one profile', () => {
+  const kv = memoryKeyValue()
+  const { tabs } = setup(kv)
+  const draft = tabs.active.get()
+  const id = newSessionId()
+  const here = () => fileStrip(tabs.files.state.get(), tabs.active.get())
+  tabs.files.open(draft, '/repo/notes.md')
+  tabs.files.open(draft, '/repo/file.ts')
+  tabs.files.pin(draft, '/repo/notes.md')
+  tabs.newTab()
+  expect(tabs.active.get()).not.toBe(draft)
+  expect(here().tabs.map(tab => tab.path)).toEqual(['/repo/notes.md'])
+  tabs.open(session(id, 'other'))
+  tabs.files.open(tabs.active.get(), '/repo/file.ts')
+  tabs.promote(draft, id)
+  expect(here().tabs.map(tab => tab.path)).toEqual(['/repo/file.ts'])
+  tabs.files.moved('default', '/repo', '/renamed')
+  expect(here().active?.path).toBe('/repo/file.ts')
+  tabs.open(session(id))
+  expect(here().active?.path).toBe('/renamed/file.ts')
+  const restored = setup(kv).tabs
+  restored.open(session(id))
+  const current = () => fileStrip(restored.files.state.get(), restored.active.get())
+  expect(current().tabs.map(tab => tab.path)).toEqual(['/renamed/notes.md', '/renamed/file.ts'])
+  expect(current().active?.path).toBe('/renamed/file.ts')
+  restored.forget('default', id)
+  restored.open(session(id))
+  expect(current().tabs.map(tab => tab.path)).toEqual(['/renamed/notes.md'])
+  restored.files.moved('default', '/renamed', null)
+  expect(current().tabs).toHaveLength(0)
+  restored.open(session(id, 'other'))
+  expect(current().active?.path).toBe('/repo/file.ts')
+  expect(setup(kv, 'other-host').tabs.files.state.get().tabs).toHaveLength(0)
+})
+
+test('file tab close respects the opener until a manual switch and renames match only descendants', () => {
+  const { tabs } = setup()
+  const { files } = tabs
+  const chat = tabs.active.get()
+  const here = () => fileStrip(files.state.get(), chat)
+  for (const path of ['/repo/first', '/repo/second', '/repository/third', '/repo/first', '/repo/fourth'])
+    files.open(chat, path)
+  expect(here().tabs).toHaveLength(4)
+  files.close(chat, new Set(['/repo/fourth']))
+  expect(here().active?.path).toBe('/repo/first')
+  files.open(chat, '/repo/fourth')
+  files.open(chat, '/repo/second')
+  files.open(chat, '/repo/fourth')
+  files.close(chat, new Set(['/repo/fourth']))
+  expect(here().active?.path).toBe('/repository/third')
+  files.moved(chat.profile, '/repo', '/moved')
+  expect(here().tabs.map(tab => tab.path)).toEqual(['/moved/first', '/moved/second', '/repository/third'])
+  files.close(chat, new Set(['/moved/first', '/moved/second']))
+  expect(here().active?.path).toBe('/repository/third')
 })
 
 test('close returns to opener, including after promotion; an explicit later selection forgets the opener', () => {

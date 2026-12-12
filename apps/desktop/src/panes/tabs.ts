@@ -12,6 +12,7 @@ import { createDrafts } from '../composer/drafts'
 import { isEmptyDraft } from '../composer/draft'
 import { owner, ownerKey, refKey } from '../core/ids'
 import { createStore, derive, type Store } from '../core/store'
+import { createFileTabs } from '../workspace/file-tabs'
 import { leaves, removeAt, splitAt, type Axis, type Split } from './split'
 
 type SessionRoute = Extract<Route, { kind: 'session' }>
@@ -92,6 +93,9 @@ export const createChatTabs = (
   const { kv, navigate, route } = window
   const drafts = createDrafts(kv)
   const storage = 'hermes.desktop.tabs.v1:' + ownerKey(owner(connection, home))
+  const files = createFileTabs(
+    persist && connection === 'local' ? { kv, key: storage + ':files', profiles } : undefined,
+  )
   const closed: { tab: ChatTab; index: number; pane: number }[] = []
   const confirming = createStore<readonly ChatTab[]>([])
   const target = (profile: string, session: SessionId): SessionRoute => ({
@@ -232,11 +236,12 @@ export const createChatTabs = (
     front()
   }
   const blank = (tab: ChatTab) => {
-    const { draft, files } = tab.buffer.state.get()
+    const { draft, files: attachments } = tab.buffer.state.get()
     return (
       tab.route.kind === 'new-chat' &&
       isEmptyDraft(draft) &&
-      !files.length &&
+      !attachments.length &&
+      !files.state.get().tabs.some(file => file.key === tab.key) &&
       tab.folder.get() === undefined &&
       !tab.project
     )
@@ -293,6 +298,7 @@ export const createChatTabs = (
     const key = refKey({ owner: owner(connection, tab.profile), sessionId: session })
     tab.buffer.moved(key)
     const next = { ...tab, key, route: current }
+    files.promote(tab, next)
     const strip = locate(tab)
     if (!strip) {
       const item = closed.find(entry => entry.tab === tab)
@@ -339,6 +345,7 @@ export const createChatTabs = (
     front()
   }
   const forget = (profile: string, session: SessionId) => {
+    files.forget({ profile, key: refKey({ owner: owner(connection, profile), sessionId: session }) })
     const tab = find(profile, session)
     if (tab) close([tab], true)
     for (let i = closed.length - 1; i >= 0; i--) {
@@ -413,6 +420,7 @@ export const createChatTabs = (
   return {
     state,
     active,
+    files,
     confirming,
     newChat,
     startIn,

@@ -11,7 +11,7 @@ import { DialogFrame, ConfirmDialog } from '../menus/dialogs'
 import { watchPath, unwrap } from './watch'
 import { leaf } from './state'
 import { addReference, FILE_DRAG, relativePath } from './file-refs'
-import { FilePreview } from './preview'
+import { FilePreviews } from './file-previews'
 import { directoryKey } from './project'
 import { useStore } from '../core/react'
 
@@ -231,7 +231,7 @@ const FileDialog = ({
 export const FileTree = ({ cwd, profile }: { readonly cwd: string; readonly profile: string }) => {
   const {
     t,
-    workspace: { edits, filePreferences },
+    workspace: { edits, filePreferences, tabs },
     toasts,
   } = useServices()
   const showIgnored = useStore(filePreferences.roots, roots => roots.has(directoryKey(cwd)))
@@ -239,7 +239,7 @@ export const FileTree = ({ cwd, profile }: { readonly cwd: string; readonly prof
   const [contents, setContents] = useState<ReadonlyMap<string, Folder>>(new Map())
   const [rev, refresh] = useState(0)
   const [opened, setOpened] = useState<ReadonlySet<string>>(new Set([cwd]))
-  const [preview, setPreview] = useState<string | null>(null)
+  const chat = useStore(tabs.active)
   const [action, setAction] = useState<FileAction | null>(null)
   const tree = useRef<TreeApi<DirEntry>>(null)
   const box = useRef<HTMLDivElement>(null)
@@ -267,7 +267,7 @@ export const FileTree = ({ cwd, profile }: { readonly cwd: string; readonly prof
       k => k === key || k.startsWith(key + '/') || k.startsWith(key + '\\'),
     )
     if (draft) {
-      setPreview(draft.slice(profile.length + 1))
+      tabs.files.open(chat, draft.slice(profile.length + 1))
       toasts.show({ kind: 'warning', message: t.t('preview.unsavedChanges') })
       return
     }
@@ -372,7 +372,7 @@ export const FileTree = ({ cwd, profile }: { readonly cwd: string; readonly prof
               }}
               onActivate={node => {
                 if (node.isInternal) node.toggle()
-                else setPreview(node.id)
+                else tabs.files.open(chat, node.id)
               }}
             >
               {Row}
@@ -380,18 +380,13 @@ export const FileTree = ({ cwd, profile }: { readonly cwd: string; readonly prof
           )}
         </ActionContext>
       </div>
-      {preview && (
-        <FilePreview profile={profile} path={preview} key={preview} close={() => setPreview(null)} />
-      )}
+      <FilePreviews />
       {action && (
         <FileDialog
           action={action}
           close={() => setAction(null)}
           moved={target => {
-            const path = action.entry.path
-            if (preview === path) setPreview(target)
-            else if (preview?.startsWith(path + '/') || preview?.startsWith(path + '\\'))
-              setPreview(target ? target + preview.slice(path.length) : null)
+            tabs.files.moved(profile, action.entry.path, target)
             refresh(n => n + 1)
           }}
         />
