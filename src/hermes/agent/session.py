@@ -549,14 +549,16 @@ class Session:
 
         return watch
 
-    def context_breakdown(self) -> ContextBreakdown:
+    def context_breakdown(self, *, expanded: bool = False) -> ContextBreakdown:
         """`/context`: the window's use by category and its occupancy, as `main` estimates them. Renders
         the prompt again (the files it reads may have changed); between turns."""
         compaction, setup = self._compaction, self._setup
         toolchain = toolchain_line(setup.environ) if wants_toolchain(setup.config, setup.environ) else ""
-        snapshot = _open.prompt(setup, self.id, self._cwd, compaction.started, self.surface, toolchain)
-        return context_usage.breakdown(snapshot, self.surface.tools, self.transcript.messages, self.transcript.uids,
-                                       self._readings, compaction.policy.context_length, self._route.model)
+        snapshot = _open.prompt(setup, self.id, self._cwd, compaction.started, self.surface, toolchain,
+                                explain_files=True)
+        return context_usage.breakdown(snapshot, self.surface, self.transcript.messages, self.transcript.uids,
+                                       self._readings, compaction.policy.context_length, self._route.model,
+                                       expanded=expanded)
 
     @property
     def route(self) -> Route:

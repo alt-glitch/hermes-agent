@@ -89,10 +89,10 @@ class SlashHost:
             messages=sum(1 for row in self.messages() if row.get("role") != "system"),
             compressions=int(getattr(repl, "compressions", 0) or 0))
 
-    def context_breakdown(self) -> ContextBreakdown | None:
+    def context_breakdown(self, *, expanded: bool = False) -> ContextBreakdown | None:
         """`/context`: the open conversation's window by category (None before it opens)."""
         host = self._repl.host
-        return host.session.context_breakdown() if host is not None else None
+        return host.session.context_breakdown(expanded=expanded) if host is not None else None
 
     def platform_homes(self) -> dict[str, str | None]:
         from hermes.core.config.store import ConfigStore

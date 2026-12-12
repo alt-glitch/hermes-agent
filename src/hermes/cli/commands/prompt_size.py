@@ -7,17 +7,17 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from hermes.agent.prompt.build import Extras, build_with_index
+from hermes.agent.prompt.size import Group, Skill, skill_sizes, toolset_sizes
 from hermes.agent.prompt.types import PromptInputs
 from hermes.cli.commands.config import effective
 from hermes.core.clock import Instant
 from hermes.core.config.store import Unreadable
 from hermes.core.config.views import ModelSection
-from hermes.tools import SurfaceContext, ToolSurface, build_surface
+from hermes.tools import SurfaceContext, build_surface
 
 if TYPE_CHECKING:
     from hermes.cli.context import Context
     from hermes.cli.table.prompt_size import PromptSize
-    from hermes.tools.knowledge.skills.index import SkillLine
 
 _TIERS = (
     ("stable", "stable (identity/guidance/skills)"),
@@ -38,24 +38,6 @@ class Tools:
     json_bytes: int
 
 
-@dataclass(slots=True)
-class Group:
-    toolset: str
-    tool_count: int = 0
-    json_bytes: int = 0
-
-
-@dataclass(frozen=True, slots=True)
-class Skill:
-    name: str
-    index_line_bytes: int
-    index_line_total_bytes: int
-    index_line_shared_bytes: int
-    index_line_skill_count: int
-    skill_md_bytes: int | None
-    path: str
-
-
 @dataclass(frozen=True, slots=True)
 class Report:
     platform: str
@@ -74,25 +56,6 @@ def _size(text: str) -> Size:
     return Size(len(text), len(text.encode()))
 
 
-def _skill(line: SkillLine) -> Skill:
-    try:
-        cost = line.path.stat().st_size
-    except OSError:
-        cost = None
-    length = len(line.text.encode())
-    return Skill(line.name, length, length, 0, 1, cost, str(line.path))
-
-
-def _groups(surface: ToolSurface) -> list[Group]:
-    groups: dict[str, Group] = {}
-    for tool in surface.tools:
-        name = surface.toolset_of(tool["function"]["name"]) or "(unknown)"
-        group = groups.setdefault(name, Group(name))
-        group.tool_count += 1
-        group.json_bytes += len(json.dumps(tool, ensure_ascii=False).encode())
-    return sorted(groups.values(), key=lambda g: (-g.json_bytes, g.toolset))
-
-
 def measure(ctx: Context[PromptSize]) -> Report:
     env = effective.secrets(ctx)
     config = effective.config(ctx, "hermes prompt-size", env)
@@ -108,11 +71,10 @@ def measure(ctx: Context[PromptSize]) -> Report:
     for tier, label in _TIERS:
         size = _size(prompt.tier(tier))
         sections.append((label, size.chars, size.bytes))
-    skills = [_skill(line) for line in index.entries] if index else []
-    skills.sort(key=lambda row: (-(row.skill_md_bytes or 0), row.name))
+    skills = skill_sizes(index.entries) if index else []
     return Report(platform, model, _size(prompt.text), _size(index.listing if index else ""),
                   _size(blocks.get("memory", "")), _size(blocks.get("user", "")),
-                  Tools(len(tools.tools), len(tools.wire.encode())), sections, skills, _groups(tools))
+                  Tools(len(tools.tools), len(tools.wire.encode())), sections, skills, toolset_sizes(tools))
 
 
 def _amount(n: int) -> str:

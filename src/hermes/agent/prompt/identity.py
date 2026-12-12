@@ -4,9 +4,9 @@ import logging
 import re
 
 from hermes.agent.prompt import texts as texts
-from hermes.agent.prompt.context_files import read_text, truncate
+from hermes.agent.prompt.context_files import empty_file, read_text, scanned, truncate
 from hermes.agent.prompt.facts import Facts
-from hermes.tools.knowledge import threats
+from hermes.agent.prompt.types import ContextFile
 
 logger = logging.getLogger(__name__)
 
@@ -16,7 +16,7 @@ _LEGACY_HEADING = "## Messaging other agents"
 _LEGACY_SECTION = re.compile(r"\n*" + re.escape(_LEGACY_HEADING) + r"[ \t]*\n.*?(?=\n## |\Z)", re.DOTALL)
 
 
-def soul(facts: Facts) -> str | None:
+def soul(facts: Facts, files: list[ContextFile] | None = None) -> str | None:
     """SOUL.md from the profile home, scanned and capped; None when absent or empty.
     Subagents that skip context files skip it too."""
     if facts.skip_context_files:
@@ -28,12 +28,15 @@ def soul(facts: Facts) -> str | None:
         content = (read_text(path, facts) or "").strip()
     except (OSError, UnicodeDecodeError) as error:
         logger.debug("Could not read SOUL.md from %s: %s", path, error)
-        return None
+        content = ""
     if _LEGACY_HEADING in content:
         content = (_LEGACY_SECTION.sub("\n", content).strip() + "\n").strip()
     if not content:
+        if files is not None:
+            files.append(empty_file("SOUL.md", path))
         return None
-    return truncate(_scanned(content, _user_authored(facts)), "SOUL.md", facts, read_path=str(path))
+    safe = scanned(content, "SOUL.md", facts, files, soul=True, user_authored=_user_authored(facts))
+    return truncate(safe, "SOUL.md", facts, read_path=str(path))
 
 
 def _user_authored(facts: Facts) -> bool:
@@ -51,19 +54,6 @@ def _user_authored(facts: Facts) -> bool:
         return False
     owned = data.get("distribution_owned") if isinstance(data, dict) else None
     return bool(owned) and isinstance(owned, list) and "SOUL.md" not in owned
-
-
-def _scanned(content: str, user_authored: bool) -> str:
-    content = content.removeprefix("﻿")
-    findings = threats.scan(content, "context")
-    if not findings:
-        return content
-    if user_authored:
-        logger.warning("Context file SOUL.md matched injection pattern(s) %s; loaded anyway because it is the "
-                       "user's own file in HERMES_HOME", ", ".join(findings))
-        return content
-    logger.warning("Context file SOUL.md blocked: %s", ", ".join(findings))
-    return f"[BLOCKED: SOUL.md contained potential prompt injection ({', '.join(findings)}). Content not loaded.]"
 
 
 def docs_paragraph(facts: Facts, skills_index: str) -> str:

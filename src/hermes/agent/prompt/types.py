@@ -7,12 +7,13 @@ re-parses prompt text: the facts a later step needs ride in `PromptSnapshot.meta
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 if TYPE_CHECKING:
     from hermes.core.clock import Instant
     from hermes.core.config.store import Config
     from hermes.core.home import Home
+    from hermes.tools.knowledge.skills.index import SkillLine
 
 
 @dataclass(frozen=True, slots=True)
@@ -52,10 +53,21 @@ class PromptSection:
 
 
 @dataclass(frozen=True, slots=True)
+class ContextFile:
+    """The result of considering one file for the prompt. No file contents leave the builder."""
+
+    label: str
+    tokens: int
+    status: Literal["loaded", "truncated", "shadowed", "blocked", "flagged", "empty", "unreadable", "skipped"]
+
+
+@dataclass(frozen=True, slots=True)
 class PromptSnapshot:
     text: str                          # the exact system message content
     sections: tuple[PromptSection, ...]
     meta: Mapping[str, str]            # model, provider, platform, cwd, session_id, ...
+    files: tuple[ContextFile, ...] = ()
+    skill_lines: tuple[SkillLine, ...] = ()
 
     def tier(self, name: str) -> str:
         """The text of one cache tier (stable, context, volatile), as the prompt joins it."""

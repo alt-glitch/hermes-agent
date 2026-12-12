@@ -12,9 +12,12 @@ import queue
 import re
 import threading
 from collections.abc import Iterator
+from dataclasses import dataclass
 from pathlib import Path
 
+from hermes.agent.compaction.policy import rough
 from hermes.agent.prompt.facts import Facts
+from hermes.agent.prompt.types import ContextFile
 from hermes.tools.knowledge import threats
 
 logger = logging.getLogger(__name__)
@@ -89,11 +92,30 @@ def _headings(content: str) -> Iterator[tuple[int, str]]:
         offset += len(line)
 
 
-def scanned(content: str, label: str) -> str:
-    """Project files arrive with a checkout, so a scan hit blocks the file."""
-    content = content.removeprefix("﻿")
+def empty_file(label: str, path: Path) -> ContextFile:
+    try:
+        if path.stat().st_size == 0:
+            return ContextFile(label, 0, "empty")
+    except OSError:
+        pass
+    return ContextFile(label, 0, "unreadable")
+
+
+def scanned(source: str, label: str, facts: Facts, files: list[ContextFile] | None, *,
+            soul: bool = False, user_authored: bool = False) -> str:
+    """Price the source file, but scan and cap only the instructions sent to the model."""
+    content = _strip_frontmatter(source) if label in (".hermes.md", "HERMES.md") else source.removeprefix("﻿")
     findings = threats.scan(content, "context")
+    if files is not None:
+        size = len(content) if soul else len(content) + len(f"## {label}\n\n")
+        if findings:
+            files.append(ContextFile(label, rough(source), "flagged" if user_authored else "blocked"))
+        else:
+            files.append(ContextFile(label, rough(source), "truncated" if size > _cap(facts) else "loaded"))
     if not findings:
+        return content
+    if user_authored:
+        logger.warning("User-authored SOUL.md matched context patterns: %s", ", ".join(findings))
         return content
     logger.warning("Context file %s blocked: %s", label, ", ".join(findings))
     return f"[BLOCKED: {label} contained potential prompt injection ({', '.join(findings)}). Content not loaded.]"
@@ -139,23 +161,24 @@ def _read(path: Path, root: Path, facts: Facts) -> str | None:
         return ""
 
 
-def _section(content: str, label: str, warn_name: str, path: Path, facts: Facts) -> str:
-    return truncate(f"## {label}\n\n{scanned(content, label)}", warn_name, facts, read_path=str(path))
+@dataclass(frozen=True, slots=True)
+class _Candidate:
+    label: str
+    path: Path
+    content: str | None
 
 
-def _hermes_md(cwd: Path, facts: Facts) -> str:
-    """Nearest `.hermes.md`/`HERMES.md` up to the git root; outside a repo the cwd only, so a
-    file planted in /tmp or /home is never picked up."""
+def _hermes_md(cwd: Path, facts: Facts) -> Iterator[_Candidate]:
+    """Nearest match up to the repository root. Never load a file planted above a standalone workspace."""
     stop = _git_root(cwd)
     for directory in [cwd, *cwd.parents] if stop else [cwd]:
-        found = next((directory / n for n in (".hermes.md", "HERMES.md") if _is_file(directory / n)), None)
-        if found is not None:
-            label = str(found.relative_to(cwd)) if found.is_relative_to(cwd) else found.name
-            content = _read(found, _containment(stop or cwd, found.parent, facts), facts)
-            return _section(_strip_frontmatter(content), label, ".hermes.md", found, facts) if content else ""
+        for name in (".hermes.md", "HERMES.md"):
+            path = directory / name
+            if _is_file(path):
+                yield _Candidate(name, path, _read(path, _containment(stop or cwd, directory, facts), facts))
+                return
         if directory == stop:
-            return ""
-    return ""
+            return
 
 
 def _is_file(path: Path) -> bool:
@@ -180,62 +203,87 @@ def _agents_chain(cwd: Path) -> list[Path]:
     return [root] + [root.joinpath(*parts[: i + 1]) for i in range(len(parts))]
 
 
-def _agents_md(cwd: Path, facts: Facts) -> str:
-    """One section per directory on the chain (first non-empty name wins per directory);
-    identical copies further down are dropped; the merged chain gets one more cap."""
-    anchor = _git_root(cwd) or cwd
-    sections: list[str] = []
-    seen: set[str] = set()
-    for directory in _agents_chain(cwd):
-        root = _containment(anchor, directory, facts)
-        for name in ("AGENTS.override.md", "AGENTS.md", "agents.md"):
-            candidate = directory / name
-            if not _exists(candidate):
-                continue
-            content = _read(candidate, root, facts)
-            label = name if directory == cwd else os.path.relpath(candidate, cwd)
-            if content and content not in seen:
-                seen.add(content)
-                sections.append(_section(content, label, label, candidate, facts))
+def _alternatives(directory: Path, cwd: Path, root: Path, names: tuple[str, ...], facts: Facts) -> Iterator[_Candidate]:
+    for name in names:
+        path = directory / name
+        if _exists(path):
+            content = _read(path, root, facts)
+            yield _Candidate(name if directory == cwd else os.path.relpath(path, cwd), path, content)
             if content:
                 break
-    if len(sections) <= 1:
-        return sections[0] if sections else ""
-    return truncate("\n\n".join(sections), "AGENTS.md (directory chain)", facts, read_path=str(cwd / "AGENTS.md"))
 
 
-def _claude_md(cwd: Path, facts: Facts) -> str:
+def _agents_md(cwd: Path, facts: Facts) -> Iterator[_Candidate]:
+    anchor = _git_root(cwd) or cwd
+    for directory in _agents_chain(cwd):
+        yield from _alternatives(directory, cwd, _containment(anchor, directory, facts),
+                                 ("AGENTS.override.md", "AGENTS.md", "agents.md"), facts)
+
+
+def _claude_md(cwd: Path, facts: Facts) -> Iterator[_Candidate]:
     root = _containment(_git_root(cwd) or cwd, cwd, facts)
-    for name in ("CLAUDE.md", "claude.md"):
-        candidate = cwd / name
-        if _exists(candidate) and (content := _read(candidate, root, facts)):
-            return _section(content, name, "CLAUDE.md", candidate, facts)
-    return ""
+    yield from _alternatives(cwd, cwd, root, ("CLAUDE.md", "claude.md"), facts)
 
 
-def _cursorrules(cwd: Path, facts: Facts) -> str:
-    candidates = [(".cursorrules", cwd / ".cursorrules")]
+def _cursorrules(cwd: Path, facts: Facts) -> Iterator[_Candidate]:
     rules = cwd / ".cursor" / "rules"
+    paths = [cwd / ".cursorrules"]
     try:
         if rules.is_dir():
-            candidates += [(f".cursor/rules/{f.name}", f) for f in sorted(rules.glob("*.mdc"))]
+            paths.extend(sorted(rules.glob("*.mdc")))
     except OSError:
         pass
     root = _containment(_git_root(cwd) or cwd, cwd, facts)
-    body = "".join(f"## {label}\n\n{scanned(content, label)}\n\n" for label, path in candidates
-                   if _exists(path) and (content := _read(path, root, facts)))
-    return truncate(body, ".cursorrules", facts, read_path=str(cwd / ".cursorrules")) if body else ""
+    for path in paths:
+        if _exists(path):
+            yield _Candidate(path.relative_to(cwd).as_posix(), path, _read(path, root, facts))
 
 
-def render(facts: Facts) -> str:
-    """The `# Project Context` block, or "" when no project file loads or the cwd is gone."""
+def render(facts: Facts, files: list[ContextFile] | None = None) -> str:
+    """Normal turns stop at the first winning family. /context also explains shadowed files."""
     try:
         cwd = facts.inputs.cwd.resolve()
     except OSError as error:
         logger.warning("skipping project-context discovery: could not resolve the working directory: %s", error)
         return ""
-    for loader in (_hermes_md, _agents_md, _claude_md, _cursorrules):
-        if section := loader(cwd, facts):
-            return ("# Project Context\n\nThe following project context files have been loaded and should be "
-                    "followed:\n\n" + section)
-    return ""
+    project = ""
+    families = ((".hermes.md", _hermes_md(cwd, facts)), ("AGENTS.md", _agents_md(cwd, facts)),
+                ("CLAUDE.md", _claude_md(cwd, facts)), (".cursorrules", _cursorrules(cwd, facts)))
+    for family, candidates in families:
+        sections: list[str] = []
+        seen: set[str] = set()
+        for candidate in candidates:
+            content, label, path = candidate.content, candidate.label, candidate.path
+            if not content or project:
+                if files is not None:
+                    if content is None:
+                        files.append(ContextFile(label, 0, "skipped"))
+                    elif not content:
+                        files.append(empty_file(label, path))
+                    else:
+                        files.append(ContextFile(label, rough(content), "shadowed"))
+                continue
+            safe = scanned(content, label, facts, files)
+            if family == "AGENTS.md":
+                if content in seen:
+                    continue
+                seen.add(content)
+            section = f"## {label}\n\n{safe}"
+            if family == ".cursorrules":
+                sections.append(section + "\n\n")
+            else:
+                name = label if family == "AGENTS.md" else family
+                sections.append(truncate(section, name, facts, read_path=str(path)))
+        if not sections:
+            continue
+        if family == ".cursorrules":
+            project = truncate("".join(sections), ".cursorrules", facts, read_path=str(cwd / ".cursorrules"))
+        elif len(sections) > 1:
+            project = truncate("\n\n".join(sections), "AGENTS.md (directory chain)", facts,
+                               read_path=str(cwd / "AGENTS.md"))
+        else:
+            project = sections[0]
+        if files is None:
+            break
+    return ("# Project Context\n\nThe following project context files have been loaded and should be "
+            "followed:\n\n" + project) if project else ""

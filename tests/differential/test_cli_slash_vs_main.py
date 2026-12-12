@@ -8,13 +8,14 @@ purpose (the version label), and rate-limit headers (the fake provider sends non
 """
 
 import difflib
+import json
 import os
 import re
 import shutil
 from pathlib import Path
 
 import pytest
-from test_cli_repl_vs_main import BASE, NO_CONFIRM, TURN, Scenario, run_side, slash, stop_daemons
+from test_cli_repl_vs_main import BASE, NO_CONFIRM, TURN, Scenario, Side, run_side, slash, stop_daemons
 from test_cli_repl_vs_main import record as record
 
 TWO_TURNS = (*TURN, ("type", "and again"), ("keys", ("enter",)), ("wait", "Second answer."), ("idle", 800))
@@ -34,10 +35,8 @@ SCENARIOS: dict[str, Scenario] = {
 }
 
 
-# Not built yet: what each needs (plans/cli.md).
-WAITING = {"slash-context": "agent: Session.context_breakdown prices the system prompt 22 and the conversation 20 "
-                            "tokens below main's estimate, and lists no context files (main's `Context files` block: "
-                            "SOUL.md ~167 tokens); the layout is main's (plans/agent.md 'From cli (run 4)')"}
+WAITING = {"slash-context": "main counts gateway persistence metadata in conversation history and sends different "
+                            "system instructions. Keep the exact screen comparison until both inputs are reconciled."}
 
 
 # Lines whose row `main` does not fix, compared as present once each, not by position. `/retry` prints
@@ -74,3 +73,23 @@ def test_slash_matches_main(name: str, record: Path, tmp_path: Path) -> None:
     if ours != theirs:
         diff = "".join(difflib.unified_diff(theirs.splitlines(True), ours.splitlines(True), "main", "new", n=2))
         pytest.fail(f"{name}: the screens differ (main and new under {record})\n{diff[:8000]}")
+
+
+def test_context_all_prices_the_actual_request_and_local_files(record: Path, tmp_path: Path) -> None:
+    """The original gateway ignores 'all'. Check costs against the request the scripted provider received."""
+    case = Scenario((*TURN, *slash("/context all"), ("snap", "expanded")), script=SCRIPT)
+    screen = run_side(False, "context-all", case, tmp_path, record)
+    run = tmp_path / "context-all" / "new"
+    request, = Side(main=False, run=run).requests()
+    schemas = {tool["function"]["name"]: json.dumps(tool, ensure_ascii=False).encode() for tool in request["tools"]}
+    file_bytes = sum(len(schemas[name]) for name in ("read_file", "search_files", "write_file", "patch"))
+    assert f"{'file':<24}   4 tools ~{(file_bytes + 3) // 4:>8,} tokens" in screen
+    index = request["messages"][0]["content"].splitlines()
+    skill_line, = [line for line in index if line.lstrip().startswith("- claude-code:")]
+    skill = run / "home" / "skills" / "autonomous-ai-agents" / "claude-code" / "SKILL.md"
+    assert (f"{'claude-code':<28} index ~{(len(skill_line.encode()) + 3) // 4:>6,}  "
+            f"SKILL.md ~{(len(skill.read_bytes()) + 3) // 4:>8,} tokens") in screen
+    assert screen.count("SKILL.md ~") == 15
+    soul = (run / "home" / "SOUL.md").read_bytes().strip()
+    assert f"Context files\n  ✓ SOUL.md ~{(len(soul) + 3) // 4:>9,} tokens" in screen
+    assert "Use /context all" not in screen

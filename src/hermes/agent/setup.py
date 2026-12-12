@@ -392,7 +392,7 @@ def pin(setup: Setup, session_id: SessionId, cwd: Path, started: float, now: flo
 
 
 def prompt(setup: Setup, session_id: SessionId, cwd: Path, started: float, tools: ToolSurface, toolchain: str,
-           now: float | None = None) -> PromptSnapshot:
+           now: float | None = None, *, explain_files: bool = False) -> PromptSnapshot:
     """The system prompt over *tools* as of *now* (None: the start), in its named sections."""
     options = setup.options
     skills = setup.skills
@@ -405,7 +405,7 @@ def prompt(setup: Setup, session_id: SessionId, cwd: Path, started: float, tools
         model=setup.route.model, provider=setup.route.provider, platform=options.platform,
         session_id=session_id, started=Instant(started), tool_names=frozenset(tools.names)),
         Extras(oneshot=options.oneshot, pass_session_id=options.pass_session_id, toolsets=tools.live_toolsets,
-               skip_context_files=options.ignore_rules or options.child is not None,
+               skip_context_files=options.ignore_rules or options.child is not None, explain_files=explain_files,
                skip_memory=options.child is not None, toolchain=toolchain, preloaded_skills=skills.text,
                now=Instant(now) if now is not None else None,
                memory_provider=setup.memory.block() if setup.memory is not None and memory_exposed(

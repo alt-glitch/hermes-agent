@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import TYPE_CHECKING, Any, Protocol, cast, runtime_checkable
 
+from hermes.core.text import sanitize_display_text
 from hermes.slash.reply import Call, Reply
 
 if TYPE_CHECKING:
@@ -294,7 +295,7 @@ class Breakdowns(Protocol):
     """A host whose conversation can price its context window (`Session.context_breakdown`); None
     before a conversation is open."""
 
-    def context_breakdown(self) -> ContextBreakdown | None: ...
+    def context_breakdown(self, *, expanded: bool = False) -> ContextBreakdown | None: ...
 
 
 # category id -> its cell in the grid and its row; declaration order is display order (`main`'s
@@ -307,17 +308,12 @@ _SOURCES = frozenset({"local_estimate", "provider_usage", "provider_usage_plus_e
 
 
 def context(call: Call) -> Reply:
-    """`/context`: a 5x20 grid of the window (a cell per percent), the estimated tokens per category,
-    the window's occupancy and where that number comes from, in `main`'s words. `/context all` (the
-    per-skill and per-toolset costs) is not in this build."""
-    from hermes.slash.dispatch import not_built
-
+    """Show window occupancy, local estimates and the files that contributed to this prompt."""
     t = call.host.strings
-    if call.args.strip().lower() in ("all", "full", "details"):
-        return not_built("context all")
+    expanded = call.args.strip().lower() in ("all", "full", "details")
     host = call.host
     try:
-        found = host.context_breakdown() if isinstance(host, Breakdowns) else None
+        found = host.context_breakdown(expanded=expanded) if isinstance(host, Breakdowns) else None
     except Exception as error:  # a report: a failure is said, never raised into the chat
         return Reply.say(f"  {t('cli.context.compute_failed', error=str(error))}")
     if found is None:
@@ -329,8 +325,61 @@ def context(call: Call) -> Reply:
                        max=f"{found.context_max:,}", pct=found.context_percent)]
         source = t(f"gateway.context.source.{found.source}") if found.source in _SOURCES else found.source
         body.append(t("gateway.context.source_line", source=source))
-    body += ["", t("gateway.context.hint_all")]
+    if expanded:
+        body.extend(_details(found, t))
+    else:
+        body += ["", t("gateway.context.hint_all")]
+    if found.files:
+        body += ["", "Context files"]
+        labels = [_label(file.label) for file in found.files]
+        width = max(map(len, labels))
+        for file, label in zip(found.files, labels, strict=True):
+            glyph, reason = _FILE_STATUS[file.status]
+            note = f"  ({reason})" if reason else ""
+            body.append(f"{glyph} {label:<{width}} ~{file.tokens:>9,} tokens{note}")
     return Reply.say("", f"  {t('cli.context.header', model=found.model)}", "", *(f"  {line}" for line in body), "")
+
+
+_FILE_STATUS = {
+    "loaded": ("✓", ""),
+    "truncated": ("◐", "truncated — over context_file_max_chars"),
+    "shadowed": ("○", "not loaded — higher-priority context type wins"),
+    "blocked": ("✗", "not loaded — blocked by the prompt-injection scan"),
+    "flagged": ("⚠", "loaded — matched prompt-injection pattern(s); review the file"),
+    "empty": ("○", "not loaded — empty file"),
+    "unreadable": ("✗", "not loaded — could not be read"),
+    "skipped": ("✗", "not loaded — resolves outside the project or to a protected file"),
+}
+
+
+def _label(text: str) -> str:
+    return " ".join(sanitize_display_text(text).replace("\t", " ").splitlines())
+
+
+def _details(found: ContextBreakdown, t: Strings) -> list[str]:
+    """Top 15 of each kind. The same bytes as prompt-size, rounded up at four bytes per token."""
+    lines: list[str] = []
+    limit = 15
+    if found.toolsets:
+        lines.extend(["", t("gateway.context.toolsets_title")])
+        for group in found.toolsets[:limit]:
+            lines.append(t("gateway.context.toolset_row", toolset=f"{_label(group.toolset):<24}",
+                           count=f"{group.tool_count:>3}", tokens=f"{(group.json_bytes + 3) // 4:>8,}"))
+        if len(found.toolsets) > limit:
+            lines.append(t("gateway.context.and_more", count=len(found.toolsets) - limit))
+    if found.skills:
+        lines.extend(["", t("gateway.context.skills_title")])
+        for skill in found.skills[:limit]:
+            name = _label(skill.name)
+            if len(name) > 28:
+                name = name[:27] + "…"
+            size = skill.skill_md_bytes
+            md = f"~{(size + 3) // 4:>8,}" if size is not None else f"{t('gateway.context.not_available'):>8}"
+            lines.append(t("gateway.context.skill_row", name=f"{name:<28}",
+                           index_tokens=f"{(skill.index_line_bytes + 3) // 4:>6,}", md_tokens=md))
+        if len(found.skills) > limit:
+            lines.append(t("gateway.context.and_more", count=len(found.skills) - limit))
+    return lines
 
 
 def _grid(found: ContextBreakdown) -> list[str]:

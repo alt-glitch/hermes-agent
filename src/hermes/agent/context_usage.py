@@ -9,10 +9,14 @@ import json
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from hermes.agent.compaction.policy import rough, rough_rows
-from hermes.agent.prompt.types import PromptSnapshot
+from hermes.agent.prompt.size import Group, Skill, skill_sizes, toolset_sizes
+from hermes.agent.prompt.types import ContextFile, PromptSnapshot
+
+if TYPE_CHECKING:
+    from hermes.tools import ToolSurface
 
 # Display order. A category at zero is left out (nothing configured), except the conversation:
 # every session has one, so zero there is a measurement.
@@ -39,6 +43,9 @@ class ContextBreakdown:
     context_percent: int
     source: str                        # "provider_usage", "provider_usage_plus_estimate" or "local_estimate"
     model: str
+    files: tuple[ContextFile, ...] = ()
+    toolsets: tuple[Group, ...] = ()
+    skills: tuple[Skill, ...] = ()
 
     @property
     def estimated(self) -> bool:
@@ -63,12 +70,13 @@ class Reading:
     anchor: str
 
 
-def breakdown(snapshot: PromptSnapshot, tools: Sequence[Mapping[str, Any]], rows: Sequence[Mapping[str, Any]],
-              uids: Sequence[str], readings: Sequence[Reading | None], window: int, model: str) -> ContextBreakdown:
+def breakdown(snapshot: PromptSnapshot, surface: ToolSurface, rows: Sequence[Mapping[str, Any]],
+              uids: Sequence[str], readings: Sequence[Reading | None], window: int, model: str, *,
+              expanded: bool = False) -> ContextBreakdown:
     """*readings* in order of preference (`main`: the turn's first reply, then the last one)."""
     memory = tuple(s.text for s in snapshot.sections if s.tier == "volatile" and s.name in _MEMORY_SECTIONS)
-    tokens = categories(snapshot.tier("stable"), snapshot.tier("context"), snapshot.tier("volatile"), memory, tools,
-                        rows)
+    tokens = categories(snapshot.tier("stable"), snapshot.tier("context"), snapshot.tier("volatile"), memory,
+                        surface.tools, rows)
     total = sum(tokens.values())
     current = occupancy(readings, rows, uids, window)
     used = current.tokens if current else min(total, window) if window else total
@@ -77,7 +85,9 @@ def breakdown(snapshot: PromptSnapshot, tools: Sequence[Mapping[str, Any]], rows
     return ContextBreakdown(
         categories=tuple(ContextCategory(c, tokens[c]) for c in CATEGORIES if tokens[c] > 0 or c in _ALWAYS),
         estimated_total=total, context_max=window, context_used=used,
-        context_percent=max(0, min(100, round(used / window * 100))) if window else 0, source=source, model=model)
+        context_percent=max(0, min(100, round(used / window * 100))) if window else 0, source=source, model=model,
+        files=snapshot.files, toolsets=tuple(toolset_sizes(surface)) if expanded else (),
+        skills=tuple(skill_sizes(snapshot.skill_lines)) if expanded else ())
 
 
 def categories(stable: str, context: str, volatile: str, memory: Sequence[str], tools: Sequence[Mapping[str, Any]],

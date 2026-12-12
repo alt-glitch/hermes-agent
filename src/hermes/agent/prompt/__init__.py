@@ -10,6 +10,7 @@
 - `tail`: platform hint, active-profile line, session block.
 - `environment`: runtime environment block and the Python toolchain probe.
 - `texts`: the fixed prose the model reads.
+- `size`: schema and skill byte attribution shared by prompt-size and /context.
 - `types`: `PromptInputs`, `PromptSection`, `PromptSnapshot`.
 
 Import the module you need. The root exports only what a home is seeded with: `DEFAULT_IDENTITY`
@@ -21,4 +22,4 @@ from hermes.agent.prompt.texts import DEFAULT_IDENTITY, SEEDED_SOULS
 __all__ = ["DEFAULT_IDENTITY", "SEEDED_SOULS"]
 
 # The submodules other packages may import (scripts/lint/boundaries.py checks it).
-__all__ += ["build", "environment", "facts", "personality", "types"]
+__all__ += ["build", "environment", "facts", "personality", "size", "types"]

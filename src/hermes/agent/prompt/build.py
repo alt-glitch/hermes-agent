@@ -21,7 +21,7 @@ from hermes.agent.prompt import identity as identity
 from hermes.agent.prompt import memory as memory
 from hermes.agent.prompt import tail as tail
 from hermes.agent.prompt.facts import Facts
-from hermes.agent.prompt.types import PromptInputs, PromptSection, PromptSnapshot
+from hermes.agent.prompt.types import ContextFile, PromptInputs, PromptSection, PromptSnapshot
 from hermes.core.clock import Instant
 
 if TYPE_CHECKING:
@@ -50,6 +50,7 @@ class Extras:
     plugin_sections: tuple[tuple[str, str], ...] = ()   # (name, text) from enabled plugins, after memory
     plugin_skills: tuple[tuple[str, Path], ...] = ()
     preloaded_skills: str = ""
+    explain_files: bool = False
 
 
 def build(inputs: PromptInputs, extras: Extras | None = None) -> PromptSnapshot:
@@ -62,13 +63,16 @@ def build_with_index(inputs: PromptInputs, extras: Extras | None = None) -> tupl
     facts = Facts.of(inputs, extras.oneshot, extras.toolsets, extras.now, extras.context_length,
                      extras.pass_session_id, extras.skip_context_files, extras.skip_memory)
     index = _skills_index(facts, extras)
-    sections = _assemble(facts, extras, index.text if index else "")
+    files: list[ContextFile] | None = [] if extras.explain_files and not facts.skip_context_files else None
+    sections = _assemble(facts, extras, index.text if index else "", files)
     text = "\n\n".join(s.text for s in sections)
-    return PromptSnapshot(text=text, sections=sections, meta=_meta(facts)), index
+    return PromptSnapshot(text=text, sections=sections, meta=_meta(facts), files=tuple(files or ()),
+                          skill_lines=index.entries if index and extras.explain_files else ()), index
 
 
-def _assemble(facts: Facts, extras: Extras, skills: str) -> tuple[PromptSection, ...]:
-    soul = identity.soul(facts)
+def _assemble(facts: Facts, extras: Extras, skills: str, files: list[ContextFile] | None) -> tuple[PromptSection, ...]:
+    project = "" if facts.skip_context_files else context_files.render(facts, files)
+    soul = identity.soul(facts, files)
     posture = coding.posture(facts)
     after_workspace = [("operator_instructions", posture.trailing),
                        ("toolchain", environment.toolchain(facts, extras.toolchain)),
@@ -79,8 +83,7 @@ def _assemble(facts: Facts, extras: Extras, skills: str) -> tuple[PromptSection,
               ("model_identity", identity.alibaba(facts)),
               ("coding_brief", posture.brief),
               ("preloaded_skills", extras.preloaded_skills)]
-    context = [("system_message", extras.system_message or ""),
-               ("project_context", "" if facts.skip_context_files else context_files.render(facts))]
+    context = [("system_message", extras.system_message or ""), ("project_context", project)]
     if posture.workspace:
         context += [("workspace", posture.workspace), *after_workspace]
     else:
