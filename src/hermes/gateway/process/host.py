@@ -29,6 +29,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from hermes.core.profiles import ownership
 from hermes.gateway.inbound.profile_routes import ProfileRoute
 from hermes.gateway.listener.platform_routes import Ingress, ProfileListener
 
@@ -115,13 +116,16 @@ class Host:
         """The profiles this process should serve now: the launch profile first."""
         from hermes.core import liveness
 
+        if ownership.marker(self.launch):
+            return []
         if not self.multiplex:
             return [self.launch.profile.name]
         store = self.launch.store
         names = [self.launch.profile.name]
         for profile in store.profiles():
             home = store.home(profile)
-            if profile.is_default or (home.path / PARKED).exists() or liveness.changing(home) or self._standalone(home):
+            if (profile.is_default or ownership.marker(home) or (home.path / PARKED).exists()
+                    or liveness.changing(home) or self._standalone(home)):
                 continue
             names.append(profile.name)
         return names
@@ -187,6 +191,8 @@ class Host:
 
         text = texts.RESTARTING_NOTICE if restart else texts.SHUTTING_DOWN
         for scope in self.scopes.values():
+            if ownership.marker(scope.home):
+                continue
             runtime = scope.running.runtime
             told: set[tuple[str, str]] = set()
             for feed in list(runtime.feeds.values()):
@@ -208,6 +214,11 @@ class Host:
         """Bring the served set in line with the root: serve new profiles, drop gone and parked
         ones, rebuild a profile whose config changed (*force*: check every signature now)."""
         wanted = self.wanted()
+        if not wanted:
+            # The launch profile owns the listener and shared store. Let the process
+            # drain all scopes in dependency order and release its outer lease.
+            self.publish(self)
+            return
         for name in list(self.scopes):
             if name not in wanted:
                 await self._unserve(name, why="unserved")
@@ -249,6 +260,8 @@ class Host:
         from hermes.gateway.process.serve import load_config, profile_environ
 
         home = self.launch if launch else self.launch.store.home(ProfileId.parse(name))
+        if ownership.marker(home):
+            return
         lease: Lease | None = None
         if not launch:
             held = claim_gateway(home, timeout=5)
@@ -261,6 +274,9 @@ class Host:
                             "this profile", name)
                 return
             lease = held
+            if ownership.marker(home):
+                lease.release()
+                return
         environ = profile_environ(home, self.environ)
         tree, user = load_config(home, environ, quiet=not launch)
         states: dict[str, PlatformState] = {}
@@ -317,9 +333,18 @@ class Host:
         if not launch:
             log.info("[MULTIPLEX] Now serving profile '%s' (%d adapter(s))", name, len(running.runtime.platforms))
 
+    def _active(self, name: str) -> Scope | None:
+        """A marker can arrive between scans. Stop admitting work before the next reconciliation."""
+        scope = self.scopes.get(name)
+        if scope is None or ownership.marker(self.launch):
+            return None
+        if name != self.launch.profile.name and ownership.marker(scope.home):
+            return None
+        return scope
+
     def _peer(self, name: str) -> App | None:
         """A served profile's rpc app (cron's `bot-chat:<profile>`, `room:<id>@<profile>` reach it)."""
-        scope = self.scopes.get(name)
+        scope = self._active(name)
         return scope.running.runtime.app if scope is not None else None
 
     def _dispatcher(self, name: str) -> Callable[[str, Inbound], Runtime | None]:
@@ -327,15 +352,17 @@ class Host:
         from hermes.gateway.inbound.profile_routes import Refused, decide
 
         def dispatch(_platform: str, inbound: Inbound) -> Runtime | None:
+            own = self._active(name)
+            if own is None:
+                return None
             if not self.routes:
-                own = self.scopes.get(name)
-                return own.running.runtime if own is not None else None
+                return own.running.runtime
             decided = decide(self.routes, inbound.chat, inbound.sender, name, self.scopes)
             if isinstance(decided, Refused):
                 log.warning("Rejecting profile route %r: target profile %r is not served", decided.route.name,
                             decided.route.profile)
                 return None
-            scope = self.scopes.get(decided.profile)
+            scope = self._active(decided.profile)
             return scope.running.runtime if scope is not None else None
         return dispatch
 
@@ -345,7 +372,7 @@ class Host:
         def lend(platform: str) -> Platform | None:
             for route in self.routes:
                 if route.enabled and route.profile == name and route.platform == platform:
-                    owner = self.scopes.get(route.bot_profile or self.launch.profile.name)
+                    owner = self._active(route.bot_profile or self.launch.profile.name)
                     served = owner.running.runtime.platforms.get(platform) if owner is not None else None
                     if served is not None:
                         return served
@@ -389,6 +416,8 @@ class Host:
         serves several profiles; later boots read it as the explicit choice."""
         from hermes.core.config.store import ConfigStore
 
+        if ownership.marker(self.launch):
+            return
         store = ConfigStore(self.launch.path)
         with contextlib.suppress(Exception):
             if store.user().get("gateway", {}).get("multiplex_profiles") is not True:
@@ -436,8 +465,8 @@ class Host:
         if request.path.startswith("/p/"):
             name = request.path.split("/", 3)[2]
             path = "/" + request.path.split("/", 3)[3] if request.path.count("/") >= 3 else "/"
-            if name not in self.scopes:
-                return _json(404, _UNKNOWN)
+        if self._active(name) is None:
+            return _json(404, _UNKNOWN)
         mounted = await self.mounts.handle(name, request, path)
         if mounted is not None:
             return mounted

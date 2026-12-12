@@ -502,3 +502,75 @@ def test_cli_rename_and_delete_leave_no_old_gateway_or_routes(root) -> None:
     assert hermes(path, "profile", "create", "work", "--no-alias").returncode == 0
     _until(lambda: _state(path)["served_profiles"] == ["default", "home", "work"])
     assert not routes()
+
+
+def test_handoff_withdraws_only_the_claimed_gateway_until_the_plugin_releases_it(root) -> None:
+    from tests.integration.test_profile_ownership import _mark
+
+    from hermes.core import liveness
+
+    path, start = root
+    work = path / "profiles/work"
+    endpoint = work / "gateway/loopback.json"
+    marker = _mark(path, "work")
+    before = {p: p.read_bytes() for p in work.rglob("*") if p.is_file()}
+    host = start()
+    assert _state(path)["served_profiles"] == ["default", "home"]
+    assert not endpoint.exists() and liveness.gateway(work) is None
+    assert {p: p.read_bytes() for p in work.rglob("*") if p.is_file()} == before
+
+    marker.unlink()
+    _until(lambda: "work" in _state(path)["served_profiles"] and endpoint.exists())
+    lease = liveness.gateway(work)
+    assert lease is not None and lease.pid == host.pid
+    _mark(path, "work")
+    _until(lambda: "work" not in _state(path)["served_profiles"] and not endpoint.exists())
+    assert liveness.gateway(work) is None
+    default = Chat(path)
+    default.send("still here", "first")
+    assert default.answer() == "from default"
+    default.sock.close()
+    marker.unlink()
+    _until(lambda: "work" in _state(path)["served_profiles"] and endpoint.exists())
+    restored = Chat(work)
+    restored.send("ready", "second")
+    assert restored.answer() == "from work"
+    restored.sock.close()
+    assert host.poll() is None
+
+    _mark(path, "default")
+    assert host.wait(timeout=20) == 78
+    assert liveness.gateway(path) is None and liveness.gateway(work) is None
+    assert not endpoint.exists()
+
+
+def test_handoff_blocks_forwarding_between_gateway_scans(tmp_path: Path) -> None:
+    from unittest.mock import Mock
+
+    from tests.integration.test_profile_ownership import _mark
+
+    from hermes.core.home import Home
+    from hermes.gateway.inbound.profile_routes import ProfileRoute
+    from hermes.gateway.process.host import Host, Scope
+
+    root = Home.at(tmp_path)
+    host = Host(root, {}, multiplex=True, port=0, publish=lambda h: None)
+    for name in ("work", "studio"):
+        path = tmp_path / "profiles" / name
+        path.mkdir(parents=True)
+        host.scopes[name] = Scope(name, Home.at(path), Mock(), None, (), 0)
+    host.routes = (ProfileRoute("forward", "loopback", "studio", bot_profile="work"),)
+    dispatch = host._dispatcher("work")
+    message = Mock()
+    message.chat.platform = "loopback"
+    studio = host.scopes["studio"].running.runtime
+    assert dispatch("loopback", message) is studio
+    mark = _mark(tmp_path, "work")
+    assert dispatch("loopback", message) is None
+    assert host._peer("studio") is studio.app
+    mark.unlink()
+    _mark(tmp_path, "default")
+    assert dispatch("loopback", message) is None
+    assert host._peer("studio") is None
+    host._persist_flag()
+    assert not (tmp_path / "config.yaml").exists()

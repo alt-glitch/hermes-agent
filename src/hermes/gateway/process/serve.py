@@ -31,6 +31,7 @@ from typing import TYPE_CHECKING, Any
 from hermes.core import liveness, tls
 from hermes.core.fs import write_json
 from hermes.core.proc import Lease, ProcessId
+from hermes.core.profiles import ownership
 
 if TYPE_CHECKING:
     from hermes.core.home import Home
@@ -80,6 +81,8 @@ def profile_environ(home: Home, environ: Mapping[str, str]) -> dict[str, str]:
     """The profile's `.env` over the process environment: what adapters and the agent read."""
     from hermes.core.config.env import EnvFile
 
+    if ownership.marker(home):
+        return dict(environ)
     try:
         dotenv = EnvFile.parse((home.path / ".env").read_bytes()).resolve(environ)
     except OSError:
@@ -216,6 +219,12 @@ async def serve(process: Process, environ: Mapping[str, str], port: int, *, mult
     from hermes.gateway.process.host import Host
 
     def publish(host: Host) -> None:
+        if claimed := ownership.marker(process.home):
+            if not process.stop.is_set():
+                log.warning("%s", claimed.message())
+                process.code, process.reason = EXIT_CONFIG, "profile_runs_elsewhere"
+                process.stop.set()
+            return
         served = host.served()
         write_state(process.home, "running", host.platform_states(), reason=host.reason, parked=host.parked,
                     served=served if len(served) > 1 else [], cron=host.cron_states())
@@ -353,6 +362,9 @@ def run(home: Home, environ: Mapping[str, str], options: Options) -> int:
     from hermes.gateway.process import fleet
     from hermes.gateway.process import host as _host
 
+    if owner := ownership.marker(home):
+        print(owner.message(), file=sys.stderr)
+        return EXIT_CONFIG
     tls.install()  # before any adapter library builds its own default context
     # A named standalone profile can be moved between reading its credentials
     # and acquiring its gateway lease. Never apply them to a replacement home.
