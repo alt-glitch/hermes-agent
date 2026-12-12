@@ -41,3 +41,26 @@ export const removeAt = (tree: Split, index: number): Split => {
   if (index < count) return tree.first ? { ...tree, first: removeAt(tree.first, index) } : tree.second
   return tree.second ? { ...tree, second: removeAt(tree.second, index - count) } : tree.first
 }
+
+export const edges = [
+  { side: 'right', icon: 'arrow-right', label: 'Right' },
+  { side: 'bottom', icon: 'arrow-down', label: 'Down' },
+  { side: 'left', icon: 'arrow-left', label: 'Left' },
+  { side: 'top', icon: 'arrow-up', label: 'Up' },
+] as const
+export type Edge = (typeof edges)[number]['side']
+export type DropSide = Edge | 'center'
+
+/** The central ellipse stacks a tab. Outside it the dominant normalized
+ * distance selects an edge, including on a very tall or wide pane. */
+export function dropSide(
+  rect: Pick<DOMRect, 'width' | 'height' | 'left' | 'top'>,
+  x: number,
+  y: number,
+): DropSide {
+  const dx = (2 * (x - rect.left)) / Math.max(1, rect.width) - 1
+  const dy = (2 * (y - rect.top)) / Math.max(1, rect.height) - 1
+  if (Math.hypot(dx, dy) < 0.62) return 'center'
+  if (Math.abs(dx) >= Math.abs(dy)) return dx < 0 ? 'left' : 'right'
+  return dy < 0 ? 'top' : 'bottom'
+}

@@ -15,7 +15,7 @@ import { createStore, derive, type Store } from '../core/store'
 import { createFileTabs } from '../workspace/file-tabs'
 import { createChatPanels } from './chat-panels'
 import { profileChange } from './profile-change'
-import { leaves, removeAt, splitAt, type Axis, type Split } from './split'
+import { leaves, removeAt, splitAt, type Axis, type DropSide, type Edge, type Split } from './split'
 
 type SessionRoute = Extract<Route, { kind: 'session' }>
 type ChatRoute = Extract<Route, { kind: 'new-chat' | 'session' }>
@@ -318,28 +318,39 @@ export const createChatTabs = (
     if (empty) return select(empty)
     append(strip, fresh())
   }
-  const split = (strip: Group, axis: Axis, moved?: ChatTab) => {
+  const split = (strip: Group, side: Axis | Edge, moved?: ChatTab) => {
     const deck = state.get()
     const index = deck.groups.indexOf(strip)
     if (index < 0) return
+    const axis = side === 'top' || side === 'bottom' || side === 'rows' ? 'rows' : 'columns'
     const next = group(moved ?? fresh())
-    const rest = moved ? remove(strip, moved) : strip
-    const groups = deck.groups.toSpliced(index, 1, rest ?? group(fresh()), next)
+    const rest = moved && strip.tabs.includes(moved) ? (remove(strip, moved) ?? group(fresh())) : strip
+    const groups =
+      side === 'top' || side === 'left'
+        ? deck.groups.toSpliced(index, 1, next, rest)
+        : deck.groups.toSpliced(index, 1, rest, next)
     state.set({ groups, active: next })
     splits.set(splitAt(splits.get(), index, axis))
     front()
   }
-  const open = (current: SessionRoute, axis?: Axis, replaceTab = false) => {
+  /** Release may race a tab close or a roster update. Create only when
+   * both the chosen agent and the specific destination strip still exist. */
+  const placeDraft = (profile: string, strip: Group, side: DropSide, position?: number) => {
+    if (!profiles.has(profile) || !state.get().groups.includes(strip)) return
+    if (side === 'center') append(strip, fresh(profile), position)
+    else split(strip, side, fresh(profile))
+  }
+  const open = (current: SessionRoute, side?: Axis | Edge, replaceTab = false) => {
     const profile = current.owner?.profile ?? home
     if (!isProfileId(profile)) return
     const existing = find(profile, current.session)
     const from = state.get().active
     if (existing) {
-      if (axis && from.tabs.includes(existing)) return split(from, axis, existing)
+      if (side && from.tabs.includes(existing)) return split(from, side, existing)
       return select(existing)
     }
     const tab = make(profile, current)
-    if (axis) return split(from, axis, tab)
+    if (side) return split(from, side, tab)
     if (replaceTab) return replaceCurrent(tab)
     append(from, tab)
   }
@@ -550,6 +561,7 @@ export const createChatTabs = (
     reviewUnsaved,
     unsaved,
     newChat,
+    placeDraft,
     startIn,
     chooseFolder,
     newTab,

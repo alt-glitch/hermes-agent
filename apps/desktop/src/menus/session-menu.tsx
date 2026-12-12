@@ -10,6 +10,8 @@ import { DropdownMenu } from 'radix-ui'
 import { useRef, useState, type ReactNode } from 'react'
 
 import { useServices, type Services } from '../app/services'
+import { edges, type Edge } from '../panes/split'
+import { Codicon } from '../ui/icon'
 import { useStore } from '../core/react'
 import type { Translator } from '../i18n/load'
 import { SessionColors, SessionProjects } from './session-options'
@@ -41,6 +43,7 @@ export const sessionMenuEntries = (
   row: Session,
   alreadyOpen: boolean,
   open: (dialog: Exclude<Dialog, null>) => void,
+  split: (side: Edge) => void,
 ): readonly MenuEntry[] => [
   {
     kind: 'item',
@@ -54,14 +57,17 @@ export const sessionMenuEntries = (
     },
   },
   {
-    kind: 'item',
+    kind: 'submenu',
     key: 'split',
     icon: 'split-horizontal',
     label: t.t('sidebar.row.openInSplit'),
-    onSelect: () => {
-      openChatTab(services, chat, true)
-      if (row.unread) void markChat(services, chat, false)
-    },
+    onSelect: () => split('right'),
+    children: edges.map(({ side, icon, label }) => (
+      <DropdownMenu.Item className="menu-item" key={side} onSelect={() => split(side)}>
+        <Codicon name={icon} />
+        {label}
+      </DropdownMenu.Item>
+    )),
   },
   {
     kind: 'item',
@@ -191,10 +197,22 @@ export const SessionMenu = ({
   const opening = useRef(false)
   const tabs = services.workspace.tabs
   const alreadyOpen = useStore(tabs.state, () => !!tabs.find(chat.profile, chat.session))
-  const entries = sessionMenuEntries(t, services, chat, row, alreadyOpen, which => {
-    opening.current = true
-    setDialog(which)
-  })
+  const entries = sessionMenuEntries(
+    t,
+    services,
+    chat,
+    row,
+    alreadyOpen,
+    which => {
+      opening.current = true
+      setDialog(which)
+    },
+    side => {
+      menu.onOpenChange(false)
+      openChatTab(services, chat, side)
+      if (row.unread) void markChat(services, chat, false)
+    },
+  )
   const close = (open: boolean) => {
     if (!open) setDialog(null)
   }

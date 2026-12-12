@@ -47,6 +47,7 @@ export type MenuEntry =
       readonly key: string
       readonly label: string
       readonly icon: string
+      readonly onSelect?: () => void
       readonly children: ReactNode
     }
   | { readonly kind: 'separator'; readonly key: string }
@@ -62,7 +63,15 @@ export const MenuEntries = ({ entries }: { readonly entries: readonly MenuEntry[
       case 'submenu':
         return (
           <DropdownMenu.Sub key={entry.key}>
-            <DropdownMenu.SubTrigger className="menu-item">
+            <DropdownMenu.SubTrigger
+              className="menu-item"
+              onClick={event => {
+                if (entry.onSelect) {
+                  event.preventDefault()
+                  entry.onSelect()
+                }
+              }}
+            >
               <Icon icon={entry.icon} />
               <span className="menu-label">{entry.label}</span>
               <Codicon className="menu-more" name="chevron-right" />

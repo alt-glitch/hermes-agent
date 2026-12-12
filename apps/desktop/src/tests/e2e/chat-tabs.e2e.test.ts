@@ -1,6 +1,7 @@
 /** Entering a second chat must not replace a first chat's draft or its attachments. */
 import { afterEach, expect, test } from 'bun:test'
 import { once } from 'node:events'
+import { copyFileSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { guard, sendPrompt } from './conversation.e2e.test'
 import { World, type AppWindow } from './world'
@@ -296,3 +297,128 @@ test('portal: a tab, reload and quit all protect unsaved chat text', async () =>
     expect(w.requests()).toHaveLength(0)
   })
 })
+
+const option = (name: string) =>
+  `[...document.querySelectorAll('[role=menuitem]')].find(item=>item.textContent.trim()===${JSON.stringify(name)})`
+
+test('portal: New chat splits to the chosen side with the current agent and preserves its draft', async () => {
+  const w = await World.create([{ text: 'Only scout answers.' }])
+  world = w
+  const scout = join(w.home, 'profiles', 'scout')
+  mkdirSync(scout, { recursive: true })
+  for (const file of ['config.yaml', '.env']) copyFileSync(join(w.home, file), join(scout, file))
+  const app = await w.launch()
+  await guard(w, app, 'split-new-agent', async () => {
+    const start = '.portal-agent-group[aria-label^=Scout] button:has(.codicon-add)'
+    await app.waitFor(`!!document.querySelector('${start}')`, 'named agent')
+    await app.click(start)
+    await app.waitFor(
+      "!!document.querySelector('.portal-agent-group[aria-label^=Scout] .portal-chat-row-draft')",
+      'agent draft',
+    )
+    await app.eval(`document.querySelector('${box}').focus()`)
+    await app.type('Unsent for scout')
+    await app.eval(
+      "document.querySelector('.portal-new-chat-main').dispatchEvent(new MouseEvent('contextmenu',{button:2,bubbles:true,cancelable:true,clientX:270,clientY:118}))",
+    )
+    await app.waitFor(`!!(${option('Open in split')})`, 'New chat split submenu')
+    await app.eval(`(${option('Open in split')}).focus()`)
+    await app.press('ArrowRight')
+    await app.waitFor(`!!(${option('Left')})`, 'split directions')
+    expect(
+      await app.eval("[...document.querySelectorAll('[role=menuitem]')].map(item=>item.textContent.trim())"),
+    ).toEqual(['Open in split', 'Right', 'Down', 'Left', 'Up'])
+    await app.screenshot(join(w.dir, 'new-chat-split-menu.png'))
+    await app.eval(`(${option('Left')}).click()`)
+    await app.waitFor(
+      `${count}===2 && ${content}==='' && document.activeElement===document.querySelector('${box}')`,
+      'fresh focused pane',
+    )
+    expect(
+      await app.eval("[...document.querySelectorAll('[data-composer-input]')].map(node=>node.textContent)"),
+    ).toEqual(['', 'Unsent for scout'])
+    await sendPrompt(app, 'Only send this')
+    await app.waitFor(
+      "location.hash.includes('profile=scout') && document.body.innerText.includes('Only scout answers.')",
+      'same agent owns the left pane',
+    )
+    expect(
+      await app.eval("document.querySelector('[data-pane-active=false] [data-composer-input]')?.textContent"),
+    ).toBe('Unsent for scout')
+  })
+}, 120_000)
+
+test('portal: drag New chat to an edge, another pane composer or a tab slot and cancel safely', async () => {
+  const w = await World.create([])
+  world = w
+  const app = await w.launch()
+  await guard(w, app, 'drag-new-chat', async () => {
+    const start = '.portal-new-chat-main'
+    const point = (selector: string, x = 0.5, y = 0.5) =>
+      app.eval<{ x: number; y: number }>(
+        `(()=>{const box=document.querySelector('${selector}').getBoundingClientRect();return {x:box.left+box.width*${x},y:box.top+box.height*${y}}})()`,
+      )
+    const mouse = (type: 'mousePressed' | 'mouseMoved' | 'mouseReleased', at: { x: number; y: number }) =>
+      app.page.call('Input.dispatchMouseEvent', {
+        type,
+        ...at,
+        button: 'left',
+        buttons: type === 'mouseReleased' ? 0 : 1,
+        clickCount: 1,
+      })
+    const drag = async (to: { x: number; y: number }) => {
+      await mouse('mousePressed', await point(start))
+      await mouse('mouseMoved', to)
+    }
+    await app.waitFor(`!!document.querySelector('${box}')`, 'first draft')
+    await app.eval(`document.querySelector('${box}').focus()`)
+    await app.type('Preserve me')
+    const source = await point(start)
+    await mouse('mousePressed', source)
+    await app.press('Escape')
+    await mouse('mouseReleased', source)
+    expect(await app.eval(`${count}===1 && ${content}==='Preserve me'`)).toBe(true)
+    const edge = await point('.portal-stage', 0.98)
+    await drag(edge)
+    const hint = "document.querySelector('[data-new-chat-drop]')"
+    await app.waitFor(`${hint}?.dataset.newChatDrop==='right'`, 'right edge preview')
+    await app.screenshot(join(w.dir, 'new-chat-edge.png'))
+    expect(
+      await app.eval(
+        "document.querySelector('.new-chat-ghost').getBoundingClientRect().right<=window.innerWidth",
+      ),
+    ).toBe(true)
+    await app.press('Escape')
+    await mouse('mouseReleased', edge)
+    await app.waitFor(`!${hint} && ${content}==='Preserve me'`, 'cancelled drag')
+    expect(await app.eval(count)).toBe(1)
+    const outside = await point('.portal-chats-title')
+    await drag(outside)
+    await mouse('mouseReleased', outside)
+    await drag(edge)
+    await mouse('mouseReleased', edge)
+    await app.waitFor(
+      `${count}===2 && !!document.querySelector('.chat-split-edge') && ${content}===''`,
+      'new right pane',
+    )
+    const original = await point('[data-pane-active=false] .portal-composer')
+    await drag(original)
+    await mouse('mouseReleased', original)
+    await app.waitFor(
+      `${count}===3 && document.querySelectorAll('.chat-split-edge').length===1 && ${content}===''`,
+      'stack on composer',
+    )
+    const before = await point('[data-pane-active=true] [role=tab]', 0.1)
+    await drag(before)
+    await mouse('mouseReleased', before)
+    await app.waitFor(
+      `${count}===4 && document.querySelector('[data-pane-active=true] [role=tab]')?.ariaSelected==='true'`,
+      'insert before first tab',
+    )
+    await app.click('[role=tab][aria-label="Preserve me"]')
+    await app.waitFor(`${content}==='Preserve me'`, 'unmodified draft')
+    await drag({ ...source, x: source.x + 2 })
+    await mouse('mouseReleased', source)
+    await app.waitFor(`${count}===5 && ${content}===''`, 'ordinary click after cancellation')
+  })
+}, 120_000)

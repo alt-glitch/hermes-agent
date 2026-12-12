@@ -173,3 +173,37 @@
   margin: 4px -4px;
   background: var(--ui-stroke-tertiary);
 }
+
+.portal-new-chat-main {
+  touch-action: none;
+  user-select: none;
+}
+.portal-new-chat-main[data-dragging] {
+  opacity: 0.45;
+  cursor: grabbing;
+}
+.new-chat-ghost,
+[data-new-chat-drop] {
+  position: fixed;
+  z-index: 100;
+  pointer-events: none;
+}
+.new-chat-ghost {
+  inset: 0 auto auto 0;
+  transform: translate(clamp(0px, var(--x), 100vw - 100% - 6px), clamp(0px, var(--y), 100vh - 100% - 6px));
+  z-index: 101;
+  padding: 6px 12px;
+  font-size: 13px;
+  border-radius: 5px;
+  background: var(--portal-surface-floating);
+  box-shadow: var(--portal-shadow-floating);
+  color: var(--foreground);
+}
+.new-chat-ghost[data-valid='false'] {
+  opacity: 0.65;
+}
+[data-new-chat-drop] {
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--dt-primary) 13%, transparent);
+  box-shadow: inset 0 0 0 2px var(--dt-primary);
+}

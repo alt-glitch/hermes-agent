@@ -1,4 +1,5 @@
 /** Chat actions always go to the profile that owns the row, even from a cross-profile search. */
+import type { Edge } from '../panes/split'
 import {
   newRequestId,
   newSessionId,
@@ -253,8 +254,8 @@ export const copyChatId = (services: Services, chat: ChatRef): void =>
 
 export const openChat = (services: Services, chat: ChatRef): void => services.navigate(route(services, chat))
 
-export const openChatTab = (services: Services, chat: ChatRef, split = false): void =>
-  services.workspace.tabs.open(route(services, chat), split ? 'columns' : undefined)
+export const openChatTab = (services: Services, chat: ChatRef, split?: Edge): void =>
+  services.workspace.tabs.open(route(services, chat), split)
 
 export const openChatWindow = (services: Services, chat: ChatRef): Promise<void> =>
   runAction(services, 'desktop.sessionOpenFailed', () =>

@@ -13,7 +13,7 @@ import { createStore } from '../../core/store'
 import { createLayout } from '../../panes/layout'
 import { createTerminals } from '../../workspace/terminals'
 import { createChatTabs } from '../../panes/tabs'
-import { leaves, type Split } from '../../panes/split'
+import { dropSide, edges, leaves, type Split } from '../../panes/split'
 import { fileStrip } from '../../workspace/file-tabs'
 import { holds } from './support/holds'
 import { sharedStorage } from './support/shared-storage'
@@ -697,4 +697,55 @@ test('stacked project drafts keep the chosen owner, and single-pane replacement 
   expect(tabs.active.get().profile).toBe('other')
   tabs.select(project)
   expect(typed()).toBe('notes in progress')
+})
+
+test('placing a new chat in any direction preserves agent, siblings and order on restore', () => {
+  for (const { side } of edges) {
+    const kv = memoryKeyValue()
+    const { tabs, splits } = setup(kv, 'lab')
+    const original = tabs.state.get().active
+    original.selected.buffer.edit(text('Earlier draft'))
+    tabs.placeDraft('other', original, side)
+    const index = side === 'left' || side === 'top' ? 0 : 1
+    const state = tabs.state.get()
+    expect(state.groups[index]).toBe(state.active)
+    expect(state.groups[1 - index]).toBe(original)
+    expect(state.active.selected.profile).toBe('other')
+    expect(splits.get()?.axis).toBe(side === 'left' || side === 'right' ? 'columns' : 'rows')
+    state.active.selected.buffer.edit(text('New owner'))
+    const restored = setup(kv, 'lab', splits.get())
+    expect(restored.typed()).toBe('New owner')
+    expect(restored.tabs.active.get().profile).toBe('other')
+    expect(restored.tabs.state.get().groups[1 - index]?.selected.key).toBe(original.selected.key)
+  }
+})
+
+test('dropping on a tab strip inserts at the slot and refuses stale groups or retired agents', () => {
+  const { tabs } = setup()
+  const strip = tabs.state.get().active
+  tabs.placeDraft('other', strip, 'center', 0)
+  const next = tabs.state.get()
+  expect(next.active.tabs[0]?.profile).toBe('other')
+  expect(next.active.tabs[1]).toBe(strip.selected)
+  tabs.placeDraft('other', strip, 'right')
+  tabs.placeDraft('gone', next.active, 'bottom')
+  expect(tabs.state.get()).toBe(next)
+  tabs.close([next.active.selected])
+  expect(tabs.active.get()).toBe(strip.selected)
+})
+
+test('the center and dominant split edge scale with the pane dimensions', () => {
+  holds(
+    fc.property(fc.integer({ min: 100, max: 2000 }), fc.integer({ min: 100, max: 2000 }), (width, height) => {
+      const at = (x: number, y: number) =>
+        dropSide({ width, height, left: 210, top: 44 }, 210 + x * width, 44 + y * height)
+      expect(at(0.5, 0.5)).toBe('center')
+      expect(at(0.3, 0.3)).toBe('center')
+      expect(at(0.9, 0.75)).toBe('right')
+      expect(at(0.1, 0.25)).toBe('left')
+      expect(at(0.52, 0.1)).toBe('top')
+      expect(at(0.48, 0.9)).toBe('bottom')
+    }),
+    300,
+  )
 })

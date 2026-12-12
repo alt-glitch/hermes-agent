@@ -17,6 +17,7 @@ import { defaultAgent } from '../profiles/default'
 import type { ProfileSession } from '../sessions/every-profile'
 import { bindingsFrom, chordsOf, KEYBINDS_PREF, showChord } from '../settings/keymap'
 import { Codicon } from '../ui/icon'
+import { NewChatSource } from './new-chat-source'
 import { KbdGroup } from '../ui/kbd'
 import { AgentOrb } from '../ui/agent-orb'
 import './new-chat-picker.css'
@@ -51,17 +52,11 @@ export const NewChatPicker = (props: NewChatPickerProps) => {
   }
   return (
     <div className="portal-new-chat" ref={anchor}>
-      <button
-        aria-label={t.t('sidebar.nav.new-session')}
-        data-tour="sidebar-nav-new-session"
-        className="portal-new-chat-main"
-        onClick={event => startAgentChat(context, selected?.name ?? viewed, event)}
-        type="button"
-      >
+      <NewChatSource profile={selected?.name ?? viewed}>
         <Codicon name="comment" />
         <span>{t.t('sidebar.nav.new-session')}</span>
         {keys?.length ? <KbdGroup aria-hidden keys={keys} title={keys.join('+')} size="sm" /> : null}
-      </button>
+      </NewChatSource>
       {selected && ranked.length > 1 && (
         <Select.Root
           onOpenChange={open => open && setWidth(anchor.current?.getBoundingClientRect().width)}
