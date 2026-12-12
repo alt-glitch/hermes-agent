@@ -59,11 +59,17 @@ def test_a_gateway_main_started_is_seen_kept_alone_and_replaced(tmp_path: Path) 
         assert restarted.returncode == 0, restarted.stdout + restarted.stderr
         assert older.wait(timeout=60) is not None
         deadline = time.monotonic() + 30
-        while _pid(home) in (None, main_pid):
-            assert time.monotonic() < deadline, "no new gateway"
+        # The replacement publishes gateway.pid before its running state. A
+        # stale running record from the old process cannot confirm the handoff.
+        while True:
+            pid = _pid(home)
+            state = json.loads((home / "gateway_state.json").read_text())
+            if pid not in (None, main_pid) and state["pid"] == pid and state["gateway_state"] == "running":
+                break
+            assert time.monotonic() < deadline, "no running replacement gateway"
             time.sleep(0.1)
-        state = json.loads((home / "gateway_state.json").read_text())
-        assert state["gateway_state"] == "running" and state["argv"][-1] == "--ensure", state   # this tree's
+        assert state["argv"][1:] == ["--ensure", "--profile=default"], state
+        assert Path(state["hermes_home"]) == home
     finally:
         if older.poll() is None:
             os.killpg(older.pid, signal.SIGKILL)
