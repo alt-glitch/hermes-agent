@@ -611,13 +611,6 @@ KNOWN: dict[str, str] = {
     # main's Nous flow swallows the failed sign-in, so `--portal` then says "Portal setup complete." (REASONS.md)
     "portal-offline": "a sign-in that did not complete is not followed by 'Portal setup complete.'",
 }
-# scenario name -> the part of `main`'s walk that another package builds and this build does not have yet;
-# the rewrite says so and goes on (the integration test drives those steps), so the record cannot match
-_FREE = "the free tier needs main's anonymous Nous identity (model lead, M10 not built); setup says so"
-ELSEWHERE_STEPS: dict[str, str] = {
-    "first-free-offline": _FREE,
-    "first-free-offline-esc": _FREE,
-}
 
 
 CONTRACTS = REPO / "contracts" / "setup"
@@ -663,8 +656,6 @@ def _sections(text: str) -> dict[str, str]:
 @pytest.mark.parametrize("scenario", SCENARIOS, ids=lambda s: s.name)
 def test_same_as_main(scenario: Scenario) -> None:
     """The rewrite's record of the scenario equals `main`'s captured one (`contracts/setup/`)."""
-    if scenario.name in ELSEWHERE_STEPS:
-        pytest.xfail(ELSEWHERE_STEPS[scenario.name])
     # The home where main's record was made: its path is on screen, and where a line wraps depends on it.
     home = CAPTURED / scenario.name
     shutil.rmtree(home, ignore_errors=True)

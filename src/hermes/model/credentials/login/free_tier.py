@@ -16,6 +16,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Any
+from urllib.parse import urlsplit
 
 from hermes.core.units import EpochSeconds, Seconds, seconds
 from hermes.model.credentials.login import nous
@@ -105,6 +106,16 @@ class Client:
     surface: str = "cli"   # "desktop" for the desktop's backend, "gateway" for the messaging gateway's
     machine: str = "unknown"
 
+    @classmethod
+    def installed(cls, surface: str) -> Client:
+        from importlib.metadata import PackageNotFoundError, version
+
+        try:
+            release = version("hermes-agent")
+        except PackageNotFoundError:
+            release = "dev"
+        return cls(release, surface if surface in {"cli", "desktop"} else "gateway")
+
     def agent(self) -> str:
         return f"hermes-agent/{self.version} ({self.surface}; {sys.platform}; {self.machine})"
 
@@ -160,6 +171,17 @@ def _verdict(reply: TokenReply, overrides: Mapping[tuple[int, str | None], str] 
     wait = retry_after(reply)
     message = str(payload.get("message") or "") if code == SIGNIN_REQUIRED else ""
     raise Refused(code, None if wait is None else seconds(wait), message)
+
+
+def portal(state: Mapping[str, object], environ: Mapping[str, str]) -> str:
+    """Only send a guest credential to a Portal origin, with HTTP confined to loopback."""
+    origin = nous.portal_of(state, environ)
+    parsed = urlsplit(origin)
+    local = parsed.scheme == "http" and parsed.hostname in {"127.0.0.1", "::1", "localhost"}
+    if (parsed.username is not None or not parsed.hostname or parsed.path.rstrip("/") or parsed.query or parsed.fragment
+            or (parsed.scheme != "https" and not local)):
+        raise ValueError("The Nous Portal origin is invalid.")
+    return origin
 
 
 def mint_body(environ: Mapping[str, str]) -> dict[str, object]:
@@ -235,11 +257,11 @@ def claim(store: AuthStore, places: Places, post: Post, client: Client, *, now: 
         if not shared:
             nous.write_shared(profile, places, now)
         return profile
-    portal = nous.portal_of({}, environ)
-    minted = mint(post, portal, client, environ, timeout)
+    origin = portal({}, environ)
+    minted = mint(post, origin, client, environ, timeout)
     state: dict[str, object] = {
         "auth_method": METHOD, "account_tier": TIER, "anon_token": minted["token"], "client_id": CLIENT_ID,
-        "portal_base_url": portal.rstrip("/"), "user_id": minted.get("user_id"), "org_id": minted.get("org_id"),
+        "portal_base_url": origin, "user_id": minted.get("user_id"), "org_id": minted.get("org_id"),
         "idle_ttl_days": minted.get("idle_ttl_days"), CLAIM_FLAG: welcome_claim,
     }
     _store(store, state, active=False)

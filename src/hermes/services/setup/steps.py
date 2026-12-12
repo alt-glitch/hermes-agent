@@ -108,6 +108,7 @@ class SignIn:
     label: str
     command: str
     activate_if_unset: bool = True  # auxiliary logins must leave the chat provider alone
+    welcome: bool = False  # explicit first-install choice, distinct from a Portal sign-in
 
 
 Ask = Choice | Text | Masked | YesNo | Checklist | Note | SignIn

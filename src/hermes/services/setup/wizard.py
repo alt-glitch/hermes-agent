@@ -107,7 +107,8 @@ def prompt(question: str, default: str, key: str) -> Flow[str]:
 # -- the run ------------------------------------------------------------------------------------------
 
 
-def setup(ctx: Ctx, request: Request, *, interactive: bool = True, reset: bool = False) -> Flow[Ending]:
+def setup(ctx: Ctx, request: Request, *, interactive: bool = True, reset: bool = False,
+          cli: bool = False) -> Flow[Ending]:
     """`hermes setup` with its flags, or one section. Without a terminal (or `--non-interactive`) the
     guidance only, after the backup and the reset as `main` orders them."""
     files = Files(ctx.home)
@@ -135,7 +136,9 @@ def setup(ctx: Ctx, request: Request, *, interactive: bool = True, reset: bool =
     ctx.say()
     if request in (Request.QUICK, Request.RECONFIGURE):
         ctx.info("No existing configuration found — running first-time setup.", None)
-    yield from first_time(ctx, files, backup)
+    from hermes.services.setup import welcome
+
+    yield from first_time(ctx, files, backup, offer_trial=not cli or welcome.eligible(ctx.home, ctx.environ))
     return Ending()
 
 
@@ -177,62 +180,58 @@ _MODES = (
 )
 
 
-def first_time(ctx: Ctx, files: Files, backup: Path | None) -> Flow[None]:
-    """"How do you want to power Hermes?" and the branch it picks. A branch that cannot work in this
-    build (the free tier, a sign-in) says so and asks again."""
-    labels = tuple(label for _key, label in _POWER) + _MODES
-    while True:
-        pick = yield from choice(ctx, "How do you want to power Hermes?", labels, 0, "chooser")
-        if pick >= len(_POWER):
-            break
-        key, label = _POWER[pick]
-        done = yield from _quick_first(ctx, files, key, label)
-        if done:
-            return
-    if pick == len(_POWER):
+def first_time(ctx: Ctx, files: Files, backup: Path | None, *, offer_trial: bool) -> Flow[None]:
+    """Offer the trial only when available. A failed claim still offers both sign-up paths."""
+    power = _POWER if offer_trial else _POWER[1:]
+    labels = tuple(label for _key, label in power) + _MODES
+    pick = yield from choice(ctx, "How do you want to power Hermes?", labels, 0, "chooser")
+    if pick < len(power):
+        key, label = power[pick]
+        yield from _quick_first(ctx, files, key, label)
+    elif pick == len(power):
         yield from full(ctx, files, is_existing=False, backup=backup)
     else:
         yield from sections(ctx, [(_MODES[1], lambda: blank_slate(ctx, files))])
         yield from offer_sharing(ctx, files)
 
 
-def _quick_first(ctx: Ctx, files: Files, key: str, label: str) -> Flow[bool]:
-    """One answer to the chooser, then everything else at its recommended default and the primer.
-    False when the branch could not run here and the chooser should open again."""
-    outcome: list[bool] = [True]
-
+def _quick_first(ctx: Ctx, files: Files, key: str, label: str) -> Flow[None]:
+    """One answer to the chooser, then the recommended defaults and the primer."""
     def body() -> Flow[None]:
-        outcome[0] = yield from _power(ctx, files, key)
-        if not outcome[0]:
-            return
+        free = yield from _power(ctx, files, key)
         recommended_defaults(ctx, files)
         files.apply(Stamp())
-        primer(ctx, files)
+        primer(ctx, files, free=free)
 
     yield from sections(ctx, [(label, body)])
-    if not outcome[0]:
-        return False
     files.finish()
     yield from offer_sharing(ctx, files)
-    return True
 
 
 def _power(ctx: Ctx, files: Files, key: str) -> Flow[bool]:
+    """True when the welcome model will serve the first chat."""
     if key == "free":
-        ctx.warning("The free tier is not in this build of Hermes yet.")
+        action = SignIn(provider_id("nous"), "Free tier", "hermes setup", activate_if_unset=False, welcome=True)
+        answer = yield from ask(action, "signin.welcome")
+        if isinstance(answer, SignedIn):
+            ctx.success("Free tier ready: nous/welcome. No account or API key needed.")
+            return True
+        if isinstance(answer, SignInFailed):
+            for line in answer.lines:
+                ctx.warning(line)
         rest = _POWER[1:]
         pick = yield from choice(ctx, "Set up a model another way:", tuple(label for _k, label in rest), 0,
                                  "chooser.other")
-        return (yield from _power(ctx, files, rest[pick][0]))
+        key = rest[pick][0]
     if key == "portal":
         ctx.header("Nous Portal", gap=True)
         ctx.info("One subscription, 300+ models, plus the Tool Gateway:",
                  "  web search, image generation, TTS, browser automation.",
                  "Sign up: https://portal.nousresearch.com/manage-subscription", None)
         yield from nous(ctx, files)
-        return True  # main goes on to the defaults and the primer whether or not the sign-in completed
-    yield from model_section(ctx, files)
-    return True
+    else:
+        yield from model_section(ctx, files)
+    return False
 
 
 def nous(ctx: Ctx, files: Files) -> Flow[bool]:
@@ -269,11 +268,13 @@ _PRIMER = (
 )
 
 
-def primer(ctx: Ctx, files: Files) -> None:
+def primer(ctx: Ctx, files: Files, *, free: bool) -> None:
     """The end of a first run: which model Hermes will use, then where to go next."""
     now = current.read(files.store, ctx.environ)
     ctx.say()
-    if model_setup.active_provider(now, files):
+    if free:
+        ctx.success("Hermes is ready. Model: nous/welcome (free)")
+    elif model_setup.active_provider(now, files):
         ctx.success(f"Hermes is ready. Model: {now.model}" if now.model else "Hermes is ready.")
     else:
         ctx.warning("No model is set up yet, so Hermes cannot chat. Pick one with: hermes model")

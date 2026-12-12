@@ -55,13 +55,13 @@ def request_of(args: object) -> Request:
 
 
 def start(home: Path, environ: Mapping[str, str], request: Request = Request.SETUP, *,
-          interactive: bool = True, reset: bool = False) -> Wizard:
+          interactive: bool = True, reset: bool = False, cli: bool = False) -> Wizard:
     """One run of setup on *home*; `wizard.now` is its first step. The desktop and the RPC server call
     this and answer each step; the terminal does the same in `terminal.run`."""
     ctx = Ctx(home, environ)
     if request is Request.MODEL:
         return Wizard(ctx, model_only(ctx), cancelled=(Line("  No change."),))
-    return Wizard(ctx, setup_flow(ctx, request, interactive=interactive, reset=reset), cancelled=CANCELLED)
+    return Wizard(ctx, setup_flow(ctx, request, interactive=interactive, reset=reset, cli=cli), cancelled=CANCELLED)
 
 
 def _interactive() -> bool:
@@ -76,7 +76,7 @@ def setup(ctx: Invocation) -> int:
     args = ctx.args
     interactive = _interactive() and not getattr(args, "non_interactive", False)
     wizard = start(ctx.home.path, ctx.environ, request_of(args), interactive=interactive,
-                   reset=bool(getattr(args, "reset", False)))
+                   reset=bool(getattr(args, "reset", False)), cli=True)
     return terminal.run(wizard, terminal_sign_in(ctx.home.path, ctx.environ)).code
 
 
@@ -103,6 +103,12 @@ def terminal_sign_in(home: Path, environ: Mapping[str, str]) -> Callable[[SignIn
         from hermes.model import AuthStore, SignInOptions, SignInSources, sign_in
         from hermes.model.credentials.login import Console
         from hermes.model.credentials.signin import failure_of
+
+        if ask.welcome:
+            from hermes.services.setup import welcome
+
+            reason = welcome.claim(home, environ)
+            return SignInFailed(ask.provider, (reason,)) if reason else SignedIn(ask.provider)
 
         provider = str(ask.provider)
         console = Console(say=lambda line: print(line, flush=True), ask=input, secret=getpass.getpass,

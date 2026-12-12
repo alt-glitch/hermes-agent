@@ -16,7 +16,8 @@ from hermes.services.setup.terminal import show
 if TYPE_CHECKING:
     from hermes.core.home import Home
 
-_ALWAYS = ("OPENROUTER_API_KEY", "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "ANTHROPIC_TOKEN", "OPENAI_BASE_URL")
+_ALWAYS = ("OPENROUTER_API_KEY", "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "ANTHROPIC_TOKEN", "OPENAI_BASE_URL",
+           "NOUS_API_KEY")
 
 
 def _key_names() -> frozenset[str]:
@@ -46,7 +47,8 @@ def provider_configured(home: Home, environ: Mapping[str, str]) -> bool:
         return True
     section = store.user().get("model")
     if isinstance(section, dict):
-        return any(str(section.get(key) or "").strip() for key in ("provider", "base_url", "api_key"))
+        provider = str(section.get("provider") or "").strip().lower()
+        return provider not in ("", "auto") or any(str(section.get(k) or "").strip() for k in ("base_url", "api_key"))
     return False
 
 

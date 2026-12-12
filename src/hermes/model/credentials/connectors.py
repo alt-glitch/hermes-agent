@@ -6,14 +6,12 @@ uses the same locked, rotating grant as inference.
 import time
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
-from urllib.parse import urlsplit
 
 from hermes.core.json import as_object, to_json
 from hermes.core.secret import Secret
 from hermes.core.units import epoch_seconds
-from hermes.model.credentials.login import free_tier, nous
+from hermes.model.credentials.login import free_tier
 from hermes.model.credentials.oauth import (
     GrantRef,
     Places,
@@ -56,22 +54,11 @@ def _enabled(state: Mapping[str, object]) -> bool:
     )
 
 
-def _client(platform: str) -> free_tier.Client:
-    try:
-        release = version("hermes-agent")
-    except PackageNotFoundError:
-        release = "dev"
-    return free_tier.Client(release, platform if platform in {"cli", "desktop"} else "gateway")
-
-
 def _portal(state: Mapping[str, object], environ: Mapping[str, str]) -> str:
-    origin = nous.portal_of(state, environ)
-    parsed = urlsplit(origin)
-    if (parsed.username is not None or not parsed.hostname or parsed.path.rstrip("/") or parsed.query or parsed.fragment
-            or (parsed.scheme != "https" and not (
-                parsed.scheme == "http" and parsed.hostname in {"127.0.0.1", "::1", "localhost"}))):
-        raise Unavailable("The Nous Portal origin is invalid.")
-    return origin
+    try:
+        return free_tier.portal(state, environ)
+    except ValueError as error:
+        raise Unavailable("The Nous Portal origin is invalid.") from error
 
 
 @dataclass(frozen=True, slots=True)
@@ -111,7 +98,7 @@ class Identity:
         try:
             if state is None and claim:
                 _portal({}, self.environ)
-                state = free_tier.claim(store, places, post, _client(self.platform),
+                state = free_tier.claim(store, places, post, free_tier.Client.installed(self.platform),
                                         now=epoch_seconds(time.time()), welcome_claim=False)
             if not state or not _enabled(state):
                 raise Unavailable("Hosted connectors are not available in this session.")
@@ -126,8 +113,8 @@ class Identity:
             source = state.get("anon_token")
             if not isinstance(source, str) or not source:
                 raise Unavailable("Sign in to Nous Portal to use hosted connectors.")
-            exchanged = free_tier.exchange(post, portal, source, _client(self.platform), self.environ,
-                                          purpose="connectors")
+            exchanged = free_tier.exchange(post, portal, source, free_tier.Client.installed(self.platform),
+                                          self.environ, purpose="connectors")
 
             def install(document: dict[str, object]) -> None:
                 providers = as_object(document.get("providers"))

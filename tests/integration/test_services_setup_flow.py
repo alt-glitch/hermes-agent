@@ -89,11 +89,16 @@ def test_esc_at_the_chooser_writes_nothing(tmp_path: Path) -> None:
     assert sorted(p.name for p in tmp_path.iterdir()) == []
 
 
-def test_the_free_tier_says_so_and_offers_another_way(tmp_path: Path) -> None:
+def test_a_failed_free_tier_claim_says_why_and_offers_another_way(tmp_path: Path) -> None:
     wizard = start(tmp_path, {}, Request.SETUP)
     step = wizard.answer(Picked(0))
-    assert isinstance(step, Step) and isinstance(step.ask, Choice)  # "Set up a model another way:"
-    assert "not in this build of Hermes yet" in " ".join(line.text for line in step.said)
+    assert isinstance(step, Step) and isinstance(step.ask, SignIn) and step.ask.welcome
+    assert step.ask.provider == provider_id("nous")
+    step = wizard.answer(SignInFailed(step.ask.provider, ("Service unavailable.",)))
+    assert isinstance(step, Step) and isinstance(step.ask, Choice)
+    assert step.ask.title == "Set up a model another way:"
+    assert any(line.text == "⚠ Service unavailable." for line in step.said)
+    assert not list(tmp_path.iterdir())
 
 
 def test_portal_is_a_sign_in_step_the_client_runs(tmp_path: Path) -> None:
