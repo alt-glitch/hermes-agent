@@ -5,7 +5,7 @@
  * config; the draft resets when the catalog changes underneath it.
  */
 
-import type { ModelCatalog } from '@hermes/wire'
+import { isJsonObject, type ModelCatalog } from '@hermes/wire'
 import { useEffect, useState } from 'react'
 
 import { useServices } from '../../app/services'
@@ -16,8 +16,9 @@ import { fieldDescription, fieldLabel, useConfigValue } from '../fields'
 import { SettingRow } from '../row'
 import { AppliesTo } from '../scope'
 import { settingsRoute } from '../tabs'
+import { ModelProvider } from './model-provider'
 import { Mixture } from './mixture'
-import { Auxiliary, Delegation } from './model-routes'
+import { Auxiliary, Delegation, fromConfig } from './model-routes'
 import { useScopeCatalog } from './model-catalog'
 import { FallbackEditor, useFallbackCount } from './fallbacks'
 import type { PageViewProps } from './views'
@@ -32,7 +33,6 @@ const COPY = {
   subagentsDesc: 'Model, provider, and routing rules for delegated subagents',
   subagentsValue: 'Inherits main',
   moaDesc: 'Combine multiple reference models and an aggregator',
-  moaValue: 'preset default',
 } as const
 
 /** Thinking off, then Hermes' levels in ascending order (the backend's VALID_REASONING_EFFORTS). */
@@ -56,7 +56,7 @@ const useMainModel = () => {
   const [catalog, update] = useScopeCatalog()
   const current = catalog?.current ?? null
   const [draft, setDraft] = useState<Draft | null>(null)
-  useEffect(() => setDraft(null), [catalog])
+  useEffect(() => setDraft(null), [current?.provider, current?.model])
   const provider = draft?.provider ?? current?.provider ?? ''
   const model = draft?.model ?? current?.model ?? ''
   return { catalog, provider, model, setDraft, update }
@@ -73,7 +73,7 @@ const modelOptions = (catalog: ModelCatalog | null, provider: string) =>
 
 /** `grouped`: the classic layout, the two rows in their own column above Apply. */
 const MainModelRows = ({ grouped = false }: { readonly grouped?: boolean }) => {
-  const { t, backends, settings, toasts, navigate } = useServices()
+  const { t, backends, settings, toasts } = useServices()
   const scope = useStore(settings.scope)
   const { catalog, provider, model, setDraft, update } = useMainModel()
   const [busy, setBusy] = useState(false)
@@ -168,19 +168,7 @@ const MainModelRows = ({ grouped = false }: { readonly grouped?: boolean }) => {
       <div className="s-actions s-apply-row">
         {error && <span role="alert">{error}</span>}
         {selected && !selected.configured && (
-          <Button
-            size="sm"
-            onClick={() =>
-              navigate(
-                settingsRoute(
-                  'providers',
-                  selected.id.startsWith('custom:') ? 'custom-endpoints' : 'accounts',
-                ),
-              )
-            }
-          >
-            {t.t('settings.model.setUpProvider', { name: selected.name })}
-          </Button>
+          <ModelProvider key={provider} provider={selected} profile={scope} update={update} />
         )}
         <Button
           disabled={busy || provider === '' || !model.trim()}
@@ -223,12 +211,12 @@ const ReasoningRow = ({ described }: { readonly described: boolean }) => {
 const ContextRow = () => {
   const { t } = useServices()
   const field = { kind: 'number', key: 'model_context_length' } as const
-  const { value, set } = useConfigValue(field.key)
+  const { value, set } = useConfigValue('model.context_length')
   return (
     <SettingRow
       control={
         <NumberBox
-          onCommit={next => set(next === null || next === 0 ? null : next)}
+          onCommit={next => set(next === null || next <= 0 ? null : Math.round(next))}
           placeholder={t.t('settings.config.notSet')}
           value={typeof value === 'number' && value !== 0 ? value : null}
         />
@@ -242,6 +230,24 @@ const ContextRow = () => {
 const PortalModel = () => {
   const { t, navigate } = useServices()
   const fallbacks = useFallbackCount()
+  const auxiliary = useConfigValue('auxiliary').value
+  const pins = isJsonObject(auxiliary)
+    ? Object.values(auxiliary).filter(value => {
+        const route = fromConfig(value)
+        return (
+          !!route.model ||
+          (!!route.provider && route.provider !== 'auto') ||
+          (isJsonObject(value) && !!value['base_url'])
+        )
+      }).length
+    : 0
+  const delegated = useConfigValue('delegation').value
+  const child = fromConfig(delegated)
+  const childValue =
+    isJsonObject(delegated) && delegated['base_url']
+      ? t.t('settings.model.subagents.direct')
+      : child.model || child.provider || COPY.subagentsValue
+  const preset = useConfigValue('moa.default_preset').value
   return (
     <>
       <AppliesTo />
@@ -272,19 +278,19 @@ const PortalModel = () => {
               description={COPY.auxiliaryDesc}
               label={t.t('settings.subpages.modelAuxiliary')}
               onClick={() => navigate(settingsRoute('config:model', 'auxiliary'))}
-              value={COPY.auxiliaryValue}
+              value={pins ? String(pins) : COPY.auxiliaryValue}
             />
             <LinkRow
               description={COPY.subagentsDesc}
               label={t.t('settings.subpages.advancedDelegation')}
               onClick={() => navigate(settingsRoute('config:model', 'delegation'))}
-              value={COPY.subagentsValue}
+              value={childValue}
             />
             <LinkRow
               description={COPY.moaDesc}
               label={t.t('settings.subpages.modelMoa')}
               onClick={() => navigate(settingsRoute('config:model', 'moa'))}
-              value={COPY.moaValue}
+              value={'preset ' + String(preset ?? 'default')}
             />
           </Card>
         </Section>

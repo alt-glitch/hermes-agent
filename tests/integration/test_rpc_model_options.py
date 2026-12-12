@@ -69,3 +69,23 @@ def test_preset_revision_binds_private_fields_to_original_route(tmp_path: Path) 
         assert saved[0]["reasoning_effort"] == "low"
     finally:
         client.close()
+
+
+def test_context_edits_keep_legacy_model_and_provider_switch_clears_endpoint_aliases(tmp_path: Path) -> None:
+    config = tmp_path / "config.yaml"
+    config.write_text(
+        "model: existing-model\nprovider: custom\napi_base: http://127.0.0.1:1/v1\ncontext_length: 8192\n"
+    )
+    client = Client(tmp_path)
+    try:
+        client.ok("config.set", {"changes": {"model.context_length": 16384}})
+        saved = client.ok("config.get")["values"]["model"]
+        assert saved["default"] == "existing-model" and saved["context_length"] == 16384
+        client.ok("models.set_default", {"choice": {"provider": "anthropic", "model": "fixture"}})
+        changed = client.ok("config.get")["values"]["model"]
+        assert changed["context_length"] == 16384 and not changed.get("base_url")
+        assert "127.0.0.1" not in config.read_text()
+        client.ok("config.set", {"changes": {"model.context_length": None}})
+        assert not client.ok("config.get")["values"]["model"].get("context_length")
+    finally:
+        client.close()

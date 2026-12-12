@@ -33,7 +33,7 @@ _ACCEPTS: Mapping[schema.Kind, tuple[type, ...]] = {
     schema.Kind.TEXT: (str,), schema.Kind.STR: (str,), schema.Kind.INT: (int,), schema.Kind.FLOAT: (int, float),
     schema.Kind.BOOL: (bool,), schema.Kind.LIST: (list,), schema.Kind.MAP: (dict,)}
 # Endpoint settings that belong to the provider being left (`hermes model` clears them too).
-_ENDPOINT_LEAVES = ("base_url", "api_key", "key_env", "api_mode", "default_headers", "extra_headers")
+_ENDPOINT_LEAVES = ("base_url", "api_base", "api_key", "key_env", "api_mode", "default_headers", "extra_headers")
 
 
 def register(handlers: Handlers[Services]) -> None:
@@ -70,11 +70,13 @@ def models_set_default(call: Call[Services], params: m.SetDefaultModel) -> m.Mod
         raise Fail("not_found", f"provider {choice.provider!r} is not offered here", path="$.choice.provider")
 
     def change(doc: Document) -> None:
-        model = doc.get(("model",))
-        if not isinstance(model, dict):
-            doc.set(("model",), {"default": choice.model.strip(), "provider": choice.provider})
-            return
-        if str(model.get("provider") or "") != choice.provider:
+        current = layers.canonical_model(dict(doc.data)).get("model")
+        previous = current.get("provider") if isinstance(current, Mapping) else None
+        if previous != choice.provider:
+            # Legacy root aliases would otherwise become active again the next
+            # time the model block is loaded. They belong to the old route.
+            for alias in ("provider", "base_url", "api_base"):
+                doc.delete((alias,))
             for leaf in _ENDPOINT_LEAVES:
                 doc.delete(("model", leaf))
         doc.set(("model", "default"), choice.model.strip())
@@ -175,6 +177,12 @@ def config_set(call: Call[Services], params: m.SetConfig) -> m.ConfigSnapshot:
     def change(doc: Document) -> None:
         for key, path, value in changes:
             try:
+                if path == ("model", "context_length"):
+                    # Moving from the legacy scalar form must retain its model ID.
+                    legacy = doc.get(("model",))
+                    if value is not None and isinstance(legacy, str):
+                        doc.set(("model",), {"default": legacy})
+                    doc.delete(("context_length",))
                 if value is None:
                     doc.delete(path)
                 else:

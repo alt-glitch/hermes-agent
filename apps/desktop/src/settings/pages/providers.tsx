@@ -107,12 +107,14 @@ const ConnectedRow = ({
   shell,
   busy,
   onSelect,
+  reconnect,
   onRemove,
 }: {
   readonly account: ProviderAccount
   readonly shell: Shell
   readonly busy: boolean
   readonly onSelect: () => void
+  readonly reconnect: () => void
   readonly onRemove: () => void
 }) => {
   const { t } = useServices()
@@ -145,7 +147,7 @@ const ConnectedRow = ({
         <button
           aria-label={`${t.t('settings.providers.connectAccount')} ${name}`}
           className="s-icon-button"
-          onClick={onSelect}
+          onClick={reconnect}
           type="button"
         >
           <Glyph shell={shell}>
@@ -216,6 +218,7 @@ const Picker = ({
   const scope = useScopedConfig()
   const [showAll, setShowAll] = useState(false)
   const [signIn, setSignIn] = useState<ProviderAccount | null>(null)
+  const [reuse, setReuse] = useState(false)
   const [doomed, setDoomed] = useState<ProviderAccount | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
   const [failure, setFailure] = useState<string | null>(null)
@@ -259,8 +262,11 @@ const Picker = ({
           busy={busy === account.id}
           key={account.id}
           onRemove={() => setDoomed(account)}
-          onSelect={() => setSignIn(account)}
-
+          onSelect={() => {
+            setReuse(true)
+            setSignIn(account)
+          }}
+          reconnect={() => setSignIn(account)}
           shell={shell}
         />
       ))}
@@ -335,9 +341,14 @@ const Picker = ({
         <ProviderLogin
           profile={scope}
           account={signIn}
-          onClose={() => setSignIn(null)}
+          reuse={reuse}
+          onClose={() => {
+            setSignIn(null)
+            setReuse(false)
+          }}
           onDone={() => {
             setSignIn(null)
+            setReuse(false)
             changed()
           }}
         />

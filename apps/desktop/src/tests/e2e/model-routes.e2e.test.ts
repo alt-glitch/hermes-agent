@@ -89,3 +89,61 @@ delegation:
     }
   }, 120_000)
 }
+
+const choose = async (window: AppWindow, name: string, item: string) => {
+  const trigger = `.s-choice[aria-label='${name}']`
+  const option = `[...document.querySelectorAll('.s-choice-item')].find(option=>option.textContent.toLowerCase().includes('${item}'))`
+  await window.waitFor(`!!document.querySelector("${trigger}")`, name)
+  await window.eval(`document.querySelector("${trigger}").focus()`)
+  await window.press('Enter')
+  await window.waitFor(`!!${option}`, item)
+  await window.eval(`${option}.focus()`)
+  await window.press('Enter')
+  await window.waitFor("!document.querySelector('.s-choice-menu')", 'choice accepted')
+}
+
+for (const shell of ['classic', 'portal'] as const) {
+  test(`${shell}: connect a missing model key, apply an unlisted model and set context size`, async () => {
+    const world = await World.create([{ text: 'unused' }])
+    try {
+      const config = join(world.home, 'config.yaml')
+      const window = await world.launch({
+        prefs: { 'hermes.desktop.agentShell.v1': String(shell === 'portal') },
+        env: { HOME: world.dir },
+      })
+      await window.eval("location.hash='#/settings?tab=config:model&page=main'")
+      await choose(window, 'Provider', 'deepseek')
+      await choose(window, 'Model', 'custom model')
+      await fill(window, ".s-input[aria-label='Model']", 'manual-model')
+      await enabled(window, '.s-apply-row button:first-child')
+      await fill(window, '.s-model-provider input[type=password]', 'synthetic-private-key')
+      await enabled(window, '.s-model-provider button[type=submit]')
+      await window.waitFor("!document.querySelector('.s-model-provider')", 'configured key')
+      expect(readFileSync(join(world.home, '.env'), 'utf8')).toContain(
+        'DEEPSEEK_API_KEY=synthetic-private-key',
+      )
+      expect(readFileSync(config, 'utf8')).toContain('fake-model')
+      await enabled(window, '.s-apply-row button[data-tone=primary]')
+      await until(
+        () => (readFileSync(config, 'utf8').includes('manual-model') ? true : null),
+        10_000,
+        'applied custom model',
+      )
+      const saved = readFileSync(config, 'utf8')
+      expect(saved).toContain('provider: deepseek')
+      expect(saved).not.toContain('synthetic-private-key')
+      expect(saved).not.toContain('base_url:')
+      await fill(window, '.s-row input.s-number', '24576')
+      await window.press('Enter')
+      await until(
+        () => (readFileSync(config, 'utf8').includes('context_length: 24576') ? true : null),
+        10_000,
+        'context size',
+      )
+      expect(readFileSync(config, 'utf8')).not.toContain('model_context_length')
+      window.close()
+    } finally {
+      world.close()
+    }
+  }, 120_000)
+}
