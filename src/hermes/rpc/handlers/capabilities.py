@@ -10,8 +10,8 @@ platform key the desktop and terminal UI share), both written through `ConfigSto
 
 import base64
 import binascii
+import hashlib
 import os
-import re
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -82,7 +82,9 @@ def skill_catalog(home: Home) -> tuple[SkillSettings, Catalog]:
 def skills_list(call: Call[Services], params: m.Empty) -> m.Skills:
     settings, catalog = skill_catalog(call.services.home)
     bundled = _bundled(settings)
-    return m.Skills(skills=tuple(_skill(entry, settings, bundled) for entry in catalog.loadable()))
+    keys = {entry.path: key for key, entry in _commands(settings, catalog).items()}
+    return m.Skills(skills=tuple(_skill(entry, settings, bundled, keys.get(entry.path))
+                                 for entry in catalog.loadable()))
 
 
 def skills_view(call: Call[Services], params: m.SkillRef) -> m.SkillDocument:
@@ -110,7 +112,9 @@ def skills_enable(call: Call[Services], params: m.EnableSkill) -> Skill:
     config_files.write(home, change)
     config_files.changed(call.services, "skills.disabled")
     settings, catalog = skill_catalog(home)
-    return _skill(_lookup(catalog, params.name), settings, _bundled(settings))
+    entry = _lookup(catalog, params.name)
+    command = next((key for key, item in _commands(settings, catalog).items() if item == entry), None)
+    return _skill(entry, settings, _bundled(settings), command)
 
 
 def _lookup(catalog: Catalog, name: str) -> SkillEntry:
@@ -125,7 +129,7 @@ def _lookup(catalog: Catalog, name: str) -> SkillEntry:
     return found
 
 
-def _skill(entry: SkillEntry, settings: SkillSettings, bundled: frozenset[str]) -> Skill:
+def _skill(entry: SkillEntry, settings: SkillSettings, bundled: frozenset[str], command: str | None) -> Skill:
     from hermes.tools.knowledge.skills import TIER_LOCAL
 
     record = entry.record
@@ -133,7 +137,7 @@ def _skill(entry: SkillEntry, settings: SkillSettings, bundled: frozenset[str]) 
                  description=record.index_description() or record.summary,
                  enabled=not entry.is_disabled(settings.disabled_for(None)),
                  source="bundled" if entry.root.tier == TIER_LOCAL and entry.name in bundled else "user",
-                 available=entry.offerable(settings))
+                 available=entry.offerable(settings), command=command)
 
 
 def _bundled(settings: SkillSettings) -> frozenset[str]:
@@ -328,17 +332,36 @@ def voice_speak(call: Call[Services], params: m.Speak) -> m.Speech:
     raise Fail("unsupported", "text to speech is not available in this build of Hermes yet")
 
 
-def skill_slug(name: str) -> str:
-    """A skill's /command name (`Foo Bar` -> `foo-bar`), as `main` derives it."""
-    return re.sub(r"-{2,}", "-", re.sub(r"[^a-z0-9-]", "", name.lower().replace(" ", "-").replace("_", "-"))).strip("-")
+def _commands(settings: SkillSettings, catalog: Catalog) -> dict[str, SkillEntry]:
+    from hermes.slash.skills import command_entries
+
+    return command_entries(settings, catalog, "cli")
 
 
-def skill_commands(home: Home) -> list[tuple[str, Any]]:
-    """`(slug, entry)` for every skill a /command runs: loadable under its own name and switched on."""
+def skill_context(home: Home, session: SessionId, line: str) -> str:
+    """Load up to five leading /skills, as main does, when the queued turn actually starts.
+    An admission retry or command completion must never run the skill's preprocessing."""
+    from hermes.tools.knowledge.skills import view
+
     settings, catalog = skill_catalog(home)
-    disabled = settings.disabled_for(None)
-    return [(skill_slug(entry.name), entry) for entry in catalog.entries
-            if entry.status == "unique" and not entry.is_disabled(disabled) and skill_slug(entry.name)]
+    commands = _commands(settings, catalog)
+    blocks: list[str] = []
+    for token in line.split(maxsplit=5)[:5]:
+        entry = commands.get(token.lower())
+        if entry is None:
+            break
+        folder = entry.skill_dir
+        content = view.preprocess(view.read_text(entry.path), folder, session, settings)
+        parts = [f'[The user invoked the "{entry.name}" skill. Follow its instructions.]',
+                 content.strip(), f"[Skill directory: {folder}]"]
+        files = [file for group in view.linked_files(folder).values() for file in group]
+        if files:
+            parts.append("Supporting files (relative to the skill directory):\n"
+                         + "\n".join(f"- {file}" for file in sorted(files)))
+        blocks.append("\n\n".join(parts))
+    if not blocks:
+        raise ValueError(f"{line.split()[0]} is unavailable in this profile. Check enabled skills.")
+    return "\n\n".join(blocks)
 
 
 # Slash commands: the shared registry (`hermes.slash`), bound in `slash`. Three run here because
@@ -351,13 +374,10 @@ def commands_list(call: Call[Services], params: m.Empty) -> m.Commands:
     from hermes.rpc.handlers import slash as _slash
 
     listed = _slash.listed(_strings(call.services.home)[0])
-    known = {name for command in listed for name in (command.name, *command.aliases)}
-    skills: dict[str, Command] = {}
-    for slug, entry in skill_commands(call.services.home):
-        if slug not in known:  # "git_helper" and "git-helper" share a slug: the first keeps it
-            skills.setdefault(slug, Command(name=slug, description=entry.record.index_description(),
-                                            category="Skills"))
-    return m.Commands(commands=(*listed, *sorted(skills.values(), key=lambda command: command.name)))
+    skills = _commands(*skill_catalog(call.services.home))
+    extra = (Command(name=key[1:], description=entry.record.index_description(), category="Skills")
+             for key, entry in sorted(skills.items()))
+    return m.Commands(commands=(*listed, *extra))
 
 
 def commands_run(call: Call[Services], params: m.RunCommand) -> m.CommandResult:
@@ -379,9 +399,13 @@ def commands_run(call: Call[Services], params: m.RunCommand) -> m.CommandResult:
                 return _branch(call, params.session, params.request, rest)
             case _:
                 return _model(call, params.session, rest)
-    if command is None and any(slug == word.lower() for slug, _entry in skill_commands(call.services.home)):
-        raise Fail("unsupported", f"/{word.lower()} loads a skill into a turn, which this build cannot do yet; ask "
-                   "the agent to use the skill instead")
+    if command is None and f"/{word.lower()}" in _commands(*skill_catalog(call.services.home)):
+        from hermes.rpc.handlers import turns
+
+        session = params.session or SessionId("skill_" + hashlib.sha256(params.request.encode()).hexdigest()[:20])
+        create = None if params.session else m.NewSession()
+        turns.send(call, m.Send(session=session, request=params.request, text=line, skill=True, create=create))
+        return m.CommandResult(output=f"Invoked /{word.lower()}.", session=session if create else None)
     strings, environ, config = _strings(call.services.home)
     return _slash.run(call, params, environ, config, strings)
 
@@ -417,8 +441,6 @@ def _title(call: Call[Services], session: SessionId | None, rest: str) -> m.Comm
 
 
 def _branch(call: Call[Services], session: SessionId | None, request: RequestId, rest: str) -> m.CommandResult:
-    import hashlib
-
     from hermes.rpc.handlers import sessions
 
     session = _session(session, "branch")

@@ -577,3 +577,35 @@ def test_a_refused_tool_stays_refused_in_history_on_a_fresh_server(stdio: Any) -
     fresh.call("sessions.branch", {"session": "retry", "request": "copy", "new_session": "branch"})
     copied = fresh.call("sessions.messages", {"session": "branch"})["messages"]
     assert [m["parts"] for m in copied if m["role"] == "tool"] == [m["parts"] for m in stored]
+
+
+def test_slash_skills_are_user_context_for_the_model_but_plain_commands_in_history(stdio: Any, tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    for name in ("log-daily", "日本語"):
+        skill = home / "skills" / name
+        skill.mkdir(parents=True)
+        (skill / "SKILL.md").write_text(f"---\nname: {name}\ndescription: A test skill\n---\n\n"
+                                        f"# {name}\n\nInclude ID ${{HERMES_SESSION_ID}} from ${{HERMES_SKILL_DIR}}.")
+    peer, log = stdio([{"text": "Done."}, {"text": "Again."}])
+    session = "chat-skills"
+    peer.call("session.follow", {"session": session})
+    line = "/log-daily /日本語 today's report"
+    send = {"session": session, "request": "skill-1", "text": line, "skill": True, "create": {}}
+    peer.call("turn.send", send)
+    assert peer.until("turn.finished", since=0)["event"]["outcome"] == "answered"
+    assert peer.call("turn.send", send)["duplicate"] is True
+    first = _requests(log)[0]["messages"]
+    user = next(row for row in first if row["role"] == "user")
+    for name in ("log-daily", "日本語"):
+        assert f"Include ID {session} from {home / 'skills' / name}" in user["content"]
+    assert line in user["content"]
+    assert not any("Include ID chat-skills" in str(row) for row in first if row["role"] == "system")
+    mark = len(peer.events)
+    peer.call("commands.run", {"session": session, "request": "skill-2", "line": "/log-daily again"})
+    assert peer.until("turn.finished", since=mark)["event"]["outcome"] == "answered"
+    assert len(_requests(log)) == 2
+    last = [row for row in _requests(log)[1]["messages"] if row["role"] == "user"][-1]
+    assert "Include ID chat-skills" in last["content"]
+    assert "/log-daily again" in last["content"]
+    saved = peer.call("sessions.messages", {"session": session})["messages"]
+    assert [m["parts"][0]["text"] for m in saved if m["role"] == "user"] == [line, "/log-daily again"]

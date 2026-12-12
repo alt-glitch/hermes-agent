@@ -438,6 +438,8 @@ class Skill:
     available: bool = True
     """Offered on this machine: its platforms, environment and required apps allow it (the agent is
     never offered one that is not, enabled or not)."""
+    command: str | None = None
+    """The /command to invoke, including its slash, when available."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

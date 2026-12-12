@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from hermes.slash.reply import Host
-    from hermes.tools.knowledge.skills import SkillSettings
+    from hermes.tools.knowledge.skills import Catalog, SkillEntry, SkillSettings
 
 _SCAN_SKIP = frozenset({".git", ".github", ".hub", ".archive", ".locks"})
 
@@ -60,21 +60,27 @@ def skill_commands(host: Host) -> dict[str, SkillCommand]:
     from hermes.tools.knowledge.skills import load_catalog
 
     settings = _settings(host)
-    disabled = settings.disabled_for(host.surface.value)
-    found: dict[str, SkillCommand] = {}
+    commands = command_entries(settings, load_catalog(settings), host.surface.value)
+    return {key: SkillCommand(entry.name, entry.record.description or entry.record.summary[:80]
+                              or f"Invoke the {entry.name} skill") for key, entry in commands.items()}
+
+
+def command_entries(settings: SkillSettings, catalog: Catalog, platform: str) -> dict[str, SkillEntry]:
+    """Bind each /command to one concrete file for both completion and execution."""
+    disabled = settings.disabled_for(platform)
+    found: dict[str, SkillEntry] = {}
     seen: set[str] = set()
-    for entry in load_catalog(settings).entries:
+    for entry in catalog.entries:
         if entry.load_name is None or _SCAN_SKIP.intersection(entry.path.parts) or not entry.offerable(settings):
             continue
         name = entry.name
-        if name in seen or name in disabled:
+        if name in seen or entry.is_disabled(disabled):
             continue
         seen.add(name)
         key = slug(name)
         if not key or _taken(name) or f"/{key}" in found:
             continue
-        description = entry.record.description or entry.record.summary[:80] or f"Invoke the {name} skill"
-        found[f"/{key}"] = SkillCommand(name, description)
+        found[f"/{key}"] = entry
     return found
 
 

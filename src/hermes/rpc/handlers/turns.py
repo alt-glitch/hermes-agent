@@ -36,6 +36,8 @@ def send(call: Call[Services], params: m.Send) -> m.Receipt:
     if (params.create and params.create.source == "desktop" and params.create.cwd is not None
             and services.catalog.get(params.session) is None):
         directory(params.create.cwd, path="$.create.cwd")
+    if params.skill and (params.notice or params.mode == "steer" or not params.text.lstrip().startswith("/")):
+        raise Fail("invalid_params", "a skill needs a /command in its own user turn", path="$.skill")
     if params.mode == "steer" and params.instructions:
         raise Fail("invalid_params", "a steer cannot change a running turn's instructions", path="$.instructions")
     if not params.text.strip() and not params.attachments:

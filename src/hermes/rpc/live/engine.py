@@ -65,7 +65,7 @@ from hermes.core.background import Process, ProcId
 from hermes.core.delegation import Delegation
 from hermes.model import context_window
 from hermes.rpc.events import TurnOutcome, WithdrawReason
-from hermes.rpc.handlers import config_files
+from hermes.rpc.handlers import capabilities, config_files
 from hermes.rpc.handlers.records import message_of, tool_end
 from hermes.rpc.live.sessions import Ended, Host, Job, Unanswered
 from hermes.rpc.methods import NewSession
@@ -139,6 +139,10 @@ class AgentEngine:
         with self._lock:
             self._running.add(job.session)
         try:
+            message = UserMessage((Relayed(job.text),)) if job.notice else job.text
+            if job.skill:
+                context = capabilities.skill_context(self.home, job.session, job.text)
+                message = UserMessage.typed(job.text).with_context(context)
             opened, created = self._session(job.session, job.create)
             if created:
                 _previous_api_notice(self.home, host)
@@ -150,7 +154,6 @@ class AgentEngine:
             job.redirect.set((lambda text, uid: redirect(text, uid=uid)) if redirect is not None else None)
             try:
                 with job.cancel.on_cancel(stop):
-                    message = UserMessage((Relayed(job.text),)) if job.notice else job.text
                     result = opened.session.run_turn(message, relay, uid=job.request, images=self._images(job),
                                                      instructions=job.instructions)
             finally:

@@ -67,7 +67,7 @@ class Recalled:
 
 @dataclass(frozen=True, slots=True)
 class PluginContext:
-    """A plugin `turn.start` hook's text: the model's copy only."""
+    """A skill or plugin's context for the model's copy of this user message only."""
 
     text: str
 
@@ -230,6 +230,10 @@ class UserMessage:
     @classmethod
     def notice(cls, notice: Notice) -> UserMessage:
         return cls((notice,))
+
+    def with_context(self, text: str) -> UserMessage:
+        """Attach a skill to the person's message without changing the words read back from history."""
+        return self.plus(PluginContext(text))
 
     def plus(self, *parts: Part) -> UserMessage:
         return UserMessage((*self.parts, *parts))
