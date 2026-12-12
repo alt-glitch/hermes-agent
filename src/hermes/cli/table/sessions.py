@@ -136,6 +136,16 @@ class SessionsArchive(Args):
     include_open: Annotated[bool, A('--include-open', action='store_true', help='Also archive never-ended sessions, e.g. Desktop chats')]
 
 
+class SessionsOptimize(Args):
+    force: Annotated[bool, A('--force', action='store_true', help='Run even while another Hermes process (gateway, Desktop, dashboard, cron) holds state.db — rewriting the store under a live writer can leave every agent refusing turns until all writers are stopped')]
+
+
+class SessionsCleanMarkers(Args):
+    dry_run: Annotated[bool, A('--dry-run', action='store_true', help='Report the affected row count without writing')]
+    no_backup: Annotated[bool, A('--no-backup', action='store_true', help='Skip the timestamped state.db backup taken before writing (not recommended)')]
+
+
+_maintenance = handlers('hermes.cli.commands.sessions.maintenance')
 _sessions = handlers('hermes.cli.commands.sessions')
 _retention = handlers('hermes.cli.commands.sessions.retention')
 
@@ -171,17 +181,14 @@ NODES = (
       help='Bulk-archive (soft-hide) sessions matching filters — no deletion',
       arguments=SessionsArchive),
     C(('sessions', 'optimize'),
+      handler=_maintenance('optimize'),
       help='Reclaim disk space: merge FTS5 segments + VACUUM (no data change)',
-      arguments=(
-        A('--force', action='store_true', help='Run even while another Hermes process (gateway, Desktop, dashboard, cron) holds state.db — rewriting the store under a live writer can leave every agent refusing turns until all writers are stopped'),
-    )),
+      arguments=SessionsOptimize),
     C(('sessions', 'clean-markers'),
+      handler=_maintenance('clean_markers'),
       help='Permanently clear stale tool-call marker content left by sessions from before #78148',
       description='Before the #78148 fix, a local tool-call template could persist a bare bracketed marker (e.g. "[memory]") as an assistant turn\'s content instead of real text. This is already repaired in memory on every session load, so running this is optional — it rewrites the affected rows once, in place, so long-lived sessions stop re-scanning/re-repairing the same rows on every resume. Only the content column is touched; tool_calls and every other column on the row are left untouched.',
-      arguments=(
-        A('--dry-run', action='store_true', help='Report the affected row count without writing'),
-        A('--no-backup', action='store_true', help='Skip the timestamped state.db backup taken before writing (not recommended)'),
-    )),
+      arguments=SessionsCleanMarkers),
     C(('sessions', 'optimize-storage'),
       help='Migrate the search index to the compact v23 layout (reclaims disk on large DBs)',
       description='Rebuild the full-text search index in the compact v23 external-content layout. On large databases this reclaims a large fraction of state.db (the old layout stored duplicate copies of every message and indexed tool output). Runs foreground with progress for every phase (refusing while a gateway or other Hermes process holds state.db, pacing itself if one opens it mid-run) and VACUUMs at the end. Safe to interrupt and re-run — it resumes where it left off. No conversation data is changed; only the search index is rebuilt.',

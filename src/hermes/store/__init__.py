@@ -53,6 +53,7 @@ __all__ += [
     "kanban_workflow",
     "kanban_writes",
     "lineage",
+    "maintenance",
     "migrate",
     "pets",
     "profile_moves",
