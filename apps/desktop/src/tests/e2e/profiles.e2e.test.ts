@@ -96,3 +96,73 @@ test(`portal: a portable profile is exported, imported under a new name and edit
     expect(w.requests()).toHaveLength(0)
   })
 }, 120_000)
+
+const group = (name: string) =>
+  `document.querySelector('.agent-directory [role=group][aria-label="${name}"]')`
+
+test('portal: organize agents in sections from the directory, then unfile after restart', async () => {
+  const w = await World.create([])
+  world = w
+  const meta = join(w.home, 'profile.yaml')
+  writeFileSync(
+    meta,
+    '# keep me\nui_meta:\n  hermes-bots:\n    sectionId: old\n    sectionName: Research\n    pinned: true\n',
+  )
+  const card = "document.querySelector('.agent-directory-agent')"
+  const first = await w.launch()
+  await guard(w, first, 'directory-section', async () => {
+    await first.eval('location.hash="#/profiles"')
+    await first.waitFor(`${group('Research')}?.contains(${card})`, 'section adopted from profile.yaml')
+    const add = '.agent-directory-button:has(.codicon-new-folder)'
+    await first.click(add)
+    await first.waitFor("!!document.activeElement?.closest('.agent-section-form')", 'name the section')
+    await first.type('Cancelled')
+    await first.press('Escape')
+    await first.waitFor("!document.querySelector('.agent-section-form')", 'cancelled')
+    expect(await first.eval(`!!${group('Cancelled')}`)).toBe(false)
+    await first.click(add)
+    await first.waitFor("!!document.activeElement?.closest('.agent-section-form')", 'create a new section')
+    await first.type('Clients')
+    await first.press('Enter')
+    await first.waitFor(
+      `!!${group('Clients')} && !document.querySelector('.agent-section-form')`,
+      'empty section',
+    )
+    await first.eval(`${card}.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, button: 2 }))`)
+    await first.waitFor(
+      "!!document.querySelector('.agent-directory-menu [aria-haspopup=menu]')",
+      'the Move to section menu',
+    )
+    await first.click('.agent-directory-menu [aria-haspopup=menu]')
+    const move =
+      "[...document.querySelectorAll('[role=menuitem]')].find(row=>row.textContent.trim()==='Clients')"
+    await first.waitFor(`!!(${move})`, 'the new destination')
+    await first.eval(`(${move}).click()`)
+    await first.waitFor(`${group('Clients')}?.contains(${card})`, 'the agent under Clients')
+    expect(readFileSync(meta, 'utf8')).toContain('Clients')
+  })
+  const second = await w.launch()
+  await guard(w, second, 'directory-unfile', async () => {
+    await second.eval('location.hash="#/profiles"')
+    await second.waitFor(
+      `${group('Clients')}?.contains(${card}) && !!${group('Research')}`,
+      'both headings and membership after restart',
+    )
+    await second.eval(`${card}.dispatchEvent(new MouseEvent('contextmenu', { bubbles:true, button:2 }))`)
+    await second.waitFor(
+      "!!document.querySelector('.agent-directory-menu [aria-haspopup=menu]')",
+      'move actions',
+    )
+    await second.click('.agent-directory-menu [aria-haspopup=menu]')
+    const remove =
+      "[...document.querySelectorAll('[role=menuitem]')].find(row=>row.textContent.trim()==='Remove from section')"
+    await second.waitFor(`!!(${remove})`, 'unfile')
+    await second.eval(`(${remove}).click()`)
+    await second.waitFor(`${group('Unassigned')}?.contains(${card})`, 'the agent unassigned')
+    const content = readFileSync(meta, 'utf8')
+    expect(content).toContain('pinned: true')
+    expect(content).toContain('# keep me')
+    expect(content).not.toContain('Clients')
+    expect(w.requests()).toHaveLength(0)
+  })
+})

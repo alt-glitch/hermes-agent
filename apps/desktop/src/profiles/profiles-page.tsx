@@ -2,7 +2,7 @@
 
 import type { CreateProfile, Profile } from '@hermes/wire'
 import { ContextMenu } from 'radix-ui'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
 import { useServices } from '../app/services'
 import { NONE } from '../core/store'
@@ -21,6 +21,8 @@ import { CreateProfileDialog, ProfileIdentity, RenameProfileDialog } from './pro
 import { DEFAULT_PROFILE, profileLabel } from './label'
 import './profiles.css'
 import { AgentOrb } from '../ui/agent-orb'
+import { useAgentSections } from './sections'
+import { sectionGroups } from './section-model'
 
 /** The page's writes: each re-reads the profile list and reports in main's words. */
 const useProfileActions = () => {
@@ -210,6 +212,107 @@ const profileMenu = (
       ]),
 ]
 
+const CARD = 'application/x-hermes-agent-directory-card'
+
+const DirectoryAgent = ({
+  profile,
+  machine,
+  entries,
+  filing,
+  start,
+  finish,
+}: {
+  readonly profile: Profile
+  readonly machine: string
+  readonly entries: readonly MenuEntry[]
+  readonly filing: ReturnType<typeof useAgentSections>
+  readonly start: () => void
+  readonly finish: () => void
+}) => {
+  const { t, navigate, backends } = useServices()
+  const label = profileLabel(profile)
+  const subtitle = profile.active ? `${t.t('profiles.defaultBadge')} · ${machine}` : machine
+  return (
+    <ContextMenu.Root key={profile.name}>
+      <ContextMenu.Trigger asChild>
+        <button
+          aria-label={`${label} · ${machine}`}
+          className="agent-directory-agent"
+          draggable={filing.sections.length > 0 && !filing.busy}
+          onDragStart={event => {
+            start()
+            event.dataTransfer.effectAllowed = 'move'
+            event.dataTransfer.setData(CARD, profile.name)
+          }}
+          onDragEnd={finish}
+          onClick={() =>
+            navigate({
+              kind: 'page',
+              page: 'settings',
+              query: { agentProfile: profile.name, connection: backends.connection },
+            })
+          }
+          type="button"
+        >
+          <AgentOrb className="agent-directory-orb" profile={profile.name} />
+          <span className="agent-directory-copy">
+            <span className="agent-directory-name">{label}</span>
+            <span className="agent-directory-meta">{subtitle}</span>
+          </span>
+          <Codicon className="agent-directory-chevron" name="chevron-right" />
+        </button>
+      </ContextMenu.Trigger>
+      <ContextMenu.Portal>
+        <ContextMenu.Content className="menu agent-directory-menu">
+          {entries.flatMap(entry =>
+            entry.kind === 'item'
+              ? [
+                  <ContextMenu.Item
+                    className="menu-item"
+                    data-tone={entry.tone}
+                    disabled={entry.disabled === true}
+                    key={entry.key}
+                    onSelect={() => entry.onSelect?.()}
+                  >
+                    <span className="menu-label">{entry.label}</span>
+                  </ContextMenu.Item>,
+                ]
+              : [],
+          )}
+          <ContextMenu.Sub>
+            <ContextMenu.SubTrigger className="menu-item" disabled={filing.busy}>
+              <span className="menu-label">{t.t('plugins.hermesBots.sections.moveTo')}</span>
+              <Codicon className="menu-more" name="chevron-right" />
+            </ContextMenu.SubTrigger>
+            <ContextMenu.Portal>
+              <ContextMenu.SubContent className="menu" collisionPadding={8}>
+                {filing.sections.map(target => (
+                  <ContextMenu.Item
+                    className="menu-item"
+                    key={target.id}
+                    disabled={profile.section?.id === target.id}
+                    onSelect={() => void filing.move(profile, target)}
+                  >
+                    {target.name}
+                  </ContextMenu.Item>
+                ))}
+                {profile.section && (
+                  <ContextMenu.Item className="menu-item" onSelect={() => void filing.move(profile, null)}>
+                    {t.t('plugins.hermesBots.sections.removeFromSection')}
+                  </ContextMenu.Item>
+                )}
+                <ContextMenu.Item className="menu-item" onSelect={() => filing.create(profile)}>
+                  {t.t('plugins.hermesBots.sections.newSectionEllipsis')}
+                </ContextMenu.Item>
+              </ContextMenu.SubContent>
+            </ContextMenu.Portal>
+          </ContextMenu.Sub>
+        </ContextMenu.Content>
+      </ContextMenu.Portal>
+    </ContextMenu.Root>
+  )
+}
+
 export const ProfilesPage = () => {
   useFreshProfiles()
   const { t, profiles, navigate, backends, bridge } = useServices()
@@ -227,13 +330,26 @@ export const ProfilesPage = () => {
     (backends.connection === 'local' ? t.t('settings.gateway.webappHostTitle') : backends.connection)
   const actions = useProfileActions()
   const dialogs = useProfileDialogs(actions)
+  const filing = useAgentSections()
+  const groups = sectionGroups(list, filing.sections, profile => profile)
+  const drag = useRef<Profile | null>(null)
+  const [hover, setHover] = useState<string | null>(null)
+  const finish = () => {
+    drag.current = null
+    setHover(null)
+  }
   return (
     <OverlayFrame closeLabel={t.t('profiles.close')} hideClose>
       <div className="panel agent-directory">
         <PageHeader
           actions={
             <div className="agent-directory-actions">
-              <button className="agent-directory-button" disabled type="button">
+              <button
+                className="agent-directory-button"
+                disabled={filing.busy}
+                onClick={() => filing.create()}
+                type="button"
+              >
                 <Codicon name="new-folder" />
                 {t.t('features.agentDirectory.addSection')}
               </button>
@@ -275,64 +391,71 @@ export const ProfilesPage = () => {
           value={query}
           onChange={event => search(event.target.value)}
         />
-        <section className="agent-directory-section">
-          <div className="agent-directory-section-head">
-            <h2>{machine}</h2>
-            <span>{list.length}</span>
-          </div>
-          <div className="agent-directory-card">
-            <div className="agent-directory-grid">
-              {list.map(profile => {
-                const label = profileLabel(profile)
-                const subtitle = profile.active ? `${t.t('profiles.defaultBadge')} · ${machine}` : machine
-                return (
-                  <ContextMenu.Root key={profile.name}>
-                    <ContextMenu.Trigger asChild>
-                      <button
-                        aria-label={`${label} · ${machine}`}
-                        className="agent-directory-agent"
-                        onClick={() =>
-                          navigate({
-                            kind: 'page',
-                            page: 'settings',
-                            query: { agentProfile: profile.name, connection: backends.connection },
-                          })
-                        }
-                        type="button"
-                      >
-                        <AgentOrb className="agent-directory-orb" profile={profile.name} />
-                        <span className="agent-directory-copy">
-                          <span className="agent-directory-name">{label}</span>
-                          <span className="agent-directory-meta">{subtitle}</span>
-                        </span>
-                        <Codicon className="agent-directory-chevron" name="chevron-right" />
-                      </button>
-                    </ContextMenu.Trigger>
-                    <ContextMenu.Portal>
-                      <ContextMenu.Content className="menu agent-directory-menu">
-                        {profileMenu(t, profile, actions, dialogs).flatMap(entry =>
-                          entry.kind === 'item'
-                            ? [
-                                <ContextMenu.Item
-                                  className="menu-item"
-                                  data-tone={entry.tone}
-                                  disabled={entry.disabled === true}
-                                  key={entry.key}
-                                  onSelect={() => entry.onSelect?.()}
-                                >
-                                  <span className="menu-label">{entry.label}</span>
-                                </ContextMenu.Item>,
-                              ]
-                            : [],
-                        )}
-                      </ContextMenu.Content>
-                    </ContextMenu.Portal>
-                  </ContextMenu.Root>
+        {groups.map(({ section, items }) => {
+          if (!items.length && (!section || needle)) return null
+          const title =
+            section?.name ??
+            (filing.sections.length ? t.t('plugins.hermesBots.sections.unassigned') : machine)
+          const key = section?.id ?? ''
+          return (
+            <section
+              aria-label={title}
+              role="group"
+              key={key}
+              className="agent-directory-section"
+              data-drop-hover={hover === key}
+              onDragLeave={event => {
+                if (
+                  !(event.relatedTarget instanceof Node) ||
+                  !event.currentTarget.contains(event.relatedTarget)
                 )
-              })}
-            </div>
-          </div>
-        </section>
+                  setHover(null)
+              }}
+              onDragOver={event => {
+                if (!drag.current || !event.dataTransfer.types.includes(CARD) || filing.busy) return
+                event.preventDefault()
+                event.dataTransfer.dropEffect = 'move'
+                setHover(key)
+              }}
+              onDrop={event => {
+                const current = drag.current
+                finish()
+                if (current && current.name === event.dataTransfer.getData(CARD)) {
+                  event.preventDefault()
+                  void filing.move(current, section)
+                }
+              }}
+            >
+              <div className="agent-directory-section-head">
+                <h2>{title}</h2>
+                <span>{items.length}</span>
+              </div>
+              <div className="agent-directory-card">
+                <div className="agent-directory-grid">
+                  {!items.length && (
+                    <span className="agent-directory-empty">
+                      {t.t('plugins.hermesBots.sections.emptyHint')}
+                    </span>
+                  )}
+                  {items.map(profile => (
+                    <DirectoryAgent
+                      key={profile.name}
+                      profile={profile}
+                      machine={machine}
+                      entries={profileMenu(t, profile, actions, dialogs)}
+                      filing={filing}
+                      start={() => {
+                        drag.current = profile
+                      }}
+                      finish={finish}
+                    />
+                  ))}
+                </div>
+              </div>
+            </section>
+          )
+        })}
+        {needle && !list.length && <div role="status">{t.t('profiles.noProfiles')}</div>}
         <section className="agent-directory-section">
           <div className="agent-directory-section-head">
             <h2>{t.t('profiles.allProfiles')}</h2>
@@ -357,6 +480,7 @@ export const ProfilesPage = () => {
         </section>
       </div>
       {dialogs.dialogs}
+      {filing.dialog}
     </OverlayFrame>
   )
 }

@@ -208,3 +208,17 @@
   align-items: center;
   gap: 12px;
 }
+
+.agent-directory-section[data-drop-hover='true'] .agent-directory-card {
+  outline: 2px solid var(--color-primary);
+}
+
+.agent-directory-empty {
+  padding: 12px 16px;
+  color: var(--ui-text-secondary);
+}
+
+.agent-section-form {
+  display: grid;
+  gap: 8px;
+}
