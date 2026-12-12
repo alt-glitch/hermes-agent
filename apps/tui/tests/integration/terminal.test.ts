@@ -3,6 +3,7 @@
  * pseudo-terminal against the real backend (`python -m hermes.rpc --stdio`) with
  * `tests/e2e/fake_provider.py` as the model. What is asserted is what a user sees on the screen.
  */
+import { Database } from 'bun:sqlite'
 import { afterEach, describe, expect, test } from 'bun:test'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -120,6 +121,44 @@ describe('the new terminal UI against the real backend', () => {
     await waitFor(pty, /word is zanz/)
     pty.write('\r')
     await waitFor(pty, 'Noted: the word is zanzibar.')
+  }, 60_000)
+
+  test('the switcher pages past a title-only hit outside the recent list', async () => {
+    const { world, pty } = await start('switch-page', [{ text: 'Ready to search.' }])
+    await waitFor(pty, '● ')
+    await type(pty, 'start here\r')
+    await waitFor(pty, 'Ready to search.')
+    const db = new Database(join(world.home, 'state.db'))
+    try {
+      db.exec(`
+        WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<251)
+        INSERT INTO sessions(id,source,started_at,title,message_count)
+        SELECT 'older-'||i,'cli',i,CASE WHEN i<=51 THEN 'Puffin draft ' ELSE 'Other draft ' END||i,1 FROM n;
+        INSERT INTO messages(session_id,role,content,timestamp)
+        SELECT id,'user','Notebook entry '||id||'.',started_at FROM sessions WHERE id LIKE 'older-%';
+      `)
+    } finally {
+      db.close()
+    }
+    pty.write('\x18')
+    await waitFor(pty, 'Sessions')
+    // The ordinary list also continues at its lower edge.
+    pty.write('\x1b[A')
+    await waitFor(pty, /▌.*Other draft 53\s/, 5000)
+    pty.write('\x1b[B')
+    await waitFor(pty, /▌.*Other draft 52\s/, 5000)
+    pty.write('\x1b')
+    await waitFor(pty, 'Ready to search.')
+    pty.write('\x18')
+    await waitFor(pty, 'Sessions')
+    await type(pty, 'puffin')
+    await waitFor(pty, 'Puffin draft 51', 5000)
+    pty.write('\x1b[A')
+    await waitFor(pty, /▌.*Puffin draft 2\s/)
+    pty.write('\x1b[B')
+    await waitFor(pty, /▌.*Puffin draft 1\s/, 5000)
+    pty.write('\r')
+    await waitFor(pty, 'Notebook entry older-1.')
   }, 60_000)
 
   test('the mouse wheel scrolls back; the status line says new text is below', async () => {

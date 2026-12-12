@@ -1,6 +1,5 @@
 /**
- * The session switcher, drawn from the session query's rows (product.md §1: `ConversationRow`, with a
- * `Match` whose highlighted spans are offsets, never markers): a full panel over the transcript,
+ * The session switcher draws the server's conversation hits in a panel over the transcript,
  * grouped by day, each row its title, where it ran, size, cost and age; a text query shows the
  * matching line under each row with the words lit. Two layouts: `list` (one column, any width) and
  * `split` (the list beside a preview of the selected conversation's last exchange, from 110 columns).
@@ -11,13 +10,13 @@ import { padEnd, textWidth, truncate } from '../text/width'
 import { sanitize } from '../text/sanitize'
 import { wrap } from '../text/wrap'
 import type { Theme } from '../view/theme'
-import type { ConversationRow, Match } from './values'
+import type { ConversationHit, SearchMatch } from '@hermes/wire'
 
 const sp = (text: string, style: Style = {}): Span => ({ text, style })
 
 export interface SwitcherInput {
-  readonly rows: readonly ConversationRow[]
-  readonly total: number
+  readonly rows: readonly ConversationHit[]
+  readonly more: boolean
   readonly query: string
   readonly filters: readonly string[]
   readonly selected: number
@@ -75,42 +74,22 @@ function count(n: number): string {
   return n.toLocaleString('en')
 }
 
-/**
- * A match from today's `sessions.search`, whose snippet marks hits with `>>>`/`<<<` in the text, as
- * the catalogue's `Match` (offsets). Goes when the wire's `sessions.query` sends ranges itself.
- */
-export function markedMatch(marked: string, message: string, role: Match['role'], at: number): Match {
-  let snippet = ''
-  const ranges: [number, number][] = []
-  let rest = marked
-  for (;;) {
-    const a = rest.indexOf('>>>')
-    if (a < 0) break
-    const b = rest.indexOf('<<<', a + 3)
-    if (b < 0) break
-    snippet += rest.slice(0, a)
-    const start = snippet.length
-    snippet += rest.slice(a + 3, b)
-    ranges.push([start, snippet.length])
-    rest = rest.slice(b + 3)
-  }
-  return { message, role, at, snippet: snippet + rest, ranges }
-}
-
-/** The snippet with the match's ranges lit, cut to `width` around the first range. */
-export function matchLine(m: Match, t: Theme, width: number): Line {
-  const text = sanitize(m.snippet).replace(/\s/g, ' ')
-  const first = m.ranges[0]?.[0] ?? 0
+// SQLite offsets count Unicode code points, while JS string indices count UTF-16 code units.
+// Split before scrubbing terminal controls so a tab before the match cannot move its highlight.
+export function matchLine(m: SearchMatch, t: Theme, width: number): Line {
+  const text = Array.from(m.snippet)
+  const piece = (start: number, end?: number) => sanitize(text.slice(start, end).join('')).replace(/\s/g, ' ')
+  const first = m.ranges[0]?.start ?? 0
   const from = Math.max(0, first - Math.floor(width / 3))
   const spans: Span[] = from > 0 ? [sp('…', { fg: t.muted })] : []
   let at = from
-  for (const [a, b] of m.ranges) {
-    if (b <= at) continue
-    if (a > at) spans.push(sp(text.slice(at, a), { fg: t.muted }))
-    spans.push(sp(text.slice(Math.max(a, at), b), { fg: t.accent, bold: true }))
-    at = b
+  for (const { start, end } of m.ranges) {
+    if (end <= at) continue
+    if (start > at) spans.push(sp(piece(at, start), { fg: t.muted }))
+    spans.push(sp(piece(Math.max(start, at), end), { fg: t.accent, bold: true }))
+    at = end
   }
-  if (at < text.length) spans.push(sp(text.slice(at), { fg: t.muted }))
+  if (at < text.length) spans.push(sp(piece(at), { fg: t.muted }))
   return clip(spans, width)
 }
 
@@ -130,27 +109,32 @@ function clip(line: readonly Span[], width: number): Line {
   return out
 }
 
-function rowLines(r: ConversationRow, on: boolean, input: SwitcherInput, width: number): Line[] {
+function rowLines(
+  { session: r, live, match }: ConversationHit,
+  on: boolean,
+  input: SwitcherInput,
+  width: number,
+): Line[] {
   const t = input.theme
   const title = sanitize(r.title ?? r.preview).replace(/\s+/g, ' ')
   const icon = SOURCE[r.source] ?? '·'
-  const cost = r.cost_usd === null || r.cost_usd < 0.005 ? '' : `$${r.cost_usd.toFixed(2)}`
-  const meta = `${padEnd(truncate(r.cwd === null ? r.source : (r.cwd.split('/').at(-1) ?? ''), 14), 14)} ${count(r.counts.messages).padStart(6)} msgs ${cost.padStart(6)} ${ago(r.last_active_at, input.now).padStart(6)}`
+  const cost = r.usage.cost_usd === null || r.usage.cost_usd < 0.005 ? '' : `$${r.usage.cost_usd.toFixed(2)}`
+  const meta = `${padEnd(truncate(r.cwd === null ? r.source : (r.cwd.split('/').at(-1) ?? ''), 14), 14)} ${count(r.message_count).padStart(6)} msgs ${cost.padStart(6)} ${ago(r.last_active_at, input.now).padStart(6)}`
   const room = Math.max(10, width - 6 - textWidth(meta))
   const mark: Span = on ? sp('▌', { fg: t.accent }) : sp(' ')
   const lit: Style = on ? { fg: t.label, bold: true } : { fg: r.title === null ? t.muted : t.text }
   const out: Line[] = [
     [
       mark,
-      sp(r.live ? '● ' : `${icon} `, { fg: r.live ? t.ok : t.muted }),
+      sp(live ? '● ' : `${icon} `, { fg: live ? t.ok : t.muted }),
       sp(r.pinned ? '★ ' : '', { fg: t.accent }),
       sp(padEnd(truncate(title, room - (r.pinned ? 2 : 0)), room - (r.pinned ? 2 : 0)), lit),
       sp('  '),
       sp(meta, { fg: t.muted }),
     ],
   ]
-  if (r.match !== null)
-    out.push([on ? sp('▌', { fg: t.accent }) : sp(' '), sp('    '), ...matchLine(r.match, t, width - 6)])
+  if (match?.kind === 'message')
+    out.push([on ? sp('▌', { fg: t.accent }) : sp(' '), sp('    '), ...matchLine(match, t, width - 6)])
   else if (r.parent !== null)
     out.push([on ? sp('▌', { fg: t.accent }) : sp(' '), sp('    ↳ branched', { fg: t.muted, dim: true })])
   return out
@@ -158,10 +142,7 @@ function rowLines(r: ConversationRow, on: boolean, input: SwitcherInput, width: 
 
 function header(input: SwitcherInput, width: number): Line[] {
   const t = input.theme
-  const shown =
-    input.query === ''
-      ? `${count(input.total)} conversations`
-      : `${count(input.rows.length)} of ${count(input.total)}`
+  const shown = `${count(input.rows.length)}${input.more ? '+' : ''} ${input.query === '' ? 'conversations' : 'matches'}`
   const took =
     input.tookMs === null
       ? ''
@@ -212,7 +193,7 @@ function list(input: SwitcherInput, width: number, height: number): Line[] {
   for (let i = firstShown; i < input.rows.length && out.length < height; i++) {
     const r = input.rows[i]
     if (r === undefined) continue
-    const g = day(r.last_active_at, input.now)
+    const g = day(r.session.last_active_at, input.now)
     if (g !== group) {
       if (out.length > 0) out.push([])
       out.push([sp(` ${g.toUpperCase()}`, { fg: t.muted, bold: true })])
@@ -225,25 +206,14 @@ function list(input: SwitcherInput, width: number, height: number): Line[] {
 
 function previewPane(input: SwitcherInput, width: number, height: number): Line[] {
   const t = input.theme
-  const r = input.rows[input.selected]
+  const r = input.rows[input.selected]?.session
   if (r === undefined) return []
   const out: Line[] = [
     [sp(truncate(sanitize(r.title ?? r.preview), width), { fg: t.label, bold: true })],
     [
-      sp(
-        truncate(
-          [
-            r.model,
-            r.profile,
-            `${count(r.counts.messages)} messages`,
-            r.counts.segments > 1 ? `${r.counts.segments} segments` : '',
-          ]
-            .filter(x => x !== '')
-            .join(' · '),
-          width,
-        ),
-        { fg: t.muted },
-      ),
+      sp(truncate([r.model, `${count(r.message_count)} messages`].filter(Boolean).join(' · '), width), {
+        fg: t.muted,
+      }),
     ],
     [],
   ]

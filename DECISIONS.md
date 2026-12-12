@@ -252,3 +252,12 @@ The 15 bounded models matched their expected verdicts with
   The three chat-search captures still differ from the original by 1.124%
   to 1.824% of pixels. The result rows agree in the accessibility snapshots.
   Disabled controls elsewhere include Bots, profile import, layout and voice.
+- The terminal now consumes the same conversation hits as the desktop.
+  A search belongs to its filter, like OpenCode's dialog-session-list.tsx
+  resource. Down at the end loads the next list or search page. The view
+  takes ConversationHit directly. It uses the server's code point offsets,
+  so literal >>> text, tabs and emoji no longer shift highlights.
+  The pseudo-terminal test first displayed zero matches for a title outside
+  the newest 200 conversations. It now pages in both modes, crosses a
+  title-only boundary after hit 50 and opens the intended older chat.
+  `just check` passed 155 desktop and 73 terminal checks.

@@ -4,7 +4,7 @@
 // bun --no-install apps/tui/scripts/gallery.ts OUT_DIR
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import type { Usage } from '@hermes/wire'
+import { parseId, type ConversationHit, type Session, type Usage } from '@hermes/wire'
 import { parseRecording, render, toAnsi, toText } from '../src/headless/frames'
 import type { Line, Span, Style } from '../src/text/styled'
 import { DAY, NIGHT } from '../src/views/palette'
@@ -14,7 +14,7 @@ import type { Look, Screen } from '../src/views/screen'
 import { toolLine, turnErrorRows } from '../src/views/states'
 import { switcher } from '../src/views/switcher'
 import type { Theme } from '../src/view/theme'
-import type { ConversationRow, Delegation, Process, ProcessState } from '../src/views/values'
+import type { Delegation, Process, ProcessState } from '../src/views/values'
 
 const out = process.argv[2] ?? 'gallery'
 mkdirSync(out, { recursive: true })
@@ -351,36 +351,37 @@ function row(
   preview: string,
   ago: number,
   msgs: number,
-  o: Partial<ConversationRow> = {},
-): ConversationRow {
+  options: Partial<Session & Pick<ConversationHit, 'live' | 'match'>> = {},
+): ConversationHit {
+  const id = parseId('SessionId', `r${i}`)
+  if (!id) throw new Error('bad gallery session')
+  const { live = false, match = null, ...fields } = options
   return {
-    root: `r${i}`,
-    tip: `r${i}`,
-    title,
-    title_source: title === null ? 'derived' : 'llm',
-    source: 'cli',
-    profile: 'default',
-    model: 'claude-opus-4.5',
-    started_at: NOW - ago - 3600,
-    last_active_at: NOW - ago,
-    counts: {
-      messages: msgs,
-      user_turns: Math.ceil(msgs / 9),
-      tool_calls: Math.floor(msgs / 3),
-      segments: msgs > 1500 ? 3 : 1,
+    live,
+    match,
+    session: {
+      id,
+      title,
+      source: 'cli',
+      model: 'claude-opus-4.5',
+      provider: null,
+      started_at: NOW - ago - 3600,
+      last_active_at: NOW - ago,
+      message_count: msgs,
+      usage: { ...u(0, 0), cost_usd: msgs * 0.004 },
+      pinned: false,
+      parent: null,
+      cwd: '/home/me/src/hermes-agent',
+      preview,
+      archived: false,
+      ended: false,
+      system_prompt_chars: null,
+      ...fields,
     },
-    cost_usd: msgs * 0.004,
-    pinned: false,
-    parent: null,
-    cwd: '/home/me/src/hermes-agent',
-    preview,
-    match: null,
-    live: false,
-    ...o,
   }
 }
 
-const BROWSE: ConversationRow[] = [
+const BROWSE: ConversationHit[] = [
   row(1, 'Session list is slow with thousands of sessions', 'the switcher takes 4 s', 120, 13, {
     live: true,
   }),
@@ -394,7 +395,7 @@ const BROWSE: ConversationRow[] = [
   }),
   row(5, 'Gmail connector 403 forbidden', '403 from gmail', DAYS + 20000, 388, {
     cwd: '/home/me/src/hermes-portal',
-    parent: 'r2',
+    parent: parseId('SessionId', 'r2'),
   }),
   row(6, 'Nightly digest of open PRs', 'summarize open PRs', 2 * DAYS, 57, { source: 'cron', cwd: null }),
   row(7, '日本語のドキュメントを翻訳 🚀', 'translate the docs', 4 * DAYS, 23, {
@@ -402,7 +403,7 @@ const BROWSE: ConversationRow[] = [
     source: 'desktop',
   }),
   row(8, 'Why does resume lose the last tool result?', 'resume drops a tool result', 13 * DAYS, 3595, {
-    cost_usd: 41.07,
+    usage: { ...u(0, 0), cost_usd: 41.07 },
   }),
   row(9, 'Move the gateway to the new wire', 'gateway rpc', 40 * DAYS, 1210, {
     source: 'discord',
@@ -414,16 +415,16 @@ const m = (
   snippet: string,
   word: string,
   role: 'user' | 'assistant' | 'tool' = 'assistant',
-): ConversationRow['match'] => {
-  const ranges: [number, number][] = []
+): ConversationHit['match'] => {
+  const ranges: { start: number; end: number }[] = []
   let from = snippet.toLowerCase().indexOf(word)
   while (from >= 0) {
-    ranges.push([from, from + word.length])
+    ranges.push({ start: from, end: from + word.length })
     from = snippet.toLowerCase().indexOf(word, from + word.length)
   }
-  return { message: 'm', role, at: NOW, snippet, ranges }
+  return { kind: 'message', message: null, role, at: NOW, snippet, ranges, hits: 1 }
 }
-const FOUND: ConversationRow[] = [
+const FOUND: ConversationHit[] = [
   row(2, 'Redact connector output before it reaches the log', 'gmail connector logs', 3 * 3600, 212, {
     cwd: '/home/me/src/hermes-portal',
     match: m(
@@ -462,7 +463,7 @@ function switcherScreens(look: Look, suffix: string): void {
   const s1 = switcher({
     ...base,
     rows: BROWSE,
-    total: 1955,
+    more: true,
     query: '',
     selected: 1,
     width: 99,
@@ -474,7 +475,7 @@ function switcherScreens(look: Look, suffix: string): void {
   const s2 = switcher({
     ...base,
     rows: FOUND,
-    total: 1955,
+    more: true,
     query: 'connector',
     selected: 0,
     width: 99,
@@ -495,7 +496,7 @@ function switcherScreens(look: Look, suffix: string): void {
   const s3 = switcher({
     ...base,
     rows: FOUND,
-    total: 1955,
+    more: true,
     query: 'connector',
     selected: 0,
     width: 139,

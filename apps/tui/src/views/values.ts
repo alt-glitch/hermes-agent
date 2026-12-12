@@ -1,6 +1,6 @@
 /**
  * The things a user sees, as the product catalogue declares them (`notes/plans/product.md`
- * §Catalogue: §1 conversation row and match, §2 turn error, §4 tool call, §5 background process,
+ * §Catalogue: §2 turn error, §4 tool call, §5 background process,
  * §6 delegation, §8 notice). The views render these and nothing else; this module invents no field.
  * When the wire carries them (product's slices 2a, 2b and changes 4-8) these declarations are
  * replaced by imports from `@hermes/wire`, and every view keeps compiling or fails where a shape
@@ -124,42 +124,4 @@ export interface TurnError {
   readonly message: string
   readonly provider: string
   readonly retry_after: number | null
-}
-
-// ---- §1 conversation row and §1a match ----------------------------------------------------------
-
-export interface Match {
-  readonly message: string
-  readonly role: 'user' | 'assistant' | 'tool'
-  readonly at: number
-  readonly snippet: string
-  /** Highlighted spans as offsets into `snippet`, never markers in the text. */
-  readonly ranges: readonly (readonly [number, number])[]
-}
-
-export interface ConversationRow {
-  readonly root: string
-  readonly tip: string
-  readonly title: string | null
-  readonly title_source: 'derived' | 'llm' | 'user'
-  readonly source: string
-  readonly profile: string
-  readonly model: string
-  readonly started_at: number
-  readonly last_active_at: number
-  readonly counts: {
-    readonly messages: number
-    readonly user_turns: number
-    readonly tool_calls: number
-    readonly segments: number
-  }
-  readonly cost_usd: number | null
-  readonly pinned: boolean
-  readonly parent: string | null
-  readonly cwd: string | null
-  /** First user text. */
-  readonly preview: string
-  readonly match: Match | null
-  /** Asked of product (plans/product.md, "From terminal"): a turn is running in it now. */
-  readonly live: boolean
 }
