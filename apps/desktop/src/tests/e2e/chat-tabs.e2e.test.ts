@@ -153,3 +153,49 @@ test('portal: each chat restores its files and live terminal without opening a n
     await again.waitFor(hidden, 'still closed after restart')
   })
 }, 120_000)
+
+test('portal: search overflowing chat tabs, close a result and restore a draft', async () => {
+  const w = await World.create([])
+  world = w
+  const app = await w.launch()
+  await guard(w, app, 'tab-overflow', async () => {
+    const labels = ['Hidden note', 'A second note', 'East', 'South', 'North', 'West', 'Last']
+    await app.waitFor(`!!document.querySelector('${box}')`, 'new chat')
+    for (const [index, label] of labels.entries()) {
+      if (index > 0) {
+        await app.click('.portal-tab-new')
+        await app.waitFor(`${count}===${index + 1} && ${content}===''`, 'new tab')
+      }
+      await app.eval(`document.querySelector('${box}').focus()`)
+      await app.type(label)
+      await app.waitFor(`${content}===${JSON.stringify(label)}`, label)
+    }
+    const menu = '.portal-tab-overflow-menu'
+    const trigger = '.portal-tab-overflow-chip'
+    const open = async () => {
+      await app.click(trigger)
+      await app.waitFor(`document.activeElement.matches('${menu} input')`, 'tab search focus')
+    }
+    await app.waitFor(`!!document.querySelector('${trigger}')`, 'more tabs')
+    await open()
+    await app.type('hidDEN')
+    await app.waitFor(`document.querySelectorAll('${menu} [role=option]').length===1`, 'matching draft')
+    await app.screenshot(join(w.dir, 'tab-overflow.png'))
+    await app.press('Enter')
+    await app.waitFor(`${content}==='Hidden note' && !document.querySelector('${menu}')`, 'picked hidden tab')
+    await open()
+    await app.type('second')
+    await app.waitFor(`document.querySelectorAll('${menu} [role=option]').length===1`, 'second draft')
+    await app.click(menu + ' [role=option] button')
+    await app.waitFor(`${count}===6 && ${content}==='Hidden note'`, 'only the result closed')
+    await app.press('Escape')
+    await open()
+    await app.click(menu + ' .portal-tab-close-all')
+    await app.waitFor(
+      `${count}===1 && ${content}==='' && !document.querySelector('${trigger}')`,
+      'empty group',
+    )
+    await chord(app, 't', true)
+    await app.waitFor(`${content}==='Last'`, 'reopened draft from the group')
+  })
+}, 120_000)

@@ -11,6 +11,7 @@ import { useStore } from '../core/react'
 import { DialogFrame } from '../menus/dialogs'
 import { useTabTitle } from '../sessions/tab-title'
 import { Codicon } from '../ui/icon'
+import { TabOverflow } from './tab-overflow'
 import type { Group, ChatTab } from './tabs'
 import { leaves, type Split } from './split'
 import './chat-panes.css'
@@ -26,7 +27,12 @@ const Tab = ({ tab, group }: { readonly tab: ChatTab; readonly group: Group }) =
   const position = group.tabs.indexOf(tab)
   const right = group.tabs.slice(position + 1)
   useEffect(() => {
-    if (selected) button.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    const node = button.current
+    if (!selected || !node?.parentElement) return
+    const reveal = () => node.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    const observer = new ResizeObserver(reveal)
+    observer.observe(node.parentElement)
+    return () => observer.disconnect()
   }, [selected])
   return (
     <ContextMenu.Root>
@@ -154,6 +160,7 @@ const Pane = ({
 }) => {
   const { t, workspace, route: location, backends } = useServices()
   const shown = useStore(workspace.layout.tabs)
+  const strip = useRef<HTMLDivElement>(null)
   const route = useStore(location)
   const { tabs } = workspace
   const tab = group.selected
@@ -167,20 +174,23 @@ const Pane = ({
   return (
     <div className="portal-stage" data-pane-active={focused}>
       <div className="portal-stage-bar" data-tabs={shown}>
-        <div
-          className="portal-tabs"
-          role="tablist"
-          onDragOver={event => {
-            if (event.dataTransfer.types.includes(TAB_DRAG)) event.preventDefault()
-          }}
-          onDrop={event => {
-            if (event.dataTransfer.types.includes(TAB_DRAG)) {
-              event.preventDefault()
-              tabs.move(event.dataTransfer.getData(TAB_DRAG), group)
-            }
-          }}
-        >
-          {shown && group.tabs.map(item => <Tab key={item.key} tab={item} group={group} />)}
+        <div className="portal-tab-strip" ref={strip}>
+          <div
+            className="portal-tabs"
+            role="tablist"
+            onDragOver={event => {
+              if (event.dataTransfer.types.includes(TAB_DRAG)) event.preventDefault()
+            }}
+            onDrop={event => {
+              if (event.dataTransfer.types.includes(TAB_DRAG)) {
+                event.preventDefault()
+                tabs.move(event.dataTransfer.getData(TAB_DRAG), group)
+              }
+            }}
+          >
+            {shown && group.tabs.map(item => <Tab key={item.key} tab={item} group={group} />)}
+          </div>
+          {shown && <TabOverflow group={group} strip={strip} />}
           {shown && (
             <button
               aria-label={t.t('zones.newSessionTab')}
