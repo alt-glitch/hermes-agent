@@ -889,6 +889,14 @@
       }
     },
     "notifications": {
+      "retention": {
+        "title": "Poco espacio en disco · {profile}",
+        "review": "Revisar opciones",
+        "later": "En una semana",
+        "off": "Conservar todo",
+        "on": "Activar limpieza",
+        "failed": "No se pudo confirmar la elección. Consulta el ajuste con /autoprune."
+      },
       "sharedProfileWarning": "Another Hermes installation is using this profile. Both installations share its settings and data, so changes can conflict. You can continue, or close the other installation before making changes.",
       "region": "Notificaciones",
       "hide": "Ocultar",

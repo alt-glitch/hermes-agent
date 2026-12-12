@@ -889,6 +889,14 @@
       }
     },
     "notifications": {
+      "retention": {
+        "title": "磁碟空間不足 · {profile}",
+        "review": "查看選項",
+        "later": "一週後提醒",
+        "off": "全部保留",
+        "on": "啟用自動清理",
+        "failed": "無法確認你的選擇。請用 /autoprune 查看目前設定。"
+      },
       "sharedProfileWarning": "另一個 Hermes 安裝實例正在使用此設定檔。兩個實例共用此設定檔的設定和資料，因此變更可能發生衝突。你可以繼續使用，也可以在變更前關閉另一個實例。",
       "region": "通知",
       "hide": "隱藏",

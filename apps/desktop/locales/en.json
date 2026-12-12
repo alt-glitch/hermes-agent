@@ -883,6 +883,14 @@
       }
     },
     "notifications": {
+      "retention": {
+        "title": "Low disk space · {profile}",
+        "review": "Review options",
+        "later": "Ask in a week",
+        "off": "Keep all",
+        "on": "Enable auto-prune",
+        "failed": "The gateway could not confirm this choice. Check /autoprune for the current setting."
+      },
       "sharedProfileWarning": "Another Hermes installation is using this profile. Both installations share its settings and data, so changes can conflict. You can continue, or close the other installation before making changes.",
       "region": "Notifications",
       "hide": "Hide",

@@ -20,6 +20,7 @@ import { WindowControls } from '../../ui/window-controls'
 import { SetupLayer } from '../../onboarding/layer'
 import { StatusBar } from './status-bar'
 import { Commands } from '../../commands/commands'
+import { HistoryReminder } from '../../notify/history-reminder'
 import { ToastStack } from '../../notify/toast-stack'
 import './portal-shell.css'
 
@@ -61,6 +62,7 @@ export const PortalShell = () => {
           <div className="completion-host" ref={setCompletionHost} />
           {!detached && <SetupLayer />}
           {!detached && <TourHost />}
+          {!detached && <HistoryReminder />}
           <LayoutControls />
           <GatewayRestartDialog />
           {overlay !== null && <PageHost route={overlay} />}

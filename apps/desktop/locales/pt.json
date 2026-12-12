@@ -2,6 +2,16 @@
   "locale": "pt",
   "partial": true,
   "messages": {
+    "notifications": {
+      "retention": {
+        "title": "Pouco espaço em disco · {profile}",
+        "review": "Ver opções",
+        "later": "Em uma semana",
+        "off": "Manter tudo",
+        "on": "Ativar limpeza",
+        "failed": "Não foi possível confirmar a escolha. Confira a configuração com /autoprune."
+      }
+    },
     "features": {
       "modelPicker": {
         "aboutTaskRankings": "Sobre as classificações de tarefas",

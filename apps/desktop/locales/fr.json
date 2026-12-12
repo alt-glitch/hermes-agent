@@ -889,6 +889,14 @@
       }
     },
     "notifications": {
+      "retention": {
+        "title": "Espace disque faible · {profile}",
+        "review": "Voir les options",
+        "later": "Dans une semaine",
+        "off": "Tout garder",
+        "on": "Activer la purge",
+        "failed": "Le choix n’a pas pu être confirmé. Vérifiez le réglage avec /autoprune."
+      },
       "sharedProfileWarning": "Another Hermes installation is using this profile. Both installations share its settings and data, so changes can conflict. You can continue, or close the other installation before making changes.",
       "region": "Notifications",
       "hide": "Masquer",
