@@ -7,11 +7,14 @@
  * watch into a poll; they stop when asked and when their window goes.
  */
 
-import { afterAll, describe, expect, test } from 'bun:test'
+import { afterAll, describe, expect, spyOn, test } from 'bun:test'
 import {
   existsSync,
+  fstatSync,
+  linkSync,
   lstatSync,
   mkdirSync,
+  readdirSync,
   readFileSync,
   readlinkSync,
   realpathSync,
@@ -20,10 +23,13 @@ import {
   symlinkSync,
   unlinkSync,
   writeFileSync,
+  writeSync,
 } from 'node:fs'
+import { type FileHandle, open } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { FsResult, WatchChange } from '@hermes/desktop-ipc'
 import { FileOps, mimeOf } from '../../main/workspace/fs.ts'
+import { saveText } from '../../main/workspace/save-text.ts'
 import { WATCH_DEFAULTS, Watches } from '../../main/workspace/watch.ts'
 import { eventually, scratch } from './fixtures/workspace.ts'
 
@@ -122,6 +128,95 @@ describe('file channels', () => {
     unlinkSync(path)
     expect(kind(await files.writeText(path, 'new', saved))).toBe('changed')
     expect(existsSync(path)).toBe(false)
+  })
+
+  test('competing editors of two hard links cannot both save against the same bytes', async () => {
+    const target = join(root, 'same-contents.txt')
+    const alias = join(root, 'other-name.txt')
+    writeFileSync(target, 'start', { mode: 0o640 })
+    linkSync(target, alias)
+    const [left, right] = await Promise.all([
+      files.writeText(target, 'A', 'start'),
+      files.writeText(alias, 'B', 'start'),
+    ])
+    expect([kind(left), kind(right)].toSorted()).toEqual(['changed', 'ok'])
+    expect(readFileSync(target, 'utf8')).toBe(left.ok ? 'A' : 'B')
+    expect(readFileSync(alias, 'utf8')).toBe(readFileSync(target, 'utf8'))
+    if (process.platform !== 'win32') expect(lstatSync(alias).mode & 0o777).toBe(0o640)
+  })
+
+  test('a replacement with identical bytes cannot inherit a save, even during new file creation', async () => {
+    const path = join(root, 'replaced')
+    writeFileSync(path, 'same')
+    const first = lstatSync(path, { bigint: true })
+    renameSync(path, path + '-old')
+    writeFileSync(path, 'same')
+    expect(await saveText(path, first, 'overwrite', 'same')).toBe(false)
+    expect(await saveText(path, null, 'new')).toBe(false)
+    expect(readFileSync(path, 'utf8')).toBe('same')
+  })
+
+  test('an empty editor remains a checked save in both directions', async () => {
+    const path = join(root, 'empty.md')
+    writeFileSync(path, 'original')
+    expect(kind(await files.writeText(path, '', 'original'))).toBe('ok')
+    expect(readFileSync(path, 'utf8')).toBe('')
+    expect(kind(await files.writeText(path, 'restored', ''))).toBe('ok')
+    expect(kind(await files.writeText(path, 'later', ''))).toBe('changed')
+    expect(readFileSync(path, 'utf8')).toBe('restored')
+  })
+
+  test('creating through a relative dangling link keeps it, but saving a deleted edit never recreates it', async () => {
+    const link = join(root, 'draft-link')
+    const path = join(root, 'src', 'draft.md')
+    symlinkSync(join('src', 'draft.md'), link)
+    expect(kind(await files.writeText(link, 'draft', 'old'))).toBe('changed')
+    expect(existsSync(path)).toBe(false)
+    expect(value(await files.writeText(link, 'draft'))).toBe(link)
+    expect(lstatSync(link).isSymbolicLink()).toBe(true)
+    expect(readFileSync(path, 'utf8')).toBe('draft')
+  })
+
+  test('a full disk during growth leaves the old text, a partial rewrite keeps a private recovery copy', async () => {
+    const folder = join(root, 'save')
+    mkdirSync(folder)
+    const path = join(folder, 'notes')
+    const original = 'first draft'
+    writeFileSync(path, original)
+    const file = await open(path, 'r')
+    const target = (await file.stat()).ino
+    const prototype: {
+      write(data: Buffer, offset: number, length: number, position: number): Promise<{ bytesWritten: number }>
+    } = Object.getPrototypeOf(file)
+    await file.close()
+    // Fail just the target after two bytes. The staged sibling is written normally.
+    const writes = spyOn(prototype, 'write').mockImplementation(async function (
+      this: FileHandle,
+      bytes: Buffer,
+      offset: number,
+      length: number,
+      position: number,
+    ) {
+      if (fstatSync(this.fd).ino === target) {
+        writeSync(this.fd, bytes, offset, Math.min(2, length), position)
+        throw Object.assign(new Error('disk full'), { code: 'ENOSPC' })
+      }
+      return { bytesWritten: writeSync(this.fd, bytes, offset, length, position), buffer: bytes }
+    })
+    try {
+      expect(kind(await files.writeText(path, 'longer replacement', original))).toBe('failed')
+      expect(readFileSync(path, 'utf8')).toBe(original)
+      expect(readdirSync(folder)).toEqual(['notes'])
+      const failure = await files.writeText(path, 'short', original)
+      const copy = readdirSync(folder).find(name => name.endsWith('.tmp'))
+      if (failure.ok || !copy) throw new Error('Missing recovery file after partial write')
+      const recovery = join(folder, copy)
+      expect(failure.error.message).toContain(recovery)
+      expect(readFileSync(recovery, 'utf8')).toBe('short')
+      if (process.platform !== 'win32') expect(lstatSync(recovery).mode & 0o077).toBe(0)
+    } finally {
+      writes.mockRestore()
+    }
   })
 
   test('writing text: new files, in place for existing ones, through a symlink keeping it', async () => {

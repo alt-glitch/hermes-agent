@@ -4,13 +4,13 @@
  * in `main`; each is made canonical first (`paths.ts`) and the operation runs on that path.
  */
 
-import { randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
-import { lstat, open, readdir, readFile, rename, stat, unlink, writeFile } from 'node:fs/promises'
+import { lstat, open, readdir, readFile, rename, stat } from 'node:fs/promises'
 import { basename, dirname, extname, join } from 'node:path'
 import type { DataUrlFile, DirEntry, FsError, FsErrorKind, FsResult, TextPreview } from '@hermes/desktop-ipc'
 import { entryPath, lexical, resolvePath } from './paths.ts'
 import { errnoCode, errorMessage } from '../errors.ts'
+import { saveTarget, saveText } from './save-text.ts'
 import type { Git } from './git/run.ts'
 
 const TEXT_MAX_BYTES = 512 * 1024
@@ -246,42 +246,23 @@ export class FileOps {
     })
   }
 
-  /**
-   * Writes into an existing folder. The text lands in a temporary file first, so a full disk
-   * leaves the old text; an existing file is then written in place, so its links, permissions
-   * and attributes stay.
-   */
   writeText(input: string, text: string, expected?: string): Promise<FsResult<string>> {
     return attempt(async () => {
-      const { path, shown } = await resolvePath(input, this.#deps.home)
+      const shown = lexical(input, this.#deps.home)
+      const { path, existing } = await saveTarget(shown, this.#deps.home)
       if (!(await stat(dirname(path)).catch(() => null))?.isDirectory()) {
         throw new Refusal('missing', 'The folder for that file does not exist.')
       }
-      if (this.#writing.has(path)) throw new Refusal('changed', 'A save is already in progress.')
-      this.#writing.add(path)
+      if (existing && !existing.isFile()) throw new Refusal('not-a-file', 'That is not a file.')
+      // Two hard links can open separate editors on the same file.
+      const key = existing ? `${existing.dev}:${existing.ino}` : path
+      if (this.#writing.has(key)) throw new Refusal('changed', 'A save is already in progress.')
+      this.#writing.add(key)
       try {
-        const existing = await lstat(path).catch(() => null)
-        if (existing !== null && !existing.isFile()) throw new Refusal('not-a-file', 'That is not a file.')
-        const staged = join(dirname(path), `.hermes-${randomUUID()}.tmp`)
-        const temporary = await open(staged, 'wx', 0o600)
-        try {
-          try {
-            await temporary.writeFile(text, 'utf8')
-          } finally {
-            await temporary.close()
-          }
-          if (expected !== undefined) {
-            const previous = Buffer.from(expected)
-            if (existing?.size !== previous.byteLength || !(await readFile(path)).equals(previous))
-              throw new Refusal('changed', 'This file changed on disk.')
-          }
-          if (existing === null) await rename(staged, path)
-          else await writeFile(path, text, 'utf8')
-        } finally {
-          await unlink(staged).catch(() => undefined)
-        }
+        if (!(await saveText(path, existing, text, expected)))
+          throw new Refusal('changed', 'This file changed on disk.')
       } finally {
-        this.#writing.delete(path)
+        this.#writing.delete(key)
       }
       return shown
     })
