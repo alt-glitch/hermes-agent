@@ -776,6 +776,44 @@ class GetBoard:
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
+class BoardInfo:
+    slug: str
+    name: str
+    project: str | None
+    directory: str | None
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class BoardList:
+    boards: tuple[BoardInfo, ...]
+    current: str
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class CreateBoard:
+    slug: str
+    name: str
+    project: str | None = None
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class UpdateBoard:
+    before: BoardInfo
+    name: str
+    project: str | None
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ArchiveBoard:
+    before: BoardInfo
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class BoardArchive:
+    destination: str
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
 class BoardOptions:
     profiles: tuple[str, ...]
     assignee: str
@@ -866,6 +904,10 @@ CRON_SAVE = Method("cron.save", SaveCronJob, CronJob, "Create or change a schedu
 CRON_DELETE = Method("cron.delete", CronJobRef, Deleted, "Delete a scheduled job.", Lane.WRITE)
 CRON_RUN = Method("cron.run", CronJobRef, CronRun, "Run a job now.", Lane.WRITE, (ev.SessionsChanged,))
 KANBAN_BOARD = Method("kanban.board", GetBoard, KanbanBoard, "A kanban board and its tasks.")
+KANBAN_BOARDS = Method("kanban.boards", Empty, BoardList, "Live boards and the current board.")
+KANBAN_CREATE_BOARD = Method("kanban.create_board", CreateBoard, BoardInfo, "Create a new board.", Lane.WRITE)
+KANBAN_UPDATE_BOARD = Method("kanban.update_board", UpdateBoard, BoardInfo, "Edit board settings.", Lane.WRITE)
+KANBAN_ARCHIVE_BOARD = Method("kanban.archive_board", ArchiveBoard, BoardArchive, "Archive a board.", Lane.WRITE)
 KANBAN_OPTIONS = Method("kanban.options", GetBoard, BoardOptions, "Task editor choices and board defaults.")
 KANBAN_CREATE = Method("kanban.create", CreateTask, KanbanTask, "Create and link a new task.", Lane.WRITE)
 KANBAN_DETAIL = Method("kanban.detail", TaskRef, TaskDetail, "Read a task, its dependencies, runs and comments.")
@@ -994,6 +1036,7 @@ METHODS: tuple[Method, ...] = (
     PROFILES_UPDATE, PROFILES_GET_SOUL, PROFILES_SET_SOUL, PROFILES_EXPORT, PROFILES_IMPORT,
     SKILLS_LIST, SKILLS_VIEW, SKILLS_ENABLE, TOOLS_LIST, TOOLS_ENABLE, MEMORY_GET, MEMORY_SET,
     CRON_LIST, CRON_SAVE, CRON_DELETE, CRON_RUN, GATEWAY_STATUS,
+    KANBAN_BOARDS, KANBAN_CREATE_BOARD, KANBAN_UPDATE_BOARD, KANBAN_ARCHIVE_BOARD,
     KANBAN_BOARD, KANBAN_MOVE, KANBAN_OPTIONS, KANBAN_CREATE, KANBAN_DETAIL, KANBAN_EDIT, KANBAN_COMMENT, KANBAN_DELETE,
     COMMANDS_LIST, COMMANDS_RUN, FILES_COMPLETE, ATTACHMENTS_PUT, ATTACHMENTS_ADD_PATH, VOICE_TRANSCRIBE, VOICE_SPEAK,
     PLUGIN_CALL,

@@ -10,10 +10,14 @@ above any profile: the board is shared by every profile on purpose.
 
 import json
 import re
+import shutil
 import time
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
+
+from hermes.core.fs import FileLock, atomic_write
+from hermes.store.kanban import open_board
 
 DEFAULT = "default"
 _SLUG = re.compile(r"[a-z0-9][a-z0-9\-_]{0,63}")
@@ -39,6 +43,13 @@ def slug_of(raw: str | None) -> str | None:
     return text
 
 
+def required_slug(raw: str) -> str:
+    slug = slug_of(raw)
+    if not slug:
+        raise BoardError("board slug is required")
+    return slug
+
+
 @dataclass(frozen=True)
 class Board:
     slug: str
@@ -56,6 +67,12 @@ class Boards:
     def at(cls, data_root: Path, environ: Mapping[str, str]) -> Boards:
         override = environ.get("HERMES_KANBAN_HOME", "").strip()
         return cls(Path(override).expanduser() if override else data_root, environ)
+
+    def lock(self) -> FileLock:
+        """Serialize directory changes with edits. The lock stays outside any directory we rename."""
+        folder = self.root / "kanban"
+        folder.mkdir(parents=True, exist_ok=True)
+        return FileLock(folder / "boards.lock")
 
     def directory(self, slug: str) -> Path:
         return self.root / "kanban" / "boards" / slug
@@ -124,6 +141,12 @@ class Boards:
         return found
 
     def write_meta(self, slug: str, changes: Mapping[str, str | None]) -> dict[str, object]:
+        with self.lock():
+            return self._write_meta(required_slug(slug), changes)
+
+    def _write_meta(
+        self, slug: str, changes: Mapping[str, str | None], *, archived: bool | None = None
+    ) -> dict[str, object]:
         """Update `board.json` as `main`'s `write_board_metadata` does: the file holds the merged entry
         (defaults, what was there, the changes), `created_at` set on the first write, `db_path` never
         stored (it is added to the returned entry). A `name` change that is blank restores the slug's
@@ -143,10 +166,15 @@ class Boards:
         path = self.directory(slug) / "board.json"
         try:
             raw = json.loads(path.read_text(encoding="utf-8-sig"))
-            if isinstance(raw, dict):
-                meta.update({str(k): v for k, v in raw.items()}, slug=slug)
-        except OSError, ValueError:
+            if not isinstance(raw, dict):
+                raise BoardError(f"{path} must hold a JSON object")
+            meta.update({str(k): v for k, v in raw.items()}, slug=slug)
+        except FileNotFoundError:
             pass
+        except json.JSONDecodeError as error:
+            raise BoardError(f"cannot read {path}: {error}") from error
+        if archived is not None:
+            meta["archived"] = archived
         meta.pop("db_path", None)
         for key, value in changes.items():
             if key == "name":
@@ -158,12 +186,61 @@ class Boards:
         if not meta.get("created_at"):
             meta["created_at"] = int(time.time())
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps(meta, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        atomic_write(path, json.dumps(meta, indent=2, ensure_ascii=False) + "\n")
         return {**meta, "db_path": str(self.database(slug, explicit=True))}
 
     def switch(self, slug: str) -> Path:
-        """Make `slug` the current board (`<root>/kanban/current`); the caller checked it exists."""
-        path = self.root / "kanban" / "current"
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(slug + "\n", encoding="utf-8")
-        return path
+        """Make a live board the current one."""
+        with self.lock():
+            selected = self.resolve(slug)
+            path = self.root / "kanban" / "current"
+            atomic_write(path, selected + "\n")
+            return path
+
+    def create(self, raw: str, changes: Mapping[str, str | None], *, switch: bool = False) -> Board:
+        """Explicit creation can reuse an archived slug. Its old data remains in the archive."""
+        slug = required_slug(raw)
+        with self.lock():
+            path = self.database(slug, explicit=True)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            open_board(path).close()
+            self._write_meta(slug, changes, archived=False)
+            if switch:
+                self.switch(slug)
+            return self.board(slug)
+
+    def remove(self, raw: str, *, permanent: bool = False) -> Path | None:
+        """Move the whole board, including its attachments. Leave a marker so stale clients
+        cannot bring an empty board back just by trying to open it (#43243)."""
+        slug = required_slug(raw)
+        if slug == DEFAULT:
+            raise BoardError("the 'default' board cannot be removed")
+        with self.lock():
+            folder = self.directory(slug)
+            if not self.exists(slug) or folder.is_symlink():
+                raise MissingBoard(f"board {slug!r} does not exist")
+            current = self.current() == slug
+            target = None
+            if permanent:
+                shutil.rmtree(folder)
+            else:
+                self.resolve(slug)
+                archive = folder.parent / "_archived"
+                archive.mkdir(exist_ok=True)
+                stem = f"{slug}-{int(time.time())}"
+                target = archive / stem
+                suffix = 0
+                while target.exists():
+                    suffix += 1
+                    target = archive / f"{stem}-{suffix}"
+                prior = self.board(slug)
+                folder.rename(target)
+                display = {
+                    key: value
+                    for key in ("name", "description", "icon", "color", "default_workdir", "project_id")
+                    if isinstance(value := prior.meta.get(key), str)
+                }
+                self._write_meta(slug, display, archived=True)
+            if current:
+                (self.root / "kanban" / "current").unlink(missing_ok=True)
+            return target

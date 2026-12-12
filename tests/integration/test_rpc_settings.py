@@ -544,3 +544,39 @@ def test_kanban_board_defaults_never_leak_into_scratch(client: Client, home: Pat
     other = client.ok("kanban.create", {**create, "request": "scratch", "workspace": "scratch"})
     assert client.ok("kanban.detail", {"board": "ops", "task": other["id"]})["workspace"] == "scratch"
     assert not (home / "kanban.db").exists()
+
+
+def test_kanban_board_lifecycle_and_stale_writers(client: Client, home: Path) -> None:
+    assert client.ok("kanban.boards")["current"] == "default"
+    original = client.ok("kanban.boards")["boards"][0]
+    assert client.fails("kanban.archive_board", {"before": original}) == "invalid_params"
+    folder = home / "work"
+    folder.mkdir()
+    project = client.ok("projects.open", {"cwd": str(folder)})
+    create = {"slug": "ops", "name": "On call", "project": project["id"]}
+    board = client.ok("kanban.create_board", create)
+    assert board == {**create, "directory": str(folder)}
+    assert client.fails("kanban.create_board", create) == "conflict"
+    assert client.fails("kanban.create_board", {**create, "slug": "../escape"}) == "invalid_params"
+    updated = client.ok("kanban.update_board", {"before": board, "name": "Response", "project": None})
+    assert updated["slug"] == "ops" and updated["name"] == "Response" and updated["directory"] is None
+    assert client.fails("kanban.archive_board", {"before": board}) == "conflict"
+    current = home / "kanban" / "current"
+    current.write_text("ops\n")
+    assert client.ok("kanban.board")["board"] == "ops"
+    payload = {"board": "ops", "request": "stale", "workspace": "scratch",
+               "fields": {"title": "Task", "body": "", "assignee": None, "priority": 0,
+                          "effort": "inherit", "model": None}}
+    task = client.ok("kanban.create", payload)
+    archive = Path(client.ok("kanban.archive_board", {"before": updated})["destination"])
+    assert (archive / "kanban.db").is_file()
+    assert not current.exists()
+    assert client.ok("kanban.boards") == {"boards": [original], "current": "default"}
+    assert client.fails("kanban.create", payload) == "not_found"
+    assert client.fails("kanban.board", {"board": "ops"}) == "not_found"
+    assert not (home / "kanban" / "boards" / "ops" / "kanban.db").exists()
+    client.ok("kanban.create_board", create)
+    assert client.ok("kanban.board", {"board": "ops"})["tasks"] == []
+    with sqlite3.connect(archive / "kanban.db") as db:
+        assert db.execute("SELECT id FROM tasks").fetchall() == [(task["id"],)]
+    db.close()

@@ -14,7 +14,7 @@ from hermes.core.home import InvalidProfileName
 from hermes.core.ids import InvalidId, task_id
 from hermes.core.units import epoch_seconds
 from hermes.kanban import tasks
-from hermes.kanban.boards import Board, BoardError, Boards, MissingBoard
+from hermes.kanban.boards import Board, BoardError, Boards, MissingBoard, required_slug
 from hermes.kanban.moves import MoveFailed, MoveRequest, move_task
 from hermes.rpc import methods as m
 from hermes.rpc.handlers import config_files
@@ -24,6 +24,7 @@ from hermes.store import StoreBusy, StoreError
 from hermes.store.kanban import KanbanStore, Task, TaskComment, open_board
 from hermes.store.kanban_workflow import Goal, Start, TaskFields
 from hermes.store.kanban_writes import BoardWriter, KanbanRefused, MoveRefused, UnknownTask
+from hermes.store.projects import open_projects
 
 if TYPE_CHECKING:
     from hermes.rpc.assembly import Services
@@ -32,6 +33,10 @@ COLUMNS = ("triage", "todo", "scheduled", "ready", "running", "blocked", "review
 
 
 def register(handlers: Handlers[Services]) -> None:
+    handlers.add(m.KANBAN_BOARDS)(list_boards)
+    handlers.add(m.KANBAN_CREATE_BOARD)(create_board)
+    handlers.add(m.KANBAN_UPDATE_BOARD)(update_board)
+    handlers.add(m.KANBAN_ARCHIVE_BOARD)(archive_board)
     handlers.add(m.KANBAN_BOARD)(board)
     handlers.add(m.KANBAN_MOVE)(move)
     handlers.add(m.KANBAN_OPTIONS)(options)
@@ -103,16 +108,16 @@ def board(call: Call[Services], params: m.GetBoard) -> m.KanbanBoard:
 
 
 def move(call: Call[Services], params: m.MoveTask) -> KanbanTask:
-    with _errors():
-        boards = _boards(call)
+    boards = _boards(call)
+    with _errors(), boards.lock():
         request = MoveRequest(params.board, params.task, params.status)
         return _card(move_task(boards, request))
 
 
 @contextmanager
 def _open(call: Call[Services], slug: str, *, create_board: bool = False) -> Generator[tuple[Board, KanbanStore]]:
-    with _errors():
-        boards = _boards(call)
+    boards = _boards(call)
+    with _errors(), boards.lock():
         selected = boards.resolve(slug)
         path = boards.database(selected, explicit=True)
         if not create_board and not path.is_file():
@@ -221,3 +226,73 @@ def delete(call: Call[Services], params: m.TaskRef) -> m.Deleted:
         if store.task(task) is not None:
             raise Fail("conflict", "archive this task before deleting it")
         return m.Deleted(deleted=False)
+
+
+def _info(entry: Board) -> m.BoardInfo:
+    project = entry.meta.get("project_id")
+    directory = tasks.default_directory(entry)
+    return m.BoardInfo(
+        slug=entry.slug,
+        name=entry.name,
+        project=project if isinstance(project, str) and project else None,
+        directory=str(directory) if directory else None,
+    )
+
+
+def list_boards(call: Call[Services], params: m.Empty) -> m.BoardList:
+    boards = _boards(call)
+    with _errors():
+        return m.BoardList(
+            current=boards.current(), boards=tuple(_info(entry) for entry in boards.listed(include_archived=False))
+        )
+
+
+def _changes(call: Call[Services], name: str, project: str | None) -> dict[str, str | None]:
+    if not name.strip():
+        raise Fail("invalid_params", "a board name is required")
+    changes: dict[str, str | None] = {"name": name, "project_id": None, "default_workdir": None}
+    if project is not None:
+        with closing(open_projects(call.services.home.path)) as store:
+            selected = store.project(project)
+            if selected is None or selected.archived:
+                raise Fail("not_found", f"no active project {project!r}")
+            changes.update(project_id=selected.id, default_workdir=selected.primary_path)
+    return changes
+
+
+def create_board(call: Call[Services], params: m.CreateBoard) -> m.BoardInfo:
+    boards = _boards(call)
+    with _errors(), boards.lock():
+        slug = required_slug(params.slug)
+        if boards.exists(slug) and not boards.board(slug).archived:
+            raise Fail("conflict", f"board {slug!r} already exists")
+        return _info(boards.create(slug, _changes(call, params.name, params.project)))
+
+
+def _check_board(boards: Boards, before: m.BoardInfo) -> str:
+    slug = boards.resolve(before.slug)
+    if _info(boards.board(slug)) != before:
+        raise Fail("conflict", f"board {slug!r} was changed elsewhere. Reopen the board and try again.")
+    return slug
+
+
+def update_board(call: Call[Services], params: m.UpdateBoard) -> m.BoardInfo:
+    boards = _boards(call)
+    with _errors(), boards.lock():
+        slug = _check_board(boards, params.before)
+        if params.before.project == params.project:
+            changes = {"name": params.name}
+        else:
+            changes = _changes(call, params.name, params.project)
+        boards.write_meta(slug, changes)
+        return _info(boards.board(slug))
+
+
+def archive_board(call: Call[Services], params: m.ArchiveBoard) -> m.BoardArchive:
+    boards = _boards(call)
+    with _errors(), boards.lock():
+        slug = _check_board(boards, params.before)
+        destination = boards.remove(slug)
+        if destination is None:
+            raise Fail("internal", "archive destination missing")
+        return m.BoardArchive(destination=str(destination))
