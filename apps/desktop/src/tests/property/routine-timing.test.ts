@@ -4,7 +4,7 @@ import { parseId, type CronJob, type CronJobs, type Transport, field, parseJson 
 import { createBackends } from '../../app/backends'
 import { createTranslator } from '../../i18n/load'
 import { routineGroups } from '../../cron/model'
-import { createCronPage, queued } from '../../cron/store'
+import { createCronPage, createRunHistory, queued } from '../../cron/store'
 import { templatesByCategory } from '../../cron/template-picker'
 
 import { expression, timingFor } from '../../cron/timing'
@@ -188,6 +188,7 @@ test('Run now remains queued until this job has a fresh result, then preserves e
           remember: false,
           revision: done ? 'new' : 'initial',
           queued_at: count && !done ? Date.now() / 1000 : null,
+          last_run_silent: null,
         },
       ],
     }),
@@ -226,4 +227,50 @@ test('Run now remains queued until this job has a fresh result, then preserves e
   await finish(null)
   expect(page.outcome.get()?.title).toBe('cron.triggered')
   expect(count).toBe(5)
+})
+
+test('history keeps the rows being read through a failed next batch, ignores late replies and stops at 100', async () => {
+  const id = parseId('CronJobId', 'receipts')
+  if (!id) throw new Error('invalid test fixture')
+  const batch = (size: number) => ({
+    runs: Array.from({ length: size }, (_, i) => ({
+      id,
+      execution: String(i),
+      session: null,
+      status: 'completed' as const,
+      started_at: 200 - i,
+      finished_at: 201 - i,
+      error: null,
+      delivery: null,
+      stopping: false,
+      preview: null,
+    })),
+  })
+  const slow = Promise.withResolvers<ReturnType<typeof batch>>()
+  const limits: number[] = []
+  const history = createRunHistory(async limit => {
+    limits.push(limit)
+    if (limits.length === 2) return slow.promise
+    if (limits.length === 3) throw new Error('offline')
+    return batch(limit)
+  })
+  await history.load()
+  const more = history.more()
+  expect(history.state.get().value?.runs).toHaveLength(20)
+  await history.more()
+  expect(limits).toEqual([20, 40])
+  await history.load()
+  expect(history.state.get().status).toBe('failed')
+  expect(history.state.get().value?.runs).toHaveLength(20)
+  slow.resolve(batch(40))
+  await more
+  expect(history.state.get().status).toBe('failed')
+  await history.load()
+  expect(history.state.get().value?.runs).toHaveLength(40)
+  for (let i = 0; i < 5; i += 1) await history.more()
+  expect(limits).toEqual([20, 40, 40, 40, 60, 80, 100])
+  expect(history.state.get().value?.runs).toHaveLength(100)
+  const short = createRunHistory(async () => batch(19))
+  await short.load()
+  expect(short.canGrow()).toBe(false)
 })

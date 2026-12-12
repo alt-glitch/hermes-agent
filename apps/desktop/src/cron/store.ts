@@ -8,6 +8,7 @@
 import {
   RpcError,
   type CronBlueprints,
+  type CronHistory,
   type CronJob,
   type CronJobId,
   type CronJobRef,
@@ -47,6 +48,24 @@ export interface CronPage {
 }
 
 const SCOPE = 'cron'
+
+/** The endpoint returns the newest N attempts. Growing N keeps the same routine's
+ * previous rows visible even when a poll supersedes a request or the read fails. */
+export const createRunHistory = (read: (limit: number) => Promise<CronHistory>) => {
+  let limit = 20
+  const runs = createResource(() => read(limit))
+  const load = () => runs.load(SCOPE)
+  const canGrow = () => {
+    const page = runs.state.get()
+    return page.status === 'ready' && page.value.runs.length === limit && limit < 100
+  }
+  const more = async () => {
+    if (!canGrow()) return
+    limit += 20
+    await load()
+  }
+  return { state: runs.state, load, canGrow, more }
+}
 
 /** The scheduler clears manual_run_at as it claims the run. Allow two ticks
  * for a sleeping scheduler, then enable a retry instead of blocking forever. */

@@ -609,3 +609,43 @@ test('routines: a failed script reports the error and retries without advancing 
     expect(w.requests()).toHaveLength(0)
   })
 }, 150_000)
+
+test('routines: scrolling the run history keeps the newest attempts and loads older batches', async () => {
+  const w = await World.create([])
+  world = w
+  const output = join(w.home, 'cron/output/report')
+  mkdirSync(output, { recursive: true })
+  for (let i = 0; i < 41; i++) {
+    const minute = String(i).padStart(2, '0')
+    writeFileSync(join(output, '2025-03-03_12-' + minute + '-00.md'), '# Run\n---\nDigest ' + minute + '\n')
+  }
+  const job = {
+    id: 'report',
+    name: 'Quarterly report',
+    script: 'report.py',
+    no_agent: true,
+    prompt: '',
+    enabled: false,
+    state: 'paused',
+    deliver: 'local',
+    schedule: { kind: 'interval', minutes: 600, display: 'every 600m' },
+    schedule_display: 'every 600m',
+  }
+  writeFileSync(join(w.home, 'cron/jobs.json'), JSON.stringify({ jobs: [job] }))
+  const app = await w.launch()
+  await guard(w, app, 'routine-more', async () => {
+    await app.eval('location.hash = "#/cron"')
+    await app.waitFor("!!document.querySelector('.cron-history-toggle')", 'the archived report')
+    await app.click('.cron-history-toggle')
+    const previews = "[...document.querySelectorAll('.cron-attempt-error')].map(e => e.textContent)"
+    const end = "document.querySelector('.cron-history .panel-action')"
+    await app.waitFor(previews + '.length === 20 && !!' + end, 'the first batch')
+    await app.eval(end + '.scrollIntoView()')
+    await app.waitFor(previews + '.length === 40 && !!' + end, 'the next batch')
+    await app.eval(end + '.scrollIntoView()')
+    await app.waitFor(previews + '.length === 41 && !' + end, 'the end of history')
+    expect(await app.eval(previews)).toEqual(
+      Array.from({ length: 41 }, (_, i) => 'Digest ' + String(40 - i).padStart(2, '0')),
+    )
+  })
+})

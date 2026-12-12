@@ -133,7 +133,7 @@ def test_edit_job_model_and_missed_run_policy(home: Path, client: rpc.Client) ->
     ref = {"id": job["id"]}
     defaults = {**ref, "script": None, "script_only": False, "last_error": None, "cancelled": False,
                 "completed": False, "spent": False, "delivery_error": False, "run_limit": None, "remember": False,
-                "queued_at": None}
+                "queued_at": None, "last_run_silent": None}
     expected = {**defaults, "model": model, "catch_up": False}
     initial = revision()
     assert client.ok("cron.list")["options"] == [{**expected, "revision": initial}]
@@ -429,3 +429,12 @@ def test_cron_listing_distinguishes_delivery_from_execution_failure(home: Path, 
     assert options["undelivered"]["delivery_error"] and not options["undelivered"]["last_error"]
     assert options["legacy"]["delivery_error"] and not options["legacy"]["last_error"]
     assert options["execution"]["last_error"] == "Report missing" and not options["execution"]["delivery_error"]
+
+
+def test_routine_silence_survives_profile_snapshots_without_guessing(home: Path, client: rpc.Client) -> None:
+    rows = [{"id": "report", "last_run_silent": False}, {"id": "quiet", "last_run_silent": True},
+            {"id": "unknown"}, {"id": "malformed", "last_run_silent": 0}]
+    (home / "cron").mkdir(exist_ok=True)
+    (home / "cron/jobs.json").write_text(json.dumps({"jobs": rows}))
+    for snapshot in (client.ok("cron.list"), client.ok("cron.profile", {"name": "default"})):
+        assert [option["last_run_silent"] for option in snapshot["options"]] == [False, True, None, None]

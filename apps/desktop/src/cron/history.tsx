@@ -1,14 +1,13 @@
 /** The execution ledger and its stored conversations, newest first. */
-import type { CronAttempt, CronJobId, CronHistory } from '@hermes/wire'
-import { useEffect, useMemo, useState } from 'react'
+import type { CronAttempt, CronJobId } from '@hermes/wire'
+import { useEffect, useMemo, useRef, useState } from 'react'
 
 import { useServices } from '../app/services'
-import { createResource } from '../core/latest'
 import { useStore } from '../core/react'
 import type { MessageKey } from '../i18n/types'
 import { Codicon } from '../ui/icon'
 import { formatRunTime } from './model'
-import { queued, type CronPage } from './store'
+import { createRunHistory, queued, type CronPage } from './store'
 
 const status: Record<CronAttempt['status'], MessageKey> = {
   claimed: 'cron.queuedRun',
@@ -19,9 +18,6 @@ const status: Record<CronAttempt['status'], MessageKey> = {
   missed: 'features.routines.runChips.missed',
   unknown: 'messaging.unknown',
 }
-
-const BATCH = 20
-const LIMIT = 100
 
 export const History = ({
   page,
@@ -34,16 +30,13 @@ export const History = ({
 }) => {
   const { t, navigate, backends } = useServices()
   const [open, setOpen] = useState(expanded)
-  const [limit, setLimit] = useState(BATCH)
+  const end = useRef<HTMLButtonElement>(null)
   const snapshot = useStore(page.jobs.state, state => state.value)
   const sending = useStore(page.triggering, ids => ids.has(id))
   const requested = snapshot?.options?.find(row => row.id === id)?.queued_at
   const waiting = !snapshot?.live?.some(run => run.id === id) && (sending || queued(requested))
   const history = useMemo(
-    () =>
-      createResource<CronHistory>(async batch =>
-        (await page.client()).call('cron.history', { id, limit: Number(batch) }),
-      ),
+    () => createRunHistory(async limit => (await page.client()).call('cron.history', { id, limit })),
     [id, page],
   )
   const state = useStore(history.state)
@@ -51,8 +44,16 @@ export const History = ({
   const owner =
     page.profile === backends.home() ? null : { connection: backends.connection, profile: page.profile }
   useEffect(() => {
-    if (open) void history.load(String(limit))
-  }, [history, open, limit, snapshot])
+    if (open) void history.load()
+  }, [history, open, snapshot])
+  useEffect(() => {
+    if (!end.current) return
+    const observer = new IntersectionObserver(entries => {
+      if (entries.some(entry => entry.isIntersecting)) void history.more()
+    })
+    observer.observe(end.current)
+    return () => observer.disconnect()
+  }, [history, open, state])
   return (
     <section className="cron-history">
       <button
@@ -66,11 +67,6 @@ export const History = ({
       </button>
       {open && (
         <div>
-          {state.status === 'failed' && (
-            <button className="panel-action" type="button" onClick={() => void history.load(String(limit))}>
-              {t.t('common.retry')}
-            </button>
-          )}
           {!runs && state.status === 'loading' && <span role="status">{t.t('cron.loading')}</span>}
           {waiting && (
             <div className="cron-attempt" role="status">
@@ -132,15 +128,18 @@ export const History = ({
                   </button>
                 )
               })}
-              {runs.length === limit &&
-                (limit < LIMIT ? (
-                  <button className="panel-action" type="button" onClick={() => setLimit(limit + BATCH)}>
-                    {t.t('sidebar.loadMore')}
-                  </button>
-                ) : (
-                  <p>{t.t('features.routines.newestRuns', { count: LIMIT })}</p>
-                ))}
+              {history.canGrow() && (
+                <button ref={end} className="panel-action" type="button" onClick={() => void history.more()}>
+                  {t.t('sidebar.loadMore')}
+                </button>
+              )}
+              {runs.length === 100 && <p>{t.t('features.routines.newestRuns', { count: runs.length })}</p>}
             </>
+          )}
+          {state.status === 'failed' && (
+            <button className="panel-action" type="button" onClick={() => void history.load()}>
+              {t.t('common.retry')}
+            </button>
           )}
         </div>
       )}

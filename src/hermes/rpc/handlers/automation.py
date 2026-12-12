@@ -145,6 +145,7 @@ def _options(job: JsonMapping) -> ct.CronOptions:
     model = str(job.get("model") or "")
     choice = ModelChoice(provider=str(job.get("provider") or ""), model=model) if model else None
     catch = job.get("catch_up")
+    silent = job.get("last_run_silent")
     times = jobs.repeat(job).get("times")
     refs = job.get("context_from")
     links = refs if isinstance(refs, list) else [refs]
@@ -155,6 +156,7 @@ def _options(job: JsonMapping) -> ct.CronOptions:
                           last_error=str(job.get("last_error") or "") or None,
                           run_limit=times if type(times) is int and times > 0 else None,
                           queued_at=_instant(job.get("manual_run_at")),
+                          last_run_silent=silent if isinstance(silent, bool) else None,
                           remember=any(isinstance(ref, str) and ref.lower() == "self" for ref in links),
                           spent=jobs.terminal(job) and not jobs.recoverable_error(job),
                           delivery_error=delivery_error, revision=jobs.revision(job),
