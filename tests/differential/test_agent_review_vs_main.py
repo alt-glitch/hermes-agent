@@ -16,8 +16,7 @@ Cases:
 - `denied`: the review calls `terminal`: refused in `main`'s words, the review goes on.
 - `cut`: the next turn starts while the review's request is still waiting: the review is cut, nothing
   written or shown, and the next turn's request carries none of the review's rows.
-- `skill`: both reviews due (the combined prompt); the fork's requests match up to `skill_manage`,
-  whose handler this tree does not have yet (it is `rw/tools`' `manage.py`): the write itself is xfail.
+- `skill`: both reviews due (the combined prompt). The fork writes a skill and announces it.
 """
 
 import json
@@ -73,7 +72,8 @@ CASES: dict[str, tuple[list[dict[str, Any]], list[str], str, str, list[int]]] = 
 SAID = "💾 Self-improvement review: "
 EXPECTED = {"memory": ([SAID + "Memory updated"], 3),
             "verbose": ([SAID + "User profile \u2795 Name is Ana. · User profile \u2795 Likes green tea."], 3),
-            "off": ([], 3), "nothing": ([], 2), "denied": ([], 3), "cut": ([], 4)}
+            "off": ([], 3), "nothing": ([], 2), "denied": ([], 3), "cut": ([], 4),
+            "skill": ([SAID + "Skill 'tea-making' created"], 3)}
 
 
 def _chats(log: Path) -> int:
@@ -145,7 +145,7 @@ def _parity(side: dict[str, Any]) -> None:
     assert len(set(json.dumps(t, sort_keys=True) for t in side["tools"])) == 1
 
 
-@pytest.mark.parametrize("case", sorted(set(CASES) - {"skill"}))
+@pytest.mark.parametrize("case", sorted(CASES))
 def test_review_does_what_main_does(tmp_path: Path, case: str) -> None:
     theirs = converse("main", tmp_path, case)
     ours = converse("ours", tmp_path, case)
@@ -156,14 +156,8 @@ def test_review_does_what_main_does(tmp_path: Path, case: str) -> None:
     assert ours["requests"] == theirs["requests"]
     assert ours["memories"] == theirs["memories"]
     assert ours["lines"] == theirs["lines"]
-
-
-def test_skill_review_asks_what_main_asks(tmp_path: Path) -> None:
-    theirs = converse("main", tmp_path, "skill")
-    ours = converse("ours", tmp_path, "skill")
-    _parity(ours)
-    # the turn, then the fork's first request with the combined prompt
-    assert ours["requests"][:2] == theirs["requests"][:2]
-    assert ours["requests"][2][:-1] == theirs["requests"][2][:-1]   # up to skill_manage's result
-    if ours["skills"] != theirs["skills"] or ours["lines"] != theirs["lines"]:
-        pytest.xfail("skill_manage has no handler on this branch yet (rw/tools manage.py)")
+    if case == "skill":
+        assert ours["skills"] == theirs["skills"] == ["tea-making"]
+        expected = SKILL["tool_calls"][0]["arguments"]["operations"][0]["content"].encode()
+        for side in ("main", "ours"):
+            assert (tmp_path / side / "home" / "skills" / "tea-making" / "SKILL.md").read_bytes() == expected
