@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, TypedDict
 
-from hermes.services.kanban.boards import BoardError, Boards, slug_of
+from hermes.kanban.boards import BoardError, Boards, slug_of
 
 if TYPE_CHECKING:
     from argparse import Namespace

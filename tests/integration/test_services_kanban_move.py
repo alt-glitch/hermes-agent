@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from hermes.core.units import epoch_seconds
-from hermes.services.kanban.moves import MoveFailed, MoveRequest, move_task
+from hermes.kanban.moves import MoveFailed, MoveRequest, move_task
 from hermes.store.kanban import open_board
 from hermes.store.kanban_workflow import Start
 from hermes.store.kanban_writes import BoardWriter

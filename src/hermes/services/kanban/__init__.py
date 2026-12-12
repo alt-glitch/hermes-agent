@@ -1,14 +1,12 @@
 """`hermes kanban` and `hermes project`: boards shared by every profile, read and changed through
 `hermes.store.kanban` and `hermes.store.projects` (the stores lead's), never a second store.
 
-- ``boards``: which board a command means (`--board`, `HERMES_KANBAN_BOARD`, `kanban/current`,
-  `HERMES_KANBAN_DB`), board metadata (`board.json`), the board list.
+Board identity, moves and worker identity live in `hermes.kanban`.
+
 - ``listing``: `kanban list`, `kanban stats`, `kanban boards list`, as `main` prints them.
 - ``verbs``: the verbs that change a board (`create`, `comment`, `assign`, `link`, `unlink`, `archive`,
   `unblock`, `complete`, `block`, `reclaim`, `reassign`), `main`'s screens and exit codes.
 - ``board_verbs``: `kanban boards switch|show|rename|set-default-workdir`.
-- ``moves``: `move_task`, a person's move of one card (the RPC's `kanban.move`).
-- ``workers``: is a worker process still ours, and stop it (fingerprint-checked signals).
 - ``dispatcher``: one dispatcher tick (renew, sweep, promote, claim, spawn) with processes passed in.
 """
 
@@ -64,7 +62,7 @@ def boards_list_command(ctx: Invocation) -> int:
 def point_board_at(data_root: Path, environ: Mapping[str, str], board: str, workdir: str) -> bool:
     """`hermes project bind-board`: the bound board's `default_workdir` becomes the project's primary
     folder when the board exists (best effort, as `main`: False when nothing was written)."""
-    from hermes.services.kanban.boards import DEFAULT, BoardError, Boards, slug_of
+    from hermes.kanban.boards import DEFAULT, BoardError, Boards, slug_of
 
     boards = Boards.at(data_root, environ)
     try:

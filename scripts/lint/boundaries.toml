@@ -29,6 +29,10 @@ layer = 1
 owner = "pm"
 standalone = true
 
+[package."hermes.kanban"]
+layer = 2
+owner = "services"
+
 [package."hermes.model"]
 layer = 2
 owner = "model"

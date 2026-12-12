@@ -18,7 +18,7 @@ from typing import assert_never
 
 from hermes.core.ids import InvalidId, TaskId, task_id
 from hermes.core.units import EpochSeconds, Seconds, epoch_seconds, seconds
-from hermes.services.kanban.boards import BoardError
+from hermes.kanban.boards import BoardError
 from hermes.services.kanban.listing import Request, _open, task_dict
 from hermes.store.kanban import KanbanStore, TaskStatus
 from hermes.store.kanban_workflow import Directory, Goal, ModelPin, Scratch, Start, Workspace, Worktree
@@ -434,7 +434,7 @@ def _scoped(raw: str) -> None:
 def _alive(pid: int, fingerprint: str | None) -> bool:
     """The worker still runs and is not a reused pid (an unverifiable one counts as running: completing
     under it would orphan it)."""
-    from hermes.services.kanban import workers
+    from hermes.kanban import workers
 
     return workers.alive(pid) and workers.same_process(pid, fingerprint) is not False
 
@@ -550,7 +550,7 @@ def block_command(request: Request) -> int:
 
 
 def _reclaim(board: Board, flags: Flags) -> int:
-    from hermes.services.kanban.workers import terminate
+    from hermes.kanban.workers import terminate
 
     raw = flags.text("task_id") or ""
     task = _id(raw)
@@ -578,7 +578,7 @@ def reclaim_command(request: Request) -> int:
 
 
 def _reassign(board: Board, flags: Flags) -> int:
-    from hermes.services.kanban.workers import terminate
+    from hermes.kanban.workers import terminate
 
     raw, wanted = flags.text("task_id") or "", flags.text("profile") or ""
     profile = None if wanted.lower() in {"none", "-", "null"} else wanted.strip().lower()
