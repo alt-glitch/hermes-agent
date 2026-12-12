@@ -4,6 +4,7 @@ store whose word index is gone."""
 import hashlib
 import json
 import sqlite3
+from contextlib import closing
 from pathlib import Path
 from typing import Any
 
@@ -129,3 +130,47 @@ def test_a_missing_or_foreign_file_is_reported_not_created(tmp_path: Path) -> No
     assert not (tmp_path / "state.db").exists()
     (tmp_path / "state.db").write_bytes(b"not a database at all" * 100)
     assert _call(tmp_path, {})["error"].startswith(unavailable)
+
+
+def test_embedded_nul_keeps_the_whole_term_and_full_chat(tmp_path: Path) -> None:
+    db = _store(tmp_path, [("match", "cli", None), ("split", "cli", None), ("suffix", "cli", None)], [
+        ("match", "user", "find and0 here"), ("match", "assistant", "the matching reply"),
+        ("split", "user", "and 0"), ("suffix", "user", "0")])
+    with closing(sqlite3.connect(db, isolation_level=None)) as conn:
+        conn.execute("UPDATE sessions SET title='and' WHERE id='split'")
+    for query in ("and\x000", '"and\x000 here"', "and\x000*", "and\x000 NOT absent"):
+        found = _call(tmp_path, {"query": query, "detail": "full"})
+        assert [r["session_id"] for r in found["results"]] == ["match"], (query, found)
+        [match] = found["results"]
+        assert match["match_message_id"] == 1 and match["detail"] == "full"
+        assert "the matching reply" in json.dumps(match["messages"])
+        inside = _call(tmp_path, {"query": query, "session_id": "match"})
+        assert [r["match_message_id"] for r in inside["results"]] == [1]
+
+
+def test_removing_nul_cannot_manufacture_boolean_syntax(tmp_path: Path) -> None:
+    _store(tmp_path, [("literal", "cli", None), ("left", "cli", None), ("right", "cli", None)], [
+        ("literal", "user", "owl OR fox NOT heron"), ("left", "user", "owl"), ("right", "user", "fox")])
+
+    def ids(query: str) -> set[str]:
+        return {r["session_id"] for r in _call(tmp_path, {"query": query})["results"]}
+
+    assert ids("owl O\x00R fox") == {"literal"}
+    assert ids("fox N\x00OT heron") == {"literal"}
+    assert ids("ow\x00l OR fox") == {"literal", "left", "right"}
+    assert ids("ow\x00l NOT fox") == {"left"}
+    assert ids("\x00") == set()
+
+
+def test_substring_fallbacks_keep_operator_groups(tmp_path: Path) -> None:
+    db = _store(tmp_path, [("left", "cli", None), ("blocked", "cli", None), ("right", "cli", None)], [
+        ("left", "user", "owl 猫"), ("blocked", "user", "owl 猫 fox"), ("right", "user", "heron 犬")])
+    query = "猫 NOT fox OR 犬"
+    assert {r["session_id"] for r in _call(tmp_path, {"query": query})["results"]} == {"left", "right"}
+    with closing(sqlite3.connect(db, isolation_level=None)) as conn:
+        conn.execute("INSERT INTO messages_fts(messages_fts) VALUES ('delete-all')")
+        conn.execute("INSERT INTO messages_fts_trigram(messages_fts_trigram) VALUES ('delete-all')")
+        for key, value in [("fts_rebuild_high_water", "3"), ("fts_rebuild_progress", "0")]:
+            conn.execute("INSERT OR REPLACE INTO state_meta(key, value) VALUES (?,?)", (key, value))
+    found = _call(tmp_path, {"query": "ow\x00l NOT fox OR heron"})
+    assert {r["session_id"] for r in found["results"]} == {"left", "right"}

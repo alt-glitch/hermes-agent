@@ -314,7 +314,7 @@ class Reader:
             return self._scan(query.groups(), scope, limit, sort)
         if (pending := self.rebuild()) is not None and len(hits) < limit:
             seen = {h.id for h in hits}
-            gap = self._scan([[(t.text, False) for t in query.terms]], scope, limit - len(hits), "newest", pending)
+            gap = self._scan(query.groups(), scope, limit - len(hits), "newest", pending)
             hits += [h for h in gap if h.id not in seen]
         if not hits and (trigram := query.trigram()) is not None:
             hits = self._match("messages_fts_trigram", trigram, scope, limit, sort) or []
@@ -340,7 +340,8 @@ class Reader:
             hits = self._match("messages_fts_trigram", trigram, scope, limit, sort)
             if hits is not None:
                 return hits
-        return self._scan([[(t.text, False)] for t in query.terms], scope, limit, "newest")
+        # The short CJK fallback keeps the same operator grouping as the trigram index.
+        return self._scan(query.groups(), scope, limit, "newest")
 
     def _scan(self, groups: list[list[tuple[str, bool]]], scope: Scope, limit: int, sort: Sort,
               ids: tuple[int, int] | None = None) -> list[Hit]:

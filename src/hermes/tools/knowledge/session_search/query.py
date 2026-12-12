@@ -15,7 +15,7 @@ from typing import Literal
 Op = Literal["AND", "OR", "NOT"]
 _OPERATORS: dict[str, Op] = {"AND": "AND", "OR": "OR", "NOT": "NOT"}
 _MAX_CHARS = 2048
-_UNITS = re.compile(r'"([^"\x00]*)"|([^\s"\x00]+)')  # SQLite reads a NUL as the end of the expression
+_UNITS = re.compile(r'"([^"]*)"|([^\s"]+)')
 _CJK = ((0x4E00, 0x9FFF), (0x3400, 0x4DBF), (0x20000, 0x2A6DF), (0x3000, 0x303F), (0x3040, 0x309F),
         (0x30A0, 0x30FF), (0xAC00, 0xD7AF))
 
@@ -105,8 +105,11 @@ def parse(text: str) -> Query:
         if word is not None and word in _OPERATORS:
             pending = _OPERATORS[word] if terms else None
             continue
-        term = Term(phrase, quoted=True) if phrase is not None else _word(word)
-        if term is None or not any(map(_token_char, term.text)):
+        # SQLite ends MATCH and LIKE at a NUL. Remove it inside the term, after recognizing
+        # operators, so a split word stays whole and O<NUL>R cannot introduce a disjunction.
+        literal = (phrase if phrase is not None else word).replace("\x00", "")
+        term = Term(literal, quoted=True) if phrase is not None else _word(literal)
+        if not any(map(_token_char, term.text)):
             continue
         if terms:
             ops.append(pending)
@@ -117,4 +120,5 @@ def parse(text: str) -> Query:
 
 def _word(word: str) -> Term:
     stem = word.rstrip("*")
-    return Term(stem, prefix=stem != word) if stem else Term(word)
+    # Discovery may parse the rendered terms again when relaxing a query.
+    return Term(stem, quoted=word in _OPERATORS, prefix=stem != word)

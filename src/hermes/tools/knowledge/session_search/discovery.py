@@ -141,7 +141,7 @@ def _hidden_note(kept: _Kept) -> dict[str, Any]:
 def _title_match(recall: Recall, search: Search, current_root: str | None,
                  excluded: set[str]) -> dict[str, Any] | None:
     """A discovery result for a session whose title the query names (models often quote it)."""
-    title_query = search.query.strip().strip("`'\"")
+    title_query = search.query.replace("\x00", "").strip().strip("`'\"")
     session_id = recall.db.by_title(title_query) if title_query else None
     if not session_id:
         return None
