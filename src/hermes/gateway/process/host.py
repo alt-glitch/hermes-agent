@@ -436,9 +436,14 @@ class Host:
             self._watch.cancel()
             with contextlib.suppress(asyncio.CancelledError):
                 await self._watch
-        for name in [n for n in self.scopes if n != self.launch.profile.name]:
-            await self._unserve(name, why="stopped")
-        await self._unserve(self.launch.profile.name, why="stopped")
+        launch = self.scopes.get(self.launch.profile.name)
+        try:
+            if launch is not None:
+                await launch.running.go_idle()
+        finally:
+            for name in [n for n in self.scopes if n != self.launch.profile.name]:
+                await self._unserve(name, why="stopped")
+            await self._unserve(self.launch.profile.name, why="stopped")
 
     # --- what the process reports and serves -----------------------------------------------------
 

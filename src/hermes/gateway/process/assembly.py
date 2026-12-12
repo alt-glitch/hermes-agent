@@ -59,6 +59,7 @@ if TYPE_CHECKING:
     from hermes.gateway.api.openai import Api
     from hermes.gateway.bots import Peers
     from hermes.gateway.inbound.media import Transcriber
+    from hermes.gateway.platforms.relay import Relay
     from hermes.gateway.relay_links import RelayLinks
     from hermes.rpc.host import App, Engine
     from hermes.store.db import Database
@@ -72,6 +73,11 @@ class Running:
     scheduler: Scheduler
     api: Api | None = None
     tasks: list[asyncio.Task[None]] = field(default_factory=list)
+    relay: Relay | None = None
+
+    async def go_idle(self) -> None:
+        if self.relay is not None and not self.runtime.app.services.profile_owner.problem():
+            await self.relay.go_idle()
 
     def start_task(self, name: str, work: Coroutine[object, object, None]) -> None:
         """Keep every profile task alive until stop cancels and joins the whole set."""
@@ -149,6 +155,13 @@ async def start(home: Home, environ: Mapping[str, str], tree: Mapping[str, Any],
 async def stop(running: Running) -> None:
     """Close the adapters, stop running turns (queued ones stay in the ledger for the next
     process), close the stores."""
+    try:
+        await running.go_idle()
+    finally:
+        await _close(running)
+
+
+async def _close(running: Running) -> None:
     runtime = running.runtime
     await runtime.drain(5)         # admitted messages finish their handling; the rest stays in the ledger
     await runtime.bursts.close()   # what they held stays in the ledger for the next process
@@ -332,6 +345,7 @@ def _team(running: Running, links: RelayLinks, environ: Mapping[str, str], label
             services.live.interrupt(SessionId(session), turn)
 
     relay = Relay(links, runtime.home.profile.name, interrupt=interrupt, multiplex=multiplex)
+    running.relay = relay
     for name in links.identities:
         spec = platforms.BY_NAME[name]
         block = _block(runtime.tree, name) or {}

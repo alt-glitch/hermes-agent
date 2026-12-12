@@ -130,6 +130,7 @@ class Relay:
         self._reader: AsyncIterator[Frame] | None = None
         self._early: list[Frame] = []
         self._pending: dict[str, asyncio.Future[SendResult]] = {}
+        self._idle: asyncio.Event | None = None
         self._commands: frozenset[str] = frozenset()
 
     def binding(self, platform: str) -> str:
@@ -208,10 +209,10 @@ class Relay:
             self._early.clear()
             async for frame in reader:
                 await self._receive(socket, frame, sink)
-            if self._socket is socket:
+            if self._socket is socket and self._idle is None:
                 raise ConnectionError("Team Gateway disconnected.")
         except (OSError, ValueError, WebSocketException):
-            if self._socket is socket:
+            if self._socket is socket and self._idle is None:
                 raise ConnectionError("Team Gateway disconnected.") from None
         finally:
             await self.close()
@@ -229,6 +230,12 @@ class Relay:
                 elif result.get("success") is False and not result.get("ambiguous"):
                     reply = SendResult.refused("Team Gateway declined this message.")
             waiting.set_result(reply)
+        elif frame.get("type") == "going_idle_ack":
+            if self._idle is not None and self._socket is socket:
+                self._idle.set()
+        elif self._idle is not None and self._idle.is_set():
+            # The connector owns new arrivals now. Never acknowledge a buffered message here.
+            return
         elif frame.get("type") == "interrupt_inbound" and self.interrupt is not None:
             key, chat = _text(frame.get("session_key")), _text(frame.get("chat_id"))
             if key and chat:
@@ -284,8 +291,25 @@ class Relay:
         finally:
             self._pending.pop(request, None)
 
+    async def go_idle(self) -> None:
+        """Request buffered delivery while all profiles can still admit in-flight messages."""
+        if self._idle is not None:
+            return
+        self._idle = asyncio.Event()
+        try:
+            if self._socket is not None:
+                async with asyncio.timeout(2):
+                    await _send(self._socket, {"type": "going_idle"})
+                    await self._idle.wait()
+        except (OSError, WebSocketException):
+            pass  # Even a connector that never acknowledges the switch must not hold shutdown.
+        finally:
+            self._idle.set()
+
     async def close(self) -> None:
         socket, self._socket = self._socket, None
+        if self._idle is not None:
+            self._idle.set()
         self._reader = None
         self._early.clear()
         for waiting in self._pending.values():

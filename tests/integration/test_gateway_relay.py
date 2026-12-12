@@ -233,6 +233,8 @@ def test_relay_interrupt_targets_only_the_running_request_of_its_own_chat(tmp_pa
                 if frame["type"] == "outbound":
                     await socket.send(json.dumps({"type": "outbound_result", "requestId": frame["requestId"],
                                                  "result": {"success": True, "message_id": "reply"}}) + "\n")
+                elif frame == {"type": "going_idle"}:
+                    await socket.send('{"type":"going_idle_ack"}\n')
                 else:
                     ack.put_nowait(frame["bufferId"])
 
@@ -298,6 +300,8 @@ def test_connector_profile_stamp_reaches_only_its_served_home(tmp_path: Path) ->
                     replies.put_nowait(frame["action"])
                     await socket.send(json.dumps({"type": "outbound_result", "requestId": frame["requestId"],
                                                  "result": {"success": True, "message_id": "reply"}}) + "\n")
+                elif frame == {"type": "going_idle"}:
+                    await socket.send('{"type":"going_idle_ack"}\n')
                 else:
                     ack.put_nowait(frame["bufferId"])
 
@@ -425,5 +429,85 @@ def test_restored_chat_cannot_cross_connectors_or_assume_unbound_legacy_grants(
                 assert bool(running.runtime.target_of(bound)) == bool(expected)
             finally:
                 await assembly.stop(running)
+
+    asyncio.run(scenario())
+
+
+def test_shutdown_buffers_before_any_profile_is_withdrawn(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from hermes.gateway.process.host import Host
+
+    async def scenario() -> None:
+        (tmp_path / "profiles/work").mkdir(parents=True)
+        (tmp_path / "profiles/work/config.yaml").write_text("{}\n")
+        env = {**_ENV, "GATEWAY_RELAY_PLATFORMS": "telegram", "HERMES_GATEWAY_LOCK_DIR": str(tmp_path / "locks")}
+        socket = Socket()
+        _adapter(tmp_path, monkeypatch, socket)
+        host = Host(Home.at(tmp_path), env, multiplex=True, port=0, publish=lambda _: None)
+        socket.incoming.put_nowait(_descriptor("telegram"))
+        await host.start()
+        assert host.served() == ["default", "work"]
+        # A stale unsolicited receipt cannot authorize this shutdown.
+        socket.incoming.put_nowait('{"type":"going_idle_ack"}\n' + _message())
+        observed = []
+        stopping = None
+        try:
+            async with asyncio.timeout(10):
+                while not socket.closed:
+                    if socket.outgoing.empty():
+                        await asyncio.sleep(0.01)
+                        continue
+                    frame = await socket.outgoing.get()
+                    if frame["type"] == "outbound":
+                        socket.incoming.put_nowait(json.dumps({"type": "outbound_result",
+                            "requestId": frame["requestId"], "result": {"success": True}}) + "\n")
+                    elif frame["type"] == "going_idle":
+                        assert frame == {"type": "going_idle"}
+                        observed.append("buffer")
+                        assert host.served() == ["default", "work"]
+                        socket.incoming.put_nowait(_message(profile="work", buffer="last"))
+                    elif frame["type"] == "inbound_ack":
+                        observed.append(frame["bufferId"])
+                        if frame["bufferId"] == "first":
+                            stopping = asyncio.create_task(host.stop())
+                        if frame["bufferId"] == "last":
+                            socket.incoming.put_nowait('{"type":"going_idle_ack"}\n' +
+                                                      _message(profile="work", buffer="too-late"))
+            assert observed == ["first", "buffer", "last"]
+        finally:
+            if stopping is not None:
+                await stopping
+            else:
+                await host.stop()
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("ending", ["cancel", "disconnect", "timeout"])
+def test_unconfirmed_buffer_switch_still_closes_socket_and_settles_writes(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, ending: str) -> None:
+    async def scenario() -> None:
+        socket = Socket()
+        _adapter(tmp_path, monkeypatch, socket)
+        socket.incoming.put_nowait(_descriptor("telegram"))
+        env = {**_ENV, "GATEWAY_RELAY_PLATFORMS": "telegram", "HERMES_GATEWAY_LOCK_DIR": str(tmp_path / "locks")}
+        running = await assembly.start(Home.at(tmp_path), env, {}, {})
+        async with asyncio.timeout(10):
+            assert await running.runtime.platforms["telegram"].link.wait_up(4)
+            assert (await socket.outgoing.get())["type"] == "hello"
+            assert running.relay is not None
+            pending = asyncio.create_task(running.relay.send(_out("telegram", "last reply")))
+            assert (await socket.outgoing.get())["type"] == "outbound"
+            task = asyncio.create_task(assembly.stop(running))
+            assert await socket.outgoing.get() == {"type": "going_idle"}
+            if ending == "disconnect":
+                socket.incoming.put_nowait(None)
+            if ending == "cancel":
+                task.cancel()
+                with pytest.raises(asyncio.CancelledError):
+                    await task
+            else:
+                await task
+            assert (await pending).outcome is Outcome.UNKNOWN
+            assert socket.closed and socket.outgoing.empty()
 
     asyncio.run(scenario())
