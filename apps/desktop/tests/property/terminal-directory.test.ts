@@ -1,7 +1,51 @@
 import { expect, test } from 'bun:test'
 import { Readable } from 'node:stream'
 import { ChildRegistry } from '../../main/children.ts'
-import { shellDirectory } from '../../main/workspace/terminal.ts'
+import { shellDirectory, Terminals } from '../../main/workspace/terminal.ts'
+import type { FromHost } from '../../main/workspace/pty-protocol.ts'
+import { silent } from '../integration/fixtures/workspace.ts'
+
+test('a shell that exits before its gateway disconnects still reports one exit on late attach', async () => {
+  const target = new AbortController()
+  const child = Promise.withResolvers<number>()
+  const children = new ChildRegistry(() => ({ pid: 2, exited: child.promise, kill: () => child.resolve(0) }))
+  const actions: string[] = []
+  let receive: (event: FromHost) => void = silent.flush
+  const terminals = new Terminals({
+    children,
+    log: silent,
+    home: '/device',
+    launch: registry => ({
+      child: registry.spawn('fake host', 'host', [], {}),
+      port: {
+        onMessage: fn => {
+          receive = fn
+        },
+        post: ({ type, id }) => {
+          actions.push(type)
+          if (type === 'kill') receive({ type: 'killed', id })
+          if (type !== 'start') return
+          receive({ type: 'started', id, pid: 3 })
+          receive({ type: 'data', id, data: 'from the old connection' })
+          receive({ type: 'exit', id, code: 255, signal: null })
+        },
+      },
+    }),
+    shell: () => ({ name: 'sh', file: '/bin/sh', args: [] }),
+    env: () => ({}),
+    output: () => actions.push('data'),
+    exited: () => actions.push('exit'),
+  })
+  const shell = await terminals.start(1, { cols: 80, rows: 24 }, { kind: 'device', signal: target.signal })
+  if (!shell.ok) throw new Error(shell.reason)
+  target.abort()
+  terminals.attach(1, shell.id)
+  terminals.attach(1, shell.id)
+  expect(actions).toEqual(['start', 'kill', 'exit'])
+  expect(terminals.size).toBe(0)
+  await terminals.close()
+  await children.drain()
+})
 
 test('terminal cwd uses the OS for the specific local process, preserving full paths', async () => {
   let output = 'p42\0\nn/a folder/line\nbreak \0\n'

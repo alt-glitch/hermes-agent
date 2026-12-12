@@ -151,12 +151,14 @@ export class Terminals {
       const disconnect = () => {
         const terminal = this.#terminals.get(id)
         if (!terminal) return
-        if (terminal.phase !== 'running') return this.#end(terminal)
-        this.#move(terminal, 'exit')
+        if (terminal.phase === 'starting') return this.#end(terminal)
+        // The SSH client can exit just ahead of its tunnel. Keep the exit pending for a
+        // late attach, without replaying any buffered output from the retired host.
+        if (terminal.phase === 'running') this.#move(terminal, 'exit')
         terminal.pid = null
         terminal.held = ''
         this.#kill(terminal)
-        const exit = { id, code: null, signal: 'disconnected' }
+        const exit = terminal.heldExit ?? { id, code: null, signal: 'disconnected' }
         if (terminal.attached) this.#finish(terminal, exit)
         else terminal.heldExit = exit
       }
