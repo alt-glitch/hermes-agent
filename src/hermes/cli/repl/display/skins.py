@@ -8,6 +8,9 @@ from importlib.resources import files
 from pathlib import Path
 from typing import Any
 
+from hermes.cli import repl
+from hermes.core.config import yaml
+
 
 @dataclass(frozen=True, slots=True)
 class Skin:
@@ -39,13 +42,11 @@ def builtin_order() -> list[str]:
 
 
 def builtin_names() -> list[str]:
-    return sorted(entry.name.removesuffix(".yaml") for entry in files("hermes.cli.repl").joinpath("skins").iterdir()
+    return sorted(entry.name.removesuffix(".yaml") for entry in files(repl).joinpath("skins").iterdir()
                   if entry.name.endswith(".yaml"))
 
 
 def _read(text: str) -> dict[str, Any] | None:
-    from hermes.core.config import yaml
-
     try:
         data = yaml.parse(text)
     except yaml.YamlError:
@@ -54,7 +55,7 @@ def _read(text: str) -> dict[str, Any] | None:
 
 
 def _builtin(name: str) -> dict[str, Any] | None:
-    resource = files("hermes.cli.repl").joinpath("skins", f"{name}.yaml")
+    resource = files(repl).joinpath("skins", f"{name}.yaml")
     return _read(resource.read_text(encoding="utf-8")) if resource.is_file() else None
 
 

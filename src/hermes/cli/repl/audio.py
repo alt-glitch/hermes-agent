@@ -13,17 +13,17 @@ import threading
 import wave
 from array import array
 from collections import deque
-from collections.abc import Callable, Generator
-from contextlib import ExitStack, closing, contextmanager, suppress
+from collections.abc import Buffer, Callable, Generator, Mapping
+from contextlib import AbstractContextManager, ExitStack, closing, contextmanager, suppress
 from pathlib import Path
-from typing import Any
+from typing import Protocol, runtime_checkable
 
 from websockets.exceptions import WebSocketException
 
 from hermes.cli.repl.conversation import Conversation
 from hermes.core.config.store import Config, ConfigStore
 from hermes.core.config.views import SttLocalSection, VoiceSection, WakeWordSection
-from hermes.core.units import Seconds
+from hermes.core.units import seconds
 from hermes.model import Cancel
 from hermes.tools.media import stt, tts, wake
 from hermes.tools.media.stt import streaming
@@ -35,6 +35,24 @@ _STREAM_ERRORS = (WebSocketException, OSError, ValueError, RuntimeError, ImportE
 
 class AudioError(Exception):
     """An audio failure safe to show in the prompt."""
+
+
+class _Output(Protocol):
+    def write(self, data: bytes) -> bool: ...
+    def abort(self) -> None: ...
+
+
+@runtime_checkable
+class _Device(Protocol):
+    """The PortAudio functions used by the terminal. Optional until a user requests audio."""
+
+    PortAudioError: type[Exception]
+
+    def query_devices(self, device: object, kind: str) -> Mapping[str, float]: ...
+    def check_input_settings(self, *, device: object, channels: int, dtype: str, samplerate: int) -> None: ...
+    def RawInputStream(self, *, device: object, channels: int, dtype: str, samplerate: int, blocksize: int,
+                       callback: Callable[[Buffer, int, object, object], None]) -> AbstractContextManager[object]: ...
+    def RawOutputStream(self, *, channels: int, dtype: str, samplerate: int) -> AbstractContextManager[_Output]: ...
 
 
 def context(chat: Conversation, cancel: Cancel) -> stt.HomeSpeech:
@@ -49,12 +67,15 @@ def context(chat: Conversation, cancel: Cancel) -> stt.HomeSpeech:
     return stt.HomeSpeech(chat.home, env, config, packages, cancel)
 
 
-def _sound(ctx: stt.HomeSpeech) -> Any:
+def _sound(ctx: stt.HomeSpeech) -> _Device:
     try:
         ctx.packages.ensure("audio-io")
-        return importlib.import_module("sounddevice")
+        sound = importlib.import_module("sounddevice")
     except (OSError, ImportError, InstallError):
         raise AudioError("Install the audio-io extra and PortAudio, then retry /voice on.") from None
+    if not isinstance(sound, _Device):
+        raise AudioError("The installed sounddevice package cannot open raw audio streams.")
+    return sound
 
 
 def check(ctx: stt.HomeSpeech, chat: Conversation) -> str:
@@ -74,29 +95,31 @@ def listen(ctx: stt.HomeSpeech, armed: Callable[[str], None]) -> str:
     plan = wake.Plan.of(ctx, terminal=True)
     with closing(wake.Listener(ctx, plan)) as listener:
         armed(plan.phrase)
-        while not ctx.cancel.wait(Seconds(0.05)):
+        while not ctx.cancel.wait(seconds(0.05)):
             if profile := listener.poll():
                 return profile
     return ""
 
 
-def _beep(sound: Any, cfg: VoiceSection, frequency: int) -> None:
+def _beep(sound: _Device, cfg: VoiceSection, frequency: int) -> None:
     if not cfg.beep_enabled or cfg.beep_volume <= 0:
         return
     volume = min(1, cfg.beep_volume) * 32767
     tone = array("h", (round(volume * math.sin(i * frequency * math.tau / 16000) * math.sin(i * math.pi / 1280))
                        for i in range(1280)))
-    with suppress(Exception), sound.RawOutputStream(channels=1, samplerate=16000, dtype="int16") as output:
+    with suppress(sound.PortAudioError, OSError, ValueError), sound.RawOutputStream(
+        channels=1, samplerate=16000, dtype="int16"
+    ) as output:
         output.write(tone.tobytes())
 
 
 @contextmanager
-def _input(sound: Any, ctx: stt.HomeSpeech, rate: int) -> Generator[queue.Queue[bytes]]:
+def _input(sound: _Device, ctx: stt.HomeSpeech, rate: int) -> Generator[queue.Queue[bytes]]:
     """Never wait on the network or model inside PortAudio's callback."""
     frames: queue.Queue[bytes] = queue.Queue(maxsize=100)
     overflow = threading.Event()
 
-    def feed(data: Any, _count: int, _time: Any, status: Any) -> None:
+    def feed(data: Buffer, _count: int, _time: object, status: object) -> None:
         if status or frames.full():
             overflow.set()
         else:

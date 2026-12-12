@@ -31,6 +31,8 @@ from pm import Extras
 class Devices:
     """Microphone frames are fed by the test exactly when the app opens the stream."""
 
+    PortAudioError = OSError
+
     def __init__(self) -> None:
         self.mic: Any = None
         self.played = bytearray()

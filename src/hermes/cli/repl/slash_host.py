@@ -1,16 +1,20 @@
 """The REPL as a slash-command host (`hermes.slash.Host`)."""
 
+import time
 from collections.abc import Mapping, MutableSequence, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from hermes.agent import Typed
+from hermes.cli.repl.paste import expand
+from hermes.core.config.views import AgentSection
 from hermes.slash.registry import Surface
 from hermes.slash.reply import RetryTarget
+from hermes.slash.reports import Facts
 
 if TYPE_CHECKING:
     from hermes.agent import ContextBreakdown
     from hermes.cli.repl.app import Repl
-    from hermes.slash.reports import Facts
 
 
 class SlashHost:
@@ -39,14 +43,10 @@ class SlashHost:
         return self._repl.host.session.id if self._repl.host else None
 
     def expand(self, text: str) -> str:
-        from hermes.cli.repl.paste import expand
-
         return expand(text)
 
     def retry_target(self) -> RetryTarget | None:
         """Inspect the same user turn Session.undo would take, without removing it."""
-        from hermes.agent import Typed
-
         host = self._repl.host
         if host is None:
             return None
@@ -73,15 +73,10 @@ class SlashHost:
 
     def facts(self) -> Facts:
         """The running conversation for `/status`, `/config`, `/usage`."""
-        import time
-
-        from hermes.slash.reports import Facts
-
         repl, conversation = self._repl, self._repl.conversation
         snap = repl._snapshot()
         route = repl.host.session.route if repl.host else None
-        agent = self.config.get("agent")
-        turns = agent.get("max_turns") if isinstance(agent, Mapping) else None
+        turns = AgentSection.of(self.config).max_turns
         return Facts(
             model=route.model if route else conversation.model, provider=route.provider if route else "",
             base_url=route.endpoint.url if route else "", api_key=route.api_key.reveal() if route else "",

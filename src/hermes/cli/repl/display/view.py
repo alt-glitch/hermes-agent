@@ -7,6 +7,7 @@ that never re-wraps on resize; `display.cli_layout: classic` boxes answers at th
 """
 
 import os
+import sqlite3
 import sys
 import time
 from collections.abc import Mapping, Sequence
@@ -391,9 +392,10 @@ class View:
         if cached and now - cached[0] < 1.5 and not fresh:
             return cached[1]
         title = None
-        try:
-            from hermes.store.sessions import open_state_reader
+        from hermes.store import StoreError
+        from hermes.store.sessions import open_state_reader
 
+        try:
             db = open_state_reader(home.path)
             if db is not None:
                 try:
@@ -402,7 +404,7 @@ class View:
                 finally:
                     db.close()
                 title = row[0] if row else None
-        except Exception:
+        except (OSError, sqlite3.Error, StoreError):
             title = None
         self._titles[session_id] = (now, title)
         return title

@@ -18,7 +18,7 @@ from hermes.core.config.store import ConfigStore, Unreadable
 from hermes.core.config.views import VoiceSection, WakeWordSection
 from hermes.core.owner import Background, Stop
 from hermes.core.text import sanitize_display_text
-from hermes.core.units import Seconds
+from hermes.core.units import seconds
 from hermes.model import Cancel
 from hermes.slash import Reply, Tone
 
@@ -205,7 +205,7 @@ class Voice:
     def close(self) -> None:
         self.interrupt()
         self.wanted = self.continuous = False
-        self._workers.close(timeout=Seconds(2))
+        self._workers.close(timeout=seconds(2))
         if self._models:
             self._models.close()
 

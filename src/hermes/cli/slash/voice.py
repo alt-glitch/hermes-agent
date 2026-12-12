@@ -1,7 +1,5 @@
 """Terminal-local controls for speech, transcription and hands-free activation."""
 
-from typing import cast
-
 from hermes.cli.repl.audio import context
 from hermes.cli.repl.slash_host import SlashHost
 from hermes.cli.repl.voice import Phase
@@ -18,7 +16,8 @@ def _usage(call: Call) -> Reply:
 
 
 def voice(call: Call) -> Reply:
-    speech, t = cast(SlashHost, call.host).speech, call.host.strings
+    assert isinstance(call.host, SlashHost)
+    speech, t = call.host.speech, call.host.strings
     action = call.args.strip().lower() or ("off" if speech.enabled or speech.phase is Phase.CHECKING else "on")
     if action == "on":
         return speech.enable()
@@ -46,7 +45,8 @@ def voice(call: Call) -> Reply:
 
 
 def wake(call: Call) -> Reply:
-    speech, t = cast(SlashHost, call.host).speech, call.host.strings
+    assert isinstance(call.host, SlashHost)
+    speech, t = call.host.speech, call.host.strings
     action = call.args.strip().lower() or ("off" if speech.wanted else "on")
     if action in {"on", "off"}:
         return speech.wake_toggle(action == "on")

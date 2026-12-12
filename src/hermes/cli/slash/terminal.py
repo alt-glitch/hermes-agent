@@ -1,18 +1,18 @@
 """`/version` and `/skin`: answers that need the terminal's own facts (the install stamp, the REPL's
 skins). `/skin <name>` switches now and saves `display.skin`."""
 
+import os
 from collections.abc import Mapping
-from typing import Any
+from pathlib import Path
 
+from hermes.cli.commands.version import report
+from hermes.cli.repl.display import skins
+from hermes.core.config import yaml
 from hermes.slash import Call, Effect, Line, Reply, Span, indent, save
 
 
 def version(call: Call) -> Reply:
     """What `hermes --version` prints: label, install, Python, SDK, then the update status."""
-    import os
-
-    from hermes.cli.commands.version import report
-
     # This tree is the install: src/hermes/cli/slash/terminal.py.
     root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(
         os.path.realpath(__file__))))))
@@ -22,8 +22,6 @@ def version(call: Call) -> Reply:
 def _skins(call: Call) -> list[tuple[str, str, bool]]:
     """(name, description, from the profile's skins/) for every skin: built-ins first, in main's
     order, then the profile's own whose name no built-in has."""
-    from hermes.cli.repl.display import skins
-
     found = [(name, skins.load(name).description, False) for name in skins.builtin_order()]
     folder = call.host.home.path / "skins"
     for path in sorted(folder.glob("*.yaml")) if folder.is_dir() else ():
@@ -35,9 +33,7 @@ def _skins(call: Call) -> list[tuple[str, str, bool]]:
     return found
 
 
-def _yaml(path: Any) -> Mapping[str, Any] | None:
-    from hermes.core.config import yaml
-
+def _yaml(path: Path) -> Mapping[str, object] | None:
     try:
         data = yaml.parse(path.read_text(encoding="utf-8"))
     except (OSError, UnicodeDecodeError, yaml.YamlError):
