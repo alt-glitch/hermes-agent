@@ -29,15 +29,30 @@ def _status(plan: Plan) -> vt.WakeStatus:
                          start_new_session=plan.config.start_new_session)
 
 
+def _check(call: Call[Services]) -> None:
+    """Under the wake lock. Revocation also stops a locally running microphone."""
+    try:
+        voice.check_owner(call)
+    except Fail:
+        listener, call.connection.wake = call.connection.wake, None
+        if listener is not None:
+            listener.close()
+        raise
+
+
 def control(call: Call[Services], params: vt.WakeControl) -> vt.WakeStatus:
     connection = call.connection
     if params.action in {"status", "start"}:
+        with connection.wake_lock:
+            _check(call)
         speech = voice.context(call.services.home)
         plan = Plan.of(speech)
         status = _status(plan)
-        if params.action == "status":
+        with connection.wake_lock:
+            _check(call)
             active = connection.wake
-            return active.status if active else status
+            if params.action == "status":
+                return active.status if active else status
         if not plan.enabled:
             raise Fail("unsupported", "Enable wake words for the desktop in Settings.")
         try:
@@ -48,9 +63,11 @@ def control(call: Call[Services], params: vt.WakeControl) -> vt.WakeStatus:
             raise Fail("unsupported", str(error)) from None
         status = replace(status, token=secrets.token_urlsafe(), frame_length=listener.frame_length)
         with connection.wake_lock:
-            if connection.closed:
+            try:
+                voice.check_owner(call)
+            except Fail:
                 listener.close()
-                raise Fail("conflict", "Voice connection closed")
+                raise
             connection.wake = Claim(status, listener)
             return status
     with connection.wake_lock:
@@ -59,6 +76,7 @@ def control(call: Call[Services], params: vt.WakeControl) -> vt.WakeStatus:
             raise Fail("conflict", "This wake word listener is no longer active.")
         status = claim.status
         if params.action == "feed":
+            _check(call)
             try:
                 if status.capture == "client":
                     if len(params.pcm) > 4 * status.frame_length:
@@ -74,6 +92,7 @@ def control(call: Call[Services], params: vt.WakeControl) -> vt.WakeStatus:
                 connection.wake = None
                 claim.close()
                 raise Fail("internal", "Wake word detection stopped. Check the microphone and model.") from None
+            _check(call)
             if not profile:
                 return status
             status = replace(status, detected=True, profile=profile)

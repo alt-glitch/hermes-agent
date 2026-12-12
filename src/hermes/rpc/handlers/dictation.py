@@ -49,9 +49,13 @@ def upload(call: Call[Services], path: Path, context: HomeSpeech) -> Transcript:
     if models is None:
         if previous is not None:
             previous.close()
+        voice.check_owner(call)
         return transcribe(path, context)
     timeout = parse_int(settings.own("local").get("unload_after_idle_seconds"), 0, lo=0)
     with models.borrow(seconds(timeout)) as held:
+        voice.check_owner(call)
+        if connection.local_models is not models:
+            raise Fail("conflict", "The selected voice model changed.")
         return transcribe(path, context, models=held)
 
 
@@ -68,29 +72,49 @@ def filter_text(context: HomeSpeech, text: str, echo: str | None) -> str:
     return text
 
 
+def _check(call: Call[Services]) -> None:
+    connection = call.connection
+    try:
+        voice.check_owner(call)
+    except Fail:
+        with connection.lock:
+            stale, connection.recording = connection.recording, None
+        if stale is not None:
+            stale.close()
+        raise
+
+
 def control(call: Call[Services], params: vt.DictationControl) -> vt.DictationResult:
     connection = call.connection
     if params.action in {"status", "start"}:
+        _check(call)
+        if params.action == "start" and connection.recording is not None:
+            raise Fail("conflict", "This connection cannot start another recording.")
         context = voice.context(call.services.home)
         target = plan(Settings.of(context), opening=params.action == "start")
+        _check(call)
         if target is None:
             return vt.DictationResult()
         status = vt.DictationResult(provider=target.provider, sample_rate=target.sample_rate,
                                     frame_length=target.sample_rate // 10)
         if params.action == "status":
             return status
-        if connection.closed or connection.recording is not None:
-            raise Fail("conflict", "This connection cannot start another recording.")
         try:
-            stream = Stream(target)
+            stream = Stream(target, check_owner=lambda: voice.check_owner(call))
+        except Fail:
+            raise
         except Exception:
             raise Fail("unsupported", "Could not open a live transcription stream.") from None
         status = replace(status, token=secrets.token_urlsafe())
-        with connection.lock:
-            if connection.closed or connection.recording is not None:
-                stream.close()
-                raise Fail("conflict", "This connection cannot start another recording.")
-            connection.recording = Recording(status, stream, context)
+        try:
+            voice.check_owner(call)
+            with connection.lock:
+                if connection.closed or connection.recording is not None:
+                    raise Fail("conflict", "This connection cannot start another recording.")
+                connection.recording = Recording(status, stream, context)
+        except Fail:
+            stream.close()
+            raise
         return status
 
     with connection.lock:
@@ -107,6 +131,7 @@ def control(call: Call[Services], params: vt.DictationControl) -> vt.DictationRe
     status = recording.status
     release = False
     try:
+        voice.check_owner(call)
         if connection.recording is not recording:
             raise Fail("conflict", "This recording is no longer active.")
         if params.action == "feed":
@@ -118,11 +143,17 @@ def control(call: Call[Services], params: vt.DictationControl) -> vt.DictationRe
                     raise ValueError
             except (binascii.Error, ValueError):
                 raise Fail("invalid_params", "Expected mono signed 16-bit PCM.", path="$.pcm") from None
-            return replace(status, transcript=recording.stream.feed(pcm))
-        release = True
-        text = filter_text(recording.context, recording.stream.finish(), params.echo_of)
-        return replace(status, token="", final=True, transcript=text)
-    except Fail:
+            status = replace(status, transcript=recording.stream.feed(pcm))
+        else:
+            release = True
+            text = filter_text(recording.context, recording.stream.finish(), params.echo_of)
+            status = replace(status, token="", final=True, transcript=text)
+        voice.check_owner(call)
+        if connection.recording is not recording:
+            raise Fail("conflict", "This recording is no longer active.")
+        return status
+    except Fail as error:
+        release = error.kind == "conflict"
         raise
     except Exception:
         release = True
@@ -130,7 +161,9 @@ def control(call: Call[Services], params: vt.DictationControl) -> vt.DictationRe
     finally:
         if release:
             with connection.lock:
-                if connection.recording is recording:
+                stopped_here = connection.recording is recording
+                if stopped_here:
                     connection.recording = None
-            recording.close()
+            if stopped_here:
+                recording.close()
         recording.operation.release()

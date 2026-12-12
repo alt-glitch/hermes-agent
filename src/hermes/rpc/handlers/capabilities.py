@@ -13,6 +13,8 @@ import binascii
 import hashlib
 import json
 import os
+import tempfile
+from contextlib import ExitStack, suppress
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -349,6 +351,12 @@ _AUDIO_SUFFIX = {"audio/aac": ".aac", "audio/flac": ".flac", "audio/m4a": ".m4a"
 _MAX_RECORDING = 25 * 1024 * 1024
 
 
+def _remove_recording(path: Path, identity: os.stat_result) -> None:
+    with suppress(FileNotFoundError):
+        if os.path.samestat(identity, path.lstat()):
+            path.unlink()
+
+
 def voice_transcribe(call: Call[Services], params: m.Transcribe) -> m.Transcription:
     """A recording to text through the profile's `stt.*` settings as they are now (the gateway's voice
     notes take the same path). Silence is an empty text, not an error: a voice loop listens again."""
@@ -363,15 +371,22 @@ def voice_transcribe(call: Call[Services], params: m.Transcribe) -> m.Transcript
         raise Fail("invalid_params", "the recording is empty", path="$.audio")
     if len(audio) > _MAX_RECORDING:
         raise Fail("invalid_params", f"a recording is at most {_MAX_RECORDING // 2**20} MiB", path="$.audio")
+    voice.check_owner(call)
     home = call.services.home
     folder = home.mkdir("cache", "voice")
-    path = folder / f"rec-{os.urandom(8).hex()}{_AUDIO_SUFFIX.get(mime, '.webm')}"
-    try:
-        path.write_bytes(audio)
+    suffix = _AUDIO_SUFFIX.get(mime, ".webm")
+    with ExitStack() as cleanup:
+        with tempfile.NamedTemporaryFile(dir=folder, prefix="rec-", suffix=suffix, delete=False) as recording:
+            path = Path(recording.name)
+            identity = os.fstat(recording.fileno())
+            cleanup.callback(_remove_recording, path, identity)
+            recording.write(audio)
+        voice.check_owner(call)
         context = voice.context(home)
+        if not os.path.samestat(identity, path.lstat()):
+            raise Fail("conflict", "This recording is no longer available.")
         heard = dictation.upload(call, path, context)
-    finally:
-        path.unlink(missing_ok=True)
+    voice.check_owner(call)
     if heard.success:
         return m.Transcription(text=dictation.filter_text(context, heard.transcript, params.echo_of))
     if heard.no_speech:
@@ -383,17 +398,11 @@ def voice_speak(call: Call[Services], params: m.Speak) -> m.Speech:
     if not (text := spoken_text(params.text)):
         raise Fail("invalid_params", "No text to read aloud", path="$.text")
 
-    def check_owner() -> None:
-        if problem := call.services.profile_owner.problem():
-            raise Fail("conflict", problem)
-        if call.connection.closed:
-            raise Fail("conflict", "The voice client disconnected.")
-
-    check_owner()
+    voice.check_owner(call)
     try:
         # Leave room for the clip text, base64 and envelope in one 64 MiB frame.
         clips = speech_clips(text, voice.context(call.services.home), max_bytes=45 * 1024 * 1024,
-                             check_owner=check_owner)
+                             check_owner=lambda: voice.check_owner(call))
     except SynthesisError as error:
         raise Fail("internal", str(error)) from error
     # Reserve one MiB for the RPC envelope. Account for padding, escaped
@@ -404,7 +413,7 @@ def voice_speak(call: Call[Services], params: m.Speak) -> m.Speech:
         raise Fail("invalid_params", "The spoken reply is too large. Read a shorter reply.", path="$.text")
     first, *remaining = (m.SpeechPart(audio=base64.b64encode(clip.audio).decode("ascii"),
                                       mime=clip.mime, text=clip.text) for clip in clips)
-    check_owner()
+    voice.check_owner(call)
     return m.Speech(audio=first.audio, mime=first.mime, text=first.text, remaining=tuple(remaining))
 
 

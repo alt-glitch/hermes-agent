@@ -7,6 +7,7 @@ Each submission drains the available partials, and only finish waits for committ
 import base64
 import json
 import time
+from collections.abc import Callable
 from contextlib import suppress
 from dataclasses import dataclass, field
 from typing import Any
@@ -90,7 +91,7 @@ def plan(settings: Settings, *, opening: bool = False) -> StreamPlan | None:
 
 
 class Stream:
-    def __init__(self, target: StreamPlan) -> None:
+    def __init__(self, target: StreamPlan, *, check_owner: Callable[[], None] | None = None) -> None:
         from websockets.sync.client import connect
 
         self.provider = target.provider
@@ -101,6 +102,8 @@ class Stream:
         self._socket = connect(target.url, additional_headers=target.headers, open_timeout=6, close_timeout=1,
                                max_size=1024 * 1024, compression=None)
         try:
+            if check_owner is not None:
+                check_owner()
             if target.setup:
                 self._socket.send(json.dumps(target.setup))
             if self.provider == "xai":

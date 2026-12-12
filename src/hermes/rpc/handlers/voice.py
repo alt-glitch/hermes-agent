@@ -34,6 +34,14 @@ _OPENAI = Endpoint.parse("https://api.openai.com/v1")
 _MAX_SDP = 512 * 1024
 
 
+def check_owner(call: Call[Services]) -> None:
+    """Recheck before a provider operation and before returning any audio or transcript."""
+    if problem := call.services.profile_owner.problem():
+        raise Fail("conflict", problem)
+    if call.connection.closed:
+        raise Fail("conflict", "The voice client disconnected.")
+
+
 def context(home: Home) -> HomeSpeech:
     """Resolve providers and optional engines from the speaking profile on every request."""
     environ = config_files.environ(home)
@@ -83,12 +91,16 @@ def _resolve(home: Home, environ: dict[str, str]) -> _Live:
 
 def render(call: Call[Services], params: m.Speak) -> m.Transcription:
     """Apply the same reasoning, code and Markdown cleanup used by voice.speak to live commentary."""
+    check_owner(call)
     return m.Transcription(text=spoken_text(params.text))
 
 
 def status(call: Call[Services], params: m.Empty) -> vt.LiveVoiceStatus:
+    check_owner(call)
     home = call.services.home
-    return _resolve(home, config_files.environ(home)).status
+    available = _resolve(home, config_files.environ(home)).status
+    check_owner(call)
+    return available
 
 
 def _history(items: tuple[vt.LiveVoiceMessage, ...]) -> list[JsonValue]:
@@ -111,6 +123,7 @@ def _history(items: tuple[vt.LiveVoiceMessage, ...]) -> list[JsonValue]:
 def session(call: Call[Services], params: vt.LiveVoiceOffer) -> vt.LiveVoiceAnswer:
     if not params.sdp.startswith("v=0") or len(params.sdp) > _MAX_SDP:
         raise Fail("invalid_params", "Invalid live voice SDP offer", path="$.sdp")
+    check_owner(call)
     home = call.services.home
     environ = config_files.environ(home)
     live = _resolve(home, environ)
@@ -121,6 +134,7 @@ def session(call: Call[Services], params: vt.LiveVoiceOffer) -> vt.LiveVoiceAnsw
     if history := _history(params.history):
         session["input"] = history
     body = {"session": session, "transport": {"type": "webrtc", "sdp": params.sdp}}
+    check_owner(call)
     try:
         reply = Http(environ).post(f"{live.endpoint.url}/live/sessions", json_body=body,
                                    headers={"Authorization": f"Bearer {live.key.reveal()}"},
@@ -130,6 +144,7 @@ def session(call: Call[Services], params: vt.LiveVoiceOffer) -> vt.LiveVoiceAnsw
         raise Fail("internal", f"GPT-Live session creation failed (HTTP {error.status})") from None
     except (ValueError, OSError, TooLarge):
         raise Fail("internal", "Could not open a GPT-Live session") from None
+    check_owner(call)
     transport = reply.get("transport") if isinstance(reply, dict) else None
     if isinstance(transport, dict) and transport.get("type") == "webrtc":
         sdp = transport.get("sdp")
