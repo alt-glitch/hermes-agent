@@ -10,6 +10,7 @@ python-dotenv's parser); importing a module does no I/O, reads no environment an
 - `worktrees`: local Git workspaces shared by interactive sessions and Kanban.
 - `proc`: process incarnations and kernel-held leases.
 - `clock`: instants and real IANA zones.
+- `edits`: the immutable file edit record shared by tools, stored conversations and RPC.
 - `scalars`: the one truth table for booleans, integers and durations from config and env.
 - `log`: logging setup with per-home handlers.
 - `media_delivery`: the shared path checks before sending a local attachment.
@@ -46,6 +47,7 @@ __all__ = [
     "clock",
     "config",
     "delegation",
+    "edits",
     "endpoint",
     "environ",
     "estop",

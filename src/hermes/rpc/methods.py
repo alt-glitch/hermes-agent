@@ -69,9 +69,8 @@ from hermes.store.catalog import ProjectMove
 from hermes.store.kanban import TaskComment
 from hermes.store.kanban_workflow import TaskFields
 from hermes.store.projects import Project
-from hermes.store.queries import SessionQuery
+from hermes.store.queries import BotActivity, SessionQuery
 from hermes.store.rooms import Group, GroupEvent, GroupMember, GroupSettings, GroupVersion, RoomId
-from hermes.store.roster import BotActivity
 
 PROTOCOL = 1
 """Bumped when a change is not additive. `hello` refuses a client that speaks another number."""

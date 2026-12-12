@@ -7,7 +7,7 @@ from hermes.rpc import methods as m
 from hermes.rpc.handlers.profiles import roster_hidden
 from hermes.rpc.handlers.records import session_of
 from hermes.rpc.server import Call, Fail, Handlers
-from hermes.store import bot_chat, roster
+from hermes.store import bot_chat, queries
 
 if TYPE_CHECKING:
     from hermes.rpc.assembly import Services
@@ -19,10 +19,10 @@ def register(handlers: Handlers[Services]) -> None:
     handlers.add(m.BOTS_OPEN)(open_chat)
 
 
-def activity(call: Call[Services], params: m.Empty) -> roster.BotActivity:
+def activity(call: Call[Services], params: m.Empty) -> queries.BotActivity:
     if roster_hidden(call.services.home.path):
-        return roster.BotActivity()
-    return call.services.state.read(roster.activity)
+        return queries.BotActivity()
+    return call.services.state.read(queries.bot_activity)
 
 
 def get_chat(call: Call[Services], params: m.Empty) -> m.BotChat:

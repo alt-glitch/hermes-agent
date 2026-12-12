@@ -9,7 +9,7 @@ import pytest
 from hermes.gateway import bots
 from hermes.store import bot_chat, open_state
 from hermes.store.catalog import Catalog
-from hermes.store.queries import SessionQuery, query
+from hermes.store.queries import BotActivity, SessionQuery, bot_activity, query
 
 
 def test_desktop_and_cron_open_the_same_conversation(tmp_path: Path) -> None:
@@ -51,6 +51,11 @@ def test_reopen_an_archived_legacy_lineage(tmp_path: Path, automatic: bool, reas
         assert original.archived == retired
         assert original.title == (None if retired else "Bot Chat")
         assert bots.ensure(db) == opened.root
+
+
+def test_activity_query_respects_an_existing_transaction(tmp_path: Path) -> None:
+    with closing(open_state(tmp_path)) as db:
+        assert db.write(bot_activity) == BotActivity()
 
 
 def test_agent_activity_reads_only_the_latest_visible_words_on_the_winning_tip(tmp_path: Path) -> None:
