@@ -170,10 +170,10 @@ class _Closing(RuntimeError):
 
 
 class Busy(Exception):
-    """A turn runs (or inputs wait) in this session in this process."""
+    """A turn, queued input or manual summary owns this session in this process."""
 
     def __init__(self, session: SessionId) -> None:
-        super().__init__(f"session {session} is running a turn")
+        super().__init__(f"session {session} is busy")
 
 
 class BusyElsewhere(Exception):
@@ -234,6 +234,7 @@ class Entry:
 class SessionLive:
     lock: threading.Lock = field(default_factory=threading.Lock)
     claim: Claim | None = None
+    compacting: Cancel | None = None
     inbox: deque[Entry] = field(default_factory=deque)
     prompts: dict[PromptId, Pending] = field(default_factory=dict)
     generation: int = 0
@@ -285,6 +286,7 @@ class Live:
         self._sessions: dict[SessionId, SessionLive] = {}
         self._lock = threading.Lock()
         self._threads: set[threading.Thread] = set()
+        self._summaries: set[threading.Event] = set()
         self._orphans: dict[tuple[SessionId, RequestId], Admission] = {}   # queued by a dead process, not yet adopted
         self.closed = False
 
@@ -425,6 +427,8 @@ class Live:
             return self._interrupt_locked(key, live, turn)
 
     def _interrupt_locked(self, key: SessionId, live: SessionLive, turn: TurnId | None) -> TurnId | None:
+        if turn is None and live.compacting is not None:
+            live.compacting.set()
         claim = live.claim
         if claim is None or (turn is not None and claim.turn != turn):
             return None
@@ -478,17 +482,49 @@ class Live:
                                                    reason=None if accepted else "late"))
             return accepted
 
+    def _idle_lease(self, key: SessionId, live: SessionLive) -> Held | None:
+        if live.claim is not None or live.inbox or live.compacting is not None:
+            raise Busy(key)
+        if self.leases is None or live.lease is not None:
+            return None
+        lease = self.leases.take(key)
+        if lease is None:
+            raise BusyElsewhere(key, self.leases.holder(key))
+        return lease
+
+    @contextmanager
+    def compacting(self, key: SessionId) -> Generator[Cancel]:
+        """Keep the cross-process lease during a model call. Leave the lock free for Stop."""
+        from hermes.model import Cancel
+
+        live = self.session(key)
+        done = threading.Event()
+        cancel = Cancel()
+        with live.lock:
+            if self.closed:
+                raise _Closing("the server is shutting down")
+            lease = self._idle_lease(key, live)
+            live.compacting = cancel
+            with self._lock:
+                self._summaries.add(done)
+        try:
+            yield cancel
+        finally:
+            with live.lock:
+                live.compacting = None
+                if lease is not None:
+                    lease.release()
+            with self._lock:
+                self._summaries.remove(done)
+                done.set()
+
     def exclusive[T](self, key: SessionId, change: Callable[[], tuple[T, ev.Event | None]]) -> T:
         """Run *change* while the session is idle here and in every other process (its busy lease
         held), so no turn starts under it; emit the event it returns, in the same locked step, and the
         session's new header. Raises `Busy` while a turn runs or inputs wait, `BusyElsewhere`."""
         live = self.session(key)
         with live.lock:
-            if live.claim is not None or live.inbox:
-                raise Busy(key)
-            lease = self.leases.take(key) if self.leases is not None and live.lease is None else None
-            if self.leases is not None and live.lease is None and lease is None:
-                raise BusyElsewhere(key, self.leases.holder(key))
+            lease = self._idle_lease(key, live)
             try:
                 result, event = change()
             finally:
@@ -518,8 +554,8 @@ class Live:
             with live.lock:
                 try:
                     self._adopt_locked(key, live, admission)
-                except BusyElsewhere:  # the process busy in it runs on; this input waits for our next start
-                    log.info("queued input %s of %s waits: the session is busy elsewhere", admission.request, key)
+                except (Busy, BusyElsewhere):
+                    log.info("queued input %s of %s waits: the session is busy", admission.request, key)
 
     def _adopt_locked(self, key: SessionId, live: SessionLive, admission: Admission) -> Receipt:
         request = RequestId(admission.request)
@@ -564,15 +600,19 @@ class Live:
                 self._interrupt_locked(key, live, None)
 
     def join(self, timeout: float | None = None) -> None:
-        """Wait for running turns (tests and shutdown)."""
+        """Wait for running turns and manual summaries (tests and shutdown)."""
         deadline = None if timeout is None else time.monotonic() + timeout
         while True:
             with self._lock:
                 threads = [t for t in self._threads if t.is_alive()]
-            if not threads:
+                summary = next(iter(self._summaries), None)
+            if not threads and summary is None:
                 return
             remaining = None if deadline is None else max(0.0, deadline - time.monotonic())
-            threads[0].join(remaining)
+            if summary is not None:
+                summary.wait(remaining)
+            else:
+                threads[0].join(remaining)
             if deadline is not None and time.monotonic() >= deadline:
                 return
 
@@ -581,6 +621,8 @@ class Live:
     @contextmanager
     def _held_locked(self, key: SessionId, live: SessionLive) -> Generator[None]:
         """Keep the lease only if a running turn takes responsibility for it."""
+        if live.compacting is not None:
+            raise Busy(key)
         if self.closed:
             raise _Closing("the server is shutting down")
         if live.lease is None and self.leases is not None:

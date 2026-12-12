@@ -216,8 +216,8 @@ class Commands:
         if not rest:
             await rt.say(route.session, target, texts.QUEUE_USAGE)
             return
-        await rt._send(route, inbound, target, [request], rest, "queue")
-        if running:
+        receipt = await rt._send(route, inbound, target, [request], rest, "queue")
+        if running and receipt is not None and receipt.status == "queued" and not receipt.duplicate:
             await rt.say(route.session, target, texts.QUEUED_CMD)
 
     async def _steer(self, served: Platform, inbound: Inbound, target: ReplyTarget, route: Route, request: str,

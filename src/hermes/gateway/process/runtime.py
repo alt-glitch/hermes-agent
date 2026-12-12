@@ -33,7 +33,7 @@ from hermes.gateway.inbound.routing import Route, Router
 from hermes.gateway.process.supervisor import Link
 from hermes.gateway.types import Buttons, ChatRef, Identity, Inbound, PlatformMessageId, ReplyTarget, Sender
 from hermes.rpc import events as ev
-from hermes.rpc.methods import NewSession, Send
+from hermes.rpc.methods import NewSession, Receipt, Send
 from hermes.rpc.types import (
     ApprovalAnswer,
     ApprovalPrompt,
@@ -414,10 +414,10 @@ class Runtime:
                                              or texts.DECLINE))
 
     async def _send(self, route: Route, inbound: Inbound, target: ReplyTarget, requests: list[str], text: str,
-                    mode: BusyMode, attachments: tuple[str, ...] = (), *, skill: bool = False) -> None:
+                    mode: BusyMode, attachments: tuple[str, ...] = (), *, skill: bool = False) -> Receipt | None:
         """Hand *text* to the session as one request (the first of *requests*; the rest were joined
-        into it), in the session's order."""
-        from hermes.rpc.host import BusyElsewhere
+        into it), in the session's order. Return the receipt if the live session accepted it."""
+        from hermes.rpc.host import Busy, BusyElsewhere
 
         app = self._app()
         lock = self.order.setdefault(route.session, asyncio.Lock())
@@ -437,15 +437,23 @@ class Runtime:
             live, catalog = app.services.live, app.services.catalog
             try:
                 receipt = await asyncio.to_thread(live.send, send, lambda s: catalog.get(s) is not None)
-            except BusyElsewhere:
+            except (Busy, BusyElsewhere):
+                # Recovery can hit the lease while adopting a previously accepted queue entry.
+                # It remains eligible for recovery. Asking for another copy would run it twice.
+                if live.ledger.find(send.session, send.request) is not None:
+                    return None
+                # Commit the refusal before showing it. Keep the platform ids for deduplication,
+                # but never replay this input (including any messages joined to it) on restart.
+                self.ledger.bind(requests, route.session, None)
                 await self.say(route.session, target, texts.BUSY_ELSEWHERE)
-                return
+                return None
         if receipt.duplicate or receipt.status == "started":
-            return
+            return receipt
         if receipt.status == "redirected" and receipt.turn is not None:
             # The running turn now answers this message: its reply quotes it (`main`, #115001).
             self.feed(route.session).push(Retarget(str(receipt.turn), target))
         await self._ack(route.session, target, receipt.status, mode)
+        return receipt
 
     async def _ack(self, session: str, target: ReplyTarget, status: str, mode: BusyMode) -> None:
         if not self.settings.busy_ack:

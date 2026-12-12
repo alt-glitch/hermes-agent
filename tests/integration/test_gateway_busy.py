@@ -1,0 +1,131 @@
+"""An explicit rejection must survive restart. An already queued request remains accepted."""
+
+import asyncio
+from collections.abc import AsyncGenerator
+from contextlib import AsyncExitStack, asynccontextmanager
+from pathlib import Path
+
+import pytest
+from tests.integration.test_gateway_reactions import Agent, _until
+
+from hermes.core.home import Home
+from hermes.gateway import ChatRef, ChatType, Inbound, Sender, texts
+from hermes.gateway.platforms.loopback import LoopbackAdapter
+from hermes.gateway.process.assembly import start, stop
+from hermes.gateway.process.runtime import Runtime
+from hermes.gateway.types import ReplyTarget, ids
+from hermes.rpc.types import SessionId
+from hermes.store.admissions import Intent
+from hermes.store.sessions import SessionStore
+
+
+def message(number: int, text: str = "book the room") -> Inbound:
+    chat = ChatRef("loopback", ids.chat_id("c1"), ChatType.DM)
+    return Inbound(chat, Sender(ids.user_id("u")), ids.platform_message_id(str(number)), text, 0.0)
+
+
+@asynccontextmanager
+async def gateway(home: Path) -> AsyncGenerator[tuple[Runtime, LoopbackAdapter]]:
+    engine = Agent(home)
+    adapter = LoopbackAdapter(bot="bot")
+    running = await start(Home.at(home), {"LOOPBACK_ALLOW_ALL_USERS": "true",
+                                        "HERMES_GATEWAY_LOCK_DIR": str(home / "locks")},
+                          {"loopback": {"home_channel": "c0"}}, {"loopback": {}}, engine=engine,
+                          adapters={"loopback": adapter})
+    try:
+        await asyncio.wait_for(running.runtime.recovered.wait(), 10)
+        await _until(lambda: running.runtime.platforms["loopback"].identity is not None)
+        yield running.runtime, adapter
+    finally:
+        await stop(running)
+        running.runtime.app.services.live.join(timeout=5)
+        engine.db.close()
+
+
+@pytest.mark.parametrize("compacting", [True, False], ids=["local-summary", "other-writer"])
+def test_rejected_message_cannot_run_after_restart_or_redelivery(tmp_path: Path, compacting: bool) -> None:
+    async def scenario() -> None:
+        original = message(1)
+        async with gateway(tmp_path) as (runtime, adapter):
+            route = runtime.router.route(original.chat, original.sender, original.message_id)
+            live = runtime.app.services.live
+            session = SessionId(route.session)
+            async with AsyncExitStack() as stack:
+                if compacting:
+                    stack.enter_context(live.compacting(session))
+                else:
+                    assert live.leases is not None
+                    held = live.leases.take(session)
+                    assert held is not None
+                    stack.callback(held.release)
+                adapter.deliver(original)
+                await _until(lambda: texts.BUSY_ELSEWHERE in adapter.chat.texts("c1"))
+                assert runtime.ledger.unsent() == []
+                assert not live.ledger.queued()
+        async with gateway(tmp_path) as (runtime, adapter):
+            live = runtime.app.services.live
+            served = runtime.platforms["loopback"]
+            await runtime.admit("loopback", served, original)
+            assert not runtime.chains
+            store = SessionStore(runtime.app.services.state)
+            assert not store.messages(session)
+            adapter.deliver(message(2))
+            await _until(lambda: "ok" in adapter.chat.texts("c1"))
+            await asyncio.to_thread(live.join, 5)
+            assert adapter.chat.texts("c1") == ["ok"]
+            assert [r.content for r in store.messages(session) if r.role == "user"] == [original.text]
+            assert not runtime.ledger.unsent()
+    asyncio.run(scenario())
+
+
+def test_already_queued_message_is_not_rejected_during_recovery(tmp_path: Path) -> None:
+    async def scenario() -> None:
+        incoming = message(2)
+        async with gateway(tmp_path) as (runtime, adapter):
+            adapter.deliver(message(1, "hello"))
+            await _until(lambda: "ok" in adapter.chat.texts("c1"))
+            route = runtime.router.route(incoming.chat, incoming.sender, incoming.message_id)
+            session = SessionId(route.session)
+            request = runtime.ledger.admit("loopback", "bot", incoming, ReplyTarget(incoming.chat), keep=True)
+            assert request
+            runtime.ledger.bind([request], session, incoming)
+            live = runtime.app.services.live
+            live.ledger.queue(session, request, Intent.QUEUE, {"text": incoming.text, "attachments": []})
+            assert live.leases is not None
+            held = live.leases.take(session)
+            assert held is not None
+        try:
+            async with gateway(tmp_path) as (runtime, adapter):
+                assert [r.request for r in runtime.app.services.live.ledger.queued()] == [request]
+                assert [r[1] for r in runtime.ledger.unsent()] == [request]
+                feed = runtime.feed(session)
+                await _until(lambda: feed.handled == feed.pushed)
+                assert texts.BUSY_ELSEWHERE not in adapter.chat.texts("c1")
+        finally:
+            held.release()
+        async with gateway(tmp_path) as (runtime, adapter):
+            await _until(lambda: "ok" in adapter.chat.texts("c1"))
+            await asyncio.to_thread(runtime.app.services.live.join, 5)
+            assert adapter.chat.texts("c1") == ["ok"]
+            assert not runtime.ledger.unsent()
+            assert not runtime.app.services.live.ledger.queued()
+    asyncio.run(scenario())
+
+
+def test_queue_command_does_not_confirm_a_rejection_when_the_running_turn_changed(tmp_path: Path) -> None:
+    """An active turn can end and a summary take its lease before /queue takes the session lock."""
+    async def scenario() -> None:
+        incoming = message(1, "/queue book the room")
+        async with gateway(tmp_path) as (runtime, adapter):
+            route = runtime.router.route(incoming.chat, incoming.sender, incoming.message_id)
+            target = ReplyTarget(incoming.chat)
+            request = runtime.ledger.admit("loopback", "bot", incoming, target, keep=False)
+            assert request
+            with runtime.app.services.live.compacting(SessionId(route.session)):
+                await runtime.commands._queue(runtime.platforms["loopback"], incoming, target, route, request,
+                                              "book the room", running=True)
+            feed = runtime.feed(route.session)
+            await _until(lambda: feed.handled == feed.pushed)
+            assert adapter.chat.texts("c1") == [texts.BUSY_ELSEWHERE]
+            assert not runtime.ledger.unsent()
+    asyncio.run(scenario())
