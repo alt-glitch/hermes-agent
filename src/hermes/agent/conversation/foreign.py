@@ -3,7 +3,6 @@
 import hashlib
 import json
 import os
-import re
 import stat
 import time
 from collections.abc import Iterator, Mapping
@@ -23,11 +22,12 @@ LABELS: dict[ForeignSource, str] = {"claude": "Claude Code", "codex": "Codex CLI
 MAX_LOG_BYTES = 32 * 1024 * 1024
 MAX_SESSION_BYTES = 5 * 1024 * 1024
 MAX_MESSAGES = 10_000
-_CONTEXT = re.compile(
-    r"^<(?:user_instructions|environment_context|recommended_plugins|skills_instructions|"
-    r"permissions[_-]instructions|turn_context|command-name|command-message|local-command-stdout|"
-    r"system-reminder)\b", re.IGNORECASE)
-_REQUEST = re.compile(r"^#{1,6}\s*My request:\s*$", re.IGNORECASE | re.MULTILINE)
+_CONTEXT_TAGS = frozenset({
+    "user_instructions", "environment_context", "recommended_plugins", "skills_instructions",
+    "permissions_instructions", "permissions-instructions", "turn_context", "command-name",
+    "command-message", "local-command-stdout", "system-reminder",
+})
+_INVALID_TEXT = dict.fromkeys(range(0xD800, 0xE000), "\ufffd") | {0: "\ufffd"}
 
 
 @dataclass(frozen=True, slots=True)
@@ -137,7 +137,26 @@ def _lines(stream: BinaryIO, limit: int | None) -> Iterator[JsonObject]:
 
 def _string(value: object) -> str | None:
     # SQLite content starting with NUL can carry a structured payload. Foreign logs are text only.
-    return re.sub(r"[\x00\ud800-\udfff]", "\ufffd", value) if isinstance(value, str) else None
+    return value.translate(_INVALID_TEXT) if isinstance(value, str) else None
+
+
+def _context(text: str) -> bool:
+    """Check the first opening tag, including tags with attributes."""
+    if not text.startswith("<"):
+        return False
+    end = 1
+    while end < len(text) and (text[end].isalnum() or text[end] in "_-"):
+        end += 1
+    return text[1:end].casefold() in _CONTEXT_TAGS
+
+
+def _request_title(first: str) -> str:
+    lines = iter(first.splitlines())
+    for line in lines:
+        label = line.lstrip("#")
+        if 1 <= len(line) - len(label) <= 6 and label.strip().casefold() == "my request:":
+            return next((text.strip() for text in lines if text.strip()), "")
+    return ""
 
 
 def _parse(source: ForeignSource, path: Path, records: Iterator[JsonObject]) -> Conversation:
@@ -171,8 +190,7 @@ def _parse(source: ForeignSource, path: Path, records: Iterator[JsonObject]) -> 
     if not turns:
         raise ValueError("This session has no readable conversation messages")
     first = next((turn.content for turn in turns if turn.role == "user"), "")
-    request = _REQUEST.split(first, maxsplit=1)
-    heading = request[1].strip() if len(request) == 2 else ""
+    heading = _request_title(first)
     title = (heading or summary or first or LABELS[source]).splitlines()[0].lstrip("# ")[:180]
     if turns[0].role == "assistant":
         turns.insert(0, ForeignTurn("user", "(imported conversation begins with an assistant reply)"))
@@ -189,7 +207,7 @@ def _turn(message: JsonObject) -> ForeignTurn | None:
     content = message.get("content")
     blocks = content if isinstance(content, list) else [content]
     text = "\n\n".join(part for item in blocks if (part := _text(item).strip()))
-    if not text or role == "user" and _CONTEXT.match(text):
+    if not text or (role == "user" and _context(text)):
         return None
     return ForeignTurn(role, text)
 
