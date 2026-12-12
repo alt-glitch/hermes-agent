@@ -35,6 +35,8 @@ export interface Launch {
   /** UI preferences written before the launch (`ui-preferences.json`), e.g. the shell. */
   readonly prefs?: Readonly<Record<string, string>>
   readonly env?: Readonly<Record<string, string>>
+  /** An Electron test entry which sets up native dependencies before importing dist/main.js. */
+  readonly entry?: string
   /** The packaged binary instead of Electron on the tree. */
   readonly binary?: string
   /** Chromium switches for the app (e.g. a fake microphone). */
@@ -128,7 +130,10 @@ export class World {
     const packaged = options.binary !== undefined
     const child = spawn(
       options.binary ?? ELECTRON,
-      [...(options.switches ?? []), ...(packaged ? [`--remote-debugging-port=${port}`] : [DESKTOP])],
+      [
+        ...(options.switches ?? []),
+        ...(packaged ? [`--remote-debugging-port=${port}`] : [options.entry ?? DESKTOP]),
+      ],
       {
         stdio: ['ignore', 'pipe', 'pipe'],
         env: {
