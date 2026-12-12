@@ -2,7 +2,7 @@
  * from the wrong one is a failure even if the UI looked connected. */
 import { afterEach, expect, test } from 'bun:test'
 import { spawnSync } from 'node:child_process'
-import { copyFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { connect, createServer, type Socket } from 'node:net'
 import { guard, sendPrompt } from './conversation.e2e.test'
@@ -208,10 +208,11 @@ const accessProxy = async (origin: string) => {
       if (!head.includes('\r\n\r\n')) return
       socket.off('data', receive)
       if (!head.startsWith('GET /access/') || !/\r\nx-lab-access: allow-lab\r\n/i.test(head)) {
+        requests.push('refused ' + new URL(head.split(' ')[1] ?? '', remote).pathname)
         socket.end('HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n')
         return
       }
-      requests.push(head.split(' ')[1] ?? '')
+      requests.push(new URL(head.split(' ')[1] ?? '', remote).pathname)
       const target = connect(Number(remote.port), '127.0.0.1')
       target.on('error', () => socket.destroy())
       socket.on('close', () => target.destroy())
@@ -261,9 +262,10 @@ test('a gateway access header reaches the test, ticket issuer and live WebSocket
       await field(app, 'headerValue', 'allow-lab')
       await click(app, '.s-mode-save', 'Save and reconnect')
       await app.waitFor(
-        "!!document.querySelector('[data-composer-input]') && location.hash==='#/'",
+        "!!document.querySelector('.boot-failure,.gateway-feedback[role=alert]') || (!!document.querySelector('[data-composer-input]') && location.hash==='#/')",
         'remote machine behind access proxy',
       )
+      expect(proxy.requests.filter(path => path.startsWith('refused '))).toEqual([])
       await sendPrompt(app, 'portal', 'Where am I?')
       await app.waitFor("document.body.innerText.includes('connected through lab')", 'remote response')
       expect(proxy.requests).toContain('/access/health')
@@ -283,4 +285,93 @@ test('a gateway access header reaches the test, ticket issuer and live WebSocket
   } finally {
     proxy.close()
   }
+}, 120_000)
+
+test('remote artifact library uses the delivering profile for thumbnails, Markdown and access checks', async () => {
+  const local = await World.create([])
+  worlds.push(local)
+  const remote = await World.create(
+    dir => {
+      const home = join(dir, 'home', 'profiles', 'work')
+      const outputs = join(home, 'cache', 'generated')
+      return [
+        {
+          text: [
+            'The remote drawings are ready.',
+            'MEDIA:' + join(outputs, 'sample.svg'),
+            'MEDIA:' + join(outputs, 'brief.md'),
+            'MEDIA:' + join(home, 'config.yaml'),
+          ].join('\n'),
+        },
+      ]
+    },
+    { aux: 'Remote library' },
+  )
+  worlds.push(remote)
+  const endpoint = launchGateway(remote)
+  const outputs = join(remote.home, 'profiles', 'work', 'cache', 'generated')
+  mkdirSync(outputs, { recursive: true })
+  writeFileSync(
+    join(outputs, 'sample.svg'),
+    '<svg xmlns="http://www.w3.org/2000/svg" width="42" height="31"><circle r="12"/></svg>',
+  )
+  writeFileSync(
+    join(outputs, 'brief.md'),
+    '**Gateway document**\n\n[remote link](https://example.org/hidden)',
+  )
+  writeFileSync(
+    join(local.home, 'gateway-connections.json'),
+    JSON.stringify({
+      version: 2,
+      primary: 'lab',
+      lastUsed: 'lab',
+      launchMode: 'primary',
+      connections: [
+        { id: 'local', kind: 'local', label: 'This device' },
+        {
+          id: 'lab',
+          kind: 'remote',
+          label: 'Lab',
+          url: endpoint.http_origin,
+          authMode: 'token',
+          token: { encoding: 'plain', value: endpoint.token },
+        },
+      ],
+    }),
+  )
+  const app = await local.launch({ env: { HOME: local.dir, USERPROFILE: local.dir } })
+  await guard(local, app, 'artifact-remote', async () => {
+    const work = '.portal-agent-group[aria-label^=Work] button:has(.codicon-add)'
+    await app.waitFor(`!!document.querySelector('${work}')`, 'the remote profile')
+    await app.click(work)
+    await sendPrompt(app, 'portal', 'Prepare the remote drawings')
+    await app.waitFor(
+      'document.body.innerText.includes("The remote drawings are ready.") && !document.querySelector(\'[aria-label="Stop"]\')',
+      'the remote reply',
+    )
+    const original = await app.eval<string>('location.hash')
+    expect(original).toContain('connection=lab&profile=work')
+    await app.click('.portal-rail button[aria-label="Library"]')
+    await app.waitFor('document.querySelector(".library-tile img")?.naturalWidth===42', 'remote thumbnail')
+    await app.click('.library-page button[title="config.yaml"]')
+    await app.waitFor(
+      'document.querySelector(".library-preview [role=alert]")?.innerText.includes("no longer available")',
+      'blocked credential reference',
+    )
+    await app.press('Escape')
+    await app.waitFor('!document.querySelector(".library-preview")', 'closed refusal')
+    await app.click('.library-page button[title="brief.md"]')
+    await app.waitFor(
+      'document.querySelector(".library-preview [data-streamdown=strong]")?.textContent==="Gateway document"',
+      'inert Markdown from remote profile',
+    )
+    expect(
+      await app.eval(
+        '!!document.querySelector(".library-preview a, .library-preview .workspace-heading, .library-preview .codicon-folder-opened")',
+      ),
+    ).toBe(false)
+    await app.click('.library-preview button[aria-label="Open chat"]')
+    await app.waitFor('location.hash===' + JSON.stringify(original), 'the original remote chat')
+    expect(local.requests()).toHaveLength(0)
+  })
 }, 120_000)

@@ -28,8 +28,10 @@ import './hud.css'
 
 type Role = Extract<WindowRole, { kind: 'hud' }>
 
-const ownerOf = (profile: string | null, home: string): Owner | null =>
-  profile === null || profile === home ? null : { connection: 'local', profile }
+const ownerOf = (profile: string | null, home: string, connection: string): Owner | null =>
+  connection === 'local' && (profile === null || profile === home)
+    ? null
+    : { connection, profile: profile ?? home }
 
 /** The route's session, or the one main opened the window on (main loads the page without a hash). */
 const useHudRoute = (role: Role): Route => {
@@ -38,14 +40,22 @@ const useHudRoute = (role: Role): Route => {
   useEffect(() => {
     const opened = role.sessionId === null ? null : parseId('SessionId', role.sessionId)
     if (opened !== null && route.get().kind === 'new-chat')
-      navigate({ kind: 'session', session: opened, owner: ownerOf(role.profile, backends.home()) })
+      navigate({
+        kind: 'session',
+        session: opened,
+        owner: ownerOf(role.profile, backends.home(), backends.connection),
+      })
   }, [role, route, navigate, backends])
   useEffect(
     () =>
       bridge.on('hud.goto', goto => {
         const session = parseId('SessionId', goto)
         if (session !== null)
-          navigate({ kind: 'session', session, owner: ownerOf(role.profile, backends.home()) })
+          navigate({
+            kind: 'session',
+            session,
+            owner: ownerOf(role.profile, backends.home(), backends.connection),
+          })
       }),
     [bridge, navigate, role, backends],
   )

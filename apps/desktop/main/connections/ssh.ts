@@ -108,6 +108,7 @@ const freePort = (): Promise<number> =>
 export class SshTunnels {
   readonly #deps: SshDeps
   readonly #forwards = new Map<string, Forward>()
+  #generation = 0
 
   constructor(deps: SshDeps) {
     this.#deps = deps
@@ -186,15 +187,27 @@ export class SshTunnels {
     profile: ProfileId,
     recover = false,
   ): Promise<Endpoint | BackendFailure> {
+    const generation = this.#generation
+    const switched: BackendFailure = {
+      kind: 'unreachable',
+      message: 'The active SSH connection has changed.',
+      retryable: false,
+    }
     const remote = await this.ensure(target, profile, recover)
     if (isFailure(remote)) return remote
+    if (generation !== this.#generation) return switched
     const remoteBase = new URL(remote.httpOrigin)
     const key = `${id}\0${remoteBase.port}`
     let forward = this.#forwards.get(key)
     if (forward === undefined || !(await answers({ httpOrigin: `http://127.0.0.1:${forward.localPort}` }))) {
+      if (generation !== this.#generation) return switched
       forward?.child.process.kill('SIGTERM')
       const opened = await this.#forward(target, Number(remoteBase.port || 80))
       if ('kind' in opened) return opened
+      if (generation !== this.#generation) {
+        opened.child.process.kill('SIGTERM')
+        return switched
+      }
       forward = opened
       this.#forwards.set(key, forward)
       const held = forward
@@ -202,6 +215,7 @@ export class SshTunnels {
         () => this.#forwards.get(key) === held && this.#forwards.delete(key),
       )
     }
+    if (generation !== this.#generation) return switched
     const local = `127.0.0.1:${forward.localPort}`
     const ws = new URL(remote.wsUrl)
     return {
@@ -258,6 +272,7 @@ export class SshTunnels {
 
   /** Stops the forwards of every connection but `keep`. */
   closeExcept(keep: ConnectionId | null): void {
+    this.#generation++
     for (const [key, forward] of this.#forwards) {
       if (keep !== null && key.startsWith(`${keep}\0`)) continue
       forward.child.process.kill('SIGTERM')

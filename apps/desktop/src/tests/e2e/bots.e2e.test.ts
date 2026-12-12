@@ -1,8 +1,11 @@
 /** A roster click is a permanent chat. A regular conversation with the same profile stays separate. */
 import { afterEach, expect, test } from 'bun:test'
+import { spawnSync } from 'node:child_process'
+import { copyFileSync } from 'node:fs'
+import { join } from 'node:path'
 
 import { guard, sendPrompt } from './conversation.e2e.test'
-import { World, type AppWindow } from './world'
+import { HERMES, World, type AppWindow } from './world'
 
 let world: World | null = null
 afterEach(() => {
@@ -112,4 +115,73 @@ for (const shell of ['portal', 'classic'] as const) {
       expect(w.requests().filter(request => request.body['tools'])).toHaveLength(2)
     })
   }, 120_000)
+}
+
+for (const shell of ['portal', 'classic'] as const) {
+  test(
+    shell + ': group chat routes mentions, renames, reopens and stops a second discussion',
+    async () => {
+      const w = await World.create(
+        [{ text: '<b>Inert group reply</b>' }, { text: 'Delayed words '.repeat(80), chunk_delay: 0.3 }],
+        { aux: 'Design' },
+      )
+      world = w
+      expect(
+        spawnSync(HERMES, ['profile', 'create', 'work'], {
+          cwd: w.dir,
+          env: { ...process.env, HOME: w.dir, USERPROFILE: w.dir, HERMES_HOME: w.home },
+          timeout: 30000,
+        }).status,
+      ).toBe(0)
+      for (const file of ['config.yaml', '.env'])
+        copyFileSync(join(w.home, file), join(w.home, 'profiles', 'work', file))
+      const prefs = shell === 'classic' ? { 'hermes.desktop.agentShell.v1': 'false' } : {}
+      const first = await w.launch({ prefs })
+      await guard(w, first, 'group-create-' + shell, async () => {
+        if (shell === 'classic') await click(first, '.classic-sidebar-tab:nth-child(2)')
+        await click(first, '.group-create')
+        await fill(first, '.group-editor input[name=name]', 'Studio')
+        await click(first, '.group-choice input[value=default]')
+        await click(first, '.group-choice input[value=work]')
+        await click(first, '.group-editor button[type=submit]')
+        await fill(first, '.group-compose textarea', '@work first question')
+        await click(first, '.group-compose button')
+        await first.waitFor(
+          "document.querySelector('.group-history')?.innerText.includes('<b>Inert group reply</b>') && !document.querySelector('.group-working')",
+          'one agent reply',
+        )
+        expect(await first.eval("document.querySelectorAll('.group-history article').length")).toBe(2)
+        expect(await first.eval("document.querySelectorAll('.group-history b').length")).toBe(0)
+        expect(w.requests().filter(r => r.body['tools'])).toHaveLength(1)
+        await click(first, '.group-page header button')
+        await fill(first, '.group-page header input', 'Research')
+        await click(first, '.group-page header button[type=submit]')
+        await first.waitFor(
+          "document.querySelector('.group-row')?.innerText.includes('Research')",
+          'sidebar rename',
+        )
+        await first.waitFor(
+          "document.querySelector('.group-history').getBoundingClientRect().height > 60",
+          'visible group history',
+        )
+      })
+      const second = await w.launch({ prefs })
+      await guard(w, second, 'group-reopen-' + shell, async () => {
+        if (shell === 'classic') await click(second, '.classic-sidebar-tab:nth-child(2)')
+        await click(second, '.group-row')
+        await second.waitFor(
+          "document.querySelector('.group-page h2')?.innerText==='Research' && document.querySelector('.group-history')?.innerText.includes('Inert group reply')",
+          'recovered group',
+        )
+        await fill(second, '.group-compose textarea', 'Second question')
+        await click(second, '.group-compose button')
+        await click(second, '.group-working button')
+        await second.waitFor(
+          "!document.querySelector('.group-working') && document.querySelector('.group-history')?.innerText.includes('Stopped')",
+          'group stopped',
+        )
+      })
+    },
+    120000,
+  )
 }

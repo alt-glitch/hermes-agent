@@ -18,7 +18,11 @@ export const AgentsPage = () => {
   const current = useStore(chat)
   const draft = useStore(useCommands().draftProfile)
   const owner =
-    current.kind === 'session' ? current.owner : draft ? { connection: 'local', profile: draft } : null
+    current.kind === 'session'
+      ? current.owner
+      : draft
+        ? { connection: backends.connection, profile: draft }
+        : null
   const session = current.kind === 'session' ? current.session : null
   const chats = useStore(conversations.delegations(owner?.profile ?? backends.home()))
   const groups = useMemo(() => spawnTree(chats, session), [chats, session])

@@ -1,7 +1,7 @@
 /** A roster row always resolves the profile's permanent chat on that backend.
  * The preview is only for display. A slow open loses navigation to a later click.
  */
-import type { BotChat, CreateProfile } from '@hermes/wire'
+import type { BotChat, CreateProfile, Groups, RoomId } from '@hermes/wire'
 
 import type { Services } from '../app/services'
 import { createResource, type Resource } from '../core/latest'
@@ -9,6 +9,8 @@ import { createStore, type ReadStore } from '../core/store'
 import { openChat } from '../menus/session-actions'
 
 export interface BotChats {
+  readonly groups: Resource<Groups>
+  group(room?: RoomId): void
   readonly opening: ReadStore<string | null>
   preview(profile: string): Resource<BotChat>
   open(profile: string): Promise<void>
@@ -76,6 +78,8 @@ export const createBotChats = (services: Services): BotChats => {
   }
   const show = (query: Record<string, string>) => services.navigate({ kind: 'page', page: 'profiles', query })
   return {
+    groups: createResource(async profile => (await backends.client(profile)).call('groups.list')),
+    group: room => services.navigate({ kind: 'page', page: 'groups', query: room ? { room } : {} }),
     opening,
     preview,
     open,

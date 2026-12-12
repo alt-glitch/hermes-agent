@@ -8,6 +8,7 @@ import { NONE } from '../core/store'
 import { profileLabel } from '../profiles/label'
 import { AgentOrb } from '../ui/agent-orb'
 import { Codicon } from '../ui/icon'
+import { GroupRows } from './group-rows'
 import { rowAge } from '../ui/time'
 import './roster.css'
 
@@ -80,6 +81,14 @@ export const BotRoster = () => {
       <div className="bot-roster-toolbar">
         <span>{t.t('plugins.hermesBots.roster.title')}</span>
         <button
+          type="button"
+          className="group-create"
+          aria-label={t.t('plugins.hermesBots.group.newTitle')}
+          onClick={() => bots.group()}
+        >
+          <Codicon name="comment-discussion" />
+        </button>
+        <button
           className="bot-create"
           aria-label={t.t('plugins.hermesBots.bot.newTitle')}
           onClick={bots.startCreation}
@@ -95,6 +104,7 @@ export const BotRoster = () => {
           <Codicon name="settings-gear" />
         </button>
       </div>
+      <GroupRows />
       {list.map(profile => (
         <BotRow key={profile.name} profile={profile} />
       ))}

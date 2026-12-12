@@ -245,8 +245,9 @@ export class ProfileBackend {
   readonly #deps: BackendDeps
   #status: BackendStatus = { state: 'idle' }
   #endpoint: Endpoint | null = null
-  #inflight: Promise<ConnectResult> | null = null
+  #inflight: Promise<{ result: ConnectResult; singleUse: boolean }> | null = null
   #recover = false
+  #retired = false
   #watch: ReturnType<typeof setInterval> | undefined
 
   constructor(profile: ProfileId, deps: BackendDeps) {
@@ -264,14 +265,19 @@ export class ProfileBackend {
 
   /** Resolves when the backend is ready (or has failed). Concurrent callers share one attempt. */
   connect(): Promise<ConnectResult> {
+    if (this.#retired)
+      return Promise.resolve({ ok: false, failure: startFailed('The active gateway has changed.') })
     if (this.#status.state === 'failed') return Promise.resolve({ ok: false, failure: this.#status.failure })
-    // A second window can join a startup, but must receive its own single-use ticket.
+    // Keep single-use status with its attempt. The first waiter can already be
+    // opening a replacement by the time the other windows see the previous result.
     if (this.#inflight !== null)
-      return this.#inflight.then(result => (result.ok && this.#endpoint?.singleUse ? this.connect() : result))
-    this.#inflight = this.#attempt().finally(() => {
-      this.#inflight = null
-    })
-    return this.#inflight
+      return this.#inflight.then(({ result, singleUse }) => (singleUse ? this.connect() : result))
+    this.#inflight = this.#attempt()
+      .then(result => ({ result, singleUse: result.ok && this.#endpoint?.singleUse === true }))
+      .finally(() => {
+        this.#inflight = null
+      })
+    return this.#inflight.then(({ result }) => result)
   }
 
   /** Clears a failure and tries again. */
@@ -284,12 +290,18 @@ export class ProfileBackend {
   recycle(): Promise<ConnectResult> {
     this.#recover = true
     this.#endpoint = null
-    this.stop()
+    this.#clearWatch()
     return this.retry()
   }
 
   /** Stops watching (the backend's target was replaced, or the app quits). */
   stop(): void {
+    this.#retired = true
+    this.#endpoint = null
+    this.#clearWatch()
+  }
+
+  #clearWatch(): void {
     clearInterval(this.#watch)
     this.#watch = undefined
   }
@@ -297,6 +309,7 @@ export class ProfileBackend {
   async #attempt(): Promise<ConnectResult> {
     const known = this.#endpoint
     if (known !== null && known.singleUse !== true && (await answers(known))) return this.#ready(known)
+    if (this.#retired) return { ok: false, failure: startFailed('The active gateway has changed.') }
     this.#endpoint = null
     const recover = this.#recover
     this.#recover = false
@@ -320,6 +333,8 @@ export class ProfileBackend {
   }
 
   #ready(endpoint: Endpoint): ConnectResult {
+    // A slow dial can resolve after a switch. Never expose its ticket or re-arm a stale probe.
+    if (this.#retired) return { ok: false, failure: startFailed('The active gateway has changed.') }
     this.#endpoint = endpoint
     this.#set({ state: 'ready', profile: this.profile, target: this.#deps.target.kind })
     this.#watchLiveness(endpoint)
@@ -337,7 +352,7 @@ export class ProfileBackend {
 
   /** While ready, probe `/health`; when it stops answering, say so once and forget the endpoint. */
   #watchLiveness(endpoint: Endpoint): void {
-    this.stop()
+    this.#clearWatch()
     let misses = 0
     let probing = false
     this.#watch = setInterval(() => {
@@ -354,7 +369,7 @@ export class ProfileBackend {
 
   #probed(endpoint: Endpoint, misses: number): void {
     if (misses < LIVENESS_MISSES || this.#endpoint !== endpoint) return
-    this.stop()
+    this.#clearWatch()
     this.#endpoint = null
     this.#deps.log.warn('backend', `${this.profile}: the backend stopped answering`)
     this.#set({ state: 'idle' })

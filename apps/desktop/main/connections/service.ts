@@ -179,7 +179,7 @@ export class Connections {
           step('connect')
           const endpoint = await remoteEndpoint(target, profile, () => this.#tokenFor(target))
           if (generation === this.#generation && !isFailure(endpoint) && Object.keys(target.headers).length)
-            this.handshakes.issue(endpoint.wsUrl, endpoint.token, target.headers)
+            return { ...endpoint, wsUrl: this.handshakes.issue(endpoint.wsUrl, target.headers) }
           return endpoint
         }
     }

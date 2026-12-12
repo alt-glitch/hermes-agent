@@ -14,6 +14,7 @@ import { NONE } from '../../core/store'
 import { SearchMore } from '../../sessions/search-more'
 import { useSessionSearch } from '../../sessions/search'
 import { useDivisions } from '../../sessions/grouped'
+import { GroupRows } from '../../bots/group-rows'
 import { SessionCard } from '../../sessions/card'
 import {
   useEveryProfileSessions,
@@ -412,17 +413,17 @@ export const ChatsPanel = ({ now }: { readonly now: number }) => {
           <div className="portal-section-header">
             <span>{t.t('simplifiedAgents.agents')}</span>
             {!searching && (
-              // Group chats are Bot Mode's (not built): drawn disabled.
               <button
                 aria-label={t.t('plugins.hermesBots.group.newTitle')}
-                className="portal-icon-button"
-                disabled
+                className="portal-icon-button group-create"
+                onClick={() => bots.group()}
                 type="button"
               >
                 <Codicon name="comment-discussion" />
               </button>
             )}
           </div>
+          <GroupRows filter={query} />
           <div aria-label={machine} className="portal-machine-group" role="group">
             <div className="portal-machine-header">
               <button

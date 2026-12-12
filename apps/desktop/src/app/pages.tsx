@@ -9,6 +9,7 @@ import type { ComponentType } from 'react'
 import type { Page, Route } from './routes'
 import { AgentsPage } from '../agents/agents-page'
 import { ArtifactsPage } from '../artifacts/artifacts-page'
+import { GroupPage } from '../bots/group-page'
 import { CapabilitiesPage, ConnectionsPage } from '../capabilities/capabilities-page'
 import { CronPage } from '../cron/cron-page'
 import { InboxPage } from '../inbox/inbox-page'
@@ -35,6 +36,7 @@ const VIEWS: Partial<Record<Page, ComponentType<PageProps>>> = {
   connections: ConnectionsPage,
   cron: CronPage,
   inbox: InboxPage,
+  groups: GroupPage,
   kanban: KanbanPage,
   messaging: MessagingPage,
   profiles: ProfilesPage,

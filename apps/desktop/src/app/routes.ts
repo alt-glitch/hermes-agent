@@ -18,6 +18,7 @@ export const PAGES = [
   'artifacts',
   'cron',
   'inbox',
+  'groups',
   'profiles',
   'agents',
   'starmap',
@@ -136,7 +137,9 @@ export const scopedNavigation = (window: Navigation, connection: string, home: s
       : route,
   ),
   navigate: route => {
-    if (route.kind !== 'session' || connection === 'local') return window.navigate(route)
-    window.navigate({ ...route, owner: { connection, profile: route.owner?.profile ?? home } })
+    if (route.kind !== 'session') return window.navigate(route)
+    if (route.owner !== null && route.owner.connection !== connection) return
+    if (route.owner !== null || connection === 'local') return window.navigate(route)
+    window.navigate({ ...route, owner: { connection, profile: home } })
   },
 })

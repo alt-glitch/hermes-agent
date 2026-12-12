@@ -77,9 +77,9 @@ export function wireConnections(input: WireInput): {
   )
   const wireHeaders = () =>
     session.defaultSession.webRequest.onBeforeSendHeaders(
-      { urls: ['ws://*/*', 'wss://*/*'] },
+      { urls: ['<all_urls>'], types: ['webSocket'] },
       (details, done) => {
-        const headers = connections.handshakes.take(details.url, details.requestHeaders)
+        const headers = connections.handshakes.take(details.url)
         done(headers ? { requestHeaders: { ...details.requestHeaders, ...headers } } : {})
       },
     )

@@ -17,6 +17,12 @@ if (root !== null) {
   let generation: number | null = null
   bridge.on('connections.changed', view => {
     if (generation !== null && view.generation !== generation) {
+      if (bridge.boot.window.kind === 'hud') {
+        // This pop-out was opened on the former machine. Do not hand its id to the new one.
+        bridge.send('hud.session', {})
+        bridge.send('hud.close')
+        return
+      }
       window.history.replaceState(null, '', '#/')
       window.location.reload()
     }

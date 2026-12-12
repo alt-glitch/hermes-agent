@@ -1,5 +1,6 @@
 /** Access-proxy header values stay in the main process. The renderer can name saved
  * values in an edit but can never read them back. */
+import { randomUUID } from 'node:crypto'
 import { isObject, type Doc } from '../shared-file.ts'
 
 export type ExtraHeaders = Readonly<Record<string, string>>
@@ -62,29 +63,29 @@ export function editHeaders(raw: unknown, edits: readonly HeaderEdit[]): Doc {
   return Object.fromEntries(result)
 }
 
-/** Chromium's webRequest hook also sees subframes, guest content and unrelated sockets.
- * Only an exact handshake minted for this target can claim the headers, once, briefly. */
+/**
+ * Chromium can fire onBeforeSendHeaders before it adds Sec-WebSocket-Protocol.
+ * Tag just this upgrade with an independent, single-use id so unrelated frames
+ * or sockets to the same URL cannot claim the headers. The tag carries neither
+ * the ticket nor the proxy credential. A target change invalidates pending ids.
+ */
 export class GatewayHandshakes {
-  readonly #issued = new Map<string, { url: string; expires: number; headers: ExtraHeaders }>()
+  readonly #issued = new Map<string, { expires: number; headers: ExtraHeaders }>()
 
-  issue(url: string, token: string, headers: ExtraHeaders): void {
+  issue(wsUrl: string, headers: ExtraHeaders): string {
+    const url = new URL(wsUrl)
+    url.searchParams.set('handshake', randomUUID())
     const now = Date.now()
     for (const [key, entry] of this.#issued) if (entry.expires <= now) this.#issued.delete(key)
-    this.#issued.set('hermes.token.' + token, { url, expires: now + 30000, headers })
+    this.#issued.set(url.href, { expires: now + 30000, headers })
+    return url.href
   }
 
-  take(url: string, requestHeaders: Record<string, string>): ExtraHeaders | undefined {
-    const value = Object.entries(requestHeaders).find(
-      ([name]) => name.toLowerCase() === 'sec-websocket-protocol',
-    )?.[1]
-    const protocols = value?.split(',').map(protocol => protocol.trim())
-    if (!protocols?.includes('hermes.wire.v1')) return
-    const credential = protocols.find(protocol => protocol.startsWith('hermes.token.'))
-    if (!credential) return
-    const entry = this.#issued.get(credential)
-    if (!entry || entry.url !== url || entry.expires <= Date.now()) return
-    this.#issued.delete(credential)
-    return entry.headers
+  take(url: string): ExtraHeaders | undefined {
+    const entry = this.#issued.get(url)
+    this.#issued.delete(url)
+    if (entry && entry.expires > Date.now()) return entry.headers
+    return undefined
   }
 
   clear(): void {

@@ -522,6 +522,8 @@ export class FakeBackend {
         }
       case 'ping':
         return { ok: true }
+      case 'groups.list':
+        return { groups: [] }
       case 'profiles.list':
         return {
           // The default profile lives at the home's root, the others under `profiles/`; every
@@ -559,6 +561,8 @@ export class FakeBackend {
         return { items: [], unread_count: 0 }
       case 'inbox.read':
         return { session: params['session'], unread: params['read'] === false }
+      case 'cron.targets':
+        return { targets: [] }
       case 'cron.history':
         return { runs: [] }
       case 'cron.list':
@@ -645,6 +649,8 @@ export class FakeBackend {
         const cwd = typeof params['cwd'] === 'string' ? params['cwd'] : this.seed.cwd
         return { items: completePath(Object.keys(this.seed.files ?? {}), cwd, prefix) }
       }
+      case 'curator.status':
+        return { enabled: true, paused: false, last_run_at: null, summary: null }
       case 'memory.get':
         return { memory: '', user: '' }
       case 'secrets.list':
