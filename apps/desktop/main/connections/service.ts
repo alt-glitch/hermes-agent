@@ -57,6 +57,7 @@ export interface ConnectionsDeps {
   readonly log: Logger
   /** The profile a test dial uses. */
   readonly profile: () => ProfileId
+  readonly forgetProfile?: (gateway: string) => Promise<void>
   readonly onChanged: (view: ConnectionsView) => void
   readonly protectEdits?: () => boolean
   /** The target may be another now, or a sign-in may unblock it: dial the primary again. */
@@ -402,11 +403,17 @@ export class Connections {
           }),
           () => this.#registry.primary,
         ),
-      'connections.remove': ({ id }) =>
-        this.#update(
+      'connections.remove': async ({ id }) => {
+        const result = await this.#update(
           registry => disconnect(registry, id),
           () => id,
-        ),
+        )
+        if (result.ok)
+          await this.#deps.forgetProfile?.(id).catch(() => {
+            this.#deps.log.warn('connections', 'Could not clear the removed gateway’s remembered profile.')
+          })
+        return result
+      },
       'connections.setPrimary': ({ id, now }) =>
         this.#update(
           registry => {

@@ -19,8 +19,8 @@ import {
 import { existsSync } from 'node:fs'
 import { homedir, release } from 'node:os'
 import { join } from 'node:path'
-import type { BootFacts, Platform, ProfileId, WindowRole } from '@hermes/desktop-ipc'
-import { DEFAULT_PROFILE, pluginReviewKey } from '@hermes/desktop-ipc'
+import type { BootFacts, Platform, WindowRole } from '@hermes/desktop-ipc'
+import { pluginReviewKey } from '@hermes/desktop-ipc'
 import { s } from '@hermes/desktop-ipc'
 import type { JsonRecord } from '@hermes/desktop-ipc'
 import { ChildRegistry, nodeSpawner } from './children.ts'
@@ -237,8 +237,12 @@ export async function start(
   // A tree run (not packaged) runs the tree's own Hermes when it has one: apps/desktop -> repository.
   const sourceRoot = app.isPackaged ? null : join(appRoot, '..', '..')
   const stamp = resourcesPath === null ? null : readStamp(join(resourcesPath, 'install-stamp.json'))
-  const primary: ProfileId = startup.args.profile ?? settings.activeProfile.get() ?? DEFAULT_PROFILE
-  if (startup.args.profile !== null) void settings.activeProfile.update(() => startup.args.profile)
+  const primary = await settings.activeProfile.launch(
+    startup.hermesHome,
+    startup.args.profile,
+    startup.remote !== null,
+    () => log.warn('preferences', 'Could not update the remembered Desktop profile.'),
+  )
   const locate = (): ReturnType<typeof locateHermes> =>
     locateHermes({
       platform,
@@ -269,6 +273,7 @@ export async function start(
     },
     onStatus: status => windows.broadcast('backend.changed', status),
     onExit: profile => windows.broadcast('backend.exited', { profile, code: null, signal: null }),
+    forgetProfile: id => settings.activeProfile.forgetGateway(id),
     onConnections: view => {
       pdfs.generation(view.generation)
       windows.broadcast('connections.changed', view)

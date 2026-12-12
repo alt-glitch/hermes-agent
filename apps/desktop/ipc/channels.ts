@@ -22,6 +22,7 @@ import type {
   NotificationClick,
   PickedFile,
   ProfileId,
+  ProfileChoiceView,
   UpdateStatus,
   WindowState,
 } from './types.ts'
@@ -185,6 +186,19 @@ export const coreChannels = {
   ),
   'notify.clicked': push(out<NotificationClick>()),
   'permission.microphone': invoke(s.none, out<boolean>()),
+
+  'profile.readDefault': invoke(windowTarget, out<ProfileChoiceView>()),
+  'profile.changeDefault': invoke(
+    s.object({
+      target: windowTarget,
+      change: s.union(
+        s.object({ kind: s.literal('choose'), profile: profileId }),
+        s.object({ kind: s.literal('moved'), profile: profileId, to: s.nullable(profileId) }),
+      ),
+    }),
+    out<ProfileChoiceView>(),
+  ),
+  'profile.defaultChanged': push(out<ProfileChoiceView>()),
 
   // Preferences main applies itself.
   'settings.get': invoke(s.none, out<DesktopSettings>()),

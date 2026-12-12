@@ -18,6 +18,7 @@ import { agentChanges, expandedSidebarRow, expandSidebarRow } from '../sessions/
 import { runAction } from '../menus/session-actions'
 import { SoulEditor } from './soul-editor'
 import { CreateProfileDialog, ProfileIdentity, RenameProfileDialog } from './profile-dialogs'
+import { defaultAgent } from './default'
 import { DEFAULT_PROFILE, profileLabel } from './label'
 import './profiles.css'
 import { AgentOrb } from '../ui/agent-orb'
@@ -33,6 +34,7 @@ const useProfileActions = () => {
     // The profile mutation already succeeded. Report a local storage error
     // separately so the user does not retry the committed profile change.
     await runAction(services, 'common.error', async () => updateTabs())
+    await runAction(services, 'common.error', () => services.choice.change(name, to ?? null))
     const prefs = services.prefs.get()
     const changes = {
       ...agentChanges(prefs, backends.connection, name, to),
@@ -94,7 +96,10 @@ const useProfileActions = () => {
       ),
     setDefault: (profile: Profile) =>
       run(
-        async () => (await home()).call('profiles.activate', { name: profile.name }),
+        async () => {
+          await (await home()).call('profiles.activate', { name: profile.name })
+          await services.choice.change(profile.name)
+        },
         t.t('profiles.defaultSet', { name: profileLabel(profile) }),
         t.t('profiles.failedSetDefault'),
         '',
@@ -179,13 +184,14 @@ const profileMenu = (
   profile: Profile,
   actions: ReturnType<typeof useProfileActions>,
   dialogs: ReturnType<typeof useProfileDialogs>,
+  isDefault: boolean,
 ): MenuEntry[] => [
   {
     kind: 'item',
     key: 'default',
     label: t.t('profiles.setAsDefault'),
     icon: 'star-empty',
-    disabled: profile.active,
+    disabled: isDefault,
     onSelect: () => void actions.setDefault(profile),
   },
   {
@@ -227,6 +233,7 @@ const CARD = 'application/x-hermes-agent-directory-card'
 
 const DirectoryAgent = ({
   profile,
+  isDefault,
   machine,
   entries,
   filing,
@@ -234,6 +241,7 @@ const DirectoryAgent = ({
   finish,
 }: {
   readonly profile: Profile
+  readonly isDefault: boolean
   readonly machine: string
   readonly entries: readonly MenuEntry[]
   readonly filing: ReturnType<typeof useAgentSections>
@@ -242,7 +250,7 @@ const DirectoryAgent = ({
 }) => {
   const { t, navigate, backends } = useServices()
   const label = profileLabel(profile)
-  const subtitle = profile.active ? `${t.t('profiles.defaultBadge')} · ${machine}` : machine
+  const subtitle = isDefault ? `${t.t('profiles.defaultBadge')} · ${machine}` : machine
   return (
     <ContextMenu.Root key={profile.name}>
       <ContextMenu.Trigger asChild>
@@ -332,7 +340,9 @@ export const ProfilesPage = () => {
   const state = useStore(profiles.state)
   const [query, search] = useState('')
   const needle = query.trim().toLocaleLowerCase()
-  const list = (state.value?.profiles ?? NONE).filter(profile =>
+  const all = state.value?.profiles ?? NONE
+  const saved = defaultAgent(all, useStore(services.choice.state))
+  const list = all.filter(profile =>
     [profile.name, profileLabel(profile), profile.model].some(value =>
       value?.toLocaleLowerCase().includes(needle),
     ),
@@ -480,7 +490,8 @@ export const ProfilesPage = () => {
                         key={profile.name}
                         profile={profile}
                         machine={machine}
-                        entries={profileMenu(t, profile, actions, dialogs)}
+                        isDefault={profile === saved}
+                        entries={profileMenu(t, profile, actions, dialogs, profile === saved)}
                         filing={filing}
                         start={() => {
                           drag.current = profile

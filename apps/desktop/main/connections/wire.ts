@@ -32,6 +32,7 @@ export interface WireInput {
   readonly onStatus: (status: BackendStatus) => void
   /** A ready backend stopped answering. */
   readonly onExit: (profile: ProfileId) => void
+  readonly forgetProfile: (gateway: string) => Promise<void>
   readonly onConnections: (view: ConnectionsView) => void
   readonly protectEdits: () => boolean
   /** Holds local dials while a `hermes update` replaces the install. */
@@ -68,6 +69,7 @@ export function wireConnections(input: WireInput): {
     home: homedir(),
     log,
     profile: () => input.primary,
+    forgetProfile: input.forgetProfile,
     onChanged: input.onConnections,
     protectEdits: input.protectEdits,
     redial: () => backends.retarget(),

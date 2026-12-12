@@ -11,9 +11,10 @@
 
 import { afterAll, describe, expect, test } from 'bun:test'
 import fc from 'fast-check'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, symlinkSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { JsonFile } from '../../main/json-file.ts'
+import { parseProfileId } from '@hermes/desktop-ipc'
 import { Settings } from '../../main/settings.ts'
 
 const TMP = process.env['DESKTOP_TEST_TMP'] ?? '/home/dev/workspaces/_refs/tmp/desktop-main'
@@ -165,4 +166,184 @@ describe('settings store', () => {
     expect(settings.window.get()).toBeNull()
     expect(settings.activeProfile.get()).toBeNull()
   })
+})
+
+const profile = (name: string) => {
+  const value = parseProfileId(name)
+  if (!value) throw new Error('Invalid test profile')
+  return value
+}
+
+describe('Desktop profile owner across upgrades', () => {
+  const local = { gateway: 'local', generation: 1 }
+  const remote = { gateway: 'lab', generation: 2 }
+  test('rename and delete track only the named machine and never revive a retired default', async () => {
+    const dir = fresh()
+    const path = join(dir, 'active-profile.json')
+    const doc = {
+      profile: 'work',
+      defaultRoute: { connectionId: 'lab', profile: 'work', other: 5 },
+      connectionProfiles: { lab: 'work', other: 'work' },
+      extra: { kept: true },
+    }
+    writeFileSync(path, JSON.stringify(doc))
+    const choice = new Settings(dir).activeProfile
+    expect(choice.read(local).profile).toBeNull()
+    expect(choice.read(remote).profile).toBe(profile('work'))
+    const moved = { kind: 'moved' as const, profile: profile('work'), to: profile('team') }
+    await choice.change(() => local.gateway, moved)
+    expect(JSON.parse(readFileSync(path, 'utf8'))).toEqual({ ...doc, profile: 'team' })
+    await choice.change(() => remote.gateway, moved)
+    expect(JSON.parse(readFileSync(path, 'utf8'))).toEqual({
+      ...doc,
+      profile: 'team',
+      defaultRoute: { ...doc.defaultRoute, profile: 'team' },
+      connectionProfiles: { lab: 'team', other: 'work' },
+    })
+    await choice.change(() => remote.gateway, { kind: 'moved', profile: profile('team'), to: null })
+    expect(JSON.parse(readFileSync(path, 'utf8'))).toEqual({
+      ...doc,
+      profile: 'team',
+      defaultRoute: null,
+      connectionProfiles: { other: 'work' },
+    })
+    expect(new Settings(dir).activeProfile.read(remote).initial).toBeNull()
+  })
+  test('an older rename or a retired gateway cannot replace a newer choice', async () => {
+    const dir = fresh()
+    const first = new Settings(dir).activeProfile
+    const second = new Settings(dir).activeProfile
+    await first.change(() => local.gateway, { kind: 'choose', profile: profile('a') })
+    await second.change(() => local.gateway, { kind: 'choose', profile: profile('b') })
+    await first.change(() => local.gateway, { kind: 'moved', profile: profile('a'), to: profile('renamed') })
+    await expect(
+      first.change(
+        () => {
+          throw new Error('retired')
+        },
+        { kind: 'choose', profile: profile('old') },
+      ),
+    ).rejects.toThrow('retired')
+    expect(first.read(local).profile).toBe(profile('b'))
+  })
+  test('bad bytes are refused on write and cannot prevent a later retry', async () => {
+    const dir = fresh()
+    const path = join(dir, 'active-profile.json')
+    const choice = new Settings(dir).activeProfile
+    const choose = () => choice.change(() => local.gateway, { kind: 'choose', profile: profile('user') })
+    writeFileSync(path, '{"unknown":')
+    await expect(choose()).rejects.toThrow('active-profile.json')
+    expect(readFileSync(path, 'utf8')).toBe('{"unknown":')
+    writeFileSync(path, '{"unknown":12}')
+    await choose()
+    expect(JSON.parse(readFileSync(path, 'utf8'))).toEqual({
+      unknown: 12,
+      defaultRoute: { connectionId: 'local', profile: 'user' },
+    })
+  })
+  test('tombstones and empty shells are gone, a dangling identity link is live, explicit launch wins', async () => {
+    const dir = fresh()
+    const path = join(dir, 'active-profile.json')
+    const profiles = join(dir, 'profiles')
+    mkdirSync(join(profiles, 'work'), { recursive: true })
+    mkdirSync(join(profiles, '.deleted'))
+    const choice = new Settings(dir).activeProfile
+    const original = JSON.stringify({
+      profile: 'work',
+      defaultRoute: { connectionId: 'local', profile: 'work' },
+    })
+    writeFileSync(path, original)
+    const launch = (name?: string) =>
+      choice.launch(dir, name ? profile(name) : null, false, () => {
+        throw new Error('unexpected write failure')
+      })
+    expect(await launch()).toBe(profile('default'))
+    expect(choice.read(local).initial).toBeNull()
+    writeFileSync(path, original)
+    symlinkSync('missing', join(profiles, 'work', 'config.yaml'))
+    expect(await launch()).toBe(profile('work'))
+    expect(await launch('default')).toBe(profile('default'))
+    expect(choice.read(local).profile).toBe(profile('work'))
+    expect(choice.read(local).initial).toBeNull()
+    writeFileSync(path, original)
+    writeFileSync(join(profiles, '.deleted', 'work'), 'deleted')
+    expect(await launch()).toBe(profile('default'))
+    expect(choice.read(local).profile).toBeNull()
+    expect(await launch('work')).toBe(profile('work'))
+  })
+  test('global and per-profile legacy remotes never select a namesake on this machine', async () => {
+    for (const legacy of [
+      { mode: 'remote', profiles: { work: {} } },
+      { mode: 'cloud', profiles: { work: { mode: 'local' } } },
+      { profiles: { work: { mode: 'ssh' } } },
+    ]) {
+      const dir = fresh()
+      writeFileSync(join(dir, 'connection.json'), JSON.stringify(legacy))
+      const path = join(dir, 'active-profile.json')
+      const before = JSON.stringify({
+        profile: 'work',
+        defaultRoute: { connectionId: null, profile: 'work' },
+      })
+      writeFileSync(path, before)
+      const choice = new Settings(dir).activeProfile
+      expect(choice.read(local).profile).toBeNull()
+      expect(
+        await choice.launch(dir, null, false, () => {
+          throw new Error('unexpected warning')
+        }),
+      ).toBe(profile('default'))
+      expect(readFileSync(path, 'utf8')).toBe(before)
+    }
+  })
+})
+
+test('a legacy null route on a registry-primary remote must never refer to this device', async () => {
+  const dir = fresh()
+  const path = join(dir, 'active-profile.json')
+  const before = JSON.stringify({ profile: 'work', defaultRoute: { connectionId: null, profile: 'work' } })
+  writeFileSync(path, before)
+  writeFileSync(
+    join(dir, 'gateway-connections.json'),
+    JSON.stringify({ version: 2, primary: 'lab', connections: [{ kind: 'remote', id: 'lab' }] }),
+  )
+  const choice = new Settings(dir).activeProfile
+  expect(
+    await choice.launch(dir, null, false, () => {
+      throw new Error('unexpected warning')
+    }),
+  ).toBe(profile('default'))
+  expect(choice.read({ gateway: 'local', generation: 1 }).profile).toBeNull()
+  expect(readFileSync(path, 'utf8')).toBe(before)
+})
+
+test('the latest explicit agent choice survives overlapping writes and gateway removal', async () => {
+  const dir = fresh()
+  const choice = new Settings(dir).activeProfile
+  await Promise.all(
+    ['a', 'b', 'c', 'd'].map(name => choice.change(() => 'lab', { kind: 'choose', profile: profile(name) })),
+  )
+  expect(choice.read({ gateway: 'lab', generation: 1 }).profile).toBe(profile('d'))
+  await choice.forgetGateway('other')
+  expect(choice.read({ gateway: 'lab', generation: 1 }).profile).toBe(profile('d'))
+  await choice.forgetGateway('lab')
+  expect(new Settings(dir).activeProfile.read({ gateway: 'lab', generation: 2 }).initial).toBeNull()
+})
+
+test('an unreadable connection registry cannot silently reinterpret a legacy default as local', async () => {
+  const dir = fresh()
+  const path = join(dir, 'active-profile.json')
+  const original = JSON.stringify({
+    profile: 'private',
+    defaultRoute: { connectionId: null, profile: 'private' },
+  })
+  writeFileSync(path, original)
+  writeFileSync(join(dir, 'gateway-connections.json'), '{')
+  const choice = new Settings(dir).activeProfile
+  expect(
+    await choice.launch(dir, null, false, () => {
+      throw new Error('unexpected warning')
+    }),
+  ).toBe(profile('default'))
+  expect(choice.read({ gateway: 'local', generation: 1 }).profile).toBeNull()
+  expect(readFileSync(path, 'utf8')).toBe(original)
 })

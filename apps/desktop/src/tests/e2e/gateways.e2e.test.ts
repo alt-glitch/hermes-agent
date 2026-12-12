@@ -1691,3 +1691,39 @@ test('portal: blank chat uses the current remote machine and its own saved defau
     expect(local.requests()).toHaveLength(0)
   })
 }, 120_000)
+
+test('portal: saved remote agent stays with its gateway and removal clears its startup choice', async () => {
+  const local = await World.create([])
+  const remote = await World.create([])
+  worlds.push(local, remote)
+  useLab(local, launchGateway(remote))
+  mkdirSync(local.userData, { recursive: true })
+  const path = join(local.userData, 'active-profile.json')
+  const previous = {
+    profile: 'default',
+    defaultRoute: { connectionId: 'lab', profile: 'work' },
+    connectionProfiles: { lab: 'work', other: 'work' },
+    kept: true,
+  }
+  writeFileSync(path, JSON.stringify(previous))
+  const app = await local.launch({ env: { HOME: local.dir, USERPROFILE: local.dir } })
+  await guard(local, app, 'removed-gateway-agent', async () => {
+    await app.waitFor(
+      "!!document.querySelector('.portal-agent-group[aria-label^=Work] .portal-chat-row-draft')",
+      'remote startup owner',
+    )
+    expect(JSON.parse(readFileSync(path, 'utf8'))).toEqual(previous)
+    await open(app)
+    await click(app, '[data-gateway=lab]', 'Remove')
+    await click(app, '.app-dialog', 'Remove')
+    await app.waitFor(
+      "!!document.querySelector('.portal-agent-group[aria-label^=Hermes] .portal-chat-row-draft')",
+      'local owner after removal',
+    )
+    expect(JSON.parse(readFileSync(path, 'utf8'))).toEqual({
+      ...previous,
+      defaultRoute: null,
+      connectionProfiles: { other: 'work' },
+    })
+  })
+}, 120_000)

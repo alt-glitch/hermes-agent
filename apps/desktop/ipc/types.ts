@@ -113,6 +113,15 @@ export interface BackendFailure {
 
 export type BackendStep = 'locate' | 'ensure' | 'connect'
 
+/** A Desktop preference for one gateway, independently of its CLI default. */
+export interface ProfileChoiceView {
+  readonly gateway: string
+  readonly generation: number
+  readonly revision: number
+  readonly profile: ProfileId | null
+  readonly initial: ProfileId | null
+}
+
 /** The backend as main sees it; pushed on every change and readable at any time. */
 export type BackendStatus =
   | { readonly state: 'idle' }

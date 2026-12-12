@@ -8,6 +8,7 @@ import type { Bridge } from '@hermes/desktop-ipc'
 import type { Commands, ConfigSnapshot, ModelCatalog, Profiles } from '@hermes/wire'
 import { createContext, useContext } from 'react'
 
+import { profileChoice } from '../profiles/default'
 import { createChatTabs } from '../panes/tabs'
 import { shownStatus } from '../transcript/view'
 import { appearancePrefs, profileMode, profileSkin, resolveSkin } from '../profiles/appearance'
@@ -105,6 +106,7 @@ export interface Services extends WindowBasics {
   readonly confirmRestart: Store<boolean>
   readonly tutorial: Store<Tutorial | null>
   readonly profiles: Resource<Profiles>
+  readonly choice: ReturnType<typeof profileChoice>
   /** The chat list of one profile. */
   readonly sessions: ReturnType<typeof sessionLists>
   /** A profile's archived chats, read when the list is asked to show them. */
@@ -259,6 +261,7 @@ export const createServices = async (deps: AppDeps, basics?: WindowBasics): Prom
     turnStarted: (profile, cwd) => workspace.reviewTurns.started(profile, cwd),
   })
 
+  const choice = profileChoice(window.bridge, backends.terminal)
   const profiles = createResource(() => home.call('profiles.list'))
   const catalogs = new Map<string, Resource<ModelCatalog>>()
   const modelCatalog = (profile: string): Resource<ModelCatalog> => {
@@ -272,13 +275,14 @@ export const createServices = async (deps: AppDeps, basics?: WindowBasics): Prom
   const models = modelCatalog(backends.home())
   const config = createResource(() => home.call('config.get', {}))
   const scope = backends.home()
-  await Promise.all([profiles.load(scope), models.load(scope), config.load(scope)])
+  await Promise.all([choice.load(), profiles.load(scope), models.load(scope), config.load(scope)])
   const profileNames = new Set([scope, ...(profiles.state.get().value?.profiles.map(p => p.name) ?? [])])
   const tabs = createChatTabs(window, {
     home: scope,
     connection: backends.connection,
     splits: layout.splits,
     persist: window.bridge.boot.window.kind === 'main',
+    initial: backends.terminal?.ssh && scope !== 'default' ? null : (choice.state.get()?.initial ?? null),
     profiles: profileNames,
     running: (profile, session) => {
       const transcript = conversations.peek(profile, session)?.transcript.get()
@@ -387,6 +391,7 @@ export const createServices = async (deps: AppDeps, basics?: WindowBasics): Prom
     t: window.translator.get(),
     backends,
     profiles,
+    choice,
     sessions,
     archivedSessions,
     sessionView: createSessionView(window, error => {

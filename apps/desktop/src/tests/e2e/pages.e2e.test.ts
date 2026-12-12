@@ -438,3 +438,100 @@ test('portal: Start blank chat follows the saved agent without sending a differe
     )
   })
 }, 120_000)
+
+test('portal: a saved Desktop default wins on upgrade and a newer choice leaves the existing draft alone', async () => {
+  const w = await World.create([])
+  world = w
+  const env = { HOME: w.dir, USERPROFILE: w.dir, HERMES_HOME: w.home }
+  const created = spawnSync(HERMES, ['profile', 'create', 'scout', '--clone'], {
+    env: { ...process.env, ...env },
+    cwd: w.dir,
+    timeout: 60000,
+  })
+  expect(created.status).toBe(0)
+  mkdirSync(w.userData, { recursive: true })
+  const file = join(w.userData, 'active-profile.json')
+  const legacy = {
+    profile: 'default',
+    defaultRoute: { connectionId: null, profile: 'scout' },
+    other: { kept: true },
+  }
+  writeFileSync(file, JSON.stringify(legacy))
+  const app = await w.launch({ env })
+  const input = "document.querySelector('[data-pane-active=true] [data-composer-input]')"
+  await guard(w, app, 'desktop-default-upgrade', async () => {
+    await app.waitFor("!!document.querySelector('.portal-agent-group[aria-label^=Scout]')", 'named agent')
+    expect(await app.eval(activeDraft('Scout'))).toBe(true)
+    await fill(app, input, 'Private to scout', 'initial agent draft')
+    await app.eval('location.hash = "#/profiles"')
+    await openMenu(app, menuOf('Hermes'), 'root agent')
+    await pickItem(app, 'Set as default')
+    await outcome(app, 'Hermes is now the default')
+    expect(
+      await app.eval(`window.hermes.invoke('profile.changeDefault',{
+      target:{gateway:'local',generation:999999},change:{kind:'choose',profile:'scout'}
+    }).then(()=>false,()=>true)`),
+    ).toBe(true)
+    expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual({
+      ...legacy,
+      defaultRoute: { connectionId: 'local', profile: 'default' },
+    })
+    await app.press('Escape')
+    await app.waitFor(
+      `${activeDraft('Scout')} && ${input}?.textContent==='Private to scout'`,
+      'current draft retained by scout',
+    )
+    if (!app.process) throw new Error('Missing Electron process')
+    const exited = once(app.process, 'exit')
+    await app.eval("window.hermes.send('app.quit')")
+    expect((await exited)[0]).toBe(0)
+  })
+  const next = await w.launch({ env })
+  await guard(w, next, 'desktop-default-restart', async () => {
+    await next.waitFor(
+      `${activeDraft('Scout')} && ${input}?.textContent==='Private to scout'`,
+      'restored draft retained by scout',
+    )
+    await next.eval("document.querySelector('.portal-new-chat-target').focus()")
+    await next.press('Enter')
+    const blank =
+      "[...document.querySelectorAll('.new-chat-option')].find(item=>item.innerText.includes('Start blank chat'))"
+    await next.waitFor(`!!(${blank})`, 'blank chat entry')
+    await next.eval(`(${blank}).focus()`)
+    await next.press('Enter')
+    await next.waitFor(
+      `${activeDraft('Hermes')} && ${input}?.textContent===''`,
+      'newer default owns fresh draft',
+    )
+  })
+}, 120_000)
+
+test('portal: a deleted startup profile does not block launch or return on name reuse', async () => {
+  const w = await World.create([])
+  world = w
+  mkdirSync(w.userData, { recursive: true })
+  const file = join(w.userData, 'active-profile.json')
+  writeFileSync(
+    file,
+    JSON.stringify({ profile: 'gone', defaultRoute: { connectionId: null, profile: 'gone' }, other: 12 }),
+  )
+  const app = await w.launch()
+  await guard(w, app, 'deleted-default', async () => {
+    await app.waitFor("!!document.querySelector('[data-composer-input],.boot-failure')", 'launch result')
+    expect(await app.eval(activeDraft('Hermes'))).toBe(true)
+    expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual({
+      profile: 'default',
+      defaultRoute: null,
+      other: 12,
+    })
+    await app.eval('location.hash = "#/profiles"')
+    await clickText(app, '.agent-directory-button', 'Create agent')
+    await fill(app, "document.querySelector('.profile-form input')", 'gone', 'previous name')
+    await app.click('.profile-form .app-dialog-button[data-variant="primary"]')
+    await app.waitFor(
+      `!document.querySelector('.profile-form') && ${has('gone')}`,
+      'new agent with a reused name',
+    )
+    expect(await app.eval(`(${menuOf('gone')}).innerText.includes('Default')`)).toBe(false)
+  })
+}, 120_000)

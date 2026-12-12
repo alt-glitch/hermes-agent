@@ -10,7 +10,7 @@
  * | `updates.json` | `backgroundPrestage` (`branch` kept) | `backgroundPrestage` |
  * | `window-state.json` | `x y width height isMaximized boundsCapturedFullScreen` | `WindowGeometry` |
  * | `disable-f12.json` | `on` | `disableF12` |
- * | `active-profile.json` | `profile` (`defaultRoute`, `connections` kept) | `activeProfile` |
+ * | `active-profile.json` | `profile`, `defaultRoute`, `connectionProfiles` | `activeProfile` |
  * | `hud-state.json` | `x y width height` | `hud` (`windows/hud.ts`) |
  * | `quick-entry.json` | `enabled`, `shortcut` | `quickEntry` (`windows/quick-entry.ts`) |
  * | `project-dir.json` | `dir` (absolute; `{}` for none) | `projectDir` |
@@ -18,8 +18,9 @@
  */
 
 import { isAbsolute, join, resolve } from 'node:path'
-import { isProfileId, s } from '@hermes/desktop-ipc'
-import type { DesktopSettings, KeepAwake, ProfileId } from '@hermes/desktop-ipc'
+import { s } from '@hermes/desktop-ipc'
+import type { DesktopSettings, KeepAwake } from '@hermes/desktop-ipc'
+import { ProfileChoice } from './profile-choice.ts'
 import { JsonFile } from './json-file.ts'
 import type { Raw } from './json-file.ts'
 import type { Rect } from './geometry.ts'
@@ -56,7 +57,7 @@ export class Settings {
   readonly #projectDir: JsonFile<string | null>
   readonly #dataUrlMax: JsonFile<number>
   readonly window: JsonFile<WindowGeometry | null>
-  readonly activeProfile: JsonFile<ProfileId | null>
+  readonly activeProfile: ProfileChoice
   readonly hud: JsonFile<Rect | null>
   readonly quickEntry: JsonFile<QuickEntrySettings>
 
@@ -95,13 +96,7 @@ export class Settings {
       decode: decodeGeometry,
       encode: g => ({ ...g }),
     })
-    this.activeProfile = new JsonFile(join(userData, 'active-profile.json'), {
-      decode: raw => {
-        const profile = typeof raw['profile'] === 'string' ? raw['profile'].trim() : ''
-        return isProfileId(profile) ? profile : null
-      },
-      encode: profile => ({ profile: profile ?? undefined }),
-    })
+    this.activeProfile = new ProfileChoice(userData)
     this.hud = new JsonFile(join(userData, 'hud-state.json'), {
       decode: decodeHudState,
       encode: rect => (rect === null ? {} : { ...rect }),

@@ -85,6 +85,7 @@ interface Options {
   readonly connection: string
   readonly splits: Store<Split>
   readonly persist: boolean
+  readonly initial?: string | null
   readonly profiles: ReadonlySet<string>
   readonly running: (profile: string, session: SessionId) => boolean
 }
@@ -96,7 +97,7 @@ export interface ChatDeck {
 
 export const createChatTabs = (
   window: Pick<WindowBasics, 'kv' | 'navigate' | 'route'>,
-  { home, connection, splits, persist, profiles, running }: Options,
+  { home, connection, splits, persist, profiles, running, initial }: Options,
 ) => {
   const { kv, navigate, route } = window
   const drafts = createDrafts(kv)
@@ -186,7 +187,9 @@ export const createChatTabs = (
         if (active) return { groups, active }
       }
     }
-    const fallback = group(fresh())
+    // An explicit Desktop default may seed a new window. Restoration above
+    // always wins for an existing deck, especially unsent drafts.
+    const fallback = group(fresh(persist && initial && profiles.has(initial) ? initial : home))
     return { groups: [fallback], active: fallback }
   }
   const state = createStore<ChatDeck>(restore())

@@ -245,6 +245,13 @@ function coreHandlers(
       return true
     },
 
+    'profile.readDefault': target => ctx.settings.activeProfile.read(ctx.backends.windowTarget(target)),
+    'profile.changeDefault': async ({ target, change }) => {
+      await ctx.settings.activeProfile.change(() => ctx.backends.windowTarget(target).gateway, change)
+      const view = ctx.settings.activeProfile.read(ctx.backends.windowTarget(target))
+      ctx.windows.broadcast('profile.defaultChanged', view)
+      return view
+    },
     'settings.get': () => ctx.settings.get(),
     'settings.set': async change => {
       const next = await ctx.settings.set(change)

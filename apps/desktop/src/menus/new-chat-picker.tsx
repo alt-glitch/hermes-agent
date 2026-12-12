@@ -13,7 +13,7 @@ import { startAgentChat } from '../commands/actions'
 import { useCommands } from '../commands/commands'
 import { useStore } from '../core/react'
 import { rankAgents } from '../sessions/agent-list'
-import { DEFAULT_PROFILE } from '../profiles/label'
+import { defaultAgent } from '../profiles/default'
 import type { ProfileSession } from '../sessions/every-profile'
 import { bindingsFrom, chordsOf, KEYBINDS_PREF, showChord } from '../settings/keymap'
 import { Codicon } from '../ui/icon'
@@ -32,7 +32,8 @@ interface NewChatPickerProps {
 }
 
 export const NewChatPicker = (props: NewChatPickerProps) => {
-  const { t, prefs, bridge } = useServices()
+  const { t, prefs, bridge, choice } = useServices()
+  const saved = useStore(choice.state)
   const { context } = useCommands()
   const { profiles, machine, viewed } = props
   const anchor = useRef<HTMLDivElement>(null)
@@ -45,9 +46,7 @@ export const NewChatPicker = (props: NewChatPickerProps) => {
   const keys = shortcut && showChord(shortcut, bridge.boot.platform)
   const pick = (value: string) => {
     const target =
-      value === BLANK
-        ? (profiles.find(item => item.active) ?? profiles.find(item => item.name === DEFAULT_PROFILE))
-        : profiles.find(item => item.name === value)
+      value === BLANK ? defaultAgent(profiles, saved) : profiles.find(item => item.name === value)
     if (target) startAgentChat(context, target.name)
   }
   return (
