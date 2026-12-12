@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test'
 import fc from 'fast-check'
 import { isId } from '@hermes/wire'
 import { rowKey } from '../../sessions/every-profile'
-import { arrangeRows, orderFor } from '../../sessions/order'
+import { arrangeRows, orderFor, projectOrder } from '../../sessions/order'
 import { sessionAt } from './support/server-model'
 import { holds } from './support/holds'
 
@@ -52,6 +52,52 @@ test('dragging ranks siblings without moving a divider, fresh arrival, or anothe
         ...second,
       ])
     }),
+    100,
+  )
+})
+
+test('project order preserves hidden slots, isolates owners and ignores malformed or stale moves', () => {
+  const raw = JSON.stringify({
+    '[null,"default"]': ['a', null, 'hidden', 'a', 'b'],
+    '["remote","default"]': ['b', 'a'],
+    '[null,"work"]': ['new', 'a'],
+  })
+  const ids = ['b', 'a', 'new']
+  const { visible, change } = projectOrder(raw, 'local', 'default', ids)
+  expect(visible).toEqual(['a', 'b', 'new'])
+  expect(change('unknown', 'a')).toBeUndefined()
+  expect(change('a', 'hidden')).toBeUndefined()
+  expect(change('a', 'a')).toBeUndefined()
+  expect(change('new', undefined)).toBeUndefined()
+  const saved = change('a', 'b')
+  expect(projectOrder(saved, 'local', 'default', ['hidden', ...ids]).visible).toEqual([
+    'b',
+    'hidden',
+    'a',
+    'new',
+  ])
+  expect(projectOrder(saved, 'remote', 'default', ids).visible).toEqual(ids)
+  expect(projectOrder(saved, 'local', 'work', ids).visible).toEqual(['new', 'a', 'b'])
+  expect(projectOrder('incomplete', 'local', 'default', ids).visible).toEqual(ids)
+})
+
+test('a dragged project takes the target position and leaves every other pair in order', () => {
+  holds(
+    fc.property(
+      fc.uniqueArray(fc.nat(), { minLength: 2, maxLength: 25 }),
+      fc.nat(),
+      fc.nat(),
+      (list, a, b) => {
+        const ids = list.map(String)
+        const source = a % ids.length
+        const target = (source + 1 + (b % (ids.length - 1))) % ids.length
+        const id = String(list[source])
+        const changed = projectOrder(undefined, 'local', 'default', ids).change(id, ids[target])
+        const { visible } = projectOrder(changed, 'local', 'default', ids.toReversed())
+        expect(visible[target]).toBe(id)
+        expect(visible.filter(v => v !== id)).toEqual(ids.filter(v => v !== id))
+      },
+    ),
     100,
   )
 })

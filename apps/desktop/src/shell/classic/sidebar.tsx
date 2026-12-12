@@ -29,7 +29,8 @@ import { useDivisions } from '../../sessions/grouped'
 import { useEveryProfileSessions, rowKey, profileScope } from '../../sessions/every-profile'
 import { SessionCard, figures, highlighted } from '../../sessions/card'
 import { BranchMarker } from '../../sessions/branch-marker'
-import { SessionMenu, useSessionMenu } from '../../menus/session-menu'
+import { SessionMenu } from '../../menus/session-menu'
+import { useRowMenu } from '../../menus/menu'
 import { Codicon } from '../../ui/icon'
 import { rowAge } from '../../ui/time'
 import './sidebar.css'
@@ -66,7 +67,7 @@ const SessionRow = ({
   const live = useRowLive(profile, session.id)
   const shown = useShown(profile, session, live.state)
   const color = useSessionColor(profile, session)
-  const context = useSessionMenu()
+  const context = useRowMenu()
   if (!shown) return null
   return (
     <div

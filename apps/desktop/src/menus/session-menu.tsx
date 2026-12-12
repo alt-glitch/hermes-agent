@@ -7,7 +7,7 @@
 import type { Session } from '@hermes/wire'
 import { Copy } from 'lucide-react'
 import { DropdownMenu } from 'radix-ui'
-import { useRef, useState, type MouseEvent, type ReactNode } from 'react'
+import { useRef, useState, type ReactNode } from 'react'
 
 import { useServices, type Services } from '../app/services'
 import { useStore } from '../core/react'
@@ -15,7 +15,7 @@ import type { Translator } from '../i18n/load'
 import { SessionColors, SessionProjects } from './session-options'
 import { ProjectDialog } from './project-dialog'
 import { ConfirmDialog, RenameDialog } from './dialogs'
-import { MenuEntries, MenuSurface, type MenuEntry } from './menu'
+import { MenuEntries, MenuSurface, type MenuEntry, type useRowMenu } from './menu'
 import {
   archiveChat,
   branchChat,
@@ -167,17 +167,6 @@ export const sessionMenuEntries = (
   },
 ]
 
-/** Right-click and the ellipsis open the same menu, including its focus handoff to dialogs. */
-export const useSessionMenu = () => {
-  const [open, onOpenChange] = useState(false)
-  const onContextMenu = (event: MouseEvent<HTMLElement>) => {
-    if (!(event.target instanceof Node) || !event.currentTarget.contains(event.target)) return
-    event.preventDefault()
-    onOpenChange(true)
-  }
-  return { menu: { open, onOpenChange }, onContextMenu }
-}
-
 export const SessionMenu = ({
   menu,
   chat,
@@ -187,7 +176,7 @@ export const SessionMenu = ({
   className,
   children,
 }: {
-  readonly menu: ReturnType<typeof useSessionMenu>['menu']
+  readonly menu: ReturnType<typeof useRowMenu>['menu']
   readonly chat: ChatRef
   readonly title: string
   readonly row: Session

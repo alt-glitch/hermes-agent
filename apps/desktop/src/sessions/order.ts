@@ -1,6 +1,6 @@
 /** Manual ordering is local to a window's gateway. Portal orders each agent independently.
  * A persisted id here never grants access to a chat, it only ranks already visible rows. */
-import { isJsonArray, isJsonObject, parseJson, type JsonObject } from '@hermes/wire'
+import { isJsonArray, isJsonObject, parseJson, type JsonObject, type Project } from '@hermes/wire'
 import { useState, type DragEvent, type KeyboardEvent } from 'react'
 import { useServices, type Services } from '../app/services'
 import { owner, ownerKey } from '../core/ids'
@@ -10,6 +10,8 @@ import { rowKey, type ProfileSession } from './every-profile'
 
 const ORDER = 'hermes.desktop.historyOrder.v1'
 const AGENTS = 'hermes.desktop.portalSidebar.agentChatOrder.v1'
+const PROJECTS = 'hermes.desktop.portalSidebar.projectOrderByAgent.v1'
+const PROJECT_TYPE = 'application/x-hermes-portal-project'
 const CLASSIC = 'hermes.desktop.sessionOrder'
 const TYPE = 'application/x-hermes-sidebar-chat'
 type Preferences = Readonly<Record<string, string>>
@@ -28,16 +30,16 @@ const scope = (connection: string, agent: string | null) =>
     ? 'classic/' + encodeURIComponent(connection)
     : 'portal/' + ownerKey(owner(connection, agent))
 
+const agentKey = (connection: string, profile: string) =>
+  JSON.stringify([connection === 'local' ? null : connection, profile])
+
 export const orderFor = (prefs: Preferences, connection: string, agent: string | null): Saved => {
   const saved = record(prefs[ORDER])[scope(connection, agent)]
   if (isJsonObject(saved) && isJsonArray(saved['ids']) && typeof saved['at'] === 'number')
     return { ids: saved['ids'].filter((v): v is string => typeof v === 'string'), at: saved['at'] }
 
   // Existing Desktop preferences use bare root ids. Classic's unscoped ids are local only.
-  const legacy =
-    agent === null
-      ? undefined
-      : record(prefs[AGENTS])[JSON.stringify([connection === 'local' ? null : connection, agent])]
+  const legacy = agent === null ? undefined : record(prefs[AGENTS])[agentKey(connection, agent)]
   const classic = agent === null && connection === 'local' && prefs[CLASSIC + '.manual'] === 'true'
   const ids = classic ? parseJson(prefs[CLASSIC] ?? '') : isJsonObject(legacy) ? legacy['ids'] : null
   const at = isJsonObject(legacy) && typeof legacy['at'] === 'number' ? legacy['at'] : 0
@@ -121,13 +123,10 @@ export const useSessionOrder = <T extends Entry>(rows: readonly T[], profile: st
   const agent = t.shell === 'portal' ? (profile ?? backends.home()) : null
   const saved = orderFor(useStore(prefs), connection, agent)
   const { entries, sections, positionsById } = arrangeRows(rows, connection, saved)
-  const [drag, setDrag] = useState<{ from: string; over?: string } | null>(null)
   const move = (from: string, to: string | undefined) => {
     const group = sections.get(from)
     if (!to || to === from || !group || !group.includes(to)) return
-    const reordered = [...group]
-    reordered.splice(group.indexOf(from), 1)
-    reordered.splice(group.indexOf(to), 0, from)
+    const reordered = moved(group, from, to)
     const visible = new Set(group)
     const ids = [...reordered, ...saved.ids.filter(id => !visible.has(id))]
     const at =
@@ -141,30 +140,118 @@ export const useSessionOrder = <T extends Entry>(rows: readonly T[], profile: st
     all[scope(connection, agent)] = { ids, at }
     void runAction(services, 'common.error', () => services.writePrefs({ [ORDER]: JSON.stringify(all) }))
   }
-  const order = (item: ProfileSession): OrderHandlers | undefined => {
-    const id = rowKey(connection, item)
-    const group = sections.get(id)
+  const handlers = useReorder(TYPE, id => sections.get(id), move)
+  const order = (item: ProfileSession) => {
+    const key = rowKey(connection, item)
+    return handlers(key, positionsById.get(key) ?? -1)
+  }
+  return { entries, order }
+}
+
+/** The source takes the target's slot. Dragging down lands after the target. */
+const moved = (ids: readonly string[], from: string, to: string) => {
+  const next = [...ids]
+  next.splice(ids.indexOf(from), 1)
+  next.splice(ids.indexOf(to), 0, from)
+  return next
+}
+
+/** Keep hidden projects in their saved slots during a search. New projects follow
+ * the stored ones in backend order. The preference key matches existing homes. */
+export const projectOrder = (
+  raw: string | undefined,
+  connection: string,
+  profile: string,
+  ids: readonly string[],
+) => {
+  const owners = record(raw)
+  const key = agentKey(connection, profile)
+  const previous = owners[key]
+  const saved = isJsonArray(previous) ? previous.filter((id): id is string => typeof id === 'string') : []
+  const all = [...new Set([...saved, ...ids])]
+  const known = new Set(ids)
+  const visible = all.filter(id => known.has(id))
+  const change = (from: string, to: string | undefined) => {
+    if (!to || to === from || !known.has(from) || !known.has(to)) return
+    const next = moved(visible, from, to)
+    let i = 0
+    const updated = all.map(id => (known.has(id) ? (next[i++] ?? id) : id))
+    return JSON.stringify({ ...owners, [key]: updated })
+  }
+  return { visible, change }
+}
+
+export interface ProjectOrder {
+  readonly drag: OrderHandlers
+  readonly up?: () => void
+  readonly down?: () => void
+}
+
+export const useProjectOrder = (
+  profile: string,
+  groups: ReadonlyMap<Project, readonly ProfileSession[]>,
+  searching: boolean,
+) => {
+  const services = useServices()
+  const raw = useStore(services.prefs, prefs => prefs[PROJECTS])
+  const rows = new Map<string, [Project, readonly ProfileSession[]]>()
+  for (const [project, chats] of groups) {
+    if (!searching || chats.length) rows.set(project.id, [project, chats])
+  }
+  const { visible, change } = projectOrder(raw, services.backends.connection, profile, [...rows.keys()])
+  const move = (from: string, to: string | undefined) => {
+    const next = change(from, to)
+    if (next)
+      void runAction(services, 'common.error', () =>
+        services.writePrefs({ [PROJECTS]: next }, { [PROJECTS]: raw ?? null }),
+      )
+  }
+  const handlers = useReorder(PROJECT_TYPE, id => (rows.has(id) ? visible : undefined), move)
+  return visible.flatMap((id, index) => {
+    const entry = rows.get(id)
+    if (!entry) return []
+    const [project, members] = entry
+    const drag = handlers(id, index)
+    const order: ProjectOrder | undefined = drag && {
+      drag,
+      ...(index > 0 && { up: () => move(id, visible[index - 1]) }),
+      ...(index + 1 < visible.length && { down: () => move(id, visible[index + 1]) }),
+    }
+    return [{ project, members, projectOrder: order }]
+  })
+}
+
+const useReorder = (
+  type: string,
+  groupFor: (id: string) => readonly string[] | undefined,
+  move: (from: string, to: string | undefined) => void,
+) => {
+  const [drag, setDrag] = useState<{ from: string; over?: string } | null>(null)
+  return (id: string, index: number): OrderHandlers | undefined => {
+    const group = groupFor(id)
     if (!group || group.length < 2) return
-    const index = positionsById.get(id) ?? -1
-    const accepts = drag && drag.from !== id && sections.get(drag.from) === group
+    const accepts = drag && drag.from !== id && groupFor(drag.from) === group
     return {
       draggable: true,
       'aria-keyshortcuts': 'Alt+ArrowUp Alt+ArrowDown',
       'data-order-target':
-        drag?.over === id ? (group.indexOf(drag.from) > index ? 'before' : 'after') : undefined,
+        accepts && drag.over === id ? (group.indexOf(drag.from) > index ? 'before' : 'after') : undefined,
       onDragStart: event => {
-        event.dataTransfer.setData(TYPE, 'move')
+        event.stopPropagation()
+        event.dataTransfer.setData(type, type === PROJECT_TYPE ? id : 'move')
         event.dataTransfer.effectAllowed = 'move'
         setDrag({ from: id })
       },
       onDragEnd: () => setDrag(null),
       onDragOver: event => {
-        if (!accepts || !event.dataTransfer.types.includes(TYPE)) return
+        if (!accepts || !event.dataTransfer.types.includes(type)) return
+        event.stopPropagation()
         event.preventDefault()
         if (drag.over !== id) setDrag({ from: drag.from, over: id })
       },
       onDrop: event => {
-        if (!accepts || !event.dataTransfer.types.includes(TYPE)) return
+        if (!accepts || !event.dataTransfer.types.includes(type)) return
+        event.stopPropagation()
         event.preventDefault()
         setDrag(null)
         move(drag.from, id)
@@ -176,5 +263,4 @@ export const useSessionOrder = <T extends Entry>(rows: readonly T[], profile: st
       },
     }
   }
-  return { entries, order }
 }

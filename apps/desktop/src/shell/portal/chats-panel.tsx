@@ -14,7 +14,7 @@ import { NONE } from '../../core/store'
 import { SearchMore } from '../../sessions/search-more'
 import { useSessionSearch, type SearchRow } from '../../sessions/search'
 import { branchGroups, type BranchGroup } from '../../sessions/branches'
-import type { OrderHandlers } from '../../sessions/order'
+import { useProjectOrder, type OrderHandlers } from '../../sessions/order'
 import '../../sessions/order.css'
 import { useDivisions } from '../../sessions/grouped'
 import { fileProjects } from '../../sessions/project-groups'
@@ -35,7 +35,8 @@ import { sessionTitle } from '../../sessions/title'
 import { useOpenSession, useRowLive, useShown } from '../../sessions/open'
 import type { Translator } from '../../i18n/load'
 import { BranchMarker } from '../../sessions/branch-marker'
-import { SessionMenu, useSessionMenu } from '../../menus/session-menu'
+import { SessionMenu } from '../../menus/session-menu'
+import { useRowMenu } from '../../menus/menu'
 import { useCommands } from '../../commands/commands'
 import { NewChatPicker } from '../../menus/new-chat-picker'
 import { AgentMenu } from '../../menus/agent-menu'
@@ -77,7 +78,7 @@ const ChatRow = ({
   const live = useRowLive(profile, session.id)
   const shown = useShown(profile, session, live.state)
   const color = useSessionColor(profile, session)
-  const context = useSessionMenu()
+  const context = useRowMenu()
   const announce = useContext(Announce)
   const stored = sessionTitle(session)
   const title = session.title?.trim() || session.preview.trim() ? stored : (live.name ?? stored)
@@ -251,6 +252,7 @@ const AgentGroup = ({
     sessions.map(session => ({ profile, session })),
     listed,
   )
+  const orderedProjects = useProjectOrder(profile, groups, searching)
   const draft =
     openDraft && !searching ? (
       <div className="portal-chat-row" data-active="true">
@@ -327,28 +329,27 @@ const AgentGroup = ({
       </div>
       {(!searching || !empty || search.more) && (searching || !folded) && (
         <div className="portal-agent-chats">
-          {[...groups].map(([project, members]) =>
-            searching && !members.length ? null : (
-              <ProjectRow
-                key={project.id}
-                profile={profile}
-                project={project}
-                rows={members}
-                context={context.get(project) ?? NONE}
-                draft={pending === project.id ? draft : null}
-                searching={searching}
-                render={(group, reorder) => (
-                  <BranchRows
-                    key={group.item.session.id}
-                    group={group}
-                    now={now}
-                    searching={searching}
-                    reorder={reorder}
-                  />
-                )}
-              />
-            ),
-          )}
+          {orderedProjects.map(({ project, members, projectOrder }) => (
+            <ProjectRow
+              key={project.id}
+              profile={profile}
+              project={project}
+              rows={members}
+              projectOrder={projectOrder}
+              context={context.get(project) ?? NONE}
+              draft={pending === project.id ? draft : null}
+              searching={searching}
+              render={(group, reorder) => (
+                <BranchRows
+                  key={group.item.session.id}
+                  group={group}
+                  now={now}
+                  searching={searching}
+                  reorder={reorder}
+                />
+              )}
+            />
+          ))}
           {!names.some(project => project.id === pending) && draft}
           {searching
             ? [

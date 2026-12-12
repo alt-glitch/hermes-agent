@@ -5,10 +5,21 @@
  */
 
 import { DropdownMenu } from 'radix-ui'
-import type { ReactNode, RefObject } from 'react'
+import { useState, type MouseEvent, type ReactNode, type RefObject } from 'react'
 
 import { Codicon } from '../ui/icon'
 import './menu.css'
+
+/** Right-click and the ellipsis share the same menu and dialog focus handoff. */
+export const useRowMenu = () => {
+  const [open, onOpenChange] = useState(false)
+  const onContextMenu = (event: MouseEvent<HTMLElement>) => {
+    if (!(event.target instanceof Node) || !event.currentTarget.contains(event.target)) return
+    event.preventDefault()
+    onOpenChange(true)
+  }
+  return { menu: { open, onOpenChange }, onContextMenu }
+}
 
 export type MenuEntry =
   | {

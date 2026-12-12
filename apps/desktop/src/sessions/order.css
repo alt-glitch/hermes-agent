@@ -1,8 +1,8 @@
-:is(.classic-session-row, .portal-chat-row)[data-order-target='before'] {
+:is(.classic-session-row, .portal-chat-row, .portal-project-heading button)[data-order-target='before'] {
   box-shadow: 0 -2px var(--theme-primary, var(--ui-text-secondary));
 }
 
-:is(.classic-session-row, .portal-chat-row)[data-order-target='after'] {
+:is(.classic-session-row, .portal-chat-row, .portal-project-heading button)[data-order-target='after'] {
   box-shadow: 0 2px var(--theme-primary, var(--ui-text-secondary));
 }
 

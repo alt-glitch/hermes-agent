@@ -40,6 +40,67 @@ const pick = async (window: AppWindow, role: string, text: string): Promise<void
   await window.eval(`(${item}).click()`)
 }
 
+const projectHeading = (name: string) =>
+  `document.querySelector('.portal-project[aria-label="${name}"] .portal-project-heading button:first-child')`
+const dragProject = (name: string, event: string) =>
+  `${projectHeading(name)}.dispatchEvent(new DragEvent('${event}',{bubbles:true,cancelable:true,dataTransfer:window.transfer}))`
+
+test('portal: reorder projects by dragging, menu and keyboard across restart', async () => {
+  const w = await World.create([])
+  world = w
+  const first = await w.launch()
+  const names = "[...document.querySelectorAll('.portal-project-name')].map(e=>e.innerText).join(',')"
+  await guard(w, first, 'project-order', async () => {
+    for (const name of ['Alpha', 'Beta', 'Gamma']) {
+      await openMenu(
+        first,
+        `document.querySelector('.portal-agent-card-action[aria-haspopup="menu"]')`,
+        'the agent',
+      )
+      await pick(first, 'menuitem', 'New project')
+      await first.waitFor("document.activeElement?.matches('.project-create input')", 'naming a project')
+      await first.type(name)
+      await first.press('Enter')
+      await first.waitFor(`!!${projectHeading(name)}`, 'new project ' + name)
+    }
+    await first.waitFor(`${names}==='Alpha,Beta,Gamma'`, 'backend order')
+    await first.eval('window.transfer = new DataTransfer(); true')
+    await first.eval(dragProject('Alpha', 'dragstart'))
+    await first.eval(dragProject('Gamma', 'dragover'))
+    await first.waitFor(`${projectHeading('Gamma')}.dataset.orderTarget==='after'`, 'project insertion point')
+    await first.eval(dragProject('Gamma', 'drop'))
+    await first.waitFor(`${names}==='Beta,Gamma,Alpha'`, 'dragged project order')
+    await first.eval(
+      `${projectHeading('Beta')}.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true}))`,
+    )
+    await first.waitFor(
+      "[...document.querySelectorAll('[role=menuitem][aria-disabled=true]')].some(e=>e.innerText.trim()==='Move up')",
+      'the first project cannot move up',
+    )
+    await pick(first, 'menuitem', 'Move down')
+    await first.waitFor(`${names}==='Gamma,Beta,Alpha'`, 'project order after moving down')
+    await first.eval(
+      `${projectHeading('Alpha')}.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowUp',altKey:true,bubbles:true,cancelable:true}))`,
+    )
+    await first.waitFor(`${names}==='Gamma,Alpha,Beta'`, 'keyboard adjustment')
+    if (!first.process) throw new Error('Missing Electron process')
+    const exited = once(first.process, 'exit')
+    await first.eval("window.hermes.send('app.quit')")
+    expect((await exited)[0]).toBe(0)
+  })
+  const again = await w.launch()
+  await guard(w, again, 'project-order-restored', async () => {
+    await again.waitFor(`${names}==='Gamma,Alpha,Beta'`, 'project order after relaunch')
+    await openMenu(
+      again,
+      `document.querySelector('.portal-project[aria-label="Alpha"] [aria-haspopup="menu"]')`,
+      'the middle project',
+    )
+    await pick(again, 'menuitem', 'Move up')
+    await again.waitFor(`${names}==='Alpha,Gamma,Beta'`, 'moving the middle project up')
+  })
+}, 120_000)
+
 test('portal: start a folderless project chat, restore the draft and send into that project', async () => {
   const w = await World.create([{ text: 'A project answer.' }], { aux: 'Planning in the project' })
   world = w
