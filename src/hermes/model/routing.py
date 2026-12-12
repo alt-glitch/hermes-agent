@@ -128,6 +128,9 @@ def resolve(request: RouteRequest, environ: Mapping[str, str], *, table: Catalog
         quirks = dataclasses.replace(quirks, body={**quirks.body, **named.body}, wire=named.wire or quirks.wire,
                                      rule_wire=named.wire is not None or quirks.rule_wire)
     quirks = dataclasses.replace(quirks, wire=_wire(quirks, endpoint, model))
+    if (quirks.prepare_messages is not None
+            and not quirks.prepare_messages.accepts(request.provider, quirks.wire, endpoint)):
+        raise RouteError(RouteProblem.INVALID, "Select this chat provider and its declared endpoint explicitly.")
     purpose = Purpose(request.purpose)
     reasoning = request.reasoning
     if reasoning is None and purpose is Purpose.AUXILIARY and request.task:
@@ -329,9 +332,11 @@ def _auto(environ: Mapping[str, str], table: Catalog, auth: AuthSnapshot | None,
     if auth is not None and openrouter_pool_available(auth, environ, table=table):
         return "openrouter"
     for row in table.providers.values():
-        if row.auth == "api_key" and any(environ.get(name, "").strip() for name in row.keys):
+        if row.prepare_messages is None and row.auth == "api_key" and any(
+                environ.get(name, "").strip() for name in row.keys):
             return row.id
-    if auth is not None and (active := active_login(auth, environ, table=table)) and active in table.providers:
+    if (auth is not None and (active := active_login(auth, environ, table=table)) and active in table.providers
+            and table.providers[active].prepare_messages is None):
         return active
     if auth is not None and auth.provider_state("nous") and "nous" in table.providers:
         from hermes.model.credentials import welcome

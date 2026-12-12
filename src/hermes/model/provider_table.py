@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING, Any, Protocol
 from hermes.model.types import ApiMode
 
 if TYPE_CHECKING:
+    from hermes.core.endpoint import Endpoint
     from hermes.model.cancel import Cancel
     from hermes.model.types import ChatRequest, Route
 
@@ -28,6 +29,15 @@ class Transport(Protocol):
     Raises `ModelError` for a failure it can classify; `Cancelled` when *cancel* is set."""
 
     def __call__(self, route: Route, request: ChatRequest, cancel: Cancel, /) -> Iterable[Mapping[str, Any]]: ...
+
+
+class PrepareMessages(Protocol):
+    """A plugin chat endpoint may prepare the outgoing messages for a single HTTP attempt."""
+
+    def accepts(self, provider: str, wire: ApiMode, endpoint: Endpoint, /) -> bool: ...
+
+    def __call__(self, messages: list[dict[str, Any]], cancel: Cancel, timeout: float, /) -> list[dict[str, Any]]: ...
+
 
 WIRES: Mapping[str, ApiMode] = {
     "chat": ApiMode.CHAT, "anthropic": ApiMode.ANTHROPIC, "responses": ApiMode.RESPONSES,
@@ -80,6 +90,7 @@ class Provider:
     cache_retention: str = ""
     context_window: int | None = None  # tokens, when the provider states one for all its models
     transport: Transport | None = field(default=None, compare=False, repr=False)  # never from TOML
+    prepare_messages: PrepareMessages | None = field(default=None, compare=False, repr=False)
 
     def for_model(self, model: str) -> Provider:
         """This row with every rule matching *model* applied, in order; `rule_wire` notes a wire a
@@ -120,7 +131,9 @@ class Catalog:
         return Catalog(MappingProxyType(providers), self.endpoints), tuple(clashes)
 
 
-_NAMES = frozenset(f.name for f in dataclasses.fields(Provider)) - {"id", "rules", "rule_wire", "transport"}
+_NAMES = frozenset(f.name for f in dataclasses.fields(Provider)) - {
+    "id", "rules", "rule_wire", "transport", "prepare_messages",
+}
 
 
 def _typed(raw: dict[str, Any]) -> dict[str, Any]:

@@ -30,7 +30,7 @@ dependencies = [
   # A2A Agent Card signatures (detached JWS), also used for Teams webhook tokens.
   "PyJWT[crypto]==2.15.1",
   # The plugin API: the types plugins are written against, published on its own (sdk/python).
-  "hermes-plugin-sdk==1.1.0",
+  "hermes-plugin-sdk==1.2.0",
   # Every HTTP client call to a model provider: pooling, proxies (and SOCKS), timeouts, as main makes them
   # (main's pin; its openai/anthropic SDKs were httpx underneath).
   "httpx[socks]==0.28.1",

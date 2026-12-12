@@ -10,13 +10,13 @@ import hashlib
 import json
 import string
 import uuid
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
 from hermes.model import moonshot_schema
 from hermes.model import reasoning as reasoning_rules
-from hermes.model.cache_markers import envelope_markers
+from hermes.model.cache_markers import envelope_markers, mark_envelope
 from hermes.model.errors import Classified, ModelError, Reason, classify
 from hermes.model.repetition import dominated
 from hermes.model.types import (
@@ -99,10 +99,13 @@ def must_echo(route: Route) -> bool:
                for providers, subs, hosts in MUST_ECHO)
 
 
-def build(route: Route, request: ChatRequest, *, stream: bool = True) -> HttpRequest:
+type Prepare = Callable[[list[dict[str, Any]]], list[dict[str, Any]]]
+
+
+def build(route: Route, request: ChatRequest, *, stream: bool = True, prepare: Prepare | None = None) -> HttpRequest:
     quirks = route.quirks
     reasoning = reasoning_rules.clamp_reasoning(route.reasoning)
-    messages = _messages(route, request.messages, request.cache_ttl)
+    messages = _messages(route, request.messages, request.cache_ttl, prepare)
     body: dict[str, Any] = {"model": route.model, "messages": messages}
     temperature = request.temperature
     if temperature is not None and quirks.temperature != "omit" and not fixed_sampling(route.model):
@@ -192,7 +195,8 @@ def _native_gemini(route: Route) -> bool:
 # Messages --------------------------------------------------------------------------------------
 
 
-def _messages(route: Route, messages: Sequence[Mapping[str, Any]], ttl: str = "5m") -> list[dict[str, Any]]:
+def _messages(route: Route, messages: Sequence[Mapping[str, Any]], ttl: str = "5m",
+              prepare: Prepare | None = None) -> list[dict[str, Any]]:
     """The conversation's messages as this route may read them. A side task's own short request goes
     as written: no replay pad, no cache markers (nothing reads it back)."""
     auxiliary = route.purpose is Purpose.AUXILIARY
@@ -205,11 +209,11 @@ def _messages(route: Route, messages: Sequence[Mapping[str, Any]], ttl: str = "5
         shaped = [{k: v for k, v in m.items() if k not in ("name", "tool_name")} if m.get("role") == "tool" else m
                   for m in shaped]
     if envelope_markers(route) and not auxiliary:
-        from hermes.model.cache_markers import mark_envelope
-
         shaped = mark_envelope(shaped, ttl)
     if route.quirks.prepare == "qwen_parts":
         shaped = _qwen_parts(shaped)
+    if prepare is not None:
+        shaped = prepare(shaped)
     if not auxiliary and shaped and shaped[0].get("role") == "system" and any(
             p in route.model.lower() for p in DEVELOPER_ROLE_MODELS):
         shaped[0] = {**shaped[0], "role": "developer"}

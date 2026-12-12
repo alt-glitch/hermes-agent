@@ -18,6 +18,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 from typing import Any, Literal, TypeIs, get_args
+from urllib.parse import urlsplit
 
 from hermes_plugin._internal.api_version import ApiVersion
 
@@ -201,6 +202,7 @@ class ModelProvider:
     env: tuple[str, ...] = ()
     sign_in: Ref | None = None
     refresh: Ref | None = None
+    prepare_messages: Ref | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -355,7 +357,8 @@ class Manifest:
                             ("provider", self.providers), ("backend", self.backends), ("rpc", self.rpc),
                             ("env", self.env)):
             for i, item in enumerate(items):
-                for attr in ("handler", "factory", "available", "arguments", "transport", "sign_in", "refresh"):
+                for attr in ("handler", "factory", "available", "arguments", "transport", "sign_in", "refresh",
+                             "prepare_messages"):
                     ref = getattr(item, attr, None)
                     if isinstance(ref, Ref):
                         found.append((f"{kind}[{i}].{attr}", ref))
@@ -496,6 +499,18 @@ class _Table:
                 self.reader.problem(self._at(key), "is not a key this manifest format knows")
 
 
+def _preparation_endpoint(url: str) -> bool:
+    """The call must have an explicit destination. Only loopback permits cleartext."""
+    try:
+        parts = urlsplit(url)
+        return (bool(parts.hostname) and parts.port != 0 and parts.username is None
+                and not parts.fragment and "\\" not in url
+                and (parts.scheme == "https" or (
+                    parts.scheme == "http" and parts.hostname in ("127.0.0.1", "localhost"))))
+    except ValueError:
+        return False
+
+
 class _Reader:
     def __init__(self, root: Path | None = None) -> None:
         self.root = root
@@ -544,6 +559,10 @@ class _Reader:
             pages=self.each(top, "page", self.page), blueprints=self.each(top, "blueprint", self.blueprint))
         top.close()
         self.duplicates(fields)
+        if api is not None and api < ApiVersion(1, 2):
+            for index, provider in enumerate(fields["providers"]):
+                if provider.prepare_messages:
+                    self.problem(f"provider[{index}].prepare_messages", 'requires api = "1.2" or later')
         if api is None or self.problems:
             return None
         return Manifest(api=api, raw=data, **fields)
@@ -691,7 +710,12 @@ class _Reader:
             self.problem(f"{t.where}.wire", f"{wire!r} is not one of {', '.join(TOOL_WIRES)}")
         if transport is not None and wire:
             self.problem(t.where, "names both a wire and a transport: a provider is one or the other")
+        prepare = t.ref("prepare_messages")
+        if prepare and (transport is not None or wire != "chat"):
+            self.problem(f"{t.where}.prepare_messages", 'requires wire = "chat"')
         base_url = t.text("base_url", required=transport is None)
+        if prepare and not _preparation_endpoint(base_url):
+            self.problem(f"{t.where}.prepare_messages", "requires an HTTPS or loopback endpoint without userinfo")
         if base_url and not base_url.startswith(("https://", "http://127.0.0.1", "http://localhost")):
             self.problem(f"{t.where}.base_url", "must be https:// (or http:// on this machine)")
         aliases: dict[str, str] = {}
@@ -707,7 +731,7 @@ class _Reader:
                              t.text("key_env", pattern=_ENV, rule="an UPPER_CASE variable name"), t.texts("models"),
                              t.text("default_model"), transport, aliases, t.text("aux_model"), window,
                              t.texts("env", pattern=_ENV, rule="an UPPER_CASE variable name"), t.ref("sign_in"),
-                             t.ref("refresh")) if ident else None
+                             t.ref("refresh"), prepare) if ident else None
 
     def backend(self, t: _Table) -> Backend | None:
         from hermes_plugin._internal.backends import FAMILIES

@@ -18,6 +18,7 @@ from typing import Any
 
 import pytest
 
+from hermes.core.units import seconds
 from hermes.model import ApiMode, ChatRequest, Reasoning, RouteRequest, build_request, resolve
 
 CONTRACTS = Path(__file__).resolve().parents[2] / "contracts"
@@ -43,10 +44,7 @@ STREAM_KEYS = ("stream", "stream_options")
 
 # Cells this build does not produce yet; each must fail (strict), so a cell that starts matching
 # has to leave this list.
-PENDING: frozenset[str] = frozenset({
-    # A plugin hook rewriting messages is code; provider rows are data (no such hook here).
-    "compat:profile-prepared",
-})
+PENDING: frozenset[str] = frozenset()
 
 
 def _cells() -> dict[str, dict[str, Any]]:
@@ -171,7 +169,7 @@ def _network_rows(key: str, cell: Mapping[str, Any]) -> list[tuple[str, dict[str
                                      purpose="auxiliary", task=options.get("task"),
                                      config=_yaml(options.get("config"))), {})
             chat = ChatRequest(MESSAGES, TOOLS, session_id="aux-snapshot", temperature=0.3, max_tokens=1024,
-                               timeout=30.0, extra_body=options.get("extra_body"))
+                               timeout=seconds(30.0), extra_body=options.get("extra_body"))
             sent = build_request(route, chat, stream=route.api_mode in (ApiMode.ANTHROPIC, ApiMode.RESPONSES))
         else:
             route = resolve(_request(cell["provider"], cell["model"], cell["base_url"], REASONING.get(label)), {})
@@ -201,16 +199,19 @@ def _compat_rows(cell: Mapping[str, Any]) -> list[tuple[str, dict[str, Any], dic
     from hermes.model.wire import chat
 
     case = cell["case"]
-    if case == "profile-prepared":
-        raise NotImplementedError("a plugin hook that rewrites messages is code, not a provider row")
+
+    def prepare(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        # main's PreparedProfile runs between sanitizing and the developer role swap.
+        return [{"role": "system", "content": "prepared"}, *messages]
+
     url = {"direct-cap": "https://api.openai.com/v1", "legacy-openai-cache": "https://api.openai.com/v1",
            "azure-cap": "https://example.openai.azure.com/openai/v1",
            "legacy-lookalike": "https://api.openai.com.attacker.example/v1"}.get(case, "https://llm.example.com/v1")
     model = {"family-cap": "gpt-5-test", "legacy-gpt5": "gpt-5-test", "nonleading-system": "gpt-5-test",
-             "legacy-codex": "my-codex-model"}.get(case, "my-model")
+             "profile-prepared": "gpt-5-test", "legacy-codex": "my-codex-model"}.get(case, "my-model")
     messages: tuple[dict[str, Any], ...] = (
         {"role": "system", "content": "stable"}, {"role": "user", "content": "hello"})
-    if case == "nonleading-system":
+    if case in ("nonleading-system", "profile-prepared"):
         messages = ({"role": "user", "content": "hello"}, {"role": "system", "content": "later"})
     max_tokens = 123 if (case.endswith("-cap") and case != "profile-default-cap") or case.endswith("-hook") else None
     extra = {"prompt_cache_key": "x" * 100} if case == "caller-top-cache" else (
@@ -218,8 +219,8 @@ def _compat_rows(cell: Mapping[str, Any]) -> list[tuple[str, dict[str, Any], dic
     route = resolve(_request("", model, url, None), {})
     route = dataclasses.replace(route, api_mode=ApiMode.CHAT, quirks=dataclasses.replace(
         route.quirks, wire=ApiMode.CHAT, **COMPAT_ROWS.get(case, {})))
-    sent = chat.build(route, ChatRequest(messages, TOOLS, session_id="compat-snapshot", max_tokens=max_tokens,
-                                         extra_body=extra), stream=False)
+    request = ChatRequest(messages, TOOLS, session_id="compat-snapshot", max_tokens=max_tokens, extra_body=extra)
+    sent = chat.build(route, request, stream=False, prepare=prepare if case == "profile-prepared" else None)
     want = _project({k: v for k, v in cell.items() if k != "case"})
     return [("request", want, {"body": _scrub(sent.body), "headers": {}})]
 
@@ -240,7 +241,7 @@ def _aux_rows(cell: Mapping[str, Any]) -> list[tuple[str, dict[str, Any], dict[s
         want = _project(kwargs)
         route_request = _request(cell["provider"], cell["model"], cell["base_url"], REASONING[label],
                                  purpose="auxiliary", task=options.get("task"), config=_yaml(options.get("config")))
-        chat = ChatRequest(MESSAGES, TOOLS, temperature=0.3, max_tokens=1024, timeout=30.0,
+        chat = ChatRequest(MESSAGES, TOOLS, temperature=0.3, max_tokens=1024, timeout=seconds(30.0),
                            extra_body=options.get("extra_body"))
         rows.append((label, want, _ours(route_request, chat, want)))
     return rows

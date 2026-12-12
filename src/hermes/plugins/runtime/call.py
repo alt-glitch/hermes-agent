@@ -53,14 +53,14 @@ def describe(error: BaseException) -> str:
 
 
 def call(fn: Callable[..., Any], *args: Any, deadline: float | None = None, stuck: Stuck | None = None,
-         name: str = "plugin") -> Any:
+         name: str = "plugin", cancelled: Callable[[], bool] | None = None) -> Any:
     """`fn(*args)`, or `Failed` when it raised or overran *deadline* seconds. Never raises, except
     KeyboardInterrupt from an inline call (the user stopping Hermes)."""
     if stuck is not None and stuck.count() >= MAX_STUCK:
         return Failed(f"{MAX_STUCK} earlier calls into it never returned; restart Hermes to use it again")
     if deadline is None or deadline <= 0:
         return _invoke(fn, args, inline=True)
-    return _with_deadline(fn, args, deadline, stuck, name)
+    return _with_deadline(fn, args, deadline, stuck, name, cancelled)
 
 
 def _invoke(fn: Callable[..., Any], args: tuple[Any, ...], *, inline: bool) -> Any:
@@ -86,7 +86,7 @@ def call_in_worker(fn: Callable[..., Any], *args: Any) -> Any:
 
 
 def _with_deadline(fn: Callable[..., Any], args: tuple[Any, ...], deadline: float, stuck: Stuck | None,
-                   name: str) -> Any:
+                   name: str, cancelled: Callable[[], bool] | None) -> Any:
     box: list[Any] = []
     context = contextvars.copy_context()
 
@@ -96,7 +96,14 @@ def _with_deadline(fn: Callable[..., Any], args: tuple[Any, ...], deadline: floa
     worker = threading.Thread(target=run, name=f"hermes-plugin:{name}", daemon=True)
     started = time.monotonic()
     worker.start()
-    worker.join(deadline)
+    if cancelled is None:
+        worker.join(deadline)
+    else:
+        while worker.is_alive() and not cancelled():
+            remaining = deadline - (time.monotonic() - started)
+            if remaining <= 0:
+                break
+            worker.join(min(remaining, 0.05))
     if worker.is_alive():
         if stuck is not None:
             stuck.add(worker)

@@ -1,4 +1,11 @@
-# Plugin API 1 reference (1.1)
+# Plugin API 1 reference (1.2)
+
+API 1.2 adds `prepare_messages = "module:function"` to a `[[provider]]` with `wire = "chat"`.
+Declare `api = "1.2"` to use it. The function takes a list of chat message dictionaries and
+returns a list of chat message dictionaries. It receives a copy of the messages after private
+fields have been removed and before any system role conversion. It runs once per HTTP attempt,
+so keep it deterministic and free of side effects. A failed preparation stops the request.
+Select this provider explicitly to use it with its declared endpoint.
 
 Added in 1.1 (declare `api = "1.1"` to use them): `[[provider]] transport`, `sign_in`, `refresh` and their keys;
 `[plugin] auth` with `plugin.auth_state`/`set_auth_state`; `hermes_plugin.provider`.
@@ -53,7 +60,7 @@ Files stay in the plugin package and are read-only in the skills editor.
 | `[[command]]` | `name` (`[a-z0-9][a-z0-9_-]{0,31}`), `description`, `handler`; `args`, `aliases` | `handler(call: CommandCall) -> str` |
 | `[[cli]]` | `name`, `help`, `handler`; `description`, `arguments` | `arguments(parser: argparse.ArgumentParser)`; `handler(args, ctx: CliContext) -> int` |
 | `[[platform]]` | `name`, `label`, `factory`; `env` (variables that turn it on) | `factory(setup: PlatformSetup) -> Adapter` |
-| `[[provider]]` | `id`, `label`; either `wire` (`chat`, `anthropic`, `responses`) + `base_url` (https, or http on this machine) + `key_env`, or (1.1) `transport`; `models`, `default_model`, `aux_model`, `context_window`; (1.1) `env` (variables a program the transport starts may see), `sign_in`, `refresh`. A provider-only plugin is on while installed. | `transport(call: ProviderCall) -> Iterable[chat.completion.chunk dict]`; `sign_in(ui: SignIn) -> Credential`; `refresh(credential, plugin) -> Credential` |
+| `[[provider]]` | `id`, `label`; either `wire` (`chat`, `anthropic`, `responses`) + `base_url` (https, or http on this machine) + `key_env`, or (1.1) `transport`; `models`, `default_model`, `aux_model`, `context_window`; (1.1) `env` (variables a program the transport starts may see), `sign_in`, `refresh`. Chat providers can also set `prepare_messages` (1.2). A provider-only plugin is on while installed. | `transport(call: ProviderCall) -> Iterable[chat.completion.chunk dict]`; `sign_in(ui: SignIn) -> Credential`; `refresh(credential, plugin) -> Credential`. Chat preparation uses `prepare_messages(messages) -> list[dict]` |
 | `[[backend]]` | `family` (`web_search`, `image`, `speech`, `memory`), `name`, `label`, `factory` | `factory(plugin) -> object` |
 | `[[mcp]]` | `name`; `command` + `args`, or `url`; `env` (secret names passed to it) | none |
 | `[[rpc]]` | `method` (dotted lowercase), `handler` | `handler(params, call: RpcCall) -> JSON` |
@@ -79,7 +86,7 @@ not offered (and `hermes plugins doctor` says so).
 | `Completion` | `text`, `model`, `data` (the JSON object when `json=True` and the answer is one) |
 | `PluginError`, `ToolError`, `RpcError`, `NoModel` | what handlers raise / what `complete` raises |
 | `Manifest`, `load_manifest(dir)`, `parse_manifest(text)`, `ManifestError(problems)`, `Problem(where, message)` | the manifest, parsed |
-| `API_VERSION`, `ApiVersion` | `ApiVersion(1, 1)`; `API_VERSION.loads(wanted)` |
+| `API_VERSION`, `ApiVersion` | `ApiVersion(1, 2)`; `API_VERSION.loads(wanted)` |
 
 ## `hermes_plugin.provider` (1.1)
 

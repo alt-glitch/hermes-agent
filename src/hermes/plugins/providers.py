@@ -10,6 +10,7 @@ timeout apply even to plugin code that never returns, and an abandoned worker is
 plugin's stuck budget (`runtime.call.MAX_STUCK`), as for every other plugin call.
 """
 
+import json
 import queue
 import threading
 import time
@@ -18,9 +19,13 @@ from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
 from hermes.core import units
+from hermes.core.endpoint import Endpoint
 from hermes.model import ApiMode, Cancelled, Classified, ModelError, Provider, Reason
 from hermes.model.provider_table import WIRES
-from hermes.plugins.runtime.call import MAX_STUCK, Failed, call_in_worker, describe
+from hermes.plugins.runtime import discover
+from hermes.plugins.runtime.call import MAX_STUCK, Failed, call, call_in_worker, describe
+from hermes.plugins.runtime.host import Lists, State, state_of
+from hermes.plugins.runtime.load import Activation, Unavailable, package_name
 
 if TYPE_CHECKING:
     from hermes_plugin import ModelProvider
@@ -58,13 +63,82 @@ def catalog(plugins: Plugins | None, base: Catalog | None = None) -> tuple[Catal
 
 def _row(plugins: Plugins, plugin_id: str, declared: ModelProvider) -> Provider:
     if declared.transport is None:
+        prepare = Preparation(plugins, plugin_id, declared) if declared.prepare_messages else None
         return Provider(id=declared.id, wire=WIRES[declared.wire], display=declared.label,
                         base_url=declared.base_url, keys=(declared.key_env,) if declared.key_env else (),
-                        aux_model=declared.aux_model, context_window=declared.context_window)
+                        aux_model=declared.aux_model, context_window=declared.context_window,
+                        prepare_messages=prepare)
     return Provider(id=declared.id, wire=ApiMode.CHAT, display=declared.label,
                     base_url=f"https://{declared.id}.{INVALID_HOST}", auth="plugin", aux_model=declared.aux_model,
                     context_window=declared.context_window,
                     transport=PluginTransport(plugins, plugin_id, declared))
+
+
+class Preparation:
+    """An optional transformation for one explicitly chosen chat endpoint."""
+
+    def __init__(self, plugins: Plugins, plugin_id: str, declared: ModelProvider) -> None:
+        assert declared.prepare_messages is not None
+        self.plugins, self.plugin_id, self.ref = plugins, plugin_id, declared.prepare_messages
+        self.declared = declared
+        entry = plugins.entry(plugin_id)
+        assert entry is not None
+        self.entry = entry
+        self.package = package_name(plugin_id, entry.path)
+
+    def accepts(self, provider: str, wire: ApiMode, endpoint: Endpoint) -> bool:
+        try:
+            target = Endpoint.parse(self.declared.base_url)
+        except ValueError:
+            return False
+        return (provider.strip().lower() == self.declared.id and wire is ApiMode.CHAT and endpoint == target
+                and not endpoint.userinfo and not target.userinfo and (target.scheme == "https" or target.is_loopback))
+
+    def _check(self) -> None:
+        """Verify the current profile, installed copy and enablement before sharing any messages."""
+        self.plugins.owner.check()
+        found = discover.read(self.entry.path, self.entry.origin)
+        if (not found or found.manifest != self.entry.manifest
+                or package_name(self.plugin_id, self.entry.path) != self.package
+                or state_of(found, Lists.read(self.plugins.store.user()))[0] is not State.ENABLED):
+            raise ValueError("Provider plugin changed")
+
+    def _invoke(self, activation: Activation, messages: list[dict[str, Any]], cancel: Cancel) -> list[dict[str, Any]]:
+        self._check()
+        if activation.package != self.package:
+            raise ValueError("Provider plugin was replaced")
+        fn = activation.resolve(self.ref)
+        # Neither a nested reference held by a slow worker nor a plugin-defined
+        # container returned by it can reach the transcript or the HTTP client.
+        detached = json.loads(json.dumps(messages, allow_nan=False))
+        self._check()
+        cancel.check()
+        result = fn(detached)
+        if not isinstance(result, list):
+            raise ValueError("Expected a list of messages")
+        clean = json.loads(json.dumps(result, allow_nan=False, ensure_ascii=False).encode())
+        if not clean or any(not isinstance(item, dict) or item.get("role") not in (
+                "system", "developer", "assistant", "user", "tool", "function") for item in clean):
+            raise ValueError("Expected chat messages")
+        self._check()
+        return clean
+
+    def __call__(self, messages: list[dict[str, Any]], cancel: Cancel, timeout: float) -> list[dict[str, Any]]:
+        cancel.check()
+        activation = self.plugins.activation(self.plugin_id)
+        limit = min(self.plugins.hook_timeout or 30.0, timeout)
+        if limit <= 0:
+            raise ModelError(Classified(Reason.plugin_unavailable, message="No preparation time left.", fallback=False))
+        result = call(self._invoke, activation, messages, cancel, deadline=limit, stuck=activation.stuck,
+                      name=f"{self.plugin_id}:prepare_messages", cancelled=lambda: cancel.is_set)
+        cancel.check()
+        if isinstance(result, Failed):
+            # Exception text can include the original prompt. A failure here must not
+            # forward the unprepared prompt to this endpoint or to a fallback.
+            reason = "timed out" if result.timed_out else "failed"
+            message = f"Message preparation for plugin {self.plugin_id} {reason}."
+            raise ModelError(Classified(Reason.plugin_unavailable, message=message, fallback=False))
+        return result
 
 
 class PluginTransport:
@@ -74,8 +148,6 @@ class PluginTransport:
         self.plugins, self.plugin_id, self.declared = plugins, plugin_id, declared
 
     def __call__(self, route: Route, request: ChatRequest, cancel: Cancel, /) -> Iterable[Mapping[str, Any]]:
-        from hermes.plugins.runtime.load import Unavailable
-
         assert self.declared.transport is not None
         activation = self.plugins.activation(self.plugin_id)
         try:

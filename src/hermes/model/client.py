@@ -36,6 +36,7 @@ from hermes.model.types import (
     Route,
     TextDelta,
 )
+from hermes.model.wire import chat
 from hermes.model.wire.bedrock import converse_events
 
 MAX_ERROR_BODY = 64 * 1024
@@ -49,13 +50,21 @@ def complete(route: Route, request: ChatRequest, environ: Mapping[str, str], *,
     `stream=False` asks for one JSON reply (chat completions only: the probe a stream's 5xx earns)."""
     cancel = cancel or Cancel()
     if route.quirks.transport is not None:
-        from hermes.model.wire import chat
-
         chunks = route.quirks.transport(route, request, cancel)
         return _collect(chat.Accumulator(), chunks, on_delta, stream=True)
     if not stream and route.api_mode not in (ApiMode.CHAT, ApiMode.BEDROCK):
         raise ValueError("a non-streamed call is built for the chat-completions and Converse wires only")
-    sent = wire.build_request(route, request, stream=stream)
+    # An inspection or a retry comparison must never activate a plugin. Supply
+    # the preparation function only when actually sending the chosen chat route.
+    prepare = route.quirks.prepare_messages
+    if prepare is None:
+        sent = wire.build_request(route, request, stream=stream)
+    else:
+        if not prepare.accepts(route.provider, route.api_mode, route.endpoint):
+            raise ModelError(Classified(Reason.plugin_unavailable, message="Provider changed.", fallback=False))
+        timeout = float(request.timeout or route.timeouts.read)
+        sent = chat.build(route, request, stream=stream, prepare=lambda messages: prepare(messages, cancel, timeout))
+        cancel.check()
     events = _post_events(route, sent, environ, cancel, stream=stream)
     return _collect(wire.accumulator(route, request), events, on_delta, stream=stream)
 
