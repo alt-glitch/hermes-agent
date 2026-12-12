@@ -30,6 +30,27 @@ const home = (): string => {
   return dir
 }
 
+test('a delayed plugin approval cannot undo a later disable in another window', async () => {
+  const dir = home()
+  const first = new Preferences(dir)
+  const second = new Preferences(dir)
+  const key = 'hermes.desktop.plugin.approved.v1/trail'
+  const unrelated = 'hermes.desktop.theme'
+  await first.write([{ key, value: 'reviewed', expected: null }])
+  await second.write([{ key, value: null }])
+  await expect(
+    first.write([
+      { key: unrelated, value: 'dark' },
+      { key, value: 'reviewed', expected: 'reviewed' },
+    ]),
+  ).rejects.toThrow('changed in another window')
+  const result = await second.read()
+  expect(result.values[key]).toBeUndefined()
+  expect(result.values[unrelated]).toBeUndefined()
+  await first.write([{ key, value: 're-reviewed', expected: null }])
+  expect((await second.read()).values[key]).toBe('re-reviewed')
+})
+
 test('a file main wrote loads and keeps what this build does not know', async () => {
   const dir = home()
   const written = {

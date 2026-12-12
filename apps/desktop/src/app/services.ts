@@ -73,7 +73,10 @@ export interface WindowBasics {
   /** The machine's UI preferences as stored (`prefs.read`), kept current. */
   readonly prefs: ReadStore<Readonly<Record<string, string>>>
   /** Write machine UI preferences (null removes a key); the look follows the stored result. */
-  writePrefs(changes: Readonly<Record<string, string | null>>): Promise<void>
+  writePrefs(
+    changes: Readonly<Record<string, string | null>>,
+    expected?: Readonly<Record<string, string | null>>,
+  ): Promise<void>
   /** Show the window in `locale` (the shell keeps deciding the wording). */
   speak(locale: string): Promise<void>
   readonly route: ReadStore<Route>
@@ -195,9 +198,11 @@ export const createWindow = async (deps: AppDeps): Promise<WindowBasics> => {
     translator,
     look,
     prefs: stored,
-    writePrefs: async changes => {
+    writePrefs: async (changes, expected) => {
       const written = await bridge.invoke('prefs.write', {
-        changes: Object.entries(changes).map(([key, value]) => ({ key, value })),
+        changes: Object.entries(changes).map(([key, value]) =>
+          expected?.[key] !== undefined ? { key, value, expected: expected[key] } : { key, value },
+        ),
       })
       await applyPrefs(written.snapshot.values)
     },

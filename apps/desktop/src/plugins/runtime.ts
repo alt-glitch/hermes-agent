@@ -7,6 +7,7 @@ import { slotKey, type Notice, type Slot } from './messages'
 import { launch, type Sandbox } from './sandbox'
 
 export interface DesktopPlugin extends Candidate {
+  readonly approval: string | null
   readonly name: string
   readonly state: 'disabled' | 'changed' | 'loading' | 'active' | 'failed'
   readonly slots: readonly Slot[]
@@ -20,10 +21,34 @@ interface Inventory {
 
 const explain = (error: unknown) => (error instanceof Error ? error.message : String(error))
 
+interface Runtime extends Pick<WindowBasics, 'prefs' | 'writePrefs'> {
+  readonly connected: ReadStore<boolean>
+  scan(): Promise<readonly Candidate[]>
+  read(candidate: Candidate): Promise<Candidate>
+  bundle(): Promise<string>
+  launch: typeof launch
+  save(key: string, value: string, base: string | null): Promise<void>
+}
+
 export const createDesktopPlugins = (
   { bridge, prefs, writePrefs }: Pick<WindowBasics, 'bridge' | 'prefs' | 'writePrefs'>,
   connected: ReadStore<boolean>,
-) => {
+) =>
+  createRuntime({
+    prefs,
+    writePrefs,
+    connected,
+    scan: () => discover(bridge),
+    read: ({ id, path }) => readCandidate(bridge, id, path),
+    bundle: async () => (await import('virtual:desktop-plugin-frame')).default,
+    launch,
+    save: async (key, value, base) => {
+      await bridge.invoke('prefs.write', { changes: [{ key, value, base }] })
+    },
+  })
+
+export const createRuntime = (io: Runtime) => {
+  const { prefs, writePrefs, connected } = io
   const state = createStore<Inventory>({ plugins: [], pending: false, problem: '' })
   const live = new Map<string, Sandbox>()
   const gateway = () => {
@@ -31,6 +56,7 @@ export const createDesktopPlugins = (
       frame.send({ kind: 'gateway', state: connected.get() ? 'open' : 'closed' })
   }
   const places = new Map<HTMLElement, { id: string; slot: Slot }>()
+  let owner: symbol | null = null
   let generation = 0
   const update = (id: string, changes: Partial<DesktopPlugin>) =>
     state.update(current => ({
@@ -65,7 +91,7 @@ export const createDesktopPlugins = (
           pending = pending
             .then(async () => {
               const value = message.values
-              await bridge.invoke('prefs.write', { changes: [{ key, value, base }] })
+              await io.save(key, value, base)
               base = value
               return undefined
             })
@@ -79,16 +105,18 @@ export const createDesktopPlugins = (
     }
   }
   const reload = async () => {
+    if (!owner) return
     const version = ++generation
     state.update(current => ({ ...current, pending: true, problem: '' }))
     try {
-      const candidates = await discover(bridge)
+      const candidates = await io.scan()
       if (version !== generation) return
       const plugins: DesktopPlugin[] = []
       for (const source of candidates) {
         const approved = prefs.get()[reviewKey(source.id)]
         plugins.push({
           ...source,
+          approval: approved ?? null,
           name: source.id,
           slots: [],
           state: source.problem
@@ -101,7 +129,7 @@ export const createDesktopPlugins = (
         })
       }
       const enabled = plugins.filter(item => item.state === 'loading')
-      const code = enabled.length ? (await import('virtual:desktop-plugin-frame')).default : ''
+      const code = enabled.length ? await io.bundle() : ''
       if (version !== generation) return
       for (const id of live.keys()) dispose(id)
       state.set({ pending: false, plugins, problem: '' })
@@ -112,7 +140,7 @@ export const createDesktopPlugins = (
             continue
           }
           const values = prefs.get()[storageKey(row.id)] ?? null
-          live.set(row.id, launch(code, row, values, receive(row.id, values, version)))
+          live.set(row.id, io.launch(code, row, values, receive(row.id, values, version)))
         } catch (error) {
           fail(row.id, explain(error))
         }
@@ -123,17 +151,31 @@ export const createDesktopPlugins = (
       state.set({ pending: false, plugins: [], problem: explain(error) })
     }
   }
-  const enable = async (candidate: Candidate) => {
-    const latest = await readCandidate(bridge, candidate.id, candidate.path)
+  const enable = async (candidate: DesktopPlugin) => {
+    const started = owner
+    const current = generation
+    const key = reviewKey(candidate.id)
+    const latest = await io.read(candidate)
+    if (
+      !started ||
+      started !== owner ||
+      current !== generation ||
+      !state.get().plugins.includes(candidate) ||
+      (prefs.get()[key] ?? null) !== candidate.approval
+    )
+      throw new Error('This review is no longer current. Open the plugin again.')
     if (!latest.digest || latest.digest !== candidate.digest) {
       await reload()
       throw new Error('The plugin changed. Review its current code before enabling it.')
     }
-    await writePrefs({ [reviewKey(candidate.id)]: candidate.digest })
-    await reload()
+    await writePrefs({ [key]: candidate.digest }, { [key]: candidate.approval })
+    if (started === owner) await reload()
   }
   const disable = async (id: string) => {
+    const started = owner
+    if (!started) return
     await writePrefs({ [reviewKey(id)]: null })
+    if (started !== owner) return
     dispose(id)
     await reload()
   }
@@ -143,12 +185,14 @@ export const createDesktopPlugins = (
     enable,
     disable,
     start() {
+      const token = Symbol()
+      owner = token
       const unwatch = connected.subscribe(gateway)
       const off = prefs.subscribe(() => {
         for (const row of state.get().plugins) {
           if (live.has(row.id) && prefs.get()[reviewKey(row.id)] !== row.digest) {
             dispose(row.id)
-            update(row.id, { state: 'disabled', slots: [] })
+            update(row.id, { state: 'disabled', slots: [], approval: prefs.get()[reviewKey(row.id)] ?? null })
           }
         }
       })
@@ -156,6 +200,8 @@ export const createDesktopPlugins = (
       return () => {
         off()
         unwatch()
+        if (owner !== token) return
+        owner = null
         generation++
         for (const id of live.keys()) dispose(id)
       }

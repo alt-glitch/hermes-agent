@@ -34,7 +34,9 @@ export const preferencesChannels = {
   'prefs.read': invoke(s.none, out<PreferencesSnapshot>()),
   'prefs.write': invoke(
     s.object({
-      changes: s.array(s.object({ key, value, base: s.optional(value) }), { max: 512 }),
+      changes: s.array(s.object({ key, value, base: s.optional(value), expected: s.optional(value) }), {
+        max: 512,
+      }),
       /** A window's first contact with a generation: only add keys the store lacks. */
       seed: s.optional(s.boolean),
     }),

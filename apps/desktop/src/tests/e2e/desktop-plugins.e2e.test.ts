@@ -34,7 +34,7 @@ export default {
       }}
     ])
     ctx.registerSettingsPage({
-      id:'preferences',title:'Trail settings',render:function Settings(){
+      id:'visits',title:'Trail settings',render:function Settings(){
         useEffect(()=>{ctx.storage.set('opened',true)},[])
         return jsx(ListRow,{title:'Gateway',description:useValue(host.state.gateway)})
       }
@@ -49,6 +49,21 @@ const action = async (app: AppWindow, name: string) => {
   const find = `[...document.querySelectorAll('button:enabled')].find(button=>button.innerText.trim()===${JSON.stringify(name)}&&button.offsetWidth)`
   await app.waitFor(`!!(${find})`, name)
   await app.eval(`(${find}).click()`)
+}
+const palette = async (app: AppWindow, name: string) => {
+  const chord = { key: 'k', code: 'KeyK', windowsVirtualKeyCode: 75, modifiers: 2 }
+  await app.page.call('Input.dispatchKeyEvent', { type: 'rawKeyDown', ...chord })
+  await app.page.call('Input.dispatchKeyEvent', { type: 'keyUp', ...chord })
+  await app.waitFor(
+    `document.activeElement===document.querySelector('[role=dialog] [role=combobox]')`,
+    'palette focused',
+  )
+  await app.type(name)
+  await app.waitFor(
+    `document.querySelector('[role=option][aria-selected=true]')?.innerText.startsWith(${JSON.stringify(name)})`,
+    'plugin palette row',
+  )
+  await app.press('Enter')
 }
 const inventory = async (app: AppWindow) => {
   await app.eval('location.hash="#/capabilities?tab=plugins"')
@@ -109,6 +124,9 @@ for (const shell of ['portal', 'classic'] as const) {
       await next.waitFor(`${saved}.then(value=>value?.starts===2)`, 'persisted consent')
       await action(next, 'Record walk')
       await next.waitFor(`${saved}.then(value=>value?.lastChip===2)`, 'saved state')
+      await palette(next, 'Show trail')
+      await next.waitFor(`${saved}.then(value=>value?.lastPage==='trail 2')`, 'page launched via palette')
+      await inventory(next)
       writeFileSync(file, code + '\n// edited again')
       await action(next, 'Reload desktop plugins')
       await next.waitFor(
@@ -120,6 +138,25 @@ for (const shell of ['portal', 'classic'] as const) {
       await next.waitFor(
         `document.querySelector('${row}').innerText.includes('disabled')`,
         'explicitly disabled',
+      )
+      writeFileSync(
+        file,
+        `export default {id:'trail',name:'Trail Notes',register(ctx){
+        ctx.register({area:'statusBar.right',id:'pending',render:()=>null})
+        throw new Error('Failed after registration')
+      }}`,
+      )
+      await palette(next, 'Reload desktop plugins')
+      await next.waitFor(`document.body.innerText.includes('Desktop plugins reloaded')`, 'reloaded')
+      await action(next, 'Review code')
+      await next.waitFor(
+        `document.querySelector('[role=dialog] pre')?.textContent.includes('Failed after registration')`,
+        'reviewed broken module',
+      )
+      await action(next, 'Enable this version')
+      await next.waitFor(
+        `document.querySelector('${row}').innerText.includes('Failed after registration') && !document.querySelector('iframe[title=trail]')`,
+        'failed registration rolled back',
       )
     })
   }, 120_000)

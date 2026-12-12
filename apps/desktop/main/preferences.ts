@@ -27,6 +27,8 @@ export interface Change {
   readonly value: string | null
   /** The value the writer last saw, to rebase onto what is stored; absent sets the value outright. */
   readonly base?: string | null
+  /** Reject the whole write if another window changed this value while it was under review. */
+  readonly expected?: string | null
 }
 
 const EMPTY: PreferencesSnapshot = { generation: '', revision: 0, values: {} }
@@ -62,8 +64,10 @@ export function applyChanges(
   seed: boolean,
 ): Record<string, string> {
   const values: Record<string, string> = { ...current }
-  for (const { key, value: wanted, base } of changes) {
+  for (const { key, value: wanted, base, expected } of changes) {
     const now = Object.hasOwn(values, key) ? (values[key] ?? null) : null
+    if (expected !== undefined && now !== expected)
+      throw new Error('This setting changed in another window. Review the current value and retry.')
     if (seed) {
       if (wanted !== null && now === null) values[key] = wanted
       continue
