@@ -31,6 +31,7 @@ esac
 mkdir -p "$out"
 out=$(cd "$out" && pwd)
 work=$(mktemp -d)
+work=$(cd "$work" && pwd)
 trap 'rm -rf "$work"' EXIT
 
 python=$(sh "$repo/packaging/install.sh" --dir "$repo" --print-python)
@@ -39,19 +40,23 @@ payload=$work/stage/payload
 read_manifest() { HERMES_INSTALL_LIB=1 sh -c '. "$1"; json_get "$2" "$3"' _ "$repo/packaging/install.sh" "$payload/manifest.json" "$1"; }
 target=$(read_manifest target)
 launcher=$(read_manifest runtime/commands/hermes)
-name="hermes-agent-$(git -C "$repo" rev-parse --short "$ref")-$target"
+commit=$(read_manifest commit)
+short=$(git -C "$repo" rev-parse --verify --short --end-of-options "$commit^{commit}")
+name="hermes-agent-$short-$target"
+publish() { "$python" -I -B "$repo/packaging/bundle/publish.py" "$@"; }
 
 case "$format" in
     tar)
-        tar -C "$work/stage" -czf "$out/$name.tar.gz" payload
+        publish "$out/$name.tar.gz" tar -C "$work/stage" -czf @archive payload
         echo "built $out/$name.tar.gz" ;;
     dmg)
         mv "$payload" "$work/stage/Hermes Agent"
-        hdiutil create -volname "Hermes Agent" -srcfolder "$work/stage" -fs HFS+ -format UDZO -ov "$out/$name.dmg"
+        publish "$out/$name.dmg" hdiutil create -volname "Hermes Agent" -srcfolder "$work/stage" -fs HFS+ -format UDZO @archive
         echo "built $out/$name.dmg" ;;
     appimage)
         tool=${APPIMAGETOOL:-$(command -v appimagetool || true)}
         [ -n "$tool" ] || { echo "build.sh: appimagetool not found (set APPIMAGETOOL)" >&2; exit 1; }
+        case "$tool" in /*) ;; */*) tool="$PWD/$tool" ;; esac
         appdir=$work/Hermes.AppDir
         mkdir -p "$appdir"
         mv "$payload" "$appdir/payload"
@@ -62,6 +67,6 @@ case "$format" in
             > "$appdir/hermes.desktop"
         cp "$repo/assets/dmg-volume.png" "$appdir/hermes.png"
         case "$target" in linux-arm64*) arch=aarch64 ;; *) arch=x86_64 ;; esac
-        ARCH=$arch "$tool" "$appdir" "$out/$name.AppImage"
+        ARCH=$arch publish "$out/$name.AppImage" "$tool" "$appdir" @archive
         echo "built $out/$name.AppImage" ;;
 esac
