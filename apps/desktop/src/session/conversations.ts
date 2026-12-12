@@ -22,6 +22,8 @@ export interface Conversations {
   start(profile: string | null, cwd?: string | null, project?: string | null): Promise<LiveSession>
   /** Already open, without waiting. */
   peek(profile: string | null, session: SessionId): LiveSession | null
+  /** Includes conversations still running after the user closed their tab. */
+  runningFolders(): readonly string[]
   /** Trees from the conversations this window follows in one profile. */
   delegations(profile: string): ReadStore<Trees>
 }
@@ -126,5 +128,11 @@ export const createConversations = (
     open: (profile, session) => get(profile, session, false),
     start: (profile, cwd, project) => get(profile, newSessionId(), true, cwd, project),
     peek: (profile, session) => open.get(keyOf(profile ?? backends.home(), session)) ?? null,
+    runningFolders: () =>
+      [...open.values()].flatMap(live => {
+        const { turn, header } = live.transcript.get()
+        const cwd = header ? header.cwd : live.initialCwd
+        return turn && cwd ? [cwd] : []
+      }),
   }
 }

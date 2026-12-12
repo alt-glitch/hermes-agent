@@ -20,7 +20,14 @@ import type { ChildRegistry, Spawner } from '../children.ts'
 import type { Logger } from '../log.ts'
 import { FileOps } from './fs.ts'
 import { BrowserPreviews } from './browser-previews.ts'
-import { addWorktree, branches, removeWorktree, switchBranch, worktrees } from './git/branches.ts'
+import {
+  addWorktree,
+  branches,
+  checkWorktreeUsers,
+  removeWorktree,
+  switchBranch,
+  worktrees,
+} from './git/branches.ts'
 import { createPullRequest, pullRequests } from './git/github.ts'
 import { commit, commitContext, push, revParse, revert, stage, unstage } from './git/review.ts'
 import { Git } from './git/run.ts'
@@ -177,8 +184,11 @@ export function workspaceFeatures(deps: WorkspaceDeps): WorkspaceFeatures {
     'git.switch': async ({ repo: path, branch }) => switchBranch(git, await repo(path), branch),
     'git.worktrees': ({ repo: path }) => repo(path).then(root => worktrees(git, root)),
     'git.worktreeAdd': async ({ repo: path, ...request }) => addWorktree(git, await repo(path), request),
-    'git.worktreeRemove': async ({ repo: path, path: tree, force }) =>
-      removeWorktree(git, await repo(path), await repo(tree), force),
+    'git.worktreeRemove': async ({ repo: path, path: tree, force, selection }) => {
+      const target = await repo(tree)
+      if (selection) await checkWorktreeUsers(target, selection.uses, home)
+      await removeWorktree(git, await repo(path), target, force, selection?.identity)
+    },
     'git.scan': ({ roots, depth }) => scanRepos(roots, depth ?? 3, home, platform),
     'git.prs': ({ repo: path, branches: names, numbers }) =>
       repo(path).then(root => pullRequests(git, root, names, numbers)),

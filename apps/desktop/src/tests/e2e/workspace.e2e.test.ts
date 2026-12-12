@@ -542,6 +542,91 @@ test(`portal: workspace grid editor splits, merges and applies without losing th
   })
 }, 120000)
 
+test('portal: remove worktree protects open chats, drafts and a changed checkout then retries safely', async () => {
+  const w = await World.create([])
+  world = w
+  const { root, git } = gitProject(w, 'Local checkout')
+  const tree = join(root, '.worktrees', 'review')
+  git('worktree', 'add', tree, 'other')
+  const app = await w.launch()
+  await guard(w, app, 'remove-worktree', async () => {
+    const open = async () => {
+      await choose(app, 'Remove worktree…')
+      await app.waitFor(
+        'document.querySelector(".app-dialog")?.innerText.includes(' + JSON.stringify(tree) + ')',
+        'confirm exact worktree path',
+      )
+      expect(await app.eval('document.querySelectorAll(".app-dialog option").length')).toBe(1)
+    }
+    const blocked = async (reason: string) => {
+      await pressButton(app, button('Remove worktree'))
+      await app.waitFor(
+        'document.querySelector(".app-dialog [role=alert]")?.textContent.includes(' +
+          JSON.stringify(reason) +
+          ')',
+        reason,
+      )
+      expect(existsSync(tree)).toBe(true)
+    }
+    const cancel = async () => {
+      await pressButton(app, button('Cancel'))
+      await app.waitFor('!document.querySelector(".app-dialog")', 'dialog dismissed')
+    }
+    await folderShown(app, 'Home')
+    await choose(app, 'Local checkout')
+    await folderShown(app, root)
+    await app.waitFor('!!document.querySelector("[data-branch=main]")', 'root checkout')
+    await open()
+    await app.screenshot(join(w.dir, 'remove-worktree.png'))
+    await cancel()
+    expect(existsSync(tree)).toBe(true)
+    await choose(app, 'New conversation in other')
+    await folderShown(app, tree)
+    await app.click('.portal-tab')
+    await folderShown(app, root)
+    await open()
+    await blocked('chat')
+    await cancel()
+    await app.click('.portal-tab[aria-selected=false]')
+    await folderShown(app, tree)
+    await app.click('button[aria-label="Show right sidebar"]')
+    await pressButton(app, fileButton('marker.txt'))
+    await pressButton(app, previewButton('Edit'))
+    await app.waitFor("document.activeElement.matches('.cm-content')", 'editor focus')
+    await app.type('unsaved')
+    await choose(app, 'Local checkout')
+    await folderShown(app, root)
+    await open()
+    await blocked('unsaved')
+    await cancel()
+    await choose(app, 'New conversation in other')
+    await folderShown(app, tree)
+    await pressButton(app, fileButton('marker.txt'))
+    await pressButton(app, previewButton('Cancel'))
+    await choose(app, 'Local checkout')
+    await folderShown(app, root)
+    await open()
+    git('-C', tree, 'switch', '-c', 'new-owner')
+    await blocked('changed')
+    await cancel()
+    await open()
+    const scratch = join(tree, 'notes.txt')
+    writeFileSync(scratch, 'keep')
+    await blocked('untracked')
+    expect(readFileSync(scratch, 'utf8')).toBe('keep')
+    git('-C', tree, 'add', 'notes.txt')
+    git('-C', tree, 'commit', '-qm', 'save notes')
+    await blocked('changed')
+    await cancel()
+    await open()
+    await pressButton(app, button('Remove worktree'))
+    await app.waitFor('!document.querySelector(".app-dialog")', 'worktree removed')
+    expect(existsSync(tree)).toBe(false)
+    expect(git('show', 'new-owner:notes.txt')).toBe('keep')
+    expect(git('branch', '--show-current')).toBe('main')
+  })
+}, 120000)
+
 test(`portal: workspace worktree creates, reopens and converts branches while retaining the original draft`, async () => {
   const w = await World.create(
     [

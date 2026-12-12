@@ -1,6 +1,7 @@
 import { DropdownMenu } from 'radix-ui'
 import { useEffect, useState } from 'react'
 import { RemoteFolderPicker } from './remote-picker'
+import { RemoveWorktree, type Removal } from './remove-worktree'
 
 import { useServices } from '../app/services'
 import { useStore } from '../core/react'
@@ -20,12 +21,15 @@ export const FolderMenu = ({ className }: { readonly className: string }) => {
 const FolderOptions = ({ className }: { readonly className: string }) => {
   const { workspace, t, bridge } = useServices()
   const [picking, setPicking] = useState(false)
+  const [removal, setRemoval] = useState<Removal | null>(null)
   const { profile, local, remote, busy, cwd, change, home, live } = useWorkspace()
   const connected = local || remote
   const list = workspace.projectsFor(profile)
   const projects = useStore(list.state)
   const checkout = useStore(workspace.checkout.state)
   const repo = local && cwd && checkout.scope === cwd ? checkout.value : null
+  const removable = repo?.trees.filter(tree => tree.identity && tree !== repo.here) ?? NONE
+  const root = repo?.trees.find(tree => tree.isMain)
   const branch = repo?.here ? (repo.here.branch ?? t.t('statusStack.coding.detached')) : null
   const available = projects.value?.projects ?? NONE
   const current = cwd ? projectAt(available, cwd) : null
@@ -149,6 +153,15 @@ const FolderOptions = ({ className }: { readonly className: string }) => {
               {t.t('sidebar.projects.startWork')}
             </DropdownMenu.Item>
           )}
+          {local && cwd && root && removable.length > 0 && checkout.status === 'ready' && (
+            <DropdownMenu.Item
+              className="menu-item"
+              onSelect={() => setRemoval({ cwd, repo: root.path, choices: removable })}
+            >
+              <Codicon className="menu-icon" name="trash" />
+              {t.t('sidebar.projects.removeWorktree')}…
+            </DropdownMenu.Item>
+          )}
           {local && (
             <DropdownMenu.Item className="menu-item" disabled={busy} onSelect={() => void change()}>
               {t.t('rightSidebar.changeCwdTitle')}
@@ -183,6 +196,9 @@ const FolderOptions = ({ className }: { readonly className: string }) => {
           )}
         </DropdownMenu.Content>
       </DropdownMenu.Portal>
+      {removal && local && removal.cwd === cwd && (
+        <RemoveWorktree selection={removal} close={() => setRemoval(null)} />
+      )}
       {picking && remote && !busy && (
         <RemoteFolderPicker
           profile={profile}

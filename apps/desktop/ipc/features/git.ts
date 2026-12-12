@@ -76,6 +76,8 @@ export interface Worktree {
   readonly isMain: boolean
   readonly detached: boolean
   readonly locked: boolean
+  /** Bound to the linked directory, git file, branch and commit shown in the picker. */
+  readonly identity?: string
 }
 
 export interface WorktreeAdded {
@@ -114,6 +116,8 @@ export const BRANCH = /^[^\s\-~^:?*[\\\x00-\x1f\x7f][^\s~^:?*[\\\x00-\x1f\x7f]{0
 export const REVISION = /^[^\s\-:?*[\\\x00-\x1f\x7f][^\s:?*[\\\x00-\x1f\x7f]{0,254}$/
 
 const repo = path
+const worktreeUse = s.object({ path, kind: s.literal('edit', 'terminal', 'chat') })
+export type WorktreeUse = s.Infer<typeof worktreeUse>
 const branch = s.string({ pattern: BRANCH })
 const revision = s.string({ pattern: REVISION })
 const files = s.nullable(s.array(s.string({ min: 1, max: 4096 }), { max: 10_000 }))
@@ -175,7 +179,20 @@ export const gitChannels = {
     }),
     out<WorktreeAdded>(),
   ),
-  'git.worktreeRemove': invoke(s.object({ repo, path, force: s.boolean }), out<void>()),
+  'git.worktreeRemove': invoke(
+    s.object({
+      repo,
+      path,
+      force: s.boolean,
+      selection: s.optional(
+        s.object({
+          identity: s.string({ pattern: /^[a-f0-9]{64}$/ }),
+          uses: s.array(worktreeUse, { max: 4096 }),
+        }),
+      ),
+    }),
+    out<void>(),
+  ),
   /** Repositories under `roots`, at most `depth` folders down (default 3); names only. */
   'git.scan': invoke(
     s.object({

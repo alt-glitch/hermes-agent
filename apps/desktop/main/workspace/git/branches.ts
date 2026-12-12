@@ -3,15 +3,19 @@
  * puts a branch in a worktree of its own under `<repo>/.worktrees/` (changes).
  */
 
+import { createHash } from 'node:crypto'
 import { existsSync } from 'node:fs'
-import { join } from 'node:path'
-import type { Branch, Worktree, WorktreeAdded } from '@hermes/desktop-ipc'
+import { lstat } from 'node:fs/promises'
+import { isAbsolute, join, relative, sep } from 'node:path'
+import type { Branch, Worktree, WorktreeAdded, WorktreeUse } from '@hermes/desktop-ipc'
+import { canonical, lexical } from '../paths.ts'
 import { defaultBranch } from './status.ts'
 import type { Git } from './run.ts'
 
 /** `-z` keeps paths with newlines and non-ASCII characters literal. */
-export function parseWorktrees(text: string): Worktree[] {
-  const trees: Worktree[] = []
+type Listed = Worktree & { readonly head: string }
+export function parseWorktrees(text: string): Listed[] {
+  const trees: Listed[] = []
   const separator = text.includes('\0') ? '\0' : '\n'
   for (const record of text.split(separator + separator)) {
     const lines = record.split(separator)
@@ -20,6 +24,7 @@ export function parseWorktrees(text: string): Worktree[] {
     const branch = lines.find(l => l.startsWith('branch '))?.slice('branch '.length) ?? null
     trees.push({
       path,
+      head: lines.find(line => line.startsWith('HEAD '))?.slice(5) ?? '',
       branch: branch === null ? null : branch.replace(/^refs\/heads\//, ''),
       isMain: trees.length === 0,
       detached: lines.includes('detached'),
@@ -29,8 +34,36 @@ export function parseWorktrees(text: string): Worktree[] {
   return trees
 }
 
-export async function worktrees(git: Git, repo: string): Promise<readonly Worktree[]> {
+async function listed(git: Git, repo: string): Promise<readonly Listed[]> {
   return parseWorktrees((await git.readOk(repo, ['worktree', 'list', '--porcelain', '-z'])) ?? '')
+}
+
+async function identify(tree: Listed): Promise<Worktree> {
+  if (tree.isMain || tree.locked || tree.detached || !tree.branch || !tree.head) return tree
+  try {
+    const dir = await lstat(tree.path, { bigint: true })
+    const link = await lstat(join(tree.path, '.git'), { bigint: true })
+    if (!dir.isDirectory() || !link.isFile()) return tree
+    const key = [
+      tree.path,
+      tree.branch,
+      tree.head,
+      dir.dev,
+      dir.ino,
+      dir.birthtimeNs,
+      link.dev,
+      link.ino,
+      link.ctimeNs,
+    ]
+    return { ...tree, identity: createHash('sha256').update(key.join('\0')).digest('hex') }
+  } catch {
+    // A prunable or inaccessible checkout can still appear in Git's list.
+    return tree
+  }
+}
+
+export async function worktrees(git: Git, repo: string): Promise<readonly Worktree[]> {
+  return Promise.all((await listed(git, repo)).map(identify))
 }
 
 export async function branches(git: Git, repo: string): Promise<readonly Branch[]> {
@@ -50,7 +83,7 @@ export async function branches(git: Git, repo: string): Promise<readonly Branch[
     .map(r => r.slice('refs/remotes/'.length))
     // `origin/HEAD` is an alias, and a remote branch tracked locally is reached through the local one.
     .filter(name => !name.endsWith('/HEAD') && !localSet.has(name.slice(name.indexOf('/') + 1)))
-  const trees = await worktrees(git, repo)
+  const trees = await listed(git, repo)
   const treeOf = new Map(trees.flatMap(t => (t.branch === null ? [] : [[t.branch, t.path] as const])))
   const trunk = await defaultBranch(git, repo)
   return [
@@ -122,7 +155,7 @@ export async function addWorktree(
   request: { name?: string; branch?: string; base?: string; existingBranch?: string },
 ): Promise<WorktreeAdded> {
   await ensureRepository(git, repo)
-  const root = (await worktrees(git, repo))[0]?.path ?? repo
+  const root = (await listed(git, repo))[0]?.path ?? repo
   if (request.existingBranch !== undefined) return addExisting(git, root, request.existingBranch)
   const name = slug(request.name ?? `work-${Date.now().toString(36)}`)
   const branch = request.branch ?? `hermes/${name}`
@@ -170,7 +203,59 @@ async function addExisting(git: Git, root: string, requested: string): Promise<W
   return { path: dir, branch, repoRoot: root }
 }
 
-export async function removeWorktree(git: Git, repo: string, path: string, force: boolean): Promise<void> {
-  const root = (await worktrees(git, repo))[0]?.path ?? repo
-  await git.change(root, ['worktree', 'remove', ...(force ? ['--force'] : []), path])
+/** Protect both an editor's visible name and the folder a symlink reaches. */
+export async function checkWorktreeUsers(tree: string, uses: readonly WorktreeUse[], home: string) {
+  const inside = (path: string) => {
+    const suffix = relative(tree, path)
+    return !isAbsolute(suffix) && suffix !== '..' && !suffix.startsWith('..' + sep)
+  }
+  const paths = await Promise.all(uses.map(use => canonical(use.path, home)))
+  const use = uses.find(
+    (item, index) => inside(lexical(item.path, home)) || inside(paths[index] ?? item.path),
+  )
+  if (!use) return
+  if (use.kind === 'edit') throw new Error('Resolve unsaved file edits in this worktree first.')
+  if (use.kind === 'terminal') throw new Error('Close the terminal using this worktree first.')
+  throw new Error('Close the chat or finish the turn using this worktree first.')
+}
+
+export async function removeWorktree(
+  git: Git,
+  repo: string,
+  path: string,
+  force: boolean,
+  expected?: string,
+): Promise<void> {
+  const selection = async () => {
+    const trees = await listed(git, repo)
+    const tree = trees.find(item => relative(item.path, path) === '')
+    const root = trees[0]
+    if (!root || !tree || tree.isMain || tree.locked || tree.detached)
+      throw new Error('Cannot remove a missing, primary, locked or detached worktree.')
+    const { identity } = await identify(tree)
+    if (!identity || (expected !== undefined && identity !== expected))
+      throw new Error('The worktree changed. Choose it again.')
+    return { root: root.path, identity }
+  }
+  const before = await selection()
+  if (!force) {
+    // Git's non-force removal silently deletes ignored files too.
+    const status = await git.readOk(path, [
+      'status',
+      '--porcelain',
+      '-z',
+      '--untracked-files=normal',
+      '--ignored=matching',
+      '--ignore-submodules=none',
+    ])
+    if (status === null) throw new Error('Could not check this worktree for changes.')
+    if (status !== '')
+      throw new Error(
+        'Save or move changes, untracked files and ignored files before removing this worktree.',
+      )
+  }
+  const current = await selection()
+  if (current.root !== before.root || current.identity !== before.identity)
+    throw new Error('The worktree changed. Choose it again.')
+  await git.change(current.root, ['worktree', 'remove', ...(force ? ['--force'] : []), path])
 }

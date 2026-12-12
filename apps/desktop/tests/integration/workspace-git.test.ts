@@ -8,13 +8,23 @@
 
 import { afterAll, describe, expect, test } from 'bun:test'
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs'
 import { join } from 'node:path'
 import { ChildRegistry, nodeSpawner } from '../../main/children.ts'
 import { FileOps } from '../../main/workspace/fs.ts'
 import {
   addWorktree,
   branches,
+  checkWorktreeUsers,
   removeWorktree,
   switchBranch,
   worktrees,
@@ -235,6 +245,52 @@ describe('the review actions', () => {
 })
 
 describe('branches and worktrees', () => {
+  test('an active folder alias or an editor inside a linked checkout prevents removal', async () => {
+    const root = join(realpathSync(dir), 'active')
+    const alias = join(dir, 'alias')
+    mkdirSync(root)
+    symlinkSync(root, alias, 'junction')
+    await expect(checkWorktreeUsers(root, [{ kind: 'chat', path: alias }], dir)).rejects.toThrow('chat')
+    await expect(
+      checkWorktreeUsers(root, [{ kind: 'edit', path: join(alias, 'draft.txt') }], dir),
+    ).rejects.toThrow('unsaved')
+    await expect(
+      checkWorktreeUsers(root, [{ kind: 'terminal', path: join(root, 'build') }], dir),
+    ).rejects.toThrow('terminal')
+    await checkWorktreeUsers(root, [{ kind: 'chat', path: root + '-other' }], dir)
+  })
+
+  test('worktree removal protects ignored files, detached commits and changed checkouts', async () => {
+    const repo = repository('removal')
+    const { path } = await addWorktree(git, repo, { name: 'review' })
+    const current = async () => (await worktrees(git, repo)).find(tree => !tree.isMain)
+    const selection = await current()
+    const remove = () => removeWorktree(git, repo, path, false, selection?.identity)
+    const scratchFile = join(path, 'scratch.log')
+    writeFileSync(join(repo, '.git', 'info', 'exclude'), '*.log\n')
+    writeFileSync(scratchFile, 'mine')
+    await expect(remove()).rejects.toThrow('ignored')
+    expect(readFileSync(scratchFile, 'utf8')).toBe('mine')
+    expect(selection?.identity).toBeTruthy()
+    renameSync(scratchFile, join(path, 'scratch.txt'))
+    await expect(remove()).rejects.toThrow('untracked')
+    sh(path, 'add', 'scratch.txt')
+    await expect(remove()).rejects.toThrow('changes')
+    sh(path, 'commit', '-qm', 'later')
+    await expect(remove()).rejects.toThrow('changed')
+    sh(path, 'switch', '--detach', '-q')
+    await expect(removeWorktree(git, repo, path, false)).rejects.toThrow('detached')
+    sh(path, 'switch', 'hermes/review')
+    const updated = await current()
+    const original = join(repo, 'moved-tree')
+    renameSync(path, original)
+    mkdirSync(path)
+    writeFileSync(join(path, '.git'), readFileSync(join(original, '.git')))
+    await expect(removeWorktree(git, repo, path, false, updated?.identity)).rejects.toThrow('changed')
+    expect(readFileSync(join(original, 'scratch.txt'), 'utf8')).toBe('mine')
+    expect(existsSync(path)).toBe(true)
+  })
+
   test('a worktree per branch, listed, switched, removed', async () => {
     const repo = repository('trees')
     sh(repo, 'branch', 'feature')
