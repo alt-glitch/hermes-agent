@@ -105,6 +105,9 @@ SCENARIOS: dict[str, Scenario] = {
                                    ("ready", None), ("snap", "start")), answered=False),
     "text-turn": Scenario((*TURN, ("snap", "reply"), ("keys", ("up",)), ("idle", 500), ("snap", "history-up"),
                            ("sent", None))),
+    # Force the accounting row on both clients and compare it, including its leading blank.
+    "slow-reply": Scenario((*TURN, ("snap", "reply")), script=({"text": "Hello there, friend.", "delay": 2.2},),
+                           normalize=(*BASE, "require-footer")),
     "text-turn-classic": Scenario((*TURN, ("snap", "reply")), config="display:\n  cli_layout: classic\n"),
     "markdown-reply": Scenario(
         (("ready", None), ("type", "show markdown"), ("keys", ("enter",)), ("wait", "closing line"), ("settle", None),
@@ -295,6 +298,18 @@ def test_startup_directory_disappears_only_at_the_twelve_cell_boundary() -> None
             clean(wrong)
 
 
+def test_only_the_complete_slow_reply_footer_can_vary(tmp_path: Path) -> None:
+    clean = normalizer(BASE, tmp_path)
+    end = "Hello\n" + "─" * 40 + "\n"
+    title = "─" * 87 + " Fake title ─\n"
+    row = "─ 2.0s · 7:02 AM\n"
+    fast = clean(end + title)
+    assert clean(end + "\n" + row + title) == fast
+    for changed in (row, "\n", "\n\n" + row, "\n" + row + "\n", "\n" + row.replace("2.0s", "1.9s"),
+                    "\n" + row.replace("2.0s", "60.1s"), "\n" + row.replace(" · ", " · called 1 tool · ")):
+        assert clean(end + changed + title) != fast
+
+
 def normalizer(names: tuple[str, ...], run: Path) -> Callable[[str], str]:
     """A function that applies the named normalizations to a frame's text."""
     placeholders = sorted(_placeholders(), key=len, reverse=True)
@@ -338,6 +353,11 @@ def normalizer(names: tuple[str, ...], run: Path) -> Callable[[str], str]:
         return re.sub(r" +(?=─ Fake title$|enter (?:queue|steer|interrupt) · |/ commands · @ files)", " ", bar)
 
     def apply(text: str) -> str:
+        if "durations" in names and "times" in names and "require-footer" not in names:
+            # At two seconds a tool-free answer gains a timed row. The row *starts* with a
+            # blank after the 40-cell rule. Keep every other blank, tool count and short timer.
+            text = re.sub(r"(?m)^(─{40}\n)\n─ (?:(?:[2-9]|[1-5][0-9])\.[0-9]|60\.0)s"
+                          r" · (?:[1-9]|1[0-2]):[0-5][0-9] [AP]M\n(?=─)", r"\1", text)
         if "durations" in names:
             text = re.sub(r"^ ☤ .*", timed_bar, text, flags=re.M)
         for pattern, replacement in subs:
@@ -349,10 +369,6 @@ def normalizer(names: tuple[str, ...], run: Path) -> Callable[[str], str]:
                 text = re.sub(rf"({PROMPT} ){re.escape(example)}$", r"\1$PLACEHOLDER", text, flags=re.M)
         if "spinner" in names:
             text = "\n".join("$SPINNER-ROW" if SPINNER.search(row) else row for row in text.split("\n"))
-        if "durations" in names and "times" in names:
-            # A turn that called no tool closes with `─ 2.3s · 7:02 AM` only when it took 2 s or more, in both
-            # programs (`_MIN_TOOLLESS_SECONDS`): whether it shows depends on the machine's load, not the code.
-            text = re.sub(r"\n─ \$T · \$TIME\n(?:\n)?", "\n", text)
         return text
 
     return apply
@@ -591,6 +607,9 @@ def test_repl_matches_main(name: str, record: Path, tmp_path: Path) -> None:
         shutil.rmtree(root / name)
     theirs = run_side(True, name, scenario, root, record)
     ours = run_side(False, name, scenario, root, record)
+    if name == "slow-reply":
+        footer = "\n" + "─" * 40 + "\n\n─ $T · $TIME\n"
+        assert theirs.count(footer) == ours.count(footer) == 1
     if name in {"ctrl-c-streaming", "clarify-interrupted"}:
         theirs = interrupt_frames(theirs, main=True)
         ours = interrupt_frames(ours, main=False)
