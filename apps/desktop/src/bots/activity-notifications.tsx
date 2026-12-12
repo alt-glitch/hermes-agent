@@ -8,13 +8,14 @@ import { openChat, runAction } from '../menus/session-actions'
 import { profileLabel } from '../profiles/label'
 import { activityTracker } from './activity'
 
-const key = 'hermes.plugin.hermes-bots.activity-toasts'
+const key = 'hermes.desktop.agentActivityToasts.v1'
+const legacy = 'hermes.plugin.hermes-bots.activity-toasts'
 
 export const useActivityPreference = () => {
   const services = useServices()
   const saved = useStore(services.prefs, prefs => prefs[key] ?? null)
   return {
-    checked: (saved ?? services.kv.get(key)) === 'true',
+    checked: (saved ?? services.kv.get(legacy)) === 'true',
     onChange: (enabled: boolean) =>
       void runAction(services, 'common.error', () =>
         services.writePrefs({ [key]: String(enabled) }, { [key]: saved }),
