@@ -268,14 +268,15 @@ export function view(app: Pane): ViewInput {
       chat.queue.map(input => (
         <row key={'queued-' + input.request}>
           <text tone="pending">{input.text}</text>
-          <button
-            icon="x"
-            onClick={() =>
-              app.run(async () => {
-                await app.client.call('turn.unqueue', { session: chat.id, request: input.request })
-              })
-            }
-          >
+          <button onClick={() => app.run(() => app.withdraw(input, 'edit'))}>Edit</button>
+          {chat.turn &&
+            !chat.draft.text &&
+            !chat.attachments.length &&
+            !input.attachments.length &&
+            !input.text.startsWith('/') && (
+              <button onClick={() => app.run(() => app.withdraw(input, 'steer'))}>Steer</button>
+            )}
+          <button icon="x" onClick={() => app.run(() => app.withdraw(input, 'remove'))}>
             Remove
           </button>
         </row>

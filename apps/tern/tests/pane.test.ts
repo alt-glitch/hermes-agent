@@ -2,7 +2,7 @@ import { afterEach, expect, test } from 'bun:test'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { decode, field, lineTransport, parseJson, WireClient, type Json } from '@hermes/wire'
+import { decode, field, lineTransport, parseId, parseJson, WireClient, type Json } from '@hermes/wire'
 import { View } from '@stencil-hq/tern'
 import { launch } from '../src/launch'
 import { Pane } from '../src/pane'
@@ -47,7 +47,19 @@ function setup(lostReply?: 'accepted' | 'refused', jobCharts?: boolean) {
       case 'hello':
         return { protocol: 1, server_version: 'test', home, profile: 'test', pid: 7, epoch: 'epoch' }
       case 'commands.list':
-        return { commands: [] }
+        return {
+          commands: [
+            {
+              name: 'trail-map',
+              category: 'Skills',
+              args: '',
+              aliases: [],
+              description: 'Route instructions',
+              runs: 'server',
+              shared: true,
+            },
+          ],
+        }
       case 'session.follow':
         return { epoch: 'epoch', head: 0 }
       case 'session.unfollow':
@@ -66,6 +78,8 @@ function setup(lostReply?: 'accepted' | 'refused', jobCharts?: boolean) {
         return { result: {} }
       case 'turn.respond':
         return { accepted: true }
+      case 'turn.unqueue':
+        return { removed: field(params, 'request') !== 'already-started' }
       case 'turn.send':
         return { request: field(params, 'request') ?? null, status: 'done', duplicate: true, turn: null }
       case 'processes.list':
@@ -428,5 +442,61 @@ test('a chart model cannot supply code and late replies cannot overwrite new req
   const next = await request()
   charts.receive({ job: retry.request, error: true })
   expect(charts.states.get(process.id)).toEqual(next)
+  await app.close()
+})
+
+test('the pane offers a workspace skill and sends it as a user turn even in steer mode', async () => {
+  const { app, client, io, sent, home } = setup()
+  await client.attach(io.transport)
+  await app.start()
+  const list = sent.find(call => field(call, 'method') === 'commands.list')
+  expect(field(list, 'params')).toEqual({ session: app.chat.id, cwd: home })
+  app.chat.draft.set('/trai')
+  expect(app.suggestions[0]?.name).toBe('/trail-map')
+  app.mode = 'steer'
+  app.chat.draft.set('/trail-map route home')
+  await app.run(() => app.submit())
+  const params = field(sent.at(-1), 'params')
+  expect(field(sent.at(-1), 'method')).toBe('turn.send')
+  expect(field(params, 'skill')).toBe(true)
+  expect(field(params, 'mode')).toBe('queue')
+  expect(app.chat.draft.text).toBe('/trail-map route home')
+  await app.close()
+})
+
+test('queue editing retains draft and files, lost races leave the draft untouched and Alt+Enter steers once', async () => {
+  const { app, client, io, sent, display } = setup()
+  await client.attach(io.transport)
+  await app.start()
+  const chat = app.chat
+  const press = (name: string) => app.key({ name, alt: true, meta: false, ctrl: false, shift: false })
+  chat.turn = parseId('TurnId', 't1')
+  function queue(request: string, text: string, attachments: Json[] = []) {
+    chat.apply(
+      decode('Event', { kind: 'queue.changed', queue: [{ request, text, attachments, mode: 'queue' }] }),
+    )
+  }
+  chat.draft.set('My text')
+  queue('already-started', 'Too late')
+  await press('up')
+  expect(chat.draft.text).toBe('My text')
+  expect(app.error).toContain('already started')
+  queue('edit-me', 'Queued', [{ id: 'image1', name: 'image', mime: 'image/png', size: 4 }])
+  await press('up')
+  expect(chat.draft.text).toBe('Queued\nMy text')
+  expect(chat.attachments[0]?.name).toBe('image')
+  chat.attachments.length = 0
+  chat.draft.set('')
+  queue('steer-me', 'Adjust course')
+  expect(JSON.stringify(display().regions[1]?.wire())).toContain('Steer')
+  await press('enter')
+  const steer = field(sent.at(-1), 'params')
+  expect(field(sent.at(-2), 'method')).toBe('turn.unqueue')
+  expect(field(steer, 'mode')).toBe('steer')
+  expect(field(steer, 'request')).not.toBe('steer-me')
+  expect(field(steer, 'text')).toBe('Adjust course')
+  expect(app.mode).toBe('queue')
+  expect(chat.draft.text).toBe('Adjust course')
+  expect(chat.queue).toHaveLength(0)
   await app.close()
 })

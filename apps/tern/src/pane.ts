@@ -1,10 +1,9 @@
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { offered, paletteItems, type Item } from '@hermes/terminal-model/palette'
-import { Activity } from './activity'
-import { checkFigures, problems } from './figures'
+import { Conversation } from './conversation'
+import { checkFigures } from './figures'
 import { History } from '@hermes/terminal-model/history'
-import { Transcript } from '@hermes/terminal-model/transcript'
 import {
   field,
   newRequestId,
@@ -17,124 +16,16 @@ import {
   type Command,
   type ConversationPage,
   type Cursor,
-  type Event,
-  type MessageId,
   type QueuedInput,
   type Send,
-  type Session,
   type SessionId,
-  type SessionInfo,
-  type TurnId,
   type WireClient,
 } from '@hermes/wire'
 import type { Key } from '@stencil-hq/tern'
-import { Composer } from './draft/composer'
 import { forget, remember, type Launch } from './launch'
-import { Questions } from './questions'
-import { Reviews } from './reviews'
+import type { Questions } from './questions'
 
 const PLUGIN = 'hermes-tern'
-
-class Conversation {
-  readonly transcript = new Transcript()
-  readonly activity = new Activity()
-  info: SessionInfo | null = null
-  header: Session | null = null
-  older: MessageId | null = null
-  unconfirmed: Send | null = null
-  turn: TurnId | null = null
-  phase = 'Ready'
-  queue: readonly QueuedInput[] = []
-  questions: Questions[] = []
-  readonly reviews: Reviews
-  readonly attachments: Attachment[] = []
-  readonly draft: Composer
-  leave: (() => void) | null = null
-  constructor(
-    readonly id: SessionId,
-    history: History,
-  ) {
-    this.draft = new Composer(history)
-    this.reviews = new Reviews(id)
-  }
-
-  get form() {
-    return this.questions[0]
-  }
-
-  apply(event: Event) {
-    this.transcript.apply(event)
-    switch (event.kind) {
-      case 'reset': {
-        const state = event.state
-        this.turn = state?.turn?.id ?? null
-        this.phase = state?.turn?.phase ?? 'Ready'
-        this.queue = state?.queue ?? []
-        this.questions =
-          state?.prompts.map(p => this.questions.find(q => q.prompt.id === p.id) ?? new Questions(p)) ?? []
-        break
-      }
-      case 'prompt.opened':
-        this.questions.push(new Questions(event.prompt))
-        break
-      case 'prompt.closed':
-        this.questions = this.questions.filter(q => q.prompt.id !== event.prompt)
-        if (event.outcome === 'expired') this.transcript.note('warn', 'The question expired.')
-        break
-      case 'queue.changed':
-        this.queue = event.queue
-        break
-      case 'turn.started':
-        this.turn = event.turn
-        this.phase = 'requesting'
-        break
-      case 'turn.phase':
-        this.phase = event.phase
-        break
-      case 'turn.stopping':
-        this.phase = 'Stopping'
-        break
-      case 'turn.finished':
-        this.turn = null
-        this.phase = 'Ready'
-        if (event.error) this.transcript.note('error', event.error)
-        break
-      case 'notice':
-        this.transcript.note(
-          event.level === 'error' ? 'error' : event.level === 'warning' ? 'warn' : 'system',
-          event.text,
-        )
-        break
-      case 'session.updated':
-        this.header = event.session
-        break
-      case 'plugin.event':
-        if (event.plugin !== PLUGIN) break
-        if (event.event === 'charts.authored') this.activity.charts.receive(event.payload)
-        if (event.event === 'figures.checked') {
-          for (const issue of problems(event.payload)) this.transcript.note('warn', issue)
-        }
-        break
-      case 'delegation.changed':
-        this.activity.delegations.set(event.delegation.id, event.delegation)
-        break
-      case 'process.changed':
-        this.activity.processes.set(event.process.id, event.process)
-        break
-      case 'config.changed':
-      case 'history.rewound':
-      case 'message.committed':
-      case 'message.started':
-      case 'reasoning.delta':
-      case 'sessions.changed':
-      case 'text.delta':
-      case 'tool.finished':
-      case 'tool.progress':
-      case 'tool.started':
-        break
-    }
-  }
-}
 
 interface Results {
   query: string
@@ -191,7 +82,12 @@ export class Pane {
   }
 
   private async commands() {
-    const { commands } = await this.client.call('commands.list')
+    const chat = this.chat
+    const { commands } = await this.client.call('commands.list', {
+      session: chat.id,
+      cwd: chat.info?.cwd ?? this.spec.paneCwd,
+    })
+    if (chat !== this.chat) return
     const local: Command[] = [
       ['attach', 'Include a local file'],
       ['older', 'Read earlier messages'],
@@ -204,7 +100,7 @@ export class Pane {
       ['queue', 'Wait for this turn to finish before sending further prompts'],
       ['interrupt', 'Stop the active turn when sending further prompts'],
     ].flatMap(([name, description]) =>
-      name && description && !commands.some(item => item.name === name)
+      name && description && !commands.some(item => item.name === name && item.category !== 'Skills')
         ? [{ name, description, runs: 'client', shared: false, aliases: [], args: '', category: 'Tern' }]
         : [],
     )
@@ -233,7 +129,6 @@ export class Pane {
       this.chat.transcript.note('system', 'Restored this pane’s conversation.')
     this.chat.draft.set(this.spec.query)
     this.draw()
-    void this.commands().catch((error: unknown) => this.report(error))
     if (this.spec.image || this.spec.query)
       await this.run(async () => {
         if (this.spec.image) await this.attachPath(this.spec.image)
@@ -285,7 +180,7 @@ export class Pane {
       }
     }
     if (chat.header) await Promise.all([this.refresh(chat), chat.activity.load(this.client, chat.id)])
-    await this.linked(chat)
+    await Promise.all([this.linked(chat), this.commands()])
     this.online = true
     this.draw()
   }
@@ -303,6 +198,8 @@ export class Pane {
       // Follow first so messages committed during the history read are deduplicated by id.
       chat.leave = await this.client.follow(session, event => {
         chat.apply(event)
+        if (event.kind === 'config.changed' && chat === this.chat)
+          void this.commands().catch((error: unknown) => this.report(error))
         if (
           event.kind === 'plugin.event' &&
           event.plugin === PLUGIN &&
@@ -354,6 +251,8 @@ export class Pane {
     }
     if (id) await this.linked(chat)
     else chat.reviews.publish(this.spec, chat.info?.cwd ?? this.spec.paneCwd)
+    this.items = []
+    await this.commands().catch((error: unknown) => this.report(error))
     this.draw()
   }
 
@@ -486,12 +385,26 @@ export class Pane {
     await this.client.call('turn.respond', { session: this.chat.id, prompt: form.prompt.id, answer })
   }
 
-  async submit() {
+  async withdraw(input: QueuedInput, action: 'edit' | 'remove' | 'steer') {
+    const chat = this.chat
+    if (action === 'steer' && (chat.form || chat.draft.text || chat.attachments.length)) return
+    if (action === 'steer' && (input.attachments.length || input.text.startsWith('/'))) {
+      throw new Error('Prompts with attachments or skills need a separate turn. This prompt stays queued.')
+    }
+    if (!(await chat.withdraw(this.client, input, action !== 'remove'))) {
+      throw new Error('This prompt has already started or was removed.')
+    }
+    if (action === 'steer' && !chat.form && chat.draft.text === input.text) await this.submit('steer')
+  }
+
+  async submit(mode = this.mode) {
     const chat = this.chat
     if (chat.form) return this.answer(chat.form, chat.form.next())
     if (!chat.draft.text.trim() && !chat.attachments.length) return
     const text = chat.draft.take()
-    if (text.startsWith('/')) {
+    const word = text.slice(1).split(/\s/, 1)[0]?.toLowerCase()
+    const skill = text.startsWith('/') && this.items.find(item => item.key === word)?.skill === true
+    if (text.startsWith('/') && !skill) {
       try {
         return await this.command(text)
       } catch (error) {
@@ -506,7 +419,8 @@ export class Pane {
       session: chat.id,
       request,
       text,
-      mode: this.mode,
+      mode: skill && mode === 'steer' ? 'queue' : mode,
+      skill,
       attachments: chat.attachments.map(item => item.id),
       create: chat.header ? null : this.spec.create,
     })
@@ -561,6 +475,19 @@ export class Pane {
       return this.close()
     }
     if (key.ctrl && key.name === 'd' && !draft.text && !form) return this.close()
+    if (!this.online || this.working) return
+    if (!form && key.alt && !key.ctrl && !key.meta) {
+      const oldest = this.chat.queue[0]
+      if (key.name === 'up' && oldest) return this.run(() => this.withdraw(oldest, 'edit'))
+      if (key.name === 'enter' && turn) {
+        if (!draft.text && !this.chat.attachments.length && oldest)
+          return this.run(() => this.withdraw(oldest, 'steer'))
+        return this.run(() => this.submit('steer'))
+      }
+      if (key.name === 'p') return this.run(() => this.command('/prs'))
+      if (key.name === 'j' || key.name === 'a')
+        return this.run(() => this.command(key.name === 'j' ? '/ps' : '/agents'))
+    }
     const choices = this.suggestions
     if (choices.length) {
       if (key.name === 'escape') {
@@ -586,8 +513,6 @@ export class Pane {
       if (form) return this.run(() => this.answer(form, form.cancel()))
       return this.run(() => this.stop())
     }
-    if (!this.online || this.working) return
-    if (!form && key.alt && key.name === 'p') return this.run(() => this.command('/prs'))
     if (form?.prompt.kind === 'approval') {
       const choice = form.prompt.choices[Number(key.text) - 1]
       if (choice) return this.run(() => this.answer(form, form.approve(choice)))

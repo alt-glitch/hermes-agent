@@ -14,6 +14,9 @@ hermes tern -c
 
 Use `/sessions` to switch chats, `/attach path` to include a local file, and `/quit` to exit.
 Use `/steer`, `/queue` or `/interrupt` to choose how a running turn handles the next message.
+Press `Alt+Up` to edit the oldest queued prompt or `Alt+Enter` to steer once with your
+draft. With an empty draft, `Alt+Enter` uses the oldest queued text prompt. Use `Tab`
+to complete a slash command, including a skill available in the active workspace.
 Set `enterprise_hosts` through `hermes plugins config hermes-tern` to allow links to a GitHub
 Enterprise host.
 
@@ -24,7 +27,7 @@ GitHub CLI credentials. See [setup](after-install.md) for the install command.
 
 ## Background work
 
-`/ps` and `/agents` show processes and delegated tasks. A process card displays recent output
+`/ps` (`Alt+J`) and `/agents` (`Alt+A`) show processes and delegated tasks. A process card displays recent output
 and lets you stop a running command. A delegated task can receive your draft as guidance.
 
 To graph a repeated measurement, choose **Chart redacted output with model** or enter

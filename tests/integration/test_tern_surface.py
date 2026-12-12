@@ -93,7 +93,7 @@ def _pane(home: Path, work: Path, *args: str, resumed: str = "", native: bool = 
                 _until(master, b'["text","dock.draft","replace",""]')
                 _editor_event(master, "send", text="Second prompt")
             else:
-                os.write(master, b"Second prompt\r")
+                os.write(master, b"/trail-map Second prompt\r")
             second = _until(master, b"Second reply")
             if native:
                 second = _until(master, b"Chart redacted output with model", second)
@@ -130,6 +130,15 @@ def test_hermes_tern_streams_quits_and_resumes(tmp_path: Path, worktree: bool) -
                    cwd=TERN.parents[1], check=True, timeout=60)
     installed = hermes(home, "plugins", "install", str(plugin), "--enable", cwd=work)
     assert installed.returncode == 0, installed.stdout + installed.stderr
+    if worktree:
+        trail = tmp_path / "trail"
+        folder = trail / "skills" / "map"
+        folder.mkdir(parents=True)
+        (trail / "plugin.toml").write_text(
+            '[plugin]\nid="trail"\nname="Trail"\napi=1\nversion="1.0"\nskills="skills"\n')
+        (folder / "SKILL.md").write_text("---\nname: map\ndescription: Route planning\n---\nLocate the trailhead.")
+        added = hermes(home, "plugins", "install", str(trail), "--enable", cwd=work)
+        assert added.returncode == 0, added.stdout + added.stderr
     plain = hermes(home, "tern", cwd=work)
     assert plain.returncode == 1 and "did not answer the Tern Surface Protocol" in plain.stderr
     log = tmp_path / "requests.jsonl"
@@ -162,7 +171,10 @@ def test_hermes_tern_streams_quits_and_resumes(tmp_path: Path, worktree: bool) -
         assert "<tern_rendering>" in requests[0]["messages"][0]["content"]
         assert "Second prompt" in json.dumps(requests[-1]["messages"])
         assert _DRAFT not in json.dumps(calls)
-        if not worktree:
+        if worktree:
+            assert "Locate the trailhead." not in json.dumps(requests[0]["messages"])
+            assert "Locate the trailhead." in json.dumps(requests[-1]["messages"])
+        else:
             samples = [body["messages"] for body in calls if not body.get("tools") and
                        "Choose one useful measurement" in json.dumps(body)]
             assert len(samples) == 1 and "latency=14ms" in json.dumps(samples[0])
