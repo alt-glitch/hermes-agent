@@ -5,6 +5,8 @@ from contextlib import contextmanager
 from typing import TYPE_CHECKING, Protocol
 
 from hermes.rpc import methods as m
+from hermes.rpc.artifact_files import download_verified
+from hermes.rpc.artifacts import ArtifactChunk
 from hermes.rpc.server import Call, Fail, Handlers
 from hermes.store.rooms import Group, GroupMember, GroupVersion, Refused, RoomBook
 
@@ -29,6 +31,7 @@ def register(handlers: Handlers[Services]) -> None:
     handlers.add(m.GROUPS_SETTINGS)(configure)
     handlers.add(m.GROUPS_DISBAND)(disband)
     handlers.add(m.GROUPS_LOG)(history)
+    handlers.add(m.GROUPS_DOWNLOAD)(download)
 
 
 @contextmanager
@@ -85,6 +88,23 @@ def history(call: Call[Services], params: m.ReadGroup) -> m.GroupLog:
     with _access(call) as (_, book):
         group, events, pending = book.history(params.room_id, params.after, params.epoch)
         return m.GroupLog(group=group, events=events, pending=pending, pauses=book.pauses(group))
+
+
+def download(call: Call[Services], params: m.DownloadGroupAttachment) -> ArtifactChunk:
+    entry = params.attachment
+    if not entry.valid() or not 0 <= params.offset < entry.size or (params.offset == 0) != (params.version is None):
+        raise Fail("invalid_params", "Invalid attachment range or version.")
+    key = (params.room_id, params.epoch, params.event_id, entry.attachment_id)
+    with _access(call) as (_, book):
+        before = book.attachment(*key)
+        if entry != before.entry or (params.offset and params.version != before.sha256):
+            raise Fail("conflict", "The group attachment changed.")
+        block = download_verified(before.path, entry.size, before.sha256, params.offset)
+    # No database lock spans disk I/O. Recheck live authority and publication even for the last block.
+    with _access(call) as (_, book):
+        if book.attachment(*key) != before:
+            raise Fail("conflict", "The group attachment changed.")
+    return block
 
 
 def resolve_pause(call: Call[Services], params: m.ResolveGroupPause) -> m.PostedGroup:

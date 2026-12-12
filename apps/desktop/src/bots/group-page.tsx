@@ -3,6 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 
 import type { PageProps } from '../app/pages'
 import { useServices } from '../app/services'
+import { saveFile, saveWithFeedback } from '../artifacts/download'
 import { composing } from '../core/ime'
 import { useStore } from '../core/react'
 import { useCommands } from '../commands/commands'
@@ -356,7 +357,9 @@ interface HistoryProps {
 }
 
 const History = ({ log, busy, resolve }: HistoryProps) => {
-  const { t } = useServices()
+  const services = useServices()
+  const { t, backends } = services
+  const profile = backends.home()
   const { events, group } = log
   const viewport = useRef<HTMLDivElement>(null)
   const pinned = useRef(true)
@@ -440,7 +443,7 @@ const History = ({ log, busy, resolve }: HistoryProps) => {
               {event.text || (event.kind === 'turn.failed' ? 'Agent could not reply.' : 'Stopped')}
             </p>
           )
-        if (!event.text) return null
+        if (!event.text && !event.attachments.length) return null
         return (
           <article key={event.event_id} data-kind={event.kind}>
             <strong>{event.label}</strong>
@@ -450,7 +453,33 @@ const History = ({ log, busy, resolve }: HistoryProps) => {
                 minute: '2-digit',
               })}
             </time>
-            <p dir="auto">{event.text}</p>
+            {event.text && <p dir="auto">{event.text}</p>}
+            {event.attachments.map(attachment => (
+              <button
+                key={attachment.attachment_id}
+                type="button"
+                className="group-file"
+                aria-label={t.t('fileMenu.download') + ' ' + attachment.name}
+                onClick={() => {
+                  void saveWithFeedback(services, attachment.name, () =>
+                    saveFile(services, profile, attachment.name, {
+                      read: (client, offset, version) =>
+                        client.call('groups.download', {
+                          room_id: group.room_id,
+                          epoch: group.epoch,
+                          event_id: event.event_id,
+                          attachment,
+                          offset,
+                          ...(version && { version }),
+                        }),
+                    }),
+                  )
+                }}
+              >
+                <Codicon name="cloud-download" />
+                <bdi>{attachment.name}</bdi>
+              </button>
+            ))}
           </article>
         )
       })}

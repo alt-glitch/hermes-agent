@@ -177,6 +177,15 @@
   font-size: 11px;
   margin-inline-start: 8px;
 }
+.group-file {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-block-start: 6px;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  max-width: 100%;
+}
 .group-history p {
   white-space: pre-wrap;
   line-height: 1.55;

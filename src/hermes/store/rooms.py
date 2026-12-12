@@ -13,6 +13,9 @@ import uuid
 from dataclasses import asdict, dataclass, replace
 from typing import TYPE_CHECKING, Literal, NewType
 
+from hermes.store.room_files import GroupAttachment as GroupAttachment
+from hermes.store.room_files import PublishedFile, manifest, published
+
 if TYPE_CHECKING:
     from hermes.store.db import Database
 
@@ -137,6 +140,7 @@ class GroupEvent:
     created_at: float
     discussion: str
     assignment: GroupAssignment | None = None
+    attachments: tuple[GroupAttachment, ...] = ()
 
 
 def compact(value: object) -> str:
@@ -220,8 +224,9 @@ def _event(row: sqlite3.Row) -> GroupEvent:
         text = "Stopped"
     elif kind == "room.continued":
         text = "Continued"
+    files = manifest(payload.get("attachments")) if kind in ("message.user", "message.member") else ()
     return GroupEvent(row["seq"], row["event_id"], kind, actor["id"], actor.get("display_name") or actor["id"],
-                      text, row["created_at"], payload.get("discussion_event_id", row["event_id"]), assignment)
+                      text, row["created_at"], payload.get("discussion_event_id", row["event_id"]), assignment, files)
 
 
 def append(conn: sqlite3.Connection, room: RoomId, authority: str | None, event_id: str, kind: str,
@@ -664,6 +669,19 @@ class RoomBook:
                 rows = _rows(conn).execute("SELECT * FROM hosted_room_events WHERE room_id = ? AND seq > ?"
                                            " ORDER BY seq LIMIT 100", (room, cursor))
                 return group, tuple(_event(row) for row in rows), _pending(conn, room)
+            finally:
+                conn.execute("ROLLBACK")
+        return self.db.read(read)
+
+    def attachment(self, room: RoomId, epoch: int, event: str, ident: str) -> PublishedFile:
+        def read(conn: sqlite3.Connection) -> PublishedFile:
+            conn.execute("BEGIN")
+            try:
+                if self._read(conn, room)["authority_epoch"] == epoch:
+                    file = published(conn, self.db.path.parent, room, event, ident)
+                    if file is not None:
+                        return file
+                raise Refused("This file is unavailable in the current group.")
             finally:
                 conn.execute("ROLLBACK")
         return self.db.read(read)

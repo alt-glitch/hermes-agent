@@ -125,6 +125,7 @@ test('an identical message with a different request or authority is not a receip
     created_at: 100,
     discussion: '',
     assignment: null,
+    attachments: [],
   }
   expect(await admitted({ epoch: 1, events: [event] }, prior.post)).toBe(true)
   expect(await admitted({ epoch: 2, events: [event] }, prior.post)).toBe(false)

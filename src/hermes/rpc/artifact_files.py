@@ -248,6 +248,20 @@ def _chunk(offset: int, size: int, data: bytes, token: str) -> ArtifactChunk:
     return ArtifactChunk(data=base64.b64encode(data).decode("ascii"), size=size, version=token)
 
 
+def download_verified(path: Path, size: int, digest: str, offset: int) -> ArtifactChunk:
+    """A room file has a single digest, so verify the bytes before releasing any range."""
+    try:
+        if path.parent.resolve(strict=True) != path.parent:
+            raise PermissionError
+        with open_regular(path) as stream:
+            data = stream.read(size + 1)
+    except (OSError, RuntimeError):
+        raise Fail("not_found", "The group attachment is unavailable.") from None
+    if len(data) != size or hashlib.sha256(data).hexdigest() != digest:
+        raise Fail("conflict", "The group attachment changed.")
+    return _chunk(offset, size, data[offset:offset + _CHUNK], digest)
+
+
 def download_entry(path: Path, root: DirectoryIdentity, source: str, version: str, offset: int) -> ArtifactChunk:
     if not 0 <= offset < _MAX_EXPORT:
         raise Fail("invalid_params", "Invalid file offset.")

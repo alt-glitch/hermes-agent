@@ -33,6 +33,7 @@ const page = (latest: number, rows: readonly number[], epoch = 1, id = room): Gr
     created_at: 200,
     discussion: '',
     assignment: null,
+    attachments: [],
   })),
   pending: [],
   pauses: [],

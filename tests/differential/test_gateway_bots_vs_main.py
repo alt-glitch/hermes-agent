@@ -84,3 +84,68 @@ def test_non_chat_targets_store_what_main_stores(tmp_path: Path) -> None:
     ours, theirs = _run(tmp_path / "rewrite", rewrite=True), _run(tmp_path / "main", rewrite=False)
     (tmp_path / "reduced.json").write_text(json.dumps({"main": theirs, "rewrite": ours}, indent=2))
     assert ours == theirs
+
+
+_PUBLISH = r"""
+import json, sys
+from persistence_assembly import open_persistence, profile_scope
+room, authority = json.load(sys.stdin)
+with open_persistence(profile_scope()) as store:
+    files = store.hosted_room_attachments
+    target = dict(placement="profile", room_id=room)
+    meta = files.put(**target, upload_id="upload", kind="file", name="weekly.txt",
+                     mime="text/plain", data=b"review notes", now=100.0)
+    entry = {key: meta[key] for key in ("attachment_id", "kind", "name", "size", "mime")}
+    files.commit_message_with_receipt(**target, event_id="memo", manifest=[entry],
+                                      recipient_member_ids=["host"], viewer_access=True, hold_until_event=True,
+                                      now=110.0)
+    origin = dict(**target, event_id="memo", authority_gateway_id=authority, authority_epoch=1)
+    store.hosted_rooms.append_event(**origin, kind="message.user", actor={"kind":"user","id":"uid:1000"},
+                                   payload={"text":"", "thread_id":"memo", "attachments":[entry]}, now=120.0)
+    receipt = files.read_viewer(**origin, attachment_id=entry["attachment_id"], now=140.0)
+    print(json.dumps([entry, receipt.data.decode()]))
+"""
+
+
+@requires_baseline
+def test_viewer_recovers_file_only_group_post_written_by_main(tmp_path: Path) -> None:
+    import base64
+    from contextlib import closing
+    from dataclasses import asdict
+
+    import pytest
+
+    from hermes.rpc.artifact_files import download_verified
+    from hermes.rpc.server import Fail
+    from hermes.store import open_state
+    from hermes.store.rooms import Refused, RoomBook, RoomId
+
+    home = tmp_path / "group"
+    home.mkdir()
+    main_bots.rewrite_room(home)
+    room = RoomId(main_bots.ROOM_ID)
+    authority = "install:" + (home / "install_id").read_text().strip()
+    entry, expected = main_bots.main_python(main_bots.env_for(home, tmp_path / "sandbox"), _PUBLISH,
+                                            [room, authority])
+    with closing(open_state(home)) as db:
+        book = RoomBook(db, "uid:1000", authority)
+        group, (post,), _ = book.history(room, 0, 0)
+        assert post.text == ""
+        assert [asdict(item) for item in post.attachments] == [entry]
+        ident = entry["attachment_id"]
+        blob = book.attachment(room, group.epoch, post.event_id, ident)
+        assert blob.path.read_bytes() == expected.encode() == b"review notes"
+        chunk = download_verified(blob.path, blob.entry.size, blob.sha256, 0)
+        assert base64.b64decode(chunk.data) == expected.encode()
+        with pytest.raises(Refused):
+            RoomBook(db, "uid:1001", authority).attachment(room, group.epoch, post.event_id, ident)
+        with pytest.raises(Refused):
+            book.attachment(room, group.epoch + 1, post.event_id, ident)
+        with pytest.raises(Refused):
+            book.attachment(room, group.epoch, "unrelated", ident)
+        db.write(lambda conn: conn.execute("UPDATE hosted_room_events SET payload_json='{}' WHERE event_id='memo'"))
+        with pytest.raises(Refused):
+            book.attachment(room, group.epoch, post.event_id, ident)
+        blob.path.write_bytes(b"x" * blob.entry.size)
+        with pytest.raises(Fail, match="changed"):
+            download_verified(blob.path, blob.entry.size, blob.sha256, 0)

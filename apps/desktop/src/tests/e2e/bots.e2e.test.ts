@@ -2,11 +2,12 @@
 import { Database } from 'bun:sqlite'
 import { afterEach, expect, test } from 'bun:test'
 import { spawnSync } from 'node:child_process'
-import { appendFileSync, copyFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { appendFileSync, copyFileSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 import { guard, sendPrompt } from './conversation.e2e.test'
-import { HERMES, World, type AppWindow } from './world'
+import { HERMES, World, until, type AppWindow } from './world'
 
 let world: World | null = null
 afterEach(() => {
@@ -499,5 +500,81 @@ test('portal: a refused group post reopens for editing and only the edited messa
     expect(await next.text('.group-history')).not.toContain('refused words')
     expect(await next.text('.group-history')).toContain('corrected words')
     expect(w.requests().filter(r => r.body['tools'])).toHaveLength(1)
+  })
+}, 120_000)
+
+test('portal: group file download rechecks viewer access before committing a saved file', async () => {
+  const w = await World.create([])
+  world = w
+  createPeers(w, ['work'])
+  const app = await w.launch({ entry: join(import.meta.dir, 'fixture', 'session-picker.mjs') })
+  await guard(w, app, 'group-download', async () => {
+    await click(app, '.group-create')
+    await fill(app, '.group-editor input[name=name]', 'Archives')
+    await click(app, '.group-choice input[value=default]')
+    await click(app, '.group-choice input[value=work]')
+    await click(app, '.group-editor button[type=submit]')
+    await app.waitFor("!!document.querySelector('.group-settings')", 'room ready')
+    // A file-only post from an older client. The event has no local path or content digest.
+    const entry = {
+      attachment_id: 'att_' + 'a'.repeat(32),
+      name: 'Review notes.txt',
+      kind: 'file',
+      mime: 'text/plain',
+      size: (1 << 20) + 19,
+    }
+    const bytes = Buffer.alloc(entry.size, 42)
+    const digest = createHash('sha256').update(bytes).digest('hex')
+    const blob = 'blob_' + 'b'.repeat(32)
+    const folder = join(w.home, 'hosted-room-attachments', 'blobs')
+    mkdirSync(folder, { recursive: true })
+    writeFileSync(join(folder, blob), bytes)
+    const target = join(w.userData, entry.name)
+    writeFileSync(target, 'keep me')
+    const db = new Database(join(w.home, 'state.db'))
+    try {
+      db.transaction(() => {
+        db.run(`CREATE TABLE IF NOT EXISTS hosted_room_attachment_blobs (blob_id,sha256,size)`)
+        db.run(`CREATE TABLE IF NOT EXISTS hosted_room_attachments
+          (attachment_id, room_id, event_id, name, kind, size, mime, blob_id, sha256, state, viewer_access)`)
+        db.run('INSERT INTO hosted_room_attachment_blobs VALUES (?,?,?)', [blob, digest, bytes.length])
+        db.run(
+          `INSERT INTO hosted_room_attachments SELECT ?,room_id,'notes',?,?,?,?,?,?,'committed',1 FROM hosted_rooms`,
+          [entry.attachment_id, entry.name, entry.kind, entry.size, entry.mime, blob, digest],
+        )
+        db.run(
+          `INSERT INTO hosted_room_events (room_id,seq,event_id,kind,actor_json,authority_epoch,payload_json,created_at)
+          SELECT room_id,next_seq,'notes','message.user','{"kind":"user","id":"old"}',authority_epoch,?,1 FROM hosted_rooms`,
+          [JSON.stringify({ text: '', thread_id: 'notes', attachments: [entry] })],
+        )
+        db.run('UPDATE hosted_rooms SET next_seq = next_seq + 1')
+      })()
+      await app.eval(`(() => {
+        const send = WebSocket.prototype.send
+        WebSocket.prototype.send = function(raw) {
+          const {method,params} = JSON.parse(raw)
+          if (method === 'groups.download' && params.offset && !window.resume) {
+            window.resume = () => send.call(this, raw)
+            return
+          }
+          return send.call(this, raw)
+        }
+      })()`)
+      await click(app, '.group-history .group-file')
+      await app.waitFor('!!window.resume', 'first block staged')
+      db.run('UPDATE hosted_room_attachments SET viewer_access=0')
+      await app.eval('window.resume()')
+      await app.waitFor('document.body.innerText.includes("Download failed")', 'viewer revoked')
+      expect(readFileSync(target, 'utf8')).toBe('keep me')
+      expect(readdirSync(w.userData).some(file => file.startsWith('.hermes-') && file.endsWith('.tmp'))).toBe(
+        false,
+      )
+      db.run('UPDATE hosted_room_attachments SET viewer_access=1')
+      await click(app, '.group-history .group-file')
+      await until(() => readFileSync(target).equals(bytes) || null, 10000, 'exact original file')
+      expect(w.requests()).toHaveLength(0)
+    } finally {
+      db.close()
+    }
   })
 }, 120_000)

@@ -72,7 +72,16 @@ from hermes.store.kanban_workflow import TaskFields
 from hermes.store.projects import Project
 from hermes.store.queries import BotActivity
 from hermes.store.queries import SessionQuery as StoreQuery
-from hermes.store.rooms import Group, GroupEvent, GroupMember, GroupPause, GroupSettings, GroupVersion, RoomId
+from hermes.store.rooms import (
+    Group,
+    GroupAttachment,
+    GroupEvent,
+    GroupMember,
+    GroupPause,
+    GroupSettings,
+    GroupVersion,
+    RoomId,
+)
 from hermes.store.session_dump import SessionMatch
 
 PROTOCOL = 1
@@ -1181,6 +1190,16 @@ class ReadGroup:
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
+class DownloadGroupAttachment:
+    room_id: RoomId
+    epoch: int
+    event_id: str
+    attachment: GroupAttachment
+    offset: int = 0
+    version: str | None = None
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
 class GroupLog:
     group: Group
     events: tuple[GroupEvent, ...]
@@ -1228,6 +1247,8 @@ GROUPS_MEMBERS = Method("groups.members.update", EditGroupMembers, Group, "Updat
 GROUPS_SETTINGS = Method("groups.configure", EditGroupSettings, Group, "Save shared notes and routing.", Lane.WRITE)
 GROUPS_DISBAND = Method("groups.disband", GroupVersion, Ok, "Disband the observed group.", Lane.WRITE)
 GROUPS_LOG = Method("groups.log", ReadGroup, GroupLog, "Replay the next group events from a known authority epoch.")
+GROUPS_DOWNLOAD = Method("groups.download", DownloadGroupAttachment, ArtifactChunk,
+                         "Read one verified block of a file published in group history.")
 
 
 # Agent Screen.
@@ -2244,7 +2265,7 @@ METHODS: tuple[Method, ...] = (
     DISPLAY_STATUS, DISPLAY_START, DISPLAY_STOP, DISPLAY_FRAME, DISPLAY_THUMBNAIL, DISPLAY_DETACH,
     DISPLAY_ACQUIRE, DISPLAY_RELEASE, DISPLAY_INPUT, DISPLAY_PASTE,
     BOTS_GET, BOTS_ACTIVITY, BOTS_OPEN, GROUPS_SEND, GROUPS_STOP, GROUPS_RESOLVE, GROUPS_LIST, GROUPS_CREATE,
-    GROUPS_RENAME, GROUPS_LOG,
+    GROUPS_RENAME, GROUPS_LOG, GROUPS_DOWNLOAD,
     GROUPS_MEMBERS, GROUPS_SETTINGS, GROUPS_DISBAND,
     PROFILES_LIST, PROFILES_CREATE, PROFILES_DELETE, PROFILES_RENAME, PROFILES_ACTIVATE,
     PROFILES_UPDATE, PROFILES_AVATAR, PROFILES_DESCRIBE, PROFILES_GET_SOUL, PROFILES_SET_SOUL,
