@@ -101,13 +101,12 @@ class Listing:
 
 @dataclass(frozen=True, slots=True)
 class Reservation:
-    """A client's empty row; title, prompt, model and lock are each optional in `main`'s request body."""
+    """An empty row. A requested model comes from the same lock saved for later turns."""
 
     id: SessionId
     source: str
-    title: str | None
+    title: str
     system_prompt: str | None
-    model: str | None
     lock: ModelLock | None
     at: EpochSeconds
 
@@ -293,14 +292,16 @@ def reserve(db: Database, reservation: Reservation) -> SessionColumns:
         if conn.execute("SELECT 1 FROM state_meta WHERE key = ?", (RETIRED_PREFIX + reservation.id,)).fetchone():
             raise SessionRetired(reservation.id)
         config = None
+        model = None
         if (lock := reservation.lock) is not None:
+            model = lock.model or None
             config = json.dumps({"browser_model_lock": _lock_json(lock, reservation.at)})
         title = clean_title(reservation.title) if reservation.title else None
         try:
             conn.execute(
                 "INSERT INTO sessions (id, source, created_source, model, model_config, system_prompt, started_at,"
                 " title, title_source) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                (reservation.id, reservation.source, reservation.source, reservation.model, config,
+                (reservation.id, reservation.source, reservation.source, model, config,
                  reservation.system_prompt, reservation.at, title, "user" if title else None))
         except sqlite3.IntegrityError as error:
             if "sessions.title" in str(error):

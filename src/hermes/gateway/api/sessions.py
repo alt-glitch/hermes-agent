@@ -264,8 +264,8 @@ class Sessions:
             return _refuse(parsed)
         lock = _model_lock(parsed.lock) if parsed.lock.asked else None
         try:
-            row = reserve(self.state, Reservation(id=parsed.id, source=parsed.source, title=parsed.title,
-                                                  system_prompt=parsed.system_prompt, model=parsed.lock.model,
+            row = reserve(self.state, Reservation(id=parsed.id, source=parsed.source, title=parsed.title or "",
+                                                  system_prompt=parsed.system_prompt,
                                                   lock=lock, at=Instant.now().epoch_seconds))
         except SessionRetired:
             return _refuse(Refusal(409, f"Session was deleted; its id cannot be reused: {parsed.id}",

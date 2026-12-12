@@ -72,7 +72,7 @@ def ensure(db: Database) -> str:
         return found
     with contextlib.suppress(TitleTaken):   # created meanwhile (a desktop, another delivery): that row is it
         reserve(db, Reservation(id=new_local_session_id(), source=SOURCE, title=BOT_CHAT_TITLE, system_prompt=None,
-                                model=None, lock=None, at=Instant.now().epoch_seconds))
+                                lock=None, at=Instant.now().epoch_seconds))
     found = find(db)
     if found is None:
         raise RuntimeError("the Bot Chat could not be created")
