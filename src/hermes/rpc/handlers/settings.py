@@ -7,7 +7,16 @@ from hermes.core.config import layers, schema
 from hermes.core.config.env import NAME, UNWRITABLE, write_denied
 from hermes.core.fs import LockTimeout
 from hermes.rpc import methods as m
-from hermes.rpc.handlers import billing, command_center, config_files, endpoints, maintenance, providers, vault
+from hermes.rpc.handlers import (
+    billing,
+    command_center,
+    config_files,
+    endpoints,
+    maintenance,
+    model_options,
+    providers,
+    vault,
+)
 from hermes.rpc.server import Call, Fail, Handlers
 from hermes.rpc.transport.codec import Json
 from hermes.rpc.types import ConfigField, Credential, ModelChoice, ModelEntry, ProviderEntry, SecretEntry
@@ -32,6 +41,7 @@ def register(handlers: Handlers[Services]) -> None:
     command_center.register(handlers)
     endpoints.register(handlers)
     maintenance.register(handlers)
+    model_options.register(handlers)
     providers.register(handlers)
     vault.register(handlers)
     handlers.add(m.MODELS_LIST)(models_list)

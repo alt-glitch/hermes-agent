@@ -362,7 +362,8 @@ class DeleteProject:
 
 
 PROJECTS_CREATE = Method("projects.create", CreateProject, Project, "Create a named project.", Lane.WRITE)
-PROJECTS_DELETE = Method("projects.delete", DeleteProject, Deleted, "Remove a project and its folder links.", Lane.WRITE)
+PROJECTS_DELETE = Method("projects.delete", DeleteProject, Deleted, "Remove a project and its folder links.",
+                         Lane.WRITE)
 PROJECTS_OPEN = Method("projects.open", OpenProject, Project, "Enter or create the project for a folder.", Lane.WRITE)
 PROJECTS_LIST = Method("projects.list", Empty, Projects, "This profile's unarchived projects and their folders.")
 
@@ -554,6 +555,31 @@ class SetDefaultModel:
 MODELS_LIST = Method("models.list", Empty, ModelCatalog, "Providers, their models, and the default.")
 MODELS_SET_DEFAULT = Method("models.set_default", SetDefaultModel, ModelCatalog,
                             "Make a model the profile's default for new sessions.", Lane.WRITE, (ev.ConfigChanged,))
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class PresetSlot:
+    provider: str
+    model: str
+    reasoning_effort: str = ""
+    enabled: bool = True
+    original: int | None = None
+    """The slot in the original list, so an edit preserves that slot's other settings."""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class UpdatePreset:
+    name: str
+    revision: str
+    remove: bool = False
+    make_default: bool = False
+    enabled: bool = True
+    aggregator: PresetSlot | None = None
+    references: tuple[PresetSlot, ...] = ()
+
+
+MODELS_PRESET = Method("models.preset", UpdatePreset, Ok, "Edit one named Mixture of Agents preset.",
+                      Lane.WRITE, (ev.ConfigChanged,))
 
 
 # Config and secrets.
@@ -1145,7 +1171,7 @@ class VaultFields:
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class AddVaultItem:
-    kind: Literal["login", "payment", "address"]
+    category: Literal["login", "payment", "address"]
     label: str
     secret: VaultFields
     origin: str | None = None
@@ -1687,7 +1713,7 @@ METHODS: tuple[Method, ...] = (
     SESSIONS_BRANCH, SESSIONS_EXPORT, SESSIONS_REWIND, PROCESSES_LIST, PROCESSES_STOP, DELEGATIONS_LIST,
     DELEGATIONS_CONTROL, PROJECTS_LIST, PROJECTS_OPEN, PROJECTS_CREATE, PROJECTS_DELETE,
     SESSION_INFO, SESSION_FOLLOW, SESSION_UNFOLLOW, TURN_SEND, TURN_INTERRUPT, TURN_UNQUEUE, TURN_RESPOND,
-    MODELS_LIST, MODELS_SET_DEFAULT,
+    MODELS_LIST, MODELS_SET_DEFAULT, MODELS_PRESET,
     CONFIG_GET, CONFIG_SET, CONFIG_SCHEMA, SECRETS_LIST, SECRETS_SET,
     PROVIDERS_ACCOUNTS, PROVIDERS_DISCONNECT, PROVIDERS_LOGIN, PROVIDERS_POLL, PROVIDERS_ANSWER,
     PROVIDERS_CANCEL, ENDPOINTS_PROBE, ENDPOINTS_LIST, ENDPOINTS_SAVE, ENDPOINTS_REMOVE, ENDPOINTS_ACTIVATE,

@@ -1,0 +1,71 @@
+"""Saved MoA slots keep their own private settings through reordering and reject stale edits."""
+
+import json
+from pathlib import Path
+
+from tests.integration.test_rpc_settings import Client
+
+from hermes.core.config.store import ConfigStore
+
+
+def test_named_presets_preserve_defaults_and_restore_after_deletion(tmp_path: Path) -> None:
+    client = Client(tmp_path)
+    try:
+        revision = client.ok("config.get")["revision"]
+        model = {"provider": "test", "model": "reference"}
+        edit = {
+            "revision": revision,
+            "name": "manual",
+            "make_default": True,
+            "references": [model],
+            "aggregator": {**model, "model": "aggregator"},
+        }
+        client.ok("models.preset", edit)
+        created = client.ok("config.get")
+        moa = created["values"]["moa"]
+        assert set(moa["presets"]) == {"default", "manual"}
+        assert moa["default_preset"] == "manual"
+        assert client.fails("models.preset", edit) == "conflict"
+        delete = {"revision": created["revision"], "name": "manual", "remove": True}
+        client.ok("models.preset", delete)
+        restored = client.ok("config.get")
+        assert restored["values"]["moa"]["default_preset"] == "default"
+        assert (
+            client.fails("models.preset", {**delete, "revision": restored["revision"], "name": "default"}) == "conflict"
+        )
+    finally:
+        client.close()
+
+
+def test_preset_revision_binds_private_fields_to_original_route(tmp_path: Path) -> None:
+    path = tmp_path / "config.yaml"
+    path.write_text("""moa:
+  presets:
+    default:
+      reference_models:
+        - {provider: test, model: a, api_key: synthetic-alpha}
+        - {provider: test, model: b, api_key: synthetic-beta}
+""")
+    client = Client(tmp_path)
+    try:
+        snapshot = client.ok("config.get")
+        assert "synthetic-" not in json.dumps(snapshot)
+        edit = {
+            "revision": snapshot["revision"],
+            "name": "default",
+            "aggregator": {"provider": "test", "model": "agg"},
+            "references": [
+                {"original": 1, "provider": "test", "model": "b", "reasoning_effort": "low"},
+                {"original": 0, "provider": "other", "model": "c"},
+            ],
+        }
+        assert (
+            client.fails("models.preset", {**edit, "aggregator": {"provider": "moa", "model": "loop"}})
+            == "invalid_params"
+        )
+        client.ok("models.preset", edit)
+        saved = ConfigStore(tmp_path).document().get(("moa", "presets", "default", "reference_models"))
+        assert saved[0]["api_key"] == "synthetic-beta" and "api_key" not in saved[1]
+        assert saved[0]["reasoning_effort"] == "low"
+    finally:
+        client.close()

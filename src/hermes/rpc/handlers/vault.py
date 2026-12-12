@@ -55,7 +55,7 @@ def save(call: Call[Services], params: m.AddVaultItem | m.UpdateVaultItem) -> m.
     try:
         store = _vault(call)
         if isinstance(params, m.AddVaultItem):
-            return _metadata(store.add(params.kind, params.label, changes, params.origin))
+            return _metadata(store.add(params.category, params.label, changes, params.origin))
         updated = store.update(params.id, label=params.label, origin=params.origin, secret=changes)
         if updated is None:
             raise Fail("not_found", "This vault item no longer exists.")

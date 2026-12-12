@@ -13,7 +13,7 @@ import { SettingRow } from '../row'
 import { AppliesTo, useScopedConfig } from '../scope'
 import type { PageViewProps } from './views'
 
-type Kind = AddVaultItem['kind']
+type Kind = AddVaultItem['category']
 const kinds = ['login', 'payment', 'address'] as const
 const fields: Record<Kind, readonly [keyof VaultFields, MessageKey, boolean][]> = {
   login: [
@@ -85,7 +85,7 @@ const Editor = ({
     try {
       const client = await backends.client(profile)
       if (item) await client.call('vault.update', { id: item.id, label, origin, secret })
-      else await client.call('vault.add', { kind, label, origin, secret })
+      else await client.call('vault.add', { category: kind, label, origin, secret })
       form.reset()
       saved()
     } catch (error) {

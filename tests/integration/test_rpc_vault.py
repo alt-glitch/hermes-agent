@@ -16,7 +16,7 @@ def test_vault_partial_edit_and_remove_never_echo_the_secret(tmp_path: Path, mon
     seed = "JBSWY3DPEHPK3PXP"
     try:
         assert client.ok("vault.list") == {"items": []}
-        draft = {"kind": "login", "origin": "https://APP.example:443/login", "label": "Lab",
+        draft = {"category": "login", "origin": "https://APP.example:443/login", "label": "Lab",
                  "secret": {"identifier_type": "username", "identifier": "test", "password": password,
                             "otp_secret": seed}}
         item = client.ok("vault.add", draft)
@@ -48,7 +48,7 @@ def test_vault_checkout_and_damage_leave_original_intact(tmp_path: Path, monkeyp
             "payment": {"card_number": "not-a-real-card", "exp_month": "09", "exp_year": "2099", "cvc": "000"},
         }
         for kind, values in inputs.items():
-            request = {"kind": kind, "label": kind, "origin": "https://example.test/", "secret": values}
+            request = {"category": kind, "label": kind, "origin": "https://example.test/", "secret": values}
             assert client.fails("vault.add", {**request, "secret": {}}) == "conflict"
             item = client.ok("vault.add", request)
             assert client.ok("vault.update", {"id": item["id"], "label": "changed"}) == {**item, "label": "changed"}
