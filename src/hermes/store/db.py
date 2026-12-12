@@ -162,13 +162,10 @@ class Database:
                         raise
                     time.sleep(random.uniform(0.05, 0.2) * (attempt + 1))
                     continue
-                try:
-                    result = change(self._conn)
-                except BaseException:
-                    self._conn.execute("ROLLBACK")
-                    raise
-                self._conn.execute("COMMIT")
-                return result
+                # SQLite can reject COMMIT itself, for example a deferred foreign key.
+                # The connection context rolls back on either that or a failed change.
+                with self._conn:
+                    return change(self._conn)
         raise StoreBusy(f"{self.path}: write lock held by another process")
 
     def read(self, query: Callable[[sqlite3.Connection], T]) -> T:

@@ -29,12 +29,12 @@ from hermes.core.home import (
 )
 from hermes.core.profiles import archive, clone, names
 from hermes.rpc import methods as m
-from hermes.rpc.handlers import avatars, config_files
+from hermes.rpc.handlers import avatars, config_files, profile_moves
 from hermes.rpc.handlers.gateway_state import read as read_gateway
 from hermes.rpc.server import Call, Fail, Handlers
 from hermes.rpc.transport import codec
 from hermes.rpc.types import AgentSection, Profile
-from hermes.store import StoreError, open_existing_state, purge_profile, rekey_profile
+from hermes.store import StoreError, open_existing_state, purge_profile
 from hermes.store.db import Database
 from hermes.store.sessions import inspect_history
 from hermes.tools.knowledge import profiles as descriptions
@@ -170,7 +170,7 @@ def profiles_rename(call: Call[Services], params: m.RenameProfile) -> Profile:
     try:
         target = home.store.home(new)
         with _release_profile(call, home.store.home(old)), liveness.change_lock(target), _route_store(call) as routes:
-            _move_identity(home.store, old, target, routes)
+            profile_moves.rename(home.store, old, target, routes)
     except ProfileMissing:
         raise Fail("not_found", f"no profile named {old.name!r}", path="$.name") from None
     except ProfileExists as error:
@@ -194,46 +194,6 @@ def _route_store(call: Call[Services]) -> Generator[Database | None]:
                 yield routes
     except (StoreError, sqlite3.Error) as error:
         raise Fail("conflict", f"Could not update the profile's conversation history: {error}") from None
-
-
-def _move_identity(store: ProfileStore, old: ProfileId, target: Home, routes: Database | None) -> None:
-    """Both names are withdrawn until the root's routes and the moved history agree.
-    Close SQLite before moving a directory, including when putting it back on Windows."""
-    new = target.profile
-    previous = store.tomb(new)
-    source = store.home(old).path
-    state_file = source / "state.db"
-    if source.is_symlink() or state_file.is_symlink() or (state_file.exists() and state_file.stat().st_nlink > 1):
-        raise Fail("conflict", "This profile uses a linked history or home. Move it to its own directory first.")
-    original = source.stat()
-
-    def publish() -> None:
-        try:
-            store.rename(old, new)
-            history = open_existing_state(target.path)
-            if history is not None:
-                with closing(history):
-                    rekey_profile(history, old.name, new.name, home=target.path)
-        except BaseException:
-            if not source.exists() and target.path.is_dir() and os.path.samestat(original, target.path.stat()):
-                store.rename(new, old)
-                store.mark(new, previous)
-            raise
-
-    if routes is None:
-        publish()
-    else:
-        rekey_profile(routes, old.name, new.name, before_commit=publish)
-    # The rename is complete. Preserve the same advisory names as the CLI for group chat members.
-    with suppress(OSError, ValueError):
-        path = target.path / "profile.yaml"
-        with fs.FileLock.beside(path):
-            doc = _metadata(target.path)
-            names = doc.get(("previous_names",))
-            history = list(names) if isinstance(names, list) else []
-            if old.name not in history:
-                doc.set(("previous_names",), [*history, old.name])
-                fs.atomic_write(path, doc.text)
 
 
 def profiles_activate(call: Call[Services], params: m.ProfileRef) -> Profile:
@@ -272,6 +232,8 @@ def _release_profile(call: Call[Services], home: Home, *, timeout: float = 12) -
     name = home.profile.name
     if not home.path.is_dir():
         raise ProfileMissing(home.profile, home.path, f"No profile named '{name}'.", from_sticky=False)
+    if liveness.changing(home):
+        raise Fail("busy", "The profile is being changed. Try again.")
     identity = home.path.lstat()
     try:
         with liveness.change_lock(home):

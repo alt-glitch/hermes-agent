@@ -12,22 +12,58 @@ import contextlib
 import json
 import os
 from pathlib import Path
+from typing import NamedTuple
 
 from hermes.core import fs, proc
-from hermes.core.home import Home, ProfileState
+from hermes.core.home import RESERVED_NAMES, Home, ProfileId, ProfileState
 
 
 def change_lock(home: Home) -> fs.FileLock:
     """A held lock asks the multiplexer to release this name for rename or deletion.
 
-    Keep it outside the directory being moved. Unlike a parked marker, a failed operation
-    or a crashed editor automatically gives the name back to the host.
+    Keep it outside the directory being moved. If an editor crashes while waiting, the
+    kernel releases the name. A rename already in progress also has a recovery record.
     """
     return fs.FileLock(home.store.profiles_dir / f".{home.profile.name}.changing.lock", timeout=0)
 
 
+def rename_record(home: Home) -> Path:
+    return home.store.profiles_dir / ".pending-rename.json"
+
+
+class PendingRename(NamedTuple):
+    old: ProfileId
+    new: ProfileId
+    device: int
+    inode: int
+
+
+def pending_rename(home: Home) -> PendingRename | None:
+    """The host and recovery must agree on both names before either can move or serve them."""
+    data = fs.read_json(rename_record(home))
+    if data is fs.MISSING:
+        return None
+    if not isinstance(data, dict):
+        raise ValueError("unreadable profile rename record")
+    old, new = ProfileId.parse(data.get("old")), ProfileId.parse(data.get("new"))
+    device, inode = data.get("device"), data.get("inode")
+    if (old.name != data.get("old") or new.name != data.get("new") or old == new
+            or old.name in RESERVED_NAMES or new.name in RESERVED_NAMES
+            or type(device) is not int or type(inode) is not int):
+        raise ValueError("invalid profile rename record")
+    return PendingRename(old, new, device, inode)
+
+
 def changing(home: Home) -> bool:
-    return not home.profile.is_default and proc.probe_held(change_lock(home).path)
+    if home.profile.is_default:
+        return False
+    if proc.probe_held(change_lock(home).path):
+        return True
+    try:
+        record = pending_rename(home)
+    except (OSError, ValueError):
+        return True
+    return record is not None and home.profile in (record.old, record.new)
 
 
 def claim_gateway(home: Home, *, timeout: float,

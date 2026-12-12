@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Any
 from hermes.cli.commands.profile.names import Refused, initialize_home, read_meta, write_meta, write_wrapper
 from hermes.cli.context import NotBuilt
 from hermes.core import home as homes
+from hermes.core import liveness
 from hermes.core.config.store import Unreadable
 from hermes.core.profiles import names
 from hermes.tools.knowledge import profiles as descriptions
@@ -220,6 +221,13 @@ def _env_home(pid: int) -> homes.Home | None:
 # --- delete ----------------------------------------------------------------------------------------
 
 
+def _refuse_pending_move(store: homes.ProfileStore, *profiles: homes.ProfileId) -> None:
+    for profile in profiles:
+        if liveness.changing(store.home(profile)):
+            raise Refused(f"Error: profile '{profile}' has a rename in progress. "
+                          "Restart the default gateway to finish an interrupted rename.")
+
+
 def delete_profile(ctx: Context) -> int:
     store = ctx.home.store
     try:
@@ -255,7 +263,10 @@ def delete_profile(ctx: Context) -> int:
                 print(f"✓ Removed {wrapper}")
 
     try:
+        _refuse_pending_move(store, profile)
         store.delete(profile, prepare=prepare)
+    except Refused as refused:
+        return refused.report()
     except OSError as error:
         print(f"⚠ Could not remove {home}: {error}")
         left = names.half_deleted(store, profile)
@@ -472,7 +483,10 @@ def rename_profile(ctx: Context) -> int:
     _stop_needed(ctx, old, source)
     sticky, live = store.read_sticky(), store.state(old) is homes.ProfileState.LIVE
     try:
+        _refuse_pending_move(store, old, new)
         store.rename(old, new)
+    except Refused as refused:
+        return refused.report()
     except (homes.ProfileExists, OSError) as error:
         return Refused(f"Error: {error}").report()
     if live:  # the old rename ran the moved home's first-run setup on the way (a half-deleted one refused it)

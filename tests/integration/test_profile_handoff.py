@@ -186,7 +186,7 @@ def test_interrupted_move_fences_both_names_through_recovery(peer: Home, monkeyp
                 peer.store.create(peer.profile, lambda folder: (folder / "config.yaml").touch())
             raise KeyboardInterrupt
 
-        monkeypatch.setattr(profiles, "open_existing_state", interrupt)
+        monkeypatch.setattr(profiles.profile_moves, "open_existing_state", interrupt)
         with pytest.raises(KeyboardInterrupt):
             profiles.profiles_rename(call, methods.RenameProfile(name="work", to="new"))
         route = root.read(lambda c: c.execute("SELECT session_key FROM gateway_routing").fetchone()[0])

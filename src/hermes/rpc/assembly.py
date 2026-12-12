@@ -132,7 +132,7 @@ def start(home: Home, *, engine: Engine | None = None, observer: Observer | None
     host calls `services.live.recover()` itself, after resending the inputs it kept (the gateway's
     ledger) in the order they arrived: a resend of an input queued here adopts it in that order, so
     a session's inputs run in arrival order whichever of the two stores kept them."""
-    from hermes.rpc.handlers import table
+    from hermes.rpc.handlers import profile_moves, table
     from hermes.rpc.handlers.attachments import Attachments
     from hermes.rpc.live.busy import SessionLeases
     from hermes.rpc.live.sessions import Live
@@ -142,6 +142,7 @@ def start(home: Home, *, engine: Engine | None = None, observer: Observer | None
 
     epoch = Epoch(uuid.uuid4().hex[:16])
     state = open_state(home.path)
+    profile_moves.recover(home, state)
     catalog, modules = Catalog(state), Modules(home)
     streams = Streams(epoch, observer=observer, seed=lambda key: newest_message(catalog, key))
     def notice(key: SessionId, text: str) -> None:
