@@ -117,6 +117,7 @@ class Job:
     skill: bool = False
     context_paths: tuple[str, ...] = ()
     skill_revision: str = ""
+    queued_revision: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -237,6 +238,7 @@ class Entry:
     skill: bool = False
     context_paths: tuple[str, ...] = ()
     skill_revision: str = ""
+    queued_revision: str | None = None
     note: Admission | None = None   # a finished local result, stored in order without a model turn
 
 
@@ -318,7 +320,8 @@ class Live:
             return (live.claim.turn, live.claim.job.request) if live.claim else None
 
     def send(self, params: Send, exists: Callable[[SessionId], bool], *,
-             desktop: DesktopRequests | None = None, skill_revision: str = "") -> Receipt:
+             desktop: DesktopRequests | None = None, skill_revision: str = "",
+             resolve_skill: Callable[[], str] | None = None) -> Receipt:
         from hermes.store.admissions import Intent, Status
 
         live = self.session(params.session)
@@ -343,9 +346,13 @@ class Live:
                                           _payload(entry))
                     turn = self._start_locked(params.session, live, entry)
                     return Receipt(request=params.request, status="started", turn=turn)
+            if params.skill and not skill_revision:
+                # A gateway already bound its permission and selection before reaching this queue.
+                # An RPC command resolves only after duplicate detection and only if it must wait.
+                entry.queued_revision = resolve_skill() if resolve_skill else ""
             if exists(params.session):
                 admission, _ = self.ledger.queue(params.session, params.request, Intent(_INTENT[params.mode]),
-                                                 _payload(entry))
+                                                 _payload(entry), skill_revision=entry.queued_revision)
                 if admission.status is not Status.QUEUED:
                     return _receipt(params.request, admission, duplicate=True)
             if params.mode == "interrupt" and self._redirect_locked(live, entry):
@@ -611,7 +618,8 @@ class Live:
                       mode=_MODES.get(admission.intent.value, "queue"), attachments=attachments,
                       notice=payload.get("notice") is True, instructions=payload.get("instructions", ""),
                       skill=payload.get("skill") is True, context_paths=tuple(payload.get("context_paths", ())),
-                      skill_revision=payload.get("skill_revision", ""))
+                      skill_revision=payload.get("skill_revision", ""),
+                      queued_revision=admission.skill_revision or "")
         if live.claim is None and not live.inbox:
             with self._held_locked(key, live):
                 turn = self._start_locked(key, live, entry)
@@ -672,7 +680,7 @@ class Live:
         job = Job(session=key, request=entry.request, text=entry.text, turn=turn, cancel=Cancel(),
                   attachments=entry.attachments, create=entry.create, notice=entry.notice,
                   widget=entry.widget, instructions=entry.instructions, skill=entry.skill, desktop=entry.desktop,
-                  skill_revision=entry.skill_revision,
+                  skill_revision=entry.skill_revision, queued_revision=entry.queued_revision,
                   context_paths=entry.context_paths)
         claim = Claim(turn=turn, job=job, generation=live.generation)
         from hermes.core.home import carry
@@ -698,7 +706,10 @@ class Live:
     def _run(self, key: SessionId, live: SessionLive, claim: Claim, entry: Entry) -> None:
         host = TurnHost(self, key, live, claim, entry)
         try:
-            ended = self.engine.run(claim.job, host)
+            if entry.skill and not entry.skill_revision and entry.queued_revision == "":
+                ended = Ended("failed", "Cannot verify the queued skill. Resend the command to use it.")
+            else:
+                ended = self.engine.run(claim.job, host)
         except Exception as error:
             log.exception("turn %s of %s failed", claim.turn, key)
             ended = Ended("failed", str(error) or type(error).__name__)

@@ -689,3 +689,99 @@ def test_memory_approval_toggled_in_chat_prompts_for_each_new_edit(stdio: Any) -
     assert peer.call("turn.respond", {"session": session, "prompt": second["id"], "answer": answer})["accepted"]
     assert peer.until("turn.finished", since=start)["event"]["outcome"] == "answered"
     assert path.read_text().strip() == "Likes tea."
+
+
+def test_a_waiting_skill_cannot_change_and_does_not_block_the_next_request(stdio: Any, tmp_path: Path) -> None:
+    folder = tmp_path / "home/skills/guide"
+    folder.mkdir(parents=True)
+    path = folder / "SKILL.md"
+    source = "---\nname: guide\ndescription: Guide\n---\n\nWalk west."
+    path.write_text(source)
+    peer, log = stdio([*CLARIFY_TURN, {"text": "Continuing."}, {"text": "Unexpected."}])
+    session = "chat-skill-queue"
+    peer.call("session.follow", {"session": session})
+    peer.call("turn.send", {"session": session, "request": "hold", "text": "Choose.", "create": {}})
+    prompt = peer.until("prompt.opened", since=0)["event"]["prompt"]
+    queued = {"session": session, "request": "plan", "text": "/guide next", "skill": True}
+    assert peer.call("turn.send", queued)["status"] == "queued"
+    from hermes.store.admissions import Admissions
+    from hermes.store.sessions import open_state
+
+    db = open_state(tmp_path / "home")
+    try:
+        admission = Admissions(db).find(session, "plan")
+        assert admission and admission.skill_revision and "skill_revision" not in admission.payload
+    finally:
+        db.close()
+    path.write_text(source.replace("west", "east"))
+    assert peer.call("turn.send", queued)["duplicate"]
+    later = {"session": session, "request": "after", "text": "Continue."}
+    assert peer.call("turn.send", later)["status"] == "queued"
+    answer = {"kind": "clarify", "answers": {"q0": "red (Recommended)", "q1": None}}
+    assert peer.call("turn.respond", {"session": session, "prompt": prompt["id"], "answer": answer})["accepted"]
+    peer.pump(lambda: peer.kinds().count("turn.finished") == 3)
+    finished = [e["event"] for e in peer.events if e["event"]["kind"] == "turn.finished"]
+    assert [(e["request"], e["outcome"]) for e in finished] == [
+        ("hold", "answered"), ("plan", "failed"), ("after", "answered")]
+    assert "resend" in finished[1]["error"].lower()
+    assert peer.call("turn.send", queued)["duplicate"]
+    assert chat_requests(log) == 3 and "Walk east." not in str(_requests(log))
+    saved = peer.call("sessions.messages", {"session": session})["messages"]
+    assert [m["id"] for m in saved if m["role"] == "user"] == ["hold", "after"]
+
+
+@pytest.mark.parametrize("state", ["legacy", "edited", "verified"])
+def test_recovery_never_guesses_a_skill_target(world: Any, state: str) -> None:
+    from tests.integration.test_rpc_settings import Client
+
+    from hermes.core.config.store import Config
+    from hermes.core.home import Home
+    from hermes.slash.skills import skill_revision
+    from hermes.store.admissions import Admissions, Intent, Status
+    from hermes.store.sessions import open_state
+    from hermes.tools import ConversationState, ToolContext
+
+    home, log = world([{"text": "Ready."}, {"text": "Resumed."}, {"text": "Unexpected."}])
+    path = home / "skills/guide/SKILL.md"
+    path.parent.mkdir(parents=True)
+    path.write_text("---\nname: guide\ndescription: Guide\n---\n\nOnly exists now.")
+    session = "chat-legacy-skill"
+    client = Client(home)
+    db = open_state(home)
+    ledger = Admissions(db)
+
+    def finished(request: str) -> str | None:
+        deadline = time.monotonic() + 15
+        while time.monotonic() < deadline:
+            row = ledger.find(session, request)
+            if row and row.status is Status.TERMINAL:
+                return row.outcome
+            time.sleep(0.02)
+        raise AssertionError(f"Timed out waiting for {request}")
+
+    try:
+        try:
+            client.ok("turn.send", {"session": session, "request": "start", "text": "Start.", "create": {}})
+            assert finished("start") == "answered"
+        finally:
+            client.close()
+        # The older admission format records a skill request, but no record of which source won.
+        payload = {"text": "/guide later", "skill": True, "attachments": []}
+        ctx = ToolContext(Home.at(home), home, environ(home), Config({}), session, "desktop", ConversationState())
+        revision = skill_revision("/guide later", ctx) if state != "legacy" else None
+        ledger.queue(session, "legacy", Intent.QUEUE, payload, skill_revision=revision)
+        if state == "edited":
+            path.write_text(path.read_text().replace("Only exists now.", "Different bytes."))
+        ledger.queue(session, "after", Intent.QUEUE, {"text": "Continue.", "attachments": []})
+        client = Client(home)
+        try:
+            assert finished("after") == "answered"
+            assert finished("legacy") == ("answered" if state == "verified" else "failed")
+            assert client.ok("turn.send", {"session": session, "request": "legacy", **payload})["duplicate"]
+            assert chat_requests(log) == (3 if state == "verified" else 2)
+            assert "Different bytes." not in str(_requests(log))
+            assert ("Only exists now." in str(_requests(log))) == (state == "verified")
+        finally:
+            client.close()
+    finally:
+        db.close()

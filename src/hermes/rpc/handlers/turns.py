@@ -75,9 +75,23 @@ def send(call: Call[Services], params: m.Send) -> m.Receipt:
                 raise Fail("conflict", "This scheduled run is read-only.")
         if params.session != row.id:
             params = replace(params, session=SessionId(row.id))
+
+    def resolve_skill() -> str:
+        from hermes.core.config.store import Unreadable
+        from hermes.core.profiles.ownership import RunsElsewhere
+
+        try:
+            revision = services.engine.queued_skill(params.session, params.text)
+        except (ValueError, OSError, RunsElsewhere, Unreadable):
+            raise Fail("invalid_params", "The skill is unavailable. Check enabled skills and resend.",
+                       path="$.skill") from None
+        if revision is None:
+            raise Busy(params.session)
+        return revision
+
     try:
         return services.live.send(params, lambda session: services.catalog.get(session) is not None,
-                                  desktop=call.connection.desktop)
+                                  desktop=call.connection.desktop, resolve_skill=resolve_skill)
     except KeyError:
         raise Fail("not_found", f"no session {params.session}; pass `create` to start one") from None
     except (Busy, BusyElsewhere) as busy:

@@ -97,7 +97,7 @@ from hermes.rpc.types import (
     TurnId,
     Usage,
 )
-from hermes.slash.skills import load_invocation
+from hermes.slash.skills import load_invocation, skill_revision
 from hermes.store import inbox, lineage
 from hermes.store.delegations import DelegationLedger
 from hermes.tools.exec import process_history, process_values, stop_process
@@ -178,9 +178,9 @@ class AgentEngine:
             if job.skill:
                 try:
                     context, revision = load_invocation(job.text, opened.session.skill_context(),
-                                                        revision=job.skill_revision)
+                                                        revision=job.skill_revision or job.queued_revision or "")
                 except (ValueError, OSError):
-                    return Ended("failed", "The selected skill changed or is unavailable. Check enabled skills.")
+                    return Ended("failed", "The selected skill changed or is unavailable. Check it and resend.")
                 message = message.with_context(context, skill_revision=revision)
             if job.context_paths and not (job.notice or job.widget or job.instructions):
                 try:
@@ -228,6 +228,10 @@ class AgentEngine:
         as images or describes them, per route); other files stay referenced by the text only."""
         return tuple(self.home.path / "attachments" / a.id / a.name for a in job.attachments
                      if a.mime.startswith("image/"))
+
+    def queued_skill(self, key: SessionId, command: str) -> str | None:
+        opened = self._opened(key)
+        return skill_revision(command, opened.session.skill_context()) if opened else None
 
     def active_tools(self, key: SessionId) -> ConversationState | None:
         opened = self._opened(key)

@@ -195,3 +195,33 @@ def test_queued_skill_replays_its_authorized_revision_once(tmp_path: Path, monke
             assert revisions == [digest]
 
     asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("queued", [True, False])
+def test_an_unverified_skill_is_returned_to_its_chat_once_after_restart(tmp_path: Path, queued: bool) -> None:
+    async def scenario() -> None:
+        incoming = message(2, "/camp directions")
+        async with gateway(tmp_path) as (runtime, adapter):
+            adapter.deliver(message(1, "hello"))
+            await _until(lambda: "ok" in adapter.chat.texts("c1"))
+            route = runtime.router.route(incoming.chat, incoming.sender, incoming.message_id)
+            request = runtime.ledger.admit("loopback", "bot", incoming, ReplyTarget(incoming.chat), keep=True)
+            assert request
+            runtime.ledger.bind([request], route.session, incoming, skill=True)
+            if queued:
+                runtime.app.services.live.ledger.queue(route.session, request, Intent.QUEUE,
+                                                       {"text": incoming.text, "attachments": [], "skill": True})
+        async with gateway(tmp_path) as (runtime, adapter):
+            await _until(lambda: bool(adapter.chat.texts("c1")))
+            await asyncio.to_thread(runtime.app.services.live.join, 5)
+            responses = adapter.chat.texts("c1")
+            assert len(responses) == 1 and "resend" in responses[0].lower()
+            assert not runtime.ledger.unsent() and not runtime.app.services.live.ledger.queued()
+            adapter.deliver(message(3, "hello again"))
+            await _until(lambda: "ok" in adapter.chat.texts("c1"))
+            assert adapter.chat.texts("c1") == [responses[0], "ok"]
+        async with gateway(tmp_path) as (runtime, adapter):
+            await asyncio.to_thread(runtime.app.services.live.join, 5)
+            assert not adapter.chat.texts("c1")
+
+    asyncio.run(scenario())

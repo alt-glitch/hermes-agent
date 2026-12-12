@@ -453,9 +453,15 @@ class Runtime:
             route = self.router.route(inbound.chat, inbound.sender, inbound.message_id)
             if session != route.session:
                 continue   # its conversation was replaced (`/new`) since
+            revision = self.ledger.skill_revision(request) if skill else ""
+            if skill and not revision:
+                # Older inbound rows can predate the durable session queue. Consume only this
+                # message, including when the live registry will retire its matching admission.
+                if self.ledger.rejected(session, request):
+                    await self.say(session, target, "Cannot verify the queued skill. Resend the command to use it.")
+                continue
             await self._send(route, inbound, target, [request], inbound.text,
-                             "queue" if skill else self.settings.busy_mode, skill=skill,
-                             skill_revision=self.ledger.skill_revision(request) if skill else "")
+                             "queue" if skill else self.settings.busy_mode, skill=skill, skill_revision=revision)
 
     async def _stranger(self, served: Platform, inbound: Inbound) -> None:
         """An unknown sender's DM: a pairing code, one polite decline a day, or nothing. The

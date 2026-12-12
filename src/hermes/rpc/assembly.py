@@ -213,6 +213,9 @@ class _Engine:
     def rewind(self, key: SessionId, through: MessageId) -> str | None:
         return self._loaded().rewind(key, through)
 
+    def queued_skill(self, key: SessionId, command: str) -> str | None:
+        return self._engine.queued_skill(key, command) if self._engine else None
+
     def active_tools(self, key: SessionId) -> ConversationState | None:
         return self._engine.active_tools(key) if self._engine else None
 

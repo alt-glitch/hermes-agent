@@ -21,6 +21,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, NewType
 
+from hermes.core.json import NotJson, parse_object
 from hermes.store import retirement
 from hermes.store.db import Database
 
@@ -59,6 +60,7 @@ class Admission:
     status: Status
     outcome: str | None
     payload: Mapping[str, Any]
+    skill_revision: str | None = None
 
 
 def digest(payload: Mapping[str, Any]) -> str:
@@ -127,13 +129,14 @@ class Admissions:
         """Check both live admissions and exact retries whose session was deleted."""
         return self.db.read(lambda conn: _existing(conn, session, request, payload))
 
-    def queue(self, session: str, request: str, intent: Intent, payload: Mapping[str, Any]) -> tuple[Admission, bool]:
+    def queue(self, session: str, request: str, intent: Intent, payload: Mapping[str, Any], *,
+              skill_revision: str | None = None) -> tuple[Admission, bool]:
         """Admit an input to wait; (the admission, whether it is new)."""
         def write(conn: sqlite3.Connection) -> tuple[Admission, bool]:
             existing = _existing(conn, session, request, payload)
             if existing is not None:
                 return existing, False
-            _insert(conn, session, request, intent, payload, Status.QUEUED, None, None)
+            _insert(conn, session, request, intent, payload, Status.QUEUED, None, None, skill_revision=skill_revision)
             return _must(conn, session, request), True
 
         return self.db.write(write)
@@ -203,13 +206,23 @@ class Admissions:
             " AND owner_epoch IS NOT ?", (PRINCIPAL, epoch)).rowcount)
 
 
-_COLUMNS = "seq, admission_id, target_session_id, request_id, intent, status, outcome, payload_json"
+_COLUMNS = "seq, admission_id, target_session_id, request_id, intent, status, outcome, payload_json, lineage_json"
 
 
 def _admission(row: tuple[Any, ...]) -> Admission:
-    seq, admission_id, session, request, intent, status, outcome, payload = row
+    seq, admission_id, session, request, intent, status, outcome, payload, lineage = row
+    data = json.loads(payload)
+    revision = None
+    if data.get("skill") is True:
+        try:
+            origin = parse_object(lineage)
+            value = origin.get("skill_revision")
+            if origin.get("session") == session and isinstance(value, str):
+                revision = value
+        except NotJson:
+            pass  # A legacy or unreadable origin cannot authorize a skill on restart.
     return Admission(seq=seq, id=AdmissionId(admission_id), session=session, request=request, intent=Intent(intent),
-                     status=Status(status), outcome=outcome, payload=json.loads(payload))
+                     status=Status(status), outcome=outcome, payload=data, skill_revision=revision)
 
 
 def _find(conn: sqlite3.Connection, session: str, request: str) -> Admission | None:
@@ -245,11 +258,17 @@ def _existing(conn: sqlite3.Connection, session: str, request: str, payload: Map
 
 
 def _insert(conn: sqlite3.Connection, session: str, request: str, intent: Intent, payload: Mapping[str, Any],
-            status: Status, epoch: int | None, generation: int | None, *, principal: str = PRINCIPAL) -> None:
+            status: Status, epoch: int | None, generation: int | None, *, principal: str = PRINCIPAL,
+            skill_revision: str | None = None) -> None:
+    # The server's snapshot is separate from the client's idempotency key. A resend after an
+    # edit must still find the same receipt, even after a session retirement scrubs this row.
+    lineage = {"session": session}
+    if skill_revision is not None:
+        lineage["skill_revision"] = skill_revision
     conn.execute(
         "INSERT INTO session_admissions (admission_id, request_id, principal_id, target_session_id, lineage_json,"
         " payload_json, payload_digest, intent, status, owner_epoch, generation)"
         " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        (uuid.uuid4().hex, request, principal, session, json.dumps({"session": session}),
+        (uuid.uuid4().hex, request, principal, session, json.dumps(lineage),
          json.dumps(payload, sort_keys=True, ensure_ascii=False), digest(payload), intent.value, status.value, epoch,
          generation))
