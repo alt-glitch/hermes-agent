@@ -104,6 +104,7 @@ __all__ += [
     "ntfy",
     "photon",
     "raft",
+    "relay",
     "signal",
     "simplex",
     "slack",

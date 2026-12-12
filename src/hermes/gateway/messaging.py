@@ -75,7 +75,7 @@ class Messaging:
         if self.relay.direct_blocked(spec.name):
             enabled = ready = restart = False
             configured = configured or spec.name in self.relay.platforms
-            blocked = self.relay.direct_notice
+            blocked = self.relay.notice(spec.name)
         mode = None
         if spec.name in self.relay.platforms:
             mode = "exclusive" if self.relay.exclusive else "shared"

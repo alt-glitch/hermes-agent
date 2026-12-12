@@ -1,0 +1,273 @@
+"""One authenticated connector WebSocket for the launch profile's shared text bots.
+
+The connector owns platform credentials, address gates and access grants. The gateway
+owns the chat ledger. A buffered event is acknowledged only after admission. Every
+outbound carries its own platform and bot id, even on a one-bot installation.
+"""
+
+import asyncio
+import json
+import secrets
+import time
+from collections.abc import AsyncIterator, Mapping, Sequence
+from typing import TYPE_CHECKING
+
+from websockets.asyncio.client import ClientConnection, connect
+from websockets.exceptions import ConnectionClosed, InvalidStatus, WebSocketException
+
+from hermes.gateway.adapter import Command, Fatal, Sink
+from hermes.gateway.types import (
+    AdapterCaps,
+    ChatRef,
+    ChatType,
+    Identity,
+    Inbound,
+    Length,
+    MediaRef,
+    Outbound,
+    PlatformMessageId,
+    ReplyTarget,
+    Sender,
+    SendResult,
+    ids,
+)
+from hermes.rpc.server import Fail
+
+if TYPE_CHECKING:
+    from hermes.gateway.relay_links import RelayLinks
+
+type Frame = Mapping[str, object]
+_LIMIT = 1024 * 1024
+
+
+class _Upgrade(connect):
+    """A redirect must never carry the gateway's bearer to another endpoint."""
+
+    def process_redirect(self, exc: Exception) -> Exception:
+        return exc
+
+
+async def _frames(socket: ClientConnection) -> AsyncIterator[Frame]:
+    partial = ""
+    async for data in socket:
+        if not isinstance(data, str) or len(partial) + len(data) > _LIMIT:
+            raise ValueError("Invalid connector frame")
+        *lines, partial = (partial + data).split("\n")
+        for line in lines:
+            if line.strip():
+                frame = json.loads(line)
+                if not isinstance(frame, dict):
+                    raise ValueError("Invalid connector frame")
+                yield frame
+
+
+async def _send(socket: ClientConnection, frame: Frame) -> None:
+    await socket.send(json.dumps(frame) + "\n")
+
+
+def _text(value: object) -> str | None:
+    return value if isinstance(value, str) and value else None
+
+
+def _inbound(frame: Frame, identities: Mapping[str, str], profile: str, commands: frozenset[str]) -> Inbound | None:
+    event = frame.get("event")
+    if not isinstance(event, Mapping) or event.get("prompt_response"):
+        return None
+    source = event.get("source")
+    if not isinstance(source, Mapping) or source.get("profile") not in (None, "", profile):
+        return None
+    name = _text(source.get("platform"))
+    if (not name or name not in identities or frame.get("platform", name) != name
+            or frame.get("botId", identities[name]) != identities[name]):
+        return None
+    text = _text(event.get("text"))
+    if not text or source.get("is_bot") or event.get("is_bot"):
+        return None
+    if name == "slack" and text.split(maxsplit=1)[:1] == ["/hermes"]:
+        payload = text.strip()[len("/hermes"):].strip()
+        word, _, rest = payload.partition(" ")
+        text = (f"/{word} {rest}".strip() if word in commands else payload) or "/help"
+    try:
+        sender = ids.user_id(source.get("user_id"))
+        message = ids.platform_message_id(event.get("message_id") or source.get("message_id"))
+        chat_id = ids.chat_id(source.get("chat_id"))
+        if not sender or not message or not chat_id or sender == identities[name]:
+            return None
+        thread, reply = source.get("thread_id"), event.get("reply_to_message_id")
+        chat = ChatRef(name, chat_id, ChatType(source.get("chat_type") or "dm"),
+                       thread_id=ids.thread_id(thread) if thread else None,
+                       scope_id=_text(source.get("scope_id")), name=_text(source.get("chat_name")))
+        user = Sender(sender, _text(source.get("user_display_name")) or _text(source.get("user_name")))
+        reply_id = ids.platform_message_id(reply) if reply else None
+        return Inbound(chat, user, message, text, time.time(), reply_to=reply_id)
+    except (TypeError, ValueError):
+        return None
+
+
+class Relay:
+    """The supervisor owns reconnects. Each connection gets a fresh bearer, reader and descriptor set."""
+
+    def __init__(self, links: RelayLinks, profile: str) -> None:
+        self.links = links
+        self.profile = profile
+        self.caps = AdapterCaps(max_len=2000, length=Length.UTF16, threads=True)
+        self._socket: ClientConnection | None = None
+        self._reader: AsyncIterator[Frame] | None = None
+        self._early: list[Frame] = []
+        self._pending: dict[str, asyncio.Future[SendResult]] = {}
+        self._commands: frozenset[str] = frozenset()
+
+    async def connect(self) -> Identity:
+        try:
+            url = self.links.socket_url()
+            auth = self.links.authorization()
+        except (Fail, ValueError):
+            raise Fatal("Check the Team Gateway URL and credentials.") from None
+        try:
+            socket = await _Upgrade(url, additional_headers={"Authorization": auth}, proxy=None,
+                                    open_timeout=10, close_timeout=3, max_size=_LIMIT)
+            reader = _frames(socket)
+            try:
+                async with asyncio.timeout(30):
+                    await self._hello(socket, reader)
+                self._socket, self._reader = socket, reader
+            finally:
+                if self._socket is not socket:
+                    self._early.clear()
+                    await socket.close()
+        except InvalidStatus as error:
+            if error.response.status_code in (401, 403) or 300 <= error.response.status_code < 400:
+                raise Fatal("Team Gateway refused the upgrade. Check its address and credentials.") from None
+            raise ConnectionError("Team Gateway is unavailable.") from None
+        except ConnectionClosed as error:
+            if error.rcvd and error.rcvd.code in (4401, 4403):
+                raise Fatal("Team Gateway rejected the configured credentials.") from None
+            raise ConnectionError("Team Gateway closed during sign-in.") from None
+        except (OSError, ValueError, WebSocketException, StopAsyncIteration):
+            raise ConnectionError("Could not complete the Team Gateway handshake.") from None
+        return Identity(self.links.identity, "Team Gateway")
+
+    async def _hello(self, socket: ClientConnection, reader: AsyncIterator[Frame]) -> None:
+        waiting = set(self.links.identities)
+        for name, bot in self.links.identities.items():
+            await _send(socket, {"type": "hello", "platform": name, "botId": bot})
+        limits: list[int] = []
+        while waiting:
+            frame = await anext(reader)
+            if frame.get("type") == "inbound":
+                if len(self._early) >= 32:
+                    raise ValueError("Too many messages before handshake")
+                self._early.append(frame)
+                continue
+            descriptor = frame.get("descriptor")
+            if frame.get("type") != "descriptor" or not isinstance(descriptor, Mapping):
+                raise ValueError("Expected a connector descriptor")
+            name, length = _text(descriptor.get("platform")), descriptor.get("max_message_length")
+            if name not in waiting or descriptor.get("contract_version") != 1:
+                raise Fatal("Team Gateway did not confirm the configured platforms or protocol.")
+            if not isinstance(length, int) or length < 16:
+                raise Fatal("Team Gateway did not advertise a valid message limit.")
+            waiting.remove(name)
+            limits.append(length)
+        # Text shared by several platforms must fit whichever one owns the reply.
+        self.caps = AdapterCaps(max_len=min(limits), length=Length.UTF16, threads=True)
+
+    async def listen(self, sink: Sink) -> None:
+        socket, reader = self._socket, self._reader
+        if socket is None or reader is None:
+            return
+        try:
+            for frame in self._early:
+                await self._receive(socket, frame, sink)
+            self._early.clear()
+            async for frame in reader:
+                await self._receive(socket, frame, sink)
+            if self._socket is socket:
+                raise ConnectionError("Team Gateway disconnected.")
+        except (OSError, ValueError, WebSocketException):
+            if self._socket is socket:
+                raise ConnectionError("Team Gateway disconnected.") from None
+        finally:
+            await self.close()
+
+    async def _receive(self, socket: ClientConnection, frame: Frame, sink: Sink) -> None:
+        if frame.get("type") == "outbound_result":
+            waiting = self._pending.get(_text(frame.get("requestId")) or "")
+            if waiting is None or waiting.done():
+                return
+            result = frame.get("result")
+            reply = SendResult.unknown("Team Gateway could not confirm this message.")
+            if isinstance(result, Mapping):
+                if result.get("success") is True:
+                    reply = SendResult.ok(_text(result.get("message_id")))
+                elif result.get("success") is False and not result.get("ambiguous"):
+                    reply = SendResult.refused("Team Gateway declined this message.")
+            waiting.set_result(reply)
+        elif frame.get("type") == "inbound":
+            event = _inbound(frame, self.links.identities, self.profile, self._commands)
+            if event is None:
+                return
+            await sink(event)
+            if buffer := _text(frame.get("bufferId")):
+                await _send(socket, {"type": "inbound_ack", "bufferId": buffer})
+
+    async def send(self, out: Outbound) -> SendResult:
+        socket, chat = self._socket, out.target.chat
+        bot = self.links.identities.get(chat.platform)
+        if not socket or not bot or out.file is not None:
+            return SendResult.refused("Team Gateway cannot send this message.")
+        action: dict[str, object] = {"op": "send", "chat_id": chat.chat_id, "content": out.text}
+        if out.target.reply_to:
+            action["reply_to"] = out.target.reply_to
+        if chat.thread_id:
+            action["metadata"] = {"thread_id": chat.thread_id}
+        request = secrets.token_hex(16)
+        answer: asyncio.Future[SendResult] = asyncio.get_running_loop().create_future()
+        self._pending[request] = answer
+        try:
+            async with asyncio.timeout(30):
+                await _send(socket, {"type": "outbound", "requestId": request, "platform": chat.platform,
+                                     "botId": bot, "action": action})
+                return await answer
+        except (OSError, WebSocketException):
+            return SendResult.unknown("Team Gateway did not confirm the write.")
+        finally:
+            self._pending.pop(request, None)
+
+    async def close(self) -> None:
+        socket, self._socket = self._socket, None
+        self._reader = None
+        self._early.clear()
+        for waiting in self._pending.values():
+            if not waiting.done():
+                waiting.set_result(SendResult.unknown("Team Gateway disconnected before confirmation."))
+        self._pending.clear()
+        if socket is not None:
+            await socket.close()
+
+    async def register(self, commands: Sequence[Command]) -> None:
+        self._commands = frozenset(command.name for command in commands)
+
+    def render(self, text: str) -> str:
+        return text
+
+    async def edit(self, message_id: PlatformMessageId, out: Outbound) -> SendResult:
+        return SendResult.refused("Team Gateway only sends completed text messages.")
+
+    async def draft(self, target: ReplyTarget, draft: str, text: str) -> SendResult:
+        return SendResult.refused("Team Gateway does not stream drafts.")
+
+    async def delete(self, chat: ChatRef, message_id: PlatformMessageId) -> bool:
+        return False
+
+    async def typing(self, chat: ChatRef) -> None:
+        return None
+
+    async def react(self, chat: ChatRef, message_id: PlatformMessageId, emoji: str | None) -> None:
+        return None
+
+    async def fetch(self, media: MediaRef, limit: int) -> bytes:
+        raise LookupError("Team Gateway supports text messages.")
+
+    async def resolve(self, out: Outbound) -> SendResult:
+        return SendResult.unknown("Team Gateway cannot retrieve delivery receipts after disconnect.")

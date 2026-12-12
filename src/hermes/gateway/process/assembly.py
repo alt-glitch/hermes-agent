@@ -22,10 +22,18 @@ from typing import TYPE_CHECKING, Any
 from hermes.core.home import account_home
 from hermes.core.i18n import Strings
 from hermes.core.scalars import parse_bool
+from hermes.core.secret import Secret
 from hermes.gateway import platforms
 from hermes.gateway.adapter import Fatal
 from hermes.gateway.bots import LocalGroups, drive, lanes
-from hermes.gateway.config import GatewaySettings, platform_settings, plugin_disabled, stranger
+from hermes.gateway.config import (
+    GatewaySettings,
+    PlatformSettings,
+    _block,
+    platform_settings,
+    plugin_disabled,
+    stranger,
+)
 from hermes.gateway.cron_host import Scheduler
 from hermes.gateway.delivery import display
 from hermes.gateway.delivery.voice import ChatVoice, speech
@@ -39,6 +47,7 @@ from hermes.gateway.messaging import Messaging
 from hermes.gateway.pairing import PairingStore
 from hermes.gateway.process.runtime import Forward, Platform, Runtime, command_menu
 from hermes.gateway.process.supervisor import Link, LinkState, PlatformState, lock_dir, supervise
+from hermes.gateway.types import Identity, Inbound
 from hermes.store.routes import Routes
 
 if TYPE_CHECKING:
@@ -47,6 +56,7 @@ if TYPE_CHECKING:
     from hermes.gateway.api.openai import Api
     from hermes.gateway.bots import Peers
     from hermes.gateway.inbound.media import Transcriber
+    from hermes.gateway.relay_links import RelayLinks
     from hermes.rpc.host import App, Engine
     from hermes.store.db import Database
 
@@ -124,6 +134,9 @@ async def start(home: Home, environ: Mapping[str, str], tree: Mapping[str, Any],
             continue
         report(name, PlatformState(LinkState.CONNECTING))
         running.start_task(name, _platform(runtime, name, served, environ, labels, report))
+    messaging = runtime.app.services.messaging
+    if isinstance(messaging, Messaging) and messaging.relay.identities:
+        _team(running, messaging.relay, environ, labels, report)
     running.start_task("groups", drive(groups, str(account_home(environ))))
     running.start_task("recover", runtime.recover())
     running.start_task("cron", scheduler.run(runtime))
@@ -136,9 +149,10 @@ async def stop(running: Running) -> None:
     runtime = running.runtime
     await runtime.drain(5)         # admitted messages finish their handling; the rest stays in the ledger
     await runtime.bursts.close()   # what they held stays in the ledger for the next process
-    for served in runtime.platforms.values():
+    adapters = {id(served.adapter): served.adapter for served in runtime.platforms.values()}
+    for adapter in adapters.values():
         with contextlib.suppress(Exception):
-            await asyncio.wait_for(served.adapter.close(), 5)
+            await asyncio.wait_for(adapter.close(), 5)
     for task in running.tasks:
         task.cancel()
     await asyncio.gather(*running.tasks, return_exceptions=True)
@@ -184,7 +198,7 @@ async def _build(home: Home, environ: Mapping[str, str], tree: Mapping[str, Any]
         if configured is None:
             continue
         if messaging.relay.direct_blocked(spec.name):
-            if down is not None:
+            if down is not None and spec.name not in messaging.relay.identities:
                 down[spec.name] = messaging.relay.direct_notice
             continue
         if (entry := plugin_disabled(tree, spec.name)) is not None:
@@ -283,6 +297,48 @@ def _stranger_policy(settings: GatewaySettings, configured: Any, spec: Any, acce
     if settings.stranger and settings.stranger != "pair":
         return settings.stranger
     return "ignore" if spec.allowlist_silences_pairing and access.any_list else "pair"
+
+
+def _team(running: Running, links: RelayLinks, environ: Mapping[str, str], labels: Strings, report: Report) -> None:
+    """One supervised socket, with a distinct bot, ledger namespace and write lane per platform."""
+    from hermes.gateway.platforms.relay import Relay
+
+    runtime, link = running.runtime, Link()
+    relay = Relay(links, runtime.home.profile.name)
+    for name in links.identities:
+        spec = platforms.BY_NAME[name]
+        block = _block(runtime.tree, name) or {}
+        extra = block.get("extra")
+        if isinstance(extra, Mapping):
+            block.update(extra)
+        settings = PlatformSettings(name, secrets=environ, extra=block)
+        # Only the authenticated connector can deliver events on this socket. Its grant
+        # authorizes the sender unless a local allowlist narrows that access further.
+        access = Access.build(settings, spec.env_prefix, approved=lambda _: False, fold=spec.fold_ids)
+        access = dataclasses.replace(access, gateway_allow_all=not access.any_list)
+        runtime.platforms[name] = Platform(
+            settings, relay, Lane(relay, link=link), access, stranger="ignore", label=spec.label, link=link,
+            display=display.resolve(runtime.tree, name, spec.tier, spec.display))
+        report(name, PlatformState(LinkState.CONNECTING))
+
+    def connected(_identity: Identity) -> None:
+        for name, bot in links.identities.items():
+            runtime.platforms[name].identity = Identity(bot)
+
+    def changed(state: LinkState, reason: str | None) -> None:
+        links.transport_state = state.value
+        for name in links.identities:
+            report(name, PlatformState(state, reason))
+
+    async def sink(event: Inbound) -> None:
+        await runtime.receive(event.chat.platform, event)
+
+    async def run() -> None:
+        await supervise("relay", relay, sink, token=Secret(links.identity), locks=lock_dir(environ),
+                        commands=command_menu("slack", runtime.tree, labels), connected=connected, link=link,
+                        changed=changed)
+
+    running.start_task("relay", run())
 
 
 async def _platform(runtime: Runtime, name: str, served: Platform, environ: Mapping[str, str],

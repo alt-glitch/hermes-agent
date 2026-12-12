@@ -100,7 +100,7 @@ class RelayLinks:
         self._environment = env
         active = launch and _explicit(user, "relay") is not False
         self._url = get("url") if active else ""
-        self._identity = get("id")
+        self.identity = get("id")
         self._secret = Secret(get("secret"))
         self.exclusive = launch and exclusive_relay(env, user)
         names = env.get("GATEWAY_RELAY_PLATFORMS", "").split(",") if self._url else []
@@ -111,25 +111,50 @@ class RelayLinks:
         except ValueError:
             bots = {}
         self._bots = bots if isinstance(bots, dict) else {}
+        self.identities: dict[str, str] = {}
+        if self.exclusive:
+            for name in map(str.strip, names):
+                bot = self._bots.get(name)
+                if name in self.platforms and isinstance(bot, Mapping):
+                    identifier = _text(bot.get("botId"))
+                    if identifier:
+                        self.identities[name] = identifier
+        self.transport_state = "connecting"
         self._pending: dict[str, _Invitation] = {}
         self._lock = threading.Lock()
 
     def direct_blocked(self, platform: str) -> bool:
         return self.exclusive and platform not in {"loopback", "webhook", "api_server"}
 
+    def notice(self, platform: str) -> str:
+        if platform not in self.identities:
+            return self.direct_notice
+        if self.transport_state == "connected":
+            return "Team Gateway is connected for text messages. Direct messaging is disabled."
+        if self.transport_state == "fatal":
+            return "Team Gateway cannot relay messages. Check the gateway status and restart after provisioning."
+        return "Waiting for Team Gateway to connect. Direct messaging is disabled."
+
+    def socket_url(self) -> str:
+        base = urlsplit(_base(self._url))
+        return base._replace(scheme="wss" if base.scheme == "https" else "ws").geturl() + "/relay"
+
+    def authorization(self) -> str:
+        if not self.identity or not self._secret:
+            raise Fail("conflict", "This instance has not been provisioned for Team Gateway.")
+        signed = f"{self.identity}:{int(time.time()) + 300}"
+        digest = hmac.digest(self._secret.reveal().encode(), signed.encode(), "sha256").hex()
+        bearer = base64.urlsafe_b64encode(f"{signed}:{digest}".encode()).decode().rstrip("=")
+        return f"Bearer {bearer}"
+
     def _request(self, path: str, data: Mapping[str, object] | None = None) -> dict[str, object]:
         import httpx
 
-        if not self._identity or not self._secret:
-            raise Fail("conflict", "This instance has not been provisioned for Team Gateway.")
-        signed = f"{self._identity}:{int(time.time()) + 300}"
-        digest = hmac.digest(self._secret.reveal().encode(), signed.encode(), "sha256").hex()
-        bearer = base64.urlsafe_b64encode(f"{signed}:{digest}".encode()).decode().rstrip("=")
         try:
             url = _base(self._url) + "/manage/" + path
             with httpx.Client(timeout=10, follow_redirects=False, trust_env=False) as client:
                 result = client.request("GET" if data is None else "POST", url, json=data,
-                                        headers={"Authorization": f"Bearer {bearer}"})
+                                        headers={"Authorization": self.authorization()})
                 if result.status_code == 404 and path == "access/list":
                     return {"managedBy": "connector"}
                 if not result.is_success:
