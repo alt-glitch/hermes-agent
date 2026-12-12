@@ -15,31 +15,42 @@ export const createBuffer = (drafts: Drafts, initialKey: string) => {
   const state = createStore(read())
   const uploads = createUploads()
   type Content = ReturnType<typeof read>
-  type Unsaved = { base: Content; error: string; conflict?: Content }
+  type Conflict = Content & { reviewedFiles: readonly Attachment[] }
+  type Unsaved = { base: Content; error: string; conflict?: Conflict }
   const unsaved = createStore<Unsaved | null>(null)
   const persist = ({ draft, files }: Content) => {
     if (isEmptyDraft(draft) && !files.length) drafts.discard(key)
     else drafts.write(key, draft, files)
   }
-  // A storage failure leaves the editor ahead of disk. Never adopt an older
-  // draft on a late storage event, upload completion or send preparation.
-  const save = (base: Content, expected = base) => {
+  // Another editor's file selection may have changed before its storage
+  // event arrives. Don't let typing authorize a different attachment list.
+  // A storage failure also requires rechecking the text before retrying.
+  const save = (base: Content, confirmed?: Conflict) => {
     try {
-      if (unsaved.get()) {
-        const latest = read()
-        if (!matchesDraft(latest, expected.draft, expected.files)) {
-          unsaved.set({ base, conflict: latest, error: 'Another window changed this draft.' })
-          return
-        }
+      const expected = confirmed ?? base
+      const latest = read()
+      const shown = state.get()
+      if (
+        (unsaved.get() || latest.files.length || expected.files.length) &&
+        !matchesDraft(latest, expected.draft, expected.files)
+      ) {
+        // Typing keeps the latest file selection. A refused turn may also
+        // have returned files that were never in either stored version.
+        const known = new Set([...base.files, ...latest.files].map(file => file.id))
+        const returned = shown.files.filter(file => !known.has(file.id))
+        const conflict = { ...latest, reviewedFiles: [...returned, ...latest.files] }
+        unsaved.set({ base, conflict, error: 'Another window changed this draft.' })
+        return
       }
-      persist(state.get())
+      const resolved = confirmed ? { draft: shown.draft, files: confirmed.reviewedFiles } : shown
+      persist(resolved)
+      state.set(resolved)
       unsaved.set(null)
     } catch (error) {
       unsaved.set({ base, error: error instanceof Error ? error.message : String(error) })
     }
   }
-  const write = (draft: Draft, files: readonly Attachment[]) => {
-    const base = unsaved.get()?.base ?? state.get()
+  const write = (draft: Draft, files: readonly Attachment[], base = unsaved.get()?.base ?? state.get()) => {
     state.set({ draft, files })
     save(base)
   }
@@ -57,6 +68,11 @@ export const createBuffer = (drafts: Drafts, initialKey: string) => {
     ensureSaved,
     retrySave: (pending: Unsaved) => {
       if (pending === unsaved.get()) save(pending.base, pending.conflict)
+    },
+    discardUnsaved: (shown: Content) => {
+      if (!unsaved.get() || state.get() !== shown) return
+      state.set(read())
+      unsaved.set(null)
     },
     edit: (draft: Draft) => write(draft, state.get().files),
     files: (update: (files: readonly Attachment[]) => readonly Attachment[]) => {
@@ -94,8 +110,14 @@ export const createBuffer = (drafts: Drafts, initialKey: string) => {
       state.set({ draft: emptyDraft, files: NONE })
     },
     restore: (sent: Draft, files: readonly Attachment[]) => {
-      const current = state.get()
-      write({ segments: [...sent.segments, ...current.draft.segments] }, [...files, ...current.files])
+      const pending = unsaved.get()
+      const current = pending ? state.get() : read()
+      const kept = current.files.filter(item => !files.some(file => file.id === item.id))
+      write(
+        { segments: [...sent.segments, ...current.draft.segments] },
+        [...files, ...kept],
+        pending?.base ?? current,
+      )
     },
     restoreOnce: (scope: string, request: string, draft: Draft, files: readonly Attachment[]) => {
       if (scope !== key) return false

@@ -96,6 +96,9 @@ export const useAttachments = () => {
     list,
     unsaved,
     retrySave: buffer.retrySave,
+    reload: () => {
+      if (unsaved && buffer.unsaved.get() === unsaved) buffer.discardUnsaved(buffer.state.get())
+    },
     pending,
     uploads: buffer.uploads,
     reference: (token: string) => workspace.fileDrag.take(token, tab),
@@ -118,18 +121,30 @@ const iconFor = (mime: string): string =>
 export const AttachmentStrip = ({ attachments }: { readonly attachments: Attachments }) => {
   const { t } = useServices()
   const { unsaved } = attachments
+  const updated = unsaved?.conflict?.reviewedFiles
   if (!unsaved && !attachments.list.length && !attachments.pending.length) return null
   return (
     <div className="composer-attachments">
       {unsaved && (
         <div className="composer-unsaved" role="alert" title={unsaved.error}>
-          {t.t('profiles.unsavedChanges')}
+          {updated ? (
+            <span title={updated.map(file => file.name).join('\n')}>
+              {unsaved.error} {t.t('composer.attachments', { count: updated.length })}
+            </span>
+          ) : (
+            t.t('profiles.unsavedChanges')
+          )}
           <button type="button" onClick={() => attachments.retrySave(unsaved)}>
             {t.t(unsaved.conflict ? 'connectorsPage.tools.conflictSave' : 'common.retry')}
           </button>
+          {updated && (
+            <button type="button" onClick={attachments.reload}>
+              {t.t('connectorsPage.tools.conflictReload')}
+            </button>
+          )}
         </div>
       )}
-      {attachments.list.map(attachment => (
+      {(updated ?? attachments.list).map(attachment => (
         <div className="composer-attachment" key={attachment.id}>
           <button
             aria-label={t.t('composer.previewLabel', { label: attachment.name })}
@@ -141,14 +156,16 @@ export const AttachmentStrip = ({ attachments }: { readonly attachments: Attachm
             </span>
             <span className="composer-attachment-label">{attachment.name}</span>
           </button>
-          <button
-            aria-label={t.t('composer.removeAttachment', { label: attachment.name })}
-            className="composer-attachment-remove"
-            onClick={() => attachments.remove(attachment.id)}
-            type="button"
-          >
-            <Codicon name="close" />
-          </button>
+          {!updated && (
+            <button
+              aria-label={t.t('composer.removeAttachment', { label: attachment.name })}
+              className="composer-attachment-remove"
+              onClick={() => attachments.remove(attachment.id)}
+              type="button"
+            >
+              <Codicon name="close" />
+            </button>
+          )}
         </div>
       ))}
       {attachments.pending.map(file => (

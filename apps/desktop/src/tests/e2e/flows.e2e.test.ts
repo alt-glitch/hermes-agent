@@ -428,6 +428,45 @@ run(
   },
 )
 
+run(
+  'typing before a draft notification cannot resend a removed attachment',
+  [{ text: 'Words only.' }],
+  async (w, window) => {
+    const file = join(w.dir, 'withdrawn.txt')
+    writeFileSync(file, 'UNSHARED TEXT MARKER')
+    await dropFile(window, file)
+    // Simulate the shared store moving ahead while this window has not received
+    // the other editor's storage event. The file remains visible on this side.
+    await window.eval(`(()=>{
+    const key=Object.keys(localStorage).find(key=>key.startsWith('hermes.desktop.draft.v1:')&&JSON.parse(localStorage.getItem(key)).files?.[0]?.name==='withdrawn.txt')
+    if(!key)throw Error('missing draft')
+    const current=JSON.parse(localStorage.getItem(key))
+    localStorage.setItem(key,JSON.stringify({...current,files:[]}))
+  })()`)
+    await sendPrompt(window, 'Keep my words')
+    await window.waitFor(
+      "!!document.querySelector('.composer-unsaved')&&document.querySelector('.portal-composer-send')?.disabled",
+      'review removed attachment before send',
+      5000,
+    )
+    expect(w.requests().filter(({ body }) => body['stream'] === true)).toHaveLength(0)
+    await window.screenshot(join(w.dir, 'attachment-conflict.png'))
+    expect(await window.eval("!!document.querySelector('.composer-attachment')")).toBe(false)
+    await window.click('.composer-unsaved button:first-of-type')
+    await window.waitFor(
+      "!document.querySelector('.composer-attachment, .composer-unsaved')",
+      'use the updated file list',
+    )
+    expect(await window.text('[data-composer-input]')).toContain('Keep my words')
+    await window.click('.portal-composer-send')
+    await window.waitFor(has('Words only.'), 'reply without attachment')
+    expect(await window.eval('document.querySelectorAll("button.prompt-attachment").length')).toBe(0)
+    const requests = w.requests().filter(({ body }) => body['stream'] === true)
+    expect(requests).toHaveLength(1)
+    expect(JSON.stringify(requests)).not.toContain('UNSHARED TEXT MARKER')
+  },
+)
+
 run('attach a file by dropping it on the composer', [{ text: 'I read your file.' }], async (w, window) => {
   const file = join(w.dir, 'notes.txt')
   writeFileSync(file, 'attached contents\n')
