@@ -16,6 +16,7 @@ from typing import assert_never
 
 from hermes.core.ids import InvalidId, TaskId, task_id
 from hermes.core.units import EpochSeconds, Seconds, epoch_seconds, seconds
+from hermes.kanban import acceptance
 from hermes.kanban.boards import Board as BoardEntry
 from hermes.kanban.boards import BoardError
 from hermes.kanban.tasks import completion_contract, model_pin, owner, resolve_workspace, skill_names
@@ -423,7 +424,7 @@ def _metadata(raw: str | None) -> dict[str, object] | None:
     return {str(k): v for k, v in found.items()}
 
 
-def _complete(board: Board, flags: Flags) -> int:
+def _complete(board: Board, flags: Flags, request: Request) -> int:
     ids = flags.words("task_ids")
     if not ids:
         return _err("at least one task_id is required")
@@ -442,18 +443,26 @@ def _complete(board: Board, flags: Flags) -> int:
 
     def op(task: TaskId) -> bool:
         board.scoped(task)
-        if claim := board.writer.holder:
-            board.writer.complete(claim, result, summary, _now(), metadata)
-            return True
-        verdict = board.writer.complete_by_hand(
-            task,
-            _now(),
-            result=result,
-            summary=summary,
-            metadata=metadata,
-            worker_alive=still_running,
-            force=flags.flag("force"),
-        )
+        current = board.store.task(task)
+        if current is None:
+            return False
+        try:
+            writer = acceptance.prepare(board.writer, current, metadata, request.home, request.boards.environ)
+            if claim := writer.holder:
+                writer.complete(claim, result, summary, _now(), metadata)
+                return True
+            verdict = writer.complete_by_hand(
+                task,
+                _now(),
+                result=result,
+                summary=summary,
+                metadata=metadata,
+                worker_alive=still_running,
+                force=flags.flag("force"),
+            )
+        except KanbanRefused as error:
+            failure[task] = f"cannot complete {task}: {error}"
+            return False
         failure[task] = f"cannot complete {task} (unknown id or terminal state)"
         match verdict:
             case Verdict.DONE:
@@ -490,7 +499,7 @@ def _complete(board: Board, flags: Flags) -> int:
 
 def complete_command(request: Request) -> int:
     """`hermes kanban complete`."""
-    return _run(request, _complete)
+    return _run(request, lambda board, flags: _complete(board, flags, request))
 
 
 def _block(board: Board, flags: Flags, profile: str) -> int:

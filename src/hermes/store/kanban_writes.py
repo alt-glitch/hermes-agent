@@ -347,10 +347,18 @@ def _attach(tx: _Tx, task: TaskId, upload: Upload) -> int:
 class BoardWriter:
     """The writes of one board. `now` is passed in (a clock the dispatcher and tests control)."""
 
-    def __init__(self, db: Database, *, expected: Task | None = None, holder: Claim | None = None) -> None:
+    def __init__(
+        self,
+        db: Database,
+        *,
+        expected: Task | None = None,
+        holder: Claim | None = None,
+        receipt: dict[str, object] | None = None,
+    ) -> None:
         self.db = db
         self.expected = expected
         self.holder = holder
+        self.receipt = receipt
 
     def _write[T](self, now: EpochSeconds, change: Callable[[_Tx], T]) -> T:
         def run(conn: sqlite3.Connection) -> T:
@@ -365,6 +373,7 @@ class BoardWriter:
                 row = tx.row(TaskId(seen.id))
                 if (
                     row["status"] != seen.status
+                    or row["completion_contract"] != seen.completion_contract
                     or row["assignee"] != seen.assignee
                     or row["current_run_id"] != seen.current_run_id
                     or row["claim_lock"] != seen.claim_lock
@@ -640,6 +649,39 @@ class BoardWriter:
 
         self._write(now, change)
 
+    def publish(self, task: TaskId, url: str, now: EpochSeconds) -> None:
+        """A repository contract binds to one PR before gathering its checks, including on a failed attempt."""
+
+        def change(tx: _Tx) -> None:
+            row = tx.row(task)
+            repo = row["completion_contract"]
+            prefix = f"https://github.com/{repo}/pull/"
+            if (
+                not self.expected
+                or self.expected.id != task
+                or not url.startswith(prefix)
+                or not url[len(prefix) :].isdigit()
+            ):
+                raise MoveRefused(f"cannot publish {task}: expected a pull request from the declared repository")
+            tx.conn.execute("UPDATE tasks SET completion_contract=? WHERE id=?", (url, task))
+
+        self._write(now, change)
+
+    def _publication(self, tx: _Tx, task: TaskId) -> KanbanRefused | None:
+        """The receipt and decision commit together. Return any refusal to raise after commit."""
+        row = tx.row(task)
+        if not row["completion_contract"] or row["completion_contract"] == "local-only":
+            return None
+        if self.expected is None or self.expected.id != task or self.receipt is None:
+            raise MoveRefused(f"cannot complete {task} without required GitHub checks")
+        proof = self.receipt
+        tx.event(task, "pr_acceptance", proof, row["current_run_id"])
+        if proof.get("ok") is True and proof.get("pr_url") == row["completion_contract"]:
+            return None
+        detail = f"PR acceptance {proof['classification']}: {proof.get('detail', '')} {proof['recovery']}"
+        tx.conn.execute("UPDATE tasks SET last_failure_error=? WHERE id=?", (detail, task))
+        return MoveRefused(detail)
+
     def complete_by_hand(
         self,
         task: TaskId,
@@ -657,7 +699,7 @@ class BoardWriter:
         summary, or one already stored; a review approval needs none), or while a live worker runs it
         unless `force` (closing its run under it would orphan the process: `main`'s `LiveClaimError`)."""
 
-        def change(tx: _Tx) -> Verdict:
+        def change(tx: _Tx) -> Verdict | KanbanRefused:
             if tx.open_parents(task):
                 return Verdict.PARENTS_OPEN
             row = tx.find(task)
@@ -674,6 +716,8 @@ class BoardWriter:
             live = prior == S.RUNNING and row["claim_lock"] is not None and bool(row["worker_pid"])
             if live and not force and worker_alive(int(row["worker_pid"]), row["worker_started_at"]):
                 return Verdict.LIVE
+            if refused := self._publication(tx, task):
+                return refused
             tx.move(
                 task,
                 Move.APPROVE,
@@ -695,7 +739,10 @@ class BoardWriter:
             tx.event(task, "completed", _completed(result, shown, metadata), run)
             return Verdict.DONE
 
-        return self._write(now, change)
+        outcome = self._write(now, change)
+        if isinstance(outcome, KanbanRefused):
+            raise outcome
+        return outcome
 
     def block_by_hand(self, task: TaskId, reason: str | None, kind: str | None, now: EpochSeconds) -> bool:
         return self._block(task, reason, kind, now, None)
@@ -977,14 +1024,16 @@ class BoardWriter:
         *,
         uploads: Sequence[Upload] = (),
     ) -> None:
-        def change(tx: _Tx) -> None:
+        def change(tx: _Tx) -> KanbanRefused | None:
             _hold(tx, claim)
             if not (_said(summary) or _said(result)):
                 raise KanbanRefused("provide at least one of: summary (preferred), result")
-            for upload in uploads:
-                _attach(tx, claim.task, upload)
             if tx.open_parents(claim.task):
                 raise MoveRefused(f"cannot complete {claim.task}: a parent is not done")
+            if refused := self._publication(tx, claim.task):
+                return refused
+            for upload in uploads:
+                _attach(tx, claim.task, upload)
             tx.move(
                 claim.task,
                 Move.COMPLETE,
@@ -1003,7 +1052,10 @@ class BoardWriter:
             handoff = summary if summary is not None else result
             tx.event(claim.task, "completed", _completed(result, handoff, metadata), run)
 
-        self._write(now, change)
+            return None
+
+        if refused := self._write(now, change):
+            raise refused
 
     def block(self, claim: Claim, reason: str, now: EpochSeconds, kind: str | None = None) -> None:
         if not self._block(claim.task, reason, kind, now, claim):

@@ -8,8 +8,10 @@ import time
 from dataclasses import dataclass
 from typing import Literal, assert_never
 
+from hermes.core.home import Home
 from hermes.core.ids import InvalidId, task_id
 from hermes.core.units import epoch_seconds
+from hermes.kanban import acceptance
 from hermes.kanban.boards import BoardError, Boards, MissingBoard
 from hermes.kanban.workers import still_running, terminate
 from hermes.store.kanban import Task, TaskStatus, open_board
@@ -38,7 +40,7 @@ class MoveFailed(Exception):
         self.message = message
 
 
-def move_task(boards: Boards, request: MoveRequest) -> Task:
+def move_task(boards: Boards, request: MoveRequest, *, home: Home | None = None) -> Task:
     """Move the card and return it as it now is."""
     try:
         chosen = boards.resolve(request.board)
@@ -65,7 +67,13 @@ def move_task(boards: Boards, request: MoveRequest) -> Task:
             return found
         if found.status not in TaskStatus or not can_move(TaskStatus(found.status), target):
             raise MoveFailed("invalid", f"cannot move {task} from {found.status} to {target}")
-        _apply(BoardWriter(store.db, expected=found), found, target)
+        writer = BoardWriter(store.db, expected=found)
+        if target == TaskStatus.DONE:
+            try:
+                writer = acceptance.prepare(writer, found, None, home or Home.at(boards.root), boards.environ)
+            except KanbanRefused as error:
+                raise MoveFailed("refused", str(error)) from None
+        _apply(writer, found, target)
         if found.status == TaskStatus.RUNNING:
             terminate(found.worker_pid, found.claim_lock, found.worker_started_at)
         moved = store.task(task)

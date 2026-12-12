@@ -111,7 +111,7 @@ def move(call: Call[Services], params: m.MoveTask) -> KanbanTask:
     boards = _boards(call)
     with _errors(), boards.lock():
         request = MoveRequest(params.board, params.task, params.status)
-        return _card(move_task(boards, request))
+        return _card(move_task(boards, request, home=call.services.home))
 
 
 @contextmanager

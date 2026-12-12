@@ -5,6 +5,7 @@ the store and workers identify the process behind a live claim.
 """
 
 __all__ = [
+    "acceptance",
     "attachments",
     "boards",
     "context",

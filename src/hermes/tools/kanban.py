@@ -19,7 +19,7 @@ from hermes.core.home import ProfileId, ProfileState
 from hermes.core.ids import SessionId, TaskId, stored_session_id, task_id
 from hermes.core.redact import Redactor
 from hermes.core.units import EpochSeconds, epoch_seconds, seconds
-from hermes.kanban import attachments, context, tasks
+from hermes.kanban import acceptance, attachments, context, tasks
 from hermes.kanban.boards import Board, Boards
 from hermes.kanban.workers import still_running
 from hermes.store import StoreError, open_existing_state
@@ -425,6 +425,8 @@ def _handoff(call: Call, *, review: bool) -> Reply:
         metadata["artifacts"] = paths
     author = "kanban_request_review" if review else "kanban_complete"
     writer = BoardWriter(call.store.db, expected=task, holder=claim)
+    if not review:
+        writer = acceptance.prepare(writer, task, metadata, call.ctx.home, call.ctx.environ)
     with attachments.preserve(call.files(name), scratch if managed else None, paths, author) as uploads:
         if review:
             writer.request_review(name, _now(), summary or "", reviewer, metadata or None, uploads=uploads)
