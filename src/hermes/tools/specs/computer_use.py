@@ -2,8 +2,10 @@
 
 import sys
 from collections.abc import Mapping
+from pathlib import Path
 
 from hermes.core.json import JsonObject
+from hermes.tools import runtime
 from hermes.tools.registry.types import SurfaceContext, ToolSpec
 from hermes.tools.specs import availability
 
@@ -20,11 +22,11 @@ def computer_use_available(ctx: SurfaceContext) -> bool:
         return True
     if sys.platform not in ("darwin", "win32", "linux"):
         return False
-    override = availability.env(ctx, "HERMES_CUA_DRIVER_CMD")
-    if override:
-        return availability.which(ctx, override) is not None
-    if availability.runtime_binary(ctx, "cua-driver", "cua-driver") is not None:
-        return True
+    try:
+        if runtime.cua_driver(Path(availability.home_path(ctx)), ctx.environ):
+            return True
+    except runtime.Missing:
+        return False
     placement = str(availability.section(ctx, "bot_desktop").get("placement") or "auto").strip().lower()
     return placement != "gateway" and availability.terminal_backend(ctx) in _STREAM_BACKENDS
 

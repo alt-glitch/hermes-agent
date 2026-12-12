@@ -12,4 +12,4 @@ from hermes.tools.desktop.computer_use.handler import computer_use, release
 __all__ = ["DriverMissing", "computer_use", "driver_command", "driver_environ", "release"]
 
 # The submodules other packages may import (scripts/lint/boundaries.py checks it).
-__all__ += ["handler"]
+__all__ += ["diagnostics", "handler"]

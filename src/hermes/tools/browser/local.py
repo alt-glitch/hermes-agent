@@ -7,7 +7,6 @@ beside the profile, never to a pipe nobody reads.
 """
 
 import hashlib
-import json
 import os
 import shutil
 import socket
@@ -19,6 +18,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from hermes.core.proc import ProcessId
+from hermes.tools import runtime
 from hermes.tools.browser.settings import Settings
 from hermes.tools.exec import child_environ
 from hermes.tools.exec.spawn import Child, run, spawn
@@ -28,8 +28,6 @@ _BASE_FLAGS = ("--no-first-run", "--no-default-browser-check", "--disable-backgr
                "--disable-component-update", "--disable-default-apps", "--disable-sync",
                "--disable-features=Translate")
 _SANDBOX_BYPASS = ("--no-sandbox", "--disable-dev-shm-usage")
-_CHROME_NAMES = frozenset({"chrome", "chromium", "Google Chrome for Testing", "Chromium", "chrome.exe"})
-_BAKED = Path("/etc/hermes/chromium-executable-path")
 _LOG = "hermes-chromium.log"
 _TAIL = 1500
 _SOCKET_TMP_MAX = 50     # Chrome's SingletonSocket path must fit AF_UNIX's 108 bytes
@@ -88,38 +86,14 @@ def _tail(log: Path) -> str:
 # --- Chromium ------------------------------------------------------------------------------------
 
 
-def _store_chromium(ctx: ToolContext) -> str | None:
-    store = (ctx.environ.get("HERMES_RUNTIME_DIR") or "").strip()
-    if not store:
-        return None
-    try:
-        facts = json.loads((Path(store) / "facts.json").read_text(encoding="utf-8"))
-        entry = Path(store) / facts["packages"]["chromium"]["entry"]
-    except (OSError, ValueError, KeyError, TypeError):
-        return None
-    found = sorted(p for p in entry.rglob("*") if p.name in _CHROME_NAMES and p.is_file())
-    return str(found[0]) if found else None
-
-
 def chromium_executable(ctx: ToolContext, settings: Settings) -> str:
-    """`browser.executable_path`, else pm's Chromium, else the Docker image's baked one."""
-    if pinned := settings.executable:
-        if os.path.isfile(pinned):
-            return pinned
-        found = shutil.which(pinned, path=ctx.environ.get("PATH"))
-        if found:
-            return found
-        raise LaunchError(f"browser.executable_path is set to {pinned}, which is not a browser on this machine: "
-                          "fix the path, or clear it to use Hermes's Chromium.")
-    if found := _store_chromium(ctx):
-        return found
     try:
-        baked = _BAKED.read_text(encoding="utf-8-sig").strip()
-    except OSError:
-        baked = ""
-    if baked and os.path.isfile(baked):
-        return baked
-    raise LaunchError("Chromium is not installed: run `hermes pm install chromium`.")
+        found = runtime.chromium(ctx.home.path, ctx.environ, settings.executable)
+    except runtime.Missing as error:
+        raise LaunchError(str(error)) from error
+    if not found:
+        raise LaunchError("Chromium is not installed: run `hermes pm install chromium`.")
+    return found
 
 
 def _read_file(path: str) -> str:
@@ -213,20 +187,6 @@ def launch_chromium(ctx: ToolContext, settings: Settings, key: str) -> LocalBrow
 # --- Lightpanda ----------------------------------------------------------------------------------
 
 
-def lightpanda_binary(ctx: ToolContext) -> str | None:
-    if os.name == "nt":
-        return None
-    path = os.pathsep.join([ctx.environ.get("PATH", ""), "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin"])
-    if found := shutil.which("lightpanda", path=path):
-        return found
-    home = Path(ctx.environ.get("HOME") or "~")
-    for candidate in (home / ".lightpanda" / "lightpanda", home / ".local" / "bin" / "lightpanda",
-                      Path(ctx.home.path) / "bin" / "lightpanda"):
-        if candidate.is_file() and os.access(candidate, os.X_OK):
-            return str(candidate)
-    return None
-
-
 def _free_port() -> int:
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
         sock.bind(("127.0.0.1", 0))
@@ -252,7 +212,7 @@ def _supports_http_cache(binary: str, ctx: ToolContext) -> bool:
 
 
 def launch_lightpanda(ctx: ToolContext, name: str, *, block_private: bool) -> LocalBrowser:
-    binary = lightpanda_binary(ctx)
+    binary = runtime.lightpanda(ctx.home.path, ctx.environ)
     if not binary:
         if os.name == "nt":
             raise LaunchError("browser.engine is 'lightpanda' but Lightpanda has no Windows build. "

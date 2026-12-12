@@ -6,7 +6,6 @@ target. Element indices come from the last capture and travel as that snapshot's
 stale index is refused instead of landing on another element.
 """
 
-import shutil
 import sys
 import uuid
 from collections.abc import Mapping
@@ -15,6 +14,7 @@ from pathlib import Path
 from typing import Any
 
 from hermes.core.scalars import parse_bool, parse_int
+from hermes.tools import runtime
 from hermes.tools.desktop.computer_use.driver_client import McpClient
 from hermes.tools.exec import child_environ
 from hermes.tools.registry.types import ToolContext
@@ -73,24 +73,11 @@ def _section(ctx: ToolContext) -> Mapping[str, Any]:
 
 def driver_command(ctx: ToolContext) -> str:
     """`HERMES_CUA_DRIVER_CMD`, else pm's cua-driver, else one on PATH."""
-    override = (ctx.environ.get("HERMES_CUA_DRIVER_CMD") or "").strip()
-    if override:
-        found = shutil.which(override, path=ctx.environ.get("PATH"))
-        if found:
-            return found
-        raise DriverMissing(f"HERMES_CUA_DRIVER_CMD names {override!r}, which is not an executable on this machine")
-    store = (ctx.environ.get("HERMES_RUNTIME_DIR") or "").strip()
-    if store:
-        import json
-
-        try:
-            entry = json.loads((Path(store) / "facts.json").read_text())["packages"]["cua-driver"]["entry"]
-            binary = Path(store) / entry / ("cua-driver.exe" if sys.platform == "win32" else "cua-driver")
-            if binary.is_file():
-                return str(binary)
-        except (OSError, ValueError, KeyError, TypeError):
-            pass
-    if found := shutil.which("cua-driver", path=ctx.environ.get("PATH")):
+    try:
+        found = runtime.cua_driver(ctx.home.path, ctx.environ)
+    except runtime.Missing as error:
+        raise DriverMissing(str(error)) from error
+    if found:
         return found
     raise DriverMissing("the cua-driver binary is not installed")
 
@@ -115,10 +102,14 @@ def _read(path: Path) -> str:
 
 def driver_environ(ctx: ToolContext) -> dict[str, str]:
     """A third-party binary: the allowlisted child environment (TS12), telemetry off unless opted in."""
-    env = child_environ(ctx.environ)
-    if not parse_bool(_section(ctx).get("cua_telemetry"), False):
+    return child_environment(ctx.environ, _section(ctx))
+
+
+def child_environment(environ: Mapping[str, str], settings: Mapping[str, object]) -> dict[str, str]:
+    env = child_environ(environ)
+    if not parse_bool(settings.get("cua_telemetry"), False):
         env["CUA_DRIVER_RS_TELEMETRY_ENABLED"] = "0"
-    wayland = parse_bool(_section(ctx).get("native_wayland"), False)
+    wayland = parse_bool(settings.get("native_wayland"), False)
     if sys.platform == "linux" and env.get("WAYLAND_DISPLAY") and wayland:
         env["CUA_DRIVER_RS_ENABLE_WAYLAND"] = "1"
     return env

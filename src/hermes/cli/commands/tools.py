@@ -51,6 +51,20 @@ def main(ctx: Context) -> int:
         return 1
 
 
+def post_setup(ctx: Context) -> int:
+    from hermes.services.setup import commands, terminal, tool_install
+    from hermes.services.setup.flow import Ctx, Wizard
+    from hermes.services.setup.steps import Line
+
+    if ctx.ignores_user_config:
+        print("Post-setup needs access to the profile configuration.", file=sys.stderr)
+        return 1
+    setup = Ctx(ctx.home.path, ctx.environ)
+    flow = tool_install.post_setup(setup, ctx.args.post_setup_key, interactive=sys.stdin.isatty())
+    wizard = Wizard(setup, flow, cancelled=(Line("  Post-setup cancelled."),))
+    return terminal.run(wizard, commands.terminal_sign_in(ctx.home.path, ctx.environ)).code
+
+
 def _mcp(ctx: Context[object]) -> None:
     from hermes.cli.commands.mcp import detail, selection
     from hermes.core.config.store import ConfigStore

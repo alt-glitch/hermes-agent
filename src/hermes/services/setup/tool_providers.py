@@ -209,6 +209,15 @@ def choose(ctx: Ctx, files: Files, key: str) -> Flow[None]:
             changes.append(SetValue((key, "model"), model) if model else DropValue((key, "model")))
     files.apply(*changes)
     ctx.success(f"{title}: {selected.label}")
+    from hermes.services.setup import tool_install
+
+    if key == "browser":
+        hook = {"lightpanda": "lightpanda", "auto": "chromium"}.get(selected.engine, "browserbase")
+        yield from tool_install.offer(ctx, files, hook)
+    elif key == "computer_use":
+        yield from tool_install.offer(ctx, files, "cua_driver")
+    elif key == "web" and selected.name == "ddgs":
+        yield from tool_install.offer(ctx, files, "ddgs")
 
 
 def reconfigure(ctx: Ctx, files: Files, table: Table) -> Flow[None]:

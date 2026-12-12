@@ -44,6 +44,7 @@ NODES = (
       arguments=ToolsEnable,
     ),
     C(('tools', 'post-setup'),
+      handler='hermes.cli.commands.tools:post_setup',
       help="Run a provider's post-setup install hook (npm/pip/binary)",
       description='Run the install/bootstrap hook a tool backend declares — the\nsame step `hermes tools` runs after you pick a provider that\nneeds extra dependencies (browser Chromium, Lightpanda, cua-driver,\nKittenTTS/Piper, ddgs, xAI, Codex). Stable,\nnon-interactive target the dashboard spawns to drive backend\nsetup. Keys: chromium, lightpanda, cua_driver, kittentts,\npiper, ddgs, xai_grok, openai_codex.',
       arguments=(

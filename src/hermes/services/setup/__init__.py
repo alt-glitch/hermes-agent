@@ -57,4 +57,4 @@ __all__ = ["model", "setup", "start"]
 
 # The submodules other packages may import (scripts/lint/boundaries.py checks it).
 __all__ += ["changes", "commands", "current", "files", "first_run", "flow", "menu", "steps", "stt", "terminal",
-            "tools", "tts", "wizard"]
+            "tool_install", "tools", "tts", "wizard"]

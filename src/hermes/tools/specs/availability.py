@@ -6,7 +6,6 @@
 """
 
 import importlib.util
-import json
 import os
 from collections.abc import Mapping
 from pathlib import Path
@@ -81,21 +80,6 @@ def lazy_installs_allowed(ctx: SurfaceContext) -> bool:
     if env(ctx, "HERMES_DISABLE_LAZY_INSTALLS").lower() in ("1", "true", "yes"):
         return False
     return parse_bool(section(ctx, "security").get("allow_lazy_installs", True), True)
-
-
-def runtime_binary(ctx: SurfaceContext, package: str, binary: str) -> Path | None:
-    """The binary of a pm-installed runtime package, read from the store's facts the way
-    `pm.installed_package` reads them (store = HERMES_RUNTIME_DIR). Only that store is consulted."""
-    store = env(ctx, "HERMES_RUNTIME_DIR")
-    if not store:
-        return None
-    try:
-        facts = json.loads((Path(store) / "facts.json").read_text(encoding="utf-8"))
-        entry = facts["packages"][package]["entry"]
-    except (OSError, ValueError, KeyError, TypeError):
-        return None
-    path = Path(store).resolve() / entry / binary
-    return path if path.is_file() else None
 
 
 def cdp_override(ctx: SurfaceContext) -> str:
