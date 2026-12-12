@@ -113,13 +113,15 @@ class Host:
 
     def wanted(self) -> list[str]:
         """The profiles this process should serve now: the launch profile first."""
+        from hermes.core import liveness
+
         if not self.multiplex:
             return [self.launch.profile.name]
         store = self.launch.store
         names = [self.launch.profile.name]
         for profile in store.profiles():
             home = store.home(profile)
-            if profile.is_default or (home.path / PARKED).exists() or self._standalone(home):
+            if profile.is_default or (home.path / PARKED).exists() or liveness.changing(home) or self._standalone(home):
                 continue
             names.append(profile.name)
         return names
@@ -241,14 +243,17 @@ class Host:
 
     async def _serve(self, name: str, *, launch: bool = False) -> None:
         from hermes.core.home import ProfileId
-        from hermes.core.proc import Lease, acquire
+        from hermes.core.liveness import claim_gateway
+        from hermes.core.proc import Lease
         from hermes.gateway.process.assembly import Routing, start
         from hermes.gateway.process.serve import load_config, profile_environ
 
         home = self.launch if launch else self.launch.store.home(ProfileId.parse(name))
         lease: Lease | None = None
         if not launch:
-            held = acquire(home.path / "gateway.lock", timeout=5)
+            held = claim_gateway(home, timeout=5)
+            if held is None:
+                return
             if not isinstance(held, Lease):
                 pid = held.record.owner.pid if held.record is not None else "?"
                 self.parked[name] = f"Gateway runtime already owns profile {home.path} (PID {pid})"

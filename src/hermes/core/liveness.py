@@ -13,7 +13,38 @@ import json
 import os
 from pathlib import Path
 
-from hermes.core import proc
+from hermes.core import fs, proc
+from hermes.core.home import Home, ProfileState
+
+
+def change_lock(home: Home) -> fs.FileLock:
+    """A held lock asks the multiplexer to release this name for rename or deletion.
+
+    Keep it outside the directory being moved. Unlike a parked marker, a failed operation
+    or a crashed editor automatically gives the name back to the host.
+    """
+    return fs.FileLock(home.store.profiles_dir / f".{home.profile.name}.changing.lock", timeout=0)
+
+
+def changing(home: Home) -> bool:
+    return not home.profile.is_default and proc.probe_held(change_lock(home).path)
+
+
+def claim_gateway(home: Home, *, timeout: float) -> proc.Lease | proc.Held | None:
+    """Check a named profile under the same publication lock used by acquire().
+    A start racing retirement either publishes its lease before the editor looks, or
+    sees the withdrawn name. A stale roster cannot recreate a moved home.
+    """
+    path = home.path / "gateway.lock"
+    if home.profile.is_default:
+        return proc.acquire(path, timeout=timeout)
+    try:
+        with fs.FileLock.beside(path, timeout=timeout):
+            if changing(home) or home.store.state(home.profile) is not ProfileState.LIVE:
+                return None
+            return proc.acquire(path, timeout=timeout)
+    except FileNotFoundError:
+        return None
 
 
 class Running:

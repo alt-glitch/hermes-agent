@@ -363,3 +363,24 @@ def test_kanban_notify_and_wake_stay_in_subscribing_profile(root) -> None:
             assert db.execute("SELECT COUNT(*) FROM sessions WHERE source='loopback'").fetchone() == (0,)
     finally:
         chat.sock.close()
+
+
+def test_desktop_releases_only_the_hosted_profile_before_rename_and_delete(root) -> None:
+    from contextlib import closing
+
+    from tests.integration.test_rpc_settings import Client
+
+    path, start = root
+    host = start()
+    profiles = path / "profiles"
+    assert _state(path)["served_profiles"] == ["default", "home", "work"]
+    with closing(Client(path)) as client:
+        assert client.fails("profiles.rename", {"name": "work", "to": "home"}) == "conflict"
+        assert client.ok("profiles.rename", {"name": "work", "to": "editor"})["name"] == "editor"
+        _until(lambda: _state(path)["served_profiles"] == ["default", "editor", "home"])
+        assert not (profiles / "work").exists()
+        assert (profiles / "editor" / "config.yaml").exists()
+        assert client.ok("profiles.delete", {"name": "editor"}) == {"deleted": True}
+        _until(lambda: _state(path)["served_profiles"] == ["default", "home"])
+        assert not (profiles / "editor").exists() and not (profiles / "work").exists()
+        assert host.poll() is None

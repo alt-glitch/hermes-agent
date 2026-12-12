@@ -1,6 +1,6 @@
 /**
- * The overlay pages that write to the backend, in the real app against the real backend, in both
- * shells. Scheduled jobs: create one, see it listed, pause it, run it (the backend's answer is
+ * Portal pages that write to the backend, in the real app. Scheduled jobs:
+ * create one, see it listed, pause it, run it (the backend's answer is
  * shown in main's words), restart the app and find what the backend has, delete it. Profiles:
  * create one, rename it, make it the default, delete it; each step checked on disk.
  */
@@ -9,6 +9,7 @@ import { afterEach, expect, test } from 'bun:test'
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
+import { field as wireField, isJsonArray, parseJson } from '@hermes/wire'
 import { guard } from './conversation.e2e.test'
 import { until, World, type AppWindow } from './world'
 
@@ -128,6 +129,20 @@ test(`pages: portal: a profile is created, renamed, made the default and deleted
   world = w
   const window = await w.launch()
   const profiles = join(w.home, 'profiles')
+  const hosted = (name: string) =>
+    until(
+      async () => {
+        const endpoint = join(profiles, name, 'rpc', 'endpoint.json')
+        if (!existsSync(endpoint)) return null
+        const state = parseJson(readFileSync(join(w.home, 'gateway_state.json'), 'utf8'))
+        const names = wireField(state, 'served_profiles')
+        if (!isJsonArray(names) || !names.includes(name)) return null
+        const peer = parseJson(readFileSync(endpoint, 'utf8'))
+        return wireField(wireField(peer, 'process'), 'pid') === w.backendPid() || null
+      },
+      15_000,
+      'the host serving ' + name,
+    )
   await guard(w, window, `profiles-portal`, async () => {
     await window.eval('location.hash = "#/profiles"')
     await clickText(window, '.agent-directory-button', 'Create agent')
@@ -137,8 +152,8 @@ test(`pages: portal: a profile is created, renamed, made the default and deleted
     await window.waitFor(has('scout'), 'the new profile listed')
     await until(async () => existsSync(join(profiles, 'scout')) || null, 15_000, 'profiles/scout on disk')
 
+    await hosted('scout')
     await openMenu(window, menuOf('scout'), 'the scout profile')
-    expect(existsSync(join(profiles, 'scout', 'rpc', 'endpoint.json'))).toBe(false)
     await pickItem(window, 'Rename…')
     await fill(window, `document.querySelector('.profile-form input')`, 'ranger', 'the new name field')
     await window.click('.profile-form .app-dialog-button[data-variant="primary"]')
@@ -150,6 +165,7 @@ test(`pages: portal: a profile is created, renamed, made the default and deleted
       'profiles/ranger on disk, scout gone',
     )
 
+    await hosted('ranger')
     await openMenu(window, menuOf('ranger'), 'the ranger profile')
     await pickItem(window, 'Set as default')
     await outcome(window, 'ranger is now the default')

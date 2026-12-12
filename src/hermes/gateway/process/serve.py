@@ -30,7 +30,7 @@ from typing import TYPE_CHECKING, Any
 
 from hermes.core import liveness, tls
 from hermes.core.fs import write_json
-from hermes.core.proc import Lease, ProcessId, acquire
+from hermes.core.proc import Lease, ProcessId
 
 if TYPE_CHECKING:
     from hermes.core.home import Home
@@ -122,7 +122,6 @@ def claim(home: Home, *, replace: bool, wait: float = 30.0) -> Lease | int:
     """Hold the profile's gateway lock, or the pid of the live gateway that holds it."""
     from hermes.gateway.ondemand import legacy_holder
 
-    path = home.path / "gateway.lock"
     older = legacy_holder(home)   # a gateway `main` started on this home (its own lock, not ours)
     if older is not None:
         if not replace:
@@ -133,7 +132,9 @@ def claim(home: Home, *, replace: bool, wait: float = 30.0) -> Lease | int:
             time.sleep(0.1)
         if legacy_holder(home) is not None:
             return older
-    lease = acquire(path, timeout=10)
+    lease = liveness.claim_gateway(home, timeout=10)
+    if lease is None:
+        raise ConfigError("The profile is being moved or deleted.")
     if isinstance(lease, Lease):
         return lease
     holder = lease.record.owner if lease.record is not None else None
@@ -146,7 +147,9 @@ def claim(home: Home, *, replace: bool, wait: float = 30.0) -> Lease | int:
     deadline = time.monotonic() + wait
     while time.monotonic() < deadline:
         time.sleep(0.1)
-        lease = acquire(path, timeout=10)
+        lease = liveness.claim_gateway(home, timeout=10)
+        if lease is None:
+            raise ConfigError("The profile is being moved or deleted.")
         if isinstance(lease, Lease):
             return lease
     return holder.pid
@@ -376,10 +379,10 @@ def run(home: Home, environ: Mapping[str, str], options: Options) -> int:
     tree, _user = load_config(home, own)
     try:
         port = api_port(tree)
+        claimed = claim(home, replace=options.replace)
     except ConfigError as error:
         sys.stderr.write(f"{error}\n")
         return EXIT_CONFIG
-    claimed = claim(home, replace=options.replace)
     if not isinstance(claimed, Lease):
         if options.ensure:
             # A new profile is picked up on the host's next reconciliation. Signal a

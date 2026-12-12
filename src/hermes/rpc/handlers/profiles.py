@@ -7,12 +7,13 @@ import json
 import os
 import re
 import tarfile
+import time
 from collections.abc import Generator
 from contextlib import contextmanager, suppress
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from hermes.core import fs
+from hermes.core import fs, liveness
 from hermes.core.config import yaml
 from hermes.core.config.store import ConfigStore, Unreadable, copy_tree
 from hermes.core.home import (
@@ -145,9 +146,9 @@ def profiles_delete(call: Call[Services], params: m.ProfileRef) -> m.Deleted:
     profile = _other_profile(home, params.name, "deleted")
     if home.store.state(profile) not in (ProfileState.LIVE, ProfileState.SHELL, ProfileState.DELETE_INCOMPLETE):
         return m.Deleted(deleted=False)
-    _refuse_running_gateway(home.store, profile)
     try:
-        home.store.delete(profile)
+        with _release_profile(call, home.store.home(profile)):
+            home.store.delete(profile)
     except ProfileMissing:
         return m.Deleted(deleted=False)
     return m.Deleted(deleted=True)
@@ -159,9 +160,11 @@ def profiles_rename(call: Call[Services], params: m.RenameProfile) -> Profile:
     new = _profile_id(params.to, "$.to")
     if new.is_default or new.name in RESERVED_NAMES:
         raise Fail("invalid_params", f"{new.name!r} is reserved; choose another name", path="$.to")
-    _refuse_running_gateway(home.store, old)
+    if os.path.lexists(home.store.home(new).path):
+        raise Fail("conflict", f"A profile named '{new}' already exists.", path="$.to")
     try:
-        home.store.rename(old, new)
+        with _release_profile(call, home.store.home(old)):
+            home.store.rename(old, new)
     except ProfileMissing:
         raise Fail("not_found", f"no profile named {old.name!r}", path="$.name") from None
     except ProfileExists as error:
@@ -195,10 +198,40 @@ def _other_profile(home: Home, raw: str, verb: str) -> ProfileId:
     return profile
 
 
-def _refuse_running_gateway(store: ProfileStore, profile: ProfileId) -> None:
-    if read_gateway(store.home(profile).path).pid is not None:
-        raise Fail("busy", f"the gateway of {profile.name!r} is running; stop it first (`hermes -p {profile.name} "
-                   "gateway stop`)")
+@contextmanager
+def _release_profile(call: Call[Services], home: Home, *, timeout: float = 12) -> Generator[None]:
+    """Wait for the host to close its secondary runtime before touching the directory.
+
+    A standalone gateway must be stopped explicitly. Wait before ProfileStore records a
+    delete so that cancellation, timeout or a crash during the wait leaves no tombstone.
+    """
+    name = home.profile.name
+    if not home.path.is_dir():
+        raise ProfileMissing(home.profile, home.path, f"No profile named '{name}'.", from_sticky=False)
+    identity = home.path.lstat()
+    try:
+        with liveness.change_lock(home):
+            # A gateway may already have checked the name but not yet published its lease.
+            with fs.FileLock.beside(home.path / "gateway.lock", timeout=2):
+                root = liveness.gateway(home.root)
+            deadline = time.monotonic() + timeout
+            while True:
+                if call.connection.closed:
+                    raise Fail("conflict", "The client disconnected before changing the profile.")
+                current = liveness.gateway(home.path)
+                if current is None and read_gateway(home.path).pid is None:
+                    break
+                if not (current and current.owner and root and current.owner == root.owner):
+                    raise Fail("busy", f"the gateway of {name!r} is running; stop it first "
+                               f"(`hermes -p {name} gateway stop`)")
+                if time.monotonic() >= deadline:
+                    raise Fail("busy", "The gateway is still releasing this profile. Try again.")
+                time.sleep(0.05)
+            if not os.path.samestat(identity, home.path.lstat()):
+                raise Fail("conflict", "The profile was moved or replaced.")
+            yield
+    except fs.LockTimeout:
+        raise Fail("busy", "The profile is being changed. Try again.") from None
 
 
 def _active(store: ProfileStore) -> str:
