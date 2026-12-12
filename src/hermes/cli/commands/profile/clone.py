@@ -22,7 +22,6 @@ if TYPE_CHECKING:
 _WORDS = {
     cloning.Refusal.UNREADABLE_CONFIG: "a config.yaml this build cannot read",
     cloning.Refusal.SOURCE_LOGINS: "logins and vaults of the source",
-    cloning.Refusal.SOURCE_PLUGINS: "plugins of the source",
     cloning.Refusal.MEMORY_PROVIDER: "a memory provider",
     cloning.Refusal.COPIES_LOGINS: "copying logins",
     cloning.Refusal.NEEDS_EFFECTS: "a config.yaml that needs more than a migration",
@@ -80,6 +79,8 @@ def build(staging: Path, ctx: Context, source: Source) -> tuple[bool, bool]:
 def _refusal(ctx: Context, refused: cloning.CloneRefused) -> NotBuilt | Refused:
     if refused.reason is cloning.Refusal.SOURCE_CHANGED:
         return Refused("Error: The source profile changed during creation. Try again.")
+    if refused.reason is cloning.Refusal.PLUGIN_PATH:
+        return Refused("Error: Cannot safely copy the source profile's plugins. Check plugins and plugins.lock.")
     what = "hermes profile create --clone-all" if ctx.args.clone_all else "hermes profile create --clone"
     return NotBuilt(f"{what} ({_WORDS[refused.reason]})")
 
@@ -92,6 +93,14 @@ def lines(ctx: Context, source: Source, path: Path) -> list[str]:
     args, raw = ctx.args, ctx.args.profile_name
     out = [f"Full copy from {source.label} (excluding session history, cron jobs, backups, and snapshots)."
            if args.clone_all else f"Cloned config, .env, SOUL.md, and skills from {source.label}."]
+    if not args.clone_all:
+        try:
+            plugins = sorted(p.name for p in (path / "plugins").iterdir()
+                             if p.name.isprintable() and not p.name.startswith(".") and (p.is_symlink() or p.is_dir()))
+        except OSError:
+            plugins = []
+        if plugins:
+            out.append(f"Cloned installed plugins too: {', '.join(plugins)}.")
     if args.sync_imports:
         out.append(f"Import sources carried over — `hermes -p {raw} import-agent --sync` keeps pulling the same "
                    "Claude Code / Codex trees.")

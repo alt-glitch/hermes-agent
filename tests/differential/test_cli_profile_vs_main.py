@@ -1282,6 +1282,15 @@ CLONE = {
         ["profile", "create", "work", "--clone-from", "coder"]),
     "--clone of a .env naming another variable": (home_where(home_with(), env_file("A=${B}\n")),
                                                   ["profile", "create", "work", "--clone"]),
+    "--clone of plugins": (home_where(home_with(), files("h", {"plugins/p/plugin.yaml": "name: p\n"})),
+                           ["profile", "create", "work", "--clone"]),
+    "--clone-from carries plugin revision without pending installer directories": (
+        home_where(home_with("lab"), files("h/profiles/lab/plugins", {
+            "second/plugin.yaml": "name: second\n", "first/plugin.yaml": "name: first\n",
+            ".install-metadata.json": '{"first":{"pinned":true,"revision":"offline"}}',
+            ".update-old/old": "old", ".install-next/tree": "next", "first/__pycache__/x": "cache",
+            "second/.install-nested/keep": "user file", "first/ignored.tmp": "tmp",
+        })), ["profile", "create", "work", "--clone-from", "lab", "--no-alias"]),
     "--clone of the launch profile": (home_where(home_with(), files("h", SOURCE)),
                                       ["profile", "create", "work", "--clone"]),
     "--clone-all of the launch profile": (home_where(home_with(), files("h", SOURCE)),
@@ -1395,8 +1404,6 @@ def test_profile_clone_all_of_logins_matches_original_except_for_private_mode(tm
 CLONE_NOT_BUILT = {  # each says so on stderr, exits 69 and writes nothing
     "--clone-all of a vault": (home_where(home_with(), files("h", {"vault/x": "v"})),
                                ["profile", "create", "work", "--clone-all"]),
-    "--clone of plugins": (home_where(home_with(), files("h", {"plugins/p/plugin.yaml": "name: p\n"})),
-                           ["profile", "create", "work", "--clone"]),
     "--clone of a memory provider": (home_with(root_config="memory:\n  provider: honcho\n"),
                                      ["profile", "create", "work", "--clone"]),
 

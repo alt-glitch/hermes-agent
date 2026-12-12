@@ -1,7 +1,7 @@
 """A new profile from an existing home: data in (`CloneRequest`), files out (a staging directory
 that `ProfileStore.create` publishes with one rename).
 
-`CloneMode.CLONE` takes the source's config.yaml, `.env`, SOUL.md, skills and its two memory files;
+`CloneMode.CLONE` takes the source's config.yaml, `.env`, SOUL.md, skills, plugins and its memory files;
 `CloneMode.CLONE_ALL` takes the whole home except its history (sessions, `state.db`, checkpoints,
 backups, cron jobs) and, from the default home, the installation around it. Either leaves the
 source's messaging channels behind unless `keep_channels`: bot keys and allowlists in `.env`,
@@ -19,7 +19,8 @@ import os
 import re
 import shutil
 import stat
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Generator, Mapping
+from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -63,7 +64,7 @@ class Refusal(enum.Enum):
     SOURCE_CHANGED = "the source profile changed during creation"
     UNREADABLE_CONFIG = "a config.yaml this build cannot read"
     SOURCE_LOGINS = "logins and vaults of the source"  # CLONE_ALL
-    SOURCE_PLUGINS = "plugins of the source"  # CLONE
+    PLUGIN_PATH = "unsafe plugins directory or installer lock"
     MEMORY_PROVIDER = "a memory provider"  # CLONE
     COPIES_LOGINS = "copying logins"
     NEEDS_EFFECTS = "a config.yaml that needs more than a migration"  # CLONE
@@ -182,8 +183,6 @@ def _refusal(prepared: Prepared) -> Refusal | None:
                                                for held in ("auth.json", ".anthropic_oauth.json")):
             return Refusal.SOURCE_LOGINS
     else:
-        if _has_entries(source / "plugins"):
-            return Refusal.SOURCE_PLUGINS
         memory = prepared.config.get("memory")
         provider = memory.get("provider") if isinstance(memory, dict) else None
         if isinstance(provider, str) and provider.strip().lower() not in _CORE_MEMORY:
@@ -204,10 +203,11 @@ def build(staging: Path, prepared: Prepared) -> bool:
     prepared.check_source()
     request, source = prepared.request, prepared.request.source.path
     whole = request.mode is CloneMode.CLONE_ALL
-    if whole:
-        _copy_everything(source, staging, is_root=_same(source, request.launch.root))
-    else:
-        _copy_identity(source, staging, sync_imports=request.sync_imports)
+    with _stable_plugins(source):
+        if whole:
+            _copy_everything(source, staging, is_root=_same(source, request.launch.root))
+        else:
+            _copy_identity(source, staging, sync_imports=request.sync_imports)
     if not request.keep_channels:
         _write_if_changed(staging / ".env", channels.strip_env(_read(staging / ".env"), prepared.running))
         if whole:
@@ -222,6 +222,40 @@ def build(staging: Path, prepared: Prepared) -> bool:
     return copied
 
 
+@contextmanager
+def _stable_plugins(source: Path) -> Generator[None]:
+    """Copy an installed revision with its matching provenance, without creating a source lock file."""
+    from hermes.core.fs import FileLock, LockTimeout
+
+    # Install, update and remove lock beside plugins/ before changing the tree or its records.
+    plugins = source / "plugins"
+    if plugins.is_symlink() or plugins.is_junction():
+        raise CloneRefused(Refusal.PLUGIN_PATH, source)
+    lock = FileLock.beside(plugins, timeout=0)
+    try:
+        info = os.lstat(lock.path)
+    except FileNotFoundError:
+        present = False
+    else:
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+            raise CloneRefused(Refusal.PLUGIN_PATH, source)
+        present = True
+    try:
+        with lock if present else nullcontext():
+            yield
+            # The first installer created this persistent file while we were copying.
+            if not present and os.path.lexists(lock.path):
+                raise CloneRefused(Refusal.SOURCE_CHANGED, source)
+    except LockTimeout:
+        raise CloneRefused(Refusal.SOURCE_CHANGED, source) from None
+
+
+def _plugin_staging(parent: Path, entries: list[str]) -> set[str]:
+    # .install-metadata.json is the provenance record, not an in-flight installation.
+    return {name for name in entries if name.startswith((".install-", ".update-", ".remove-"))
+            and (parent / name).is_dir()}
+
+
 def _copy_identity(source: Path, staging: Path, *, sync_imports: bool) -> None:
     for part in PROFILE_DIRS:
         (staging / part).mkdir(parents=True, exist_ok=True)
@@ -229,6 +263,15 @@ def _copy_identity(source: Path, staging: Path, *, sync_imports: bool) -> None:
         _copy_file(source, staging, relative)
     if (source / "skills").is_dir():
         shutil.copytree(source / "skills", staging / "skills", symlinks=True, ignore=_uncopyable, dirs_exist_ok=True)
+    plugins = source / "plugins"
+    if plugins.is_dir():
+        def skip(parent: str, entries: list[str]) -> set[str]:
+            skipped = _uncopyable(parent, entries)
+            if Path(parent) == plugins:
+                skipped.update(_plugin_staging(plugins, entries))
+            return skipped
+
+        shutil.copytree(plugins, staging / "plugins", symlinks=True, ignore=skip)
     for relative in ("memories/MEMORY.md", "memories/USER.md", *(("import-sync.json",) if sync_imports else ())):
         _copy_file(source, staging, relative)
 
@@ -269,12 +312,14 @@ def _whole_home_skip(source: Path, is_root: bool) -> Callable[[str, list[str]], 
         # Filter as copytree walks the source. Unlinking nested paths afterwards
         # could follow a copied directory link and delete the original's files.
         skipped.update(private.runtime(source, Path(parent), entries))
+        if Path(parent) == source / "plugins":
+            skipped.update(_plugin_staging(Path(parent), entries))
         # A raw copy, even temporarily, could expose a rotating token before filtering or
         # inherit a permissive source mode. Only the credential writer creates auth.json.
         if Path(parent) == source:
             for entry in entries:
                 name = entry.casefold()
-                if (name in excluded or name == ".env" or _LOGIN_STORES.fullmatch(name)
+                if (name in excluded or name in (".env", "plugins.lock") or _LOGIN_STORES.fullmatch(name)
                         or _GATEWAY_STORES.fullmatch(name)):
                     skipped.add(entry)
         return skipped
@@ -435,13 +480,6 @@ def _write_if_changed(path: Path, data: bytes) -> None:
         with open(path, "r+b") as handle:  # in place: the file keeps its mode
             handle.write(data)
             handle.truncate()
-
-
-def _has_entries(folder: Path) -> bool:
-    try:
-        return any(os.scandir(folder))
-    except OSError:
-        return False
 
 
 def _same(a: Path, b: Path) -> bool:

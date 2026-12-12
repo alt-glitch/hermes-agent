@@ -88,3 +88,94 @@ def test_private_account_and_runtime_files_never_travel_with_a_profile(tmp_path:
     assert entries(source) == set(private) | set(public)
     assert set(public) <= carried
     assert not (set(private) & carried)
+
+
+@pytest.mark.parametrize("whole", [False, True])
+def test_clone_keeps_plugin_revision_and_provenance_without_resurrecting_staging(tmp_path: Path, whole: bool) -> None:
+    from contextlib import closing
+
+    from tests.integration.test_rpc_settings import Client
+
+    source = tmp_path / "profiles/source"
+    plugins = source / "plugins"
+    (plugins / "local").mkdir(parents=True)
+    (source / "config.yaml").write_text("plugins:\n  enabled: [local]\n")
+    metadata = '{"local":{"revision":"abc","pinned":true}}'
+    (plugins / ".install-metadata.json").write_text(metadata)
+    (plugins / "local/plugin.yaml").write_text("name: local\n")
+    (plugins / "local/__init__.py").write_text("raise RuntimeError('never run during clone')\n")
+    for name in (".remove-old", ".install-staging", ".update-old", "local/__pycache__"):
+        (plugins / name).mkdir()
+        (plugins / name / "tree").write_text("ignored")
+    if whole:
+        home = Home.at(source)
+        request = clone.CloneRequest(source=home, launch=home, mode=clone.CloneMode.CLONE_ALL, soul="new")
+        prepared = clone.prepare(request)
+
+        def build(staging: Path) -> None:
+            clone.build(staging, prepared)
+
+        home.store.create(ProfileId.parse("copied"), build)
+    else:
+        with closing(Client(tmp_path)) as client:
+            client.ok("profiles.create", {"name": "copied", "clone_from": "source", "share_auth": True})
+    copied = source.parent / "copied"
+    assert not (source / "plugins.lock").exists()
+    assert not (copied / "plugins.lock").exists()
+    assert "local" in (copied / "config.yaml").read_text()
+    assert (copied / "plugins/.install-metadata.json").read_text() == metadata
+    assert {p.relative_to(copied / "plugins").as_posix() for p in (copied / "plugins").rglob("*")} == {
+        ".install-metadata.json", "local", "local/plugin.yaml", "local/__init__.py"}
+
+
+@pytest.mark.parametrize("obstacle", ["link", "lock-link", "directory", "first-install", "busy"])
+def test_clone_aborts_instead_of_copying_another_plugin_root_or_an_active_install(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, obstacle: str) -> None:
+    from concurrent.futures import ThreadPoolExecutor
+
+    from hermes.core.fs import FileLock
+
+    root = tmp_path / "h"
+    root.mkdir()
+    (root / "config.yaml").write_text("model: demo\n")
+    home = Home.at(root)
+    plugins, lock = root / "plugins", root / "plugins.lock"
+    marker = tmp_path / "private"
+    marker.write_text("keep me")
+    if obstacle == "link":
+        plugins.symlink_to(tmp_path, target_is_directory=True)
+    else:
+        plugins.mkdir()
+    if obstacle == "lock-link":
+        lock.symlink_to(marker)
+    if obstacle == "directory":
+        lock.mkdir()
+    if obstacle == "first-install":
+        copy = clone._copy_identity
+
+        def install(source: Path, staging: Path, *, sync_imports: bool) -> None:
+            copy(source, staging, sync_imports=sync_imports)
+            with FileLock.beside(plugins):
+                (plugins / "new").mkdir()
+
+        monkeypatch.setattr(clone, "_copy_identity", install)
+    request = clone.CloneRequest(source=home, launch=home, soul="new")
+    prepared = clone.prepare(request)
+    target = ProfileId.parse("copied")
+
+    def build(staging: Path) -> None:
+        clone.build(staging, prepared)
+
+    def create() -> None:
+        home.store.create(target, build)
+
+    with pytest.raises(clone.CloneRefused) as error:
+        if obstacle == "busy":
+            with ThreadPoolExecutor(max_workers=1) as pool, FileLock.beside(plugins):
+                pool.submit(create).result(timeout=3)
+        else:
+            create()
+    expected = clone.Refusal.SOURCE_CHANGED if obstacle in ("first-install", "busy") else clone.Refusal.PLUGIN_PATH
+    assert error.value.reason is expected
+    assert not home.store.home(target).path.exists()
+    assert marker.read_text() == "keep me"
