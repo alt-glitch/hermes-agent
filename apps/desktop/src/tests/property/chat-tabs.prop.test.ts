@@ -7,6 +7,7 @@ import fc from 'fast-check'
 import type { Route } from '../../app/routes'
 import { createBrowserTabs } from '../../browser/tabs'
 import { emptyDraft, insertText, outgoing } from '../../composer/draft'
+import { owner } from '../../core/ids'
 import { memoryKeyValue } from '../../core/kv'
 import { createStore } from '../../core/store'
 import { createLayout } from '../../panes/layout'
@@ -447,4 +448,25 @@ test('Show returns to the tool hidden in this chat, even after first send', () =
   side.set(null)
   toggle()
   expect(side.get()).toBe('files')
+})
+
+test('a gateway draft accepts only a folder owned by the selected remote profile', () => {
+  const kv = memoryKeyValue()
+  const { tabs } = setup(kv, 'lab')
+  const draft = tabs.active.get()
+  const remote = { owner: owner('lab', 'default'), path: '/remote' }
+  tabs.chooseFolder(draft, '/native')
+  tabs.chooseFolder(draft, { ...remote, owner: owner('lab', 'other') })
+  tabs.chooseFolder(draft, { ...remote, owner: owner('new-lab', 'default') })
+  expect(draft.folder.get()).toBeUndefined()
+  tabs.chooseFolder(draft, remote)
+  expect(draft.folder.get()).toBe('/remote')
+  expect(setup(kv, 'lab').tabs.active.get().folder.get()).toBe('/remote')
+  expect(setup(kv, 'local').tabs.active.get().folder.get()).toBeUndefined()
+  expect(setup(kv, 'new-lab').tabs.active.get().folder.get()).toBeUndefined()
+  tabs.startIn('other', remote, 'other-id')
+  expect(tabs.active.get()).toBe(draft)
+  tabs.startIn('other', { ...remote, owner: owner('lab', 'other') }, 'other-id')
+  expect(tabs.active.get().folder.get()).toBe('/remote')
+  expect(tabs.active.get().project).toBe('other-id')
 })

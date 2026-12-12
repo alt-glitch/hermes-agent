@@ -64,7 +64,7 @@ export const createWorkspace = (
     ready,
     directory: (tab = tabs.active.get()): string | null => {
       const chosen = tab.folder.get()
-      return !local ? null : chosen === undefined ? defaultDir.state.get().value : chosen
+      return chosen === undefined ? defaultDir.state.get().value : chosen
     },
   }
 }

@@ -10,7 +10,7 @@ import type { WindowBasics } from '../app/services'
 import { createBuffer, type ComposerBuffer } from '../composer/buffer'
 import { createDrafts } from '../composer/drafts'
 import { isEmptyDraft } from '../composer/draft'
-import { owner, ownerKey, refKey } from '../core/ids'
+import { owner, ownerKey, refKey, sameOwner, type Owner } from '../core/ids'
 import { createStore, derive, type Store } from '../core/store'
 import { createFileTabs } from '../workspace/file-tabs'
 import { createChatPanels } from './chat-panels'
@@ -18,6 +18,9 @@ import { leaves, removeAt, splitAt, type Axis, type Split } from './split'
 
 type SessionRoute = Extract<Route, { kind: 'session' }>
 type ChatRoute = Extract<Route, { kind: 'new-chat' | 'session' }>
+// A native picker path can only be used locally. A project on a gateway
+// belongs to the owner whose projects.list supplied the choice.
+type Folder = string | { readonly owner: Owner; readonly path: string }
 
 export interface ChatTab {
   readonly key: string
@@ -64,6 +67,7 @@ const savedTabs = s.object({
             s.object({
               draft: s.string({ pattern: /^[0-9a-f-]{36}$/ }),
               folder: s.optional(s.nullable(s.string({ min: 1 }))),
+              gatewayFolder: s.optional(s.string({ min: 1 })),
               project: s.optional(s.string({ min: 1 })),
             }),
           ),
@@ -124,7 +128,7 @@ export const createChatTabs = (
       profile,
       buffer: createBuffer(drafts, key),
       reveal: createStore<MessageId | null>(null),
-      folder: createStore<string | null | undefined>(connection === 'local' ? folder : undefined),
+      folder: createStore<string | null | undefined>(folder),
       project,
     }
   }
@@ -150,7 +154,13 @@ export const createChatTabs = (
               const tab =
                 'session' in chat
                   ? make(profile, target(profile, chat.session))
-                  : make(profile, { kind: 'new-chat' }, chat.draft, chat.folder, chat.project)
+                  : make(
+                      profile,
+                      { kind: 'new-chat' },
+                      chat.draft,
+                      connection === 'local' ? chat.folder : chat.gatewayFolder,
+                      chat.project,
+                    )
               if (keys.has(tab.key)) continue
               keys.add(tab.key)
               tabs.push(tab)
@@ -187,7 +197,13 @@ export const createChatTabs = (
             chat:
               tab.route.kind === 'session'
                 ? { session: tab.route.session }
-                : { draft: tab.draftId, folder: tab.folder.get(), project: tab.project ?? undefined },
+                : {
+                    draft: tab.draftId,
+                    project: tab.project ?? undefined,
+                    ...(connection === 'local'
+                      ? { folder: tab.folder.get() }
+                      : { gatewayFolder: tab.folder.get() ?? undefined }),
+                  },
           })),
         })),
       }),
@@ -253,16 +269,23 @@ export const createChatTabs = (
     if (current.route.kind === 'new-chat' && current.profile === profile && !current.project) return front()
     replaceCurrent(fresh(profile))
   }
-  const startIn = (profile: string, folder: string | null | undefined, project?: string) => {
-    if (connection !== 'local' && folder !== null && folder !== undefined) return
-    const tab = make(profile, { kind: 'new-chat' }, undefined, folder, project)
+  const folderFor = (profile: string, folder: Folder) => {
+    if (typeof folder === 'string') return connection === 'local' ? folder : undefined
+    return sameOwner(owner(connection, profile), folder.owner) ? folder.path : undefined
+  }
+  const startIn = (profile: string, folder: Folder | null | undefined, project?: string) => {
+    const path = folder === undefined || folder === null ? folder : folderFor(profile, folder)
+    if (folder && !path) return
+    const tab = make(profile, { kind: 'new-chat' }, undefined, path, project)
     const strip = state.get().active
     if (blank(strip.selected)) replaceCurrent(tab)
     else append(strip, tab)
   }
-  const chooseFolder = (tab: ChatTab, folder: string) => {
-    if (connection !== 'local' || active.get() !== tab || tab.route.kind !== 'new-chat') return
-    tab.folder.set(folder)
+  const chooseFolder = (tab: ChatTab, folder: Folder) => {
+    if (active.get() !== tab || tab.route.kind !== 'new-chat') return
+    const path = folderFor(tab.profile, folder)
+    if (!path) return
+    tab.folder.set(path)
     save()
   }
   const newTab = (strip = state.get().active) => {

@@ -1,5 +1,7 @@
+import type { ProjectFolder } from '@hermes/wire'
 import type { Transcript } from '../transcript/types'
 import { useServices } from '../app/services'
+import { owner as projectOwner } from '../core/ids'
 import { useLive } from '../conversation/chat-view'
 import { useStore } from '../core/react'
 import type { ReadStore } from '../core/store'
@@ -17,7 +19,8 @@ export const useWorkspace = () => {
   const session = current.kind === 'session' ? current.session : null
   const local = backends.connection === 'local' && (owner === null || owner.connection === 'local')
   const remote =
-    backends.connection !== 'local' && owner?.connection === backends.connection && owner.profile === profile
+    backends.connection !== 'local' &&
+    (session === null || (owner?.connection === backends.connection && owner.profile === profile))
   const live = useLive(profile, session)
   const stream = live?.transcript ?? EMPTY
   const busy = useStore(stream, value => value !== null && shownStatus(value).running)
@@ -30,21 +33,24 @@ export const useWorkspace = () => {
   const draft = chosen === undefined ? defaultDir : chosen
   const cwd = session === null ? draft : ((header ?? listed)?.cwd ?? live?.initialCwd ?? null)
 
-  const change = async (next?: string): Promise<void> => {
-    if (!local || busy) return
+  const change = async (next?: ProjectFolder): Promise<void> => {
+    if (busy || (!local && (!remote || !next))) return
     try {
-      const folder =
-        next ??
-        (
-          await bridge.invoke('dialog.open', {
-            mode: 'directory',
-            multiple: false,
-            title: t.t('rightSidebar.changeCwdTitle'),
-          })
-        )[0]?.path
+      const folder = next
+        ? next.path
+        : (
+            await bridge.invoke('dialog.open', {
+              mode: 'directory',
+              multiple: false,
+              title: t.t('rightSidebar.changeCwdTitle'),
+            })
+          )[0]?.path
       if (!folder || folder === cwd) return
       if (session === null) {
-        workspace.tabs.chooseFolder(tab, folder)
+        workspace.tabs.chooseFolder(
+          tab,
+          next ? { owner: projectOwner(backends.connection, profile), path: folder } : folder,
+        )
       } else {
         const client = await backends.client(profile)
         await client.call('sessions.update', { session, cwd: folder })

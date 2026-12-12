@@ -12,7 +12,8 @@ import './folder-menu.css'
 
 export const FolderMenu = ({ className }: { readonly className: string }) => {
   const { workspace, t, bridge } = useServices()
-  const { profile, local, busy, cwd, change, home } = useWorkspace()
+  const { profile, local, remote, busy, cwd, change, home, live } = useWorkspace()
+  const connected = local || remote
   const list = workspace.projectsFor(profile)
   const projects = useStore(list.state)
   const checkout = useStore(workspace.checkout.state)
@@ -22,8 +23,8 @@ export const FolderMenu = ({ className }: { readonly className: string }) => {
   const current = cwd ? projectAt(available, cwd) : null
   const label = cwd ? (current?.name ?? leaf(cwd)) : t.t('sidebar.projects.home')
   useEffect(() => {
-    if (local && cwd) list.ensure()
-  }, [local, cwd, list])
+    if (connected && cwd) list.ensure()
+  }, [connected, cwd, list])
   useEffect(() => {
     if (!local || !cwd) return
     const refresh = () => void workspace.checkout.load(cwd)
@@ -35,9 +36,9 @@ export const FolderMenu = ({ className }: { readonly className: string }) => {
     <DropdownMenu.Root
       key={profile}
       onOpenChange={open => {
-        if (open && local) {
+        if (open && connected) {
           void list.reload()
-          if (cwd) void workspace.checkout.load(cwd)
+          if (local && cwd) void workspace.checkout.load(cwd)
         }
       }}
     >
@@ -71,7 +72,22 @@ export const FolderMenu = ({ className }: { readonly className: string }) => {
             {t.t('sidebar.projects.home')}
             {!cwd && <Codicon name="check" />}
           </DropdownMenu.Item>
-          {local && available.length > 0 && (
+          {connected && projects.status === 'failed' && (
+            <DropdownMenu.Item
+              className="menu-item"
+              onSelect={event => {
+                event.preventDefault()
+                void list.reload()
+              }}
+            >
+              <Codicon className="menu-icon" name="refresh" />
+              {t.t('common.retry')}
+            </DropdownMenu.Item>
+          )}
+          {connected && projects.status === 'loading' && (
+            <DropdownMenu.Label className="menu-heading">{t.t('common.loading')}</DropdownMenu.Label>
+          )}
+          {connected && projects.status === 'ready' && available.length > 0 && (
             <DropdownMenu.Group className="folder-choices">
               {available.flatMap(project =>
                 project.folders.map(folder => (
@@ -80,7 +96,7 @@ export const FolderMenu = ({ className }: { readonly className: string }) => {
                     key={project.id + '/' + folder.path}
                     title={folder.path}
                     disabled={busy}
-                    onSelect={() => void change(folder.path)}
+                    onSelect={() => void change(folder)}
                   >
                     <Codicon className="menu-icon" name="folder-opened" />
                     <span>
@@ -138,7 +154,7 @@ export const FolderMenu = ({ className }: { readonly className: string }) => {
               {t.t('fileMenu.copyPath')}
             </DropdownMenu.Item>
           )}
-          {cwd && local && (
+          {cwd && (local || (remote && live)) && (
             <DropdownMenu.Item className="menu-item" onSelect={() => workspace.sidebar.set('files')}>
               {t.t('fileMenu.revealInSidebar')}
             </DropdownMenu.Item>

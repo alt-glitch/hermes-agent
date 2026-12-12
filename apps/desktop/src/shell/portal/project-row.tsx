@@ -3,6 +3,7 @@
 import type { Project, Session } from '@hermes/wire'
 import type { ReactNode } from 'react'
 import { useServices } from '../../app/services'
+import { owner } from '../../core/ids'
 import { useStore } from '../../core/react'
 import { runAction } from '../../menus/session-actions'
 import { branchGroups, type BranchGroup } from '../../sessions/branches'
@@ -49,7 +50,9 @@ export const ProjectRow = ({
     if (!expanded) setOpen(true)
     workspace.tabs.startIn(
       profile,
-      backends.connection === 'local' ? (project.primary_path ?? undefined) : undefined,
+      project.primary_path
+        ? { owner: owner(backends.connection, profile), path: project.primary_path }
+        : undefined,
       project.id,
     )
   }

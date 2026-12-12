@@ -2,6 +2,7 @@
  * from the wrong one is a failure even if the UI looked connected. */
 import { Database } from 'bun:sqlite'
 import { afterEach, expect, test } from 'bun:test'
+import { once } from 'node:events'
 import { spawnSync } from 'node:child_process'
 import {
   copyFileSync,
@@ -16,6 +17,7 @@ import { join } from 'node:path'
 import { connect, createServer, type Socket } from 'node:net'
 import { startOAuthStandin } from '../../../tests/e2e/fixture/oauth-standin'
 import { guard, sendPrompt } from './conversation.e2e.test'
+import { choose as chooseProject, project as createProject } from './workspace.e2e.test'
 import { HERMES, World, type AppWindow } from './world'
 
 const worlds: World[] = []
@@ -80,7 +82,8 @@ test('portal: manage remote gateways, reject a bad token and route only to the c
   const tools = '.s-mode-save'
   await guard(local, first, 'gateway-add-portal', async () => {
     await first.waitFor("!!document.querySelector('.portal-machine-state')", 'machine status')
-    await first.click('.portal-machine-state')
+    await first.eval("document.querySelector('.portal-machine-state').focus()")
+    await first.press('Enter')
     await first.waitFor("!!document.querySelector('.backend-menu')", 'gateway actions')
     expect(
       await first.eval("[...document.querySelectorAll('.backend-menu-tool')].map(b => b.ariaLabel)"),
@@ -652,3 +655,63 @@ test('agent overview: a remote routine cannot follow a same-name profile to anot
     expect(remote.requests()).toHaveLength(0)
   })
 }, 120000)
+
+test('portal: choose projects on a remote gateway before first send and between turns', async () => {
+  const local = await World.create([])
+  worlds.push(local)
+  const read = { tool_calls: [{ name: 'terminal', arguments: { command: 'cat marker.txt' } }] }
+  const remote = await World.create([read, { text: 'Read first.' }, read, { text: 'Read second.' }], {
+    aux: 'Remote project',
+  })
+  worlds.push(remote)
+  createProject(local, 'Device')
+  const first = createProject(remote, 'Design')
+  const second = createProject(remote, 'Research')
+  useLab(local, launchGateway(remote))
+  const env = { HOME: local.dir, USERPROFILE: local.dir }
+  const app = await local.launch({ env })
+  const chip = 'document.querySelector(\'button[aria-label="Workspace"]\')?.title'
+  await guard(local, app, 'gateway-project-choice', async () => {
+    await app.waitFor(chip + "==='Home'", 'remote home')
+    await chooseProject(app, 'Design')
+    await app.waitFor(chip + '===' + JSON.stringify(first), 'selected remote folder')
+    if (!app.process) throw new Error('Missing Electron process')
+    const exited = once(app.process, 'exit')
+    await app.eval("window.hermes.send('app.quit')")
+    expect((await exited)[0]).toBe(0)
+  })
+  const again = await local.launch({ env })
+  await guard(local, again, 'gateway-project-after-restart', async () => {
+    await again.waitFor(chip + '===' + JSON.stringify(first), 'draft folder restored')
+    await sendPrompt(again, 'portal', 'Read the first marker.')
+    await again.waitFor(
+      "document.body.innerText.includes('Read first.') && !document.querySelector('[aria-label=Stop]')",
+      'first folder',
+    )
+    const route = await again.eval<string>('location.hash')
+    expect(route).toContain('connection=lab')
+    await chooseProject(again, 'Research')
+    await again.waitFor(chip + '===' + JSON.stringify(second), 'second remote folder')
+    await sendPrompt(again, 'portal', 'Read the next marker.')
+    await again.waitFor(
+      "document.body.innerText.includes('Read second.') && !document.querySelector('[aria-label=Stop]')",
+      'second folder',
+    )
+    expect(await again.eval<string>('location.hash')).toBe(route)
+    const requests = JSON.stringify(remote.requests())
+    expect(requests).toContain('Design file contents')
+    expect(requests).toContain('Research file contents')
+    expect(requests).not.toContain(local.dir)
+    expect(local.requests()).toHaveLength(0)
+    await again.click('button[aria-label="Show right sidebar"]')
+    await again.waitFor(
+      '!!document.querySelector(\'.workspace-remote button[title="marker.txt"]\')',
+      'remote file list',
+    )
+    await again.click('.workspace-remote button[title="marker.txt"]')
+    await again.waitFor(
+      "document.querySelector('.workspace-preview pre')?.textContent==='Research file contents'",
+      'current project preview',
+    )
+  })
+}, 120_000)
