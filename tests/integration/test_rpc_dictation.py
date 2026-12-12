@@ -208,7 +208,7 @@ def test_whisper_model_is_reused_then_released_on_idle_profile_change_and_discon
     from weakref import finalize
 
     from hermes.rpc import methods as m
-    from hermes.rpc.handlers import capabilities
+    from hermes.rpc.handlers import capabilities, voice
     from hermes.tools.media.stt import HomeSpeech
     from hermes.tools.registry.types import NoProvisioner
 
@@ -230,7 +230,7 @@ def test_whisper_model_is_reused_then_released_on_idle_profile_change_and_discon
             return [SimpleNamespace(text="transcribed locally")], None
 
     monkeypatch.setitem(sys.modules, "faster_whisper", SimpleNamespace(WhisperModel=Model))
-    monkeypatch.setattr(capabilities, "_speech", lambda home: HomeSpeech.of(home, {}, Packages()))
+    monkeypatch.setattr(voice, "context", lambda home: HomeSpeech.of(home, {}, Packages()))
     config = tmp_path / "config.yaml"
     local = "stt:\n  provider: local\n  local:\n    model: tiny\n"
     config.write_text(local + "    unload_after_idle_seconds: 1\n")

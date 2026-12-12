@@ -12,12 +12,28 @@ import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING
 
+from prompt_toolkit.application import Application
+from prompt_toolkit.filters import Always, Condition, FilterOrBool, has_completions, to_filter
+from prompt_toolkit.history import FileHistory
+from prompt_toolkit.key_binding import KeyBindings
+from prompt_toolkit.keys import Keys
+from prompt_toolkit.layout import ConditionalContainer, HSplit, Layout, Window
+from prompt_toolkit.layout.controls import FormattedTextControl
+from prompt_toolkit.layout.menus import CompletionsMenu
+from prompt_toolkit.layout.processors import AfterInput, ConditionalProcessor
+from prompt_toolkit.patch_stdout import patch_stdout
+from prompt_toolkit.styles import Style
+from prompt_toolkit.widgets import TextArea
+
+from hermes.cli.repl.completion import SlashCompleter
 from hermes.cli.repl.display import chrome, markdown
-from hermes.cli.repl.display.toolrows import Tally, rows
+from hermes.cli.repl.display.tips import random_placeholder, random_tip
+from hermes.cli.repl.display.toolrows import Tally, failure, rows
 from hermes.cli.repl.host import BusyInput, Disposition, Host, TurnState
 from hermes.cli.repl.launch import new_session_id
+from hermes.cli.repl.modals import KEYS
 from hermes.cli.repl.paste import Pastes, expand, normalize
 from hermes.cli.repl.prompts import Prompts
 from hermes.cli.repl.settings import Settings
@@ -26,7 +42,6 @@ from hermes.cli.repl.voice import Voice
 from hermes.slash.reply import Confirm, Effect, Reply
 
 if TYPE_CHECKING:
-    from prompt_toolkit.application import Application
     from prompt_toolkit.formatted_text import StyleAndTextTuples
     from prompt_toolkit.key_binding import KeyPressEvent
     from prompt_toolkit.layout import Container
@@ -72,8 +87,6 @@ class _Meter:
 
 class Repl:
     def __init__(self, conversation: Conversation, launch: Launch, *, clock: Callable[[], float] = time.monotonic):
-        from hermes.cli.repl.display.tips import random_placeholder
-
         self.conversation = conversation
         self.launch = launch
         self.view = conversation.view
@@ -106,10 +119,7 @@ class Repl:
     def run(self) -> int:
         """Print the banner and draw the prompt first; a new session opens behind it (Session.open
         reads the prompt's files and probes the toolchain), and the first message waits for it."""
-        from prompt_toolkit.patch_stdout import patch_stdout
-
         from hermes.cli.repl.consent import offer_before_chat
-        from hermes.cli.repl.display.tips import random_tip
 
         offer_before_chat(self.conversation, query=self.launch.query)
         session = self.conversation.open(ask=_on_screen) if self.conversation.resumed else None
@@ -216,15 +226,6 @@ class Repl:
     # -- the application --------------------------------------------------------------------------
 
     def _build(self) -> Application[int]:
-        from prompt_toolkit.application import Application
-        from prompt_toolkit.filters import Condition, to_filter
-        from prompt_toolkit.key_binding import KeyBindings
-        from prompt_toolkit.keys import Keys
-        from prompt_toolkit.layout import Layout
-        from prompt_toolkit.styles import Style
-
-        from hermes.cli.repl.modals import KEYS
-
         kb = KeyBindings()
         free = Condition(lambda: not self.prompts.shown)
         for keys, handler, condition in self._bindings():
@@ -241,16 +242,6 @@ class Repl:
                            mouse_support=False, erase_when_done=True)
 
     def _layout(self) -> Container:
-        from prompt_toolkit.filters import Always, Condition
-        from prompt_toolkit.history import FileHistory
-        from prompt_toolkit.layout import ConditionalContainer, HSplit, Window
-        from prompt_toolkit.layout.controls import FormattedTextControl
-        from prompt_toolkit.layout.menus import CompletionsMenu
-        from prompt_toolkit.layout.processors import AfterInput, ConditionalProcessor
-        from prompt_toolkit.widgets import TextArea
-
-        from hermes.cli.repl.completion import SlashCompleter
-
         self.input = TextArea(multiline=True, wrap_lines=True, prompt=self._prompt, dont_extend_height=True,
                               history=FileHistory(str(self.conversation.home.path / ".hermes_history")),
                               completer=SlashCompleter(self.strings), complete_while_typing=True,
@@ -286,12 +277,10 @@ class Repl:
             return HSplit([panel, hint, dock, status, voice, top, *composer, bottom, menu])
         return HSplit([panel, hint, dock, voice, top, *composer, bottom, menu, status])
 
-    def _bindings(self) -> list[tuple[tuple[str, ...], Callable[[KeyPressEvent], None], Any]]:
+    def _bindings(self) -> list[tuple[tuple[str, ...], Callable[[KeyPressEvent], None], FilterOrBool]]:
         """The key table: Enter sends, Alt+Enter and Ctrl+J add a line, Tab queues while a turn runs,
         Up/Down browse history, Ctrl+C stops or clears, Ctrl+D leaves on an empty composer, Esc Esc
         drops the draft, Ctrl+L repaints."""
-        from prompt_toolkit.filters import Condition, has_completions
-
         queueable = Condition(lambda: bool(self.host and self.host.busy and self.input.buffer.text.strip()
                                            and not self.input.buffer.text.lstrip().startswith(("/", "!"))))
         return [
@@ -308,11 +297,9 @@ class Repl:
             (self.speech.keys, self._on_record, Condition(lambda: self.speech.enabled)),
         ]
 
-    def _confirm_bindings(self) -> list[tuple[tuple[str, ...], Callable[[KeyPressEvent], None], Any]]:
+    def _confirm_bindings(self) -> list[tuple[tuple[str, ...], Callable[[KeyPressEvent], None], FilterOrBool]]:
         """While a destructive command asks: ↑/↓ move, 1-3 answer at once, Enter answers with what
         was typed or the highlighted row, Esc cancels (Ctrl+C too, in `_on_ctrl_c`)."""
-        from prompt_toolkit.filters import Condition
-
         confirming = Condition(lambda: self.prompts.confirming is not None)
 
         def number(index: int) -> Callable[[KeyPressEvent], None]:
@@ -824,9 +811,8 @@ class Repl:
         meter.prompt_seconds = now - (meter.prompt_started or turn.started)
         meter.answered_at = now
         self._store_pending_title()
-        if result.reason is EndReason.ANSWER and self.host is not None and turn.text:
-            if not result.withheld:
-                self.titler.answered(self.host.session, turn.text)
+        if result.reason is EndReason.ANSWER and self.host is not None and turn.text and not result.withheld:
+            self.titler.answered(self.host.session, turn.text)
             if not self.host.pending:
                 self.speech.answered(result.text, spoken=turn.spoken)
         elif not self.speech.interjecting:
@@ -866,12 +852,10 @@ def _ended(event: Event) -> bool:
 
 def _formatted(fragments: list[tuple[str, str]]) -> StyleAndTextTuples:
     """(style, text) pairs as prompt_toolkit's fragment list type."""
-    return cast("StyleAndTextTuples", fragments)
+    return list(fragments)
 
 
 def _failed(name: str, content: str) -> bool:
-    from hermes.cli.repl.display.toolrows import failure
-
     return failure(name, content, False, lambda key, **_: key) is not None
 
 

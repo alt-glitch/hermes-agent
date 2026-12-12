@@ -4,7 +4,7 @@ import base64
 import sys
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, ClassVar
 
 import pytest
 from tests.integration.test_rpc_settings import Client
@@ -51,7 +51,7 @@ class _Packages:
 
 
 class _Features:
-    closed: list[str] = []
+    closed: ClassVar[list[str]] = []
 
     @classmethod
     def from_builtin(cls) -> _Features:
@@ -80,7 +80,7 @@ class _Model:
 def test_wake_requires_consecutive_matches_and_releases_on_fire_stop_disconnect(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from hermes.rpc.handlers import capabilities
+    from hermes.rpc.handlers import voice
 
     (tmp_path / "config.yaml").write_text("wake_word:\n  enabled: true\n  capture: client\n  confirmation_frames: 2\n")
     installed: list[str] = []
@@ -88,7 +88,7 @@ def test_wake_requires_consecutive_matches_and_releases_on_fire_stop_disconnect(
     monkeypatch.setitem(sys.modules, "pyopen_wakeword", modules)
     monkeypatch.setattr(_Features, "closed", [])
     extras = _Packages(installed)
-    monkeypatch.setattr(capabilities, "_speech", lambda home: HomeSpeech.of(home, {}, extras))
+    monkeypatch.setattr(voice, "context", lambda home: HomeSpeech.of(home, {}, extras))
     app = assembly.start(Home.at(tmp_path))
     try:
         first = Call(Connection(send=lambda _: None), app.services)

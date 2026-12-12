@@ -251,7 +251,7 @@ def record(ctx: stt.HomeSpeech, models: LocalModels, stop: threading.Event, star
             wav.setparams((1, 2, rate, 0, "NONE", ""))
             wav.writeframes(data)
         timeout = ctx.config.view(SttLocalSection).unload_after_idle_seconds
-        with models.borrow(timeout) as held:
+        with models.borrow(seconds(timeout)) as held:
             result = stt.transcribe(path, ctx, models=held)
         if not result.success and not result.no_speech:
             raise AudioError("Check the selected transcription provider.")

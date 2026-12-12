@@ -5,6 +5,8 @@ from collections.abc import Generator
 from contextlib import contextmanager
 from typing import Any
 
+from hermes.core.units import Seconds
+
 
 class LocalModels:
     """Serialize access to the native decoder. While a take runs, its thread owns the
@@ -32,7 +34,7 @@ class LocalModels:
             self._expiry = None
 
     @contextmanager
-    def borrow(self, idle_seconds: int) -> Generator[dict[str, Any]]:
+    def borrow(self, idle_seconds: Seconds) -> Generator[dict[str, Any]]:
         with self._decoder:
             with self._guard:
                 self._cancel()

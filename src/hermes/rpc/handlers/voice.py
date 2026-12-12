@@ -3,14 +3,22 @@ negotiates an SDP answer. Media flows between the renderer and the voice service
 A delegation then travels through the ordinary turn and approval path."""
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
+from hermes.core.config.views import VoiceSection
 from hermes.core.endpoint import Endpoint
+from hermes.core.json import JsonObject, JsonValue
 from hermes.core.secret import Secret
+from hermes.model import AuthStore
+from hermes.model.credentials import credential_for
 from hermes.rpc import methods as m
 from hermes.rpc import voice_types as vt
 from hermes.rpc.handlers import config_files
 from hermes.rpc.server import Call, Fail
+from hermes.tools.media.stt import HomeSpeech
+from hermes.tools.media.tts import spoken_text, strip_reasoning
+from hermes.tools.net import Http, HttpError, TooLarge
+from pm import Extras, Layout
 
 if TYPE_CHECKING:
     from hermes.core.home import Home
@@ -26,6 +34,14 @@ _OPENAI = Endpoint.parse("https://api.openai.com/v1")
 _MAX_SDP = 512 * 1024
 
 
+def context(home: Home) -> HomeSpeech:
+    """Resolve providers and optional engines from the speaking profile on every request."""
+    environ = config_files.environ(home)
+    layout = Layout.resolve({**environ, "HERMES_HOME": str(home.path)})
+    packages = Extras.load(layout) if (layout.checkout / "pyproject.toml").is_file() else None
+    return HomeSpeech.of(home, environ, packages)
+
+
 @dataclass(frozen=True, slots=True)
 class _Live:
     status: vt.LiveVoiceStatus
@@ -37,13 +53,13 @@ class _Live:
 def _resolve(home: Home, environ: dict[str, str]) -> _Live:
     """As for STT and TTS, prefer the explicit voice key. A custom origin must have
     its own key. The managed audio proxy does not implement the live API."""
-    from hermes.core.config.views import VoiceSection
-
     config = config_files.store(home).load(lookup=environ.get)
     settings = config.view(VoiceSection)
     mode = settings.voice_chat_mode.strip().lower().replace("_", "-")
     live = settings.gpt_live
-    base = str(config.get("voice.gpt_live.base_url") or "").strip() or _OPENAI.url
+    # The documented model, voice and instructions have typed fields. Profile-specific
+    # endpoints and credentials are optional extensions of the same section.
+    base = str(live.unknown.get("base_url") or "").strip() or _OPENAI.url
     try:
         endpoint = Endpoint.parse(base)
     except ValueError:
@@ -51,18 +67,14 @@ def _resolve(home: Home, environ: dict[str, str]) -> _Live:
     if endpoint.query or endpoint.userinfo or not (endpoint.scheme == "https" or
                                                   (endpoint.scheme == "http" and endpoint.is_loopback)):
         raise Fail("invalid_params", "Use an HTTPS voice endpoint or a local HTTP server")
-    explicit = str(config.get("voice.gpt_live.api_key") or "").strip()
+    explicit = str(live.unknown.get("api_key") or "").strip()
     key = Secret(explicit if not explicit.startswith("${") else "")
     if not key and endpoint.origin == _OPENAI.origin:
         for name in ("VOICE_TOOLS_OPENAI_KEY", "OPENAI_API_KEY"):
             if key := Secret(environ.get(name, "").strip()):
                 break
-        if not key:
-            from hermes.model import AuthStore
-            from hermes.model.credentials import credential_for
-
-            if held := credential_for(AuthStore.at(home.path), "openai", endpoint, environ):
-                key = held.secret
+        if not key and (held := credential_for(AuthStore.at(home.path), "openai", endpoint, environ)):
+            key = held.secret
     status = vt.LiveVoiceStatus(mode="gpt-live" if mode in ("gpt-live", "gptlive", "live") else "chained",
                                 available=bool(key), model=live.model.strip() or "gpt-live-1",
                                 voice=live.voice.strip() or "marin")
@@ -71,8 +83,6 @@ def _resolve(home: Home, environ: dict[str, str]) -> _Live:
 
 def render(call: Call[Services], params: m.Speak) -> m.Transcription:
     """Apply the same reasoning, code and Markdown cleanup used by voice.speak to live commentary."""
-    from hermes.tools.media.tts import spoken_text
-
     return m.Transcription(text=spoken_text(params.text))
 
 
@@ -81,11 +91,9 @@ def status(call: Call[Services], params: m.Empty) -> vt.LiveVoiceStatus:
     return _resolve(home, config_files.environ(home)).status
 
 
-def _history(items: tuple[vt.LiveVoiceMessage, ...]) -> list[dict[str, Any]]:
+def _history(items: tuple[vt.LiveVoiceMessage, ...]) -> list[JsonValue]:
     """Bound context to the most recent visible exchanges, in order."""
-    from hermes.tools.media.tts import strip_reasoning
-
-    history: list[dict[str, Any]] = []
+    history: list[JsonValue] = []
     budget = 6000
     for item in reversed(items[-24:]):
         visible = strip_reasoning(item.text) if item.role == "assistant" else item.text
@@ -101,8 +109,6 @@ def _history(items: tuple[vt.LiveVoiceMessage, ...]) -> list[dict[str, Any]]:
 
 
 def session(call: Call[Services], params: vt.LiveVoiceOffer) -> vt.LiveVoiceAnswer:
-    from hermes.tools.net import Http, HttpError, TooLarge
-
     if not params.sdp.startswith("v=0") or len(params.sdp) > _MAX_SDP:
         raise Fail("invalid_params", "Invalid live voice SDP offer", path="$.sdp")
     home = call.services.home
@@ -110,8 +116,8 @@ def session(call: Call[Services], params: vt.LiveVoiceOffer) -> vt.LiveVoiceAnsw
     live = _resolve(home, environ)
     if not live.key:
         raise Fail("unsupported", "GPT-Live needs an OpenAI API key or voice.gpt_live.api_key for a custom server")
-    session: dict[str, Any] = {"model": live.status.model, "audio": {"output": {"voice": live.status.voice}},
-                               "instructions": live.instructions, "delegation": {"type": "client"}}
+    session: JsonObject = {"model": live.status.model, "audio": {"output": {"voice": live.status.voice}},
+                           "instructions": live.instructions, "delegation": {"type": "client"}}
     if history := _history(params.history):
         session["input"] = history
     body = {"session": session, "transport": {"type": "webrtc", "sdp": params.sdp}}

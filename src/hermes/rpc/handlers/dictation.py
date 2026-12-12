@@ -7,15 +7,21 @@ import threading
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING
 
+from hermes.core.scalars import parse_int
+from hermes.core.units import seconds
 from hermes.rpc import voice_types as vt
+from hermes.rpc.handlers import voice
 from hermes.rpc.server import Call, Fail
+from hermes.tools.media.stt import Settings, hallucination, is_reply_echo, provider, transcribe
+from hermes.tools.media.stt.cache import LocalModels
+from hermes.tools.media.stt.streaming import Stream, plan
+from hermes.tools.media.tts import section, spoken_text
 
 if TYPE_CHECKING:
     from pathlib import Path
 
     from hermes.rpc.assembly import Services
     from hermes.tools.media.stt import HomeSpeech, Transcript
-    from hermes.tools.media.stt.streaming import Stream
 
 
 @dataclass(frozen=True, slots=True)
@@ -31,10 +37,6 @@ class Recording:
 
 def upload(call: Call[Services], path: Path, context: HomeSpeech) -> Transcript:
     """Keep a local decoder for subsequent takes until idle, provider change or disconnect."""
-    from hermes.core.scalars import parse_int
-    from hermes.tools.media.stt import Settings, provider, transcribe
-    from hermes.tools.media.stt.cache import LocalModels
-
     settings = Settings.of(context)
     local = provider(settings) == "local"
     connection = call.connection
@@ -49,15 +51,12 @@ def upload(call: Call[Services], path: Path, context: HomeSpeech) -> Transcript:
             previous.close()
         return transcribe(path, context)
     timeout = parse_int(settings.own("local").get("unload_after_idle_seconds"), 0, lo=0)
-    with models.borrow(timeout) as held:
+    with models.borrow(seconds(timeout)) as held:
         return transcribe(path, context, models=held)
 
 
 def filter_text(context: HomeSpeech, text: str, echo: str | None) -> str:
     """Both streaming and upload ignore a speaker's echo or silence hallucination."""
-    from hermes.tools.media.stt import hallucination, is_reply_echo
-    from hermes.tools.media.tts import section, spoken_text
-
     text = text.strip()
     if echo and is_reply_echo(text, spoken_text(echo)):
         return ""
@@ -70,13 +69,9 @@ def filter_text(context: HomeSpeech, text: str, echo: str | None) -> str:
 
 
 def control(call: Call[Services], params: vt.DictationControl) -> vt.DictationResult:
-    from hermes.rpc.handlers.capabilities import _speech
-    from hermes.tools.media.stt import Settings
-    from hermes.tools.media.stt.streaming import Stream, plan
-
     connection = call.connection
     if params.action in {"status", "start"}:
-        context = _speech(call.services.home)
+        context = voice.context(call.services.home)
         target = plan(Settings.of(context), opening=params.action == "start")
         if target is None:
             return vt.DictationResult()

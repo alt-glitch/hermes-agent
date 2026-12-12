@@ -115,6 +115,7 @@ class Terminal:
         self.closed: list[str] = []
         self.interrupted = threading.Event()
         self.pause_first_turn = False
+        self.withheld = False
         self.keys: Any = None
         self.packages = _Packages(self.installs)
         monkeypatch.setattr(Extras, "load", lambda layout: self.packages)
@@ -143,7 +144,8 @@ class Terminal:
             assert self.interrupted.wait(timeout=6)
             emit(TurnEnded(TurnResult(EndReason.INTERRUPTED)))
             return
-        emit(TurnEnded(TurnResult(EndReason.ANSWER, text="<think>private</think> **Welcome** back.")))
+        emit(TurnEnded(TurnResult(EndReason.ANSWER, text="<think>private</think> **Welcome** back.",
+                                  withheld=self.withheld)))
 
     async def run(self, script: Callable[[Repl], Any]) -> None:
         launch = Launch(Mode.REPL, None, None, False, False, Options())
@@ -280,6 +282,23 @@ def test_shortcut_aliases_and_conflicts() -> None:
     assert binding("option+ret") == (("escape", "enter"), "Alt+Enter")
     for invalid in ("ctrl+c", "ctrl+d", "super+k", "ctrl+alt+x", "b", "ctrl+return"):
         assert binding(invalid) == (("c-b",), "Ctrl+B")
+
+
+def test_policy_veto_never_reaches_speech_provider_or_rearms_the_microphone(term: Terminal) -> None:
+    term.withheld = True
+
+    async def script(repl: Repl) -> None:
+        term.keys("/voice on\r")
+        await term.until(lambda: repl.speech.enabled)
+        term.keys("\x12")
+        await term.until(lambda: term.devices.mic)
+        term.words("withheld utterance")
+        term.devices.say()
+        await term.until(lambda: term.turns and not repl.speech.continuous)
+        assert not term.devices.played and not (term.home / "reply").exists()
+        assert term.devices.start_count == 1 and term.devices.mic is None
+
+    asyncio.run(term.run(script))
 
 
 @pytest.mark.parametrize("playback", [False, True])

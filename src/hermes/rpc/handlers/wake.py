@@ -7,11 +7,12 @@ from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
 from hermes.rpc import voice_types as vt
+from hermes.rpc.handlers import voice
 from hermes.rpc.server import Call, Fail
+from hermes.tools.media.wake import Busy, Listener, Plan, WakeError
 
 if TYPE_CHECKING:
     from hermes.rpc.assembly import Services
-    from hermes.tools.media.wake import Listener, Plan
 
 
 @dataclass(frozen=True, slots=True)
@@ -29,12 +30,9 @@ def _status(plan: Plan) -> vt.WakeStatus:
 
 
 def control(call: Call[Services], params: vt.WakeControl) -> vt.WakeStatus:
-    from hermes.rpc.handlers.capabilities import _speech
-    from hermes.tools.media.wake import Busy, Listener, Plan, WakeError
-
     connection = call.connection
     if params.action in {"status", "start"}:
-        speech = _speech(call.services.home)
+        speech = voice.context(call.services.home)
         plan = Plan.of(speech)
         status = _status(plan)
         if params.action == "status":

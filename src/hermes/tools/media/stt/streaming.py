@@ -14,6 +14,7 @@ from urllib.parse import urlencode
 
 from hermes.core.endpoint import Endpoint
 from hermes.core.scalars import parse_bool
+from hermes.core.units import Seconds, seconds
 from hermes.tools.media.stt.settings import Settings, model_for, provider
 
 _OPENAI_LIVE = "gpt-live-transcribe"
@@ -104,7 +105,7 @@ class Stream:
                 self._socket.send(json.dumps(target.setup))
             if self.provider == "xai":
                 # xAI discards frames before transcript.created.
-                until = time.monotonic() + 6
+                until = seconds(time.monotonic() + 6)
                 while (event := self._read(until)).get("type") != "transcript.created":
                     self._event(event)
         except Exception:
@@ -115,7 +116,7 @@ class Stream:
         with suppress(Exception):
             self._socket.close()
 
-    def _read(self, deadline: float | None) -> dict[str, Any]:
+    def _read(self, deadline: Seconds | None) -> dict[str, Any]:
         timeout = deadline - time.monotonic() if deadline is not None else 0.0
         if timeout < 0:
             raise TimeoutError
@@ -187,7 +188,7 @@ class Stream:
     def finish(self) -> str:
         self._ending = True
         self._send(b"")
-        until = time.monotonic() + 10
+        until = seconds(time.monotonic() + 10)
         while not self._event(self._read(until)):
             pass
         return self._text()
