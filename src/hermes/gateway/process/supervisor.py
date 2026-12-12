@@ -213,14 +213,14 @@ async def supervise(name: str, adapter: Adapter, sink: Sink, *, token: Secret | 
                 if up_at is not None and loop.time() - up_at >= backoff.stable:
                     wait, failures, told_back = backoff.first, 0, False   # it held: this is a new outage
                 pause = backoff.spread(wait, draw())
+                reason = why(error, hidden)
+                move(LinkState.RETRYING, reason)   # publish before the log, as for connected and fatal
                 if failures == 0:
                     began = loop.time()
-                    log.warning("%s disconnected (%s); reconnecting in %.0f s", name, why(error, hidden), pause)
+                    log.warning("%s disconnected (%s); reconnecting in %.0f s", name, reason, pause)
                 else:
-                    log.debug("%s: attempt %d failed (%s); next in %.1f s", name, failures + 1, why(error, hidden),
-                              pause)
+                    log.debug("%s: attempt %d failed (%s); next in %.1f s", name, failures + 1, reason, pause)
                 failures += 1
-                move(LinkState.RETRYING, why(error, hidden))
                 await sleep(pause)
                 wait = min(wait * 2, backoff.ceiling)
     except Fatal as fatal:

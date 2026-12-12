@@ -109,6 +109,32 @@ def test_a_block_without_enabled_and_a_disabled_plugin_start_nothing(tmp_path: P
     assert not any(name in text for name in ("Slack stays down", "Email stays down", "Webhook"))
 
 
+def test_disconnect_warning_observes_the_published_retry(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A log follower must see the same outage when it immediately reads gateway_state.json."""
+    import asyncio
+
+    from hermes.gateway.platforms.loopback import LoopbackAdapter
+    from hermes.gateway.process import supervisor
+
+    adapter = LoopbackAdapter()
+    adapter.connect_failures = 1
+    published: list[tuple[supervisor.LinkState, str | None]] = [(supervisor.LinkState.CONNECTING, None)]
+    observed: list[tuple[supervisor.LinkState, str | None]] = []
+
+    async def sink(_event: object) -> None:
+        raise AssertionError("The first connection should fail.")
+
+    async def stop(_pause: float) -> None:
+        raise asyncio.CancelledError
+
+    monkeypatch.setattr(supervisor.log, "warning", lambda *_args: observed.append(published[-1]))
+    with pytest.raises(asyncio.CancelledError):
+        asyncio.run(supervisor.supervise("loopback", adapter, sink, token=None, locks=tmp_path,
+                                         commands=(), connected=lambda _identity: None, sleep=stop,
+                                         changed=lambda state, reason: published.append((state, reason))))
+    assert observed == [(supervisor.LinkState.RETRYING, "loopback: connection refused")]
+
+
 def test_the_same_home_with_enabled_written_and_no_disable_starts_both(tmp_path: Path) -> None:
     """Control for the test above. The route `hermes webhook subscribe` wrote is announced at start,
     as `main` announces it (a real home's start line said "(none configured)" for its one route).
