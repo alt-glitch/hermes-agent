@@ -13,6 +13,7 @@ import { useServices, type Services } from '../app/services'
 import { useStore } from '../core/react'
 import type { Translator } from '../i18n/load'
 import { SessionColors, SessionProjects } from './session-options'
+import { ProjectDialog } from './project-dialog'
 import { ConfirmDialog, RenameDialog } from './dialogs'
 import { MenuEntries, MenuSurface, type MenuEntry } from './menu'
 import {
@@ -30,7 +31,7 @@ import {
   type ChatRef,
 } from './session-actions'
 
-type Dialog = 'rename' | 'delete' | null
+type Dialog = 'rename' | 'delete' | 'project' | null
 
 /** The menu's rows, in main's groups: open, identity, work, danger. */
 export const sessionMenuEntries = (
@@ -146,7 +147,7 @@ export const sessionMenuEntries = (
     key: 'project',
     icon: 'folder',
     label: t.t('sidebar.projects.moveToProject'),
-    children: <SessionProjects chat={chat} row={row} />,
+    children: <SessionProjects chat={chat} row={row} create={() => open('project')} />,
   },
   { kind: 'separator', key: 's3' },
   {
@@ -227,6 +228,13 @@ export const SessionMenu = ({
           <MenuEntries entries={entries} />
         </MenuSurface>
       </DropdownMenu.Root>
+      {dialog === 'project' && (
+        <ProjectDialog
+          profile={chat.profile}
+          chat={{ ...chat, previous: row.project, title }}
+          close={() => setDialog(null)}
+        />
+      )}
       <RenameDialog
         current={title}
         onOpenChange={close}

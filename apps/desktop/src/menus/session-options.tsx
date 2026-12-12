@@ -47,7 +47,15 @@ export const SessionColors = ({ chat }: { readonly chat: ChatRef }) => {
   )
 }
 
-export const SessionProjects = ({ chat, row }: { readonly chat: ChatRef; readonly row: Session }) => {
+export const SessionProjects = ({
+  chat,
+  row,
+  create,
+}: {
+  readonly chat: ChatRef
+  readonly row: Session
+  readonly create: () => void
+}) => {
   const services = useServices()
   const { t, backends } = services
   const resource = useMemo(
@@ -80,7 +88,9 @@ export const SessionProjects = ({ chat, row }: { readonly chat: ChatRef; readonl
   const active = state.value.projects.filter(project => !project.archived)
   const folder = row.cwd ? projectAt(active, row.cwd)?.id : null
   const current = portal ? (row.project ?? folder) : folder
-  const choices = active.filter(project => project.id !== current && (portal || project.primary_path))
+  const choices = portal ? active : active.filter(project => project.id !== current && project.primary_path)
+  const move = (target: string, name: string | null) =>
+    void moveChat(services, chat, { project: { expected: row.project, target } }, name)
   return (
     <>
       {choices.map(project => (
@@ -88,8 +98,9 @@ export const SessionProjects = ({ chat, row }: { readonly chat: ChatRef; readonl
           className="menu-item"
           key={project.id}
           onSelect={() => {
-            if (portal) void moveChat(services, chat, { project: project.id }, project.name)
-            else if (project.primary_path)
+            if (portal) {
+              if (project.id !== current) move(project.id, project.name)
+            } else if (project.primary_path)
               void moveChat(services, chat, { cwd: project.primary_path }, project.name)
           }}
         >
@@ -97,22 +108,27 @@ export const SessionProjects = ({ chat, row }: { readonly chat: ChatRef; readonl
           <span className="menu-label" style={{ color: project.color ?? undefined }}>
             {project.name}
           </span>
+          {current === project.id && <Codicon name="check" />}
         </DropdownMenu.Item>
       ))}
       {portal && current ? (
-        <DropdownMenu.Item
-          className="menu-item"
-          onSelect={() => void moveChat(services, chat, { project: '' }, null)}
-        >
+        <DropdownMenu.Item className="menu-item" onSelect={() => move('', null)}>
           <Codicon className="menu-icon" name="remove" />
           Remove from project
         </DropdownMenu.Item>
       ) : (
+        !portal &&
         !choices.length && (
           <DropdownMenu.Item className="menu-item" disabled>
             {t.t('sidebar.projects.moveNoProjects')}
           </DropdownMenu.Item>
         )
+      )}
+      {portal && (
+        <DropdownMenu.Item className="menu-item" onSelect={create}>
+          <Codicon className="menu-icon" name="add" />
+          New project…
+        </DropdownMenu.Item>
       )}
     </>
   )

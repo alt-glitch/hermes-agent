@@ -4,9 +4,10 @@
  * a reasoning effort from the composer's pill (saved to the agent's config.yaml, shown on the pill).
  */
 
+import { Database } from 'bun:sqlite'
 import { afterEach, expect, test } from 'bun:test'
 import { spawnSync } from 'node:child_process'
-import { copyFileSync, readdirSync, readFileSync } from 'node:fs'
+import { copyFileSync, mkdirSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 import { guard } from './conversation.e2e.test'
@@ -37,6 +38,89 @@ const pick = async (window: AppWindow, role: string, text: string): Promise<void
   await window.waitFor(`!!(${item})`, `the item ${text}`)
   await window.eval(`(${item}).click()`)
 }
+
+test('portal: create projects from an agent and a chat, then undo creation and detachment', async () => {
+  const w = await World.create([{ text: 'Here are the notes.' }])
+  world = w
+  w.seed('Plan the launch')
+  const folder = join(w.dir, 'work')
+  mkdirSync(folder)
+  const entry = join(import.meta.dir, 'fixture', 'session-picker.mjs')
+  const first = await w.launch({ entry, env: { HERMES_TEST_PROJECT_FOLDER: folder } })
+  const trigger = `document.querySelector('.portal-chat-row-actions')`
+  const menu = async (window: AppWindow) => {
+    await openMenu(window, trigger, 'the launch chat')
+    await pick(window, 'menuitem', 'Move to project')
+    await window.waitFor(has('New project…'), 'project choices')
+  }
+  const rows = (file: string, sql: string) => {
+    const db = new Database(join(w.home, file), { readonly: true })
+    try {
+      return db.query(sql).values()
+    } finally {
+      db.close()
+    }
+  }
+  const membership = () => rows('state.db', 'SELECT project_id, cwd FROM sessions ORDER BY rowid LIMIT 1')[0]
+  const cwd = membership()?.[1] ?? null
+  const projects = () => rows('projects.db', 'SELECT id, name, primary_path FROM projects ORDER BY rowid')
+  const id = (index: number) => {
+    const key = projects()[index]?.[0]
+    if (typeof key !== 'string') throw new Error('Missing project id')
+    return key
+  }
+  const input = "document.querySelector('.project-create input')"
+  const focused = `${input} && document.activeElement===${input}`
+  await guard(w, first, 'create-project', async () => {
+    await openMenu(
+      first,
+      `document.querySelector('.portal-agent-card-action[aria-haspopup="menu"]')`,
+      'the agent',
+    )
+    await pick(first, 'menuitem', 'New project')
+    await first.waitFor(focused, 'the new project name')
+    await first.type('ABCDEFGHIJKLMNOPQRSTUVWXYZ')
+    await first.waitFor(has('Use 25 characters or fewer'), 'visible name limit')
+    await first.eval(`${input}.select()`)
+    await first.type('Launch prep')
+    await first.click('.project-folder button')
+    await first.waitFor(has(folder), 'the chosen folder')
+    await first.click('.project-create button[type=submit]')
+    await first.waitFor(has('Launch prep created.'), 'the project')
+    const launch = id(0)
+    expect(projects()).toEqual([[launch, 'Launch prep', folder]])
+    expect(membership()).toEqual([null, cwd])
+
+    await menu(first)
+    await pick(first, 'menuitem', 'New project…')
+    await first.waitFor(focused, 'the name for create and move')
+    await first.type('  launch PREP ')
+    await first.waitFor(has('already exists'), 'duplicate project refused')
+    await first.eval(`${input}.select()`)
+    await first.type('Reading')
+    await first.press('Enter')
+    await first.waitFor(has('Reading created.'), 'chat moved')
+    expect(projects()[1]?.slice(1)).toEqual(['Reading', null])
+    expect(membership()).toEqual([id(1), cwd])
+    await first.click('.toast-action')
+    await until(async () => (projects().length === 1 ? true : null), 10000, 'undo creation')
+    expect(membership()).toEqual([null, cwd])
+    await menu(first)
+    await pick(first, 'menuitem', 'Launch prep')
+    await first.waitFor(has('Moved to Launch prep'), 'filing under an existing project')
+    expect(membership()).toEqual([launch, cwd])
+  })
+  const again = await w.launch()
+  await guard(w, again, 'remove-project', async () => {
+    await menu(again)
+    await pick(again, 'menuitem', 'Remove from project')
+    await again.waitFor(has('Removed from project.'), 'detachment')
+    expect(membership()).toEqual(['', cwd])
+    await again.click('.toast-action')
+    await until(async () => (membership()?.[0] === id(0) ? true : null), 10000, 'undo detachment')
+    expect(membership()).toEqual([id(0), cwd])
+  })
+}, 120000)
 
 for (const shell of SHELLS) {
   test(`${shell}: rename a chat from its row menu`, async () => {

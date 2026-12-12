@@ -1,0 +1,34 @@
+.project-create {
+  display: grid;
+  gap: 16px;
+  font-size: 14px;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.project-create > label {
+  display: grid;
+  gap: 6px;
+}
+
+.project-create small {
+  color: var(--ui-text-tertiary);
+}
+
+.project-folder > :is(div, button) {
+  margin-top: 6px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  border-radius: 6px;
+  border: 1px solid var(--ui-stroke-secondary);
+  padding-inline: 10px;
+}
+
+.project-folder span {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

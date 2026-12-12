@@ -6,11 +6,12 @@
 
 import type { ProfileId } from '@hermes/desktop-ipc'
 import { DropdownMenu } from 'radix-ui'
-import { useState, type ReactNode } from 'react'
+import { useRef, useState, type ReactNode } from 'react'
 
 import { useCommands } from '../commands/commands'
 import { useServices } from '../app/services'
 import { MenuEntries, MenuSurface, type MenuEntry } from './menu'
+import { ProjectDialog } from './project-dialog'
 
 export interface AgentMenuProps {
   readonly profile: string
@@ -39,11 +40,18 @@ export const AgentMenu = ({ profile, label, className, first, last, children }: 
   const { t, bridge, navigate } = useServices()
   const [autoOpen, setAutoOpen] = useState(false)
   const [notify, setNotify] = useState(false)
+  const [project, setProject] = useState(false)
+  const opening = useRef(false)
   const entries: readonly MenuEntry[] = [
     item('manage', t.t('features.hiddenAgent.manageAgent'), 'person', {
       onSelect: () => navigate({ kind: 'page', page: 'profiles', query: { edit: profile } }),
     }),
-    item('project', t.t('sidebar.projects.newButton'), 'new-folder'),
+    item('project', t.t('sidebar.projects.newButton'), 'new-folder', {
+      onSelect: () => {
+        opening.current = true
+        setProject(true)
+      },
+    }),
     item('window', t.t('sidebar.row.newWindow'), 'empty-window', {
       onSelect: () =>
         void bridge.invoke('window.openInstance', { profile: profile as ProfileId }).catch(() => undefined),
@@ -75,13 +83,25 @@ export const AgentMenu = ({ profile, label, className, first, last, children }: 
     item('hide', t.t('features.hiddenAgent.hide'), 'eye-closed'),
   ]
   return (
-    <DropdownMenu.Root>
-      <DropdownMenu.Trigger aria-label={label} className={className} type="button">
-        {children}
-      </DropdownMenu.Trigger>
-      <MenuSurface align="end" className="agent-menu" side="bottom">
-        <MenuEntries entries={entries} />
-      </MenuSurface>
-    </DropdownMenu.Root>
+    <>
+      <DropdownMenu.Root>
+        <DropdownMenu.Trigger aria-label={label} className={className} type="button">
+          {children}
+        </DropdownMenu.Trigger>
+        <MenuSurface
+          align="end"
+          className="agent-menu"
+          side="bottom"
+          onCloseAutoFocus={event => {
+            if (!opening.current) return
+            opening.current = false
+            event.preventDefault()
+          }}
+        >
+          <MenuEntries entries={entries} />
+        </MenuSurface>
+      </DropdownMenu.Root>
+      {project && <ProjectDialog profile={profile} close={() => setProject(false)} />}
+    </>
   )
 }

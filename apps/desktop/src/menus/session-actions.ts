@@ -1,5 +1,11 @@
 /** Chat actions always go to the profile that owns the row, even from a cross-profile search. */
-import { newRequestId, newSessionId, type SessionId, type UpdateSession } from '@hermes/wire'
+import {
+  newRequestId,
+  newSessionId,
+  type ProjectMove,
+  type SessionId,
+  type UpdateSession,
+} from '@hermes/wire'
 import type { Services } from '../app/services'
 import { owner } from '../core/ids'
 import type { MessageKey } from '../i18n/types'
@@ -100,14 +106,74 @@ export const markLoadedRead = (services: Services): Promise<void> => {
 export const moveChat = (
   services: Services,
   chat: ChatRef,
-  target: { project: string } | { cwd: string },
+  target: { project: ProjectMove } | { cwd: string },
   name: string | null,
 ) =>
   runAction(services, 'sidebar.projects.moveFailed', async () => {
     await write(services, chat, target)
-    if (name)
-      services.toasts.show({ kind: 'success', message: services.t.t('sidebar.projects.movedTo', { name }) })
+    const message = name ? services.t.t('sidebar.projects.movedTo', { name }) : 'Removed from project.'
+    if ('cwd' in target) {
+      services.toasts.show({ kind: 'success', message })
+      return
+    }
+    services.toasts.show({
+      kind: name ? 'success' : 'info',
+      message,
+      action: {
+        label: 'Undo',
+        run: () =>
+          void runAction(services, 'sidebar.projects.moveFailed', () =>
+            write(services, chat, {
+              project: { expected: target.project.target, target: target.project.expected },
+            }),
+          ),
+      },
+    })
   })
+
+export interface ProjectChat extends ChatRef {
+  readonly title: string
+  readonly previous: string | null
+}
+
+/** Creating a project is independent of filing a chat. On a refused move the project
+ * still exists. Undo must never rewrite a filing belonging to somebody else's move. */
+export const createProject = async (
+  services: Services,
+  profile: string,
+  name: string,
+  folder: string | null,
+  chat?: ProjectChat,
+) => {
+  const client = await services.backends.client(profile)
+  const project = await client.call('projects.create', { name, folder })
+  const reload = () => {
+    const { projects } = services.workspace
+    if (projects.state.get().scope === profile) void projects.load(profile)
+  }
+  reload()
+  let moved = false
+  if (chat) {
+    await runAction(services, 'sidebar.projects.moveFailed', async () => {
+      await write(services, chat, { project: { expected: chat.previous, target: project.id } })
+      moved = true
+    })
+  }
+  services.toasts.show({
+    kind: 'success',
+    message: project.name + ' created.',
+    action: {
+      label: 'Undo',
+      run: () =>
+        void runAction(services, 'common.error', async () => {
+          if (chat && moved)
+            await write(services, chat, { project: { expected: project.id, target: chat.previous } })
+          await client.call('projects.delete', { id: project.id, expected: project })
+          reload()
+        }),
+    },
+  })
+}
 
 export const archiveChat = (services: Services, chat: ChatRef, archived: boolean): Promise<void> =>
   runAction(services, archived ? 'desktop.archiveFailed' : 'desktop.unarchiveFailed', async () => {
