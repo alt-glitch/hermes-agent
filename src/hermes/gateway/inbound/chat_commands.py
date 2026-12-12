@@ -126,10 +126,12 @@ class Commands:
             case _:
                 from hermes.gateway.inbound import slash_host
 
-                answer = await asyncio.to_thread(slash_host.run, rt, inbound.chat.platform, session,
-                                                 f"/{typed} {rest}".rstrip(), running=running)
+                answer, seed = await asyncio.to_thread(slash_host.run, rt, inbound, session,
+                                                      f"/{typed} {rest}".rstrip(), running=running)
                 if answer:
                     await rt.say(session, target, answer)
+                if name == "blueprint" and seed:
+                    await rt._send(route, inbound, target, [request], seed, "queue")
 
     @staticmethod
     def _refused(served: Platform, inbound: Inbound, name: str, rest: str) -> str | None:

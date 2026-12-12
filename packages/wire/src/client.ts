@@ -31,6 +31,13 @@ import {
 } from './contract'
 import { assertShape, ShapeError } from './decode'
 import { isId } from './ids'
+import { isJson, isJsonObject, type JsonObject } from './json'
+
+export type DesktopMethod = NonNullable<Params<'hello'>['desktop']>[number]
+export interface DesktopEndpoint {
+  readonly methods: readonly DesktopMethod[]
+  handle(session: SessionId, method: DesktopMethod, args: JsonObject): Promise<JsonObject>
+}
 
 export interface Transport {
   send(text: string): void
@@ -70,6 +77,7 @@ interface Pending {
 
 /** What a server message is, read from its JSON-RPC envelope. */
 type Envelope =
+  | { readonly kind: 'request'; readonly id: string; readonly method: string; readonly params: unknown }
   | { readonly kind: 'event'; readonly params: unknown }
   /** Well-formed, but not for this client (another notification, or no id): ignored. */
   | { readonly kind: 'other' }
@@ -105,6 +113,22 @@ function readEnvelope(text: string): Envelope | null {
   if ('method' in message && message.method === 'event') {
     return { kind: 'event', params: 'params' in message ? message.params : undefined }
   }
+  if (
+    'id' in message &&
+    typeof message.id === 'string' &&
+    message.id.startsWith('desktop:') &&
+    'jsonrpc' in message &&
+    message.jsonrpc === '2.0' &&
+    'method' in message &&
+    typeof message.method === 'string'
+  ) {
+    return {
+      kind: 'request',
+      id: message.id,
+      method: message.method,
+      params: 'params' in message ? message.params : undefined,
+    }
+  }
   if (!('id' in message) || typeof message.id !== 'number') return { kind: 'other' }
   if ('error' in message && typeof message.error === 'object' && message.error !== null) {
     const error = message.error
@@ -112,7 +136,9 @@ function readEnvelope(text: string): Envelope | null {
     const code = 'code' in error && typeof error.code === 'number' ? error.code : 0
     const data = 'data' in error && error.data !== undefined ? error.data : null
     const kind =
-      typeof data === 'object' && data !== null && 'kind' in data && isErrorKind(data.kind) ? data.kind : 'internal'
+      typeof data === 'object' && data !== null && 'kind' in data && isErrorKind(data.kind)
+        ? data.kind
+        : 'internal'
     return { kind: 'error', id: message.id, error: new RpcError(kind, said, code, data) }
   }
   return { kind: 'result', id: message.id, result: 'result' in message ? message.result : undefined }
@@ -129,7 +155,9 @@ function readHeader(params: unknown): Header | null {
   else return null
   const event = 'event' in params ? params.event : undefined
   const kind =
-    typeof event === 'object' && event !== null && 'kind' in event && typeof event.kind === 'string' ? event.kind : null
+    typeof event === 'object' && event !== null && 'kind' in event && typeof event.kind === 'string'
+      ? event.kind
+      : null
   return { session: stream, epoch: params.epoch, seq: params.seq, kind }
 }
 
@@ -144,6 +172,7 @@ function asError(error: unknown): Error {
 
 export class WireClient {
   private transport: Transport | null = null
+  private established = false
   private nextId = 1
   private readonly pending = new Map<number, Pending>()
   /** Keyed by session; `null` is the server stream. */
@@ -154,6 +183,7 @@ export class WireClient {
     private readonly options: {
       client: string
       version?: string
+      desktop?: DesktopEndpoint
       onError?: (error: Error) => void
       onDisconnect?: () => void
     },
@@ -179,11 +209,14 @@ export class WireClient {
         protocol: PROTOCOL,
         client: this.options.client,
         version: this.options.version ?? '',
+        ...(this.options.desktop ? { desktop: this.options.desktop.methods } : {}),
       })
       if (expectedProfile !== undefined && hello.profile !== expectedProfile) {
         throw new RpcError('bad_response', `Expected profile ${expectedProfile}, got ${hello.profile}.`)
       }
+      if (this.transport !== transport) throw new RpcError('disconnected', 'replaced')
       this.hello = hello
+      this.established = true
       await Promise.all([...this.streams.keys()].map(key => this.refollow(key)))
       return hello
     } catch (error) {
@@ -196,6 +229,7 @@ export class WireClient {
   detach(reason = 'closed'): void {
     const transport = this.transport
     this.transport = null
+    this.established = false
     for (const pending of this.pending.values()) pending.reject(new RpcError('disconnected', reason))
     this.pending.clear()
     transport?.close()
@@ -265,6 +299,9 @@ export class WireClient {
     switch (envelope.kind) {
       case 'other':
         return
+      case 'request':
+        void this.answer(envelope)
+        return
       case 'event':
         this.frame(envelope.params)
         return
@@ -284,10 +321,43 @@ export class WireClient {
     }
   }
 
+  /** Server requests are private to this socket. Never send a stale reply through a
+   * replacement connection, including when reattaching to the same gateway. */
+  private async answer({ id, method, params }: Extract<Envelope, { kind: 'request' }>): Promise<void> {
+    const transport = this.transport
+    const endpoint = this.options.desktop
+    if (transport === null || !endpoint || !this.established) return
+    let response
+    try {
+      const matched = endpoint.methods.find(name => name === method)
+      if (!matched) throw new Error('This window does not support that request.')
+      if (
+        !isJson(params) ||
+        !isJsonObject(params) ||
+        typeof params['session'] !== 'string' ||
+        !isId('SessionId', params['session']) ||
+        !isJsonObject(params['args'])
+      )
+        throw new Error('Invalid Desktop request.')
+      response = { result: await endpoint.handle(params['session'], matched, params['args']) }
+    } catch (error) {
+      response = { error: { code: -32603, message: asError(error).message } }
+    }
+    if (this.transport === transport) {
+      try {
+        transport.send(JSON.stringify({ jsonrpc: '2.0', id, ...response }))
+      } catch (error) {
+        this.options.onError?.(asError(error))
+      }
+    }
+  }
+
   private frame(params: unknown): void {
     const header = readHeader(params)
     if (header === null) {
-      this.options.onError?.(new RpcError('bad_response', 'an event frame without a valid session, epoch or seq'))
+      this.options.onError?.(
+        new RpcError('bad_response', 'an event frame without a valid session, epoch or seq'),
+      )
       return
     }
     const stream = this.streams.get(header.session)
@@ -307,7 +377,9 @@ export class WireClient {
     try {
       assertShape('EventFrame', params)
     } catch (error) {
-      this.options.onError?.(error instanceof ShapeError ? new RpcError('bad_response', error.message) : asError(error))
+      this.options.onError?.(
+        error instanceof ShapeError ? new RpcError('bad_response', error.message) : asError(error),
+      )
       return
     }
     for (const handler of stream.handlers) handler(params.event, params)

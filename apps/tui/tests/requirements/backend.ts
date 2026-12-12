@@ -43,7 +43,14 @@ const USAGE = {
 }
 
 function messageOf(id: string, role: 'user' | 'assistant', text: string): object {
-  return { id, role, parts: [{ kind: 'text', text }], created_at: Date.now() / 1000, display_kind: null }
+  return {
+    id,
+    role,
+    parts: [{ kind: 'text', text }],
+    created_at: Date.now() / 1000,
+    display_kind: null,
+    widget: null,
+  }
 }
 
 /** The session's events after a follow: a reset, then one finished turn whose reply is hostile. */

@@ -88,3 +88,60 @@ def test_desktop_can_schedule_a_builtin_with_connected_destinations(home: Path, 
     assert result["deliver"] == "local,inbox"
     saved = json.loads((home / "cron/jobs.json").read_text())["jobs"][0]
     assert saved["skills"] == ["weekly-review-planning"] and saved["schedule"]["expr"] == "35 14 * * 5"
+
+
+def test_blueprint_shortcut_and_suggestion_lifecycle(home: Path, client: rpc.Client) -> None:
+    def run(line: str) -> str:
+        return client.ok("commands.run", {"line": line, "request": line.replace(" ", "_")})["output"]
+
+    assert "morning-brief" in run("/bp")
+    assert "Invalid time" in run("/blueprint morning-brief time=25:00")
+    assert "Scheduled" in run('/bp custom-reminder what="call Pat" time=10:05 deliver=local')
+    first = client.ok("cron.list")["jobs"]
+    assert len(first) == 1 and "call Pat" in first[0]["prompt"]
+    assert "Added 4" in run("/suggest catalog")
+    assert "Dismissed" in run("/suggestions dismiss 1")
+    assert "Scheduled" in run("/suggestions accept 1")
+    assert len(client.ok("cron.list")["jobs"]) == 2
+    path = home / "cron/suggestions.json"
+    data = json.loads(path.read_text())
+    accepted = data["suggestions"][1]
+    assert accepted["source"] == "catalog" and accepted["status"] == "accepted"
+    # The creator died between committing the job and updating the suggestions file.
+    accepted["status"] = "pending"
+    path.write_text(json.dumps(data))
+    assert "Scheduled" in run(f"/suggestions accept {accepted['id']}")
+    assert len(client.ok("cron.list")["jobs"]) == 2
+    assert "Cleared 1" in run("/suggestions clear")
+    assert "Added 1" in run("/suggestions catalog")
+    assert json.loads(path.read_text())["suggestions"][0]["status"] == "dismissed"
+
+
+def test_an_installed_blueprint_is_an_offer_until_accepted(home: Path, client: rpc.Client) -> None:
+    from hermes.core.home import Home
+    from hermes.cron.blueprints import suggestions
+
+    root = Home.at(home)
+    skill = home / "skills/finance/accounts"
+    skill.mkdir(parents=True)
+    (skill / "SKILL.md").write_text("""---
+name: accounts
+description: Reconcile the week
+metadata:
+  hermes:
+    blueprint:
+      schedule: "0 11 * * 1"
+      deliver: inbox
+      prompt: List invoices
+---
+Report only.
+""")
+    assert suggestions.installed(root, skill)
+    assert not suggestions.installed(root, skill)
+    assert client.ok("cron.list")["jobs"] == []
+    assert "accounts" in client.ok("commands.run", {"request": "list", "line": "/suggest"})["output"]
+    client.ok("commands.run", {"request": "yes", "line": "/suggest accept 1"})
+    job = json.loads((home / "cron/jobs.json").read_text())["jobs"][0]
+    assert job["deliver"] == "inbox" and job["skills"] == ["accounts"]
+    assert job["prompt"] == "List invoices"
+    assert not suggestions.pending(root)

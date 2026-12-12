@@ -99,6 +99,7 @@ def preview(call: Call[Services], params: st.PreviewSkill) -> st.SkillPreview:
 
 
 def install(call: Call[Services], params: st.InstallSkill) -> m.Ok:
+    from hermes.cron.blueprints import suggestions
     from hermes.rpc.handlers.capabilities import skill_catalog
     from hermes.tools.knowledge.skills import hub
 
@@ -106,7 +107,8 @@ def install(call: Call[Services], params: st.InstallSkill) -> m.Ok:
     with _errors():
         package = _fetch(home, params.identifier)
         settings, _ = skill_catalog(home)
-        hub.install(home, settings, package, params.revision, category=params.category, force=params.force)
+        target = hub.install(home, settings, package, params.revision, category=params.category, force=params.force)
+        suggestions.installed(home, target)
     config_files.changed(call.services, "skills")
     return m.Ok()
 

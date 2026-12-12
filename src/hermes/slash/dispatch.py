@@ -21,6 +21,8 @@ type Handlers = Mapping[str, tuple[str, tuple[str, ...]]]
 # when its command runs, and must live in a package the surface may import.
 HANDLERS: Handlers = {
     "help": ("hermes.slash.info:help_", ("environ",)),
+    "blueprint": ("hermes.slash.automations:blueprint", ("environ",)),
+    "suggestions": ("hermes.slash.automations:review", ("environ",)),
     "profile": ("hermes.slash.info:profile", ("environ",)),
     "quit": ("hermes.slash.session:quit_", ()),
     "new": ("hermes.slash.session:new", ()),

@@ -10,7 +10,9 @@ import threading
 import uuid
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
+from urllib.parse import urlsplit
 
 if TYPE_CHECKING:
     from hermes.model import Cancel
@@ -34,11 +36,16 @@ class DesktopRequests:
         self._closed = False
         self._pending: dict[str, _Pending] = {}
 
-    def bind(self, session: SessionId, cancel: Cancel) -> Desktop:
+    def bind(self, session: SessionId, cancel: Cancel, *, cwd: Path | None = None) -> Desktop:
         """Scope a tool callback to its own chat and interrupt signal."""
         def ask(method: str, params: Mapping[str, Any]) -> dict[str, Any]:
             if method not in self._methods:
                 raise RuntimeError(f"The connected Desktop window does not support {method}.")
+            # A relative file belongs to the tool's directory, not Electron's.
+            url = params.get("url")
+            if (method in ("preview.open", "preview.close") and cwd and isinstance(url, str) and url
+                    and (not urlsplit(url).scheme or Path(url).drive)):
+                params = {**params, "url": (cwd / Path(url).expanduser()).as_uri()}
             key = f"desktop:{uuid.uuid4().hex}"
             message = json.dumps({"jsonrpc": "2.0", "id": key, "method": method,
                                   "params": {"session": session, "args": dict(params)}}, allow_nan=False)

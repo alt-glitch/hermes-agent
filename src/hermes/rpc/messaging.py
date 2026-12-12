@@ -71,3 +71,36 @@ class ApprovePairing:
 class RevokePairing:
     platform: str
     user: str
+
+
+@dataclass(frozen=True, slots=True)
+class TelegramStart:
+    revision: str
+
+
+@dataclass(frozen=True, slots=True)
+class TelegramInvitation:
+    pairing: str
+    link: str
+    qr: tuple[str, ...]
+    """The QR matrix, one row of dark (1) and light (0) modules per string."""
+    expires_at: float
+    suggested_username: str
+
+
+@dataclass(frozen=True, slots=True)
+class TelegramRef:
+    pairing: str
+
+
+@dataclass(frozen=True, slots=True)
+class TelegramStatus:
+    state: Literal["waiting", "ready", "expired"]
+    username: str | None = None
+    owner: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class TelegramApply:
+    pairing: str
+    allowed_users: tuple[str, ...]

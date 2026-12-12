@@ -27,6 +27,7 @@ function message(n: number, words: number): Message {
     parts: [{ kind: 'text', text: Array.from({ length: words }, (_, i) => `w${n}-${i}`).join(' ') }],
     created_at: n,
     display_kind: null,
+    widget: null,
   }
 }
 

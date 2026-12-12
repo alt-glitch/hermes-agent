@@ -105,6 +105,7 @@ def _confirm(what: str) -> bool:
 
 
 def install(ctx: Context[SkillsInstall]) -> int:
+    from hermes.cron.blueprints import suggestions
     from hermes.tools.knowledge.skills import SkillSettings, hub
     from hermes.tools.knowledge.skills.bundled import Bundled
 
@@ -123,6 +124,8 @@ def install(ctx: Context[SkillsInstall]) -> int:
             return 1
         target = hub.install(ctx.home, settings, package, package.revision, category=args.category, force=args.force)
         print(f"Installed {package.name} at {target}")
+        if suggestions.installed(ctx.home, target):
+            print("This skill offers an automation. Run /suggestions to review it.")
         return 0
     except (ValueError, OSError) as error:
         print(error, file=sys.stderr)

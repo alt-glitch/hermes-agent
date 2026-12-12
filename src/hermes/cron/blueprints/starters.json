@@ -15,7 +15,7 @@
     "title": "Important-mail monitor",
     "description": "Check your inbox periodically and ping you ONLY about mail that actually needs attention — never the newsletters.",
     "job_spec": {
-      "prompt": "Check the user's inbox for new messages since the last run. For each candidate, judge urgency against this rule: surface only mail that needs a reply today, is from a manager/family member, or mentions a deadline. Pipe candidates through the urgency classifier (run `python3 -m cron.scripts.classify_items --threshold 7 --criteria ...` from the hermes-agent install — resolve the script path at run time, do not assume a fixed location) and deliver ONLY what it returns. If nothing clears the bar, respond with [SILENT] so the user is not pinged. Requires a connected mail source; if none is configured, explain how to connect one and then stop.",
+      "prompt": "Check the user's inbox for new messages since the last run. For each candidate, judge urgency against this rule: surface only mail that needs a reply today, is from a manager/family member, or mentions a deadline. Score each candidate against those criteria on a 1–10 scale and deliver only those scoring 7 or higher. If nothing clears the bar, respond with [SILENT] so the user is not pinged. Requires a connected mail source; if none is configured, explain how to connect one and then stop.",
       "schedule": "every 30m",
       "name": "Important-mail monitor",
       "deliver": "origin"

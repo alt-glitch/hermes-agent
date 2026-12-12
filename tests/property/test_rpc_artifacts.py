@@ -7,7 +7,7 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
-from hermes.rpc.artifacts import collect
+from hermes.rpc.artifacts import collect, widget_source
 from hermes.rpc.types import Message, MessageId, TextPart, ToolCallId, ToolResultPart
 
 
@@ -74,6 +74,17 @@ def test_standalone_deliveries_allow_spaces_and_exclude_examples() -> None:
         "> MEDIA:/tmp/quoted.zip"
     )])
     assert [i.label for i in found] == ["user's chart (1).png", "result.md", "one.csv", "two.wav", "data set.txt"]
+
+
+def test_only_an_explicit_non_example_preview_directive_owns_a_widget() -> None:
+    output = assistant('::preview{height="500" file="my chart.html"}\n::preview{file=plot.svg}\n'
+                       'MEDIA:/tmp/page.html\n::preview{file="https://example.org/a.html"}\n'
+                       '\x60\x60\x60\n::preview{file="/tmp/example.html"}\n\x60\x60\x60')
+    assert [item.value for item in collect([output])] == ["./my chart.html", "./plot.svg", "/tmp/page.html"]
+    assert widget_source(output, "./my chart.html")
+    for path in ("/tmp/page.html", "./plot.svg", "/tmp/example.html", "https://example.org/a.html"):
+        assert not widget_source(output, path)
+    assert not widget_source(result("terminal", '::preview{file="/tmp/ex.html"}'), "/tmp/ex.html")
 
 
 @pytest.mark.parametrize("unsafe", ["javascript:alert(0)", "file:///tmp/%00evil", "https://[bad/",

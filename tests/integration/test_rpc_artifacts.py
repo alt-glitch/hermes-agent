@@ -8,6 +8,8 @@ from pathlib import Path
 from PIL import Image
 from tests.integration.test_rpc_settings import Client
 
+from hermes.agent.conversation import codec, wire
+from hermes.agent.conversation.parts import UserMessage
 from hermes.store.records import MessageRecord, SessionRecord
 from hermes.store.sessions import SessionStore, open_state
 
@@ -110,5 +112,41 @@ def test_only_visible_deliveries_of_this_chat_are_downloadable(tmp_path: Path) -
         finally:
             writer.db.close()
         assert client.fails(read, params) == "not_found"
+    finally:
+        client.close()
+
+
+def test_widget_turn_retains_the_source_and_rejects_unauthorized_proposals(tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    project = tmp_path / "project"
+    home.mkdir()
+    project.mkdir()
+    (project / "my chart.html").write_text("<p>Chart</p>")
+    store = SessionStore(open_state(home))
+    store.create(SessionRecord(id="trip", source="desktop", model="m", started_at=1.0, cwd=str(project),
+                               profile_name="default", user_id=None, system_prompt="p", tool_surface="[]",
+                               billing_provider="custom", billing_base_url="http://x"),
+                 MessageRecord(role="user", content="chart", timestamp=1.0, uid="start"))
+    store.append("trip", MessageRecord(role="assistant", content='::preview{file="my chart.html"}',
+                                      timestamp=2.0, uid="chart"))
+    words = UserMessage.typed("Update the plot", widget="./my chart.html")
+    row = wire.stored(words)
+    assert row.display_kind == "hidden"
+    store.append("trip", MessageRecord(role="user", content=row.content, api_content=row.api_content,
+                                      display_kind=row.display_kind, display_metadata=codec.encode(words, row),
+                                      timestamp=3.0, uid="answer"))
+    store.db.close()
+    client = Client(home)
+    try:
+        widget = {"identity": "./my chart.html", "message": "chart"}
+        data = client.ok("sessions.read_artifact", {"session": "trip", **widget})
+        assert base64.b64decode(data["data"]) == b"<p>Chart</p>"
+        messages = client.ok("sessions.messages", {"session": "trip"})["messages"]
+        assert messages[-1]["display_kind"] == "hidden" and messages[-1]["widget"] == "./my chart.html"
+        assert messages[-1]["parts"][0]["text"] == "Update the plot"
+        for change in ({"widget": {**widget, "message": "start"}}, {"widget": {**widget, "identity": "./other.html"}},
+                       {"mode": "steer"}, {"text": "x" * 501}, {"instructions": "unsafe"}):
+            assert client.fails("turn.send", {"session": "trip", "request": "attempt", "text": "change",
+                                              "widget": widget, **change}) == "invalid_params"
     finally:
         client.close()

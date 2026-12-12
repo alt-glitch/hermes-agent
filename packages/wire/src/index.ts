@@ -1,5 +1,12 @@
 export * from './contract'
-export { RpcError, WireClient, type EventHandler, type Transport } from './client'
+export {
+  RpcError,
+  WireClient,
+  type DesktopEndpoint,
+  type DesktopMethod,
+  type EventHandler,
+  type Transport,
+} from './client'
 export { assertShape, decode, ShapeError } from './decode'
 export { isId, newRequestId, newSessionId, parseId } from './ids'
 export { dialWebSocket, lineTransport, SUBPROTOCOL, tokenProtocol, webSocketTransport } from './transport'

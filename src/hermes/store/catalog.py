@@ -192,7 +192,8 @@ SELECT r.id, tip.id, r.title, r.source, tip.model, tip.billing_provider, r.start
        COALESCE(agg.calls, 0), agg.cost, r.title_source,
        COALESCE((SELECT length(p.prompt) FROM system_prompts p WHERE p.hash = tip.system_prompt_hash),
                 length(tip.system_prompt)),
-       COALESCE(tip.last_read_at = 0 OR agg.activity > tip.last_read_at, 0), tip.project_id, {lineage.branch_parent("r")}
+       COALESCE(tip.last_read_at = 0 OR agg.activity > tip.last_read_at, 0),
+       tip.project_id, {lineage.branch_parent("r")}
 FROM page JOIN sessions r ON r.id = page.id
 JOIN sessions tip ON tip.id = (SELECT t.id FROM lineage_members lm JOIN sessions t ON t.id = lm.id
                                WHERE lm.root = r.id ORDER BY t.started_at DESC, t.rowid DESC LIMIT 1)
@@ -201,12 +202,13 @@ ORDER BY {{order}}
 """
 _BY_IDS = "SELECT value, key FROM json_each(?)"
 _LINEAGE = "SELECT value FROM json_each(?)"  # bound to `_members(conn, root)`
-# User rows can carry sizable context. Fetch it only to check the digest on a staged upload.
-_UPLOADS = """m.role = 'user' AND instr(m.display_metadata, '"uploads"') > 0"""
+# Fetch sizable user context only to verify an upload or a confirmed widget prompt.
+_VERIFY_USER = """m.role = 'user' AND (instr(m.display_metadata, '"uploads"') > 0 OR
+                  (m.display_kind = 'hidden' AND instr(m.display_metadata, '"widget"') > 0))"""
 _MESSAGE_COLUMNS = ("m.id, m.message_uid, m.session_id, m.role, m.content, m.tool_calls, m.tool_call_id, m.tool_name,"
                     " m.reasoning, m.finish_reason, m.timestamp, m.display_kind,"
-                    f" CASE WHEN m.role = 'tool' OR ({_UPLOADS}) THEN m.display_metadata END,"
-                    f" CASE WHEN {_UPLOADS} THEN m.api_content END")
+                    f" CASE WHEN m.role = 'tool' OR ({_VERIFY_USER}) THEN m.display_metadata END,"
+                    f" CASE WHEN {_VERIFY_USER} THEN m.api_content END")
 
 
 def _session_row(row: Sequence[Any]) -> SessionRow:
@@ -288,7 +290,8 @@ def _branch_boundary(conn: sqlite3.Connection, root: SessionId, uid: str) -> int
 
 
 def _stored_message(row: Sequence[Any]) -> StoredMessage:
-    rowid, uid, session_id, role, raw, calls, call_id, tool_name, reasoning, finish, timestamp, kind, metadata, api_content = row
+    (rowid, uid, session_id, role, raw, calls, call_id, tool_name, reasoning, finish, timestamp,
+     kind, metadata, api_content) = row
     content, images = decode_content(raw)
     return StoredMessage(rowid, uid, session_id, role, content, images, _tool_calls(calls), call_id, tool_name,
                          reasoning, finish, timestamp, kind, decode_metadata(metadata), api_content)

@@ -144,6 +144,7 @@ function script(turns: readonly Turn[], chunk: number): Script {
       parts: [{ kind: 'text', text: turn.prompt }],
       created_at: 0,
       display_kind: null,
+      widget: null,
     }
     stored.push(user)
     current = { id, request, messages: new Map(), tools: new Map() }
@@ -178,6 +179,7 @@ function script(turns: readonly Turn[], chunk: number): Script {
         ],
         created_at: 0,
         display_kind: null,
+        widget: null,
       }
       stored.push(assistant)
       emit({ kind: 'message.committed', message: assistant, turn: id })
@@ -198,6 +200,7 @@ function script(turns: readonly Turn[], chunk: number): Script {
           ],
           created_at: 0,
           display_kind: null,
+          widget: null,
         }
         stored.push(row)
         emit({

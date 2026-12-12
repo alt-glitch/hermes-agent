@@ -20,6 +20,7 @@ from hermes.core.fs import LockTimeout
 from hermes.core.scalars import parse_bool
 from hermes.gateway.config import is_credential, platform_settings, plugin_disabled
 from hermes.gateway.pairing import LockedOut, PairingStore
+from hermes.gateway.telegram_setup import TelegramSetup
 from hermes.rpc import messaging as msg
 from hermes.rpc.cron_types import CronTarget
 from hermes.rpc.server import Fail
@@ -109,6 +110,7 @@ class Messaging:
     def __init__(self, path: Path, specs: tuple[PlatformSpec, ...], startup: Mapping[str, str],
                  user: Mapping[str, Any]) -> None:
         self.store = ConfigStore(path)
+        self._telegram = TelegramSetup(startup.get("TELEGRAM_ONBOARDING_URL"))
         self.pairing = PairingStore(path)
         self.specs = {s.name: s for s in specs if re.fullmatch(r"[a-zA-Z0-9_-]+", s.name)}
         self.startup = startup
@@ -213,6 +215,22 @@ class Messaging:
             raise Fail("busy", "The profile is being edited. Try again.") from None
         except (Unreadable, ValueError, OSError):
             raise Fail("internal", "The profile settings could not be saved.") from None
+
+    def telegram_start(self, revision: str) -> msg.TelegramInvitation:
+        self._spec("telegram")
+        channel = next(row for row in self.channels().channels if row.platform == "telegram")
+        if channel.revision != revision or channel.blocked:
+            raise Fail("conflict", channel.blocked or "Telegram settings changed. Reload before starting.")
+        return self._telegram.start(revision)
+
+    def telegram_poll(self, pairing: str) -> msg.TelegramStatus:
+        return self._telegram.poll(pairing)
+
+    def telegram_cancel(self, pairing: str) -> None:
+        self._telegram.cancel(pairing)
+
+    def telegram_apply(self, params: msg.TelegramApply) -> msg.MessagingChannel:
+        return self._telegram.apply(params, self.update)
 
     def pairings(self) -> msg.Pairings:
         users = []

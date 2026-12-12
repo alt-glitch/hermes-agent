@@ -1075,10 +1075,45 @@ MEMORY_SET = Method("memory.set", SetMemory, Memory, "Replace one memory file.",
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
+class BillingTier:
+    name: str
+    price_usd: str | None
+    monthly_credits: str | None
+    current: bool
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class BillingState:
+    status: Literal["signed_out", "guest", "ready", "expired", "unavailable"]
+    portal_url: str | None = None
+    organization: str | None = None
+    role: str | None = None
+    balance_usd: str | None = None
+    monthly_cap_usd: str | None = None
+    auto_refill: bool | None = None
+    refill_threshold_usd: str | None = None
+    refill_to_usd: str | None = None
+    keep_going: bool | None = None
+    plan: str | None = None
+    subscribed: bool | None = None
+    monthly_credits: str | None = None
+    credits_remaining: str | None = None
+    cycle_ends_at: str | None = None
+    cancel_at_period_end: bool | None = None
+    tiers: tuple[BillingTier, ...] = ()
+
+
+BILLING_STATE = Method("billing.state", Empty, BillingState, "Read the signed-in Nous plan and available credits.",
+                       Lane.PLUGIN)
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
 class MaintenanceAction:
     action: Literal["doctor", "backup", "security_audit", "debug_share"]
     consent: bool = False
     """Required before sharing a diagnostic summary with a public paste service."""
+    routines_paused: bool = False
+    """Pause scheduled jobs in a backup created for transfer."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -1358,6 +1393,14 @@ GATEWAY_RESTART = Method("gateway.restart", Empty, Ok, "Request a messaging gate
 MESSAGING_LIST = Method("messaging.list", Empty, msg.MessagingChannels, "Messaging platforms on this profile.")
 MESSAGING_UPDATE = Method("messaging.update", msg.UpdateChannel, msg.MessagingChannel,
                           "Save channel fields or switch a platform on or off.", Lane.WRITE, (ev.ConfigChanged,))
+TELEGRAM_START = Method("messaging.telegramStart", msg.TelegramStart, msg.TelegramInvitation,
+                        "Ask Telegram for a bot setup link.", Lane.WRITE)
+TELEGRAM_POLL = Method("messaging.telegramPoll", msg.TelegramRef, msg.TelegramStatus,
+                       "Check Telegram confirmation without disclosing the bot token.", Lane.WRITE)
+TELEGRAM_APPLY = Method("messaging.telegramApply", msg.TelegramApply, msg.MessagingChannel,
+                        "Save the confirmed bot and allowed Telegram users.", Lane.WRITE, (ev.ConfigChanged,))
+TELEGRAM_CANCEL = Method("messaging.telegramCancel", msg.TelegramRef, Ok,
+                         "Forget a pending Telegram bot setup.", Lane.WRITE)
 PAIRING_LIST = Method("pairing.list", Empty, msg.Pairings, "Pending and approved messaging users.")
 PAIRING_APPROVE = Method("pairing.approve", msg.ApprovePairing, Ok, "Approve a pending request by id.", Lane.WRITE)
 PAIRING_REVOKE = Method("pairing.revoke", msg.RevokePairing, Ok, "Revoke paired messaging access.", Lane.WRITE)
@@ -1365,6 +1408,13 @@ GATEWAY_STATUS = Method("gateway.status", Empty, GatewayStatus, "The messaging g
 
 
 # Slash commands, files, attachments, voice.
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class CommandScope:
+    session: SessionId | None = None
+    cwd: str | None = None
+    """New conversation folder. A stored session uses its own workspace."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -1465,7 +1515,7 @@ class PluginResult:
     result: Json
 
 
-COMMANDS_LIST = Method("commands.list", Empty, Commands, "Slash commands for completion, including skills.")
+COMMANDS_LIST = Method("commands.list", CommandScope, Commands, "Slash commands for completion, including skills.")
 COMMANDS_RUN = Method("commands.run", RunCommand, CommandResult, "Run a server slash command.", Lane.WRITE,
                       (ev.SessionUpdated, ev.SessionsChanged, ev.Notice))
 FILES_COMPLETE = Method("files.complete", CompletePath, Completions, "Complete a path for @-mentions and /commands.")
@@ -1528,11 +1578,12 @@ METHODS: tuple[Method, ...] = (
     SKILLS_SEARCH, SKILLS_CATALOG, SKILLS_PREVIEW, SKILLS_INSTALL, SKILLS_UNINSTALL,
     SKILLS_UPDATES, SKILLS_UPDATE,
     SKILLS_LIST, SKILLS_VIEW, SKILLS_EDIT, SKILLS_LOCK, SKILLS_ENABLE, TOOLS_LIST, TOOLS_ENABLE, MEMORY_GET, MEMORY_SET,
-    MEMORY_RESET, MAINTENANCE_RUN, CURATOR_STATUS, CURATOR_PAUSE, CURATOR_RUN,
+    BILLING_STATE, MEMORY_RESET, MAINTENANCE_RUN, CURATOR_STATUS, CURATOR_PAUSE, CURATOR_RUN,
     CRON_LIST, CRON_SAVE, CRON_DELETE, CRON_RUN, CRON_TARGETS, CRON_HISTORY, CRON_CANCEL,
     CRON_BLUEPRINTS, CRON_INSTANTIATE,
     INBOX_LIST, INBOX_READ, GATEWAY_STATUS,
-    MESSAGING_LIST, MESSAGING_UPDATE, PAIRING_LIST, PAIRING_APPROVE, PAIRING_REVOKE,
+    MESSAGING_LIST, MESSAGING_UPDATE, TELEGRAM_START, TELEGRAM_POLL, TELEGRAM_APPLY, TELEGRAM_CANCEL,
+    PAIRING_LIST, PAIRING_APPROVE, PAIRING_REVOKE,
     KANBAN_BOARDS, KANBAN_CREATE_BOARD, KANBAN_UPDATE_BOARD, KANBAN_ARCHIVE_BOARD,
     KANBAN_BOARD, KANBAN_MOVE, KANBAN_OPTIONS, KANBAN_CREATE, KANBAN_DETAIL, KANBAN_EDIT, KANBAN_COMMENT, KANBAN_DELETE,
     COMMANDS_LIST, COMMANDS_RUN, FILES_COMPLETE, ATTACHMENTS_PUT, ATTACHMENTS_ADD_PATH, VOICE_TRANSCRIBE, VOICE_SPEAK,

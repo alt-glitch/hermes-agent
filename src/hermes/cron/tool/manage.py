@@ -51,6 +51,7 @@ class OperatorOptions:
     pin: tuple[str, str] | None = None
     reset_model: bool = False
     catch_up: Literal["default", "run", "skip"] | None = None
+    suggestion: str | None = None
 
     def apply(self, record: dict[str, Any]) -> None:
         if self.pin is not None:
@@ -126,6 +127,14 @@ def _create(c: Call, editor: OperatorOptions | None) -> str:
     if editor is not None:
         editor.apply(record)
     with c.store.editing() as jobs:
+        if editor and editor.suggestion:
+            # A crash after jobs.json was committed but before suggestions.json
+            # was updated must not create another job when the user retries.
+            previous = next((r for r in jobs.records() if r.get("suggestion_id") == editor.suggestion), None)
+            if previous is not None:
+                return _dumps({"success": True, "job_id": previous["id"], "name": previous.get("name"),
+                               "schedule": previous.get("schedule_display"), "deliver": previous.get("deliver")})
+            record["suggestion_id"] = editor.suggestion
         jobs.add(record)
     message = " ".join(filter(None, (
         f"Cron job '{record['name']}' created.",

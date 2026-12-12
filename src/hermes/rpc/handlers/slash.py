@@ -85,6 +85,8 @@ def run(call: Call[Services], params: m.RunCommand, environ: Mapping[str, str], 
     from hermes.slash import dispatch
 
     host = RpcHost(call.services, params.session, environ, config, strings)
+    if call.connection.authenticated_socket and call.connection.client in ("desktop", "web"):
+        host.set_setting("platform", call.connection.client)
     reply = dispatch(params.line, host)
     return _applied(call, params, reply)
 
@@ -100,6 +102,14 @@ def _applied(call: Call[Services], params: m.RunCommand, reply: Reply) -> m.Comm
             return m.CommandResult(output=output, session=SessionId(reply.payload))
         case Effect.INTERRUPT if params.session is not None:
             call.services.live.interrupt(params.session, None)
+        case Effect.SUBMIT if params.session is None and reply.payload:
+            import hashlib
+
+            from hermes.rpc.handlers import turns
+
+            key = SessionId("setup_" + hashlib.sha256(params.request.encode()).hexdigest()[:20])
+            turns.send(call, m.Send(session=key, request=params.request, text=reply.payload, create=m.NewSession()))
+            return m.CommandResult(output=output, session=key)
         case Effect.SUBMIT | Effect.QUEUE | Effect.STEER if params.session is not None and reply.payload:
             from hermes.rpc.handlers import turns
 

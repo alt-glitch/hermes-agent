@@ -193,11 +193,15 @@ def delete(call: Call[Services], params: m.SessionRef) -> m.Deleted:
     row = services.catalog.get(params.session)
     if row is None:
         return m.Deleted(deleted=False)
-    if services.streams.state(session_ref(row.id)).turn is not None:
-        raise Fail("busy", "a turn is running in this session; stop it first")
-    deleted = services.catalog.delete(row.id)
+    key = session_ref(row.id)
+    # A second window can be served by a different process. Keep the same admission gate
+    # as rewind and branch across the write, even when this process has never seen a turn.
+    try:
+        deleted = services.live.exclusive(key, lambda: (services.catalog.delete(key), None))
+    except (Busy, BusyElsewhere) as busy:
+        raise Fail("busy", f"{busy}. Stop the turn before deleting this conversation.") from None
     if deleted:
-        services.streams.emit(None, ev.SessionsChanged(session=session_ref(row.id), change="deleted"))
+        services.streams.emit(None, ev.SessionsChanged(session=key, change="deleted"))
     return m.Deleted(deleted=deleted)
 
 

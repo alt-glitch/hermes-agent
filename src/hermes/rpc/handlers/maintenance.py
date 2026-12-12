@@ -67,7 +67,8 @@ def run(call: Call[Services], params: m.MaintenanceAction) -> m.MaintenanceResul
                 raise Fail("conflict", "Refusing to write an archive through a linked backup folder.")
             stamp = datetime.now().strftime("%Y-%m-%d-%H%M%S")
             path = home.mkdir("backups") / f"hermes-backup-{stamp}-{secrets.token_hex(4)}.zip"
-            process = _perform(home, "backup", "--output", str(path), timeout=1800)
+            options = ["--routines-paused"] if params.routines_paused else []
+            process = _perform(home, "backup", "--output", str(path), "--keep", "0", *options, timeout=1800)
         elif params.action == "doctor":
             process = _perform(home, "doctor")
         elif params.action == "security_audit":

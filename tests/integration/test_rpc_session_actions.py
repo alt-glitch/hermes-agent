@@ -92,6 +92,25 @@ def test_export_keeps_the_complete_display_history_without_replay_metadata(tmp_p
         assert "**User:** start here" in md["content"] and "12:00" in md["content"]
 
 
+def test_another_window_holds_the_conversation_during_delete(tmp_path: Path) -> None:
+    from hermes.rpc.live.busy import SessionLeases
+    from hermes.rpc.types import SessionId
+
+    with closing(open_state(tmp_path)) as db:
+        db.write(_chat)
+    with closing(Client(tmp_path)) as client:
+        held = SessionLeases(tmp_path).take(SessionId(ROOT["session"]))
+        assert held is not None
+        try:
+            assert client.fails("sessions.delete", TIP) == "busy"
+            assert client.ok("sessions.get", ROOT)["message_count"] == 2
+        finally:
+            held.release()
+        assert client.ok("sessions.delete", TIP) == {"deleted": True}
+        assert client.fails("sessions.get", ROOT) == "not_found"
+        assert client.ok("sessions.delete", ROOT) == {"deleted": False}
+
+
 def test_branch_parent_is_the_listed_root_but_new_is_not_a_fork(tmp_path: Path) -> None:
     def seed(conn: sqlite3.Connection) -> None:
         _chat(conn)

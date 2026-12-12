@@ -16,7 +16,7 @@ from hermes.rpc.types import SessionId
 if TYPE_CHECKING:
     from hermes.core.i18n import Strings
     from hermes.gateway.process.runtime import Runtime
-    from hermes.slash import Reply
+    from hermes.gateway.types import Inbound
 
 _MENTION = re.compile(r"(?<![\w:/])/([A-Za-z0-9][A-Za-z0-9_-]*)")
 _INVALID = re.compile(r"[^a-z0-9_]")
@@ -61,19 +61,22 @@ class GatewayHost:
         self._settings[name] = value
 
 
-def run(runtime: Runtime, platform: str, session: str, text: str, *, running: bool) -> str:
-    """The chat message that answers *text* (`/name args`), or "" when the command says nothing."""
-    from hermes.slash import dispatch
+def run(runtime: Runtime, inbound: Inbound, session: str, text: str, *, running: bool) -> tuple[str, str | None]:
+    """The reply to the command and any setup question to send through this same conversation."""
+    from hermes.slash import Effect, dispatch
 
-    # The agent stack loaded and the bundled skills synced first, as before any server verb that reads
-    # them (`hermes.rpc.assembly.Modules`): `/help` lists the skill commands.
     runtime.app.services.engine.modules.load()
-    reply = dispatch(text, GatewayHost(runtime, platform, session, running=running))
-    return mentions(_text(reply), platform)
-
-
-def _text(reply: Reply) -> str:
-    return reply.plain().strip("\n")
+    chat = inbound.chat
+    host = GatewayHost(runtime, chat.platform, session, running=running)
+    host.environ = {
+        **host.environ, "HERMES_SESSION_PLATFORM": chat.platform, "HERMES_SESSION_CHAT_ID": chat.chat_id,
+        "HERMES_SESSION_THREAD_ID": chat.thread_id or "", "HERMES_SESSION_CHAT_NAME": chat.name or "",
+        "HERMES_SESSION_MESSAGE_ID": inbound.message_id or "",
+        "HERMES_SESSION_USER_ID": (inbound.sender.id if inbound.sender else None) or "",
+        "HERMES_SESSION_SCOPE_ID": chat.scope_id or "",
+    }
+    reply = dispatch(text, host)
+    return mentions(reply.plain().strip("\n"), chat.platform), reply.payload if reply.effect is Effect.SUBMIT else None
 
 
 def mentions(text: str, platform: str) -> str:

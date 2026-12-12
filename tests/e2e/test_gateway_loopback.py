@@ -439,3 +439,16 @@ def test_a_non_admin_runs_only_the_commands_the_platform_allows(gateway) -> None
     chat.until(lambda f: f["op"] == "send" and f["text"] == "plain chat still works")
     assert sum(f["text"].startswith("⛔") for f in chat.frames if f["op"] == "send") == 1
     assert len(model_calls(log)) == 1
+
+
+def test_automation_blueprint_returns_to_the_requesting_chat(gateway, tmp_path: Path) -> None:
+    chat, log = gateway([{"text": "What time would you like the briefing?"}])
+    chat.send('/bp custom-reminder time=16:05 what="check receipts"', chat="reports")
+    chat.until(lambda frame: frame["op"] == "send" and "Scheduled '" in frame["text"])
+    saved = json.loads((tmp_path / "home/cron/jobs.json").read_text())["jobs"][0]
+    assert saved["origin"]["platform"] == "loopback" and saved["origin"]["chat_id"] == "reports"
+    assert saved["deliver"] == "origin" and "check receipts" in saved["prompt"]
+    assert model_calls(log) == []
+    chat.send("/blueprint morning-brief", chat="reports")
+    chat.until(lambda frame: frame["op"] == "send" and "What time would you like" in frame["text"])
+    assert "Morning briefing" in str(model_calls(log)[0])

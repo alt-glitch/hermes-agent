@@ -92,3 +92,84 @@ def test_pairings_require_listed_request_id_and_never_accept_a_code(tmp_path: Pa
     host.revoke(msg.RevokePairing("telegram", "125"))
     assert not pairing.is_approved("telegram", "125")
     assert not host.pairings().users
+
+
+def test_telegram_qr_never_returns_credentials_and_applies_only_to_the_reviewed_profile(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from hermes.gateway import telegram_setup
+
+    root = tmp_path / "profiles" / "work"
+    root.mkdir(parents=True)
+    (root / "config.yaml").write_text("# retain\ntelegram:\n  enabled: false\n")
+    (root / ".env").write_text("OTHER_KEY=unrelated\n")
+    link = "https://t.me/newbot/HermesSetupBot/quiet_bot"
+    calls: list[str] = []
+
+    def request(url: str, poll: str = "") -> dict[str, object]:
+        if not poll:
+            return {"pairing_id": "remote", "poll_token": "private", "deep_link": link,
+                    "suggested_username": "quiet_bot", "expires_at": "2099-01-01T00:00:00Z"}
+        assert poll == "private" and url.endswith("/pairings/remote")
+        calls.append(url)
+        if len(calls) == 1:
+            return {"status": "waiting"}
+        return {"status": "ready", "token": TOKEN, "owner_user_id": 123, "bot_username": "quiet_bot"}
+
+    monkeypatch.setattr(telegram_setup, "_request", request)
+    host, other = _start(root), _start(tmp_path)
+    invite = host.telegram_start(_channel(host).revision)
+    assert invite.link == link and all(len(row) == len(invite.qr) for row in invite.qr)
+    assert set("".join(invite.qr)) == {"0", "1"}
+    assert "private" not in repr(invite) and invite.pairing != "remote"
+    assert other.telegram_poll(invite.pairing).state == "expired"
+    assert host.telegram_poll(invite.pairing).state == "waiting"
+    apply = msg.TelegramApply(invite.pairing, ("123", "456", "123"))
+    with pytest.raises(Fail, match="Finish"):
+        host.telegram_apply(apply)
+    ready = host.telegram_poll(invite.pairing)
+    assert ready == msg.TelegramStatus("ready", "quiet_bot", "123")
+    assert host.telegram_poll(invite.pairing) == ready and len(calls) == 2
+    for invalid in [(), ("",), ("1,2",), ("user",)]:
+        with pytest.raises(Fail, match="numeric"):
+            host.telegram_apply(msg.TelegramApply(invite.pairing, invalid))
+    assert (root / ".env").read_text() == "OTHER_KEY=unrelated\n"
+    saved = host.telegram_apply(apply)
+    assert saved.enabled and saved.restart_required
+    assert TOKEN not in repr(saved) + repr(ready)
+    assert host.store.env().get("TELEGRAM_BOT_TOKEN") == TOKEN
+    assert host.store.env().get("TELEGRAM_ALLOWED_USERS") == "123,456"
+    assert not _channel(other).configured
+    with pytest.raises(Fail, match="expired"):
+        host.telegram_apply(apply)
+    assert host.telegram_poll(invite.pairing).state == "expired"
+
+
+def test_telegram_qr_expiry_cancellation_and_stale_editor(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from hermes.gateway import telegram_setup
+
+    host = _start(tmp_path)
+    answer = {"pairing_id": "claim", "poll_token": "private", "deep_link": "https://unrelated.invalid/",
+              "expires_at": "2099-01-01T00:00:00Z"}
+    monkeypatch.setattr(telegram_setup, "_request", lambda *_: answer)
+    revision = _channel(host).revision
+    with pytest.raises(Fail, match="incomplete"):
+        host.telegram_start(revision)
+    answer.update(deep_link="https://t.me/newbot/quiet", expires_at="2020-01-01T00:00:00Z")
+    with pytest.raises(Fail, match="expired"):
+        host.telegram_start(revision)
+    answer.update(expires_at="2099-01-01T00:00:00Z")
+    abandoned = host.telegram_start(revision)
+    host.telegram_cancel(abandoned.pairing)
+    assert host.telegram_poll(abandoned.pairing).state == "expired"
+    claimed = host.telegram_start(revision)
+    answer.update(status="claimed")
+    assert host.telegram_poll(claimed.pairing).state == "expired"
+    invite = host.telegram_start(revision)
+    answer.update(status="ready", token=TOKEN)
+    assert host.telegram_poll(invite.pairing).state == "ready"
+    host.store.set_secret("TELEGRAM_BOT_TOKEN", TOKEN + "b")
+    with pytest.raises(Fail, match="changed"):
+        host.telegram_apply(msg.TelegramApply(invite.pairing, ("123",)))
+    assert host.store.env().get("TELEGRAM_BOT_TOKEN") == TOKEN + "b"
+    assert not host.store.env().get("TELEGRAM_ALLOWED_USERS")
