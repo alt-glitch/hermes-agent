@@ -124,6 +124,12 @@ class Classified:
     # False when the provider says the next provider must not be tried (a subscription's plan limit: the
     # next one in the chain may bill per token). Set by a plugin transport (`ProviderError(fallback=False)`).
     fallback: bool = True
+    # The window named by a rejected Claude plan. Some apply to the entire login.
+    plan_window: str = ""
+
+    @property
+    def account_window(self) -> bool:
+        return self.plan_window in ACCOUNT_WINDOWS
 
     @property
     def action(self) -> Action:
@@ -202,7 +208,8 @@ _STATUS: Mapping[int, Reason] = MappingProxyType({
 
 
 def classify(status: int | None, message: str = "", retry_after: Seconds | None = None, *, code: str = "",
-             resets_at: EpochSeconds | None = None, window_at: EpochSeconds | None = None) -> Classified:
+             resets_at: EpochSeconds | None = None, window_at: EpochSeconds | None = None,
+             plan_window: str = "") -> Classified:
     """`status` None means the request never got an HTTP answer, or the stream broke after it began."""
     table = _table()
     reason = table.codes.get(code.strip().lower()) if code else None
@@ -216,7 +223,7 @@ def classify(status: int | None, message: str = "", retry_after: Seconds | None 
             reason = R.format_error
         else:
             reason = _STATUS.get(status, R.server_error if status >= 500 else R.unknown)
-    return Classified(reason, status, message, retry_after, code.strip(), resets_at, window_at)
+    return Classified(reason, status, message, retry_after, code.strip(), resets_at, window_at, plan_window=plan_window)
 
 
 # When a refused limit lifts ------------------------------------------------------------------------
@@ -225,6 +232,13 @@ _VENDOR_RESETS = ("x-ratelimit-reset-requests", "x-ratelimit-reset-tokens", "ant
                   "anthropic-ratelimit-tokens-reset")
 _PLAN_RESETS = ("anthropic-ratelimit-unified-5h-reset", "anthropic-ratelimit-unified-7d-reset")
 _PLAN_STATUS = "anthropic-ratelimit-unified-status"
+ACCOUNT_WINDOWS = frozenset({"five_hour", "seven_day"})
+
+
+def rejected_window(headers: Mapping[str, str]) -> str:
+    if headers.get(_PLAN_STATUS, "").strip().lower() == "rejected":
+        return headers.get("anthropic-ratelimit-unified-representative-claim", "").strip().lower()
+    return ""
 
 
 def instant(value: object) -> EpochSeconds | None:
@@ -301,6 +315,11 @@ def _wait(number: float | None) -> Seconds | None:
 def limit_resets_at(headers: Mapping[str, str], body: object, message: str, now: EpochSeconds) -> EpochSeconds | None:
     """The instant the provider names for its refused limit to lift, or None. *headers* are keyed in
     lower case; *body* is the parsed error body (or None)."""
+    # A short Retry-After times one request, not the end of an account-wide plan window.
+    if rejected_window(headers) in ACCOUNT_WINDOWS:
+        reset = instant(headers.get("anthropic-ratelimit-unified-reset"))
+        if reset is not None and reset > now:
+            return reset
     payload = body.get("error") if isinstance(body, dict) and isinstance(body.get("error"), dict) else body
     payload = payload if isinstance(payload, dict) else {}
     named = next((payload[k] for k in ("resets_at", "reset_at") if payload.get(k) not in (None, "")), None)

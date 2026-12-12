@@ -332,7 +332,7 @@ class Caller:
                 or route.provider != credential.provider or route.quirks.transport is not None:
             return
         try:
-            self._load(route.provider)
+            self._pool()
         except (OSError, ValueError):  # a lock timeout, a read-only home, a file that does not decode
             return  # `main` resolves without its pool then (`except Exception: pool = None`)
 
@@ -591,7 +591,8 @@ class Caller:
             pool = Pool(self.store, route.provider, self.environ, binding=Binding.of(route.quirks, self.environ),
                         strategy=Strategy.from_config(self.config, route.provider), clock=self.wall)
             self._pools[route.provider] = pool
-        pool.reload()
+        else:
+            pool.reload()
         spec = SPECS.get(route.provider)
         source = spec.mirror if credential.kind is CredentialKind.OAUTH and spec is not None else credential.source
         row = next((r for r in pool.rows if (credential.row_id and r.id == credential.row_id)
@@ -635,11 +636,15 @@ class Caller:
                 self._load(row.provider)
                 pool.reload()
                 return False
-        text = f"{found.code} {found.message}"
-        pool.mark(row.id, Failure(found.status or (402 if reason is R.billing else 429), found.code, found.message,
-                                  reason.value, found.resets_at, quota=spends_allowance(text)))
-        following = pool.select(self.route.endpoint)
-        if following is None or following.id == row.id:
+        # The provider refused the key on the request. Another process may already
+        # have replaced that key under the same id while the turn was in flight.
+        if row.secret == self.route.api_key:
+            text = f"{found.code} {found.message}"
+            failure = Failure(found.status or (402 if reason is R.billing else 429), found.code, found.message,
+                              reason.value, found.resets_at, quota=spends_allowance(text))
+            pool.mark(row.id, failure, model="" if found.account_window else self.route.model)
+        following = pool.select(self.route.endpoint, model=self.route.model, exclude=self.route.api_key)
+        if following is None:
             attempt.retried_429 = True
             return False
         self._use(following)
@@ -650,12 +655,12 @@ class Caller:
         """A first 429 that is not worth one more try on the same key (`main`'s `first_429_rotates`):
         the allowance is spent, or the provider's reset is further out than a live wait while another
         key sits idle. A sole key keeps its one retry."""
-        if spends_allowance(f"{found.code} {found.message}", strict=True):
+        if found.plan_window or spends_allowance(f"{found.code} {found.message}", strict=True):
             return True
         if found.resets_at is None or found.resets_at - self.wall() <= LIVE_WAIT_CAP:
             return False
         return any(r.id != row.id and r.secret != row.secret and r.status not in (RowStatus.EXHAUSTED, RowStatus.DEAD)
-                   for r in pool.rows if r.secret)
+                   for r in pool.available(self.route.endpoint, model=self.route.model))
 
     def _use(self, row: PoolRow) -> None:
         old = self.route.credential
@@ -710,7 +715,8 @@ class Caller:
 
     def _pool_may_recover(self) -> bool:
         held = self._pool()
-        return held is not None and any(r.id != held[1].id for r in held[0].available(self.route.endpoint))
+        return held is not None and any(r.id != held[1].id for r in held[0].available(
+            self.route.endpoint, model=self.route.model))
 
     def _fall_back(self, found: Classified, attempt: _Attempt, notify: Callable[[Notice], None]) -> bool:
         if not found.fallback:

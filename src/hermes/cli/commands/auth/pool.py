@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING, Any
 from hermes.core.home import account_home
 from hermes.model.credentials import providers as known
 from hermes.model.credentials import seed
-from hermes.model.credentials.pool import cooldown_until
+from hermes.model.credentials.pool import cooldown_until, model_reset, model_windows
 from hermes.model.credentials.store import AuthStore, PoolRow, RowStatus, pool_rows
 
 if TYPE_CHECKING:
@@ -142,19 +142,7 @@ def auth_type(row: PoolRow) -> str:
 
 
 def model_cooldowns(row: PoolRow, now: float) -> list[tuple[str, float]]:
-    held = row.raw.get("model_cooldowns")
-    found = [
-        (str(m), float(u) - now)
-        for m, u in (held.items() if isinstance(held, Mapping) else ())
-        if isinstance(u, int | float) and not isinstance(u, bool) and u > now
-    ]
-    return sorted(found, key=lambda item: item[1])
-
-
-def _blocking_cooldown(row: PoolRow, now: float) -> bool:
-    kinds = row.raw.get("model_cooldown_kinds")
-    kinds = kinds if isinstance(kinds, Mapping) else {}
-    return any(kinds.get(model) != "entitlement" for model, _ in model_cooldowns(row, now))
+    return sorted(((model, until - now) for model, until in model_windows(row, now)), key=lambda item: item[1])
 
 
 def peek(rows: list[PoolRow], now: float) -> PoolRow | None:
@@ -163,7 +151,7 @@ def peek(rows: list[PoolRow], now: float) -> PoolRow | None:
     for row in rows:
         if auth_type(row) == "api_key" and not row.secret:
             continue
-        if row.status is RowStatus.DEAD or _blocking_cooldown(row, now):
+        if row.status is RowStatus.DEAD or model_reset(row, now) is not None:
             continue
         until = cooldown_until(row, sole=sole)
         if until is not None and now < until:

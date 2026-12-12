@@ -21,7 +21,7 @@ import time
 from collections import Counter
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, TypeGuard
 
 from hermes.core.endpoint import Endpoint
 from hermes.core.secret import Secret
@@ -54,7 +54,13 @@ class Strategy(enum.StrEnum):
         return cls(value) if value in cls.__members__.values() else cls.FILL_FIRST
 
 
+MODEL_WINDOW_CAP = 8 * 86400   # a week plus a day of slack for a provider's reset time
+USAGE_WINDOW_CAP = 32 * 86400  # some plans have a monthly allowance
+ENTITLEMENT_TTL = 365 * 86400
+
+
 class CooldownKind(enum.StrEnum):
+    ENTITLEMENT = "entitlement"
     WINDOW = "window"          # the provider said when the limit resets
     QUOTA = "quota"            # an allowance is spent: the long bench
     TRANSIENT = "transient"    # a throttle that names nothing: a short, growing backoff
@@ -84,16 +90,26 @@ class Failure:
             return None
         return CooldownKind.QUOTA if self.quota else CooldownKind.TRANSIENT
 
+    def model_scoped(self, provider: str) -> bool:
+        if self.failure_reason in ("model_entitlement", "usage_window"):
+            return True
+        return provider == "anthropic" and self.status == 429 and self.failure_reason not in (
+            "billing", "billing_unverified")
+
     def terminal(self) -> bool:
         return self.status == 401 and self.reason.strip().lower() in TERMINAL_REASONS
+
+
+def _transient_ttl(strikes: int, sole: bool) -> float:
+    brief = TRANSIENT_STEPS[min(max(strikes, 1), len(TRANSIENT_STEPS)) - 1]
+    return min(brief, TTL_SOLE) if sole else brief
 
 
 def _ttl(row: PoolRow, sole: bool) -> float:
     if row.error_code == 401:
         return TTL_401
     if row.cooldown_kind == CooldownKind.TRANSIENT:
-        brief = TRANSIENT_STEPS[min(max(row.transient_strikes, 1), len(TRANSIENT_STEPS)) - 1]
-        return min(brief, TTL_SOLE) if sole else brief
+        return _transient_ttl(row.transient_strikes, sole)
     if row.failure_reason == "billing_unverified" and row.error_code != 402:
         return TTL_SOLE
     billing = row.error_code == 402 or row.failure_reason == "billing"
@@ -109,6 +125,37 @@ def cooldown_until(row: PoolRow, *, sole: bool = False) -> float | None:
     return row.status_at + _ttl(row, sole) if row.status_at else None
 
 
+def _instant(value: object) -> TypeGuard[int | float]:
+    return isinstance(value, int | float) and not isinstance(value, bool) and 0 < value < 1e12
+
+
+def model_windows(row: PoolRow, now: float) -> Iterator[tuple[str, float]]:
+    """Future per-model reset instants. These entries are epoch seconds on disk."""
+    held = row.raw.get("model_cooldowns")
+    if isinstance(held, Mapping):
+        for model, until in held.items():
+            if _instant(until) and until > now:
+                yield model, until
+
+
+def model_reset(row: PoolRow, now: float, model: str = "") -> float | None:
+    """An unknown model respects all active windows, but never a model entitlement restriction.
+    Older rows with no recorded kind used a year for entitlement and at most a month for a window."""
+    kinds = row.raw.get("model_cooldown_kinds")
+    latest = None
+    for name, until in model_windows(row, now):
+        if model:
+            if name == model:
+                return until
+            continue
+        kind = kinds.get(name) if isinstance(kinds, Mapping) else None
+        if kind == CooldownKind.ENTITLEMENT or (kind not in CooldownKind.__members__.values()
+                                                and until - now > USAGE_WINDOW_CAP):
+            continue
+        latest = max(latest or until, until)
+    return latest
+
+
 def _redacted(text: str, row: dict[str, Any]) -> str:
     # Providers echo the refused key back; the message lands in auth.json.
     for name in ("access_token", "refresh_token", "agent_key"):
@@ -121,13 +168,33 @@ def _redacted(text: str, row: dict[str, Any]) -> str:
 # Per-row operations ---------------------------------------------------------------------------
 
 
+def _strike(row: dict[str, Any], now: float) -> int:
+    last, strikes = row.get("transient_at"), row.get("transient_strikes")
+    fresh = not isinstance(last, int | float) or not isinstance(strikes, int) or now - last > TRANSIENT_STREAK_RESET
+    row["transient_strikes"] = 1 if fresh else strikes + 1
+    row["transient_at"] = now
+    return row["transient_strikes"]
+
+
 @dataclass(frozen=True, slots=True)
 class Mark:
-    """Bench a row: exhausted with a cooldown, or dead on a terminal refusal (a dead row stays dead)."""
+    """Apply a refusal to the same key under lock. A peer may have rotated it mid-request."""
 
     failure: Failure
+    original: PoolRow | None = None
+    model: str = ""
+    sole: bool = False
 
     def __call__(self, row: dict[str, Any], now: float) -> bool:
+        held = self.original
+        if held is not None:
+            if any(row.get(k) != held.raw.get(k) for k in ("source", "access_token", "secret_fingerprint")):
+                return True
+            if held.source.startswith("env:") and held.secret_fingerprint \
+                    and held.secret_fingerprint != fingerprint(held.secret.reveal()):
+                return True
+        if self.model:
+            return self._mark_model(row, now)
         failure = self.failure
         dead = row.get("last_status") == RowStatus.DEAD or failure.terminal()
         kind = failure.kind()
@@ -140,11 +207,27 @@ class Mark:
             else:
                 row.pop(name, None)
         if kind is CooldownKind.TRANSIENT:
-            last, strikes = row.get("transient_at"), row.get("transient_strikes")
-            fresh = not isinstance(last, int | float) or not isinstance(strikes, int) \
-                or now - last > TRANSIENT_STREAK_RESET
-            row["transient_strikes"] = 1 if fresh else strikes + 1
-            row["transient_at"] = now
+            _strike(row, now)
+        return True
+
+    def _mark_model(self, row: dict[str, Any], now: float) -> bool:
+        """Keep a peer's longer window and every other model."""
+        kind = self.failure.kind() or CooldownKind.WINDOW
+        if self.failure.failure_reason == "model_entitlement":
+            kind, until = CooldownKind.ENTITLEMENT, now + ENTITLEMENT_TTL
+        elif kind is CooldownKind.TRANSIENT:
+            until = now + _transient_ttl(_strike(row, now), self.sole)
+        else:
+            cap = USAGE_WINDOW_CAP if self.failure.failure_reason == "usage_window" else MODEL_WINDOW_CAP
+            until = min(now + cap, self.failure.reset_at or (now + (TTL_SOLE if self.sole else TTL_DEFAULT)))
+        windows, kinds = row.get("model_cooldowns"), row.get("model_cooldown_kinds")
+        windows = windows if isinstance(windows, dict) else {}
+        kinds = kinds if isinstance(kinds, dict) else {}
+        previous = windows.get(self.model)
+        if _instant(previous) and previous >= until:
+            return True
+        row["model_cooldowns"] = {**windows, self.model: until}
+        row["model_cooldown_kinds"] = {**kinds, self.model: str(kind)}
         return True
 
 
@@ -213,7 +296,8 @@ def hydrate(row: PoolRow, snapshot: AuthSnapshot, environ: Mapping[str, str]) ->
     if row.source.startswith("env:"):
         value = environ.get(row.source[4:], "").strip()
         if value and row.secret_fingerprint and fingerprint(value) != row.secret_fingerprint:
-            return dataclasses.replace(row, secret=Secret(value), status=None, status_at=None, reset_at=None)
+            return dataclasses.replace(row, secret=Secret(value), status=None, status_at=None, reset_at=None,
+                                       raw={**row.raw, "model_cooldowns": {}, "model_cooldown_kinds": {}})
         return row.with_secret(Secret(value))
     if row.source == "device_code":
         state = snapshot.provider_state(row.provider) or {}
@@ -247,6 +331,8 @@ def _seed_changes(provider: str, keys: tuple[str, ...], base_url: str, environ: 
             elif row.get("secret_fingerprint") != fingerprint(value):
                 # A rotated key starts clean: the old key's bench is not the new key's.
                 row.update(dict.fromkeys(STATUS_FIELDS), secret_fingerprint=fingerprint(value))
+                row.pop("model_cooldowns", None)
+                row.pop("model_cooldown_kinds", None)
                 added = True
         return added
 
@@ -294,11 +380,12 @@ def serves(row: PoolRow, endpoint: Endpoint | None, binding: Binding) -> bool:
         return False
 
 
-def usable(rows: tuple[PoolRow, ...], endpoint: Endpoint | None, binding: Binding, now: float) -> list[PoolRow]:
+def usable(rows: tuple[PoolRow, ...], endpoint: Endpoint | None, binding: Binding, now: float,
+           model: str = "") -> list[PoolRow]:
     """Rows with a secret, not dead, not cooling down, that may be sent to *endpoint*, in order."""
     live = [r for r in rows if r.secret and r.status is not RowStatus.DEAD]
     sole = len(live) == 1
-    return [r for r in live if serves(r, endpoint, binding)
+    return [r for r in live if serves(r, endpoint, binding) and model_reset(r, now, model) is None
             and not ((until := cooldown_until(r, sole=sole)) is not None and now < until)]
 
 
@@ -333,8 +420,8 @@ class Pool:
         self.reload()
         return changed
 
-    def available(self, endpoint: Endpoint | None = None) -> list[PoolRow]:
-        return usable(self.rows, endpoint, self.binding, self.clock())
+    def available(self, endpoint: Endpoint | None = None, *, model: str = "") -> list[PoolRow]:
+        return usable(self.rows, endpoint, self.binding, self.clock(), model)
 
     def _pick(self, candidates: list[PoolRow]) -> PoolRow:
         if self.strategy is Strategy.RANDOM:
@@ -354,15 +441,16 @@ class Pool:
             self.flush()
         return row
 
-    def select(self, endpoint: Endpoint | None = None) -> PoolRow | None:
-        candidates = self.available(endpoint)
+    def select(self, endpoint: Endpoint | None = None, *, model: str = "", exclude: Secret | None = None
+               ) -> PoolRow | None:
+        candidates = [row for row in self.available(endpoint, model=model) if row.secret != exclude]
         return self._count(self._pick(candidates)) if candidates else None
 
-    def rotation(self, endpoint: Endpoint | None = None) -> Iterator[PoolRow]:
+    def rotation(self, endpoint: Endpoint | None = None, *, model: str = "") -> Iterator[PoolRow]:
         """The rows to try for one request, best first, each at most once. The caller marks a row
         that fails before taking the next; a row benched meanwhile is not offered."""
         tried: set[RowId] = set()
-        while candidates := [r for r in self.available(endpoint) if r.id not in tried]:
+        while candidates := [r for r in self.available(endpoint, model=model) if r.id not in tried]:
             row = self._pick(candidates)
             tried.add(row.id)
             yield self._count(row)
@@ -380,11 +468,18 @@ class Pool:
 
     close = flush
 
-    def mark(self, row_id: RowId, failure: Failure) -> PoolRow | None:
+    def mark(self, row_id: RowId, failure: Failure, *, model: str = "") -> PoolRow | None:
         """Bench *row_id* and every row holding the same key. None if the row is gone."""
         row = next((r for r in self.rows if r.id == row_id), None)
-        same = [r.id for r in self.rows if row and r.secret and r.secret == row.secret and r.id != row_id]
-        return self._commit([(i, Mark(failure)) for i in (row_id, *same)]).get(row_id)
+        if row is None:  # An id added by another process since this pool was loaded.
+            self.reload()
+            row = next((r for r in self.rows if r.id == row_id), None)
+            if row is None:
+                return None
+        scope = model if failure.model_scoped(self.provider) else ""
+        sole = sum(r.status is not RowStatus.DEAD for r in self.rows) <= 1
+        return self._commit([(r.id, Mark(failure, r, scope, sole)) for r in self.rows
+                             if r.id == row_id or (r.secret and r.secret == row.secret)]).get(row_id)
 
     def revive(self, row_id: RowId) -> PoolRow | None:
         return self._commit([(row_id, Revived())]).get(row_id)

@@ -79,7 +79,7 @@ def _from_row(snapshot: AuthSnapshot, row: PoolRow, endpoint: Endpoint, now: flo
 
 
 def credential_for(source: AuthStore | AuthSnapshot, provider_id: str, endpoint: Endpoint,
-                   environ: Mapping[str, str], *, now: float | None = None,
+                   environ: Mapping[str, str], *, now: float | None = None, model: str = "",
                    table: Catalog | None = None, places: Places | None = None) -> Credential | None:
     """The credential a request from *provider_id* (a provider id, or a `custom:<name>` pool) to
     *endpoint* carries, or None when nothing stored or set may be sent there. *places*: where
@@ -89,7 +89,7 @@ def credential_for(source: AuthStore | AuthSnapshot, provider_id: str, endpoint:
     row: Provider | None = (table or catalog()).providers.get(provider_id)
     binding = Binding.of(row, environ) if row else Binding()
     rows = tuple(_file_secret(snapshot, hydrate(r, snapshot, environ), places) for r in snapshot.rows(provider_id))
-    for candidate in usable(rows, endpoint, binding, now):
+    for candidate in usable(rows, endpoint, binding, now, model):
         if found := _from_row(snapshot, candidate, endpoint, now, places):
             return found
     if row is None or not binding.allows(endpoint):

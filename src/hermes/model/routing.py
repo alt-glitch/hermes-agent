@@ -111,7 +111,8 @@ def resolve(request: RouteRequest, environ: Mapping[str, str], *, table: Catalog
         row = table.endpoint_for(endpoint.host) or Provider(id="", wire=ApiMode.CHAT)
     found = None
     if auth is not None and row.id not in ("", "custom") and not request.api_key:
-        found = credential_for(auth, row.id, endpoint, environ, table=table)
+        found = credential_for(auth, row.id, endpoint, environ, table=table,
+                               model=wire_model(row.models, request.model, row.id))
         if (row.id == "nous" and not found and not request.base_url and not request.headers
                 and not environ.get("NOUS_INFERENCE_BASE_URL") and auth.provider_state("nous")):
             from hermes.model.credentials import welcome
@@ -142,9 +143,12 @@ def resolve(request: RouteRequest, environ: Mapping[str, str], *, table: Catalog
     if row.id == "bedrock" and purpose is Purpose.MAIN:  # main's side tasks on Bedrock send none
         quirks, headers = _guardrail(quirks, headers, request.config)
     local = is_local(endpoint)
-    return Route(provider=row.id, model=model, endpoint=endpoint, api_mode=quirks.wire,
-                 api_key=Secret(request.api_key or (found.secret.reveal() if found else _env_key(row, endpoint, environ)
-                                                    if auth is None or _own_endpoint(row, endpoint) else "")),
+    key = request.api_key or (found.secret.reveal() if found else "")
+    if not key and (auth is None or _own_endpoint(row, endpoint)):
+        # credential_for already checked the provider's own environment variables. A second
+        # lookup here would resurrect a removed or throttled key, bypassing its pool row.
+        key = _env_key(row, endpoint, environ, checked=auth is not None)
+    return Route(provider=row.id, model=model, endpoint=endpoint, api_mode=quirks.wire, api_key=Secret(key),
                  credential=None if request.api_key else found, reasoning=reasoning,
                  quirks=quirks, purpose=purpose, task=request.task or "", headers=headers,
                  timeouts=Timeouts(read=units.seconds(1800.0 if local else 120.0)),
@@ -425,11 +429,11 @@ def _host_matches(endpoint: Endpoint, domain: str) -> bool:
     return endpoint.host == domain or endpoint.host.endswith("." + domain)
 
 
-def _env_key(row: Provider, endpoint: Endpoint, environ: Mapping[str, str]) -> str:
+def _env_key(row: Provider, endpoint: Endpoint, environ: Mapping[str, str], *, checked: bool) -> str:
     """The provider's own key variables, in order. An endpoint with no named provider only gets a
     key issued for its host (GHSA-76xc-57q6-vm5m): never a vendor key sent to a lookalike."""
     if row.id and row.id != "custom":
-        for name in row.keys:
+        for name in (() if checked else row.keys):
             if value := environ.get(name, "").strip():
                 return value
         paired = environ.get("OPENAI_BASE_URL", "").strip()

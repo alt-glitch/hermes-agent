@@ -24,7 +24,7 @@ from hermes.core.endpoint import Endpoint
 from hermes.core.units import Seconds
 from hermes.model import wire
 from hermes.model.cancel import Cancel
-from hermes.model.errors import ModelError, classify, limit_resets_at
+from hermes.model.errors import ModelError, classify, limit_resets_at, rejected_window
 from hermes.model.repetition import StreamWatch
 from hermes.model.types import (
     ApiMode,
@@ -198,7 +198,8 @@ def _http_error(response: httpx.Response) -> Any:
     window = limit_resets_at(named, parsed if status == 429 else None, message, now) \
         if status in (403, 429) else None
     return classify(status, message, _retry_after(headers.get("retry-after"), parsed), code=code,
-                    resets_at=limit_resets_at(headers, parsed, message, now), window_at=window)
+                    resets_at=limit_resets_at(headers, parsed, message, now), window_at=window,
+                    plan_window=rejected_window(headers) if status == 429 else "")
 
 
 def _retry_after(header: str | None, body: Any) -> Seconds | None:

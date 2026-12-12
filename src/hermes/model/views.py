@@ -30,6 +30,7 @@ from hermes.model.credentials import (
     credential_for,
     grant,
 )
+from hermes.model.credentials.pool import model_reset
 from hermes.model.provider_table import Catalog, Provider, catalog
 from hermes.model.routing import RouteError, RouteRequest, resolve
 from hermes.model.types import Route
@@ -113,7 +114,8 @@ def inventory(home: str | Path, config: Mapping[str, object], environ: Mapping[s
         route = resolve(request or turn_request(config), environ, auth=snapshot, table=table)
     except RouteError as error:
         problem = str(error)
-    views = tuple(_view(row, snapshot, environ, now) for row in (table or catalog()).providers.values())
+    views = tuple(_view(row, snapshot, environ, now, route.model if route and route.provider == row.id else "")
+                  for row in (table or catalog()).providers.values())
     return Inventory(route, problem, views)
 
 
@@ -156,7 +158,7 @@ def _endpoint(row: Provider, environ: Mapping[str, str]) -> Endpoint | None:
         return None
 
 
-def _view(row: Provider, snapshot: AuthSnapshot, environ: Mapping[str, str], now: float) -> ProviderView:
+def _view(row: Provider, snapshot: AuthSnapshot, environ: Mapping[str, str], now: float, model: str) -> ProviderView:
     endpoint = _endpoint(row, environ)
 
     def view(state: CredentialState, source: str = "", until: float | None = None) -> ProviderView:
@@ -164,14 +166,15 @@ def _view(row: Provider, snapshot: AuthSnapshot, environ: Mapping[str, str], now
         return ProviderView(row.id, label, state, source, endpoint.url if endpoint else "",
                             models(row.id), until)
 
-    if endpoint is not None and (found := credential_for(snapshot, row.id, endpoint, environ, now=now)):
+    if endpoint is not None and (found := credential_for(snapshot, row.id, endpoint, environ, now=now, model=model)):
         return view(CredentialState.REFRESH_DUE if found.refresh_due else CredentialState.READY, found.source)
     if endpoint is None and (key := next((k for k in row.keys if environ.get(k, "").strip()), None)):
         return view(CredentialState.READY, f"env:{key}")
     binding = Binding.of(row, environ)
     rows = [r for r in snapshot.rows(row.id) if endpoint is None or not r.base_url or binding.allows(endpoint)]
-    benched = [until for r in rows if r.status is RowStatus.EXHAUSTED
-               and (until := cooldown_until(r, sole=len(rows) == 1)) is not None and until > now]
+    benched = [max(cooldown_until(r, sole=len(rows) == 1) or 0, model_reset(r, now, model) or 0)
+               for r in rows if r.status is not RowStatus.DEAD]
+    benched = [until for until in benched if until > now]
     if benched:
         return view(CredentialState.COOLING, until=min(benched))
     held = grant(snapshot, GrantRef(row.id)) if row.id in SPECS else None
