@@ -1,11 +1,39 @@
 """Balance the Python workers without splitting or losing tests."""
 
+import subprocess
+import sys
 from pathlib import Path
 from statistics import median
 
 from hypothesis import given
 from hypothesis import strategies as st
 from scripts.test.shards import ROOT, distribute, durations
+
+
+def test_explicit_selection_cannot_report_success_without_running_tests(tmp_path: Path) -> None:
+    script = ROOT / "scripts/test/shards.py"
+    target = Path(__file__).resolve().relative_to(ROOT)
+    command = [sys.executable, str(script), "--wrapper", "/bin/echo", "--homes", str(tmp_path)]
+    for selection in ([target, "missing.py"], ["missing.py"], [tmp_path]):
+        result = subprocess.run([*command, *selection], capture_output=True, text=True)
+        assert result.returncode == 2 and "test" in result.stderr
+        assert not (tmp_path / "RUN").exists()
+
+    # A wrapper which exits zero without actually starting pytest must fail the run.
+    result = subprocess.run([*command, target, target], capture_output=True, text=True)
+    assert result.returncode == 1 and "NO RESULTS" in result.stdout
+    assert (tmp_path / "shard-0.log").read_text().split().count(str(target)) == 1
+    assert not (tmp_path / "shard-1.log").exists()
+
+
+def test_old_shard_results_cannot_be_credited_to_a_new_checkout(tmp_path: Path) -> None:
+    old = tmp_path / "shard-3.xml"
+    old.write_text('<testsuite><testcase name="old"/></testsuite>')
+    command = [sys.executable, str(ROOT / "scripts/test/shards.py"), "--wrapper", "/bin/echo",
+               "--homes", str(tmp_path), str(Path(__file__).resolve())]
+    result = subprocess.run(command, capture_output=True, text=True)
+    assert result.returncode == 2 and "--homes" in result.stderr
+    assert not (tmp_path / "RUN").exists() and old.exists()
 
 
 def test_durations_group_by_module_and_ignore_retired_tests(tmp_path: Path) -> None:

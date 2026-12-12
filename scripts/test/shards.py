@@ -19,6 +19,7 @@ import re
 import statistics
 import subprocess
 import sys
+import tempfile
 import time
 import xml.etree.ElementTree as ET
 from collections import defaultdict
@@ -60,7 +61,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--wrapper", required=True, help="script that sets the environment and execs its arguments")
     parser.add_argument("--jobs", type=int, default=8)
-    parser.add_argument("--homes", type=Path, default=Path("/tmp/hermes-test-shards"))
+    parser.add_argument("--homes", type=Path, help="fresh results directory (default: a new temporary directory)")
     parser.add_argument("--timings", type=Path, help="previous run directory containing shard-*.xml")
     parser.add_argument("--timeout", type=int, default=3600)
     parser.add_argument("--main", type=Path, help="the original's checkout; sets HERMES_MAIN and HERMES_BASELINE")
@@ -69,15 +70,37 @@ def main() -> int:
 
     if args.jobs < 1:
         parser.error("--jobs must be positive")
-    files = {f for p in args.paths for f in (ROOT / p).rglob("test_*.py")}
+    files: set[Path] = set()
+    for selection in args.paths:
+        path = (ROOT / selection).resolve()
+        if not path.is_relative_to(ROOT) or not path.exists():
+            parser.error(f"test path missing or outside the checkout: {selection}")
+        if path.is_dir():
+            files.update(f for f in path.rglob("test_*.py") if f.is_file())
+        elif path.is_file() and path.suffix == ".py":
+            files.add(path)
+        else:
+            parser.error(f"expected a Python test file or directory: {selection}")
+    if not files:
+        parser.error("no test files selected")
     times = durations(files, args.timings) if args.timings else {}
     if args.timings and not times:
         parser.error("no matching test times in the supplied directory")
     shards = distribute(files, args.jobs, times)
+    if args.homes is None:
+        args.homes = Path(tempfile.mkdtemp(prefix="hermes-test-shards-"))
+    args.homes = args.homes.resolve()
     args.homes.mkdir(parents=True, exist_ok=True)
+    if any(p.name.startswith(("shard-", "home-")) for p in args.homes.iterdir()):
+        parser.error("use a fresh --homes directory for each run")
     # The commit under test and one JUnit file per shard: the parity ledger reads which tests passed from them.
     head = subprocess.run(["git", "-C", str(ROOT), "rev-parse", "HEAD"], capture_output=True, text=True, check=False)
-    (args.homes / "RUN").write_text(f"{head.stdout.strip()}\n", encoding="utf-8")
+    try:
+        with (args.homes / "RUN").open("x", encoding="utf-8") as stamp:
+            stamp.write(f"{head.stdout.strip()}\n")
+    except FileExistsError:
+        parser.error("use a fresh --homes directory for each run")
+    print(f"results: {args.homes}", flush=True)
     main_env: list[str] = []
     if args.main:
         site = next(part for line in (args.main.parent / "baseline.env").read_text().splitlines()
@@ -120,6 +143,13 @@ def main() -> int:
             ok = False
             if not summary:
                 bad.append(f"NO SUMMARY shard {index} (exit {code}): see {args.homes}/shard-{index}.log")
+        else:
+            try:
+                if ET.parse(args.homes / f"shard-{index}.xml").find(".//testcase") is None:
+                    raise ValueError("empty report")
+            except (OSError, ET.ParseError, ValueError) as error:
+                ok = False
+                bad.append(f"NO RESULTS shard {index}: {error}")
     for line in sorted(set(bad)):
         print(line)
     for reason, count in sorted(skips.items(), key=lambda item: -item[1])[:8]:
