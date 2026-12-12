@@ -1,11 +1,12 @@
 /** Background work stays with the conversation when its turn has ended. */
-import type { Child, ChildState, Process, ProcessState } from '@hermes/wire'
+import type { Child, ChildState, Process, ProcessState, SessionId } from '@hermes/wire'
 import { useState } from 'react'
 
-import { useChatProfile } from '../app/chat-profile'
+import { useChatProfile, useChatTab } from '../app/chat-profile'
 import { useServices } from '../app/services'
 import { useStore } from '../core/react'
 import type { Translator } from '../i18n/load'
+import { openChat } from '../menus/session-actions'
 import type { LiveSession } from '../session/live'
 import './activity.css'
 
@@ -88,13 +89,9 @@ export const childStatus = (t: Translator, state: ChildState): string => {
   }
 }
 
-export const ChildRow = ({ child }: { child: Child }) => {
-  const { navigate, route, t } = useServices()
+const ChildRow = ({ child, open }: { child: Child; open: (session: SessionId) => void }) => {
+  const { t } = useServices()
   const { state, session } = child
-  const open = () => {
-    const here = route.get()
-    if (session !== null && here.kind === 'session') navigate({ kind: 'session', session, owner: here.owner })
-  }
   const detail = 'summary' in state ? state.summary : 'error' in state ? state.error : null
   return (
     <div className="activity-row" data-child-state={state.kind}>
@@ -107,7 +104,7 @@ export const ChildRow = ({ child }: { child: Child }) => {
         {detail && <pre>{detail}</pre>}
       </details>
       {session !== null && (
-        <button type="button" onClick={open}>
+        <button type="button" onClick={() => open(session)}>
           {t.t('agents.extendedTranscript')}
         </button>
       )}
@@ -116,10 +113,21 @@ export const ChildRow = ({ child }: { child: Child }) => {
 }
 
 export const ActivityStack = ({ live }: { live: LiveSession }) => {
-  const { navigate, t } = useServices()
+  const services = useServices()
+  const { navigate, t, workspace } = services
+  const tab = useChatTab()
   const { processes, delegations } = useStore(live.activity)
   const children = delegations.flatMap(tree => tree.children)
   if (!processes.length && !children.length) return null
+  const open = (session?: SessionId) => {
+    // Assistive activation may skip pointerdown and focus. Never inherit the
+    // profile of another split or navigate after the originating tab closed.
+    const { tabs } = workspace
+    tabs.select(tab)
+    if (tabs.active.get() !== tab) return
+    if (session) openChat(services, { profile: tab.profile, session })
+    else navigate({ kind: 'page', page: 'agents', query: {} })
+  }
   return (
     <details className="activity-stack" open>
       <summary>
@@ -131,12 +139,7 @@ export const ActivityStack = ({ live }: { live: LiveSession }) => {
           .join(' · ')}
       </summary>
       {children.length > 0 && (
-        <button
-          className="activity-agents"
-          data-agents-toggle
-          type="button"
-          onClick={() => navigate({ kind: 'page', page: 'agents', query: {} })}
-        >
+        <button className="activity-agents" data-agents-toggle type="button" onClick={() => open()}>
           {t.t('agents.title')}
         </button>
       )}
@@ -144,7 +147,7 @@ export const ActivityStack = ({ live }: { live: LiveSession }) => {
         <ProcessRow key={job.id} job={job} live={live} />
       ))}
       {delegations.map(tree =>
-        tree.children.map(child => <ChildRow child={child} key={`${tree.id}-${child.index}`} />),
+        tree.children.map(child => <ChildRow open={open} child={child} key={`${tree.id}-${child.index}`} />),
       )}
     </details>
   )

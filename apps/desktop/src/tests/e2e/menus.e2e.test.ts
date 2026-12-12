@@ -973,3 +973,55 @@ test('portal: collapsed projects and agents surface a waiting chat until it is a
     )
   })
 }, 120_000)
+
+const agentGroup = (agent: string) => `document.querySelector('.portal-agent-group[aria-label^="${agent} "]')`
+
+test('portal: a worker link in an unfocused split keeps its own agent', async () => {
+  const w = await World.create([
+    { text: 'Original response.' },
+    { tool_calls: [{ name: 'delegate_task', arguments: { goal: 'Confirm the date' } }] },
+    { text: 'Scheduled for Friday.' },
+    { text: 'Scheduled for Friday.' },
+    { text: 'The date is confirmed.' },
+  ])
+  world = w
+  w.seed('Shared original')
+  const env = { HOME: w.dir, USERPROFILE: w.dir, HERMES_HOME: w.home }
+  const created = spawnSync(HERMES, ['profile', 'create', 'work'], {
+    env: { ...process.env, ...env },
+    cwd: w.dir,
+    timeout: 60_000,
+  })
+  expect(created.status).toBe(0)
+  for (const file of ['state.db', 'config.yaml', '.env'])
+    copyFileSync(join(w.home, file), join(w.home, 'profiles', 'work', file))
+  const app = await w.launch({ env })
+  await guard(w, app, 'worker-split', async () => {
+    const owner = "location.hash.includes('profile=work')"
+    await app.waitFor(`!!${agentGroup('Work')}?.querySelector('.portal-chat-row-main')`, 'copied chat')
+    await app.eval(`${agentGroup('Work')}.querySelector('.portal-chat-row-main').click()`)
+    await app.waitFor(`${owner} && ${has('Original response.')}`, 'the work copy')
+    await sendPrompt(app, 'Ask a helper for the date')
+    const worker = "document.querySelector('[data-child-state=succeeded] button')"
+    await app.waitFor(`!!${worker}`, 'the worker transcript link')
+    await openMenu(
+      app,
+      agentGroup('Hermes') + ".querySelector('.portal-chat-row-actions')",
+      'default profile copy',
+    )
+    await pick(app, 'menuitem', 'Open in split')
+    await app.waitFor(`!${owner} && !!${worker}?.closest('[data-pane-active=false]')`, 'sibling focused')
+    // Activate without pointerdown or focus. The keyboard owner still belongs to the sibling.
+    await app.eval(`${worker}.click()`)
+    await app.waitFor(`${owner} && ${has('Scheduled for Friday.')}`, 'worker in the correct profile')
+    await app.waitFor(
+      "document.querySelector('[data-pane-active=true] .thread-scroll')?.innerText.includes('Scheduled for Friday.')",
+      'worker answer',
+    )
+    expect(
+      await app.eval(
+        "document.querySelector('[data-pane-active=false] .thread-scroll')?.innerText.includes('Original response.')",
+      ),
+    ).toBe(true)
+  })
+}, 120_000)
