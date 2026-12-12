@@ -25,6 +25,7 @@ class SessionRecord:
     parent_session_id: str | None = None   # the session this one continues (compression)
     chat: ChatColumns | None = None    # the messaging chat a gateway session belongs to
     cron: tuple[str, str] | None = None   # scheduler job and execution id of a run
+    project: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

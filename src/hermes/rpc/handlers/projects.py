@@ -36,6 +36,13 @@ def directory(raw: str, *, path: str = "$.cwd") -> Path:
     return folder
 
 
+def require_project(home: Path, project: str, *, path: str = "$.project") -> None:
+    with closing(open_projects(home)) as projects:
+        target = projects.project(project)
+    if target is None or target.archived or target.id != project:
+        raise Fail("not_found", "The project no longer exists in this profile.", path=path)
+
+
 def projects(call: Call[Services], params: m.Empty) -> m.Projects:
     with closing(open_projects(call.services.home.path)) as store:
         return m.Projects(projects=tuple(store.projects()))

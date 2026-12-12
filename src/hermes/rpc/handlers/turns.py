@@ -8,7 +8,7 @@ from dataclasses import replace
 from typing import TYPE_CHECKING
 
 from hermes.rpc import methods as m
-from hermes.rpc.handlers.projects import directory
+from hermes.rpc.handlers.projects import directory, require_project
 from hermes.rpc.server import Call, Fail, Handlers
 from hermes.rpc.types import SessionId, SessionInfo
 from hermes.store import inbox
@@ -49,6 +49,8 @@ def send(call: Call[Services], params: m.Send) -> m.Receipt:
             raise Fail("invalid_params", "widget missing from this chat's visible history", path="$.widget")
     if params.create and params.create.source == "desktop" and params.create.cwd is not None and row is None:
         directory(params.create.cwd, path="$.create.cwd")
+    if params.create and params.create.project is not None and row is None:
+        require_project(services.home.path, params.create.project, path="$.create.project")
     if params.skill and (params.notice or params.mode == "steer" or not params.text.lstrip().startswith("/")):
         raise Fail("invalid_params", "a skill needs a /command in its own user turn", path="$.skill")
     if params.mode == "steer" and params.instructions:

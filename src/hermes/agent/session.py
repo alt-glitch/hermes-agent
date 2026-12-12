@@ -142,6 +142,7 @@ class SessionOptions:
     # `sessions.cwd` is stamped with *cwd* (tools run there either way). False: the row has none, as `main`
     # leaves a `/new` conversation's (e504e030e3: a bare `--continue` skips it, scoped to a directory).
     record_cwd: bool = True
+    project: str | None = None         # desktop filing is independent of the tools' directory
     cron: tuple[str, str] | None = None   # scheduler job and execution id, present only on an agent run
     # An external memory provider (`memory.provider`, loaded by the plugin host); a delegated child
     # never gets one, as in `main`.
@@ -232,7 +233,7 @@ class Session:
             pinned = _open.pin(setup, sid, cwd, started)
             record = SessionRecord(
                 id=sid, source=options.source, model=setup.route.model, started_at=started,
-                cwd=str(cwd) if options.record_cwd else None,
+                cwd=str(cwd) if options.record_cwd else None, project=options.project,
                 profile_name=home.profile.name, user_id=options.user_id, system_prompt=pinned.prompt,
                 tool_surface=pinned.tools_document, billing_provider=setup.route.provider,
                 billing_base_url=setup.route.endpoint.url,

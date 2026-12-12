@@ -425,6 +425,8 @@ class NewSession:
 
     source: str = "desktop"
     cwd: str | None = None
+    project: str | None = None
+    """The selected project in this profile, including projects with no working folder."""
     model: ModelChoice | None = None
     title: str | None = None
     reasoning: str | None = None

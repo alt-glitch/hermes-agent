@@ -7,13 +7,12 @@ session id a client holds stays valid when compression continues it in a new row
 import json
 import re
 import time
-from contextlib import closing
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, assert_never
 
 from hermes.rpc import events as ev
 from hermes.rpc import methods as m
-from hermes.rpc.handlers.projects import directory
+from hermes.rpc.handlers.projects import directory, require_project
 from hermes.rpc.handlers.records import message_of, message_ref, session_of, session_ref, transcript_message
 from hermes.rpc.live.sessions import Busy, BusyElsewhere
 from hermes.rpc.server import Call, Fail, Handlers
@@ -32,7 +31,6 @@ from hermes.rpc.types import (
     TextPart,
     TitleMatch,
 )
-from hermes.store.projects import open_projects
 from hermes.store.queries import Archived, BadCursor, Filter, Match, SessionQuery, Sources, Span, Title, pinned_first
 from hermes.store.queries import MessageMatch as StoredMessageMatch
 from hermes.store.queries import TitleMatch as StoredTitleMatch
@@ -152,10 +150,7 @@ def update(call: Call[Services], params: m.UpdateSession) -> Session:
         raise Fail("invalid_params", "A read receipt requires unread=false.", path="$.seen_through")
     project = params.project.target if isinstance(params.project, ProjectMove) else params.project
     if project:
-        with closing(open_projects(services.home.path)) as projects:
-            target = projects.project(project)
-        if target is None or target.archived or target.id != project:
-            raise Fail("not_found", "The project no longer exists in this profile.", path="$.project")
+        require_project(services.home.path, project)
 
     def write() -> Session:
         row = call.services.catalog.update(

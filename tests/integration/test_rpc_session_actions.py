@@ -9,8 +9,8 @@ from pathlib import Path
 
 from tests.integration.test_rpc_settings import Client
 
-from hermes.store.records import MessageRecord
-from hermes.store.sessions import insert_message, open_state
+from hermes.store.records import MessageRecord, SessionRecord
+from hermes.store.sessions import SessionStore, insert_message, open_state
 
 ROOT = {"session": "original1"}
 TIP = {"session": "continued"}
@@ -58,6 +58,23 @@ def test_actions_survive_reopening_and_address_both_segments(tmp_path: Path) -> 
         assert not client.ok("sessions.update", {**TIP, "unread": False})["unread"]
 
 
+def test_first_message_observes_the_selected_project_before_commit(tmp_path: Path) -> None:
+    with closing(Client(tmp_path)) as client:
+        project = client.ok("projects.create", {"name": "Ideas"})["id"]
+    with closing(open_state(tmp_path)) as db:
+        db.write(lambda c: c.execute(
+            "CREATE TRIGGER first_filing BEFORE INSERT ON messages WHEN NOT EXISTS ("
+            "SELECT 1 FROM sessions WHERE id = NEW.session_id AND project_id IS NOT NULL) "
+            "BEGIN SELECT RAISE(ABORT, 'missing initial project'); END"))
+        SessionStore(db).create(SessionRecord(
+            id="fresh", source="desktop", model="test", started_at=1, cwd=None,
+            profile_name="default", user_id=None, system_prompt="", tool_surface="[]",
+            billing_provider="test", billing_base_url="", project=project), MessageRecord("user", "hello", 2))
+    with closing(Client(tmp_path)) as client:
+        session = client.ok("sessions.get", {"session": "fresh"})
+        assert session["project"] == project and session["cwd"] is None
+
+
 def test_move_undo_restores_automatic_or_detached_membership_and_preserves_later_moves(tmp_path: Path) -> None:
     with closing(open_state(tmp_path)) as db:
         db.write(_chat)
@@ -70,6 +87,9 @@ def test_move_undo_restores_automatic_or_detached_membership_and_preserves_later
         assert client.fails("projects.create", {"name": "Code", "folder": str(work)}) == "conflict"
         assert client.fails("projects.create", {"name": "  "}) == "invalid_params"
         assert client.fails("projects.create", {"name": "X", "folder": "relative"}) == "invalid_params"
+        send = {"request": "new-chat", "session": "draft", "text": "hello", "create": {"project": "missing"}}
+        assert client.fails("turn.send", send) == "not_found"
+        assert client.fails("sessions.get", {"session": "draft"}) == "not_found"
         remove = {"id": project["id"], "expected": project}
         assign = {"expected": None, "target": project["id"]}
         undo = {"expected": project["id"], "target": None}
