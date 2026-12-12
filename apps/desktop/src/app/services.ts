@@ -294,7 +294,18 @@ export const createServices = async (deps: AppDeps, basics?: WindowBasics): Prom
       : undefined
   if (typeof saved === 'string' && isBundledLocale(saved) && saved !== window.translator.get().locale)
     await window.speak(saved)
+  // A manual settings target persists across pages. Switching the focused
+  // agent resets it, including on a restored or split chat.
+  let focused = tabs.active.get().profile
   const settings = createSettingsStore({ client: profile => backends.client(profile), home: scope })
+  settings.scope.set(focused)
+  tabs.active.subscribe(() => {
+    const next = tabs.active.get().profile
+    if (next !== focused) {
+      focused = next
+      settings.scope.set(next)
+    }
+  })
   const toasts = createToasts({
     after: (ms, run) => {
       const timer = setTimeout(run, ms)

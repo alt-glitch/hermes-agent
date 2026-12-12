@@ -54,7 +54,8 @@ const same = (a: readonly Entry[], b: readonly Entry[]): boolean =>
   JSON.stringify(a.map(toJson)) === JSON.stringify(b.map(toJson))
 
 /** How many complete fallbacks the scoped config holds. */
-export const useFallbackCount = (): number => complete(parse(useConfigValue(KEY).value)).length
+export const fallbackCount = (value: Json | undefined): number => complete(parse(value)).length
+export const useFallbackCount = (): number => fallbackCount(useConfigValue(KEY).value)
 
 const modelsOf = (catalog: ModelCatalog | null, provider: string) =>
   (catalog?.providers.find(entry => entry.id === provider)?.models ?? []).map(model => ({

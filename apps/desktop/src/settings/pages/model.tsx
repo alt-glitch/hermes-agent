@@ -250,7 +250,7 @@ const PortalModel = () => {
   const preset = useConfigValue('moa.default_preset').value
   return (
     <>
-      <AppliesTo />
+      <AppliesTo model />
       <div className="s-stack">
         <Section description={t.t('settings.model.appliesDesc')} title={t.t('settings.subpages.modelMain')}>
           <Card>
@@ -304,7 +304,7 @@ const ClassicModel = () => {
   const fallbackField = { kind: 'list', key: 'fallback_providers' } as const
   return (
     <>
-      <AppliesTo />
+      <AppliesTo model />
       <div className="s-model-classic">
         <section>
           <p className="s-note s-model-applies">{t.t('settings.model.appliesDesc')}</p>
@@ -337,14 +337,14 @@ export const ModelPage = ({ page, shell }: PageViewProps) => {
   if (page === 'moa')
     return (
       <>
-        <AppliesTo />
+        <AppliesTo model />
         <Mixture key={profile} />
       </>
     )
   if (page === 'auxiliary' || page === 'delegation')
     return (
       <>
-        <AppliesTo />
+        <AppliesTo model />
         {page === 'auxiliary' ? <Auxiliary key={profile} /> : <Delegation key={profile} />}
       </>
     )

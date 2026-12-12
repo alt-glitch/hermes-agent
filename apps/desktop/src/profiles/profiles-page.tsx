@@ -378,7 +378,7 @@ const ProfileDetail = ({
 }
 
 const AgentDirectory = () => {
-  const { t, profiles, navigate } = useServices()
+  const { t, profiles, navigate, backends } = useServices()
   const list = useStore(profiles.state, state => state.value?.profiles ?? NONE)
   const actions = useProfileActions()
   const dialogs = useProfileDialogs(actions)
@@ -428,7 +428,11 @@ const AgentDirectory = () => {
                         aria-label={`${label} · ${machine}`}
                         className="agent-directory-agent"
                         onClick={() =>
-                          navigate({ kind: 'page', page: 'settings', query: { agentProfile: profile.name } })
+                          navigate({
+                            kind: 'page',
+                            page: 'settings',
+                            query: { agentProfile: profile.name, connection: backends.connection },
+                          })
                         }
                         type="button"
                       >

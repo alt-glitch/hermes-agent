@@ -347,21 +347,6 @@
   white-space: nowrap;
 }
 
-.s-avatar {
-  display: flex;
-  width: 18px;
-  height: 18px;
-  border-radius: 999px;
-  overflow: hidden;
-  background: var(--portal-raw-pure-white, #fff);
-}
-
-.s-avatar > span {
-  display: block;
-  width: 18px;
-  height: 18px;
-}
-
 :root[data-shell='portal'] .s-scope-label {
   font-weight: 600;
   color: color-mix(in srgb, var(--color-foreground) 80%, transparent);
