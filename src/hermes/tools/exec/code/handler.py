@@ -1,12 +1,13 @@
 """The execute_code handler and its approval request.
 
-A script runs on the configured terminal backend. Locally it runs in the conversation's session
-kernel (state survives between calls; `reset` starts a fresh one); elsewhere it is shipped and run
-once. Its `hermes_tools` calls come back through `run_tool`, so the approval gate and the same
+A script runs in the conversation's Python session on its configured terminal backend.
+`reset` starts a fresh session. A remote host without background jobs runs the script once.
+Its `hermes_tools` calls come back through `run_tool`, so the approval gate and the same
 handlers apply. `code_execution.timeout` bounds the call and `code_execution.max_tool_calls` its
 tool calls; output is redacted before it is cut."""
 
 import json
+import math
 import os
 import sys
 import time
@@ -17,12 +18,13 @@ from pathlib import Path
 from hermes.core.config.store import Config
 from hermes.core.config.views import CodeExecutionSection
 from hermes.core.json import JsonObject, to_json
+from hermes.core.units import Seconds, seconds
 from hermes.tools.approval import Kind, Request
 from hermes.tools.exec import PolicyError, TerminalPolicy, child_environ, environment, isolated, policy
 from hermes.tools.exec.backends import BackendError
 from hermes.tools.exec.code import calls as _calls
 from hermes.tools.exec.code import kernel as _kernel
-from hermes.tools.exec.code import output, remote
+from hermes.tools.exec.code import output, remote, remote_kernel
 from hermes.tools.registry.dispatch import tool_error
 from hermes.tools.registry.types import ToolContext
 
@@ -39,10 +41,10 @@ def _failure(error: str, *, made: int = 0, duration: float = 0) -> str:
 class Settings:
     """`code_execution.*`, read once per call."""
 
-    timeout: float = 300
-    max_tool_calls: int = 50
-    mode: str = "project"
-    idle_timeout: float = 1800
+    timeout: Seconds
+    max_tool_calls: int
+    mode: str
+    idle_timeout: Seconds
 
     @classmethod
     def parse(cls, config: Config) -> Settings:
@@ -51,13 +53,15 @@ class Settings:
         def number(key: str, default: float) -> float:
             candidate = section.unknown.get(key)
             try:
-                return max(1.0, float(candidate)) if isinstance(candidate, (int, float, str)) else default
+                value = float(candidate) if isinstance(candidate, (int, float, str)) else default
+                return max(1.0, value) if math.isfinite(value) else default
             except (ValueError, OverflowError):
                 return default
 
         mode = section.mode.strip().lower()
-        return cls(timeout=number("timeout", 300), max_tool_calls=int(number("max_tool_calls", 50)),
-                   mode=mode if mode in _MODES else "project", idle_timeout=max(1, section.kernel_idle_timeout))
+        return cls(timeout=seconds(number("timeout", 300)), max_tool_calls=int(number("max_tool_calls", 50)),
+                   mode=mode if mode in _MODES else "project",
+                   idle_timeout=seconds(max(1, section.kernel_idle_timeout)))
 
 
 def guard(args: Mapping[str, object], ctx: ToolContext) -> Request | None:
@@ -88,9 +92,10 @@ def execute_code(args: Mapping[str, object], ctx: ToolContext) -> str:
                           "config.yaml / .env and retry)")
     settings = Settings.parse(ctx.config)
     calls = _calls.Calls(ctx, _calls.sandbox_tools(ctx), settings.max_tool_calls)
+    reset = bool(args.get("reset", False))
     if terminal.backend != "local":
-        return _run_remote(code, ctx, terminal, settings, calls)
-    return json.dumps(_run_local(code, ctx, settings, calls, reset=bool(args.get("reset", False))), ensure_ascii=False)
+        return _run_remote(code, ctx, terminal, settings, calls, reset=reset)
+    return json.dumps(_run_local(code, ctx, settings, calls, reset=reset), ensure_ascii=False)
 
 
 # --- the local session kernel --------------------------------------------------------------------
@@ -190,6 +195,8 @@ def _cell_result(ctx: ToolContext, settled: _kernel.Settled, settings: Settings,
                  kernel: JsonObject) -> JsonObject:
     clean = output.redactor(ctx)
     payload = settled.payload
+    if warning := output.stale_warning(payload.get("stale_modules"), clean):
+        kernel["warning"] = warning
     text, meta = output.capped(clean(str(payload.get("stdout", "")) + settled.raw), Path(os.fspath(ctx.home)))
     stderr = clean(str(payload.get("stderr", "")) + settled.stderr)
     result: JsonObject = {"status": settled.status, "output": text, "exit_code": 0, "tool_calls_made": calls.made,
@@ -226,7 +233,8 @@ def _cell_result(ctx: ToolContext, settled: _kernel.Settled, settings: Settings,
 # --- other backends ------------------------------------------------------------------------------
 
 
-def _run_remote(code: str, ctx: ToolContext, terminal: TerminalPolicy, settings: Settings, calls: _calls.Calls) -> str:
+def _run_remote(code: str, ctx: ToolContext, terminal: TerminalPolicy, settings: Settings, calls: _calls.Calls,
+                *, reset: bool) -> str:
 
     started = time.monotonic()
     try:
@@ -234,10 +242,26 @@ def _run_remote(code: str, ctx: ToolContext, terminal: TerminalPolicy, settings:
         if not remote.has_python(env.backend):
             return _failure(f"Python 3 is not available in the {terminal.backend} terminal environment. Install Python "
                             "to use execute_code with remote backends.")
+        with env.lock:
+            session: remote_kernel.Session | None = ctx.state.extra.get("code.remote")
+            if session is None or session.backend is not env.backend:
+                session = remote_kernel.Session(env.backend)
+                ctx.state.extra["code.remote"] = session
+                env.on_close(session.close)
+            cwd = env.cwd or env.default_cwd
+        spec = remote_kernel.Spec(cwd, calls.tools, settings.idle_timeout)
+        cell = session.execute(spec, code, timeout=settings.timeout, reset=reset,
+                               cancelled=lambda: ctx.cancel.is_set, dispatch=calls)
+        if cell is not None:
+            settled, meta = cell
+            result = _cell_result(ctx, settled, settings, calls, started, meta)
+            return json.dumps(result, ensure_ascii=False)
+        if ctx.cancel.is_set:
+            return _failure("Interrupted before the remote session could start.")
         ran = remote.run(env.backend, code, calls.tools, calls, timeout=settings.timeout,
-                          cwd=env.cwd or env.default_cwd, cancelled=lambda: ctx.cancel.is_set)
+                         cwd=cwd, cancelled=lambda: ctx.cancel.is_set)
     except (BackendError, ImportError, OSError) as exc:
-        return _failure(str(exc), made=calls.made, duration=round(time.monotonic() - started, 2))
+        return _failure(output.redactor(ctx)(str(exc)), made=calls.made, duration=round(time.monotonic() - started, 2))
     status = {124: "timeout", 130: "interrupted"}.get(ran.exit_code, "success")
     text, meta = output.capped(output.redactor(ctx)(ran.output), Path(os.fspath(ctx.home)))
     result: JsonObject = {"status": status, "output": text, "exit_code": ran.exit_code,

@@ -80,22 +80,37 @@ def _call(tool, args):
 '''
 
 _FILE_CALL = '''
-_RPC_DIR = os.environ["HERMES_RPC_DIR"]
+from weakref import WeakSet
+
+_rpc = (os.environ.get("HERMES_RPC_DIR"), os.environ.get("HERMES_RPC_TOKEN", ""))
 _seq = [0]
 _seq_lock = threading.Lock()
+_stale = WeakSet()
+
+
+def _bind(directory, token):
+    global _rpc
+    with _seq_lock:
+        _rpc = directory, token
+        _stale.update(t for t in threading.enumerate() if t is not threading.main_thread())
 
 
 def _call(tool, args):
     with _seq_lock:
+        directory, token = _rpc
+        if not directory or threading.current_thread() in _stale:
+            return {"error": "This tool call belongs to an inactive cell."}
         _seq[0] += 1
         seq = _seq[0]
-    request, response = os.path.join(_RPC_DIR, "req_%06d" % seq), os.path.join(_RPC_DIR, "res_%06d" % seq)
+    request, response = os.path.join(directory, "req_%06d" % seq), os.path.join(directory, "res_%06d" % seq)
     fd = os.open(request + ".tmp", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "w", encoding="utf-8") as fh:
-        json.dump({"tool": tool, "args": args, "seq": seq, "token": os.environ.get("HERMES_RPC_TOKEN", "")}, fh)
+        json.dump({"tool": tool, "args": args, "seq": seq, "token": token}, fh)
     os.rename(request + ".tmp", request)
     deadline, pause = time.monotonic() + 300, 0.05
     while not os.path.exists(response):
+        if _rpc[0] != directory:
+            return {"error": "This tool call belongs to an inactive cell."}
         if time.monotonic() > deadline:
             raise RuntimeError("RPC timeout: no response for %s after 300s" % tool)
         time.sleep(pause)
@@ -115,11 +130,11 @@ def tools_module(tools: frozenset[str], transport: str) -> str:
     return head + _HELPERS + (_KERNEL_CALL if transport == "kernel" else _FILE_CALL) + stubs
 
 
-KERNEL = r'''"""Hermes execute_code session kernel (generated): one cell per request, state kept between cells."""
+_LOCAL = r'''"""Hermes execute_code session kernel (generated): one cell per request, state kept between cells."""
 import contextlib, io, itertools, json, os, queue, sys, threading, traceback, types
+from weakref import WeakSet
 
 _SENTINEL = os.environ.pop("HERMES_KERNEL_SENTINEL").encode()
-_CAP = 5_000_000
 _proto_in = os.fdopen(os.dup(0), "rb")
 _proto_out = os.dup(1)
 _null = os.open(os.devnull, os.O_RDONLY)
@@ -130,6 +145,7 @@ _write_lock = threading.Lock()
 _cells = queue.Queue()
 _replies = {}
 _ids = itertools.count(1)
+_retired = WeakSet()
 
 
 def _frame(message):
@@ -158,6 +174,9 @@ def _read():
 
 def call(tool, args):
     """One tool call through the host; blocks until its answer arrives."""
+    if threading.current_thread() in _retired:
+        return json.dumps({"error": "No active execute_code cell: the cell this kernel call "
+                                     "belonged to has settled, so its tool authority is retired."})
     call_id = next(_ids)
     box = _replies[call_id] = queue.Queue(1)
     try:
@@ -170,7 +189,36 @@ def call(tool, args):
 _channel = types.ModuleType("hermes_kernel_channel")
 _channel.call = call
 sys.modules["hermes_kernel_channel"] = _channel
+'''
+
+_CELL = r'''
+_CAP = 5_000_000
 NAMESPACE = {"__name__": "__main__", "__builtins__": __builtins__}
+_sources = {}
+
+
+def _edited(report):
+    """Name a changed import once. A reload gives it a different spec."""
+    edits = []
+    for name, module in list(sys.modules.items()):
+        try:
+            fields = object.__getattribute__(module, "__dict__")
+            path, spec = fields.get("__file__"), fields.get("__spec__")
+            if not isinstance(name, str) or not isinstance(path, str) or not path.endswith(".py"):
+                continue
+            if (path.startswith(os.path.dirname(os.__file__) + os.sep) or
+                    "site-packages" in path or "dist-packages" in path):
+                continue
+            stamp = os.stat(path).st_mtime_ns
+        except (AttributeError, OSError, TypeError, ValueError):
+            continue
+        last = _sources.get(name)
+        if last is None or last[0] is not spec:
+            _sources[name] = spec, stamp
+        elif report and last[1] != stamp:
+            edits.append(name)
+            _sources[name] = spec, stamp
+    return sorted(edits)
 
 
 def _clip(text):
@@ -178,6 +226,7 @@ def _clip(text):
 
 
 def _run(code):
+    stale = _edited(True)
     try:
         started_in = os.getcwd()
     except OSError:
@@ -191,15 +240,20 @@ def _run(code):
         status, trace = "exit", "SystemExit: " + repr(exc.code)
     except BaseException:
         status, trace = "error", traceback.format_exc()
-    return {"t": "done", "status": status, "stdout": _clip(out.getvalue()), "stderr": _clip(err.getvalue()),
+    _edited(False)
+    return {"t": "done", "status": status, "stale_modules": stale,
+            "stdout": _clip(out.getvalue()), "stderr": _clip(err.getvalue()),
             "traceback": trace, "cwd": started_in}
+'''
 
 
+KERNEL = _LOCAL + _CELL + r'''
 def main():
     threading.Thread(target=_read, daemon=True).start()
     while (cell := _cells.get()) is not None:
         os.environ.update(cell.get("skill_env", {}))
         result = _run(cell.get("code", ""))
+        _retired.update(t for t in threading.enumerate() if t is not threading.main_thread())
         result["execution_count"] = cell.get("n", 0)
         _frame(result)
         if result["status"] == "exit":
@@ -209,4 +263,67 @@ def main():
 
 
 main()
+'''
+
+
+REMOTE_KERNEL = r'''"""Hermes session kernel using atomic files inside a private remote directory."""
+import contextlib, io, json, os, shutil, sys, tempfile, time, traceback
+import hermes_tools
+''' + _CELL + r'''
+
+_root = os.path.dirname(os.path.abspath(__file__))
+_idle = float(sys.argv[1])
+_request = os.path.join(_root, "cell")
+_done = os.path.join(_root, "done")
+
+
+def _capture(cell):
+    # Subprocesses write directly to the descriptors. Never put their output in the job log.
+    with tempfile.TemporaryFile(dir=_root) as out, tempfile.TemporaryFile(dir=_root) as err:
+        saved = os.dup(1), os.dup(2)
+        try:
+            os.dup2(out.fileno(), 1)
+            os.dup2(err.fileno(), 2)
+            result = _run(cell["code"])
+        finally:
+            for fd, old in enumerate(saved, 1):
+                os.dup2(old, fd)
+                os.close(old)
+        for key, stream in (("stdout", out), ("stderr", err)):
+            stream.seek(0)
+            result[key] = _clip(result[key] + stream.read(_CAP).decode("utf-8", "replace"))
+        return result
+
+
+def main():
+    with open(os.path.join(_root, "ready"), "w") as fh:
+        fh.write(str(os.getpid()))
+    since = time.monotonic()
+    while True:
+        if not os.path.exists(_request):
+            if time.monotonic() - since > _idle:
+                return
+            time.sleep(0.05)
+            continue
+        with open(_request, encoding="utf-8") as fh:
+            cell = json.load(fh)
+        os.unlink(_request)
+        directory = os.path.join(_root, cell["rpc"])
+        os.mkdir(directory, 0o700)
+        hermes_tools._bind(directory, cell["token"])
+        try:
+            result = _capture(cell)
+        finally:
+            hermes_tools._bind(None, "")
+            shutil.rmtree(directory, ignore_errors=True)
+        with open(_done + ".tmp", "w", encoding="utf-8") as fh:
+            json.dump(result, fh)
+        os.replace(_done + ".tmp", _done)
+        if result["status"] == "exit":
+            return
+        since = time.monotonic()
+
+
+main()
+os._exit(0)
 '''

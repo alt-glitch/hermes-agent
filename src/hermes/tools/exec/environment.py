@@ -53,15 +53,23 @@ class Environment:
         self.snapshot = shell.snapshot_path(backend.scratch)
         self.cwd: str | None = None
         self.lock = threading.Lock()
+        self._clients = contextlib.ExitStack()
+
+    def on_close(self, teardown: Callable[[], None]) -> None:
+        """Dispose of clients that still need the backend when this environment is replaced."""
+        self._clients.callback(teardown)
 
     def close(self) -> None:
         try:
-            self.backend.close()
+            self._clients.close()
         finally:
-            if self.backend.name == "local":
-                for path in (self.snapshot, self.snapshot + ".tmp"):
-                    with contextlib.suppress(OSError):
-                        os.unlink(path)
+            try:
+                self.backend.close()
+            finally:
+                if self.backend.name == "local":
+                    for path in (self.snapshot, self.snapshot + ".tmp"):
+                        with contextlib.suppress(OSError):
+                            os.unlink(path)
 
 
 def _lock(state: ConversationState) -> threading.Lock:

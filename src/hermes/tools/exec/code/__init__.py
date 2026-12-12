@@ -4,7 +4,8 @@
 - `kernel`: the local session kernel (one child per conversation, a cell per call).
 - `runner`: the programs shipped into the child: the kernel runner and the `hermes_tools` stubs.
 - `calls`: a script's tool call: allow-list, budget, then `run_tool`.
-- `remote`: one-shot runs on backends without a local process handle, tool calls as files.
+- `remote_kernel`: one Python session per terminal environment, with an idle exit.
+- `remote`: remote file transfer, tool calls and the foreground fallback.
 - `output`: redaction before the cut, the head/tail cap and its spill file, recovery hints.
 """
 

@@ -98,10 +98,10 @@ class FileJob:
 
     def __init__(self, backend: Backend, script: str, cwd: str) -> None:
         self._backend, self._offset, self._code, self._eof, self._misses = backend, 0, None, False, 0
-        base = f"{backend.scratch}/hermes_bg_{uuid.uuid4().hex[:12]}"
+        base = shlex.quote(f"{backend.scratch}/hermes_bg_{uuid.uuid4().hex}")
         self._log, self._pidf, self._exitf = base + ".log", base + ".pid", base + ".exit"
         body = f"bash -c {shlex.quote(script)} > {self._log} 2>&1; echo $? > {self._exitf}"
-        launch = (f"mkdir -p {shlex.quote(backend.scratch)}; : > {self._log}; "
+        launch = (f"umask 077; mkdir -p {shlex.quote(backend.scratch)} && : > {self._log} || exit 1; "
                   f"if command -v setsid >/dev/null 2>&1; then nohup setsid bash -c {shlex.quote(body)} "
                   f">/dev/null 2>&1 & else nohup bash -c {shlex.quote(body)} >/dev/null 2>&1 & fi; "
                   f"echo $! > {self._pidf}; cat {self._pidf}")
@@ -152,7 +152,9 @@ class FileJob:
         raise BrokenPipeError("no stdin on a remote backend")
 
     def release(self) -> None:
-        pass
+        with contextlib.suppress(BackendError, OSError):
+            self._backend.run(f"rm -f {self._pidf} {self._log} {self._exitf}", cwd="/",
+                              timeout=_POLL_TIMEOUT, stop=lambda: False)
 
 
 def sdk(packages: object, extra: str, module: str) -> object:

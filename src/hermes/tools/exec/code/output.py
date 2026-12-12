@@ -28,6 +28,19 @@ def redactor(ctx: ToolContext) -> Redact:
     return lambda text: str(engine.redact(strip_ansi(text), Mode(source=Source.CODE_OUTPUT)))
 
 
+def stale_warning(value: object, clean: Redact) -> str:
+    if not isinstance(value, list):
+        return ""
+    names = [name for name in value if isinstance(name, str) and len(name) <= 200
+             and all(part.isidentifier() for part in name.split("."))]
+    if not names:
+        return ""
+    shown = clean(", ".join(names[:8])) + (f" and {len(names) - 8} more" if len(names) > 8 else "")
+    return (f"Edited on disk after this kernel imported it: {shown}. If this cell used it without "
+            "reloading, it ran the OLD code. Run importlib.reload(<module>) (and re-import any names "
+            "taken from it), or call again with reset=true to start from fresh imports.")
+
+
 def _spill(text: str, home: Path) -> str | None:
     """The full (already redacted) output under `cache/exec/`, owner-only; None when it cannot be saved."""
     if len(text) > MAX_SPILL_CHARS:

@@ -17,8 +17,10 @@ import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Literal
 
+from hermes.core.json import JsonObject, NotJson, parse_object
+from hermes.core.units import Seconds, seconds
 from hermes.tools.exec import spawn
 from hermes.tools.exec.code import runner
 
@@ -40,8 +42,8 @@ class Spec:
 class Settled:
     """How a cell ended, before the tool's result is assembled."""
 
-    status: str                        # success | timeout | interrupted | error (the child died)
-    payload: dict[str, Any] = field(default_factory=dict)
+    status: Literal["success", "timeout", "interrupted", "error"]
+    payload: JsonObject = field(default_factory=dict)
     raw: str = ""                      # what the cell's subprocesses wrote to fd 1
     stderr: str = ""                   # what reached fd 2 outside the cell's capture
 
@@ -70,7 +72,7 @@ class Kernel:
         self.child.close()
         shutil.rmtree(self.staging, ignore_errors=True)
 
-    def _send(self, message: Mapping[str, Any]) -> None:
+    def _send(self, message: Mapping[str, object]) -> None:
         data = (json.dumps(message, ensure_ascii=False) + "\n").encode("utf-8", "surrogatepass")
         sent = 0
         while sent < len(data):
@@ -92,14 +94,14 @@ class Kernel:
             while (chunk := spawn.read_some(self.child.err_fd)) and chunk:
                 pass
 
-    def _reply(self, frame: Mapping[str, Any], result: str) -> None:
+    def _reply(self, frame: Mapping[str, object], result: str) -> None:
         with contextlib.suppress(OSError):  # the child is gone: its own read sees the end
             self._send({"t": "reply", "id": frame.get("id"), "result": result})
 
-    def _frames(self, raw: list[bytes]) -> list[dict[str, Any]]:
+    def _frames(self, raw: list[bytes]) -> list[JsonObject]:
         """Split the stdout buffer into complete frames; bytes outside frames go to *raw*."""
         marker = b"\n" + self.sentinel + b" "
-        frames = []
+        frames: list[JsonObject] = []
         while True:
             at = self._out.find(marker)
             if at < 0:
@@ -123,20 +125,20 @@ class Kernel:
                 del self._out[:at]
                 return frames
             try:
-                frames.append(json.loads(bytes(self._out[head_end + 1:end]).decode("utf-8", "replace")))
-            except ValueError:
+                frames.append(parse_object(bytes(self._out[head_end + 1:end]).decode("utf-8", "replace")))
+            except NotJson:
                 frames.append({"t": "done", "status": "protocol-error"})
             del self._out[:end]
 
-    def run(self, code: str, *, timeout: float, cancelled: Callable[[], bool],
-            dispatch: Callable[[str, Any], str], skill_env: Mapping[str, str]) -> Settled:
+    def run(self, code: str, *, timeout: Seconds, cancelled: Callable[[], bool],
+            dispatch: Callable[[str, object], str], skill_env: Mapping[str, str]) -> Settled:
         self.drain()
         self.count += 1
         self._send({"t": "cell", "n": self.count, "code": code, "skill_env": skill_env})
-        return self._await(time.monotonic() + timeout if timeout else None, cancelled, dispatch)
+        return self._await(seconds(time.monotonic() + timeout) if timeout else None, cancelled, dispatch)
 
-    def _await(self, deadline: float | None, cancelled: Callable[[], bool],
-               dispatch: Callable[[str, Any], str]) -> Settled:
+    def _await(self, deadline: Seconds | None, cancelled: Callable[[], bool],
+               dispatch: Callable[[str, object], str]) -> Settled:
         raw: list[bytes] = []
         stderr = bytearray()
         sel = selectors.DefaultSelector()

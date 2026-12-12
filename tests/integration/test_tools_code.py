@@ -143,9 +143,12 @@ def test_the_docker_backend_runs_the_script_in_its_container(tmp_path: Path, ima
                               "tool_calls_made": 0, "duration_seconds": 0}
             return
         assert result["status"] == "success" and result["tool_calls_made"] == 1, result
-        assert result["output"].split()[-1] == "True" and "kernel" not in result
-        failing = _run(ctx, "raise SystemExit(4)")
-        assert failing["status"] == "error" and failing["error"] == "Script exited with code 4"
+        assert result["output"].split()[-1] == "True" and result["kernel"]["remote"]
+        persisted = _run(ctx, "print('error' in r)")
+        assert persisted["kernel"]["reused"] and persisted["output"] == "True\n"
+        ended = _run(ctx, "raise SystemExit(4)")
+        assert ended["status"] == "success" and ended["kernel"]["ended"]
+        assert _run(ctx, "print('r' in globals())")["output"] == "False\n"
     finally:
         ctx.state.close()
 
