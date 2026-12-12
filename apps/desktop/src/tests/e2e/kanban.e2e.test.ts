@@ -21,7 +21,7 @@ const moveFromMenu = async (app: AppWindow, column: string, target: string) => {
     'the card menu',
   )
   for (const name of ['Scheduled', 'Running', 'Review']) expect(labels).not.toContain('Move to ' + name)
-  const index = labels.indexOf('Move to ' + target)
+  const index = labels.indexOf(target === 'Archived' ? 'Archive' : 'Move to ' + target)
   expect(index).toBeGreaterThanOrEqual(0)
   await app.eval(`document.querySelectorAll('[role=menuitem]')[${index}].click()`)
 }
@@ -71,6 +71,69 @@ for (const shell of ['classic', 'portal']) {
           `${card('blocked')}?.textContent.includes('Prepare release')`,
           'blocked task after relaunch',
         )
+      })
+    } finally {
+      w.close()
+    }
+  }, 180_000)
+}
+
+const input = async (window: AppWindow, selector: string, value: string) => {
+  const field = `document.querySelector('${selector}')`
+  await window.waitFor(`!!${field}`, selector)
+  await window.eval(`${field}.focus(); ${field}.select()`)
+  await window.type(value)
+}
+
+for (const shell of ['classic', 'portal']) {
+  test(`kanban: ${shell}: create, edit, comment and restore an archived card after relaunch`, async () => {
+    const w = await World.create([])
+    try {
+      const prefs = { 'hermes.desktop.agentShell.v1': String(shell === 'portal') }
+      const first = await w.launch({ prefs })
+      const save = '.kanban-editor [data-variant="primary"]'
+      const title = '.kanban-fields [name="title"]'
+      await guard(w, first, `kanban-create-${shell}`, async () => {
+        await first.eval('location.hash = "#/kanban"')
+        await first.waitFor("!!document.querySelector('.kanban-button:enabled')", 'the empty board')
+        await first.click('.kanban-button')
+        await input(first, title, 'New task from Desktop')
+        await input(first, '.kanban-fields [name="body"]', 'Original body')
+        await first.click(save)
+        await first.waitFor(
+          `${card('ready')}?.textContent.includes('New task from Desktop')`,
+          'the created card',
+        )
+        await first.click('.kanban-card')
+        await input(first, title, 'Updated from Desktop')
+        await input(first, '.kanban-comment textarea', 'Discussion')
+        await first.click('.kanban-comment button')
+        await first.waitFor(
+          "document.querySelector('.kanban-history p b')?.parentElement.textContent.includes('Discussion')",
+          'a posted comment',
+        )
+        expect(await first.eval(`document.querySelector('${title}').value`)).toBe('Updated from Desktop')
+        await first.click(save)
+        await first.waitFor(
+          `${card('ready')}?.textContent.includes('Updated from Desktop')`,
+          'the edited card',
+        )
+        await moveFromMenu(first, 'ready', 'Archived')
+        await first.waitFor("!!document.querySelector('.kanban-empty')", 'the board after archiving')
+      })
+      const next = await w.launch({ prefs })
+      await guard(w, next, `kanban-restore-${shell}`, async () => {
+        await next.eval('location.hash = "#/kanban"')
+        await next.waitFor("!!document.querySelector('.kanban-empty')", 'the archive to be hidden')
+        await next.click('.kanban-tools input[type="checkbox"]')
+        await moveFromMenu(next, 'archived', 'Triage')
+        await next.waitFor(`!!${card('triage')}`, 'the restored task')
+        await next.click('.kanban-card')
+        await next.waitFor(
+          "document.querySelector('.kanban-history')?.innerText.includes('Discussion')",
+          'the comment after restart',
+        )
+        expect(await next.eval(`document.querySelector('${title}').value`)).toBe('Updated from Desktop')
       })
     } finally {
       w.close()

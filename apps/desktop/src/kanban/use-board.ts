@@ -12,16 +12,21 @@ type Write = { status: 'idle' } | { status: 'moving'; task: string } | { status:
 export const useBoard = () => {
   const { backends } = useServices()
   const [read] = useState(() =>
-    createResource(async () => (await backends.client()).call('kanban.board', {})),
+    createResource(async scope =>
+      (await backends.client()).call('kanban.board', { archived: scope === 'archived' }),
+    ),
   )
   const state = useStore(read.state)
+  const [archived, setArchived] = useState(false)
+  const scope = archived ? 'archived' : 'current'
+  const reload = () => read.load(scope)
   const [write, setWrite] = useState<Write>({ status: 'idle' })
 
   useEffect(() => {
     const refresh = () => {
-      if (!document.hidden && read.state.get().status !== 'loading') void read.load('current')
+      if (!document.hidden && read.state.get().status !== 'loading') void read.load(scope)
     }
-    refresh()
+    void read.load(scope)
     const interval = setInterval(refresh, 15_000)
     document.addEventListener('visibilitychange', refresh)
     window.addEventListener('focus', refresh)
@@ -30,7 +35,7 @@ export const useBoard = () => {
       document.removeEventListener('visibilitychange', refresh)
       window.removeEventListener('focus', refresh)
     }
-  }, [read])
+  }, [read, scope])
 
   const move = async (task: string, status: string) => {
     const board = state.value?.board
@@ -42,7 +47,7 @@ export const useBoard = () => {
     } catch (error) {
       setWrite({ status: 'failed', message: error instanceof Error ? error.message : String(error) })
     } finally {
-      await read.load('current')
+      await reload()
     }
   }
 
@@ -52,5 +57,13 @@ export const useBoard = () => {
       : write.status === 'failed'
         ? write.message
         : null
-  return { board: state.value, moving: write.status === 'moving' ? write.task : null, move, error }
+  return {
+    archived,
+    setArchived,
+    reload,
+    board: state.value,
+    moving: write.status === 'moving' ? write.task : null,
+    move,
+    error,
+  }
 }

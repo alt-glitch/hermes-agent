@@ -1,11 +1,12 @@
 /** The Kanban board. Collapsed rails accept drops just like expanded columns. */
 
-import type { KanbanTask } from '@hermes/wire'
+import type { KanbanBoard, KanbanTask } from '@hermes/wire'
 import { useState } from 'react'
 
 import { useServices } from '../app/services'
 import { NONE } from '../core/store'
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuTrigger } from '../ui/context-menu'
+import { TaskEditor, type Target } from './task-editor'
 import { useBoard } from './use-board'
 import { Codicon } from '../ui/icon'
 import type { MessageKey } from '../i18n/types'
@@ -46,7 +47,11 @@ interface Drag {
 
 export const KanbanPage = () => {
   const { t } = useServices()
-  const { board, moving, move, error } = useBoard()
+  const { board, moving, move, error, archived, setArchived, reload } = useBoard()
+  const [editor, setEditor] = useState<{ board: KanbanBoard; target: Target } | null>(null)
+  const open = (target: Target) => {
+    if (board !== null) setEditor({ board, target })
+  }
   const [drag, setDrag] = useState<Drag | null>(null)
   const [search, setSearch] = useState('')
   const [unfolded, setUnfolded] = useState<ReadonlySet<string>>(new Set())
@@ -87,6 +92,15 @@ export const KanbanPage = () => {
           />
         </div>
         <div className="kanban-tools">
+          <label className="kanban-check">
+            <input
+              type="checkbox"
+              checked={archived}
+              disabled={moving !== null}
+              onChange={event => setArchived(event.currentTarget.checked)}
+            />
+            {t.t('plugins.kanban.showArchived')}
+          </label>
           <button
             aria-label={t.t('plugins.kanban.orchestrationSettings')}
             className="kanban-icon-button"
@@ -95,12 +109,28 @@ export const KanbanPage = () => {
           >
             <Codicon name="organization" />
           </button>
-          <button className="kanban-button" disabled type="button">
+          <button
+            className="kanban-button"
+            disabled={board === null}
+            onClick={() => open({ kind: 'create', start: 'queue' })}
+            type="button"
+          >
             <Codicon name="add" />
             {t.t('plugins.kanban.newTask')}
           </button>
         </div>
       </header>
+      {editor !== null && (
+        <TaskEditor
+          {...editor}
+          close={() => setEditor(null)}
+          saved={() => {
+            setEditor(null)
+            setSearch('')
+            void reload()
+          }}
+        />
+      )}
       {error !== null && (
         <p className="kanban-error" role="alert">
           {error}
@@ -159,20 +189,37 @@ export const KanbanPage = () => {
                 key={column}
                 title={help(column)}
               >
-                <button
-                  aria-expanded={!folded}
-                  aria-label={
-                    folded
-                      ? t.t('plugins.kanban.expand', { label: label(column) })
-                      : t.t('plugins.kanban.collapse', { label: label(column) })
-                  }
-                  className="kanban-lane-head"
-                  onClick={() => toggle(column)}
-                  type="button"
-                >
-                  <span className="kanban-lane-name">{label(column)}</span>
-                  <span className="kanban-lane-count">{cards.length}</span>
-                </button>
+                <div className="kanban-lane-heading">
+                  <button
+                    aria-expanded={!folded}
+                    aria-label={
+                      folded
+                        ? t.t('plugins.kanban.expand', { label: label(column) })
+                        : t.t('plugins.kanban.collapse', { label: label(column) })
+                    }
+                    className="kanban-lane-head"
+                    onClick={() => toggle(column)}
+                    type="button"
+                  >
+                    <span className="kanban-lane-name">{label(column)}</span>
+                    <span className="kanban-lane-count">{cards.length}</span>
+                  </button>
+                  {['triage', 'todo', 'ready', 'blocked'].includes(column) && (
+                    <button
+                      type="button"
+                      className="kanban-icon-button kanban-add"
+                      aria-label={t.t('plugins.kanban.newTaskIn', { label: label(column) })}
+                      onClick={() =>
+                        open({
+                          kind: 'create',
+                          start: column === 'triage' || column === 'blocked' ? column : 'queue',
+                        })
+                      }
+                    >
+                      <Codicon name="add" />
+                    </button>
+                  )}
+                </div>
                 {!folded && (
                   <div className="kanban-lane-cards">
                     {cards.length === 0 && <p className="kanban-lane-empty">{t.t('plugins.kanban.empty')}</p>}
@@ -183,8 +230,11 @@ export const KanbanPage = () => {
                         disabled={moving !== null}
                         dragging={drag?.task.id === task.id && drag.board === board.board}
                         onDrag={active => setDrag(active ? { board: board.board, task } : null)}
+                        onOpen={() => open({ kind: 'edit', task: task.id })}
                         onMove={target => void move(task.id, target)}
-                        targets={board.columns.filter(name => name !== column && !LOCKED.has(name))}
+                        targets={board.columns.filter(
+                          name => name !== column && !LOCKED.has(name) && name !== 'archived',
+                        )}
                         label={label}
                       />
                     ))}
@@ -204,21 +254,24 @@ interface CardProps {
   readonly disabled: boolean
   readonly dragging: boolean
   readonly onDrag: (active: boolean) => void
+  readonly onOpen: () => void
   readonly onMove: (target: string) => void
   readonly targets: readonly string[]
   readonly label: (target: string) => string
 }
 
-const Card = ({ task, disabled, dragging, onDrag, onMove, targets, label }: CardProps) => {
+const Card = ({ task, disabled, dragging, onDrag, onOpen, onMove, targets, label }: CardProps) => {
   const { t } = useServices()
   return (
     <ContextMenu>
       <ContextMenuTrigger asChild disabled={disabled}>
-        <article
+        <button
+          type="button"
+          onClick={onOpen}
+          disabled={disabled}
           aria-label={task.title}
           className="kanban-card"
           draggable={!disabled}
-          tabIndex={0}
           data-dragging={dragging}
           onDragStart={event => {
             event.dataTransfer.setData(CARD_TYPE, task.id)
@@ -227,20 +280,26 @@ const Card = ({ task, disabled, dragging, onDrag, onMove, targets, label }: Card
           }}
           onDragEnd={() => onDrag(false)}
         >
-          <p className="kanban-card-title">{task.title}</p>
-          {task.body.trim() !== '' && <p className="kanban-card-body">{task.body}</p>}
-          <div className="kanban-card-meta">
+          <span className="kanban-card-title">{task.title}</span>
+          {task.body.trim() !== '' && <span className="kanban-card-body">{task.body}</span>}
+          <span className="kanban-card-meta">
             <span className="kanban-card-id">{task.id}</span>
             <span>{task.assignee ?? t.t('plugins.kanban.unassigned')}</span>
-          </div>
-        </article>
+          </span>
+        </button>
       </ContextMenuTrigger>
       <ContextMenuContent>
+        <ContextMenuItem onSelect={onOpen}>{t.t('plugins.kanban.open')}</ContextMenuItem>
         {targets.map(target => (
           <ContextMenuItem key={target} disabled={disabled} onSelect={() => onMove(target)}>
             {t.t('plugins.kanban.moveTo', { label: label(target) })}
           </ContextMenuItem>
         ))}
+        {task.status !== 'archived' && (
+          <ContextMenuItem onSelect={() => onMove('archived')}>
+            {t.t('plugins.kanban.archive')}
+          </ContextMenuItem>
+        )}
       </ContextMenuContent>
     </ContextMenu>
   )
