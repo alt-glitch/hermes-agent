@@ -8,7 +8,7 @@ from hermes.cli.commands.skills.hub import _confirm
 
 if TYPE_CHECKING:
     from hermes.cli.context import Context
-    from hermes.cli.table.skills import SkillsOptIn, SkillsOptOut, SkillsReset
+    from hermes.cli.table.skills import SkillsOptIn, SkillsOptOut, SkillsRepair, SkillsReset
     from hermes.tools.knowledge.skills.bundled import Bundled
 
 
@@ -82,3 +82,28 @@ def reset(ctx: Context[SkillsReset]) -> int:
     except (OSError, ValueError) as error:
         print(error, file=sys.stderr)
         return 1
+
+
+def repair_official(ctx: Context[SkillsRepair]) -> int:
+    from hermes.tools.knowledge.skills import SkillSettings, optional
+
+    args = ctx.args
+    if args.restore and not args.yes and not _confirm(
+            f"Back up matching copies and restore {args.name!r} from the official source?"):
+        print("Cancelled.")
+        return 1
+    try:
+        settings = SkillSettings.parse(ctx.home, _config(ctx), ctx.environ)
+        results = optional.repair(ctx.home, settings, args.name, restore=args.restore)
+    except (OSError, ValueError) as error:
+        print(error, file=sys.stderr)
+        return 1
+    for status, label in [("restored", "Restored"), ("backfilled", "Backfilled provenance")]:
+        if names := [r.name for r in results if r.status == status]:
+            print(f"{label}: {', '.join(names)}")
+    for result in results:
+        for path in result.backups:
+            print(f"Backup at {path}")
+    if all(r.status in ("tracked", "skipped") for r in results):
+        print("No matching skill needed a provenance change.")
+    return 0
