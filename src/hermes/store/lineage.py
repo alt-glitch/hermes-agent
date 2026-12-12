@@ -182,6 +182,24 @@ def conversation(conn: sqlite3.Connection, session_id: SessionId) -> list[str]:
     return [] if root is None else [str(member) for member in members(conn, root)]
 
 
+def deletion_scope(conn: sqlite3.Connection, session_id: SessionId) -> tuple[SessionId, ...]:
+    """One physical session and the delegate tasks it owns, including older tasks linked only
+    by marker. A parent pointer alone is not ownership. UNION terminates even on damaged cycles."""
+    marker = _marker("s", "_delegate_from")
+    rows = conn.execute(f"""
+        WITH RECURSIVE tasks AS MATERIALIZED (
+            SELECT s.id, s.parent_session_id, {marker} AS owner FROM sessions s
+            WHERE {marker} IS NOT NULL
+        ), removed(id) AS (
+            SELECT id FROM sessions WHERE id = ?
+            UNION SELECT t.id FROM removed r JOIN tasks t ON t.owner = r.id
+            UNION SELECT t.id FROM removed r JOIN tasks t ON t.parent_session_id = r.id
+        )
+        SELECT id FROM removed ORDER BY id
+        """, (session_id,))
+    return tuple(SessionId(ident) for (ident,) in rows)
+
+
 def mark_read(conn: sqlite3.Connection, keys: list[SessionId], *, read: bool) -> None:
     """Stamp each segment, so a client naming the root or the tip sees the same read state."""
     stamp = time.time() if read else 0.0

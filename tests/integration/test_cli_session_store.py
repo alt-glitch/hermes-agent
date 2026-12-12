@@ -43,3 +43,94 @@ def test_a_fork_marker_naming_another_row_lists_the_chat_once_at_its_tip(tmp_pat
     conn.close()
     lines = _run(home, "sessions", "list").stdout.splitlines()
     assert [line.split()[-1] for line in lines[2:]] == ["tip"]
+
+
+def _family(home: Path) -> None:
+    open_state(home).close()
+    with sqlite3.connect(home / "state.db") as conn:
+        for ident, parent, marker in (
+            ("parent-chat", None, None), ("task-first", "parent-chat", "parent-chat"),
+            ("task-second", "task-first", "task-first"), ("task-legacy", None, "task-second"),
+            ("continued-chat", "parent-chat", None), ("separate-fork", "task-first", None),
+            ("unrelated-chat", None, None),
+        ):
+            config = json.dumps({"_delegate_from": marker}) if marker else "{not json"
+            conn.execute("INSERT INTO sessions (id, source, parent_session_id, model_config, started_at) "
+                         "VALUES (?, 'cli', ?, ?, 10)", (ident, parent, config))
+            conn.execute("INSERT INTO messages (session_id, role, content, timestamp) VALUES (?, 'user', 'm', 11)",
+                         (ident,))
+            (home / "sessions").mkdir(exist_ok=True)
+            (home / "sessions" / f"{ident}.jsonl").write_text("private transcript")
+
+
+def test_delete_cascades_delegates_but_keeps_untagged_children(tmp_path: Path) -> None:
+    home = tmp_path / "h"
+    _family(home)
+    with sqlite3.connect(home / "state.db") as conn:
+        # A historical cycle must neither loop nor delete the initiating row twice.
+        conn.execute("UPDATE sessions SET model_config = ? WHERE id = 'parent-chat'",
+                     (json.dumps({"_delegate_from": "task-legacy"}),))
+    done = _run(home, "sessions", "delete", "parent-chat", "--yes")
+    assert (done.returncode, done.stdout, done.stderr) == (0, "Deleted session 'parent-chat'.\n", "")
+    kept = {"continued-chat", "separate-fork", "unrelated-chat"}
+    with sqlite3.connect(home / "state.db") as conn:
+        assert set(conn.execute("SELECT id, parent_session_id FROM sessions")) == {(i, None) for i in kept}
+        assert set(conn.execute("SELECT session_id FROM messages")) == {(i,) for i in kept}
+        assert conn.execute("PRAGMA foreign_key_check").fetchall() == []
+        retired = conn.execute("SELECT key FROM state_meta WHERE key GLOB 'gateway.retired_session.v1.*'")
+        assert len(retired.fetchall()) == 4
+    assert {p.stem for p in (home / "sessions").iterdir()} == kept
+
+
+def test_delete_refuses_an_active_delegate_without_partial_cleanup(tmp_path: Path) -> None:
+    home = tmp_path / "h"
+    _family(home)
+    with sqlite3.connect(home / "state.db") as conn:
+        conn.execute("INSERT INTO session_turn_leases VALUES ('task-second', 'active', ?, ?)",
+                     (time.time(), time.time() + 300))
+    done = _run(home, "sessions", "delete", "parent-chat", "--yes")
+    assert done.returncode == 1 and done.stdout.startswith("Cannot delete active session:")
+    with sqlite3.connect(home / "state.db") as conn:
+        assert conn.execute("SELECT count(*) FROM messages").fetchone() == (7,)
+        assert conn.execute("SELECT count(*) FROM sessions").fetchone() == (7,)
+        assert not conn.execute("SELECT key FROM state_meta WHERE key GLOB 'gateway.retired_session.v1.*'").fetchall()
+    assert len(list((home / "sessions").iterdir())) == 7
+
+
+def test_delete_rechecks_delegate_ownership_after_the_prompt(tmp_path: Path) -> None:
+    import pytest
+
+    from hermes.store.sessions import DeleteRefused, SessionStore
+
+    home = tmp_path / "h"
+    _family(home)
+    db = open_state(home)
+    try:
+        store = SessionStore(db)
+        approved = store.deletion_scope("parent-chat")
+        with sqlite3.connect(home / "state.db") as conn:
+            conn.execute("UPDATE sessions SET model_config = ? WHERE id = 'unrelated-chat'",
+                         (json.dumps({"_delegate_from": "task-first"}),))
+        with pytest.raises(DeleteRefused):
+            store.delete("parent-chat", time.time(), expected=approved)
+        assert store.row("parent-chat") is not None and store.row("unrelated-chat") is not None
+    finally:
+        db.close()
+
+
+def test_delete_preserves_other_sessions_files_and_rejects_imported_paths(tmp_path: Path) -> None:
+    home = tmp_path / "h"
+    _family(home)
+    with sqlite3.connect(home / "state.db") as conn:
+        for sid in ("session_parent-chat", "parent-chat_other"):
+            conn.execute("INSERT INTO sessions (id, source, started_at) VALUES (?, 'cli', 12)", (sid,))
+        conn.execute("INSERT INTO sessions (id, source, started_at, model_config) VALUES ('../outside', 'cli', 12, ?)",
+                     (json.dumps({"_delegate_from": "parent-chat"}),))
+    keep = (home / "outside.json", home / "sessions/session_parent-chat.json",
+            home / "sessions/request_dump_parent-chat_other_1.json")
+    removed = home / "sessions/request_dump_parent-chat_1.json"
+    for item in (*keep, removed):
+        item.write_text("private")
+    assert _run(home, "sessions", "delete", "parent-chat", "--yes").returncode == 0
+    assert [item.read_text() for item in keep] == ["private"] * 3
+    assert not removed.exists()

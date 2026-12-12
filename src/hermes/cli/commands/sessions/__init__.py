@@ -250,7 +250,8 @@ def delete(ctx: Context[SessionsDelete]) -> int:
         sid = store.resolve_id(ctx.args.session_id)
         if not sid:
             return _not_found(ctx.args.session_id)
-        blocker = store.delete_blocker(sid) or _plugin_hooks(ctx)
+        targets = store.deletion_scope(sid)
+        blocker = _plugin_hooks(ctx)
         if blocker:
             raise NotBuilt(f"hermes sessions delete of {blocker}")
         found = store.row(sid)
@@ -261,9 +262,9 @@ def delete(ctx: Context[SessionsDelete]) -> int:
                 return refused
         elif note:
             print(f"Warning: deleting a pinned session '{sid}'.")
-        if not store.delete(sid, time.time()):
+        if not store.delete(sid, time.time(), expected=targets):
             return _not_found(ctx.args.session_id)
-        _remove_transcripts(ctx.home.path / "sessions", sid)
+        _remove_transcripts(ctx.home.path / "sessions", store, set(targets))
         print(f"Deleted session '{sid}'.")
         return 0
 
@@ -273,7 +274,7 @@ def delete(ctx: Context[SessionsDelete]) -> int:
 def _with_store(ctx: Context[object], action: str, use: Callable[[SessionStore], int]) -> int:
     import sqlite3
 
-    from hermes.store.sessions import SessionStore, Unsupported, open_state
+    from hermes.store.sessions import DeleteRefused, SessionStore, Unsupported, open_state
 
     try:
         db = open_state(ctx.home.path)
@@ -284,6 +285,9 @@ def _with_store(ctx: Context[object], action: str, use: Callable[[SessionStore],
         return 1
     try:
         return use(SessionStore(db))
+    except DeleteRefused as changed:
+        print(changed)
+        return 1
     except Unsupported as missing:
         raise NotBuilt(f"hermes sessions {action} of {missing}") from None
     finally:
@@ -321,16 +325,26 @@ def _plugin_hooks(ctx: Context[object]) -> str | None:
     return "sessions in a profile with plugins" if plugins.is_dir() and any(plugins.iterdir()) else None
 
 
-def _remove_transcripts(directory: Path, session_id: str) -> None:
-    """The files a deleted session leaves under sessions/: its transcripts, its legacy snapshot and
-    its request dumps (a snapshot can hold secrets in plain text)."""
-    names = [f"{session_id}.json", f"{session_id}.jsonl", f"session_{session_id}.json"]
-    prefix = f"request_dump_{session_id}_"
-    with contextlib.suppress(OSError):
-        names += [n for n in os.listdir(directory) if n.startswith(prefix) and n.endswith(".json")
-                  and len(n) > len(prefix) + len(".json") - 1]
-    for name in names:
-        try:
-            (directory / name).unlink(missing_ok=True)
-        except OSError:
+def _remove_transcripts(directory: Path, store: SessionStore, removed: set[str]) -> None:
+    """Match literal names in sessions/ only. A legacy snapshot or dump can also name a
+    surviving session (ids can contain underscores), so check every plausible owner."""
+    if directory.is_symlink():
+        return
+    try:
+        files = list(directory.iterdir())
+    except OSError:
+        return
+    for path in files:
+        if path.suffix not in (".json", ".jsonl"):
             continue
+        stem = path.stem
+        owners = {stem}
+        if path.suffix == ".json":
+            if stem.startswith("session_"):
+                owners.add(stem.removeprefix("session_"))
+            if stem.startswith("request_dump_"):
+                dump = stem.removeprefix("request_dump_")
+                owners.update(dump[:i] for i, c in enumerate(dump) if c == "_")
+        if removed.intersection(owners) and not any(store.row(owner) for owner in owners):
+            with contextlib.suppress(OSError):
+                path.unlink(missing_ok=True)

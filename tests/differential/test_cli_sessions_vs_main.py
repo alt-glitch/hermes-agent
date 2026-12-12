@@ -249,7 +249,5 @@ def test_sessions_changes_match_original(seed: int, tmp_path: Path) -> None:
         case = tmp_path / ("new" if new else "old")
         shutil.copytree(base, case / "h")
         results.append((run(argv, case_env(case), new), store_state(case / "h")))
-    if results[0][0][2] == 69:  # a form this build does not have says so and changes nothing
-        assert results[0][1] == store_state(base)
-        pytest.skip(results[0][0][1].strip())
+    assert results[0][0][2] != 69, results[0][0][1]
     assert results[0] == results[1]

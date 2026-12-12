@@ -304,18 +304,23 @@ class SessionStore:
     def set_pinned(self, session_id: str, pinned: bool) -> bool:
         return self.db.write(lambda conn: _set_pinned(conn, session_id, pinned))
 
-    def delete_blocker(self, session_id: str) -> str | None:
-        """What would stop `delete`: rows tied to the session that this store does not settle yet."""
-        try:
-            self.db.read(lambda conn: _refuse_entangled(conn, session_id))
-        except Unsupported as blocker:
-            return str(blocker)
-        return None
+    def deletion_scope(self, session_id: str) -> tuple[SessionId, ...]:
+        return self.db.read(lambda conn: lineage.deletion_scope(conn, SessionId(session_id)))
 
-    def delete(self, session_id: str, now: float) -> bool:
-        """Delete one session and its messages in one transaction; `Unsupported` for a session
-        whose delete must reach rows this store does not manage yet."""
-        return self.db.write(lambda conn: _delete(conn, session_id, now))
+    def delete(self, session_id: str, now: float, *, expected: tuple[SessionId, ...]) -> bool:
+        """Recheck ownership and live guards under the same write lock as deletion."""
+        def change(conn: sqlite3.Connection) -> bool:
+            targets = lineage.deletion_scope(conn, SessionId(session_id))
+            if not targets:
+                return False
+            if targets != expected:
+                raise DeleteRefused(f"Cannot delete session '{session_id}': its delegate tasks changed. Try again.")
+            for target in targets:
+                _refuse_entangled(conn, target, now)
+            _delete(conn, targets, now)
+            return True
+
+        return self.db.write(change)
 
     def messages(self, session_id: str) -> list[MessageRecord]:
         return list(self.db.read(lambda conn: _messages(conn, session_id)))
@@ -485,6 +490,10 @@ NOTICE_OPEN, NOTICE_CLOSE = "<hermes-notice ", "</hermes-notice>"
 COMPACTION_OPEN = '<hermes-notice kind="compaction" '
 MERGED_PRIOR = "Prior context — for reference only; not a new message:"
 MERGED_END = "End of prior context — the compaction summary follows."
+
+
+class DeleteRefused(Exception):
+    """A task changed or is still running. No part of the session family was removed."""
 
 
 class Unsupported(Exception):
@@ -887,36 +896,42 @@ def _set_pinned(conn: sqlite3.Connection, session_id: str, pinned: bool) -> bool
     return changed > 0
 
 
-def _delete(conn: sqlite3.Connection, session_id: str, now: float) -> bool:
-    """One session, its messages and its routes; a tombstone keeps late writers from recreating it."""
-    if conn.execute("SELECT 1 FROM sessions WHERE id = ?", (session_id,)).fetchone() is None:
-        return False
-    _refuse_entangled(conn, session_id)
+def _delete(conn: sqlite3.Connection, targets: tuple[SessionId, ...], now: float) -> None:
+    """Fence late writers and detach any surviving children before removing the owned rows."""
     tomb = json.dumps({"retired_at": now, "own": True})
-    conn.execute(
+    conn.executemany(
         "INSERT INTO state_meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = CASE"
         " WHEN NOT json_valid(state_meta.value) THEN json_remove(excluded.value, '$.own')"
         " WHEN json_extract(state_meta.value, '$.own') IS NOT NULL OR json_extract(state_meta.value, '$.expires')"
-        " THEN excluded.value ELSE json_remove(excluded.value, '$.own') END", (RETIRED_PREFIX + session_id, tomb))
-    conn.executemany("DELETE FROM state_meta WHERE key = ?", [(prefix + session_id,) for prefix in _ROUTE_KEYS])
-    conn.execute("DELETE FROM messages WHERE session_id = ?", (session_id,))
-    conn.execute("DELETE FROM sessions WHERE id = ?", (session_id,))
+        " THEN excluded.value ELSE json_remove(excluded.value, '$.own') END",
+        ((RETIRED_PREFIX + sid, tomb) for sid in targets))
+    conn.executemany("DELETE FROM state_meta WHERE key = ?",
+                     ((prefix + sid,) for prefix in _ROUTE_KEYS for sid in targets))
+    ids = (json.dumps(targets),)
+    conn.execute("DELETE FROM session_turn_leases WHERE conversation_id IN (SELECT value FROM json_each(?))", ids)
+    conn.execute("DELETE FROM compression_locks WHERE session_id IN (SELECT value FROM json_each(?))", ids)
+    conn.execute("UPDATE sessions SET parent_session_id = NULL WHERE parent_session_id IN"
+                 " (SELECT value FROM json_each(?))", ids)
+    conn.execute("DELETE FROM messages WHERE session_id IN (SELECT value FROM json_each(?))", ids)
+    conn.execute("DELETE FROM sessions WHERE id IN (SELECT value FROM json_each(?))", ids)
     conn.execute("DELETE FROM system_prompts WHERE NOT EXISTS (SELECT 1 FROM sessions s WHERE"
                  " s.system_prompt_hash = system_prompts.hash OR s.tool_names = system_prompts.hash)")
-    return True
 
 
-def _refuse_entangled(conn: sqlite3.Connection, session_id: str) -> None:
-    """What a delete must also settle and this store does not settle yet: children (subagent runs
-    cascade, forks and continuations are cut loose), gateway routes and receipts, live turns."""
+def _refuse_entangled(conn: sqlite3.Connection, session_id: SessionId, now: float) -> None:
+    """Respect a live writer on any descendant, and refuse unsettled gateway state."""
+    root = lineage.root_of(conn, session_id)
+    if conn.execute("SELECT 1 FROM session_turn_leases WHERE conversation_id IN (?1, ?2) AND expires_at > ?3"
+                    " UNION ALL SELECT 1 FROM compression_locks WHERE session_id = ?1 AND expires_at > ?3",
+                    (session_id, root, now)).fetchone():
+        raise DeleteRefused(f"Cannot delete active session: session '{session_id}' (or a delegate child) "
+                            "has an active turn lease or compression lock")
     checks = (
-        ("sessions with children", "SELECT 1 FROM sessions WHERE parent_session_id = ?1"),
         ("sessions with gateway routes", "SELECT 1 FROM gateway_routing WHERE instr(entry_json, ?1) > 0"),
         ("sessions with gateway receipts", "SELECT 1 FROM state_meta WHERE instr(value, ?1) > 0"
          " OR (instr(key, ?1) > 0 AND key NOT IN ('gateway.retired_session.v1.' || ?1))"),
         ("sessions with admitted turns", "SELECT 1 FROM session_admissions WHERE target_session_id = ?1"),
-        ("sessions with a live turn", "SELECT 1 FROM session_turn_leases WHERE conversation_id = ?1"),
-        ("sessions being compressed", "SELECT 1 FROM compression_locks WHERE session_id = ?1"),
+        ("sessions with worker executions", "SELECT 1 FROM worker_executions WHERE session_id = ?1"),
     )
     for what, sql in checks:
         if conn.execute(sql + " LIMIT 1", (session_id,)).fetchone():
