@@ -17,7 +17,17 @@ from typing import TYPE_CHECKING, Protocol
 
 from hermes.core.config.store import Unreadable
 from hermes.kanban.boards import BoardError, Boards
-from hermes.services.kanban import board_verbs, cards, lifecycle, maintenance, notify, transfer, verbs
+from hermes.services.kanban import (
+    board_verbs,
+    cards,
+    diagnostics,
+    lifecycle,
+    maintenance,
+    notify,
+    swarm,
+    transfer,
+    verbs,
+)
 from hermes.services.kanban.daemon import command as daemon_command
 from hermes.services.kanban.dispatch import command as dispatch_command
 from hermes.services.kanban.listing import Request, list_boards, list_tasks, request_of, stats
@@ -90,6 +100,7 @@ schedule_command = _command(cards.action(lifecycle.schedule))
 promote_command = _command(cards.action(lifecycle.promote))
 list_command = _command(lambda request: list_tasks(request, print))
 stats_command = _command(lambda request: stats(request, print))
+swarm_command = _command(cards.action(swarm.command))
 boards_list_command = _command(lambda request: list_boards(request, print))
 boards_create_command = _command(board_verbs.create_command)
 boards_export_command = _command(transfer.export_command)
@@ -116,6 +127,7 @@ block_command = _command(verbs.block_command)
 reclaim_command = _command(verbs.reclaim_command)
 repair_command = _command(maintenance.repair_command)
 gc_command = _command(maintenance.gc_command)
+diagnostics_command = _command(diagnostics.command)
 reassign_command = _command(verbs.reassign_command)
 runs_command = _command(verbs.runs_command)
 
@@ -144,6 +156,7 @@ __all__ = [
     "context_command",
     "create_command",
     "daemon_command",
+    "diagnostics_command",
     "dispatch_command",
     "edit_command",
     "gc_command",
@@ -166,6 +179,7 @@ __all__ = [
     "set_model_command",
     "show_command",
     "stats_command",
+    "swarm_command",
     "tail_command",
     "unblock_command",
     "unlink_command",

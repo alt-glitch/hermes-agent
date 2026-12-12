@@ -308,3 +308,49 @@ def test_board_archive_round_trip_with_main(tmp_path: Path) -> None:
         rows = json.loads(kanban(destination, "attachments", child, "--json"))
         restored = Path(rows[0]["stored_path"])
         assert restored.is_relative_to(data["path"]) and restored.read_bytes() == attachment.read_bytes()
+
+
+def test_diagnostics_as_main(tmp_path: Path) -> None:
+    import time
+
+    home = tmp_path / "home"
+    code, out, err = _run("main", home, ["kanban", "create", "waiting", "--assignee", "team", "--json"])
+    assert code == 0, err
+    tid = json.loads(out)["id"]
+    conn = sqlite3.connect(home / "kanban.db")
+    conn.execute("UPDATE task_events SET created_at=? WHERE task_id=?", (int(time.time()) - 2440, tid))
+    conn.commit()
+    conn.close()
+
+    for args in (["diagnostics"], ["diag", "--task", tid, "--json"], ["diagnostics", "--severity", "error"]):
+        records = []
+        for side in ("main", "new"):
+            code, out, err = _run(side, home, ["kanban", *args])
+            if "--json" in args:
+                payload = json.loads(out)
+                assert payload[0]["diagnostics"][0]["kind"] == "stranded_in_ready"
+                payload[0]["diagnostics"][0]["data"].pop("age_seconds")
+                out = json.dumps(payload, sort_keys=True)
+            records.append((code, re.sub(r"age_seconds=\d+", "age_seconds=AGE", out), err))
+        assert records[0] == records[1]
+
+
+def test_swarm_topology_and_replay_as_main(tmp_path: Path) -> None:
+    args = ["kanban", "swarm", "Draft the report", "--worker", "a:Sources:research,analysis",
+            "--worker", "b:Market", "--verifier", "check", "--synthesizer", "write", "--tenant", "qa",
+            "--created-by", "lead", "--priority", "7", "--idempotency-key", "example", "--json"]
+    graphs = []
+    for side in ("main", "new"):
+        home = tmp_path / side
+        code, out, err = _run(side, home, args)
+        assert code == 0, err
+        result = json.loads(out)
+        assert json.loads(_run(side, home, args)[1]) == result
+        assert set(result) == {"root_id", "worker_ids", "verifier_id", "synthesizer_id"}
+        rows = json.dumps(_board(home), sort_keys=True, ensure_ascii=False)
+        for name in ("root_id", "verifier_id", "synthesizer_id"):
+            rows = rows.replace(result[name], name)
+        for index, key in enumerate(result["worker_ids"]):
+            rows = rows.replace(key, f"worker-{index}")
+        graphs.append(json.loads(rows))
+    assert graphs[0] == graphs[1]

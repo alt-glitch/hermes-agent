@@ -407,13 +407,7 @@ def _handoff(call: Call, *, review: bool) -> Reply:
         if call.ctx.home.store.state(profile) != ProfileState.LIVE:
             raise KanbanRefused(f"reviewer profile {reviewer!r} is not installed")
         reviewer = profile.name
-    for child in _strings(call.args.get("created_cards"), "created_cards"):
-        found = call.store.task(task_id(child))
-        if found is None or (
-            found.created_by not in (task.id, task.assignee)
-            and child not in context.summary(call.store, task)["children"]
-        ):
-            raise KanbanRefused(f"created_cards: {child} is missing or was not created by this worker")
+    created_cards = [task_id(name) for name in _strings(call.args.get("created_cards"), "created_cards")]
     paths = list(
         dict.fromkeys(
             _strings(metadata.get("artifacts"), "artifacts") + _strings(call.args.get("artifacts"), "artifacts")
@@ -431,7 +425,7 @@ def _handoff(call: Call, *, review: bool) -> Reply:
         if review:
             writer.request_review(name, _now(), summary or "", reviewer, handoff, uploads=uploads)
         elif claim:
-            writer.complete(claim, result, summary, _now(), handoff, uploads=uploads)
+            writer.complete(claim, result, summary, _now(), handoff, uploads=uploads, created_cards=created_cards)
         else:
             verdict = writer.complete_by_hand(
                 name,
@@ -440,6 +434,7 @@ def _handoff(call: Call, *, review: bool) -> Reply:
                 summary=summary,
                 metadata=handoff,
                 uploads=uploads,
+                created_cards=created_cards,
                 worker_alive=still_running,
             )
             if verdict != Verdict.DONE:

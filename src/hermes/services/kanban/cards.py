@@ -10,7 +10,8 @@ from pathlib import Path
 from hermes.core.config.store import ConfigStore
 from hermes.core.config.views import KanbanSection
 from hermes.core.home import Home
-from hermes.kanban import attachments, context
+from hermes.kanban import attachments, context, diagnostics
+from hermes.services.kanban.diagnostics import render
 from hermes.services.kanban.listing import Request, task_dict
 from hermes.services.kanban.verbs import Board, Flags, _err, _fmt_ts, _id, _now, _run
 from hermes.store.kanban import Task, TaskRun
@@ -122,9 +123,15 @@ def _print_card(task: Task, board: Board, runs: list[TaskRun], failure_limit: in
     )
     print(f"  max-retries: {task.max_retries or failure_limit} ({source})")
     field("created", f"{_fmt_ts(task.created_at)} by {task.created_by or '-'}")
+    links = context.summary(board.store, task)
+    parents = [parent for key in links["parents"] if (parent := board.store.task(key))]
+    children = [child for key in links["children"] if (child := board.store.task(key))]
+    events = board.store.events(task.id)
+    if findings := diagnostics.inspect(task, events, runs, parents, children, int(_now())):
+        print(f"\n  Diagnostics ({len(findings)}):")
+        render(findings, with_kind=False)
     field("started", _fmt_ts(task.started_at))
     field("completed", _fmt_ts(task.completed_at))
-    links = context.summary(board.store, task)
     for key in ("parents", "children"):
         field(key, ", ".join(links[key]))
     if task.body:
@@ -137,7 +144,7 @@ def _print_card(task: Task, board: Board, runs: list[TaskRun], failure_limit: in
         print(f"\nComments ({len(comments)}):")
         for item in comments:
             print(f"  [{_fmt_ts(item.created_at)}] {item.author}: {item.body}")
-    if events := board.store.events(task.id):
+    if events:
         print(f"\nEvents ({len(events)}):")
         for event in events[-20:]:
             run = f" [run {event.run_id}]" if event.run_id else ""

@@ -49,6 +49,18 @@ def _profiles(config: Config) -> frozenset[str] | None:
     return frozenset(allowed)
 
 
+def profile_summary(config: Config) -> str:
+    allowed = _profiles(config)
+    if allowed is None:
+        return "any"
+    if allowed:
+        return ", ".join(sorted(allowed))
+    return (
+        "none (fail-closed: kanban.dispatch_profiles is present but names no valid "
+        "profile, or the config could not be read — omit the key to allow any)"
+    )
+
+
 def _positive(value: object) -> int | None:
     return value if isinstance(value, int) and not isinstance(value, bool) and value > 0 else None
 

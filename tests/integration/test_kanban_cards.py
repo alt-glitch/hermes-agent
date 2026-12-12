@@ -417,3 +417,109 @@ def test_gc_preserves_the_managed_root_and_paths_outside_it(tmp_path: Path) -> N
     assert "0 workspace(s)" in _call(home, "gc")
     assert (scratch / "keep").read_text() == "safe"
     assert (outside / "data").read_text() == "keep"
+
+
+def test_diagnostics_separate_stale_claims_from_historical_workers(tmp_path: Path) -> None:
+    from hermes.kanban.workers import host_prefix
+
+    home = tmp_path / "home"
+    tid = json.loads(_call(home, "create", "stuck", "--json"))["id"]
+    _call(home, "claim", tid)
+    (home / "config.yaml").write_text("kanban:\n  dispatch_profiles: [zed, ana]\n")
+    with closing(sqlite3.connect(home / "kanban.db")) as db:
+        run = db.execute("SELECT current_run_id FROM tasks WHERE id=?", (tid,)).fetchone()[0]
+        db.execute("UPDATE tasks SET claim_lock=?,claim_expires=1,last_heartbeat_at=NULL WHERE id=?",
+                   (host_prefix() + "999999", tid))
+        db.execute("INSERT INTO task_events (task_id,kind,created_at,run_id,payload) VALUES (?,?,?,?,?)",
+                   (tid, "spawned", 1, run - 1, json.dumps({"pid": os.getpid()})))
+        db.commit()
+        result = json.loads(_call(home, "diag", "--severity", "critical", "--json"))
+        assert result[-1]["dispatch_profiles"] == "ana, zed"
+        [alert] = result[0]["diagnostics"]
+        assert alert["kind"] == "stale_running" and alert["data"]["recorded_pids"] == []
+        assert alert["actions"][0]["suggested"] and "Reclaim the dead claim" in _call(home, "show", tid)
+        assert db.execute("SELECT status FROM tasks WHERE id=?", (tid,)).fetchone() == ("running",)
+        db.execute("UPDATE task_events SET run_id=? WHERE task_id=? AND kind='spawned'", (run, tid))
+        db.commit()
+        assert "No active diagnostics" in _call(home, "diagnostics")
+
+
+def test_diagnostics_cover_dependencies_failures_and_recovery(tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    parent = json.loads(_call(home, "create", "implementation", "--json"))["id"]
+    child = json.loads(_call(home, "create", "review", "--json", "--parent", parent))["id"]
+    _call(home, "block", parent, "review-required: waiting for review")
+    (home / "config.yaml").write_text("kanban:\n  failure_limit: 3\n  dispatch_profiles: []\n")
+    with closing(sqlite3.connect(home / "kanban.db")) as db:
+        db.execute("UPDATE tasks SET consecutive_failures=3,last_failure_error='worker failed' WHERE id=?", (parent,))
+        db.execute("UPDATE task_events SET created_at=1 WHERE task_id=?", (parent,))
+        db.execute("INSERT INTO task_events(task_id,kind,created_at,payload) "
+                   "VALUES (?, 'completion_blocked_hallucination',"
+                   "1,?)", (parent, json.dumps({"phantom_cards": ["t_00000000"]})))
+        db.commit()
+        data = json.loads(_call(home, "diagnostics", "--task", parent, "--json"))
+        assert data[-1]["dispatch_profiles"].startswith("none (fail-closed")
+        alerts = {e["kind"]: e for e in data[0]["diagnostics"]}
+        assert alerts["repeated_failures"]["data"]["failure_threshold"] == 3
+        assert alerts["review_dependency_deadlock"]["data"]["waiting_child_ids"] == [child]
+        assert alerts["hallucinated_cards"]["data"]["phantom_ids"] == ["t_00000000"]
+        assert alerts["stuck_in_blocked"]["severity"] == "warning"
+        db.execute("INSERT INTO task_events(task_id,kind,created_at) VALUES (?, 'edited',2)", (parent,))
+        db.commit()
+        assert "hallucinated_cards" not in _call(home, "diagnostics", "--json")
+    _call(home, "comment", parent, "review now available")
+    assert "stuck_in_blocked" not in _call(home, "diagnostics", "--json")
+
+
+
+def test_unknown_prose_references_are_advisory_and_clear_on_edit(tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    tid = json.loads(_call(home, "create", "wrap up", "--json"))["id"]
+    _call(home, "complete", tid, "--summary", f"{tid} and t_deadbeef and t_deadbeef")
+    alert = json.loads(_call(home, "diagnostics", "--task", tid, "--json"))[0]
+    assert alert["status"] == "done"
+    assert alert["diagnostics"][0]["data"]["phantom_refs"] == ["t_deadbeef"]
+    _call(home, "edit", tid, "--result", "corrected")
+    assert "No active diagnostics" in _call(home, "diagnostics")
+
+
+def test_swarm_is_atomic_idempotent_and_dependency_gated(tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    command = ("swarm", "Launch", "--worker", "maker:Draft:writing,drafts", "--worker", "maker:Review notes",
+               "--verifier", "critic", "--synthesizer", "writer", "--idempotency-key", "release",
+               "--priority", "9", "--tenant", "qa", "--json")
+    _call(home, "init")
+    path = home / "kanban.db"
+    with closing(sqlite3.connect(path)) as conn:
+        conn.execute("CREATE TRIGGER reject_verify BEFORE INSERT ON tasks WHEN NEW.assignee='critic' "
+                     "BEGIN SELECT RAISE(ABORT, 'rejected verifier'); END")
+        assert "rejected verifier" in _call(home, *command, code=1)
+        for table in ("tasks", "task_comments", "task_links", "task_events"):
+            assert not conn.execute(f"SELECT * FROM {table}").fetchall()
+        conn.execute("DROP TRIGGER reject_verify")
+    topology = json.loads(_call(home, *command))
+    assert json.loads(_call(home, *command)) == topology
+    root = topology["root_id"]
+    first, second = topology["worker_ids"]
+    gate, final = topology["verifier_id"], topology["synthesizer_id"]
+
+    def state(key: str) -> str:
+        with closing(open_board(path)) as board:
+            task = board.task(key)
+            assert task and task.priority == 9 and task.tenant == "qa"
+            return task.status
+
+    assert state(root) == "done"
+    assert state(first) == state(second) == "ready"
+    assert state(gate) == state(final) == "todo"
+    with closing(open_board(path)) as board:
+        assert len(board.tasks()) == 5 and len(board.links()) == 5
+        assert board.runs(root)[0].metadata["worker_count"] == 2
+        assert board.comments(root)[0].body.startswith("[swarm:blackboard] ")
+        assert (task := board.task(first)) and task.skills == ("writing", "drafts")
+    _call(home, "complete", first, "--summary", "draft delivered")
+    assert state(gate) == "todo"
+    _call(home, "complete", second, "--summary", "notes delivered")
+    assert state(gate) == "ready" and state(final) == "todo"
+    _call(home, "complete", gate, "--summary", "verified", "--metadata", '{"gate":"pass"}')
+    assert state(final) == "ready"

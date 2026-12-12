@@ -123,6 +123,7 @@ NODES = (
         A('--json', action='store_true', help='Emit JSON output'),
     )),
     C(('kanban', 'swarm'),
+      handler='hermes.services.kanban:swarm_command',
       help='Create a Kanban Swarm v1 graph (parallel workers → verifier → synthesizer)',
       arguments=(
         A('goal', help='Swarm goal / final outcome'),
@@ -192,6 +193,7 @@ NODES = (
         A('--reason', help='Human-readable reason (recorded on the reclaimed event)'),
     )),
     C(('kanban', 'diagnostics'),
+      handler='hermes.services.kanban:diagnostics_command',
       aliases=('diag',),
       help='List active diagnostics on the current board',
       arguments=(

@@ -71,6 +71,10 @@ def test_create_link_comment_and_redacted_handoffs(tmp_path: Path) -> None:
         metadata={"api_key": "synthetic-test-secret"},
         created_cards=[child],
     )
+    with closing(open_board(tmp_path / "kanban.db")) as store:
+        blocked, completed = store.events(parent)[-2:]
+        assert blocked.kind == "completion_blocked_hallucination" and blocked.payload["phantom_cards"] == ["t_phantom"]
+        assert completed.kind == "completed" and completed.payload["verified_cards"] == [child]
     next_card = agent.ok("show", task_id=child)
     assert next_card["task"]["status"] == "ready"
     assert "handed off" in next_card["worker_context"]

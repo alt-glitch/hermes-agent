@@ -13,6 +13,7 @@ every board UI keep reading a board this module wrote.
 
 import enum
 import json
+import re
 import sqlite3
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field
@@ -289,7 +290,13 @@ def _settle_children(tx: _Tx, parents: Sequence[TaskId]) -> None:
     one whose parent reopened (`PromotionExact`, `ReadyOnlyWhenParentsDone`)."""
     seen: set[str] = set()
     for parent in parents:
-        for (child,) in tx.conn.execute("SELECT child_id FROM task_links WHERE parent_id = ?", (parent,)).fetchall():
+        # The board-wide promotion pass visits waiting cards in insertion order. Do not let a
+        # covering index reorder parallel children by their random ids.
+        children = tx.conn.execute(
+            "SELECT t.id FROM tasks t JOIN task_links l ON t.id=l.child_id WHERE l.parent_id=? ORDER BY t.rowid",
+            (parent,),
+        ).fetchall()
+        for (child,) in children:
             if child in seen:
                 continue
             seen.add(child)
@@ -693,6 +700,7 @@ class BoardWriter:
         worker_alive: Callable[[int, str | None], bool] = lambda pid, fingerprint: False,
         force: bool = False,
         uploads: Sequence[Upload] = (),
+        created_cards: Sequence[str] = (),
     ) -> Verdict:
         """A person completes a task (`kanban complete`, a review approval): `running`, `ready`,
         `blocked` or `review` -> `done`. Refused while a parent is open, without evidence (a result or
@@ -716,6 +724,8 @@ class BoardWriter:
             live = prior == S.RUNNING and row["claim_lock"] is not None and bool(row["worker_pid"])
             if live and not force and worker_alive(int(row["worker_pid"]), row["worker_started_at"]):
                 return Verdict.LIVE
+            if refused := _validate_cards(tx, task, created_cards, summary or result):
+                return refused
             if refused := self._publication(tx, task):
                 return refused
             tx.move(
@@ -736,7 +746,7 @@ class BoardWriter:
                     note, extra = REVIEW_APPROVED, _MANUAL_APPROVAL
                 run = _synthesize_run(tx, task, "completed", note, extra)
             shown = REVIEW_APPROVED if prior == S.REVIEW and not handoff else handoff
-            tx.event(task, "completed", _completed(result, shown, metadata), run)
+            _completion(tx, task, run, result, shown, metadata, created_cards)
             return Verdict.DONE
 
         outcome = self._write(now, change)
@@ -1037,6 +1047,7 @@ class BoardWriter:
         metadata: dict[str, object] | None = None,
         *,
         uploads: Sequence[Upload] = (),
+        created_cards: Sequence[str] = (),
     ) -> None:
         def change(tx: _Tx) -> KanbanRefused | None:
             _hold(tx, claim)
@@ -1044,6 +1055,8 @@ class BoardWriter:
                 raise KanbanRefused("provide at least one of: summary (preferred), result")
             if tx.open_parents(claim.task):
                 raise MoveRefused(f"cannot complete {claim.task}: a parent is not done")
+            if refused := _validate_cards(tx, claim.task, created_cards, summary or result):
+                return refused
             if refused := self._publication(tx, claim.task):
                 return refused
             for upload in uploads:
@@ -1064,7 +1077,7 @@ class BoardWriter:
                 metadata=metadata,
             )
             handoff = summary if summary is not None else result
-            tx.event(claim.task, "completed", _completed(result, handoff, metadata), run)
+            _completion(tx, claim.task, run, result, handoff, metadata, created_cards)
 
             return None
 
@@ -1503,6 +1516,44 @@ def _first_line(text: str | None, limit: int) -> str | None:
 
 def _said(text: object) -> bool:
     return isinstance(text, str) and bool(text.strip())
+
+
+def _validate_cards(
+    tx: _Tx, task: TaskId, cards: Sequence[str], text: str | None,
+) -> KanbanRefused | None:
+    """Refuse an unverifiable created-card claim, keeping its evidence on the original run."""
+    if not cards:
+        return None
+    assignee = tx.row(task)["assignee"]
+    verified, missing = [], []
+    children = {r[0] for r in tx.conn.execute("SELECT child_id FROM task_links WHERE parent_id=?", (task,))}
+    for key in dict.fromkeys(cards):
+        row = tx.find(TaskId(key))
+        creator = row["created_by"] if row is not None else None
+        trusted = creator is not None and (creator in {task, assignee} or key in children)
+        (verified if trusted else missing).append(key)
+    if not missing:
+        return None
+    tx.event(task, "completion_blocked_hallucination", {
+        "phantom_cards": missing, "verified_cards": verified, "summary_preview": _first_line(text, 200),
+    })
+    return KanbanRefused(f"created_cards: {', '.join(missing)} missing or not created by this worker")
+
+
+def _completion(
+    tx: _Tx, task: TaskId, run: RunId | None, result: str | None, summary: str | None,
+    metadata: dict[str, object] | None, cards: Sequence[str],
+) -> None:
+    payload = _completed(result, summary, metadata)
+    if cards:
+        payload["verified_cards"] = list(dict.fromkeys(cards))
+    tx.event(task, "completed", payload, run)
+    # A mention in prose is advisory. An unknown id in created_cards above gates the actual write.
+    references = re.findall(r"\bt_[0-9a-f]{8,}\b", " ".join((summary or "", result or "")))
+    missing = [key for key in dict.fromkeys(references) if tx.find(TaskId(key)) is None]
+    if missing:
+        tx.event(task, "suspected_hallucinated_references",
+                 {"phantom_refs": missing, "source": "completion_summary"}, run)
 
 
 def _completed(result: str | None, summary: str | None, metadata: dict[str, object] | None) -> dict[str, object]:

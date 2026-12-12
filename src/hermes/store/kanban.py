@@ -272,10 +272,16 @@ class KanbanStore:
                 for r in self._rows("SELECT * FROM task_comments WHERE task_id = ? ORDER BY created_at, id",
                                     (task_id,))]
 
-    def events(self, task_id: str) -> list[TaskEvent]:
+    def _history(self, table: str, task_id: str | None) -> list[sqlite3.Row]:
+        if task_id is not None:
+            return self._rows(f"SELECT * FROM {table} WHERE task_id = ? ORDER BY id", (task_id,))
+        return self._rows(
+            f"SELECT * FROM {table} WHERE task_id IN (SELECT id FROM tasks WHERE status != 'archived') ORDER BY id"
+        )
+
+    def events(self, task_id: str | None) -> list[TaskEvent]:
         return [TaskEvent(r["id"], r["task_id"], _text(r["kind"]), _json(r["payload"]), _epoch(r["created_at"]) or 0,
-                          r["run_id"]) for r in self._rows(
-            "SELECT * FROM task_events WHERE task_id = ? ORDER BY id", (task_id,))]
+                          r["run_id"]) for r in self._history("task_events", task_id)]
 
     def event_head(self) -> int:
         return self._rows("SELECT COALESCE(MAX(id), 0) FROM task_events")[0][0]
@@ -293,12 +299,12 @@ class KanbanStore:
             for r in rows
         ]
 
-    def runs(self, task_id: str) -> list[TaskRun]:
+    def runs(self, task_id: str | None) -> list[TaskRun]:
         return [TaskRun(r["id"], r["task_id"], _text(r["profile"]), r["step_key"], _text(r["status"]),
                         r["claim_lock"], _epoch(r["claim_expires"]), r["worker_pid"], r["max_runtime_seconds"],
                         _epoch(r["last_heartbeat_at"]), _epoch(r["started_at"]) or 0, _epoch(r["ended_at"]),
                         _text(r["outcome"]), _text(r["summary"]), _json(r["metadata"]), _text(r["error"]))
-                for r in self._rows("SELECT * FROM task_runs WHERE task_id = ? ORDER BY id", (task_id,))]
+                for r in self._history("task_runs", task_id)]
 
     def ended_workers(self, before: int) -> list[EndedWorker]:
         return [EndedWorker(*row) for row in self._rows(

@@ -10,6 +10,7 @@ __all__ = [
     "boards",
     "cleanup",
     "context",
+    "diagnostics",
     "dispatcher",
     "guards",
     "launch",
