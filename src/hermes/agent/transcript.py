@@ -26,6 +26,8 @@ from hermes.agent.conversation.parts import (
     ToolResult,
     UserMessage,
 )
+from hermes.agent.redirect import PLACEHOLDER
+from hermes.core.ids import MessageUid
 from hermes.core.json import JsonObject
 from hermes.model import AssistantTurn, ToolCall, Usage, canonical_arguments
 from hermes.tools import Status, ToolOutcome
@@ -274,6 +276,20 @@ class Transcript:
                                       uid=uid, reasoning=turn.reasoning or None, shown=shown,
                                       display_kind=display_kind, message=reply), reply)
         return turn.tool_calls
+
+    def append_interrupted(self, visible: str = "", *, uid: MessageUid | None = None) -> None:
+        """Keep a stopped stream or close a tool round before the next user speaks.
+
+        After a tool result a strict provider needs an assistant row even if no text
+        arrived. Its wire-only placeholder must remain hidden when the chat reopens.
+        """
+        if self.pending():
+            raise IllegalAppend("an interrupt cannot precede outstanding tool results")
+        content = visible or PLACEHOLDER
+        reply = AssistantMessage((Said(content),))
+        meta = RowMeta(finish="interrupted", uid=uid, metadata={"interrupted": True}, message=reply,
+                       shown=None if visible else "", display_kind=None if visible else "hidden")
+        self._append({"role": "assistant", "content": content}, meta, reply)
 
     def start(self, call_id: str) -> None:
         self._call_state(call_id, CallState.PENDING)

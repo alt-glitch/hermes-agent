@@ -34,9 +34,9 @@ from hermes.agent.notices import Kind, neutralise, render
 from hermes.agent.notices import Notice as Note
 from hermes.agent.plugin_hooks import Fired
 from hermes.agent.questions import Asking
-from hermes.agent.redirect import PLACEHOLDER, Correction, Live
+from hermes.agent.redirect import LOOP, PLACEHOLDER, Correction, Live
 from hermes.agent.transcript import Transcript
-from hermes.core import units
+from hermes.core import ids, units
 from hermes.model import (
     Action,
     AssistantTurn,
@@ -259,6 +259,10 @@ def run_turn(turn: Turn, message: UserMessage, uid: str | None = None) -> TurnRe
         reason = result.reason.value if result else "error"
         for call, outcome in turn.transcript.close_open(reason):
             turn.emit(ToolFinished(call, outcome.status, outcome.content))
+        if result is not None and result.reason is EndReason.INTERRUPTED:
+            messages = turn.transcript.messages
+            if messages and messages[-1].get("role") == "tool":
+                turn.transcript.append_interrupted()
     return replace(_verified(result, state), api_calls=state.api_calls)
 
 
@@ -286,10 +290,18 @@ def _request(turn: Turn, state: _State) -> Outcome:
     if limit is not None and state.api_calls >= limit:
         return replace(_budget_summary(turn, limit), exit_reason=f"max_iterations_reached({state.api_calls}/{limit})")
     request = _request_for(turn, state)
-    uid = uuid.uuid4().hex
+    uid = ids.message_uid(uuid.uuid4().hex)
     turn.emit(MessageStarted(uid))
     try:
         reply, correction = _call(turn, request)
+    except (Cancelled, KeyboardInterrupt):
+        partial = turn.live.interrupted_text() if turn.live is not None else ""
+        if partial is None:
+            turn.transcript.append_interrupted(uid=uid)
+            return replace(_interrupted(turn, state), notice=LOOP)
+        if partial:
+            turn.transcript.append_interrupted(partial, uid=uid)
+        raise
     except ModelError as error:
         # The model layer has taken its steps of the ladder; the first of ours decides.
         classified = error.classified
@@ -339,7 +351,7 @@ def _call(turn: Turn, request: ChatRequest) -> tuple[AssistantTurn | None, Corre
     return reply, turn.live.take()
 
 
-def _redirected(turn: Turn, state: _State, correction: Correction, uid: str) -> Outcome:
+def _redirected(turn: Turn, state: _State, correction: Correction, uid: ids.MessageUid) -> Outcome:
     """`main`'s redirect: the cut reply's visible text stays as an assistant row (a hidden
     placeholder when there was none), the correction follows as the user's row (the model is sent
     it with the interruption's context), and the same iteration asks again. Bounded like `main`:
@@ -430,7 +442,7 @@ def _budget_summary(turn: Turn, limit: int) -> TurnResult:
     return TurnResult(EndReason.BUDGET, text=BUDGET_EMPTY_SUMMARY, error=error)
 
 
-def _intake(turn: Turn, state: _State, reply: AssistantTurn, uid: str) -> Outcome:
+def _intake(turn: Turn, state: _State, reply: AssistantTurn, uid: ids.MessageUid) -> Outcome:
     """A reply that stopped short is continued (`_continue`); a cut-off call is never stored or run:
     retry the request once, then end the turn."""
     if reply.finish is Finish.LENGTH and not reply.tool_calls and (reply.partial or not reply.truncated):
@@ -454,7 +466,7 @@ def _intake(turn: Turn, state: _State, reply: AssistantTurn, uid: str) -> Outcom
     return TurnResult(EndReason.ANSWER, text=text, exit_reason=f"text_response(finish_reason={reply.finish})")
 
 
-def _continue(turn: Turn, state: _State, reply: AssistantTurn, uid: str) -> Outcome:
+def _continue(turn: Turn, state: _State, reply: AssistantTurn, uid: ids.MessageUid) -> Outcome:
     """`main`'s length continuation: the words so far stay as an assistant row (none when there were
     none), a nudge follows as a user row and the model is asked again; the fourth reply that stops
     short ends the turn with what arrived. A dropped stream's nudge says the cut was the network's

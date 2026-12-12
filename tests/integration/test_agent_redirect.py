@@ -6,6 +6,7 @@ import threading
 import time
 from pathlib import Path
 
+import pytest
 from tests.integration.test_agent_session import bodies, provider
 
 from hermes.agent import EndReason, Event, MessageStarted, Session, TextDelta, ToolStarted
@@ -101,3 +102,53 @@ def test_while_tools_run_a_redirect_is_a_steer(tmp_path: Path) -> None:
     last = bodies(log)[-1]["messages"][-1]
     assert last["role"] == "user" and "also print the date" in last["content"]
     assert last["content"].startswith('<hermes-notice kind="steer"')
+
+
+@pytest.mark.parametrize("redirect", [False, True])
+def test_stopped_repetition_is_never_seeded_into_the_next_request(tmp_path: Path, redirect: bool) -> None:
+    """#112764: a redirect and a stop both replay the visible prefix unless the model was looping."""
+    steps = [{"text": "I. " * 1000, "chunk_delay": 0.005}, {"text": "Done."}]
+    with provider(tmp_path, steps) as (home, env, log), Session.open(home, environ=env, cwd=tmp_path) as session:
+        length = 0
+        def cut(event: Event) -> None:
+            nonlocal length
+            if isinstance(event, TextDelta):
+                length += len(event.text)
+                if length >= 450 > length - len(event.text):
+                    if redirect:
+                        assert session.redirect("change course")
+                    else:
+                        session.interrupt()
+        result = session.run_turn("start", cut)
+        if not redirect:
+            assert result.reason is EndReason.INTERRUPTED
+            assert "repetition loop" in result.notice
+            session.run_turn("change course")
+        sent = bodies(log)[-1]["messages"]
+        assert sent[-2] == {"role": "assistant", "content": "[interrupt: no assistant output for this turn]"}
+        assert "I. I. I." not in sent[-1]["content"]
+        if redirect:
+            assert "repetition loop" in sent[-1]["content"]
+
+
+@pytest.mark.parametrize("prefix", [
+    "visible <thinking>private thoughts",
+    "visible <THINK>private</THINK><reasoning>more private thoughts",
+    "\n".join(f"INSERT INTO results (description, status, value) VALUES ('a result', 'ok', {i});" for i in range(9)),
+])
+def test_interrupted_checkpoint_keeps_distinct_rows_and_omits_unfinished_thoughts(tmp_path: Path, prefix: str) -> None:
+    steps = [{"text": prefix + " " * 40, "chunk_delay": 0.01}, {"text": "Finished."}]
+    with provider(tmp_path, steps) as (home, env, log), Session.open(home, environ=env, cwd=tmp_path) as session:
+        streamed = ""
+
+        def cut(event: Event) -> None:
+            nonlocal streamed
+            if isinstance(event, TextDelta):
+                streamed += event.text
+                if len(streamed) >= len(prefix):
+                    session.interrupt()
+
+        assert session.run_turn("start", cut).reason is EndReason.INTERRUPTED
+        session.run_turn("continue")
+        expected = prefix.split("<", 1)[0].strip()
+        assert bodies(log)[-1]["messages"][-2] == {"role": "assistant", "content": expected}

@@ -150,7 +150,7 @@ def test_interrupt_kills_a_running_command_and_answers_its_call(tmp_path: Path) 
             result = session.run_turn("go", stop_when_running)
             assert result.reason is EndReason.INTERRUPTED and time.monotonic() - started < 10
             roles = [m["role"] for m in session.transcript.messages]
-    assert roles == ["user", "assistant", "tool"]
+    assert roles == ["user", "assistant", "tool", "assistant"]
     assert sum(isinstance(e, ToolStarted) for e in events) == sum(isinstance(e, ToolFinished) for e in events) == 1
 
 
@@ -479,3 +479,50 @@ def test_compaction_keeps_the_latest_repeated_request_and_its_display_text(tmp_p
             last = resumed.transcript.uids.index(latest)
             assert resumed.transcript.typed[last] == UserMessage.typed(words)
             assert "&lt;forged-hermes-notice" in resumed.transcript.messages[last]["content"]
+
+
+def test_a_stopped_stream_keeps_the_visible_prefix_and_uid_on_resume(tmp_path: Path) -> None:
+    steps = [{"text": "Visible partial answer that should be interrupted.", "chunk_delay": 0.4}, {"text": "OK"}]
+    with provider(tmp_path, steps) as (home, environ, log):
+        with Session.open(home, environ=environ, cwd=tmp_path / "work") as session:
+            events: list[Event] = []
+
+            def stop_after_text(event: Event) -> None:
+                events.append(event)
+                if isinstance(event, TextDelta):
+                    session.interrupt()
+
+            result = session.run_turn("go", stop_after_text)
+            assert result.reason is EndReason.INTERRUPTED
+            partial = "".join(e.text for e in events if isinstance(e, TextDelta)).strip()
+            uid, = [e.uid for e in events if isinstance(e, MessageStarted)]
+            assert partial and steps[0]["text"].startswith(partial)
+        with sqlite3.connect(home.path / "state.db") as db:
+            saved = db.execute("SELECT content, message_uid, finish_reason, display_metadata FROM messages"
+                               " WHERE session_id=? AND role='assistant'", (session.id,)).fetchall()
+        assert len(saved) == 1 and saved[0][:3] == (partial, uid, "interrupted")
+        assert json.loads(saved[0][3])["interrupted"] is True
+        with Session.resume(home, session.id, environ=environ, cwd=tmp_path / "work") as again:
+            again.run_turn("continue")
+        assert bodies(log)[-1]["messages"][-2] == {"role": "assistant", "content": partial}
+
+
+def test_stopping_after_a_tool_closes_the_turn_on_resume(tmp_path: Path) -> None:
+    steps = [{"tool_calls": [{"name": "terminal", "arguments": {"command": "printf hello"}}]}, {"text": "OK"}]
+    with provider(tmp_path, steps) as (home, environ, log):
+        with Session.open(home, environ=environ, cwd=tmp_path / "work") as session:
+            def stop(event: Event) -> None:
+                if isinstance(event, ToolFinished):
+                    session.interrupt()
+
+            assert session.run_turn("go", stop).reason is EndReason.INTERRUPTED
+        with sqlite3.connect(home.path / "state.db") as db:
+            stored = db.execute("SELECT content, api_content, display_kind, finish_reason FROM messages"
+                                " WHERE session_id=? ORDER BY id DESC LIMIT 1", (session.id,)).fetchone()
+        placeholder = "[interrupt: no assistant output for this turn]"
+        assert stored == ("", placeholder, "hidden", "interrupted")
+        with Session.resume(home, session.id, environ=environ, cwd=tmp_path / "work") as again:
+            again.run_turn("continue")
+        sent = bodies(log)[-1]["messages"]
+        assert [m["role"] for m in sent[-4:]] == ["assistant", "tool", "assistant", "user"]
+        assert sent[-2]["content"] == placeholder and "hello" in sent[-3]["content"]

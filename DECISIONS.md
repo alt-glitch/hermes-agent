@@ -458,3 +458,12 @@ The 15 bounded models matched their expected verdicts with
   writer also share the browser environment and path rules for v52.
   Four regressions reproduced. 293 checks passed and five explicit
   config migrate cases still returned exit 69.
+
+- Stopping a stream keeps its visible words and message ID. Stopping after
+  tools closes each call before adding the hidden assistant placeholder.
+  Follow main agent/turn_api_call.py:176 and conversation_loop.py:345 for
+  replay. Repetition detection preserves distinct batch rows and excludes
+  unfinished reasoning from the checkpoint. Before the fix both terminal
+  comparisons failed and resumed requests lost partial work. Verified the
+  stored SQLite rows and the next provider request, including the hidden
+  marker after cancellation. Both terminal scenarios passed twice.

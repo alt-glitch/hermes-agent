@@ -131,7 +131,8 @@ SCENARIOS: dict[str, Scenario] = {
         (("ready", None), ("paste", PASTE8), ("type", " typed after"), ("idle", 500), ("snap", "draft"),
          ("keys", ("enter",)), ("wait", "Hello there, friend."), ("settle", None), ("snap", "reply"), ("sent", None))),
     "ctrl-c-streaming": Scenario(
-        (("ready", None), ("type", "talk slowly"), ("keys", ("enter",)), ("wait", "streamed line 3"),
+        (("ready", None), ("snap", "welcome"),
+         ("type", "talk slowly"), ("keys", ("enter",)), ("wait", "streamed line 3"),
          ("keys", ("ctrl-c",)), ("sleep", 1.0), ("idle", 1500), ("snap", "interrupted"), ("sent", None)),
         script=({"text": LONG_REPLY, "chunk_delay": 0.1},),
         normalize=(*BASE, "spinner")),
@@ -181,10 +182,11 @@ SCENARIOS.update({  # prompts a tool puts to the user mid-turn
                               "Amber it is."), script=(CLARIFY, {"text": "Amber it is."}),
                         normalize=(*BASE, "spinner")),
     "clarify-interrupted": Scenario(
-        (("ready", None), ("type", "design a logo"), ("keys", ("enter",)), ("wait", "Other (type your answer)"),
+        (("ready", None), ("snap", "welcome"),
+         ("type", "design a logo"), ("keys", ("enter",)), ("wait", "Other (type your answer)"),
          ("sleep", 1.2), ("keys", ("ctrl-c",)), ("sleep", 1.0), ("idle", 1500), ("snap", "stopped"),
          ("type", "are you there?"), ("keys", ("enter",)), ("wait", "Amber it is."), ("settle", None),
-         ("snap", "next"), ("sent", None), ("results", None)),
+         ("snap", "next"), ("sent", None), ("replay", None)),
         script=(CLARIFY, {"text": "Amber it is."}), normalize=(*BASE, "spinner")),
     "approval": Scenario(asked("clean up", "Dangerous Command", (("keys", ("enter",)),), "Removed it."),
                          script=({"tool_calls": [{"name": "terminal", "arguments": {"command": "rm -rf scratch-dir"}}]},
@@ -202,6 +204,7 @@ CONTEXT = {
     "parallel-tools": (159, 143),
     "busy-steer": (158, 147),
     "clarify": (121, 109),
+    "clarify-interrupted": (127, 118),
     "approval": (110, 98),
 }
 
@@ -301,7 +304,7 @@ def normalizer(names: tuple[str, ...], run: Path) -> Callable[[str], str]:
         clipped = re.search(r" · …(\S+/work)(?= |$)", bar)
         if clipped and str(run / "work").endswith(clipped[1]):
             bar = bar[:clipped.start(1)] + "$WORK" + bar[clipped.end(1):]
-        return re.sub(r" +(?=─ Fake title$|enter (?:queue|steer|interrupt) · )", " ", bar)
+        return re.sub(r" +(?=─ Fake title$|enter (?:queue|steer|interrupt) · |/ commands · @ files)", " ", bar)
 
     def apply(text: str) -> str:
         if "durations" in names:
@@ -463,6 +466,11 @@ def act(term: Terminal, side: Side, verb: str, arg: Any, clean: Callable[[str], 
     elif verb == "exit":
         code = term.wait_exit(60)
         side.frames.append(f"=== after exit (status {code})\n{frame_text(term, clean, styled)}")
+    elif verb == "replay":
+        messages = [m for m in side.requests()[-1]["messages"] if m["role"] != "system"]
+        assert [m["role"] for m in messages] == ["user", "assistant", "tool", "assistant", "user"]
+        assert messages[-2]["content"] == "[interrupt: no assistant output for this turn]"
+        side.frames.append("=== resumed conversation\n" + json.dumps(messages, sort_keys=True))
     elif verb == "results":  # what the model was told each tool call returned
         rows = [json.dumps(m.get("content"), ensure_ascii=False)
                 for body in side.requests()[-1:] for m in body.get("messages", []) if m.get("role") == "tool"]
@@ -510,6 +518,28 @@ def run_side(main: bool, name: str, scenario: Scenario, root: Path, record: Path
     return text
 
 
+def interrupt_frames(text: str, *, main: bool) -> str:
+    """Compare the full startup and each conversation, including scrollback.
+
+    Main's Ctrl+C redraw can overwrite the last rows of the welcome banner.
+    Check every surviving row against startup. The rewrite must retain them all.
+    """
+    welcome, *frames = text.split("\n=== ")
+    banner, tip, _ = welcome.removeprefix("=== welcome\n").partition("✦ Tip: $TIP")
+    assert tip
+    expected = (banner + tip).splitlines()
+    for i, frame in enumerate(frames):
+        title, _, body = frame.partition("\n")
+        if title in {"interrupted", "stopped", "next"}:
+            prefix, rule, rest = body.partition("─" * 40 + f"\n{PROMPT} ")
+            assert rule
+            rows = prefix.rstrip("\n").splitlines()
+            assert rows == expected[:len(rows)]
+            assert len(expected) - len(rows) <= (14 if main else 0)
+            frames[i] = title + "\n" + rule + rest
+    return "\n=== ".join([welcome, *frames])
+
+
 @pytest.fixture(scope="module")
 def record() -> Path:
     if where := os.environ.get("HERMES_REPL_RECORD"):
@@ -527,6 +557,16 @@ def test_repl_matches_main(name: str, record: Path, tmp_path: Path) -> None:
         shutil.rmtree(root / name)
     theirs = run_side(True, name, scenario, root, record)
     ours = run_side(False, name, scenario, root, record)
+    if name in {"ctrl-c-streaming", "clarify-interrupted"}:
+        theirs = interrupt_frames(theirs, main=True)
+        ours = interrupt_frames(ours, main=False)
+    if name == "ctrl-c-streaming":
+        # Main prints this too, but the repaint can erase it from scrollback.
+        hint = "⚡ Interrupting agent... (press Ctrl+C again to force exit)"
+        assert hint.encode() in (root / name / "main" / "pty.raw").read_bytes()
+        assert ours.count(hint) == 1
+        if hint not in theirs:
+            ours = ours.replace("\n" + hint + "\n", "")
     if name == "exit-command":
         # Main sometimes reserves all twelve rows of the previous "/" menu when
         # only /exit remains. Keep the suggestion, require the new menu to fit it.

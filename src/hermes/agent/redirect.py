@@ -12,6 +12,7 @@ from dataclasses import dataclass
 
 from hermes.agent.conversation.parts import Typed, UserMessage
 from hermes.agent.notices import Kind, Notice
+from hermes.agent.repetition import runaway
 from hermes.model import Cancel
 
 # `main`'s words (`agent/conversation_loop.py:_apply_active_turn_redirect`,
@@ -20,8 +21,17 @@ SCAFFOLD = "This response was interrupted by a user correction."
 CONTEXT = "Context from the interrupted assistant response."
 VISIBLE = "Visible response before the interruption:"
 PLACEHOLDER = "[interrupt: no assistant output for this turn]"
+LOOP = "[the reply degenerated into a repetition loop and was interrupted]"
 ADDITIONAL = "\n\n[Additional user correction]\n"
-_THINK = re.compile(r"<think>.*?</think>\s*", re.DOTALL)
+_THINK = re.compile(
+    r"<(think|thinking|reasoning|thought|reasoning_scratchpad)\b[^>]*>.*?(?:</\1>\s*|\Z)", re.I | re.S,
+)
+
+
+def _checkpoint(raw: str) -> str | None:
+    """Only visible words. Replaying a repetition loop could restart it (#112764)."""
+    text = _THINK.sub("", raw).strip()
+    return None if runaway(text) else text
 
 
 @dataclass(frozen=True, slots=True)
@@ -30,18 +40,14 @@ class Correction:
 
     text: str
     uid: str | None
-    partial: str                       # the reply's visible text before the cut
+    visible: str | None                # None for a repetition loop
 
     def message(self) -> UserMessage:
         """The user's row: the interruption's context as a notice (the model's copy only), then the
         words."""
-        visible = _THINK.sub("", self.partial).strip()
-        checkpoint = "\n\n".join([SCAFFOLD, *([VISIBLE, visible] if visible else [])])
+        details = [LOOP] if self.visible is None else [VISIBLE, self.visible] if self.visible else []
+        checkpoint = "\n\n".join([SCAFFOLD, *details])
         return UserMessage((Notice(Kind.REDIRECT, f"{CONTEXT}\n{checkpoint}"), Typed(self.text)))
-
-    @property
-    def visible(self) -> str:
-        return _THINK.sub("", self.partial).strip()
 
 
 class Live:
@@ -87,6 +93,12 @@ class Live:
         with self._lock:
             self._partial.append(text)
 
+    def interrupted_text(self) -> str | None:
+        """Only visible words from the request that just stopped, never reasoning deltas."""
+        with self._lock:
+            partial = "".join(self._partial)
+        return _checkpoint(partial)
+
     def redirect(self, text: str, uid: str | None, steer: Callable[[str, str | None], bool]) -> bool:
         """True when the turn took *text*: as a correction of the request in flight, or as a steer
         while tools run. False when the turn is stopping or between the two (the host then runs it
@@ -111,8 +123,8 @@ class Live:
         """The corrections that cut the request just ended, once."""
         with self._lock:
             pending, self._pending = self._pending, []
+            if not pending:
+                return None
             partial = "".join(self._partial)
-        if not pending:
-            return None
         text = pending[0][0] + "".join(ADDITIONAL + more for more, _uid in pending[1:])
-        return Correction(text, pending[0][1], partial)
+        return Correction(text, pending[0][1], _checkpoint(partial))
