@@ -33,7 +33,7 @@ import { AGENT_PROVIDER, PORTAL_PROVIDER, gatewayFlow, portalFlow, signIn, stale
 import type { Entry, Registry } from './registry.ts'
 import { findEntry, LOCAL_ID, parseRegistry, Refusal, saveEntry, setPrimary } from './registry.ts'
 import { extraHeaders, GatewayHandshakes, headerNames } from './headers.ts'
-import { remoteEndpoint, testUpgrade } from './remote.ts'
+import { gatewayAuthentication, remoteEndpoint, testUpgrade } from './remote.ts'
 import { sshDefaults, sshHosts } from './ssh-config.ts'
 import type { SshTunnels } from './ssh.ts'
 import type { ConnectionStore } from './store.ts'
@@ -385,6 +385,7 @@ export class Connections {
     const entryOf = (id: string): Entry | undefined => findEntry(this.#registry, id)
     return {
       'connections.list': () => this.view(),
+      'connections.authentication': gatewayAuthentication,
       'connections.recover': async () => {
         try {
           const { registry, recovered } = await this.#deps.store.recover(this.#deps.portalUrl)

@@ -4,9 +4,9 @@
  * `connections.setPrimary` and reports the backend ready, which ends the boot.
  */
 
-import type { Bridge } from '@hermes/desktop-ipc'
+import type { Bridge, GatewayAuthentication } from '@hermes/desktop-ipc'
 import { ChevronLeft, Loader2 } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 
 import { checked, reachable, type Draft } from '../gateways/use-gateways'
 import type { Translator } from '../i18n/load'
@@ -39,16 +39,36 @@ export const RemoteSetup = ({
   const [url, setUrl] = useState('')
   const [token, setToken] = useState('')
   const [id, setId] = useState<string | null>(null)
+  const [signedIn, setSignedIn] = useState(false)
+  const [target, setTarget] = useState<{ address: string } | null>(null)
+  const [result, setResult] = useState<{
+    target: typeof target
+    gateway: GatewayAuthentication | null
+  } | null>(null)
+  useEffect(() => {
+    if (!target) return
+    let active = true
+    const discover = async () => {
+      const gateway = await bridge.invoke('connections.authentication', target.address).catch(() => null)
+      if (active) setResult({ target, gateway })
+    }
+    const timer = window.setTimeout(() => void discover(), 500)
+    return () => {
+      active = false
+      window.clearTimeout(timer)
+    }
+  }, [bridge, target])
+  const gateway = result?.target === target ? result.gateway : undefined
+  const canSignIn = gateway && gateway.authMode !== 'token'
   const [step, setStep] = useState<Step>({ kind: 'editing' })
   const busy = step.kind === 'busy'
 
   const submit = async (what: 'test' | 'apply' | 'signin'): Promise<void> => {
-    if (busy || (what === 'apply' && step.kind !== 'tested')) return
+    if (!gateway || busy || (what === 'apply' && step.kind !== 'tested')) return
     setStep({ kind: 'busy', what })
     try {
-      const trimmed = url.trim()
-      if (!trimmed) throw new Error(t.t('install.enterUrlFirst'))
-      const oauth = what === 'signin' || (id !== null && !token.trim())
+      const trimmed = gateway.baseUrl
+      const oauth = what === 'signin' || (signedIn && !token.trim())
       const draft: Draft = {
         ...(id === null ? {} : { id }),
         kind: 'remote',
@@ -62,6 +82,7 @@ export const RemoteSetup = ({
         setId(saved.id)
         checked(await bridge.invoke('connections.signIn', { id: saved.id }))
         setToken('')
+        setSignedIn(true)
         setStep({ kind: 'signed-in', message: t.t('install.authSignedIn') })
         return
       }
@@ -71,7 +92,7 @@ export const RemoteSetup = ({
       if (what === 'test') {
         setStep({
           kind: 'tested',
-          message: t.t('install.testSucceeded', { baseUrl: trimmed, version: '' }),
+          message: t.t('install.testSucceeded', { baseUrl: trimmed, version: gateway.version ?? '' }),
         })
         return
       }
@@ -105,6 +126,9 @@ export const RemoteSetup = ({
               if (url.trim() !== event.target.value.trim()) {
                 setToken('')
                 setId(null)
+                setSignedIn(false)
+                const address = event.target.value.trim()
+                setTarget(address ? { address } : null)
               }
               setUrl(event.target.value)
               setStep({ kind: 'editing' })
@@ -113,21 +137,39 @@ export const RemoteSetup = ({
             value={url}
           />
         </label>
-        <label className="boot-field">
-          <span className="boot-field-title">{t.t('install.tokenTitle')}</span>
-          <span className="boot-field-text">{t.t('install.tokenDesc')}</span>
-          <input
-            autoComplete="off"
-            disabled={busy}
-            onChange={event => {
-              setToken(event.target.value)
-              setStep({ kind: 'editing' })
-            }}
-            placeholder={t.t('install.pasteSessionToken')}
-            type="password"
-            value={token}
-          />
-        </label>
+        {target && gateway === undefined && (
+          <p role="status" className="boot-hint">
+            <Loader2 className="boot-spin" />
+            {t.t('install.probing')}
+          </p>
+        )}
+        {gateway === null && (
+          <p role="alert" className="boot-refused">
+            {t.t('install.probeError')}
+          </p>
+        )}
+        {gateway?.authMode === 'oauth' && !signedIn && (
+          <p className="boot-hint">
+            {t.t('install.authNeedsOauth', { provider: gateway.provider ?? t.t('install.identityProvider') })}
+          </p>
+        )}
+        {gateway && gateway.authMode !== 'oauth' && (
+          <label className="boot-field">
+            <span className="boot-field-title">{t.t('install.tokenTitle')}</span>
+            <span className="boot-field-text">{t.t('install.tokenDesc')}</span>
+            <input
+              autoComplete="off"
+              disabled={busy}
+              onChange={event => {
+                setToken(event.target.value)
+                setStep({ kind: 'editing' })
+              }}
+              placeholder={t.t('install.pasteSessionToken')}
+              type="password"
+              value={token}
+            />
+          </label>
+        )}
         {(step.kind === 'tested' || step.kind === 'signed-in') && (
           <p className="boot-ok" role="status">
             {step.message}
@@ -139,16 +181,28 @@ export const RemoteSetup = ({
           </p>
         )}
         <div className="boot-actions boot-remote-actions">
-          {(token.trim() === '' || step.kind === 'refused') && (
+          {canSignIn && !signedIn && (token.trim() === '' || step.kind === 'refused') && (
             <Button disabled={busy} onClick={() => void submit('signin')} variant="secondary">
               {spin('signin')}
-              {t.t('install.signIn')}
+              {gateway.provider
+                ? t.t('install.signInWith', { provider: gateway.provider })
+                : t.t('install.signIn')}
             </Button>
           )}
-          <Button disabled={busy} onClick={() => void submit('test')} variant="secondary">
-            {spin('test')}
-            {t.t('install.testConnection')}
-          </Button>
+          {gateway === null && target ? (
+            <Button variant="secondary" onClick={() => setTarget({ address: target.address })}>
+              {t.t('common.retry')}
+            </Button>
+          ) : (
+            <Button
+              disabled={!gateway || busy || (!token.trim() && !signedIn)}
+              onClick={() => void submit('test')}
+              variant="secondary"
+            >
+              {spin('test')}
+              {t.t('install.testConnection')}
+            </Button>
+          )}
           <Button disabled={step.kind !== 'tested'} onClick={() => void submit('apply')}>
             {spin('apply')}
             {t.t('install.applyRemote')}

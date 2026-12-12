@@ -29,6 +29,7 @@ const json = (body: unknown, status = 200): Response => Response.json(body, { st
 export function startOAuthStandin(
   options: {
     readonly expiresIn?: number
+    readonly status?: (request: Request) => Response | Promise<Response>
     readonly agents?: () => Response
     readonly exchange?: (audience: string) => string | null
   } = {},
@@ -90,6 +91,8 @@ export function startOAuthStandin(
             : new Response('no', { status: 400 })
         return new Response('missing or wrong token', { status: 401 })
       }
+      if (options.status && (url.pathname === '/api/status' || url.pathname === '/api/auth/providers'))
+        return options.status(request)
       if (url.pathname === '/health') return new Response('ok')
       if (url.pathname === '/auth/native/authorize' || url.pathname === '/oauth/authorize')
         return redirectWithCode(url)

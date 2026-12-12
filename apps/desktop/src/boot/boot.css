@@ -456,6 +456,8 @@
 /* Remote setup. */
 .boot-remote {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
   gap: 12px;
   max-width: 560px;
   padding: 24px 32px 32px;
@@ -518,6 +520,16 @@
   margin: 0;
   color: var(--dt-destructive);
   font-size: 12px;
+}
+
+.boot-remote .boot-field input {
+  min-width: 0;
+}
+
+.boot-remote-actions .setup-button {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .boot-remote-actions {

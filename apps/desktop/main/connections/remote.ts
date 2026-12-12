@@ -2,6 +2,8 @@
  * ticket minting in /health. Older gateways accept a token in the WebSocket handshake. */
 import { setTimeout as delay } from 'node:timers/promises'
 import { DEFAULT_PROFILE, s, type BackendFailure, type ProfileId } from '@hermes/desktop-ipc'
+import type { GatewayAuthentication } from '@hermes/desktop-ipc'
+import { normalizeUrl } from './registry.ts'
 import type { Endpoint } from '../backend.ts'
 import type { BackendTarget } from './target.ts'
 import { usesCloudPortal, wsUrlOf } from './target.ts'
@@ -10,6 +12,82 @@ type Remote = Extract<BackendTarget, { kind: 'remote' | 'cloud' }>
 const ticket = s.looseObject({ ticket: s.string({ min: 1, max: 8192, pattern: /^[\w-]+$/ }) })
 const TIMEOUT = 5_000
 const CLOUD_WAKE_TIMEOUT = 120_000
+
+// Discovery is public. Never attach saved headers, tokens, browser cookies
+// or follow a redirect to an address other than the one the user entered.
+const publicGet = (url: string, signal: AbortSignal) =>
+  fetch(url, { credentials: 'omit', redirect: 'error', signal })
+
+async function publicJson(url: string, signal: AbortSignal): Promise<unknown> {
+  try {
+    const response = await publicGet(url, signal)
+    if (!response.ok || !response.body) {
+      await response.body?.cancel()
+      return null
+    }
+    let length = 0
+    const chunks: Uint8Array[] = []
+    for await (const chunk of response.body) {
+      if (!(chunk instanceof Uint8Array)) return null
+      length += chunk.byteLength
+      if (length > 64 * 1024) return null
+      chunks.push(chunk)
+    }
+    return JSON.parse(Buffer.concat(chunks, length).toString('utf8'))
+  } catch {
+    return null
+  }
+}
+
+const label = s.string({ max: 96, pattern: /^[^\p{Cc}\p{Cf}]*$/u })
+const statusShape = s.looseObject({ auth_required: s.boolean })
+const versionShape = s.looseObject({ version: label })
+const providersShape = s.looseObject({
+  providers: s.array(
+    s.looseObject({
+      name: label,
+      display_name: s.optional(label),
+      supports_password: s.optional(s.boolean),
+    }),
+    { max: 16 },
+  ),
+})
+
+export async function gatewayAuthentication(raw: string): Promise<GatewayAuthentication | null> {
+  try {
+    const baseUrl = normalizeUrl(raw)
+    const signal = AbortSignal.timeout(8000)
+    const body = await publicJson(baseUrl + '/api/status', signal)
+    const status = statusShape.parse(body)
+    if (!status.ok) {
+      // The bundled gateway advertises tickets on /health. Old gateways
+      // lacking both signals still accept an explicit sign-in or token.
+      const health = await publicGet(baseUrl + '/health', signal)
+      await health.body?.cancel()
+      if (!health.ok) return null
+      return {
+        baseUrl,
+        authMode: health.headers.get('Hermes-Tickets') === '1' ? 'token' : 'manual',
+        provider: null,
+        version: null,
+      }
+    }
+    const version = versionShape.parse(body)
+    const common = { baseUrl, version: version.ok ? version.value.version.trim() || null : null }
+    if (!status.value.auth_required) return { ...common, authMode: 'token', provider: null }
+    const metadata = providersShape.parse(await publicJson(baseUrl + '/api/auth/providers', signal))
+    const providers = metadata.ok ? metadata.value.providers : []
+    const names = providers
+      .map(row => row.display_name?.trim() || row.name.trim())
+      .filter(Boolean)
+      .join(' / ')
+    const provider =
+      providers.every(row => row.supports_password) || names.length > 180 ? null : names || null
+    return { ...common, authMode: 'oauth', provider }
+  } catch {
+    return null
+  }
+}
 
 /** A sleeping machine may need several requests before its proxy can reach the gateway.
  * Only 503 and a timed-out wake are retried. A refusal or a switch ends the attempt. */

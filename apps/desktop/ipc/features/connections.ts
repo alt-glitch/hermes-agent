@@ -12,6 +12,14 @@ import type { BackendFailure } from '../types.ts'
 
 export type ConnectionKind = 'local' | 'remote' | 'cloud' | 'ssh'
 
+/** Public status, without account, credential or saved gateway data. */
+export interface GatewayAuthentication {
+  readonly baseUrl: string
+  readonly authMode: 'token' | 'oauth' | 'manual'
+  readonly provider: string | null
+  readonly version: string | null
+}
+
 export interface SshDefaults {
   readonly user: string | null
   readonly port: number | null
@@ -136,6 +144,7 @@ const draft = s.object({
 })
 
 export const connectionsChannels = {
+  'connections.authentication': invoke(s.string({ max: 2048 }), out<GatewayAuthentication | null>()),
   'connections.list': invoke(s.none, out<ConnectionsView>()),
   /** User-requested keychain retry for legacy imports only. No renderer-provided secrets. */
   'connections.recover': invoke(s.none, out<ConnectionsResult>()),

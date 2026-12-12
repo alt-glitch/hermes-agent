@@ -25,6 +25,42 @@ export const connectionsRows = (d: () => Driver): Rows => ({
     expect(view.connections.map(c => [c.id, c.kind, c.label])).toEqual([['local', 'local', 'This device']])
     expect(view.cloud.signedIn).toBe(false)
   },
+  'connections.authentication': async () => {
+    const seen: string[] = []
+    const server = Bun.serve({
+      hostname: '127.0.0.1',
+      port: 0,
+      fetch(request) {
+        const url = new URL(request.url)
+        seen.push(url.pathname + url.search)
+        if (request.headers.has('authorization') || request.headers.has('cookie'))
+          return new Response('unexpected secret', { status: 403 })
+        if (url.pathname === '/lab/api/status')
+          return Response.json({ auth_required: false, version: '1.2', unrelated: 'never expose this' })
+        if (url.pathname === '/moved/api/status')
+          return Response.redirect(new URL('/lab/api/status', url).href, 302)
+        return new Response(null, { status: 404 })
+      },
+    })
+    try {
+      const base = 'http://127.0.0.1:' + server.port
+      const read = (url: string) => d().invoke('connections.authentication', url)
+      expect(await read(base + '/lab/?key=not-sent#ignored')).toEqual({
+        baseUrl: base + '/lab',
+        authMode: 'token',
+        provider: null,
+        version: '1.2',
+      })
+      expect(await read(base + '/moved')).toBeNull()
+      expect(await read(base.replace('://', '://u:p@'))).toBeNull()
+      expect(seen.filter(path => path.startsWith('/lab'))).toEqual(['/lab/api/status'])
+      expect(
+        await d().refused('connections.authentication', { url: base, token: 'not accepted' }),
+      ).toBeTruthy()
+    } finally {
+      await server.stop(true)
+    }
+  },
   'connections.recover': async () => {
     const before = await d().invoke<ConnectionsView>('connections.list')
     expect(before.canRecover).toBe(false)

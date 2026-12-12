@@ -1834,12 +1834,8 @@ test('portal: startup repair refuses to move a tested token onto a replacement g
   }
 }, 120_000)
 
-test('portal: first-run remote setup requires a test for the current address and token', async () => {
-  const local = await World.create([])
-  const remote = await World.create([{ text: 'Remote setup complete.' }])
-  worlds.push(local, remote)
-  const endpoint = launchGateway(remote)
-  const app = await local.launch({
+const firstRunRemote = (local: World) =>
+  local.launch({
     env: {
       HOME: local.dir,
       USERPROFILE: local.dir,
@@ -1848,6 +1844,13 @@ test('portal: first-run remote setup requires a test for the current address and
       HERMES_DESKTOP_INSTALLER: join(import.meta.dir, 'fixture', 'install.sh'),
     },
   })
+
+test('portal: first-run remote setup requires a test for the current address and token', async () => {
+  const local = await World.create([])
+  const remote = await World.create([{ text: 'Remote setup complete.' }])
+  worlds.push(local, remote)
+  const endpoint = launchGateway(remote)
+  const app = await firstRunRemote(local)
   await guard(local, app, 'first-remote', async () => {
     await app.waitFor("!!document.querySelector('.boot-choice-card')", 'first-run choices')
     await app.click('.boot-choice-card')
@@ -1860,6 +1863,7 @@ test('portal: first-run remote setup requires a test for the current address and
       await app.type(value)
     }
     await type(url, endpoint.http_origin)
+    await app.waitFor(`!!document.querySelector('${token}')`, 'the local gateway takes a token')
     await type(token, endpoint.token)
     expect(await app.eval(disabled)).toBe(true)
     const testAndCheck = async () => {
@@ -1872,8 +1876,9 @@ test('portal: first-run remote setup requires a test for the current address and
     await type(token, 'edited')
     expect(await app.eval(disabled)).toBe(true)
     await type(url, endpoint.http_origin + '/other')
-    expect(await app.eval(`document.querySelector('${token}').value`)).toBe('')
     await type(url, endpoint.http_origin)
+    await app.waitFor(`!!document.querySelector('${token}')`, 'the local gateway takes a token')
+    expect(await app.eval(`document.querySelector('${token}').value`)).toBe('')
     await type(token, endpoint.token)
     await testAndCheck()
     await app.screenshot(join(local.dir, 'first-remote-tested.png'))
@@ -1882,4 +1887,94 @@ test('portal: first-run remote setup requires a test for the current address and
     await app.waitFor("document.body.innerText.includes('Remote setup complete.')", 'new primary connected')
     expect(local.requests()).toHaveLength(0)
   })
+}, 120_000)
+
+test('portal: remote setup follows the latest public authentication result and tests the browser sign-in', async () => {
+  const local = await World.create([])
+  worlds.push(local)
+  const waiting = Promise.withResolvers<Response>()
+  const visible: string[] = []
+  let provider = 'Example Lab'
+  const status = (request: Request) => {
+    const url = new URL(request.url)
+    visible.push(
+      [
+        request.method,
+        url.pathname,
+        request.headers.has('authorization'),
+        request.headers.has('cookie'),
+      ].join(' '),
+    )
+    if (url.pathname === '/api/auth/providers')
+      return Response.json({ providers: [{ name: 'example', display_name: provider }] })
+    return Response.json({ auth_required: true, version: '1.4' })
+  }
+  let pending = false
+  const slow = startOAuthStandin({
+    status: () => {
+      pending = true
+      return waiting.promise
+    },
+  })
+  const active = startOAuthStandin({ status })
+  try {
+    const app = await firstRunRemote(local)
+    await guard(local, app, 'remote-auth', async () => {
+      await app.waitFor("!!document.querySelector('.boot-choice-card')", 'first-run choices')
+      await app.click('.boot-choice-card')
+      const url = '.boot-remote input:not([type=password])'
+      await app.waitFor(`!!document.querySelector('${url}')`, 'gateway address')
+      await app.eval(`document.querySelector('${url}').select()`)
+      await app.type(slow.url)
+      await until(() => pending || null, 4000, 'first public lookup')
+      await app.eval(`document.querySelector('${url}').select()`)
+      await app.type(active.url)
+      await app.waitFor(
+        "document.querySelector('.boot-remote')?.innerText.includes('Sign in with Example Lab')",
+        'browser sign-in',
+      )
+      waiting.resolve(Response.json({ auth_required: false }))
+      await app.screenshot(join(local.dir, 'first-remote-auth.png'))
+      expect(visible).toEqual(['GET /api/status false false', 'GET /api/auth/providers false false'])
+      expect(active.live.size).toBe(0)
+      expect(await app.eval("!!document.querySelector('.boot-remote input[type=password]')")).toBe(false)
+      expect(
+        await app.eval("document.querySelector('.boot-remote-actions button:last-child')?.disabled"),
+      ).toBe(true)
+      await click(app, '.boot-remote', 'Sign in with Example Lab')
+      await app.waitFor(
+        "document.querySelector('.boot-remote')?.innerText.includes('Browser sign-in completed.')",
+        'signed in',
+      )
+      expect(active.live.size).toBe(1)
+      await click(app, '.boot-remote-actions', 'Test connection')
+      await app.waitFor(
+        "document.querySelector('.boot-ok')?.innerText.startsWith('Connected to ')",
+        'browser credential accepted',
+      )
+      expect(await app.text('.boot-ok')).toBe('Connected to ' + active.url + ' (1.4).')
+      expect(
+        await app.eval("document.querySelector('.boot-remote-actions button:last-child')?.disabled"),
+      ).toBe(false)
+      expect(await app.eval("window.hermes.invoke('connections.list')")).toMatchObject({ primary: 'local' })
+      expect(slow.live.size).toBe(0)
+      provider = 'W'.repeat(92)
+      await app.eval(`document.querySelector('${url}').select()`)
+      await app.type(active.url.replace('http://', ''))
+      await app.waitFor(
+        `document.querySelector('.boot-remote')?.innerText.includes('${provider}')`,
+        'long provider name on scheme-less address',
+      )
+      await app.screenshot(join(local.dir, 'first-remote-long-provider.png'))
+      expect(
+        await app.eval(
+          "document.querySelector('.boot-remote').scrollWidth<=document.querySelector('.boot-remote').clientWidth",
+        ),
+      ).toBe(true)
+    })
+  } finally {
+    waiting.resolve(Response.json({ auth_required: false }))
+    slow.stop()
+    active.stop()
+  }
 }, 120_000)
