@@ -12,13 +12,15 @@
 - ``dispatcher``: one dispatcher tick (renew, sweep, promote, claim, spawn) with processes passed in.
 """
 
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING, Protocol
 
 if TYPE_CHECKING:
+    from argparse import Namespace
     from collections.abc import Mapping
     from pathlib import Path
 
     from hermes.core.home import Home
+    from hermes.services.kanban.listing import Request
 
 
 class Invocation(Protocol):
@@ -29,10 +31,10 @@ class Invocation(Protocol):
     def environ(self) -> Mapping[str, str]: ...
 
     @property
-    def args(self) -> Any: ...
+    def args(self) -> Namespace: ...
 
 
-def _request(ctx: Invocation) -> Any:
+def _request(ctx: Invocation) -> Request:
     from hermes.services.kanban.listing import request_of
 
     return request_of(ctx.home.root, ctx.environ, ctx.args, ctx.environ.get("HERMES_PROFILE") or ctx.home.profile.name)

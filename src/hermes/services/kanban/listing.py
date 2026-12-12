@@ -5,9 +5,14 @@ import sys
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any, TypedDict
 
 from hermes.services.kanban.boards import BoardError, Boards, slug_of
+
+if TYPE_CHECKING:
+    from argparse import Namespace
+
+    from hermes.store.kanban import KanbanStore, Task
 
 Say = Callable[[str], None]
 ICONS = {
@@ -58,11 +63,11 @@ class Request:
 
     boards: Boards
     board: str | None  # `--board`, as typed
-    args: Any
+    args: Namespace
     profile: str
 
 
-def _open(request: Request) -> tuple[str, Any]:
+def _open(request: Request) -> tuple[str, KanbanStore]:
     from hermes.store.kanban import open_board
 
     chosen = slug_of(request.board)
@@ -72,13 +77,13 @@ def _open(request: Request) -> tuple[str, Any]:
     return slug, open_board(request.boards.database(slug, explicit=chosen is not None))
 
 
-def task_dict(task: Any) -> dict[str, Any]:
-    data = {name: getattr(task, name, None) for name in TASK_FIELDS}
+def task_dict(task: Task) -> dict[str, object]:
+    data = {name: getattr(task, name) for name in TASK_FIELDS}
     data["skills"] = list(task.skills) if task.skills else []
     return data
 
 
-def task_line(task: Any) -> str:
+def task_line(task: Task) -> str:
     tenant = f" [{task.tenant}]" if task.tenant else ""
     assignee = task.assignee or "(unassigned)"
     return f"{ICONS.get(task.status, '?')} {task.id}  {task.status:8s}  {assignee:20s}{tenant}  {task.title}"
@@ -130,7 +135,14 @@ def list_tasks(request: Request, say: Say) -> int:
 STATUS_ORDER = ("triage", "todo", "scheduled", "ready", "running", "blocked", "review", "done")
 
 
-def board_stats(tasks: list[Any], now: int) -> dict[str, Any]:
+class BoardStats(TypedDict):
+    by_status: dict[str, int]
+    by_assignee: dict[str, dict[str, int]]
+    oldest_ready_age_seconds: int | None
+    now: int
+
+
+def board_stats(tasks: list[Task], now: int) -> BoardStats:
     """Per-status and per-assignee counts of the tasks not archived, and how long the oldest `ready` one
     has waited (the staleness signal)."""
     live = [t for t in tasks if t.status != "archived"]
@@ -233,5 +245,5 @@ def list_boards(request: Request, say: Say) -> int:
     return 0
 
 
-def request_of(home_root: Path, environ: Mapping[str, str], args: Any, profile: str) -> Request:
+def request_of(home_root: Path, environ: Mapping[str, str], args: Namespace, profile: str) -> Request:
     return Request(Boards.at(home_root, environ), getattr(args, "board", None), args, profile)
