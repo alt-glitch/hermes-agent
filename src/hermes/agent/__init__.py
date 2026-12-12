@@ -107,106 +107,56 @@ if TYPE_CHECKING:
         SecretReply,
     )
 
-# Each public name and where it lives.
-_LAZY: dict[str, tuple[str, str]] = {
-    "Approval": ("hermes.tools", "Approval"),
-    "ApprovalReply": ("hermes.tools", "ApprovalReply"),
-    "Ask": ("hermes.agent.questions", "Ask"),
-    "CONTEXT_CATEGORIES": ("hermes.agent.context_usage", "CATEGORIES"),
-    "ChatColumns": ("hermes.store", "ChatColumns"),
-    "Checkpoint": ("hermes.agent.checkpoints", "Checkpoint"),
-    "CheckpointDiff": ("hermes.agent.checkpoints", "CheckpointDiff"),
-    "CheckpointError": ("hermes.agent.checkpoints", "CheckpointError"),
-    "CheckpointsOff": ("hermes.agent.checkpoints", "CheckpointsOff"),
-    "Clarify": ("hermes.tools", "Clarify"),
-    "ClarifyQuestion": ("hermes.tools", "ClarifyQuestion"),
-    "ClarifyReply": ("hermes.tools", "ClarifyReply"),
-    "Compacted": ("hermes.agent.events", "Compacted"),
-    "CompactionNotice": ("hermes.agent.events", "CompactionNotice"),
-    "CompactionPolicy": ("hermes.agent.compaction", "CompactionPolicy"),
-    "CompactionReport": ("hermes.agent.events", "CompactionReport"),
-    "CompactionStarted": ("hermes.agent.events", "CompactionStarted"),
-    "CompactionWarning": ("hermes.agent.events", "CompactionWarning"),
-    "CompletionReady": ("hermes.agent.events", "CompletionReady"),
-    "ContextBreakdown": ("hermes.agent.context_usage", "ContextBreakdown"),
-    "ContextCategory": ("hermes.agent.context_usage", "ContextCategory"),
-    "ContextOccupancy": ("hermes.agent.context_usage", "ContextOccupancy"),
-    "Decision": ("hermes.tools", "Decision"),
-    "DisplayKind": ("hermes.agent.notices", "DisplayKind"),
-    "EndReason": ("hermes.agent.events", "EndReason"),
-    "Event": ("hermes.agent.events", "Event"),
-    "EventSink": ("hermes.agent.events", "EventSink"),
-    "IllegalAppend": ("hermes.agent.transcript", "IllegalAppend"),
-    "ImageNote": ("hermes.agent.events", "ImageNote"),
-    "ImageNoted": ("hermes.agent.events", "ImageNoted"),
-    "ImagesAttached": ("hermes.agent.events", "ImagesAttached"),
-    "Intent": ("hermes.agent.notices", "Intent"),
-    "Kind": ("hermes.agent.notices", "Kind"),
-    "MemoryProvider": ("hermes.agent.memory", "MemoryProvider"),
-    "MemoryUnavailable": ("hermes.agent.events", "MemoryUnavailable"),
-    "MessageStarted": ("hermes.agent.events", "MessageStarted"),
-    "NoReply": ("hermes.tools", "NoReply"),
-    "Notice": ("hermes.agent.notices", "Notice"),
-    "NoticeRef": ("hermes.agent.notices", "NoticeRef"),
-    "OpenQuestion": ("hermes.agent.questions", "OpenQuestion"),
-    "Outcome": ("hermes.tools", "Outcome"),
-    "POLICY": ("hermes.agent.notices", "POLICY"),
-    "Phrase": ("hermes.agent.review", "Phrase"),
-    "Question": ("hermes.tools", "Question"),
-    "QuestionClosed": ("hermes.agent.questions", "QuestionClosed"),
-    "QuestionOpened": ("hermes.agent.questions", "QuestionOpened"),
-    "ReasoningDelta": ("hermes.model", "ReasoningDelta"),
-    "Recognised": ("hermes.agent.conversation.legacy", "Recognised"),
-    "Relayed": ("hermes.agent.conversation.parts", "Relayed"),
-    "Reply": ("hermes.tools", "Reply"),
-    "Restored": ("hermes.agent.checkpoints", "Restored"),
-    "Retrying": ("hermes.agent.events", "Retrying"),
-    "ReviewSaved": ("hermes.agent.review", "ReviewSaved"),
-    "Rewound": ("hermes.agent.session", "Rewound"),
-    "Rollback": ("hermes.agent.checkpoints", "Rollback"),
-    "RouteChanged": ("hermes.agent.events", "RouteChanged"),
-    "RowStored": ("hermes.agent.events", "RowStored"),
-    "Secret": ("hermes.tools", "Secret"),
-    "SecretReply": ("hermes.tools", "SecretReply"),
-    "Session": ("hermes.agent.session", "Session"),
-    "SessionBusy": ("hermes.agent.session", "SessionBusy"),
-    "SessionNotFound": ("hermes.agent.session", "SessionNotFound"),
-    "SessionOptions": ("hermes.agent.session", "SessionOptions"),
-    "Source": ("hermes.agent.notices", "Source"),
-    "SteersLanded": ("hermes.agent.events", "SteersLanded"),
-    "TextDelta": ("hermes.model", "TextDelta"),
-    "ToolFinished": ("hermes.agent.events", "ToolFinished"),
-    "ToolProgress": ("hermes.agent.events", "ToolProgress"),
-    "ToolStarted": ("hermes.agent.events", "ToolStarted"),
-    "Transcript": ("hermes.agent.transcript", "Transcript"),
-    "Typed": ("hermes.agent.conversation.parts", "Typed"),
-    "TurnEnded": ("hermes.agent.events", "TurnEnded"),
-    "TurnResult": ("hermes.agent.events", "TurnResult"),
-    "UnknownPersonality": ("hermes.agent.prompt.personality", "UnknownPersonality"),
-    "Urgency": ("hermes.agent.notices", "Urgency"),
-    "UsageReported": ("hermes.agent.events", "UsageReported"),
-    "UserMessage": ("hermes.agent.conversation.parts", "UserMessage"),
-    "coalesce": ("hermes.agent.notices", "coalesce"),
-    "find": ("hermes.agent.conversation.legacy", "find"),
-    "neutralise": ("hermes.agent.notices", "neutralise"),
-    "notice_ref": ("hermes.agent.notices", "notice_ref"),
-    "parse": ("hermes.agent.conversation.legacy", "parse"),
-    "personalities": ("hermes.agent.prompt.personality", "available"),
-    "recognise": ("hermes.agent.conversation.legacy", "recognise"),
-    "render": ("hermes.agent.notices", "render"),
-    "local_chat": ("hermes.agent.oneshot", "local_chat"),
-    "run_oneshot": ("hermes.agent.oneshot", "run"),
-    "user_typed": ("hermes.agent.conversation.legacy", "user_typed"),
+# Keep the lazy boundary at the package root. Group exports like the imports above.
+_EXPORTS = {
+    "hermes.agent.checkpoints": (
+        "Checkpoint", "CheckpointDiff", "CheckpointError", "CheckpointsOff", "Restored", "Rollback",
+    ),
+    "hermes.agent.compaction": ("CompactionPolicy",),
+    "hermes.agent.context_usage": (
+        "CONTEXT_CATEGORIES", "ContextBreakdown", "ContextCategory", "ContextOccupancy",
+    ),
+    "hermes.agent.conversation.legacy": ("Recognised", "find", "parse", "recognise", "user_typed"),
+    "hermes.agent.conversation.parts": ("Relayed", "Typed", "UserMessage"),
+    "hermes.agent.events": (
+        "Compacted", "CompactionNotice", "CompactionReport", "CompactionStarted", "CompactionWarning",
+        "CompletionReady", "EndReason", "Event", "EventSink", "ImageNote", "ImageNoted", "ImagesAttached",
+        "MemoryUnavailable", "MessageStarted", "Retrying", "RouteChanged", "RowStored", "SteersLanded",
+        "ToolFinished", "ToolProgress", "ToolStarted", "TurnEnded", "TurnResult", "UsageReported",
+    ),
+    "hermes.agent.memory": ("MemoryProvider",),
+    "hermes.agent.notices": (
+        "DisplayKind", "Intent", "Kind", "Notice", "NoticeRef", "POLICY", "Source", "Urgency", "coalesce",
+        "neutralise", "notice_ref", "render",
+    ),
+    "hermes.agent.oneshot": ("local_chat", "run_oneshot"),
+    "hermes.agent.prompt.personality": ("UnknownPersonality", "personalities"),
+    "hermes.agent.questions": ("Ask", "OpenQuestion", "QuestionClosed", "QuestionOpened"),
+    "hermes.agent.review": ("Phrase", "ReviewSaved"),
+    "hermes.agent.session": ("Rewound", "Session", "SessionBusy", "SessionNotFound", "SessionOptions"),
+    "hermes.agent.transcript": ("IllegalAppend", "Transcript"),
+    "hermes.model": ("ReasoningDelta", "TextDelta"),
+    "hermes.store": ("ChatColumns",),
+    "hermes.tools": (
+        "Approval", "ApprovalReply", "Clarify", "ClarifyQuestion", "ClarifyReply", "Decision", "NoReply",
+        "Outcome", "Question", "Reply", "Secret", "SecretReply",
+    ),
+}
+_MODULE = {name: module for module, names in _EXPORTS.items() for name in names}
+_ALIASES = {
+    "CONTEXT_CATEGORIES": "CATEGORIES",
+    "personalities": "available",
+    "run_oneshot": "run",
 }
 
 
 def __getattr__(name: str) -> object:
-    target = _LAZY.get(name)
-    if target is None and name in __all__:
+    module = _MODULE.get(name)
+    if module is None and name in __all__:
         return importlib.import_module(f"{__name__}.{name}")  # a declared submodule
-    if target is None:
+    if module is None:
         raise AttributeError(f"module 'hermes.agent' has no attribute {name!r}")
-    value = getattr(importlib.import_module(target[0]), target[1])
+    value = getattr(importlib.import_module(module), _ALIASES.get(name, name))
     globals()[name] = value
     return value
 

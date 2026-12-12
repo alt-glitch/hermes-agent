@@ -15,6 +15,9 @@ from typing import Any
 from hermes.cli.commands.doctor.facts import Facts, credential_route, unserved
 from hermes.cli.commands.doctor.report import Report
 from hermes.cli.context import NotBuilt
+from hermes.model import CredentialState, RouteError, RouteRequest, auxiliary_request, providers, resolve
+from hermes.model.custom_endpoints import aliases, find, slug
+from hermes.model.routing import NO_KEY
 
 # Every name main's `model.provider` check accepts (its provider registry, aliases included), as it
 # lists them in the "known:" detail.
@@ -175,7 +178,6 @@ def configuration(r: Report, f: Facts) -> None:
 def credential_source(f: Facts) -> str:
     """Where a turn of the configured provider finds its credential, in main's words; `""` for none.
     A custom endpoint is a working setup without a key (a local server)."""
-    from hermes.model.routing import NO_KEY
 
     model = f.section("model")
     provider_raw = str(model.get("provider") or "").strip()
@@ -203,7 +205,6 @@ def credential_source(f: Facts) -> str:
 def _signed_in(f: Facts, provider: str) -> bool:
     """A login a turn can use: as stored, due for the refresh the next turn makes, or benched for a
     while (still signed in). A spent or revoked one is not (main asks the same of its login status)."""
-    from hermes.model import CredentialState
 
     view = f.inventory.get(provider)
     return view is not None and view.state in (CredentialState.READY, CredentialState.REFRESH_DUE,
@@ -277,7 +278,6 @@ def _host_is(url: str, host: str) -> bool:
 
 def _has_key(f: Facts, provider: str) -> bool:
     """main checks only API-key providers (and OpenRouter): an env key, or a pooled one."""
-    from hermes.model import providers
 
     row = next((p for p in providers() if p.id == provider), None)
     if provider == "openrouter":
@@ -319,7 +319,6 @@ def _endpoints(written: Mapping[str, Any]) -> list[tuple[str, str, Mapping[str, 
 def _user_provider_names(written: Mapping[str, Any]) -> set[str]:
     """The names main's `model.provider` check accepts besides its own providers: each enabled
     `providers:` key, and every alias of each configured endpoint."""
-    from hermes.model.custom_endpoints import aliases
 
     keyed = written.get("providers")
     names = {str(k).strip().lower() for k, v in keyed.items() if str(k).strip() and _enabled(v)} \
@@ -331,9 +330,6 @@ def _user_provider_names(written: Mapping[str, Any]) -> set[str]:
 
 def _named_endpoint(r: Report, f: Facts, provider_raw: str) -> bool:
     """Validate the selected entry's key. A built-in account's credential cannot validate a relay."""
-    from hermes.model import providers
-    from hermes.model.custom_endpoints import find, slug
-    from hermes.model.routing import NO_KEY
 
     builtins = frozenset(p.id for p in providers())
     entry = find(f.config, provider_raw, builtins)
@@ -391,7 +387,6 @@ def _auxiliary_routes(r: Report, f: Facts) -> None:
     """Each `auxiliary.<task>` block that names a provider, resolved as the task resolves it. Offline
     by design: the stored credential is read, never exchanged, so the row says what the next call
     would be sent with; whether the endpoint answers is API Connectivity's row."""
-    from hermes.model import RouteError, RouteRequest, auxiliary_request, resolve
 
     aux = f.written.get("auxiliary")
     routed = sorted((str(task), block) for task, block in (aux.items() if isinstance(aux, Mapping) else ())
