@@ -3,16 +3,12 @@ setup can claim a guest through the existing free-tier flow. Refreshing an accou
 uses the same locked, rotating grant as inference.
 """
 
-import os
-import stat
 import time
 from collections.abc import Mapping
-from dataclasses import dataclass, field, replace
-from functools import partial
+from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from hermes.core.config.env import EnvFile
 from hermes.core.endpoint import Endpoint
 from hermes.core.home import account_home
 from hermes.core.json import as_object, to_json
@@ -20,6 +16,7 @@ from hermes.core.profiles.ownership import marker
 from hermes.core.secret import Secret
 from hermes.core.units import epoch_seconds
 from hermes.model.credentials.login import free_tier, nous
+from hermes.model.credentials.login.nous import owner_env as _owner_env
 from hermes.model.credentials.oauth import (
     GrantRef,
     Places,
@@ -60,20 +57,6 @@ def _gateway(env: Mapping[str, str]) -> str:
     except ValueError:
         pass
     raise Unavailable("The connector gateway origin is invalid.")
-
-
-def _owner_env(path: Path) -> EnvFile:
-    try:
-        info = path.lstat()
-    except FileNotFoundError:
-        return EnvFile.parse(b"")
-    if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
-        raise Unavailable("Cannot verify the default profile's connector settings.")
-    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
-    with os.fdopen(os.open(path, flags), "rb") as source:
-        if not os.path.samestat(info, os.fstat(source.fileno())):
-            raise Unavailable("The default profile's connector settings changed. Try again.")
-        return EnvFile.parse(source.read())
 
 
 def _owner_settings(root: Path, state: Mapping[str, object], portal: str, gateway: str) -> dict[str, str]:
@@ -182,8 +165,7 @@ class Identity:
                     current = store.read()
                     if current.borrows("nous") != borrowed or current.provider_state("nous") != state:
                         raise Unavailable("The account changed during setup. Try connecting again.")
-                    spec = replace(nous.SPEC, build=partial(nous.refresh_requests, origin=portal)) if borrowed else None
-                    renewed = refresh(store, GrantRef("nous"), post, places=places, spec=spec)
+                    renewed = refresh(store, GrantRef("nous"), post, places=places)
                 if jwt_claims(renewed.access_token).get("managed_tools") is True:
                     return Access(portal, Secret(renewed.access_token), gateway)
                 raise Unavailable("Hosted connectors are not enabled for this account.")

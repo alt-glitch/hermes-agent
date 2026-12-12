@@ -12,14 +12,23 @@ that imports it never holds a spent refresh token, and removed when the login di
 """
 
 import json
+import os
+import stat
+import time
 from collections.abc import Mapping
+from dataclasses import replace
 from datetime import UTC, datetime
+from functools import partial
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlparse
+from urllib.parse import urlparse, urlsplit
 
+from hermes.core.config.env import EnvFile
+from hermes.core.endpoint import Endpoint
 from hermes.core.fs import write_secret
+from hermes.core.home import account_home
 from hermes.core.paths import expand_user
+from hermes.core.profiles.ownership import marker
 from hermes.core.secret import Secret
 from hermes.core.units import EpochSeconds, Seconds, UnitError, epoch_seconds, seconds
 from hermes.model.credentials.login.flow import (
@@ -237,14 +246,60 @@ def portal_of(home: Mapping[str, Any], environ: Mapping[str, str]) -> str:
     return stored if ok else PORTAL
 
 
+def owner_env(path: Path) -> EnvFile:
+    """Read only the owner's own regular settings file, before borrowing a login."""
+    try:
+        info = path.lstat()
+    except FileNotFoundError:
+        return EnvFile.parse(b"")
+    if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+        raise ValueError("Cannot verify the default profile's login settings.")
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+    with os.fdopen(os.open(path, flags), "rb") as source:
+        if not os.path.samestat(info, os.fstat(source.fileno())):
+            raise ValueError("The default profile's login settings changed. Try again.")
+        settings = EnvFile.parse(source.read())
+        current = path.lstat()
+        if (not os.path.samestat(info, current) or current.st_nlink != 1 or current.st_size != info.st_size
+                or current.st_mtime_ns != info.st_mtime_ns or current.st_ctime_ns != info.st_ctime_ns):
+            raise ValueError("The default profile's login settings changed. Try again.")
+        return settings
+
+
+def _issuer(home: Mapping[str, object]) -> str:
+    """Only a stored issuer can name a non-default Portal for a borrowed grant."""
+    raw = home.get("portal_base_url") or PORTAL
+    if not isinstance(raw, str):
+        raise ValueError("Invalid Nous issuer.")
+    endpoint = Endpoint.parse(raw)
+    parts = urlsplit(raw)
+    local = endpoint.scheme == "http" and endpoint.host in ("127.0.0.1", "localhost", "::1")
+    if (parts.username is not None or parts.path.rstrip("/") or parts.query or parts.fragment
+            or not endpoint.port or (endpoint.scheme != "https" and not local)):
+        raise ValueError("Invalid Nous issuer.")
+    return endpoint.url
+
+
+def _for_owner(spec: RefreshSpec, root: Path) -> tuple[RefreshSpec, Places]:
+    if marker(root):
+        raise ValueError("The login owner runs elsewhere.")
+    env = owner_env(root / ".env")
+    local = env.local_values()
+    if "HERMES_SHARED_AUTH_DIR" in env.raw.keys() - local.keys():
+        raise ValueError("Cannot verify the shared login directory.")
+    owner = Places(root, account_home(local), local)
+    if not shared_path(owner).is_absolute():
+        raise ValueError("The shared login directory is relative to the caller.")
+    return replace(spec, build=partial(refresh_requests, owner=local), read=partial(read_reply, owner=local)), owner
+
+
 def refresh_requests(
     spec: RefreshSpec, home: Mapping[str, Any], refresh_token: str, user_agent: str, timeout: Seconds, post: Post,
-    *, origin: str = "",
+    *, owner: Mapping[str, str] | None = None,
 ) -> tuple[TokenRequest, ...]:
-    import os
-
-    environ = dict(os.environ)
-    url = f"{origin or portal_of(home, environ)}/api/oauth/token"
+    environ = dict(os.environ) if owner is None else owner
+    origin = portal_of(home, environ) if owner is None else _issuer(home)
+    url = f"{origin}/api/oauth/token"
     base = {"grant_type": "refresh_token", "client_id": str(home.get("client_id") or CLIENT_ID)}
     header = {"x-nous-refresh-token": refresh_token}
     scope = refresh_scope(home.get("scope"), environ)
@@ -252,10 +307,7 @@ def refresh_requests(
     return (form(url, {**base, "scope": scope}, timeout, headers=header), plain) if scope else (plain,)
 
 
-def read_reply(spec: RefreshSpec, reply: TokenReply) -> Tokens | Refused:
-    import os
-    import time
-
+def read_reply(spec: RefreshSpec, reply: TokenReply, *, owner: Mapping[str, str] | None = None) -> Tokens | Refused:
     body = reply_json(reply)
     if reply.status == 400 and isinstance(body, dict) and body.get("error") == "invalid_scope":
         return Refused("invalid_scope", "The Portal would not widen the scope.", False, try_next=True)
@@ -265,7 +317,7 @@ def read_reply(spec: RefreshSpec, reply: TokenReply) -> Tokens | Refused:
         return Tokens(
             str(body["access_token"]),
             str(body.get("refresh_token") or ""),
-            refreshed_fields(body, epoch_seconds(time.time()), dict(os.environ)),
+            refreshed_fields(body, epoch_seconds(time.time()), dict(os.environ) if owner is None else owner),
         )
     if 500 <= reply.status <= 599:
         return Refused(
@@ -647,4 +699,5 @@ SPEC = RefreshSpec(
                  "agent_key_obtained_at"),
     expires=lambda pair: invoke_deadline(pair),
     after=after,
+    for_owner=_for_owner,
 )

@@ -268,6 +268,8 @@ class RefreshSpec:
     # A plugin's own refresh (no token endpoint of ours): called with the grant's record in place of the
     # POST, under the same lock and intent record; it must not raise (a refusal is a `Refused`).
     exchange: Callable[[Mapping[str, object]], Tokens | Refused] | None = None
+    # Bind provider-specific routing and storage to the owner before refreshing a borrowed grant.
+    for_owner: Callable[[RefreshSpec, Path], tuple[RefreshSpec, Places]] | None = None
 
     def requests(self, home: Mapping[str, object], refresh_token: str, user_agent: str, timeout: Seconds,
                  post: Post) -> tuple[TokenRequest, ...]:
@@ -582,9 +584,16 @@ def refresh(store: AuthStore, ref: GrantRef, post: Post = urllib_post, *, force:
         if holder is not store:
             # A grant a profile borrows is refreshed in the root's store, under the root's lock (held
             # now, after the profile's), so the rotated pair lands where every profile reads it.
+            if spec.for_owner:
+                try:
+                    spec, places = spec.for_owner(spec, holder.path.parent)
+                except (OSError, ValueError) as error:
+                    message = "Cannot verify the login owner's settings."
+                    raise RefreshUnavailable(ref, "refresh_blocked", message) from error
+            else:
+                places = dataclasses.replace(places, home=holder.path.parent)
             return refresh(holder, ref, post, force=force, failed_access_token=failed_access_token, clock=clock,
-                           timeout=timeout, user_agent=user_agent,
-                           places=dataclasses.replace(places, home=holder.path.parent), spec=spec, reason=reason)
+                           timeout=timeout, user_agent=user_agent, places=places, spec=spec, reason=reason)
         site = store.transact(lambda document: site_of(spec, _home(document, ref), ref))
         path = site.locate(places) if site else None
         if path is not None:
