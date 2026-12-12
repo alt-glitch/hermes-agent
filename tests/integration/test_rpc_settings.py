@@ -638,3 +638,84 @@ def test_kanban_project_worktree_is_distinct_per_card(client: Client, home: Path
         expected = "scratch" if kind == "scratch" else str(repo / ".worktrees" / task["id"])
         assert detail["workspace"] == expected
     assert not (repo / ".worktrees").exists()
+
+
+def _desktop_card(client: Client, title: str) -> str:
+    fields = {"title": title, "body": "Draft", "priority": 2, "assignee": "default", "model": None,
+              "effort": "inherit"}
+    return client.ok("kanban.create", {"board": "default", "request": title, "fields": fields,
+                                       "workspace": "scratch"})["id"]
+
+
+def test_kanban_attachments_and_dependencies_are_scoped_to_a_card(client: Client, home: Path) -> None:
+    parent = _desktop_card(client, "Parent")
+    child = _desktop_card(client, "Child")
+    ref = {"board": "default", "task": parent}
+    link = {"board": "default", "parent": parent, "child": child, "linked": True}
+    assert client.ok("kanban.dependency", link)["status"] == "todo"
+    assert client.fails("kanban.dependency", {**link, "parent": child, "child": parent}) == "invalid_params"
+    upload = {**ref, "filename": "../sample.bin", "content": base64.b64encode(b"\x00x\xff").decode("ascii")}
+    assert client.fails("kanban.attach", {**upload, "content": ".."}) == "invalid_params"
+    item = client.ok("kanban.attach", upload)
+    assert item["filename"] == "sample.bin" and item["size"] == 3 and "stored_path" not in item
+    key = {**ref, "id": item["id"]}
+    assert client.ok("kanban.detail", ref)["attachments"] == [item]
+    assert client.ok("kanban.download", key) == {"file": item, "content": upload["content"]}
+    for method in ("kanban.download", "kanban.detach"):
+        assert client.fails(method, {**key, "task": child}) == "not_found"
+    client.ok("kanban.comment", {**ref, "body": "See file"})
+    cards = {card["id"]: card for card in client.ok("kanban.board")["tasks"]}
+    assert cards[parent]["files"] == cards[parent]["comments"] == cards[parent]["children"] == 1
+    assert cards[child]["parents"] == 1
+    path = home / "kanban" / "attachments" / parent / "sample.bin"
+    assert path.read_bytes() == b"\x00x\xff"
+    path.unlink()
+    victim = home / "elsewhere"
+    victim.write_text("private")
+    path.symlink_to(victim)
+    for method in ("kanban.download", "kanban.detach"):
+        assert client.fails(method, key) == "invalid_params"
+    assert victim.read_text() == "private"
+    path.unlink()
+    path.write_bytes(b"\x00x\xff")
+    assert client.ok("kanban.detach", key) == {"deleted": True}
+    assert not path.exists() and client.ok("kanban.detail", ref)["attachments"] == []
+    assert client.ok("kanban.dependency", {**link, "linked": False})["status"] == "ready"
+
+
+def test_kanban_worker_changes_require_the_displayed_run(client: Client, home: Path) -> None:
+    from contextlib import closing
+
+    from hermes.core.ids import task_id
+    from hermes.core.units import epoch_seconds
+    from hermes.kanban.workers import host_prefix
+    from hermes.store.kanban import open_board
+    from hermes.store.kanban_workflow import ClaimLock
+    from hermes.store.kanban_writes import BoardWriter
+
+    task = _desktop_card(client, "Run")
+    ref = {"board": "default", "task": task}
+    assert client.ok("kanban.log", ref) == {"text": "", "size_bytes": 0, "exists": False}
+    logs = home / "kanban" / "logs"
+    logs.mkdir(exist_ok=True)
+    (logs / f"{task}.log").write_text("discard" + (" " * 66000) + "ending")
+    tail = client.ok("kanban.log", ref)
+    assert tail["text"].endswith("ending") and "discard" not in tail["text"] and tail["size_bytes"] == 66013
+    with closing(open_board(home / "kanban.db")) as board:
+        writer = BoardWriter(board.db)
+        assert writer.claim(task_id(task), ClaimLock(host_prefix() + "1234"), epoch_seconds(1))
+        detail = client.ok("kanban.detail", ref)
+        run = detail["card"]["run"]
+        assert run == detail["runs"][0]["id"]
+        assert host_prefix() + "1234" not in str(detail)
+        assert detail["diagnostics"]
+        assert client.fails("kanban.reassign", {**ref, "run": None, "assignee": "other"}) == "conflict"
+        assert client.ok("kanban.reclaim", {**ref, "run": run})["status"] == "ready"
+        assert writer.claim(task_id(task), ClaimLock("test:2"), epoch_seconds(20))
+        assert client.fails("kanban.reclaim", {**ref, "run": run}) == "conflict"
+        current = client.ok("kanban.detail", ref)["card"]
+        assert current["status"] == "running" and current["run"] != run
+        card = client.ok("kanban.reassign", {**ref, "run": current["run"], "assignee": "Other"})
+        assert card["assignee"] == "other" and card["status"] == "ready"
+    assert client.fails("kanban.plan", {**ref, "decompose": True}) == "conflict"
+    assert client.fails("kanban.estimate", {"board": "default", "title": "", "body": ""}) == "invalid_params"

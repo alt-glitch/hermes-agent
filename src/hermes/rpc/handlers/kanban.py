@@ -26,12 +26,14 @@ from hermes.kanban.workers import terminate
 from hermes.model.auxiliary import ask
 from hermes.rpc import kanban_types as kt
 from hermes.rpc import methods as m
-from hermes.rpc.handlers import config_files
+from hermes.rpc.handlers import config_files, kanban_views
+from hermes.rpc.handlers.kanban_views import card as _card
+from hermes.rpc.handlers.kanban_views import file_info as _file
 from hermes.rpc.server import Call, Fail, Handlers
 from hermes.rpc.types import KanbanTask
 from hermes.store import StoreBusy, StoreError
 from hermes.store.kanban import KanbanStore, Task, TaskAttachment, TaskComment, open_board
-from hermes.store.kanban_workflow import Goal, Start, TaskFields
+from hermes.store.kanban_workflow import Goal, Start
 from hermes.store.kanban_writes import BoardWriter, KanbanRefused, MoveRefused, UnknownTask
 from hermes.store.projects import open_projects
 
@@ -96,33 +98,6 @@ def _errors() -> Generator[None]:
         raise Fail("internal", str(error)) from None
 
 
-def _card(task: Task) -> KanbanTask:
-    stamps = (task.created_at, task.started_at, task.completed_at)
-    return KanbanTask(
-        id=task.id,
-        title=task.title,
-        status=task.status,
-        body=task.body or "",
-        assignee=task.assignee,
-        tenant=task.tenant,
-        priority=task.priority,
-        created_at=task.created_at,
-        created_by=task.created_by,
-        started_at=task.started_at,
-        last_heartbeat_at=task.last_heartbeat_at,
-        scheduled_until=task.scheduled_until,
-        worker_pid=task.worker_pid,
-        consecutive_failures=task.consecutive_failures,
-        last_failure_error=task.last_failure_error,
-        block_kind=task.block_kind,
-        block_recurrences=task.block_recurrences,
-        goal=task.goal_mode,
-        run=task.current_run_id,
-        model=task.model_override,
-        updated_at=max((stamp for stamp in stamps if stamp is not None), default=None),
-    )
-
-
 def _boards(call: Call[Services]) -> Boards:
     return Boards.at(call.services.home.root, os.environ)
 
@@ -135,7 +110,7 @@ def board(call: Call[Services], params: m.GetBoard) -> m.KanbanBoard:
         cards = ()
         if path.is_file():
             with closing(open_board(path)) as store:
-                cards = tuple(_card(task) for task in store.tasks(include_archived=params.archived))
+                cards = kanban_views.cards(store, call.services.home, archived=params.archived)
         columns = (*COLUMNS, "archived") if params.archived else COLUMNS
         return m.KanbanBoard(board=slug, columns=columns, tasks=cards)
 
@@ -217,26 +192,7 @@ def create(call: Call[Services], params: m.CreateTask) -> KanbanTask:
 def detail(call: Call[Services], params: m.TaskRef) -> m.TaskDetail:
     with _open(call, params.board) as (_, store):
         task = _task(store, params.task)
-        links = store.links()
-        return m.TaskDetail(
-            card=_card(task),
-            fields=TaskFields.of(task),
-            attachments=tuple(_file(item) for item in store.attachments(task.id)),
-            parents=tuple(link.parent_id for link in links if link.child_id == task.id),
-            children=tuple(link.child_id for link in links if link.parent_id == task.id),
-            comments=tuple(store.comments(task.id)),
-            activity=tuple(
-                m.TaskActivity(kind=event.kind, created_at=event.created_at) for event in store.events(task.id)
-            ),
-            runs=tuple(
-                m.TaskAttempt(status=run.status, started_at=run.started_at, summary=run.summary, error=run.error)
-                for run in store.runs(task.id)
-            ),
-            result=task.result,
-            workspace=task.workspace_path or task.workspace_kind,
-            skills=task.skills or (),
-            goal=task.goal_mode,
-        )
+        return kanban_views.detail(store, call.services.home, task)
 
 
 def edit(call: Call[Services], params: m.EditTask) -> KanbanTask:
@@ -386,11 +342,6 @@ def reclaim(call: Call[Services], params: kt.WorkerChange) -> KanbanTask:
 
 def reassign(call: Call[Services], params: kt.WorkerChange) -> KanbanTask:
     return _change_worker(call, params, assign=True)
-
-
-def _file(item: TaskAttachment) -> kt.TaskFile:
-    return kt.TaskFile(id=item.id, filename=item.filename, content_type=item.content_type,
-                       size=item.size, created_at=item.created_at, uploaded_by=item.uploaded_by)
 
 
 def _attachment(store: KanbanStore, task: str, key: int) -> TaskAttachment:

@@ -262,6 +262,12 @@ class KanbanStore:
         rows = self._rows("SELECT * FROM tasks WHERE id = ?", (task_id,))
         return Task.from_row(rows[0]) if rows else None
 
+    def activity_counts(self) -> tuple[dict[str, int], dict[str, int]]:
+        """Count without loading comment bodies or file records while drawing the board."""
+        comments = self._rows("SELECT task_id, COUNT(*) FROM task_comments GROUP BY task_id")
+        files = self._rows("SELECT task_id, COUNT(*) FROM task_attachments GROUP BY task_id")
+        return {row[0]: row[1] for row in comments}, {row[0]: row[1] for row in files}
+
     def attachments(self, task_id: str) -> list[TaskAttachment]:
         return [TaskAttachment(**dict(r)) for r in self._rows(
             "SELECT id, filename, stored_path, content_type, size, uploaded_by, created_at FROM task_attachments "
