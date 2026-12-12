@@ -22,12 +22,8 @@ import sys
 import time
 from pathlib import Path
 
-import pytest
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
-
-# `hermes auth list` and `hermes status` are not on the new tree yet; the property waits for them.
-pytestmark = pytest.mark.skip(reason="hermes auth list / hermes status are not rebuilt yet")
 
 REPO = Path(__file__).resolve().parents[2]
 NOW = time.time()
@@ -104,8 +100,9 @@ def _closed_port() -> int:
 
 def _env(home: Path) -> dict[str, str]:
     proxy = f"http://127.0.0.1:{_closed_port()}"
-    env = {k: v for k, v in os.environ.items() if not k.endswith(("_API_KEY", "_TOKEN"))}
-    return {**env, "HERMES_HOME": str(home), "HOME": str(home.parent), "PYTHONPATH": str(REPO), "NO_COLOR": "1",
+    env = {k: os.environ[k] for k in ("PATH", "SYSTEMROOT", "WINDIR", "PATHEXT") if k in os.environ}
+    return {**env, "HERMES_HOME": str(home), "HOME": str(home.parent), "USERPROFILE": str(home.parent),
+            "PYTHONPATH": str(REPO / "src"), "NO_COLOR": "1",
             "HTTPS_PROXY": proxy, "HTTP_PROXY": proxy, "https_proxy": proxy, "http_proxy": proxy, "NO_PROXY": "",
             "no_proxy": ""}
 
@@ -126,7 +123,7 @@ def _grants(store: dict) -> dict[tuple, object]:
 
 
 def _hermes(home: Path, *args: str) -> None:
-    proc = subprocess.run([sys.executable, "-m", "hermes_cli.main", *args], cwd=REPO, env=_env(home),
+    proc = subprocess.run([sys.executable, "-m", "hermes.cli", *args], cwd=REPO, env=_env(home),
                           capture_output=True, text=True, timeout=180, check=False)
     assert proc.returncode == 0, proc.stderr[-2000:]
 
@@ -150,6 +147,7 @@ def test_reads_never_spend_or_rewrite_a_grant(tmp_path_factory, store):
     migrated = json.loads((home / "auth.json").read_text())
     kept = _grants(migrated)
     for where, grant in _grants(store).items():  # a load may add normalized fields, never change one
+        assert isinstance(grant, dict)
         now = kept.get(where)
         assert isinstance(now, dict) and {k: now.get(k) for k in grant} == grant, (where, grant, now)
 
