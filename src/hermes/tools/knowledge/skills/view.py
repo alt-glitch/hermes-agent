@@ -12,6 +12,8 @@ from typing import Any
 from hermes.core.config.env import NAME, EnvFile, write_denied
 from hermes.core.config.store import ConfigStore, Unreadable
 from hermes.core.paths import is_within
+from hermes.tools.exec.environment import grant
+from hermes.tools.exec.grants import permitted
 from hermes.tools.knowledge.skills.settings import SkillSettings
 from hermes.tools.questions.types import Secret, SecretReply
 from hermes.tools.registry.types import Provisioner, ToolContext
@@ -224,8 +226,6 @@ def _grant(ctx: ToolContext, required: list[dict[str, Any]], dotenv: EnvFile | N
     """Only the declared names in this profile, only for this conversation."""
     if not required or dotenv is None or ctx.cancel.is_set:
         return []
-    from hermes.tools.exec.environment import grant
-    from hermes.tools.exec.grants import permitted
 
     available = [e["name"] for e in required if _env_present(e["name"], dotenv, ctx.environ)]
     accepted = permitted(available, ctx.config)
