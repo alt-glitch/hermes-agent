@@ -15,6 +15,8 @@
  */
 
 import { join } from 'node:path'
+import type { Readable } from 'node:stream'
+import { stripVTControlCharacters } from 'node:util'
 import type { HandlersOf, InstallLine, InstallStage, InstallStatus } from '@hermes/desktop-ipc'
 import { s } from '@hermes/desktop-ipc'
 import type { JsonRecord } from '@hermes/desktop-ipc'
@@ -43,10 +45,35 @@ export interface InstallDeps {
 }
 
 const STAGE_TIMEOUT_MS = 30 * 60_000
-const MAX_CAPTURE = 1 << 20
-// SGR and other CSI escapes, and OSC titles: a terminal's business, not the boot screen's.
-// oxlint-disable-next-line no-control-regex -- matching the escape character is the point
-const ESCAPES = /\u001b\[[0-?]*[ -/]*[@-~]|\u001b\][^\u0007]*\u0007/g
+const MAX_LINE = 1 << 20
+
+/** A pipe chunk can end inside a UTF-8 character, escape sequence or JSON frame.
+ * Bound the unfinished line, not the number of progress lines before the result. */
+function readLines(pipe: Readable | null | undefined, accept: (raw: string) => void): void {
+  if (!pipe) return
+  let pending = ''
+  const finish = () => {
+    if (pending) accept(pending)
+    pending = ''
+  }
+  pipe.setEncoding('utf8')
+  pipe.on('data', (chunk: string) => {
+    let start = 0
+    for (let end = chunk.indexOf('\n'); end >= 0; end = chunk.indexOf('\n', start)) {
+      if (pending.length <= MAX_LINE) pending += chunk.slice(start, end)
+      finish()
+      start = end + 1
+    }
+    if (pending.length <= MAX_LINE) pending += chunk.slice(start)
+  })
+  pipe.once('end', finish)
+}
+
+/** Keep the last progress redraw, including when a Windows line ends in CRLF. */
+function cleanLine(raw: string): string {
+  const frame = raw.split('\r').findLast(part => part !== '') ?? ''
+  return stripVTControlCharacters(frame).trimEnd()
+}
 
 interface Frame {
   readonly ok: boolean
@@ -82,7 +109,7 @@ export function parseFrame(stdout: string, stage: string): Frame | null {
   return {
     ok: value['ok'],
     skipped: value['skipped'] === true,
-    reason: typeof value['reason'] === 'string' ? value['reason'] : null,
+    reason: typeof value['reason'] === 'string' ? cleanLine(value['reason']) : null,
   }
 }
 
@@ -191,18 +218,20 @@ export class RuntimeInstaller {
     this.#current = child.process
     let stdout = ''
     let lastErr = ''
-    const forward = (stream: 'stdout' | 'stderr') => (chunk: Buffer) => {
-      const text = chunk.toString('utf8')
-      if (stream === 'stdout' && stdout.length < MAX_CAPTURE) stdout += text
-      for (const raw of text.split(/\r?\n|\r/)) {
-        const line = raw.replace(ESCAPES, '').trimEnd()
-        if (line === '' || (stage !== null && stream === 'stdout' && line.startsWith('{"ok":'))) continue
-        if (stream === 'stderr') lastErr = line
-        if (stage !== null) this.#deps.onLine({ stage, stream, line })
+    const forward = (stream: 'stdout' | 'stderr') => (raw: string) => {
+      // An oversized frame cannot certify a stage or leave an older success in effect.
+      if (stream === 'stdout' && raw.length > MAX_LINE) stdout = ''
+      const line = raw.length > MAX_LINE ? '…' : cleanLine(raw)
+      if (!line) return
+      if (stream === 'stdout' && line.trimStart().startsWith('{')) {
+        stdout = line
+        if (stage !== null && parseFrame(line, stage)) return
       }
+      if (stream === 'stderr') lastErr = line
+      if (stage !== null) this.#deps.onLine({ stage, stream, line })
     }
-    child.process.stdout?.on('data', forward('stdout'))
-    child.process.stderr?.on('data', forward('stderr'))
+    readLines(child.process.stdout, forward('stdout'))
+    readLines(child.process.stderr, forward('stderr'))
     // 'exit' can come before the pipes are drained: a fast failing stage's last lines (the ones
     // that say why it failed) would be lost. Wait for both pipes to close as well.
     const drained = Promise.all(
@@ -226,9 +255,10 @@ export class RuntimeInstaller {
       child.process.kill('SIGKILL')
       return { ok: false, error: `The ${stage ?? 'installer'} stage took longer than 30 minutes.` }
     }
-    // A stage that fails still prints its result line; only a run with neither is an error here.
-    if (code !== 0 && lastJson(stdout) === null) {
-      return { ok: false, error: lastErr || `The installer exited with ${String(code)}.` }
+    if (code !== 0) {
+      const result = stage === null ? null : parseFrame(stdout, stage)
+      const reason = result?.ok === false ? result.reason : null
+      return { ok: false, error: reason || lastErr || `The installer exited with ${String(code)}.` }
     }
     return { ok: true, stdout }
   }

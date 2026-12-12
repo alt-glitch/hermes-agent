@@ -12,7 +12,9 @@ import { afterAll, describe, expect, test } from 'bun:test'
 import { spawnSync } from 'node:child_process'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import { parseFrame, parseManifest } from '../../main/install.ts'
+import { Readable } from 'node:stream'
+import { ChildRegistry } from '../../main/children.ts'
+import { parseFrame, parseManifest, RuntimeInstaller } from '../../main/install.ts'
 import { locateHermes } from '../../main/locate.ts'
 import type { LocateInput } from '../../main/locate.ts'
 
@@ -103,7 +105,72 @@ describe('locate', () => {
   })
 })
 
+async function runStage(chunks: Buffer[], code = 0) {
+  const home = tree().root
+  const lines: string[] = []
+  const children = new ChildRegistry((_command, args) => {
+    const manifest = args.includes('--manifest')
+    return {
+      pid: undefined,
+      kill() {},
+      exited: Promise.resolve(manifest ? 0 : code),
+      stdout: Readable.from(
+        manifest ? [Buffer.from('{"protocol_version":1,"stages":[{"name":"setup"}]}')] : chunks,
+      ),
+    }
+  })
+  const install = new RuntimeInstaller({
+    children,
+    log: { debug() {}, info() {}, warn() {}, error() {}, flush() {} },
+    installer: () => ({ command: 'stand-in', prefix: [] }),
+    installDir: home,
+    hermesHome: home,
+    pin: { branch: null, commit: null },
+    env: {},
+    onLine: ({ line }) => {
+      lines.push(line)
+    },
+    onStatus() {},
+  })
+  return { status: await install.install(), lines }
+}
+
 describe("pm's installer", () => {
+  test('installer pipe boundaries never split a log line or expose the protocol frame', async () => {
+    const out = Buffer.from('first\r\x1b[32m✓\x1b[0m Ready\r\n{"ok":true,"stage":"setup"}')
+    const { status, lines } = await runStage(Array.from(out, byte => Buffer.from([byte])))
+    expect(status.state).toBe('done')
+    expect(lines).toEqual(['✓ Ready'])
+  })
+
+  test('a long progress stream cannot hide the final install result', async () => {
+    const progress = Buffer.from('downloading ' + '.'.repeat(1024) + '\n')
+    const { status } = await runStage([
+      ...Array.from({ length: 1024 }, () => progress),
+      Buffer.from('{"ok":true,"stage":"setup"}\n'),
+    ])
+    expect(status.state).toBe('done')
+  })
+
+  test('a nonzero installer exit cannot report success from an earlier result', async () => {
+    const { status } = await runStage([Buffer.from('{"ok":true,"stage":"setup"}\n')], 9)
+    expect(status).toMatchObject({ state: 'failed', stage: 'setup' })
+  })
+
+  test('an oversized result cannot leave an earlier success in effect', async () => {
+    const frame = JSON.stringify({ ok: false, stage: 'setup', reason: 'x'.repeat(1 << 20) })
+    const { status } = await runStage([Buffer.from('{"ok":true,"stage":"setup"}\n'), Buffer.from(frame)])
+    expect(status).toMatchObject({ state: 'failed', stage: 'setup' })
+  })
+
+  test('a failed installer keeps the final reason without terminal escapes', async () => {
+    const reason = '\x1b]0;test\x07\x1b[31mOut of space\x1b[0m'
+    const result = JSON.stringify({ ok: false, stage: 'setup', reason })
+    const { status, lines } = await runStage([Buffer.from(result)], 1)
+    expect(status).toMatchObject({ state: 'failed', stage: 'setup', reason: 'Out of space' })
+    expect(lines).toEqual([])
+  })
+
   const script = [process.env['HERMES_PM_INSTALL_SH'], join(REPO, 'packaging', 'install.sh')].find(
     (path): path is string => path !== undefined && existsSync(path),
   )
