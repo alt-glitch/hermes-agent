@@ -37,8 +37,8 @@ export interface ComposerState {
   changed(draft: Draft, caret: number | null): void
   /** The box's keys: the list's first, then Enter sends. */
   keyDown(event: KeyboardEvent): void
-  /** Send what the box holds (or `words` in its place) the way `mode` says. */
-  submit(mode: BusyAction | null, words?: string): void
+  submit(mode: BusyAction | null): void
+  dictate(words: string, send: boolean): void
   /** Replace the box's contents with plain words. */
   setText(words: string): void
 }
@@ -102,18 +102,15 @@ export const useComposer = (props: ComposerProps, attachments: Attachments): Com
     setCaret(null)
   }
 
-  const submit = (mode: BusyAction | null, words?: string): void => {
+  const submit = (mode: BusyAction | null, reviewed?: Draft): void => {
     if (mode === 'stop') {
       onStop()
       return
     }
-    if (buffer.uploads.state.get().length || buffer.unsaved.get()) {
-      if (words !== undefined) show(textDraft(words))
-      return
-    }
+    if (buffer.uploads.state.get().length || buffer.unsaved.get()) return
     if (preparing.current) return
     const original = buffer.state.get()
-    const sent = words === undefined ? original.draft : textDraft(words)
+    const sent = original.draft
     const line = outgoing(sent).text.trim()
     const files = original.files
     if (line === '' && files.length === 0) return
@@ -160,7 +157,9 @@ export const useComposer = (props: ComposerProps, attachments: Attachments): Com
         } else void onCommand(line)
         return
       }
-      const paths = words === undefined ? contextPaths(sent) : []
+      // A recognition result may itself contain @file syntax. Only expand
+      // paths the user could review before pressing Stop and send.
+      const paths = contextPaths(reviewed ?? sent)
       const destination = (skill || paths.length > 0) && mode === 'steer' ? 'queue' : mode
       void onSend({
         text: line,
@@ -204,6 +203,19 @@ export const useComposer = (props: ComposerProps, attachments: Attachments): Com
       submit(route.enter)
     },
     submit,
+    dictate: (words, send) => {
+      // The recording strip replaces the editor. Persist its words first,
+      // then route the actual draft, never an empty Enter that stops a turn.
+      const reviewed = buffer.state.get().draft
+      if (words) buffer.dictate(words)
+      if (!send) return
+      const current = buffer.state.get()
+      const line = outgoing(current.draft).text.trim()
+      // A slash or argument recognized from audio can run a command.
+      // Leave it visible for an explicit send.
+      if (words && line.startsWith('/')) return
+      if (line || current.files.length) submit(route.forDraft(line, current.files.length), reviewed)
+    },
     setText: words => show(textDraft(words)),
   }
 }

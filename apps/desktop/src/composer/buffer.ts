@@ -2,7 +2,7 @@
  * File uploads and refused sends land back here even if its editor has gone. */
 import type { Attachment } from '@hermes/wire'
 import { createStore, NONE } from '../core/store'
-import { emptyDraft, isEmptyDraft, type Draft } from './draft'
+import { draftLength, emptyDraft, insertText, isEmptyDraft, outgoing, type Draft } from './draft'
 import { draftStorageKey, matchesDraft, type Drafts } from './drafts'
 import { createUploads } from './uploads'
 
@@ -25,13 +25,13 @@ export const createBuffer = (drafts: Drafts, initialKey: string) => {
   // Another editor's file selection may have changed before its storage
   // event arrives. Don't let typing authorize a different attachment list.
   // A storage failure also requires rechecking the text before retrying.
-  const save = (base: Content, confirmed?: Conflict) => {
+  const save = (base: Content, confirmed?: Conflict, checkText = false) => {
     try {
       const expected = confirmed ?? base
       const latest = read()
       const shown = state.get()
       if (
-        (unsaved.get() || latest.files.length || expected.files.length) &&
+        (checkText || unsaved.get() || latest.files.length || expected.files.length) &&
         !matchesDraft(latest, expected.draft, expected.files)
       ) {
         // Typing keeps the latest file selection. A refused turn may also
@@ -75,6 +75,17 @@ export const createBuffer = (drafts: Drafts, initialKey: string) => {
       unsaved.set(null)
     },
     edit: (draft: Draft) => write(draft, state.get().files),
+    // The transcript can arrive before another window's storage event.
+    // Keep the original chips and recheck even a text-only draft on disk.
+    dictate: (words: string) => {
+      const current = state.get()
+      const { draft, files } = current
+      const text = outgoing(draft).text
+      const space = text && !/\s$/.test(text) ? ' ' : ''
+      const next = insertText(draft, draftLength(draft), space + words)
+      state.set({ draft: next, files })
+      save(unsaved.get()?.base ?? current, undefined, true)
+    },
     files: (update: (files: readonly Attachment[]) => readonly Attachment[]) => {
       // An upload may finish before a storage event for another window's edit.
       ensureSaved()

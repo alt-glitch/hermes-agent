@@ -98,11 +98,7 @@ export const PortalComposer = (props: ComposerProps) => {
   const agent = useAgentName(props.profile)
   const placeholder = t.list('composer.portalPlaceholders', { agent })[0] ?? ''
   const model = current === null ? null : modelParts(current.model)
-  const joined = (words: string): string => (text.trim() === '' ? words : `${text.trimEnd()} ${words}`)
-  const dictation = useDictation({
-    text: words => setText(joined(words)),
-    send: words => submit(route.enter, joined(words)),
-  })
+  const dictation = useDictation(composer.dictate)
   const voice = useVoiceControls(props, dictation)
   if (voice.active)
     return (

@@ -28,20 +28,15 @@ export interface Dictation {
   cancel(): void
 }
 
-export const useDictation = (on: {
-  /** The take's words, for the composer. */
-  readonly text: (words: string) => void
-  /** Stop and send: the words (possibly empty) and send what the composer holds. */
-  readonly send: (words: string) => void
-}): Dictation => {
+export const useDictation = (settle: (words: string, send: boolean) => void): Dictation => {
   const { backends, toasts, t, playback, workspace, route } = useServices()
   const { profile, buffer } = useChatTab()
   const [status, setStatus] = useState<DictationStatus>('idle')
   const [partial, setPartial] = useState('')
   const take = useRef<Take | null>(null)
   const owner = useRef<AbortController | null>(null)
-  const handlers = useRef(on)
-  handlers.current = on
+  const apply = useRef(settle)
+  apply.current = settle
 
   const cancel = (): void => {
     owner.current?.abort()
@@ -99,6 +94,7 @@ export const useDictation = (on: {
     const signal = owner.current?.signal
     if (live === null || !signal) return
     take.current = null
+    const draft = buffer.state.get()
     setStatus('transcribing')
     try {
       const words = await transcribe(backends, profile, live, signal)
@@ -109,8 +105,10 @@ export const useDictation = (on: {
           title: t.t('notifications.voice.noSpeechDetected'),
           message: t.t('notifications.voice.tryRecordingAgain'),
         })
-      if (andSend) handlers.current.send(words)
-      else if (words !== '') handlers.current.text(words)
+      // Stop and send authorizes the draft as it was when Stop was pressed.
+      // Newer edits or file choices stay available for review.
+      const send = andSend && buffer.state.get() === draft
+      if (send || words !== '') apply.current(words, send)
     } catch (error) {
       if (!signal.aborted) failed(t.t('notifications.voice.transcriptionFailed'), error)
     } finally {

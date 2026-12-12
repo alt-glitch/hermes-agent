@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test'
 import { decode } from '@hermes/wire'
 import { createBuffer } from '../../composer/buffer'
-import { emptyDraft, insertText } from '../../composer/draft'
+import { emptyDraft, insertChip, insertText, outgoing } from '../../composer/draft'
 import { createDrafts, draftStorageKey } from '../../composer/drafts'
 import { UploadSourceLost } from '../../composer/uploads'
 import { sharedStorage } from './support/shared-storage'
@@ -250,4 +250,23 @@ test('a refused replacement preserves concurrent typing and newly attached files
     draft: { segments: [...sent.segments, ...theirs.segments] },
     files: [next],
   })
+})
+
+test('dictation keeps reviewed chips and file receipts intact on reopen', () => {
+  const storage = sharedStorage()
+  const main = createBuffer(createDrafts(storage.view('main')), 'chat')
+  const selected = insertChip(emptyDraft, 0, {
+    kind: 'ref',
+    id: 'file',
+    label: 'notes.md',
+    text: '@file:notes.md',
+    status: 'ready',
+    href: null,
+  })
+  main.edit(selected)
+  main.files(() => [first])
+  main.dictate('read this')
+  const reopened = createBuffer(createDrafts(storage.view('reopen')), 'chat')
+  expect(reopened.state.get()).toEqual({ draft: insertText(selected, 1, ' read this'), files: [first] })
+  expect(outgoing(reopened.state.get().draft).text).toBe('@file:notes.md read this')
 })

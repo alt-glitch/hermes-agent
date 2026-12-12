@@ -10,7 +10,7 @@ import { join } from 'node:path'
 
 import { guard, sendPrompt } from './conversation.e2e.test'
 import { dropFile } from './flows.e2e.test'
-import { until, World } from './world'
+import { type AppWindow, until, World } from './world'
 
 const FAKE_MIC = ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream']
 
@@ -591,3 +591,178 @@ test('portal: sent audio plays from staging and delivered video remembers positi
     )
   })
 }, 120000)
+
+const recordAndSend = async (app: AppWindow) => {
+  await app.click('[aria-label="Dictate"]')
+  await app.waitFor("!!document.querySelector('.dictation-send:enabled')", 'ready to record')
+  await Bun.sleep(750)
+  await app.click('.dictation-send')
+}
+
+for (const [take, draft] of [
+  ['next question', ''],
+  ['', ''],
+  ['', 'typed before dictation'],
+] as const) {
+  const prompt = take || draft
+  test(`portal: Stop and send while busy with ${prompt || 'a silent take'}`, async () => {
+    const w = await World.create([{ delay: 7, text: 'First answer.' }, { text: 'Follow-up answer.' }], {
+      aux: 'Busy dictation',
+    })
+    world = w
+    // The backend filters this common silence hallucination to an empty transcript.
+    writeFileSync(join(w.home, 'take.txt'), take || 'thanks for watching')
+    appendFileSync(
+      join(w.home, 'config.yaml'),
+      `display:\n  busy_input_mode: queue\nstt:\n  provider: fakestt\n  providers:\n    fakestt:\n      type: command\n      command: cat "${w.home}/take.txt"\n`,
+    )
+    const app = await w.launch({ switches: FAKE_MIC })
+    await guard(w, app, 'busy-dictation', async () => {
+      await sendPrompt(app, 'Start working')
+      await app.waitFor(`!!document.querySelector('[aria-label="Stop"]')`, 'a running turn')
+      await app.eval(`(() => {
+        const send=WebSocket.prototype.send
+        window.calls=[]
+        WebSocket.prototype.send=function(raw){
+          const frame=JSON.parse(raw)
+          if(frame.method==='voice.transcribe'){
+            this.addEventListener('message',event=>{
+              const reply=JSON.parse(event.data)
+              if(reply.id===frame.id) window.heard=reply.result?.text
+            })
+          }
+          if(frame.method==='voice.transcribe' || frame.method?.startsWith('turn.'))
+            window.calls.push([frame.method,frame.params.mode??null,frame.params.text??null])
+          return send.call(this,raw)
+        }
+      })()`)
+      if (draft) {
+        await app.eval("document.querySelector('[data-composer-input]').focus()")
+        await app.type(draft)
+      }
+      await recordAndSend(app)
+      await app.waitFor(
+        "!!document.querySelector('[data-composer-input]') && window.calls.length>0",
+        'transcription settled',
+      )
+      expect(await app.eval('window.heard')).toBe(take)
+      if (prompt) await app.waitFor('window.calls.length>1', 'a decision on the new words')
+      expect(await app.eval('window.calls')).toEqual([
+        ['voice.transcribe', null, null],
+        ...(prompt ? [['turn.send', 'queue', prompt]] : []),
+      ])
+      if (prompt) await app.waitFor(has('1 Queued'), 'the words queued behind the first turn')
+      await app.waitFor(has('First answer.'), 'the first answer preserved')
+      if (prompt) await app.waitFor(has('Follow-up answer.'), 'the queued words answered')
+      expect(w.requests().filter(r => r.body['stream'] === true)).toHaveLength(prompt ? 2 : 1)
+    })
+  }, 120_000)
+}
+
+test('portal: a peer edit during transcription cannot be overwritten or sent', async () => {
+  const w = await World.create([{ text: 'Unexpected send.' }], { aux: 'Concurrent draft' })
+  world = w
+  appendFileSync(
+    join(w.home, 'config.yaml'),
+    'stt:\n  provider: fakestt\n  providers:\n    fakestt:\n      type: command\n      command: echo dictated words\n',
+  )
+  const app = await w.launch({ switches: FAKE_MIC })
+  await guard(w, app, 'late-dictation', async () => {
+    await app.waitFor("!!document.querySelector('[data-composer-input]')", 'the composer')
+    await app.click('[data-composer-input]')
+    await app.type('my start')
+    await app.eval(`(() => {
+      const send=WebSocket.prototype.send
+      window.turns=[]
+      WebSocket.prototype.send=function(raw){
+        const frame=JSON.parse(raw)
+        if(frame.method==='voice.transcribe'){
+          window.releaseTranscript=()=>send.call(this,raw)
+          return
+        }
+        if(frame.method?.startsWith('turn.')) window.turns.push(frame.method)
+        return send.call(this,raw)
+      }
+    })()`)
+    await recordAndSend(app)
+    await app.waitFor('!!window.releaseTranscript', 'the transcription request')
+    // A peer saved a replacement but the storage event has not yet arrived.
+    await app.eval(`(() => {
+      const key=Object.keys(localStorage).find(key=>key.startsWith('hermes.desktop.draft.v1:')&&localStorage.getItem(key).includes('my start'))
+      if(!key) throw new Error('No saved initial draft')
+      window.draftKey=key
+      localStorage.setItem(key,localStorage.getItem(key).replace('my start','peer text'))
+      window.releaseTranscript()
+    })()`)
+    await app.waitFor("!!document.querySelector('[data-composer-input]')", 'transcription completed')
+    expect(await app.eval("document.querySelector('[data-composer-input]').innerText.trim()")).toBe(
+      'my start dictated words',
+    )
+    expect(await app.eval('localStorage.getItem(window.draftKey)')).toContain('peer text')
+    expect(await app.eval("!!document.querySelector('.composer-unsaved')")).toBe(true)
+    expect(await app.eval('window.turns')).toEqual([])
+    expect(w.requests()).toHaveLength(0)
+  })
+}, 120_000)
+
+test('portal: immediate dictation sends only the file references reviewed before recording', async () => {
+  const w = await World.create([{ text: 'Source reviewed.' }], { aux: 'Dictated reference' })
+  world = w
+  const chosen = join(w.home, 'chosen.md')
+  const spoken = join(w.home, 'spoken.md')
+  writeFileSync(chosen, 'chosen file body')
+  writeFileSync(spoken, 'unselected file body')
+  appendFileSync(
+    join(w.home, 'config.yaml'),
+    `stt:\n  provider: fakestt\n  providers:\n    fakestt:\n      type: command\n      command: echo compare @file:${spoken}\n`,
+  )
+  const app = await w.launch({ switches: FAKE_MIC })
+  await guard(w, app, 'dictated-reference', async () => {
+    await app.waitFor("!!document.querySelector('[data-composer-input]')", 'the composer')
+    await app.click('[data-composer-input]')
+    await app.type('Review @file:' + chosen + ' and')
+    await app.eval(`(() => {
+      const send=WebSocket.prototype.send
+      WebSocket.prototype.send=function(raw){
+        const frame=JSON.parse(raw)
+        if(frame.method==='turn.send') window.sent=frame.params
+        return send.call(this,raw)
+      }
+    })()`)
+    await recordAndSend(app)
+    await app.waitFor('!!window.sent', 'the dictated turn')
+    expect(await app.eval('window.sent.text')).toBe('Review @file:' + chosen + ' and compare @file:' + spoken)
+    expect(await app.eval('window.sent.context_paths')).toEqual(['@file:' + chosen])
+    await app.waitFor(has('Source reviewed.'), 'the response')
+    expect(JSON.stringify(w.requests())).not.toContain('unselected file body')
+  })
+}, 120_000)
+
+test('portal: a dictated slash command stays editable until the user sends it', async () => {
+  const w = await World.create([])
+  world = w
+  appendFileSync(
+    join(w.home, 'config.yaml'),
+    'stt:\n  provider: fakestt\n  providers:\n    fakestt:\n      type: command\n      command: echo /help\n',
+  )
+  const app = await w.launch({ switches: FAKE_MIC })
+  await guard(w, app, 'dictated-command', async () => {
+    await app.waitFor(`!!document.querySelector('[aria-label="Dictate"]')`, 'the microphone')
+    await recordAndSend(app)
+    const draft = "document.querySelector('[data-composer-input]')?.innerText.trim()"
+    await app.waitFor(
+      `${draft}==='/help'||!!document.querySelector('.thread-command')`,
+      'completed recognition',
+    )
+    expect(await app.eval(draft)).toBe('/help')
+    expect(await app.eval("!!document.querySelector('.thread-command')")).toBe(false)
+    await app.click('.portal-composer-send')
+    const output = await app.waitFor<string>(
+      "document.querySelector('.thread-command')?.innerText",
+      'explicitly submitted command',
+    )
+    expect(output).toContain('/help')
+    expect(output.length).toBeGreaterThan(40)
+    expect(w.requests()).toHaveLength(0)
+  })
+}, 120_000)

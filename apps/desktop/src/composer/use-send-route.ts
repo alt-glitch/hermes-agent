@@ -7,6 +7,8 @@ import { busyAction, busyInputMode, canSteer, hasPayload, type BusyAction } from
 export interface SendRoute {
   /** What Enter does now. Null sends normally if there is content, otherwise does nothing. */
   readonly enter: BusyAction | null
+  /** A completed transcript may change the draft before React renders again. */
+  forDraft(text: string, files: number): BusyAction | null
   /** Something to send: words or files. */
   readonly payload: boolean
   /** Mid-turn words that can steer (main draws its Steer button on this). */
@@ -27,6 +29,7 @@ export const useSendRoute = (input: {
   const payload = hasPayload(state)
   return {
     enter: busyAction(state),
+    forDraft: (text, files) => busyAction({ ...state, text, files }),
     payload,
     steer: canSteer(state),
     queue: input.busy && payload && !input.card,

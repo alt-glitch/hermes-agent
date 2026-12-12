@@ -191,13 +191,7 @@ export const HudComposer = ({
   }
   const typedNow = (): string => (box.current?.innerText ?? '').trim()
   const joined = (words: string): string => (typedNow() === '' ? words : `${typedNow()} ${words}`)
-  const dictation = useDictation({
-    text: words => edit(joined(words)),
-    send: words => {
-      edit(joined(words))
-      send(route.enter)
-    },
-  })
+  const dictation = useDictation(words => edit(joined(words)))
 
   const voice = useVoiceControls({ busy, live, openForVoice }, dictation)
   return (
