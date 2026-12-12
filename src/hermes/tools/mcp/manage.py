@@ -2,9 +2,7 @@
 them with the user's consent, in the words the model has always read.
 
 Every change asks first through `ToolContext.ask` (an `Approval` per server, a `Secret` per
-credential it needs); a run nobody can answer (one-shot, cron, no channel) only reads. Hosted
-Nous-gateway connector accounts are not part of this build: their actions answer that connectors
-are not available, and `status` reports `hosted_available: false`.
+credential it needs). Hosted accounts use their own authorization links, aliases and account list.
 """
 
 import json
@@ -16,6 +14,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlparse
 
+from hermes.tools.connectors import gateway, managed
 from hermes.tools.mcp import commands
 from hermes.tools.mcp.screening import problems
 from hermes.tools.questions.types import Approval, ApprovalReply, Secret, SecretReply
@@ -323,7 +322,8 @@ def _state(row: Mapping[str, Any]) -> tuple[str, str | None]:
     return "not_connected", None
 
 
-def _status(args: Mapping[str, Any], hosted: list[Any], mcp: list[McpTarget], ctx: ToolContext) -> str:
+def _status(args: Mapping[str, object], hosted: list[tuple[str, str | None, str | None]], mcp: list[McpTarget],
+            ctx: ToolContext) -> str:
     kind = str(args.get("kind") or "all").strip().lower()
     if kind not in STATUS_KINDS:
         return _error(f"'kind' must be one of {', '.join(STATUS_KINDS)}.")
@@ -331,12 +331,24 @@ def _status(args: Mapping[str, Any], hosted: list[Any], mcp: list[McpTarget], ct
     if state is not None and state not in STATUS_STATES:
         return _error(f"'state' must be one of {', '.join(STATUS_STATES)}.")
     query = str(args.get("query") or "").strip().lower() or None
-    if kind == "hosted":
-        return _error("Hosted connectors are not available in this session (sign in to Nous Portal). Plain MCP servers "
-                      "can be checked with kind='mcp'.")
     payload: dict[str, Any] = {}
-    if kind == "all" and not (mcp and not hosted):
-        payload["hosted_available"] = False
+    if kind == "hosted" or (kind == "all" and not (mcp and not hosted)):
+        if not gateway.available(ctx):
+            if kind == "hosted":
+                return _error("Hosted connectors are not available in this session (sign in to Nous Portal). "
+                              "Plain MCP servers can be checked with kind='mcp'.")
+            payload["hosted_available"] = False
+        else:
+            try:
+                listed = managed.status(gateway.Client.open(ctx), [t[0] for t in hosted], state=state, query=query)
+            except gateway.Failure as exc:
+                if kind == "hosted" and not mcp:
+                    return _error(str(exc))
+                payload["hosted_error"] = str(exc)
+            else:
+                payload.update(listed)
+        if kind == "hosted" and not mcp:
+            return json.dumps(payload, ensure_ascii=False)
     wanted = {t.name.lower() for t in mcp} or ({t[0] for t in hosted} if kind == "mcp" else set())
     rows = []
     for row in _rows(ctx):
@@ -458,7 +470,12 @@ def manage_connections(args: Mapping[str, Any], ctx: ToolContext) -> str:
     if action == "status":
         return _status(args, hosted, mcp, ctx)
     if action not in MCP_ACTIONS:
-        return _error("Connectors are not available in this session.")
+        try:
+            chosen = [managed.Target(*item) for item in hosted]
+            result = managed.run(ctx, action, chosen, force=args.get("force") is True)
+        except gateway.Failure as exc:
+            return _error(str(exc))
+        return json.dumps(result, ensure_ascii=False)
     if action != "install" and (problem := _unknown(action, [t.name for t in mcp], ctx)):
         return _error(problem)
     return _run(action, mcp, ctx)

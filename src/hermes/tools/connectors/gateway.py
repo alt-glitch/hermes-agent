@@ -2,15 +2,15 @@
 The model supplies account names and requests, never a destination URL.
 """
 
+import json
 import re
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 from urllib.parse import quote, urlsplit
 
-from hermes.core.config.views import ToolsConnectorsSection
+from hermes.core.config.views import NousSection, ToolsConnectorsSection
 from hermes.core.json import JsonObject, NotJson, as_object, parse_object
 from hermes.model.credentials.connectors import Access, Identity, Unavailable
-from hermes.model.credentials.login.free_tier import guest_allowed
 from hermes.tools.net import Http, HttpError, TooLarge
 
 if TYPE_CHECKING:
@@ -39,6 +39,10 @@ def enabled(ctx: ToolContext) -> bool:
 
 def available(ctx: ToolContext) -> bool:
     return enabled(ctx) and _identity(ctx).available()
+
+
+def pending(ctx: ToolContext) -> bool:
+    return enabled(ctx) and ctx.config.view(NousSection).guest and _identity(ctx).pending()
 
 
 def _origin(ctx: ToolContext) -> str:
@@ -91,7 +95,7 @@ class Client:
             raise Failure(_DISABLED)
         origin = _origin(ctx)
         try:
-            access = _identity(ctx).access(claim=claim and guest_allowed(ctx.config.data))
+            access = _identity(ctx).access(claim=claim and pending(ctx))
         except (Unavailable, ValueError, OSError) as exc:
             raise Failure(str(exc) if isinstance(exc, Unavailable) else _DISABLED, code="NO_TOKEN") from exc
         target = ""
@@ -121,6 +125,8 @@ class Client:
             if 200 <= status < 300:
                 raise Failure(_INVALID) from exc
             payload = {}
+        if token in json.dumps(payload, ensure_ascii=False):
+            raise Failure("The connector response included its access credential and was withheld.")
         if 200 <= status < 300:
             return payload
         error = as_object(payload.get("error")) or payload

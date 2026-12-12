@@ -90,6 +90,10 @@ class Identity:
         snapshot = AuthStore.at(self.home).read()
         return not snapshot.corrupt and _enabled(snapshot.provider_state("nous") or {})
 
+    def pending(self) -> bool:
+        snapshot = AuthStore.at(self.home).read()
+        return not snapshot.corrupt and not self.override and snapshot.provider_state("nous") is None
+
     def access(self, *, claim: bool = False, post: Post = urllib_post) -> Access:
         """Read fresh per operation. A gateway override is never a Portal credential."""
         if self.override:

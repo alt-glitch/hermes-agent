@@ -84,7 +84,7 @@ def _stdio(name: str) -> str:
 
 
 def test_status_lists_plain_servers_and_says_hosted_is_unavailable(session: Any) -> None:
-    s = session(_stdio("alpha"))
+    s = session(_stdio("alpha") + "\ntools:\n  connectors:\n    enabled: false\n")
     surface = s.surface()
     out = s.manage(surface, {"action": "status"})
     assert out["hosted_available"] is False

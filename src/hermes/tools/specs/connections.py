@@ -1,5 +1,5 @@
 """manage_connections: plain MCP servers (status, install, enable, disable, remove, authorize) and
-hosted connector accounts (not part of this build: their actions say connectors are unavailable)."""
+hosted connector accounts (connect, reconnect, status, display and rename)."""
 
 from typing import Any
 
