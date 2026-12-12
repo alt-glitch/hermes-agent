@@ -552,3 +552,13 @@ The 15 bounded models matched their expected verdicts with
   selected servers. Six end-to-end checks include two simultaneous chats
   in separate directories and verification that each child exits with its
   owner. All 80 selected MCP, plugin and session tests passed.
+
+- Text fetched by web, browser and MCP tools needs the external-data
+  warning from main agent/tool_dispatch_helpers.py:445. The earlier
+  rw/tools draft 18395a8e3d checked the transcript call name, which
+  can be the generic tool_call bridge. Carry the resolved name out of
+  dispatch. Prepare model text and multipart results before adding a
+  trusted budget notice. Keep programmatic reads and events unchanged.
+  The resumed MCP photo test now compares all requests and stored rows,
+  and 2,136 text and picture cases match main's wrapper including its
+  warning about incomplete results.

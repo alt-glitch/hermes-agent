@@ -15,6 +15,7 @@ from typing import Protocol
 
 from hermes.agent import failures
 from hermes.agent.conversation.parts import Bare, UserMessage
+from hermes.agent.conversation.tool_output import for_model
 from hermes.agent.events import (
     EndReason,
     EventSink,
@@ -594,7 +595,7 @@ def _answer(turn: Turn, state: _State, call: ToolCall, outcome: ToolOutcome) -> 
     limit, ratio = turn.limits.max_iterations, turn.limits.budget_warning
     if outcome.parts:
         outcome = turn.pictures.tool_message(call.name, outcome) if turn.pictures else replace(outcome, parts=())
-    sent = replace(outcome, content=neutralise(outcome.content))
+    sent = for_model(call.name, outcome)
     if ratio is not None and limit is not None and limit > 1 and not state.budget_warned \
             and not turn.cancel.is_set and state.api_calls >= min(ratio * limit, limit - 1):
         state.budget_warned = True

@@ -153,6 +153,7 @@ class ToolOutcome:
     content: str
     status: Status
     parts: tuple[Mapping[str, Any], ...] = ()
+    deferred_tool: str | None = None  # actual source when the model invoked tool_call
 
 
 @dataclass(slots=True)

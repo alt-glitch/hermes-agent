@@ -120,13 +120,7 @@ def _diff(main: Any, mine: Any) -> str:
                                           "main", "ours", lineterm="", n=2))
 
 
-NOT_YET = pytest.mark.xfail(strict=True, reason=(
-    "a Session has no MCP hub yet (`ToolContext.mcp` is never set by hermes.agent), and this tree does not "
-    "wrap untrusted tool text in main's `<untrusted_tool_result>` block (agent/tool_dispatch_helpers.py "
-    "`_maybe_wrap_untrusted`), which main applies to each text part of the MCP picture row"))
-
-
-@pytest.mark.parametrize("case", [pytest.param(c, marks=NOT_YET) if c == "mcp" else c for c in sorted(CASES)])
+@pytest.mark.parametrize("case", sorted(CASES))
 def test_a_tool_picture_reaches_the_model_as_main_sends_it(tmp_path: Path, case: str) -> None:
     png = image(tmp_path / "images")
     their_requests, their_rows = converse("main", tmp_path, case, png)

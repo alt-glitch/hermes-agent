@@ -318,7 +318,7 @@ def _bridge(name: str, args: dict[str, Any], surface: ToolSurface, ctx: ToolCont
                                       "Use tool_search to find tools you can call."), Status.INVALID)
     if problem := tool_search.validate(target, target_args, served, spec.schema.get("parameters")):
         return ToolOutcome(problem, Status.INVALID)
-    return _invoke(spec, target_args, surface, ctx, call_id)
+    return replace(_invoke(spec, target_args, surface, ctx, call_id), deferred_tool=target)
 
 
 def run(call: ToolCall, surface: ToolSurface, ctx: ToolContext) -> ToolOutcome:
@@ -341,7 +341,7 @@ def run(call: ToolCall, surface: ToolSurface, ctx: ToolContext) -> ToolOutcome:
                                                                  spillover.DEFAULT_RESULT_CHARS)
     if outcome.parts:
         return _capped_parts(outcome, call, threshold, ctx)
-    return ToolOutcome(spillover.cap(outcome.content, call.name, call.id, threshold, ctx.home.path), outcome.status)
+    return replace(outcome, content=spillover.cap(outcome.content, call.name, call.id, threshold, ctx.home.path))
 
 
 def _capped_parts(outcome: ToolOutcome, call: ToolCall, threshold: float, ctx: ToolContext) -> ToolOutcome:
