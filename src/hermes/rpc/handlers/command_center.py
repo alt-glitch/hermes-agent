@@ -1,6 +1,7 @@
 """The desktop's Command Center and System pages, bound to the serving profile."""
 
 import os
+import stat
 import subprocess
 import sys
 import time
@@ -64,14 +65,17 @@ def logs(call: Call[Services], params: m.ReadLogs) -> m.LogLines:
         raise Fail("invalid_params", "Choose a positive line count.", path="$.lines")
     home = call.services.home
     path = path_of(params.file, home)
-    if path.is_symlink() or path.parent.is_symlink():
-        raise Fail("conflict", "This log is a symbolic link.")
-    if not path.is_file():
-        return m.LogLines(lines=())
     limit = min(params.lines, 500)
     level = None if params.level == "all" else params.level.upper()
     needle = params.search.casefold()
     try:
+        if path.parent.is_symlink():
+            raise Fail("conflict", "The logs folder is a symbolic link.")
+        mode = path.lstat().st_mode
+        if stat.S_ISLNK(mode):
+            raise Fail("conflict", "This log is a symbolic link.")
+        if not stat.S_ISREG(mode):
+            raise Fail("conflict", "This log is not a regular file.")
         lines = tail(path, 2000 if needle else limit, Filters(level=level))
     except FileNotFoundError:
         return m.LogLines(lines=())

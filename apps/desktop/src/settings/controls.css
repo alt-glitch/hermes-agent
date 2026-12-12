@@ -1616,6 +1616,15 @@
   margin: 12px 0;
 }
 
+.s-sys [role='alert'] {
+  color: var(--ui-red);
+  font-size: 12px;
+}
+
+.s-sys [role='alert'] button {
+  text-decoration: underline;
+}
+
 .s-sys-activity .s-sys-meta {
   margin: 0;
 }
@@ -1772,6 +1781,8 @@
   min-height: 140px;
 }
 .s-sys-activity p {
+  max-height: 8rem;
+  overflow: auto;
   overflow-wrap: anywhere;
   white-space: pre-wrap;
 }

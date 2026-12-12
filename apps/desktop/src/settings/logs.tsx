@@ -3,6 +3,7 @@
 import { IconArrowBarToDown, IconArrowBarToUp, IconCopy, IconRefresh, IconSearch } from '@tabler/icons-react'
 import { useEffect, useRef, useState } from 'react'
 
+import { useStore } from '../core/react'
 import { useServices } from '../app/services'
 
 const LOG_FILES = ['agent', 'errors', 'gateway', 'desktop'] as const
@@ -35,6 +36,7 @@ const Tabs = <T extends string>({
 
 export const Logs = () => {
   const { backends, t, bridge } = useServices()
+  const online = useStore(backends.connected)
   const [file, setFile] = useState<(typeof LOG_FILES)[number]>('agent')
   const [level, setLevel] = useState<(typeof LOG_LEVELS)[number]>('all')
   const [query, setQuery] = useState('')
@@ -43,6 +45,11 @@ export const Logs = () => {
   const [refresh, setRefresh] = useState(0)
   const content = useRef<HTMLPreElement>(null)
   useEffect(() => {
+    if (!online) {
+      setLines(null)
+      setFailure(null)
+      return
+    }
     let active = true
     const timer = setTimeout(
       () => {
@@ -68,7 +75,7 @@ export const Logs = () => {
       active = false
       clearTimeout(timer)
     }
-  }, [file, level, query, backends, refresh])
+  }, [file, level, query, backends, refresh, online])
   useEffect(() => {
     if (content.current) content.current.scrollTop = content.current.scrollHeight
   }, [lines])

@@ -1,6 +1,6 @@
 /** Portal on a real gateway. All credentials are synthetic, all requests go to World. */
 import { expect, test } from 'bun:test'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync, unlinkSync, symlinkSync } from 'node:fs'
 import { join } from 'node:path'
 
 import { until, World, type AppWindow } from './world'
@@ -237,6 +237,10 @@ test(`portal: provider settings read filtered logs and reconnect after gateway r
     expect(world.backendPid()).toBe(pid)
     await window.click(button)
     await window.waitFor(`!!document.querySelector('${confirm}')`, 'confirm again')
+    writeFileSync(
+      join(world.home, 'logs', 'agent.log'),
+      '2026-07-13 10:03:00 ERROR hermes: after restart\n2026-07-13 10:03:01 INFO hermes: quiet\n',
+    )
     await window.click(confirm)
     await until(
       () => {
@@ -254,6 +258,13 @@ test(`portal: provider settings read filtered logs and reconnect after gateway r
       'reattached to the new gateway',
       60000,
     )
+    await window.waitFor(
+      "document.querySelector('.cc-log-lines')?.innerText.includes('after restart')",
+      'the same filter on fresh logs',
+      5000,
+    )
+    expect(await window.text('.cc-log-lines')).not.toContain('recoverable problem')
+    expect(await window.text('.cc-log-lines')).not.toContain('quiet')
     await fill(window, '.cc-search input', 'does-not-exist')
     await window.waitFor(
       '!!document.querySelector(".cc-log-empty:not([role=alert])")',
@@ -424,6 +435,44 @@ test('portal: an expired sign-in can retry and return to an unfinished API key w
     window.close()
   } finally {
     await portal.stop(true)
+    world.close()
+  }
+}, 120_000)
+
+test('portal: System shows recent GUI activity, refreshes on focus and exposes read failures', async () => {
+  const world = await World.create([])
+  try {
+    const window = await world.launch({ env: { HOME: world.dir } })
+    const logs = join(world.home, 'logs')
+    mkdirSync(logs, { recursive: true })
+    const gui = join(logs, 'gui.log')
+    writeFileSync(
+      gui,
+      Array.from(
+        { length: 10 },
+        (_, index) => '2026-07-13 10:00:00 [bridge] Activity ' + index + '\nws ping\n',
+      ).join(''),
+    )
+    await visit(window, 'command-center?section=system', '.s-sys-activity')
+    const activity = '.s-sys-activity .s-sys-meta'
+    await window.waitFor("document.querySelector('.s-sys-head button')?.disabled===false", 'system status')
+    expect(await window.text(activity)).toBe(
+      Array.from({ length: 8 }, (_, n) => 'Activity ' + (n + 2)).join('\n'),
+    )
+    writeFileSync(gui, 'Updated activity\n')
+    await window.eval("window.dispatchEvent(new Event('focus'))")
+    await window.waitFor(
+      "document.querySelector('.s-sys-activity')?.innerText.includes('Updated activity')",
+      'new GUI log',
+    )
+    unlinkSync(gui)
+    symlinkSync(join(world.home, '.env'), gui)
+    await window.eval("window.dispatchEvent(new Event('focus'))")
+    await window.waitFor("!!document.querySelector('.s-sys-activity [role=alert]')", 'unavailable activity')
+    expect(await window.text('.s-sys-activity')).not.toContain('Updated activity')
+    expect(await window.text('.s-sys-activity')).not.toContain('sk-fake-key')
+    window.close()
+  } finally {
     world.close()
   }
 }, 120_000)

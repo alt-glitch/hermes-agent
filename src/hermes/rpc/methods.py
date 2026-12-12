@@ -1122,7 +1122,7 @@ class UsageSummary:
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class ReadLogs:
-    file: Literal["agent", "errors", "gateway", "desktop"] = "agent"
+    file: Literal["agent", "errors", "gateway", "desktop", "gui"] = "agent"
     level: Literal["all", "info", "warning", "error"] = "all"
     lines: int = 100
     search: str = ""

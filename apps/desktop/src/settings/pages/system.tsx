@@ -1,11 +1,6 @@
-/**
- * System (portal): this machine's Hermes at a glance, from the wire: whether messaging runs
- * (`gateway.status`), the agent's memory files (`memory.get`), and the maintenance actions.
- */
-
-import type { GatewayStatus } from '@hermes/wire'
-import { useEffect, useState } from 'react'
-
+/** The connected gateway and recent GUI activity for the window's own profile. */
+import { useEffect, useMemo } from 'react'
+import { createResource } from '../../core/latest'
 import { useServices } from '../../app/services'
 import { useStore } from '../../core/react'
 import { useMachineStatus } from '../../gateways/machine-status'
@@ -17,66 +12,86 @@ import { Maintenance } from '../maintenance'
 /** Main's own English for the machine's name here (not in the catalog). */
 const MACHINE = 'Hermes machine'
 
-const useWire = <T,>(read: () => Promise<T>): T | null => {
-  const [value, setValue] = useState<T | null>(null)
-  useEffect(() => {
-    let live = true
-    read().then(
-      next => live && setValue(next),
-      () => undefined,
+const describe = (error: unknown) => (error instanceof Error ? error.message : String(error))
+const recentActivity = (lines: readonly string[]) =>
+  lines
+    .map(line => line.trim())
+    .filter(line => line && !/\bws (?:accepted|closed|response sent|ping|pong)\b/i.test(line))
+    .slice(-8)
+    .map(line =>
+      line.replace(/^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}[,.\d]*\s+/, '').replace(/^\[[^\]]+\]\s+/, ''),
     )
-    return () => {
-      live = false
-    }
-    // oxlint-disable-next-line react-hooks/exhaustive-deps -- read once per page view
-  }, [])
-  return value
-}
+    .join('\n')
 
-/** Whether messaging runs on the window's own profile server. */
-export const useGateway = () => {
-  const services = useServices()
-  const busy = useStore(services.confirmRestart)
-  const [gateway, setGateway] = useState<GatewayStatus | null>(null)
+/** Keep the same recent-chat window as the machine status endpoint. Failure of
+ * a decorative count or log must not hide the gateway's own status. */
+const useSystem = () => {
+  const { backends, clock, confirmRestart } = useServices()
+  const busy = useStore(confirmRestart)
   const machine = useMachineStatus()
   const { online } = machine
+  const resource = useMemo(
+    () =>
+      createResource(async (_, signal) => {
+        if (!online) throw new Error('The gateway is disconnected.')
+        const client = await backends.client()
+        signal.throwIfAborted()
+        const hello = client.hello
+        const [gateway, list, activity] = await Promise.allSettled([
+          client.call('gateway.status'),
+          client.call('sessions.list', { limit: 50 }),
+          client.call('logs.read', { file: 'gui', lines: 20 }),
+        ])
+        if (!hello || client.hello !== hello || hello.profile !== backends.home())
+          throw new Error('The gateway connection changed.')
+        const since = clock() / 1000 - 300
+        return {
+          gateway: gateway.status === 'fulfilled' ? gateway.value : null,
+          error: gateway.status === 'rejected' ? describe(gateway.reason) : null,
+          count:
+            list.status === 'fulfilled'
+              ? list.value.sessions.filter(session => !session.ended && session.last_active_at > since).length
+              : null,
+          version: hello.server_version,
+          recent: activity.status === 'fulfilled' ? recentActivity(activity.value.lines) : '',
+          logError: activity.status === 'rejected' ? describe(activity.reason) : null,
+        }
+      }),
+    [backends, clock, online],
+  )
+  const state = useStore(resource.state)
+  const profile = backends.home()
   useEffect(() => {
     if (!online || busy) return
-    let active = true
-    void services.backends
-      .client()
-      .then(client => client.call('gateway.status'))
-      .then(
-        status => active && setGateway(status),
-        () => active && setGateway(null),
-      )
-    return () => {
-      active = false
+    const refresh = () => {
+      if (!document.hidden && resource.state.get().status !== 'loading') void resource.load(profile)
     }
-  }, [services.backends, online, busy])
-  const restart = () => services.confirmRestart.set(true)
-  const count = useWire(async () => {
-    const page = await (await services.backends.client()).call('sessions.list', { limit: 50 })
-    const since = services.clock() / 1000 - 300
-    return page.sessions.filter(session => !session.ended && session.last_active_at > since).length
-  })
-  return { gateway: online ? gateway : null, busy, restart, count, machine }
-}
-
-/** The version the window's backend said hello with. */
-export const useServerVersion = (): string | null => {
-  const { backends } = useServices()
-  return useWire<string | null>(async () => (await backends.client()).hello?.server_version ?? null)
+    void resource.load(profile)
+    const timer = setInterval(refresh, 60_000)
+    document.addEventListener('visibilitychange', refresh)
+    window.addEventListener('focus', refresh)
+    return () => {
+      clearInterval(timer)
+      document.removeEventListener('visibilitychange', refresh)
+      window.removeEventListener('focus', refresh)
+    }
+  }, [busy, online, profile, resource])
+  const current = online && state.scope === profile && state.status !== 'failed' ? state.value : null
+  const error = online && state.status === 'failed' ? describe(state.error) : current?.error
+  return {
+    current,
+    error,
+    busy,
+    machine,
+    restart: () => confirmRestart.set(true),
+    retry: () => resource.load(profile),
+  }
 }
 
 export const SystemPage = () => {
-  const { t } = useServices()
-  const { gateway, busy, restart, count, machine } = useGateway()
-  const { backends, navigate } = useServices()
-  const recent = useWire(async () =>
-    (await backends.client()).call('logs.read', { file: 'gateway', lines: 5 }),
-  )
-  const version = useServerVersion()
+  const { t, navigate } = useServices()
+  const { current, error, busy, machine, restart, retry } = useSystem()
+  const gateway = current?.gateway
   return (
     <div className="s-stack">
       <Section title={t.t('commandCenter.status')}>
@@ -104,15 +119,38 @@ export const SystemPage = () => {
                 </dd>
               </div>
             </dl>
+            {error && (
+              <p role="alert">
+                {error}{' '}
+                <button type="button" onClick={() => void retry()}>
+                  {t.t('common.retry')}
+                </button>
+              </p>
+            )}
             {gateway && (
               <div className="s-sys-line">
                 {t.t(gateway.running ? 'commandCenter.gatewayRunning' : 'commandCenter.gatewayStopped')}
               </div>
             )}
-            <div className="s-sys-meta">{`${t.t('commandCenter.versionLabel')} ${version ?? 'unknown'} · ${t.t('commandCenter.activeChats')} ${count ?? '…'}`}</div>{' '}
+            <div className="s-sys-meta">{`${t.t('commandCenter.versionLabel')} ${current?.version ?? 'unknown'} · ${t.t('commandCenter.activeChats')} ${current?.count ?? '…'}`}</div>{' '}
             <section className="s-sys-activity">
               <div className="s-sys-label">{t.t('shell.gatewayMenu.recentActivity')}</div>
-              <p className="s-sys-meta">{recent?.lines.join('\n') || t.t('commandCenter.noLogs')}</p>
+              {current?.logError ? (
+                <p role="alert">
+                  {current.logError}{' '}
+                  <button type="button" onClick={() => void retry()}>
+                    {t.t('common.retry')}
+                  </button>
+                </p>
+              ) : (
+                <p className="s-sys-meta">
+                  {current
+                    ? current.recent || t.t('commandCenter.noLogs')
+                    : machine.online
+                      ? t.t('common.loading')
+                      : machine.connection}
+                </p>
+              )}
             </section>
             <div className="s-sys-links">
               <button

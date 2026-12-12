@@ -211,6 +211,29 @@ def test_usage_counts_every_page_and_attributes_model_switch(tmp_path: Path) -> 
         client.close()
 
 
+def test_system_gui_activity_masks_private_fields_and_refuses_links(tmp_path: Path, backend: Client) -> None:
+    logs = tmp_path / "logs"
+    logs.mkdir(exist_ok=True)
+    path = logs / "gui.log"
+    path.write_text("first\nsecond\nAuthorization: Bearer not-a-real-key-value\n")
+    result = backend.ok("logs.read", {"file": "gui", "lines": 2})["lines"]
+    assert len(result) == 2 and result[0] == "second" and "not-a-real-key-value" not in result[1]
+    path.unlink()
+    path.symlink_to(tmp_path / ".env")
+    assert backend.fails("logs.read", {"file": "gui"}) == "conflict"
+    assert backend.fails("logs.read", {"file": "update"}) == "invalid_params"
+
+
+def test_system_logs_report_non_regular_or_redirected_paths(tmp_path: Path, backend: Client) -> None:
+    logs = tmp_path / "logs"
+    logs.mkdir(exist_ok=True)
+    (logs / "desktop.log").mkdir()
+    assert backend.fails("logs.read", {"file": "desktop"}) == "conflict"
+    logs.rename(tmp_path / "original-logs")
+    logs.symlink_to(tmp_path / "original-logs", target_is_directory=True)
+    assert backend.fails("logs.read", {"file": "agent"}) == "conflict"
+
+
 def test_logs_read_filters_masks_and_blocks_escape(tmp_path: Path, backend: Client) -> None:
     logs = tmp_path / "logs"
     logs.mkdir(exist_ok=True)
