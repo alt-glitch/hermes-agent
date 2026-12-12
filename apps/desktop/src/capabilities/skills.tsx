@@ -1,6 +1,7 @@
 import type { Skill, WireClient } from '@hermes/wire'
 import { useState } from 'react'
 
+import { useInstallLink } from '../app/deep-link-relay'
 import { useServices } from '../app/services'
 import { Button } from '../ui/button'
 import { Codicon } from '../ui/icon'
@@ -28,7 +29,9 @@ export const Skills = ({ profile, catalog, needle }: Props) => {
   const [list, setList] = useState(false)
   const [sort, setSort] = useState('most')
   const [updates, setUpdates] = useState(false)
-  const [identifier, preview] = useState<string | null>(null)
+  const link = useInstallLink(profile, 'skills')
+  const [linked, review] = useState(link?.tab === 'skills')
+  const [identifier, preview] = useState<string | null>(link?.tab === 'skills' ? link.identifier : null)
   const optional = useInventory(profile, offers)
   const refresh = async () => {
     await Promise.all([catalog.refresh(), optional.refresh(), slashCommands(profile).load(profile)])
@@ -136,7 +139,11 @@ export const Skills = ({ profile, catalog, needle }: Props) => {
         <SkillOfferDialog
           profile={profile}
           identifier={identifier}
-          close={() => preview(null)}
+          fromLink={linked}
+          close={() => {
+            review(false)
+            preview(null)
+          }}
           refresh={refresh}
         />
       )}

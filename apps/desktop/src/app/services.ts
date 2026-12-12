@@ -24,6 +24,7 @@ import { AUTO_SPEAK } from '../voice/options'
 import { createVoice, type Voice } from '../voice/conversation'
 import { createPlayback, type Playback } from '../voice/playback'
 import { createToasts, type Toasts } from '../notify/toasts'
+import type { IncomingInstall } from './deep-links'
 import { createBackends, type Backends, type Dial } from './backends'
 import { createSettingsStore, pick, type SettingsStore } from '../settings/store'
 import { sessionLists } from '../sessions/pages'
@@ -123,6 +124,7 @@ export interface Services extends WindowBasics {
   readonly voice: Voice
   /** A skill picked in Capabilities, consumed once by the target agent's next composer. */
   readonly skillDraft: Store<{ readonly profile: string; readonly command: string } | null>
+  readonly incomingInstall: Store<IncomingInstall | null>
   /** How replies draw: the code highlighter and the Markdown plugins, with their caches. */
   readonly markdown: MarkdownKit
 }
@@ -236,6 +238,7 @@ export const createServices = async (deps: AppDeps, basics?: WindowBasics): Prom
   const conversations = createConversations(backends, {
     clock: deps.clock,
     listChanged: profile => void sessions(profile).load(profile),
+    turnStarted: (profile, cwd) => workspace.reviewTurns.started(profile, cwd),
   })
 
   const profiles = createResource(() => home.call('profiles.list'))
@@ -350,6 +353,7 @@ export const createServices = async (deps: AppDeps, basics?: WindowBasics): Prom
     playback,
     voice,
     skillDraft: createStore<{ readonly profile: string; readonly command: string } | null>(null),
+    incomingInstall: createStore<IncomingInstall | null>(null),
     markdown: createMarkdownKit(),
   }
   desktop?.attach(services)

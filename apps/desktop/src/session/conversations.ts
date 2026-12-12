@@ -30,7 +30,11 @@ const keyOf = (profile: string, session: SessionId): string => `${profile}\u0000
 
 export const createConversations = (
   backends: Backends,
-  deps: { readonly clock: () => number; readonly listChanged: (profile: string) => void },
+  deps: {
+    readonly clock: () => number
+    readonly listChanged: (profile: string) => void
+    readonly turnStarted: (profile: string, cwd: string) => (() => void) | undefined
+  },
 ): Conversations => {
   const open = new Map<string, LiveSession>()
   const watched = new Set<string>()
@@ -74,11 +78,20 @@ export const createConversations = (
     if (again !== undefined) return again
     const live = openSession(client, session, { clock: deps.clock, fresh, cwd })
     open.set(key, live)
-    let running = false
+    let running: string | undefined
+    let finish: (() => void) | undefined
     live.transcript.subscribe(() => {
-      const next = live.transcript.get().turn !== null
-      if (running && !next) deps.listChanged(owner)
-      running = next
+      const { turn, header } = live.transcript.get()
+      if (running !== turn?.id) {
+        finish?.()
+        finish = undefined
+        if (running) deps.listChanged(owner)
+        running = turn?.id
+      }
+      // A resumed turn can reach the stream before its session header does.
+      const folder = header ? header.cwd : live.initialCwd
+      if (running && folder && !finish && backends.connection === 'local')
+        finish = deps.turnStarted(owner, folder)
     })
     const store = delegations(owner)
     const publish = () => {

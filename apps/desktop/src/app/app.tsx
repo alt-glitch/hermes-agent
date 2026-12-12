@@ -5,6 +5,7 @@ import { InboxProvider } from '../inbox/context'
 import { HudHandoff } from '../hud/handoff'
 import { HudWindow } from '../hud/hud-window'
 import { QuickEntryRelay } from './relays'
+import { DeepLinkRelay } from './deep-link-relay'
 import { useServices } from './services'
 import { useStore } from '../core/react'
 import { ClassicShell } from '../shell/classic/classic-shell'
@@ -20,6 +21,7 @@ const MainWindow = () => {
   return (
     <>
       {bridge.boot.window.kind === 'main' && <QuickEntryRelay />}
+      {bridge.boot.window.kind === 'main' && <DeepLinkRelay />}
       {bridge.boot.window.kind === 'main' && <HudHandoff />}
       {shell === 'portal' ? <PortalShell /> : <ClassicShell />}
       <TerminalDock />

@@ -10,6 +10,7 @@ import { SkillSearch } from './skill-search'
 
 interface Props {
   readonly profile: string
+  readonly fromLink?: boolean
   readonly identifier: string
   readonly close: () => void
   readonly refresh: () => Promise<void>
@@ -17,7 +18,7 @@ interface Props {
 
 /** Inspect the actual package and every shipped file name. The server rechecks the digest
  * before publishing it, including for upstream skills that can change between requests. */
-export const SkillOfferDialog = ({ profile, identifier, close, refresh }: Props) => {
+export const SkillOfferDialog = ({ profile, identifier, close, refresh, fromLink = false }: Props) => {
   const { t, backends } = useServices()
   const read = useMemo(
     () =>
@@ -26,6 +27,7 @@ export const SkillOfferDialog = ({ profile, identifier, close, refresh }: Props)
   )
   const state = useStore(read.state)
   const [selected, select] = useState(identifier)
+  const [requested, request] = useState(!fromLink)
   const [consent, setConsent] = useState(false)
   const [category, setCategory] = useState('')
   const [pending, setPending] = useState(false)
@@ -35,8 +37,8 @@ export const SkillOfferDialog = ({ profile, identifier, close, refresh }: Props)
   const review = preview?.trust === 'community' && preview.verdict === 'caution'
   const busy = pending || state.status === 'loading'
   useEffect(() => {
-    if (identifier) void read.load(identifier)
-  }, [identifier, read])
+    if (identifier && requested) void read.load(identifier)
+  }, [identifier, read, requested])
   const inspect = (id: string) => {
     setFailure('')
     setConsent(false)
@@ -82,10 +84,16 @@ export const SkillOfferDialog = ({ profile, identifier, close, refresh }: Props)
           {preview?.name || t.t(selected ? 'skills.hub.preview' : 'skills.hub.searchPlaceholder')}
         </DialogTitle>
         <DialogDescription className="wrap-anywhere">
-          {profile} · {preview?.identifier || selected || 'SKILL.md'}
+          {backends.connection} · {profile} · {preview?.identifier || selected || 'SKILL.md'}
           {preview?.upstream && <> · {preview.upstream}</>}
           {preview && <> · {preview.trust}</>}
         </DialogDescription>
+        {!requested && (
+          <>
+            <p className="text-sm">{t.t('skillDeepLink.installDescription')}</p>
+            <Button onClick={() => request(true)}>{t.t('skills.hub.preview')}</Button>
+          </>
+        )}
         {!identifier && (
           <div hidden={!!selected}>
             <SkillSearch profile={profile} inspect={inspect} />

@@ -32,6 +32,8 @@ const TMP = process.env['DESKTOP_UI_TEST_TMP'] ?? '/home/dev/workspaces/_refs/tm
 export type Step = Readonly<Record<string, unknown>>
 
 export interface Launch {
+  /** A URL passed as an ordinary positional argument by the OS. */
+  readonly deepLink?: string
   /** UI preferences written before the launch (`ui-preferences.json`), e.g. the shell. */
   readonly prefs?: Readonly<Record<string, string>>
   readonly env?: Readonly<Record<string, string>>
@@ -133,6 +135,7 @@ export class World {
       [
         ...(options.switches ?? []),
         ...(packaged ? [`--remote-debugging-port=${port}`] : [options.entry ?? DESKTOP]),
+        ...(options.deepLink ? [options.deepLink] : []),
       ],
       {
         stdio: ['ignore', 'pipe', 'pipe'],
@@ -154,6 +157,20 @@ export class World {
     const startedAt = performance.now()
     const window = await AppWindow.first(port, packaged ? 'index.html' : url)
     return Object.assign(window, { startedAt, process: child })
+  }
+
+  /** Run the regular second-instance handoff to this world's running Electron. */
+  openLink(link: string): void {
+    const child = spawn(ELECTRON, [DESKTOP, link], {
+      stdio: 'ignore',
+      env: {
+        ...process.env,
+        HERMES_DESKTOP_USER_DATA_DIR: this.userData,
+        HERMES_HOME: this.home,
+        HERMES_DESKTOP_HERMES: HERMES,
+      },
+    })
+    this.#apps.push(child)
   }
 
   backendPid(): number {

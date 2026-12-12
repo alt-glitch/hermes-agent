@@ -12,6 +12,7 @@ import { createResource } from '../core/latest'
 import { createStore, derive, NONE } from '../core/store'
 import type { createChatTabs } from '../panes/tabs'
 import type { createLayout } from '../panes/layout'
+import { createReviewTurns } from './review-turns'
 import { createTerminals } from './terminals'
 import { createEdits } from './edits'
 
@@ -44,6 +45,7 @@ export const createWorkspace = (
     artifacts: createShelves(),
     draftProfile: derive(tabs.active, tab => (tab.profile === backends.home() ? null : tab.profile)),
     terminals: createTerminals(),
+    reviewTurns: createReviewTurns(local ? cwd => bridge.invoke('git.revParse', { repo: cwd }) : null),
     edits: createEdits(),
     layout,
     sidebar: layout.side,

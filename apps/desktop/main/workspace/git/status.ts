@@ -67,7 +67,8 @@ export function parseNumstat(text: string): Map<string, { added: number; removed
   const counts = new Map<string, { added: number; removed: number }>()
   const fields = text.split('\0')
   for (let i = 0; i < fields.length; i += 1) {
-    const [added = '', removed = '', path = ''] = (fields[i] ?? '').split('\t')
+    const [added = '', removed = '', ...parts] = (fields[i] ?? '').split('\t')
+    const path = parts.join('\t')
     if (added === '' && removed === '') continue
     // A rename is `added<TAB>removed<TAB>` then the old and the new path as fields of their own.
     let target = path
@@ -202,7 +203,9 @@ export async function changes(
   ref: string | undefined,
 ): Promise<ChangeList> {
   const empty: ChangeList = { files: [], base: null }
-  const status = await git.readOk(repo, statusArgs)
+  // A review row grants stage/revert on exactly the file the user saw.
+  // Collapsing a new directory here would silently include unseen siblings.
+  const status = await git.readOk(repo, ['status', '--porcelain=v2', '-z', '--untracked-files=all'])
   if (status === null) return empty
   const entries = parseStatus(status).entries
   let files: ChangedFile[]
@@ -298,10 +301,11 @@ export async function fileDiff(
       return base === null ? '' : capped(await diff(`${base}...HEAD`))
     }
     case 'since':
-      return ref === undefined ? '' : capped(await diff(ref))
     case 'worktree':
     case 'head': {
-      const text = scope === 'head' ? await diff('HEAD') : await diff()
+      if (scope === 'since' && !ref) return ''
+      const text =
+        scope === 'since' && ref ? await diff(ref) : scope === 'head' ? await diff('HEAD') : await diff()
       if (text.trim() !== '') return capped(text)
       return (await untracked(git, repo, file)) ? capped(await allAdded(git, repo, file)) : ''
     }

@@ -3,6 +3,8 @@
 import type { McpProbe, McpServer, McpServers, WireClient } from '@hermes/wire'
 import { useState } from 'react'
 
+import { useInstallLink } from '../app/deep-link-relay'
+import type { ServerDraft } from '../app/deep-links'
 import { useServices } from '../app/services'
 import { Button } from '../ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle } from '../ui/dialog'
@@ -18,11 +20,12 @@ interface Props {
   readonly needle: string
 }
 
-type Panel = { name: string; revision: string } | 'add'
+type Panel = { name: string; revision: string } | { add: ServerDraft | null }
 
 export const Mcp = ({ catalog, profile, needle }: Props) => {
   const { t } = useServices()
-  const [panel, open] = useState<Panel | null>(null)
+  const link = useInstallLink(profile, 'connectors')
+  const [panel, open] = useState<Panel | null>(link?.tab === 'connectors' ? { add: link.server } : null)
   const [off, setOff] = useState(false)
   const listing = catalog.value
   if (!listing) return null
@@ -32,7 +35,7 @@ export const Mcp = ({ catalog, profile, needle }: Props) => {
       (!off || !row.enabled) &&
       [row.name, row.target, row.transport].some(s => s.toLowerCase().includes(needle)),
   )
-  const selected = panel && panel !== 'add' ? servers.find(row => row.name === panel.name) : null
+  const selected = panel && 'name' in panel ? servers.find(row => row.name === panel.name) : null
   const write = async (operation: (client: WireClient) => Promise<unknown>) => {
     if (await catalog.write(operation)) open(null)
   }
@@ -52,7 +55,7 @@ export const Mcp = ({ catalog, profile, needle }: Props) => {
             {t.t('connectorsPage.segment.off')} ({servers.filter(row => !row.enabled).length})
           </option>
         </select>
-        <Button disabled={catalog.disabled} onClick={() => open('add')}>
+        <Button disabled={catalog.disabled} onClick={() => open({ add: null })}>
           <Codicon name="add" />
           {t.t('connectorsPage.add.action')}
         </Button>
@@ -104,8 +107,9 @@ export const Mcp = ({ catalog, profile, needle }: Props) => {
           }}
         >
           <DialogContent closeLabel={t.t('common.close')} className="max-w-[min(92vw,36rem)]">
-            {panel === 'add' ? (
+            {'add' in panel ? (
               <McpAdd
+                draft={panel.add}
                 profile={profile}
                 revision={revision}
                 disabled={catalog.disabled}

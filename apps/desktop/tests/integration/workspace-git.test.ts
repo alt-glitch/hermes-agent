@@ -275,11 +275,42 @@ describe("a repository's own programs do not run on reads", () => {
     // a.txt, .gitattributes and the hooks folder.
     expect((await repoStatus(git, repo))?.changed).toBe(3)
     expect(await fileDiff(git, repo, 'a.txt', 'worktree', undefined)).toContain('+changed')
-    expect((await changes(git, repo, 'uncommitted', undefined)).files.length).toBe(3)
+    // Review exposes each new file separately so an action on one cannot
+    // inadvertently include the other. The rail still counts the folder.
+    const review = await changes(git, repo, 'uncommitted', undefined)
+    expect(review.files.map(file => file.path).toSorted()).toEqual([
+      '.gitattributes',
+      'a.txt',
+      'hooks/post-index-change',
+      'hooks/pre-commit',
+    ])
     expect(existsSync(marker)).toBe(false)
 
     // A commit is the user's click: their pre-commit hook runs, as it would in a terminal.
     await commit(git, repo, 'with hooks', false)
     expect(readFileSync(join(dir, 'committed'), 'utf8')).toContain('pre-commit')
   })
+})
+
+test('review resolves nested untracked files individually and preserves tabs in Git names', async () => {
+  const repo = repository('nested-review')
+  const base = await revParse(git, repo, 'HEAD')
+  const tracked = 'new\tname.txt'
+  writeFileSync(join(repo, tracked), 'committed line\n')
+  await stage(git, repo, [tracked])
+  await commit(git, repo, 'other work', false, true)
+  mkdirSync(join(repo, 'new dir'))
+  const first = 'new dir/a.txt'
+  const second = 'new dir/b.txt'
+  writeFileSync(join(repo, first), 'alpha\n')
+  writeFileSync(join(repo, second), 'beta\n')
+  const list = await changes(git, repo, 'since', base ?? '')
+  expect(list.files.map(file => file.path).toSorted()).toEqual([first, second, tracked].toSorted())
+  expect(await fileDiff(git, repo, first, 'since', base ?? '')).toContain('+alpha')
+  expect(await fileDiff(git, repo, tracked, 'since', base ?? '')).toContain('+committed line')
+  const work = await changes(git, repo, 'uncommitted', undefined)
+  expect(work.files.map(file => file.path)).toEqual([first, second])
+  await stage(git, repo, [first])
+  expect(sh(repo, 'diff', '--cached', '--name-only').trim()).toBe(first)
+  expect(sh(repo, 'status', '--porcelain')).toContain('?? "new dir/b.txt"')
 })

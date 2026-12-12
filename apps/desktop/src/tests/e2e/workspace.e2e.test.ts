@@ -526,3 +526,72 @@ for (const shell of ['portal', 'classic'] as const) {
     })
   }, 120_000)
 }
+
+const diff = (text: string) =>
+  "document.querySelector('.review-diff')?.textContent.includes(" + JSON.stringify(text) + ')'
+const scope = (name: string) =>
+  `[...document.querySelectorAll('.review-scopes button')].find(button=>button.textContent===${JSON.stringify(name)})`
+
+for (const shell of ['portal', 'classic'] as const) {
+  test(`${shell}: workspace review compares against the last turn and distinguishes staged from unstaged text`, async () => {
+    const w = await World.create([{ text: 'Ready for review.' }], { aux: 'Review test' })
+    world = w
+    const { root, git } = gitProject(w, 'Review folder')
+    const base = git('rev-parse', 'HEAD')
+    const app = await w.launch({
+      prefs: shell === 'classic' ? { 'hermes.desktop.agentShell.v1': 'false' } : {},
+    })
+    await guard(w, app, 'review-turn-' + shell, async () => {
+      await folderShown(app, 'Home')
+      await choose(app, 'Review folder')
+      await folderShown(app, root)
+      await sendPrompt(app, shell, 'Check this project')
+      await app.waitFor(
+        "document.querySelector('.response-text')?.textContent.includes('Ready for review.')",
+        'turn resolved',
+      )
+      writeFileSync(join(root, 'marker.txt'), 'in the new commit\n')
+      git('add', 'marker.txt')
+      git('commit', '-qm', 'next')
+      writeFileSync(join(root, 'marker.txt'), 'index only\n')
+      git('add', 'marker.txt')
+      writeFileSync(join(root, 'marker.txt'), 'working copy only\n')
+      mkdirSync(join(root, 'nested'))
+      writeFileSync(join(root, 'nested', 'note.md'), 'new file text\n')
+      const key = { key: 'g', code: 'KeyG', modifiers: 2, windowsVirtualKeyCode: 71 }
+      await app.page.call('Input.dispatchKeyEvent', { type: 'rawKeyDown', ...key })
+      await app.page.call('Input.dispatchKeyEvent', { type: 'keyUp', ...key })
+      const marker = 'document.querySelector(\'.review-file [title="marker.txt"]\')'
+      await pressButton(app, marker)
+      await app.waitFor(diff('+index only') + ' && ' + diff('-in the new commit'), 'staged version')
+      await pressButton(app, "document.querySelector('.review-parts button:last-child')")
+      await app.waitFor(diff('-index only') + ' && ' + diff('+working copy only'), 'unstaged version')
+      await app.eval("document.querySelector('.review-commit textarea').focus()")
+      await app.type('message survives inspection')
+      await pressButton(app, scope('Last turn'))
+      await app.waitFor(
+        `document.querySelector('.review-scope-note code')?.title===${JSON.stringify(base)}`,
+        'baseline captured with review closed',
+      )
+      expect(
+        await app.eval(
+          "!!document.querySelector('.review-commit, .review-file [aria-label=Revert], .review-file [aria-label=Stage]')",
+        ),
+      ).toBe(false)
+      await pressButton(app, marker)
+      await app.waitFor(
+        diff('-Review folder file contents') + ' && ' + diff('+working copy only'),
+        'since start',
+      )
+      await pressButton(app, 'document.querySelector(\'.review-file [title="nested/note.md"]\')')
+      await app.waitFor(diff('+new file text'), 'new file in last-turn diff')
+      await pressButton(app, scope('Uncommitted'))
+      await app.waitFor(
+        "document.querySelector('.review-commit textarea')?.value==='message survives inspection'",
+        'commit draft intact',
+      )
+      expect(git('show', ':marker.txt')).toBe('index only')
+      expect(readFileSync(join(root, 'marker.txt'), 'utf8')).toBe('working copy only\n')
+    })
+  }, 120000)
+}

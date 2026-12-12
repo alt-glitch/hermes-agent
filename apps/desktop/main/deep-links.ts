@@ -21,9 +21,15 @@ export function parseDeepLink(raw: string): DeepLink | null {
   const scheme = url.protocol.replace(/:$/, '').toLowerCase()
   if (!s.isOneOf(DEEP_LINK_SCHEMES, scheme)) return null
   const kind = url.hostname.toLowerCase()
-  if (!/^[a-z0-9][a-z0-9._-]{0,63}$/.test(kind)) return null
-  const name = decodeURIComponent(url.pathname.replace(/^\/+/, '').replace(/\/+$/, ''))
-  return { kind, name, params: Object.fromEntries(url.searchParams) }
+  if (!/^[a-z0-9][a-z0-9._-]{0,63}$/.test(kind) || url.username || url.password || url.port) return null
+  if (new Set(url.searchParams.keys()).size !== url.searchParams.size) return null
+  try {
+    const name = decodeURIComponent(url.pathname.replace(/^\/+/, '').replace(/\/+$/, ''))
+    return { kind, name, params: Object.fromEntries(url.searchParams) }
+  } catch {
+    // A malformed percent escape in a second launch must leave the running window intact.
+    return null
+  }
 }
 
 /** Holds the latest link until the renderer is ready for it. */

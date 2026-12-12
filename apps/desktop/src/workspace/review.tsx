@@ -11,13 +11,17 @@ import { Codicon } from '../ui/icon'
 import { useWatch } from './watch'
 import './review.css'
 
-type Scope = 'uncommitted' | 'branch'
-const readReview = async (bridge: Bridge, cwd: string, scope: Scope) => {
+type Scope = 'uncommitted' | 'branch' | 'lastTurn'
+const readReview = async (bridge: Bridge, cwd: string, scope: Scope, base: string | null) => {
   const repo = await bridge.invoke('fs.gitRoot', { path: cwd })
   if (!repo) return null
   const [status, changes, branches] = await Promise.all([
     bridge.invoke('git.status', { repo }),
-    bridge.invoke('git.changes', { repo, scope }),
+    scope === 'lastTurn'
+      ? base
+        ? bridge.invoke('git.changes', { repo, scope: 'since', ref: base })
+        : { files: [], base: null }
+      : bridge.invoke('git.changes', { repo, scope }),
     bridge.invoke('git.branches', { repo }),
   ])
   return status && { repo, status, changes, branches }
@@ -34,38 +38,56 @@ const Diff = ({
   readonly scope: Scope
 }) => {
   const { bridge, markdown, t } = useServices()
+  const staged =
+    scope === 'uncommitted' && !!review.changes.files.find(change => change.path === file)?.staged
+  const [part, setPart] = useState<'staged' | 'worktree'>('staged')
+  const { base } = review.changes
+  const source = scope === 'lastTurn' ? 'since' : scope === 'branch' ? 'branch' : staged ? part : 'head'
   const diff = useMemo(
     () =>
       createResource((path: string) =>
         bridge.invoke('git.diff', {
           repo: review.repo,
           file: path,
-          scope: scope === 'branch' ? 'branch' : 'head',
+          scope: source,
+          ...(source === 'since' && base ? { ref: base } : {}),
         }),
       ),
-    [bridge, review.repo, scope],
+    [bridge, review.repo, source, base],
   )
   const result = useStore(diff.state)
   useEffect(() => {
     void diff.load(file)
   }, [diff, file, review])
   return (
-    <div className="workspace-source review-diff">
-      {result.status === 'failed' ? (
-        <p role="alert">{String(result.error)}</p>
-      ) : result.value === null ? (
-        t.t('common.loading')
-      ) : result.value ? (
-        <Highlighted
-          key={result.value}
-          code={result.value}
-          highlighter={markdown.highlighter}
-          language="diff"
-        />
-      ) : (
-        t.t('statusStack.coding.noDiff')
+    <>
+      {staged && (
+        <header className="workspace-heading review-parts">
+          <button type="button" aria-pressed={part === 'staged'} onClick={() => setPart('staged')}>
+            {t.t('statusStack.coding.staged')}
+          </button>
+          <button type="button" aria-pressed={part === 'worktree'} onClick={() => setPart('worktree')}>
+            Unstaged
+          </button>
+        </header>
       )}
-    </div>
+      <div className="workspace-source review-diff">
+        {result.status === 'failed' ? (
+          <p role="alert">{String(result.error)}</p>
+        ) : result.value === null ? (
+          t.t('common.loading')
+        ) : result.value ? (
+          <Highlighted
+            key={result.value}
+            code={result.value}
+            highlighter={markdown.highlighter}
+            language="diff"
+          />
+        ) : (
+          t.t('statusStack.coding.noDiff')
+        )}
+      </div>
+    </>
   )
 }
 
@@ -73,15 +95,18 @@ const Changes = ({
   review,
   scope,
   refresh,
+  message,
+  setMessage,
 }: {
   readonly review: Review
   readonly scope: Scope
   readonly refresh: () => Promise<void>
+  readonly message: string
+  readonly setMessage: (next: string) => void
 }) => {
   const { bridge, t, workspace } = useServices()
   const { repo, changes, status, branches } = review
   const [file, setFile] = useState<string | null>(null)
-  const [message, setMessage] = useState('')
   const [revert, setRevert] = useState<string | null>(null)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -116,7 +141,7 @@ const Changes = ({
         <Codicon name="git-branch" />
         <select
           value={status.branch ?? ''}
-          disabled={busy}
+          disabled={busy || scope !== 'uncommitted'}
           aria-label={t.t('statusStack.coding.scopeBranch')}
           onChange={event => {
             const branch = event.currentTarget.value
@@ -160,9 +185,20 @@ const Changes = ({
         )}
       </header>
       {error && <p role="alert">{error}</p>}
-      {scope === 'branch' && <p>{t.t('statusStack.coding.readOnlyScope')}</p>}
+      {scope !== 'uncommitted' && (
+        <p className="review-scope-note">
+          {t.t('statusStack.coding.readOnlyScope')}
+          {changes.base && <code title={changes.base}> {changes.base.slice(0, 8)}</code>}
+        </p>
+      )}
       <div className="review-files">
-        {changes.files.length === 0 && <p>{t.t('statusStack.coding.noChanges')}</p>}
+        {scope === 'lastTurn' && !changes.base ? (
+          <p>
+            No starting commit recorded for this folder. Send a message here to start tracking the next turn.
+          </p>
+        ) : (
+          changes.files.length === 0 && <p>{t.t('statusStack.coding.noChanges')}</p>
+        )}
         {changes.files.map(change => (
           <div key={change.path} className="review-file" data-staged={change.staged}>
             <button
@@ -208,7 +244,9 @@ const Changes = ({
           </div>
         ))}
       </div>
-      {current && <Diff key={current.path} review={review} scope={scope} file={current.path} />}
+      {current && (
+        <Diff key={current.path + ':' + current.staged} review={review} scope={scope} file={current.path} />
+      )}
       {scope === 'uncommitted' && !!changes.files.length && (
         <div className="review-commit">
           <textarea
@@ -263,25 +301,40 @@ const Changes = ({
 }
 
 export const GitReview = ({ cwd }: { readonly cwd: string }) => {
-  const { bridge, t } = useServices()
+  const { bridge, t, workspace } = useServices()
   const [scope, setScope] = useState<Scope>('uncommitted')
-  const review = useMemo(() => createResource(() => readReview(bridge, cwd, scope)), [bridge, cwd, scope])
+  const [message, setMessage] = useState('')
+  const profile = useStore(workspace.tabs.active, tab => tab.profile)
+  const { reviewTurns } = workspace
+  const turn = useStore(reviewTurns.state, turns => turns.get(reviewTurns.keyOf(profile, cwd)))
+  const base = scope === 'lastTurn' ? (turn?.base ?? null) : null
+  const review = useMemo(
+    () => createResource(() => readReview(bridge, cwd, scope, base)),
+    [bridge, cwd, scope, base],
+  )
   const result = useStore(review.state)
   const refresh = useCallback(() => review.load(cwd), [review, cwd])
   const reload = useCallback(() => void refresh(), [refresh])
   useWatch(bridge, cwd, reload)
+  // Nested folders may change without a root watch event. Re-read when a
+  // turn settles, even if the checkout still points at the same HEAD.
+  useEffect(() => {
+    if (turn && !turn.running) reload()
+  }, [turn, reload])
   useEffect(() => {
     window.addEventListener('focus', reload)
     return () => window.removeEventListener('focus', reload)
   }, [reload])
   return (
     <>
-      <header className="workspace-heading">
-        {(['uncommitted', 'branch'] as const).map(option => (
+      <header className="workspace-heading review-scopes">
+        {(['uncommitted', 'branch', 'lastTurn'] as const).map(option => (
           <button type="button" key={option} aria-pressed={scope === option} onClick={() => setScope(option)}>
             {option === 'branch'
               ? t.t('statusStack.coding.scopeBranch')
-              : t.t('statusStack.coding.scopeUncommitted')}
+              : option === 'lastTurn'
+                ? t.t('statusStack.coding.scopeLastTurn')
+                : t.t('statusStack.coding.scopeUncommitted')}
           </button>
         ))}
         <span />
@@ -289,10 +342,18 @@ export const GitReview = ({ cwd }: { readonly cwd: string }) => {
           <Codicon name="refresh" />
         </button>
       </header>
-      {result.status === 'failed' ? (
+      {scope === 'lastTurn' && turn && turn.base === undefined ? (
+        <p>{t.t('common.loading')}</p>
+      ) : result.status === 'failed' ? (
         <p role="alert">{String(result.error)}</p>
       ) : result.value ? (
-        <Changes review={result.value} scope={scope} refresh={refresh} />
+        <Changes
+          review={result.value}
+          scope={scope}
+          refresh={refresh}
+          message={message}
+          setMessage={setMessage}
+        />
       ) : (
         <p>{result.status === 'ready' ? t.t('statusStack.coding.notRepo') : t.t('common.loading')}</p>
       )}

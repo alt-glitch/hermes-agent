@@ -73,3 +73,18 @@
 .review-commit button {
   border: 1px solid var(--ui-stroke-secondary);
 }
+.workspace-heading.review-scopes,
+.workspace-heading.review-parts {
+  flex-wrap: wrap;
+  height: auto;
+  padding-block: 3px;
+  gap: 2px;
+}
+.workspace-heading.review-scopes button {
+  padding-inline: 5px;
+}
+.review-scope-note {
+  padding: 4px 10px;
+  color: var(--ui-text-secondary);
+  overflow-wrap: anywhere;
+}

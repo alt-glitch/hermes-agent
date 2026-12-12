@@ -69,7 +69,7 @@ const Scope = ({ query, page }: PageProps & { readonly page: Surface }) => {
           page === 'connections' ? (
             <Connections key={name} profile={name} query={query} />
           ) : (
-            <Catalog key={name} profile={name} query={query} />
+            <Catalog key={JSON.stringify([name, query['review']])} profile={name} query={query} />
           )
         ) : (
           <p role="alert">

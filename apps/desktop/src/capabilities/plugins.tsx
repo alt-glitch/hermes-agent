@@ -1,20 +1,22 @@
 /** Inspection reads the manifest without activating code. An install or enable
  * always carries the exact revision that the user reviewed. */
 import type { PluginInfo, PluginOffer, WireClient } from '@hermes/wire'
-import { useState } from 'react'
+import { useCallback, useState } from 'react'
 
+import { useInstallLink } from '../app/deep-link-relay'
+import type { PluginDraft } from '../app/deep-links'
 import { useServices } from '../app/services'
 import { Button } from '../ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle } from '../ui/dialog'
 import { Codicon } from '../ui/icon'
 import { Input } from '../ui/input'
 import { Switch } from '../ui/switch'
-import type { Inventory } from './inventory'
+import { useInventory, type Inventory } from './inventory'
 import { PluginCatalog, PluginSource } from './plugin-catalog'
 import { PluginOptions, type Options } from './plugin-options'
 
 type Panel =
-  | { kind: 'install'; browse?: boolean }
+  | { kind: 'install'; browse?: boolean; draft?: PluginDraft }
   | { kind: 'enable' | 'remove' | 'options' | 'about'; plugin: PluginInfo }
 
 interface Props {
@@ -26,7 +28,10 @@ interface Props {
 
 export const Plugins = ({ profile, catalog, needle, changed }: Props) => {
   const { t } = useServices()
-  const [panel, show] = useState<Panel | null>(null)
+  const link = useInstallLink(profile, 'plugins')
+  const [panel, show] = useState<Panel | null>(
+    link?.tab === 'plugins' ? { kind: 'install', draft: link.plugin } : null,
+  )
   const rows = catalog.value
   if (rows === null) return null
   const shown = rows.filter(row =>
@@ -101,8 +106,9 @@ export const Plugins = ({ profile, catalog, needle, changed }: Props) => {
         >
           <DialogContent closeLabel={t.t('common.close')} className="max-w-[min(92vw,36rem)]">
             {panel.kind === 'install' ? (
-              <Install
+              <InstallRequest
                 profile={profile}
+                draft={panel.draft}
                 disabled={catalog.disabled}
                 write={write}
                 browse={!!panel.browse}
@@ -174,13 +180,53 @@ const Review = ({ info }: { readonly info: PluginInfo }) => {
 interface InstallProps extends ActionProps {
   readonly browse: boolean
   readonly installed: readonly PluginInfo[]
+  readonly draft: PluginDraft | undefined
 }
 
-const Install = ({ profile, disabled, write, browse, installed }: InstallProps) => {
+const InstallRequest = (props: InstallProps) =>
+  props.draft && 'catalog' in props.draft ? (
+    <LinkedCatalog {...props} id={props.draft.catalog} />
+  ) : (
+    <Install {...props} />
+  )
+
+const LinkedCatalog = ({ id, ...props }: InstallProps & { readonly id: string }) => {
+  const { t } = useServices()
+  const load = useCallback((client: WireClient) => client.call('plugins.search', { query: id }), [id])
+  const { value, error, refresh } = useInventory(props.profile, load)
+  const offer = value?.plugins.find(plugin => plugin.id === id)
+  const installed = props.installed.some(plugin => plugin.id === id)
+  if (offer && !installed) return <Install {...props} initial={offer} />
+  return (
+    <>
+      <DialogTitle>{id}</DialogTitle>
+      <DialogDescription>
+        {installed
+          ? t.t('catalog.installed')
+          : error
+            ? t.t('skills.plugins.deepLinkCatalogUnavailable')
+            : value
+              ? t.t('skills.plugins.deepLinkCatalogUnknown', { name: id })
+              : t.t('skills.loading')}
+      </DialogDescription>
+      {error && <Button onClick={() => void refresh()}>{t.t('common.retry')}</Button>}
+    </>
+  )
+}
+
+const Install = ({
+  profile,
+  disabled,
+  write,
+  browse,
+  installed,
+  initial,
+  draft,
+}: InstallProps & { initial?: PluginOffer }) => {
   const { backends, t } = useServices()
-  const [source, setSource] = useState('')
-  const [ref, setRef] = useState('')
-  const [offer, select] = useState<PluginOffer | null>(null)
+  const [source, setSource] = useState(draft && 'repo' in draft ? draft.repo : '')
+  const [ref, setRef] = useState(draft && 'repo' in draft ? draft.ref : '')
+  const [offer, select] = useState<PluginOffer | null>(initial ?? null)
   const target = offer
     ? { source: 'catalog:' + offer.id, ref: offer.ref }
     : { source: source.trim(), ref: ref.trim() }
@@ -209,7 +255,7 @@ const Install = ({ profile, disabled, write, browse, installed }: InstallProps) 
         {t.t(browse && !offer ? 'catalog.explorePlugins' : 'settings.plugins.installModal.title')}
       </DialogTitle>
       <DialogDescription>
-        {t.t('settings.plugins.installModal.agentTargetRemote', { profile })}
+        {t.t('settings.plugins.installModal.agentTargetRemote', { profile })} · {backends.connection}
       </DialogDescription>
       {browse && (
         <div hidden={!!offer}>
@@ -225,23 +271,25 @@ const Install = ({ profile, disabled, write, browse, installed }: InstallProps) 
         <>
           <PluginSource offer={offer} />
           <DialogFooter>
-            <Button
-              variant="outline"
-              disabled={pending}
-              onClick={() => {
-                select(null)
-                setError(null)
-              }}
-            >
-              {t.t('catalog.back')}
-            </Button>
+            {browse && (
+              <Button
+                variant="outline"
+                disabled={pending}
+                onClick={() => {
+                  select(null)
+                  setError(null)
+                }}
+              >
+                {t.t('catalog.back')}
+              </Button>
+            )}
             <Button disabled={pending} loading={pending} onClick={() => void inspect()}>
               {t.t('settings.plugins.installModal.reviewRepository')}
             </Button>
           </DialogFooter>
         </>
       )}
-      {!review && !browse && (
+      {!review && !offer && !browse && (
         <form
           className="grid gap-3 text-xs"
           onSubmit={event => {

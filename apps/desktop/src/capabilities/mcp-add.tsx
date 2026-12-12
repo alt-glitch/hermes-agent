@@ -1,6 +1,7 @@
 import type { AddMcp } from '@hermes/wire'
 import { useState } from 'react'
 
+import type { ServerDraft } from '../app/deep-links'
 import { useServices } from '../app/services'
 import { Button } from '../ui/button'
 import { DialogDescription, DialogTitle } from '../ui/dialog'
@@ -9,6 +10,7 @@ import { Switch } from '../ui/switch'
 import { Textarea } from '../ui/textarea'
 
 interface Props {
+  readonly draft: ServerDraft | null
   readonly profile: string
   readonly revision: string
   readonly disabled: boolean
@@ -29,24 +31,36 @@ const pairs = (raw: string) => {
   return Object.fromEntries(parsed)
 }
 
-export const McpAdd = ({ profile, revision, disabled, onAdd }: Props) => {
-  const { t } = useServices()
-  const [local, setLocal] = useState(true)
-  const [oauth, setOauth] = useState(false)
-  const [enabled, setEnabled] = useState(true)
-  const [name, setName] = useState('')
-  const [command, setCommand] = useState('')
-  const [args, setArgs] = useState('')
-  const [env, setEnv] = useState('')
-  const [url, setUrl] = useState('')
-  const [headers, setHeaders] = useState('')
+const entriesText = (value?: Readonly<Record<string, string>>) =>
+  Object.entries(value ?? {})
+    .map(([name, text]) => name + '=' + text)
+    .join('\n')
+
+export const McpAdd = ({ profile, revision, disabled, onAdd, draft }: Props) => {
+  const { t, backends } = useServices()
+  const [local, setLocal] = useState(!draft?.url)
+  const [oauth, setOauth] = useState(draft?.oauth ?? false)
+  const [enabled, setEnabled] = useState(!draft)
+  const [name, setName] = useState(draft?.name ?? '')
+  const [command, setCommand] = useState(draft?.command ?? '')
+  const [args, setArgs] = useState(draft?.args?.join('\n') ?? '')
+  const [env, setEnv] = useState(entriesText(draft?.env))
+  const [url, setUrl] = useState(draft?.url ?? '')
+  const [headers, setHeaders] = useState(entriesText(draft?.headers))
+  const [consent, confirm] = useState(!draft)
   const entries = pairs(local ? env : headers)
-  const ready = !disabled && entries !== null && name.trim() && (local ? command : url).trim()
+  const ready = consent && !disabled && entries !== null && name.trim() && (local ? command : url).trim()
   return (
     <>
-      <DialogTitle>{t.t('connectorsPage.add.title')}</DialogTitle>
+      <DialogTitle>{t.t(draft ? 'settings.mcp.deepLinkTitle' : 'connectorsPage.add.title')}</DialogTitle>
       <DialogDescription>
-        {t.t('skills.configuringProfile')} · {profile}
+        {draft && (
+          <>
+            {t.t('settings.mcp.deepLinkDescription')}
+            <br />
+          </>
+        )}
+        {t.t('skills.configuringProfile')} · {profile} · {backends.connection}
       </DialogDescription>
       <form
         className="grid gap-3 text-xs"
@@ -144,6 +158,17 @@ export const McpAdd = ({ profile, revision, disabled, onAdd }: Props) => {
           {t.t('connectorsPage.dialog.appSwitch', { name: name || 'MCP' })}
         </label>
         {local && <p>{t.t('settings.mcp.deepLinkStdioWarning')}</p>}
+        {draft && (
+          <label className="flex items-center gap-2">
+            <input
+              type="checkbox"
+              name="consent"
+              checked={consent}
+              onChange={event => confirm(event.currentTarget.checked)}
+            />
+            I reviewed the server configuration and trust its source.
+          </label>
+        )}
         <Button type="submit" disabled={!ready}>
           {t.t('settings.mcp.deepLinkConfirm')}
         </Button>
