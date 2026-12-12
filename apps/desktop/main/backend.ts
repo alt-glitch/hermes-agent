@@ -68,6 +68,7 @@ export interface Target {
   readonly key: string
   readonly gateway: string
   readonly generation: number
+  readonly groupEndpoint?: string
   readonly kind: TargetKind
   readonly initialProfile?: ProfileId
   readonly dial: Dialer

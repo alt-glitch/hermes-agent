@@ -11,6 +11,7 @@
  */
 
 import * as s from './schema.ts'
+import { groupPending } from './group.ts'
 import type {
   BackendStatus,
   ConnectResult,
@@ -187,6 +188,7 @@ export const coreChannels = {
   'notify.clicked': push(out<NotificationClick>()),
   'permission.microphone': invoke(s.none, out<boolean>()),
 
+  'group.pending': groupPending,
   'profile.readDefault': invoke(windowTarget, out<ProfileChoiceView>()),
   'profile.changeDefault': invoke(
     s.object({

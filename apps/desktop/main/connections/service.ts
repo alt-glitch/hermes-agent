@@ -6,6 +6,7 @@
  */
 
 import { dirname } from 'node:path'
+import { groupEndpoint } from '../group-journal.ts'
 import { CloudTransfer } from './transfer.ts'
 import { DEFAULT_PROFILE, parseProfileId } from '@hermes/desktop-ipc'
 import type {
@@ -101,6 +102,7 @@ export class Connections {
     const target = this.#current()
     return {
       key: String(this.#generation),
+      groupEndpoint: groupEndpoint(target),
       gateway: target.kind === 'local' ? 'local' : (target.id ?? 'env'),
       generation: this.#generation,
       kind: target.kind,

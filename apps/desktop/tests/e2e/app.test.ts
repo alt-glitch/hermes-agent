@@ -17,7 +17,7 @@ import {
 } from 'node:fs'
 import { join } from 'node:path'
 import { channels } from '@hermes/desktop-ipc'
-import type { ChannelName, ConnectionsView, ProfileChoiceView } from '@hermes/desktop-ipc'
+import type { ChannelName, ConnectionsView, ProfileChoiceView, GroupJournalView } from '@hermes/desktop-ipc'
 import { alive, App, describeProcess, Driver, pressKeys, stopStandins, TMP, until } from './harness.ts'
 import { featureRows } from './rows.ts'
 import type { Page } from './harness.ts'
@@ -289,6 +289,24 @@ describe('the app', () => {
     },
     'permission.microphone': async () => {
       expect(await invoke<boolean>('permission.microphone')).toBe(true)
+    },
+    'group.pending': async () => {
+      const target = await profileTarget()
+      const args = { target, profile: 'default', room: 'studio' }
+      const post = { request: 'r-1', epoch: 1, revision: 1, text: 'Private note', attempts: 1 }
+      const change = { expected: null, next: post }
+      const saved = await invoke<GroupJournalView>('group.pending', { ...args, change })
+      expect(saved.applied).toBe(true)
+      expect(saved.current).toMatchObject({ post })
+      expect(await invoke('group.pending', { ...args, change })).toEqual({ ...saved, applied: false })
+      expect(await refused('group.pending', { ...args, profile: 'another' })).toContain('profile')
+      expect(
+        await refused('group.pending', { ...args, target: { ...target, generation: target.generation + 1 } }),
+      ).toContain('gateway')
+      expect(
+        await invoke('group.pending', { ...args, change: { expected: saved.current?.version, next: null } }),
+      ).toEqual({ applied: true, current: null })
+      expect(await invoke('group.pending', args)).toEqual({ applied: false, current: null })
     },
     'profile.readDefault': async () => {
       const target = await profileTarget()

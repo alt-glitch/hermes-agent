@@ -16,6 +16,7 @@ import {
 } from 'electron'
 import type { BrowserWindow, OpenDialogOptions } from 'electron'
 import type { Caller, coreChannels, Handlers, HandlersOf, ParamsOf, ProfileId } from '@hermes/desktop-ipc'
+import { groupJournal } from './group-journal.ts'
 import type { Backends } from './backends.ts'
 import type { DeepLinks } from './deep-links.ts'
 import { join, resolve } from 'node:path'
@@ -245,6 +246,15 @@ function coreHandlers(
       return true
     },
 
+    'group.pending': (input, caller) => {
+      const origin = new URL(windowOf(caller).webContents.getURL()).origin
+      return groupJournal(app.getPath('userData'), origin, input, () => {
+        if (ctx.windows.roleOf(caller.windowId)?.kind !== 'main' || input.profile !== ctx.backends.primary)
+          throw new Error('Group recovery belongs to the active profile window.')
+        ctx.backends.windowTarget(input.target)
+        return ctx.backends.groupEndpoint()
+      })
+    },
     'profile.readDefault': target => ctx.settings.activeProfile.read(ctx.backends.windowTarget(target)),
     'profile.changeDefault': async ({ target, change }) => {
       await ctx.settings.activeProfile.change(() => ctx.backends.windowTarget(target).gateway, change)

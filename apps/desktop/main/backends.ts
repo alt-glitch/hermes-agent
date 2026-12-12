@@ -48,6 +48,12 @@ export class Backends {
     return { gateway, generation }
   }
 
+  groupEndpoint(): string {
+    const target = this.#target()
+    if (!target.groupEndpoint) throw new Error('Group recovery is unavailable on this connection.')
+    return target.groupEndpoint
+  }
+
   /** Stops every liveness watch (the app quits). */
   stop(): void {
     for (const backend of this.#byProfile.values()) backend.stop()
