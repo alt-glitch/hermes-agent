@@ -6,6 +6,7 @@ Ctrl+C there cancel, Left goes back where the step allows it. Text is a line pro
 runs the model layer's sign-in on this console.
 """
 
+import codecs
 import os
 import re
 import sys
@@ -121,11 +122,11 @@ def _line(label: str) -> Answer:
 
 def _masked(label: str) -> Answer:
     """`main`'s masked prompt: a `*` per character typed, Backspace erases one, Enter ends."""
-    if not (sys.stdin.isatty() and sys.stdout.isatty()):
+    if os.name == "nt" or not (sys.stdin.isatty() and sys.stdout.isatty()):
         import getpass
 
         try:
-            return Keyed(Secret(getpass.getpass(label).strip()))
+            return Keyed(Secret(getpass.getpass(label, echo_char="*").strip()))
         except EOFError, KeyboardInterrupt:
             print()
             return Skip()
@@ -134,13 +135,21 @@ def _masked(label: str) -> Answer:
 
     fd = sys.stdin.fileno()
     saved = termios.tcgetattr(fd)
-    sys.stdout.write(label)
-    sys.stdout.flush()
+    decode = codecs.getincrementaldecoder(sys.stdin.encoding or "utf-8")(errors="replace")
     typed: list[str] = []
     try:
+        # setraw turns off echo and flushes pending input. Do both before
+        # inviting a paste or it can be echoed and its prefix discarded.
         tty.setraw(fd)
+        sys.stdout.write(label)
+        sys.stdout.flush()
         while True:
-            ch = os.read(fd, 1).decode(errors="replace")
+            raw = os.read(fd, 1)
+            if not raw:
+                return Skip()
+            ch = decode.decode(raw)
+            if not ch:
+                continue
             if ch in ("\r", "\n"):
                 break
             if ch in ("\x03", "\x04") and (ch == "\x03" or not typed):

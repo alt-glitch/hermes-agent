@@ -85,8 +85,9 @@ def test_a_custom_endpoint_to_first_reply(tmp_path: Path) -> None:
         with Terminal.spawn([str(HERMES), "model"], env=_env(home, user), cwd=user, columns=100, lines=40) as term:
             term.wait_text("Select provider")
             term.press("up", "up", "up", "up", "enter")
-            for prompt, text in (("API base URL", url), ("API key", "sk-local-e2e-0123"), ("Choice [1-4", ""),
-                                 ("Use this model?", ""), ("Context length", ""), ("Display name", "")):
+            for prompt, text in (("API base URL", url), ("API key [optional]:", "sk-local-e2e-0123"),
+                                 ("Choice [1-4", ""), ("Use this model?", ""), ("Context length", ""),
+                                 ("Display name", "")):
                 term.wait_text(prompt)
                 if text:
                     term.type(text)
@@ -94,6 +95,7 @@ def test_a_custom_endpoint_to_first_reply(tmp_path: Path) -> None:
             term.wait_text("Select reasoning effort")
             term.press("enter")
             assert term.wait_exit(30) == 0
+            assert b"sk-local-e2e-0123" not in term.raw
         env = {k: v for k, v in os.environ.items() if not k.startswith("HERMES_")}
         env.update(HERMES_HOME=str(home), HOME=str(user), TZ="UTC", NO_COLOR="1")
         proc = subprocess.run([str(HERMES), "-z", "Hi"], cwd=user, env=env, stdin=subprocess.DEVNULL,
@@ -108,3 +110,36 @@ def test_a_custom_endpoint_to_first_reply(tmp_path: Path) -> None:
     config = (home / "config.yaml").read_text()
     assert "provider: custom" in config and "default: fake-model" in config and "sk-local-e2e-0123" not in config
     assert "custom_providers:" in config
+
+
+def test_the_key_prompt_only_becomes_visible_after_echo_is_off(tmp_path: Path) -> None:
+    """Pause the wizard at the prompt write. An immediate paste must be masked and read intact."""
+    driver = """
+import sys, termios
+from hermes.services.setup.steps import Step, Masked, Keyed
+from hermes.services.setup.terminal import answer
+
+out = sys.stdout
+class Screen:
+    def __getattr__(self, key):
+        return getattr(out, key)
+
+    def write(self, text):
+        if text == "Paste key: ":
+            assert not termios.tcgetattr(0)[3] & termios.ECHO, "key prompt visible before echo disabled"
+        return out.write(text)
+
+sys.stdout = Screen()
+result = answer(Step("test", Masked("Paste key: ")))
+assert isinstance(result, Keyed)
+assert result.value.reveal() == "clé-42", "input changed"
+assert termios.tcgetattr(0)[3] & termios.ECHO
+"""
+    with Terminal.spawn([str(HERMES.with_name("python")), "-c", driver], env=_env(tmp_path, tmp_path),
+                        cwd=tmp_path) as term:
+        term.wait_text("Paste key:", timeout=5)
+        term.paste("clé-42")
+        term.press("enter")
+        assert term.wait_exit(5) == 0, term.transcript()
+        assert "clé-42".encode() not in term.raw
+        assert "******" in term.transcript()

@@ -502,3 +502,11 @@ The 15 bounded models matched their expected verdicts with
   was read. Reproduced a leak of two active subscriptions after one client
   left. Both queue orderings now pass. 80 checks passed and per-turn
   session instructions remain an expected difference.
+
+- Setup must disable terminal echo before offering the key prompt.
+  Main hermes_cli/secret_prompt.py:130 enters raw mode first. The rewrite
+  displayed the prompt before changing modes, so an immediate paste could
+  be visible or discarded. A real PTY exposed this at the prompt write
+  and also reproduced corruption of a multibyte character. Decode complete
+  characters before masking. Windows uses Python 3.14 getpass. Thirteen
+  Linux checks passed including the first request to a local provider.
