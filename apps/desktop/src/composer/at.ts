@@ -55,8 +55,16 @@ export const pathRows = (items: readonly string[], scope: RefScope | null): AtRo
       : [{ kind: 'path', ref, path, label: pathLabel(path) } as const]
   })
 
-/** What a pick of `row` sends in its place. */
-export const refText = (row: Extract<AtRow, { kind: 'path' }>): string => `@${row.ref}:${pathLabel(row.path)}`
+/** Whitespace and directive punctuation must stay inside the reference.
+ * Try the delimiters understood by the transcript before escaping quotes. */
+const quoted = (value: string): string => {
+  if (!/[\s()[\]{}<>"'`]/.test(value)) return value
+  const delimiter = ['`', '"', "'"].find(mark => !value.includes(mark))
+  return delimiter ? delimiter + value + delimiter : JSON.stringify(value)
+}
+
+export const refText = (row: Extract<AtRow, { kind: 'path' }>): string =>
+  `@${row.ref}:${quoted(pathLabel(row.path))}`
 
 /**
  * The rows for an `@` trigger: `paths` are the completions for `query` (null while they load or

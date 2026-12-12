@@ -27,6 +27,8 @@ export interface ChatTab {
   readonly reveal: Store<MessageId | null>
   /** undefined follows the machine default, null means the user chose Home. */
   readonly folder: Store<string | null | undefined>
+  /** A draft launched inside a named project, even when it has no primary folder. */
+  readonly project: string | null
 }
 
 export interface Group {
@@ -60,6 +62,7 @@ const savedTabs = s.object({
             s.object({
               draft: s.string({ pattern: /^[0-9a-f-]{36}$/ }),
               folder: s.optional(s.nullable(s.string({ min: 1 }))),
+              project: s.optional(s.string({ min: 1 })),
             }),
           ),
         }),
@@ -101,6 +104,7 @@ export const createChatTabs = (
     current: ChatRoute,
     draft: string = crypto.randomUUID(),
     folder?: string | null,
+    project: string | null = null,
   ): ChatTab => {
     const who = owner(connection, profile)
     const key =
@@ -115,6 +119,7 @@ export const createChatTabs = (
       buffer: createBuffer(drafts, key),
       reveal: createStore<MessageId | null>(null),
       folder: createStore<string | null | undefined>(connection === 'local' ? folder : undefined),
+      project,
     }
   }
   const fresh = (profile = home) => make(profile, { kind: 'new-chat' })
@@ -139,7 +144,7 @@ export const createChatTabs = (
               const tab =
                 'session' in chat
                   ? make(profile, target(profile, chat.session))
-                  : make(profile, { kind: 'new-chat' }, chat.draft, chat.folder)
+                  : make(profile, { kind: 'new-chat' }, chat.draft, chat.folder, chat.project)
               if (keys.has(tab.key)) continue
               keys.add(tab.key)
               tabs.push(tab)
@@ -176,7 +181,7 @@ export const createChatTabs = (
             chat:
               tab.route.kind === 'session'
                 ? { session: tab.route.session }
-                : { draft: tab.draftId, folder: tab.folder.get() },
+                : { draft: tab.draftId, folder: tab.folder.get(), project: tab.project ?? undefined },
           })),
         })),
       }),
@@ -229,17 +234,21 @@ export const createChatTabs = (
   const blank = (tab: ChatTab) => {
     const { draft, files } = tab.buffer.state.get()
     return (
-      tab.route.kind === 'new-chat' && isEmptyDraft(draft) && !files.length && tab.folder.get() === undefined
+      tab.route.kind === 'new-chat' &&
+      isEmptyDraft(draft) &&
+      !files.length &&
+      tab.folder.get() === undefined &&
+      !tab.project
     )
   }
   const newChat = (profile = home) => {
     const current = active.get()
-    if (current.route.kind === 'new-chat' && current.profile === profile) return front()
+    if (current.route.kind === 'new-chat' && current.profile === profile && !current.project) return front()
     replaceCurrent(fresh(profile))
   }
-  const startIn = (profile: string, folder: string | null) => {
-    if (connection !== 'local' && folder !== null) return
-    const tab = make(profile, { kind: 'new-chat' }, undefined, folder)
+  const startIn = (profile: string, folder: string | null | undefined, project?: string) => {
+    if (connection !== 'local' && folder !== null && folder !== undefined) return
+    const tab = make(profile, { kind: 'new-chat' }, undefined, folder, project)
     const strip = state.get().active
     if (blank(strip.selected)) replaceCurrent(tab)
     else append(strip, tab)

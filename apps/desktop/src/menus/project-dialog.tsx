@@ -2,6 +2,7 @@
  * A folder is optional. Filing an existing chat never moves its working directory. */
 import { useEffect, useState } from 'react'
 import { useServices } from '../app/services'
+import { useStore } from '../core/react'
 import { Codicon } from '../ui/icon'
 import { DialogFrame } from './dialogs'
 import { createProject, type ProjectChat } from './session-actions'
@@ -20,32 +21,20 @@ export const ProjectDialog = ({
 }) => {
   const services = useServices()
   const { t, backends, bridge } = services
-  const [existing, setExisting] = useState<string[]>([])
+  const projects = services.workspace.projectsFor(profile)
+  const existing = useStore(projects.state, page => page.value?.projects)
   const [value, setValue] = useState('')
   const [folder, setFolder] = useState<string | null>(null)
   const [picking, setPicking] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  useEffect(() => {
-    let current = true
-    void backends
-      .client(profile)
-      .then(client => client.call('projects.list'))
-      .then(page => {
-        if (current) setExisting(page.projects.map(item => item.name.trim().toLowerCase()))
-        return page
-      })
-      .catch(() => undefined) // The server checks uniqueness on the write as well.
-    return () => {
-      current = false
-    }
-  }, [backends, profile])
+  useEffect(() => void projects.reload(), [projects])
 
   const name = value.trim()
   const problem =
     value.length > NAME_MAX
       ? `Use ${NAME_MAX} characters or fewer so the name fits in the sidebar.`
-      : existing.includes(name.toLowerCase())
+      : existing?.some(item => item.name.trim().toLowerCase() === name.toLowerCase())
         ? `A project named “${name}” already exists for this agent.`
         : ''
   const blocked = !name || !!problem || busy || picking

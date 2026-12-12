@@ -32,6 +32,8 @@ export interface BootFacts {
   readonly arch: string
   readonly version: string
   readonly packaged: boolean
+  /** The local app owns desktop plugins independently of any profile or remote gateway. */
+  readonly desktopPlugins?: string
   readonly locale: string
   readonly dark: boolean
   /** Windows and Linux draw their own title bar controls; macOS keeps the traffic lights. */

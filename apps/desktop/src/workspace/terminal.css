@@ -1,14 +1,29 @@
 #root:has(> .workspace-terminal:not([hidden])) {
   display: grid;
-  grid-template-rows: minmax(0, 1fr) clamp(144px, 32vh, 420px);
+  grid-template-rows: minmax(0, 1fr) auto;
 }
 .workspace-terminal:not([hidden]) {
   display: flex;
+  position: relative;
   min-width: 0;
+  min-height: min(100px, 30vh);
+  max-height: max(40vh, calc(100vh - 220px));
   flex-direction: column;
   border-top: 1px solid var(--ui-stroke-secondary);
   background: var(--ui-bg-chrome);
   font-size: 12px;
+}
+.workspace-terminal-resize {
+  position: absolute;
+  top: -4px;
+  inset-inline: 0;
+  z-index: 5;
+  height: 7px;
+  touch-action: none;
+  cursor: row-resize;
+}
+.workspace-terminal-resize:is(:hover, :focus-visible, :active) {
+  background: var(--ui-accent);
 }
 .workspace-terminal header,
 .workspace-terminal [role='tablist'],

@@ -4,13 +4,20 @@
 import type { Services } from '../app/services'
 import { draftLength, insertChip, insertText, type Draft } from '../composer/draft'
 
-export const appendSelection = (draft: Draft, text: string, label: string): Draft => {
+export const appendSelection = (
+  draft: Draft,
+  text: string,
+  label: string,
+  kind: 'paste' | 'ref' = 'paste',
+): Draft => {
   if (!text.trim()) return draft
   const at = draftLength(draft)
-  const before = at ? insertText(draft, at, ' ') : draft
+  const last = draft.segments.at(-1)
+  const separate = last && (last.kind === 'chip' || !/\s$/.test(last.text))
+  const before = separate ? insertText(draft, at, ' ') : draft
   const chip = insertChip(before, draftLength(before), {
     id: crypto.randomUUID(),
-    kind: 'paste',
+    kind,
     status: 'ready',
     text,
     label,

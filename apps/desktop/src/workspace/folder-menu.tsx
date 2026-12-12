@@ -13,17 +13,17 @@ import './folder-menu.css'
 export const FolderMenu = ({ className }: { readonly className: string }) => {
   const { workspace, t, bridge } = useServices()
   const { profile, local, busy, cwd, change, home } = useWorkspace()
-  const projects = useStore(workspace.projects.state)
+  const list = workspace.projectsFor(profile)
+  const projects = useStore(list.state)
   const checkout = useStore(workspace.checkout.state)
   const repo = local && cwd && checkout.scope === cwd ? checkout.value : null
   const branch = repo?.here ? (repo.here.branch ?? t.t('statusStack.coding.detached')) : null
-  const available = projects.scope === profile ? (projects.value?.projects ?? NONE) : NONE
+  const available = projects.value?.projects ?? NONE
   const current = cwd ? projectAt(available, cwd) : null
   const label = cwd ? (current?.name ?? leaf(cwd)) : t.t('sidebar.projects.home')
   useEffect(() => {
-    if (local && cwd && workspace.projects.state.get().scope !== profile)
-      void workspace.projects.load(profile)
-  }, [local, cwd, profile, workspace])
+    if (local && cwd) list.ensure()
+  }, [local, cwd, list])
   useEffect(() => {
     if (!local || !cwd) return
     const refresh = () => void workspace.checkout.load(cwd)
@@ -36,7 +36,7 @@ export const FolderMenu = ({ className }: { readonly className: string }) => {
       key={profile}
       onOpenChange={open => {
         if (open && local) {
-          void workspace.projects.load(profile)
+          void list.reload()
           if (cwd) void workspace.checkout.load(cwd)
         }
       }}

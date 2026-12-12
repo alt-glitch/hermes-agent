@@ -4,7 +4,6 @@ import type { Project } from '@hermes/wire'
 import { useEffect, useMemo } from 'react'
 import { useServices } from '../app/services'
 import { owner, ownerKey } from '../core/ids'
-import { createResource } from '../core/latest'
 import { useStore } from '../core/react'
 import { combine, derive, NONE } from '../core/store'
 import type { Translator } from '../i18n/load'
@@ -127,27 +126,27 @@ export const useDivisions = (rows: readonly ProfileSession[], profiles: readonly
   const { t, sessionView, backends, workspace, conversations } = useServices()
   const view = useStore(sessionView)
   const projectScope = view.grouping === 'project' ? profiles.join('\n') : ''
+  const lists = useMemo(
+    () => (projectScope ? projectScope.split('\n').map(profile => workspace.projectsFor(profile)) : NONE),
+    [workspace, projectScope],
+  )
   const projects = useMemo(
     () =>
-      createResource<Projects>(
-        async names =>
+      derive(
+        combine(lists.map(list => list.state)),
+        pages =>
           new Map(
-            await Promise.all(
-              names.split('\n').map(async profile => {
-                const client = await backends.client(profile)
-                const list = await client.call('projects.list')
-                return [profile, list.projects.filter(p => !p.archived)] as const
-              }),
+            pages.flatMap(page =>
+              page.scope && page.value ? [[page.scope, page.value.projects] as const] : [],
             ),
           ),
       ),
-    [backends],
+    [lists],
   )
-  const latest = useStore(workspace.projects.state, state => state.value)
   useEffect(() => {
-    if (projectScope) void projects.load(projectScope)
-  }, [projects, projectScope, latest])
-  const available = useStore(projects.state, state => (state.scope === projectScope ? state.value : null))
+    for (const list of lists) list.ensure()
+  }, [lists])
+  const available = useStore(projects)
   const states = useMemo(() => {
     const live =
       view.grouping !== 'status' && view.ordering !== 'status'
@@ -181,7 +180,7 @@ export const useDivisions = (rows: readonly ProfileSession[], profiles: readonly
     backends.connection,
     now,
     new Set(active.split('\n')),
-    available ?? new Map(),
+    available,
     profiles.length === 1,
   )
   const grouped = entries.map((entry): Divider | (BranchGroup & { kind: 'row' }) => {

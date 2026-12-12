@@ -19,6 +19,7 @@ import { VersionButton } from '../../updates/updates'
 import { FolderMenu } from '../../workspace/folder-menu'
 import introCopy from '../../assets/intro-copy.jsonl?raw'
 import { PageHost } from '../../app/pages'
+import { PluginStatus } from '../../plugins/surfaces'
 import { useProfileRail } from '../../panes/visibility'
 import { ChatPanes } from '../../panes/chat-panes'
 import { AttachmentStrip, dropHandlers, useAttachments } from '../../composer/attachments'
@@ -381,6 +382,7 @@ const StatusBar = () => {
         <IconTerminal2 size={12} />
       </button>
       <BackendMenu className="classic-status-item" label="Backend ready" />
+      <PluginStatus />
       {!rail && !!list?.length && (
         <select
           className="classic-status-profile"

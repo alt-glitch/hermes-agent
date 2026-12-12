@@ -7,10 +7,11 @@
 import { Database } from 'bun:sqlite'
 import { afterEach, expect, test } from 'bun:test'
 import { spawnSync } from 'node:child_process'
+import { once } from 'node:events'
 import { copyFileSync, mkdirSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
-import { guard } from './conversation.e2e.test'
+import { guard, sendPrompt } from './conversation.e2e.test'
 import { HERMES, until, World, type AppWindow } from './world'
 
 const SHELL_KEY = 'hermes.desktop.agentShell.v1'
@@ -39,6 +40,53 @@ const pick = async (window: AppWindow, role: string, text: string): Promise<void
   await window.eval(`(${item}).click()`)
 }
 
+test('portal: start a folderless project chat, restore the draft and send into that project', async () => {
+  const w = await World.create([{ text: 'A project answer.' }], { aux: 'Planning in the project' })
+  world = w
+  const first = await w.launch()
+  const group = `document.querySelector('.portal-project[aria-label="Undated notes"]')`
+  const expanded = `${group}?.querySelector('[aria-expanded]')?.ariaExpanded`
+  await guard(w, first, 'project-draft', async () => {
+    await openMenu(
+      first,
+      `document.querySelector('.portal-agent-card-action[aria-haspopup="menu"]')`,
+      'the agent',
+    )
+    await pick(first, 'menuitem', 'New project')
+    await first.waitFor("document.activeElement?.matches('.project-create input')", 'naming a project')
+    await first.type('Undated notes')
+    await first.press('Enter')
+    await first.waitFor(`${expanded}==='true'`, 'an empty project row')
+    await first.click('.portal-project-heading [aria-expanded]')
+    await first.waitFor(`${expanded}==='false'`, 'a collapsed project row')
+    await first.click('[aria-label="New chat in Undated notes"]')
+    await first.waitFor(`!!${group}?.querySelector('.portal-chat-row-draft')`, 'a draft in this project')
+    // This is a draft, still only in Chromium's local storage. Let the app flush it to disk.
+    if (!first.process) throw new Error('Missing Electron process')
+    const exited = once(first.process, 'exit')
+    await first.eval("window.hermes.send('app.quit')")
+    expect((await exited)[0]).toBe(0)
+  })
+  const again = await w.launch()
+  await guard(w, again, 'project-send', async () => {
+    await again.waitFor(`!!${group}?.querySelector('.portal-chat-row-draft')`, 'the restored project draft')
+    await sendPrompt(again, 'portal', 'Plan the agenda')
+    await again.waitFor(has('A project answer.'), 'the project reply')
+    await again.waitFor(`${group}?.innerText.includes('Planning in the project')`, 'the stored project chat')
+    const db = new Database(join(w.home, 'state.db'), { readonly: true })
+    try {
+      db.run('PRAGMA busy_timeout = 3000')
+      db.run('ATTACH DATABASE ? AS linked', [join(w.home, 'projects.db')])
+      const match = db
+        .query('SELECT p.name, s.cwd FROM sessions s JOIN linked.projects p ON p.id=s.project_id')
+        .values()
+      expect(match).toEqual([['Undated notes', null]])
+    } finally {
+      db.close()
+    }
+  })
+}, 120000)
+
 test('portal: create projects from an agent and a chat, then undo creation and detachment', async () => {
   const w = await World.create([{ text: 'Here are the notes.' }])
   world = w
@@ -56,6 +104,7 @@ test('portal: create projects from an agent and a chat, then undo creation and d
   const rows = (file: string, sql: string) => {
     const db = new Database(join(w.home, file), { readonly: true })
     try {
+      db.run('PRAGMA busy_timeout = 3000')
       return db.query(sql).values()
     } finally {
       db.close()

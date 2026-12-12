@@ -38,8 +38,8 @@ export const SessionCard = ({
 }) => {
   const { t, workspace, sessionView } = useServices()
   const preview = useStore(sessionView, view => view.details.includes('preview'))
-  const project = useStore(workspace.projects.state, state => {
-    if (!state.value || state.scope !== profile) return undefined
+  const project = useStore(workspace.projectsFor(profile).state, state => {
+    if (!state.value) return undefined
     const { projects } = state.value
     if (row.project !== null) return projects.find(p => p.id === row.project)?.name
     return row.cwd ? projectAt(projects, row.cwd)?.name : undefined

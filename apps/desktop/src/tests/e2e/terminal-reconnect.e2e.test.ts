@@ -18,6 +18,30 @@ const ready =
 const output = "document.querySelector('.workspace-console:not([hidden]) .xterm-rows')?.textContent"
 const tabCount = "document.querySelectorAll('.workspace-terminal [role=tab]').length"
 
+const resizeTerminal = async (app: AppWindow) => {
+  const divider = "document.querySelector('.workspace-terminal [role=separator]')"
+  const rect = await app.eval<{ top: number; width: number }>(divider + '.getBoundingClientRect().toJSON()')
+  const drag = (type: string, offset: number) =>
+    app.page.call('Input.dispatchMouseEvent', {
+      type,
+      button: 'left',
+      buttons: type === 'mouseReleased' ? 0 : 1,
+      clickCount: 1,
+      x: rect.width / 2,
+      y: rect.top + 3 - offset,
+    })
+  await drag('mousePressed', 0)
+  await drag('mouseMoved', 86)
+  await drag('mouseReleased', 86)
+  await app.waitFor(divider + '.getBoundingClientRect().top < ' + (rect.top - 68), 'larger live shell')
+  const before = await app.eval<number>(divider + '.getBoundingClientRect().top')
+  await app.eval(divider + '.focus()')
+  pressKeys('Down')
+  await app.waitFor(divider + '.getBoundingClientRect().top > ' + before, 'keyboard resize')
+  await app.eval(divider + ".dispatchEvent(new MouseEvent('dblclick',{bubbles:true}))")
+  await app.waitFor(divider + '.getBoundingClientRect().top === ' + rect.top, 'default terminal size')
+}
+
 const contextAction = async (app: AppWindow, name: string) => {
   await app.eval(
     current +
@@ -55,6 +79,7 @@ for (const shell of ['classic', 'portal'] as const) {
         await app.press('Enter')
         await app.waitFor(output + ".includes('first-running')", 'running shell')
         await app.waitFor(current + '?.title===' + JSON.stringify(folder), 'change of shell directory')
+        await resizeTerminal(app)
         await contextAction(app, 'Rename…')
         await app.waitFor("document.activeElement.matches('.app-dialog input')", 'editing title')
         await app.type('Build logs')

@@ -13,6 +13,7 @@ import { useCallback, useRef, useState } from 'react'
 import { useStore } from '../core/react'
 import { useChatTab } from '../app/chat-profile'
 import { useServices } from '../app/services'
+import { FILE_DRAG } from '../workspace/file-refs'
 import { Codicon } from '../ui/icon'
 import './attachments.css'
 
@@ -20,6 +21,7 @@ export interface Attachments {
   readonly list: readonly Attachment[]
   /** Files the user dropped or pasted, attached in order. */
   add(files: readonly File[]): Promise<void>
+  reference(token: string): boolean
   pick(): Promise<void>
   remove(id: Attachment['id']): void
   clear(): void
@@ -42,9 +44,10 @@ const previewOf = (path: string, file: File | null): string =>
       : URL.createObjectURL(file)
 
 export const useAttachments = (owner: string | null): Attachments => {
-  const { buffer, profile: active } = useChatTab()
+  const tab = useChatTab()
+  const { buffer, profile: active } = tab
   const profile = owner ?? active
-  const { backends, bridge, previews } = useServices()
+  const { backends, bridge, previews, workspace } = useServices()
   const list = useStore(buffer.state, s => s.files)
   // Adds run one after another so the tiles keep the order the files came in.
   const queue = useRef<Promise<void>>(Promise.resolve())
@@ -97,6 +100,7 @@ export const useAttachments = (owner: string | null): Attachments => {
   }, [backends, bridge, enqueue, profile])
   return {
     list,
+    reference: token => workspace.fileDrag.take(token, tab),
     add,
     pick,
     remove: id => buffer.files(current => current.filter(a => a.id !== id)),
@@ -220,9 +224,18 @@ export const AttachMenu = ({
 /** Drop and paste handlers for a composer root. */
 export const dropHandlers = (attachments: Attachments) => ({
   onDragOver: (event: React.DragEvent) => {
-    if (event.dataTransfer.types.includes('Files')) event.preventDefault()
+    if (event.dataTransfer.types.includes(FILE_DRAG)) {
+      event.preventDefault()
+      event.dataTransfer.dropEffect = 'copy'
+    } else if (event.dataTransfer.types.includes('Files')) event.preventDefault()
   },
   onDrop: (event: React.DragEvent) => {
+    if (event.dataTransfer.types.includes(FILE_DRAG)) {
+      event.preventDefault()
+      if (attachments.reference(event.dataTransfer.getData(FILE_DRAG)))
+        event.currentTarget.querySelector<HTMLElement>('[data-composer-input]')?.focus()
+      return
+    }
     if (event.dataTransfer.files.length === 0) return
     event.preventDefault()
     void attachments.add([...event.dataTransfer.files])

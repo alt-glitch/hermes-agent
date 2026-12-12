@@ -18,7 +18,7 @@ export const openProject = async (services: Services): Promise<void> => {
     await client.call('projects.open', { cwd: pick.path })
     if (!stillHere()) return
     workspace.tabs.startIn(profile, pick.path)
-    void workspace.projects.load(profile)
+    void workspace.projectsFor(profile).reload()
   } catch (error) {
     toasts.show({ kind: 'error', title, message: error instanceof Error ? error.message : String(error) })
   }

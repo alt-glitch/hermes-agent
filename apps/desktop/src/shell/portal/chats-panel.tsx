@@ -17,6 +17,8 @@ import { branchGroups, type BranchGroup } from '../../sessions/branches'
 import type { OrderHandlers } from '../../sessions/order'
 import '../../sessions/order.css'
 import { useDivisions } from '../../sessions/grouped'
+import { fileProjects } from '../../sessions/project-groups'
+import { ProjectRow } from './project-row'
 import { GroupRows } from '../../bots/group-rows'
 import { SessionCard, figures, highlighted } from '../../sessions/card'
 import {
@@ -226,7 +228,7 @@ const AgentGroup = ({
   readonly now: number
   readonly query: string
 }) => {
-  const { t, profiles } = useServices()
+  const { t, profiles, workspace } = useServices()
   const { bots, newChat } = useCommands()
   const opening = useStore(bots.opening, name => name === profile)
   const [folded, setFolded] = useState(false)
@@ -234,7 +236,35 @@ const AgentGroup = ({
   const searching = query.trim() !== ''
   const search = useSessionSearch(profile, listed, query)
   const sessions = searching ? search.rows : listed.filter(session => !session.pinned || session.archived)
-  const rows = sessions.map(session => ({ profile, session }))
+  const projects = workspace.projectsFor(profile)
+  useEffect(() => projects.ensure(), [projects])
+  const names = useStore(projects.state, page => page.value?.projects ?? NONE)
+  const pending = useStore(workspace.tabs.active, tab =>
+    openDraft && !searching && profile === tab.profile ? tab.project : null,
+  )
+  const {
+    groups,
+    loose: rows,
+    context,
+  } = fileProjects(
+    names,
+    sessions.map(session => ({ profile, session })),
+    listed,
+  )
+  const draft =
+    openDraft && !searching ? (
+      <div className="portal-chat-row" data-active="true">
+        <button
+          className="portal-chat-row-main"
+          onClick={() => document.querySelector<HTMLElement>('[data-composer-input]')?.focus()}
+          type="button"
+        >
+          <span className="portal-chat-row-title portal-chat-row-draft">
+            {t.t('sidebar.row.untitledPlaceholder')}
+          </span>
+        </button>
+      </div>
+    ) : null
   const { entries: grouped, order } = useDivisions(rows, [profile], now)
   const [closed, setClosed] = useState<ReadonlySet<string>>(new Set())
   let hidden = false
@@ -244,7 +274,7 @@ const AgentGroup = ({
   )
   const name = display || agentName(profile)
   const count = searching ? search.rows.length : listed.length
-  const empty = count === 0 && (searching || !openDraft)
+  const empty = count === 0 && (searching || (!openDraft && !groups.size))
   if (searching && empty && !search.more) return null
   return (
     <div aria-label={`${name} · ${machine}`} className="portal-agent-group" role="group">
@@ -297,24 +327,34 @@ const AgentGroup = ({
       </div>
       {(!searching || !empty || search.more) && (searching || !folded) && (
         <div className="portal-agent-chats">
-          {openDraft && !searching && (
-            <div className="portal-chat-row" data-active="true">
-              <button
-                className="portal-chat-row-main"
-                onClick={() => document.querySelector<HTMLElement>('[data-composer-input]')?.focus()}
-                type="button"
-              >
-                <span className="portal-chat-row-title portal-chat-row-draft">
-                  {t.t('sidebar.row.untitledPlaceholder')}
-                </span>
-              </button>
-            </div>
+          {[...groups].map(([project, members]) =>
+            searching && !members.length ? null : (
+              <ProjectRow
+                key={project.id}
+                profile={profile}
+                project={project}
+                rows={members}
+                context={context.get(project) ?? NONE}
+                draft={pending === project.id ? draft : null}
+                searching={searching}
+                render={(group, reorder) => (
+                  <BranchRows
+                    key={group.item.session.id}
+                    group={group}
+                    now={now}
+                    searching={searching}
+                    reorder={reorder}
+                  />
+                )}
+              />
+            ),
           )}
+          {!names.some(project => project.id === pending) && draft}
           {searching
             ? [
                 ...branchGroups(
                   rows,
-                  listed.map(session => ({ profile, session })),
+                  (context.get(null) ?? NONE).map(session => ({ profile, session })),
                 ).values(),
               ].map(group => <BranchRows key={group.item.session.id} group={group} now={now} searching />)
             : grouped.map(entry => {

@@ -24,6 +24,7 @@ import { AUTO_SPEAK } from '../voice/options'
 import { createVoice, type Voice } from '../voice/conversation'
 import { createPlayback, type Playback } from '../voice/playback'
 import { createToasts, type Toasts } from '../notify/toasts'
+import { createDesktopPlugins, type DesktopPlugins } from '../plugins/runtime'
 import type { IncomingInstall } from './deep-links'
 import { createBackends, type Backends, type Dial } from './backends'
 import { createSettingsStore, pick, type SettingsStore } from '../settings/store'
@@ -125,6 +126,7 @@ export interface Services extends WindowBasics {
   /** A skill picked in Capabilities, consumed once by the target agent's next composer. */
   readonly skillDraft: Store<{ readonly profile: string; readonly command: string } | null>
   readonly incomingInstall: Store<IncomingInstall | null>
+  readonly desktopPlugins: DesktopPlugins
   /** How replies draw: the code highlighter and the Markdown plugins, with their caches. */
   readonly markdown: MarkdownKit
 }
@@ -354,6 +356,7 @@ export const createServices = async (deps: AppDeps, basics?: WindowBasics): Prom
     voice,
     skillDraft: createStore<{ readonly profile: string; readonly command: string } | null>(null),
     incomingInstall: createStore<IncomingInstall | null>(null),
+    desktopPlugins: createDesktopPlugins(window, backends.connected),
     markdown: createMarkdownKit(),
   }
   desktop?.attach(services)

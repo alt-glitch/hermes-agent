@@ -134,6 +134,16 @@ const search = ({ services }: CommandContext) => {
 
 /** What each command does. A palette row with no entry here is listed as main lists it and only closes the palette. */
 export const RUNS: Readonly<Record<string, (ctx: CommandContext) => void>> = {
+  'plugins.reload': ({ services }) => {
+    void services.desktopPlugins.reload().then(() => {
+      const current = services.desktopPlugins.state.get()
+      return services.toasts.show(
+        current.problem
+          ? { kind: 'error', message: current.problem }
+          : { kind: 'success', message: 'Desktop plugins reloaded (' + current.plugins.length + ').' },
+      )
+    })
+  },
   'profile.export': ctx => void ctx.transfer.pickExport(),
   'profile.import': ctx => void ctx.transfer.pickImport(),
   'profile.default': ctx => ctx.newChat(null),

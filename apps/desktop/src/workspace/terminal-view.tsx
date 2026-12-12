@@ -3,6 +3,8 @@ import { Unicode11Addon } from '@xterm/addon-unicode11'
 import { Terminal } from '@xterm/xterm'
 import { ContextMenu } from 'radix-ui'
 import { focusWithSelection } from './selection'
+import { FILE_DRAG } from './file-refs'
+import { terminalDrop } from './terminal-drop'
 import { terminalIntent, type TerminalIntent } from './terminal-input'
 import { useEffect, useRef, useState } from 'react'
 import { readLines, type TerminalTab } from './terminals'
@@ -253,6 +255,41 @@ export const TerminalView = ({ tab, visible }: { readonly tab: TerminalTab; read
     <div
       className="workspace-console"
       hidden={!visible}
+      onDragOver={event => {
+        if (!event.dataTransfer.types.some(type => type === FILE_DRAG || type === 'Files')) return
+        event.preventDefault()
+        event.dataTransfer.dropEffect = status.kind === 'live' ? 'copy' : 'none'
+      }}
+      onDrop={event => {
+        const transfer = event.dataTransfer
+        const internal = transfer.types.includes(FILE_DRAG)
+        if (!internal && !transfer.files.length) return
+        event.preventDefault()
+        event.stopPropagation()
+        const term = terminal.current
+        if (!visible || !term || status.kind !== 'live' || workspace.terminals.state.get().current !== tab)
+          return
+        const paths = internal
+          ? [workspace.fileDrag.takePath(transfer.getData(FILE_DRAG), tab.profile) ?? '']
+          : [...transfer.files].map(file => bridge.pathForFile(file))
+        const { shell } = tab.details.get()
+        const { text, unsafe, unsupported } = terminalDrop(shell, paths)
+        if (unsafe.length || unsupported.length)
+          toasts.show({
+            kind: 'warning',
+            title: t.t('rightSidebar.terminalDropControlTitle'),
+            message: [
+              unsafe.length && t.t('rightSidebar.terminalDropControl', { paths: unsafe.join(', ') }),
+              unsupported.length &&
+                t.t('rightSidebar.terminalDropUnquotable', { shell, paths: unsupported.join(', ') }),
+            ]
+              .filter(Boolean)
+              .join(' '),
+          })
+        if (!text) return
+        term.paste(text)
+        term.focus()
+      }}
       onKeyDownCapture={event => {
         if (
           status.kind !== 'stopped' ||

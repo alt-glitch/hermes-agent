@@ -103,7 +103,7 @@ export function deepLinkAction({ kind, name, params }: DeepLink): Action {
       }
       return { route: { ...route, query } }
     }
-    return route.kind === 'session' || name === 'new' ? { route } : null
+    return route.kind === 'session' || route.kind === 'extension' || name === 'new' ? { route } : null
   }
   if (kind === 'connections' && name === 'done')
     return { route: { kind: 'page', page: 'connections', query: {} } }

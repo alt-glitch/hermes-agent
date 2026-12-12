@@ -17,7 +17,7 @@ export interface Conversations {
   /** The open conversation for `session` of `profile` (null: the window's own profile). */
   open(profile: string | null, session: SessionId): Promise<LiveSession>
   /** A conversation the server does not have yet; its first send creates it. */
-  start(profile: string | null, cwd?: string | null): Promise<LiveSession>
+  start(profile: string | null, cwd?: string | null, project?: string | null): Promise<LiveSession>
   /** Already open, without waiting. */
   peek(profile: string | null, session: SessionId): LiveSession | null
   /** Trees from the conversations this window follows in one profile. */
@@ -67,6 +67,7 @@ export const createConversations = (
     session: SessionId,
     fresh: boolean,
     cwd: string | null = null,
+    project: string | null = null,
   ): Promise<LiveSession> => {
     const owner = profile ?? backends.home()
     watch(owner)
@@ -76,7 +77,7 @@ export const createConversations = (
     const client = await backends.client(owner)
     const again = open.get(key)
     if (again !== undefined) return again
-    const live = openSession(client, session, { clock: deps.clock, fresh, cwd })
+    const live = openSession(client, session, { clock: deps.clock, fresh, cwd, project })
     open.set(key, live)
     let running: string | undefined
     let finish: (() => void) | undefined
@@ -111,7 +112,7 @@ export const createConversations = (
   return {
     delegations,
     open: (profile, session) => get(profile, session, false),
-    start: (profile, cwd) => get(profile, newSessionId(), true, cwd),
+    start: (profile, cwd, project) => get(profile, newSessionId(), true, cwd, project),
     peek: (profile, session) => open.get(keyOf(profile ?? backends.home(), session)) ?? null,
   }
 }

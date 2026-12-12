@@ -25,9 +25,9 @@ export const WorktreeDialog = () => {
   const [pending, setPending] = useState(false)
   const [error, setError] = useState('')
   const input = useRef<HTMLInputElement>(null)
-  const projects = useStore(workspace.projects.state)
+  const projects = useStore(workspace.projectsFor(profile).state)
   const folders = new Map<string, string>()
-  for (const project of projects.scope === profile ? (projects.value?.projects ?? NONE) : NONE) {
+  for (const project of projects.value?.projects ?? NONE) {
     for (const item of project.folders) {
       folders.set(item.path, item.is_primary ? project.name : (item.label ?? leaf(item.path)))
     }
@@ -57,7 +57,7 @@ export const WorktreeDialog = () => {
     if (!local || origin !== tab) workspace.worktreeOpen.set(false)
   }, [local, origin, tab, workspace])
   useEffect(() => {
-    if (local) void workspace.projects.load(profile)
+    if (local) void workspace.projectsFor(profile).reload()
   }, [local, profile, workspace])
   useEffect(() => {
     if (local && path) void repos.load(path)

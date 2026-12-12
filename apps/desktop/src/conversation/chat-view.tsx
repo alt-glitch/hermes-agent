@@ -97,8 +97,9 @@ export const NewChat = ({
   const tab = useChatTab()
   const owner = profile === null ? null : { connection: backends.connection, profile }
   const start = async () => {
-    const live = await conversations.start(profile, workspace.directory(tab))
-    if (tab.profile === (profile ?? backends.home())) workspace.tabs.promote(tab, live.id)
+    const here = tab.profile === (profile ?? backends.home())
+    const live = await conversations.start(profile, workspace.directory(tab), here ? tab.project : null)
+    if (here) workspace.tabs.promote(tab, live.id)
     else navigate({ kind: 'session', session: live.id, owner })
     return live
   }

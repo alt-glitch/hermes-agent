@@ -19,6 +19,8 @@ interface Arrangement {
   readonly side: Side
   readonly chatWidth: number
   readonly fileWidth: number
+  /** Percentage of the viewport. Older layouts use the default. */
+  readonly terminalHeight?: number
   readonly splits?: Split
 }
 interface Template {
@@ -29,6 +31,9 @@ interface Template {
 export const MIN_WIDTH = 220
 export const MAX_WIDTH = 800
 export const bounded = (width: number) => Math.max(MIN_WIDTH, Math.min(MAX_WIDTH, Math.round(width)))
+export const TERMINAL_HEIGHT = { min: 12, initial: 32, max: 75 } as const
+export const terminalHeightPercent = (value: number) =>
+  Math.max(TERMINAL_HEIGHT.min, Math.min(TERMINAL_HEIGHT.max, Math.round(value)))
 
 const defaults = (shell: Shell): Arrangement => ({
   flipped: false,
@@ -63,6 +68,9 @@ const valid = (data: unknown): data is Arrangement =>
   'fileWidth' in data &&
   typeof data.fileWidth === 'number' &&
   data.fileWidth === bounded(data.fileWidth) &&
+  (!('terminalHeight' in data) ||
+    (typeof data.terminalHeight === 'number' &&
+      data.terminalHeight === terminalHeightPercent(data.terminalHeight))) &&
   (!('splits' in data) || isSplit(data.splits))
 
 const template = (data: unknown): data is Template =>
@@ -110,6 +118,7 @@ export const createLayout = (
   const flipped = createStore(initial.flipped)
   const chatWidth = createStore(initial.chatWidth)
   const fileWidth = createStore(initial.fileWidth)
+  const terminalHeight = createStore(initial.terminalHeight ?? TERMINAL_HEIGHT.initial)
   const splits = createStore(initial.splits ?? null)
   const editing = createStore(false)
   const snapshot = (): Arrangement => ({
@@ -120,6 +129,7 @@ export const createLayout = (
     flipped: flipped.get(),
     chatWidth: chatWidth.get(),
     fileWidth: fileWidth.get(),
+    terminalHeight: terminalHeight.get(),
     splits: splits.get(),
   })
   const apply = (next: Arrangement) => {
@@ -130,6 +140,7 @@ export const createLayout = (
     flipped.set(next.flipped)
     chatWidth.set(next.chatWidth)
     fileWidth.set(next.fileWidth)
+    terminalHeight.set(next.terminalHeight ?? TERMINAL_HEIGHT.initial)
     splits.set(next.splits ?? null)
   }
   // One write for a template or a whole synchronous group of changes.
@@ -142,7 +153,7 @@ export const createLayout = (
       persistNow()
     })
   }
-  for (const entry of [chats, status, tabs, side, flipped, chatWidth, fileWidth, splits])
+  for (const entry of [chats, status, tabs, side, flipped, chatWidth, fileWidth, terminalHeight, splits])
     entry.subscribe(persist)
   look.subscribe(() => {
     if (shell === look.get().shell && simple === !!look.get().simple) return
@@ -163,6 +174,7 @@ export const createLayout = (
     flipped,
     chatWidth,
     fileWidth,
+    terminalHeight,
     splits,
     editing,
     templates,

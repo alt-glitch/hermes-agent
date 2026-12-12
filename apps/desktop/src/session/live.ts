@@ -131,7 +131,12 @@ const until = <T>(store: ReadStore<T>, test: (value: T) => boolean, ms: number):
 export const openSession = (
   client: WireClient,
   id: SessionId,
-  options: { readonly clock: () => number; readonly fresh?: boolean; readonly cwd?: string | null },
+  options: {
+    readonly clock: () => number
+    readonly fresh?: boolean
+    readonly cwd?: string | null
+    readonly project?: string | null
+  },
 ): LiveSession => {
   const store = createStore<Transcript>(emptyTranscript(id))
   const activity = createStore<Activity>({ processes: [], delegations: [] })
@@ -216,6 +221,10 @@ export const openSession = (
       }),
     )
     try {
+      const create =
+        !known && options.project
+          ? { source: 'desktop', cwd: options.cwd ?? null, ...prompt.create, project: options.project }
+          : prompt.create
       const receipt = await client.call('turn.send', {
         session: id,
         request,
@@ -225,7 +234,7 @@ export const openSession = (
         ...(prompt.skill ? { skill: true } : {}),
         ...(prompt.instructions ? { instructions: prompt.instructions } : {}),
         ...(prompt.mode === undefined ? {} : { mode: prompt.mode }),
-        ...(prompt.create === undefined ? {} : { create: prompt.create }),
+        ...(create === undefined ? {} : { create }),
       })
       store.update(t => admit(t, request))
       known = true

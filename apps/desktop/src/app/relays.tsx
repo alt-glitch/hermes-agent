@@ -40,7 +40,9 @@ export const submitQuickEntry = async (
   const profile = current ? origin.profile : backends.home()
   const cwd = current ? workspace.directory(origin) : workspace.defaultDir.get().value
   const live =
-    session === null ? await conversations.start(profile, cwd) : await conversations.open(profile, session)
+    session === null
+      ? await conversations.start(profile, cwd, current ? origin.project : null)
+      : await conversations.open(profile, session)
   await live.ready
   const receipt = await live.send({
     text,

@@ -8,6 +8,7 @@ import {
 } from '@hermes/wire'
 import type { Services } from '../app/services'
 import { owner } from '../core/ids'
+import { expandProject } from '../sessions/project-groups'
 import type { MessageKey } from '../i18n/types'
 
 export interface ChatRef {
@@ -116,6 +117,9 @@ export const moveChat = (
       services.toasts.show({ kind: 'success', message })
       return
     }
+    const destination = target.project.target
+    if (destination)
+      await runAction(services, 'common.error', () => expandProject(services, chat.profile, destination))
     services.toasts.show({
       kind: name ? 'success' : 'info',
       message,
@@ -147,11 +151,9 @@ export const createProject = async (
 ) => {
   const client = await services.backends.client(profile)
   const project = await client.call('projects.create', { name, folder })
-  const reload = () => {
-    const { projects } = services.workspace
-    if (projects.state.get().scope === profile) void projects.load(profile)
-  }
-  reload()
+  const list = services.workspace.projectsFor(profile)
+  void list.reload()
+  await runAction(services, 'common.error', () => expandProject(services, profile, project.id))
   let moved = false
   if (chat) {
     await runAction(services, 'sidebar.projects.moveFailed', async () => {
@@ -169,7 +171,7 @@ export const createProject = async (
           if (chat && moved)
             await write(services, chat, { project: { expected: project.id, target: chat.previous } })
           await client.call('projects.delete', { id: project.id, expected: project })
-          reload()
+          void list.reload()
         }),
     },
   })

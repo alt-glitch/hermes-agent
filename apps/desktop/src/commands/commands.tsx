@@ -257,11 +257,12 @@ const PaletteHost = ({ layer }: { readonly layer: CommandLayer }) => {
   const services = useServices()
   const { t, bridge, prefs } = services
   const state = useStore(layer.palette)
+  const plugins = useStore(services.desktopPlugins.state, value => value.plugins)
   const profile = useStore(services.workspace.tabs.active, tab => tab.profile)
-  const projects = useStore(services.workspace.projects.state)
+  const projects = useStore(services.workspace.projectsFor(profile).state)
   useEffect(() => {
     if (state.open && state.page === 'root' && services.backends.connection === 'local')
-      void services.workspace.projects.load(profile)
+      void services.workspace.projectsFor(profile).reload()
   }, [state, services, profile])
   const simple = useStore(services.look, value => value.simple)
   const rail = useProfileRail()
@@ -289,7 +290,7 @@ const PaletteHost = ({ layer }: { readonly layer: CommandLayer }) => {
       terminal,
       homeProfile: services.backends.home(),
       local: services.backends.connection === 'local',
-      ...(projects.scope === profile && projects.value && { projects: projects.value.projects }),
+      ...(projects.value && { projects: projects.value.projects }),
     }),
     [
       t,
@@ -312,9 +313,30 @@ const PaletteHost = ({ layer }: { readonly layer: CommandLayer }) => {
     (query: string): readonly PaletteGroup[] => {
       if (state.page === 'settings') return [settingsGroup(facts, portal)]
       const base = paletteGroups(facts, portal)
-      return query.trim() === '' ? base : [...base, capabilityRows(facts, portal), ...chatGroups(services, t)]
+      const combined: PaletteGroup[] = [...base]
+      for (const plugin of plugins) {
+        const slots = plugin.slots.filter(slot => slot.kind !== 'status')
+        if (!slots.length) continue
+        combined.push({
+          id: 'desktop-plugin.' + plugin.id,
+          heading: 'Plugin · ' + plugin.name,
+          items: slots.map(slot => ({
+            id: 'desktop-plugin.' + plugin.id + '/' + slot.kind + '/' + slot.id,
+            label: slot.title,
+            keywords: [plugin.id, plugin.name],
+            glyph: { kind: 'codicon', name: 'extensions' },
+            run: () =>
+              slot.kind === 'command'
+                ? services.desktopPlugins.run(plugin.id, slot.id)
+                : services.navigate({ kind: 'extension', path: '/plugins/' + plugin.id + '/' + slot.id }),
+          })),
+        })
+      }
+      return query.trim() === ''
+        ? combined
+        : [...combined, capabilityRows(facts, portal), ...chatGroups(services, t)]
     },
-    [facts, portal, services, state.page, t],
+    [facts, portal, services, state.page, t, plugins],
   )
   const user = useMemo(() => bindingsFrom(keybinds), [keybinds])
   const chordOf = useCallback((action: string): Chord | undefined => chordsOf(action, user)[0], [user])

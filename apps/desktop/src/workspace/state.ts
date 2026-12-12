@@ -2,7 +2,8 @@
  * owner becomes the session. A later change arrives through session.updated. */
 
 import type { Bridge } from '@hermes/desktop-ipc'
-import type { Project, Projects } from '@hermes/wire'
+import type { Project } from '@hermes/wire'
+import { projectLists } from './projects'
 
 import type { Backends } from '../app/backends'
 import { createBrowserTabs } from '../browser/tabs'
@@ -14,6 +15,7 @@ import type { createChatTabs } from '../panes/tabs'
 import type { createLayout } from '../panes/layout'
 import { createReviewTurns } from './review-turns'
 import { createTerminals } from './terminals'
+import { createFileDrag } from './file-refs'
 import { createEdits } from './edits'
 
 export const createWorkspace = (
@@ -23,9 +25,6 @@ export const createWorkspace = (
   tabs: ReturnType<typeof createChatTabs>,
 ) => {
   const defaultDir = createResource(async () => (await bridge.invoke('settings.get')).projectDir)
-  const projects = createResource<Projects>(async profile =>
-    (await backends.client(profile)).call('projects.list'),
-  )
   const local = backends.connection === 'local'
   // A single lightweight git read on a folder change. Diff and untracked file
   // contents are only needed when Review is actually visible.
@@ -47,10 +46,11 @@ export const createWorkspace = (
     terminals: createTerminals(),
     reviewTurns: createReviewTurns(local ? cwd => bridge.invoke('git.revParse', { repo: cwd }) : null),
     edits: createEdits(),
+    fileDrag: createFileDrag(local),
     layout,
     sidebar: layout.side,
     defaultDir: defaultDir.state,
-    projects,
+    projectsFor: projectLists(backends),
     checkout,
     ready,
     directory: (tab = tabs.active.get()): string | null => {

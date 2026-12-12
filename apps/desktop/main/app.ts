@@ -133,6 +133,7 @@ export async function start(
     arch: process.arch,
     version: app.getVersion(),
     packaged: app.isPackaged,
+    desktopPlugins: join(startup.hermesHome, 'desktop-plugins'),
     locale: app.getLocale(),
     dark: nativeTheme.shouldUseDarkColors,
     titleBar: platform === 'darwin' ? 'native' : 'custom',

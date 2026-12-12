@@ -1,6 +1,7 @@
 /** The portal shell's status bar along the bottom edge, and the window controls. */
 
 import { useServices } from '../../app/services'
+import { PluginStatus } from '../../plugins/surfaces'
 import { ApprovalMenu } from '../../menus/approval-menu'
 import { VersionButton } from '../../updates/updates'
 import { FolderMenu } from '../../workspace/folder-menu'
@@ -39,6 +40,7 @@ export const StatusBar = () => {
         </ApprovalMenu>
       </div>
       <span aria-live="polite" className="sr-only" role="status" />
+      <PluginStatus />
       <VersionButton className="portal-status-chip portal-status-version" />
       <button
         aria-expanded={open}

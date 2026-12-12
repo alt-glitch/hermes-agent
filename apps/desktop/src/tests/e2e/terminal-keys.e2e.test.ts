@@ -38,8 +38,11 @@ for (const shell of ['classic', 'portal'] as const) {
       if (shell === 'classic')
         await app.waitFor(family + ".includes('Liberation Mono')", 'profile terminal font')
       else expect(await app.eval(family)).not.toContain('Missing')
-      await app.type('export MARKER=survived')
+      // The PTY can echo typeahead before readline is ready. Wait for the
+      // shell to evaluate a command before checking edits to its input line.
+      await app.type('export MARKER=survived; echo ready-$MARKER')
       await app.press('Enter')
+      await app.waitFor(has('ready-survived'), 'interactive shell ready')
       await app.type('echo $MARKER wrong')
       await app.waitFor(has('$MARKER wrong'), 'ready to erase')
       pressKeys('Control_L', 'w')

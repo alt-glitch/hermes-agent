@@ -1,11 +1,10 @@
 /** Submenus mount lazily. In particular, listing another profile's projects must leave the
  * active composer's project list alone. */
-import type { Projects, Session } from '@hermes/wire'
+import type { Session } from '@hermes/wire'
 import { DropdownMenu } from 'radix-ui'
-import { useEffect, useMemo } from 'react'
+import { useEffect } from 'react'
 import { useServices } from '../app/services'
 import { owner } from '../core/ids'
-import { createResource } from '../core/latest'
 import { useStore } from '../core/react'
 import { changeColor, override, SWATCHES } from '../sessions/appearance'
 import { Codicon } from '../ui/icon'
@@ -57,28 +56,25 @@ export const SessionProjects = ({
   readonly create: () => void
 }) => {
   const services = useServices()
-  const { t, backends } = services
-  const resource = useMemo(
-    () => createResource<Projects>(async profile => (await backends.client(profile)).call('projects.list')),
-    [backends],
-  )
+  const { t, workspace } = services
+  const resource = workspace.projectsFor(chat.profile)
   const state = useStore(resource.state)
   useEffect(() => {
-    void resource.load(chat.profile)
-  }, [resource, chat.profile])
+    void resource.reload()
+  }, [resource])
   if (state.status === 'failed')
     return (
       <DropdownMenu.Item
         className="menu-item"
         onSelect={event => {
           event.preventDefault()
-          void resource.load(chat.profile)
+          void resource.reload()
         }}
       >
         {t.t('common.retry')}
       </DropdownMenu.Item>
     )
-  if (state.scope !== chat.profile || !state.value)
+  if (!state.value)
     return (
       <DropdownMenu.Item disabled className="menu-item">
         {t.t('sidebar.loading')}

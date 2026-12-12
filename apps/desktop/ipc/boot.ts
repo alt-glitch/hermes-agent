@@ -40,6 +40,7 @@ export const bootFacts: s.Schema<BootFacts> = s.looseObject({
   arch: s.string(),
   version: s.string(),
   packaged: s.boolean,
+  desktopPlugins: s.optional(s.string({ min: 1 })),
   locale: s.string(),
   dark: s.boolean,
   titleBar: s.literal('native', 'custom'),

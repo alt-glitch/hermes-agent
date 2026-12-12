@@ -1,6 +1,7 @@
 /** One stable wire client per profile, all on the window's gateway. A reconnect
  * keeps this client's cursors. A machine switch starts a fresh set of clients. */
 import { WireClient, type DesktopEndpoint, type Transport } from '@hermes/wire'
+import { createStore, type ReadStore } from '../core/store'
 
 /** Null opens the window's default profile. Recycle requests a server restart,
  * retry clears a previous dial failure without replacing a healthy server. */
@@ -11,6 +12,8 @@ export type Dial = (
 
 export interface Backends {
   readonly connection: string
+  /** Whether this window's primary profile has an attached gateway. */
+  readonly connected: ReadStore<boolean>
   readonly home: () => string
   client(profile?: string | null): Promise<WireClient>
   reconnect(profile: string): Promise<void>
@@ -26,6 +29,7 @@ export const createBackends = async (
 ): Promise<Backends> => {
   const first = await dial(null)
   const connection = first.connection ?? 'local'
+  const connected = createStore(false)
 
   const open = async (profile: string | null) => {
     const endpoint = profile === null ? first : await dial(profile, { recycle: false, retry: true })
@@ -52,16 +56,20 @@ export const createBackends = async (
       ...(desktop && connection === 'local' ? { desktop: desktop(endpoint.profile) } : {}),
       version,
       onDisconnect: () => {
+        if (profile === null) connected.set(false)
         if (client.hello !== null && pending === null) retry(500)
       },
     })
     const owner = await client.attach(accept(endpoint), profile ?? endpoint.profile)
+    if (profile === null) connected.set(true)
     const attach = (recycle: boolean): Promise<void> => {
       clearTimeout(timer)
       timer = undefined
       pending ??= dial(owner.profile, { recycle, retry: true })
         .then(async next => {
+          if (profile === null) connected.set(false)
           await client.attach(accept(next), owner.profile)
+          if (profile === null) connected.set(true)
           return undefined
         })
         .finally(() => {
@@ -86,6 +94,7 @@ export const createBackends = async (
   }
   return {
     connection,
+    connected,
     home: () => home,
     client: async profile => (await server(profile)).client,
     reconnect: async profile => (await server(profile)).attach(false),

@@ -1,0 +1,41 @@
+.portal-project-heading,
+.portal-project-heading button,
+.portal-project-empty {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  height: 30px;
+  padding-inline: 5px;
+  border-radius: 4px;
+  font-size: 13px;
+  color: var(--ui-text-secondary);
+}
+
+.portal-project-heading button:first-child {
+  flex: 1;
+}
+
+.portal-project-heading button:hover,
+.portal-project-empty:hover {
+  background: var(--portal-sidebar-action);
+  color: var(--foreground);
+}
+
+.portal-project-name {
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.portal-project-chats {
+  margin-inline-start: 15px;
+  border-inline-start: 1px solid var(--ui-stroke-secondary);
+  padding-inline-start: 5px;
+}
+
+.portal-project-empty {
+  padding-inline: 10px;
+  width: 100%;
+  color: var(--ui-text-tertiary);
+}

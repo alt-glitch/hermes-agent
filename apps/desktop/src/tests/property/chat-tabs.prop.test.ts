@@ -160,6 +160,23 @@ test('arbitrary moves, splits, closes and restores keep every remaining chat in 
   )
 })
 
+test('a project with no folder follows its own agent and draft through restart and a second empty tab', () => {
+  const kv = memoryKeyValue()
+  const { tabs } = setup(kv)
+  tabs.startIn('other', undefined, 'folderless')
+  tabs.newChat('other')
+  expect(tabs.active.get().project).toBeNull()
+  const { tabs: reopened } = setup(kv)
+  reopened.slot(0)
+  expect(reopened.active.get().profile).toBe('other')
+  expect(reopened.active.get().project).toBe('folderless')
+  expect(reopened.active.get().folder.get()).toBeUndefined()
+  const remote = setup(kv, 'remote')
+  remote.tabs.startIn('default', undefined, 'remote-only')
+  expect(remote.tabs.active.get().project).toBe('remote-only')
+  expect(remote.tabs.active.get().folder.get()).toBeUndefined()
+})
+
 test('project tabs preserve draft folders through restart, delayed pickers and explicit Home', () => {
   const kv = memoryKeyValue()
   const { tabs } = setup(kv)

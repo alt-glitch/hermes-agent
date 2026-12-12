@@ -73,7 +73,11 @@ export const parseRoute = (hash: string, extensions: ReadonlySet<string> = new S
   const path = cut === -1 ? raw : raw.slice(0, cut)
   const params = new URLSearchParams(cut === -1 ? '' : raw.slice(cut + 1))
   if (path === '/' || path === '/new') return { kind: 'new-chat' }
-  if (extensions.has(path)) return { kind: 'extension', path }
+  if (
+    extensions.has(path) ||
+    /^\/plugins\/[a-zA-Z0-9][a-zA-Z0-9_.-]{0,95}\/[a-zA-Z0-9][a-zA-Z0-9_.-]{0,95}$/.test(path)
+  )
+    return { kind: 'extension', path }
   const segment = path.slice(1)
   if (isPage(segment)) return { kind: 'page', page: segment, query: Object.fromEntries(params) }
   const legacy = /^\/sessions\/([^/]+)$/.exec(path)

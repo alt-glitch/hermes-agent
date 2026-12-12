@@ -51,7 +51,8 @@ test('selected terminal and preview text is removable, in place, never a replace
       const draft = insertText(emptyDraft, 0, before)
       const updated = appendSelection(appendSelection(draft, first, 'Terminal'), second, 'File')
       let text = before
-      for (const value of [first, second]) if (value.trim()) text += (text ? ' ' : '') + value + ' '
+      for (const value of [first, second])
+        if (value.trim()) text += (/\S$/.test(text) ? ' ' : '') + value + ' '
       expect(outgoing(updated)).toEqual({ text, attachments: [] })
       expect(updated.segments.filter(s => s.kind === 'chip')).toHaveLength(
         [first, second].filter(x => x.trim()).length,

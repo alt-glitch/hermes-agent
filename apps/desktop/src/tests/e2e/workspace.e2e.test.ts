@@ -5,6 +5,7 @@ import { once } from 'node:events'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
+import { pressKeys } from '../../../tests/e2e/harness'
 import { guard, sendPrompt } from './conversation.e2e.test'
 import { HERMES, World, type AppWindow } from './world'
 
@@ -562,6 +563,23 @@ for (const shell of ['portal', 'classic'] as const) {
       await app.page.call('Input.dispatchKeyEvent', { type: 'rawKeyDown', ...key })
       await app.page.call('Input.dispatchKeyEvent', { type: 'keyUp', ...key })
       const marker = 'document.querySelector(\'.review-file [title="marker.txt"]\')'
+      const folder = 'document.querySelector(\'.review-folder [title="nested/"]\')'
+      const note = 'document.querySelector(\'.review-file [title="nested/note.md"]\')'
+      await app.waitFor(folder + "?.textContent.includes('+1')", 'folder totals')
+      await pressButton(app, folder)
+      await app.waitFor('!' + note + ' && !!' + marker, 'fold only nested files')
+      await pressButton(app, folder)
+      await pressButton(app, note + '.parentElement.querySelector(\'[aria-label="Open file"]\')')
+      await app.waitFor(
+        "document.querySelector('.workspace-preview')?.textContent.includes('new file text')",
+        'working file in review',
+      )
+      await app.click('.workspace-preview header button:last-child')
+      await pressButton(app, 'document.querySelector(\'.review-scopes [aria-label="View as list"]\')')
+      await app.waitFor(
+        "!document.querySelector('.review-folder') && " + note + "?.textContent.includes('nested/note.md')",
+        'flat paths',
+      )
       await pressButton(app, marker)
       await app.waitFor(diff('+index only') + ' && ' + diff('-in the new commit'), 'staged version')
       await pressButton(app, "document.querySelector('.review-parts button:last-child')")
@@ -578,6 +596,7 @@ for (const shell of ['portal', 'classic'] as const) {
           "!!document.querySelector('.review-commit, .review-file [aria-label=Revert], .review-file [aria-label=Stage]')",
         ),
       ).toBe(false)
+      expect(await app.eval("!!document.querySelector('.review-folder')")).toBe(false)
       await pressButton(app, marker)
       await app.waitFor(
         diff('-Review folder file contents') + ' && ' + diff('+working copy only'),
@@ -594,4 +613,137 @@ for (const shell of ['portal', 'classic'] as const) {
       expect(readFileSync(join(root, 'marker.txt'), 'utf8')).toBe('working copy only\n')
     })
   }, 120000)
+}
+
+const fileMenu = async (app: AppWindow, name: string, action: string) => {
+  const node = fileButton(name)
+  await app.waitFor('!!' + node, 'entry ' + name)
+  await app.eval(
+    `(${node}).dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true,button:2,clientX:800,clientY:210}))`,
+  )
+  const item = `[...document.querySelectorAll('[role=menuitem]')].find(row=>row.textContent.trim()===${JSON.stringify(action)})`
+  await pressButton(app, item)
+  await app.waitFor("!document.querySelector('[role=menu]')", 'menu dismissed')
+}
+
+for (const shell of ['classic', 'portal'] as const) {
+  test(`${shell}: workspace files copy relative paths, add references and drag into the draft without uploading`, async () => {
+    const w = await World.create([{ text: 'I received the paths.' }], { aux: 'File refs' })
+    world = w
+    const root = project(w, 'Reference project')
+    mkdirSync(join(root, 'notes'))
+    writeFileSync(join(root, 'notes', 'draft #1.md'), 'private-unread-file-text')
+    const app = await w.launch({
+      prefs: shell === 'classic' ? { 'hermes.desktop.agentShell.v1': 'false' } : {},
+    })
+    await guard(w, app, 'file-refs-' + shell, async () => {
+      await folderShown(app, 'Home')
+      await choose(app, 'Reference project')
+      await folderShown(app, root)
+      const box = "document.querySelector('[data-pane-active=true] [data-composer-input]')"
+      await app.eval(box + '.focus()')
+      await app.type('Look at')
+      await app.click('button[aria-label="Show right sidebar"]')
+      await pressButton(app, fileButton('notes'))
+      await app.waitFor('!!' + fileButton('draft #1.md'), 'nested row')
+      await app.eval("document.querySelector('.workspace-tree [role=tree]').focus()")
+      await app.page.call('Input.dispatchKeyEvent', {
+        type: 'rawKeyDown',
+        key: 'F2',
+        code: 'F2',
+        windowsVirtualKeyCode: 113,
+      })
+      await app.page.call('Input.dispatchKeyEvent', {
+        type: 'keyUp',
+        key: 'F2',
+        code: 'F2',
+        windowsVirtualKeyCode: 113,
+      })
+      await app.waitFor(
+        `!!document.querySelector('.app-dialog input[aria-label="New name"]')`,
+        'keyboard rename',
+      )
+      await app.press('Escape')
+      await app.waitFor("!document.querySelector('.app-dialog')", 'closed rename')
+      await fileMenu(app, 'draft #1.md', 'Copy relative path')
+      expect(await app.eval("window.hermes.invoke('clipboard.readText')")).toBe('notes/draft #1.md')
+      await fileMenu(app, 'notes', 'Add to chat')
+      await app.waitFor(
+        box +
+          '===document.activeElement && ' +
+          box +
+          ".querySelector('[data-ref=folder]')?.textContent==='notes/'",
+        'folder added to active chat',
+      )
+      await app.eval(`{
+        const transfer=new DataTransfer()
+        const item=${fileButton('draft #1.md')}
+        const input=${box}
+        for(const [target,type] of [[item,'dragstart'],[input,'dragover'],[input,'drop'],[input,'drop'],[item,'dragend']]) {
+          target.dispatchEvent(new DragEvent(type,{dataTransfer:transfer,bubbles:true,cancelable:true}))
+        }
+      }`)
+      await app.waitFor(box + ".querySelectorAll('.composer-chip').length===2", 'single-use file drop')
+      expect(await app.eval(box + ".querySelector('[data-ref=file]').textContent")).toBe('notes/draft #1.md')
+      expect(await app.eval("!!document.querySelector('.composer-attachment')")).toBe(false)
+      await app.press('Enter')
+      await app.waitFor(
+        "document.querySelector('.response-text')?.textContent.includes('I received the paths.')",
+        'file reference prompt',
+      )
+      const body = JSON.stringify(w.requests().find(request => request.body['stream'] === true)?.body)
+      expect(body).toContain('Look at @folder:notes/ @file:`notes/draft #1.md`')
+      expect(body).not.toContain('private-unread-file-text')
+    })
+  }, 120000)
+}
+
+for (const shell of ['classic', 'portal'] as const) {
+  test(
+    shell + ': terminal file drop inserts one literal argument and waits for Enter',
+    async () => {
+      const w = await World.create([])
+      world = w
+      const root = project(w, 'Shell drop')
+      const name = "Don't expand $HOME #1.md"
+      writeFileSync(join(root, name), 'literal file path reached the shell\n')
+      const app = await w.launch({
+        prefs: shell === 'classic' ? { 'hermes.desktop.agentShell.v1': 'false' } : {},
+      })
+      await guard(w, app, 'terminal-drop-' + shell, async () => {
+        await folderShown(app, 'Home')
+        await choose(app, 'Shell drop')
+        await folderShown(app, root)
+        await app.click('button[aria-label="Show right sidebar"]')
+        const row = fileButton(name)
+        await app.waitFor('!!' + row, 'file row')
+        pressKeys('Control_L', 'grave')
+        const input = "document.querySelector('.workspace-xterm[data-terminal-status=live] textarea')"
+        const output = "document.querySelector('.xterm-rows')?.textContent"
+        await app.waitFor(input + '===document.activeElement', 'focused terminal')
+        await app.type('CHECK=ready; echo shell-$CHECK')
+        await app.press('Enter')
+        await app.waitFor(output + ".includes('shell-ready')", 'shell prompt')
+        await app.type('cat ')
+        await app.eval(
+          '{' +
+            'const transfer=new DataTransfer(), row=' +
+            row +
+            ', input=' +
+            input +
+            ';' +
+            "for(const [target,type] of [[row,'dragstart'],[input,'dragover'],[input,'drop'],[input,'drop'],[row,'dragend']])" +
+            'target.dispatchEvent(new DragEvent(type,{dataTransfer:transfer,bubbles:true,cancelable:true}));' +
+            '}',
+        )
+        await app.waitFor(output + ".includes('$HOME #1.md')", 'literal path in shell')
+        const marker = 'literal file path reached the shell'
+        expect(await app.eval<string>(output)).not.toContain(marker)
+        await app.press('Enter')
+        await app.waitFor(output + ".includes('" + marker + "')", 'file read after Enter')
+        expect((await app.eval<string>(output)).split(marker)).toHaveLength(2)
+      })
+    },
+    120000,
+  )
 }

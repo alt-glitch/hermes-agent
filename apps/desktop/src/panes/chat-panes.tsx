@@ -4,6 +4,7 @@ import { useEffect, useRef, type ReactNode } from 'react'
 import { ChatPane } from '../app/chat-profile'
 import { useServices } from '../app/services'
 import { hasPageView, PageHost } from '../app/pages'
+import { PluginPage } from '../plugins/surfaces'
 import { OVERLAY_PAGES } from '../app/routes'
 import { NewChat, OpenChat, type ComposerSlot } from '../conversation/chat-view'
 import { useStore } from '../core/react'
@@ -160,7 +161,8 @@ const Pane = ({
   const classic = t.shell === 'classic'
   const page =
     route.kind === 'page' && hasPageView(route.page) && !OVERLAY_PAGES.has(route.page) ? route : null
-  const chat = !page && tab.route.kind === 'session'
+  const extension = route.kind === 'extension' && focused ? route.path : null
+  const chat = !page && !extension && tab.route.kind === 'session'
   const stage = classic ? 'classic-stage' : 'portal-stage-body'
   const focus = () => {
     if (!focused && !page) tabs.select(tab)
@@ -208,7 +210,9 @@ const Pane = ({
         onPointerDownCapture={focus}
         onFocusCapture={focus}
       >
-        {page ? (
+        {extension ? (
+          <PluginPage path={extension} />
+        ) : page ? (
           <PageHost route={page} />
         ) : (
           <ChatPane key={tab.key} value={tab}>

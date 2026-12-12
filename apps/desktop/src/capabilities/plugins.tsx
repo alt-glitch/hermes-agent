@@ -5,6 +5,7 @@ import { useCallback, useState } from 'react'
 
 import { useInstallLink } from '../app/deep-link-relay'
 import type { PluginDraft } from '../app/deep-links'
+import { DesktopInventory } from '../plugins/inventory'
 import { useServices } from '../app/services'
 import { Button } from '../ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle } from '../ui/dialog'
@@ -60,6 +61,7 @@ export const Plugins = ({ profile, catalog, needle, changed }: Props) => {
           {t.t('settings.plugins.installModal.title')}
         </Button>
       </div>
+      <DesktopInventory needle={needle} />
       {!shown.length && <p>{t.t(rows.length ? 'catalog.noResults' : 'skills.plugins.empty')}</p>}
       <div className="cap-grid">
         {shown.map(plugin => (

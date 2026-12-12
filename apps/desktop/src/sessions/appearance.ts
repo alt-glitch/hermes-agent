@@ -40,8 +40,8 @@ export const useSessionColor = (profile: string, row: Session) => {
   const selected = useStore(prefs, values =>
     override(values, { owner: owner(backends.connection, profile), sessionId: row.id }),
   )
-  const inherited = useStore(workspace.projects.state, state => {
-    if (state.scope !== profile || !state.value) return null
+  const inherited = useStore(workspace.projectsFor(profile).state, state => {
+    if (!state.value) return null
     const { projects } = state.value
     if (row.project !== null) return projects.find(project => project.id === row.project)?.color
     return row.cwd ? projectAt(projects, row.cwd)?.color : null

@@ -1,8 +1,9 @@
-import { lazy, Suspense, useState } from 'react'
+import { lazy, Suspense, useRef, useState } from 'react'
 import { ContextMenu } from 'radix-ui'
 import { DialogFrame } from '../menus/dialogs'
 import { useServices } from '../app/services'
 import { useStore } from '../core/react'
+import { TERMINAL_HEIGHT, terminalHeightPercent } from '../panes/layout'
 import { Codicon } from '../ui/icon'
 import { terminalAction, type TerminalTab } from './terminals'
 import './terminal.css'
@@ -128,6 +129,9 @@ export const TerminalDock = () => {
   const { workspace, chat, backends, t, route } = services
   const deck = workspace.terminals
   const { tabs, current, visible } = useStore(deck.state)
+  const height = workspace.layout.terminalHeight
+  const percent = useStore(height)
+  const drag = useRef({ y: 0, pixels: 0 })
   const active = useStore(chat)
   const draftProfile = useStore(workspace.draftProfile)
   const profile = (active.kind === 'session' ? active.owner?.profile : draftProfile) ?? backends.home()
@@ -139,7 +143,41 @@ export const TerminalDock = () => {
   if (tabs.length === 0) return null
   const localTabs = tabs.filter(tab => tab.profile === profile)
   return (
-    <section className="workspace-terminal" hidden={!shown} aria-label={t.t('rightSidebar.terminal')}>
+    <section
+      className="workspace-terminal"
+      hidden={!shown}
+      aria-label={t.t('rightSidebar.terminal')}
+      style={{ height: percent + 'vh' }}
+    >
+      <div
+        className="workspace-terminal-resize"
+        role="separator"
+        aria-label={t.t('zones.resizePanes')}
+        aria-orientation="horizontal"
+        aria-valuenow={percent}
+        aria-valuemin={TERMINAL_HEIGHT.min}
+        aria-valuemax={TERMINAL_HEIGHT.max}
+        tabIndex={0}
+        onPointerDown={event => {
+          if (event.button !== 0) return
+          event.preventDefault()
+          const panel = event.currentTarget.parentElement
+          drag.current = { y: event.clientY, pixels: panel?.getBoundingClientRect().height ?? 0 }
+          event.currentTarget.setPointerCapture(event.pointerId)
+        }}
+        onPointerMove={event => {
+          if (!event.currentTarget.hasPointerCapture(event.pointerId)) return
+          const pixels = drag.current.pixels + drag.current.y - event.clientY
+          height.set(terminalHeightPercent((100 * pixels) / window.innerHeight))
+        }}
+        onKeyDown={event => {
+          if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
+            event.preventDefault()
+            height.set(terminalHeightPercent(percent + (event.key === 'ArrowUp' ? 2 : -2)))
+          }
+        }}
+        onDoubleClick={() => height.set(TERMINAL_HEIGHT.initial)}
+      />
       <header>
         <div role="tablist" aria-label={t.t('rightSidebar.terminalsAria')}>
           {localTabs.map(tab => (

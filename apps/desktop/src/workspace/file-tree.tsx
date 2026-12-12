@@ -10,6 +10,7 @@ import { Codicon } from '../ui/icon'
 import { DialogFrame, ConfirmDialog } from '../menus/dialogs'
 import { watchPath, unwrap } from './watch'
 import { leaf } from './state'
+import { addReference, FILE_DRAG, relativePath } from './file-refs'
 import { FilePreview } from './preview'
 
 interface FileAction {
@@ -17,35 +18,87 @@ interface FileAction {
   readonly entry: DirEntry
 }
 
-const ActionContext = createContext<(action: FileAction) => void>(() => undefined)
+const ActionContext = createContext<{ cwd: string; act: (action: FileAction) => void }>({
+  cwd: '',
+  act: () => undefined,
+})
 
 const Row = ({ node, style }: NodeRendererProps<DirEntry>) => {
-  const { bridge, t } = useServices()
-  const act = useContext(ActionContext)
+  const { bridge, t, workspace, backends } = useServices()
+  const { act, cwd } = useContext(ActionContext)
+  const added = useRef(false)
   const entry = node.data
+  const relative = relativePath(cwd, entry.path)
+  const reveal =
+    bridge.boot.platform === 'darwin'
+      ? 'fileMenu.revealFinder'
+      : bridge.boot.platform === 'win32'
+        ? 'fileMenu.revealExplorer'
+        : 'fileMenu.revealFileManager'
   const icon = node.isLeaf ? 'file' : node.isOpen ? 'folder-opened' : 'folder'
   return (
     <ContextMenu.Root>
       <ContextMenu.Trigger asChild>
-        <button className="workspace-entry" style={style} title={entry.path} type="button" tabIndex={-1}>
+        <button
+          className="workspace-entry"
+          style={style}
+          title={entry.path}
+          type="button"
+          tabIndex={-1}
+          draggable={entry.kind !== 'other'}
+          onDragStart={event => {
+            const token = workspace.fileDrag.begin(workspace.tabs.active.get(), cwd, entry)
+            if (!token) return event.preventDefault()
+            event.dataTransfer.effectAllowed = 'copy'
+            event.dataTransfer.setData(FILE_DRAG, token)
+          }}
+          onDragEnd={workspace.fileDrag.clear}
+        >
           {node.isInternal && <Codicon name={node.isOpen ? 'chevron-down' : 'chevron-right'} />}
           <Codicon name={icon} />
           <span>{entry.name}</span>
         </button>
       </ContextMenu.Trigger>
       <ContextMenu.Portal>
-        <ContextMenu.Content className="menu menu-panel" onClick={event => event.stopPropagation()}>
+        <ContextMenu.Content
+          className="menu menu-panel"
+          onClick={event => event.stopPropagation()}
+          onCloseAutoFocus={event => {
+            if (!added.current) return
+            added.current = false
+            event.preventDefault()
+            document.querySelector<HTMLElement>('[data-pane-active="true"] [data-composer-input]')?.focus()
+          }}
+        >
+          {entry.kind !== 'other' && backends.connection === 'local' && (
+            <ContextMenu.Item
+              className="menu-item"
+              onSelect={() => {
+                added.current = addReference(workspace.tabs.active.get(), entry, cwd)
+              }}
+            >
+              {t.t('rightSidebar.addToChat')}
+            </ContextMenu.Item>
+          )}
           <ContextMenu.Item
             className="menu-item"
             onSelect={() => bridge.send('clipboard.writeText', { text: entry.path })}
           >
             {t.t('fileMenu.copyPath')}
           </ContextMenu.Item>
+          {relative !== entry.path && (
+            <ContextMenu.Item
+              className="menu-item"
+              onSelect={() => bridge.send('clipboard.writeText', { text: relative })}
+            >
+              {t.t('fileMenu.copyRelativePath')}
+            </ContextMenu.Item>
+          )}
           <ContextMenu.Item
             className="menu-item"
             onSelect={() => bridge.send('shell.reveal', { path: entry.path })}
           >
-            {t.t('fileMenu.revealFileManager')}
+            {t.t(reveal)}
           </ContextMenu.Item>
           <ContextMenu.Item className="menu-item" onSelect={() => act({ kind: 'rename', entry })}>
             {t.t('fileMenu.rename')}
@@ -252,6 +305,22 @@ export const FileTree = ({ cwd, profile }: { readonly cwd: string; readonly prof
       <div
         ref={box}
         className="workspace-tree"
+        onKeyDownCapture={event => {
+          const focused = tree.current?.focusedNode
+          if (
+            !focused ||
+            event.nativeEvent.isComposing ||
+            !(event.target instanceof Node) ||
+            !event.currentTarget.contains(event.target) ||
+            event.target instanceof HTMLInputElement
+          )
+            return
+          if (event.key === 'F2' || event.key === 'Delete') {
+            event.preventDefault()
+            event.stopPropagation()
+            choose({ kind: event.key === 'F2' ? 'rename' : 'trash', entry: focused.data })
+          }
+        }}
         onKeyDown={event => {
           const focused = tree.current?.focusedNode
           if (focused && event.key === 'Enter') {
@@ -260,7 +329,7 @@ export const FileTree = ({ cwd, profile }: { readonly cwd: string; readonly prof
           }
         }}
       >
-        <ActionContext value={choose}>
+        <ActionContext value={{ act: choose, cwd }}>
           {height > 0 && (
             <Tree<DirEntry>
               data={visible}
