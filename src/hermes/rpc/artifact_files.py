@@ -8,6 +8,7 @@ Never follow a link below either or return a credential store through an alias.
 import base64
 import mimetypes
 import os
+import re
 import stat
 from contextlib import ExitStack
 from io import BytesIO
@@ -15,7 +16,9 @@ from pathlib import Path
 
 from hermes.core.home import Home
 from hermes.rpc.artifacts import ArtifactFile
+from hermes.rpc.handlers.attachments import valid_name
 from hermes.rpc.server import Fail
+from hermes.rpc.types import AttachmentPart
 
 _LIMIT = 16 * 1024 * 1024  # same bound as the desktop file preview, before base64
 _OUTPUTS = ("artifacts", "output", "outputs", "audio_cache", "image_cache", "video_cache",
@@ -106,6 +109,36 @@ def _thumbnail(mime: str, data: bytes) -> tuple[str, bytes]:
         raise ValueError from error
 
 
+def _file(mime: str, data: bytes, thumbnail: bool) -> ArtifactFile:
+    if thumbnail:
+        mime, data = _thumbnail(mime, data)
+    return ArtifactFile(mime=mime, data=base64.b64encode(data).decode("ascii"))
+
+
+def read_upload(home: Home, part: AttachmentPart, *, thumbnail: bool) -> ArtifactFile:
+    """The verified user row names one staged file, never the original local path."""
+    if not re.fullmatch(r"[0-9a-f]{32}", part.attachment) or not valid_name(part.name):
+        raise PermissionError
+    path = home.path / "attachments" / part.attachment / part.name
+    if path.resolve(strict=True) != path:
+        raise PermissionError
+    mime = mimetypes.guess_type(part.name)[0] or part.mime
+    return _file(mime, _regular(path), thumbnail)
+
+
+def read_embedded(value: str, *, thumbnail: bool) -> ArtifactFile:
+    """Legacy image parts can contain inline data. Never dereference a URL from imported history."""
+    head, sep, payload = value.partition(",")
+    if not sep or not re.fullmatch(r"data:image/(?:png|jpeg|gif|webp|avif|bmp|svg\+xml);base64", head, re.I):
+        raise PermissionError
+    if len(payload) > 4 * ((_LIMIT + 2) // 3):
+        raise PermissionError
+    data = base64.b64decode(payload, validate=True)
+    if not data or len(data) > _LIMIT:
+        raise PermissionError
+    return _file(head[5:-7].lower(), data, thumbnail)
+
+
 def read(home: Home, folder: str | None, value: str, *, thumbnail: bool = False) -> ArtifactFile:
     if any(part.replace("\\", "/").startswith(("//", "/??/")) for part in (value, folder or "")):
         raise PermissionError
@@ -117,7 +150,4 @@ def read(home: Home, folder: str | None, value: str, *, thumbnail: bool = False)
             or not _allowed(home, cwd, path) or path.resolve(strict=True) != path or _alias(home, path)):
         raise PermissionError
     mime = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
-    data = _regular(path)
-    if thumbnail:
-        mime, data = _thumbnail(mime, data)
-    return ArtifactFile(mime=mime, data=base64.b64encode(data).decode("ascii"))
+    return _file(mime, _regular(path), thumbnail)

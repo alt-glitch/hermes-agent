@@ -3,6 +3,7 @@
 import { afterEach, expect, test } from 'bun:test'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { guard, sendPrompt } from './conversation.e2e.test'
 import { until, World, type AppWindow } from './world'
 
@@ -30,6 +31,9 @@ for (const shell of ['portal', 'classic'] as const) {
     const w = await World.create(
       dir => {
         writeFileSync(join(dir, 'brief.md'), '# Brief\n\nA **generated** document.')
+        const linked = join(dir, 'home', 'artifacts', 'prior account.md')
+        mkdirSync(join(dir, 'home', 'artifacts'), { recursive: true })
+        writeFileSync(linked, 'An **existing** report.')
         writeFileSync(
           join(dir, 'sample.svg'),
           '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20"><circle r="10" cx="10" cy="10"/></svg>',
@@ -40,6 +44,7 @@ for (const shell of ['portal', 'classic'] as const) {
               'The brief is ready.',
               'MEDIA:' + join(dir, 'brief.md'),
               'MEDIA:' + join(dir, 'sample.svg'),
+              '[Prior report](' + pathToFileURL(linked).href + ')',
               'See [notes](https://example.org/notes).',
             ].join('\n'),
           },
@@ -81,6 +86,13 @@ for (const shell of ['portal', 'classic'] as const) {
       )
       await app.press('Escape')
       await app.waitFor('!document.querySelector(".library-preview")', 'closed delivery')
+      await app.click('.response-text .chat-file-link')
+      await app.waitFor(
+        'document.querySelector(".library-preview [data-streamdown=strong]")?.textContent==="existing"',
+        'an ordinary file link opens without publishing a new artifact',
+      )
+      await app.press('Escape')
+      await app.waitFor('!document.querySelector(".library-preview")', 'closed file link')
       await app.click('button[aria-label="Chat items"]')
       await app.waitFor(
         'document.querySelectorAll(".chat-items [data-kind=files] > button").length === 2 && !!document.querySelector(".chat-items [data-kind=web] > button")',
@@ -389,4 +401,90 @@ test('portal: inline widget requires confirmation, updates after the turn and di
     expect(await next.text('.widget-receipt p')).toBe('Plot next week')
     expect(await next.text('.widget-receipt small')).toBe(target)
   })
+}, 120_000)
+
+const fence = (type: string, body: string) => ['```' + type, body, '```'].join('\n')
+
+test('portal: rich fences show an isolated SVG, a Mermaid equation and a browsable listing gallery', async () => {
+  const svg =
+    '<svg width="96" height="64" xmlns="http://www.w3.org/2000/svg"><title>Blue sun</title><circle r="24" cx="48" cy="32" fill="#38f"/><script>parent.postMessage("bad-svg", "*")</script></svg>'
+  const server = Bun.serve({
+    hostname: '127.0.0.1',
+    port: 0,
+    fetch: () => new Response(svg, { headers: { 'content-type': 'image/svg+xml' } }),
+  })
+  const origin = 'http://127.0.0.1:' + server.port
+  try {
+    const listing = {
+      address: '7 Brook Lane',
+      price: '$1800/mo',
+      beds: 3,
+      baths: 2.5,
+      note: 'Near transit',
+      facts: ['Yard'],
+      catches: 'No pets',
+      images: [1, 2, 3, 4].map(index => origin + '/photo-' + index),
+      links: ['javascript:alert(1)', origin + '/details'],
+    }
+    const text = [
+      fence('svg', svg),
+      fence('mermaid', 'flowchart LR\n  A["$$x^2$$"] --> B[Done]'),
+      fence('listing', JSON.stringify(listing)),
+      fence('listing', 'bad JSON'),
+      '> [!TIP]\n> Read the **terms** first.',
+      '3. Three\n2. Two\n1. One',
+    ].join('\n\n')
+    const w = await World.create([{ text }], { aux: 'Listing gallery' })
+    world = w
+    const app = await w.launch()
+    await guard(w, app, 'rich-fences', async () => {
+      await app.eval('window.addEventListener("message",e=>{if(e.data==="bad-svg")window.svgEscaped=true})')
+      await sendPrompt(app, 'portal', 'Show a diagram and listing')
+      await app.waitFor(
+        'document.querySelector(".listing-card")?.innerText.includes("3 bd · 2.5 ba · Yard") && document.querySelectorAll(".listing-photos img").length===3',
+        'listing facts and photo mosaic',
+      )
+      await app.eval('document.querySelector(".chat-illustration")?.scrollIntoView()')
+      await app.waitFor(
+        'document.querySelector(\'.chat-illustration img[alt="Blue sun"]\')?.naturalWidth===96 && document.querySelectorAll(".chat-illustration img")[1]?.naturalWidth>10',
+        'inert illustration and Mermaid chart',
+      )
+      expect(
+        await app.eval(
+          'decodeURIComponent(document.querySelectorAll(".chat-illustration img")[1].src).includes("<math")',
+        ),
+      ).toBe(true)
+      expect(await app.eval('!!window.svgEscaped')).toBe(false)
+      expect(await app.eval('document.querySelectorAll(".listing-card a").length')).toBe(1)
+      expect(await app.text('[data-slot="code-card"]')).toContain('bad JSON')
+      expect(await app.text('[data-alert="Tip"] [data-streamdown="strong"]')).toBe('terms')
+      expect(
+        await app.eval('[...document.querySelectorAll(".response-text ol li")].map(li=>li.value)'),
+      ).toEqual([3, 2, 1])
+      await app.click('.chat-illustration')
+      await app.waitFor('document.querySelector(".library-preview img")?.naturalWidth===96', 'image overlay')
+      await app.click('.library-preview [aria-label="Zoom in"]')
+      expect(await app.text('.library-preview [aria-label="Fit"]')).toBe('125%')
+      await app.press('Escape')
+      await app.waitFor('!document.querySelector(".library-preview")', 'closed image')
+      await app.eval('document.querySelector(".listing-card").scrollIntoView()')
+      await app.waitFor('document.querySelector(".listing-photos img")?.naturalWidth===96', 'loaded photo')
+      await app.screenshot(w.dir + '/rich-fences.png')
+      await app.click('.listing-photos button:last-child')
+      await app.waitFor(
+        'document.querySelector(".library-preview img")?.src.endsWith("photo-3")',
+        'third photo',
+      )
+      const arrow = { key: 'ArrowRight', code: 'ArrowRight', windowsVirtualKeyCode: 39 }
+      await app.page.call('Input.dispatchKeyEvent', { type: 'rawKeyDown', ...arrow })
+      await app.page.call('Input.dispatchKeyEvent', { type: 'keyUp', ...arrow })
+      await app.waitFor(
+        'document.querySelector(".library-preview img")?.src.endsWith("photo-4")',
+        'remaining photo',
+      )
+      expect(await app.eval('!!window.svgEscaped')).toBe(false)
+    })
+  } finally {
+    await server.stop(true)
+  }
 }, 120_000)

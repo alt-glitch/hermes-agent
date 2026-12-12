@@ -1,18 +1,20 @@
-import { parseId } from '@hermes/wire'
+import { parseId, type MessageId } from '@hermes/wire'
 import { useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useChatProfile } from '../app/chat-profile'
 import { useServices } from '../app/services'
 import { ThreadSession } from '../conversation/thread-session'
+import { owner } from '../core/ids'
 import { createResource } from '../core/latest'
 import { useStore } from '../core/react'
 import type { LiveSession } from '../session/live'
+import { sessionTitle } from '../sessions/title'
 import { Codicon } from '../ui/icon'
 import { unwrap } from '../workspace/watch'
 import { AssistantMessage } from './card'
 import { download, ItemPreview, openWeb, Picture } from './item-preview'
 import { localPath, type LibraryItem } from './library'
-import { mediaPath, widgetHeight } from './media'
-import { readRemote, remote, remoteUrl } from './remote'
+import { fileReference, mediaPath, widgetHeight } from './media'
+import { readRemote, served, remoteUrl } from './remote'
 import { useOutputs } from './use-outputs'
 import { Widget } from './widget'
 import './inline-delivery.css'
@@ -29,7 +31,7 @@ const Player = ({ item }: { readonly item: LibraryItem }) => {
           const file = unwrap(await bridge.invoke('fs.readDataUrl', { path }))
           return { mime: file.mime, src: file.dataUrl }
         }
-        if (!remote(item)) return null
+        if (!served(item)) return null
         const file = await readRemote(backends, item)
         return { mime: file.mime, src: remoteUrl(file) }
       }),
@@ -118,8 +120,55 @@ const Delivery = ({
   )
 }
 
-/** A Markdown target can only select a delivered item. No arbitrary href
- * reaches the filesystem, including when another pane owns the keyboard. */
+const LinkedFile = ({
+  live,
+  message,
+  path,
+  identity,
+  children,
+}: {
+  readonly live: LiveSession
+  readonly message: MessageId
+  readonly path: string
+  readonly identity: string
+  readonly children: ReactNode
+}) => {
+  const { backends } = useServices()
+  const profile = useChatProfile()
+  const [open, setOpen] = useState(false)
+  const item = useMemo((): LibraryItem => {
+    const header = live.transcript.get().header
+    const label = path.split(/[\\/]/).at(-1) || path
+    return {
+      chat: { owner: owner(backends.connection, profile), sessionId: live.id },
+      identity,
+      message,
+      label,
+      value: path,
+      kind: 'file',
+      key: identity,
+      cwd: null,
+      at: 0,
+      title: header ? sessionTitle(header) : label,
+    }
+  }, [live, profile, backends, identity, path, message])
+  return (
+    <>
+      <button
+        type="button"
+        title={path}
+        className="chat-file-link text-primary underline-offset-2 hover:underline"
+        onClick={() => setOpen(true)}
+      >
+        {children} <Codicon name="file-text" />
+      </button>
+      {open && <ItemPreview item={item} images={[]} select={() => setOpen(false)} />}
+    </>
+  )
+}
+
+/** No arbitrary href reaches a filesystem. A link outside the delivery
+ * index also needs a user click and a check against the exact stored row. */
 export const InlineDelivery = ({
   href,
   children,
@@ -129,8 +178,17 @@ export const InlineDelivery = ({
 }) => {
   const live = useContext(ThreadSession)
   const message = useContext(AssistantMessage)
+  if (!live || !message || !href) return <span>{children}</span>
+  const reference = fileReference(href)
+  const origin = parseId('MessageId', message)
+  if (reference && origin)
+    return (
+      <LinkedFile live={live} message={origin} {...reference}>
+        {children}
+      </LinkedFile>
+    )
   const path = mediaPath(href)
-  if (!live || !message || !path || !href) return <span>{children}</span>
+  if (!path) return <span>{children}</span>
   return (
     <Delivery live={live} message={message} path={path} height={widgetHeight(href)}>
       {children}

@@ -4,9 +4,10 @@ import { Codicon } from '../ui/icon'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '../ui/dialog'
 import { FilePreview } from '../workspace/preview'
 import { unwrap } from '../workspace/watch'
-import { localPath, type LibraryItem } from './library'
-import { remote, readRemote, remoteUrl } from './remote'
+import { isUpload, localPath, type LibraryItem } from './library'
+import { served, readRemote, remoteUrl } from './remote'
 import { RemotePreview } from './remote-preview'
+import { GalleryControls } from './gallery'
 
 export const openChat = (services: Services, item: LibraryItem) => {
   const { owner, sessionId } = item.chat
@@ -54,7 +55,7 @@ export const Picture = ({ item, full = false }: { readonly item: LibraryItem; re
   const [failed, setFailed] = useState(false)
   const [image, setImage] = useState<string | null>(null)
   const path = localPath(item)
-  const target = remote(item)
+  const target = served(item)
   const { chat, identity, message, value } = item
   useEffect(() => {
     if (!target && !path) return
@@ -107,7 +108,7 @@ export const download = async (services: Services, item: LibraryItem) => {
     link.download = item.label
     if (path !== null) link.href = unwrap(await bridge.invoke('fs.readDataUrl', { path })).dataUrl
     else if (item.value.startsWith('data:image/')) link.href = item.value
-    else if (remote(item)) link.href = remoteUrl(await readRemote(services.backends, item))
+    else if (served(item)) link.href = remoteUrl(await readRemote(services.backends, item))
     else throw new Error(t.t('fileMenu.revealUnavailable'))
     link.click()
   } catch (error) {
@@ -161,7 +162,7 @@ export const ItemPreview = ({
     const step = event.key === 'ArrowRight' ? 1 : -1
     change(getComputedStyle(event.currentTarget).direction === 'rtl' ? -step : step)
   }
-  const description = item.value.startsWith('data:') ? item.title : item.value
+  const description = isUpload(item) || item.value.startsWith('data:') ? item.title : item.value
   const size = { width: scale * 100 + '%', height: scale * 100 + '%' }
   const body = (
     <>
@@ -185,55 +186,20 @@ export const ItemPreview = ({
         </div>
       ) : path ? (
         <FilePreview key={path} path={path} profile={item.chat.owner.profile} close={close} />
-      ) : remote(item) ? (
+      ) : served(item) ? (
         <RemotePreview item={item} />
       ) : (
         <p>{t.t('fileMenu.revealUnavailable')}</p>
       )}
       <div className="library-tools">
         {image && (
-          <>
-            {images.length > 1 && (
-              <>
-                <button
-                  type="button"
-                  aria-label={t.t('features.library.previousImage')}
-                  disabled={index === 0}
-                  onClick={() => change(-1)}
-                >
-                  <Codicon name="chevron-left" />
-                </button>
-                <span>{t.t('features.library.position', { index: index + 1, total: images.length })}</span>
-                <button
-                  type="button"
-                  aria-label={t.t('features.library.nextImage')}
-                  disabled={index === images.length - 1}
-                  onClick={() => change(1)}
-                >
-                  <Codicon name="chevron-right" />
-                </button>
-              </>
-            )}
-            <button
-              type="button"
-              aria-label={t.t('features.library.zoomOut')}
-              disabled={scale <= 0.25}
-              onClick={() => setScale(scale - 0.25)}
-            >
-              <Codicon name="zoom-out" />
-            </button>
-            <button type="button" aria-label={t.t('features.library.fit')} onClick={() => setScale(1)}>
-              {Math.round(scale * 100)}%
-            </button>
-            <button
-              type="button"
-              aria-label={t.t('features.library.zoomIn')}
-              disabled={scale >= 5}
-              onClick={() => setScale(scale + 0.25)}
-            >
-              <Codicon name="zoom-in" />
-            </button>
-          </>
+          <GalleryControls
+            count={images.length}
+            index={index}
+            scale={scale}
+            change={change}
+            setScale={setScale}
+          />
         )}
         <button
           className="library-chat"
@@ -247,7 +213,7 @@ export const ItemPreview = ({
           <Codicon name="comment" />
           <span>{item.title}</span>
         </button>
-        {!item.value.startsWith('data:') && <Copy item={item} />}
+        {!isUpload(item) && !item.value.startsWith('data:') && <Copy item={item} />}
         {path && (
           <button
             type="button"
@@ -257,7 +223,7 @@ export const ItemPreview = ({
             <Codicon name="folder-opened" />
           </button>
         )}
-        {(path || item.value.startsWith('data:') || web(item) || remote(item)) && (
+        {(path || item.value.startsWith('data:') || web(item) || served(item)) && (
           <button
             type="button"
             aria-label={t.t(web(item) ? 'preview.openInBrowser' : 'features.library.download')}

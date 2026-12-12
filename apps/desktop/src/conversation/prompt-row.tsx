@@ -3,15 +3,14 @@
  * bubble is a button that opens it for editing in place (Enter sends the edit, Escape or leaving
  * the field keeps the original); hovering shows when it was sent and Restore (or Stop, on the
  * prompt of the running turn). Restore asks first. Sending an edit and restoring both take the
- * conversation back to this prompt and run it again (`LiveSession.rerun`); an image it carried
- * shows as the image when this window has its bytes.
+ * conversation back to this prompt and run it again (`LiveSession.rerun`); staged files reopen through their owning chat.
  */
 
 import type { Attachment, MessageId } from '@hermes/wire'
 import { createContext, useContext, useEffect, useRef, useState, type KeyboardEvent } from 'react'
 
 import { useServices } from '../app/services'
-import { useStore } from '../core/react'
+import { SentAttachments } from '../artifacts/sent-attachments'
 import { ConfirmDialog } from '../menus/dialogs'
 import type { AttachmentView } from '../transcript/types'
 import { Codicon } from '../ui/icon'
@@ -30,27 +29,6 @@ export const RerunContext = createContext<Rerun>(async () => null)
 /** A stored attachment, sent again by its id (the server keeps it; its size is not needed). */
 export const resent = (attachments: readonly AttachmentView[]): readonly Attachment[] =>
   attachments.map(a => ({ id: a.id, name: a.name, mime: a.mime, size: 0 }))
-
-const Attachments = ({ attachments }: { readonly attachments: readonly AttachmentView[] }) => {
-  const { previews } = useServices()
-  const held = useStore(previews)
-  if (attachments.length === 0) return null
-  return (
-    <div className="prompt-attachments">
-      {attachments.map(file => {
-        const src = file.mime.startsWith('image/') ? held.get(file.id) : undefined
-        return src === undefined ? (
-          <span className="prompt-attachment" key={file.id}>
-            <Codicon name={file.mime.startsWith('image/') ? 'file-media' : 'file'} />
-            <span>{file.name}</span>
-          </span>
-        ) : (
-          <img alt={file.name} className="prompt-image" key={file.id} src={src} />
-        )
-      })}
-    </div>
-  )
-}
 
 /** The bubble opened for editing: a text field over the bubble, with Send edited message. */
 const EditBubble = ({
@@ -180,7 +158,9 @@ export const PromptRow = ({
     <div className="prompt-row" data-editing={editing} data-pending={block.pending}>
       <div className="prompt-line">
         <div className="prompt-bubble-wrap">
-          <Attachments attachments={block.attachments} />
+          {block.attachments.length > 0 && (
+            <SentAttachments attachments={block.attachments} message={block.stored} />
+          )}
           {editing && from !== null ? (
             <EditBubble
               onCancel={() => setEditing(false)}

@@ -25,7 +25,11 @@ if TYPE_CHECKING:
 
 MAX_BYTES = 64 * 1024 * 1024
 _ID = re.compile(r"[0-9a-f]{32}")
-_UNSAFE = re.compile(r"[\x00-\x1f/\\]")
+_UNSAFE = re.compile(r"[\x00-\x1f/\\:]")
+
+
+def valid_name(name: str) -> bool:
+    return bool(name) and name not in (".", "..") and not _UNSAFE.search(name) and name.casefold() != "meta.json"
 
 
 @dataclass(frozen=True, slots=True)
@@ -65,7 +69,7 @@ class Attachments:
 
     def _record(self, ident: str) -> Attachment:
         meta = read_json(self.home.path / "attachments" / ident / "meta.json") if _ID.fullmatch(ident) else None
-        if not isinstance(meta, dict):
+        if not isinstance(meta, dict) or not valid_name(str(meta.get("name", ""))):
             raise Fail("not_found", f"no attachment {ident}; upload it with attachments.put first",
                        path="$.attachments")
         return Attachment(id=AttachmentId(ident), name=str(meta.get("name", "")), mime=str(meta.get("mime", "")),
@@ -75,6 +79,9 @@ class Attachments:
         ident = uuid.uuid4().hex
         directory = self.home.mkdir("attachments", ident)
         clean = _UNSAFE.sub("_", os.path.basename(name.strip())).strip(". ") or "attachment"
+        # The completion record must never replace an uploaded file of the same name.
+        if clean.casefold() == "meta.json":
+            clean = "attachment-" + clean
         attachment = Attachment(id=AttachmentId(ident), name=clean[:200],
                                 mime=mime.strip() or "application/octet-stream", size=size)
         return attachment, directory / attachment.name

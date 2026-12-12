@@ -4,6 +4,7 @@ import { useServices } from '../app/services'
 import { createResource } from '../core/latest'
 import { useStore } from '../core/react'
 import { Markdown, Highlighted } from '../conversation/markdown'
+import { Diagram } from '../artifacts/embeds'
 import { Codicon } from '../ui/icon'
 import { leaf } from './state'
 import { unwrap, useWatch } from './watch'
@@ -53,6 +54,7 @@ export const FilePreview = ({
   const preview = result.value
   const file = preview?.kind === 'text' ? preview.file : null
   const name = leaf(path)
+  const diagram = file && !file.truncated && !file.binary && /\.(?:mmd|mermaid)$/i.test(name)
   const editable = file && !file.truncated && !file.binary && !file.text.includes('\uFFFD')
   const save = async (force = false) => {
     const current = edits.drafts.get().get(key)
@@ -110,7 +112,7 @@ export const FilePreview = ({
           </>
         ) : (
           <>
-            {file?.mime === 'text/markdown' && (
+            {(file?.mime === 'text/markdown' || diagram) && (
               <button type="button" onClick={() => setSource(value => !value)}>
                 {source ? t.t('preview.renderedPreview') : t.t('preview.source')}
               </button>
@@ -155,6 +157,12 @@ export const FilePreview = ({
               {preview.file.truncated && <p>{t.t('preview.truncated')}</p>}
               {preview.file.mime === 'text/markdown' && !source ? (
                 <Markdown live={false} text={preview.file.text} />
+              ) : diagram && !source ? (
+                <Diagram
+                  key={preview.file.text}
+                  code={preview.file.text}
+                  fallback={<pre>{preview.file.text}</pre>}
+                />
               ) : (
                 <Highlighted
                   key={preview.file.text}

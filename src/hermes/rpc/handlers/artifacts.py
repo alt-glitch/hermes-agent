@@ -3,7 +3,7 @@
 from typing import TYPE_CHECKING
 
 from hermes.rpc import methods as m
-from hermes.rpc.artifacts import ArtifactFile, ArtifactPage, ReadArtifact, collect
+from hermes.rpc.artifacts import ArtifactFile, ArtifactPage, ReadArtifact, collect, linked_file
 from hermes.rpc.handlers.records import message_of
 from hermes.rpc.handlers.sessions import messages
 from hermes.rpc.server import Call, Fail, Handlers
@@ -24,16 +24,29 @@ def artifacts(call: Call[Services], params: m.ReadMessages) -> ArtifactPage:
 
 def read_artifact(call: Call[Services], params: ReadArtifact) -> ArtifactFile:
     """The request names a delivery. Only the stored message supplies a path."""
-    from hermes.rpc.artifact_files import read
+    from hermes.rpc.artifact_files import read, read_embedded, read_upload
+    from hermes.rpc.types import AttachmentPart
 
     catalog = call.services.catalog
     session = catalog.get(params.session)
     message = catalog.visible_message(params.session, params.message)
     if session and message:
-        for item in collect((message_of(message),)):
-            if item.identity == params.identity and item.kind != "link":
-                try:
-                    return read(call.services.home, session.cwd, item.value, thumbnail=params.thumbnail)
-                except (OSError, RuntimeError, ValueError):
-                    break
+        record = message_of(message)
+        try:
+            if record.role == "user" and params.identity.startswith("upload:"):
+                for part in record.parts:
+                    if isinstance(part, AttachmentPart) and params.identity == "upload:" + part.attachment:
+                        for index, value in enumerate(message.images):
+                            if part.attachment == f"{message.uid}:{index}":
+                                return read_embedded(value, thumbnail=params.thumbnail)
+                        return read_upload(call.services.home, part, thumbnail=params.thumbnail)
+            elif params.identity.startswith("reference:"):
+                if path := linked_file(record, params.identity.removeprefix("reference:")):
+                    return read(call.services.home, session.cwd, path, thumbnail=params.thumbnail)
+            else:
+                for item in collect((record,)):
+                    if item.identity == params.identity and item.kind != "link":
+                        return read(call.services.home, session.cwd, item.value, thumbnail=params.thumbnail)
+        except (OSError, RuntimeError, ValueError):
+            pass
     raise Fail("not_found", "This file is no longer available in this conversation.")

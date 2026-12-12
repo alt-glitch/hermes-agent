@@ -133,6 +133,8 @@ _MEDIA = re.compile(r"""`[^`\n]*`|(?<![\w#])MEDIA:[ \t]*(?:"([^"]+)"|'([^']+)'|`
 _MEDIA_LINE = re.compile(r"""[ \t]*MEDIA:[ \t]*((?:/|~[\\/]|\.\.?[\\/]|[A-Za-z]:[\\/])"""
                          r"""[^\n"`<>]*\.[A-Za-z0-9]{1,8})[ \t]*""")
 _FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
+_FILE_LINK = re.compile(r"""`[^`\n]*`|(?<![!\\])\[[^\]\n]{1,1024}\]\(("""
+                        r"""(?:/(?![\\/])|[.~][\\/]|[A-Za-z]:[\\/]|file:///)[^\s)<>]+)\)""")
 _PREVIEW = re.compile(r"[ \t]*::preview\{([^{}\n]{1,2048})\}[ \t]*")
 _ATTRIBUTE = re.compile(r"""[ \t]*([\w-]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"']+))""")
 _REFERENCES = re.compile(r"""(?P<image>!?)\[[^\]\n]{0,1024}\]\((?P<href>[^)\s]+)\)"""
@@ -194,6 +196,22 @@ def widget_source(message: Message, identity: str) -> bool:
                 if item and item.identity == identity and item.label.lower().endswith((".html", ".htm", ".xhtml")):
                     return True
     return False
+
+
+def linked_file(message: Message, target: str) -> str | None:
+    """A named Markdown file link may be opened on demand without appearing
+    in the library as a file the assistant produced."""
+    if not target or message.role != "assistant" or message.display_kind == "hidden":
+        return None
+    for part in message.parts:
+        if not isinstance(part, TextPart):
+            continue
+        for line in _lines(part.text):
+            if any(match[1] == target for match in _FILE_LINK.finditer(line)):
+                path = target if target.startswith("file:///") else unquote(target)
+                item = _reference(path, message, explicit=True)
+                return item.value if item and item.kind != "link" else None
+    return None
 
 
 def _prose(text: str, message: Message, *, producer: bool = False) -> Iterator[Artifact]:

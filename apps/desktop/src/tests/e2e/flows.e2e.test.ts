@@ -369,6 +369,14 @@ run(
     // This text file stays on disk. Images also reach the provider as parts.
     expect(readdirSync(join(w.home, 'attachments')).length).toBe(1)
     expect(await window.eval<number>(`document.querySelectorAll('.composer-attachment').length`)).toBe(0)
+    await window.waitFor('!!document.querySelector("button.prompt-attachment:enabled")', 'a stored file')
+    await window.click('button.prompt-attachment')
+    await window.waitFor(
+      'document.querySelector(".library-preview pre")?.textContent.includes("attached contents")',
+      'the sent file opens from chat history',
+    )
+    await window.press('Escape')
+    await window.waitFor('!document.querySelector(".library-preview")', 'closed attachment')
   },
 )
 
@@ -694,6 +702,17 @@ for (const shell of SHELLS) {
         "document.querySelector('.prompt-attachment')?.innerText.includes('tile.png')",
         'original staged photo',
       )
+      await second.waitFor(
+        'document.querySelector(".prompt-attachment img")?.naturalWidth > 0',
+        'staged thumbnail after restart',
+      )
+      await second.click('button.prompt-attachment')
+      await second.waitFor(
+        'document.querySelector(".library-preview img")?.naturalWidth > 0',
+        'original photo opens',
+      )
+      await second.press('Escape')
+      await second.waitFor('!document.querySelector(".library-preview")', 'closed photo')
       await second.click('button.prompt-bubble[aria-label="Edit message"]')
       await second.waitFor(
         "document.activeElement?.classList.contains('prompt-edit-field')",

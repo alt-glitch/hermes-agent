@@ -2,8 +2,13 @@
  * already store. Fenced and inline examples keep their original text. */
 const tag = /`[^`\n]*`|(?<![\w#])MEDIA:[ \t]*(?:"([^"\n]+)"|'([^'\n]+)'|`([^`\n]+)`|([^\s"`<>]+))/g
 const pathStart = /^(?:\/|~[\\/]|\.\.?[\\/]|[A-Za-z]:[\\/]|https?:\/\/|file:\/\/|\\\\)/
+const reference =
+  /`[^`\n]*`|(?<![!\\])\[([^\]\n]{1,1024})\]\(((?:\/(?![\\/])|[.~][\\/]|[A-Za-z]:[\\/]|file:\/\/\/)[^\s)<>]+)\)/g
 const whole =
   /^([ \t]*)MEDIA:[ \t]*((?:\/|~[\\/]|\.\.?[\\/]|[A-Za-z]:[\\/])[^\n"`<>]*\.[A-Za-z0-9]{1,8})[ \t]*$/
+
+const encode = (path: string) =>
+  encodeURIComponent(path.toWellFormed()).replaceAll('(', '%28').replaceAll(')', '%29').replaceAll('~', '%7E')
 
 const link = (path: string, preview = '') => {
   const name =
@@ -11,8 +16,7 @@ const link = (path: string, preview = '') => {
       .split(/[\\/]/)
       .at(-1)
       ?.replace(/[[\]_<>`*]/g, '\\$&') || 'file'
-  const encoded = encodeURIComponent(path.toWellFormed()).replaceAll('(', '%28').replaceAll(')', '%29')
-  return '[' + name + '](#media:' + preview + encoded + ')'
+  return '[' + name + '](#media:' + preview + encode(path) + ')'
 }
 
 /** Only standalone directives are active. Attribute contents are data,
@@ -43,7 +47,7 @@ export const widgetHeight = (href: string): number | null => {
 }
 
 export const renderDeliveries = (text: string): string => {
-  if (!text.includes('MEDIA:') && !text.includes('::preview')) return text
+  if (!text.includes('MEDIA:') && !text.includes('::preview') && !text.includes('](')) return text
   let fence = ''
   return text
     .split('\n')
@@ -59,7 +63,10 @@ export const renderDeliveries = (text: string): string => {
       if (directive?.[1]) return preview(directive[1]) ?? line
       const single = whole.exec(line)
       if (single?.[2] && !single[2].includes('MEDIA:')) return single[1] + link(single[2])
-      return line.replace(
+      const linked = line.replace(reference, (match: string, label?: string, path?: string) =>
+        path && label ? '[' + label + '](#media:reference:' + encode(path) + ')' : match,
+      )
+      return linked.replace(
         tag,
         (match: string, double?: string, singleQuote?: string, tick?: string, raw?: string) => {
           const path = double ?? singleQuote ?? tick ?? raw?.replace(/[.,;:!?)*]+$/, '')
@@ -69,6 +76,21 @@ export const renderDeliveries = (text: string): string => {
       )
     })
     .join('\n')
+}
+
+export const fileReference = (href: string) => {
+  const prefix = '#media:reference:'
+  if (!href.startsWith(prefix)) return null
+  try {
+    const raw = decodeURIComponent(href.slice(prefix.length))
+    if (!/^(?:\/(?![\\/])|[.~][\\/]|[A-Za-z]:[\\/]|file:\/\/\/)/.test(raw)) return null
+    const path = raw.startsWith('file:///')
+      ? decodeURIComponent(new URL(raw).pathname).replace(/^\/(?=[A-Za-z]:)/, '')
+      : decodeURIComponent(raw)
+    return { path, identity: 'reference:' + raw }
+  } catch {
+    return null
+  }
 }
 
 export const mediaPath = (href: string | undefined): string | null => {

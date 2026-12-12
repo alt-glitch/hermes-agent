@@ -9,7 +9,7 @@ from PIL import Image
 from tests.integration.test_rpc_settings import Client
 
 from hermes.agent.conversation import codec, wire
-from hermes.agent.conversation.parts import UserMessage
+from hermes.agent.conversation.parts import Upload, UserMessage
 from hermes.store.records import MessageRecord, SessionRecord
 from hermes.store.sessions import SessionStore, open_state
 
@@ -56,6 +56,7 @@ def test_only_visible_deliveries_of_this_chat_are_downloadable(tmp_path: Path) -
     project.mkdir()
     (project / "delivered.md").write_bytes(b"Hello")
     (project / "unmentioned.md").write_bytes(b"private")
+    (project / "my notes.md").write_bytes(b"Notes")
     (project / "config.yaml").write_bytes(b"secret")
     (project / "linked.md").symlink_to(project / "unmentioned.md")
     (project / "copy.md").hardlink_to(project / "unmentioned.md")
@@ -82,6 +83,7 @@ def test_only_visible_deliveries_of_this_chat_are_downloadable(tmp_path: Path) -
                                    billing_provider="custom", billing_base_url="http://x"),
                      MessageRecord(role="user", content="export", timestamp=1.0, uid=chat + "-first"))
     content = "\n".join(f'MEDIA:"{value}"' for value in values)
+    content += "\n[Read my notes](./my%20notes.md)\n[config](./config.yaml)\n`[example](./unmentioned.md)`"
     store.append("trip", MessageRecord(role="assistant", content=content, timestamp=2.0, uid="delivery"))
     store.db.close()
     client = Client(home)
@@ -92,6 +94,11 @@ def test_only_visible_deliveries_of_this_chat_are_downloadable(tmp_path: Path) -
         params = {"session": "trip", "message": "delivery", "identity": "./delivered.md"}
         read = "sessions.read_artifact"
         assert client.ok(read, params)["data"] == "SGVsbG8="
+        note = {**params, "identity": "reference:./my%20notes.md"}
+        assert client.ok(read, note)["data"] == "Tm90ZXM="
+        assert client.fails(read, {**note, "message": "trip-first"}) == "not_found"
+        assert client.fails(read, {**note, "identity": "reference:./config.yaml"}) == "not_found"
+        assert client.fails(read, {**note, "identity": "reference:./unmentioned.md"}) == "not_found"
         image = {**params, "identity": str(picture)}
         full = client.ok(read, image)
         assert full["mime"] == "image/png" and base64.b64decode(full["data"]) == picture.read_bytes()
@@ -148,5 +155,42 @@ def test_widget_turn_retains_the_source_and_rejects_unauthorized_proposals(tmp_p
                        {"mode": "steer"}, {"text": "x" * 501}, {"instructions": "unsafe"}):
             assert client.fails("turn.send", {"session": "trip", "request": "attempt", "text": "change",
                                               "widget": widget, **change}) == "invalid_params"
+    finally:
+        client.close()
+
+
+def test_staged_uploads_open_only_from_the_verified_chat_and_row(tmp_path: Path) -> None:
+    client = Client(tmp_path)
+    try:
+        staged = client.ok("attachments.put", {"name": "meta.json", "mime": "application/json", "data": "e30="})
+        assert staged["name"] == "attachment-meta.json"
+        other = client.ok("attachments.put", {"name": "other", "mime": "text/plain", "data": "YQ=="})
+    finally:
+        client.close()
+    upload = Upload(staged["id"], staged["name"], staged["mime"])
+    words = UserMessage.typed("Review", uploads=(upload,))
+    row = wire.stored(words)
+    meta = codec.encode(words, row)
+    store = SessionStore(open_state(tmp_path))
+    store.create(SessionRecord(id="trip", source="desktop", model="m", started_at=1.0, cwd=None,
+                               profile_name="default", user_id=None, system_prompt="p", tool_surface="[]",
+                               billing_provider="custom", billing_base_url="http://x"),
+                 MessageRecord(role="user", content=row.content, api_content=row.api_content, display_metadata=meta,
+                               timestamp=1.0, uid="start"))
+    store.append("trip", MessageRecord(role="user", content="changed", display_metadata=meta,
+                                      timestamp=2.0, uid="edited"))
+    store.db.close()
+    client = Client(tmp_path)
+    try:
+        read = "sessions.read_artifact"
+        params = {"session": "trip", "message": "start", "identity": "upload:" + upload.id}
+        assert client.ok(read, params)["data"] == "e30="
+        assert client.fails(read, {**params, "identity": "upload:" + other["id"]}) == "not_found"
+        assert client.fails(read, {**params, "message": "edited"}) == "not_found"
+        assert client.fails(read, {**params, "session": "wrong"}) == "not_found"
+        path = tmp_path / "attachments" / upload.id / upload.name
+        path.rename(path.parent / "original")
+        path.symlink_to(path.parent / "meta.json")
+        assert client.fails(read, params) == "not_found"
     finally:
         client.close()

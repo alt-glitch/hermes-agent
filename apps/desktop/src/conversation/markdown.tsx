@@ -19,14 +19,16 @@ import {
   type ComponentType,
   type ReactNode,
 } from 'react'
-import { Streamdown, type Components } from 'streamdown'
+import { Streamdown, defaultRemarkPlugins, type Components } from 'streamdown'
 
 import { useServices } from '../app/services'
 import { useChatTab } from '../app/chat-profile'
 import { renderDeliveries } from '../artifacts/media'
+import { Illustration, RichFence } from '../artifacts/embeds'
 import { ArtifactCard, AssistantMessage } from '../artifacts/card'
 import { documentSource } from '../artifacts/documents'
 import { ThreadSession } from './thread-session'
+import { alertQuote, writtenNumbers } from './markdown-structure'
 import { cn } from '../ui/cn'
 import { Codicon } from '../ui/icon'
 import type { CodeHighlighter, Highlighted as HighlightedCode } from './highlighter'
@@ -126,7 +128,7 @@ const CodeCard = ({
     return <ArtifactCard chat={chat} message={message} source={source} live={live} offset={offset} />
   if (code.trim() === '') return null
   const label = t.t('assistant.tool.copyCode')
-  return (
+  const fallback = (
     <div
       className="group/code relative my-3 min-w-0 max-w-full overflow-hidden rounded-[0.625rem] bg-(--ui-bg-editor) text-[length:var(--conversation-tool-font-size)] text-muted-foreground"
       data-slot="code-card"
@@ -153,6 +155,8 @@ const CodeCard = ({
       </div>
     </div>
   )
+  if (!chat || !message || live) return fallback
+  return <RichFence code={code} language={language.toLowerCase()} fallback={fallback} />
 }
 
 const Link = ({ href, children }: { readonly href: string | undefined; readonly children?: ReactNode }) => {
@@ -199,13 +203,17 @@ const elementsOf = (live: boolean): Components => ({
   inlineCode: ({ className, node: _node, ...props }) => <code className={className} dir="ltr" {...props} />,
   // `---` as quiet spacing, not a full-width rule.
   hr: () => <div aria-hidden className="my-3" />,
-  blockquote: ({ className, node: _node, ...props }) => (
-    <blockquote
-      className={cn('border-s-2 border-(--ui-stroke-tertiary) ps-3 text-muted-foreground italic', className)}
-      dir="auto"
-      {...props}
-    />
-  ),
+  blockquote: ({ className, node: _node, ...props }) =>
+    alertQuote(props.children) ?? (
+      <blockquote
+        className={cn(
+          'border-s-2 border-(--ui-stroke-tertiary) ps-3 text-muted-foreground italic',
+          className,
+        )}
+        dir="auto"
+        {...props}
+      />
+    ),
   ul: ({ className, node: _node, ...props }) => (
     <ul className={cn('my-1 gap-0', className)} dir="auto" {...props} />
   ),
@@ -246,6 +254,7 @@ const elementsOf = (live: boolean): Components => ({
 // Two fixed tables, so streamdown's memo holds across renders: one while a reply streams, one after.
 const LIVE = elementsOf(true)
 const SETTLED = elementsOf(false)
+const REMARK = [...Object.values(defaultRemarkPlugins), writtenNumbers]
 
 /** Only assistant replies can resolve delivery links. The thread provides
  * the renderer so document previews can render Markdown independently. */
@@ -263,7 +272,7 @@ export const withDeliveries = (
     if (typeof src !== 'string') return <span>{alt}</span>
     if (src.startsWith('#media:')) return <InlineDelivery href={src}>{alt}</InlineDelivery>
     if (!/^(?:https?:\/\/|data:image\/)/i.test(src)) return <span>{alt}</span>
-    return <img src={src} alt={alt ?? ''} loading="lazy" referrerPolicy="no-referrer" />
+    return <Illustration key={src} src={src} title={alt || 'Image'} fallback={<span>{alt}</span>} />
   },
 })
 
@@ -311,6 +320,7 @@ export const Markdown = memo(
           mode={live ? 'streaming' : 'static'}
           parseIncompleteMarkdown={live}
           plugins={markdown.plugins}
+          remarkPlugins={REMARK}
         >
           {components && !live ? renderDeliveries(text) : text}
         </Streamdown>
@@ -339,6 +349,7 @@ export const PreviewMarkdown = memo(({ text }: { readonly text: string }) => {
         disallowedElements={['audio', 'video', 'source', 'iframe', 'embed', 'object']}
         mode="static"
         plugins={markdown.plugins}
+        remarkPlugins={REMARK}
         skipHtml
       >
         {text}

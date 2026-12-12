@@ -4,8 +4,9 @@ import { parseId, type Artifact, type Transport } from '@hermes/wire'
 import fc from 'fast-check'
 import { createLibrary, distinct, localPath, readOutputs, type LibraryItem } from '../../artifacts/library'
 import { readRemote, remotePreview } from '../../artifacts/remote'
-import { mediaPath, renderDeliveries, widgetHeight } from '../../artifacts/media'
+import { fileReference, mediaPath, renderDeliveries, widgetHeight } from '../../artifacts/media'
 import { widgetEvent } from '../../artifacts/widget-runtime'
+import { parseListings } from '../../artifacts/listings'
 import { createBackends } from '../../app/backends'
 import { owner, sessionRef } from '../../core/ids'
 import { sessionAt } from './support/server-model'
@@ -13,6 +14,49 @@ import { holds } from './support/holds'
 
 const message = parseId('MessageId', 'test')
 if (!message) throw new Error('Missing message id')
+
+test('ordinary Markdown file references retain their exact lookup spelling and never become local paths', () => {
+  const raw = 'file:///tmp/report%201.md'
+  const source = '[lease](' + raw + ')'
+  const target = renderDeliveries(source).slice(8, -1)
+  expect(fileReference(target)).toEqual({ identity: 'reference:' + raw, path: '/tmp/report 1.md' })
+  const examples =
+    '\u0060' +
+    source +
+    '\u0060\n![bad](/tmp/secret.jpg)\n[unsafe](file://host/share)\n[website](https://example.org)'
+  expect(renderDeliveries(examples)).toBe(examples)
+})
+
+test('listing cards accept common portal shapes and strip unsupported and credential URLs', () => {
+  const card = {
+    title: '7 Brook Lane',
+    price: '$1800 / mo',
+    beds: '3',
+    baths: 2.5,
+    sqft: '1,420 sqft',
+    facts: 'Back yard',
+    catches: ['No pets', ''],
+    why: 'Near transit',
+    images: ['file:///home/foo.png', 'https://example.org/a', 'https://example.org/a'],
+    links: ['javascript:alert(0)', 'https://www.example.org/7', { url: 'https://secret@secret.org/' }],
+  }
+  for (const value of [card, [card], { listings: [false, {}, card] }]) {
+    expect(parseListings(JSON.stringify(value))).toEqual([
+      {
+        address: '7 Brook Lane',
+        price: '$1800 / mo',
+        details: ['3 bd', '2.5 ba', '1,420 sqft', 'Back yard'],
+        catches: ['No pets'],
+        note: 'Near transit',
+        images: ['https://example.org/a'],
+        links: [{ label: 'example.org', url: 'https://www.example.org/7' }],
+      },
+    ])
+  }
+  expect(parseListings('not JSON')).toEqual([])
+  expect(parseListings('[{"price":"1200"}]')).toEqual([])
+  expect(parseListings(JSON.stringify(Array.from({ length: 80 }, () => card)))).toHaveLength(24)
+})
 
 test('widget directives stay data, frame messages are bounded and sends wait for confirmation', () => {
   const body = '::preview{height=333 file="my [chart].html"}'

@@ -1,0 +1,21 @@
+button.prompt-attachment {
+  overflow-wrap: anywhere;
+  max-width: min(100%, 250px);
+}
+button.prompt-attachment:not(:disabled):is(:focus-visible, :hover) {
+  background: var(--ui-control-active-background);
+}
+button.prompt-attachment[data-photo='true'] {
+  flex-direction: column;
+  align-items: flex-start;
+  padding: 4px;
+}
+button.prompt-attachment img {
+  max-width: 100%;
+  max-height: 180px;
+  border-radius: 6px;
+  object-fit: contain;
+}
+button.prompt-attachment[data-photo='true'] span {
+  padding-inline: 4px;
+}

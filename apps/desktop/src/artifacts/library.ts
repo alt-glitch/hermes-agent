@@ -204,9 +204,18 @@ export const createLibrary = (backends: Backends) => {
   return { state, refresh, chat }
 }
 
+export const isUpload = (item: Pick<LibraryItem, 'identity'>) => item.identity.startsWith('upload:')
+export const serverOnly = (item: Pick<LibraryItem, 'identity'>) =>
+  isUpload(item) || item.identity.startsWith('reference:')
+
 export const localPath = (item: LibraryItem): string | null => {
   const value = item.value
-  if (item.chat.owner.connection !== 'local' || /^(?:https?:|data:|\\\\|\/\/)/i.test(value)) return null
+  if (
+    serverOnly(item) ||
+    item.chat.owner.connection !== 'local' ||
+    /^(?:https?:|data:|\\\\|\/\/)/i.test(value)
+  )
+    return null
   if (/^\.\.?[\\/]/.test(value)) return item.cwd ? item.cwd + '/' + value : null
   return value
 }

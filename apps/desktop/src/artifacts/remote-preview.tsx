@@ -5,6 +5,7 @@ import { createResource } from '../core/latest'
 import { useStore } from '../core/react'
 import type { LibraryItem } from './library'
 import { readRemote, remotePreview } from './remote'
+import { Diagram } from './embeds'
 
 export const RemotePreview = ({ item }: { readonly item: LibraryItem }) => {
   const { backends, t } = useServices()
@@ -22,6 +23,7 @@ export const RemotePreview = ({ item }: { readonly item: LibraryItem }) => {
     void content.load(item.key)
   }, [content, item.key])
   const file = state.value
+  const diagram = file?.kind === 'text' && !file.truncated && /\.(?:mmd|mermaid)$/i.test(item.label)
   return (
     <div className="workspace-source">
       {state.status === 'failed' ? (
@@ -40,12 +42,18 @@ export const RemotePreview = ({ item }: { readonly item: LibraryItem }) => {
       ) : file.kind === 'text' ? (
         <>
           {file.truncated && <p>{t.t('preview.truncated')}</p>}
-          {file.markdown && (
+          {(file.markdown || diagram) && (
             <button type="button" onClick={() => setSource(!source)}>
               {t.t(source ? 'preview.renderedPreview' : 'preview.source')}
             </button>
           )}
-          {file.markdown && !source ? <PreviewMarkdown text={file.text} /> : <pre>{file.text}</pre>}
+          {file.markdown && !source ? (
+            <PreviewMarkdown text={file.text} />
+          ) : diagram && !source ? (
+            <Diagram key={file.text} code={file.text} fallback={<pre>{file.text}</pre>} />
+          ) : (
+            <pre>{file.text}</pre>
+          )}
         </>
       ) : file.kind === 'image' ? (
         <img src={file.src} alt={item.label} />
