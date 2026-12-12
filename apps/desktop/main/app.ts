@@ -384,6 +384,8 @@ export async function start(
           deepLinks,
           settings,
           updater,
+          downloadSignal: request =>
+            connections.downloadSignal(request.gateway, request.generation, request.path !== null),
           resumeTerminal: request => {
             if (connections.target().kind !== 'local')
               throw new Error('Open in terminal requires a local chat.')

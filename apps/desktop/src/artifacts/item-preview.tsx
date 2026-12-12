@@ -4,8 +4,9 @@ import { Codicon } from '../ui/icon'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '../ui/dialog'
 import { FilePreview } from '../workspace/preview'
 import { unwrap } from '../workspace/watch'
+import { saveDelivery } from './download'
 import { useAvailable } from './use-outputs'
-import { available, isUpload, localPath, type LibraryItem } from './library'
+import { isUpload, localPath, type LibraryItem } from './library'
 import { served, readRemote, remoteUrl } from './remote'
 import { DeliveredPreview } from './remote-preview'
 import { ImageSteps, ImageZoom } from './gallery'
@@ -122,22 +123,12 @@ const LoadedPicture = ({ item, full = false, wrap }: PictureProps) => {
 
 export const download = async (services: Services, item: LibraryItem) => {
   const { bridge, t, toasts } = services
-  const path = localPath(item)
   try {
-    if (web(item)) {
-      if (item.kind !== 'image') return openWeb(services, item)
-      await bridge.invoke('image.save', { url: item.value })
-      return
-    }
-    if (!available(item, services.backends)) throw new Error(t.t('fileMenu.revealUnavailable'))
-    const link = document.createElement('a')
-    link.download = item.label
-    if (path !== null) link.href = unwrap(await bridge.invoke('fs.readDataUrl', { path })).dataUrl
-    else if (item.value.startsWith('data:image/')) link.href = item.value
-    else if (served(item)) link.href = remoteUrl(await readRemote(services.backends, item))
-    else throw new Error(t.t('fileMenu.revealUnavailable'))
-    if (!available(item, services.backends)) throw new Error(t.t('fileMenu.revealUnavailable'))
-    link.click()
+    if (web(item) && item.kind !== 'image') return openWeb(services, item)
+    const saved = web(item)
+      ? await bridge.invoke('image.save', { url: item.value })
+      : await saveDelivery(services, item)
+    if (saved) toasts.show({ kind: 'success', title: t.t('fileMenu.downloadSaved'), message: item.label })
   } catch (error) {
     toasts.show({
       kind: 'error',

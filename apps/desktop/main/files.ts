@@ -10,6 +10,7 @@ import {
   lstat,
   open,
   readFile,
+  realpath,
   rename,
   stat,
   unlink,
@@ -19,6 +20,7 @@ import {
 import { basename, dirname, extname, join, resolve } from 'node:path'
 import type { FileContent, PickedFile } from '@hermes/desktop-ipc'
 import { resolvePath } from './workspace/paths.ts'
+import { reservePaths } from './workspace/reservations.ts'
 
 const MAX_READ_BYTES = 64 * 1024 * 1024
 
@@ -84,7 +86,23 @@ async function destination(path: string) {
 
 /** Publish only a complete export. Stage beside the chosen file, keeping
  * the old bytes in place on a write, flush, close or rename error. */
-export async function saveExport(path: string, write: (file: FileHandle) => Promise<void>): Promise<void> {
+export async function saveExport(
+  path: string,
+  write: (file: FileHandle) => Promise<void>,
+  signal?: AbortSignal,
+): Promise<void> {
+  signal?.throwIfAborted()
+  const target = join(await realpath(dirname(path)), basename(path))
+  const release = reservePaths(target)
+  try {
+    await publish(target, write, signal)
+  } finally {
+    release()
+  }
+}
+
+async function publish(path: string, write: (file: FileHandle) => Promise<void>, signal?: AbortSignal) {
+  signal?.throwIfAborted()
   const before = await destination(path)
   if (before) await access(path, constants.W_OK)
   const staged = join(dirname(path), '.hermes-' + randomUUID() + '.tmp')
@@ -103,8 +121,15 @@ export async function saveExport(path: string, write: (file: FileHandle) => Prom
       await file.close()
     }
     const after = await destination(path)
-    if (after?.dev !== before?.dev || after?.ino !== before?.ino || after?.ctimeNs !== before?.ctimeNs)
+    if (
+      after?.dev !== before?.dev ||
+      after?.ino !== before?.ino ||
+      after?.size !== before?.size ||
+      after?.mtimeNs !== before?.mtimeNs ||
+      after?.ctimeNs !== before?.ctimeNs
+    )
       throw new Error('The chosen file changed during export.')
+    signal?.throwIfAborted()
     await rename(staged, path)
   } catch (error) {
     await unlink(staged).catch(() => undefined)

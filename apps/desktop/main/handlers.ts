@@ -15,7 +15,7 @@ import {
   systemPreferences,
 } from 'electron'
 import type { BrowserWindow, OpenDialogOptions } from 'electron'
-import type { Caller, coreChannels, Handlers, HandlersOf, ProfileId } from '@hermes/desktop-ipc'
+import type { Caller, coreChannels, Handlers, HandlersOf, ParamsOf, ProfileId } from '@hermes/desktop-ipc'
 import type { Backends } from './backends.ts'
 import type { DeepLinks } from './deep-links.ts'
 import { join, resolve } from 'node:path'
@@ -25,6 +25,7 @@ import type { Logger } from './log.ts'
 import type { TerminalSession } from './session-terminal.ts'
 import type { Settings } from './settings.ts'
 import type { Updater } from './updates/updater.ts'
+import { Downloads } from './downloads.ts'
 import { saveWebImage } from './web-image.ts'
 import type { Windows } from './windows.ts'
 
@@ -40,6 +41,7 @@ export interface HandlerContext {
   readonly deepLinks: DeepLinks
   readonly settings: Settings
   readonly updater: Updater
+  readonly downloadSignal: (request: ParamsOf<'file.save'>) => AbortSignal
   readonly resumeTerminal: (session: TerminalSession) => Promise<void>
   readonly relaunch: () => void
   readonly settingsChanged: () => void
@@ -74,6 +76,17 @@ function coreHandlers(ctx: HandlerContext): HandlersOf<typeof coreChannels> {
   }
   const profileOf = (requested: ProfileId | undefined): ProfileId => requested ?? ctx.backends.primary
   const notifications = new Map<string, Notification>()
+  const downloads = new Downloads()
+  const choose = async (caller: Caller, name: string) => {
+    let defaultPath = name
+    try {
+      defaultPath = join(app.getPath('downloads'), name)
+    } catch {
+      // Let the dialog use its last folder when the OS has no Downloads path.
+    }
+    const result = await dialog.showSaveDialog(windowOf(caller), { defaultPath })
+    return result.canceled ? null : (result.filePath ?? null)
+  }
 
   return {
     'backend.status': () => ctx.backends.get(ctx.backends.primary).status,
@@ -129,17 +142,33 @@ function coreHandlers(ctx: HandlerContext): HandlersOf<typeof coreChannels> {
     'window.stopFind': (_params, caller) => windowOf(caller).webContents.stopFindInPage('clearSelection'),
 
     'shell.openExternal': ({ url }) => openExternal(url),
-    'image.save': ({ url }, caller) =>
-      saveWebImage(url, async name => {
-        let defaultPath = name
-        try {
-          defaultPath = join(app.getPath('downloads'), name)
-        } catch {
-          // Let the dialog use its last folder when the OS has no Downloads path.
-        }
-        const result = await dialog.showSaveDialog(windowOf(caller), { defaultPath })
-        return result.canceled ? null : (result.filePath ?? null)
-      }),
+    'image.save': ({ url }, caller) => saveWebImage(url, name => choose(caller, name)),
+    'file.part': (part, caller) => downloads.receive(caller.windowId, part),
+    'file.save': async (item, caller) => {
+      const owner = caller.windowId
+      const contents = windowOf(caller).webContents
+      const gateway = ctx.downloadSignal(item)
+      const page = new AbortController()
+      const stop = () => page.abort()
+      const navigate = (event: { isMainFrame: boolean; isSameDocument: boolean }) => {
+        if (event.isMainFrame && !event.isSameDocument) stop()
+      }
+      contents.once('render-process-gone', stop)
+      contents.once('destroyed', stop)
+      contents.on('did-start-navigation', navigate)
+      try {
+        return await downloads.save(owner, item, {
+          home: ctx.home,
+          signal: AbortSignal.any([gateway, page.signal]),
+          choose: name => choose(caller, name),
+          request: message => ctx.windows.pushTo(owner, 'file.next', message),
+        })
+      } finally {
+        contents.off('render-process-gone', stop)
+        contents.off('destroyed', stop)
+        contents.off('did-start-navigation', navigate)
+      }
+    },
     'shell.reveal': ({ path }) => shell.showItemInFolder(path),
     'dialog.open': async ({ mode, multiple, title, filters }, caller) => {
       const properties: OpenDialogOptions['properties'] = [

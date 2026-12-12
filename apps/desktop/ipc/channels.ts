@@ -25,7 +25,7 @@ import type {
   UpdateStatus,
   WindowState,
 } from './types.ts'
-import { invoke, out, path, profileId, push, send } from './define.ts'
+import { id, invoke, out, path, profileId, push, send } from './define.ts'
 import { editChannels } from './features/edit.ts'
 import { powerChannels } from './features/power.ts'
 import { fsChannels } from './features/fs.ts'
@@ -138,6 +138,30 @@ export const coreChannels = {
     out<string | null>(),
   ),
   'file.read': invoke(s.object({ path }), out<FileContent>()),
+  // Only the native dialog chooses the destination. Remote delivery bytes
+  // travel one requested chunk at a time through the initiating window.
+  'file.save': invoke(
+    s.object({
+      id,
+      gateway: id,
+      generation: s.number({ int: true, min: 0 }),
+      name: s.string({ min: 1, max: 4096 }),
+      path: s.nullable(path),
+    }),
+    out<boolean>(),
+  ),
+  'file.next': push(out<{ readonly id: string; readonly offset: number }>()),
+  'file.part': send(
+    s.union(
+      s.object({ id, error: s.string({ min: 1, max: 2048 }) }),
+      s.object({
+        id,
+        offset: s.number({ int: true, min: 0, max: 256 << 20 }),
+        size: s.number({ int: true, min: 0, max: 256 << 20 }),
+        data: s.string({ max: 1_398_104 }),
+      }),
+    ),
+  ),
   'file.write': invoke(s.object({ path, text: s.string({ max: 64 << 20 }) }), out<void>()),
   'clipboard.writeText': send(s.object({ text: s.string({ max: 16 << 20 }) })),
   'clipboard.readText': invoke(s.none, out<string>()),

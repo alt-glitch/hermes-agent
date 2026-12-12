@@ -197,6 +197,26 @@ describe('the app', () => {
       expect(Buffer.from(read.base64, 'base64').toString()).toBe('read me')
       expect(await refused('file.read', { path: app.dir })).toContain('not a file')
     },
+    'file.save': async () => {
+      expect(
+        await refused('file.save', {
+          id: 'stale',
+          name: 'file.txt',
+          gateway: 'other',
+          generation: 0,
+          path: join(app.dir, 'read.txt'),
+        }),
+      ).toContain('gateway has changed')
+    },
+    'file.next': async () => {
+      // The renderer gateway test verifies every block of a real transfer.
+      // A refused destination must not start requesting file data.
+      expect(await pushes('file.next')).toEqual([])
+    },
+    'file.part': async () => {
+      await refusedSend('file.part', { id: 'stale', offset: -1, size: 0, data: '' })
+      await send('file.part', { id: 'stale', error: 'already cancelled' })
+    },
     'clipboard.writeText': async () => {
       await send('clipboard.writeText', { text: 'hermes e2e clipboard' })
     },

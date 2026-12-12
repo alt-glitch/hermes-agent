@@ -147,6 +147,17 @@ export class Connections {
     }
   }
 
+  downloadSignal(gateway: string, generation: number, devicePath: boolean): AbortSignal {
+    const target = this.target()
+    if (
+      gateway !== target.gateway ||
+      generation !== target.generation ||
+      (devicePath && target.kind !== 'local')
+    )
+      throw new Error('The active gateway has changed.')
+    return this.#requests.signal
+  }
+
   /** A stale window must not direct its next keystrokes or working directory to another host. */
   terminal(owner: TerminalOwner | undefined, cwd: string | undefined): TerminalTarget | null {
     const target = this.#current()

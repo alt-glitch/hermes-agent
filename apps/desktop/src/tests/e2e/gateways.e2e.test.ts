@@ -6,6 +6,9 @@ import { once } from 'node:events'
 import { spawnSync } from 'node:child_process'
 import {
   copyFileSync,
+  appendFileSync,
+  statSync,
+  readdirSync,
   existsSync,
   mkdirSync,
   readFileSync,
@@ -1245,3 +1248,71 @@ test('portal: switching away from a remote gateway fences a draft that failed to
     expect(remote.requests()).toHaveLength(0)
   })
 })
+
+test('portal: a large download saves original profile bytes and cancels partial replacements', async () => {
+  const local = await World.create([])
+  worlds.push(local)
+  const name = 'report.bin'
+  const remote = await World.create(dir => [
+    { text: 'Report ready.\nMEDIA:' + join(dir, 'home', 'profiles', 'work', 'outputs', name) },
+  ])
+  worlds.push(remote)
+  useLab(local, launchGateway(remote))
+  const folder = join(remote.home, 'profiles', 'work', 'outputs')
+  mkdirSync(folder, { recursive: true })
+  const source = join(folder, name)
+  const original = Buffer.alloc(16 * 1024 * 1024 + 37, 37)
+  writeFileSync(source, original)
+  const app = await local.launch({ entry: join(import.meta.dir, 'fixture', 'session-picker.mjs') })
+  await guard(local, app, 'large-download', async () => {
+    const target = join(local.userData, name)
+    const held = () =>
+      readdirSync(local.userData).some(file => file.startsWith('.hermes-') && file.endsWith('.tmp'))
+    writeFileSync(target, 'keep me')
+    const work = '.portal-agent-group[aria-label^=Work] button:has(.codicon-add)'
+    await app.waitFor(`!!document.querySelector('${work}')`, 'the remote profile')
+    await app.click(work)
+    await sendPrompt(app, 'Make the report')
+    const download = '.inline-delivery button:has(.codicon-desktop-download)'
+    await app.waitFor(`!!document.querySelector('${download}')`, 'download action')
+    await app.eval(`(() => {
+      const send=WebSocket.prototype.send
+      window.hold=true
+      window.offsets=[]
+      WebSocket.prototype.send=function(raw){
+        const frame=JSON.parse(raw)
+        if(frame.method==='sessions.download_artifact'){
+          window.offsets.push(frame.params.offset)
+          if(frame.params.offset>0 && window.hold){
+            window.resume=()=>send.call(this,raw)
+            return
+          }
+        }
+        return send.call(this,raw)
+      }
+    })()`)
+    await app.click(download)
+    await app.waitFor('!!window.resume', 'first block staged before requesting more', 5000)
+    expect(held()).toBe(true)
+    expect(readFileSync(target, 'utf8')).toBe('keep me')
+    appendFileSync(source, 'change the version')
+    await app.eval('window.hold=false; window.resume(); window.resume=null')
+    await app.waitFor('document.body.innerText.includes("Download failed")', 'stale source refused')
+    expect(held()).toBe(false)
+    expect(readFileSync(target, 'utf8')).toBe('keep me')
+    writeFileSync(source, original)
+    await app.eval('window.offsets=[]')
+    await app.click(download)
+    expect(await eventually(() => statSync(target).size === original.length, 15000)).toBe(true)
+    expect(readFileSync(target).equals(original)).toBe(true)
+    expect(await app.eval('window.offsets')).toEqual(Array.from({ length: 17 }, (_, i) => i * 1024 * 1024))
+    await app.eval('window.hold=true')
+    await app.click(download)
+    await app.waitFor('!!window.resume', 'another transfer pending')
+    expect(held()).toBe(true)
+    await app.eval("void window.hermes.invoke('connections.select',{id:'local'})")
+    expect(await eventually(() => !held(), 5000)).toBe(true)
+    expect(readFileSync(target).equals(original)).toBe(true)
+    expect(local.requests()).toHaveLength(0)
+  })
+}, 120000)

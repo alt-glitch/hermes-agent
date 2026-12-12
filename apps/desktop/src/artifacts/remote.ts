@@ -1,6 +1,6 @@
 /** Remote paths always belong to the backend that issued the chat. The
  * desktop sends a message reference back, never a local filesystem request. */
-import type { ArtifactFile } from '@hermes/wire'
+import type { ArtifactFile, ReadArtifact } from '@hermes/wire'
 import type { Backends } from '../app/backends'
 import { localHost, type LibraryItem } from './library'
 
@@ -24,18 +24,25 @@ export const readDelivery = async (
   item: Delivery,
   thumbnail = false,
 ): Promise<ArtifactFile> => {
-  const { owner, sessionId } = item.chat
-  if (owner.connection !== backends.connection) throw new Error('This chat belongs to another machine.')
-  const reader = item.reader ?? owner.profile
-  const client = await backends.client(reader)
+  if (item.chat.owner.connection !== backends.connection)
+    throw new Error('This chat belongs to another machine.')
+  const client = await backends.client(item.reader ?? item.chat.owner.profile)
   return client.call('sessions.read_artifact', {
+    ...deliveryRequest(item),
+    ...(thumbnail ? { thumbnail: true } : {}),
+  })
+}
+
+export const deliveryRequest = (item: Delivery): ReadArtifact => {
+  const { owner, sessionId } = item.chat
+  const reader = item.reader ?? owner.profile
+  return {
     ...(reader !== owner.profile && { profile: owner.profile }),
     session: sessionId,
     message: item.message,
     identity: item.identity,
     ...(item.source ? { source: item.source } : {}),
-    ...(thumbnail ? { thumbnail: true } : {}),
-  })
+  }
 }
 
 export const remoteUrl = (file: ArtifactFile): string => {
