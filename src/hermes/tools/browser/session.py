@@ -16,7 +16,7 @@ from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass, field
 
 from hermes.tools.browser import cloud as _cloud
-from hermes.tools.browser import harness
+from hermes.tools.browser import harness, persistent
 from hermes.tools.browser.local import LaunchError, LocalBrowser, launch_chromium, launch_lightpanda
 from hermes.tools.browser.settings import Settings, read
 from hermes.tools.browser.supervisor import Supervisor
@@ -44,7 +44,7 @@ class Session:
     kind: Kind
     cdp_url: str
     turn: int
-    local: LocalBrowser | None = None          # owned by this session (None: shared or remote)
+    local: LocalBrowser | persistent.ProfileUse | None = None          # owned by this session (None: shared or remote)
     cloud: tuple[_cloud.CloudSession, _cloud.Release] | None = None
     environ: Mapping[str, str] = field(default_factory=dict)   # what the release request may use
     fallback_reason: str | None = None
@@ -55,7 +55,7 @@ class Session:
         if self.cloud is not None:
             _cloud.release(Http(self.environ), self.cloud[1], self.cloud[0])
 
-    def dead(self, shared: LocalBrowser | None) -> bool:
+    def dead(self, shared: persistent.ProfileUse | None) -> bool:
         if self.local is not None:
             return not self.local.alive()
         return self.kind is Kind.CHROMIUM and (shared is None or not shared.alive() or shared.cdp_url != self.cdp_url)
@@ -89,12 +89,13 @@ class BrowserConnection:
 
     def __init__(self, endpoint: str) -> None:
         self.endpoint = endpoint
+        self.user_data_dir = ""
         self.namespace = uuid.uuid4().hex
         self.lock = threading.Lock()
         self._startup = threading.Lock()
         self.closed = False
         self.sessions: dict[str, Session] = {}
-        self.shared: LocalBrowser | None = None
+        self.shared: persistent.ProfileUse | None = None
         self.daemons: set[harness.Daemon] = set()
         self.supervisor: Supervisor | None = None
         self.sidecar_routes: dict[str, bool] = {}
@@ -145,6 +146,8 @@ class BrowserConnection:
         with self._startup:
             self._check(ctx)
             with self.lock:
+                if self.shared is not None and self.shared.alive():
+                    self.shared.verify(settings.user_data_dir)
                 existing = self.sessions.get(key)
                 if existing is not None and not existing.dead(self.shared):
                     return existing
@@ -160,7 +163,8 @@ class BrowserConnection:
                 with self.lock:
                     if self.closed or ctx.cancel.is_set:
                         raise LaunchError("Browser connection closed or interrupted.")
-                    if settings.user_data_dir and created.kind is Kind.CHROMIUM and created.local is not None:
+                    if isinstance(created.local, persistent.ProfileUse):
+                        created.local.verify(settings.user_data_dir)
                         # Transfer the new process to the connection only on publication.
                         self.shared, created.local = created.local, None
                     self.sessions[key] = created
@@ -199,8 +203,9 @@ class BrowserConnection:
             with self.lock:
                 if self.shared is not None and self.shared.alive():
                     return Session(key, Kind.CHROMIUM, self.shared.cdp_url, ctx.turn)
-        profile_key = f"profile:{settings.user_data_dir}" if settings.user_data_dir else key
-        browser = launch_chromium(ctx, settings, profile_key)
+            lease = persistent.acquire(ctx, settings)
+            return Session(key, Kind.CHROMIUM, lease.cdp_url, ctx.turn, local=lease)
+        browser = launch_chromium(ctx, settings, key)
         return Session(key, Kind.CHROMIUM, browser.cdp_url, ctx.turn, local=browser)
 
     # --- the supervisor ---------------------------------------------------------------------
@@ -266,8 +271,10 @@ class BrowserState:
             settings = read(ctx, self.live_cdp)
             stale = self._turn is not None and ctx.turn != self._turn and not settings.headed
             self._turn = ctx.turn
-            previous = self._replace() if stale else None
+            changed = self.connection.user_data_dir != settings.user_data_dir
+            previous = self._replace() if stale or changed else None
             run = self.connection
+            run.user_data_dir = settings.user_data_dir
             self._active += 1
             if self._timer is not None:
                 self._timer.cancel()

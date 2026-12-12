@@ -57,25 +57,36 @@ class _TemporaryProfile:
             return
 
 
+@dataclass(frozen=True, slots=True)
+class DevToolsEndpoint:
+    url: str
+    identity: os.stat_result
+
+
 @dataclass
 class LocalBrowser:
     """A browser process this conversation started. `throwaway` is the profile dir to delete after."""
 
     child: Child
-    cdp_url: str
+    endpoint: str | DevToolsEndpoint
     log: Path
     throwaway: _TemporaryProfile | None = None
+
+    @property
+    def cdp_url(self) -> str:
+        return self.endpoint if isinstance(self.endpoint, str) else self.endpoint.url
 
     def alive(self) -> bool:
         return self.child.poll() is None
 
-    def stop(self) -> None:
+    def stop(self) -> bool:
         try:
             stopped = self.child.kill()
         finally:
             self.child.close()
         if stopped and self.throwaway is not None:
             self.throwaway.remove()
+        return stopped
 
 
 def browser_environ(ctx: ToolContext) -> dict[str, str]:
@@ -160,7 +171,7 @@ def _throwaway_dir(ctx: ToolContext, key: str) -> _TemporaryProfile:
     return _TemporaryProfile(path, path.lstat())
 
 
-def _devtools(profile: Path) -> tuple[int, str] | None:
+def _devtools(profile: Path) -> DevToolsEndpoint | None:
     path = profile / "DevToolsActivePort"
     try:
         info = path.lstat()
@@ -171,6 +182,7 @@ def _devtools(profile: Path) -> tuple[int, str] | None:
             if not os.path.samestat(info, os.fstat(stream.fileno())):
                 return None
             data = stream.read(1025)
+            read = os.fstat(stream.fileno())
         lines = data.decode("utf-8-sig").splitlines()
     except (OSError, UnicodeError):
         return None
@@ -179,7 +191,7 @@ def _devtools(profile: Path) -> tuple[int, str] | None:
     prefix = "/devtools/browser/"
     if not lines[1].startswith(prefix) or not lines[1][len(prefix):].replace("-", "").isalnum():
         return None
-    return int(lines[0]), lines[1]
+    return DevToolsEndpoint(f"ws://127.0.0.1:{int(lines[0])}{lines[1]}", read)
 
 
 def launch_chromium(ctx: ToolContext, settings: Settings, key: str) -> LocalBrowser:
@@ -193,7 +205,14 @@ def launch_chromium(ctx: ToolContext, settings: Settings, key: str) -> LocalBrow
             else:
                 profile = Path(settings.user_data_dir)
                 profile.mkdir(parents=True, exist_ok=True, mode=0o700)
-                (profile / "DevToolsActivePort").unlink(missing_ok=True)
+                if any(os.path.lexists(profile / name) for name in ("SingletonLock", "DevToolsActivePort")):
+                    raise LaunchError("The Chromium profile is already in use or has an unverified endpoint. "
+                                      "Close the browser or select a different browser.user_data_dir.")
+                log = profile / _LOG
+                if os.path.lexists(log):
+                    info = log.lstat()
+                    if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+                        raise LaunchError("The Chromium profile has an unsafe launch log.")
         except OSError as exc:
             raise LaunchError(f"Could not create the browser profile directory: {exc}") from exc
         env = browser_environ(ctx)
@@ -207,12 +226,13 @@ def launch_chromium(ctx: ToolContext, settings: Settings, key: str) -> LocalBrow
         browser = LocalBrowser(child, "", log, temporary)
         cleanup.pop_all()  # The child now owns this directory until its entire tree exits.
         cleanup.callback(browser.stop)
-        browser.cdp_url = _wait_for_chromium(ctx, settings, child, profile, log)
+        browser.endpoint = _wait_for_chromium(ctx, settings, child, profile, log)
         cleanup.pop_all()
         return browser
 
 
-def _wait_for_chromium(ctx: ToolContext, settings: Settings, child: Child, profile: Path, log: Path) -> str:
+def _wait_for_chromium(ctx: ToolContext, settings: Settings, child: Child, profile: Path,
+                       log: Path) -> DevToolsEndpoint:
     deadline = time.monotonic() + settings.launch_timeout
     while True:
         found = _devtools(profile)
@@ -224,7 +244,7 @@ def _wait_for_chromium(ctx: ToolContext, settings: Settings, child: Child, profi
                     if "sandbox" in tail.lower() else "")
             raise LaunchError(f"Chromium exited with code {code} during startup.{hint}" + (f"\n{tail}" if tail else ""))
         if found is not None:
-            return f"ws://127.0.0.1:{found[0]}{found[1]}"
+            return found
         if time.monotonic() >= deadline:
             raise LaunchError("Chromium did not expose a DevTools endpoint in time.")
         time.sleep(0.1)

@@ -391,3 +391,38 @@ def test_a_late_browser_timer_cannot_close_an_active_call_or_restart_after_teard
         proceed.set()
         timer.join(5)
         ctx.state.close()
+
+
+def test_a_persistent_browser_outlives_its_first_chat_then_reopens(tmp_path: Path) -> None:
+    from hermes.tools.browser import session
+
+    profile = tmp_path / "persistent"
+    config = LEAN + f"  user_data_dir: '{profile}'\n"
+
+    def chat(name: str) -> ToolContext:
+        root = tmp_path / name
+        root.mkdir()
+        return _ctx(root, config)
+
+    first, second, later = chat("one"), chat("two"), chat("later")
+    try:
+        assert _exec(first, "print(1)")["success"]
+        note = profile / "user-data"
+        note.write_text("keep")
+        result = _exec(second, "print(2)")
+        assert result["success"], result
+        assert (session.of(first.state).sessions[first.session_id].cdp_url
+                == session.of(second.state).sessions[second.session_id].cdp_url)
+        first.state.close()
+        result = _exec(second, "print(js('2+3'))")
+        assert result["success"] and "5" in result["output"], result
+        second.state.close()
+        assert not _ours(str(profile))
+        assert note.read_text() == "keep"
+        result = _exec(later, "print(3)")
+        assert result["success"], result
+    finally:
+        first.state.close()
+        second.state.close()
+        later.state.close()
+    assert not _ours(str(profile)) and note.read_text() == "keep"
