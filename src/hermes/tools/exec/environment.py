@@ -13,14 +13,12 @@ from pathlib import Path
 
 from hermes.core import platform
 from hermes.core.background import Process
-from hermes.core.redact import Mode, Redactor, RedactPolicy, Source
+from hermes.core.redact import Redactor, RedactPolicy
 from hermes.core.scalars import parse_bool
-from hermes.core.text import strip_ansi
 from hermes.tools.exec import shell
 from hermes.tools.exec.backends.contract import Backend
 from hermes.tools.exec.child_env import child_environ
 from hermes.tools.exec.completion import PROCESSES_KEY
-from hermes.tools.exec.output import redaction_source
 from hermes.tools.exec.policy import BACKENDS, TerminalPolicy, unknown_backend
 from hermes.tools.exec.processes import Processes, recover
 from hermes.tools.registry.types import ConversationState, Provisioner, ToolContext
@@ -136,26 +134,20 @@ def environment(ctx: ToolContext, policy: TerminalPolicy) -> Environment:
         return env
 
 
-def redactors(ctx: ToolContext) -> tuple[Callable[[str, str], str], Callable[[str], str]]:
-    """(what a command printed, a command line) redaction under `security.redact_secrets`."""
-    redactor = Redactor(RedactPolicy(enabled=parse_bool(ctx.config.get("security.redact_secrets"), True)))
-    return (lambda text, command: str(redactor.redact(strip_ansi(text), Mode(source=redaction_source(command)))),
-            lambda text: str(redactor.redact(text, Mode(source=Source.TEXT))))
-
-
 def processes(ctx: ToolContext, grace: float = 2.0) -> Processes:
     with _lock(ctx.state):
         procs: Processes | None = ctx.state.extra.get(_PROCS)
         if procs is None:
-            output, command = redactors(ctx)
+            enabled = parse_bool(ctx.config.get("security.redact_secrets"), True)
+            redactor = Redactor(RedactPolicy(enabled=enabled))
             recover(Path(os.fspath(ctx.home)))  # what a crashed owner left reaches its one end first
             state = ctx.state
 
             def tell(value: Process) -> None:  # whoever watches now: a host may start watching later
                 if (observe := state.observe_process) is not None:
                     observe(value)
-            procs = Processes(home=Path(os.fspath(ctx.home)), owner=ctx.session_id, redact_as=output,
-                              redact_command=command, grace=grace, observe=tell)
+            procs = Processes(home=Path(os.fspath(ctx.home)), owner=ctx.session_id, redactor=redactor,
+                              grace=grace, observe=tell)
             ctx.state.extra[_PROCS] = procs
             _register_close(ctx.state)
         return procs

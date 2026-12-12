@@ -107,3 +107,36 @@ def test_the_values_tail_is_redacted_before_it_is_cut(ctx: ToolContext) -> None:
     _manage(ctx, action="wait", session_id=sid, timeout=10)
     [value] = process_values(ctx.state)
     assert value.output.seen == len(SECRET) + pad and SECRET[-12:] not in value.output.tail
+
+
+def test_live_output_opt_out_cannot_write_secrets_into_process_files(tmp_path: Path) -> None:
+    """Like original terminal_backends/process_registry_results.py, always mask on disk."""
+    home = tmp_path / "home"
+    home.mkdir()
+    (home / "config.yaml").write_text("security:\n  redact_secrets: false\n")
+    context = _ctx(tmp_path)
+    try:
+        assert context.config.get("security.redact_secrets") is False
+        sid = _start(context, f"echo {SECRET}; sleep 0.4", watch_patterns=[SECRET])
+        running = (home / "processes.json").read_text()
+        result = _manage(context, action="wait", session_id=sid, timeout=10)
+        assert SECRET in result["output"]
+        saved = (home / "logs" / "process-results" / f"{sid}.json").read_text()
+        assert SECRET not in saved
+        assert SECRET not in running
+    finally:
+        context.state.close()
+
+
+def test_a_large_foreground_answer_still_masks_its_saved_copy(tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    home.mkdir()
+    (home / "config.yaml").write_text("security:\n  redact_secrets: false\n")
+    context = _ctx(tmp_path)
+    try:
+        (tmp_path / "large").write_text(SECRET + "\n" + "test output\n" * 6000)
+        answer = json.loads(terminal({"command": "cat large"}, context))
+        assert SECRET in answer["output"]
+        assert SECRET not in Path(answer["full_output_path"]).read_text()
+    finally:
+        context.state.close()

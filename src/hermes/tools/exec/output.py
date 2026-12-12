@@ -137,6 +137,10 @@ def _spill(text: str, ctx: ToolContext) -> str | None:
 
 
 def shown(raw: str, command: str, suffix: str, ctx: ToolContext, *, limit: int, enabled: bool) -> Shown:
-    masked = Redactor(RedactPolicy(enabled=enabled)).redact(strip_ansi(raw), Mode(source=redaction_source(command)))
-    spill = _spill(str(masked), ctx) if len(raw) > limit else None
+    redactor = Redactor(RedactPolicy(enabled=enabled))
+    text, source = strip_ansi(raw), redaction_source(command)
+    masked = redactor.redact(text, Mode(source=source))
+    spill = None
+    if len(raw) > limit:
+        spill = _spill(str(redactor.redact(text, Mode(source=source, force=True))), ctx)
     return Shown(_window(masked, limit, suffix).strip(), len(raw), spill)

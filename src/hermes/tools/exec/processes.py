@@ -45,9 +45,12 @@ from hermes.core.background import (
     termination_source,
 )
 from hermes.core.proc import ProcessId
+from hermes.core.redact import Mode, Redactor
+from hermes.core.text import strip_ansi
 from hermes.core.units import EpochSeconds, epoch_seconds
 from hermes.tools.exec.backends.contract import Backend, BackendError, Job
 from hermes.tools.exec.completion import Completion, Notice
+from hermes.tools.exec.output import redaction_source
 
 KEEP_CHARS = 200_000
 COMPLETION_CHARS = TAIL_CHARS
@@ -127,14 +130,13 @@ class _Flags:
 
 
 class Processes:
-    """The background processes of one conversation. `redact_as(text, command)` masks what a command
-    printed (ANSI stripped first); `redact_command` masks a command line."""
+    """The background processes of one conversation. Live masking follows the profile.
+    Persistent files always use forced masking, including checkpoints and watch patterns.
+    """
 
-    def __init__(self, *, home: Path, owner: str, redact_as: Callable[[str, str], str],
-                 redact_command: Callable[[str], str], grace: float,
+    def __init__(self, *, home: Path, owner: str, redactor: Redactor, grace: float,
                  observe: Callable[[Process], None] | None = None) -> None:
-        self.home, self.owner, self.redact_as, self.grace = home, owner, redact_as, grace
-        self.redact_command = redact_command
+        self.home, self.owner, self.redactor, self.grace = home, owner, redactor, grace
         self.observe = observe              # told the value at start, at the end, at each watch match
         self._procs: dict[str, Proc] = {}
         self._lock = threading.Lock()
@@ -142,6 +144,13 @@ class Processes:
         self._arrived = threading.Condition()
         self._monitor: threading.Thread | None = None
         self._flags = _Flags()
+
+    def redact_as(self, text: str, command: str, *, force: bool = False) -> str:
+        mode = Mode(source=redaction_source(command), force=force)
+        return str(self.redactor.redact(strip_ansi(text), mode))
+
+    def redact_command(self, text: str, *, force: bool = False) -> str:
+        return str(self.redactor.redact(text, Mode(force=force)))
 
     # --- starting and finding -------------------------------------------------------------
 
@@ -418,11 +427,13 @@ class Processes:
         directory = self.home / "logs" / "process-results"
         try:
             directory.mkdir(parents=True, exist_ok=True, mode=0o700)
-            record = {"id": proc.id, "command": self.redact_command(proc.launch.command), "cwd": proc.launch.cwd,
+            record = {"id": proc.id, "command": self.redact_command(proc.launch.command, force=True),
+                      "cwd": proc.launch.cwd,
                       "task_id": proc.owner, "owner_task_id": proc.owner, "session_key": proc.owner,
                       "parent_session_id": proc.owner, "started_at": proc.started, "exit_code": exit_code(state),
                       "completion_reason": completion_reason(state), "termination_source": termination_source(state),
-                      "notify_on_complete": proc.notify, "output": self.redact_as(proc.tail.text, proc.launch.command)}
+                      "notify_on_complete": proc.notify,
+                      "output": self.redact_as(proc.tail.text, proc.launch.command, force=True)}
             fs.write_secret(directory / f"{proc.id}.json", fs_json(record))
             _results(self.home)
         except OSError:
@@ -444,14 +455,16 @@ class Processes:
     def _entry(self, proc: Proc, owner_pid: int) -> dict[str, Any]:
         host = proc.host_id
         ticks = host.start_ticks * os.sysconf("SC_CLK_TCK") // 100 if host and host.start_ticks is not None else None
-        return {"session_id": proc.id, "command": self.redact_command(proc.launch.command), "pid": proc.job.pid,
+        return {"session_id": proc.id, "command": self.redact_command(proc.launch.command, force=True),
+                "pid": proc.job.pid,
                 "pid_scope": "host" if proc.backend == "local" else "sandbox", "host_start_time": ticks,
                 "systemd_unit": "", "wsl_chain": False, "cwd": proc.launch.cwd, "started_at": proc.started,
                 "task_id": proc.owner, "owner_task_id": proc.owner, "session_key": proc.owner,
                 "watcher_platform": "", "watcher_chat_id": "", "watcher_user_id": "", "watcher_user_name": "",
                 "watcher_thread_id": "", "watcher_message_id": "", "watcher_interval": 0,
                 "parent_session_id": proc.owner, "notify_on_complete": proc.notify, "completion_output_chars": 0,
-                "watch_patterns": list(proc.launch.watch), "heartbeat_seconds": proc.launch.heartbeat,
+                "watch_patterns": [self.redact_command(p, force=True) for p in proc.launch.watch],
+                "heartbeat_seconds": proc.launch.heartbeat,
                 "persist_on_release": proc.launch.persist, "output_log": "", "owner_pid": owner_pid}
 
 
@@ -486,6 +499,7 @@ def recover(home: Path) -> list[ProcId]:
         state = Lost(cause="owner_died", at=_now())
         fields = ("command", "cwd", "task_id", "owner_task_id", "session_key", "parent_session_id", "started_at")
         record: dict[str, object] = {key: row.get(key) for key in fields}
+        record["command"] = str(Redactor().redact(str(row.get("command") or ""), Mode(force=True)))
         record.update(id=row["session_id"], exit_code=exit_code(state), completion_reason=completion_reason(state),
                       termination_source=termination_source(state),
                       notify_on_complete=bool(row.get("notify_on_complete")), output="")
@@ -498,7 +512,13 @@ def recover(home: Path) -> list[ProcId]:
 def _abandoned(row: dict[str, object], gone: Callable[[object], bool]) -> bool:
     """A `processes.json` entry whose owner is gone and whose process is gone, or ran in the owner's sandbox."""
     ident = row.get("session_id")
-    if not (isinstance(ident, str) and ident.startswith("proc_") and gone(row.get("owner_pid"))):
+    if not isinstance(ident, str):
+        return False
+    try:
+        proc_id(ident)
+    except ValueError:
+        return False
+    if not gone(row.get("owner_pid")):
         return False
     return row.get("pid_scope", "host") != "host" or gone(row.get("pid"))
 

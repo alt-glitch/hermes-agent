@@ -73,3 +73,17 @@ def test_a_dead_owners_processes_each_reach_one_end(rows: list[tuple[str, str, b
                     assert state.cause == "owner_died"
             else:
                 assert not receipt.exists()
+
+
+def test_recovery_masks_old_checkpoints_and_leaves_invalid_ids_alone(tmp_path: Path) -> None:
+    key = "sk-proj-" + "Q7f2" * 10
+    entry = {"command": "echo " + key, "owner_pid": DEAD, "pid": DEAD}
+    broken = dict(entry, session_id="proc_bad")
+    ident = "proc_000000000001"
+    checkpoint = tmp_path / "processes.json"
+    checkpoint.write_text(json.dumps([broken, dict(entry, session_id=ident)]))
+    assert recover(tmp_path) == [ident]
+    assert json.loads(checkpoint.read_text()) == [broken]
+    receipt = tmp_path / "logs" / "process-results" / f"{ident}.json"
+    assert key not in receipt.read_text()
+    assert list(receipt.parent.iterdir()) == [receipt]
