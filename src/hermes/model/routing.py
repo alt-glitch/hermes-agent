@@ -28,6 +28,7 @@ class RouteProblem(enum.Enum):
     UNSUPPORTED = "unsupported"        # no row for this provider
     MISSING = "missing"                # the config lacks a value the provider needs
     INVALID = "invalid"                # a value the config gives cannot be used (a base_url that is no URL)
+    CHANGED = "changed"                # history belongs to a different endpoint
 
 
 class RouteError(Exception):
@@ -37,6 +38,12 @@ class RouteError(Exception):
         super().__init__(message)
         self.problem = problem
         self.provider = provider
+
+    def guidance(self) -> str:
+        """Safe to show before a chat opens. A malformed base URL may include credentials."""
+        if self.problem is RouteProblem.CHANGED:
+            return str(self)
+        return "The selected model is unavailable. Check the provider and endpoint in the profile settings."
 
 
 @dataclass(frozen=True, slots=True)

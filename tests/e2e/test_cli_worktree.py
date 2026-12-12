@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 from tests.e2e.test_cli_chat_query import SID, World
+from tests.e2e.test_cli_chat_query import world as world
 from tests.e2e.test_cli_tui import NEW, needs_ui
 from tests.e2e.test_cli_tui import World as Tui
 
@@ -29,8 +30,7 @@ def _tree(home: Path, repo: Path) -> Path:
     return tree
 
 
-def test_one_query_keeps_an_isolated_workspace_for_the_next_turn(tmp_path: Path) -> None:
-    world = World(tmp_path)
+def test_one_query_keeps_an_isolated_workspace_for_the_next_turn(world: World) -> None:
     _init(world.home, world.work)
     sub = world.work / "sub"
     sub.mkdir()
@@ -49,8 +49,7 @@ def test_one_query_keeps_an_isolated_workspace_for_the_next_turn(tmp_path: Path)
 
 
 @pytest.mark.parametrize("flags", [["--tui"], ["-q", "pwd?"]])
-def test_worktree_failure_never_runs_in_the_original_folder(tmp_path: Path, flags: list[str]) -> None:
-    world = World(tmp_path)
+def test_worktree_failure_never_runs_in_the_original_folder(world: World, flags: list[str]) -> None:
     done = world.run([], "chat", "--worktree", *flags)
     assert done.returncode == 1 and "git repository" in done.stderr
     assert not world.requests() and not (world.home / "state.db").exists()

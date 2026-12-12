@@ -137,3 +137,32 @@ def test_main_continues_a_conversation_this_build_stored(tmp_path: Path, writer:
     assert ours["history"] == own["history"]
     # every row this build stored, in order, with its content, then the new words
     assert [(m["role"], m["content"]) for m in ours["history"]] == [*ours["stored"], ("user", AGAIN)]
+
+
+def test_original_custom_chat_can_resume_only_on_its_own_address(tmp_path: Path) -> None:
+    log = tmp_path / "original.jsonl"
+    redirected = tmp_path / "other.jsonl"
+    server = fake_provider.serve([{"text": "Initial."}, {"text": "Resumed."}], log)
+    other = fake_provider.serve([], redirected)
+    try:
+        home, work = prepare(tmp_path, server.server_port)
+        first = hermes(True, home, work, "-z", "One")
+        assert (first.returncode, first.stdout) == (0, "Initial.\n"), first.stderr
+        sid, rows = stored(home)
+        cfg = home / "config.yaml"
+        original = cfg.read_text()
+        cfg.write_text(original.replace(str(server.server_port), str(other.server_port)))
+        refused = hermes(False, home, work, "chat", "-Q", "-q", "Two", "--resume", sid)
+        assert refused.returncode == 1, refused
+        assert "endpoint changed" in refused.stderr
+        assert not redirected.exists()
+        assert stored(home) == (sid, rows)
+        cfg.write_text(original)
+        resumed = hermes(False, home, work, "chat", "-Q", "-q", "Three", "--resume", sid)
+        assert (resumed.returncode, resumed.stdout) == (0, "Resumed.\n"), resumed.stderr
+        assert [m["content"] for m in history(log) if m["role"] == "user"] == ["One", "Three"]
+    finally:
+        for peer in (other, server):
+            peer.shutdown()
+            peer.server_close()
+        stop_daemons(tmp_path)

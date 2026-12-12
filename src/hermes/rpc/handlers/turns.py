@@ -7,6 +7,7 @@ import re
 from dataclasses import replace
 from typing import TYPE_CHECKING
 
+from hermes.model import RouteError
 from hermes.rpc import methods as m
 from hermes.rpc.handlers import effort
 from hermes.rpc.handlers.projects import directory, require_project
@@ -115,6 +116,8 @@ def info(call: Call[Services], params: m.InfoParams) -> SessionInfo:
         return services.engine.info(key, params.create)
     except SessionNotFound:
         raise Fail("not_found", f"no session {params.session}") from None
+    except RouteError as error:
+        raise Fail("conflict", error.guidance()) from None
 
 
 def interrupt(call: Call[Services], params: m.Interrupt) -> m.Interrupted:

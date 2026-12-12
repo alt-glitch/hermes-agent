@@ -41,8 +41,26 @@ def test_move_chat_preserves_the_prompt_and_changes_real_tool_directory(stdio: A
     assert [json.loads(row["parts"][0]["content"])["output"].strip() for row in rows
             if row["role"] == "tool"] == [first.name, second.name]
     assert original == stored_prompt(tmp_path / "home", "workspace")
-    reopened, _ = stdio([])
+    reopened, _ = stdio(None)
     assert reopened.call("session.info", target)["cwd"] == str(second)
+
+
+def test_changed_endpoint_requires_reselection_without_sending_the_chat(stdio: Any) -> None:
+    peer, log = stdio([{"text": "First."}])
+    target = {"session": "changed"}
+    peer.call("session.follow", target)
+    peer.call("turn.send", {**target, "request": "a", "text": "original", "create": {}})
+    assert peer.until("turn.finished")["event"]["outcome"] == "answered"
+    rows = peer.call("sessions.messages", target)
+    before = log.read_bytes()
+    other, _ = stdio([])
+    request = other.request("session.info", target)
+    other.pump(lambda: request in other.replies)
+    error = other.replies[request]["error"]
+    assert error["data"]["kind"] == "conflict"
+    assert error["message"] == "This chat's endpoint changed. Select a model to continue."
+    assert other.call("sessions.messages", target) == rows
+    assert log.read_bytes() == before
 
 
 def test_desktop_home_stays_detached_and_cannot_move_mid_turn(stdio: Any, tmp_path: Path) -> None:

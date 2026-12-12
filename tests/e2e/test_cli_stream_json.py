@@ -1,13 +1,12 @@
 """A real single-query process, including a tool call, with JSON lines as its only stdout."""
 
 import json
-from pathlib import Path
 
 from tests.e2e.test_cli_chat_query import SID, TOOL_TURN, World
+from tests.e2e.test_cli_chat_query import world as world
 
 
-def test_pipe_only_sees_records(tmp_path: Path) -> None:
-    world = World(tmp_path)
+def test_pipe_only_sees_records(world: World) -> None:
     done = world.run(TOOL_TURN, "chat", "-q", "Run echo.", "--format", "stream-json")
     assert done.returncode == 0, done.stderr
     records = [json.loads(line) for line in done.stdout.splitlines()]
@@ -23,8 +22,7 @@ def test_pipe_only_sees_records(tmp_path: Path) -> None:
     assert SID.fullmatch(final["session_id"]) and f"session_id: {final['session_id']}" in done.stderr
 
 
-def test_bom_and_invalid_utf8_in_query_file(tmp_path: Path) -> None:
-    world = World(tmp_path)
+def test_bom_and_invalid_utf8_in_query_file(world: World) -> None:
     prompt = world.work / "prompt"
     prompt.write_bytes(b"\xef\xbb\xbfhello \xff")
     done = world.run([{"reasoning": "hidden", "text": "OK"}],

@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING
 from hermes.agent import EndReason, ToolStarted, TurnEnded
 from hermes.cli.repl.host import Host
 from hermes.cli.repl.launch import Launch, Mode
+from hermes.model import RouteError
 
 if TYPE_CHECKING:
     from hermes.agent import TurnResult
@@ -31,7 +32,14 @@ def run(conversation: Conversation, launch: Launch, stream: Stream | None = None
     from hermes.cli.repl.launch import new_session_id
 
     ensure_behind(conversation.home, conversation.environ)   # main's `chat -q` ensures its gateway first
-    host = Host(conversation.open(new_session_id()))
+    try:
+        host = Host(conversation.open(new_session_id()))
+    except RouteError as error:
+        if stream:
+            stream.error = error.guidance()
+        else:
+            print(f"hermes: {error.guidance()}", file=sys.stderr)
+        return 1
     if stream:
         stream.session = host.session.id
     if conversation.resumed and (line := conversation.resumed_line()):

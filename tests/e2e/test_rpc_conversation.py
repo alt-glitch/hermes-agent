@@ -71,11 +71,14 @@ class Peer:
 
 
 @pytest.fixture
-def world(tmp_path: Path) -> Iterator[Callable[[list[dict[str, Any]]], tuple[Path, Path]]]:
+def world(tmp_path: Path) -> Iterator[Callable[[list[dict[str, Any]] | None], tuple[Path, Path]]]:
     servers = []
 
-    def make(steps: list[dict[str, Any]]) -> tuple[Path, Path]:
+    def make(steps: list[dict[str, Any]] | None) -> tuple[Path, Path]:
         home, log = tmp_path / "home", tmp_path / "requests.jsonl"
+        if steps is None:  # restart just the RPC peer, retaining the live provider
+            assert servers
+            return home, log
         home.mkdir(exist_ok=True)
         server = fake_provider.serve(steps, log)
         servers.append(server)
@@ -106,10 +109,10 @@ def chat_requests(log: Path) -> int:
 
 
 @pytest.fixture
-def stdio(world: Any) -> Iterator[Callable[[list[dict[str, Any]]], tuple[Peer, Path]]]:
+def stdio(world: Any) -> Iterator[Callable[[list[dict[str, Any]] | None], tuple[Peer, Path]]]:
     procs: list[subprocess.Popen[bytes]] = []
 
-    def start(steps: list[dict[str, Any]]) -> tuple[Peer, Path]:
+    def start(steps: list[dict[str, Any]] | None) -> tuple[Peer, Path]:
         home, log = world(steps)
         proc = subprocess.Popen([sys.executable, "-m", "hermes.rpc", "--stdio"], stdin=subprocess.PIPE,
                                 stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=environ(home), cwd=home)

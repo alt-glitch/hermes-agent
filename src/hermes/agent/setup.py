@@ -300,7 +300,7 @@ def _session_route(home: Home, config: Config, options: SessionOptions, environ:
                 except ValueError:
                     previous = None
                 if route.endpoint != previous:
-                    raise RouteError(RouteProblem.INVALID, "This chat's endpoint changed. Select a model to continue.")
+                    raise RouteError(RouteProblem.CHANGED, "This chat's endpoint changed. Select a model to continue.")
             return route, saved
     return resolve(_route_request(config, options), environ, auth=auth, table=table), options
 

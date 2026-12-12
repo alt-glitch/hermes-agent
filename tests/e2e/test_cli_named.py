@@ -1,13 +1,12 @@
 """Named chat creation and workspace selection from separate processes on a fresh profile."""
 
 import sqlite3
-from pathlib import Path
 
 from tests.e2e.test_cli_chat_query import SID, World
+from tests.e2e.test_cli_chat_query import world as world
 
 
-def test_named_query_fills_a_single_session_and_honors_in_on_resume(tmp_path: Path) -> None:
-    world = World(tmp_path)
+def test_named_query_fills_a_single_session_and_honors_in_on_resume(world: World) -> None:
     start = world.work / "first workspace"
     start.mkdir()
     create = world.run([{"text": "First."}], "chat", "-c", "Study", "--create-if-missing",
@@ -31,8 +30,7 @@ def test_named_query_fills_a_single_session_and_honors_in_on_resume(tmp_path: Pa
         assert conn.execute("SELECT id, title FROM sessions").fetchall() == [(sid, "Study")]
 
 
-def test_invalid_workspace_does_not_reserve_a_name_or_contact_provider(tmp_path: Path) -> None:
-    world = World(tmp_path)
+def test_invalid_workspace_does_not_reserve_a_name_or_contact_provider(world: World) -> None:
     done = world.run([], "chat", "-c", "Study", "--create-if-missing", "--in", "missing", "-q", "one")
     assert done.returncode == 1
     assert "--in directory not found: missing" in done.stdout
