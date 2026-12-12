@@ -11,7 +11,9 @@ case "$1" in
             printf '{"available": false, "current": "1.0.0", "latest": null}\n'
         fi ;;
     --desktop-handoff)
-        printf '%s\n' "$@" > "$STANDIN_UPDATE_DIR/handoff-args"
+        # The test waits for the file to appear before reading the complete argument list.
+        printf '%s\n' "$@" > "$STANDIN_UPDATE_DIR/handoff-args.tmp" || exit 1
+        mv "$STANDIN_UPDATE_DIR/handoff-args.tmp" "$STANDIN_UPDATE_DIR/handoff-args" || exit 1
         pid=$3
         while kill -0 "$pid" 2>/dev/null; do sleep 0.05; done
         echo "desktop $pid exited" > "$STANDIN_UPDATE_DIR/handoff-done" ;;
