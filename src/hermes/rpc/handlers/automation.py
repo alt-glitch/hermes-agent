@@ -5,21 +5,26 @@ Read cron/jobs.json and gateway state under the active profile. All job changes 
 """
 
 import datetime as dt
-import json
-import os
 from collections.abc import Mapping
-from typing import TYPE_CHECKING, Any, Literal
+from dataclasses import asdict
+from typing import TYPE_CHECKING, Literal
 
 from hermes.core import ids
+from hermes.core.config.store import ConfigStore
+from hermes.core.home import ProfileId
+from hermes.core.json import JsonMapping, JsonObject, JsonValue, parse_object
+from hermes.plugins import automation_blueprints
 from hermes.rpc import cron_types as ct
 from hermes.rpc import events as ev
 from hermes.rpc import methods as m
-from hermes.rpc.handlers import cron_runs
+from hermes.rpc.handlers import config_files, cron_runs
 from hermes.rpc.handlers.gateway_state import read as read_gateway
 from hermes.rpc.handlers.records import session_ref
 from hermes.rpc.server import Call, Fail, Handlers
 from hermes.rpc.types import CronJob, CronJobId, ModelChoice, PlatformStatus
 from hermes.store import inbox
+from hermes.tools.registry.types import ConversationState, ToolContext
+from hermes.tools.scheduling import jobs, removal
 
 if TYPE_CHECKING:
     from hermes.rpc.assembly import Services
@@ -72,13 +77,10 @@ def inbox_read(call: Call[Services], params: m.ReadInbox) -> m.InboxReceipt:
 
 
 def cron_blueprints(call: Call[Services], params: m.Empty) -> ct.CronBlueprints:
-    from dataclasses import asdict
-
-    from hermes.plugins import automation_blueprints
     from hermes.tools.scheduling.blueprints import catalog
 
     items = []
-    for row in catalog.available(automation_blueprints(call.services.home, os.environ)).values():
+    for row in catalog.available(automation_blueprints(call.services.home, config_files.environ())).values():
         prefill = None
         try:
             job = catalog.fill(row, {})
@@ -95,10 +97,9 @@ def cron_blueprints(call: Call[Services], params: m.Empty) -> ct.CronBlueprints:
 
 
 def cron_instantiate(call: Call[Services], params: ct.ScheduleBlueprint) -> CronJob:
-    from hermes.plugins import automation_blueprints
     from hermes.tools.scheduling.blueprints import catalog
 
-    template = catalog.available(automation_blueprints(call.services.home, os.environ)).get(params.key)
+    template = catalog.available(automation_blueprints(call.services.home, config_files.environ())).get(params.key)
     if template is None:
         raise Fail("not_found", f"No such blueprint: {params.key}", path="$.key")
     try:
@@ -111,8 +112,6 @@ def cron_instantiate(call: Call[Services], params: ct.ScheduleBlueprint) -> Cron
 
 def cron_targets(call: Call[Services], params: m.Empty) -> ct.CronTargets:
     """Offer profile-local destinations and the same home channels the gateway will send to."""
-    from hermes.core.home import ProfileId
-
     targets = [ct.CronTarget(id="local", name="Local", home_target_set=True),
                ct.CronTarget(id="inbox", name="Inbox", home_target_set=True)]
     if call.services.messaging is not None:
@@ -132,16 +131,13 @@ def cron_list(call: Call[Services], params: m.Empty) -> m.CronJobs:
                       options=tuple(_options(job) for job in records))
 
 
-def _options(job: Mapping[str, Any]) -> ct.CronOptions:
-    from hermes.tools.scheduling import jobs, removal
-
+def _options(job: JsonMapping) -> ct.CronOptions:
     model = str(job.get("model") or "")
     choice = ModelChoice(provider=str(job.get("provider") or ""), model=model) if model else None
     catch = job.get("catch_up")
     times = jobs.repeat(job).get("times")
     refs = job.get("context_from")
     links = refs if isinstance(refs, list) else [refs]
-
     return ct.CronOptions(id=CronJobId(str(job["id"])), model=choice,
                           catch_up=catch if isinstance(catch, bool) else None,
                           script=str(job.get("script") or "") or None, script_only=job.get("no_agent") is True,
@@ -169,7 +165,7 @@ def cron_save(call: Call[Services], params: m.SaveCronJob) -> CronJob:
         return _job(_stored(call, CronJobId(str(made["job_id"]))))
     job = _stored(call, params.id)
     shown = _job(job)
-    changes: dict[str, object] = {key: value for key, value in (
+    changes: JsonObject = {key: value for key, value in (
         ("name", params.name), ("prompt", params.prompt), ("deliver", params.deliver))
         if getattr(shown, key) != value}
     if params.run_limit is not None:
@@ -186,8 +182,6 @@ def cron_save(call: Call[Services], params: m.SaveCronJob) -> CronJob:
 
 
 def cron_removal(call: Call[Services], params: ct.CronRemoval) -> ct.CronRemovalState:
-    from hermes.tools.scheduling import jobs, removal
-
     store = jobs.Store(call.services.home, lambda: dt.datetime.now(dt.UTC))
     try:
         key = ids.job_id(params.id)
@@ -219,33 +213,27 @@ def cron_run(call: Call[Services], params: m.CronJobRef) -> m.CronRun:
     return m.CronRun(session=None)  # queued: the scheduler starts the run within a tick, in a fresh session
 
 
-def _stored(call: Call[Services], job_id: CronJobId) -> Mapping[str, Any]:
+def _stored(call: Call[Services], job_id: CronJobId) -> JsonMapping:
     """The job as `hermes.cron` shows it (`view`), by exact id."""
-    from datetime import UTC, datetime
-
-    from hermes.tools.scheduling.jobs import Store, StoreError, view
-
     try:
-        record = Store(call.services.home, lambda: datetime.now(UTC)).read().find(job_id)
-    except StoreError as error:
+        record = jobs.Store(call.services.home, lambda: dt.datetime.now(dt.UTC)).read().find(job_id)
+    except jobs.StoreError as error:
         raise Fail("internal", str(error)) from None
     if record is None:
         raise Fail("not_found", f"no scheduled job {job_id!r}", path="$.id")
-    return view(record)
+    return jobs.view(record)
 
 
-def _manage(call: Call[Services], *, editor: OperatorOptions | None = None, **args: Any) -> dict[str, Any]:
+def _manage(call: Call[Services], *, editor: OperatorOptions | None = None, **args: JsonValue) -> JsonObject:
     """One `cronjob_manage` action as `hermes cron` runs it (`hermes.cli.commands.cron._api`); its
     refusal becomes the wire's error (no scheduler: `unsupported`)."""
-    from hermes.core.config.store import ConfigStore
-    from hermes.tools.registry.types import ConversationState, ToolContext
     from hermes.tools.scheduling.tool.manage import NO_SCHEDULER, cronjob_manage
 
-    home, environ = call.services.home, dict(os.environ)
+    home, environ = call.services.home, config_files.environ()
     config = ConfigStore(home.path).load(lookup=environ.get)
     tool = ToolContext(home=home, cwd=home.path, environ=environ, config=config, session_id="rpc",
                        platform=call.connection.client or "rpc", state=ConversationState(), async_delivery=False)
-    answer = json.loads(cronjob_manage({k: v for k, v in args.items() if v is not None}, tool, editor=editor))
+    answer = parse_object(cronjob_manage({k: v for k, v in args.items() if v is not None}, tool, editor=editor))
     if answer.get("success") is False or (answer.get("error") and "job" not in answer):
         message = str(answer.get("error") or "the job could not be changed")
         raise Fail("unsupported" if message == NO_SCHEDULER else "not_found" if "not found" in message
@@ -253,7 +241,7 @@ def _manage(call: Call[Services], *, editor: OperatorOptions | None = None, **ar
     return answer
 
 
-def _job(job: Mapping[str, Any]) -> CronJob:
+def _job(job: JsonMapping) -> CronJob:
     schedule = job.get("schedule")
     shown = job.get("schedule_display") or (schedule.get("display") or schedule.get("expr")
                                             if isinstance(schedule, dict) else schedule)
@@ -268,7 +256,7 @@ def _job(job: Mapping[str, Any]) -> CronJob:
         deliver=",".join(map(str, deliver)) if isinstance(deliver, list) else str(deliver or "local"))
 
 
-def _instant(value: Any) -> float | None:
+def _instant(value: JsonValue) -> float | None:
     if isinstance(value, (int, float)) and not isinstance(value, bool):
         return float(value)
     if not isinstance(value, str) or not value.strip():

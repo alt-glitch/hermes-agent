@@ -4,17 +4,20 @@ from contextlib import closing
 from dataclasses import replace
 from typing import TYPE_CHECKING
 
-from hermes.core import fs, ids
+from hermes.core import clock, fs, ids, proc
 from hermes.core.json import JsonObject
 from hermes.rpc import cron_types as ct
+from hermes.rpc.handlers import config_files
 from hermes.rpc.handlers.records import session_ref
 from hermes.rpc.server import Call, Fail
 from hermes.rpc.types import CronJobId
 from hermes.store import admissions
+from hermes.store.cron import OPEN, Execution, open_executions
+from hermes.tools.scheduling import cancellation
+from hermes.tools.scheduling.runs import host_liveness, job_zone, recent_documents
 
 if TYPE_CHECKING:
     from hermes.rpc.assembly import Services
-    from hermes.store.cron import Execution
 
 
 def jobs(services: Services) -> list[JsonObject]:
@@ -28,9 +31,6 @@ def jobs(services: Services) -> list[JsonObject]:
 
 
 def _attempt(services: Services, row: Execution, session: str | None) -> ct.CronAttempt:
-    from hermes.store.cron import OPEN
-    from hermes.tools.scheduling import cancellation
-
     stopping = row.status in OPEN and cancellation.reason(services.home.path / "cron", row) is not None
     return ct.CronAttempt(id=CronJobId(row.job_id), execution=row.id, status=row.status.value,
                           session=session_ref(session) if session else None,
@@ -40,10 +40,6 @@ def _attempt(services: Services, row: Execution, session: str | None) -> ct.Cron
 
 
 def live(services: Services) -> tuple[ct.CronAttempt, ...]:
-    from hermes.core import proc
-    from hermes.store.cron import open_executions
-    from hermes.tools.scheduling.runs import host_liveness
-
     if not (services.home.path / "cron" / "executions.db").exists():
         return ()
     with closing(open_executions(services.home.path)) as ledger:
@@ -53,8 +49,6 @@ def live(services: Services) -> tuple[ct.CronAttempt, ...]:
 
 
 def history(call: Call[Services], params: ct.CronRuns) -> ct.CronHistory:
-    from hermes.store.cron import open_executions
-
     if not 1 <= params.limit <= 100:
         raise Fail("invalid_params", "limit must be between 1 and 100", path="$.limit")
     try:
@@ -79,7 +73,7 @@ def history(call: Call[Services], params: ct.CronRuns) -> ct.CronHistory:
             # Older sessions have no execution id. Match one unclaimed ledger
             # entry by the time it ran, never by a reused job id alone.
             if chat.execution is None:
-                index = _writer(runs, chat.started, allow_session=False)
+                index = _writer(runs, clock.Instant(chat.started), allow_session=False)
                 if index is not None:
                     runs[index] = replace(runs[index], session=session_ref(chat.id), preview=chat.title)
                     continue
@@ -93,8 +87,10 @@ def history(call: Call[Services], params: ct.CronRuns) -> ct.CronHistory:
     return ct.CronHistory(runs=tuple(runs[:params.limit]))
 
 
-def _writer(runs: list[ct.CronAttempt], at: float, *, allow_session: bool, used: set[int] | None = None) -> int | None:
+def _writer(runs: list[ct.CronAttempt], written: clock.Instant, *, allow_session: bool,
+            used: set[int] | None = None) -> int | None:
     """A run's file may be stamped at either end of its lifetime, rounded down to seconds."""
+    at = written.epoch
     choices = [i for i, run in enumerate(runs) if (allow_session or run.session is None)
                and (not used or i not in used) and run.status != "missed"
                and run.started_at - 1 <= at <= (run.finished_at or run.started_at) + 1]
@@ -104,10 +100,6 @@ def _writer(runs: list[ct.CronAttempt], at: float, *, allow_session: bool, used:
 
 def _outputs(services: Services, key: ids.JobId, runs: list[ct.CronAttempt], limit: int) -> None:
     """Script jobs have no session. A job may change between agent and script mode."""
-    from hermes.core import clock
-    from hermes.rpc.handlers import config_files
-    from hermes.tools.scheduling.runs import job_zone, recent_documents
-
     home = services.home
     folder = home.path / "cron" / "output" / key
     job = next((entry for entry in jobs(services) if entry.get("id") == key), {})
@@ -119,7 +111,7 @@ def _outputs(services: Services, key: ids.JobId, runs: list[ct.CronAttempt], lim
     if folder.is_dir():
         used: set[int] = set()
         for at, preview in recent_documents(folder, zone, limit):
-            match = _writer(runs, at, allow_session=True, used=used)
+            match = _writer(runs, clock.Instant(at), allow_session=True, used=used)
             if match is not None:
                 used.add(match)
                 if runs[match].session is None:
@@ -144,9 +136,6 @@ def _outputs(services: Services, key: ids.JobId, runs: list[ct.CronAttempt], lim
 
 def cancel(call: Call[Services], params: ct.CancelCron) -> ct.CronCancellation:
     """A late Stop can never land on a different run of the same job."""
-    from hermes.store.cron import OPEN, open_executions
-    from hermes.tools.scheduling import cancellation
-
     home = call.services.home.path
     if not (home / "cron" / "executions.db").exists():
         raise Fail("not_found", "No execution ledger for this profile.")
