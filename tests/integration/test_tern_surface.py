@@ -18,6 +18,8 @@ import pytest
 from tests.e2e import fake_provider
 from tests.integration.test_plugins_tern import HERMES, TERN, bodies, env_for, hermes
 
+from hermes.plugins.runtime.sessions import StoredSessions
+
 pytestmark = pytest.mark.skipif(os.name != "posix", reason="needs a POSIX pseudo-terminal")
 
 
@@ -82,10 +84,16 @@ def _pane(home: Path, work: Path, *args: str, resumed: str = "") -> str:
             proc.wait(timeout=10)
 
 
-def test_hermes_tern_streams_quits_and_resumes(tmp_path: Path) -> None:
+@pytest.mark.parametrize("worktree", [False, True], ids=["folder", "worktree"])
+def test_hermes_tern_streams_quits_and_resumes(tmp_path: Path, worktree: bool) -> None:
     home, work = tmp_path / "home", tmp_path / "work"
     home.mkdir()
     work.mkdir()
+    if worktree:
+        env = {"PATH": os.environ.get("PATH", ""), "HOME": str(home), "GIT_CONFIG_NOSYSTEM": "1"}
+        for args in (("init",), ("commit", "--allow-empty", "-m", "seed")):
+            subprocess.run(["git", "-c", "user.name=Test", "-c", "user.email=test@example.invalid", *args],
+                           cwd=work, env=env, check=True, capture_output=True)
     plugin = tmp_path / "hermes-tern"
     shutil.copytree(TERN, plugin, ignore=shutil.ignore_patterns("frontend", "__pycache__", ".ruff_cache"))
     subprocess.run(["bun", "--no-install", "apps/tern/build.ts", str(plugin / "frontend" / "dist")],
@@ -101,8 +109,18 @@ def test_hermes_tern_streams_quits_and_resumes(tmp_path: Path) -> None:
             config.write("\nmodel:\n  provider: custom\n  default: fake-model\n"
                          f"  base_url: http://127.0.0.1:{server.server_address[1]}/v1\n")
         (home / ".env").write_text("OPENAI_API_KEY=sk-fake-key-for-tests\n")
-        session = _pane(home, work, "-q", "First prompt", "--max-turns", "3")
+        session = _pane(home, work, "-q", "First prompt", "--max-turns", "3", *(["-w"] if worktree else []))
+        row = StoredSessions(home).get(session)
+        assert row
+        if worktree:
+            assert Path(row.cwd).parent == work / ".worktrees" and (Path(row.cwd) / ".git").is_file()
+            (Path(row.cwd) / "edits.txt").write_text("keep these changes")
+        else:
+            assert Path(row.cwd) == work
         _pane(home, work, "-r", session, resumed=session)
+        if worktree:
+            assert (Path(row.cwd) / "edits.txt").read_text() == "keep these changes"
+            assert not (work / "edits.txt").exists()
         requests = bodies(log)
         assert "<tern_rendering>" in requests[0]["messages"][0]["content"]
         assert "Second prompt" in json.dumps(requests[-1]["messages"])

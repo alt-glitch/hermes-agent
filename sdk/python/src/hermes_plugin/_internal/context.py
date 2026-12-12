@@ -88,8 +88,9 @@ class Sessions(Protocol):
         """The live id of the session an id, a unique id prefix or a title names."""
         ...
 
-    def latest(self, sources: Sequence[str] = ()) -> str | None:
-        """The most recently active session (of *sources*, when given)."""
+    def latest(self, sources: Sequence[str] = (), *, workspace: Path | None = None) -> str | None:
+        """The most recently active session of *sources*. A workspace limits the search to that
+        Git checkout, or the exact folder outside Git."""
         ...
 
 
@@ -220,3 +221,5 @@ class CliContext:
     hermes: tuple[str, ...]
     environ: Mapping[str, str]
     home: Path
+    new_worktree: Callable[[Path], Path] | None = None
+    """Make an isolated checkout for a new chat, starting at the named folder's HEAD."""

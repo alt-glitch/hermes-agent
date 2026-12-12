@@ -36,6 +36,7 @@ def route(home: Home, environ: Mapping[str, str], word: str, args: list[str]) ->
         return None
     from hermes_plugin import CliContext
 
+    from hermes.core import worktrees
     from hermes.plugins.runtime.call import Failed
     from hermes.plugins.runtime.host import Plugins
 
@@ -60,7 +61,8 @@ def route(home: Home, environ: Mapping[str, str], word: str, args: list[str]) ->
                 return 1
         namespace = parser.parse_args(args)
         context = CliContext(plugin=plugins.activation(entry.id).handle, hermes=hermes_argv(home),
-                             environ=dict(environ), home=home.path)
+                             environ=dict(environ), home=home.path,
+                             new_worktree=lambda cwd: worktrees.chat(environ, cwd))
         result = plugins.call(entry.id, command.handler, namespace, context)
         if isinstance(result, Failed):
             if isinstance(result.error, SystemExit):

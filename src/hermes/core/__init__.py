@@ -7,6 +7,7 @@ python-dotenv's parser); importing a module does no I/O, reads no environment an
 - `paths`: `~`/`$VAR` expansion over a given environment, `..` as the OS applies it, containment,
   Windows/WSL/MSYS translation, `~` and `terminal.cwd` meaning.
 - `fs`: decoding user-written files, atomic publish, kernel file locks, locked read-modify-write.
+- `worktrees`: local Git workspaces shared by interactive sessions and Kanban.
 - `proc`: process incarnations and kernel-held leases.
 - `clock`: instants and real IANA zones.
 - `scalars`: the one truth table for booleans, integers and durations from config and env.
@@ -68,4 +69,5 @@ __all__ = [
     "text",
     "tls",
     "units",
+    "worktrees",
 ]

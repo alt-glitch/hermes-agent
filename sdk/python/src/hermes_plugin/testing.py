@@ -57,8 +57,11 @@ class FakeSessions:
         found = next((f.id for f in self.facts.values() if name_or_id in (f.id, f.title)), None)
         return self.lineage(found)[-1] if found else None
 
-    def latest(self, sources: Sequence[str] = ()) -> str | None:
-        rows = [f for f in self.facts.values() if not sources or f.source in sources]
+    def latest(self, sources: Sequence[str] = (), *, workspace: Path | None = None) -> str | None:
+        rows = [f for f in self.facts.values() if not sources or f.source in sources
+                or (f.source == "local" and f.client in sources)]
+        if workspace is not None:
+            rows = [f for f in rows if f.cwd and Path(f.cwd) == workspace]
         return max(rows, key=lambda f: f.started_at).id if rows else None
 
 

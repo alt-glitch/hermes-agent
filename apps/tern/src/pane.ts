@@ -160,6 +160,9 @@ export class Pane {
     }
     const id = resume ? parseId('SessionId', resume) : null
     if (resume && !id) throw new Error('Session not found: ' + resume)
+    if (id && this.spec.worktree && this.spec.create.cwd) {
+      await this.client.call('sessions.update', { session: id, cwd: this.spec.create.cwd })
+    }
     await this.open(id)
     this.online = true
     if (resume && this.spec.restored)

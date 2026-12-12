@@ -14,8 +14,10 @@ from typing import Any
 
 from hermes_plugin import SessionFacts
 
+from hermes.core import worktrees
 from hermes.store import lineage
 from hermes.store.queries import Archived, Hidden, SessionQuery, Sources, select
+from hermes.store.sessions import SessionFilter, resolve_id
 
 
 class StoredSessions:
@@ -41,7 +43,7 @@ class StoredSessions:
             return []
 
     def get(self, session_id: str) -> SessionFacts | None:
-        rows = self._read("SELECT id, source, created_source, display_name, cwd, parent_session_id, started_at,"
+        rows = self._read("SELECT id, source, created_source, title, cwd, parent_session_id, started_at,"
                           " model_config FROM sessions WHERE id = ?", (session_id,))
         if not rows:
             return None
@@ -49,7 +51,7 @@ class StoredSessions:
         config = _json(row["model_config"])
         parent = row["parent_session_id"] or ""
         delegated = bool(parent) and (config.get("_delegate_from") == parent or row["source"] == "tool")
-        return SessionFacts(id=row["id"], source=row["source"] or "", title=row["display_name"] or "",
+        return SessionFacts(id=row["id"], source=row["source"] or "", title=row["title"] or "",
                             cwd=row["cwd"] or "", parent=parent, delegated=delegated,
                             client=row["created_source"] or "", started_at=float(row["started_at"] or 0.0))
 
@@ -71,11 +73,9 @@ class StoredSessions:
             return None
         try:
             with self._conn() as conn:
-                from hermes.store.sessions import resolve_id
-
                 found = resolve_id(conn, name_or_id)
                 if found is None:
-                    row = conn.execute("SELECT id FROM sessions WHERE display_name = ? ORDER BY started_at DESC",
+                    row = conn.execute("SELECT id FROM sessions WHERE title = ? ORDER BY started_at DESC",
                                        (name_or_id,)).fetchone()
                     found = row["id"] if row else None
                 if found is None:
@@ -87,19 +87,36 @@ class StoredSessions:
         except sqlite3.Error:
             return None
 
-    def latest(self, sources: Sequence[str] = ()) -> str | None:
-        """The most recently active conversation of *sources* (every one, hidden and archived too, when none is
-        named), by the session query (`hermes.store.queries`), resolved to its live tip."""
+    def latest(self, sources: Sequence[str] = (), *, workspace: Path | None = None) -> str | None:
+        """Use the store's surface matching. In particular a desktop-created local row must
+        never win a TUI-only search. Unscoped reads retain access to every visibility."""
         if not self.db.is_file():
             return None
-        q = SessionQuery(filters=(Sources(tuple(sources), exclude=not sources), Hidden(None), Archived(None)),
-                         limit=1)
+        scope = worktrees.workspace(workspace.resolve()) if workspace is not None else None
+        limit = 1 if scope is None else 2**62
+        q = (SessionFilter(sources=tuple(sources), min_messages=1).query(limit=limit) if sources else
+             SessionQuery(filters=(Sources((), exclude=True), Hidden(None), Archived(None)), limit=limit))
         try:
             with self._conn() as conn:
                 found = select(conn, q).ids
-        except sqlite3.Error:
+                if scope is not None:
+                    folders = conn.execute(
+                        "SELECT id, git_repo_root, cwd FROM sessions WHERE id IN (SELECT value FROM json_each(?))",
+                        (json.dumps(found),))
+                    local = {sid for sid, root, cwd in folders if _here(scope, root, cwd)}
+                    found = tuple(sid for sid in found if sid in local)
+        except (OSError, sqlite3.Error):
             return None
         return self.resolve(found[0]) if found else None
+
+
+def _here(scope: Path, root: str | None, cwd: str | None) -> bool:
+    if root:
+        return Path(root) == scope
+    if not cwd:
+        return False
+    path = Path(cwd)
+    return path == scope or (path.is_relative_to(scope) and worktrees.workspace(path) == scope)
 
 
 def _json(raw: Any) -> dict[str, Any]:

@@ -19,6 +19,7 @@ export interface Launch {
   readonly create: NewSession
   readonly resume: string
   readonly restored: boolean
+  readonly worktree: boolean
   readonly query: string
   readonly image: string
   readonly toolProgress: string
@@ -60,6 +61,7 @@ export function launch(env: NodeJS.ProcessEnv): Launch {
     create: decode('NewSession', data['create']),
     resume: option('resume'),
     restored: data['restored'] === true,
+    worktree: data['worktree'] === true,
     query: option('query'),
     image: option('image'),
     toolProgress: option('tool_progress'),

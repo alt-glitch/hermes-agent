@@ -41,11 +41,11 @@ handed the plugin's handle (`plugin`, or `call.plugin` / `ctx.plugin`).
 | `hermes_constants.get_hermes_home` | `ctx.home` |
 | `hermes_cli.config.load_config` (is the terminal local?) | dropped: a new session starts in the launch folder |
 
-## Dropped, and why
+## Launch behavior
 
-- `-w` (a session in a new git worktree): Hermes' worktree helpers are not part of the API; the flag says so.
+- `-w` uses the launch context's `new_worktree` callback and retains the checkout so the gateway can
+  finish work after a pane closes and the session can resume in its original folder.
 - The "resume with" exit summary: replaced by one line, `Resume this session with: hermes tern -r <id>`.
-- `-c` looks at the most recent session overall (by source), not first in the current git workspace.
 - `hermes_cli.gateway_chat.shell_client_env`: no longer needed by the launch spec.
 
 ## The frontend

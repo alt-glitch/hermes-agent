@@ -17,6 +17,7 @@ import argparse
 import contextlib
 import json
 import os
+import shlex
 import shutil
 import subprocess
 import sys
@@ -37,11 +38,10 @@ NO_TSP_EXIT = 75
 HEAP_MB = 8192
 # What `-c` continues, in order: a session a frontend created on the shared gateway (stored as
 # source `local`, created by `tui`), then a classic CLI session.
-CONTINUE_SOURCES = ({"source": ["tui", "local"], "local_created_sources": ["tui"]},
-                    {"source": ["cli", "local"], "local_created_sources": ["cli"]})
+CONTINUE_SOURCES = (("tui",), ("cli",))
 # The variable the frontend reads its LaunchSpec from (frontend/src/config/env.ts).
 LAUNCH_ENV = "HERMES_TERN_LAUNCH"
-# Exit codes of a quit (`/quit`, Ctrl+C): the summary is printed and a dirty `-w` tree is asked about.
+# Exit codes of a quit (`/quit`, Ctrl+C), when the resume hint is printed.
 QUIT_CODES = (0, 130)
 
 # Launch flags a shell can export instead of passing (as `hermes chat` reads them).
@@ -115,10 +115,11 @@ def resolve_session(sessions: Sessions, name_or_id: str) -> str | None:
 
 
 def latest_session(sessions: Sessions) -> str | None:
-    """The last session a frontend or the classic CLI created."""
-    for sources in CONTINUE_SOURCES:
-        if found := sessions.latest(tuple(sources["source"])):
-            return found
+    """A TUI or CLI chat in this workspace first, then the most recent one anywhere."""
+    for workspace in (Path.cwd(), None):
+        for sources in CONTINUE_SOURCES:
+            if found := sessions.latest(sources, workspace=workspace):
+                return found
     return None
 
 
@@ -151,7 +152,7 @@ def pick_session(args: argparse.Namespace, sessions: Sessions) -> str | None:
 # ── What the frontend is handed ──────────────────────────────────────────────────────────────
 
 
-def create_options(args: argparse.Namespace, client_env: dict[str, str]) -> dict[str, Any]:
+def create_options(args: argparse.Namespace) -> dict[str, Any]:
     """The launch policy as ``session.create`` fields (the shared gateway freezes them with a new session)."""
     options: dict[str, Any] = {"source": "tui", "cwd": os.getcwd()}
     if _opt(args, "model") or _opt(args, "provider"):
@@ -165,8 +166,6 @@ def create_options(args: argparse.Namespace, client_env: dict[str, str]) -> dict
     for field in ("yolo", "ignore_rules", "checkpoints", "pass_session_id", "accept_hooks"):
         if _opt(args, field) or _truthy(os.environ.get(ENV_FLAGS.get(field, ""))):
             options[field] = True
-    if client_env:
-        options["client_env"] = client_env
     return options
 
 
@@ -184,8 +183,8 @@ def launch_spec(args: argparse.Namespace, resume: str | None, restored: str | No
     cwd = os.getcwd()
     return LaunchSpec(
         hermes=list(ctx.hermes), session_file=session_file, cwd=cwd, pane_cwd=launch_cwd,
-        create=create_options(args, {}), session_cwd=cwd, resume=resume or "", restored=bool(restored),
-        query=_opt(args, "query") or "", image=_opt(args, "image") or "",
+        create=create_options(args), session_cwd=cwd, resume=resume or "", restored=bool(restored),
+        query=_opt(args, "query") or "", image=_opt(args, "image") or "", worktree=bool(_opt(args, "worktree")),
         tool_progress="verbose" if _opt(args, "verbose") else "off" if _opt(args, "quiet") else "")
 
 
@@ -228,6 +227,8 @@ class LaunchSpec:
     """``-q``: the first prompt."""
     image: str = ""
     """``--image``: an absolute path, attached to the first prompt."""
+    worktree: bool = False
+    """Run this launch, including an explicit resume, in the new checkout."""
     tool_progress: str = ""
     """``verbose`` (``-v``) or ``off`` (``-Q``), pinned on each new session; "" keeps the profile's."""
 
@@ -244,9 +245,6 @@ def run(args: argparse.Namespace, ctx: CliContext) -> int:
     if not bundle.is_file():
         print(f"hermes tern: {bundle} is missing; reinstall the plugin", file=sys.stderr)
         return 1
-    if _opt(args, "worktree"):
-        print("hermes tern: -w (a session in a new git worktree) is not available in this Hermes yet", file=sys.stderr)
-        return 1
     sessions = ctx.plugin.sessions
     if image := _opt(args, "image"):
         # Read here: a resume may move to the session's folder.
@@ -260,8 +258,18 @@ def run(args: argparse.Namespace, ctx: CliContext) -> int:
     resume = pick_session(args, sessions)
     restored = panes.plan(ctx.plugin.data_dir, sessions, fresh=bool(_opt(args, "new")), explicit=bool(resume))
     resume = restored or resume
-    # A resumed session opens in its own folder, as `hermes chat --resume` does.
-    if resume and (cwd := _session_cwd(sessions, resume)) and os.path.realpath(cwd) != os.path.realpath(launch_cwd):
+    if _opt(args, "worktree") and sys.stdin.isatty() and sys.stdout.isatty():
+        if ctx.new_worktree is None:
+            print("hermes tern: update Hermes to use --worktree", file=sys.stderr)
+            return 1
+        try:
+            checkout = ctx.new_worktree(Path(launch_cwd))
+            os.chdir(checkout)
+        except (OSError, ValueError) as error:
+            print(f"hermes tern: cannot create a worktree: {error}", file=sys.stderr)
+            return 1
+        print(f"Worktree retained for this session: {checkout}", file=sys.stderr)
+    elif resume and (cwd := _session_cwd(sessions, resume)) and os.path.realpath(cwd) != os.path.realpath(launch_cwd):
         os.chdir(cwd)
     code, shown, session_file = None, resume, None
     try:
@@ -273,9 +281,13 @@ def run(args: argparse.Namespace, ctx: CliContext) -> int:
         except KeyboardInterrupt:
             code = 130
         shown = _shown_session(session_file) or resume
-        if code in QUIT_CODES and shown:
-            print(f"\nResume this session with: hermes tern -r {shown}")
+        if code in QUIT_CODES and shown and sessions.get(shown):
+            profile = ctx.plugin.profile
+            prefix = "hermes" if profile == "default" else f"hermes -p {shlex.quote(profile)}"
+            print(f"\nResume this session with: {prefix} tern -r {shlex.quote(shown)}")
     finally:
+        if os.getcwd() != launch_cwd:
+            os.chdir(launch_cwd)
         if session_file:
             with contextlib.suppress(OSError):
                 os.unlink(session_file)
