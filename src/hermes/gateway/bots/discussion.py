@@ -14,6 +14,7 @@ from hermes.core.config.store import ConfigStore, Unreadable
 from hermes.core.home import bind
 from hermes.core.units import seconds
 from hermes.model.auxiliary import ask
+from hermes.rpc.handlers.records import session_ref
 from hermes.rpc.methods import NewSession, Send
 from hermes.rpc.types import RequestId, SessionId
 from hermes.store.admissions import Status
@@ -83,13 +84,10 @@ def _reply(app: App, session: SessionId, request: str) -> tuple[str, str]:
         return "", "The agent stopped before its answer could be confirmed."
     if receipt.outcome != "answered":
         return "", "The agent did not complete its turn."
-    messages, _ = services.catalog.messages(session, before=None, limit=8)
-    for item in reversed(messages):
-        if item.role == "user":
-            break
-        if item.role == "assistant" and item.content and not item.tool_calls:
-            return item.content, ""
-    return "", ""
+    try:
+        return services.catalog.reply_to(session, request), ""
+    except KeyError:
+        return "", "The agent stopped before its answer could be confirmed."
 
 
 async def _discuss(host: LocalGroups, book: RoomBook, room: RoomId, cwd: str) -> None:
@@ -114,11 +112,20 @@ async def _discuss(host: LocalGroups, book: RoomBook, room: RoomId, cwd: str) ->
         try:
             key = await asyncio.to_thread(member_session, app.services.state, turn.group,
                                           host=host.home.profile.name, profile=member.profile)
-            session = SessionId(key)
+            session = session_ref(key)
+            # Stop may have won while the member profile opened its conversation.
+            if turn.post.event_id not in await asyncio.to_thread(book.pending, room):
+                return
             await asyncio.to_thread(_start, app, session, turn, cwd)
-            while (running := app.services.live.running(session)) is not None:
+            live = app.services.live
+            while live.running(session) is not None:
+                receipt = await asyncio.to_thread(live.ledger.find, session, turn.request)
+                if receipt is not None and receipt.status is Status.TERMINAL:
+                    break  # a later job now owns the session
                 if turn.post.event_id not in await asyncio.to_thread(book.pending, room):
-                    app.services.live.interrupt(session, running)
+                    # The group input may be waiting behind a different task, or the next
+                    # task may already hold the session. Only the requested input can stop.
+                    live.cancel_request(session, RequestId(turn.request))
                     return
                 await asyncio.sleep(0.15)
             text, error = await asyncio.to_thread(_reply, app, session, turn.request)

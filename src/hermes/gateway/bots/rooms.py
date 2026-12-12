@@ -20,6 +20,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from hermes.core.config import layers
+from hermes.core.config.views import HostedRoomsDiscussionSection, HostedRoomsSection
 from hermes.core.fs import FileLock, atomic_write
 from hermes.core.platform import system_tool
 from hermes.store.rooms import MAX_TEXT_BYTES, DiscussionLimits, GroupMember, Refused, RoomBook, RoomId, append, compact
@@ -109,16 +111,18 @@ def _authority(root: Path) -> str:
 
 def discussion_limits(config: Mapping[str, object]) -> DiscussionLimits:
     """The hosting profile sets both ceilings. Ignore an invalid section as a unit."""
-    defaults = DiscussionLimits()
-    rooms = config.get("hosted_rooms", {})
+    rooms = layers.get(config, *HostedRoomsSection.PATH, default={})
     settings = rooms.get("discussion", {}) if isinstance(rooms, Mapping) else None
-    if isinstance(settings, Mapping):
-        rounds = settings.get("max_rounds", defaults.max_rounds)
-        messages = settings.get("max_messages", defaults.max_messages)
-        if type(rounds) is int and rounds > 0 and type(messages) is int and messages > 0:
-            return DiscussionLimits(rounds, messages)
+    # Budgets are stricter than ordinary numeric preferences. Reject explicit nulls, strings
+    # and integral floats before the view can coerce them or substitute individual defaults.
+    if isinstance(settings, Mapping) and all(
+        type(settings[key]) is int for _, key, _ in HostedRoomsDiscussionSection.FIELDS if key in settings
+    ):
+        limits = HostedRoomsDiscussionSection.parse(settings)
+        if limits.max_rounds > 0 and limits.max_messages > 0:
+            return DiscussionLimits(limits.max_rounds, limits.max_messages)
     logging.getLogger(__name__).warning("Ignoring invalid hosted_rooms.discussion limits in config.yaml")
-    return defaults
+    return DiscussionLimits()
 
 
 class LocalGroups:

@@ -10,9 +10,10 @@ from pathlib import Path
 
 import pytest
 
+from hermes.core.home import Home
 from hermes.gateway import bots
 from hermes.gateway.bots import discussion
-from hermes.gateway.bots.rooms import discussion_limits
+from hermes.gateway.bots.rooms import LocalGroups, discussion_limits
 from hermes.store import open_state
 from hermes.store.rooms import (
     Discussion,
@@ -34,10 +35,18 @@ AUTHORITY = "install:" + "a" * 32
 
 
 @pytest.mark.parametrize("invalid", [None, [], {"max_rounds": True}, {"max_messages": 0, "max_rounds": 6},
+                                     {"max_messages": 1, "max_rounds": None}, {"max_rounds": "2"},
+                                     {"max_rounds": 2.0},
                                      {"max_messages": "private-value"}])
 def test_invalid_limits_fall_back_together_without_logging_values(invalid: object, caplog) -> None:
     assert discussion_limits({"hosted_rooms": {"discussion": invalid}}) == DiscussionLimits()
     assert "hosted_rooms.discussion" in caplog.text and "private-value" not in caplog.text
+
+
+def next_discussion(book: RoomBook) -> Discussion:
+    turn = book.next_turn(ROOM)
+    assert isinstance(turn, Discussion)
+    return turn
 
 
 def test_only_the_new_messages_reach_a_returning_speaker_and_continues_run_out(tmp_path: Path) -> None:
@@ -46,7 +55,7 @@ def test_only_the_new_messages_reach_a_returning_speaker_and_continues_run_out(t
         book = RoomBook(db, "uid:8", AUTHORITY, limits)
         group = book.create(ROOM, "Design", TEAM)
         book.post(ROOM, group.epoch, group.revision, "first", "@dawn old thread")
-        assert book.finish(book.next_turn(ROOM), text="PASS")
+        assert book.finish(next_discussion(book), text="PASS")
         book.post(ROOM, group.epoch, group.revision, "next", "@dawn new thread")
         for number in range(6):
             turn = book.next_turn(ROOM)
@@ -108,7 +117,7 @@ def test_resume_mid_round_preserves_the_original_route_and_never_charges_for_no_
         book = RoomBook(db, "uid:8", AUTHORITY, DiscussionLimits(max_messages=1))
         group = book.create(ROOM, "Design", TEAM)
         book.post(ROOM, group.epoch, group.revision, "one", "an update")
-        assert book.finish(book.next_turn(ROOM), text="Initial response")
+        assert book.finish(next_discussion(book), text="Initial response")
         paused = book.groups()[0]
         item, = book.pauses(paused)
         changed = book.configure(paused.version, "edit", GroupSettings("new", "private", "auto", ""))
@@ -125,12 +134,12 @@ def test_pass_and_self_mentions_do_not_wake_anyone_and_a_stop_fences_a_paused_po
         book = RoomBook(db, "uid:8", AUTHORITY)
         group = book.create(ROOM, "Design", TEAM)
         book.post(ROOM, group.epoch, group.revision, "one", "everyone")
-        assert book.finish(book.next_turn(ROOM), text="I am @dawn, please check @dusk")
-        assert book.finish(book.next_turn(ROOM), text="PASS")
+        assert book.finish(next_discussion(book), text="I am @dawn, please check @dusk")
+        assert book.finish(next_discussion(book), text="PASS")
         assert not book.active()
         limited = RoomBook(db, "uid:8", AUTHORITY, DiscussionLimits(max_messages=1))
         limited.post(ROOM, group.epoch, group.revision, "two", "an update")
-        assert limited.finish(limited.next_turn(ROOM), text="first")
+        assert limited.finish(next_discussion(limited), text="first")
         paused = limited.groups()[0]
         item, = limited.pauses(paused)
         assert item.messages == 1
@@ -152,9 +161,9 @@ def test_two_drivers_make_one_router_call_and_stop_discards_the_answer(tmp_path:
             assert resume.wait(10)
         return '{"members":["dawn"]}'
 
-    class Host:
-        def peers(self, profile):
-            return None
+    async def drive(book: RoomBook) -> None:
+        host = LocalGroups(Home.at(tmp_path), book.db, lambda _: None, {}, book.limits)
+        await discussion._discuss(host, book, ROOM, str(tmp_path))
 
     monkeypatch.setattr(discussion, "_auto_route", choose)
     with closing(open_state(tmp_path)) as first, closing(open_state(tmp_path)) as second:
@@ -165,10 +174,10 @@ def test_two_drivers_make_one_router_call_and_stop_discards_the_answer(tmp_path:
         turn = b.next_turn(ROOM)
         assert isinstance(turn, Routing)
         with ThreadPoolExecutor(max_workers=1) as pool:
-            running = pool.submit(asyncio.run, discussion._discuss(Host(), a, ROOM, str(tmp_path)))
+            running = pool.submit(asyncio.run, drive(a))
             try:
                 assert entered.wait(5)
-                asyncio.run(discussion._discuss(Host(), b, ROOM, str(tmp_path)))
+                asyncio.run(drive(b))
                 assert calls == [turn.request]
                 assert b.finish(turn, cancelled=True)
             finally:
@@ -256,7 +265,7 @@ def test_an_edit_is_bound_to_the_observed_log_and_keeps_all_prior_identities(tmp
         original = book.create(ROOM, "Design", TEAM)
         book.post(ROOM, 1, 1, "post", "Please reply @dusk.")
         turn = book.next_turn(ROOM)
-        assert turn is not None and turn.member == TEAM[1] and turn.last
+        assert isinstance(turn, Discussion) and turn.member == TEAM[1] and turn.last
         current = turn.group
         assert book.replace_members(current.version, "unchanged", TEAM) == current
         with pytest.raises(Refused, match="discussion"):
@@ -346,7 +355,7 @@ def test_scheduled_reports_wake_only_explicitly_addressed_agents(tmp_path: Path)
         assert len(book.history(ROOM, 0, 0)[1]) == 3
         bots.post(db, AUTHORITY, bots.Post(ROOM, "note", "Note", "run1", "Hello @Dusk.", False), 124.0)
         turn = book.next_turn(ROOM)
-        assert turn is not None and turn.member == TEAM[1] and turn.last
+        assert isinstance(turn, Discussion) and turn.member == TEAM[1] and turn.last
 
 
 def test_settings_follow_the_observed_log_and_retries_do_not_overwrite_newer_notes(tmp_path: Path) -> None:

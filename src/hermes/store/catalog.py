@@ -388,6 +388,34 @@ class Catalog:
 
         return self.db.read(query)
 
+    def reply_to(self, session_id: str, uid: str) -> str:
+        """The final assistant text after this visible user message, before any later request.
+
+        Use the same displayed order as history, even for a turn archived during compression.
+        A missing or withdrawn request must never publish an answer from another turn.
+        """
+        def query(conn: sqlite3.Connection) -> str:
+            root = _root(conn, session_id)
+            start = _shown_id(conn, root, uid)
+            ids = _members(conn, root)
+            rows = conn.execute(
+                f"SELECT id, role, content, tool_calls, display_kind FROM messages WHERE id IN ({_SHOWN})"
+                " AND id >= ? AND role IN ('user', 'assistant') ORDER BY id", (ids, ids, ids, start))
+            first = rows.fetchone()
+            if first is None or first[0] != start or first[1] != "user":
+                raise KeyError(uid)
+            answer = ""
+            for _, role, raw, calls, kind in rows:
+                if role == "user":
+                    break
+                if kind not in ("hidden", "failed_turn") and not _tool_calls(calls):
+                    text, _images = decode_content(raw)
+                    if text:
+                        answer = text
+            return answer
+
+        return self.db.read(query)
+
     def messages(self, session_id: str, *, before: str | None, limit: int) -> tuple[list[StoredMessage], bool]:
         """The newest `limit` messages of the conversation older than message `before` (None: the
         newest), oldest first, and whether older ones exist: the live rows and the rows a compaction
