@@ -158,11 +158,27 @@ def test_each_target_that_is_not_a_chat_gets_the_run_once(world: dict[str, Any])
 
     world["launch"]()
     _wait(settled, "every run to be delivered")
-    _wait(lambda: len(_bot_chat(home)) == 2 and len(_bot_chat(work)) == 2, "both Bot Chats to answer")
 
     outcome = dict(_query(executions, "SELECT job_id, delivery_outcome FROM executions"))
     assert outcome == {job: "failed" if job in FAILED else "delivered" for job in JOBS}
     run_of = dict(_query(executions, "SELECT job_id, id FROM executions"))
+    chats = ((home, "job0bc000001", "default"), (work, "job0bc000002", "work"))
+    requests = {job: "bot:" + hashlib.sha256(json.dumps([job, run_of[job], profile]).encode()).hexdigest()
+                for _, job, profile in chats}
+
+    def answered() -> bool:
+        # The assistant row commits during engine.run. Sessions._finish writes the
+        # request's receipt in a separate transaction after the turn returns.
+        for where, job, _ in chats:
+            if len(_bot_chat(where)) != 2:
+                return False
+            receipt = _query(where / "state.db", "SELECT status FROM session_admissions WHERE request_id = ?",
+                             requests[job])
+            if not receipt or receipt[0][0] in ("queued", "started"):
+                return False
+        return True
+
+    _wait(answered, "both Bot Chats to answer and finish their requests")
     stored = {j["id"]: j for j in json.loads((home / "cron" / "jobs.json").read_text())["jobs"]}
     assert stored["job0bc000005"]["last_status"] == "delivery_failed"
     assert "profile 'idle' is not served by this gateway" in stored["job0bc000005"]["last_delivery_error"]
@@ -170,9 +186,9 @@ def test_each_target_that_is_not_a_chat_gets_the_run_once(world: dict[str, Any])
     assert all(stored[job]["last_status"] == "ok" and not stored[job]["last_delivery_error"]
                for job in JOBS if job not in FAILED)
 
-    for where, job, profile in ((home, "job0bc000001", "default"), (work, "job0bc000002", "work")):
+    for where, job, _ in chats:
         rows = _bot_chat(where)
-        request = "bot:" + hashlib.sha256(json.dumps([job, run_of[job], profile]).encode()).hexdigest()
+        request = requests[job]
         assert [(r[0], r[1], r[2], r[3], r[5]) for r in rows] == [
             ("cli", world["cwd"], "user", "user", "internal_notification"),
             ("cli", world["cwd"], "user", "assistant", None)]
