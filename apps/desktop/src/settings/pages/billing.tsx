@@ -7,7 +7,6 @@ import { Button, Card, Section } from '../blocks'
 import { useProviderAccounts } from '../provider-accounts'
 import { SignIn } from '../provider-login'
 import { SettingRow } from '../row'
-import type { PageViewProps } from './views'
 
 const dollars = (value: string | null): string =>
   value === null
@@ -173,7 +172,7 @@ const Plan = ({ data }: { readonly data: BillingState }) => {
   )
 }
 
-export const BillingPage = ({ shell }: PageViewProps) => {
+export const BillingPage = () => {
   const { t, backends } = useServices()
   const [loading, setLoading] = useState(true)
   const [data, setData] = useState<BillingState | null>(null)
@@ -222,29 +221,19 @@ export const BillingPage = ({ shell }: PageViewProps) => {
           ),
   }
   if (loading) return <p>{t.t('common.loading')}</p>
-  const summary =
-    shell === 'portal' ? (
-      <Section title={t.t('features.settingsPages.account.planCredits')}>
-        <Card>
-          {(['balance', 'plan', 'autoRefill'] as const).map(key => (
-            <SettingRow
-              control={<span className="s-value">{values[key]}</span>}
-              key={key}
-              label={t.t(`settings.billing.summary.${key}`)}
-            />
-          ))}
-        </Card>
-      </Section>
-    ) : (
-      <div className="s-summary">
+  const summary = (
+    <Section title={t.t('features.settingsPages.account.planCredits')}>
+      <Card>
         {(['balance', 'plan', 'autoRefill'] as const).map(key => (
-          <div className="s-summary-item" key={key}>
-            <span className="s-note">{t.t(`settings.billing.summary.${key}`)}</span>
-            <span>{values[key]}</span>
-          </div>
+          <SettingRow
+            control={<span className="s-value">{values[key]}</span>}
+            key={key}
+            label={t.t(`settings.billing.summary.${key}`)}
+          />
         ))}
-      </div>
-    )
+      </Card>
+    </Section>
+  )
   return (
     <div className="s-stack" data-billing-status={data?.status ?? 'unavailable'}>
       {!data || data.status === 'unavailable' ? (

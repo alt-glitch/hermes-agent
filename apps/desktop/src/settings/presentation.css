@@ -49,7 +49,7 @@
 :root[data-chat-scaled] .thread {
   --conversation-text-font-size: calc(var(--conversation-text-base-size) * var(--chat-text-scale-relative));
 }
-:root[data-chat-scaled] :is(.prompt-bubble, .response-text, .classic-composer-input, .work-reasoning-body) {
+:root[data-chat-scaled] :is(.prompt-bubble, .response-text, .work-reasoning-body) {
   font-size: calc(14px * var(--chat-text-scale-relative));
   line-height: 1.6;
 }
@@ -80,7 +80,6 @@
     .thread .prose,
     .thread .prose p,
     .portal-composer-input,
-    .classic-composer-input,
     .portal-composer-placeholder
   ) {
   direction: var(--chat-direction);

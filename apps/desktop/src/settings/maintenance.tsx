@@ -1,4 +1,4 @@
-/** Operations shared by System, the classic Command Center, and Backup. */
+/** Operations shared by System and Backup. */
 import type { CuratorStatus, MaintenanceAction, MaintenanceResult, Memory, ResetMemory } from '@hermes/wire'
 import { useEffect, useState } from 'react'
 

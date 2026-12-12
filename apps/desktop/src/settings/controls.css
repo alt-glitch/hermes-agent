@@ -1,6 +1,4 @@
-/* Settings rows and controls. One set of elements; each shell sizes and colours them its own way
-   (portal: 14px text, grey rounded cards, #0000f2 accent; classic: 13px/12px text, a fixed 352px
-   control column, #0053fd accent). */
+/* Settings rows and controls. */
 
 .s-row {
   display: grid;
@@ -51,22 +49,6 @@
   color: color-mix(in srgb, var(--color-foreground) 72%, transparent);
 }
 
-:root[data-shell='classic'] .s-row {
-  grid-template-columns: minmax(0, 1fr) 352px;
-  gap: 12px;
-}
-
-:root[data-shell='classic'] .s-row-title {
-  font-weight: 500;
-}
-
-:root[data-shell='classic'] .s-row-desc {
-  margin-top: 4px;
-  font-size: 12px;
-  line-height: 16px;
-  color: var(--color-muted-foreground);
-}
-
 /* Switch */
 
 .s-switch {
@@ -100,30 +82,6 @@
 
 .s-switch[data-state='checked'] .s-switch-thumb {
   margin-inline-start: 16px;
-}
-
-:root[data-shell='classic'] .s-switch {
-  border-color: color-mix(in srgb, var(--color-foreground) 18%, transparent);
-  background: var(--ui-chat-surface-background);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-foreground) 8%, transparent);
-}
-
-:root[data-shell='classic'] .s-switch[data-state='unchecked'] .s-switch-thumb {
-  margin-inline-start: 0;
-}
-
-:root[data-shell='classic'] .s-switch[data-state='checked'] {
-  border-color: transparent;
-  background: var(--color-primary);
-}
-
-:root[data-shell='classic'] .s-switch-thumb {
-  background: var(--color-foreground);
-}
-
-:root[data-shell='classic'] .s-switch[data-state='checked'] .s-switch-thumb {
-  background: var(--ui-chat-surface-background);
-  box-shadow: 0 1px 3px color-mix(in srgb, var(--ui-chat-surface-background) 50%, transparent);
 }
 
 /* Choice (select trigger) */
@@ -369,27 +327,6 @@
   color: var(--color-foreground);
 }
 
-:root[data-shell='classic'] .s-scope-label {
-  font-weight: 500;
-  color: var(--ui-text-secondary);
-}
-
-:root[data-shell='classic'] .s-scope-chip {
-  padding: 4px 12px;
-  border-radius: 999px;
-  border-color: var(--ui-stroke-tertiary);
-  background: var(--ui-bg-quinary);
-  font-size: 12px;
-  line-height: 18px;
-  color: var(--color-muted-foreground);
-}
-
-:root[data-shell='classic'] .s-scope-chip[aria-pressed='true'] {
-  border-color: var(--ui-stroke-secondary);
-  background: var(--ui-bg-tertiary);
-  color: var(--color-foreground);
-}
-
 /* Sections, cards, link rows, buttons (blocks.tsx) */
 
 .s-stack {
@@ -542,51 +479,6 @@
   color: var(--background);
 }
 
-:root[data-shell='classic'] .s-button[data-tone='primary'] {
-  color: var(--dt-primary-foreground);
-}
-
-.s-fallbacks {
-  display: grid;
-  gap: 8px;
-}
-
-/* The classic Model page (model-settings.tsx): the main model block, then the context override
-   and the fallback chain as two more rows. */
-
-.s-model-classic {
-  display: grid;
-  gap: 24px;
-}
-
-.s-model-classic .s-model-applies {
-  margin: 0 0 12px;
-}
-
-.s-model-classic .s-apply-row {
-  padding: 4px 0 0;
-}
-
-.s-model-defaults {
-  display: grid;
-  gap: 4px;
-  margin-top: 24px;
-}
-
-.s-model-defaults > .s-note {
-  margin: 0 0 4px;
-}
-
-:root[data-shell='classic'] .s-fallbacks {
-  gap: 12px;
-  padding: 12px 0;
-}
-
-.s-fallback-list {
-  display: grid;
-  gap: 6px;
-}
-
 .s-fallback-row {
   display: flex;
   align-items: center;
@@ -601,33 +493,6 @@
 .s-fallback-steps {
   display: flex;
   flex-direction: column;
-}
-
-:root[data-shell='classic'] .s-add-link {
-  display: inline-flex;
-  height: 24px;
-  padding: 4px 0;
-  font-weight: 600;
-  line-height: 16px;
-  text-decoration: underline;
-  color: var(--ui-text-tertiary);
-}
-
-:root[data-shell='classic'] .s-choice[data-width='wide'] {
-  width: 288px;
-}
-
-:root[data-shell='classic'] .s-choice[data-width='min'] {
-  min-width: 112px;
-}
-
-:root[data-shell='classic'] .s-button[data-size='sm'] {
-  height: 24px;
-  padding: 4px 10px;
-  border: 0;
-  border-radius: 2.5px;
-  font-weight: 500;
-  line-height: 16px;
 }
 
 /* Key rows (Tools & Keys) */
@@ -739,35 +604,6 @@
 .s-key-list {
   display: grid;
   gap: 8px;
-}
-
-:root[data-shell='classic'] .s-key-row {
-  grid-template-columns: minmax(0, 1fr) 352px;
-  gap: 12px;
-  padding: 12px;
-  border-radius: 6px;
-}
-
-:root[data-shell='classic'] .s-key-label {
-  font-weight: 500;
-}
-
-:root[data-shell='classic'] .s-key-dot {
-  background: var(--ui-stroke-secondary);
-}
-
-:root[data-shell='classic'] .s-key-field {
-  display: grid;
-  grid-template-columns: 344px 0;
-  gap: 8px;
-}
-
-:root[data-shell='classic'] .s-key-input {
-  width: 344px;
-  height: 32px;
-  font-size: 12px;
-  border-color: transparent;
-  box-shadow: none;
 }
 
 /* Short pages (simple.tsx) */
@@ -1126,81 +962,6 @@
   min-width: 0;
 }
 
-/* Classic Accounts: the same recommended card standing alone, rounded, under a tight head. */
-
-.s-accounts {
-  display: grid;
-  gap: 8px;
-  margin-bottom: 20px;
-}
-
-.s-accounts .s-section-head {
-  align-items: flex-start;
-  gap: 0 12px;
-}
-
-.s-accounts .s-section-head > .s-block-title {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 12px;
-  font-weight: 500;
-}
-
-.s-accounts .s-section-head > .s-block-title svg {
-  color: var(--color-muted-foreground);
-}
-
-.s-accounts .s-section-aside .s-text-button {
-  margin-top: 4px;
-  font-size: 12px;
-  font-weight: 600;
-  line-height: 18px;
-  text-decoration: underline;
-  color: var(--ui-text-tertiary);
-}
-
-.s-accounts .s-section-head > p {
-  margin: 0 0 4px;
-  font-size: 12px;
-  line-height: 16px;
-  color: var(--ui-text-tertiary);
-}
-
-:root[data-shell='classic'] .s-provider-card {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  padding: 10px 12px;
-  border: 0;
-  border-radius: 8px;
-  background: color-mix(in oklab, var(--color-primary) 6%, transparent);
-}
-
-:root[data-shell='classic'] .s-provider-card p {
-  margin-top: 4px;
-  line-height: 20px;
-  color: var(--ui-text-tertiary);
-}
-
-:root[data-shell='classic'] .s-provider-tag {
-  color: var(--dt-primary-foreground, #fff);
-}
-
-:root[data-shell='classic'] .s-provider-more {
-  display: flex;
-  justify-content: center;
-  gap: 4px;
-  padding: 4px 0;
-  border: 0;
-  border-radius: 2.5px;
-  font-size: 12px;
-  font-weight: 500;
-  line-height: 18px;
-  color: var(--ui-text-tertiary);
-}
-
 .s-provider-card .s-block-title {
   display: flex;
   align-items: center;
@@ -1275,7 +1036,7 @@
 }
 
 /* Main's usage panel (command-center UsagePanel): three figures, the daily chart, top models and
-   skills. The same panel sits in the portal's Usage card and the classic Command Center. */
+   skills. */
 
 .s-usage {
   display: grid;
@@ -1428,27 +1189,6 @@
   color: var(--color-foreground);
   background: color-mix(in srgb, var(--color-primary) 12%, transparent);
   box-shadow: inset 0 0 0 0.5px var(--color-primary);
-}
-
-:root[data-shell='classic'] .s-periods {
-  padding: 2px;
-  border-radius: 5px;
-  background: var(--ui-bg-secondary);
-}
-
-:root[data-shell='classic'] .s-periods .s-segment {
-  height: 20px;
-  padding: 2px 10px;
-  border-radius: 3px;
-  font-size: 11px;
-  font-weight: 500;
-  line-height: 16.5px;
-  color: var(--ui-text-tertiary);
-}
-
-:root[data-shell='classic'] .s-periods .s-segment[aria-pressed='true'] {
-  color: var(--color-foreground);
-  background: var(--ui-chat-surface-background);
 }
 
 .s-subhead {
@@ -1626,83 +1366,6 @@
   font-size: 12px;
   font-weight: 600;
   line-height: 16px;
-}
-
-/* Classic Machines (gateway-settings): four equal tiles in a row, the chosen one in the accent. */
-
-:root[data-shell='classic'] .s-mode-cards {
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 8px;
-}
-
-:root[data-shell='classic'] .s-mode-card {
-  display: flex;
-  flex-direction: column;
-  gap: 0;
-  padding: 12px;
-  border: 1px solid var(--ui-stroke-tertiary);
-  border-radius: 2.4px;
-  background: var(--ui-bg-quinary);
-}
-
-:root[data-shell='classic'] .s-mode-card[data-pressed='true'] {
-  border-color: var(--color-primary);
-  background: color-mix(in oklab, var(--color-primary) 6%, transparent);
-}
-
-.s-mode-head {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-:root[data-shell='classic'] .s-mode-head .s-block-title {
-  font-weight: 500;
-}
-
-:root[data-shell='classic'] .s-mode-head .s-mode-help {
-  margin-top: 0;
-  margin-inline-start: 0;
-}
-
-.s-mode-go {
-  margin-inline-start: auto;
-}
-
-:root[data-shell='classic'] .s-mode-card p {
-  flex: 1;
-  margin-top: 6px;
-  font-size: 12px;
-  line-height: 16px;
-  color: var(--ui-text-tertiary);
-}
-
-.s-mode-classic {
-  display: grid;
-  gap: 8px;
-}
-
-.s-mode-title {
-  font-size: 12px;
-  font-weight: 500;
-  line-height: 18px;
-  color: var(--ui-text-secondary);
-}
-
-:root[data-shell='classic'] .s-mode-save {
-  gap: 16px;
-}
-
-/* A text button (main's textStrong): underlined, no box. */
-:root[data-shell='classic'] .s-button[data-tone='ghost'] {
-  height: 24px;
-  padding: 4px 0;
-  border: 0;
-  border-radius: 2.5px;
-  font-weight: 600;
-  line-height: 16px;
-  text-decoration: underline;
-  color: var(--ui-text-tertiary);
 }
 
 /* A card that opens to more rows (main's SettingsDisclosure). */
@@ -2052,59 +1715,6 @@
   font-size: 14px;
   font-weight: 600;
   line-height: 20px;
-}
-
-/* Classic buttons (main's Button in the classic theme): a tinted fill, no rim. */
-:root[data-shell='classic'] .s-button {
-  height: 28px;
-  padding: 6px 12px;
-  border: 0;
-  border-radius: 2.5px;
-  background: var(--ui-bg-quaternary);
-  font-weight: 500;
-  line-height: 16px;
-}
-
-:root[data-shell='classic'] .s-button[data-tone='primary'] {
-  background: var(--color-primary);
-}
-
-:root[data-shell='classic'] .s-button[data-tone='ghost'] {
-  background: transparent;
-}
-
-:root[data-shell='classic'] .s-backup-head {
-  font-weight: 500;
-}
-
-:root[data-shell='classic'] .s-backup-signin-title {
-  font-weight: 500;
-}
-
-:root[data-shell='classic'] .s-backup-row .s-backup-help {
-  flex: 1;
-}
-
-:root[data-shell='classic'] .s-note.s-lead:has(+ .s-backup) {
-  margin: 0 0 16px;
-  padding-top: 8px;
-}
-
-:root[data-shell='classic'] .s-keybinds-head .s-note {
-  margin-top: 2px;
-  font-size: 11.52px;
-  line-height: 17.28px;
-}
-
-:root[data-shell='classic'] .s-keybinds-head .s-text-button {
-  line-height: 17.28px;
-}
-
-:root[data-shell='classic'] .s-chord kbd {
-  padding: 0;
-  border-color: color-mix(in srgb, var(--ui-stroke-tertiary) 110%, transparent);
-  border-radius: 4px;
-  background: color-mix(in srgb, var(--ui-bg-input) 99%, transparent);
 }
 
 .s-usage-bars {

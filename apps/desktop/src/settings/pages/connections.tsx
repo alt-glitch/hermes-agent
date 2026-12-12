@@ -5,17 +5,8 @@
  */
 
 import type { ConnectionKind as Kind, SavedConnection } from '@hermes/desktop-ipc'
-import {
-  IconChevronRight,
-  IconCloud,
-  IconDeviceDesktop,
-  IconFileText,
-  IconHelpCircle,
-  IconServer,
-  IconTerminal2,
-  IconWorld,
-} from '@tabler/icons-react'
-import { useRef, useState, type ReactNode } from 'react'
+import { IconFileText, IconHelpCircle } from '@tabler/icons-react'
+import { useRef, useState } from 'react'
 
 import { useServices } from '../../app/services'
 import { checked, reachable, useGateways, useGatewayAction, type Draft } from '../../gateways/use-gateways'
@@ -26,65 +17,8 @@ import '../../gateways/gateways.css'
 import { Choice } from '../controls'
 import { Button, Note } from '../blocks'
 import { SettingRow } from '../row'
-import type { PageViewProps } from './views'
 
-const ModeCard = ({
-  title,
-  description,
-  icon,
-  pressed,
-  onPick,
-  shell,
-  more,
-  kind,
-}: {
-  readonly title: string
-  readonly description: string
-  readonly icon: ReactNode
-  readonly pressed: boolean
-  readonly onPick: () => void
-  readonly shell: 'portal' | 'classic'
-  readonly more: boolean
-  readonly kind: Kind
-}) =>
-  shell === 'portal' ? (
-    <button aria-pressed={pressed} className="s-mode-card" data-mode={kind} onClick={onPick} type="button">
-      <span aria-hidden className="s-mode-art" />
-      <span className="s-block-title">
-        {title}
-        {(kind === 'remote' || kind === 'ssh') && (
-          <span aria-hidden className="s-mode-help">
-            <IconHelpCircle size={14} />
-          </span>
-        )}
-      </span>{' '}
-      <span className="s-mode-desc">{description}</span>
-    </button>
-  ) : (
-    <button
-      className="s-mode-card"
-      data-mode={kind}
-      aria-pressed={pressed}
-      data-pressed={pressed}
-      onClick={onPick}
-      type="button"
-    >
-      <span className="s-mode-head">
-        {icon}
-        <span className="s-block-title">{title}</span>
-        {kind === 'remote' || kind === 'ssh' ? (
-          <span className="s-mode-help">
-            <IconHelpCircle size={14} />
-          </span>
-        ) : (
-          more && <IconChevronRight className="s-mode-go" size={14} />
-        )}
-      </span>
-      <p>{description}</p>
-    </button>
-  )
-
-export const GatewayPage = ({ shell }: PageViewProps) => {
+export const GatewayPage = () => {
   const { t, bridge, backends } = useServices()
   const { view, failed } = useGateways(bridge)
   const { action, run, busy, clear } = useGatewayAction()
@@ -165,88 +99,33 @@ export const GatewayPage = ({ shell }: PageViewProps) => {
         await backends.reconnect(backends.home())
       return t.t(intent === 'restart' ? 'settings.gateway.savedMessage' : 'shell.gatewayMenu.connected')
     })
-  const portal = shell === 'portal'
-  const cards: readonly {
-    readonly kind: Kind
-    readonly title: string
-    readonly description: string
-    readonly icon: ReactNode
-  }[] = portal
-    ? [
-        {
-          kind: 'cloud',
-          title: t.t('settings.gateway.cloudTitle'),
-          description: t.t('settings.gateway.cloudDesc'),
-          icon: <IconCloud size={16} />,
-        },
-        {
-          kind: 'remote',
-          title: t.t('settings.gateway.remoteTitle'),
-          description: t.t('settings.gateway.remoteDesc'),
-          icon: <IconWorld size={16} />,
-        },
-        {
-          kind: 'ssh',
-          title: t.t('settings.gateway.sshTitle'),
-          description: t.t('settings.gateway.sshDesc'),
-          icon: <IconTerminal2 size={16} />,
-        },
-        {
-          kind: 'local',
-          title: t.t('settings.gateway.localTitle'),
-          description: t.t('settings.gateway.localDesc'),
-          icon: <IconDeviceDesktop size={16} />,
-        },
-      ]
-    : [
-        {
-          kind: 'local',
-          title: t.t('settings.gateway.localTitle'),
-          description: t.t('settings.gateway.localDesc'),
-          icon: <IconDeviceDesktop size={14} />,
-        },
-        {
-          kind: 'cloud',
-          title: t.t('settings.gateway.cloudTitle'),
-          description: t.t('settings.gateway.cloudDesc'),
-          icon: <IconCloud size={14} />,
-        },
-        {
-          kind: 'remote',
-          title: t.t('settings.gateway.remoteTitle'),
-          description: t.t('settings.gateway.remoteDesc'),
-          icon: <IconServer size={14} />,
-        },
-        {
-          kind: 'ssh',
-          title: t.t('settings.gateway.sshTitle'),
-          description: t.t('settings.gateway.sshDesc'),
-          icon: <IconTerminal2 size={14} />,
-        },
-      ]
   return (
     <div className="s-stack">
-      <section className={portal ? 's-section' : 's-mode-classic'}>
-        {portal ? (
-          <div className="s-section-head">
-            <h3>{t.t('settings.gateway.modeTitle')}</h3>
-          </div>
-        ) : (
-          <span className="s-mode-title">{t.t('settings.gateway.modeTitle')}</span>
-        )}
+      <section className="s-section">
+        <div className="s-section-head">
+          <h3>{t.t('settings.gateway.modeTitle')}</h3>
+        </div>
         <div className="s-mode-cards">
-          {cards.map(card => (
-            <ModeCard
-              description={card.description}
-              icon={card.icon}
-              key={card.kind}
-              kind={card.kind}
-              more={card.kind !== 'cloud'}
-              onPick={() => pick(card.kind)}
-              pressed={mode === card.kind}
-              shell={shell}
-              title={card.title}
-            />
+          {(['cloud', 'remote', 'ssh', 'local'] as const).map(kind => (
+            <button
+              key={kind}
+              aria-pressed={mode === kind}
+              className="s-mode-card"
+              data-mode={kind}
+              onClick={() => pick(kind)}
+              type="button"
+            >
+              <span aria-hidden className="s-mode-art" />
+              <span className="s-block-title">
+                {t.t(`settings.gateway.${kind}Title`)}
+                {(kind === 'remote' || kind === 'ssh') && (
+                  <span aria-hidden className="s-mode-help">
+                    <IconHelpCircle size={14} />
+                  </span>
+                )}
+              </span>{' '}
+              <span className="s-mode-desc">{t.t(`settings.gateway.${kind}Desc`)}</span>
+            </button>
           ))}
         </div>
       </section>
@@ -345,23 +224,21 @@ export const GatewayPage = ({ shell }: PageViewProps) => {
         <Note key={notice}>{notice}</Note>
       ))}
       <Registry view={view} edit={edit} />
-      {!portal && (
-        <SettingRow
-          control={
-            <button
-              className="s-button"
-              data-tone="ghost"
-              onClick={() => bridge.send('log.reveal')}
-              type="button"
-            >
-              <IconFileText size={14} />
-              {t.t('settings.gateway.openLogs')}
-            </button>
-          }
-          description={t.t('settings.gateway.diagnosticsDesc')}
-          label={t.t('settings.gateway.diagnostics')}
-        />
-      )}
+      <SettingRow
+        control={
+          <button
+            className="s-button"
+            data-tone="ghost"
+            onClick={() => bridge.send('log.reveal')}
+            type="button"
+          >
+            <IconFileText size={14} />
+            {t.t('settings.gateway.openLogs')}
+          </button>
+        }
+        description={t.t('settings.gateway.diagnosticsDesc')}
+        label={t.t('settings.gateway.diagnostics')}
+      />
     </div>
   )
 }

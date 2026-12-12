@@ -221,7 +221,7 @@ export const PortalSettings = ({
   const { t, backends } = useServices()
   if (place.view === 'home') return <Home />
   const def = tabDef(place.view)
-  const title = say(t, def.portalTitle ?? def.label)
+  const title = say(t, def.label)
   const lede = LEDES[place.view]
   return (
     <PortalFrame

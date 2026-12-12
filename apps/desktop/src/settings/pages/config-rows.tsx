@@ -83,16 +83,6 @@ export const CONFIG_ROWS: Readonly<Record<string, Readonly<Record<string, readon
     shell: [sw('terminal.persistent_shell'), list('terminal.env_passthrough')],
     files: [pick('code_execution.mode', ['project', 'strict', 'off']), num('file_read_max_chars')],
   },
-  'config:safety': {
-    approvals: [
-      pick('approvals.mode', ['manual', 'smart', 'off']),
-      num('approvals.timeout'),
-      sw('approvals.mcp_reload_confirm'),
-      list('command_allowlist'),
-    ],
-    privacy: [sw('security.redact_secrets'), sw('security.allow_private_urls')],
-    checkpoints: [sw('checkpoints.enabled')],
-  },
   'config:browser': {
     profile: [{ kind: 'custom', render: () => <BrowserProfileRow /> }],
     network: [sw('browser.allow_private_urls'), sw('browser.auto_local_for_private_urls')],

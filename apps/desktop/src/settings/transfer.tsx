@@ -1,6 +1,6 @@
 /**
- * Export, import and reset of the scoped profile's config, as main offers them on Advanced (portal)
- * and the classic nav's foot. Export saves the config as JSON where the user picks; import reads such
+ * Export, import and reset of the scoped profile's config, on Advanced.
+ * Export saves the config as JSON where the user picks. Import reads such
  * a file and writes each value it holds through `config.set` (one change set, so the server
  * validates it whole); reset asks first, then writes every schema default the config differs from.
  */

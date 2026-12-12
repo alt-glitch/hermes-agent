@@ -11,7 +11,6 @@ import { Toggle } from '../controls'
 import { useConfigValue } from '../fields'
 import { SettingRow } from '../row'
 import { AppliesTo, useScopedConfig } from '../scope'
-import type { PageViewProps } from './views'
 
 type Kind = AddVaultItem['category']
 const kinds = ['login', 'payment', 'address'] as const
@@ -341,21 +340,20 @@ const Manager = ({
   )
 }
 
-export const VaultPage = ({ page, shell }: PageViewProps) => {
+export const VaultPage = () => {
   const profile = useScopedConfig()
   const { t } = useServices()
   return (
     <>
       <AppliesTo />
-      {(shell === 'portal' || page !== 'sources') && <Credentials profile={profile} key={profile} />}
-      {(shell === 'portal' || page === 'sources') && (
-        <Section title={t.t('settings.vault.sources.title')}>
-          <Card>
-            <Manager name="1Password" provider="onepassword" />
-            <Manager name="Bitwarden" provider="bitwarden" />
-          </Card>
-        </Section>
-      )}
+      <Credentials profile={profile} key={profile} />
+
+      <Section title={t.t('settings.vault.sources.title')}>
+        <Card>
+          <Manager name="1Password" provider="onepassword" />
+          <Manager name="Bitwarden" provider="bitwarden" />
+        </Card>
+      </Section>
     </>
   )
 }
