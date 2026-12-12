@@ -21,7 +21,7 @@ import secrets
 import threading
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from typing import Any, Literal, assert_never
+from typing import TYPE_CHECKING, Any, Literal, assert_never
 
 from hermes.core.units import EpochSeconds, Seconds, epoch_seconds, seconds
 from hermes.model.credentials.login import flow as _flow
@@ -39,6 +39,9 @@ from hermes.model.credentials.login.flow import (
 from hermes.model.credentials.oauth import Places, Post, jwt_claims, label_from_token
 from hermes.model.credentials.seed import STATUS_KEYS, Sources, disk_row, load, ordered
 from hermes.model.credentials.store import AuthStore, PoolRow, RowId, pool_rows
+
+if TYPE_CHECKING:
+    from hermes.model.credentials.login.handoff import Outcome
 
 
 class State(enum.StrEnum):
@@ -107,6 +110,7 @@ class SignedIn:
     label: str
     row_id: RowId | None
     source: str
+    transfer: Outcome | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -734,6 +738,43 @@ def begin(provider: str, store: AuthStore, sources: Sources, options: SignInOpti
     return Attempt(Context(provider, store, sources, base, options, post), before, chosen)
 
 
+def begin_desktop_nous(store: AuthStore, sources: Sources, console: Console, *, upgrade: bool,
+                       post: Callable[[], Post]) -> Attempt:
+    """Pin the initial login before launching the browser. Never seed a pool while awaiting consent."""
+    from hermes.model.credentials.login import free_tier, handoff, nous
+
+    prior = store.read()
+    options = SignInOptions(open_browser=False, import_shared=SharedLogin.SKIP)
+
+    def flow(ctx: Context, _before: list[PoolRow]) -> SignedIn:
+        site, terminal = ctx.places, ctx.console
+        previous = handoff.guest(prior, site)
+        if upgrade != (previous is not None):
+            raise ValueError("The free-tier login changed. Check this profile and sign in again.")
+        ctx.check_cancelled()
+        send, timeout = post(), seconds(15)
+        if previous is not None:
+            state = free_tier.upgrade(terminal, send, timeout=timeout, open_browser=False, previous=previous).state
+        else:
+            state = nous.sign_in(terminal, send, portal_url=options.portal_url, inference=options.inference_url,
+                                 client_id=options.client_id, scope=options.scope, open_browser=False,
+                                 timeout=timeout, tls=options.tls)
+        with store.lock():
+            ctx.check_cancelled()
+            now = terminal.now()
+            done = handoff.save(store, site, prior, state, now, lambda: store_nous(store, sources, state, now))
+        if previous is None:
+            return done
+        try:
+            outcome = handoff.transfer_guest(store, site, previous, send, terminal.now)
+        except (OSError, ValueError):
+            # The account is already saved. Keep the private retry record.
+            outcome = handoff.Outcome("retrying")
+        return dataclasses.replace(done, transfer=outcome)
+
+    return Attempt(Context("nous", store, sources, console, options), [], flow)
+
+
 def providers() -> frozenset[str]:
     """The providers with a sign-in flow."""
     return frozenset(FLOWS)
@@ -769,6 +810,7 @@ __all__ = [
     "Working",
     "add_row",
     "begin",
+    "begin_desktop_nous",
     "ended",
     "failure_of",
     "grant_expiring",

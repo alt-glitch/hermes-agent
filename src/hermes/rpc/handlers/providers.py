@@ -13,7 +13,7 @@ from hermes.core import fs
 from hermes.core.home import Home, account_home
 from hermes.core.redact import Mode, Redactor
 from hermes.model.credentials import signin, singletons
-from hermes.model.credentials.login import Console
+from hermes.model.credentials.login import Console, handoff, transport
 from hermes.model.credentials.oauth import system_keychain
 from hermes.model.credentials.seed import Sources
 from hermes.model.credentials.store import AuthStore, RowStatus
@@ -22,6 +22,7 @@ from hermes.model.views import borrowed, inventory
 from hermes.rpc import methods as m
 from hermes.rpc.handlers import config_files
 from hermes.rpc.server import Call, Fail, Handlers
+from hermes.tools.preview import app_title
 
 if TYPE_CHECKING:
     from hermes.rpc.assembly import Services
@@ -132,9 +133,11 @@ def disconnect(call: Call[Services], params: m.ProviderRef) -> m.ProviderAccount
     return _accounts(home)
 
 
-def login(call: Call[Services], params: m.ProviderRef) -> m.LoginProgress:
+def login(call: Call[Services], params: m.LoginStart) -> m.LoginProgress:
     if params.id not in _CARDS or _CARDS[params.id][1] == "external":
         raise Fail("invalid_params", "This provider has no in-app sign-in.", path="$.id")
+    if params.upgrade and params.id != "nous":
+        raise Fail("invalid_params", "Only Nous has a free tier.", path="$.upgrade")
     connection, home = call.connection, call.services.home
     sources = _sources(home)
     options = signin.SignInOptions(open_browser=False, import_shared=signin.SharedLogin.SKIP)
@@ -145,7 +148,11 @@ def login(call: Call[Services], params: m.ProviderRef) -> m.LoginProgress:
         if connection.login and connection.login[1].progress().kind not in signin.TERMINAL:
             raise Fail("busy", "Finish or cancel the active sign-in first.")
         token = secrets.token_urlsafe(24)
-        attempt = signin.begin(params.id, AuthStore(home.path / "auth.json"), sources, options, console=console)
+        if params.id == "nous":
+            attempt = signin.begin_desktop_nous(AuthStore.at(home.path), sources, console, upgrade=params.upgrade,
+                                                post=transport)
+        else:
+            attempt = signin.begin(params.id, AuthStore(home.path / "auth.json"), sources, options, console=console)
         connection.login = (token, attempt)
     return _progress(token, attempt.progress())
 
@@ -189,7 +196,11 @@ def _progress(token: str, phase: signin.Progress) -> m.LoginProgress:
         case signin.AwaitingAnswer():
             step = m.LoginQuestion(url=phase.url, question=phase.question, secret=phase.secret)
         case signin.Done():
-            step = m.LoginDone(label=phase.signed_in.label)
+            outcome = phase.signed_in.transfer
+            transfer = None if outcome is None else m.LoginTransfer(
+                lines=tuple(handoff.lines(outcome, app_title)), dropped_toolkits=outcome.dropped,
+                probably_moved=outcome.probably_moved)
+            step = m.LoginDone(label=phase.signed_in.label, transfer=transfer)
         case signin.Denied() | signin.Expired() | signin.Failed() | signin.Cancelled():
             step = m.LoginFailure(reason=phase.kind.value,
                                   message=Redactor().redact(phase.failure.message, Mode(force=True, urls=True)))

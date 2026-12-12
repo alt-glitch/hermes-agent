@@ -128,7 +128,7 @@ def test_authorization_code_exchange_and_socket_loss(tmp_path: Path, monkeypatch
     app = assembly.start(Home.at(tmp_path))
     call = Call(Connection(send=lambda text: None), app.services)
     try:
-        auth = providers.login(call, m.ProviderRef(id="anthropic"))
+        auth = providers.login(call, m.LoginStart(id="anthropic"))
         ref = m.LoginRef(attempt=auth.attempt)
         assert call.connection.login
         attempt = call.connection.login[1]
@@ -141,7 +141,7 @@ def test_authorization_code_exchange_and_socket_loss(tmp_path: Path, monkeypatch
         assert isinstance(providers.poll(call, ref).step, m.LoginDone)
         assert "private-token" in (tmp_path / "auth.json").read_text()
         assert "private-token" not in repr(providers.accounts(call, m.Empty()))
-        again = providers.login(call, m.ProviderRef(id="anthropic"))
+        again = providers.login(call, m.LoginStart(id="anthropic"))
         pending = call.connection.login[1]
         second = _question(pending)
         state = parse_qs(urlsplit(second.url).query)["state"][0]

@@ -1,4 +1,4 @@
-"""Move the apps of a free-tier login on an explicit `hermes auth upgrade`.
+"""Move the apps of a free-tier login on an explicit CLI or Desktop upgrade.
 
 Record the guest before replacing it. Only a saved account with the same
 identity and Portal origin may complete the transfer, even on a later run.
@@ -100,8 +100,8 @@ def _records(places: Places) -> Generator[dict[str, JsonObject]]:
             fs.write_json(path, state, mode=0o600, sort_keys=True)
 
 
-def save(store: AuthStore, places: Places, prior: AuthSnapshot, account: Login, now: EpochSeconds,
-         persist: Callable[[], object]) -> None:
+def save[T](store: AuthStore, places: Places, prior: AuthSnapshot, account: Login, now: EpochSeconds,
+         persist: Callable[[], T]) -> T:
     """Commit the pending transfer before the login change. No grant is overwritten on a failed record write."""
     with store.lock():
         current = store.read()
@@ -126,7 +126,7 @@ def save(store: AuthStore, places: Places, prior: AuthSnapshot, account: Login, 
                     _pending(old, key)
                 elif old.get("state") not in ("claimed", "gone"):
                     raise ValueError(_INVALID)
-        persist()
+        return persist()
 
 
 def _matches(record: Login, home: str, account: Login) -> bool:
@@ -156,6 +156,41 @@ class Outcome:
     moved: tuple[str, ...] = ()
     dropped: tuple[str, ...] = ()
     cohort: bool = False
+
+
+RETRY = "To retry moving your free-tier apps, run `hermes auth upgrade` again in a few minutes."
+_FAILURE = {
+    "client_not_allowed": " This sign-in can't receive them. Sign in again with `hermes auth add nous`.",
+    "account_locked": " This Nous account is locked.",
+}
+
+
+def lines(view: Outcome, app_title: Callable[[str], str]) -> list[str]:
+    state = view.state
+    if state in ("pending", "retrying"):
+        return [RETRY]
+    if state == "failed":
+        return ["Your free-tier apps could not be moved." + _FAILURE.get(view.error, "")]
+    if state == "gone":
+        return ["Your free-tier apps were probably moved already." if view.probably_moved
+                else "Nothing left to move from the free tier."]
+    if state != "claimed":
+        return []
+    where = view.email or "your account"
+    moved = [app_title(slug) for slug in view.moved]
+    dropped = [app_title(slug) for slug in view.dropped]
+    kind = view.kind
+    if kind in ("moved", "swapped") and moved:
+        output = [f"Your apps moved to {where}: {', '.join(moved)}."]
+    elif kind == "conflict":
+        output = [f"{where} already had its own apps, so the free-tier apps stayed behind."]
+    elif kind in ("none", "moved", "swapped"):
+        output = ["There were no free-tier apps to move."]
+    else:
+        output = ["Any free-tier apps are in this account now."]
+    if dropped:
+        output.append(f"Reconnect in {where}: {', '.join(dropped)}.")
+    return output
 
 
 def _slugs(raw: object, excluded: tuple[str, ...]) -> tuple[str, ...]:
@@ -215,8 +250,15 @@ def transfer(store: AuthStore, places: Places, post: Post, clock: Callable[[], E
     return [_attempt(store, places, post, home, key, clock) for key in due]
 
 
+def transfer_guest(store: AuthStore, places: Places, previous: Login, post: Post,
+                   clock: Callable[[], EpochSeconds]) -> Outcome:
+    """Desktop only moves the guest just upgraded. Leave any unrelated pending transfers alone."""
+    return _attempt(store, places, post, home_key(str(places.home)), _digest(_token(previous)), clock,
+                    surface="desktop")
+
+
 def _attempt(store: AuthStore, places: Places, post: Post, home: str, key: str,
-             clock: Callable[[], EpochSeconds]) -> Outcome:
+             clock: Callable[[], EpochSeconds], *, surface: str = "cli") -> Outcome:
     with store.lock(), _records(places) as records:
         now = clock()
         snapshot = store.read()
@@ -234,7 +276,7 @@ def _attempt(store: AuthStore, places: Places, post: Post, home: str, key: str,
         if due > now:
             return Outcome("retrying")
         row.update(attempts=count + 1, last_attempt_at=nous.iso(now), next_attempt_at=now + 30)
-    headers = (*free_tier._headers(free_tier.Client.installed("cli"), places.environ),
+    headers = (*free_tier._headers(free_tier.Client.installed(surface), places.environ),
                ("authorization", f"Bearer {bearer}"))
     request = TokenRequest(f"{origin}/api/anonymous/claim", headers, json.dumps({"token": token}).encode(), seconds(10))
     try:
