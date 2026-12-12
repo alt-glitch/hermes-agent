@@ -17,6 +17,7 @@ import {
   type RowDetail,
 } from '../sessions/view'
 import { orderFor, resetOrder } from '../sessions/order'
+import { profileLabel } from '../profiles/label'
 import { markLoadedRead } from './session-actions'
 import { Codicon } from '../ui/icon'
 import './menu.css'
@@ -55,6 +56,44 @@ const STATUS_ROWS: readonly {
   { id: 'draft', label: 'sidebar.filter.draft' },
   { id: 'idle', label: 'sidebar.filter.idle' },
 ]
+
+/** Keep the reason chats disappeared visible, even if every row is filtered out.
+ * Clearing these filters leaves custom row styles, grouping and drag order alone. */
+export const ActiveFilters = () => {
+  const { t, sessionView, profiles: roster } = useServices()
+  const available = useStore(roster.state, state => state.value?.profiles)
+  const { status, ordering, archived, hideMessaging, profiles } = useStore(sessionView)
+  const labels = []
+  if (archived) labels.push(t.t('sidebar.filter.archived'))
+  if (hideMessaging) labels.push(t.t('sidebar.filter.messagingChatsHidden'))
+  for (const row of STATUS_ROWS) if (status.includes(row.id)) labels.push(t.t(row.label))
+  const owners = available?.filter(profile => profiles.includes(profile.name))
+  if (owners?.length) labels.push(owners.map(profileLabel).join(', '))
+  const order = ORDER_ROWS.find(row => row.id === ordering)
+  if (order && ordering !== DEFAULT_VIEW.ordering)
+    labels.push(`${t.t('sidebar.filter.ordering')}: ${t.t(order.label)}`)
+  if (!labels.length) return null
+  return (
+    <div className="portal-sidebar-filter-bar" role="status">
+      <span>{labels.join(' · ')}</span>
+      <button
+        type="button"
+        onClick={() =>
+          sessionView.update(view => ({
+            ...view,
+            status: [],
+            profiles: owners?.length ? [] : view.profiles,
+            archived: false,
+            hideMessaging: false,
+            ordering: DEFAULT_VIEW.ordering,
+          }))
+        }
+      >
+        {t.t('sidebar.filter.resetToDefaults')}
+      </button>
+    </div>
+  )
+}
 
 /** A choice that keeps the menu open, as main's do. */
 const keepOpen = (event: Event): void => event.preventDefault()

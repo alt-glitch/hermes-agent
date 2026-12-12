@@ -41,6 +41,24 @@ test(`portal: reorder chats by dragging, restore after restart and reset orderin
   const reopened = await w.launch()
   await guard(w, reopened, `session-order-restored-portal`, async () => {
     await reopened.waitFor(`${titles}==='Ordering A,Ordering B,Ordering C'`, 'the order after relaunch')
+    const filters = "document.querySelector('.portal-sidebar-filter-bar')"
+    await reopened.waitFor(`!${filters}`, 'drag order alone adds no filter summary')
+    await reopened.eval("document.querySelector('button[aria-label=Filters]').focus()")
+    await reopened.press('Enter')
+    const archived = menuChoice('Archived')
+    await reopened.waitFor(`!!(${archived})`, 'the archived toggle')
+    await reopened.eval(`(${archived}).click()`)
+    await reopened.press('Escape')
+    await reopened.waitFor(
+      `${filters}?.innerText.includes('Archived') && !document.querySelector('[role=menu]')`,
+      'active filters remain visible after closing the menu',
+    )
+    await reopened.screenshot(join(w.dir, 'active-chat-filters.png'))
+    await reopened.click('.portal-sidebar-filter-bar button')
+    await reopened.waitFor(
+      `!${filters} && ${titles}==='Ordering A,Ordering B,Ordering C'`,
+      'clearing a filter keeps the custom order',
+    )
     await reopened.eval("document.querySelector('button[aria-label=Filters]').focus()")
     await reopened.press('Enter')
     const reset =
@@ -53,6 +71,31 @@ test(`portal: reorder chats by dragging, restore after restart and reset orderin
 
 const menuChoice = (label: string) =>
   `[...document.querySelectorAll('[role^="menuitem"]')].find(e=>e.innerText.trim()===${JSON.stringify(label)})`
+
+test('portal: closing chat search restores keyboard focus to its toggle', async () => {
+  const w = await World.create([])
+  world = w
+  const app = await w.launch()
+  await guard(w, app, 'chat-search-focus', async () => {
+    const toggle = '[data-open-chat-search]'
+    const input = '.portal-chat-search input'
+    const focused = `document.activeElement.matches('${input}')`
+    const closed = `document.activeElement.matches('${toggle}') && !document.querySelector('${input}')`
+    await app.waitFor(`!!document.querySelector('${toggle}')`, 'search toggle')
+    await app.click(toggle)
+    await app.waitFor(focused, 'search focused')
+    await app.type('catalog')
+    await app.press('Escape')
+    await app.waitFor(`${focused} && document.activeElement.value===''`, 'Escape clears a query first')
+    await app.press('Escape')
+    await app.waitFor(closed, 'second Escape restores focus')
+    await app.press('Enter')
+    await app.waitFor(focused, 'keyboard can reopen search')
+    await app.type('catalog')
+    await app.click('.portal-chat-search-clear')
+    await app.waitFor(closed, 'clear button closes and restores focus')
+  })
+}, 120_000)
 const figuresVisible =
   "document.querySelector('.session-figures')?.innerText === '42 · $1.23' && !document.querySelector('.portal-chat-row time')"
 

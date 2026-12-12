@@ -3,6 +3,32 @@
   min-width: 13rem;
 }
 
+.portal-sidebar-filter-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  margin-bottom: 12px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: var(--portal-sidebar-action);
+  color: var(--ui-text-secondary);
+  font-size: 12px;
+  line-height: 16px;
+  overflow-wrap: anywhere;
+}
+
+.portal-sidebar-filter-bar button {
+  margin-inline-start: auto;
+  padding: 2px 4px;
+  border-radius: 4px;
+  color: var(--ui-text-primary);
+}
+
+.portal-sidebar-filter-bar button:hover {
+  background: var(--ui-bg-tertiary);
+}
+
 .menu-value {
   margin-left: auto;
   padding-left: 16px;

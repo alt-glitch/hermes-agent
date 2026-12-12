@@ -46,7 +46,7 @@ import {
 import { ListMore } from '../../sessions/list-more'
 import { useListed } from '../../sessions/listed'
 import { useSessionColor } from '../../sessions/appearance'
-import { FilterMenu } from '../../menus/filter-menu'
+import { ActiveFilters, FilterMenu } from '../../menus/filter-menu'
 import { sessionTitle } from '../../sessions/title'
 import { useOpenSession, useRowLive, useShown } from '../../sessions/open'
 import type { Translator } from '../../i18n/load'
@@ -460,6 +460,7 @@ export const ChatsPanel = ({ now }: { readonly now: number }) => {
   const { bots, newChat, draftProfile } = useCommands()
   const draft = useStore(draftProfile) ?? home
   const split = useRef<HTMLDivElement>(null)
+  const searchToggle = useRef<HTMLButtonElement>(null)
   const [searchOpen, setSearchOpen] = useState(false)
   const [query, setQuery] = useState('')
   const searching = query.trim() !== ''
@@ -477,6 +478,7 @@ export const ChatsPanel = ({ now }: { readonly now: number }) => {
   const closeSearch = (): void => {
     setQuery('')
     setSearchOpen(false)
+    searchToggle.current?.focus()
   }
   return (
     <Announce value={setAnnouncement}>
@@ -487,6 +489,7 @@ export const ChatsPanel = ({ now }: { readonly now: number }) => {
             <Codicon name="filter" />
           </FilterMenu>
           <button
+            ref={searchToggle}
             data-open-chat-search
             aria-expanded={searchOpen}
             aria-label={t.t('sidebar.searchAria')}
@@ -505,8 +508,9 @@ export const ChatsPanel = ({ now }: { readonly now: number }) => {
               autoFocus
               onChange={event => setQuery(event.currentTarget.value)}
               onKeyDown={event => {
-                if (event.key !== 'Escape') return
+                if (event.key !== 'Escape' || event.nativeEvent.isComposing) return
                 event.preventDefault()
+                event.stopPropagation()
                 if (query === '') closeSearch()
                 else setQuery('')
               }}
@@ -518,7 +522,7 @@ export const ChatsPanel = ({ now }: { readonly now: number }) => {
               <button
                 aria-label={t.t('sidebar.clearSearch')}
                 className="portal-chat-search-clear"
-                onClick={() => setQuery('')}
+                onClick={closeSearch}
                 type="button"
               >
                 <Codicon name="close" />
@@ -541,6 +545,7 @@ export const ChatsPanel = ({ now }: { readonly now: number }) => {
             <NewChatPicker agentName={agentName} anchor={split} />
           </div>
         )}
+        <ActiveFilters />
         {pinned.length > 0 && !searching && (
           <section aria-label={t.t('sidebar.pinned')} className="portal-chats-section">
             <button
