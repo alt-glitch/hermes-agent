@@ -64,7 +64,7 @@ const MAX_WIDTH = 240
 const bounded = (width: number) =>
   Number.isFinite(width) ? Math.round(Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, width))) : MIN_WIDTH
 
-export const Rail = () => {
+export const Rail = ({ sheet = false }: { readonly sheet?: boolean }) => {
   const services = useServices()
   const { t, route, navigate, chatsOpen, chat } = services
   const showInbox = useHasInbox()
@@ -75,7 +75,7 @@ export const Rail = () => {
   const remembered = useStore(services.prefs, values => bounded(Number(values[RAIL_WIDTH])))
   const drag = useRef<{ id: number; start: number; width: number; direction: number } | null>(null)
   const [preview, setPreview] = useState<number | null>(null)
-  const width = preview ?? (expanded ? remembered : FOLDED)
+  const width = sheet ? FOLDED : (preview ?? (expanded ? remembered : FOLDED))
   const collapsed = width < 160
 
   const destinations: readonly Destination[] = [
@@ -131,10 +131,10 @@ export const Rail = () => {
     >
       <div className="portal-nav-header">
         <button
-          aria-expanded={!collapsed}
-          aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+          aria-expanded={sheet ? undefined : !collapsed}
+          aria-label={sheet ? t.t('titlebar.search') : collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
           className="portal-nav-wing-badge"
-          onClick={() => toggleRail(services)}
+          onClick={() => (sheet ? context.togglePalette() : toggleRail(services))}
           type="button"
         >
           <MaskIcon className="portal-nav-wing-glyph" src={wing} />
@@ -187,6 +187,7 @@ export const Rail = () => {
         aria-valuemin={FOLDED}
         aria-valuenow={width}
         className="portal-nav-resize-handle"
+        hidden={sheet}
         role="separator"
         tabIndex={0}
         onKeyDown={event => {

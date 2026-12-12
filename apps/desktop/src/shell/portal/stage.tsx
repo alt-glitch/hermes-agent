@@ -6,15 +6,15 @@ import type { ComposerSlot } from '../../conversation/chat-view'
 import { AgentChip } from '../../conversation/thread'
 import { ChatPanes } from '../../panes/chat-panes'
 import { agentName } from './chats-panel'
-import { Codicon } from '../../ui/icon'
+import { NavToggle } from './navigation-sheet'
 import { ViewMenu } from '../../panes/view-menu'
 import './stage.css'
 
 const composer: ComposerSlot = props => <PortalComposer {...props} />
 
 export const Stage = () => {
-  const { t, chatsOpen } = useServices()
-  const chatsShown = useStore(chatsOpen)
+  const { t, workspace } = useServices()
+  const compact = useStore(workspace.layout.viewport) === 'compact'
   return (
     <ChatPanes
       composer={composer}
@@ -22,17 +22,10 @@ export const Stage = () => {
       landing={
         <section aria-label={t.t('notifications.native.approvalTitle')} className="portal-approval-region" />
       }
+      leading={compact && <NavToggle compact />}
       tools={
         <div className="portal-stage-tools">
-          <button
-            aria-expanded={chatsShown}
-            aria-label={chatsShown ? t.t('simplifiedAgents.hideChats') : t.t('simplifiedAgents.showChats')}
-            className="portal-titlebar-button"
-            onClick={() => chatsOpen.set(!chatsShown)}
-            type="button"
-          >
-            <Codicon name="layout-sidebar-left-off" />
-          </button>
+          {!compact && <NavToggle />}
           <WorkspaceToggle className="portal-titlebar-button" />
           <ViewMenu className="portal-titlebar-button" />
         </div>

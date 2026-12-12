@@ -1,6 +1,8 @@
 /** The portal shell: rail, chat list, stage, status bar, window controls. */
 
-import { useState } from 'react'
+import { useLayoutEffect, useState } from 'react'
+import { windowSize } from '../../panes/navigation'
+import { NavigationSheet, NavToggle } from './navigation-sheet'
 
 import { PageHost } from '../../app/pages'
 import { CompletionHost } from '../../composer/completion'
@@ -24,7 +26,15 @@ export const PortalShell = () => {
   const { t, chatsOpen, clock, bridge, route: location, workspace } = useServices()
   const flipped = useStore(workspace.layout.flipped)
   const style = { '--chat-width': useStore(workspace.layout.chatWidth) + 'px', minWidth: 0 }
-  const chatsShown = useStore(chatsOpen)
+  const viewport = workspace.layout.viewport
+  const size = useStore(viewport)
+  const docked = useStore(chatsOpen) && size === 'wide'
+  useLayoutEffect(() => {
+    const measure = () => viewport.set(windowSize(window.innerWidth))
+    measure()
+    window.addEventListener('resize', measure)
+    return () => window.removeEventListener('resize', measure)
+  }, [viewport])
   const route = useStore(location)
   const overlay = route.kind === 'page' && OVERLAY_PAGES.has(route.page) ? route : null
   const [completionHost, setCompletionHost] = useState<HTMLElement | null>(null)
@@ -32,11 +42,13 @@ export const PortalShell = () => {
     <Commands>
       <CompletionHost.Provider value={completionHost}>
         <div className="portal-shell" data-shell="portal">
-          <Rail />
+          {size !== 'compact' && <Rail />}
+          {size === 'compact' && overlay && <NavToggle compact />}
+          {size !== 'wide' && <NavigationSheet compact={size === 'compact'} />}
           {overlay === null && (
             <div className="portal-frame" data-flipped={flipped} style={style}>
-              {chatsShown && <ChatsPanel now={clock()} />}
-              {chatsShown && <ResizePane side="chat" />}
+              {docked && <ChatsPanel now={clock()} />}
+              {docked && <ResizePane side="chat" />}
               <Stage />
               <WorkspacePanel />
             </div>

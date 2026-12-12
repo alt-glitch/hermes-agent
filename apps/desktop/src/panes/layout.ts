@@ -1,5 +1,6 @@
 /** Persist the layout per interface mode. A template remembers placement and visibility,
  * never an open chat, a file path or a terminal process. */
+import { navigation } from './navigation'
 import { isSplit, type Split } from './split'
 import type { KeyValue } from '../core/kv'
 import { createStore, derive, type ReadStore } from '../core/store'
@@ -159,7 +160,7 @@ export const createLayout = (kv: KeyValue, look: ReadStore<{ readonly simple?: b
   })
   return {
     simple: derive(look, value => !!value.simple),
-    chats,
+    ...navigation(chats),
     status,
     tabs,
     side,

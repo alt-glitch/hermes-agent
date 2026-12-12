@@ -146,6 +146,7 @@ interface ShellProps {
   readonly composer: ComposerSlot
   readonly header?: (profile: string) => ReactNode
   readonly landing?: ReactNode
+  readonly leading?: ReactNode
   readonly tools?: ReactNode
 }
 
@@ -174,6 +175,7 @@ const Pane = ({
   return (
     <div className="portal-stage" data-pane-active={focused}>
       <div className="portal-stage-bar" data-tabs={shown}>
+        {options.leading}
         <div className="portal-tab-strip" ref={strip}>
           <div
             className="portal-tabs"
@@ -326,7 +328,11 @@ export const ChatPanes = (options: ShellProps) => {
           return (
             <Pane
               group={group}
-              options={{ ...options, tools: index === 0 ? options.tools : null }}
+              options={{
+                ...options,
+                tools: index === 0 ? options.tools : null,
+                leading: index === 0 ? options.leading : null,
+              }}
               focused={deck.active === group}
             />
           )
