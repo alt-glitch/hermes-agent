@@ -101,6 +101,13 @@
   color: color-mix(in srgb, var(--color-foreground) 72%, transparent);
 }
 
+.sp-agent-link {
+  color: var(--color-foreground);
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
 .sp-body {
   flex: 1;
   min-height: 0;

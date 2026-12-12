@@ -143,3 +143,30 @@ test('portal: the auto-archive period chosen in Chats & History is saved to the 
     expect(config()).toMatch(/auto_archive_days:\s*7\b/)
   })
 }, 180_000)
+
+test('portal: Settings home searches settings and keeps the agent link after dismissing the hint', async () => {
+  const first = await world.launch()
+  await run(first, 'settings-home', async () => {
+    await first.eval('location.hash="#/settings"')
+    await first.waitFor("!!document.querySelector('.sp-banner .sp-ghost')", 'scope hint')
+    await first.click('.sp-banner .sp-ghost')
+    await first.waitFor("!!document.querySelector('.sp-agent-link')", 'agent link replaces the hint')
+    await first.click('.sp-search')
+    await first.waitFor(`document.activeElement.matches('[role=dialog] [role=combobox]')`, 'settings search')
+    await first.type('keyboard shortcuts')
+    await first.waitFor(
+      `document.querySelector('[role=option][aria-selected=true]')?.innerText.toLowerCase().includes('keyboard shortcuts')`,
+      'shortcut settings match',
+    )
+    await first.press('Enter')
+    await first.waitFor("location.hash.includes('tab=keybinds')", 'shortcut settings')
+  })
+  const second = await world.launch()
+  await run(second, 'settings-home-relaunch', async () => {
+    await second.eval('location.hash="#/settings"')
+    await second.waitFor("!!document.querySelector('.sp-agent-link')", 'persistent agent link')
+    expect(await second.eval("!!document.querySelector('.sp-banner')")).toBe(false)
+    await second.click('.sp-agent-link')
+    await second.waitFor("location.hash.includes('profiles')", 'agent settings')
+  })
+}, 180_000)

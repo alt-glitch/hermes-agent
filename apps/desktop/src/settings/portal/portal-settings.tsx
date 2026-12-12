@@ -8,6 +8,9 @@ import type { Profile } from '@hermes/wire'
 import { IconChevronRight, IconSearch } from '@tabler/icons-react'
 import { useEffect, useRef, type ReactNode } from 'react'
 
+import { useChatProfile } from '../../app/chat-profile'
+import { useCommands } from '../../commands/commands'
+import { usePrefFlag } from '../machine'
 import type { Route } from '../../app/routes'
 import { profileLabel } from '../../profiles/label'
 import { useServices } from '../../app/services'
@@ -34,7 +37,7 @@ export const PortalFrame = ({
   /** The band of artwork main draws behind the top of some pages. */
   readonly hero?: 'veil' | 'stream' | undefined
   readonly title: string
-  readonly lede?: string | null
+  readonly lede?: ReactNode
   readonly ledeTag?: 'div' | 'p' | undefined
   readonly aside?: ReactNode
   readonly children: ReactNode
@@ -85,14 +88,23 @@ export const PortalFrame = ({
 }
 
 const Home = () => {
-  const { t, navigate, bridge } = useServices()
+  const { t, navigate, bridge, backends } = useServices()
+  const { context } = useCommands()
+  const active = useChatProfile()
+  const [dismissed, dismiss] = usePrefFlag('hermes.desktop.settingsHomeBannerDismissed', false)
+  const openAgents = () => navigate({ kind: 'page', page: 'profiles', query: {} })
   const search = (
     <div className="sp-home-search">
-      <button aria-label={t.t('settings.search.menuLabel')} className="sp-search" type="button">
+      <button
+        aria-label={t.t('settings.search.menuLabel')}
+        className="sp-search"
+        type="button"
+        onClick={context.togglePalette}
+      >
         <IconSearch aria-hidden size={16} />
         <span className="sp-search-text">{t.t('settings.search.menuPlaceholder')}</span>
         <span aria-hidden className="sp-search-keys">
-          Ctrl K
+          {bridge.boot.platform === 'darwin' ? '⌘K' : 'Ctrl K'}
         </span>
       </button>
     </div>
@@ -101,28 +113,37 @@ const Home = () => {
     <PortalFrame
       aside={search}
       crumb={null}
-      lede={t.t('features.settingsHome.description.firstVisit')}
+      lede={
+        dismissed ? (
+          <>
+            {t.t('features.settingsHome.description.dismissed')}{' '}
+            <button type="button" className="sp-agent-link" onClick={openAgents}>
+              {t.t('features.settingsHome.agentSettingsLink')}
+            </button>
+          </>
+        ) : (
+          t.t('features.settingsHome.description.firstVisit')
+        )
+      }
       title={t.t('commandCenter.settings')}
     >
       <div className="sp-home">
-        <section aria-label={t.t('features.settingsHome.banner.title')} className="sp-banner">
-          <div className="sp-banner-copy">
-            <p className="sp-banner-title">{t.t('features.settingsHome.banner.title')}</p>
-            <p className="sp-banner-body">{t.t('features.settingsHome.banner.body')}</p>
-          </div>
-          <div className="sp-banner-actions">
-            <button className="sp-ghost" type="button">
-              {t.t('features.settingsHome.banner.dismiss')}
-            </button>
-            <button
-              className="sp-outline"
-              onClick={() => navigate({ kind: 'page', page: 'profiles', query: {} })}
-              type="button"
-            >
-              {t.t('features.settingsHome.banner.agentSettings')}
-            </button>
-          </div>
-        </section>
+        {!dismissed && (
+          <section aria-label={t.t('features.settingsHome.banner.title')} className="sp-banner">
+            <div className="sp-banner-copy">
+              <p className="sp-banner-title">{t.t('features.settingsHome.banner.title')}</p>
+              <p className="sp-banner-body">{t.t('features.settingsHome.banner.body')}</p>
+            </div>
+            <div className="sp-banner-actions">
+              <button className="sp-ghost" type="button" onClick={() => dismiss(true)}>
+                {t.t('features.settingsHome.banner.dismiss')}
+              </button>
+              <button className="sp-outline" onClick={openAgents} type="button">
+                {t.t('features.settingsHome.banner.agentSettings')}
+              </button>
+            </div>
+          </section>
+        )}
         {PORTAL_HOME.map(section => (
           <section className="sp-group" key={section.title}>
             <div className="sp-group-head">
@@ -137,7 +158,17 @@ const Home = () => {
                   onClick={() =>
                     row.to === 'docs'
                       ? void bridge.invoke('shell.openExternal', { url: DOCS_URL }).catch(() => undefined)
-                      : navigate(settingsRoute(row.to))
+                      : row.to === 'providers'
+                        ? navigate({
+                            kind: 'page',
+                            page: 'settings',
+                            query: {
+                              tab: 'providers',
+                              agentProfile: active,
+                              connection: backends.connection,
+                            },
+                          })
+                        : navigate(settingsRoute(row.to))
                   }
                   type="button"
                 >
