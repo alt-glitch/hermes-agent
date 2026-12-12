@@ -29,6 +29,7 @@ if TYPE_CHECKING:
     from hermes.model.credentials.signin import Attempt
     from hermes.rpc.handlers.dictation import Recording
     from hermes.rpc.handlers.wake import Claim
+    from hermes.tools.media.stt.cache import LocalModels
 
 log = logging.getLogger("hermes.rpc")
 
@@ -64,6 +65,7 @@ class Connection:
     lock: threading.Lock = field(default_factory=threading.Lock)
     login: tuple[str, Attempt] | None = field(default=None, repr=False)
 
+    local_models: LocalModels | None = field(default=None, repr=False)
     recording: Recording | None = field(default=None, repr=False)
     wake: Claim | None = field(default=None, repr=False)
     wake_lock: threading.Lock = field(default_factory=threading.Lock)
@@ -207,8 +209,11 @@ class Dispatcher[S]:
             if connection.login is not None:
                 connection.login[1].cancel()
                 connection.login = None
+            models, connection.local_models = connection.local_models, None
             recording = connection.recording
             connection.recording = None
+        if models is not None:
+            models.close()
         if recording is not None:
             recording.close()
         with connection.wake_lock:

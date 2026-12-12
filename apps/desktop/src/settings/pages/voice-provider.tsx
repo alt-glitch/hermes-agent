@@ -37,7 +37,7 @@ const fields: Record<Section, Record<string, readonly string[]>> = {
     deepinfra: ['model', 'voice'],
   },
   stt: {
-    local: ['model', 'language'],
+    local: ['model', 'language', 'unload_after_idle_seconds'],
     groq: ['model'],
     openai: ['model', 'streaming_model'],
     nous: [],
@@ -188,7 +188,12 @@ export const providerNames = (section: Section, config: Json | undefined, curren
 
 const fieldKind = (name: string): 'text' | 'switch' | 'number' => {
   if (['tag_audio_events', 'diarize', 'auto_speech_tags'].includes(name)) return 'switch'
-  if (['speed', 'optimize_streaming_latency', 'sample_rate', 'bit_rate'].includes(name)) return 'number'
+  if (
+    ['speed', 'optimize_streaming_latency', 'sample_rate', 'bit_rate', 'unload_after_idle_seconds'].includes(
+      name,
+    )
+  )
+    return 'number'
   return 'text'
 }
 

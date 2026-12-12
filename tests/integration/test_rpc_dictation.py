@@ -197,3 +197,64 @@ def test_voice_stream_stdio_and_live_socket_commit_final_only(tmp_path: Path) ->
             server.shutdown()
             thread.join(timeout=5)
             client.close()
+
+
+def test_whisper_model_is_reused_then_released_on_idle_profile_change_and_disconnect(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import sys
+    from threading import Event
+    from types import SimpleNamespace
+    from weakref import finalize
+
+    from hermes.rpc import methods as m
+    from hermes.rpc.handlers import capabilities
+    from hermes.tools.media.stt import HomeSpeech
+    from hermes.tools.registry.types import NoProvisioner
+
+    loaded: list[str] = []
+    released: list[Event] = []
+
+    class Packages(NoProvisioner):
+        def available(self, name: str) -> bool:
+            return name == "stt-whisper"
+
+    class Model:
+        def __init__(self, model: str, **kwargs: Any) -> None:
+            assert kwargs["local_files_only"]
+            loaded.append(model)
+            released.append(Event())
+            finalize(self, released[-1].set)
+
+        def transcribe(self, file: str, **kwargs: Any) -> Any:
+            return [SimpleNamespace(text="transcribed locally")], None
+
+    monkeypatch.setitem(sys.modules, "faster_whisper", SimpleNamespace(WhisperModel=Model))
+    monkeypatch.setattr(capabilities, "_speech", lambda home: HomeSpeech.of(home, {}, Packages()))
+    config = tmp_path / "config.yaml"
+    local = "stt:\n  provider: local\n  local:\n    model: tiny\n"
+    config.write_text(local + "    unload_after_idle_seconds: 1\n")
+    app = assembly.start(Home.at(tmp_path))
+    first = Call(Connection(send=lambda _: None), app.services)
+    second = Call(Connection(send=lambda _: None), app.services)
+    audio = m.Transcribe(audio="AQA=", mime="audio/wav")
+    try:
+        for _ in range(2):
+            assert capabilities.voice_transcribe(first, audio).text == "transcribed locally"
+        assert loaded == ["tiny"]
+        assert released[0].wait(timeout=4)
+        config.write_text(local)
+        capabilities.voice_transcribe(first, audio)
+        capabilities.voice_transcribe(second, audio)
+        assert loaded == ["tiny"] * 3
+        assert not released[1].is_set() and not released[2].is_set()
+        app.dispatcher.closed(first.connection)
+        assert released[1].wait(timeout=2)
+        assert not released[2].is_set()
+        config.write_text("stt:\n  enabled: false\n")
+        with pytest.raises(Fail, match="disabled"):
+            capabilities.voice_transcribe(second, audio)
+        assert released[2].wait(timeout=2)
+    finally:
+        app.dispatcher.closed(second.connection)
+        app.close()

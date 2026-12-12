@@ -412,15 +412,13 @@ def voice_transcribe(call: Call[Services], params: m.Transcribe) -> m.Transcript
         raise Fail("invalid_params", "the recording is empty", path="$.audio")
     if len(audio) > _MAX_RECORDING:
         raise Fail("invalid_params", f"a recording is at most {_MAX_RECORDING // 2**20} MiB", path="$.audio")
-    from hermes.tools.media.stt import transcribe
-
     home = call.services.home
     folder = home.mkdir("cache", "voice")
     path = folder / f"rec-{os.urandom(8).hex()}{_AUDIO_SUFFIX.get(mime, '.webm')}"
     try:
         path.write_bytes(audio)
         context = _speech(home)
-        heard = transcribe(path, context)
+        heard = dictation.upload(call, path, context)
     finally:
         path.unlink(missing_ok=True)
     if heard.success:

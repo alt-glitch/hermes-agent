@@ -11,8 +11,10 @@ from hermes.rpc import voice_types as vt
 from hermes.rpc.server import Call, Fail
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     from hermes.rpc.assembly import Services
-    from hermes.tools.media.stt import HomeSpeech
+    from hermes.tools.media.stt import HomeSpeech, Transcript
     from hermes.tools.media.stt.streaming import Stream
 
 
@@ -25,6 +27,30 @@ class Recording:
 
     def close(self) -> None:
         self.stream.close()
+
+
+def upload(call: Call[Services], path: Path, context: HomeSpeech) -> Transcript:
+    """Keep a local decoder for subsequent takes until idle, provider change or disconnect."""
+    from hermes.core.scalars import parse_int
+    from hermes.tools.media.stt import Settings, provider, transcribe
+    from hermes.tools.media.stt.cache import LocalModels
+
+    settings = Settings.of(context)
+    local = provider(settings) == "local"
+    connection = call.connection
+    with connection.lock:
+        if connection.closed:
+            raise Fail("conflict", "Voice connection closed")
+        previous = connection.local_models
+        models = (previous or LocalModels()) if local else None
+        connection.local_models = models
+    if models is None:
+        if previous is not None:
+            previous.close()
+        return transcribe(path, context)
+    timeout = parse_int(settings.own("local").get("unload_after_idle_seconds"), 0, lo=0)
+    with models.borrow(timeout) as held:
+        return transcribe(path, context, models=held)
 
 
 def filter_text(context: HomeSpeech, text: str, echo: str | None) -> str:
