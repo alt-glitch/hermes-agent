@@ -161,3 +161,43 @@ timezone: UTC
         assert stored.get(("timezone",)) == "UTC"
     finally:
         client.close()
+
+
+def test_auxiliary_pin_notice_follows_the_route_and_skips_local_slots(tmp_path: Path) -> None:
+    path = tmp_path / "config.yaml"
+    path.write_text("""model: {provider: openrouter, default: main-model}
+auxiliary:
+  vision: {provider: alibaba, model: one, base_url: https://paid.example/v1/}
+  compression: {provider: OPENROUTER}
+  review: {provider: main}
+  mcp: {provider: custom, base_url: http://10.10.10.2}
+  approval: {provider: custom, base_url: 'http://[::1]:9000'}
+  triage_specifier: {provider: custom, base_url: http://100.90.1.2}
+  title_generation: {provider: custom, base_url: http://ollama:11434}
+  voice_chat: {provider: custom, base_url: http://host.docker.internal}
+  curator: {provider: auto}
+""")
+    client = Client(tmp_path)
+    try:
+
+        def pending() -> dict[str, str]:
+            return client.ok("config.get")["auxiliary_pins"]
+
+        original = pending()
+        assert set(original) == {"vision"} and "paid.example" not in json.dumps(original)
+        assert not client.ok("config.get", {"keys": ["model"]})["auxiliary_pins"]
+        client.ok("config.set", {"changes": {"auxiliary.vision.base_url": "https://paid.example/v1"}})
+        assert pending() == original
+        client.ok("config.set", {"changes": {"auxiliary.vision.base_url": "https://second.example/v1"}})
+        moved = pending()
+        assert moved != original
+        client.ok("config.set", {"changes": {"auxiliary.vision.model": "two"}})
+        edited = pending()
+        assert edited != moved
+        client.ok("config.set", {"changes": {"model.provider": "deepseek"}})
+        switched = pending()
+        assert switched["vision"] != edited["vision"] and set(switched) == {"vision", "compression"}
+        client.ok("config.set", {"changes": {"model.provider": "alibaba"}})
+        assert set(pending()) == {"compression"}
+    finally:
+        client.close()

@@ -359,6 +359,7 @@ export class FakeBackend {
       return {
         values: Object.fromEntries([...asked].flatMap(key => (flat.has(key) ? [[key, flat.get(key)]] : []))),
         explicit: this.configExplicit().filter(key => asked.has(key)),
+        auxiliary_pins: {},
         revision,
       }
     }
@@ -373,7 +374,7 @@ export class FakeBackend {
       }
       node[steps.at(-1) ?? key] = value
     }
-    return { values: nested, explicit: this.configExplicit(), revision }
+    return { values: nested, explicit: this.configExplicit(), revision, auxiliary_pins: {} }
   }
 
   private configSet(changes: Json | undefined): unknown {

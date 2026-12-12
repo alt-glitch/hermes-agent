@@ -1,9 +1,14 @@
 """Edits to fallback routes and named MoA presets preserve provider-specific fields without echoing private data."""
 
+import hashlib
+import ipaddress
+import json
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
 from hermes.core.config import layers
+from hermes.core.endpoint import Endpoint
+from hermes.model.routing import is_local
 from hermes.rpc import methods as m
 from hermes.rpc.handlers import config_files
 from hermes.rpc.server import Call, Fail, Handlers
@@ -118,3 +123,39 @@ def fallbacks(call: Call[Services], params: m.UpdateFallbacks) -> m.SavedConfig:
     saved = config_files.write(call.services.home, change, params.revision)
     config_files.changed(call.services, "fallback_providers")
     return m.SavedConfig(revision=saved.revision)
+
+
+def _local_pin(url: str) -> bool:
+    """A deliberately local or LAN route has no paid-provider warning."""
+    try:
+        endpoint = Endpoint.parse(url)
+    except ValueError:
+        return False
+    host = endpoint.host
+    if is_local(endpoint) or host.endswith((".docker.internal", ".containers.internal", ".lima.internal")):
+        return True
+    if "." not in host and ":" not in host:
+        return True
+    try:
+        return ipaddress.ip_address(host) in ipaddress.ip_network("100.64.0.0/10")
+    except ValueError:
+        return False
+
+
+def auxiliary_pins(config: Mapping[str, object]) -> dict[str, str]:
+    """Opaque dismissal identities. A new provider, model or endpoint re-arms the notice."""
+    main = str(layers.get(config, "model", "provider") or "").strip().lower()
+    tasks = config.get("auxiliary")
+    if not main or not isinstance(tasks, Mapping):
+        return {}
+    pins = {}
+    for task, row in tasks.items():
+        if not isinstance(row, Mapping):
+            continue
+        provider = str(row.get("provider") or "").strip().lower()
+        endpoint = str(row.get("base_url") or "").strip().rstrip("/")
+        if provider in ("", "auto", "main", main) or (endpoint and _local_pin(endpoint)):
+            continue
+        identity = (main, task, provider, row.get("model"), endpoint)
+        pins[str(task)] = hashlib.sha256(json.dumps(identity, default=str).encode()).hexdigest()
+    return pins

@@ -707,6 +707,8 @@ class ConfigSnapshot:
     """The keys of `values` that config.yaml sets itself; every other value is a default."""
     revision: str
     """Changes whenever config.yaml changes; pass it to `config.set` to refuse a lost update."""
+    auxiliary_pins: Mapping[str, str] = field(default_factory=dict)
+    """Fingerprint per remote auxiliary task pinned away from the main provider, on full reads only."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

@@ -168,8 +168,10 @@ def _names(value: object) -> list[str]:
 
 def config_get(call: Call[Services], params: m.GetConfig) -> m.ConfigSnapshot:
     snapshot = config_files.read(call.services.home)
-    values = _values(snapshot.merged, params.keys)
-    return m.ConfigSnapshot(values=values, explicit=_explicit(snapshot.user, values), revision=snapshot.revision)
+    merged = snapshot.merged
+    values = _values(merged, params.keys)
+    return m.ConfigSnapshot(values=values, explicit=_explicit(snapshot.user, values), revision=snapshot.revision,
+                            auxiliary_pins={} if params.keys else model_options.auxiliary_pins(merged))
 
 
 def config_set(call: Call[Services], params: m.SetConfig) -> m.ConfigSnapshot:
