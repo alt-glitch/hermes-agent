@@ -127,9 +127,10 @@ class Redactor:
             return found
         joined = views.build(text, joined=True) if shapes.joined_view_needed(text, self.literals) else None
         found += shapes.private_keys(text)
-        found += shapes.vendor_tokens(text, decoded, joined, self.patterns, self.literals)
+        vendors = list(shapes.vendor_tokens(text, decoded, joined, self.patterns, self.literals))
+        found += vendors
         found += shapes.provider_tokens(text, decoded, joined)
-        found += self._field_hits(text, mode, whole)
+        found += self._field_hits(text, mode, whole, {(hit.start, hit.end) for hit in vendors})
         if mode.phones and (self.policy.phone_numbers or not mode.chat):
             found += shapes.phones(text)
         found = [h for h in found if h.start == h.end or not is_mask(text[h.start:h.end])]
@@ -138,15 +139,19 @@ class Redactor:
             found += (h for h in shapes.bearer_residue(text) if not _overlaps(spans, h))
         return found
 
-    def _field_hits(self, text: str, mode: Mode, whole: bool) -> Iterator[Hit]:
+    def _field_hits(self, text: str, mode: Mode, whole: bool, vendors: set[tuple[int, int]]) -> Iterator[Hit]:
         src = mode.source
         named = src in (Source.TEXT, Source.SECRET_FILE)
         if src is Source.SECRET_FILE:
             yield from fields.credential_stores(text)
         if named:
-            for rule in (fields.assignments, fields.json_fields, fields.numeric_fields, fields.repr_fields,
-                         fields.yaml_fields, fields.cookie_assignments):
+            for rule in (fields.assignments, fields.numeric_fields, fields.repr_fields, fields.cookie_assignments):
                 yield from rule(text)
+            # Main masks vendor tokens first, then masks a credential field containing the
+            # shortened token in full. Decide from its raw span without reparsing masked text.
+            for rule in (fields.json_fields, fields.yaml_fields):
+                for hit in rule(text):
+                    yield hit._replace(rank=FULL) if (hit.start, hit.end) in vendors else hit
         elif src is Source.TERMINAL:
             yield from fields.diagnostic_lines(text)
         elif src is Source.CODE_OUTPUT:

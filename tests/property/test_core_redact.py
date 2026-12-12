@@ -350,3 +350,11 @@ def test_a_token_in_a_cdp_url_path_is_masked_and_the_host_kept(text):
     assert cdp_url(target) == f"wss://cdp.example.com/***/devtools/browser/{CDP_TARGET}"
     assert cdp_url("wss://u:pw-secret@h.example/x?token=abc&other=1") == "wss://u:***@h.example/x?token=***&other=1"
     assert cdp_url(None) == ""
+
+
+@pytest.mark.parametrize("spacing", ["", " ", "  "])
+def test_named_vendor_token_has_no_visible_head_or_tail(spacing: str) -> None:
+    """Credentials in a named field leave no fragment. Preserve all text outside the value."""
+    raw = "sk-proj-abcdefghijklmnopqrstuvwx1234"
+    text = '{"api_key":' + spacing + '"' + raw + '"}'
+    assert Redactor().redact(text, Mode(force=True)) == text.replace(raw, "***")

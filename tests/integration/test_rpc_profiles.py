@@ -97,3 +97,31 @@ def test_portable_profile_carries_the_interface_and_skills_but_no_login(root: Pa
         assert not (root / "active_profile").exists()
     finally:
         client.close()
+
+
+def test_default_profile_transfer_keeps_config_readable_when_export_masks_a_yaml_scalar(root: Path,
+                                                                                       tmp_path: Path) -> None:
+    from hermes.core.config import yaml
+
+    original = "model:\n  default: trial\n  api_key: sk-proj-abcdefghijklmnopqrstuvwx1234 # private\n"
+    notes = "notes: |\n  ***\nquoted: '***'\n"
+    (root / "config.yaml").write_text(original + notes)
+    client = Client(root)
+    try:
+        output = tmp_path / "default.tar.gz"
+        action = {"name": "default", "destination": str(output),
+                  "desktop": {"mode": "system", "skin": "nous", "profile_color": None,
+                              "layout_tree": None, "themes": {}}}
+        archive = client.ok("profiles.export", action)
+        with tarfile.open(output) as bundle:
+            config = bundle.extractfile("default/config.yaml")
+            assert config is not None
+            assert b"api_key: *** # private" in config.read()
+        assert client.fails("profiles.import", archive) == "conflict"
+        client.ok("profiles.import", {**archive, "name": "transferred"})
+        text = (root / "profiles/transferred/config.yaml").read_text()
+        assert yaml.parse(text)["model"] == {"default": "trial", "api_key": ""}
+        assert "# private" in text and text.endswith(notes)
+        assert (root / "config.yaml").read_text() == original + notes
+    finally:
+        client.close()

@@ -21,8 +21,13 @@ from contextlib import suppress
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import TYPE_CHECKING
 
+from ruamel.yaml import YAML
+from ruamel.yaml.error import YAMLError
+from ruamel.yaml.tokens import AliasToken, ValueToken
+
 from hermes.core import fs, paths, platform
 from hermes.core import home as homes
+from hermes.core.config import yaml
 from hermes.core.profiles import names
 from hermes.core.redact import Mode, Redactor
 
@@ -417,6 +422,7 @@ def _settle(tree: Path, *, keep_modes: bool) -> None:
                 shutil.rmtree(child)
             else:
                 child.unlink()
+    _repair_redacted_config(tree / "config.yaml")
     if not keep_modes:
         with suppress(OSError):
             mode = (tree / "config.yaml").stat().st_mode & 0o7777
@@ -432,6 +438,43 @@ def _settle(tree: Path, *, keep_modes: bool) -> None:
         os.replace(temp, env)
     if env.is_file():
         os.chmod(env, 0o600)
+
+
+def _repair_redacted_config(path: Path) -> None:
+    """An unquoted credential masked as `***` by the exporter is an undefined YAML alias.
+
+    Only repair an otherwise valid document in staging. The scanner distinguishes the
+    exporter's bare placeholders from comments, block text, quoted strings and real aliases.
+    Leave malformed documents untouched for config recovery. A removed key must not become
+    a literal credential on the destination machine.
+    """
+    if path.is_symlink() or not path.is_file():
+        return
+    try:
+        original = path.read_bytes().decode("utf-8")
+    except (OSError, UnicodeError):
+        return
+    if "***" not in original:
+        return
+    with suppress(yaml.YamlError):
+        yaml.parse(original)
+        return
+    parts: list[str] = []
+    after_colon = False
+    start = 0
+    try:
+        for token in YAML(typ="safe", pure=True).scan(original):
+            if after_colon and isinstance(token, AliasToken) and token.value == "**":
+                parts.extend((original[start:token.start_mark.index], "''"))
+                start = token.end_mark.index
+            after_colon = isinstance(token, ValueToken)
+        if not parts:
+            return
+        repaired = "".join((*parts, original[start:]))
+        yaml.parse(repaired)
+    except (YAMLError, yaml.YamlError):
+        return
+    fs.atomic_write(path, repaired)
 
 
 def _keeps_modes(home: homes.Home, environ: Mapping[str, str]) -> bool:

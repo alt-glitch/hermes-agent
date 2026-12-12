@@ -976,11 +976,10 @@ def test_profile_export_skips_a_fifo(tmp_path: Path) -> None:
     assert seen[0][0][2] == 0
 
 
-@pytest.mark.xfail(strict=True, reason="hermes.core.redact masks a vendor token under a secret-named YAML key by "
-                   "its head and tail (`sk-pro...1234`); main masks the whole value (`***`)")
 def test_profile_export_masks_a_vendor_key_under_a_secret_field(tmp_path: Path) -> None:
     prepare = home_where(home_with("work"), files("h/profiles/work", {
-        "config.yaml": "model: m\napi_key: sk-proj-abcdefghijklmnopqrstuvwx1234\n"}))
+        "config.yaml": "model: m\napi_key: sk-proj-abcdefghijklmnopqrstuvwx1234\n",
+        "notes.md": "Bearer sk-proj-abcdefghijklmnopqrstuvwx1234\n"}))
     both(tmp_path, prepare, ["profile", "export", "work", "-o", "out.tgz"])
 
 
@@ -1102,7 +1101,19 @@ def test_profile_round_trip_matches_original(tmp_path: Path) -> None:
         write(case / "w" / "a.tar.gz", archive)
 
     (tmp_path / "again").mkdir()
-    both(tmp_path / "again", again, ["profile", "import", "a.tar.gz", "--name", "copy"])
+    # Main creates an invalid YAML alias when it scrubs a password. Pin the exact one-line
+    # repair on import and compare everything else (permissions, remaining bytes and files).
+    passwords = []
+
+    def compare(out: tuple, entries: Tree) -> tuple[tuple, Tree]:
+        key = "h/profiles/copy/config.yaml"
+        kind, mode, content = entries[key]
+        lines = content.splitlines(keepends=True)
+        passwords.append(lines.pop(1))
+        return out, {**entries, key: (kind, mode, b"".join(lines))}
+
+    both(tmp_path / "again", again, ["profile", "import", "a.tar.gz", "--name", "copy"], normalize=compare)
+    assert passwords == [b"password: ''\n", b"password: ***\n"]
 
 
 def test_profile_import_of_a_file_that_is_not_an_archive(tmp_path: Path) -> None:
