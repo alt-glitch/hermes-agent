@@ -324,10 +324,28 @@
 }
 .library-stage,
 .library-meta,
-.library-detail > .workspace-preview,
 .library-detail > .workspace-source {
   background: var(--portal-surface-card);
   border-radius: var(--portal-radius-settings-card);
+}
+.library-mode {
+  display: flex;
+  gap: 2px;
+  padding: 3px;
+  background: var(--portal-surface-card);
+  border-radius: var(--portal-radius-control);
+}
+.library-mode button[aria-pressed='true'] {
+  background: var(--portal-surface-elevated);
+}
+.library-detail > .workspace-source {
+  padding: 24px;
+  line-height: 1.6;
+}
+.library-detail > .workspace-source > pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.55;
 }
 .library-stage {
   position: relative;

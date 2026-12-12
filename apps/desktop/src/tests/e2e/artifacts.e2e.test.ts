@@ -130,7 +130,29 @@ test(`portal: artifact library finds deliveries, previews a document and resumes
       'document.querySelector(".library-preview [data-streamdown=strong]")?.textContent==="generated"',
       'rendered Markdown',
     )
+    expect(await app.text('.library-mode [aria-pressed=true]')).toBe('Preview')
+    await app.click('.library-mode button:last-child')
+    await app.waitFor(
+      'document.querySelector(".library-detail pre code")?.textContent.includes("# Brief")',
+      'the source view preserves Markdown markup',
+    )
+    expect(await app.text('.library-mode [aria-pressed=true]')).toBe('Source')
+    await app.click('.library-mode button:first-child')
+    await app.waitFor(
+      'document.querySelector(".library-detail [data-streamdown=strong]")?.textContent==="generated"',
+      'return to the formatted document',
+    )
     await app.screenshot(w.dir + '/library-portal.png')
+    await app.click('.library-detail .library-actions button:has(+ .library-chat)')
+    await app.waitFor(
+      '!!document.querySelector("[role=dialog] .workspace-preview")',
+      'local Open file retains the workspace editor',
+    )
+    await app.press('Escape')
+    await app.waitFor(
+      '!document.querySelector("[role=dialog]") && document.activeElement?.textContent==="Open file"',
+      'leaving the editor returns focus to the same Library document',
+    )
   })
   const next = await w.launch()
   await guard(w, next, 'library-reopen-portal', async () => {

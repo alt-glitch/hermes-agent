@@ -7,7 +7,7 @@ import { unwrap } from '../workspace/watch'
 import { useAvailable } from './use-outputs'
 import { available, isUpload, localPath, type LibraryItem } from './library'
 import { served, readRemote, remoteUrl } from './remote'
-import { RemotePreview } from './remote-preview'
+import { DeliveredPreview } from './remote-preview'
 import { ImageSteps, ImageZoom } from './gallery'
 
 export const openChat = (services: Services, item: LibraryItem) => {
@@ -163,7 +163,8 @@ export const ItemPreview = ({
   const services = useServices()
   const { t, bridge } = services
   const [scale, setScale] = useState<number | null>(null)
-  const [enlarged, enlarge] = useState(false)
+  const [source, setSource] = useState(false)
+  const [expanded, expand] = useState(false)
   const title = useRef<HTMLHeadingElement>(null)
   const trigger = useRef<HTMLButtonElement>(null)
   useEffect(() => {
@@ -180,7 +181,7 @@ export const ItemPreview = ({
     if (next) select(next.key)
   }
   const keys = (event: KeyboardEvent<HTMLElement>) => {
-    if (enlarged || event.defaultPrevented) return
+    if (expanded || event.defaultPrevented) return
     if (event.key === 'Escape' && inline) {
       event.preventDefault()
       close()
@@ -213,7 +214,7 @@ export const ItemPreview = ({
                     type="button"
                     aria-label={t.t('features.library.enlarge')}
                     style={size}
-                    onClick={() => enlarge(true)}
+                    onClick={() => expand(true)}
                   >
                     {photo}
                   </button>
@@ -229,10 +230,12 @@ export const ItemPreview = ({
             </div>
           </div>
         )
+      ) : ready && inline ? (
+        <DeliveredPreview item={item} markdownSource={source} />
       ) : path ? (
         <FilePreview key={path} path={path} profile={item.chat.owner.profile} close={close} />
       ) : ready && served(item) ? (
-        <RemotePreview item={item} />
+        <DeliveredPreview item={item} />
       ) : (
         <p>{t.t('fileMenu.revealUnavailable')}</p>
       )}
@@ -289,6 +292,11 @@ export const ItemPreview = ({
               <Codicon name="desktop-download" />
             </button>
           )}
+          {inline && !image && path && (
+            <button type="button" ref={trigger} onClick={() => expand(true)}>
+              {t.t('statusStack.coding.openFile')}
+            </button>
+          )}
           <button
             className="library-chat"
             type="button"
@@ -319,7 +327,18 @@ export const ItemPreview = ({
             </h1>
             {!image && <small>Markdown</small>}
           </div>
-          {image && <div className="library-tools">{steps}</div>}
+          {image ? (
+            <div className="library-tools">{steps}</div>
+          ) : (
+            <div className="library-mode">
+              <button type="button" aria-pressed={!source} onClick={() => setSource(false)}>
+                {t.t('preview.tab')}
+              </button>
+              <button type="button" aria-pressed={source} onClick={() => setSource(true)}>
+                {t.t('catalog.source')}
+              </button>
+            </div>
+          )}
         </header>
         {body}
         {image && images.length > 1 && (
@@ -337,11 +356,11 @@ export const ItemPreview = ({
             ))}
           </div>
         )}
-        {image && enlarged && (
+        {expanded && (
           <ItemPreview
             item={item}
             images={images}
-            select={key => (key === null ? enlarge(false) : select(key))}
+            select={key => (key === null ? expand(false) : select(key))}
             restore={() => (trigger.current ?? title.current)?.focus()}
           />
         )}

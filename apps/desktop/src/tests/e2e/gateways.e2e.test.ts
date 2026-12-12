@@ -501,13 +501,23 @@ test('remote artifact library uses the delivering profile for thumbnails, Markdo
           '!!document.querySelector(".library-preview a, .library-preview .workspace-heading, .library-preview .codicon-folder-opened")',
         ),
       ).toBe(false)
+      await app.click('.library-mode button:last-child')
+      await app.waitFor(
+        'document.querySelector(".library-detail pre code")?.textContent.includes("**Gateway document**")',
+        'source uses the same remote profile',
+      )
       proxy.drop()
       await app.waitFor(
-        '!!document.querySelector(".library-preview") && !document.querySelector(".library-tile img, .library-preview [data-streamdown=strong], .library-preview .codicon-desktop-download")',
+        '!!document.querySelector(".library-preview") && !document.querySelector(".library-tile img, .library-preview [data-streamdown=strong], .library-preview pre code, .library-preview .codicon-desktop-download")',
         'no remote bytes or downloads while offline',
       )
       writeFileSync(join(outputs, 'brief.md'), '**New remote bytes**')
       proxy.resume()
+      await app.waitFor(
+        'document.querySelector(".library-detail pre code")?.textContent==="**New remote bytes**"',
+        'the recovered source replaces every cached byte',
+      )
+      await app.click('.library-mode button:first-child')
       await app.waitFor(
         'document.querySelector(".library-preview [data-streamdown=strong]")?.textContent==="New remote bytes" && document.querySelector(".library-tile img")?.naturalWidth===42',
         'fresh preview on the recovered profile',

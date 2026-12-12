@@ -3,24 +3,41 @@ import { useServices } from '../app/services'
 import { PreviewMarkdown } from '../conversation/markdown'
 import { createResource } from '../core/latest'
 import { useStore } from '../core/react'
-import type { LibraryItem } from './library'
+import { unwrap, watchPath } from '../workspace/watch'
+import { localPath, type LibraryItem } from './library'
 import { readRemote, remotePreview } from './remote'
 import { Diagram } from './embeds'
 
-export const RemotePreview = ({ item }: { readonly item: LibraryItem }) => {
-  const { backends, t } = useServices()
+/** Inline Markdown and gateway files share the same read-only preview.
+ * Only a verified local host file can acquire a filesystem watch. */
+export const DeliveredPreview = ({
+  item,
+  markdownSource,
+}: {
+  readonly item: LibraryItem
+  readonly markdownSource?: boolean
+}) => {
+  const { bridge, backends, t } = useServices()
+  const path = localPath(item)
   const { chat, identity, message, value, source } = item
   const content = useMemo(
     () =>
-      createResource(async () =>
-        remotePreview(await readRemote(backends, { chat, identity, message, value, source })),
-      ),
-    [backends, chat, identity, message, value, source],
+      createResource<ReturnType<typeof remotePreview>>(async () => {
+        if (path === null)
+          return remotePreview(await readRemote(backends, { chat, identity, message, value, source }))
+        const file = unwrap(await bridge.invoke('fs.readText', { path }))
+        if (file.binary) return { kind: 'binary' }
+        return { kind: 'text', markdown: true, text: file.text, truncated: file.truncated }
+      }),
+    [bridge, path, backends, chat, identity, message, value, source],
   )
   const state = useStore(content.state)
   useEffect(() => {
-    void content.load(item.key)
-  }, [content, item.key])
+    const load = () => void content.load(item.key)
+    if (path !== null) return watchPath(bridge, path, load)
+    load()
+    return undefined
+  }, [bridge, path, content, item.key])
   return (
     <div className="workspace-source">
       {state.status === 'failed' ? (
@@ -36,6 +53,17 @@ export const RemotePreview = ({ item }: { readonly item: LibraryItem }) => {
         </>
       ) : !state.value ? (
         t.t('preview.loading')
+      ) : markdownSource !== undefined && state.value.kind === 'text' ? (
+        <>
+          {state.value.truncated && <p>{t.t('preview.truncated')}</p>}
+          {markdownSource ? (
+            <pre>
+              <code>{state.value.text}</code>
+            </pre>
+          ) : (
+            <PreviewMarkdown text={state.value.text} />
+          )}
+        </>
       ) : (
         <RemoteFileContent file={state.value} name={item.label} />
       )}
