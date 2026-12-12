@@ -363,7 +363,6 @@ def test_model_sees_the_same_conversation(runs: dict[str, Run]) -> None:
     assert turns(runs["rewrite"]) == turns(runs["main"])
 
 
-@pytest.mark.xfail(strict=True, reason="not built: rpc's `Send` carries no per-turn instructions (see plan)")
 def test_instructions_reach_the_model(runs: dict[str, Run]) -> None:
     """`instructions` (or `system_message`) on a turn is appended to that turn's system prompt."""
     def last_system(run: Run) -> str:

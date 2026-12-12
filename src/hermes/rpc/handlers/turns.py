@@ -32,6 +32,8 @@ def send(call: Call[Services], params: m.Send) -> m.Receipt:
     services = call.services
     if params.create is not None and not SESSION_ID.fullmatch(params.session):
         raise Fail("invalid_params", "a new session id is 1-128 letters, digits and _ . : -", path="$.session")
+    if params.mode == "steer" and params.instructions:
+        raise Fail("invalid_params", "a steer cannot change a running turn's instructions", path="$.instructions")
     if not params.text.strip() and not params.attachments:
         raise Fail("invalid_params", "nothing to send", path="$.text")
     try:

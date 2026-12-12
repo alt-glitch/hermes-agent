@@ -285,7 +285,7 @@ class Session:
 
     def run_turn(self, text: str | Notice | UserMessage, on_event: EventSink | None = None, *,
                  uid: str | None = None, images: Sequence[Path] = (), ahead: Sequence[Notice] = (),
-                 cancel: Cancel | None = None) -> TurnResult:
+                 cancel: Cancel | None = None, instructions: str = "") -> TurnResult:
         """Send a message and run until the model answers, fails or is interrupted. Raises
         `SessionBusy` when another thread's turn is still running. *text*: the person's words (a
         `str`), a `Notice` (what `deliver` runs), or a `UserMessage` of typed parts (a surface's
@@ -324,7 +324,7 @@ class Session:
                         compactor=self._compaction.for_turn(emit, cancel, self.surface)
                         if self._compaction.policy.enabled else None,
                         inbox=self._inbox.open(), asking=asking, session_id=self.id,
-                        system_prefix=self._system_prefix, live=live,
+                        system_prefix=self._system_prefix, instructions=instructions, live=live,
                         verify_mutations=self._display_flag("file_mutation_verifier", "HERMES_FILE_MUTATION_VERIFIER"),
                         hooks=self._fired, displayed=self._displayed, pictures=self._images)
             if (restored := self._caller.begin_turn()) is not None:

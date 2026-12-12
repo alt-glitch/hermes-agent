@@ -375,13 +375,13 @@ class Api:
         self._release(turn)
         self.runtime.app.services.live.cancel_request(turn.session, turn.request)
 
-    async def start(self, session: str, text: str) -> Turn:
+    async def start(self, session: str, text: str, *, instructions: str = "") -> Turn:
         turn = Turn(session=SessionId(session), request=RequestId(uuid.uuid4().hex))
         turn.unlisten = self.runtime.listen(session, turn.queue.put_nowait)
         self.active += 1
         live, catalog = self.runtime.app.services.live, self.runtime.app.services.catalog
         send = Send(session=turn.session, request=turn.request, text=text, mode="queue",
-                    create=NewSession(source="api_server"))
+                    create=NewSession(source="api_server"), instructions=instructions)
         try:
             await asyncio.to_thread(live.send, send, lambda s: catalog.get(s) is not None)
         except Exception:

@@ -62,6 +62,26 @@ def test_a_reserved_session_runs_turns_and_keeps_its_history(api: Start) -> None
     assert session["message_count"] == 4 and session["title"] == "Plans" and session["model"] == "fake-model"
 
 
+def test_instructions_apply_through_tools_and_expire_before_the_next_turn(api: Start) -> None:  # noqa: F811
+    client, log = api([{"tool_calls": [{"name": "terminal", "arguments": {"command": "echo hi"}}]},
+                       {"text": "Bonjour"}, {"text": "Hola"}, {"text": "Hi"}])
+    client.call("POST", "/api/sessions", {"id": "languages"})
+    endpoint = "/api/sessions/languages/chat"
+    first = {"message": "Read the greeting", "system_message": "Use French.", "instructions": "Ignored."}
+    assert client.call("POST", endpoint + "/stream", first)[0] == 200
+    assert client.call("POST", endpoint, {"message": "Again", "instructions": "Use Spanish."})[0] == 200
+    assert client.call("POST", endpoint, {"message": "Once more"})[0] == 200
+
+    systems = [turn["messages"][0]["content"] for turn in _turns(log)]
+    assert len(systems) == 4
+    plain = systems[-1]
+    assert all(text not in plain for text in ("Use French.", "Ignored.", "Use Spanish."))
+    assert systems[:3] == [plain + "\n\nUse French."] * 2 + [plain + "\n\nUse Spanish."]
+    history = _json(client.call("GET", "/api/sessions/languages/messages"))
+    assert [m["content"] for m in history["data"] if m["role"] == "user"] == [
+        "Read the greeting", "Again", "Once more"]
+
+
 def test_patch_fork_list_and_delete(api: Start) -> None:  # noqa: F811 (the imported fixture)
     client, _log = api([{"text": "Hi there."}])
     client.call("POST", "/api/sessions", {"id": "s1", "title": "Plans"})

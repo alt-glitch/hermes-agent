@@ -185,6 +185,7 @@ class Turn:
     inbox: Inbox | None = None
     asking: Asking | None = None       # None: no host can answer a question
     session_id: str | None = None      # sticky routing and cache keys on the provider's side
+    instructions: str = ""           # per-turn suffix, never pinned or reused on another turn
     system_prefix: str | None = None   # the stable head of the system prompt (its own cache breakpoint)
     live: Live | None = None           # what other threads may do to the turn (redirect)
     verify_mutations: bool = False     # name failed edits under the reply (`display.file_mutation_verifier`)
@@ -193,8 +194,9 @@ class Turn:
                                        # asked again whole, as `main`'s one-shot has no live display)
     pictures: Pictures | None = None   # None: a picture a tool returns goes as its text
 
-    def chat(self, messages: tuple, tools: tuple) -> ChatRequest:
-        return ChatRequest(messages, tools, session_id=self.session_id, system_prefix=self.system_prefix)
+    def chat(self) -> ChatRequest:
+        messages = self.transcript.wire(instructions=self.instructions)
+        return ChatRequest(messages, self.surface.tools, session_id=self.session_id, system_prefix=self.system_prefix)
 
     def call(self, request: ChatRequest, cancel: Cancel | None = None) -> AssistantTurn:
         """One model call; the model layer waits, refreshes, rotates and falls back as needed."""
@@ -396,11 +398,11 @@ def _request_for(turn: Turn, state: _State) -> ChatRequest:
     messages = turn.transcript.messages
     after_tools = bool(messages) and messages[-1].get("role") == "tool"
     _deliver_steers(turn)
-    request = turn.chat(turn.transcript.wire(), turn.surface.tools)
+    request = turn.chat()
     site = "post_tool" if after_tools else "pre_api" if state.api_calls else "preflight"
     if turn.compactor is not None and (surface := turn.compactor.before(request, site)) is not None:
         turn.surface = surface
-        request = turn.chat(turn.transcript.wire(), turn.surface.tools)
+        request = turn.chat()
     return request
 
 
@@ -431,7 +433,7 @@ def _budget_summary(turn: Turn, limit: int) -> TurnResult:
     answer in words; an empty reply is asked again once. Its text is the turn's answer."""
     error = f"reached the limit of {limit} model calls"
     turn.transcript.append_user(UserMessage.notice(BUDGET_SUMMARY_REQUEST))
-    request = turn.chat(turn.transcript.wire(), turn.surface.tools)
+    request = turn.chat()
     for _attempt in range(2):
         uid = uuid.uuid4().hex
         turn.emit(MessageStarted(uid))

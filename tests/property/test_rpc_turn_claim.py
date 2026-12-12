@@ -21,8 +21,10 @@ a second send at once.
 import threading
 import time
 from collections import Counter
+from dataclasses import replace
 from pathlib import Path
 
+import pytest
 from hypothesis import settings
 from hypothesis import strategies as st
 from hypothesis.stateful import RuleBasedStateMachine, initialize, invariant, precondition, rule
@@ -31,7 +33,7 @@ from hermes.rpc.live.sessions import Ended, Host, Job, Live
 from hermes.rpc.live.streams import Streams
 from hermes.rpc.methods import NewSession, Send
 from hermes.rpc.types import Epoch, Message, MessageId, RequestId, SessionId, TextPart
-from hermes.store.admissions import Admissions
+from hermes.store.admissions import Admissions, Reused
 from hermes.store.records import MessageRecord, SessionRecord
 from hermes.store.sessions import SessionStore, open_state
 
@@ -52,6 +54,7 @@ class GatedAgent:
             world.running[job.session] += 1
             world.max_running = max(world.max_running, world.running[job.session])
             world.starts[job.request] += 1
+            world.instructions[job.request] = job.instructions
             gate = self.gates.setdefault(job.request, threading.Event())
             world.waiting.add(job.request)
         try:
@@ -84,6 +87,7 @@ class World:
         self.running: Counter[str] = Counter()
         self.max_running = 0
         self.starts: Counter[str] = Counter()
+        self.instructions: dict[str, str] = {}
         self.waiting: set[str] = set()
         self.db = open_state(path)
 
@@ -224,6 +228,33 @@ def test_the_baseline_schedule_stop_then_send_runs_one_body_at_a_time() -> None:
         machine.send(REQUESTS[1], "queue")
         machine.one_body_per_session()
         machine.drain()
+        machine.no_request_runs_twice()
+    finally:
+        machine.teardown()
+
+
+def test_turn_instructions_survive_recovery_and_belong_to_the_request() -> None:
+    machine = TurnClaims()
+    machine.start()
+    try:
+        machine.send(REQUESTS[0], "queue")
+        original = Send(session=SESSION, request=REQUESTS[1], text="Translate.", instructions="French only.")
+        changed = replace(original, instructions="German only.")
+
+        def exists(_session: SessionId) -> bool:
+            return machine.world.session_exists()
+
+        assert machine.live.send(original, exists).status == "queued"
+        with pytest.raises(Reused):
+            machine.live.send(changed, exists)
+        machine.restart()
+        assert machine.world.instructions == {REQUESTS[0]: "", REQUESTS[1]: "French only."}
+        assert machine.live.send(original, exists).duplicate
+        with pytest.raises(Reused):
+            machine.live.send(changed, exists)
+        machine.finish_running()
+        with pytest.raises(Reused):
+            machine.live.send(changed, exists)
         machine.no_request_runs_twice()
     finally:
         machine.teardown()

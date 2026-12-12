@@ -105,6 +105,7 @@ class Job:
     create: NewSession | None = None
     redirect: Redirect = field(default_factory=Redirect)
     notice: bool = False
+    instructions: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -209,6 +210,7 @@ class Entry:
     attachments: tuple[Attachment, ...] = ()
     create: NewSession | None = None
     notice: bool = False
+    instructions: str = ""
 
 
 @dataclass(slots=True)
@@ -221,19 +223,18 @@ class SessionLive:
     lease: Held | None = None
 
 
-def payload_of(text: str, attachments: tuple[str, ...], notice: bool = False) -> dict[str, Any]:
-    """What the ledger stores and digests for an input: a resend must carry the same content. The
-    busy mode is how to deliver it, not what it is (a retry may come with another), so it lives in
-    the ledger's intent column instead. Attachments by id: a resend is recognised even if a file
-    was deleted since."""
-    payload: dict[str, Any] = {"text": text, "attachments": list(attachments)}
-    if notice:   # only then: a user input's digest stays what it always was
+def _payload(item: Send | Entry | Job) -> dict[str, Any]:
+    """The same request identity before admission, while waiting and after recovery.
+    Compare attachment IDs even if the files no longer exist. A retry may change
+    the delivery mode, but cannot change what the model will receive."""
+    ids = list(item.attachments) if isinstance(item, Send) else [a.id for a in item.attachments]
+    payload: dict[str, Any] = {"text": item.text, "attachments": ids}
+    # Omit absent options so older admissions keep their original digest.
+    if item.notice:
         payload["notice"] = True
+    if item.instructions:
+        payload["instructions"] = item.instructions
     return payload
-
-
-def _entry_payload(entry: Entry) -> dict[str, Any]:
-    return payload_of(entry.text, tuple(a.id for a in entry.attachments), entry.notice)
 
 
 _MODES: dict[str, BusyMode] = {"queue": "queue", "steer": "steer", "redirect": "interrupt"}
@@ -276,7 +277,7 @@ class Live:
                 return duplicate
             entry = Entry(request=params.request, text=params.text, mode=params.mode,
                           attachments=self.resolve_attachments(tuple(params.attachments)), create=params.create,
-                          notice=params.notice)
+                          notice=params.notice, instructions=params.instructions)
             if not exists(params.session) and params.create is None and live.claim is None:
                 raise KeyError(params.session)
             if live.claim is None and not live.inbox:
@@ -286,12 +287,12 @@ class Live:
                     # session is held first: a notice refused here is not stored to run later.
                     self._hold_locked(params.session, live)
                     self.ledger.queue(params.session, params.request, Intent(_INTENT[params.mode]),
-                                      _entry_payload(entry))
+                                      _payload(entry))
                 return Receipt(request=params.request, status="started", turn=self._start_locked(params.session, live,
                                                                                                  entry))
             if exists(params.session):
                 admission, _ = self.ledger.queue(params.session, params.request, Intent(_INTENT[params.mode]),
-                                                 _entry_payload(entry))
+                                                 _payload(entry))
                 if admission.status is not Status.QUEUED:
                     return _receipt(params.request, admission, duplicate=True)
             if params.mode == "interrupt" and self._redirect_locked(live, entry):
@@ -309,27 +310,37 @@ class Live:
     def _redirect_locked(live: SessionLive, entry: Entry) -> bool:
         """Give *entry* to the running turn when it is the only thing waiting and the turn takes it."""
         claim = live.claim
-        if claim is None or claim.job.cancel.is_set or live.inbox or entry.attachments:
+        if claim is None or claim.job.cancel.is_set or live.inbox or entry.attachments or entry.instructions:
             return False
         return claim.job.redirect(entry.text, entry.request)
 
     def _duplicate_locked(self, live: SessionLive, params: Send) -> Receipt | None:
+        from hermes.store.admissions import Reused
+
+        key = (params.session, params.request)
         with self._lock:
-            orphan = self._orphans.pop((params.session, params.request), None)
-        if orphan is not None:   # a resend of an input a dead process queued: it takes its place now
+            orphan = self._orphans.get(key)
+            if orphan is not None:
+                if orphan.payload != _payload(params):
+                    raise Reused(params.request)
+                del self._orphans[key]
+        if orphan is not None:   # the original request takes its place now
             return self._adopt_locked(params.session, live, orphan)
         if live.claim is not None and live.claim.job.request == params.request:
+            if _payload(live.claim.job) != _payload(params):
+                raise Reused(params.request)
             return Receipt(request=params.request, status="started", turn=live.claim.turn, duplicate=True)
-        if any(queued.request == params.request for queued in live.inbox):
-            return Receipt(request=params.request, status="queued", duplicate=True)
+        for queued in live.inbox:
+            if queued.request == params.request:
+                if _payload(queued) != _payload(params):
+                    raise Reused(params.request)
+                return Receipt(request=params.request, status="queued", duplicate=True)
         stored = self.ledger.find(params.session, params.request)
         if stored is None:
             # Stored but never marked started: the process died in between. It ran; its outcome is unknown.
             stored_row = self.ledger.stored(params.session, params.request)
             return Receipt(request=params.request, status="done", duplicate=True) if stored_row else None
-        if stored.payload != payload_of(params.text, tuple(params.attachments), params.notice):
-            from hermes.store.admissions import Reused
-
+        if stored.payload != _payload(params):
             raise Reused(params.request)
         return _receipt(params.request, stored, duplicate=True)
 
@@ -449,7 +460,7 @@ class Live:
             return Receipt(request=request, status="done", duplicate=True)
         entry = Entry(request=request, text=payload.get("text", ""),
                       mode=_MODES.get(admission.intent.value, "queue"), attachments=attachments,
-                      notice=payload.get("notice") is True)
+                      notice=payload.get("notice") is True, instructions=payload.get("instructions", ""))
         if live.claim is None and not live.inbox:
             return Receipt(request=request, status="started", turn=self._start_locked(key, live, entry),
                            duplicate=True)
@@ -497,7 +508,8 @@ class Live:
 
         turn = TurnId(uuid.uuid4().hex)
         job = Job(session=key, request=entry.request, text=entry.text, turn=turn, cancel=Cancel(),
-                  attachments=entry.attachments, create=entry.create, notice=entry.notice)
+                  attachments=entry.attachments, create=entry.create, notice=entry.notice,
+                  instructions=entry.instructions)
         claim = Claim(turn=turn, job=job, generation=live.generation)
         live.claim = claim
         from hermes.core.home import carry
@@ -602,7 +614,7 @@ class TurnHost:
 
         job = self.claim.job
         admission, _ = self.live.ledger.begin(job.session, job.request, Intent(_INTENT[self.entry.mode]),
-                                              _entry_payload(self.entry), epoch=self.live.epoch,
+                                              _payload(self.entry), epoch=self.live.epoch,
                                               generation=self.claim.generation)
         self.claim.admission = admission.id
         with self.session.lock:

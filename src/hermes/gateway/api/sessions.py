@@ -122,6 +122,7 @@ class Fork:
 @dataclass(frozen=True, slots=True)
 class Chat:
     text: str
+    instructions: str
     lock: Lock
     key: str | None                    # `X-Hermes-Session-Key`, echoed
 
@@ -390,7 +391,7 @@ class Sessions:
         if isinstance(prepared, Response):
             return prepared
         chat, route = prepared
-        turn = await self.api.start(session, chat.text)
+        turn = await self.api.start(session, chat.text, instructions=chat.instructions)
         outcome, error, usage = "failed", "the turn ended without an answer", Usage()
         texts: dict[str, list[str]] = {}
         async for event in self.api.events(turn):
@@ -415,7 +416,7 @@ class Sessions:
             return prepared
         chat, route = prepared
         before = self.catalog.last_message(session)
-        turn = await self.api.start(session, chat.text)
+        turn = await self.api.start(session, chat.text, instructions=chat.instructions)
         run = _Run(session)
         runtime = _runtime(route)
         return Stream(200, (("Content-Type", "text/event-stream"), ("Cache-Control", "no-cache"),
@@ -574,7 +575,7 @@ def _chat(body: Mapping[str, Any], key: str | None, virtual_model: str) -> Chat 
     if instructions is not None and not isinstance(instructions, str):
         return Refusal(400, "system_message must be a string", "invalid_system_message")
     lock = _lock(body, virtual_model)
-    return lock if isinstance(lock, Refusal) else Chat(text, lock, key)
+    return lock if isinstance(lock, Refusal) else Chat(text, instructions or "", lock, key)
 
 
 def _lock(body: Mapping[str, Any], virtual_model: str, *, required: bool = False) -> Lock | Refusal:

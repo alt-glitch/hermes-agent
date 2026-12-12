@@ -149,7 +149,8 @@ class AgentEngine:
             try:
                 with job.cancel.on_cancel(stop):
                     message = UserMessage((Relayed(job.text),)) if job.notice else job.text
-                    result = opened.session.run_turn(message, relay, uid=job.request, images=self._images(job))
+                    result = opened.session.run_turn(message, relay, uid=job.request, images=self._images(job),
+                                                     instructions=job.instructions)
             finally:
                 job.redirect.set(None)
             host.steers_returned(relay.pushed)

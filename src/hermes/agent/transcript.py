@@ -227,10 +227,12 @@ class Transcript:
         return tuple({**row, "content": wire.sent(typed.without_recall())} if isinstance(typed, UserMessage) else row
                      for row, typed in zip(self._messages, self._typed, strict=True))
 
-    def wire(self) -> tuple[Mapping[str, Any], ...]:
+    def wire(self, *, instructions: str = "") -> tuple[Mapping[str, Any], ...]:
         """The request messages: system (with the overlay) first, then every row as appended, its
         call arguments in canonical form (the rows keep the provider's own text, as stored)."""
         system = f"{self.system}\n\n{self.overlay}".strip() if self.overlay else self.system
+        if instructions:
+            system = f"{system}\n\n{instructions}".strip()
         messages = ({"role": "system", "content": system}, *map(_canonical_calls, self._messages))
         typed: tuple[Message | None, ...] = (None, *self._typed)
         return _joined_users(self.rewire(messages, typed) if self.rewire is not None else messages, typed)
