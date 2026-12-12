@@ -24,13 +24,11 @@ import time
 from collections.abc import Callable
 from contextlib import suppress
 from pathlib import Path
-from typing import Any, Final, NamedTuple, TypeVar
+from typing import Any, Final, NamedTuple
 
 _NT = os.name == "nt"
 _O_NOFOLLOW = getattr(os, "O_NOFOLLOW", 0)
 _O_BINARY = getattr(os, "O_BINARY", 0)
-
-T = TypeVar("T")
 
 
 class _Missing:
@@ -148,7 +146,7 @@ def read_json(path: str | os.PathLike[str], *, follow_symlinks: bool = True) -> 
         return Corrupt(raw, f"{type(error).__name__}: {error}")
 
 
-def read_state(path: str | os.PathLike[str], parse: Callable[[Any], T]) -> T | _Missing | Corrupt:
+def read_state[T](path: str | os.PathLike[str], parse: Callable[[Any], T]) -> T | _Missing | Corrupt:
     """`read_json`, then *parse* the value into the caller's type. A `ValueError`, `TypeError`
     or `KeyError` from *parse* makes the file `Corrupt`, so a wrong shape and a torn file are
     handled by the same branch."""
@@ -528,7 +526,7 @@ class FileLock:
         self.release()
 
 
-def update_json(path: str | os.PathLike[str], change: Callable[[T], T | None], *,
+def update_json[T](path: str | os.PathLike[str], change: Callable[[T], T | None], *,
                    default: Callable[[], T], lock: FileLock | None = None, mode: int | None = None,
                    indent: int | None = 2) -> T:
     """Read-modify-write *path* under its lock: *change* gets the current value (or *default()*
