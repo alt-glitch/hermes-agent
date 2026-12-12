@@ -198,3 +198,26 @@
   color: var(--ui-text-tertiary);
   justify-content: space-between;
 }
+
+.agent-memberships {
+  display: grid;
+  gap: 8px;
+  max-height: min(320px, 40vh);
+  overflow: auto;
+}
+
+.agent-memberships label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 14px;
+}
+
+.agent-memberships label:has(:disabled) {
+  color: var(--ui-text-tertiary);
+}
+
+.agent-memberships span {
+  overflow-wrap: anywhere;
+  flex: 1;
+}

@@ -1,4 +1,11 @@
-import { newRequestId, parseId, type Group, type GroupMember, type GroupVersion } from '@hermes/wire'
+import {
+  newRequestId,
+  parseId,
+  type Group,
+  type GroupMember,
+  type GroupVersion,
+  type Profile,
+} from '@hermes/wire'
 import { useState } from 'react'
 import { useServices } from '../app/services'
 import { useCommands } from '../commands/commands'
@@ -15,18 +22,32 @@ export const observed = ({ room_id, epoch, revision, latest }: Group): GroupVers
   latest,
 })
 
+export const groupMember = (agent: Profile): GroupMember => ({
+  profile: agent.name,
+  handle: agent.name,
+  display_name: profileLabel(agent),
+})
+
 interface Edit {
   readonly group: Group
   close(): void
 }
 
 /** Edits keep the version that was shown when the user opened the form, even while the room polls. */
-export const GroupEditor = ({ edit }: { readonly edit?: Edit }) => {
+export const GroupEditor = ({
+  edit,
+  seed,
+}: {
+  readonly edit?: Edit
+  readonly seed?: Profile | undefined
+}) => {
   const { profiles, backends, t, route } = useServices()
   const { bots } = useCommands()
   const people = useStore(profiles.state, s => s.value?.profiles ?? NONE)
   const [name, setName] = useState(edit?.group.name ?? '')
-  const [members, setMembers] = useState<readonly GroupMember[]>(edit?.group.members ?? [])
+  const [members, setMembers] = useState<readonly GroupMember[]>(
+    () => edit?.group.members ?? (seed ? [groupMember(seed)] : []),
+  )
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
   const [request, setRequest] = useState(newRequestId)
@@ -94,9 +115,7 @@ export const GroupEditor = ({ edit }: { readonly edit?: Edit }) => {
                   disabled={!selected && members.length >= 6}
                   onChange={() =>
                     setMembers(
-                      selected
-                        ? members.filter(m => m !== selected)
-                        : [...members, kept ?? { profile: p.name, handle: p.name, display_name: label }],
+                      selected ? members.filter(m => m !== selected) : [...members, kept ?? groupMember(p)],
                     )
                   }
                 />

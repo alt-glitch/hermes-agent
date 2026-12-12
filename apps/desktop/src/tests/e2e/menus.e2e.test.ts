@@ -487,6 +487,71 @@ test(`portal: mark, color, export and restore a chat from its row menu`, async (
   })
 }, 120_000)
 
+const manageGroups = async (window: AppWindow, name: string) => {
+  const trigger = `document.querySelector('.portal-agent-card-main[aria-label="${name}"]')?.closest('.portal-agent-card')?.querySelector('[aria-haspopup=menu]')`
+  await openMenu(window, trigger, 'agent menu for ' + name)
+  await pick(window, 'menuitem', 'Manage groups…')
+  await window.waitFor("!!document.querySelector('.agent-memberships:enabled')", 'group list ready')
+}
+
+test('portal: manage groups from an agent and confirm the same membership in the room', async () => {
+  const w = await World.create([])
+  world = w
+  const env = { HOME: w.dir, USERPROFILE: w.dir, HERMES_HOME: w.home }
+  for (const profile of ['work', 'review']) {
+    const created = spawnSync(HERMES, ['profile', 'create', profile], {
+      env: { ...process.env, ...env },
+      cwd: w.dir,
+      timeout: 60_000,
+    })
+    expect(created.status).toBe(0)
+  }
+  const first = await w.launch({ env })
+  const seat = "document.querySelector('.agent-memberships input')"
+  await guard(w, first, 'agent-group', async () => {
+    await manageGroups(first, 'Work')
+    await first.click('.app-dialog-footer [data-variant=primary]')
+    await first.waitFor(
+      "document.querySelector('.group-choice input[value=work]')?.checked",
+      'Work selected in new group',
+    )
+    await first.eval("document.querySelector('.group-editor input[name=name]').focus()")
+    await first.type('Studio')
+    await first.click('.group-choice input[value=default]')
+    await first.click('.group-editor button[type=submit]')
+    await first.waitFor(
+      "document.querySelector('.group-members')?.innerText.includes('@work')",
+      'Work joined',
+    )
+    await manageGroups(first, 'Review')
+    await first.waitFor(`${seat}?.matches(':enabled:not(:checked)')`, 'agent can join')
+    await first.click('.agent-memberships input')
+    await first.waitFor(
+      `${seat}?.matches(':enabled:checked') && document.querySelector('.group-members').innerText.includes('@review')`,
+      'added through the agent menu',
+    )
+    await first.press('Escape')
+    await manageGroups(first, 'Work')
+    await first.waitFor(`${seat}?.matches(':enabled:checked')`, 'Work may leave a three-agent room')
+    await first.click('.agent-memberships input')
+    await first.waitFor(
+      `${seat}?.matches(':enabled:not(:checked)') && !document.querySelector('.group-members').innerText.includes('@work')`,
+      'Work no longer seated',
+    )
+    await first.press('Escape')
+    await first.click('.group-manage')
+    await first.waitFor(
+      "document.querySelector('.group-choice input[value=review]')?.checked && !document.querySelector('.group-choice input[value=work]').checked",
+      'room editor agrees',
+    )
+  })
+  const again = await w.launch({ env })
+  await guard(w, again, 'agent-group-restored', async () => {
+    await manageGroups(again, 'Review')
+    await again.waitFor(`${seat}?.checked && ${seat}?.disabled`, 'saved seat and minimum room size')
+  })
+}, 120_000)
+
 test('portal: pin an agent, create a section, and return it to its unpinned place', async () => {
   const w = await World.create([])
   world = w

@@ -3,6 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 
 import type { PageProps } from '../app/pages'
 import { useServices } from '../app/services'
+import { useStore } from '../core/react'
 import { useCommands } from '../commands/commands'
 import { ConfirmDialog } from '../menus/dialogs'
 import { GroupEditor, GroupPreferences, observed } from './group-editor'
@@ -15,7 +16,14 @@ const describe = (error: unknown) => (error instanceof Error ? error.message : S
 
 export const GroupPage = ({ query }: PageProps) => {
   const room = parseId('RoomId', query['room'] ?? '')
-  return <section className="group-page">{room ? <Room key={room} room={room} /> : <GroupEditor />}</section>
+  const seed = useStore(useServices().profiles.state, state =>
+    state.value?.profiles.find(p => p.name === query['member']),
+  )
+  return (
+    <section className="group-page">
+      {room ? <Room key={room} room={room} /> : <GroupEditor key={seed?.name} seed={seed} />}
+    </section>
+  )
 }
 
 const Room = ({ room }: { readonly room: RoomId }) => {

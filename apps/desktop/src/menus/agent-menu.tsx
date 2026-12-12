@@ -8,6 +8,7 @@ import type { Profile } from '@hermes/wire'
 import { DropdownMenu } from 'radix-ui'
 import { useRef, useState, type ReactNode } from 'react'
 
+import { AgentGroups } from '../bots/agent-groups'
 import { owner } from '../core/ids'
 import { useStore } from '../core/react'
 import { profileLabel } from '../profiles/label'
@@ -74,6 +75,7 @@ export const AgentMenu = ({ agent, label, className, order, hidden, menu, childr
   const [autoOpen, setAutoOpen] = useState(false)
   const [notify, setNotify] = useState(false)
   const [project, setProject] = useState(false)
+  const [groups, setGroups] = useState(false)
   const opening = useRef(false)
   const entries: readonly MenuEntry[] = [
     item('manage', t.t('features.hiddenAgent.manageAgent'), 'person', {
@@ -111,7 +113,12 @@ export const AgentMenu = ({ agent, label, className, order, hidden, menu, childr
       { onSelect: pin },
     ),
     item('edit', t.t('plugins.hermesBots.bot.editMenu'), 'edit', { onSelect: () => bots.edit(profile) }),
-    item('groups', t.t('plugins.hermesBots.bot.manageGroups'), 'organization'),
+    item('groups', t.t('plugins.hermesBots.bot.manageGroups'), 'organization', {
+      onSelect: () => {
+        opening.current = true
+        setGroups(true)
+      },
+    }),
     {
       kind: 'submenu',
       key: 'section',
@@ -201,6 +208,7 @@ export const AgentMenu = ({ agent, label, className, order, hidden, menu, childr
         </MenuSurface>
       </DropdownMenu.Root>
       {filing.dialog}
+      {groups && <AgentGroups agent={agent} close={() => setGroups(false)} />}
       {project && <ProjectDialog profile={profile} close={() => setProject(false)} />}
     </>
   )
