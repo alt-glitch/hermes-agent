@@ -508,7 +508,12 @@ export class FakeBackend {
         key_env: '',
         aliases: [],
         credential: null,
-        models: provider.models.map(model => ({ id: model, name: model, context_length: null })),
+        models: provider.models.map(model => ({
+          id: model,
+          name: model,
+          context_length: null,
+          reasoning_levels: ['none', 'low', 'medium', 'high'],
+        })),
       })),
     }
   }

@@ -378,6 +378,8 @@ class ModelEntry:
     id: str
     name: str
     context_length: int | None = None
+    reasoning_levels: tuple[str, ...] = ()
+    """Reasoning efforts the provider accepts for this model, in picker order."""
 
 
 type CredentialState = Literal["ready", "refresh_due", "cooling", "sign_in_again", "missing"]

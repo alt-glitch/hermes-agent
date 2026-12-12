@@ -7,7 +7,7 @@ from hermes.core.config import layers, schema
 from hermes.core.config.env import NAME, UNWRITABLE, write_denied
 from hermes.core.endpoint import ALIASES
 from hermes.core.fs import LockTimeout
-from hermes.model import catalog, inventory
+from hermes.model import catalog, inventory, supported_efforts
 from hermes.model.routing import fallback_ready
 from hermes.rpc import methods as m
 from hermes.rpc.handlers import (
@@ -100,9 +100,9 @@ def _catalog(home: Home, merged: Mapping[str, object]) -> m.ModelCatalog:
     providers = catalog().providers
     for view in seen.picker:
         provider = providers.get(view.id)
-        models = tuple(ModelEntry(id=model, name=model) for model in view.models)
+        models = tuple(_model(view.id, model) for model in view.models)
         if current_model and current_provider == view.id and current_model not in view.models:
-            models = (ModelEntry(id=current_model, name=current_model, context_length=context), *models)
+            models = (_model(view.id, current_model, context), *models)
         configured = view.usable or (view.id == "custom" and bool(section.get("base_url")))
         entries[view.id] = ProviderEntry(id=view.id, name=view.label, configured=configured, models=models,
                                          auth_type=provider.auth if provider else "",
@@ -114,11 +114,11 @@ def _catalog(home: Home, merged: Mapping[str, object]) -> m.ModelCatalog:
     for slug, entry in _named_providers(merged):
         entries.setdefault(slug, ProviderEntry(
             id=slug, name=str(entry.get("name") or slug.removeprefix("custom:")),
-            configured=bool(entry.get("base_url")), models=_entry_models(entry)))
+            configured=bool(entry.get("base_url")), models=_entry_models(slug, entry)))
     if current_model and current_provider not in entries:
         ready = bool(seen.route and fallback_ready(seen.route))
         entries[current_provider] = ProviderEntry(id=current_provider, name=current_provider, configured=ready,
-                                                  models=(ModelEntry(id=current_model, name=current_model),))
+                                                  models=(_model(current_provider, current_model, context),))
     hidden = set(_names(layers.get(merged, "model_catalog", "excluded_providers")))
     return m.ModelCatalog(
         current=ModelChoice(provider=current_provider, model=current_model) if current_model else None,
@@ -144,7 +144,11 @@ def _slug(name: str) -> str:
     return normalized if normalized.startswith("custom:") else f"custom:{normalized}"
 
 
-def _entry_models(entry: Mapping[str, object]) -> tuple[ModelEntry, ...]:
+def _model(provider: str, name: str, context: int | None = None) -> ModelEntry:
+    return ModelEntry(id=name, name=name, context_length=context, reasoning_levels=supported_efforts(provider, name))
+
+
+def _entry_models(provider: str, entry: Mapping[str, object]) -> tuple[ModelEntry, ...]:
     ids: list[str] = []
     for key in ("model", "default_model"):
         value = entry.get(key)
@@ -152,7 +156,7 @@ def _entry_models(entry: Mapping[str, object]) -> tuple[ModelEntry, ...]:
             ids.append(value.strip())
     listed = entry.get("models")
     ids += [str(name) for name in (listed if isinstance(listed, (list, dict)) else ())]
-    return tuple(ModelEntry(id=name, name=name) for name in dict.fromkeys(ids))
+    return tuple(_model(provider, name) for name in dict.fromkeys(ids))
 
 
 def _names(value: object) -> list[str]:
