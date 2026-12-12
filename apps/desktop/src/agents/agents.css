@@ -51,3 +51,24 @@
 .agent-error {
   color: var(--ui-text-danger, #d65151);
 }
+.agent-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  margin: 6px 0;
+  gap: 10px;
+  font-size: 12px;
+}
+.agent-controls input {
+  width: min(100%, 320px);
+  min-width: 0;
+  padding: 6px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--ui-stroke-tertiary);
+  color: var(--ui-text-primary);
+}
+.agent-controls button:disabled {
+  cursor: default;
+  opacity: 0.6;
+  text-decoration: none;
+}

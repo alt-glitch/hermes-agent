@@ -503,6 +503,48 @@ run(
   },
 )
 
+for (const action of ['stop', 'steer'] as const) {
+  const pause = { tool_calls: [{ name: 'terminal', arguments: { command: 'sleep 3' } }] }
+  run(
+    `${action} one live worker without interrupting the parent`,
+    [
+      { tool_calls: [{ name: 'delegate_task', arguments: { goal: 'Review the files' } }] },
+      pause,
+      pause,
+      { text: 'Review finished.' },
+      { text: 'Review finished.' },
+      { text: 'Summary received.' },
+    ],
+    async (w, window, shell) => {
+      await sendPrompt(window, shell, 'Please delegate the review.')
+      await window.waitFor(`!!document.querySelector('[data-child-state="running"]')`, 'the review')
+      await window.click('[data-agents-toggle]')
+      await window.waitFor(
+        `document.querySelector('[data-agent="running"]')?.innerText.includes('terminal')`,
+        'the worker tool',
+      )
+      if (action === 'steer') {
+        await window.eval(`document.querySelector('.agent-controls input').focus()`)
+        await window.type('Include the appendix.')
+        await window.press('Enter')
+        await window.waitFor(
+          `document.querySelector('.agent-controls [role="status"]')?.innerText.includes('Queued')`,
+          'steer accepted',
+        )
+        await window.waitFor(`!!document.querySelector('[data-agent="succeeded"]')`, 'the review to end')
+        expect(
+          w.requests().some(({ body }) => JSON.stringify(body['messages']).includes('Include the appendix.')),
+        ).toBe(true)
+      } else {
+        await window.click('.agent-controls button[type="button"]')
+        await window.waitFor(`!!document.querySelector('[data-agent="interrupted"]')`, 'the worker to stop')
+      }
+      await window.click('[aria-label="Close agents"]')
+      await window.waitFor(has('Review finished.'), 'the parent reply')
+    },
+  )
+}
+
 const checkBackgroundWork = async (window: AppWindow) => {
   await window.waitFor(`!!document.querySelector('[data-process-state="exited"]')`, 'the finished job')
   await window.waitFor(`!!document.querySelector('[data-process-state="signalled"]')`, 'the stopped job')

@@ -18,6 +18,7 @@ import {
   RpcError,
   SessionActivity,
   type Activity,
+  type ChildAction,
   type ProcId,
   newRequestId,
   newSessionId,
@@ -43,6 +44,7 @@ export interface LiveSession {
   readonly transcript: ReadStore<Transcript>
   readonly activity: ReadStore<Activity>
   stopProcess(process: ProcId): Promise<void>
+  controlChild(delegation: string, subagent: string, action: ChildAction): Promise<boolean>
   /** Resolves once the stream is followed and the newest page is read. */
   readonly ready: Promise<void>
   send(prompt: Outgoing): Promise<Receipt | { readonly refused: string }>
@@ -214,6 +216,7 @@ export const openSession = (
     transcript: store,
     activity,
     stopProcess: process => work.stop(client, process).catch(report),
+    controlChild: (delegation, subagent, action) => work.control(client, delegation, subagent, action),
     ready,
     send,
     rerun: async (from, prompt) => {

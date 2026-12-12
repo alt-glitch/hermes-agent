@@ -1,4 +1,4 @@
-import type { Child } from '@hermes/wire'
+import type { Child, Delegation } from '@hermes/wire'
 import { useEffect, useMemo, useState } from 'react'
 
 import type { Owner } from '../app/routes'
@@ -9,6 +9,7 @@ import { useStore } from '../core/react'
 import { OverlayFrame } from '../overlay/frame'
 import { PanelEmpty, PanelHeader } from '../overlay/panel'
 import { Codicon } from '../ui/icon'
+import { ChildControls } from './child-controls'
 import { active, spawnTree, type Group } from './tree'
 import './agents.css'
 
@@ -72,7 +73,7 @@ const SpawnTree = ({ groups, owner }: { groups: readonly Group[]; owner: Owner |
               </h3>
             )}
             {workers.map(worker => (
-              <Worker key={worker.index} child={worker} owner={owner} now={now} />
+              <Worker key={worker.index} child={worker} owner={owner} now={now} tree={delegation} />
             ))}
           </section>
         ))}
@@ -81,8 +82,19 @@ const SpawnTree = ({ groups, owner }: { groups: readonly Group[]; owner: Owner |
   )
 }
 
-const Worker = ({ child, now, owner }: { child: Child; now: number; owner: Owner | null }) => {
-  const { navigate, t } = useServices()
+const Worker = ({
+  child,
+  now,
+  owner,
+  tree,
+}: {
+  child: Child
+  now: number
+  owner: Owner | null
+  tree: Delegation
+}) => {
+  const { conversations, navigate, t } = useServices()
+  const parent = conversations.peek(owner?.profile ?? null, tree.parent)
   const { session, state } = child
   const duration =
     state.kind === 'running' ? now / 1000 - state.since : 'duration_s' in state ? state.duration_s : null
@@ -103,6 +115,7 @@ const Worker = ({ child, now, owner }: { child: Child; now: number; owner: Owner
         <h4>{child.goal}</h4>
         <p>{meta.filter(Boolean).join(' · ')}</p>
         {detail && <pre className={failed ? 'agent-error' : ''}>{detail}</pre>}
+        {parent && active(state) && <ChildControls parent={parent} tree={tree.id} child={child} />}
         {session && (
           <button type="button" onClick={() => navigate({ kind: 'session', session, owner })}>
             {t.t('agents.extendedTranscript')}
