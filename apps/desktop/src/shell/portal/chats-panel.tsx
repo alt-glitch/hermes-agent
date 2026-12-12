@@ -26,6 +26,7 @@ import {
   showSection,
 } from '../../sessions/agent-list'
 import { AgentSections } from './agent-sections'
+import { useChatLimits, useChatWindow } from './chat-window'
 import { AgentScreen } from './agent-screen'
 import { useProjectOrder, type SidebarOrder, type OrderHandlers } from '../../sessions/order'
 import '../../sessions/order.css'
@@ -243,10 +244,12 @@ const AgentGroup = ({
   openDraft,
   now,
   agentOrder,
+  limit,
   isHidden,
   search,
 }: {
   readonly agentOrder: SidebarOrder | undefined
+  readonly limit: number | undefined
   readonly isHidden: boolean
   readonly agent: Profile
   readonly history: ReturnType<typeof useListed>
@@ -304,6 +307,7 @@ const AgentGroup = ({
     </div>
   ) : null
   const { entries: grouped, order } = useDivisions(rows, [profile], now)
+  const fold = useChatWindow(profile, grouped, now, limit)
   const [closed, setClosed] = useState<ReadonlySet<string>>(new Set())
   let hidden = false
   const name = agent.display_name || agentName(profile)
@@ -408,21 +412,23 @@ const AgentGroup = ({
             />
           ))}
           {!names.some(project => project.id === pending) && draft}
-          {searching
-            ? [
-                ...branchGroups(
-                  rows,
-                  status.length ? NONE : (context.get(null) ?? NONE).map(session => ({ profile, session })),
-                ).values(),
-              ].map(group => <BranchRows key={group.item.session.id} group={group} now={now} searching />)
-            : grouped.map(entry => {
+          {searching ? (
+            [
+              ...branchGroups(
+                rows,
+                status.length ? NONE : (context.get(null) ?? NONE).map(session => ({ profile, session })),
+              ).values(),
+            ].map(group => <BranchRows key={group.item.session.id} group={group} now={now} searching />)
+          ) : (
+            <div data-loose-chats={profile} data-groups={fold.count} data-more={more}>
+              {fold.entries.map(entry => {
                 if (entry.kind === 'row')
                   return hidden ? null : (
                     <BranchRows
                       key={entry.item.session.id}
                       group={entry}
                       now={now}
-                      reorder={order(entry.item)}
+                      reorder={order(entry.item, fold.shown)}
                     />
                   )
                 hidden = closed.has(entry.key)
@@ -445,7 +451,37 @@ const AgentGroup = ({
                   </button>
                 )
               })}
-          {searching ? <SearchMore search={search} /> : <ListMore profile={profile} archived={archived} />}
+              <div className="portal-session-more-row" data-expanded={fold.extra > 0}>
+                {fold.more ? (
+                  <button
+                    type="button"
+                    className="portal-session-more"
+                    onClick={fold.more}
+                    aria-expanded={fold.extra > 0}
+                  >
+                    {t.t('simplifiedAgents.showMoreChats')}
+                  </button>
+                ) : (
+                  <ListMore profile={profile} archived={archived} onPage={fold.page} />
+                )}
+                {fold.less && (
+                  <button
+                    type="button"
+                    className="portal-session-less"
+                    aria-expanded
+                    onClick={event => {
+                      const group = event.currentTarget.closest('.portal-agent-group')
+                      fold.less?.()
+                      requestAnimationFrame(() => group?.scrollIntoView({ block: 'nearest' }))
+                    }}
+                  >
+                    {t.t('simplifiedAgents.showFewerChats')}
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+          {searching && <SearchMore search={search} />}
           {!searching && <span aria-live="polite" className="sr-only" role="status" />}
         </div>
       )}
@@ -487,6 +523,7 @@ const ChatList = ({ now }: { readonly now: number }) => {
   const [announcement, setAnnouncement] = useState<string | null>(null)
   const { bots, newChat, draftProfile } = useCommands()
   const draft = useStore(draftProfile) ?? home
+  const { panel, limits } = useChatLimits(route.kind === 'session' ? (route.owner?.profile ?? home) : draft)
   const split = useRef<HTMLDivElement>(null)
   const searchToggle = useRef<HTMLButtonElement>(null)
   const [searchOpen, setSearchOpen] = useState(false)
@@ -528,7 +565,7 @@ const ChatList = ({ now }: { readonly now: number }) => {
   }
   return (
     <Announce value={setAnnouncement}>
-      <section className="portal-chats-panel">
+      <section ref={panel} className="portal-chats-panel">
         <div className="portal-chats-header">
           <span className="portal-chats-title">{t.t('simplifiedAgents.chats')}</span>
           <FilterMenu className="portal-icon-button" hasMessaging={messaging}>
@@ -701,6 +738,7 @@ const ChatList = ({ now }: { readonly now: number }) => {
                     <AgentGroup
                       history={history}
                       agentOrder={order}
+                      limit={limits.get(agent.name)}
                       isHidden={hidden.has(key(agent.name))}
                       key={key(agent.name)}
                       machine={machine}

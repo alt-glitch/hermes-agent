@@ -6,9 +6,11 @@ import './search-more.css'
 export const ListMore = ({
   profile,
   archived = false,
+  onPage,
 }: {
   readonly profile: string
   readonly archived?: boolean
+  readonly onPage?: () => void
 }) => {
   const { t, sessions, archivedSessions } = useServices()
   const list = archived ? archivedSessions(profile) : sessions(profile)
@@ -21,7 +23,13 @@ export const ListMore = ({
       type="button"
       className="session-search-more"
       disabled={loading}
-      onClick={() => void (retry ? list.retry() : list.more())}
+      onClick={() => {
+        if (retry) void list.retry()
+        else {
+          onPage?.()
+          void list.more()
+        }
+      }}
     >
       {t.t(loading ? 'sidebar.loading' : retry ? 'common.retry' : 'sidebar.loadMore')}
     </button>

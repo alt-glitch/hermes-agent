@@ -322,6 +322,7 @@
 }
 
 .portal-sidebar-empty {
+  overflow-wrap: anywhere;
   color: var(--portal-sidebar-agent-subtitle);
   font-size: 12px;
   padding: 12px;
@@ -524,4 +525,35 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* Keep the controls in flow so they never cover the last visible chat. */
+.portal-session-more-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.portal-session-more-row[data-expanded='true']:not(:empty) {
+  border-top: 1px solid var(--portal-sidebar-agent-rule);
+}
+.portal-session-more-row > button {
+  flex: 1;
+  min-width: 0;
+  min-height: 40px;
+  margin: 0;
+  border-radius: 6px;
+  padding-inline: 31px 8px;
+  color: var(--portal-sidebar-agent-subtitle);
+  font-size: 12px;
+  text-align: start;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.portal-session-more-row > .portal-session-less {
+  flex: none;
+  padding-inline: 8px;
+}
+.portal-session-more-row > button:enabled:hover {
+  background: var(--ui-control-hover-background);
 }

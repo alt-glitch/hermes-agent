@@ -137,9 +137,22 @@ test('portal: archived history pages and search stay distinct from active chats 
     await openMenu(app, filter, 'filters')
     await pick(app, 'menuitemcheckbox', 'Archived')
     await app.press('Escape')
+    const show = '.portal-session-more'
+    const expand = async (steps: number): Promise<void> => {
+      const before = await app.eval<number>(`${archive}.length`)
+      expect(steps).toBeGreaterThan(0)
+      expect(await app.text(show)).toBe('Show more')
+      await app.click(show)
+      await app.waitFor(`${archive}.length > ${before}`, 'next group of archived chats')
+      if (!(await app.eval(`!!document.querySelector('${more}')`))) await expand(steps - 1)
+    }
+    await app.waitFor(`${archive}.length > 0 && !!document.querySelector('${show}')`, 'folded archive')
+    await expand(5)
     await app.waitFor(`${archive}.length===50 && ${rows}.length===50`, 'only archived chats')
     await app.click(more)
     await app.waitFor(`${archive}.length===51 && ${rows}.length===51`, 'the last archived chat')
+    await app.click('.portal-session-less')
+    await app.waitFor(`${archive}.length < 50 && !!document.querySelector('${show}')`, 'Show less')
     await search()
     await app.waitFor(`!!document.querySelector('${more}')`, 'paged archive search')
     await app.click(more)
@@ -1384,3 +1397,71 @@ test('portal: Idle excludes unread chats and drafts, and Status puts them above 
     await app.waitFor(`${names}.join('/')==='Idle report'`, 'only idle chats')
   })
 })
+
+const chatCount = (group: string) =>
+  `${group}?.querySelectorAll('.portal-chat-row:not([data-active])').length`
+
+test('portal: expanded agents share the available height and keep a selected chat past the fold', async () => {
+  const w = await World.create([])
+  world = w
+  w.seed('An older note')
+  const env = { HOME: w.dir, USERPROFILE: w.dir, HERMES_HOME: w.home }
+  expect(
+    spawnSync(HERMES, ['profile', 'create', 'work'], {
+      env: { ...process.env, ...env },
+      cwd: w.dir,
+      timeout: 60000,
+    }).status,
+  ).toBe(0)
+  copyFileSync(join(w.home, 'state.db'), join(w.home, 'profiles', 'work', 'state.db'))
+  for (const home of [w.home, join(w.home, 'profiles', 'work')]) {
+    const db = new Database(join(home, 'state.db'))
+    try {
+      const insert = db.prepare("INSERT INTO sessions(id,title,source,started_at) VALUES (?,?,'desktop',?)")
+      const now = Math.floor(Date.now() / 1000)
+      for (let index = 0; index < 32; index++) insert.run('note-' + index, 'Letter ' + index, now - index - 1)
+    } finally {
+      db.close()
+    }
+  }
+  const app = await w.launch({ env })
+  await guard(w, app, 'agent-limits', async () => {
+    const first = agentGroup('Hermes')
+    const other = agentGroup('Work')
+    const more = `${first}?.querySelector('.portal-session-more')`
+    const less = `${first}?.querySelector('.portal-session-less')`
+    const resize = (height: number) =>
+      app.page.call('Emulation.setDeviceMetricsOverride', {
+        width: 1280,
+        height,
+        deviceScaleFactor: 1,
+        mobile: false,
+      })
+    await resize(650)
+    await app.waitFor(
+      `${chatCount(first)}===3 && ${chatCount(other)}===3 && !!${more}`,
+      'baseline for both agents',
+    )
+    await resize(1320)
+    await app.waitFor(`${chatCount(first)}>4 && ${chatCount(other)}>4`, 'both agents use the taller viewport')
+    expect(await app.eval(`Math.abs(${chatCount(first)} - ${chatCount(other)})`)).toBeLessThanOrEqual(1)
+    await app.screenshot(join(w.dir, 'two-agents.png'))
+    await resize(650)
+    await app.waitFor(`${chatCount(first)}===3 && ${chatCount(other)}===3`, 'back to three rows each')
+    await app.eval(`${more}.click()`)
+    await app.waitFor(`${chatCount(first)}===13 && ${less}?.innerText==='Show less'`, 'one step is ten chats')
+    const note = `[...${first}.querySelectorAll('.portal-chat-row-main')].find(button=>button.innerText==='Letter 8')`
+    await app.eval(`${note}.click()`)
+    await app.waitFor(`${note}?.closest('.portal-chat-row')?.dataset.selected==='true'`, 'selected chat')
+    await app.eval(`${less}.click()`)
+    await app.waitFor(
+      `${chatCount(first)}===4 && !!${note} && ${chatCount(other)}===3`,
+      'selected chat kept under only its owner',
+    )
+    await app.eval(`${first}.querySelector('.portal-chat-row-main').click()`)
+    await app.waitFor(
+      `${chatCount(first)}===3 && !${note}`,
+      'Show less clears the previous selection after leaving it',
+    )
+  })
+}, 120_000)

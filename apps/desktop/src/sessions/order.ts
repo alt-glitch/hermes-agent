@@ -121,10 +121,10 @@ export const useSessionOrder = <T extends Entry>(rows: readonly T[], profile: st
   const manual = useStore(services.sessionView, view => view.ordering === 'updated')
   const saved = orderFor(useStore(prefs), connection, agent)
   const { entries, sections, positionsById } = arrangeRows(rows, connection, saved)
-  const move = (from: string, to: string | undefined) => {
+  const move = (from: string, to: string | undefined, shown?: ReadonlySet<string>) => {
     const group = sections.get(from)
     if (!to || to === from || !group || !group.includes(to)) return
-    const reordered = moved(group, from, to)
+    const reordered = moveShown(group, from, to, shown)
     const visible = new Set(group)
     const ids = [...reordered, ...saved.ids.filter(id => !visible.has(id))]
     const at = rows.reduce(
@@ -136,10 +136,10 @@ export const useSessionOrder = <T extends Entry>(rows: readonly T[], profile: st
     void runAction(services, 'common.error', () => services.writePrefs({ [ORDER]: JSON.stringify(all) }))
   }
   const handlers = useReorder(TYPE, id => sections.get(id), move)
-  const order = (item: ProfileSession) => {
+  const order = (item: ProfileSession, shown?: ReadonlySet<string>) => {
     if (!manual) return undefined
     const key = rowKey(connection, item)
-    return handlers(key, positionsById.get(key) ?? -1)
+    return handlers(key, positionsById.get(key) ?? -1, shown)
   }
   return { entries: manual ? entries : rows, order }
 }
@@ -150,6 +150,19 @@ const moved = (ids: readonly string[], from: string, to: string) => {
   next.splice(ids.indexOf(from), 1)
   next.splice(ids.indexOf(to), 0, from)
   return next
+}
+
+/** A drag into a lifted chat changes just the visible slots. */
+export function moveShown(group: readonly string[], from: string, to: string, shown?: ReadonlySet<string>) {
+  if (!shown) return moved(group, from, to)
+  if (!shown.has(from) || !shown.has(to)) return group
+  const change = moved(
+    group.filter(key => shown.has(key)),
+    from,
+    to,
+  )
+  let index = 0
+  return group.map(key => (shown.has(key) ? (change[index++] ?? key) : key))
 }
 
 /** Keep hidden projects in their saved slots during a search. New projects follow
@@ -233,10 +246,10 @@ const useSidebarOrder = (setting: string, type: string, scopeKey: string, ids: r
 const useReorder = (
   type: string,
   groupFor: (id: string) => readonly string[] | undefined,
-  move: (from: string, to: string | undefined) => void,
+  move: (from: string, to: string | undefined, shown?: ReadonlySet<string>) => void,
 ) => {
   const [drag, setDrag] = useState<{ from: string; over?: string } | null>(null)
-  return (id: string, index: number): OrderHandlers | undefined => {
+  return (id: string, index: number, shown?: ReadonlySet<string>): OrderHandlers | undefined => {
     const group = groupFor(id)
     if (!group || group.length < 2) return
     const accepts = drag && drag.from !== id && groupFor(drag.from) === group
@@ -263,12 +276,14 @@ const useReorder = (
         event.stopPropagation()
         event.preventDefault()
         setDrag(null)
-        move(drag.from, id)
+        move(drag.from, id, shown)
       },
       onKeyDown: event => {
         if (!event.altKey || !['ArrowUp', 'ArrowDown'].includes(event.key)) return
         event.preventDefault()
-        move(id, group[index + (event.key === 'ArrowUp' ? -1 : 1)])
+        const choices = shown ? group.filter(key => shown.has(key)) : group
+        const at = shown ? choices.indexOf(id) : index
+        move(id, choices[at + (event.key === 'ArrowUp' ? -1 : 1)], shown)
       },
     }
   }
