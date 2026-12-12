@@ -150,12 +150,10 @@ def _install(home: Home, source: Source, force: bool, catalog: CatalogPin | None
             raise PluginOpError("Installation cancelled; nothing was changed.")
         record = Record(source.recorded, revision, pinned, source.subdir, catalog)
         step("staged")
-        intent = _intent(root, manifest.id)
-        write_json(intent, record.to_json())
-        _swap(root, tree, target, step)
+        _swap(root, tree, target, record, step)
         step("swapped")
         records.put(root, manifest.id, record)
-        intent.unlink(missing_ok=True)
+        _intent(root, manifest.id).unlink(missing_ok=True)
         step("recorded")
         return Installed(manifest.id, manifest, record, replaced)
     finally:
@@ -169,13 +167,16 @@ def _intent(root: Path, plugin_id: str) -> Path:
     return root / f".intent-{plugin_id}.json"
 
 
-def _swap(root: Path, tree: Path, target: Path, step: Step) -> None:
+def _swap(root: Path, tree: Path, target: Path, record: Record, step: Step) -> None:
     """Put *tree* at *target*; an existing target is renamed aside first and deleted after."""
     aside = None
     if target.exists():
-        aside = Path(tempfile.mkdtemp(prefix=f".remove-{target.name}-", dir=root))
+        aside = Path(tempfile.mkdtemp(prefix=f".update-{target.name}-", dir=root))
         os.replace(target, aside / "tree")
         step("aside")
+    # Repair can publish the new record if it sees a tree beside this intent.
+    # Move the old tree away first so it can never be mistaken for the new one.
+    write_json(_intent(root, target.name), record.to_json())
     os.replace(tree, target)
     if aside is not None:
         shutil.rmtree(aside, ignore_errors=True)
@@ -326,10 +327,18 @@ def _restore_aside(home: Home, names: list[str], done: list[str]) -> set[str]:
         path = root / name
         if not name.startswith(discover.STAGING_PREFIXES) or not path.is_dir():
             continue
-        if name.startswith(".remove-") and (path / "tree").is_dir():
-            plugin_id = name.removeprefix(".remove-").rsplit("-", 1)[0]
+        if name.startswith((".remove-", ".update-")) and (path / "tree").is_dir():
+            plugin_id = name.split("-", 1)[1].rsplit("-", 1)[0]
             if _safe_id(plugin_id) and not (root / plugin_id).exists():
-                if plugin_id in records.read(root) or _intent(root, plugin_id).is_file():
+                intent = _intent(root, plugin_id)
+                if name.startswith(".remove-") and intent.is_file():
+                    # A pending update written before .update- had its own name.
+                    # Keep a hand-installed predecessor recoverable without a record.
+                    path = path.rename(path.with_name(name.replace(".remove-", ".update-", 1)))
+                if name.startswith(".update-") or plugin_id in records.read(root) or intent.is_file():
+                    # If repair itself is interrupted after restoring the old tree, a
+                    # second pass must not publish a new record over the old bytes.
+                    intent.unlink(missing_ok=True)
                     os.replace(path / "tree", root / plugin_id)
                     restored.add(plugin_id)
                     done.append(f"restored {plugin_id}")

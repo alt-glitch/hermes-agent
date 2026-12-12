@@ -21,6 +21,7 @@ import shutil
 import tempfile
 from pathlib import Path
 
+import pytest
 from hermes_plugin import Ref
 from hypothesis import settings
 from hypothesis import strategies as st
@@ -60,6 +61,41 @@ def tree_digest(path: Path) -> str:
         for name in sorted(filenames):
             h.update(name.encode() + (Path(dirpath) / name).read_bytes())
     return h.hexdigest()
+
+
+@pytest.mark.parametrize("managed", [True, False])
+@pytest.mark.parametrize("interrupted", ["before-aside", "before-replace", "during-repair"])
+def test_update_interrupted_around_rename_keeps_old_provenance(
+    tmp_path: Path, managed: bool, interrupted: str, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    home = Home.at(tmp_path / "home")
+    home.path.mkdir()
+    root = home.path / "plugins"
+    target = root / "alpha-beta"
+    if managed:
+        write_plugin(tmp_path / "old", target.name, 1, "good")
+        ops.install(home, Source("path", str(tmp_path / "old")))
+    else:
+        write_plugin(target, target.name, 1, "good")
+    expected = tree_digest(target), _records.read(root)
+    write_plugin(tmp_path / "new", target.name, 2, "good")
+    replace = os.replace
+
+    def interrupt(src: Path, dst: Path) -> None:
+        if (src == target if interrupted == "before-aside" else dst == target):
+            raise Crash("rename interrupted")
+        replace(src, dst)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "replace", interrupt)
+        with pytest.raises(Crash):
+            ops.install(home, Source("path", str(tmp_path / "new")), force=True)
+        if interrupted == "during-repair":
+            with pytest.raises(Crash):
+                ops.repair(home)
+    ops.repair(home)
+    assert (tree_digest(target), _records.read(root)) == expected
+    assert ops.repair(home) == []
 
 
 class Lifecycle(RuleBasedStateMachine):
