@@ -10,7 +10,7 @@ import { NONE } from '../core/store'
 import { useStore } from '../core/react'
 import { profileLabel as displayName, DEFAULT_PROFILE } from '../profiles/label'
 import { AgentOrb } from '../ui/agent-orb'
-import { fallbackCount } from './pages/fallbacks'
+import { fallbackCount } from './fallbacks'
 import './scope.css'
 
 /** A short name for views that have only the profile ID. */

@@ -49,8 +49,10 @@ export const Choice = ({
   placeholder,
   variant = 'default',
   width,
+  disabled = false,
 }: {
   readonly value: string
+  readonly disabled?: boolean
   readonly options: readonly ChoiceOption[]
   readonly onChange: (next: string) => void
   /** Only some of main's selects carry a name (the model page's); most are named by their row. */
@@ -62,6 +64,7 @@ export const Choice = ({
   readonly width?: 'wide' | 'min' | undefined
 }) => (
   <Select.Root
+    disabled={disabled}
     onValueChange={next => onChange(next === EMPTY ? '' : next)}
     {...(value === '' && !options.some(option => option.value === '') ? {} : { value: value || EMPTY })}
   >

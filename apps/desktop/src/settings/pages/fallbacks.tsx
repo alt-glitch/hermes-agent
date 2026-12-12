@@ -1,61 +1,24 @@
-/**
- * The fallback chain (`fallback_providers`): provider and model pairs tried in order when the main
- * model fails. A row being filled in stays on screen only; the config gets the complete pairs, in
- * order, each keeping any other keys it was stored with (a local gateway's endpoint, say), so an
- * edit here never rewrites what it does not show. Legacy `provider/model` strings are read too.
- */
+/** Fallback models for this agent. Persist complete edits against the revision shown. */
 
-import type { Json, ModelCatalog } from '@hermes/wire'
+import type { ModelCatalog } from '@hermes/wire'
 import { IconArrowDown, IconArrowUp, IconPlus, IconX } from '@tabler/icons-react'
-import { useEffect, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 
 import { useServices } from '../../app/services'
-import { useScopeCatalog } from './model-catalog'
-import { Choice } from '../controls'
+import { useStore } from '../../core/react'
+import { Choice, type ChoiceOption } from '../controls'
+import { fallbackCount, fallbackEdits, fallbackRows, type FallbackRow } from '../fallbacks'
 import { useConfigValue } from '../fields'
-
-interface Entry {
-  readonly provider: string
-  readonly model: string
-  /** The entry's other keys, written back unchanged. */
-  readonly rest: Readonly<Record<string, Json>>
-}
-
-interface Row {
-  readonly id: number
-  readonly entry: Entry
-}
+import { useScopeCatalog } from './model-catalog'
+import { useRouteSave } from './model-routes'
 
 const KEY = 'fallback_providers'
 
-const parse = (value: Json | undefined): readonly Entry[] =>
-  !Array.isArray(value)
-    ? []
-    : value.map(item => {
-        if (item !== null && typeof item === 'object' && !Array.isArray(item)) {
-          const { provider, model, ...rest } = item
-          return { provider: String(provider ?? ''), model: String(model ?? ''), rest }
-        }
-        if (typeof item === 'string') {
-          const slash = item.indexOf('/')
-          return slash > 0
-            ? { provider: item.slice(0, slash), model: item.slice(slash + 1), rest: {} }
-            : { provider: '', model: item, rest: {} }
-        }
-        return { provider: '', model: '', rest: {} }
-      })
-
-const complete = (entries: readonly Entry[]): readonly Entry[] =>
-  entries.filter(entry => entry.provider !== '' && entry.model !== '')
-
-const toJson = (entry: Entry): Json => ({ ...entry.rest, provider: entry.provider, model: entry.model })
-
-const same = (a: readonly Entry[], b: readonly Entry[]): boolean =>
-  JSON.stringify(a.map(toJson)) === JSON.stringify(b.map(toJson))
-
-/** How many complete fallbacks the scoped config holds. */
-export const fallbackCount = (value: Json | undefined): number => complete(parse(value)).length
 export const useFallbackCount = (): number => fallbackCount(useConfigValue(KEY).value)
+
+/** A hand-written provider or model may be absent from the current catalog. */
+const including = (options: readonly ChoiceOption[], value: string) =>
+  value && !options.some(option => option.value === value) ? [{ value, label: value }, ...options] : options
 
 const modelsOf = (catalog: ModelCatalog | null, provider: string) =>
   (catalog?.providers.find(entry => entry.id === provider)?.models ?? []).map(model => ({
@@ -64,44 +27,38 @@ const modelsOf = (catalog: ModelCatalog | null, provider: string) =>
   }))
 
 export const FallbackEditor = ({ variant }: { readonly variant: 'card' | 'inline' }) => {
-  const { t } = useServices()
+  const { t, settings } = useServices()
+  const profile = useStore(settings.scope)
+  const config = useStore(settings.config(profile).state, state => state.value)
   const [catalog] = useScopeCatalog()
-  const { value, set } = useConfigValue(KEY)
+  const { commit, busy, failed } = useRouteSave()
   const next = useRef(0)
-  const wrap = (entries: readonly Entry[]): readonly Row[] =>
-    entries.map(entry => {
-      next.current += 1
-      return { id: next.current, entry }
+  const [draft, setDraft] = useState<{ revision: string; rows: readonly FallbackRow[] } | null>(null)
+  const stored = fallbackRows(config?.values[KEY])
+  const rows = draft?.revision === config?.revision && draft ? draft.rows : stored
+  const change = async (changed: readonly FallbackRow[]) => {
+    if (busy || !config) return
+    setDraft({ revision: config.revision, rows: changed })
+    const plan = fallbackEdits(stored, changed)
+    if (!plan.changed) return
+    let savedRevision = ''
+    const done = await commit(async (client, revision) => {
+      const saved = await client.call('models.fallbacks', { revision, entries: plan.entries })
+      savedRevision = saved.revision
     })
-  const [rows, setRows] = useState<readonly Row[]>(() => wrap(parse(value)))
-  const sent = useRef<readonly Entry[]>(parse(value))
-  useEffect(() => {
-    const stored = parse(value)
-    // Our own write echoing back keeps the rows being filled in; anything else replaces them.
-    if (same(stored, sent.current)) return
-    sent.current = stored
-    setRows(wrap(stored))
-    // oxlint-disable-next-line react-hooks/exhaustive-deps -- `wrap` only numbers rows
-  }, [value])
-
-  const commit = (changed: readonly Row[]): void => {
-    setRows(changed)
-    const chain = complete(changed.map(row => row.entry))
-    if (same(chain, sent.current)) return
-    sent.current = chain
-    set(chain.map(toJson))
+    setDraft(done ? { revision: savedRevision, rows: plan.saved } : null)
   }
-  const update = (index: number, patch: Partial<Entry>): void =>
-    commit(rows.map((row, at) => (at === index ? { ...row, entry: { ...row.entry, ...patch } } : row)))
+  const update = (index: number, patch: { model: string; provider?: string }) =>
+    void change(rows.map((row, at) => (at === index ? { ...row, ...patch } : row)))
   const move = (index: number, delta: -1 | 1): void => {
     const target = index + delta
     if (target < 0 || target >= rows.length) return
     const changed = [...rows]
     const [moved] = changed.splice(index, 1)
     if (moved !== undefined) changed.splice(target, 0, moved)
-    commit(changed)
+    void change(changed)
   }
-  const add = (): void => commit([...rows, ...wrap([{ provider: '', model: '', rest: {} }])])
+  const add = () => void change([...rows, { id: --next.current, original: null, provider: '', model: '' }])
   const providers = (catalog?.providers ?? []).map(entry => ({ value: entry.id, label: entry.name }))
 
   const list = rows.map((row, index) => (
@@ -110,7 +67,7 @@ export const FallbackEditor = ({ variant }: { readonly variant: 'card' | 'inline
         <button
           aria-label={`Move fallback ${index + 1} up`}
           className="s-icon"
-          disabled={index === 0}
+          disabled={busy || index === 0}
           onClick={() => move(index, -1)}
           type="button"
         >
@@ -119,7 +76,7 @@ export const FallbackEditor = ({ variant }: { readonly variant: 'card' | 'inline
         <button
           aria-label={`Move fallback ${index + 1} down`}
           className="s-icon"
-          disabled={index === rows.length - 1}
+          disabled={busy || index === rows.length - 1}
           onClick={() => move(index, 1)}
           type="button"
         >
@@ -127,23 +84,27 @@ export const FallbackEditor = ({ variant }: { readonly variant: 'card' | 'inline
         </button>
       </span>
       <Choice
+        disabled={busy}
         label={`Fallback ${index + 1} ${t.t('settings.model.provider')}`}
         onChange={provider => update(index, { provider, model: '' })}
-        options={providers}
+        options={including(providers, row.provider)}
         placeholder={t.t('settings.model.provider')}
-        value={row.entry.provider}
+        value={row.provider}
       />
       <Choice
+        disabled={busy}
         label={`Fallback ${index + 1} ${t.t('settings.model.model')}`}
         onChange={model => update(index, { model })}
-        options={modelsOf(catalog, row.entry.provider)}
+        key={row.provider}
+        options={including(modelsOf(catalog, row.provider), row.model)}
         placeholder={t.t('settings.model.model')}
-        value={row.entry.model}
+        value={row.model}
       />
       <button
         aria-label={t.t('common.remove')}
         className="s-icon"
-        onClick={() => commit(rows.filter((_, at) => at !== index))}
+        disabled={busy}
+        onClick={() => void change(rows.filter((_, at) => at !== index))}
         type="button"
       >
         <IconX size={14} />
@@ -155,8 +116,13 @@ export const FallbackEditor = ({ variant }: { readonly variant: 'card' | 'inline
     return (
       <>
         {rows.length === 0 && <div className="s-empty">{t.t('settings.model.fallbackEmpty')}</div>}
+        {failed && (
+          <p className="s-note" role="alert">
+            {failed}
+          </p>
+        )}
         {list}
-        <button className="s-add-row" onClick={add} type="button">
+        <button className="s-add-row" disabled={busy} onClick={add} type="button">
           <IconPlus aria-hidden size={16} />
           <span>{t.t('settings.model.fallbackAdd')}</span>
         </button>
@@ -165,9 +131,14 @@ export const FallbackEditor = ({ variant }: { readonly variant: 'card' | 'inline
   return (
     <div className="s-fallback-list">
       {rows.length === 0 && <p className="s-note">{t.t('settings.model.fallbackEmpty')}</p>}
+      {failed && (
+        <p className="s-note" role="alert">
+          {failed}
+        </p>
+      )}
       {list}
       <div>
-        <button className="s-add-link" onClick={add} type="button">
+        <button className="s-add-link" disabled={busy} onClick={add} type="button">
           <IconPlus size={14} />
           <span>{t.t('settings.model.fallbackAdd')}</span>
         </button>
