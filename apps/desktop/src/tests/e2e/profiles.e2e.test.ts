@@ -32,6 +32,7 @@ test(`portal: a portable profile is exported, imported under a new name and edit
       name: 'rose',
       label: 'Rose',
       colors: { background: '#fff0f5', foreground: '#221122', primary: '#e91e63' },
+      darkColors: { background: '#221122', foreground: '#fff0f5', primary: '#ff6699' },
     }
     const layout = {
       id: 'root',
@@ -84,6 +85,10 @@ test(`portal: a portable profile is exported, imported under a new name and edit
       "!!document.querySelector('.portal-frame[data-flipped=true]')",
       'the imported rail on the right',
     )
+    await first.waitFor(
+      "document.documentElement.style.getPropertyValue('--theme-background-seed') === '#221122'",
+      'the imported dark palette',
+    )
     const { values } = JSON.parse(readFileSync(join(w.home, 'ui-preferences.json'), 'utf8')) as {
       values: Record<string, string>
     }
@@ -91,6 +96,21 @@ test(`portal: a portable profile is exported, imported under a new name and edit
     expect(JSON.parse(values['hermes-desktop-profile-themes-v1'] ?? '')).toEqual({ geography: 'rose' })
     expect(JSON.parse(values['hermes.desktop.layoutTree.v2.portal'] ?? '')).toEqual(layout)
     expect(existsSync(join(imported, 'auth.json'))).toBe(false)
+    await sendPrompt(first, '/skin solarized')
+    await first.waitFor(
+      "document.documentElement.style.getPropertyValue('--theme-background-seed') === '#002b36'",
+      'the selected dark palette',
+    )
+    await sendPrompt(first, '/skin portal')
+    await first.waitFor(
+      "!document.documentElement.hasAttribute('data-custom-skin') && !document.documentElement.style.getPropertyValue('--theme-background-seed')",
+      'stock Portal colors restored',
+    )
+    await sendPrompt(first, '/skin rose')
+    await first.waitFor(
+      "document.documentElement.style.getPropertyValue('--theme-background-seed') === '#221122'",
+      'the imported palette in the local catalog',
+    )
     expect(w.requests()).toHaveLength(0)
   })
   const second = await w.launch({ env })

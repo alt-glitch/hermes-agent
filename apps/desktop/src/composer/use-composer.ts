@@ -19,6 +19,7 @@ import type { BusyAction } from './busy'
 import { CompletionList, useChatFolder, useCompletion, type Completion } from './completion'
 import { emptyDraft, insertText, outgoing, type Draft } from './draft'
 import type { EditorHandle } from './editor'
+import { skinCommand } from './skin'
 import { clientAction, commandOf, desktopCommands } from './slash'
 import { useSendRoute, type SendRoute } from './use-send-route'
 
@@ -125,6 +126,7 @@ export const useComposer = (props: ComposerProps, attachments: Attachments): Com
       if (files.length === 0 && command !== null && !skill) {
         clear()
         if (clientAction(command) === 'new') newChat()
+        else if (clientAction(command) === 'skin') void skinCommand(context.services, profile, line.slice(5))
         else if (command.name === 'backup') {
           const [, action, archiveProfile] = line.split(/\s+/)
           switch (action?.toLowerCase()) {

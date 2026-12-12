@@ -2,7 +2,7 @@
  * Which completion list the caret is in, read from the draft alone.
  *
  * - `/` opens the command list only as the draft's first character, while the command word is
- *   being typed (main: the arguments of a command are prose, and the wire completes no options).
+ *   being typed. Desktop can also complete the installed themes after /skin.
  * - `@` opens the reference list at the start of a word: at the start of a text run (after a chip
  *   or at the start) or after whitespace, with no whitespace between it and the caret. `@file:` and
  *   `@folder:` scope the list to that kind; what follows is the path typed so far.
@@ -42,7 +42,7 @@ const SCOPED = /^(file|folder)(?::(.*))?$/s
 
 export const findTrigger = (draft: Draft, caret: number): Trigger | null => {
   const { text, start } = runBefore(draft, caret)
-  if (start === 0 && /^\/[^\s/]*$/.test(text))
+  if (start === 0 && (/^\/[^\s/]*$/.test(text) || /^\/skin [^\s/]*$/i.test(text)))
     return { kind: 'slash', query: text.slice(1), from: 0, to: caret }
   const open = /(?<!\S)@(?:(file|folder):)?(`[^`\n]*|"(?:(?:\\.)|[^"\\\n])*|'[^'\n]*)$/.exec(text)
   if (open?.[2]) {

@@ -25,29 +25,30 @@ const NO_SURFACE: ReadonlySet<string> = new Set(
 )
 
 /** Commands whose action this app runs itself, by name. */
-export type ClientAction = 'new' | 'backup'
+export type ClientAction = 'new' | 'backup' | 'skin'
 
 const CLIENT_ACTIONS: ReadonlyMap<string, ClientAction> = new Map([
   ['new', 'new'],
   ['backup', 'backup'],
+  ['skin', 'skin'],
 ])
 
-// The terminal catalog hides /backup. Desktop still offers its two native archive actions.
-const ARCHIVES: readonly Command[] = registry.commands
-  .filter(row => row.name === 'backup')
+// These commands live on Desktop even before the terminal catalog arrives.
+const LOCAL: readonly Command[] = registry.commands
+  .filter(row => row.name === 'backup' || row.name === 'skin')
   .map(row => ({
     name: row.name,
     description: row.description,
     category: row.category,
-    args: 'export [profile] | import',
+    args: row.name === 'backup' ? 'export [profile] | import' : '[name]',
     aliases: [],
     runs: 'client',
     shared: false,
   }))
 
 export const desktopCommands = (server: readonly Command[]): readonly Command[] => [
-  ...server.filter(command => command.name !== 'backup'),
-  ...ARCHIVES,
+  ...server.filter(command => !LOCAL.some(local => local.name === command.name)),
+  ...LOCAL,
 ]
 
 /** The server's category for skills (`commands.list` appends them under it). */

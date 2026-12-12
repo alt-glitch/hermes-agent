@@ -30,6 +30,8 @@ import { createResource } from '../core/latest'
 import { Codicon } from '../ui/icon'
 import { asksPaths, atRows, enterFolder, refText, type AtRow } from './at'
 import type { Chip, Draft, Segment } from './draft'
+import { appearancePrefs } from '../profiles/appearance'
+import { skinRows } from './skin'
 import { desktopCommands, slashRows, type SlashRow } from './slash'
 import { findTrigger, sameTrigger, type Trigger } from './trigger'
 import './completion.css'
@@ -103,7 +105,8 @@ export const useCompletion = (input: {
   readonly session: SessionId | null
   readonly apply: (edit: Edit) => void
 }): Completion => {
-  const { t, backends, slashCommands, profiles } = useServices()
+  const { t, backends, slashCommands, profiles, prefs, kv } = useServices()
+  const preferences = useStore(prefs)
   const roster = useStore(profiles.state, state => state.value?.profiles)
   const { draft, caret, profile, cwd, session, apply } = input
   const found = caret === null ? null : findTrigger(draft, caret)
@@ -136,11 +139,22 @@ export const useCompletion = (input: {
 
   const items: readonly Item[] = useMemo(() => {
     if (trigger === null) return []
-    if (trigger.kind === 'slash')
-      return slashRows(t, commands, trigger.query).map(row => ({ kind: 'command', row }))
+    if (trigger.kind === 'slash') {
+      const skin = commands.find(command => command.name === 'skin')
+      const rows =
+        skin && /^skin /i.test(trigger.query)
+          ? skinRows(
+              appearancePrefs(preferences, kv),
+              backends.connection === 'local' ? (profile ?? backends.home()) : 'default',
+              trigger.query.slice(5),
+              skin,
+            )
+          : slashRows(t, commands, trigger.query)
+      return rows.map(row => ({ kind: 'command', row }))
+    }
     const answered = pathState.scope === pathScope && pathState.value !== null ? pathState.value : null
     return atRows(trigger.scope, trigger.query, answered, roster)
-  }, [t, trigger, commands, pathState, pathScope, roster])
+  }, [t, trigger, commands, pathState, pathScope, roster, preferences, kv, profile, backends])
   const loading =
     trigger?.kind === 'slash'
       ? commandsStatus !== 'ready' && server.length === 0
@@ -180,6 +194,15 @@ export const useCompletion = (input: {
       if ((event.key === 'Enter' && !event.shiftKey) || event.key === 'Tab') {
         const item = items[shown]
         if (item === undefined) return false
+        // Enter runs an already complete local theme command. Tab still opens its options.
+        if (
+          event.key === 'Enter' &&
+          trigger.kind === 'slash' &&
+          item.kind === 'command' &&
+          item.row.command.name === 'skin' &&
+          trigger.query.trim().toLowerCase() === item.row.name.toLowerCase()
+        )
+          return false
         pick(item, event.key === 'Tab' ? 'tab' : 'enter')
         return true
       }

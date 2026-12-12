@@ -10,7 +10,8 @@ import { createContext, useContext } from 'react'
 
 import { createChatTabs } from '../panes/tabs'
 import { shownStatus } from '../transcript/view'
-import { appearancePrefs, profileMode } from '../profiles/appearance'
+import { appearancePrefs, profileMode, profileSkin, resolveSkin } from '../profiles/appearance'
+import { paletteFor, type Skin } from '../profiles/skins'
 import { createLayout, MODE_KEY } from '../panes/layout'
 import { createUpdates, type Updates } from '../updates/state'
 import { desktopRequests } from '../workspace/desktop-requests'
@@ -61,6 +62,7 @@ export type PickSite = 'composer.placeholder' | 'intro.seed' | 'search.hint'
 export interface Look {
   readonly shell: Shell
   readonly theme: 'light' | 'dark'
+  readonly palette?: Skin['colors']
   readonly simple: boolean
 }
 
@@ -143,10 +145,12 @@ export interface Services extends WindowBasics {
 /** Follow the system unless the user explicitly chose a light or dark theme. */
 const lookFrom = (values: Readonly<Record<string, string>>, systemDark: boolean, profile: string): Look => {
   const saved = profileMode(values, profile)
+  const theme = saved === 'system' ? (systemDark ? 'dark' : 'light') : saved
+  const skin = resolveSkin(values, profileSkin(values, profile))
   return {
     shell: 'portal',
     simple: values[MODE_KEY] === 'simple',
-    theme: saved === 'light' || saved === 'dark' ? saved : systemDark ? 'dark' : 'light',
+    ...(skin ? paletteFor(skin, theme) : { theme }),
   }
 }
 

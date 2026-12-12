@@ -22,6 +22,7 @@ import { RemoteSetup } from '../boot/remote'
 import { useStore } from '../core/react'
 import type { ReadStore } from '../core/store'
 import { IconShell } from '../ui/pixel-icon'
+import { paintSkin } from '../profiles/skins'
 import { applyPresentation } from '../settings/presentation'
 import { useConfigValue } from '../settings/fields'
 import { useChatProfile } from '../app/chat-profile'
@@ -84,6 +85,7 @@ export const mount = async (element: HTMLElement, deps: AppDeps): Promise<void> 
   const paint = (): void => {
     const look = basics.look.get()
     root.dataset['shell'] = look.shell
+    paintSkin(root, look.palette)
     root.classList.toggle('dark', look.theme === 'dark')
     // Native controls (a select's menu, scrollbars) take the same appearance, as main sets it.
     root.style.colorScheme = look.theme

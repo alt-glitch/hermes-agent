@@ -11,6 +11,7 @@ import {
 import type { KeyValue } from '../core/kv'
 import { MODE_KEY, THEME_KEY } from '../panes/layout'
 import { AVATARS, avatarKey } from './avatar'
+import { builtin, presets, userSkin, type Skin } from './skins'
 
 type Preferences = Readonly<Record<string, string>>
 const GLOBAL_SKIN = 'hermes-desktop-theme-v2'
@@ -19,23 +20,6 @@ export const MODES = 'hermes-desktop-profile-modes-v1'
 export const COLORS = 'hermes.desktop.profileColors'
 const THEMES = 'hermes-desktop-user-themes-v1'
 const TREE = 'hermes.desktop.layoutTree.v2'
-const BUILTINS = new Set([
-  'portal',
-  'nous',
-  'github',
-  'catppuccin',
-  'everforest',
-  'solarized',
-  'nous-alt',
-  'classic',
-  'midnight',
-  'ember',
-  'mono',
-  'noir',
-  'slate',
-  'cyberpunk',
-])
-
 const record = (prefs: Preferences, key: string): JsonObject => {
   const value = parseJson(prefs[key] ?? '')
   return isJsonObject(value) ? value : {}
@@ -77,17 +61,37 @@ export const appearancePrefs = (prefs: Preferences, kv: KeyValue): Preferences =
 const assigned = (prefs: Preferences, key: string, fallback: string, name: string) =>
   (name === 'default' ? undefined : setting(prefs, key, name)) ?? prefs[fallback]
 
+export const profileSkin = (prefs: Preferences, profile: string) =>
+  assigned(prefs, SKINS, GLOBAL_SKIN, profile) ?? 'portal'
+
+export const resolveSkin = (prefs: Preferences, name: string): Skin | undefined =>
+  builtin(name) ? presets[name] : userSkin(record(prefs, THEMES)[name])
+
+export const skinChoices = (prefs: Preferences) => [
+  { name: 'portal', label: 'Hermes Portal' },
+  ...Object.entries(presets).map(([name, skin]) => ({ name, label: skin.label })),
+  ...Object.entries(record(prefs, THEMES)).flatMap(([name, theme]) => {
+    const skin = userSkin(theme)
+    return !builtin(name) && skin ? [{ name, label: skin.label }] : []
+  }),
+]
+
 export const profileMode = (prefs: Preferences, profile: string): ProfileAppearance['mode'] => {
   const mode = assigned(prefs, MODES, THEME_KEY, profile)
   return mode === 'light' || mode === 'dark' ? mode : 'system'
 }
 
 /** A named profile keeps its own choice. Unassigned profiles inherit the global setting. */
-export const modeChanges = (prefs: Preferences, profile: string, mode: string): Preferences => {
-  const values: Record<string, string> = { [THEME_KEY]: mode }
-  if (profile !== 'default') values[MODES] = JSON.stringify({ ...record(prefs, MODES), [profile]: mode })
-  return values
+const assign = (prefs: Preferences, profile: string, key: string, fallback: string, value: string) => {
+  const changes: Record<string, string> = { [fallback]: value }
+  if (profile !== 'default') changes[key] = JSON.stringify({ ...record(prefs, key), [profile]: value })
+  return changes
 }
+
+export const modeChanges = (prefs: Preferences, profile: string, mode: string) =>
+  assign(prefs, profile, MODES, THEME_KEY, mode)
+export const skinChanges = (prefs: Preferences, profile: string, skin: string) =>
+  assign(prefs, profile, SKINS, GLOBAL_SKIN, skin)
 
 /** The old avatar map is scoped by machine. Themes and rail colors have
  * only ever had local profile names as keys. */
@@ -116,13 +120,13 @@ export const appearanceFor = (
   // Only the local agent owns the window layout and user themes.
   if (connection !== 'local')
     return { mode: 'system', skin: 'portal', themes: {}, layout_tree: null, profile_color: color || tint }
-  const skin = assigned(prefs, SKINS, GLOBAL_SKIN, profile) ?? 'portal'
+  const skin = profileSkin(prefs, profile)
   const theme = record(prefs, THEMES)[skin]
   return {
     mode: profileMode(prefs, profile),
     skin,
     profile_color: color || tint || profileTint(prefs, profile),
-    themes: !BUILTINS.has(skin) && isJsonObject(theme) ? { [skin]: theme } : {},
+    themes: !builtin(skin) && isJsonObject(theme) ? { [skin]: theme } : {},
     layout_tree: parseJson(prefs[TREE + suffix(prefs)] ?? prefs[TREE] ?? '') ?? null,
   }
 }
@@ -152,12 +156,7 @@ export const validTree = (node: Json, depth = 0): boolean => {
 }
 
 const validTheme = (name: string, theme: Json): boolean => {
-  if (
-    BUILTINS.has(name) ||
-    !isJsonObject(theme) ||
-    theme['name'] !== name ||
-    typeof theme['label'] !== 'string'
-  )
+  if (builtin(name) || !isJsonObject(theme) || theme['name'] !== name || typeof theme['label'] !== 'string')
     return false
   const colors = theme['colors']
   return (
@@ -200,7 +199,7 @@ export const importAppearance = (
     changes[THEMES] = JSON.stringify(themes)
   }
   const skin = overlay?.skin
-  set(SKINS, skin && (BUILTINS.has(skin) || Object.hasOwn(themes, skin)) ? skin : null)
+  set(SKINS, skin && (builtin(skin) || Object.hasOwn(themes, skin)) ? skin : null)
   if (overlay !== null && validTree(overlay.layout_tree)) {
     const scope = suffix(prefs)
     changes[TREE + scope] = JSON.stringify(overlay.layout_tree)
