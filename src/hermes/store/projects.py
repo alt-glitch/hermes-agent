@@ -61,7 +61,11 @@ class DuplicateName(Exception):
 
 
 class ProjectModified(Exception):
-    """The project changed after creation. Undo must preserve the newer edits."""
+    """The project changed in another window. Preserve the newer edits."""
+
+
+class ProjectMissing(Exception):
+    """The project was removed before an edit could be committed."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -152,9 +156,8 @@ class ProjectStore:
         stamp = int(time.time()) if now is None else now
 
         def insert(c: sqlite3.Connection) -> ProjectId:
-            if unique_name and any(name.strip().lower() == new.name.lower() for (name,) in
-                                   c.execute("SELECT name FROM projects WHERE archived = 0")):
-                raise DuplicateName(new.name)
+            if unique_name:
+                _check_name(c, pid, new.name)
             if new.primary is not None and (existing := _with_primary(c, new.primary)) is not None:
                 raise DuplicatePrimary(existing)
             c.execute("INSERT INTO projects (id, slug, name, description, icon, color, board_slug, primary_path, "
@@ -183,6 +186,19 @@ class ProjectStore:
     def rename(self, pid: ProjectId, name: str) -> bool:
         return self._update(pid, "name", name)
 
+    def edit(self, pid: ProjectId, *, name: str | None, icon: str | None, color: str | None,
+             expected: Project | None) -> Project:
+        """Apply a Desktop edit without changing the CLI slug, folder links or board binding."""
+        def edit(c: sqlite3.Connection) -> Project:
+            current = _editable(c, pid, expected)
+            if name is not None:
+                _check_name(c, pid, name)
+            c.execute("UPDATE projects SET name = ?, icon = ?, color = ? WHERE id = ?",
+                      (current.name if name is None else name, current.icon if icon is None else icon or None,
+                       current.color if color is None else color or None, pid))
+            return _editable(c, pid)
+        return self.db.write(edit)
+
     def set_board(self, pid: ProjectId, board: ProjectSlug | None) -> bool:
         return self._update(pid, "board_slug", board)
 
@@ -194,12 +210,13 @@ class ProjectStore:
                                                  (value, pid)).rowcount > 0)
 
     def add_folder(self, pid: ProjectId, path: FolderPath, *, label: str | None, primary: bool,
-                   now: int | None = None) -> None:
+                   now: int | None = None, expected: Project | None = None) -> Project:
         """Add *path* (kept if present; *label* replaces its label when given). It becomes the
         primary folder when asked, or when the project has none."""
         stamp = int(time.time()) if now is None else now
 
-        def add(c: sqlite3.Connection) -> None:
+        def add(c: sqlite3.Connection) -> Project:
+            _editable(c, pid, expected)
             c.execute("INSERT OR IGNORE INTO project_folders (project_id, path, label, is_primary, added_at) "
                       "VALUES (?, ?, ?, 0, ?)", (pid, path, label, stamp))
             if label is not None:
@@ -207,7 +224,8 @@ class ProjectStore:
             if primary or c.execute("SELECT 1 FROM project_folders WHERE project_id = ? AND is_primary = 1",
                                     (pid,)).fetchone() is None:
                 _make_primary(c, pid, path)
-        self.db.write(add)
+            return _editable(c, pid)
+        return self.db.write(add)
 
     def remove_folder(self, pid: ProjectId, path: FolderPath) -> bool:
         """False when *path* is not a folder of the project. Removing the primary one makes the
@@ -240,11 +258,29 @@ class ProjectStore:
 
     def set_active(self, pid: ProjectId | None) -> None:
         """Point at *pid*, or clear the pointer (None)."""
-        if pid is None:
-            self.db.write(lambda c: c.execute("DELETE FROM project_meta WHERE key = ?", (_ACTIVE,)))
-        else:
-            self.db.write(lambda c: c.execute("INSERT INTO project_meta (key, value) VALUES (?, ?) "
-                                              "ON CONFLICT(key) DO UPDATE SET value = excluded.value", (_ACTIVE, pid)))
+        def activate(c: sqlite3.Connection) -> None:
+            if pid is None:
+                c.execute("DELETE FROM project_meta WHERE key = ?", (_ACTIVE,))
+            else:
+                _editable(c, pid)
+                c.execute("INSERT INTO project_meta (key, value) VALUES (?, ?) "
+                          "ON CONFLICT(key) DO UPDATE SET value = excluded.value", (_ACTIVE, pid))
+        self.db.write(activate)
+
+
+def _check_name(c: sqlite3.Connection, pid: ProjectId, name: str) -> None:
+    other = c.execute("SELECT name FROM projects WHERE archived = 0 AND id != ?", (pid,))
+    if any(existing.strip().lower() == name.lower() for (existing,) in other):
+        raise DuplicateName(name)
+
+
+def _editable(c: sqlite3.Connection, pid: ProjectId, expected: Project | None = None) -> Project:
+    current = _find(c, pid)
+    if current is None or current.id != pid:
+        raise ProjectMissing(pid)
+    if expected is not None and current != expected:
+        raise ProjectModified(pid)
+    return current
 
 
 def _find(c: sqlite3.Connection, id_or_slug: str) -> Project | None:

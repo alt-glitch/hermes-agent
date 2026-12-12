@@ -129,6 +129,32 @@ def test_move_undo_restores_automatic_or_detached_membership_and_preserves_later
     assert work.is_dir()
 
 
+def test_project_edits_reject_stale_snapshots_without_clobbering_later_work(tmp_path: Path) -> None:
+    with closing(Client(tmp_path)) as client:
+        original = client.ok("projects.create", {"name": "Draft"})
+        client.ok("projects.create", {"name": "Other"})
+        ref = {"id": original["id"]}
+        old = {**ref, "expected": original}
+        assert client.fails("projects.update", {**old, "name": "  "}) == "invalid_params"
+        assert client.fails("projects.update", {**old, "name": "other", "icon": "a"}) == "conflict"
+        assert client.fails("projects.add_folder", {**old, "path": "relative"}) == "invalid_params"
+        renamed = client.ok("projects.update", {**old, "name": "Launch"})
+        assert renamed == {**original, "name": "Launch"}
+        assert client.fails("projects.update", {**old, "name": "Lost"}) == "conflict"
+        assert client.fails("projects.add_folder", {**old, "path": str(tmp_path)}) == "conflict"
+        assert client.fails("projects.delete", old) == "conflict"
+        client.ok("projects.set_active", ref)
+        assert client.fails("projects.set_active", {"id": "missing"}) == "not_found"
+    with closing(Client(tmp_path)) as client:
+        saved = client.ok("projects.list")
+        assert saved["active_id"] == ref["id"] and saved["projects"][0] == renamed
+        client.ok("projects.set_active", {})
+        assert client.ok("projects.list")["active_id"] is None
+        client.ok("projects.delete", {**ref, "expected": renamed})
+        assert client.fails("projects.update", {**ref, "name": "Lost"}) == "not_found"
+        assert client.fails("projects.add_folder", {**ref, "path": str(tmp_path)}) == "not_found"
+
+
 def test_export_keeps_the_complete_display_history_without_replay_metadata(tmp_path: Path) -> None:
     def seed(conn: sqlite3.Connection) -> None:
         _chat(conn)

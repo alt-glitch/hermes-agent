@@ -344,6 +344,7 @@ SESSIONS_EXPORT = Method("sessions.export", ExportSession, Export, "A session as
 @dataclass(frozen=True, slots=True, kw_only=True)
 class Projects:
     projects: tuple[Project, ...]
+    active_id: str | None = None
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -359,6 +360,31 @@ class CreateProject:
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
+class UpdateProject:
+    """Null leaves a field unchanged. An empty icon or color clears that choice."""
+
+    id: str
+    expected: Project | None = None
+    name: str | None = None
+    icon: str | None = None
+    color: str | None = None
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class AddProjectFolder:
+    id: str
+    path: str
+    expected: Project | None = None
+    label: str | None = None
+    is_primary: bool = False
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ActiveProject:
+    id: str | None = None
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
 class DeleteProject:
     id: str
     expected: Project | None = None
@@ -366,6 +392,11 @@ class DeleteProject:
 
 
 PROJECTS_CREATE = Method("projects.create", CreateProject, Project, "Create a named project.", Lane.WRITE)
+PROJECTS_UPDATE = Method("projects.update", UpdateProject, Project, "Edit a project's name or appearance.", Lane.WRITE)
+PROJECTS_ADD_FOLDER = Method("projects.add_folder", AddProjectFolder, Project, "Attach a folder to a project.",
+                             Lane.WRITE)
+PROJECTS_SET_ACTIVE = Method("projects.set_active", ActiveProject, ActiveProject,
+                             "Select or clear this profile's active project.", Lane.WRITE)
 PROJECTS_DELETE = Method("projects.delete", DeleteProject, Deleted, "Remove a project and its folder links.",
                          Lane.WRITE)
 PROJECTS_OPEN = Method("projects.open", OpenProject, Project, "Enter or create the project for a folder.", Lane.WRITE)
@@ -1840,6 +1871,7 @@ METHODS: tuple[Method, ...] = (
     SESSIONS_LIST, SESSIONS_QUERY, SESSIONS_SEARCH, SESSIONS_GET, SESSIONS_MESSAGES, SESSIONS_UPDATE, SESSIONS_DELETE,
     SESSIONS_BRANCH, SESSIONS_EXPORT, SESSIONS_REWIND, PROCESSES_LIST, PROCESSES_STOP, DELEGATIONS_LIST,
     DELEGATIONS_CONTROL, PROJECTS_LIST, PROJECTS_OPEN, PROJECTS_CREATE, PROJECTS_DELETE,
+    PROJECTS_UPDATE, PROJECTS_ADD_FOLDER, PROJECTS_SET_ACTIVE,
     SESSION_INFO, SESSION_FOLLOW, SESSION_UNFOLLOW, TURN_SEND, TURN_INTERRUPT, TURN_UNQUEUE, TURN_RESPOND,
     MODELS_LIST, MODELS_SET_DEFAULT, MODELS_PRESET, MODELS_FALLBACKS,
     PETS_LIST, PETS_SELECT, PETS_READ,
