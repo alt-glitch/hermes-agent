@@ -70,7 +70,7 @@ def _run(ctx: Context, options: CuratorSection) -> int:
         env["HERMES_IGNORE_USER_CONFIG"] = "1"
     if args.background and not args.dry_run:
         process = subprocess.Popen(
-            [sys.executable, "-I", "-m", "hermes.services.maintenance", *maintenance.curator_args(owner)],
+            [sys.executable, "-I", "-m", "hermes.services.maintenance", *curator.worker_args(owner)],
             env={**env, "HERMES_HOME": str(ctx.home.path)}, start_new_session=True,
             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         print(f"curator: started review {process.pid}")

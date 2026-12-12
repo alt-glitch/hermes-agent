@@ -19,13 +19,6 @@ from hermes.tools.knowledge.skills import curator
 from hermes.tools.scheduling import jobs
 
 
-def curator_args(owner: ProfileOwner) -> tuple[str, str, str]:
-    """A worker queued before a rename must not curate a new agent with the same name."""
-    owner.check()
-    assert owner.identity is not None
-    return "curator", str(owner.identity[0]), str(owner.identity[1])
-
-
 def review(home: Home, environ: Mapping[str, str], *, automatic: bool = False,
            preview: bool = False, owner: ProfileOwner | None = None) -> str:
     owner = owner or ProfileOwner.bind(home.path)

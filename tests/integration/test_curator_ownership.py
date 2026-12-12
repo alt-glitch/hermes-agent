@@ -14,7 +14,7 @@ from hermes.core.config.store import ConfigStore
 from hermes.core.home import Home
 from hermes.core.profiles.ownership import ProfileOwner
 from hermes.services import maintenance
-from hermes.tools.knowledge.skills import usage
+from hermes.tools.knowledge.skills import curator, usage
 
 
 def _library(root: Path) -> Path:
@@ -79,12 +79,12 @@ def test_desktop_does_not_launch_a_review_after_handoff(tmp_path: Path) -> None:
 def test_delayed_background_review_keeps_the_requesting_directory_identity(tmp_path: Path) -> None:
     path = tmp_path / "home"
     skills = _library(path)
-    args = maintenance.curator_args(ProfileOwner.bind(path))
+    args = curator.worker_args(ProfileOwner.bind(path))
     path.rename(tmp_path / "old")
     _library(path)
     env = {"HERMES_HOME": str(path)}
     assert maintenance.main(list(args), env) == 1
     assert not (skills / ".curator_state").exists()
     assert (skills / "tea/SKILL.md").is_file()
-    assert maintenance.main(list(maintenance.curator_args(ProfileOwner.bind(path))), env) == 0
+    assert maintenance.main(list(curator.worker_args(ProfileOwner.bind(path))), env) == 0
     assert (skills / ".archive/tea/SKILL.md").is_file()

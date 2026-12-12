@@ -108,10 +108,10 @@ def curator(call: Call[Services], params: m.Empty | m.CuratorPause) -> m.Curator
 
 
 def review(call: Call[Services], params: m.Empty) -> m.CuratorStatus:
-    from hermes.services import maintenance
+    from hermes.tools.knowledge.skills import curator as review_skills
 
     try:
-        args = maintenance.curator_args(call.services.profile_owner)
+        args = review_skills.worker_args(call.services.profile_owner)
         process = _perform(call.services.home, *args, worker=True, timeout=900)
         call.services.profile_owner.check()
     except ValueError as error:

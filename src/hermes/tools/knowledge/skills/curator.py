@@ -30,6 +30,13 @@ from hermes.tools.knowledge.skills import curator_library as library
 from hermes.tools.knowledge.skills.hub_sources import contained
 
 
+def worker_args(owner: ProfileOwner) -> tuple[str, str, str]:
+    """A worker queued before a rename must not curate a new agent with the same name."""
+    owner.check()
+    assert owner.identity is not None
+    return "curator", str(owner.identity[0]), str(owner.identity[1])
+
+
 def _read(path: Path) -> dict[str, Any]:
     if not path.is_file():
         return {}
