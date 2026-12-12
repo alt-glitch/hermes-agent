@@ -95,7 +95,7 @@ test(`portal: import a coding conversation, recover a moved log and resume the s
       'the imported conversation',
     )
     route = await first.eval<string>('location.hash')
-    await sendPrompt(first, 'portal', 'Continue our walk')
+    await sendPrompt(first, 'Continue our walk')
     await first.waitFor(`document.body.innerText.includes('New Hermes answer.')`, 'reply in copy')
     await first.waitFor(`!document.querySelector('[aria-label="Stop"]')`, 'turn committed')
     const requests = JSON.stringify(w.requests())

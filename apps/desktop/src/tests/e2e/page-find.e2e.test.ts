@@ -15,7 +15,7 @@ test(`portal: page find highlights inline Markdown in the active pane, wraps and
   world = w
   const app = await w.launch()
   await guard(w, app, 'page-find-portal', async () => {
-    await sendPrompt(app, 'portal', 'Write two sentences')
+    await sendPrompt(app, 'Write two sentences')
     await app.waitFor(
       "document.querySelector('.response-text')?.innerText.includes('turned red.') && !document.querySelector('[aria-label=Stop]')",
       'reply',

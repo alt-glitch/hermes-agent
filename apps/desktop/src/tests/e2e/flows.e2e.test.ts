@@ -99,7 +99,7 @@ test(`portal: resume after the app restarts`, async () => {
   world = w
   const first = await w.launch()
   await guard(w, first, `restart-first-portal`, async () => {
-    await sendPrompt(first, 'portal', 'Remember this')
+    await sendPrompt(first, 'Remember this')
     await first.waitFor(has('Kept across restarts.'), 'the reply')
     await first.waitFor(`!document.querySelector('[aria-label="Stop"]')`, 'the turn to end')
   })
@@ -124,7 +124,7 @@ run(
   'scroll up while a reply streams and stay there',
   [{ text: TALL, chunk_delay: 0.03 }],
   async (_w, window) => {
-    await sendPrompt(window, 'portal', 'Write a tall answer')
+    await sendPrompt(window, 'Write a tall answer')
     await window.waitFor(has('para100'), 'the reply to fill the view')
     // The transcript itself scrolls (the reply is taller than the view), and sits at its end.
     expect(
@@ -143,7 +143,7 @@ run(
 )
 
 run('stop a reply while it streams', [{ text: LONG, chunk_delay: 0.15 }], async (_w, window) => {
-  await sendPrompt(window, 'portal', 'Write a long answer')
+  await sendPrompt(window, 'Write a long answer')
   await window.waitFor(has('word2'), 'the reply to start streaming')
   await press(window, 'Stop')
   await window.waitFor(`!document.querySelector('[aria-label="Stop"]')`, 'the turn to stop')
@@ -158,7 +158,7 @@ run(
     { text: 'The folder is gone.' },
   ],
   async (_w, window) => {
-    await sendPrompt(window, 'portal', 'Clean the build folder.')
+    await sendPrompt(window, 'Clean the build folder.')
     await window.waitFor(`!!document.querySelector('.approval-card')`, 'the approval card', 60_000)
     expect(await window.eval<string>(`document.querySelector('.approval-detail').innerText`)).toContain(
       'rm -rf build-output/',
@@ -176,7 +176,7 @@ run(
     { text: 'The command was not run.' },
   ],
   async (w, window) => {
-    await sendPrompt(window, 'portal', 'Clean the build folder.')
+    await sendPrompt(window, 'Clean the build folder.')
     await window.waitFor(`!!document.querySelector('.approval-card')`, 'the approval card', 60_000)
     // The server closes it at `expires_at` (`prompt.closed{expired}`); nobody clicks.
     await window.waitFor(`!document.querySelector('.approval-card')`, 'the card to leave', 30_000)
@@ -202,7 +202,7 @@ run(
     { text: 'Saved.' },
   ],
   async (_w, window) => {
-    await sendPrompt(window, 'portal', 'I like green tea.')
+    await sendPrompt(window, 'I like green tea.')
     await window.waitFor(has('Noted.'), 'the reply')
     await window.waitFor(`!!document.querySelector('.review-note')`, 'the review note', 60_000)
     const note = await window.eval<string>(`document.querySelector('.review-note').innerText`)
@@ -221,7 +221,7 @@ run(
   'the backend stops: the toast restarts it and the chat goes on',
   [{ text: 'First answer.' }, { text: 'Second answer.' }],
   async (w, window) => {
-    await sendPrompt(window, 'portal', 'First prompt')
+    await sendPrompt(window, 'First prompt')
     await window.waitFor(has('First answer.'), 'the first answer')
     await window.waitFor(`!document.querySelector('[aria-label="Stop"]')`, 'the turn to end')
     process.kill(w.backendPid(), 'SIGKILL')
@@ -231,7 +231,7 @@ run(
     await window.waitFor(`!${has('Hermes stopped working in the background')}`, 'the toast to leave')
     // The new server takes a few seconds to start; a send before it answers is refused and its
     // words stay in the composer, so Enter again until one is taken.
-    await sendPrompt(window, 'portal', 'Second prompt')
+    await sendPrompt(window, 'Second prompt')
     const deadline = Date.now() + 60_000
     let presses = 0
     while (!(await window.eval<boolean>(has('Second answer.')))) {
@@ -263,7 +263,7 @@ run(
     { text: 'Blue it is.' },
   ],
   async (w, window) => {
-    await sendPrompt(window, 'portal', 'Paint it')
+    await sendPrompt(window, 'Paint it')
     await window.waitFor(`!!document.querySelector('.clarify-card')`, 'the clarify card', 60_000)
     await window.eval(
       `[...document.querySelectorAll('.clarify-choice')].find(l => l.innerText.includes('Blue')).querySelector('input').click()`,
@@ -282,7 +282,7 @@ run(
   [{ tool_calls: [{ name: 'skill_view', arguments: { name: 'demo-keyed' } }] }, { text: 'Setup checked.' }],
   async (w, window) => {
     const token = 'synthetic-desktop-example'
-    await sendPrompt(window, 'portal', 'Open the demo skill')
+    await sendPrompt(window, 'Open the demo skill')
     await window.waitFor(`!!document.querySelector('${secretInput('DEMO_KEY')}')`, 'the first key', 60_000)
     await window.eval(`document.querySelector('${secretInput('DEMO_KEY')}').focus()`)
     await window.type(token)
@@ -312,7 +312,7 @@ run(
   'switch chats mid-stream and come back',
   [{ text: 'Stored before.' }, { text: LONG, chunk_delay: 0.05 }],
   async (_w, window) => {
-    await sendPrompt(window, 'portal', 'Stream for a while')
+    await sendPrompt(window, 'Stream for a while')
     await window.waitFor(has('word2'), 'the stream to start')
     await openRow(window, 'An older chat')
     await window.waitFor(has('Stored before.'), 'the other chat')
@@ -326,7 +326,7 @@ run(
 )
 
 run('a failed turn shows why', [{ status: 401, error: 'invalid api key' }], async (_w, window) => {
-  await sendPrompt(window, 'portal', 'Try to answer')
+  await sendPrompt(window, 'Try to answer')
   await window.waitFor(`!!document.querySelector('.turn-end-failed')`, 'the failure', 60_000)
   await window.screenshot(`${world?.dir}/failed-portal.png`)
 })
@@ -351,7 +351,7 @@ run('attach a file by dropping it on the composer', [{ text: 'I read your file.'
   expect(await window.eval<string>(`document.querySelector('.composer-attachment')?.innerText`)).toContain(
     'notes.txt',
   )
-  await sendPrompt(window, 'portal', 'Read this')
+  await sendPrompt(window, 'Read this')
   await window.waitFor(has('I read your file.'), 'the reply')
   // This text file stays on disk. Images also reach the provider as parts.
   expect(readdirSync(join(w.home, 'attachments')).length).toBe(1)
@@ -390,7 +390,7 @@ test(`portal: a refused command stays refused after restart`, async () => {
   world = w
   const first = await w.launch()
   await guard(w, first, `refuse-first-portal`, async () => {
-    await sendPrompt(first, 'portal', 'Clean the build folder.')
+    await sendPrompt(first, 'Clean the build folder.')
     await first.waitFor(`!!document.querySelector('.approval-card')`, 'the approval card', 60_000)
     await first.click('.approval-actions .approval-button:first-child')
     await expectRefusal(first)
@@ -448,7 +448,7 @@ test(`portal: pick up history, approve a tool, send a picture and restart`, asyn
     await first.waitFor(`!!document.querySelector('.response-text')`, 'existing reply')
     route = await first.eval<string>('location.hash')
     const before = w.requests().length
-    await sendPrompt(first, 'portal', 'Clean up the temporary output.')
+    await sendPrompt(first, 'Clean up the temporary output.')
     await first.waitFor(`!!document.querySelector('.approval-card')`, 'the approval card')
     expect(existsSync(join(w.dir, 'build-output', 'scratch.txt'))).toBe(true)
     await first.click('.approval-run')
@@ -458,7 +458,7 @@ test(`portal: pick up history, approve a tool, send a picture and restart`, asyn
     const png = readFileSync(join(import.meta.dir, '../../../../../tests/differential/fixtures/red.png'))
     writeFileSync(image, png)
     await dropFile(first, image)
-    await sendPrompt(first, 'portal', 'What is in this picture?')
+    await sendPrompt(first, 'What is in this picture?')
     await first.waitFor(has('The image arrived.'), 'the image reply')
     await first.waitFor(`!document.querySelector('[aria-label="Stop"]')`, 'the turn to finish')
     const requests = w
@@ -509,7 +509,7 @@ run(
     { text: 'The date is confirmed.' },
   ],
   async (_w, window) => {
-    await sendPrompt(window, 'portal', 'Ask a worker for the release date.')
+    await sendPrompt(window, 'Ask a worker for the release date.')
     await window.waitFor(`!!document.querySelector('[data-child-state="running"]')`, 'a running worker')
     const parent = await window.eval<string>('location.hash')
     await window.click('[data-agents-toggle]')
@@ -540,7 +540,7 @@ for (const action of ['stop', 'steer'] as const) {
       { text: 'Summary received.' },
     ],
     async (w, window) => {
-      await sendPrompt(window, 'portal', 'Please delegate the review.')
+      await sendPrompt(window, 'Please delegate the review.')
       await window.waitFor(`!!document.querySelector('[data-child-state="running"]')`, 'the review')
       await window.click('[data-agents-toggle]')
       await window.waitFor(
@@ -612,7 +612,7 @@ test(`portal: stop a background job and open a delegated chat after restart`, as
   world = w
   const first = await w.launch()
   await guard(w, first, `jobs-live-portal`, async () => {
-    await sendPrompt(first, 'portal', 'Start two jobs and delegate the count.')
+    await sendPrompt(first, 'Start two jobs and delegate the count.')
     const stop = '[data-process-state="running"] button[aria-label="Stop"]'
     await first.waitFor(`!!document.querySelector('[data-process-state="exited"]')`, 'the short job to end')
     await first.waitFor(`!!document.querySelector('${stop}')`, 'the long job to start')
@@ -661,7 +661,7 @@ test(`portal: edit a photo prompt after restart and recover a missing staged fil
   const first = await w.launch()
   await guard(w, first, 'photo-first-portal', async () => {
     await dropFile(first, photo)
-    await sendPrompt(first, 'portal', 'What shape?')
+    await sendPrompt(first, 'What shape?')
     await first.waitFor(has('First picture answer.'), 'first photo answer')
     await first.waitFor(
       `!document.querySelector('[aria-label="Stop"]') && ${has('Photo notes')}`,

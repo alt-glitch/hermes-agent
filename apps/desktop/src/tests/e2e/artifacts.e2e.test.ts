@@ -62,7 +62,7 @@ test(`portal: artifact library finds deliveries, previews a document and resumes
   const app = await w.launch()
   let route = ''
   await guard(w, app, 'library-portal', async () => {
-    await sendPrompt(app, 'portal', 'Prepare my brief')
+    await sendPrompt(app, 'Prepare my brief')
     await app.waitFor(
       'document.body.innerText.includes("The brief is ready.") && !document.querySelector(\'[aria-label="Stop"]\')',
       'saved output',
@@ -178,10 +178,10 @@ test(`portal: artifact card opens the chosen version in an isolated interactive 
     await app.eval(
       'window.addEventListener("message",event=>{if (event.data?.edition) window.testFrame=event.data})',
     )
-    await sendPrompt(app, 'portal', 'Draft a page')
+    await sendPrompt(app, 'Draft a page')
     await app.waitFor('!!document.querySelector(".artifact-card:enabled")', 'settled card')
     route = await app.eval<string>('location.hash')
-    await sendPrompt(app, 'portal', 'Revise that page')
+    await sendPrompt(app, 'Revise that page')
     await app.waitFor(
       'document.querySelectorAll(".artifact-card:enabled").length===2 && document.querySelector(".artifact-card")?.innerText.includes("2 versions")',
       'second version',
@@ -260,7 +260,7 @@ test('portal: artifact library pages and zooms without losing the active collect
   world = w
   const app = await w.launch()
   await guard(w, app, 'artifact-paging', async () => {
-    await sendPrompt(app, 'portal', 'Draw a numbered set')
+    await sendPrompt(app, 'Draw a numbered set')
     await app.waitFor(
       'document.body.innerText.includes("All drawings ready.") && !document.querySelector(\'[aria-label="Stop"]\')',
       'saved drawings',
@@ -354,7 +354,7 @@ test('portal: inline widget requires confirmation, updates after the turn and di
     await app.eval(
       'window.addEventListener("message",({data})=>{if(data?.probe) window.probe=data.probe; if(data?.widgetReceipt) window.receipt=data.widgetReceipt})',
     )
-    await sendPrompt(app, 'portal', 'Show a chart')
+    await sendPrompt(app, 'Show a chart')
     const probe = await app.waitFor('window.probe', 'an isolated, themed interactive widget')
     expect(probe).toEqual({
       access: false,
@@ -438,7 +438,7 @@ test('portal: rich fences show an isolated SVG, a Mermaid equation and a browsab
     const app = await w.launch()
     await guard(w, app, 'rich-fences', async () => {
       await app.eval('window.addEventListener("message",e=>{if(e.data==="bad-svg")window.svgEscaped=true})')
-      await sendPrompt(app, 'portal', 'Show a diagram and listing')
+      await sendPrompt(app, 'Show a diagram and listing')
       await app.waitFor(
         'document.querySelector(".listing-card")?.innerText.includes("3 bd · 2.5 ba · Yard") && document.querySelectorAll(".listing-photos img").length===3',
         'listing facts and photo mosaic',

@@ -32,7 +32,7 @@ test(`portal: Quick Entry targets current, new and recent chats without losing t
   world = w
   const app = await w.launch()
   await guard(w, app, 'quick-entry-portal', async () => {
-    await sendPrompt(app, 'portal', 'Original message')
+    await sendPrompt(app, 'Original message')
     await app.waitFor(answer('First answer'), 'original reply')
     const first = await app.eval<string>('location.hash')
     const session = first.slice(2)

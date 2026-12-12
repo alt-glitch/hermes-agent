@@ -28,7 +28,7 @@ test('portal: pull request and issue links share lookups, honor labels and show 
   await guard(w, app, 'tracked-references', async () => {
     await app.waitFor("!!document.querySelector('[data-composer-input]')", 'app ready')
     expect(existsSync(join(w.dir, 'mock-' + w.backendPid()))).toBe(true)
-    await sendPrompt(app, 'portal', 'Which change relates to this issue?')
+    await sendPrompt(app, 'Which change relates to this issue?')
     const git = "document.querySelector('[data-tracked-link=github]')"
     const linear = "document.querySelector('[data-tracked-link=linear]')"
     await app.waitFor(

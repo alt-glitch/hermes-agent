@@ -19,7 +19,7 @@ test('portal: embedded media asks for a retry after a player error and fits a so
     env: { TEST_PLAYER: 'social' },
   })
   await guard(w, app, 'media-social', async () => {
-    await sendPrompt(app, 'portal', 'Show a post')
+    await sendPrompt(app, 'Show a post')
     const card = '.media-card[data-media="instagram"] '
     await app.waitFor(`!!document.querySelector('${card}[role=alert] button')`, 'offline error')
     await app.click(card + '[role=alert] button')
@@ -42,7 +42,7 @@ test('portal: embedded media asks before a request, remembers the provider and r
   let route = ''
   const app = await w.launch({ entry })
   await guard(w, app, 'media-ask', async () => {
-    await sendPrompt(app, 'portal', 'Show a clip')
+    await sendPrompt(app, 'Show a clip')
     await app.waitFor(`!!document.querySelector('${card}.media-ask button')`, 'ask before loading')
     expect(await app.eval('document.querySelectorAll(".media-card").length')).toBe(1)
     expect(await app.eval('document.querySelectorAll(".media-card webview").length')).toBe(0)

@@ -48,7 +48,7 @@ test(`portal: refresh a reply, edit a prompt, restore a checkpoint`, async () =>
   world = w
   const window = await w.launch()
   await guard(w, window, `rewind-portal`, async () => {
-    await sendPrompt(window, 'portal', 'Tell me a fact')
+    await sendPrompt(window, 'Tell me a fact')
     await window.waitFor(has('First answer.'), 'the first answer')
     await window.waitFor(`!document.querySelector('[aria-label="Stop"]')`, 'the turn to end')
 

@@ -126,7 +126,7 @@ test('portal: New chat in another agent starts the chat with that agent', async 
       `(${trigger})?.getAttribute('aria-label').includes('Research')`,
       'the picker naming Research',
     )
-    await sendPrompt(window, 'portal', 'Ask the research agent')
+    await sendPrompt(window, 'Ask the research agent')
     await window.waitFor(`location.hash.includes('profile=research')`, 'the chat owned by Research')
     await window.waitFor(
       `document.querySelector('[role="group"][aria-label^="Research"]')?.innerText.includes('Ask the research agent')`,

@@ -84,7 +84,7 @@ test(`portal: read aloud, recover from a provider error and stop playback`, asyn
   speech(w.home)
   const window = await w.launch()
   await guard(w, window, `speech-portal`, async () => {
-    await sendPrompt(window, 'portal', 'Please speak')
+    await sendPrompt(window, 'Please speak')
     const ready = `!!document.querySelector('[data-playback="idle"]:enabled')`
     await window.waitFor(ready, 'read aloud action')
     await window.click('[data-playback="idle"][aria-label="Read aloud"]')
@@ -182,7 +182,7 @@ test('a voice provider and automatic reading selected in settings speak the next
   })
   const second = await w.launch()
   await guard(w, second, 'automatic-reading', async () => {
-    await sendPrompt(second, 'portal', 'Welcome me back')
+    await sendPrompt(second, 'Welcome me back')
     await second.waitFor(`!!document.querySelector('[data-playback="speaking"]')`, 'automatic playback')
     expect(readFileSync(join(w.home, 'spoken.txt'), 'utf8')).toBe('Welcome back.')
     await second.waitFor(

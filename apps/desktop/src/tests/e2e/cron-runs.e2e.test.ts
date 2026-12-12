@@ -23,15 +23,15 @@ test(`automation shortcuts: portal: guided setup and opt-in starter jobs`, async
   world = w
   const app = await w.launch()
   await guard(w, app, `automation-shortcuts-portal`, async () => {
-    await sendPrompt(app, 'portal', '/blueprint morning-brief')
+    await sendPrompt(app, '/blueprint morning-brief')
     await app.waitFor(
       "document.body.innerText.includes('Which time should I use for your briefing?')",
       'the first setup question',
     )
     expect(w.requests().some(row => JSON.stringify(row.body).includes('Morning briefing'))).toBe(true)
-    await sendPrompt(app, 'portal', '/suggestions catalog')
+    await sendPrompt(app, '/suggestions catalog')
     await app.waitFor("document.body.innerText.includes('Daily briefing')", 'suggested automations')
-    await sendPrompt(app, 'portal', '/suggest accept 1')
+    await sendPrompt(app, '/suggest accept 1')
     await app.waitFor("document.body.innerText.includes('delivering to inbox')", 'schedule confirmation')
     const { jobs } = JSON.parse(readFileSync(join(w.home, 'cron/jobs.json'), 'utf8'))
     expect(jobs.length).toBe(1)

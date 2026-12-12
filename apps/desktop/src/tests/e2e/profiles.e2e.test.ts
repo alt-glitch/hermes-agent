@@ -27,7 +27,7 @@ test(`portal: a portable profile is exported, imported under a new name and edit
   const soul = join(imported, 'SOUL.md')
   const first = await w.launch({ entry, env })
   await guard(w, first, 'export-portal', async () => {
-    await sendPrompt(first, 'portal', '/backup export default')
+    await sendPrompt(first, '/backup export default')
     await until(async () => existsSync(file) || null, 20_000, 'the profile archive')
     await first.eval('location.hash="#/profiles"')
     await first.waitFor(

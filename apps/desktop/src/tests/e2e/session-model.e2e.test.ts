@@ -56,7 +56,7 @@ providers:
       await app.waitFor(`document.querySelector('${effort}')?.textContent === 'High'`, 'Research effort')
       await choose(app, model, 'Lab Medium', 'Lab Medium')
       await choose(app, effort, 'Low', 'Low')
-      await sendPrompt(app, 'portal', 'Start the research')
+      await sendPrompt(app, 'Start the research')
       await app.waitFor("document.body.innerText.includes('First response.')", 'first reply')
       route = await app.waitFor<string>(
         "location.hash.includes('profile=research') && location.hash",
@@ -68,7 +68,7 @@ providers:
       expect(defaults).toContain('reasoning_effort: medium')
       await choose(app, model, 'Lab Large', 'Lab Large')
       await choose(app, effort, 'High', 'High')
-      await sendPrompt(app, 'portal', 'Continue the research')
+      await sendPrompt(app, 'Continue the research')
       await app.waitFor("document.body.innerText.includes('Second response.')", 'second reply')
       const requests = world.requests().filter(request => request.body['stream'] === true)
       expect(requests.map(({ body }) => [body['model'], body['reasoning_effort']])).toEqual([

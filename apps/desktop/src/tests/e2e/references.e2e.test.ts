@@ -35,7 +35,7 @@ test('portal: sent references preserve edit source, preview quoted files and ope
     '`, @url:`https://www.example.org/report` and /clean. Keep `@diff` literal.'
   const app = await w.launch()
   await guard(w, app, 'prompt-references', async () => {
-    await sendPrompt(app, 'portal', prompt)
+    await sendPrompt(app, prompt)
     await app.waitFor(
       "document.querySelectorAll('.response-text button[data-ref=session]').length===2",
       'settled Markdown session links',

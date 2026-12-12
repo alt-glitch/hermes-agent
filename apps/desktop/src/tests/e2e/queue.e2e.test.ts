@@ -53,7 +53,7 @@ test(`portal: queue a prompt, steer a running turn, redirect with Enter`, async 
   const window = await w.launch()
   await guard(w, window, `queue-portal`, async () => {
     // Queue: the prompt waits above the composer, then runs after the turn.
-    await sendPrompt(window, 'portal', 'First prompt')
+    await sendPrompt(window, 'First prompt')
     await window.waitFor(busy, 'the first turn to run')
     await typeInto(window, 'Queued prompt')
     await window.waitFor(`!!document.querySelector('[aria-label="Queue message"]')`, 'Queue')
@@ -66,7 +66,7 @@ test(`portal: queue a prompt, steer a running turn, redirect with Enter`, async 
     expect(userWords(w)).toContain('Queued prompt')
 
     // Steer: words reach the running turn after its tool call.
-    await sendPrompt(window, 'portal', 'Third prompt')
+    await sendPrompt(window, 'Third prompt')
     await window.waitFor(
       `[...document.querySelectorAll('button')].some(b => /sleep 3/.test(b.innerText))`,
       'the tool row',
@@ -83,7 +83,7 @@ test(`portal: queue a prompt, steer a running turn, redirect with Enter`, async 
     expect(JSON.stringify(steered?.body['messages'])).toContain('Steer words')
 
     // Redirect: Enter with words mid-turn stops the live turn and runs the new words.
-    await sendPrompt(window, 'portal', 'Fourth prompt')
+    await sendPrompt(window, 'Fourth prompt')
     await window.waitFor(has('Cut sho'), 'the fourth reply to stream')
     await typeInto(window, 'Redirect words')
     await window.press('Enter')

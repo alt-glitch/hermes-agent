@@ -37,7 +37,7 @@ test('portal: Markdown table columns resize by drag, restore after restart and r
   let route = ''
   let resized = 0
   await guard(w, app, 'columns', async () => {
-    await sendPrompt(app, 'portal', 'Show the team plan')
+    await sendPrompt(app, 'Show the team plan')
     await app.waitFor(
       `!!document.querySelector('${handle}') && document.body.innerText.includes('Noah')`,
       'table',

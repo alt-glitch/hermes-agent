@@ -41,7 +41,7 @@ export const guard = async (w: World, window: AppWindow, name: string, run: () =
 const TEXTBOX = '[data-composer-input]'
 
 /** Focus the composer, type `text` and press Enter. */
-export const sendPrompt = async (window: AppWindow, _shell: string, text: string): Promise<void> => {
+export const sendPrompt = async (window: AppWindow, text: string): Promise<void> => {
   await window.waitFor(`!!document.querySelector(${JSON.stringify(TEXTBOX)})`, 'the composer')
   await window.eval(`document.querySelector(${JSON.stringify(TEXTBOX)}).focus()`)
   await window.type(text)
@@ -53,7 +53,7 @@ test(`portal: send, stream reasoning and a tool call, settle with the answer`, a
   world = w
   const window = await w.launch()
   await guard(w, window, `send-portal`, async () => {
-    await sendPrompt(window, 'portal', 'Run the echo command please')
+    await sendPrompt(window, 'Run the echo command please')
     // The prompt is drawn at Enter and the route moves to the new session.
     await window.waitFor(`document.body.innerText.includes('Run the echo command please')`, 'the prompt row')
     await window.waitFor(`/^#\\/\\d{8}_/.test(location.hash)`, 'the session route')

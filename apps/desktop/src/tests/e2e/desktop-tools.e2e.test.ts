@@ -40,21 +40,21 @@ test(`portal: Desktop tool opens, reads and closes the owning chat preview`, asy
   )
   const app = await w.launch()
   await guard(w, app, 'desktop-tools-portal', async () => {
-    await sendPrompt(app, 'portal', 'Display the example page')
+    await sendPrompt(app, 'Display the example page')
     await app.waitFor(answered('Opened the example.'), 'preview tool reply')
     await app.waitFor(
       `document.querySelector('.browser-panel webview')?.getTitle() === 'My page' && document.querySelector('.preview-tab[data-active="true"]')?.textContent.includes('Sample page')`,
       'local page in active preview',
     )
-    await sendPrompt(app, 'portal', 'Read a few characters')
+    await sendPrompt(app, 'Read a few characters')
     await app.waitFor(answered('Requested the excerpt.'), 'page read')
     const read = w.requests().findLast(entry => entry.body['stream'] === true)
     expect(JSON.stringify(read?.body['messages'])).toContain('INITIAL_READ')
     expect(JSON.stringify(read?.body['messages'])).not.toContain('SECRET')
-    await sendPrompt(app, 'portal', 'Dismiss the example')
+    await sendPrompt(app, 'Dismiss the example')
     await app.waitFor(answered('Dismissed that page.'), 'preview closed')
     expect(await app.eval("!!document.querySelector('.browser-panel')")).toBe(false)
-    await sendPrompt(app, 'portal', 'Try the unsupported address')
+    await sendPrompt(app, 'Try the unsupported address')
     await app.waitFor(answered('That scheme is unavailable.'), 'invalid preview rejected')
     expect(await app.eval("!!document.querySelector('.browser-panel')")).toBe(false)
     const last = w.requests().findLast(entry => entry.body['stream'] === true)
@@ -83,7 +83,7 @@ test('Desktop tool can read a visible terminal, cannot read a hidden shell, and 
   world = w
   const app = await w.launch()
   await guard(w, app, 'desktop-terminal', async () => {
-    await sendPrompt(app, 'portal', 'Show the terminal')
+    await sendPrompt(app, 'Show the terminal')
     await app.waitFor(answered('Terminal is open.'), 'terminal tool')
     await app.waitFor(
       `!!document.querySelector('.workspace-console:not([hidden]) [data-terminal-status="live"] textarea')`,
@@ -96,16 +96,16 @@ test('Desktop tool can read a visible terminal, cannot read a hidden shell, and 
       `document.querySelector('.xterm-rows')?.textContent.includes('visible-23-marker')`,
       'terminal output',
     )
-    await sendPrompt(app, 'portal', 'Read the terminal')
+    await sendPrompt(app, 'Read the terminal')
     await app.waitFor(answered('Read the visible terminal.'), 'terminal read')
     const visible = w.requests().findLast(entry => entry.body['stream'] === true)
     expect(JSON.stringify(visible?.body['messages'])).toContain('visible-23-marker')
     await app.click('button[aria-label="Hide terminal"]')
-    await sendPrompt(app, 'portal', 'Read again')
+    await sendPrompt(app, 'Read again')
     await app.waitFor(answered('No terminal is visible.'), 'hidden terminal refusal')
     const hidden = w.requests().findLast(entry => entry.body['stream'] === true)
     expect(JSON.stringify(hidden?.body['messages'])).toContain('There is no active terminal')
-    await sendPrompt(app, 'portal', 'Run a background task')
+    await sendPrompt(app, 'Run a background task')
     const job = '[data-process-state="running"]'
     await app.waitFor(`!!document.querySelector('${job} button[aria-label="Stop"]')`, 'live job')
     await app.click(job + ' button:not([aria-label])')

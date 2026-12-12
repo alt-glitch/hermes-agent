@@ -49,7 +49,7 @@ test(`portal: chat tabs keep unsent files, reopen, split and restore after resta
     )
     await chord(app, 't')
     expect(await app.eval(count)).toBe(2)
-    await sendPrompt(app, 'portal', 'Only this message')
+    await sendPrompt(app, 'Only this message')
     await app.waitFor(
       "document.querySelector('.response-text')?.innerText.includes('Delivered in the second tab.') && !document.querySelector('[aria-label=Stop]')",
       'reply',
@@ -121,13 +121,13 @@ test('portal: each chat restores its files and live terminal without opening a n
     await app.click('button[aria-label="Show right sidebar"]')
     await app.click('.workspace-panel button:has(.codicon-terminal)')
     await app.waitFor(live, 'first terminal')
-    await sendPrompt(app, 'portal', 'Keep this project open')
+    await sendPrompt(app, 'Keep this project open')
     await app.waitFor("document.body.innerText.includes('First reply.')", 'first chat')
     await app.click('.portal-tab-new')
     await app.waitFor(count + '===2 && ' + files + ' && ' + live, 'new chat inherits open tools')
     await app.click('button[aria-label="Hide terminal"]')
     await app.click('button[aria-label="Hide right sidebar"]')
-    await sendPrompt(app, 'portal', 'Keep this one closed')
+    await sendPrompt(app, 'Keep this one closed')
     await app.waitFor("document.body.innerText.includes('Second reply.') && " + hidden, 'second chat')
     await app.click(first)
     await app.waitFor(files + ' && ' + live, 'first chat tools')

@@ -282,7 +282,7 @@ test('portal: start a folderless project chat, restore the draft and send into t
   const again = await w.launch()
   await guard(w, again, 'project-send', async () => {
     await again.waitFor(`!!${group}?.querySelector('.portal-chat-row-draft')`, 'the restored project draft')
-    await sendPrompt(again, 'portal', 'Plan the agenda')
+    await sendPrompt(again, 'Plan the agenda')
     await again.waitFor(has('A project answer.'), 'the project reply')
     await again.waitFor(`${group}?.innerText.includes('Planning in the project')`, 'the stored project chat')
     const db = new Database(join(w.home, 'state.db'), { readonly: true })

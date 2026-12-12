@@ -33,12 +33,12 @@ test(`portal: Bot Chat survives a newer side chat and restart`, async () => {
   await guard(w, first, 'bots-first-portal', async () => {
     route = await open(first)
     expect(w.requests().length).toBe(0)
-    await sendPrompt(first, 'portal', 'A permanent question')
+    await sendPrompt(first, 'A permanent question')
     await first.waitFor("document.body.innerText.includes('Permanent answer.')", 'the agent reply')
     await first.waitFor(`!document.querySelector('[aria-label="Stop"]')`, 'the turn to end')
     await click(first, '.portal-agent-card-action:has(.codicon-add)')
     await first.waitFor('location.hash === "#/"', 'new chat')
-    await sendPrompt(first, 'portal', 'Another question')
+    await sendPrompt(first, 'Another question')
     await first.waitFor("document.body.innerText.includes('Separate answer.')", 'the side reply')
     await first.waitFor(`!document.querySelector('[aria-label="Stop"]')`, 'the side turn to end')
   })
@@ -91,7 +91,7 @@ test(`portal: create a named agent, receive only one introduction and reopen its
       'the original introduction',
     )
     expect(await second.eval<string>('location.hash')).toBe(route)
-    await sendPrompt(second, 'portal', 'Checking in')
+    await sendPrompt(second, 'Checking in')
     await second.waitFor("document.body.innerText.includes('Still here.')", 'the second answer')
     expect(w.requests().filter(request => request.body['tools'])).toHaveLength(2)
   })

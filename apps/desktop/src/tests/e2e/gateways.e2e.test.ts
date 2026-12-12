@@ -120,7 +120,7 @@ test('portal: manage remote gateways, reject a bad token and route only to the c
     const work = '.portal-agent-group[aria-label^=Work] button:has(.codicon-add)'
     await first.waitFor(`!!document.querySelector('${work}')`, 'remote secondary profile')
     await first.click(work)
-    await sendPrompt(first, 'portal', 'Which machine owns this work?')
+    await sendPrompt(first, 'Which machine owns this work?')
     await first.waitFor("document.body.innerText.includes('remote work profile answer')", 'remote answer')
     expect(await first.eval<string>('location.hash')).toContain('connection=lab&profile=work')
     expect(local.requests()).toHaveLength(0)
@@ -146,7 +146,7 @@ test('portal: manage remote gateways, reject a bad token and route only to the c
     )
     expect(registry().primary).toBe('local')
     expect(registry().connections).toHaveLength(1)
-    await sendPrompt(second, 'portal', 'Back here')
+    await sendPrompt(second, 'Back here')
     await second.waitFor("document.body.innerText.includes('local answer')", 'local answer')
   })
 }, 120_000)
@@ -193,7 +193,7 @@ test('recover a rejected remote gateway at startup, return locally and repair th
     await first.waitFor("!!document.querySelector('.boot-refused')", 'rejected repair attempt')
     expect(readFileSync(path, 'utf8')).toContain('expired-token')
     await click(first, '.boot-failure', 'Local machine')
-    await sendPrompt(first, 'portal', 'Where am I?')
+    await sendPrompt(first, 'Where am I?')
     await first.waitFor("document.body.innerText.includes('on the local machine')", 'local fallback')
     expect((JSON.parse(readFileSync(path, 'utf8')) as { primary: string }).primary).toBe('lab')
     expect(remote.requests()).toHaveLength(0)
@@ -201,7 +201,7 @@ test('recover a rejected remote gateway at startup, return locally and repair th
   const second = await local.launch({ env })
   await guard(local, second, 'gateway-reauthorize', async () => {
     await repair(second, endpoint.token)
-    await sendPrompt(second, 'portal', 'Where am I now?')
+    await sendPrompt(second, 'Where am I now?')
     await second.waitFor("document.body.innerText.includes('on the saved machine')", 'repaired remote')
     expect(remote.requests().length).toBeGreaterThan(0)
     expect(readFileSync(path, 'utf8')).not.toContain('expired-token')
@@ -282,7 +282,7 @@ test('a gateway access header reaches the test, ticket issuer and live WebSocket
         'remote machine behind access proxy',
       )
       expect(proxy.requests.filter(path => path.startsWith('refused '))).toEqual([])
-      await sendPrompt(app, 'portal', 'Where am I?')
+      await sendPrompt(app, 'Where am I?')
       await app.waitFor("document.body.innerText.includes('connected through lab')", 'remote response')
       expect(proxy.requests).toContain('/access/health')
       expect(proxy.requests).toContain('/access/api/ticket')
@@ -424,7 +424,7 @@ test('remote artifact library uses the delivering profile for thumbnails, Markdo
     const work = '.portal-agent-group[aria-label^=Work] button:has(.codicon-add)'
     await app.waitFor(`!!document.querySelector('${work}')`, 'the remote profile')
     await app.click(work)
-    await sendPrompt(app, 'portal', 'Prepare the remote drawings')
+    await sendPrompt(app, 'Prepare the remote drawings')
     await app.waitFor(
       'document.body.innerText.includes("The remote drawings are ready.") && !document.querySelector(\'[aria-label="Stop"]\')',
       'the remote reply',
@@ -520,7 +520,7 @@ test('Hermes Cloud lists a team, remembers a machine disconnect, and connects th
         "!!document.querySelector('[data-composer-input]') && location.hash==='#/'",
         'team gateway',
       )
-      await sendPrompt(app, 'portal', 'Which team?')
+      await sendPrompt(app, 'Which team?')
       await app.waitFor("document.body.innerText.includes('team gateway replied')", 'team answer')
       expect(audiences).toEqual(['agent:owl'])
       expect(local.requests()).toHaveLength(0)
@@ -683,7 +683,7 @@ test('portal: choose projects on a remote gateway before first send and between 
   const again = await local.launch({ env })
   await guard(local, again, 'gateway-project-after-restart', async () => {
     await again.waitFor(chip + '===' + JSON.stringify(first), 'draft folder restored')
-    await sendPrompt(again, 'portal', 'Read the first marker.')
+    await sendPrompt(again, 'Read the first marker.')
     await again.waitFor(
       "document.body.innerText.includes('Read first.') && !document.querySelector('[aria-label=Stop]')",
       'first folder',
@@ -692,7 +692,7 @@ test('portal: choose projects on a remote gateway before first send and between 
     expect(route).toContain('connection=lab')
     await chooseProject(again, 'Research')
     await again.waitFor(chip + '===' + JSON.stringify(second), 'second remote folder')
-    await sendPrompt(again, 'portal', 'Read the next marker.')
+    await sendPrompt(again, 'Read the next marker.')
     await again.waitFor(
       "document.body.innerText.includes('Read second.') && !document.querySelector('[aria-label=Stop]')",
       'second folder',

@@ -55,7 +55,7 @@ test(`portal: workspace project switches the agent folder and survives restart`,
     await folderShown(app, 'Home')
     await choose(app, 'Alpha folder')
     await folderShown(app, first)
-    await sendPrompt(app, 'portal', 'Read the marker')
+    await sendPrompt(app, 'Read the marker')
     await app.waitFor(
       `document.body.innerText.includes('First answer.') && !document.querySelector('[aria-label="Stop"]')`,
       'first reply',
@@ -64,7 +64,7 @@ test(`portal: workspace project switches the agent folder and survives restart`,
     route = await app.eval<string>('location.hash')
     await choose(app, 'Other project')
     await folderShown(app, second)
-    await sendPrompt(app, 'portal', 'Read it again')
+    await sendPrompt(app, 'Read it again')
     await app.waitFor(
       `document.body.innerText.includes('Second answer.') && !document.querySelector('[aria-label="Stop"]')`,
       'second reply',
@@ -517,7 +517,7 @@ test(`portal: workspace worktree creates, reopens and converts branches while re
     expect(git('branch', '--show-current')).toBe('main')
     expect(git('-C', tree, 'branch', '--show-current')).toBe('topic/first')
     writeFileSync(join(tree, 'marker.txt'), 'distinct worktree contents')
-    await sendPrompt(app, 'portal', 'Check the marker')
+    await sendPrompt(app, 'Check the marker')
     await app.waitFor(
       "document.body.innerText.includes('Checked worktree.') && !document.querySelector('[aria-label=Stop]')",
       'worktree reply',
@@ -575,7 +575,7 @@ test(`portal: workspace review compares against the last turn and distinguishes 
     await folderShown(app, 'Home')
     await choose(app, 'Review folder')
     await folderShown(app, root)
-    await sendPrompt(app, 'portal', 'Check this project')
+    await sendPrompt(app, 'Check this project')
     await app.waitFor(
       "document.querySelector('.response-text')?.textContent.includes('Ready for review.')",
       'turn resolved',
@@ -914,7 +914,7 @@ test('portal: changed files summarize the latest reply, restore after restart an
     await folderShown(app, 'Home')
     await choose(app, 'Report')
     await folderShown(app, root)
-    await sendPrompt(app, 'portal', 'Update the report twice')
+    await sendPrompt(app, 'Update the report twice')
     await app.waitFor(summary, 'one file, both edits counted')
     await app.click('.changed-files header button')
     await app.waitFor("!!document.querySelector('.review-files')", 'review open')
@@ -928,7 +928,7 @@ test('portal: changed files summarize the latest reply, restore after restart an
     await next.eval(`location.hash=${JSON.stringify(route)}`)
     await folderShown(next, root)
     await next.waitFor(summary, 'saved counts')
-    await sendPrompt(next, 'portal', 'Anything else?')
+    await sendPrompt(next, 'Anything else?')
     await next.waitFor(
       "document.body.innerText.includes('Nothing else.') && !document.querySelector('.changed-files')",
       'only the latest reply can have a summary',

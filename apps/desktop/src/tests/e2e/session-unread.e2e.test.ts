@@ -23,7 +23,7 @@ test(`portal: keep a background answer unread across restart and acknowledge it 
   w.seed('Already read')
   const first = await w.launch()
   await guard(w, first, `unread-portal`, async () => {
-    await sendPrompt(first, 'portal', 'Stream a new answer')
+    await sendPrompt(first, 'Stream a new answer')
     await first.waitFor("document.body.innerText.includes('part2')", 'the answer starting')
     await first.waitFor(`!!(${other})`, 'the prior conversation')
     await first.eval(`(${other}).click()`)

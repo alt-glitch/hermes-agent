@@ -58,7 +58,7 @@ test(`inbox: portal: schedule a result, open it, reply and reopen after restart`
       `!document.querySelector('.inbox-page') && !document.querySelector('${badge}') && document.body.innerText.includes('${digest}')`,
       'the read transcript',
     )
-    await sendPrompt(first, 'portal', 'Tell me more about blue')
+    await sendPrompt(first, 'Tell me more about blue')
     await first.waitFor("document.body.innerText.includes('More blue details.')", 'the interactive reply')
     const turn = w
       .requests()
