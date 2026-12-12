@@ -23,7 +23,7 @@ import type {
   ToolCallId,
   TurnId,
 } from '@hermes/wire'
-import { Transcript, type Row } from '../../src/model/transcript'
+import { Transcript, type Row } from '@hermes/terminal-model/transcript'
 
 interface Reply {
   readonly reasoning: string

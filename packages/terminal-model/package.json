@@ -1,0 +1,13 @@
+{
+  "name": "@hermes/terminal-model",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./history": "./src/history.ts",
+    "./transcript": "./src/transcript.ts"
+  },
+  "dependencies": {
+    "@hermes/wire": "workspace:*"
+  }
+}

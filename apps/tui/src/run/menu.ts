@@ -1,6 +1,6 @@
 /** History and model menus choose from the very rows they render. */
 import type { ModelCatalog, ModelChoice } from '@hermes/wire'
-import type { History } from '../model/history'
+import type { History } from '@hermes/terminal-model/history'
 import type { Picker } from '../views/screen'
 import type { Key } from './key'
 

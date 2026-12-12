@@ -1,0 +1,15 @@
+{
+  "name": "@hermes/tern",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "build": "bun --no-install build.ts"
+  },
+  "dependencies": {
+    "@hermes/terminal-model": "workspace:*",
+    "@hermes/wire": "workspace:*",
+    "@stencil-hq/tern": "0.2.0"
+  }
+}

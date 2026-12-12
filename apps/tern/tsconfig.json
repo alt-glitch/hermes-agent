@@ -1,0 +1,9 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "types": ["node", "bun"],
+    "jsx": "react-jsx",
+    "jsxImportSource": "@stencil-hq/tern"
+  },
+  "include": ["src", "tests", "build.ts"]
+}

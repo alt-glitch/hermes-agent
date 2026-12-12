@@ -18,7 +18,7 @@ import {
   type SessionId,
 } from '@hermes/wire'
 import { Draft } from '../model/composer'
-import { History } from '../model/history'
+import { History } from '@hermes/terminal-model/history'
 import { SessionState } from '../state/session'
 import type { Launch } from '../launch'
 import { Viewport } from '../transcript/viewport'

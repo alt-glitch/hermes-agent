@@ -4,6 +4,7 @@ packages:
   - apps/desktop/ipc
   - apps/desktop/src
   - apps/tui
+  - apps/tern
   - packages/*
 
 engineStrict: true

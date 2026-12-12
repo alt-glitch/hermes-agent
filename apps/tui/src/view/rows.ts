@@ -5,7 +5,7 @@
  * and the width, so a stream re-lays out only the reply that grows.
  */
 
-import type { Row, ToolCall } from '../model/transcript'
+import type { Row, ToolCall } from '@hermes/terminal-model/transcript'
 import type { Line, Span, Style } from '../text/styled'
 import { textWidth } from '../text/width'
 import { wrap } from '../text/wrap'

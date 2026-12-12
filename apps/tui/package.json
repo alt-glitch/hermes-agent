@@ -6,6 +6,7 @@
   "license": "MIT",
   "type": "module",
   "dependencies": {
+    "@hermes/terminal-model": "workspace:*",
     "@hermes/wire": "workspace:*",
     "@opentui/core": "0.9.9"
   },
