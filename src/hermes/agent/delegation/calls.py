@@ -214,7 +214,7 @@ class Delegations:
 
         def stop_all() -> None:
             for child in children:
-                child.session.interrupt("Parent agent interrupted")
+                child.cancel.set("Parent agent interrupted")
 
         try:
             with cancel.on_cancel(stop_all):

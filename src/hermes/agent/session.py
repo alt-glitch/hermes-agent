@@ -283,7 +283,8 @@ class Session:
         return session
 
     def run_turn(self, text: str | Notice | UserMessage, on_event: EventSink | None = None, *,
-                 uid: str | None = None, images: Sequence[Path] = (), ahead: Sequence[Notice] = ()) -> TurnResult:
+                 uid: str | None = None, images: Sequence[Path] = (), ahead: Sequence[Notice] = (),
+                 cancel: Cancel | None = None) -> TurnResult:
         """Send a message and run until the model answers, fails or is interrupted. Raises
         `SessionBusy` when another thread's turn is still running. *text*: the person's words (a
         `str`), a `Notice` (what `deliver` runs), or a `UserMessage` of typed parts (a surface's
@@ -291,7 +292,8 @@ class Session:
         *uid* is the user row's message uid (minted when None). *images* are local files the user
         attached: sent as pictures or described, as `main` does on this session's platform
         (`ImagesAttached`, `ImageNoted` say which). *ahead*: notices that ride in front of the
-        message (a cron run's), sent and stored with it."""
+        message (a cron run's), sent and stored with it. A caller that owns the work before the
+        turn begins can supply its stop signal, including a stop already requested."""
         base = text if isinstance(text, UserMessage) else \
             UserMessage.notice(text) if isinstance(text, Notice) else UserMessage.typed(text)
         if ahead:
@@ -309,7 +311,7 @@ class Session:
         on_event = self._review.turn_started(self.surface.names, self._reading(on_event))
         emit = self._emit = _serialized(on_event)
         try:
-            cancel = self._cancel = Cancel()
+            cancel = self._cancel = cancel if cancel is not None else Cancel()
             live = self._live = Live(cancel)
             asking = (Asking(self._ask, cancel, emit, self._question_ids, self.id, self._fired)
                       if self._ask is not None else None)

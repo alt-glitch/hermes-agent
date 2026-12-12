@@ -29,7 +29,7 @@ from hermes.agent.images import load
 from hermes.core.config.store import Config
 from hermes.core.home import Home
 from hermes.core.scalars import parse_bool
-from hermes.model import Catalog, Route
+from hermes.model import Cancel, Catalog, Route
 from hermes.tools import Provisioner
 
 if TYPE_CHECKING:
@@ -190,6 +190,7 @@ class Child:
     window: float | None = None        # `delegation.child_timeout_seconds`, parsed
     native_images: bool = False        # the task's images go as pictures (the child's route sees them)
     clock: Clock = field(default_factory=Monotonic)
+    cancel: Cancel = field(default_factory=Cancel)  # Includes startup and the gap before a schema retry.
     _steers: dict[str, str] = field(default_factory=dict)   # uid -> text, until it lands
 
     def steer(self, text_: str) -> bool:
@@ -234,7 +235,7 @@ class Child:
         ending = watch(done, activity, self.window, self.clock,
                        lambda idle, window: self.steer(text("timeout", "warning").format(idle=idle, window=window)))
         if ending.verdict is Verdict.STALE:
-            self.session.interrupt("stale")
+            self.cancel.set("stale")
             self.clock.wait(done, STALE_GRACE)
         if done.is_set() and outcome:
             return self._settled(outcome[0], ending)
@@ -253,7 +254,7 @@ class Child:
         """Stop the child (steering closes first, so a queued steer is reported, never lost)."""
         missed = "\n".join(self._steers.values())
         self._steers.clear()
-        self.session.interrupt("timed out")
+        self.cancel.set("timed out")
         duration = time.monotonic() - started
         diagnostic = _diagnostic(self, ending.after or 0.0, duration) if activity.calls == 0 else None
         entry = entries.timed_out(entries.Timeout(
@@ -277,7 +278,7 @@ class Child:
         if self.log is not None:
             self.log.line("start", self.task.goal[:500])
         brief = self.brief or first_message(self.task, self.native_images)
-        result = self.session.run_turn(brief, counted)
+        result = self.session.run_turn(brief, counted, cancel=self.cancel)
         result, verdict = self._checked(result, counted)
         self.running = False
         outcome = entries.Outcome(self.task.index, result, self.session.transcript.messages,
@@ -297,7 +298,7 @@ class Child:
         errors = schema.validate(result.text, contract)
         if not errors or not result.text.strip() or result.reason is EndReason.INTERRUPTED:
             return result, entries.SchemaVerdict(contract, errors)
-        retry = self.session.run_turn(schema.retry_message(errors, contract), observe)
+        retry = self.session.run_turn(schema.retry_message(errors, contract), observe, cancel=self.cancel)
         merged = replace(retry, text=retry.text if retry.text.strip() else result.text,
                          api_calls=result.api_calls + retry.api_calls)
         return merged, entries.SchemaVerdict(contract, schema.validate(retry.text, contract), 1)
