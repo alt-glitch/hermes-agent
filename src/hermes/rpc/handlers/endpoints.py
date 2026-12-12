@@ -6,13 +6,16 @@ configuration path separator. New keys belong in .env, never in a list result or
 
 import re
 from collections.abc import Callable, Mapping
+from contextlib import suppress
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from hermes.core.config import layers
 from hermes.core.config.env import UNWRITABLE
+from hermes.core.config.secret_refs import endpoint_key_env, provider_key_env
 from hermes.core.endpoint import Endpoint
-from hermes.core.fs import CorruptFile, LockTimeout
+from hermes.core.fs import CorruptFile, FileLock, LockTimeout, atomic_write
+from hermes.core.scalars import parse_bool
 from hermes.model.credentials.store import AuthStore
 from hermes.model.custom_endpoints import aliases, slug
 from hermes.rpc import methods as m
@@ -42,7 +45,7 @@ def _id(raw: str) -> str:
     return re.sub("[^a-zA-Z0-9_-]+", "-", raw.strip()).strip("-_").lower() or "custom"
 
 
-def _env_name(key: str) -> str:
+def _legacy_env_name(key: str) -> str:
     slug = re.sub("[^A-Z0-9]+", "_", key.upper()).strip("_")
     return f"HERMES_CUSTOM_{slug}_API_KEY" if slug else "HERMES_CUSTOM_API_KEY"
 
@@ -84,12 +87,14 @@ class Record:
     def url(self) -> str:
         return _text(self.entry, *_ADDRESS)
 
-    def describe(self) -> m.CustomEndpoint:
+    def describe(self, main: Entry) -> m.CustomEndpoint:
         entry = self.entry
         models = _models(entry)
         model = models[0] if models else ""
         specific = _map(_map(entry.get("models")).get(model))
         context = specific.get("context_length", entry.get("context_length"))
+        if self.active and model == main.get("default"):
+            context = main.get("context_length", context)
         try:
             url = _endpoint(self.url).url
         except Fail:
@@ -97,7 +102,8 @@ class Record:
         return m.CustomEndpoint(
             id=self.key, name=_text(entry, "name") or self.key, base_url=url, model=model, models=models,
             context_length=context if isinstance(context, int) and context > 0 else None,
-            api_mode=_text(entry, "api_mode", "transport"), discover_models=bool(entry.get("discover_models", True)),
+            api_mode=_text(entry, "api_mode", "transport"),
+            discover_models=parse_bool(entry.get("discover_models"), True),
             active=self.active, has_key=bool(_text(entry, *_CREDENTIAL)))
 
 
@@ -126,13 +132,24 @@ def _records(config: Mapping[str, object]) -> dict[str, Record]:
     return found
 
 
-def _describe(snapshot: config_files.Snapshot) -> m.EndpointList:
-    return m.EndpointList(revision=snapshot.revision,
-                          endpoints=tuple(row.describe() for row in _records(snapshot.user).values()))
+def _revision(home: Home, snapshot: config_files.Snapshot) -> str:
+    """A CLI rotation can change only .env. Include its file version, never a hash of the key."""
+    try:
+        info = config_files.store(home).env_path.stat()
+    except FileNotFoundError:
+        return snapshot.revision
+    return config_files.revision_of(f"{snapshot.revision}:{info.st_ino}:{info.st_mtime_ns}:{info.st_size}")
+
+
+def _describe(home: Home, snapshot: config_files.Snapshot) -> m.EndpointList:
+    main = _map(snapshot.user.get("model"))
+    return m.EndpointList(revision=_revision(home, snapshot),
+                          endpoints=tuple(row.describe(main) for row in _records(snapshot.user).values()))
 
 
 def list_endpoints(call: Call[Services], params: m.Empty) -> m.EndpointList:
-    return _describe(config_files.read(call.services.home))
+    home = call.services.home
+    return _describe(home, config_files.read(home))
 
 
 def _find(doc: Document, key: str) -> Record:
@@ -192,17 +209,21 @@ def _bind_pool(home: Home, record: Record, *, changing: bool) -> None:
     AuthStore(store.path).transact(bind)
 
 
-def _forget_key(home: Home, doc: Document, record: Record) -> None:
-    name = _env_name(record.key)
-    if _used(record.entry, name) and not _used(doc.data, name):
-        config_files.store(home).delete_secret(name)
+def _managed_key(record: Record | None) -> str | None:
+    """Only retire or overwrite names generated for this provider. User-chosen variables stay intact."""
+    if not record:
+        return None
+    candidates = [provider_key_env(record.key), _legacy_env_name(record.key)]
+    with suppress(Fail):  # Malformed entries can still be removed.
+        candidates.append(endpoint_key_env(_endpoint(record.url).url))
+    return next((name for name in candidates if _used(record.entry, name)), None)
 
 
 def _save(home: Home, doc: Document, params: m.SaveEndpoint) -> None:
     name, model = params.name.strip(), params.model.strip()
     if not name or not model:
         raise Fail("invalid_params", "Provide an endpoint name and model.")
-    if params.context_length is not None and params.context_length <= 0:
+    if isinstance(params.context_length, int) and params.context_length < 0:
         raise Fail("invalid_params", "Context must be a positive number.", path="$.context_length")
     url = _endpoint(params.base_url)
     key = params.id if params.editing else _id(params.id or name)
@@ -215,7 +236,9 @@ def _save(home: Home, doc: Document, params: m.SaveEndpoint) -> None:
     submitted = params.api_key.strip() if params.api_key is not None else None
     if submitted and (UNWRITABLE.search(submitted) or layers.is_reference(submitted) or "••••" in submitted):
         raise Fail("invalid_params", "Enter the new API key itself.", path="$.api_key")
-    if before and _endpoint(before.url).origin != url.origin:
+    moving = before and any(_endpoint(str(before.entry[field])).origin != url.origin
+                            for field in _ADDRESS if before.entry.get(field))
+    if before and moving:
         if submitted is None and _text(entry, *_CREDENTIAL, "extra_headers"):
             raise Fail("conflict", "Set a new key or clear the old one before changing the endpoint address.")
         _bind_pool(home, before, changing=submitted is None)
@@ -232,21 +255,34 @@ def _save(home: Home, doc: Document, params: m.SaveEndpoint) -> None:
         if candidate.strip():
             models.setdefault(candidate.strip(), {})
     selected = dict(_map(models.get(model)))
-    for level in (entry, selected):
-        if params.context_length is None:
-            level.pop("context_length", None)
-        else:
-            level["context_length"] = params.context_length
+    if params.context_length != "keep":
+        for level in (entry, selected):
+            if params.context_length:
+                level["context_length"] = params.context_length
+            else:
+                level.pop("context_length", None)
     models[model] = selected
     entry["models"] = models
-    env_name = _env_name(key)
+    env_name = _managed_key(before) or provider_key_env(key)
+    if moving:
+        # Stage a new origin under a different name. Even a process exit between
+        # the two file replacements cannot make the old URL read the new key.
+        env_name = endpoint_key_env(url.url)
     if submitted is not None:
         for field in _CREDENTIAL:
             entry.pop(field, None)
     if before and before.path[0] == "custom_providers":
         doc.delete(before.path)
     if params.make_default or (before and before.active):
+        main = _map(doc.get(("model",)))
+        unchanged = before and before.active and main.get("default") == model and params.context_length == "keep"
+        previous = main.get("context_length")
         _select(doc, key, entry)
+        if unchanged:
+            if previous is None:
+                doc.delete(("model", "context_length"))
+            else:
+                doc.set(("model", "context_length"), previous)
     target = ("providers", key)
     doc.set(target, entry)
     if submitted:
@@ -257,17 +293,35 @@ def _save(home: Home, doc: Document, params: m.SaveEndpoint) -> None:
             raise Fail("conflict", "A credential with this ID already exists. Choose another provider ID.")
         doc.set((*target, "key_env"), env_name)
         store.set_secret(env_name, submitted)
-    elif submitted == "" and before:
-        _forget_key(home, doc, before)
 
 
 def _publish(call: Call[Services], params: Mutation, change: Callable[[Document], None]) -> m.EndpointList:
+    home = call.services.home
+    store = config_files.store(home)
     try:
-        snapshot = config_files.write(call.services.home, change, revision=params.revision)
+        # Use the same lock order as ConfigStore. Retire an old key only after
+        # the new route is durable. Restore staged bytes if publication fails.
+        with FileLock.beside(store.config_path), FileLock.beside(store.env_path):
+            current = config_files.read(home)
+            if params.revision != _revision(home, current):
+                raise Fail("conflict", "Settings changed. Reload the endpoint before saving.")
+            previous = _managed_key(_records(current.user).get(params.id))
+            env = store.env_path.read_bytes() if store.env_path.exists() else None
+            try:
+                snapshot = config_files.write(home, change, revision=current.revision)
+            except (Fail, OSError, CorruptFile, LockTimeout):
+                if env is None:
+                    store.env_path.unlink(missing_ok=True)
+                elif store.env_path.read_bytes() != env:
+                    atomic_write(store.env_path, env)
+                raise
+            if previous and not _used(snapshot.user, previous):
+                store.delete_secret(previous)
+            result = _describe(home, snapshot)
     except (OSError, CorruptFile, LockTimeout):
         raise Fail("conflict", "Unable to update the endpoint's credentials. Check this profile and retry.") from None
     config_files.changed(call.services, "providers", "custom_providers", "model")
-    return _describe(snapshot)
+    return result
 
 
 def save(call: Call[Services], params: m.SaveEndpoint) -> m.EndpointList:
@@ -283,7 +337,6 @@ def remove(call: Call[Services], params: m.EndpointRef) -> m.EndpointList:
         if record.active:
             for name in ("provider", *_MIRROR):
                 doc.delete(("model", name))
-        _forget_key(call.services.home, doc, record)
     return _publish(call, params, change)
 
 

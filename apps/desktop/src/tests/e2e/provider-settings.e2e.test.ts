@@ -112,7 +112,7 @@ for (const shell of ['classic', 'portal'] as const) {
       expect(readFileSync(config, 'utf8')).toContain('custom:local-lab')
       expect(readFileSync(config, 'utf8')).not.toContain('sample-lab-credential')
       expect(readFileSync(join(world.home, '.env'), 'utf8')).toContain(
-        'HERMES_CUSTOM_LOCAL_LAB_API_KEY=sample-lab-credential',
+        'HERMES_PROVIDER_LOCAL_LAB_9A3F6B2F_API_KEY=sample-lab-credential',
       )
       window.close()
       window.process?.kill('SIGKILL')
@@ -136,14 +136,16 @@ for (const shell of ['classic', 'portal'] as const) {
       )
       expect(readFileSync(config, 'utf8')).toContain('custom:local-lab')
       expect(readFileSync(join(world.home, '.env'), 'utf8')).toContain(
-        'HERMES_CUSTOM_LOCAL_LAB_API_KEY=sample-lab-credential',
+        'HERMES_PROVIDER_LOCAL_LAB_9A3F6B2F_API_KEY=sample-lab-credential',
       )
       await next.click('.s-ce-row button[aria-label="Delete endpoint"]')
       await next.waitFor(`!!document.querySelector('${danger}')`, 'confirm endpoint removal')
       await next.click(danger)
       await next.waitFor('!document.querySelector(".s-ce-row")', 'endpoint removed')
       expect(readFileSync(config, 'utf8')).not.toContain('custom:local-lab')
-      expect(readFileSync(join(world.home, '.env'), 'utf8')).not.toContain('HERMES_CUSTOM_LOCAL_LAB_API_KEY')
+      expect(readFileSync(join(world.home, '.env'), 'utf8')).not.toContain(
+        'HERMES_PROVIDER_LOCAL_LAB_9A3F6B2F_API_KEY',
+      )
 
       expect(world.requests().some(request => request.path === '/v1/models')).toBe(true)
       expect(

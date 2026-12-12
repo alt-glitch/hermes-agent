@@ -223,7 +223,9 @@ export const CustomEndpoints = ({ shell }: { readonly shell: Shell }) => {
         model: form.model.trim(),
         models: discovered,
         api_mode: form.apiMode,
-        context_length: context,
+        ...(form.context.trim() === String(editing?.context_length ?? '')
+          ? {}
+          : { context_length: context ?? 0 }),
         api_key: form.clearKey ? '' : form.apiKey.trim() || null,
         discover_models: form.discover,
         make_default: form.makeDefault,

@@ -824,7 +824,8 @@ class SaveEndpoint:
     discover_models: bool = True
     models: tuple[str, ...] = ()
     api_mode: Literal["", "chat_completions", "codex_responses", "anthropic_messages"] = ""
-    context_length: int | None = None
+    context_length: int | None | Literal["keep"] = "keep"
+    """Leave the pin at its current scope when omitted. Explicit null or zero clears it."""
     api_key: str | None = field(default=None, repr=False)  # keep unless explicitly set or cleared
 
 

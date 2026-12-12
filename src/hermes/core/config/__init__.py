@@ -20,6 +20,7 @@ __all__ = [
     "migration_table",
     "migrations",
     "schema",
+    "secret_refs",
     "section",
     "store",
     "table",
