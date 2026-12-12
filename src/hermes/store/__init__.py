@@ -40,6 +40,7 @@ __all__ += [
     "inbox",
     "kanban",
     "kanban_notifications",
+    "kanban_transfer",
     "kanban_workflow",
     "kanban_writes",
     "lineage",

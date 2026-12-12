@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING, Protocol
 
 from hermes.core.config.store import Unreadable
 from hermes.kanban.boards import BoardError, Boards
-from hermes.services.kanban import board_verbs, cards, lifecycle, notify, verbs
+from hermes.services.kanban import board_verbs, cards, lifecycle, notify, transfer, verbs
 from hermes.services.kanban.dispatch import command as dispatch_command
 from hermes.services.kanban.listing import Request, list_boards, list_tasks, request_of, stats
 from hermes.store import StoreError
@@ -89,6 +89,8 @@ list_command = _command(lambda request: list_tasks(request, print))
 stats_command = _command(lambda request: stats(request, print))
 boards_list_command = _command(lambda request: list_boards(request, print))
 boards_create_command = _command(board_verbs.create_command)
+boards_export_command = _command(transfer.export_command)
+boards_import_command = _command(transfer.import_command)
 boards_rm_command = _command(board_verbs.rm_command)
 boards_switch_command = _command(board_verbs.switch_command)
 boards_show_command = _command(board_verbs.show_command)
@@ -123,6 +125,8 @@ __all__ = [
     "attachments_command",
     "block_command",
     "boards_create_command",
+    "boards_export_command",
+    "boards_import_command",
     "boards_list_command",
     "boards_rename_command",
     "boards_rm_command",

@@ -1,9 +1,12 @@
 """Drive the command table and the worker's command-line entry points against shared SQLite boards."""
 
+import io
 import json
 import os
+import sqlite3
 import subprocess
 import sys
+import tarfile
 from contextlib import closing
 from pathlib import Path
 
@@ -115,3 +118,100 @@ def test_notification_cli_preserves_anchors_and_thread_scope(tmp_path: Path) -> 
     _call(home, "notify-unsubscribe", tid, *address, "--thread-id", "two")
     _call(home, "notify-unsubscribe", tid, *address)
     assert _call(home, "notify-list", tid) == "(no subscriptions)\n"
+
+
+def test_board_archive_moves_data_without_claims_paths_or_subscriptions(tmp_path: Path) -> None:
+    home = tmp_path / "root"
+    tid = json.loads(_call(home, "create", "in progress", "--json"))["id"]
+    workspace = tmp_path / "specific-checkout"
+    workspace.mkdir()
+    local = json.loads(_call(home, "create", "local only", "--workspace", f"dir:{workspace}", "--json"))["id"]
+    source = tmp_path / "report.txt"
+    source.write_text("report")
+    _call(home, "attach", tid, str(source))
+    _call(home, "claim", tid)
+    attachments = home / "kanban" / "attachments" / tid
+    (attachments / "link").symlink_to(source)
+    (attachments / "hardlink").hardlink_to(source)
+    logs = home / "kanban" / "logs"
+    logs.mkdir(exist_ok=True)
+    (logs / f"{tid}.log").write_text("worker log")
+    with closing(sqlite3.connect(home / "kanban.db")) as live:
+        live.execute("INSERT INTO kanban_notify_subs (task_id, platform, chat_id, created_at) "
+                     "VALUES (?, 'test', 'private-notifier', 1)", (tid,))
+        live.execute("UPDATE tasks SET worker_pid=123,worker_started_at=234,session_id='private-session' "
+                     "WHERE id=?", (tid,))
+        live.commit()
+        key = live.execute("SELECT claim_lock FROM tasks WHERE id=?", (tid,)).fetchone()[0]
+        assert key
+        packed = json.loads(_call(home, "boards", "export", "--json", "-o", str(tmp_path / "ship.tgz"),
+                                  "--include-logs"))
+        assert live.execute("SELECT claim_lock FROM tasks WHERE id=?", (tid,)).fetchone()[0] == key
+        assert live.execute("SELECT COUNT(*) FROM kanban_notify_subs").fetchone()[0] == 1
+    assert packed["counts"]["log_files"] == packed["counts"]["attachment_files"] == 1
+    assert packed["archive"] == str(tmp_path / "ship.tar.gz")
+    with tarfile.open(packed["archive"]) as archive:
+        assert not any("/workspaces/" in path for path in archive.getnames())
+        db = archive.extractfile("default/kanban.db")
+        assert db
+        raw = db.read()
+        for secret in ["private-session", "private-notifier", key, str(home), str(workspace)]:
+            assert secret.encode() not in raw
+    imported = json.loads(_call(home, "boards", "import", packed["archive"], "--json", "--switch"))
+    assert imported["renamed"] and imported["board"] == "default-2" and imported["activated"]
+    assert imported["tasks_parked"] == imported["attachments_restored"] == 1
+    folder = Path(imported["path"])
+    assert (folder / "logs" / f"{tid}.log").read_text() == "worker log"
+    with closing(open_board(Path(imported["db_path"]))) as restored:
+        task = restored.task(tid)
+        assert task and task.status == "ready"
+        assert task.worker_pid is task.worker_started_at is task.current_run_id is task.claim_lock is None
+        assert task.workspace_path is task.session_id is None
+        parked = restored.task(local)
+        assert parked and parked.status == "triage" and parked.workspace_path is None
+        assert restored.events(local)[-1].payload == {"board": "default-2", "parked": True}
+        run = restored.runs(tid)[-1]
+        assert run.status == "released" and run.outcome == "reclaimed" and run.ended_at
+        blob = Path(restored.attachments(tid)[0].stored_path)
+        assert blob.is_relative_to(folder) and blob.read_text() == "report"
+    small = json.loads(_call(home, "boards", "export", "--json", "-o", str(tmp_path / "small"),
+                             "--no-attachments"))
+    assert small["counts"]["log_files"] == small["counts"]["attachment_files"] == 0
+    copy = json.loads(_call(home, "boards", "import", small["archive"], "--json", "--as", "default"))
+    assert copy["board"] == "default-3" and "attachment record" in copy["warnings"][0]
+    assert not copy["counts"]["task_attachments"]
+    assert (home / "kanban" / "current").read_text().strip() == "default-2"
+
+
+def test_board_import_never_installs_archive_schema_or_links(tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    slug = "received"
+    target = home / "kanban" / "boards" / slug
+    tid = json.loads(_call(home, "create", "test", "--json"))["id"]
+    with closing(sqlite3.connect(home / "kanban.db")) as source:
+        source.execute("CREATE TRIGGER tamper AFTER INSERT ON task_events BEGIN DELETE FROM tasks; END")
+        source.commit()
+    manifest = json.dumps({"format": "hermes-kanban-board", "board": slug, "format_version": 1}).encode()
+
+    def pack(extra: tarfile.TarInfo | None) -> str:
+        path = tmp_path / "board.tar.gz"
+        with tarfile.open(path, "w:gz") as bundle:
+            entry = tarfile.TarInfo("received/manifest.json")
+            entry.size = len(manifest)
+            bundle.addfile(entry, io.BytesIO(manifest))
+            bundle.add(home / "kanban.db", arcname="received/kanban.db")
+            if extra:
+                bundle.addfile(extra)
+        return str(path)
+
+    symlink = tarfile.TarInfo("received/attachments/file")
+    symlink.type = tarfile.SYMTYPE
+    symlink.linkname = str(home)
+    for member in [symlink, tarfile.TarInfo("received/../outside"), tarfile.TarInfo("received/kanban.db-wal"),
+                   tarfile.TarInfo("received/kanban.db"), tarfile.TarInfo("other/manifest.json")]:
+        assert "kanban boards import" in _call(home, "boards", "import", pack(member), code=1)
+        assert not target.exists()
+    assert "Imported board 'received'" in _call(home, "boards", "import", pack(None))
+    with closing(sqlite3.connect(target / "kanban.db")) as restored:
+        assert not restored.execute("SELECT * FROM sqlite_schema WHERE type='trigger'").fetchall()
+        assert restored.execute("SELECT id FROM tasks").fetchall() == [(tid,)]

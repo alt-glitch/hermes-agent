@@ -280,3 +280,31 @@ def test_card_lifecycle_as_main(tmp_path: Path) -> None:
             differences.append((args, outputs["main"], outputs["new"]))
     assert not differences, json.dumps(differences, indent=1, ensure_ascii=False)[:6000]
     assert _board(homes["main"]) == _board(homes["new"])
+
+
+def test_board_archive_round_trip_with_main(tmp_path: Path) -> None:
+    """A main export imported here and sent back to main keeps its comments, links and file bytes."""
+    def kanban(side: str, *args: str) -> str:
+        code, stdout, stderr = _run(side, tmp_path / side, ["kanban", *args])
+        assert code == 0, (args, stdout, stderr)
+        return stdout
+
+    attachment = tmp_path / "brief.txt"
+    attachment.write_text("file in transit")
+    parent = json.loads(kanban("main", "create", "proposal", "--json"))["id"]
+    child = json.loads(kanban("main", "create", "deliver", "--parent", parent, "--json"))["id"]
+    kanban("main", "comment", child, "waiting on review")
+    kanban("main", "attach", child, str(attachment))
+    for source, destination in [("main", "new"), ("new", "main")]:
+        archive = tmp_path / f"{source}.tar.gz"
+        exported = json.loads(kanban(source, "boards", "export", "--json", "-o", str(archive)))
+        assert exported["counts"]["tasks"] == 2
+        assert exported["counts"]["task_links"] == exported["counts"]["task_comments"] == 1
+        assert exported["counts"]["attachment_files"] == 1
+        assert Path(exported["archive"]) == archive
+        data = json.loads(kanban(destination, "boards", "import", str(archive), "--json", "--switch"))
+        assert data["board"] == "default-2" and data["activated"]
+        assert data["attachments_restored"] == 1 and not data["warnings"]
+        rows = json.loads(kanban(destination, "attachments", child, "--json"))
+        restored = Path(rows[0]["stored_path"])
+        assert restored.is_relative_to(data["path"]) and restored.read_bytes() == attachment.read_bytes()
