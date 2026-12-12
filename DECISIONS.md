@@ -225,3 +225,20 @@ The 15 bounded models matched their expected verdicts with
   renderer test “a refused command stays refused after restart” in both shells.
   The cross-server crash test waits for streamed text so the server being
   killed has consumed its own scripted response.
+- A provider can reuse a call ID in a later reply. The terminal pairs results
+  within the assistant reply that made each call, as OpenCode's session
+  group view associates tools with their message. The regression showed
+  a past refusal on a later successful command. Both now render correctly.
+- After building the desktop and renderer, run
+  `.venv/bin/python scripts/compat/desktop_history.py <redacted-home> ...`
+  on Linux with unprivileged user namespaces and Xvfb. Use offline copies.
+  The helper stages the history database and display preferences, pins and
+  renames one conversation, redirects its provider and working directory,
+  and gives each shell a fresh copy with only loopback networking. All six
+  runs across mac, zephyr and daimon reopened history, requested permission
+  before removing a scratch directory, sent text and byte-identical PNG
+  data to a scripted provider, and reopened the same chat after killing
+  Electron and its backend. The mac sample has only scheduled sessions.
+  This check excludes live credentials, plugins, delivery and original
+  provider connectivity. For synthetic data, use the renderer test filter
+  `-t 'pick up history'` without setting DESKTOP_UI_STAGED_HISTORY.

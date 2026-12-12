@@ -6,10 +6,18 @@
  */
 
 import { afterEach, expect, test } from 'bun:test'
-import { appendFileSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import {
+  appendFileSync,
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  writeFileSync,
+} from 'node:fs'
 import { join } from 'node:path'
 
-import { field, parseJson } from '@hermes/wire'
+import { field, isJson, isJsonArray } from '@hermes/wire'
 
 import { guard, sendPrompt } from './conversation.e2e.test'
 import { World, type AppWindow, type Step } from './world'
@@ -224,10 +232,7 @@ run(
     await sendPrompt(window, shell, 'First prompt')
     await window.waitFor(has('First answer.'), 'the first answer')
     await window.waitFor(`!document.querySelector('[aria-label="Stop"]')`, 'the turn to end')
-    const endpoint = parseJson(readFileSync(join(w.home, 'rpc', 'endpoint.json'), 'utf8'))
-    const pid = field(field(endpoint, 'process'), 'pid')
-    expect(typeof pid).toBe('number')
-    process.kill(Number(pid), 'SIGKILL')
+    process.kill(w.backendPid(), 'SIGKILL')
     // Main notices after three missed health probes, 5 s apart.
     await window.waitFor(has('Hermes stopped working in the background'), 'the toast', 45_000)
     await window.click('.toast-action')
@@ -301,29 +306,32 @@ run('a failed turn shows why', [{ status: 401, error: 'invalid api key' }], asyn
   await window.screenshot(`${world?.dir}/failed-${shell}.png`)
 })
 
+const dropFile = async (window: AppWindow, file: string) => {
+  const target = '[data-composer-input]'
+  await window.waitFor(`!!document.querySelector(${JSON.stringify(target)})`, 'the composer')
+  const box = await window.eval<{ x: number; y: number }>(
+    `(() => { const r = document.querySelector(${JSON.stringify(target)}).getBoundingClientRect(); return { x: r.x + 20, y: r.y + 10 } })()`,
+  )
+  const data = { items: [], files: [file], dragOperationsMask: 1 }
+  for (const type of ['dragEnter', 'dragOver', 'drop'])
+    // oxlint-disable-next-line no-await-in-loop -- one drag, in order
+    await window.page.call('Input.dispatchDragEvent', { type, x: box.x, y: box.y, data })
+  await window.waitFor(`!!document.querySelector('.composer-attachment')`, 'the attachment tile')
+}
+
 run(
   'attach a file by dropping it on the composer',
   [{ text: 'I read your file.' }],
   async (w, window, shell) => {
     const file = join(w.dir, 'notes.txt')
     writeFileSync(file, 'attached contents\n')
-    const target = '[data-composer-input]'
-    await window.waitFor(`!!document.querySelector(${JSON.stringify(target)})`, 'the composer')
-    const box = await window.eval<{ x: number; y: number }>(
-      `(() => { const r = document.querySelector(${JSON.stringify(target)}).getBoundingClientRect(); return { x: r.x + 20, y: r.y + 10 } })()`,
-    )
-    const data = { items: [], files: [file], dragOperationsMask: 1 }
-    for (const type of ['dragEnter', 'dragOver', 'drop'])
-      // oxlint-disable-next-line no-await-in-loop -- one drag, in order
-      await window.page.call('Input.dispatchDragEvent', { type, x: box.x, y: box.y, data })
-    await window.waitFor(`!!document.querySelector('.composer-attachment')`, 'the attachment tile')
+    await dropFile(window, file)
     expect(await window.eval<string>(`document.querySelector('.composer-attachment')?.innerText`)).toContain(
       'notes.txt',
     )
     await sendPrompt(window, shell, 'Read this')
     await window.waitFor(has('I read your file.'), 'the reply')
-    // The backend holds the file under the attachment id the send carried. It does not reach the
-    // model yet: rpc's engine runs `run_turn(job.text)` without `job.attachments` (plan, needs).
+    // This text file stays on disk. Images also reach the provider as parts.
     expect(readdirSync(join(w.home, 'attachments')).length).toBe(1)
     expect(await window.eval<number>(`document.querySelectorAll('.composer-attachment').length`)).toBe(0)
   },
@@ -363,6 +371,107 @@ for (const shell of SHELLS) {
     await guard(w, second, `refuse-second-${shell}`, async () => {
       await openRow(second, 'Keep build')
       await expectRefusal(second)
+    })
+  }, 120_000)
+}
+
+/** The same workflow runs on a seeded session or scripts/compat/desktop_history.py's disposable profile. */
+for (const shell of SHELLS) {
+  test(`${shell}: pick up history, approve a tool, send a picture and restart`, async () => {
+    const source = process.env['DESKTOP_UI_STAGED_HISTORY']
+    if (
+      source &&
+      readFileSync('/proc/net/dev', 'utf8')
+        .split('\n')
+        .slice(2)
+        .some(line => line.trim() && !line.trim().startsWith('lo:'))
+    ) {
+      throw new Error('Staged history needs an isolated loopback network')
+    }
+    const title = 'Picked up history'
+    const w = await World.create(
+      dir => {
+        const target = join(dir, 'build-output')
+        if (!/^[/a-zA-Z0-9_.-]+$/.test(target)) throw new Error('Unexpected scratch path')
+        mkdirSync(target)
+        writeFileSync(join(target, 'scratch.txt'), 'temporary output')
+        return [
+          ...(source ? [] : [{ text: 'Stored before the app launched.' }]),
+          { tool_calls: [{ name: 'terminal', arguments: { command: `rm -rf ${target}` } }] },
+          { text: 'Removed temporary files.' },
+          { text: 'The image arrived.' },
+        ]
+      },
+      { aux: title },
+    )
+    world = w
+    const config = join(w.home, 'config.yaml')
+    const model = readFileSync(config, 'utf8')
+    if (source) {
+      copyFileSync(join(source, 'state.db'), join(w.home, 'state.db'))
+      copyFileSync(join(source, 'config.yaml'), config)
+      appendFileSync(config, '\n' + model)
+    }
+    appendFileSync(config, '  supports_vision: true\nauxiliary:\n  background_review:\n    enabled: false\n')
+    if (!source) w.seed(title)
+    const first = await w.launch({ prefs: prefs(shell) })
+    let route = ''
+    await guard(w, first, `history-${shell}`, async () => {
+      await openRow(first, title)
+      await first.waitFor(`!!document.querySelector('.response-text')`, 'existing reply')
+      route = await first.eval<string>('location.hash')
+      const before = w.requests().length
+      await sendPrompt(first, shell, 'Clean up the temporary output.')
+      await first.waitFor(`!!document.querySelector('.approval-card')`, 'the approval card')
+      expect(existsSync(join(w.dir, 'build-output', 'scratch.txt'))).toBe(true)
+      await first.click('.approval-run')
+      await first.waitFor(has('Removed temporary files.'), 'the result after approval')
+      expect(existsSync(join(w.dir, 'build-output'))).toBe(false)
+      const image = join(w.dir, 'square.png')
+      const png = readFileSync(join(import.meta.dir, '../../../../../tests/differential/fixtures/red.png'))
+      writeFileSync(image, png)
+      await dropFile(first, image)
+      await sendPrompt(first, shell, 'What is in this picture?')
+      await first.waitFor(has('The image arrived.'), 'the image reply')
+      await first.waitFor(`!document.querySelector('[aria-label="Stop"]')`, 'the turn to finish')
+      const requests = w
+        .requests()
+        .slice(before)
+        .filter(r => r.body['tools'])
+      const history = requests.at(0)?.body['messages']
+      expect(
+        isJson(history) &&
+          isJsonArray(history) &&
+          history.slice(0, -1).some(m => field(m, 'role') === 'user'),
+      ).toBe(true)
+      const messages = requests.at(-1)?.body['messages']
+      const last = isJson(messages) && isJsonArray(messages) ? messages.at(-1) : undefined
+      expect(field(last, 'role') === 'user').toBe(true)
+      const content = field(last, 'content')
+      const parts = isJsonArray(content) ? content : []
+      expect(
+        parts.some(part => {
+          const text = field(part, 'text')
+          return typeof text === 'string' && text.startsWith('What is in this picture?')
+        }),
+      ).toBe(true)
+      expect(
+        parts.some(part => {
+          const url = field(field(part, 'image_url'), 'url')
+          return url === `data:image/png;base64,${png.toString('base64')}`
+        }),
+      ).toBe(true)
+      expect(await first.eval<boolean>(`location.hash === ${JSON.stringify(route)}`)).toBe(true)
+    })
+    const pid = w.backendPid()
+    process.kill(pid, 'SIGKILL')
+    const second = await w.launch({ prefs: prefs(shell) })
+    await guard(w, second, `history-reopened-${shell}`, async () => {
+      await openRow(second, title)
+      await second.waitFor(has('The image arrived.'), 'the image reply after restart')
+      expect(w.backendPid()).not.toBe(pid)
+      expect(await second.eval<boolean>(has('Removed temporary files.'))).toBe(true)
+      expect(await second.eval<boolean>(`location.hash === ${JSON.stringify(route)}`)).toBe(true)
     })
   }, 120_000)
 }

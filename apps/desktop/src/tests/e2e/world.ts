@@ -14,6 +14,8 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 
+import { field, parseJson } from '@hermes/wire'
+
 import { freePort, until } from '../../../tests/e2e/harness.ts'
 
 export { until }
@@ -60,13 +62,13 @@ export class World {
   /** A fresh home whose model is the fake provider playing `steps`; with `configured: false` the
    *  home has no provider set up (the fake provider still runs, for the person to set up). */
   static async create(
-    steps: readonly Step[],
+    steps: readonly Step[] | ((dir: string) => readonly Step[]),
     options: { readonly aux?: string; readonly configured?: boolean } = {},
   ): Promise<World> {
     mkdirSync(TMP, { recursive: true })
     const dir = mkdtempSync(join(TMP, 'w-'))
     const script = join(dir, 'steps.json')
-    writeFileSync(script, JSON.stringify(steps))
+    writeFileSync(script, JSON.stringify(typeof steps === 'function' ? steps(dir) : steps))
     const args = [
       join(REPO, 'tests', 'e2e', 'fake_provider.py'),
       '--script',
@@ -149,14 +151,19 @@ export class World {
     return Object.assign(window, { startedAt, process: child })
   }
 
+  backendPid(): number {
+    const record = parseJson(readFileSync(join(this.home, 'rpc', 'endpoint.json'), 'utf8'))
+    const pid = field(field(record, 'process'), 'pid')
+    if (typeof pid !== 'number' || !Number.isSafeInteger(pid) || pid <= 1)
+      throw new Error('Missing backend PID')
+    return pid
+  }
+
   /** Quits every app, the backend the first launch started, and the provider. */
   close(): void {
     for (const app of this.#apps) if (app.exitCode === null) app.kill('SIGKILL')
     try {
-      const record = JSON.parse(readFileSync(join(this.home, 'rpc', 'endpoint.json'), 'utf8')) as {
-        process: { pid: number }
-      }
-      process.kill(record.process.pid, 'SIGTERM')
+      process.kill(this.backendPid(), 'SIGTERM')
     } catch {
       // No backend was started, or it is gone.
     }
