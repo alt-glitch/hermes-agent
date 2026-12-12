@@ -337,3 +337,17 @@ The 15 bounded models matched their expected verdicts with
   immediately restarted it. All three now pass in the 44 local MCP tests.
   TLC checked 2,624 states in the updated connection model and reproduced
   the three expected counterexamples in the old model.
+- The classic CLI now uses Session.redirect for busy corrections
+  (original 34d0de80e6). The model received one correction and stayed in
+  the same turn. Seven scripted terminal comparisons passed including
+  approval, clarification and steering. Three exit and redirect replays
+  also passed. Ctrl+C during streaming or a question and the missing
+  skill secret prompt still need work.
+- A deep TMPDIR broke OpenSSH's control socket, and two homes connecting
+  to one target received the same connection. Use CPython's TemporaryDirectory
+  to give each backend one short, private directory with explicit cleanup.
+  This keeps reuse within that backend. Reconnecting a different backend
+  pays for a new handshake. The original also guards socket length and
+  distinguishes forwarded names (terminal_backends/ssh.py, a30c61b3fd).
+  Three failures became four passes with a local sshd, including two homes
+  with different environment grants. The wider execution run passed 43.

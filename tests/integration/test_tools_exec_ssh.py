@@ -7,6 +7,7 @@ import os
 import shutil
 import socket
 import subprocess
+import tempfile
 import time
 from collections.abc import Iterator
 from pathlib import Path
@@ -40,7 +41,7 @@ def server(tmp_path_factory: pytest.TempPathFactory) -> Iterator[tuple[Path, int
     (base / "sshd_config").write_text(
         f"Port {port}\nListenAddress 127.0.0.1\nHostKey {base / 'host_key'}\nPidFile {base / 'sshd.pid'}\n"
         f"AuthorizedKeysFile {base / 'authorized_keys'}\nStrictModes no\nPasswordAuthentication no\n"
-        "KbdInteractiveAuthentication no\nUsePAM no\n")
+        "KbdInteractiveAuthentication no\nAcceptEnv DEMO_STAGE\nUsePAM no\n")
     daemon = subprocess.Popen([SSHD, "-D", "-e", "-f", str(base / "sshd_config")], stderr=subprocess.PIPE)
     bindir = base / "bin"
     bindir.mkdir()
@@ -60,14 +61,17 @@ def server(tmp_path_factory: pytest.TempPathFactory) -> Iterator[tuple[Path, int
     daemon.wait(10)
 
 
-def _context(tmp: Path, base: Path, port: int, host: str = "127.0.0.1") -> ToolContext:
+def _context(tmp: Path, base: Path, port: int, host: str = "127.0.0.1", *,
+             forward: bool = False) -> ToolContext:
     home_dir = tmp / "home"
     home_dir.mkdir(exist_ok=True)
     user = os.environ.get("USER") or subprocess.run(["id", "-un"], capture_output=True, text=True).stdout.strip()
     (home_dir / "config.yaml").write_text(
         f"terminal:\n  backend: ssh\n  ssh_host: {host}\n  ssh_user: {user}\n  ssh_port: {port}\n"
-        f"  ssh_key: {base / 'user_key'}\n", encoding="utf-8")
-    environ = {"PATH": f"{base / 'bin'}:{os.environ['PATH']}", "HOME": str(tmp), "TMPDIR": str(tmp)}
+        f"  ssh_key: {base / 'user_key'}\n" + ("  env_passthrough: [DEMO_STAGE]\n" if forward else ""),
+        encoding="utf-8")
+    environ = {"PATH": f"{base / 'bin'}:{os.environ['PATH']}", "HOME": str(tmp), "TMPDIR": str(tmp),
+               "DEMO_STAGE": "test"}
     home = Home.at(home_dir)
     return ToolContext(home=home, cwd=tmp, environ=environ, config=ConfigStore(Path(os.fspath(home))).load(
         lookup=environ.get), session_id="ssh-conv", platform="cli", state=ConversationState())
@@ -91,6 +95,39 @@ def test_remote_shell_keeps_directory_and_exports(server: tuple[Path, int], tmp_
         assert (done["exit_code"], done["output"]) == (5, "bg-out\n")
     finally:
         ctx.state.close()
+
+
+def test_deep_temp_root_still_allows_ssh(server: tuple[Path, int], tmp_path: Path,
+                                         monkeypatch: pytest.MonkeyPatch) -> None:
+    deep = tmp_path / ("é" * 60)
+    deep.mkdir()
+    monkeypatch.setattr(tempfile, "tempdir", str(deep))
+    ctx = _context(tmp_path, *server)
+    try:
+        assert run(ctx, command="echo connected")["output"] == "connected"
+    finally:
+        ctx.state.close()
+
+
+def test_each_home_owns_its_connection_and_environment(server: tuple[Path, int], tmp_path: Path,
+                                                        monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(tempfile, "tempdir", "/tmp")
+    a, b = tmp_path / "a", tmp_path / "b"
+    a.mkdir()
+    b.mkdir()
+    first, second = _context(a, *server), _context(b, *server, forward=True)
+    try:
+        command = 'echo "$SSH_CONNECTION"'
+        original = run(first, command=command)["output"]
+        other = run(second, command=command)["output"]
+        assert original and other and original != other
+        assert run(first, command='echo "${DEMO_STAGE:-private}"')["output"] == "private"
+        assert run(second, command='echo "$DEMO_STAGE"')["output"] == "test"
+        first.state.close()
+        assert run(second, command=command)["output"] == other
+    finally:
+        first.state.close()
+        second.state.close()
 
 
 def test_an_unreachable_host_is_degraded(server: tuple[Path, int], tmp_path: Path) -> None:

@@ -1,7 +1,6 @@
 """ssh: bash on a remote host over one multiplexed connection (ControlMaster), `main`'s options."""
 
 import contextlib
-import hashlib
 import os
 import shlex
 import tempfile
@@ -25,12 +24,31 @@ class Ssh:
     scratch = "/tmp"
 
     def __init__(self, base: list[str], target: str, env: Mapping[str, str]) -> None:
-        self._base, self._target, self._env = base, target, dict(env)
+        self._base, self._target, self._env = list(base), target, dict(env)
         self.home = "~"
+        self._control = _control_dir()
+        if self._control is not None:
+            self._base.extend(["-o", f"ControlPath={self._control.name}/master", "-o", "ControlMaster=auto",
+                               "-o", "ControlPersist=300"])
+        elif os.name != "nt":
+            self._base.extend(["-o", "ControlPath=none"])
 
     def _ssh(self, remote: str, timeout: float, stop: Callable[[], bool], stdin: bytes | None) -> spawn.Finished:
         return spawn.run([*self._base, self._target, remote], cwd="/", env=self._env, timeout=timeout, stop=stop,
                           stdin=stdin)
+
+    def connect(self) -> None:
+        try:
+            probe = self._ssh('printf %s "$HOME"', 15, lambda: False, None)
+        except OSError as exc:
+            raise BackendDegraded(f"SSH connection failed: {exc}") from exc
+        if probe.timed_out:
+            raise BackendDegraded(f"SSH connection to {self._target} timed out")
+        if probe.returncode != 0:
+            raise BackendDegraded(f"SSH connection failed: {probe.output.decode('utf-8', 'replace').strip()[-300:]}")
+        lines = probe.output.decode("utf-8", "replace").strip().splitlines()   # a first connect also warns
+        home = lines[-1] if lines else ""
+        self.home = home if home.startswith("/") else "~"
 
     def run(self, script: str, *, cwd: str, timeout: float, stop: Callable[[], bool],
             stdin: bytes | None = None) -> spawn.Finished:
@@ -46,25 +64,23 @@ class Ssh:
         return FileJob(self, script, cwd)
 
     def close(self) -> None:
+        control, self._control = self._control, None
+        if control is not None:
+            try:
+                with contextlib.suppress(OSError):
+                    spawn.run([*self._base, "-O", "exit", self._target], cwd="/", env=self._env, timeout=10)
+            finally:
+                control.cleanup()
+
+
+def _control_dir() -> tempfile.TemporaryDirectory[str] | None:
+    """Each backend owns its master. Sharing by target can reuse another profile's login or SendEnv.
+    Keep the socket short even when TMPDIR is deep. OpenSSH adds a suffix before binding it.
+    """
+    if os.name != "nt":
         with contextlib.suppress(OSError):
-            spawn.run([*self._base, "-O", "exit", self._target], cwd="/", env=self._env, timeout=10)
-
-
-def _control_dir(environ: Mapping[str, str]) -> str:
-    """A private directory for the control socket: the runtime dir when it is ours alone, else one
-    under the temp directory named for this user."""
-    runtime = environ.get("XDG_RUNTIME_DIR") or ""
-    uid = os.getuid() if hasattr(os, "getuid") else 0
-    for path in ([os.path.join(runtime, "hermes-ssh")] if runtime else []) + [
-            os.path.join(tempfile.gettempdir(), f"hermes-ssh-{uid}"), f"/tmp/hermes-ssh-{uid}"]:
-        try:
-            os.makedirs(path, mode=0o700, exist_ok=True)
-            st = os.stat(path)
-            if st.st_uid == uid and not st.st_mode & 0o077:
-                return path
-        except OSError:
-            continue
-    return tempfile.mkdtemp(prefix="hssh-")
+            return tempfile.TemporaryDirectory(dir="/tmp", prefix="hermes-ssh-")
+    return None
 
 
 def create(policy: TerminalPolicy, setup: Setup) -> Ssh:
@@ -74,24 +90,15 @@ def create(policy: TerminalPolicy, setup: Setup) -> Ssh:
     if not policy.ssh_host or not policy.ssh_user:
         raise BackendError("SSH environment requires ssh_host and ssh_user to be configured")
     target = f"{policy.ssh_user}@{policy.ssh_host}"
-    sock = hashlib.sha256(f"{target}:{policy.ssh_port}".encode()).hexdigest()[:16]
-    base = [ssh, "-o", f"ControlPath={_control_dir(setup.secrets)}/{sock}.sock", "-o", "ControlMaster=auto",
-            "-o", "ControlPersist=300", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=accept-new",
+    base = [ssh, "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=accept-new",
             "-o", "ConnectTimeout=10", "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=3",
             *[a for name in policy.env_passthrough for a in ("-o", f"SendEnv={name}")],
             *(["-p", str(policy.ssh_port)] if policy.ssh_port != 22 else []),
             *(["-i", os.path.expanduser(policy.ssh_key)] if policy.ssh_key else [])]
     env = {**setup.environ, **{n: setup.secrets[n] for n in policy.env_passthrough if n in setup.secrets}}
     backend = Ssh(base, target, env)
-    try:
-        probe = spawn.run([*base, target, 'printf %s "$HOME"'], cwd="/", env=env, timeout=15)
-    except OSError as exc:
-        raise BackendDegraded(f"SSH connection failed: {exc}") from exc
-    if probe.timed_out:
-        raise BackendDegraded(f"SSH connection to {target} timed out")
-    if probe.returncode != 0:
-        raise BackendDegraded(f"SSH connection failed: {probe.output.decode('utf-8', 'replace').strip()[-300:]}")
-    lines = probe.output.decode("utf-8", "replace").strip().splitlines()   # a first connect also warns
-    home = lines[-1] if lines else ""
-    backend.home = home if home.startswith("/") else "~"
+    with contextlib.ExitStack() as rollback:
+        rollback.callback(backend.close)
+        backend.connect()
+        rollback.pop_all()
     return backend
