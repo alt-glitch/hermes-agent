@@ -24,7 +24,8 @@ _ARCHIVE = "skills.tar.gz"
 _CRON = "cron-jobs.json"
 _MANIFEST = "manifest.json"
 # Archive and ledger are append-only recovery sources. Neither may move back in time.
-_PRESERVE = frozenset({".archive", ".curator_ledger.jsonl", ".curator_backups", ".git", ".hub", ".locks"})
+_LOCKS = frozenset({".bundled_manifest.lock", ".usage.json.lock", ".curator_suppressed.lock", ".curator_state.lock"})
+_PRESERVE = _LOCKS | frozenset({".archive", ".curator_ledger.jsonl", ".curator_backups", ".git", ".hub", ".locks"})
 
 
 @dataclass(frozen=True, slots=True)
@@ -33,6 +34,17 @@ class Snapshot:
     reason: str
     size: int
     skills: int
+    created_at: str
+    cron_info: str
+    versions: tuple[tuple[int, ...], ...]
+
+
+def _version(path: Path) -> tuple[int, ...]:
+    try:
+        info = path.lstat()
+    except FileNotFoundError:
+        return ()
+    return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
 
 
 def _folder(owner: ProfileOwner) -> Path:
@@ -65,7 +77,14 @@ def _listed(path: Path) -> Snapshot | None:
             or not isinstance(data.get("reason"), str) or type(data.get("skill_files")) is not int
             or data["skill_files"] < 0):
         return None
-    return Snapshot(path, data["reason"], size, data["skill_files"])
+    cron = data.get("cron_jobs")
+    cron = cron if isinstance(cron, dict) else {}
+    if cron.get("backed_up"):
+        note = f"{cron.get('jobs_count', 0)} (will be restored for skill-link fields only)"
+    else:
+        note = f"not in snapshot ({cron.get('reason', 'not captured')})"
+    return Snapshot(path, data["reason"], size, data["skill_files"], str(data.get("created_at", "?")), note,
+                    tuple(_version(item) for item in (path, archive, manifest, path / _CRON)))
 
 
 def available(owner: ProfileOwner) -> list[Snapshot]:

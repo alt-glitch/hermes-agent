@@ -68,6 +68,22 @@ __all__ = [
 
 # The submodules other packages may import (scripts/lint/boundaries.py checks it).
 __all__ += [
-    "bundled", "curator", "curator_backup", "curator_library", "guard", "hub", "hub_index", "hub_sources", "index",
-    "manage", "manifest", "optional", "preload", "project", "sync", "tools", "view",
+    "bundled",
+    "curator",
+    "curator_backup",
+    "curator_library",
+    "curator_restore",
+    "guard",
+    "hub",
+    "hub_index",
+    "hub_sources",
+    "index",
+    "manage",
+    "manifest",
+    "optional",
+    "preload",
+    "project",
+    "sync",
+    "tools",
+    "view",
 ]

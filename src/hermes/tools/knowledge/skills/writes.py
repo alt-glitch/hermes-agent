@@ -2,7 +2,7 @@
 
 import hashlib
 import os
-from collections.abc import Generator, Sequence
+from collections.abc import Generator, Iterable, Sequence
 from contextlib import ExitStack, contextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -19,15 +19,26 @@ def locked(skills: edits.Skills, names: Sequence[str], *, targets_too: bool = Tr
     through a symlink serialize on it), each set in one sorted order so batches never deadlock. An op
     inside a batch re-enters its name lock only: the batch already holds the target locks."""
     by_name = {skills.local / ".locks" / f"{_digest(Path(n).name)}.lock" for n in names}
-    with ExitStack() as stack:
+    with library_lock(skills.settings.home), ExitStack() as stack:
         for path in sorted(by_name):
             path.parent.mkdir(parents=True, exist_ok=True)
             stack.enter_context(FileLock(path, timeout=None))
-        targets = set()
-        for name in names if targets_too else ():
-            if (found := skills.find(name)) is not None:
-                real = os.path.normcase(os.path.realpath(found))
-                targets.add(skills.root / "skills" / ".locks" / "targets" / f"{_digest(real)}.lock")
+        paths = (found for name in names if (found := skills.find(name)) is not None)
+        with target_locks(skills.root, paths if targets_too else ()):
+            yield
+
+
+def library_lock(home: Path) -> FileLock:
+    """Serialize an entire library replacement with ordinary writes, including new names."""
+    return FileLock(home / "skills.lock", timeout=None)
+
+
+@contextmanager
+def target_locks(root: Path, paths: Iterable[Path]) -> Generator[None]:
+    """Profiles may share an actual skill directory even when their library locks differ."""
+    folder = root / "skills" / ".locks" / "targets"
+    targets = {folder / f"{_digest(os.path.normcase(os.path.realpath(path)))}.lock" for path in paths}
+    with ExitStack() as stack:
         for path in sorted(targets):
             path.parent.mkdir(parents=True, exist_ok=True)
             stack.enter_context(FileLock(path, timeout=None))

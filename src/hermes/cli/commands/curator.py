@@ -12,7 +12,7 @@ from hermes.core.config.store import Config, ConfigStore, Unreadable
 from hermes.core.config.views import CuratorSection, SkillsSection
 from hermes.core.profiles.ownership import ProfileOwner
 from hermes.services import maintenance
-from hermes.tools.knowledge.skills import ESSENTIAL_SKILLS, SkillSettings, curator, curator_backup
+from hermes.tools.knowledge.skills import ESSENTIAL_SKILLS, SkillSettings, curator, curator_backup, curator_restore
 from hermes.tools.knowledge.skills import curator_library as library
 
 
@@ -95,17 +95,47 @@ def _snapshots(ctx: Context, options: CuratorSection) -> int:
             return 1
         print(f"curator: snapshot created at ~/.hermes/skills/.curator_backups/{path.name}")
         return 0
-    if args.entry_id or not args.list:
+    if args.entry_id:
         raise NotBuilt("hermes curator rollback")
     rows = curator_backup.available(owner)
     if not rows:
-        print("No curator snapshots yet.")
-        return 0
+        if args.list:
+            print("No curator snapshots yet.")
+            return 0
+        print("curator: no snapshots exist yet. Take one with `hermes curator backup` or wait for the next curator "
+              "run.")
+        return 1
+    if not args.list:
+        for row in rows:
+            if not args.backup_id or row.path.name == args.backup_id:
+                return _restore(ctx, options, owner, row)
+        print(f"curator: no snapshot matching id {args.backup_id!r}.")
+        print("Available:")
     header = f"{'id':<24}  {'reason':<40}  {'skills':>6}  {'size':>8}"
     print(header)
     print("─" * len(header))
     for row in rows:
         print(f"{row.path.name:<24}  {(row.reason or '?')[:40]:<40}  {row.skills:>6}  {format_bytes(row.size):>8}")
+    return 0 if args.list else 1
+
+
+def _restore(ctx: Context, options: CuratorSection, owner: ProfileOwner, row: curator_backup.Snapshot) -> int:
+    print(f"Rollback target: {row.path.name}")
+    print(f"  reason:      {row.reason}")
+    print(f"  created_at:  {row.created_at}")
+    print(f"  skill files: {row.skills}")
+    print(f"  cron jobs:   {row.cron_info}")
+    print("\nThis will replace the current ~/.hermes/skills/ tree (a safety snapshot of the current state is taken "
+          "first so this is undoable). Cron jobs that still exist will have their skills/skill fields restored "
+          "from the snapshot; all other cron fields are left alone.")
+    if not ctx.args.yes and not _confirm("Proceed?"):
+        return 1
+    try:
+        report = curator_restore.restore(ctx.home, owner, options.backup, row)
+    except (OSError, ValueError) as error:
+        print(f"curator: rollback failed — {error}")
+        return 1
+    print(f"curator: {report}")
     return 0
 
 

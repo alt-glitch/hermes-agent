@@ -165,6 +165,8 @@ def _single(ctx: ToolContext, skills: edit.Skills, action: str, name: str, a: Ma
     names = [name, str(a["absorbed_into"]).strip()] if archive else [name]
     with _locked(skills, names, targets_too=not in_batch):
         ctx.check_profile()
+        if (refusal := _lock_refusal(skills, name, action)) is not None:
+            return _dumps(refusal)
         if (refusal := review.check(skills, action, name, a, viewed)) is not None:
             return _dumps(refusal)
         ledger = records.ledger_on(ctx.config)
