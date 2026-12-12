@@ -9,6 +9,7 @@ import { DropdownMenu } from 'radix-ui'
 import { useRef, useState, type ReactNode } from 'react'
 
 import { AgentGroups } from '../bots/agent-groups'
+import { useActivityPreference } from '../bots/activity-notifications'
 import { owner } from '../core/ids'
 import { useStore } from '../core/react'
 import { profileLabel } from '../profiles/label'
@@ -73,7 +74,7 @@ export const AgentMenu = ({ agent, label, className, order, hidden, menu, childr
     state => state.value?.sessions.toSorted((a, b) => b.last_active_at - a.last_active_at)[0],
   )
   const [autoOpen, setAutoOpen] = useState(false)
-  const [notify, setNotify] = useState(false)
+  const notify = useActivityPreference()
   const [project, setProject] = useState(false)
   const [groups, setGroups] = useState(false)
   const opening = useRef(false)
@@ -168,7 +169,7 @@ export const AgentMenu = ({ agent, label, className, order, hidden, menu, childr
       checked: autoOpen,
       onChange: setAutoOpen,
     },
-    { kind: 'check', key: 'notify', label: 'Activity notifications', checked: notify, onChange: setNotify },
+    { kind: 'check', key: 'notify', label: 'Activity notifications', ...notify },
     { kind: 'separator', key: 's3' },
     item('up', t.t('sidebar.gatewayGroups.moveUp'), 'arrow-up', {
       disabled: !order?.up,

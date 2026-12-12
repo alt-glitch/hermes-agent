@@ -781,3 +781,45 @@ test(`portal: right-click a chat to branch and jump back to the parent`, async (
     )
   })
 }, 120_000)
+
+test('portal: activity notifications survive restart and open a fresh CLI delivery', async () => {
+  const w = await World.create([{ text: 'Already read.' }, { text: 'A parcel arrived.' }])
+  world = w
+  w.seed('Prior question')
+  const trigger = "document.querySelector('.portal-agent-card-action[aria-haspopup=menu]')"
+  const check =
+    "[...document.querySelectorAll('[role=menuitemcheckbox]')].find(el=>el.innerText.trim()==='Activity notifications')"
+  const first = await w.launch()
+  await guard(w, first, 'activity-opt-in', async () => {
+    await openMenu(first, trigger, 'agent menu')
+    await first.waitFor(`${check}?.ariaChecked==='false'`, 'notifications off by default')
+    await pick(first, 'menuitemcheckbox', 'Activity notifications')
+    await first.waitFor(`${check}?.ariaChecked==='true'`, 'notifications enabled')
+    if (!first.process) throw new Error('Missing Electron process')
+    const exited = once(first.process, 'exit')
+    await first.eval("window.hermes.send('app.quit')")
+    expect((await exited)[0]).toBe(0)
+  })
+  const again = await w.launch()
+  await guard(w, again, 'activity-delivery', async () => {
+    await openMenu(again, trigger, 'agent menu after restart')
+    await again.waitFor(`${check}?.ariaChecked==='true'`, 'notifications still enabled')
+    await again.press('Escape')
+    expect(await again.eval(has('Hermes has new activity'))).toBe(false)
+    w.seed('Delivery status')
+    await again.waitFor(
+      "document.querySelector('.toast-message')?.innerText==='A parcel arrived.'",
+      'latest CLI reply',
+    )
+    expect(await again.text('.toast-title')).toBe('Hermes has new activity')
+    await again.screenshot(join(w.dir, 'activity-notification.png'))
+    await again.click('.toast-action')
+    await again.waitFor(
+      `${has('Delivery status')} && ${has('A parcel arrived.')} && !document.querySelector('.toast-action')`,
+      'opened the notified chat',
+    )
+    await openMenu(again, trigger, 'agent menu after delivery')
+    await pick(again, 'menuitemcheckbox', 'Activity notifications')
+    await again.waitFor(`${check}?.ariaChecked==='false'`, 'notifications disabled')
+  })
+}, 120_000)
