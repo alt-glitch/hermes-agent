@@ -103,6 +103,8 @@ test(`portal: artifact library finds deliveries, previews a document and resumes
     await app.click('button[aria-label="Chat items"]')
     await library(app)
     await app.waitFor('document.querySelector(".library-tile img")?.naturalWidth===20', 'image bytes')
+    expect(await app.eval("!!document.querySelector('.overlay-page .library-page')")).toBe(true)
+    expect(await app.eval("!!document.querySelector('.portal-frame')")).toBe(false)
     await app.screenshot(w.dir + '/library-list-portal.png')
     await app.click('.library-tile')
     await app.waitFor(

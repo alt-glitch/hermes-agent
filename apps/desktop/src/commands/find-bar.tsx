@@ -26,9 +26,7 @@ const Search = ({ find, request }: { readonly find: Requests; readonly request: 
     const current = route.get()
     const overlay = current.kind === 'page' && OVERLAY_PAGES.has(current.page)
     return document.querySelector<HTMLElement>(
-      overlay
-        ? '.overlay-page-content,.overlay-card-content,.sc-main,.sp-main'
-        : '[data-pane-active="true"] [data-find-surface]',
+      overlay ? '.overlay-page-content,.sc-main,.sp-main' : '[data-pane-active="true"] [data-find-surface]',
     )
   })
   const close = () => {

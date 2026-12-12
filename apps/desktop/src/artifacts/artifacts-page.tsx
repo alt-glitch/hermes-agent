@@ -2,6 +2,7 @@ import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } f
 import type { PageProps } from '../app/pages'
 import { useServices } from '../app/services'
 import { useStore } from '../core/react'
+import { OverlayFrame } from '../overlay/frame'
 import { EmptyState, PageHeader } from '../overlay/panel'
 import { Codicon } from '../ui/icon'
 import { Copy, ItemPreview, openChat, openWeb, Picture } from './item-preview'
@@ -267,99 +268,105 @@ export const ArtifactsPage = ({ query }: PageProps) => {
   const reloadLabel = t.t(loading ? 'features.library.refreshing' : 'features.library.refresh')
   const title = t.t('sidebar.nav.artifacts')
   return (
-    <div className="library-page" aria-label={title}>
-      <div className="library-content" hidden={inline}>
-        <PageHeader title={title} description={t.t('features.pageFrame.libraryDescription')} />
-        <div className="library-filter">
-          <div role="tablist" aria-label={t.t('sidebar.nav.artifacts')}>
-            {tabs.map(kind => (
-              <button
-                key={kind}
-                type="button"
-                role="tab"
-                aria-label={t.t(`features.library.tabs.${kind}`) + ', ' + counts[kind]}
-                aria-selected={kind === tab}
-                onClick={() => choose(kind)}
-              >
-                {t.t(`features.library.tabs.${kind}`)}
-                <small>{counts[kind]}</small>
-              </button>
-            ))}
-          </div>
-          <label>
-            <Codicon name="search" />
-            <input
-              ref={input}
-              type="search"
-              value={search}
-              placeholder={searchLabel}
-              aria-label={searchLabel}
-              onChange={event => {
-                setQueries({ ...queries, [tab]: event.currentTarget.value })
-                setPages({ ...pages, [tab]: 1 })
-              }}
-            />
-          </label>
-          <button
-            className="library-refresh"
-            type="button"
-            aria-label={reloadLabel}
-            disabled={loading}
-            onClick={refresh}
-            title={
-              updated
-                ? t.t('features.library.summary', {
-                    items: all.length,
-                    time: new Date(updated).toLocaleTimeString(t.locale, {
-                      hour: '2-digit',
-                      minute: '2-digit',
-                    }),
-                  })
-                : reloadLabel
-            }
-          >
-            <Codicon name="refresh" />
-          </button>
-        </div>
-        {loading && !rows.length && <p role="status">{t.t('artifacts.indexing')}</p>}
-        {errors.length > 0 && (
-          <div role="alert">
-            <span title={errors.join('\n')}>{t.t('features.library.errorTitle')}</span>
-            <button type="button" onClick={refresh}>
-              {t.t('features.library.retry')}
+    <OverlayFrame
+      hideClose
+      closeLabel={t.t('common.close')}
+      onClose={item ? close : () => navigate(services.chat.get())}
+    >
+      <div className="library-page" aria-label={title}>
+        <div className="library-content" hidden={inline}>
+          <PageHeader title={title} description={t.t('features.pageFrame.libraryDescription')} />
+          <div className="library-filter">
+            <div role="tablist" aria-label={t.t('sidebar.nav.artifacts')}>
+              {tabs.map(kind => (
+                <button
+                  key={kind}
+                  type="button"
+                  role="tab"
+                  aria-label={t.t(`features.library.tabs.${kind}`) + ', ' + counts[kind]}
+                  aria-selected={kind === tab}
+                  onClick={() => choose(kind)}
+                >
+                  {t.t(`features.library.tabs.${kind}`)}
+                  <small>{counts[kind]}</small>
+                </button>
+              ))}
+            </div>
+            <label>
+              <Codicon name="search" />
+              <input
+                ref={input}
+                type="search"
+                value={search}
+                placeholder={searchLabel}
+                aria-label={searchLabel}
+                onChange={event => {
+                  setQueries({ ...queries, [tab]: event.currentTarget.value })
+                  setPages({ ...pages, [tab]: 1 })
+                }}
+              />
+            </label>
+            <button
+              className="library-refresh"
+              type="button"
+              aria-label={reloadLabel}
+              disabled={loading}
+              onClick={refresh}
+              title={
+                updated
+                  ? t.t('features.library.summary', {
+                      items: all.length,
+                      time: new Date(updated).toLocaleTimeString(t.locale, {
+                        hour: '2-digit',
+                        minute: '2-digit',
+                      }),
+                    })
+                  : reloadLabel
+              }
+            >
+              <Codicon name="refresh" />
             </button>
           </div>
-        )}
-        {!visible.length && !loading && !errors.length && (
-          <EmptyState
-            title={t.t(needle ? 'features.library.noMatchesTitle' : 'features.library.emptyTitle')}
-            description={t.t(
-              needle ? 'features.library.noMatchesDescription' : 'features.library.emptyDescription',
-              { query: search },
-            )}
+          {loading && !rows.length && <p role="status">{t.t('artifacts.indexing')}</p>}
+          {errors.length > 0 && (
+            <div role="alert">
+              <span title={errors.join('\n')}>{t.t('features.library.errorTitle')}</span>
+              <button type="button" onClick={refresh}>
+                {t.t('features.library.retry')}
+              </button>
+            </div>
+          )}
+          {!visible.length && !loading && !errors.length && (
+            <EmptyState
+              title={t.t(needle ? 'features.library.noMatchesTitle' : 'features.library.emptyTitle')}
+              description={t.t(
+                needle ? 'features.library.noMatchesDescription' : 'features.library.emptyDescription',
+                { query: search },
+              )}
+            />
+          )}
+          {sections.map(kind => (
+            <Collection
+              key={kind}
+              requested={short ? 1 : pages[kind]}
+              setPage={page => setPages({ ...pages, [kind]: page })}
+              kind={kind}
+              short={short}
+              choose={choose}
+              open={open}
+              items={visible.filter(row => row.kind === kind)}
+            />
+          ))}
+        </div>
+        {item && (
+          <ItemPreview
+            inline={inline}
+            item={item}
+            images={visible.filter(row => row.kind === 'image')}
+            select={key => (key === null ? close() : select(key))}
           />
         )}
-        {sections.map(kind => (
-          <Collection
-            key={kind}
-            requested={short ? 1 : pages[kind]}
-            setPage={page => setPages({ ...pages, [kind]: page })}
-            kind={kind}
-            short={short}
-            choose={choose}
-            open={open}
-            items={visible.filter(row => row.kind === kind)}
-          />
-        ))}
       </div>
-      {item && (
-        <ItemPreview
-          inline={inline}
-          item={item}
-          images={visible.filter(row => row.kind === 'image')}
-          select={key => (key === null ? close() : select(key))}
-        />
-      )}
-    </div>
+    </OverlayFrame>
   )
 }

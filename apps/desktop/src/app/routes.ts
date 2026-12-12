@@ -31,6 +31,7 @@ export type Page = (typeof PAGES)[number]
 
 /** Pages drawn as a card over the shell rather than inside the workspace. */
 export const OVERLAY_PAGES: ReadonlySet<Page> = new Set([
+  'artifacts',
   'settings',
   'command-center',
   'session-import',
