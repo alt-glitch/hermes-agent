@@ -48,6 +48,7 @@ from hermes.gateway.messaging import Messaging
 from hermes.gateway.pairing import PairingStore
 from hermes.gateway.process.runtime import Forward, Platform, Runtime, command_menu
 from hermes.gateway.process.supervisor import Link, LinkState, PlatformState, lock_dir, supervise
+from hermes.gateway.relay_chat import RelayChat
 from hermes.gateway.types import Identity, Inbound
 from hermes.rpc.types import SessionId
 from hermes.store.routes import Routes
@@ -96,7 +97,7 @@ async def start(home: Home, environ: Mapping[str, str], tree: Mapping[str, Any],
                 port: int | None = None, engine: Engine | None = None, adapters: Mapping[str, Adapter] | None = None,
                 report: Report = lambda _name, _state: None, routing: Routing | None = None,
                 skip: Skip = lambda _name, _settings: None, listener: Listener | None = None,
-                peers: Peers | None = None, launch: bool = True,
+                peers: Peers | None = None, launch: bool = True, multiplex: bool = False,
                 inherited: Mapping[str, str] | None = None) -> Running:
     """Build and start. *port*: serve the rpc WebSocket there (None: not at all). *adapters*: use
     these instead of building the configured platforms' (a test's in-process adapters). *listener*:
@@ -138,7 +139,7 @@ async def start(home: Home, environ: Mapping[str, str], tree: Mapping[str, Any],
         running.start_task(name, _platform(runtime, name, served, environ, labels, report))
     messaging = runtime.app.services.messaging
     if isinstance(messaging, Messaging) and messaging.relay.identities:
-        _team(running, messaging.relay, environ, labels, report)
+        _team(running, messaging.relay, environ, labels, report, multiplex=multiplex)
     running.start_task("groups", drive(groups, str(account_home(environ))))
     running.start_task("recover", runtime.recover())
     running.start_task("cron", scheduler.run(runtime))
@@ -302,28 +303,35 @@ def _stranger_policy(settings: GatewaySettings, configured: Any, spec: Any, acce
     return "ignore" if spec.allowlist_silences_pairing and access.any_list else "pair"
 
 
-def _team(running: Running, links: RelayLinks, environ: Mapping[str, str], labels: Strings, report: Report) -> None:
+def _team(running: Running, links: RelayLinks, environ: Mapping[str, str], labels: Strings, report: Report, *,
+          multiplex: bool) -> None:
     """One supervised socket, with a distinct bot, ledger namespace and write lane per platform."""
     from hermes.gateway.platforms.relay import Relay
 
     runtime, link = running.runtime, Link(shared=True)
-    def interrupt(platform: str, key: str, chat: str) -> None:
+
+    def interrupt(profile: str, platform: str, key: str, chat: str) -> None:
         served = runtime.platforms.get(platform)
         if served is None or served.adapter is not relay or served.identity is None:
             return
-        session = runtime.router.current(key)
+        destination = runtime.peer(profile)
+        if destination is None:
+            return
+        session = destination.router.current(key)
         if session is None:
             return
-        services = runtime.app.services
+        services = destination.app.services
         running = services.live.running_request(SessionId(session))
         if running is None:
             return
         turn, request = running
-        if (runtime.ledger.received(request, session, platform, served.identity.id, chat)
+        target = destination.target_of(request)
+        if (target and isinstance(target.chat, RelayChat) and destination.for_chat(target.chat) is served
+                and destination.ledger.received(request, session, platform, served.identity.id, chat)
                 and not services.profile_owner.problem()):
             services.live.interrupt(SessionId(session), turn)
 
-    relay = Relay(links, runtime.home.profile.name, interrupt=interrupt)
+    relay = Relay(links, runtime.home.profile.name, interrupt=interrupt, multiplex=multiplex)
     for name in links.identities:
         spec = platforms.BY_NAME[name]
         block = _block(runtime.tree, name) or {}
@@ -337,7 +345,7 @@ def _team(running: Running, links: RelayLinks, environ: Mapping[str, str], label
         access = dataclasses.replace(access, gateway_allow_all=not access.any_list)
         runtime.platforms[name] = Platform(
             settings, relay, Lane(relay, link=link), access, stranger="ignore", label=spec.label, link=link,
-            display=display.resolve(runtime.tree, name, spec.tier, spec.display))
+            owns_relay_chat=relay.owns, display=display.resolve(runtime.tree, name, spec.tier, spec.display))
         report(name, PlatformState(LinkState.CONNECTING))
 
     def connected(_identity: Identity) -> None:

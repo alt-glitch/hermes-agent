@@ -273,3 +273,157 @@ def test_relay_interrupt_targets_only_the_running_request_of_its_own_chat(tmp_pa
                 await assembly.stop(running)
 
     asyncio.run(scenario())
+
+
+def test_connector_profile_stamp_reaches_only_its_served_home(tmp_path: Path) -> None:
+    from tests.integration.test_profile_ownership import _mark
+
+    from hermes.gateway.inbound.profile_routes import ProfileRoute
+    from hermes.gateway.process.host import Host
+
+    async def scenario() -> None:
+        (tmp_path / "profiles/work").mkdir(parents=True)
+        (tmp_path / "profiles/work/config.yaml").write_text("{}\n")
+        connected: asyncio.Future[ServerConnection] = asyncio.get_running_loop().create_future()
+        ack: asyncio.Queue[str] = asyncio.Queue()
+        replies: asyncio.Queue[dict] = asyncio.Queue()
+
+        async def connector(socket: ServerConnection) -> None:
+            assert json.loads(await socket.recv())["type"] == "hello"
+            await socket.send(_descriptor("telegram"))
+            connected.set_result(socket)
+            async for raw in socket:
+                frame = json.loads(raw)
+                if frame["type"] == "outbound":
+                    replies.put_nowait(frame["action"])
+                    await socket.send(json.dumps({"type": "outbound_result", "requestId": frame["requestId"],
+                                                 "result": {"success": True, "message_id": "reply"}}) + "\n")
+                else:
+                    ack.put_nowait(frame["bufferId"])
+
+        async with serve(connector, "127.0.0.1", 0) as server:
+            port = next(iter(server.sockets)).getsockname()[1]
+            env = {**_ENV, "GATEWAY_RELAY_URL": f"ws://127.0.0.1:{port}/internal",
+                   "GATEWAY_RELAY_PLATFORMS": "telegram", "HERMES_GATEWAY_LOCK_DIR": str(tmp_path / "locks")}
+            host = Host(Home.at(tmp_path), env, multiplex=True, port=0, publish=lambda _: None)
+            await host.start()
+            try:
+                async with asyncio.timeout(12):
+                    assert host.served() == ["default", "work"]
+                    socket = await connected
+                    other = _message(profile="missing", buffer="unserved")
+                    work = _message(profile="work", buffer="work")
+                    await socket.send(other + work + _message())
+                    assert await ack.get() == "work"
+                    assert await ack.get() == "first"
+                    pair = [await replies.get(), await replies.get()]
+                    assert {action["metadata"]["profile"] for action in pair} == {"work", "default"}
+                    assert all(action["metadata"]["user_id"] == "u" and "Session ID" in action["content"]
+                               for action in pair)
+                    for name, scope in host.scopes.items():
+                        namespace = "main" if name == "default" else name
+                        router = scope.running.runtime.router
+                        assert router.current(f"agent:{namespace}:telegram:dm:common:thread-1")
+                    # A local rule has priority, even over the connector's default stamp.
+                    host.routes = (ProfileRoute("override", "telegram", "work"),)
+                    directed = _message(buffer="local").replace('"m1"', '"m2"').replace("thread-1", "thread-2")
+                    await socket.send(directed)
+                    assert await ack.get() == "local"
+                    assert (await replies.get())["metadata"]["profile"] == "default"
+                    key = "telegram:dm:common:thread-2"
+                    assert host.scopes["work"].running.runtime.router.current("agent:work:" + key)
+                    assert not host.scopes["default"].running.runtime.router.current("agent:main:" + key)
+                    host.routes = ()
+                    _mark(tmp_path, "work")
+                    await socket.send(work + _message(buffer="duplicate"))
+                    assert await ack.get() == "duplicate"
+                    assert replies.empty()
+            finally:
+                await host.stop()
+
+    asyncio.run(scenario())
+
+
+def test_pending_relay_receipts_keep_scope_owner_and_deadline_across_restart(tmp_path: Path) -> None:
+    from hermes.gateway.inbound.ledger import Ledger
+
+    path = tmp_path / "ledger.db"
+    adapter = relay.Relay(RelayLinks(tmp_path, _ENV, {}, launch=True), "default", multiplex=True)
+    ledger = Ledger(path, mono=lambda: 100, boot="same")
+    events = []
+    try:
+        for scope in ("workspace1", "workspace2"):
+            frame = json.loads(_message(name="slack", bot="bot-2", profile="work", text="hello"))
+            frame["event"]["source"]["scope_id"] = scope
+            inbound = relay._inbound(frame, adapter, frozenset())
+            assert inbound is not None
+            target = ReplyTarget(inbound.chat, inbound.message_id)
+            request = ledger.admit("slack", "bot-2", inbound, target, keep=True)
+            assert request is not None
+            ledger.bind([request], scope, inbound)
+            events.append((request, scope, inbound, target))
+    finally:
+        ledger.close()
+
+    now = 3699
+    ledger = Ledger(path, mono=lambda: now, boot="same")
+    try:
+        assert ledger.unsent() == [("slack", req, scope, msg, False) for req, scope, msg, _ in events]
+        for req, scope, msg, target in events:
+            assert ledger.target(req) == target
+            assert ledger.admit("slack", "bot-2", msg, target, keep=True) is None
+            assert ledger.received(req, scope, "slack", "bot-2", "common")
+            assert not ledger.received(req, scope, "slack", "bot-1", "common")
+        # Redelivery without its workspace discriminator cannot become a third message.
+        bare = relay._inbound(json.loads(_message(name="slack", bot="bot-2")), adapter, frozenset())
+        assert bare is not None
+        assert ledger.admit("slack", "bot-2", bare, ReplyTarget(bare.chat), keep=True) is None
+        now = 3701
+        assert ledger.unsent() == []
+        assert all(ledger.target(req) == target for req, _, _, target in events)
+    finally:
+        ledger.close()
+
+
+def test_restored_chat_cannot_cross_connectors_or_assume_unbound_legacy_grants(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from hermes.gateway.inbound.ledger import Ledger
+    from hermes.gateway.process.runtime import Runtime
+    from hermes.gateway.types import Sender
+
+    async def scenario() -> None:
+        adapter = _adapter(tmp_path, monkeypatch, Socket())
+        event = relay._inbound(json.loads(_message(text="held")), adapter, frozenset())
+        assert event is not None
+        plain = _out("telegram", "").target.chat
+        old = Inbound(plain, Sender(ids.user_id("u")), ids.platform_message_id("m0"), "held", time.time())
+        ledger = Ledger.at_home(tmp_path)
+        try:
+            bound = ledger.admit("telegram", "bot-1", event, ReplyTarget(event.chat), keep=True)
+            legacy = ledger.admit("telegram", "bot-1", old, ReplyTarget(old.chat), keep=True)
+            assert bound and legacy
+        finally:
+            ledger.close()
+        launched = []
+
+        async def capture(self, served, inbound, target, request, text, command) -> None:
+            launched.append(request)
+
+        monkeypatch.setattr(Runtime, "_process", capture)
+        for bot, expected in [("replacement", []), ("bot-1", [bound])]:
+            bots = {**_BOTS, "telegram": {"botId": bot}}
+            env = {**_ENV, "GATEWAY_RELAY_BOT_IDS": json.dumps(bots),
+                   "HERMES_GATEWAY_LOCK_DIR": str(tmp_path / "locks")}
+            socket = Socket()
+            socket.incoming.put_nowait(_descriptor("telegram") + _descriptor("slack"))
+            _adapter(tmp_path, monkeypatch, socket)
+            running = await assembly.start(Home.at(tmp_path), env, {}, {})
+            try:
+                await asyncio.wait_for(running.runtime.recovered.wait(), 4)
+                assert launched == expected
+                assert running.runtime.target_of(legacy) is None
+                assert bool(running.runtime.target_of(bound)) == bool(expected)
+            finally:
+                await assembly.stop(running)
+
+    asyncio.run(scenario())

@@ -32,6 +32,7 @@ from typing import TYPE_CHECKING, Any
 from hermes.core.profiles import ownership
 from hermes.gateway.inbound.profile_routes import ProfileRoute
 from hermes.gateway.listener.platform_routes import Ingress, ProfileListener
+from hermes.gateway.relay_chat import RelayChat
 
 if TYPE_CHECKING:
     from hermes.core.home import Home
@@ -297,7 +298,7 @@ class Host:
                 running = await start(home, environ, tree, user, port=self.port if launch else 0, report=report,
                                       routing=routing, skip=self._duplicate(name),
                                       listener=ProfileListener(self.mounts, name, shared=not launch),
-                                      peers=self._peer, launch=launch, inherited=self.environ)
+                                      peers=self._peer, launch=launch, multiplex=self.multiplex, inherited=self.environ)
                 from hermes.gateway.process.maintenance import serve as serve_maintenance
 
                 running.start_task("maintenance", serve_maintenance(running.runtime, environ))
@@ -320,6 +321,7 @@ class Host:
             if self.multiplex:
                 running.runtime.dispatch = self._dispatcher(name)
                 running.runtime.lend = self._lender(name)
+                running.runtime.peer_runtime = self._runtime
         except Exception:
             if lease is not None:
                 lease.release()
@@ -342,6 +344,10 @@ class Host:
             return None
         return scope
 
+    def _runtime(self, name: str) -> Runtime | None:
+        scope = self._active(name)
+        return scope.running.runtime if scope is not None else None
+
     def _peer(self, name: str) -> App | None:
         """A served profile's rpc app (cron's `bot-chat:<profile>`, `room:<id>@<profile>` reach it)."""
         scope = self._active(name)
@@ -355,15 +361,15 @@ class Host:
             own = self._active(name)
             if own is None:
                 return None
-            if not self.routes:
-                return own.running.runtime
             decided = decide(self.routes, inbound.chat, inbound.sender, name, self.scopes)
             if isinstance(decided, Refused):
                 log.warning("Rejecting profile route %r: target profile %r is not served", decided.route.name,
                             decided.route.profile)
                 return None
-            scope = self._active(decided.profile)
-            return scope.running.runtime if scope is not None else None
+            chat = inbound.chat
+            if isinstance(chat, RelayChat) and chat.relay_profile and decided.route is None:
+                return self._runtime(chat.relay_profile)
+            return self._runtime(decided.profile)
         return dispatch
 
     def _lender(self, name: str) -> Callable[[str], Platform | None]:

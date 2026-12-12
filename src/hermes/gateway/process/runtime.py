@@ -31,6 +31,7 @@ from hermes.gateway.inbound.ledger import Ledger
 from hermes.gateway.inbound.media import Transcriber
 from hermes.gateway.inbound.routing import Route, Router
 from hermes.gateway.process.supervisor import Link
+from hermes.gateway.relay_chat import RelayChat, Unserved
 from hermes.gateway.types import Buttons, ChatRef, Identity, Inbound, PlatformMessageId, ReplyTarget, Sender
 from hermes.rpc import events as ev
 from hermes.rpc.methods import NewSession, Receipt, Send
@@ -85,6 +86,7 @@ class Platform:
     access: Access
     stranger: str = "pair"      # what an unknown DM gets: pair | decline | ignore
     identity: Identity | None = None
+    owns_relay_chat: Callable[[RelayChat], bool] | None = None
     home_env: str | None = None
     label: str = ""
     display: Display = field(default_factory=Display)
@@ -159,6 +161,7 @@ class Runtime:
     # (None: refused, dropped), and the bot another profile lends this one where it has none of its own.
     dispatch: Callable[[str, Inbound], Runtime | None] | None = None
     lend: Callable[[str], Platform | None] | None = None
+    peer_runtime: Callable[[str], Runtime | None] | None = None
     bursts: Bursts = field(init=False)
     commands: Commands = field(init=False)
 
@@ -187,7 +190,18 @@ class Runtime:
     # --- what feeds ask ----------------------------------------------------------------------
 
     def target_of(self, request: str) -> ReplyTarget | None:
-        return self.targets.get(request) or self.ledger.target(request)
+        target = self.targets.get(request)
+        if target is not None:
+            return target
+        saved = self.ledger.target(request)
+        if saved is None:
+            return None
+        served = self.for_chat(saved.chat)
+        # An old unbound address cannot establish a connector grant, even if a
+        # direct bot and a connector reuse a platform, account and chat id.
+        if served is None or (served.owns_relay_chat is not None) != isinstance(saved.chat, RelayChat):
+            return None
+        return saved
 
     def source_of(self, request: str) -> PlatformMessageId | None:
         """The platform message *request* came from (where processing reactions go)."""
@@ -202,20 +216,37 @@ class Runtime:
             return own
         return self.lend(platform)
 
-    def reactions(self, platform: str) -> tuple[str, str, str] | None:
-        served = self.served(platform)
+    def peer(self, name: str) -> Runtime | None:
+        if self.peer_runtime is not None:
+            return self.peer_runtime(name)
+        return self if name == self.home.profile.name else None
+
+    def for_chat(self, chat: ChatRef) -> Platform | None:
+        """Never let a connector reply fall through to a profile's own platform credentials."""
+        if not isinstance(chat, RelayChat):
+            return self.served(chat.platform)
+        owner = self.peer(chat.relay_owner)
+        if owner is None or self.app.services.profile_owner.problem() or owner.app.services.profile_owner.problem():
+            return None
+        served = owner.platforms.get(chat.platform)
+        if served is not None and served.owns_relay_chat is not None and served.owns_relay_chat(chat):
+            return served
+        return None
+
+    def reactions(self, chat: ChatRef) -> tuple[str, str, str] | None:
+        served = self.for_chat(chat)
         return served.reactions if served is not None and served.adapter.caps.reactions else None
 
-    def lane(self, platform: str) -> Lane | None:
-        served = self.served(platform)
+    def lane(self, chat: ChatRef) -> Lane | None:
+        served = self.for_chat(chat)
         return served.lane if served is not None else None
 
-    def display(self, platform: str) -> Display:
-        served = self.served(platform)
+    def display(self, chat: ChatRef) -> Display:
+        served = self.for_chat(chat)
         return served.display if served is not None else Display()
 
-    def typing_on(self, platform: str) -> bool:
-        served = self.served(platform)
+    def typing_on(self, chat: ChatRef) -> bool:
+        served = self.for_chat(chat)
         return served is not None and served.settings.typing
 
     def turn_started(self, session: str, request: str) -> bool:
@@ -247,6 +278,8 @@ class Runtime:
                 self._later(inbound.chat, self._stranger(served, inbound))
             return
         runtime = self.dispatch(platform, inbound) if self.dispatch is not None else self
+        if isinstance(inbound.chat, RelayChat) and (runtime is None or runtime.for_chat(inbound.chat) is not served):
+            raise Unserved
         if runtime is not None:   # who may talk is the receiving bot's to say; where it runs, the route's
             await runtime.admit(platform, served, inbound)
 
@@ -379,9 +412,11 @@ class Runtime:
         """Send again what an earlier process admitted whose turn never began (held in a burst, or
         queued only in its memory); an input the session still has queued runs once."""
         for platform, request, session, inbound, skill in await asyncio.to_thread(self.ledger.unsent):
-            target = self.ledger.target(request)
-            served = self.served(platform)
-            if target is None or served is None:
+            target = self.target_of(request)
+            served = self.for_chat(inbound.chat)
+            if target is None or served is None or inbound.chat.platform != platform:
+                continue
+            if isinstance(inbound.chat, RelayChat) and target.chat != inbound.chat:
                 continue
             self.targets[request] = target
             self.sources[request] = inbound.message_id
@@ -425,7 +460,7 @@ class Runtime:
             self.ledger.bind(requests, route.session, replace(inbound, text=text), skill=skill)
             if route.created:
                 self.pending[route.session] = Pending(route.key, inbound.chat, inbound.sender, inbound.message_id)
-                served = self.served(inbound.chat.platform)
+                served = self.for_chat(inbound.chat)
                 if served is not None and served.settings.home_channel is None:
                     prefix = served.adapter.caps.command_prefix
                     await self.say(route.session, target, texts.NO_HOME.format(
@@ -471,7 +506,7 @@ class Runtime:
     async def say(self, session: str | None, target: ReplyTarget, text: str, *, buttons: Buttons = ()) -> None:
         """Write *text* to the chat; in the session's order when there is one."""
         if session is None:
-            served = self.served(target.chat.platform)
+            served = self.for_chat(target.chat)
             if served is not None:
                 from hermes.gateway.delivery.writes import Reply
 

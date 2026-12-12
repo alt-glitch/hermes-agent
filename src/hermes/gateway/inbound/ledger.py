@@ -33,6 +33,8 @@ from collections.abc import Callable
 from pathlib import Path
 
 from hermes.core.proc import ProcessId
+from hermes.gateway.keys import SCOPED
+from hermes.gateway.relay_chat import RelayChat
 from hermes.gateway.types import (
     ChatRef,
     ChatType,
@@ -79,6 +81,8 @@ CREATE TABLE IF NOT EXISTS api_responses (
 
 def encode_target(target: ReplyTarget) -> str:
     chat = target.chat
+    if isinstance(chat, RelayChat):
+        return json.dumps({**dataclasses.asdict(chat), "reply_to": target.reply_to}, separators=(",", ":"))
     return json.dumps({"platform": chat.platform, "chat_id": chat.chat_id, "chat_type": chat.chat_type.value,
                        "thread_id": chat.thread_id, "scope_id": chat.scope_id, "name": chat.name,
                        "reply_to": target.reply_to}, separators=(",", ":"))
@@ -94,7 +98,8 @@ def encode_inbound(inbound: Inbound, *, skill: bool = False) -> str:
 def decode_inbound(raw: str) -> tuple[Inbound, bool]:
     data = json.loads(raw)
     skill = data.pop("_skill", False) is True
-    chat = ChatRef(**(data["chat"] | {"chat_type": ChatType(data["chat"]["chat_type"])}))
+    kind = RelayChat if "relay_binding" in data["chat"] else ChatRef
+    chat = kind(**(data["chat"] | {"chat_type": ChatType(data["chat"]["chat_type"])}))
     media = tuple(MediaRef(**(m | {"kind": MediaKind(m["kind"])})) for m in data.get("media", ()))
     return Inbound(**(data | {"chat": chat, "sender": Sender(**data["sender"]), "media": media})), skill
 
@@ -102,6 +107,10 @@ def decode_inbound(raw: str) -> tuple[Inbound, bool]:
 def decode_target(raw: str) -> ReplyTarget:
     data = json.loads(raw)
     thread, answered = data.get("thread_id"), data.get("reply_to")
+    if "relay_binding" in data:
+        data.pop("reply_to")
+        data["chat_type"] = ChatType(data["chat_type"])
+        return ReplyTarget(RelayChat(**data), ids.platform_message_id(answered) if answered is not None else None)
     chat = ChatRef(platform=data["platform"], chat_id=ids.chat_id(data["chat_id"]),
                    chat_type=ChatType(data["chat_type"]),
                    thread_id=ids.thread_id(thread) if thread is not None else None,
@@ -137,11 +146,28 @@ class Ledger:
         the message itself until `bind` (text that may wait before it reaches its session)."""
         request = uuid.uuid4().hex
         body = encode_inbound(inbound) if keep else None
+        chat = inbound.chat
+        key: str | bytes = chat.chat_id
         with self._lock:
+            if platform in SCOPED and chat.scope_id:
+                # A scoped address is a tuple. BLOB keys cannot collide with an opaque text chat id.
+                # Honour rows written before workspaces were distinguished on this ledger.
+                old = self._conn.execute(
+                    "SELECT target FROM inbound WHERE platform=? AND bot=? AND chat=? AND message=? AND edit=?",
+                    (platform, bot, chat.chat_id, inbound.message_id, inbound.edit)).fetchone()
+                if old and decode_target(old[0]).chat.scope_id in (None, chat.scope_id):
+                    return None
+                key = json.dumps([chat.scope_id, chat.chat_id]).encode()
+            # A retry missing its workspace is ambiguous. Do not execute the same input again.
+            elif platform in SCOPED and self._conn.execute(
+                "SELECT 1 FROM inbound WHERE platform=? AND bot=? AND message=? AND edit=?"
+                " AND typeof(chat)='blob' AND json_extract(target,'$.chat_id')=? LIMIT 1",
+                (platform, bot, inbound.message_id, inbound.edit, chat.chat_id)).fetchone():
+                return None
             cursor = self._conn.execute(
                 "INSERT OR IGNORE INTO inbound (platform, bot, chat, message, edit, request, target, admitted_at,"
                 " body, admitted_mono, boot) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                (platform, bot, inbound.chat.chat_id, inbound.message_id, inbound.edit, request,
+                (platform, bot, key, inbound.message_id, inbound.edit, request,
                  encode_target(target), time.time(), body, self._mono(), self._boot))
         return request if cursor.rowcount == 1 else None
 
@@ -159,7 +185,8 @@ class Ledger:
         """Is this the request this bot admitted in this chat and bound to this session?"""
         with self._lock:
             return self._conn.execute(
-                "SELECT 1 FROM inbound WHERE request=? AND session=? AND platform=? AND bot=? AND chat=?",
+                "SELECT 1 FROM inbound WHERE request=? AND session=? AND platform=? AND bot=?"
+                " AND json_extract(target,'$.chat_id')=?",
                 (request, session, platform, bot, chat)).fetchone() is not None
 
     def started(self, request: str) -> bool:

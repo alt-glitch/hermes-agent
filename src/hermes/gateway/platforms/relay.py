@@ -6,6 +6,7 @@ outbound carries its own platform and bot id, even on a one-bot installation.
 """
 
 import asyncio
+import hashlib
 import json
 import secrets
 import time
@@ -15,8 +16,9 @@ from typing import TYPE_CHECKING
 from websockets.asyncio.client import ClientConnection, connect
 from websockets.exceptions import ConnectionClosed, InvalidStatus, WebSocketException
 
+from hermes.core.home import ProfileId
 from hermes.gateway.adapter import Command, Fatal, Sink
-from hermes.gateway.keys import namespace
+from hermes.gateway.relay_chat import RelayChat, Unserved
 from hermes.gateway.types import (
     AdapterCaps,
     ChatRef,
@@ -70,13 +72,20 @@ def _text(value: object) -> str | None:
     return value if isinstance(value, str) and value else None
 
 
-def _inbound(frame: Frame, identities: Mapping[str, str], profile: str, commands: frozenset[str]) -> Inbound | None:
+def _inbound(frame: Frame, relay: Relay, commands: frozenset[str]) -> Inbound | None:
+    identities = relay.links.identities
     event = frame.get("event")
     if not isinstance(event, Mapping) or event.get("prompt_response"):
         return None
     source = event.get("source")
-    if not isinstance(source, Mapping) or source.get("profile") not in (None, "", profile):
+    if not isinstance(source, Mapping):
         return None
+    stamp = source.get("profile")
+    if stamp not in (None, ""):
+        if not isinstance(stamp, str) or ProfileId.entry(stamp) is None:
+            return None
+        if stamp != relay.profile and not relay.multiplex:
+            return None
     name = _text(source.get("platform"))
     if (not name or name not in identities or frame.get("platform", name) != name
             or frame.get("botId", identities[name]) != identities[name]):
@@ -95,9 +104,11 @@ def _inbound(frame: Frame, identities: Mapping[str, str], profile: str, commands
         if not sender or not message or not chat_id or sender == identities[name]:
             return None
         thread, reply = source.get("thread_id"), event.get("reply_to_message_id")
-        chat = ChatRef(name, chat_id, ChatType(source.get("chat_type") or "dm"),
-                       thread_id=ids.thread_id(thread) if thread else None,
-                       scope_id=_text(source.get("scope_id")), name=_text(source.get("chat_name")))
+        chat = RelayChat(name, chat_id, ChatType(source.get("chat_type") or "dm"),
+                         relay_user=sender, relay_profile=_text(stamp), relay_owner=relay.profile,
+                         relay_binding=relay.binding(name),
+                         thread_id=ids.thread_id(thread) if thread else None,
+                         scope_id=_text(source.get("scope_id")), name=_text(source.get("chat_name")))
         user = Sender(sender, _text(source.get("user_display_name")) or _text(source.get("user_name")))
         reply_id = ids.platform_message_id(reply) if reply else None
         return Inbound(chat, user, message, text, time.time(), reply_to=reply_id)
@@ -109,16 +120,28 @@ class Relay:
     """The supervisor owns reconnects. Each connection gets a fresh bearer, reader and descriptor set."""
 
     def __init__(self, links: RelayLinks, profile: str, *,
-                 interrupt: Callable[[str, str, str], None] | None = None) -> None:
+                 interrupt: Callable[[str, str, str, str], None] | None = None, multiplex: bool = False) -> None:
         self.links = links
         self.profile = profile
         self.interrupt = interrupt
+        self.multiplex = multiplex
         self.caps = AdapterCaps(max_len=2000, length=Length.UTF16, threads=True)
         self._socket: ClientConnection | None = None
         self._reader: AsyncIterator[Frame] | None = None
         self._early: list[Frame] = []
         self._pending: dict[str, asyncio.Future[SendResult]] = {}
         self._commands: frozenset[str] = frozenset()
+
+    def binding(self, platform: str) -> str:
+        """A pending receipt must not follow a changed bot, host or connector after restart."""
+        address = self.links.socket_url(), self.links.identity, self.profile, self.links.identities.get(platform)
+        return hashlib.sha256(json.dumps(address).encode()).hexdigest()
+
+    def owns(self, chat: RelayChat) -> bool:
+        try:
+            return chat.platform in self.links.identities and self.binding(chat.platform) == chat.relay_binding
+        except ValueError:
+            return False  # malformed replacement URL, before even attempting a handshake
 
     async def connect(self) -> Identity:
         try:
@@ -208,17 +231,24 @@ class Relay:
             waiting.set_result(reply)
         elif frame.get("type") == "interrupt_inbound" and self.interrupt is not None:
             key, chat = _text(frame.get("session_key")), _text(frame.get("chat_id"))
-            if key and chat and frame.get("profile", self.profile) == self.profile:
-                for platform, bot in self.links.identities.items():
-                    if (key.startswith(f"{namespace(self.profile)}:{platform}:")
-                            and frame.get("botId", bot) == bot and frame.get("platform", platform) == platform):
-                        self.interrupt(platform, key, chat)
-                        return
+            if key and chat:
+                parts = key.split(":", 3)
+                if len(parts) != 4 or parts[0] != "agent":
+                    return
+                profile = {"main": "default", "main~": "main"}.get(parts[1], parts[1])
+                platform = parts[2]
+                bot = self.links.identities.get(platform)
+                if (bot and frame.get("profile", profile) == profile
+                        and frame.get("botId", bot) == bot and frame.get("platform", platform) == platform):
+                    self.interrupt(profile, platform, key, chat)
         elif frame.get("type") == "inbound":
-            event = _inbound(frame, self.links.identities, self.profile, self._commands)
+            event = _inbound(frame, self, self._commands)
             if event is None:
                 return
-            await sink(event)
+            try:
+                await sink(event)
+            except Unserved:
+                return
             if buffer := _text(frame.get("bufferId")):
                 await _send(socket, {"type": "inbound_ack", "bufferId": buffer})
 
@@ -230,8 +260,17 @@ class Relay:
         action: dict[str, object] = {"op": "send", "chat_id": chat.chat_id, "content": out.text}
         if out.target.reply_to:
             action["reply_to"] = out.target.reply_to
-        if chat.thread_id:
-            action["metadata"] = {"thread_id": chat.thread_id}
+        metadata = {"thread_id": str(chat.thread_id)} if chat.thread_id else {}
+        if isinstance(chat, RelayChat):
+            if not self.owns(chat):
+                return SendResult.refused("The Team Gateway account changed.")
+            metadata["user_id"] = chat.relay_user
+            if chat.relay_profile:
+                metadata["profile"] = chat.relay_profile
+            if chat.scope_id:
+                metadata["scope_id"] = chat.scope_id
+        if metadata:
+            action["metadata"] = metadata
         request = secrets.token_hex(16)
         answer: asyncio.Future[SendResult] = asyncio.get_running_loop().create_future()
         self._pending[request] = answer

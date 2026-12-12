@@ -194,7 +194,7 @@ class Feed:
                 listener(item)
         match item:
             case Say(target, text, _done, buttons):
-                lane = self.runtime.lane(target.chat.platform)
+                lane = self.runtime.lane(target.chat)
                 if lane is not None:
                     await Reply(lane, target, key=f"say:{time.monotonic_ns()}", buttons=buttons).show(text, final=True)
             case ev.TurnStarted(turn=turn, request=request):
@@ -229,15 +229,15 @@ class Feed:
         if turn in self.fenced:   # stopped before it began (an interrupt can beat `turn.started`)
             return
         target = self.runtime.target_of(request)
-        lane = self.runtime.lane(target.chat.platform) if target is not None else None
+        lane = self.runtime.lane(target.chat) if target is not None else None
         if target is None or lane is None:
             self.last = None   # the session went on elsewhere (desktop, terminal): its notices stay there
             return
         served = self.last = Served(turn=turn, target=target, lane=lane, speech=TurnSpeech(was_voice))
         self.turns[turn] = served
-        if self.runtime.typing_on(target.chat.platform) and lane.caps.typing:
+        if self.runtime.typing_on(target.chat) and lane.caps.typing:
             served.typing = asyncio.get_running_loop().create_task(self._typing(lane, target))
-        reactions, source = self.runtime.reactions(target.chat.platform), self.runtime.source_of(request)
+        reactions, source = self.runtime.reactions(target.chat), self.runtime.source_of(request)
         if reactions is not None and source:
             served.reactions = Reactions(source, *reactions)
             if served.reactions.working:
@@ -252,7 +252,7 @@ class Feed:
         served = self.turns.get(turn)
         if served is None:
             return
-        display = self.runtime.display(served.target.chat.platform)
+        display = self.runtime.display(served.target.chat)
         if display.tool_progress == "off" or not served.lane.caps.edit:   # `main`: no edits, no progress
             return
         if display.tool_progress == "log":
@@ -292,7 +292,7 @@ class Feed:
         text = text_of(message).strip()
         served.buffers.pop(message.id, None)
         has_calls = any(part.kind == "tool_call" for part in message.parts)
-        if not text or (has_calls and not self.runtime.display(served.target.chat.platform).interim):
+        if not text or (has_calls and not self.runtime.display(served.target.chat).interim):
             return
         await self._show_progress(served)   # the lines so far stay above what the model says next
         files: list[media.Directive] = []
@@ -389,7 +389,7 @@ class Feed:
         await self._show_progress(served)
         bubble = served.progress.bubble
         if (outcome == "answered" and bubble is not None
-                and self.runtime.display(served.target.chat.platform).cleanup_progress):
+                and self.runtime.display(served.target.chat).cleanup_progress):
             await bubble.retract()
         if outcome == "answered" and served.speech.tags:
             files = await asyncio.to_thread(served.speech.attachments, self.runtime.home, self.runtime.settings.media)
@@ -405,7 +405,7 @@ class Feed:
             self._react(served, done)
         if (outcome == "answered" and served.speech.reply and not served.speech.calls
                 and not served.speech.reply.startswith("Error:") and self.runtime.speaker is not None):
-            bot = self.runtime.served(served.target.chat.platform)
+            bot = self.runtime.for_chat(served.target.chat)
             if bot is not None and bot.voice is not None:
                 await bot.voice.deliver(self.runtime.speaker, served.lane, served.target, turn,
                                         served.speech.reply, voice_input=served.speech.voice_input)
@@ -423,7 +423,7 @@ class Feed:
         served, text = self.last, text.strip()
         if served is None or not text:
             return
-        display = self.runtime.display(served.target.chat.platform)
+        display = self.runtime.display(served.target.chat)
         if level == "info" and self.turns:
             if REVIEW.match(text):
                 self.held.append(text)   # after the running turn's answer, as `main` held it
