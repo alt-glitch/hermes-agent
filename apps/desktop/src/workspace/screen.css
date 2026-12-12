@@ -23,7 +23,26 @@
   max-width: 40ch;
   margin: 0;
 }
-.screen-panel .workspace-empty button,
+.screen-startup {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px 14px;
+  text-align: start;
+  padding-top: 16px;
+  margin-top: 10px;
+  max-width: 40ch;
+  border-top: 1px solid var(--ui-stroke-secondary);
+}
+.screen-startup span {
+  color: var(--foreground);
+  font-weight: 500;
+}
+.screen-startup p {
+  grid-column: 1 / -1;
+  overflow-wrap: anywhere;
+}
+.screen-panel .workspace-empty button:not(.s-switch),
 .screen-toolbar button:first-child {
   background: var(--ui-control-active-background);
   color: var(--foreground);

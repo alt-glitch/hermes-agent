@@ -111,7 +111,9 @@ export const screenPanel = (backends: Pick<Backends, 'client' | 'screenAllowed' 
         const current = view.get()
         if (current?.busy && current.frame) return
         update({ frame, busy: false, error: null })
-        if (frame.status.running) timer = setTimeout(watch, frame.jpeg ? 200 : 1000)
+        // A tool start may precede the private display by one or more frames.
+        // Only the visible viewer checks again, never the full agent roster.
+        timer = setTimeout(watch, frame.jpeg ? 200 : 1000)
       }
     })
   }

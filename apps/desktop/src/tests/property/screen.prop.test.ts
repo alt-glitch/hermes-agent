@@ -153,3 +153,32 @@ test('only fresh browser or computer actions in the current turn reveal Screen',
   expect(screenKey('ArrowLeft')).toBe('Left')
   expect(screenKey('toString')).toBeUndefined()
 })
+
+test('an automatically revealed panel observes a later tool startup without starting Screen itself', async () => {
+  const running = frame('ready')
+  const off: DisplayFrame = {
+    status: { ...running.status, running: false, control: 'agent', width: 0, height: 0 },
+    jpeg: null,
+  }
+  let first = true
+  const main = gateway('work', async () => {
+    if (!first) return running
+    first = false
+    return off
+  })
+  const panel = screenPanel(await createBackends(async () => main, '1'))
+  const appeared = Promise.withResolvers<void>()
+  const unsubscribe = panel.view.subscribe(() => {
+    if (panel.view.get()?.frame?.jpeg === 'ready') appeared.resolve()
+  })
+  try {
+    panel.open('work', true)
+    await settled()
+    expect(panel.view.get()?.frame?.status.running).toBe(false)
+    await appeared.promise
+    expect(main.calls).toEqual(['hello', 'display.frame', 'display.frame'])
+  } finally {
+    unsubscribe()
+    panel.close()
+  }
+}, 3500)

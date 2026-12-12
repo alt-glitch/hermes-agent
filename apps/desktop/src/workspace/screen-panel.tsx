@@ -2,8 +2,12 @@ import { useEffect, useState, type KeyboardEvent, type PointerEvent } from 'reac
 
 import { useServices } from '../app/services'
 import { useStore } from '../core/react'
+import { useGateways } from '../gateways/use-gateways'
 import { ResizePane } from '../panes/layout-controls'
 import { profileLabel } from '../profiles/label'
+import { Toggle } from '../settings/controls'
+import { useConfigReady, useConfigValue } from '../settings/fields'
+import { pendingKey } from '../settings/store'
 import { Codicon } from '../ui/icon'
 import { screenKey, screenPoint, startedScreenTool } from './screen'
 import { useWorkspace } from './use-workspace'
@@ -31,8 +35,37 @@ export const useScreenTools = () => {
   useEffect(() => () => workspace.screen.close(), [workspace])
 }
 
+const START = 'bot_desktop.auto_start'
+
+const ScreenStartup = ({ profile, machine }: { readonly profile: string; readonly machine: string }) => {
+  const { settings, toasts } = useServices()
+  const ready = useConfigReady(profile)
+  const { value } = useConfigValue(START, profile)
+  const saving = useStore(settings.pending, edits => edits.has(pendingKey(profile, START)))
+  useEffect(() => settings.open(profile), [settings, profile])
+  if (!ready) return null
+  const change = async (checked: boolean) => {
+    const result = await settings.write(profile, START, checked)
+    if (result.status === 'failed') toasts.show({ kind: 'error', message: result.message })
+  }
+  const label = 'Start Screen on first use'
+  return (
+    <div className="screen-startup">
+      <span>{label}</span>
+      <Toggle label={label} checked={value === true} disabled={saving} onChange={next => void change(next)} />
+      <p>
+        When {machine} has no display, let this agent start a private one for browser or computer actions.
+      </p>
+    </div>
+  )
+}
+
 export const ScreenPanel = () => {
-  const { t, workspace, profiles } = useServices()
+  const { t, workspace, profiles, backends, bridge } = useServices()
+  const { view } = useGateways(bridge)
+  const machine =
+    view?.connections.find(item => item.id === backends.connection)?.label ??
+    (backends.connection === 'local' ? t.t('commandCenter.thisDevice') : backends.connection)
   const { screen } = workspace
   const state = useStore(screen.view)
   const width = useStore(workspace.layout.fileWidth)
@@ -43,7 +76,12 @@ export const ScreenPanel = () => {
   const status = frame?.status
   const self = status?.control === 'self'
   const other = status?.control === 'other'
-  const title = (agent ? profileLabel(agent) : state.profile) + ' · ' + t.t('plugins.hermesBots.screen.title')
+  const title =
+    (agent ? profileLabel(agent) : state.profile) +
+    ' · ' +
+    machine +
+    ' · ' +
+    t.t('plugins.hermesBots.screen.title')
   const keyboard = (event: KeyboardEvent<HTMLImageElement>) => {
     if (!self || event.nativeEvent.isComposing) return
     const key = screenKey(event.key)
@@ -68,7 +106,7 @@ export const ScreenPanel = () => {
     <aside className="workspace-panel screen-panel" aria-label={title} style={{ width }} data-large={large}>
       {!large && <ResizePane side="files" />}
       <header className="workspace-heading">
-        <span>{title}</span>
+        <span title={title}>{title}</span>
         <button
           type="button"
           aria-label={t.t(large ? 'features.library.zoomOut' : 'features.library.zoomIn')}
@@ -97,6 +135,7 @@ export const ScreenPanel = () => {
           <button type="button" disabled={busy} onClick={() => screen.act('display.start')}>
             {t.t('plugins.hermesBots.screen.start')}
           </button>
+          <ScreenStartup profile={state.profile} machine={machine} />
         </div>
       ) : (
         <>

@@ -1054,6 +1054,21 @@ test('portal: a remote agent Screen uses its own profile and closes when the cha
   }
   await guard(local, app, 'remote-agent-screen', async () => {
     await show()
+    const startup = '.screen-startup [role=switch]'
+    await app.waitFor(
+      `document.querySelector('${startup}')?.ariaChecked==='false'`,
+      'automatic start defaults off',
+    )
+    expect(await app.text('.screen-startup')).toContain('Lab')
+    await app.click(startup)
+    await app.waitFor(
+      `document.querySelector('${startup}:enabled')?.ariaChecked==='true'`,
+      'saved automatic start',
+    )
+    expect(readFileSync(config, 'utf8')).toContain('auto_start: true')
+    expect(readFileSync(join(remote.home, 'config.yaml'), 'utf8')).not.toContain('auto_start: true')
+    expect(readFileSync(join(local.home, 'config.yaml'), 'utf8')).not.toContain('auto_start: true')
+    await app.screenshot(join(local.dir, 'remote-screen-startup.png'))
     await app.click('.screen-panel .workspace-empty button')
     await app.waitFor(
       "document.querySelector('.screen-stage img')?.naturalWidth===640 && document.querySelector('.screen-stage img').naturalHeight===480",
