@@ -15,7 +15,7 @@ Conventions:
 
 import enum
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Literal
 
 from hermes.core.background import Process, ProcId
@@ -527,7 +527,7 @@ class Secrets:
 @dataclass(frozen=True, slots=True, kw_only=True)
 class SetSecret:
     name: str
-    value: str | None
+    value: str | None = field(repr=False)
     """None removes it."""
 
 

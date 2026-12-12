@@ -274,7 +274,7 @@ class ClarifyAnswer:
 @dataclass(frozen=True, slots=True, kw_only=True)
 class SecretAnswer:
     kind: Literal["secret"] = "secret"
-    value: str | None
+    value: str | None = field(repr=False)
     """None declines."""
 
 

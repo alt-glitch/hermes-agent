@@ -129,6 +129,9 @@ def test_a_secret_goes_to_env_and_is_never_sent_back(client: Client, home: Path)
     assert client.ok("secrets.set", {"name": "OPENROUTER_API_KEY", "value": None})["present"] is False
     assert "OPENROUTER_API_KEY" not in (home / ".env").read_text()
     assert client.fails("secrets.set", {"name": "BAD NAME", "value": "x"}) == "invalid_params"
+    for name in ("HERMES_HOME", "Ld_Preload", "git_config_1"):
+        assert client.fails("secrets.set", {"name": name, "value": "x"}) == "invalid_params"
+        assert name not in (home / ".env").read_text()
 
 
 def test_models_list_and_set_default_write_the_model_section(home: Path) -> None:

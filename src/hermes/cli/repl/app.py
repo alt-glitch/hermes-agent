@@ -670,6 +670,7 @@ class Repl:
             RowStored,
             TextDelta,
             ToolFinished,
+            ToolProgress,
             ToolStarted,
             TurnEnded,
             UsageReported,
@@ -687,6 +688,8 @@ class Repl:
         elif isinstance(event, ToolStarted):
             self._close_answer()
             turn.calls[event.call.id] = self._clock()
+        elif isinstance(event, ToolProgress):
+            self.view.write(self.view.prompt_line("\n" + event.text))
         elif isinstance(event, ToolFinished):
             self._tool_finished(event)
         elif isinstance(event, UsageReported):

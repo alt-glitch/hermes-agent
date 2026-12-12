@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Any
 
 from hermes.cli.commands.config.keys import DISPLAY_KEYS, MISSING, nested, split_key, validate
 from hermes.core.config import schema
+from hermes.core.config.env import NAME, write_denied
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -72,7 +73,6 @@ _TERMINAL_KEYS = frozenset(
         "home_mode",
     }
 )
-_ENV_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 
 
 class Refused(Exception):
@@ -527,21 +527,12 @@ def env_text(value: Any) -> str:
     return json.dumps(value) if isinstance(value, (list, dict)) else str(value)
 
 
-@cache
-def _denied() -> tuple[frozenset[str], tuple[str, ...]]:
-    from hermes.cli.commands.config.keys import _env_data
-
-    data = _env_data()
-    return frozenset(data["write_denied"]), tuple(data["write_denied_prefixes"])
-
-
 def check_env_name(name: str) -> None:
     """Names that steer how the next process runs (`PATH`, `LD_PRELOAD`, `EDITOR`) or where Hermes
     lives and what it allows (`HERMES_HOME`, `HERMES_YOLO_MODE`) are never written by Hermes."""
-    if not _ENV_NAME.match(name):
+    if not NAME.fullmatch(name):
         raise Refused(f"✗ Invalid environment variable name: {name!r}")
-    names, prefixes = _denied()
-    if name in names or name.startswith(prefixes):
+    if write_denied(name):
         raise Refused(
             f"✗ Environment variable {name!r} is on the writer denylist. Names that influence subprocess "
             "execution (LD_PRELOAD, PYTHONPATH, PATH, EDITOR, ...) or Hermes runtime location and security "

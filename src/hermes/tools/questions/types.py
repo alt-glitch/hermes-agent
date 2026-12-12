@@ -70,7 +70,7 @@ class ClarifyReply:
 
 @dataclass(frozen=True, slots=True)
 class SecretReply:
-    value: str | None                  # None declines
+    value: str | None = field(repr=False)  # None declines
 
 
 @dataclass(frozen=True, slots=True)

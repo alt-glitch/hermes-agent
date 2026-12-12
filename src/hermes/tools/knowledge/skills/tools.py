@@ -101,7 +101,7 @@ def _render(entry: SkillEntry, content: str, manifest: Manifest, settings: Skill
     fm, skill_dir = manifest.frontmatter, entry.skill_dir
     tags, related = (parse_tags(manifest.hermes.get(k) or fm.get(k, "")) for k in ("tags", "related_skills"))
     links = view.linked_files(skill_dir)
-    fields, extras = view.readiness(fm, settings, ctx.platform)
+    fields, extras = view.readiness(fm, settings, ctx)
     result: dict[str, Any] = {
         "success": True, "name": manifest.name or skill_dir.name, "description": manifest.description,
         "tags": tags, "related_skills": related,

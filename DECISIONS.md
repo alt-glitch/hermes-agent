@@ -570,3 +570,13 @@ The 15 bounded models matched their expected verdicts with
   omitted entries before this change. All 60 checks across 15 profiles
   now match, covering skills, gateways, boards and limited session lists.
   All 44 generated and targeted CLI comparisons passed.
+
+- A skill that needs a key asks through the existing local secret prompt
+  in the CLI, terminal UI or desktop. Recheck the profile file under its
+  lock after input so a concurrent save wins. Skip optional entries and
+  leave messaging platforms on the local setup hint. Keep the key icon
+  visible while typing. Main masks even the prompt glyph. Replays compare
+  the raw terminal bytes and model traffic for both versions. In Electron
+  both shells save a synthetic key, show a blank second field and skip it.
+  Use the same runtime setting restrictions in the CLI, desktop settings
+  and skill prompts, including mixed case on hosts that fold names.

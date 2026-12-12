@@ -9,10 +9,12 @@ from collections.abc import Iterator, Mapping
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any
 
-from hermes.core.config.env import EnvFile
+from hermes.core.config.env import NAME, EnvFile, write_denied
+from hermes.core.config.store import ConfigStore, Unreadable
 from hermes.core.paths import is_within
 from hermes.tools.knowledge.skills.settings import SkillSettings
-from hermes.tools.registry.types import Provisioner
+from hermes.tools.questions.types import Secret, SecretReply
+from hermes.tools.registry.types import Provisioner, ToolContext
 
 logger = logging.getLogger(__name__)
 
@@ -27,7 +29,6 @@ _LINKED = (
     ("templates", ("*.md", "*.py", "*.yaml", "*.yml", "*.json", "*.tex", "*.sh"), True, False),
     ("assets", ("*",), True, True),
     ("scripts", ("*.py", "*.sh", "*.bash", "*.js", "*.ts", "*.rb"), False, False))
-_ENV_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 _TEMPLATE = re.compile(r"\$\{(HERMES_SKILL_DIR|HERMES_SESSION_ID)\}")
 _INLINE_SHELL = re.compile(r"!`([^`\n]+)`")
 _INLINE_SHELL_MAX = 4000
@@ -120,7 +121,7 @@ def required_env_vars(frontmatter: Mapping[str, Any]) -> list[dict[str, Any]]:
     rows: dict[str, dict[str, Any]] = {}
     for declared in _secret_declarations(frontmatter, setup):
         name = str(declared.get("name") or declared.get("env_var") or "").strip()
-        if name and name not in rows and _ENV_NAME.match(name):
+        if name and name not in rows and NAME.fullmatch(name):
             rows[name] = _secret_row(name, declared, _text_or_none(setup.get("help")))
     return list(rows.values())
 
@@ -163,9 +164,9 @@ def _text_or_none(value: Any) -> str | None:
     return value.strip() if isinstance(value, str) and value.strip() else None
 
 
-def _env_present(name: str, dotenv: EnvFile, environ: Mapping[str, str]) -> bool:
+def _env_present(name: str, dotenv: EnvFile | None, environ: Mapping[str, str]) -> bool:
     """The profile's ``.env`` wins (an empty value there means unset); else the process scope."""
-    value = dotenv.get(name)
+    value = dotenv.get(name) if dotenv is not None else None
     return bool(value) if value is not None else bool(environ.get(name))
 
 
@@ -180,22 +181,64 @@ def _missing_credential_files(raw: Any, home: Path) -> list[str]:
     return missing
 
 
-def readiness(frontmatter: Mapping[str, Any], settings: SkillSettings, platform: str) -> tuple[dict, dict]:
-    """``(fields, extras)``: fields precede the extras in the result (key order is tool output). No
-    surface here can prompt for a secret, so a missing one stays missing."""
-    required = required_env_vars(frontmatter)
+def _read_env(store: ConfigStore) -> EnvFile | None:
     try:
-        dotenv = EnvFile.parse((settings.home / ".env").read_bytes())
-    except OSError:
-        dotenv = EnvFile.parse(b"")
-    remaining = [e["name"] for e in required if not e.get("optional")
-                 and not _env_present(e["name"], dotenv, settings.environ)]
+        return store.env()
+    except Unreadable:
+        return None
+
+
+def _capture(ctx: ToolContext, store: ConfigStore, required: list[dict[str, Any]]) -> None:
+    """Ask only through the local secret overlay. No lock spans the human input."""
+    if ctx.ask is None:
+        return
+    for entry in required:
+        if ctx.cancel.is_set:
+            break
+        name = entry["name"]
+        if write_denied(name):
+            continue
+        prompt = "\n".join(filter(None, (entry["prompt"], entry.get("help"))))
+        reply = ctx.ask(Secret(name, prompt))
+        if not isinstance(reply, SecretReply) or not reply.value or ctx.cancel.is_set:
+            continue
+        try:
+            if _save_missing(store, name, reply.value):
+                ctx.progress(f"  ✓ Stored secret in {ctx.home.path}/.env as {name}")
+        except (OSError, ValueError, Unreadable):
+            logger.warning("Could not save the skill setting %s", name)
+
+
+def _save_missing(store: ConfigStore, name: str, value: str) -> bool:
+    """Another session may have supplied this setting while the prompt was open."""
+    def save(env: EnvFile) -> bool:
+        if env.get(name):
+            return False
+        env.set(name, value)
+        return bool(env.get(name))
+
+    return store.update_env(save)
+
+
+def readiness(frontmatter: Mapping[str, Any], settings: SkillSettings, ctx: ToolContext) -> tuple[dict, dict]:
+    """Return the skill's readiness after any interactive setup. Only names go to the model."""
+    platform = ctx.platform
+    required = required_env_vars(frontmatter)
+    store = ConfigStore(settings.home)
+    dotenv = _read_env(store)
+    needed = [e for e in required if not e.get("optional") and not _env_present(e["name"], dotenv, settings.environ)]
+    prompt = (bool(needed) and dotenv is not None and ctx.ask is not None
+              and platform in {"cli", "tui", "desktop"} and not ctx.oneshot)
+    if prompt:
+        _capture(ctx, store, needed)
+        dotenv = _read_env(store)
+    remaining = [e["name"] for e in needed if not _env_present(e["name"], dotenv, settings.environ)]
     missing_files = _missing_credential_files(frontmatter.get("required_credential_files", []), settings.home)
     setup_needed = bool(remaining) or bool(missing_files)
     fields = {
         "required_environment_variables": required, "required_commands": [],
         "missing_required_environment_variables": remaining, "missing_credential_files": missing_files,
-        "missing_required_commands": [], "setup_needed": setup_needed, "setup_skipped": False,
+        "missing_required_commands": [], "setup_needed": setup_needed, "setup_skipped": prompt and bool(remaining),
         "readiness_status": "setup_needed" if setup_needed else "available"}
     extras: dict[str, Any] = {}
     setup_help = next((e["help"] for e in required if e.get("help")), None)

@@ -212,11 +212,6 @@ CONTEXT = {
     "approval": (110, 98),
 }
 
-XFAIL = {
-    "secret": "hermes.tools.knowledge.skills.view.readiness never asks for a missing required_environment_variables "
-              "value (no Secret question); main prompts through its secret-capture callback",
-}
-
 
 def slash(*lines: str) -> tuple[Step, ...]:
     """Type each slash line and wait for its answer to settle."""
@@ -555,8 +550,7 @@ def record() -> Path:
     return Path(tempfile.mkdtemp(prefix="hermes-repl-record-"))
 
 
-@pytest.mark.parametrize("name", [pytest.param(name, marks=pytest.mark.xfail(reason=XFAIL[name], strict=False))
-                                  if name in XFAIL else name for name in SCENARIOS])
+@pytest.mark.parametrize("name", list(SCENARIOS))
 def test_repl_matches_main(name: str, record: Path, tmp_path: Path) -> None:
     root = Path(os.environ["HERMES_REPL_RUNS"]) if os.environ.get("HERMES_REPL_RUNS") else tmp_path
     scenario = SCENARIOS[name]
@@ -586,6 +580,25 @@ def test_repl_matches_main(name: str, record: Path, tmp_path: Path) -> None:
         assert ours.count(hint) == 1
         if hint not in theirs:
             ours = ours.replace("\n" + hint + "\n", "")
+    if name == "secret":
+        # Main masks even the prompt glyph. Keep the key icon visible and
+        # require the typed value to be absent from both screens and logs.
+        placeholder = "type secret (hidden), Enter to submit · ESC to skip"
+        assert "****" + placeholder in theirs
+        assert f"🔑 {PROMPT} " + placeholder in ours
+        theirs = theirs.replace("****" + placeholder, f"🔑 {PROMPT} " + placeholder)
+        # The tool result includes the temporary skill directory, so its
+        # length varies. Check the same private-flag overhead as above.
+        reading = r"~([1-9]\d*)/256K"
+        before, = re.findall(reading, theirs)
+        after, = re.findall(reading, ours)
+        assert int(before) - int(after) == 12
+        theirs = theirs.replace(f"~{before}/256K", f"~{after}/256K")
+        for side in ("main", "new"):
+            run = root / name / side
+            assert b"abc123" not in (run / "pty.raw").read_bytes()
+            assert b"abc123" not in (run / "requests.jsonl").read_bytes()
+            assert "DEMO_API_KEY=abc123" in (run / "home/.env").read_text()
     if name == "exit-command":
         # Main sometimes reserves all twelve rows of the previous "/" menu when
         # only /exit remains. Keep the suggestion, require the new menu to fit it.

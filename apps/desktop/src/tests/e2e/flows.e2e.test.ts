@@ -283,6 +283,39 @@ run(
   },
 )
 
+const secretInput = (name: string) => `.secret-card input[type=password][aria-label="${name}"]`
+
+run(
+  'save a skill key and skip the next one',
+  [{ tool_calls: [{ name: 'skill_view', arguments: { name: 'demo-keyed' } }] }, { text: 'Setup checked.' }],
+  async (w, window, shell) => {
+    const token = 'synthetic-desktop-example'
+    await sendPrompt(window, shell, 'Open the demo skill')
+    await window.waitFor(`!!document.querySelector('${secretInput('DEMO_KEY')}')`, 'the first key', 60_000)
+    await window.eval(`document.querySelector('${secretInput('DEMO_KEY')}').focus()`)
+    await window.type(token)
+    await window.press('Enter')
+    await window.waitFor(`!!document.querySelector('${secretInput('OTHER_KEY')}')`, 'the second key')
+    expect(await window.eval<string>(`document.querySelector('${secretInput('OTHER_KEY')}').value`)).toBe('')
+    await window.click('.secret-card button[type=button]')
+    await window.waitFor(has('Setup checked.'), 'the response after skipping')
+    const env = readFileSync(join(w.home, '.env'), 'utf8')
+    expect(env).toContain(`DEMO_KEY=${token}`)
+    expect(env).not.toContain('OTHER_KEY')
+    expect(JSON.stringify(w.requests())).not.toContain(token)
+    expect(await window.eval<boolean>(has(token))).toBe(false)
+    expect(w.output + window.page.logs.join('')).not.toContain(token)
+  },
+  w => {
+    const dir = join(w.home, 'skills', 'demo-keyed')
+    mkdirSync(dir, { recursive: true })
+    writeFileSync(
+      join(dir, 'SKILL.md'),
+      '---\nname: demo-keyed\ndescription: Demo\nrequired_environment_variables: [DEMO_KEY, OTHER_KEY]\n---\nExample.\n',
+    )
+  },
+)
+
 run(
   'switch chats mid-stream and come back',
   [{ text: 'Stored before.' }, { text: LONG, chunk_delay: 0.05 }],

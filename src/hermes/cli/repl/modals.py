@@ -93,7 +93,7 @@ class Answered:
 
 @dataclass(frozen=True, slots=True)
 class Revealed:
-    value: str | None                  # None declines
+    value: str | None = field(repr=False)  # None declines
 
 
 @dataclass(frozen=True, slots=True)
@@ -167,7 +167,7 @@ class ClarifyState:
 class SecretState:
     name: str
     lines: tuple[str, ...]             # what the panel says the value is for
-    text: str = ""
+    text: str = field(default="", repr=False)
 
 
 State = ApprovalState | ClarifyState | SecretState

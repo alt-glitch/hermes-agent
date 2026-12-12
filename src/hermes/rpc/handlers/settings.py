@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from hermes.core.config import layers, schema
-from hermes.core.config.env import NAME, UNWRITABLE
+from hermes.core.config.env import NAME, UNWRITABLE, write_denied
 from hermes.core.fs import LockTimeout
 from hermes.rpc import methods as m
 from hermes.rpc.handlers import config_files
@@ -242,7 +242,8 @@ def _check_kind(key: str, path: tuple[str, ...], value: Json) -> None:
 
 def secrets_list(call: Call[Services], params: m.Empty) -> m.Secrets:
     home = call.services.home
-    names = set(config_files.store(home).env().raw) | set(layers.refs(config_files.read(home).user)) | set(_PROVIDER_KEYS)
+    names = set(config_files.store(home).env().raw)
+    names.update(layers.refs(config_files.read(home).user), _PROVIDER_KEYS)
     environ = config_files.environ(home)
     return m.Secrets(secrets=tuple(_secret_entry(name, environ) for name in sorted(names)))
 
@@ -250,6 +251,8 @@ def secrets_list(call: Call[Services], params: m.Empty) -> m.Secrets:
 def secrets_set(call: Call[Services], params: m.SetSecret) -> SecretEntry:
     if not NAME.fullmatch(params.name):
         raise Fail("invalid_params", "a name is letters, digits and _, not starting with a digit", path="$.name")
+    if params.value is not None and write_denied(params.name):
+        raise Fail("invalid_params", "a runtime control cannot be set as a secret", path="$.name")
     if params.value is not None and UNWRITABLE.search(params.value):
         raise Fail("invalid_params", "a value cannot hold line breaks or NUL", path="$.value")
     store = config_files.store(call.services.home)
