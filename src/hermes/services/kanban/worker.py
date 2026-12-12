@@ -14,6 +14,7 @@ from hermes.core.config.store import ConfigStore
 from hermes.core.home import Home, ProfileState
 from hermes.core.ids import task_id
 from hermes.core.owner import Background, Ended, Job, Raised, Stop
+from hermes.core.profiles.ownership import require_local
 from hermes.core.redact import Redactor
 from hermes.core.units import EpochSeconds, epoch_seconds, seconds
 from hermes.kanban import cleanup
@@ -162,6 +163,7 @@ def _run(
         home = Home.at(env["HERMES_HOME"])
         if home.profile.name != task.assignee or home.store.state(home.profile) is not ProfileState.LIVE:
             raise ValueError("assigned profile changed before worker startup")
+        require_local(home)
         files = ConfigStore(home.path)
         local = files.env().resolve(env)
         if any(

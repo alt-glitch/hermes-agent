@@ -12,6 +12,7 @@ from hermes.core.config.store import ConfigStore, Unreadable
 from hermes.core.home import Home, ProfileId, ProfileState
 from hermes.core.ids import task_id
 from hermes.core.json import JsonArray, JsonObject, JsonValue, parse_json
+from hermes.core.profiles.ownership import marker
 from hermes.core.units import epoch_seconds
 from hermes.kanban.launch import _HOST
 from hermes.kanban.tasks import _PR
@@ -44,6 +45,8 @@ def _environment(home: Home, env: Mapping[str, str], assignee: str | None) -> di
     if home.store.state(profile) is not ProfileState.LIVE:
         raise _Denied("the assigned profile is unavailable")
     target = home.store.home(profile)
+    if marker(home) or marker(target):
+        raise _Denied("the assigned profile runs elsewhere")
     allowed = _HOST | _PROXY
     same = profile == home.profile
     if same:
@@ -63,8 +66,11 @@ def _environment(home: Home, env: Mapping[str, str], assignee: str | None) -> di
 @dataclass(frozen=True)
 class _Github:
     env: Mapping[str, str]
+    target: Home
 
     def read(self, endpoint: str, *, query: str | None = None, pages: bool = False) -> JsonValue:
+        if marker(self.target):
+            raise _Denied("the assigned profile runs elsewhere")
         command = ["gh", "api", endpoint, "--hostname", "github.com"]
         if query:
             command += ["-f", "query=" + query]
@@ -254,7 +260,8 @@ def prepare(
         receipt["detail"] = "Supply metadata.published_pr matching the persisted completion contract."
     else:
         try:
-            api = _Github(_environment(home, env, task.assignee))
+            target = home.store.home(ProfileId.parse(task.assignee)) if task.assignee else home
+            api = _Github(_environment(home, env, task.assignee), target)
             _evaluate(api, bound[1], bound[2], receipt)
         except (_Denied, Unreadable) as error:
             receipt.update(

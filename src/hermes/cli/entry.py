@@ -23,7 +23,8 @@ _TRUE = frozenset({"1", "true", "yes", "on"})
 _VERSION_ARGV = (("--version",), ("-V",))
 # Inspecting profiles and reading stored history remain available. These commands
 # start the profile or use its adapters, so refuse before discovery or migration.
-_LOCAL_RUNS = {(), ("chat",), ("acp",), ("send",), ("cron", "run"), ("cron", "tick"), ("curator", "run")}
+_LOCAL_RUNS = {(), ("chat",), ("acp",), ("send",), ("cron", "run"), ("cron", "tick"), ("curator", "run"),
+               ("kanban", "daemon"), ("kanban", "dispatch"), ("kanban", "specify"), ("kanban", "decompose")}
 _GATEWAY_RUNS = {("gateway",), ("gateway", "run"), ("serve",)}
 
 

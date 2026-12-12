@@ -14,6 +14,7 @@ from hermes.core.config.store import ConfigStore
 from hermes.core.config.views import KanbanSection
 from hermes.core.home import Home, ProfileId, ProfileState
 from hermes.core.owner import Background
+from hermes.core.profiles.ownership import marker
 from hermes.core.units import epoch_seconds
 from hermes.kanban import workers, workspace
 from hermes.kanban.boards import Board, Boards
@@ -60,8 +61,14 @@ _HOST = frozenset(
 )
 
 
+def _check_launch(launcher: Home, target: Home) -> None:
+    if owner := marker(launcher) or marker(target):
+        raise ValueError(owner.message())
+
+
 def environment(launcher: Home, target: Home, environ: Mapping[str, str]) -> dict[str, str]:
     """A different profile loads its own secrets. No launch-profile override or chat context travels with it."""
+    _check_launch(launcher, target)
     if launcher.profile == target.profile:
         child = {
             k: v for k, v in environ.items() if not k.upper().startswith(("HERMES_", "GIT_", "PYTHON", "TERMINAL_"))
@@ -133,6 +140,7 @@ class Launch:
         if branch:
             env["HERMES_KANBAN_BRANCH"] = branch
         payload = json.dumps({"run": claim.run, "skills": task.skills, "limit": self.failure_limit}).encode() + b"\n"
+        _check_launch(self.home, target)
         with _log(self.boards.files(slug) / "logs" / f"{claim.task}.log", self.settings) as log:
             # Run the installed worker in this interpreter. -P keeps the untrusted task
             # directory off sys.path and the service module stays out of the dispatch process.
@@ -151,6 +159,7 @@ class Launch:
 
         def activate() -> None:
             with pipe:
+                _check_launch(self.home, target)
                 pipe.write(payload)
 
         # A long-lived gateway reaps workers. A CLI exits without waiting for detached work.

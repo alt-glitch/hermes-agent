@@ -17,6 +17,7 @@ from hermes.core.estop import Estop, Gate
 from hermes.core.fs import FileLock, LockTimeout
 from hermes.core.home import Home, ProfileId
 from hermes.core.owner import Background
+from hermes.core.profiles.ownership import marker
 from hermes.core.units import epoch_seconds
 from hermes.kanban.boards import Boards
 from hermes.kanban.dispatcher import Cap, Caps, Dispatcher, TickResult, claimer, dispatch_lock
@@ -113,6 +114,8 @@ class Runner:
         dry_run: bool = False,
         existing: bool = False,
     ) -> TickResult:
+        if marker(self.home):
+            return TickResult(paused=True)
         settings = config.view(KanbanSection)
         boards = self.boards
         explicit = board is not None
@@ -138,7 +141,11 @@ class Runner:
                     if pressure is not None:
                         allowed = len(store.tasks(status=TaskStatus.RUNNING)) + (1 if pressure == "elevated" else 0)
                         maximum = min(allowed, maximum) if maximum is not None else allowed
-                    installed = {"default", *(p.name for p in self.home.store.profiles())}
+                    store_home = self.home.store
+                    installed = {
+                        p.name for p in (ProfileId.DEFAULT, *store_home.profiles())
+                        if marker(store_home.home(p)) is None
+                    }
                     try:
                         cooldown = int(boards.environ.get("HERMES_KANBAN_RATE_LIMIT_COOLDOWN_SECONDS", "300"))
                     except ValueError:
@@ -194,6 +201,8 @@ class Runner:
         )
 
     def gateway_tick(self) -> int:
+        if marker(self.home):
+            return 1
         config = self.config()
         section = config.view(KanbanSection)
         results = []

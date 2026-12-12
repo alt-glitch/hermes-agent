@@ -12,6 +12,7 @@ from hermes.core.config import yaml
 from hermes.core.config.store import Config, ConfigStore, Unreadable
 from hermes.core.config.views import KanbanSection
 from hermes.core.home import Home, ProfileId
+from hermes.core.profiles.ownership import marker
 from hermes.core.units import Seconds, epoch_seconds, seconds
 from hermes.kanban.boards import Boards
 from hermes.store import StoreError
@@ -133,12 +134,16 @@ class Triage:
                 return Outcome(key, False, "unknown task id")
             if task.status != "triage":
                 return Outcome(key, False, f"task is not in triage (status={task.status!r})")
+            if owner := marker(self.home):
+                return Outcome(key, False, owner.message())
             plan = self._propose(task, decompose)
             with self.boards.lock():
                 self.boards.resolve(self.slug)
                 current = self.path.stat()
                 if (seen.st_dev, seen.st_ino) != (current.st_dev, current.st_ino):
                     return Outcome(key, False, "board replaced during triage")
+                if owner := marker(self.home):
+                    return Outcome(key, False, owner.message())
                 with closing(open_board(self.path)) as store:
                     ids = apply(store, task, plan, author, epoch_seconds(time.time()))
         except (KanbanRefused, OSError, sqlite3.Error, StoreError, Unreadable, ValueError) as error:
