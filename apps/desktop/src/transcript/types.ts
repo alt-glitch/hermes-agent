@@ -43,7 +43,7 @@ export interface Run {
   readonly ids: readonly MessageId[]
   readonly start: boolean
   /**
-   * The reset generation (`Transcript.generation`) in which this client last learned this order.
+   * The reset generation (`Transcript.generation`) that last confirmed the end of this run.
    * A rewind is announced on the stream; a reset that skipped frames may have skipped one, so a
    * stretch read after that reset outranks a run learned before it.
    */

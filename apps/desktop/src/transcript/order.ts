@@ -46,7 +46,9 @@ const union = (a: Run, b: Run): Run | null => {
   return {
     ids: [...a.ids, ...added],
     start: a.start || (at === 0 && b.start),
-    seen: Math.max(a.seen, b.seen),
+    // A page that only re-reads the head says nothing about a possible rewind
+    // of the tail. Only a stretch reaching the end can confirm that end.
+    seen: at + b.ids.length < a.ids.length ? a.seen : Math.max(a.seen, b.seen),
   }
 }
 
@@ -117,6 +119,10 @@ export const mergeStretch = (runs: readonly Run[], stretch: Run): readonly Run[]
     before.length = 0
   }
   const after = runs.slice(last + 1)
+  // A page that contradicts older history but misses the current tip may have
+  // raced ahead of the rewind event. Do not splice its replacement into the
+  // middle of the turn the stream still holds.
+  if (stale !== null && after.some(run => run.seen >= stretch.seen)) return runs
   return [...before, merged, ...(stale === null ? after : after.filter(run => run.seen > stale))]
 }
 

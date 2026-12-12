@@ -18,7 +18,7 @@ import type { MessageId } from '@hermes/wire'
 import type { Row, Transcript } from '../../transcript/types'
 import { paging, prompts, queue, status, thread } from '../../transcript/view'
 import { holds } from './support/holds'
-import { conversation, simulate, type Simulation } from './support/server-model'
+import { conversation, simulate, type Simulation, type TurnSpec } from './support/server-model'
 import { canonical, clean, hostile, planOf, type Check } from './support/transcript-schedule'
 
 const isDurable = (row: Row): boolean =>
@@ -115,6 +115,56 @@ describe('transcript store', () => {
       }),
       300,
     )
+  })
+
+  test('a short page after reconnect cannot confirm a later message that was rewound', () => {
+    const turn: TurnSpec = {
+      prompt: 'yes',
+      attach: false,
+      mine: false,
+      queued: false,
+      steer: false,
+      notice: false,
+      rounds: [],
+      final: { reasoning: '', text: '', cuts: [] },
+      end: 'answered',
+      breakAt: 0,
+    }
+    const sim = simulate({ turns: [turn, turn, turn], refused: [], rewind: { after: 1, to: 1 } })
+    // The first page sees turn two. We reconnect before and after its rewind, then
+    // read just the prompt of turn one. Paging back from turn three must close the gap.
+    const { t } = hostile(sim, {
+      moves: [
+        { m: 'next', n: 3 },
+        { m: 'page', pick: 0, advance: 6, limit: 3, delay: 0 },
+        { m: 'reset', ahead: 2 },
+        { m: 'reset', ahead: 3 },
+        { m: 'page', pick: 11, advance: 0, limit: 1, delay: 0 },
+      ],
+      leads: [0],
+      refusals: [],
+    })
+    expect(thread(t)).toEqual(sim.expected)
+    settled(t)
+
+    // A page can also see the replacement before the stream announces the rewind.
+    // Keep the original turn together until the stream catches up.
+    const ahead = hostile(
+      sim,
+      {
+        moves: [
+          { m: 'next', n: 5 },
+          { m: 'next', n: 2 },
+          { m: 'reset', ahead: 3 },
+          { m: 'page', pick: 0, advance: 4, limit: 2, delay: 0 },
+        ],
+        leads: [0],
+        refusals: [],
+      },
+      everyStep(sim),
+    )
+    expect(thread(ahead.t)).toEqual(sim.expected)
+    settled(ahead.t)
   })
 
   test('T1 T2 T3 T4 T8 T12: replays, early and stale pages, Enter before admission and refusals draw the same thread', () => {
