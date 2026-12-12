@@ -69,6 +69,19 @@ export function confirmMachine(
   return machine
 }
 
+export class CloudStopped extends Error {}
+
+export function requireRunning(machine: CloudMachine): void {
+  // Sleeping machines are still RUNNING. A warm-up request cannot start a stopped instance.
+  if (['STOPPING', 'STOPPED', 'ERROR', 'FAILED'].includes(machine.status))
+    throw new CloudStopped(
+      machine.name +
+        ' is ' +
+        machine.status.toLowerCase() +
+        '. Check its status in Hermes Cloud before connecting.',
+    )
+}
+
 interface Directory {
   readonly token: string
   readonly fetched: number
@@ -78,6 +91,7 @@ interface Directory {
 export class CloudAccess {
   readonly #key: TokenKey
   readonly #tokens: TokenStore
+  #session = new AbortController()
   #directory: Directory | null = null
   #listing: Promise<Directory> | null = null
   // A machine pass cannot be refreshed. Keep it in the signed-in session only.
@@ -88,7 +102,13 @@ export class CloudAccess {
     this.#tokens = tokens
   }
 
+  get signal(): AbortSignal {
+    return this.#session.signal
+  }
+
   clear(): void {
+    this.#session.abort()
+    this.#session = new AbortController()
     this.#listing = null
     this.#directory = null
     this.#passes.clear()
@@ -129,11 +149,12 @@ export class CloudAccess {
 
   async #fetch(initial: string): Promise<Directory> {
     let token = initial
+    const session = this.signal
     const get = async () =>
       fetch(this.#key.url + '/api/agents', {
         headers: { Authorization: 'Bearer ' + token, accept: 'application/json' },
         redirect: 'error',
-        signal: AbortSignal.timeout(15_000),
+        signal: AbortSignal.any([session, AbortSignal.timeout(15_000)]),
       })
     let response = await get()
     if (response.status === 401) {
@@ -166,6 +187,7 @@ export class CloudAccess {
   async bearer(url: string, id: string | null, accountId?: string | null): Promise<string> {
     const { token, listing } = await this.#directoryFor(false)
     const machine = confirmMachine(listing, url, id, accountId)
+    requireRunning(machine)
     const key = JSON.stringify([machine.id, machine.url])
     let pending = this.#passes.get(key)
     if (pending) {

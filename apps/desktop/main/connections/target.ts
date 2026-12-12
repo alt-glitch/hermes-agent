@@ -36,6 +36,13 @@ export type BackendTarget =
     }
   | { readonly kind: 'ssh'; readonly id: ConnectionId; readonly ssh: SshTarget }
 
+export function usesCloudPortal(target: BackendTarget): boolean {
+  return (
+    (target.kind === 'cloud' || (target.kind === 'remote' && !!target.accountId && !!target.agentId)) &&
+    target.auth === 'oauth'
+  )
+}
+
 export function resolveTarget(override: Override, registry: Registry): BackendTarget {
   if (override?.kind === 'env')
     return {

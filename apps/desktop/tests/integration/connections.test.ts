@@ -26,12 +26,13 @@ import {
   writeFileSync,
 } from 'node:fs'
 import { join } from 'node:path'
-import type { ProfileId } from '@hermes/desktop-ipc'
+import { DEFAULT_PROFILE, type ProfileId } from '@hermes/desktop-ipc'
 import { isFailure } from '../../main/backend.ts'
 import { ChildRegistry, nodeSpawner } from '../../main/children.ts'
 import type { Doc } from '../../main/shared-file.ts'
 import type { Authorize } from '../../main/connections/oauth.ts'
 import { exchangeForAgent, gatewayFlow, portalFlow, signIn, stale } from '../../main/connections/oauth.ts'
+import { remoteEndpoint } from '../../main/connections/remote.ts'
 import { CloudAccess } from '../../main/connections/cloud.ts'
 import { removeEntry, saveEntry } from '../../main/connections/registry.ts'
 import { sshHosts } from '../../main/connections/ssh-config.ts'
@@ -370,6 +371,70 @@ const followRedirects: Authorize = async ({ url, redirectUri }) => {
 }
 
 describe('OAuth against the stand-in servers', () => {
+  test('only a verified Cloud dial waits out a cold start, and cancellation cuts off retries', async () => {
+    const started = Promise.withResolvers<void>()
+    const calls: string[] = []
+    const host = Bun.serve({
+      port: 0,
+      hostname: '127.0.0.1',
+      fetch(req) {
+        const path = new URL(req.url).pathname
+        calls.push(path)
+        if (path === '/cancel/health') started.resolve()
+        if (path === '/health' && calls.length > 1)
+          return new Response('ready', { headers: { 'Hermes-Tickets': '1' } })
+        if (path === '/api/ticket' && req.headers.get('Authorization') === 'Bearer verified')
+          return Response.json({ ticket: 'single-use' })
+        return new Response('waking', { status: 503 })
+      },
+    })
+    try {
+      const target = {
+        url: 'http://127.0.0.1:' + host.port,
+        kind: 'cloud',
+        id: null,
+        auth: 'oauth',
+        token: '',
+        agentId: 'owl',
+        headers: {},
+      } as const
+      let exchanges = 0
+      const verified = async () => {
+        exchanges++
+        return 'verified'
+      }
+      await remoteEndpoint(target, DEFAULT_PROFILE, async () => ({
+        kind: 'reauth',
+        message: 'Sign in',
+        retryable: false,
+      }))
+      expect(calls).toHaveLength(0)
+      const active = await remoteEndpoint(target, DEFAULT_PROFILE, verified)
+      expect(active).toMatchObject({ token: 'single-use' })
+      expect(calls).toEqual(['/health', '/health', '/api/ticket'])
+      expect(exchanges).toBe(1)
+      const denied = await remoteEndpoint(
+        { ...target, kind: 'remote', url: target.url + '/remote' },
+        DEFAULT_PROFILE,
+        verified,
+      )
+      expect(denied).toMatchObject({ kind: 'unreachable' })
+      const stop = new AbortController()
+      const pending = remoteEndpoint(
+        { ...target, url: target.url + '/cancel' },
+        DEFAULT_PROFILE,
+        verified,
+        stop.signal,
+      )
+      await started.promise
+      stop.abort()
+      expect(await pending).toMatchObject({ kind: 'cloud-down' })
+      expect(calls.slice(3)).toEqual(['/remote/health', '/cancel/health'])
+    } finally {
+      host.stop(true)
+    }
+  })
+
   test('Cloud discovery retries one rejected login, verifies audience and invalidates in-flight listings at sign-out', async () => {
     const audiences: string[] = []
     const address = 'https://gateway.example/Research'

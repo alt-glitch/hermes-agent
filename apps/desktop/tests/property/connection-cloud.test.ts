@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { confirmMachine, parseListing } from '../../main/connections/cloud.ts'
+import { CloudStopped, confirmMachine, parseListing, requireRunning } from '../../main/connections/cloud.ts'
 import { disconnect, syncCloud } from '../../main/connections/cloud-sync.ts'
 import { LOCAL_ID, parseRegistry, saveEntry } from '../../main/connections/registry.ts'
 
@@ -99,4 +99,12 @@ test('a matching manual cloud entry is linked without taking over a separate gat
     token: 'private',
   }).registry
   expect(syncCloud(manual, directory([owl]))).toBe(manual)
+})
+
+test('a sleeping machine can wake but stopped and failed machines fail without a dial', () => {
+  const machine = confirmMachine(directory([owl]), owl.dashboardUrl, 'owl')
+  expect(() => requireRunning(machine)).not.toThrow()
+  for (const status of ['FAILED', 'ERROR', 'STOPPING', 'STOPPED']) {
+    expect(() => requireRunning({ ...machine, status })).toThrow(CloudStopped)
+  }
 })

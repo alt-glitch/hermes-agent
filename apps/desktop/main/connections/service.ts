@@ -32,9 +32,9 @@ import { sshHosts } from './ssh-config.ts'
 import type { SshTunnels } from './ssh.ts'
 import type { ConnectionStore } from './store.ts'
 import type { BackendTarget, Override } from './target.ts'
-import { resolveTarget, targetOf } from './target.ts'
+import { resolveTarget, targetOf, usesCloudPortal } from './target.ts'
 import { SignInAgain } from './tokens.ts'
-import { CloudAccess } from './cloud.ts'
+import { CloudAccess, CloudStopped } from './cloud.ts'
 import { atMachine, disconnect, syncCloud } from './cloud-sync.ts'
 import type { TokenKey } from './tokens.ts'
 
@@ -70,6 +70,7 @@ export class Connections {
   /** A selection for this launch. Null follows the saved primary. */
   #selected: string | null = null
   #generation = 0
+  #requests = new AbortController()
   readonly #cloud: CloudAccess
   readonly handshakes = new GatewayHandshakes()
 
@@ -152,6 +153,8 @@ export class Connections {
     const after = this.#current()
     const changed = reauthorize || JSON.stringify(after) !== JSON.stringify(before)
     if (changed) {
+      this.#requests.abort()
+      this.#requests = new AbortController()
       this.handshakes.clear()
       this.#generation++
     }
@@ -163,6 +166,7 @@ export class Connections {
   }
 
   #dialer(target: BackendTarget, generation?: number): Dialer {
+    const thisTarget = this.#requests.signal
     switch (target.kind) {
       case 'local':
         return this.#deps.local
@@ -181,7 +185,12 @@ export class Connections {
       case 'cloud':
         return async (profile, step) => {
           step('connect')
-          const endpoint = await remoteEndpoint(target, profile, () => this.#tokenFor(target))
+          const signal = usesCloudPortal(target)
+            ? AbortSignal.any([thisTarget, this.#cloud.signal])
+            : thisTarget
+          const endpoint = await remoteEndpoint(target, profile, () => this.#tokenFor(target), signal)
+          if (!signal.aborted && usesCloudPortal(target) && isFailure(endpoint) && endpoint.kind === 'reauth')
+            this.#cloud.clear()
           if (generation === this.#generation && !isFailure(endpoint) && Object.keys(target.headers).length)
             return { ...endpoint, wsUrl: this.handshakes.issue(endpoint.wsUrl, target.headers) }
           return endpoint
@@ -202,7 +211,7 @@ export class Connections {
           }
     }
     try {
-      if (target.kind === 'cloud' || (target.accountId && target.agentId))
+      if (usesCloudPortal(target))
         return await this.#cloud.bearer(target.url, target.agentId, target.accountId)
       const tokens = this.#deps.store.tokens
       const key: TokenKey = { id: target.id, url: target.url }
@@ -214,7 +223,9 @@ export class Connections {
       ).accessToken
     } catch (error) {
       if (error instanceof SignInAgain || error instanceof Refusal) return reauth(error.message)
-      if (target.kind !== 'cloud') throw error
+      if (!usesCloudPortal(target)) throw error
+      if (error instanceof CloudStopped)
+        return { kind: 'cloud-down', message: error.message, retryable: false }
       return {
         kind: 'cloud-down',
         message: 'Hermes Cloud is unavailable. Try signing in again or retry shortly.',
@@ -257,10 +268,7 @@ export class Connections {
 
   #authorizationChanged(id: string | null): void {
     const target = this.#current()
-    const cloud =
-      target.kind === 'cloud' ||
-      (target.kind === 'remote' && !!target.accountId && !!target.agentId && target.auth === 'oauth')
-    const active = id === null ? cloud : target.kind === 'remote' && target.id === id
+    const active = id === null ? usesCloudPortal(target) : target.kind === 'remote' && target.id === id
     this.#changed(this.#registry, this.#selected, active)
   }
 

@@ -1,44 +1,74 @@
 /** A remote dial follows the same contract as local gateway attach. New servers advertise
  * ticket minting in /health. Older gateways accept a token in the WebSocket handshake. */
+import { setTimeout as delay } from 'node:timers/promises'
 import { DEFAULT_PROFILE, s, type BackendFailure, type ProfileId } from '@hermes/desktop-ipc'
 import type { Endpoint } from '../backend.ts'
 import type { BackendTarget } from './target.ts'
-import { wsUrlOf } from './target.ts'
+import { usesCloudPortal, wsUrlOf } from './target.ts'
 
 type Remote = Extract<BackendTarget, { kind: 'remote' | 'cloud' }>
 const ticket = s.looseObject({ ticket: s.string({ min: 1, max: 8192, pattern: /^[\w-]+$/ }) })
 const TIMEOUT = 5_000
+const CLOUD_WAKE_TIMEOUT = 120_000
+
+/** A sleeping machine may need several requests before its proxy can reach the gateway.
+ * Only 503 and a timed-out wake are retried. A refusal or a switch ends the attempt. */
+async function probe(
+  url: string,
+  headers: Readonly<Record<string, string>>,
+  until: number,
+  stop: AbortSignal,
+  wait = 500,
+): Promise<Response | null> {
+  if (stop.aborted) return null
+  const timeout = AbortSignal.timeout(TIMEOUT)
+  const response = await fetch(url, {
+    headers,
+    redirect: 'manual',
+    signal: AbortSignal.any([timeout, stop]),
+  }).catch(() => null)
+  const transient = response?.status === 503 || (!response && timeout.aborted)
+  if (!transient || stop.aborted || Date.now() + wait >= until) return response
+  await response?.body?.cancel().catch(() => undefined)
+  await delay(wait, undefined, { signal: stop }).catch(() => undefined)
+  return probe(url, headers, until, stop, Math.min(5000, wait * 2))
+}
 
 export async function remoteEndpoint(
   target: Remote,
   profile: ProfileId,
   tokenFor: () => Promise<string | BackendFailure>,
+  stop = new AbortController().signal,
 ): Promise<Endpoint | BackendFailure> {
   const base = target.url.replace(/\/+$/, '')
+  const cloud = usesCloudPortal(target)
   const unavailable: BackendFailure = {
-    kind: target.kind === 'cloud' ? 'cloud-down' : 'unreachable',
+    kind: cloud ? 'cloud-down' : 'unreachable',
     message: `No Hermes backend answers at ${base}.`,
     retryable: true,
   }
-  const request = {
-    headers: target.headers,
-    redirect: 'manual',
-    signal: AbortSignal.timeout(TIMEOUT),
-  } as const
-  const health = await fetch(`${base}/health`, request).catch(() => null)
+  if (stop.aborted) return unavailable
+  // Verify a Cloud audience before even sending the probe. A signed-out or stopped machine
+  // should not be woken by a stale URL saved in the registry.
+  const issued = cloud ? await tokenFor() : null
+  if (issued !== null && typeof issued !== 'string') return issued
+  const until = cloud ? Date.now() + CLOUD_WAKE_TIMEOUT : 0
+  const health = await probe(base + '/health', target.headers, until, stop)
   await health?.body?.cancel()
-  if (!health?.ok) return unavailable
-  const bearer = await tokenFor()
+  if (!health?.ok || stop.aborted) return unavailable
+  const bearer = issued ?? (await tokenFor())
   if (typeof bearer !== 'string') return bearer
+  if (stop.aborted) return unavailable
   const query = profile === DEFAULT_PROFILE ? '' : `?profile=${encodeURIComponent(profile)}`
   const endpoint = { headers: target.headers, wsUrl: wsUrlOf(base) + query, httpOrigin: base }
   if (health.headers.get('Hermes-Tickets') !== '1')
     return { ...endpoint, token: bearer, singleUse: Object.keys(target.headers).length > 0 }
-  const response = await fetch(`${base}/api/ticket${query}`, {
-    redirect: 'manual',
-    headers: { ...target.headers, Authorization: `Bearer ${bearer}` },
-    signal: AbortSignal.timeout(TIMEOUT),
-  }).catch(() => null)
+  const response = await probe(
+    base + '/api/ticket' + query,
+    { ...target.headers, Authorization: 'Bearer ' + bearer },
+    until,
+    stop,
+  )
   if (response === null) return unavailable
   if (!response.ok) {
     await response.body?.cancel()
