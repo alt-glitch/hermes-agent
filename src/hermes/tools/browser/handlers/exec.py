@@ -19,9 +19,8 @@ from hermes.core.redact import Mode, Redacted, Redactor, RedactPolicy
 from hermes.core.scalars import parse_bool
 from hermes.tools.browser import harness, screenshot
 from hermes.tools.browser import session as _state
-from hermes.tools.browser import settings as _settings
 from hermes.tools.browser.local import LaunchError
-from hermes.tools.browser.session import LOCAL_SUFFIX, PROVIDER_CLASS, BrowserState, Kind
+from hermes.tools.browser.session import LOCAL_SUFFIX, PROVIDER_CLASS, BrowserConnection, BrowserState, Kind
 from hermes.tools.browser.settings import BROWSER_USE, Settings
 from hermes.tools.browser.urls import CODE_URL, Gate
 from hermes.tools.net import UrlPolicy, WebsitePolicy
@@ -82,7 +81,8 @@ def _cdp_env(env: dict[str, str], url: str) -> None:
     env["BU_CDP_URL" if url.startswith(("http://", "https://")) else "BU_CDP_WS"] = url
 
 
-def _session_route(ctx: ToolContext, state: BrowserState, settings: Settings, key: str, route: Route) -> str | None:
+def _session_route(ctx: ToolContext, state: BrowserConnection, settings: Settings, key: str,
+                   route: Route) -> str | None:
     cloud = settings.cloud
     try:
         session = state.session(ctx, settings, key)
@@ -109,7 +109,7 @@ def _session_route(ctx: ToolContext, state: BrowserState, settings: Settings, ke
     return None
 
 
-def _route(ctx: ToolContext, state: BrowserState, settings: Settings, name: str, local: bool,
+def _route(ctx: ToolContext, state: BrowserConnection, settings: Settings, name: str, local: bool,
            sidecar: bool, env: dict[str, str]) -> tuple[Route, str | None]:
     route = Route(env, sidecar)
     if env.get("BU_CDP_URL") or env.get("BU_CDP_WS"):
@@ -193,8 +193,12 @@ def browser_exec(args: dict[str, Any], ctx: ToolContext) -> str | ToolOutcome:
         return _error("No code provided. Pass Python that uses the pre-imported helpers, e.g. "
                       "new_tab(\"https://example.com\") then print(page_info()).")
     state = _state.of(ctx.state)
-    settings = _settings.read(ctx, state.live_cdp)
-    state.new_turn(ctx.turn, settings.headed)
+    with state.activity(ctx) as (run, settings):
+        return _drive(ctx, state, run, settings, code, args)
+
+
+def _drive(ctx: ToolContext, state: BrowserState, run: BrowserConnection, settings: Settings,
+           code: str, args: dict[str, Any]) -> str | ToolOutcome:
     gate = Gate(UrlPolicy.from_settings(ctx.config, ctx.environ), WebsitePolicy.load(ctx.config.user, ctx.home.path),
                 settings.local_backend)
     blocked, sidecar = _verdict(code, gate, settings)
@@ -207,39 +211,47 @@ def browser_exec(args: dict[str, Any], ctx: ToolContext) -> str | ToolOutcome:
         return _error(f"Invalid session name {name!r}: use 1-64 letters, digits, dashes, or underscores (e.g. 'r7k2').")
     route_key = f"bu-named-{name}" if name else ctx.session_id
     if not CODE_URL.search(code):
-        sidecar = state.sidecar_routes.get(route_key, False)
-    with state.activity(settings.inactivity_timeout):
-        workspace = _workspace(ctx)
-        env = harness.environ(ctx, name=name or "default", workspace=workspace)
-        route, error = _route(ctx, state, settings, name, bool(args.get("local")), sidecar, env)
-        if error:
-            return _error(error)
-        state.sidecar_routes[route_key] = route.sidecar
-        if route.sidecar:
-            env["BU_NAME"] = f"_local_{name or 'default'}"[:64]
-        if name and not route.private_browser:
-            code = _OWN_TAB + code
-        cloud = settings.cloud
-        if "BU_AUTOSPAWN" not in env and cloud is not None and cloud.name == BROWSER_USE and not cloud.managed \
-                and env.get("BROWSER_USE_API_KEY"):
-            env["BU_AUTOSPAWN"] = "1"
-        return _run(ctx, state, settings, route, code, args, workspace, name, route_key)
+        sidecar = run.sidecar_routes.get(route_key, False)
+    workspace = _workspace(ctx)
+    env = harness.environ(ctx, name=name or "default", workspace=workspace, namespace=run.namespace)
+    route, error = _route(ctx, run, settings, name, bool(args.get("local")), sidecar, env)
+    if error:
+        return _error(error)
+    run.sidecar_routes[route_key] = route.sidecar
+    if route.sidecar:
+        env["BU_NAME"] = f"_local_{name or 'default'}"[:64]
+    if name and not route.private_browser:
+        code = _OWN_TAB + code
+    cloud = settings.cloud
+    if "BU_AUTOSPAWN" not in env and cloud is not None and cloud.name == BROWSER_USE and not cloud.managed \
+            and env.get("BROWSER_USE_API_KEY"):
+        env["BU_AUTOSPAWN"] = "1"
+    return _run(ctx, state, run, settings, route, code, args, workspace, name, route_key)
 
 
-def _run(ctx: ToolContext, state: BrowserState, settings: Settings, route: Route, code: str, args: dict[str, Any],
-         workspace: str | None, name: str, route_key: str) -> str | ToolOutcome:
+def _run(ctx: ToolContext, state: BrowserState, run: BrowserConnection, settings: Settings, route: Route,
+         code: str, args: dict[str, Any], workspace: str | None, name: str, route_key: str) -> str | ToolOutcome:
+    ctx.check_profile()
     scrub = redactor(ctx, state)
-    supervisor = state.supervise(ctx, route.supervise, settings, lambda t: scrub.redact(t, Mode(force=True))) \
+    supervisor = run.supervise(ctx, route.supervise, settings, lambda t: scrub.redact(t, Mode(force=True))) \
         if route.supervise else None
     daemon = harness.daemon_of(route.env)
-    with state.lock:
-        state.daemons.add(daemon)
+    ctx.check_profile()
+    with run.lock:
+        if run.closed or ctx.cancel.is_set:
+            return _error("Browser connection closed or interrupted.")
+        run.daemons.add(daemon)
     timeout = _clamp(args.get("timeout_s", DEFAULT_TIMEOUT))
     started = time.time()
     try:
         done = harness.execute(ctx, route.env, code, timeout, route.activate)
     except OSError as exc:
         return _error(f"Failed to launch browser-use CLI: {exc}")
+    finally:
+        if run.closed:
+            harness.stop_daemon(daemon)
+    if run.closed:
+        return _error("Browser connection closed or interrupted.")
     if supervisor is not None:
         supervisor.driven_target = harness.current_target(daemon) or supervisor.driven_target
     if done.timed_out:

@@ -10,15 +10,15 @@ browser and says so), else the local engine (Chromium, or `lightpanda serve`). A
 import enum
 import logging
 import threading
+import uuid
 from collections.abc import Callable, Generator, Mapping
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass, field
 
-from hermes.core.units import Seconds
 from hermes.tools.browser import cloud as _cloud
 from hermes.tools.browser import harness
 from hermes.tools.browser.local import LaunchError, LocalBrowser, launch_chromium, launch_lightpanda
-from hermes.tools.browser.settings import Settings
+from hermes.tools.browser.settings import Settings, read
 from hermes.tools.browser.supervisor import Supervisor
 from hermes.tools.net import Http
 from hermes.tools.registry.types import ConversationState, ToolContext
@@ -49,6 +49,12 @@ class Session:
     environ: Mapping[str, str] = field(default_factory=dict)   # what the release request may use
     fallback_reason: str | None = None
 
+    def stop(self) -> None:
+        if self.local is not None:
+            self.local.stop()
+        if self.cloud is not None:
+            _cloud.release(Http(self.environ), self.cloud[1], self.cloud[0])
+
     def dead(self, shared: LocalBrowser | None) -> bool:
         if self.local is not None:
             return not self.local.alive()
@@ -77,121 +83,92 @@ def resolve_cdp(url: str, ctx: ToolContext) -> str:
     return str(found).strip() if found else raw
 
 
-class BrowserState:
-    def __init__(self) -> None:
-        self.lock = threading.RLock()
+class BrowserConnection:
+    """All processes owned by one connection. A reconnect swaps the entire set
+    before shutting down the old one, even if a launch is still in flight."""
+
+    def __init__(self, endpoint: str) -> None:
+        self.endpoint = endpoint
+        self.namespace = uuid.uuid4().hex
+        self.lock = threading.Lock()
+        self._startup = threading.Lock()
+        self.closed = False
         self.sessions: dict[str, Session] = {}
-        self.shared: LocalBrowser | None = None     # the one Chromium of a persistent profile
+        self.shared: LocalBrowser | None = None
         self.daemons: set[harness.Daemon] = set()
         self.supervisor: Supervisor | None = None
-        self.live_cdp = ""                           # `/browser connect`
         self.sidecar_routes: dict[str, bool] = {}
-        self.notes: dict[str, str] = {}
-        self.noted: set[str] = set()
-        self.secrets: set[str] = set()               # values the vault typed: masked in every output
-        self._timer: threading.Timer | None = None
-        self._turn: int | None = None
-        self._generation = 0
-        self._active = 0
 
-    # --- lifecycle --------------------------------------------------------------------------
-
-    def new_turn(self, turn: int, headed: bool) -> None:
-        """`main` closes a task's browsers at the end of every turn unless the window is headed."""
+    def _remove_dead(self, session: Session) -> None:
         with self.lock:
-            stale = self._turn is not None and turn != self._turn and not headed
-            self._turn = turn
-            keys = [k for k, s in self.sessions.items() if s.turn != turn] if stale else []
-        for key in keys:
-            self.close_session(key)
-
-    @contextmanager
-    def activity(self, timeout: Seconds) -> Generator[None]:
-        """Only idle time counts. A late reply cannot rearm a closed browser."""
-        with self.lock:
-            generation = self._generation
-            self._active += 1
-            if self._timer is not None:
-                self._timer.cancel()
-                self._timer = None
-        try:
-            yield
-        finally:
-            with self.lock:
-                if generation == self._generation:
-                    self._active -= 1
-                    if self._active == 0 and (self.sessions or self.daemons):
-                        self._timer = threading.Timer(min(timeout, threading.TIMEOUT_MAX / 2), self._reap)
-                        self._timer.daemon = True
-                        self._timer.start()
-
-    def _reap(self) -> None:
-        with self.lock:
-            if self._timer is threading.current_thread() and not self._active:
-                self.close()
-
-    def close_session(self, key: str) -> None:
-        with self.lock:
-            session = self.sessions.pop(key, None)
-            supervisor = self.supervisor if session and self.supervisor and \
-                self.supervisor.url == session.cdp_url else None
+            if self.sessions.pop(session.key, None) is None:
+                return
+            supervisor = self.supervisor if self.supervisor and self.supervisor.url == session.cdp_url else None
             if supervisor is not None:
                 self.supervisor = None
-            shared_left = any(s.local is None and s.kind is Kind.CHROMIUM for s in self.sessions.values())
-            shared = self.shared if not shared_left else None
-            if shared is not None:
-                self.shared = None
-        if supervisor is not None:
-            supervisor.stop()
-        if session is None:
-            return
-        for daemon in [d for d in self.daemons if d.name in _names_of(key)]:
-            harness.stop_daemon(daemon)
-            self.daemons.discard(daemon)
-        if session.local is not None:
-            session.local.stop()
-        if shared is not None and session.kind is Kind.CHROMIUM:
-            shared.stop()
-        if session.cloud is not None:
-            _cloud.release(Http(session.environ), session.cloud[1], session.cloud[0])
-
-    def close(self) -> None:
-        with self.lock:
-            self._generation += 1
-            self._active = 0
-            if self._timer is not None:
-                self._timer.cancel()
-                self._timer = None
-            keys = list(self.sessions)
-            supervisor, self.supervisor = self.supervisor, None
-            daemons, self.daemons = set(self.daemons), set()
+            daemons = {d for d in self.daemons if d.name in _names_of(session.key)}
+            self.daemons.difference_update(daemons)
+            shared = None
+            if self.shared is not None and not self.shared.alive():
+                shared, self.shared = self.shared, None
         if supervisor is not None:
             supervisor.stop()
         for daemon in daemons:
             harness.stop_daemon(daemon)
-        for key in keys:
-            self.close_session(key)
-        with self.lock:
-            shared, self.shared = self.shared, None
+        session.stop()
         if shared is not None:
             shared.stop()
 
-    # --- sessions ---------------------------------------------------------------------------
+    def close(self) -> None:
+        with self.lock:
+            self.closed = True
+            sessions, self.sessions = self.sessions, {}
+            supervisor, self.supervisor = self.supervisor, None
+            daemons, self.daemons = self.daemons, set()
+            shared, self.shared = self.shared, None
+        if supervisor is not None:
+            supervisor.stop()
+        for daemon in daemons:
+            harness.stop_daemon(daemon)
+        for session in sessions.values():
+            session.stop()
+        if shared is not None:
+            shared.stop()
+
+    def _check(self, ctx: ToolContext) -> None:
+        ctx.check_profile()
+        if self.closed or ctx.cancel.is_set:
+            raise LaunchError("Browser connection closed or interrupted.")
 
     def session(self, ctx: ToolContext, settings: Settings, key: str) -> Session:
-        with self.lock:
-            existing = self.sessions.get(key)
-            if existing is not None and not existing.dead(self.shared):
-                return existing
-        if existing is not None:
-            logger.info("Replacing dead browser session for %s", key)
-            self.close_session(key)
-        created = self._create(ctx, settings, key)
-        with self.lock:
-            self.sessions[key] = created
-        return created
+        # Serialize duplicate starts without making close wait for a remote service.
+        with self._startup:
+            self._check(ctx)
+            with self.lock:
+                existing = self.sessions.get(key)
+                if existing is not None and not existing.dead(self.shared):
+                    return existing
+            if existing is not None:
+                self._remove_dead(existing)
+            with ExitStack() as cleanup:
+                created = self._create(ctx, settings, key)
+                cleanup.callback(created.stop)
+                if created.kind is Kind.CLOUD:
+                    self._check(ctx)
+                    created.cdp_url = resolve_cdp(created.cdp_url, ctx)
+                self._check(ctx)
+                with self.lock:
+                    if self.closed or ctx.cancel.is_set:
+                        raise LaunchError("Browser connection closed or interrupted.")
+                    if settings.user_data_dir and created.kind is Kind.CHROMIUM and created.local is not None:
+                        # Transfer the new process to the connection only on publication.
+                        self.shared, created.local = created.local, None
+                    self.sessions[key] = created
+                cleanup.pop_all()
+                return created
 
     def _create(self, ctx: ToolContext, settings: Settings, key: str) -> Session:
+        self._check(ctx)
         if settings.cdp_override and not key.endswith(LOCAL_SUFFIX):
             return Session(key, Kind.OVERRIDE, resolve_cdp(settings.cdp_override, ctx), ctx.turn)
         if key.endswith(LOCAL_SUFFIX) or settings.cloud is None:
@@ -200,6 +177,7 @@ class BrowserState:
         try:
             made = _cloud.create(cloud, Http(ctx.environ, cancel=ctx.cancel), ctx.environ, key)
         except Exception as exc:
+            self._check(ctx)
             name = PROVIDER_CLASS.get(cloud.name, cloud.name)
             logger.warning("Cloud provider %s failed (%s); falling back to local Chromium for %s", name, exc, key)
             try:
@@ -209,24 +187,21 @@ class BrowserState:
                                   f"fallback also failed ({local_error})") from exc
             local.fallback_reason = str(exc)
             return local
-        return Session(key, Kind.CLOUD, resolve_cdp(made[0].cdp_url, ctx), ctx.turn, cloud=made,
-                       environ=dict(ctx.environ))
+        return Session(key, Kind.CLOUD, made[0].cdp_url, ctx.turn, cloud=made, environ=dict(ctx.environ))
 
     def _create_local(self, ctx: ToolContext, settings: Settings, key: str) -> Session:
+        self._check(ctx)
         if settings.engine == "lightpanda":
             name = "lp_" + key.replace(":", "_").replace("@", "_")[:48]
             browser = launch_lightpanda(ctx, name, block_private=not settings.local_backend)
             return Session(key, Kind.LIGHTPANDA, browser.cdp_url, ctx.turn, local=browser)
-        if not settings.user_data_dir:
-            browser = launch_chromium(ctx, settings, key)
-            return Session(key, Kind.CHROMIUM, browser.cdp_url, ctx.turn, local=browser)
-        with self.lock:
-            shared = self.shared if self.shared is not None and self.shared.alive() else None
-        if shared is None:
-            shared = launch_chromium(ctx, settings, f"profile:{settings.user_data_dir}")
+        if settings.user_data_dir:
             with self.lock:
-                self.shared = shared
-        return Session(key, Kind.CHROMIUM, shared.cdp_url, ctx.turn)
+                if self.shared is not None and self.shared.alive():
+                    return Session(key, Kind.CHROMIUM, self.shared.cdp_url, ctx.turn)
+        profile_key = f"profile:{settings.user_data_dir}" if settings.user_data_dir else key
+        browser = launch_chromium(ctx, settings, profile_key)
+        return Session(key, Kind.CHROMIUM, browser.cdp_url, ctx.turn, local=browser)
 
     # --- the supervisor ---------------------------------------------------------------------
 
@@ -234,8 +209,15 @@ class BrowserState:
                   redact: Callable[[str], str]) -> Supervisor | None:
         """The conversation's supervisor on *url* (restarted when the endpoint changed). A failed attach
         never fails the call."""
-        with self.lock:
-            current = self.supervisor
+        with self._startup:
+            with self.lock:
+                if self.closed:
+                    return None
+                current = self.supervisor
+            return self._attach(ctx, url, settings, redact, current)
+
+    def _attach(self, ctx: ToolContext, url: str, settings: Settings, redact: Callable[[str], str],
+                current: Supervisor | None) -> Supervisor | None:
         if current is not None and current.url == url and current.alive():
             return current
         if current is not None:
@@ -246,8 +228,86 @@ class BrowserState:
             logger.debug("CDP supervisor attach failed (non-fatal): %s", exc)
             made = None
         with self.lock:
-            self.supervisor = made
-        return made
+            if not self.closed:
+                self.supervisor = made
+                return made
+        if made is not None:
+            made.stop()
+        return None
+
+
+class BrowserState:
+    def __init__(self) -> None:
+        self.lock = threading.Lock()
+        self.connection = BrowserConnection("")
+        self.notes: dict[str, str] = {}
+        self.noted: set[str] = set()
+        self.secrets: set[str] = set()  # values the vault typed: masked in every output
+        self._timer: threading.Timer | None = None
+        self._turn: int | None = None
+        self._active = 0
+
+    @property
+    def live_cdp(self) -> str:
+        return self.connection.endpoint
+
+    @property
+    def sessions(self) -> dict[str, Session]:
+        return self.connection.sessions
+
+    @property
+    def supervisor(self) -> Supervisor | None:
+        return self.connection.supervisor
+
+    @contextmanager
+    def activity(self, ctx: ToolContext) -> Generator[tuple[BrowserConnection, Settings]]:
+        """Only idle time counts. A late reply cannot rearm a closed connection."""
+        with self.lock:
+            settings = read(ctx, self.live_cdp)
+            stale = self._turn is not None and ctx.turn != self._turn and not settings.headed
+            self._turn = ctx.turn
+            previous = self._replace() if stale else None
+            run = self.connection
+            self._active += 1
+            if self._timer is not None:
+                self._timer.cancel()
+                self._timer = None
+        try:
+            if previous is not None:
+                previous.close()
+            yield run, settings
+        finally:
+            with self.lock:
+                if run is self.connection:
+                    self._active -= 1
+                    if self._active == 0 and (run.sessions or run.daemons or run.shared or run.supervisor):
+                        delay = min(settings.inactivity_timeout, threading.TIMEOUT_MAX / 2)
+                        self._timer = threading.Timer(delay, self._reap)
+                        self._timer.daemon = True
+                        self._timer.start()
+
+    def _reap(self) -> None:
+        with self.lock:
+            if self._timer is not threading.current_thread() or self._active:
+                return
+            previous = self._replace()
+        previous.close()
+
+    def _replace(self, endpoint: str | None = None) -> BrowserConnection:
+        previous = self.connection
+        with previous.lock:
+            previous.closed = True
+        self.connection = BrowserConnection(previous.endpoint if endpoint is None else endpoint)
+        self._active = 0
+        if self._timer is not None:
+            self._timer.cancel()
+            self._timer = None
+        return previous
+
+    def close(self, endpoint: str | None = None) -> None:
+        with self.lock:
+            previous = self._replace(endpoint)
+        previous.close()
 
 
 def _names_of(key: str) -> set[str]:
@@ -274,10 +334,7 @@ def connect(conversation: ConversationState, url: str) -> None:
     """`/browser connect`: every later browser call of *conversation* drives the browser at *url* (a
     `ws://.../devtools/browser/...` endpoint or an HTTP discovery root). The browsers and harness daemons
     bound to the previous endpoint are closed: a daemon keeps the endpoint it started with."""
-    state = of(conversation)
-    state.close()
-    with state.lock:
-        state.live_cdp = url.strip()
+    of(conversation).close(url.strip())
 
 
 def disconnect(conversation: ConversationState) -> None:

@@ -115,7 +115,7 @@ def _namespace(env: dict[str, str], home_key: str, cwd: Path) -> None:
     env["BH_TMP_DIR_SHARED"] = "1"
 
 
-def environ(ctx: ToolContext, *, name: str, workspace: str | None) -> dict[str, str]:
+def environ(ctx: ToolContext, *, name: str, workspace: str | None, namespace: str = "") -> dict[str, str]:
     """The harness CLI's environment: a browser child's, plus the one credential the harness itself
     reads (Browser Use's key, for a cloud browser it starts), no update check and no telemetry."""
     env = browser_environ(ctx)
@@ -124,7 +124,7 @@ def environ(ctx: ToolContext, *, name: str, workspace: str | None) -> dict[str, 
         env["BROWSER_USE_API_KEY"] = key
     env.setdefault("ANONYMIZED_TELEMETRY", "false")
     env["BH_UPDATE_CHECK"] = "0"
-    _namespace(env, ctx.home.key, ctx.cwd)
+    _namespace(env, f"{ctx.home.key}\0{namespace}" if namespace else ctx.home.key, ctx.cwd)
     env["BU_NAME"] = name
     if workspace and "BH_AGENT_WORKSPACE" not in env:
         env["BH_AGENT_WORKSPACE"] = workspace
