@@ -7,8 +7,8 @@
     DIR/venv/          a relocatable venv with Hermes installed into it (not editable)
     DIR/bin/hermes     the launcher (`hermes.cmd` on Windows), finding everything relative to itself
 
-The payload is staged beside DIR and renamed into place whole: a killed bundle leaves the previous
-payload or none, never a mix.
+Publication keeps the previous payload in a named sibling for recovery. New builds never
+reuse temporary directories or remove unrelated output directories.
 """
 
 import argparse
@@ -21,41 +21,37 @@ import tarfile
 from pathlib import Path
 
 from pm.artifacts.packages import Role, get
-from pm.disk.fs import publish_tree, remove_tree, write_json
+from pm.disk.fs import remove_tree, write_json
+from pm.disk.payload import staging_directory
 from pm.disk.store import StoreState
 from pm.environments.install import Session, tool_env_of
 from pm.environments.venv import child_env, site_packages
 from pm.errors import InstallError
-from pm.layout import Layout
+from pm.layout import Layout, validate_payload
 
 
 def bundle(args: argparse.Namespace) -> int:
     layout = Layout.resolve()
-    out = Path(args.out).resolve()
-    staging = out.with_name(f".{out.name}.staging")
-    remove_tree(staging)
-    staging.mkdir(parents=True)
+    out = Path(args.out).absolute()
     session = Session(layout)
     try:
-        commit = _commit(layout.checkout, args.ref or "HEAD")
-        stamp = _stamp(layout.checkout, commit)
-        _repo(layout.checkout, commit, staging / "repo")
-        entries = _store(session, staging / "store")
-        python = next(e for e in entries if e.package == "python")
-        uv = next(e for e in entries if e.package == "uv")
-        _venv(session, staging, python.name, uv.name, args.cache or layout.uv_cache)
-        _launcher(staging, layout, python.name, _tool_env(session, entries, staging))
-        write_json(staging / "manifest.json", {
-            "schema": 1, "repo": "repo", "venv": "venv", "store": "store", "target": layout.target.value,
-            "commit": commit,
-            "runtime": {"commands": {"hermes": "bin/hermes.cmd" if layout.target.windows else "bin/hermes"}}})
-        write_json(staging / "install-stamp.json", stamp)
+        with staging_directory(out, lambda path: validate_payload(path, layout.target)) as staging:
+            commit = _commit(layout.checkout, args.ref or "HEAD")
+            stamp = _stamp(layout.checkout, commit)
+            _repo(layout.checkout, commit, staging / "repo")
+            entries = _store(session, staging / "store")
+            python = next(e for e in entries if e.package == "python")
+            uv = next(e for e in entries if e.package == "uv")
+            _venv(session, staging, python.name, uv.name, args.cache or layout.uv_cache)
+            _launcher(staging, layout, python.name, _tool_env(session, entries, staging))
+            write_json(staging / "manifest.json", {
+                "schema": 1, "repo": "repo", "venv": "venv", "store": "store", "target": layout.target.value,
+                "commit": commit,
+                "runtime": {"commands": {"hermes": "bin/hermes.cmd" if layout.target.windows else "bin/hermes"}}})
+            write_json(staging / "install-stamp.json", stamp)
     except (InstallError, OSError, subprocess.CalledProcessError) as error:
-        remove_tree(staging)
         print(f"✗ bundle: {error}")
         return 1
-    remove_tree(out)
-    publish_tree(staging, out)
     print(f"✓ payload for {layout.target.value} in {out}")
     return 0
 

@@ -55,6 +55,13 @@ def _payload(start: Path, target: Target) -> Path | None:
     manifest = root / "manifest.json"
     if not manifest.exists():
         return None
+    validate_payload(root, target)
+    return root
+
+
+def validate_payload(root: Path, target: Target) -> None:
+    """Only accept the fixed layout and launcher for this platform."""
+    manifest = root / "manifest.json"
     if manifest.is_symlink() or not manifest.is_file():
         raise InstallError("bundle", "expected a regular manifest.json")
     try:
@@ -65,10 +72,13 @@ def _payload(start: Path, target: Target) -> Path | None:
             raise ValueError
     except (OSError, KeyError, TypeError, ValueError, RecursionError) as error:
         raise InstallError("bundle", f"invalid manifest for {target.value}: {manifest}") from error
-    for path in (root / "repo", root / "store"):
+    for path in (root / "repo", root / "store", root / "venv", root / "bin"):
         if path.is_symlink() or path.is_junction() or not path.is_dir():
             raise InstallError("bundle", f"expected the packaged directory {path}")
-    return root
+    for item in ("store/store.json", data["runtime"]["commands"]["hermes"]):
+        path = root / item
+        if path.is_symlink() or not path.is_file():
+            raise InstallError("bundle", f"expected the packaged file {path}")
 
 
 class Layout(NamedTuple):

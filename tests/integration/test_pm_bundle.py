@@ -229,13 +229,15 @@ def test_bundle_archive_and_stamp_pin_one_commit_even_if_the_ref_moves(
     layout = Layout.resolve({"HERMES_HOME": str(tmp_path / "home")}, checkout=repo)
     monkeypatch.setattr(Layout, "resolve", lambda: layout)
 
-    def move(*_args: object) -> list[SimpleNamespace]:
+    def move(_session: object, dest: Path) -> list[SimpleNamespace]:
+        dest.mkdir()
+        (dest / "store.json").write_text("{}")
         (repo / "content").write_text("second")
         _git(repo, "commit", "-qam", "second")
         return [SimpleNamespace(package=n, name=n, version="0") for n in ("python", "uv")]
 
     monkeypatch.setattr(bundle, "_store", move)
-    monkeypatch.setattr(bundle, "_venv", lambda *args: None)
+    monkeypatch.setattr(bundle, "_venv", lambda session, staging, *args: (staging / "venv").mkdir())
     assert bundle.bundle(argparse.Namespace(out=str(out), cache=None, ref="main")) == 0
     assert (out / "repo/content").read_text() == "first"
     assert json.loads((out / "manifest.json").read_text())["commit"] == commit
