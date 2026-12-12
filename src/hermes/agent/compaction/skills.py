@@ -6,7 +6,7 @@ when the summarizer paraphrased them away, and the summary row then states the r
 to them, once. A skill loaded just now (or named by the user in the kept tail) keeps its body.
 A `/skill` turn is quoted as the user typed it, never as the skill text it expanded to.
 
-Which skills a stub or a summary marks is a fact of the row (`Stub.skills`, `Summary.skills`); `marked`
+Which skills a stub or a summary marks is a fact of the row (`Stub.skills`, `Summary.skills`); `markers.skills`
 reads markers only in text from outside (a tool's output, a person's words, a model's reply), and the
 `/skill` turn's text is the command line's (`hermes.slash`), which reaches the agent as a person's row.
 """
@@ -16,27 +16,17 @@ from collections.abc import Sequence
 from functools import cache
 from typing import Any
 
+from hermes.agent.compaction import markers
 from hermes.agent.compaction.policy import texts
 from hermes.agent.compaction.row_kinds import Entry, json_object, text_of
 from hermes.agent.conversation.parts import Stub
 
-MARKER_PREFIX = "[SKILL_PRUNED:"
 MAX_MARKERS = 20                       # the newest skills a summary re-states
 _RECENT = 10                           # rows in which a skill_view counts as just loaded
 
 
 def marker(name: str) -> str:
     return texts()["skills"]["marker"].format(name=name)
-
-
-@cache
-def _marker_pattern() -> re.Pattern[str]:
-    return re.compile(re.escape(MARKER_PREFIX) + r"[^\]]*?reload with skill_view\(name='([^']+)'\)")
-
-
-def marked(text: str) -> list[str]:
-    """The skills *text*'s markers name, in order, once each."""
-    return list(dict.fromkeys(m.group(1) for m in _marker_pattern().finditer(text or "")))
 
 
 def rule() -> str:
@@ -49,12 +39,12 @@ def named(entry: Entry) -> list[str]:
         return list(stub.skills)
     if (summary := entry.summary) is not None:
         return list(summary.skills)
-    return marked(text_of(entry))
+    return list(markers.skills(text_of(entry)))
 
 
 def _marks(entry: Entry) -> bool:
     return bool(named(entry)) if entry.stub is not None or entry.summary is not None \
-        else MARKER_PREFIX in text_of(entry)
+        else markers.SKILL_PREFIX in text_of(entry)
 
 
 def reinject(summary: str, names: Sequence[str], redact: Any) -> str:
@@ -79,7 +69,7 @@ def with_rule(summary: str, head: list[Entry], tail: list[Entry]) -> tuple[str, 
         return out
 
     head, tail = unruled(head), unruled(tail)
-    if rule() in summary or not (MARKER_PREFIX in summary or any(map(_marks, (*head, *tail)))):
+    if rule() in summary or not (markers.SKILL_PREFIX in summary or any(map(_marks, (*head, *tail)))):
         return summary, head, tail
     return f"{summary}\n\n{rule()}", head, tail
 

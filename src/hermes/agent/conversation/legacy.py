@@ -12,9 +12,9 @@ text again.
 
 import re
 from dataclasses import dataclass
-from functools import cache
 from pathlib import Path
 
+from hermes.agent.compaction import markers
 from hermes.agent.compaction.policy import texts
 from hermes.agent.conversation import wire
 from hermes.agent.conversation.parts import (
@@ -176,13 +176,6 @@ def pieces(text: str) -> tuple[str | Image, ...]:
 _PARAPHRASE_WINDOW = 400
 
 
-@cache
-def _snapshot_section() -> re.Pattern[str]:
-    post = texts()["post"]
-    headings = "|".join(re.escape(h) for h in (post["snapshot_heading"], post["legacy_heading"]))
-    return re.compile(rf"(?ms)^(?:{headings})\s*\n.*?(?=^## |\Z)")
-
-
 def _mark(text: str, key: str) -> str:
     """The frame string *key* as *text* holds it: the envelope's, else `main`'s bracket one (rows
     stored before the envelope). The envelope's end contains the old end line, so it is looked for first."""
@@ -198,7 +191,7 @@ def _has_prefix(text: str, paraphrased: bool) -> bool:
     if not (paraphrased and text.startswith(marker)):
         return False
     window = text[len(marker):len(marker) + _PARAPHRASE_WINDOW].lower()
-    return any(t in window for t in ("compacted", "handoff")) and bool(_snapshot_section().search(text))
+    return any(t in window for t in ("compacted", "handoff")) and bool(markers.snapshot_section().search(text))
 
 
 def _is_carrier(text: str, paraphrased: bool) -> bool:
@@ -234,15 +227,6 @@ def _unprefixed(text: str) -> str:
     return text[:end].rstrip() if (end := text.find(_mark(text, "end"))) >= 0 else text
 
 
-def _body(text: str) -> str:
-    """The summary without the archive list (it stays on the stored row only)."""
-    text, heading = _unprefixed(text), texts()["post"]["archive_heading"]
-    if heading not in text:
-        return text
-    pattern = r"\n*" + re.escape(heading) + r"(?:\n- [^\n]*cache/pruned/[A-Za-z0-9_.-]+)+(?=\n|$)"
-    return re.sub(pattern, "", text).rstrip()
-
-
 def _unframed(text: str) -> str:
     """A request as typed, without the frame an earlier restatement put ahead of it."""
     marker = _mark(text, "in_progress")
@@ -267,34 +251,12 @@ def carrier(text: str, role: str, *, calls: bool = False) -> Summary | None:
     layout = Layout.MERGED if _mark(text, "delimiter") in text else Layout.AHEAD if prior else Layout.OWN_ROW
     hit = recognise(prior) if prior else None
     restated = (_restated(text) or "") if role == "user" else ""
-    archives = tuple(dict.fromkeys(_ARCHIVE_REF.findall(text)))
-    return Summary(text, _body(text), layout, prior, hit.kind if hit else None, restated, archives, marked(text),
-                   raw=text)
+    archives = markers.archives(text)
+    return Summary(text, markers.without_archives(_unprefixed(text)), layout, prior, hit.kind if hit else None,
+                   restated, archives, markers.skills(text), raw=text)
 
 
 # --- a compaction's stubs ------------------------------------------------------------------------
-
-_POINTER = re.compile(r" — full result: \S*?(cache/pruned/[A-Za-z0-9_.-]+)")
-_ARCHIVE_REF = re.compile(r"cache/pruned/[A-Za-z0-9_.-]+")
-_DEMOTED = re.compile(r"\[[^\s\]]* output demoted at compaction — [\d,]+ chars preserved in session history\.")
-_MARKER_PREFIX = "[SKILL_PRUNED:"
-
-
-@cache
-def _skill_marker() -> re.Pattern[str]:
-    return re.compile(re.escape(_MARKER_PREFIX) + r"[^\]]*?reload with skill_view\(name='([^']+)'\)")
-
-
-def marked(text: str) -> tuple[str, ...]:
-    """The skills a stored text's `[SKILL_PRUNED: ...]` markers name, in order, once each."""
-    return tuple(dict.fromkeys(m.group(1) for m in _skill_marker().finditer(text or "")))
-
-
-def _pointer(content: str) -> str | None:
-    if len(content) >= 2_000 or texts()["stubs"]["pointer"] not in content:
-        return None
-    return m.group(1) if (m := _POINTER.search(content)) is not None else None
-
 
 def stub(content: object) -> Stub | None:
     """A stored tool result that is already one of compaction's shortened forms (`main`'s or this
@@ -304,7 +266,7 @@ def stub(content: object) -> Stub | None:
     stubs = texts()["stubs"]
     rule = texts()["skills"]["rule"]
     bare = content.replace(f"\n\n{rule}", "")
-    archive = _pointer(bare)
+    archive = markers.pointer(bare)
     if content == stubs["placeholder"]:
         kind = StubKind.CLEARED
     elif content.startswith("[Duplicate tool output"):
@@ -313,7 +275,7 @@ def stub(content: object) -> Stub | None:
         kind = StubKind.NO_PICTURES
     elif content.startswith(stubs["archived"]):
         kind = StubKind.ARCHIVED
-    elif len(bare) < 1_000 and _DEMOTED.match(bare):
+    elif markers.demoted(bare):
         kind = StubKind.DEMOTED
     elif archive is not None or (bare.startswith("[") and (" chars)" in bare or " chars result)" in bare)
                                  and len(bare) < 400):
@@ -321,4 +283,4 @@ def stub(content: object) -> Stub | None:
     else:
         return None
     failed = bare.startswith("[skill_view] ") and " FAILED" in bare.split(" (", 1)[0]
-    return Stub(kind, content, archive, marked(content), failed, ruled=bare != content)
+    return Stub(kind, content, archive, markers.skills(content), failed, ruled=bare != content)

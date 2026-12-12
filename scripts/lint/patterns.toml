@@ -87,19 +87,19 @@ boundary = "model-output"
 why = "main's anchors (PRs, commits, paths, errors, URLs) taken from the conversation into a summary; the summarizer's think blocks"
 
 [module."src/hermes/agent/compaction/stubs.py"]
-count = 6
-boundary = "own-text"
-why = "TO MOVE: a shortened tool result's pointer and demotion line read back (a typed Stub part); exit_code/total_count read from tool JSON by pattern"
+count = 1
+boundary = "outside-text"
+why = "a provider call ID made safe for a file name"
 
 [module."src/hermes/agent/compaction/skills.py"]
-count = 5
+count = 4
 boundary = "own-text"
-why = "TO MOVE: skill markers and bundle lines read back from rows Hermes wrote"
+why = "TO MOVE: skill bundle lines and slash-command expansions"
 
-[module."src/hermes/agent/compaction/row_kinds.py"]
-count = 2
-boundary = "own-text"
-why = "TO MOVE: the summary carrier's sections read back (a typed Summary part)"
+[module."src/hermes/agent/compaction/markers.py"]
+count = 6
+boundary = "store"
+why = "old compaction text and incoming summaries share the archive, skill and task snapshot formats"
 
 [module."src/hermes/agent/context_usage.py"]
 count = 1

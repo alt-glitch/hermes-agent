@@ -13,6 +13,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
+from hermes.agent.compaction.markers import snapshot_section
 from hermes.agent.compaction.policy import CompactionPolicy, texts
 from hermes.agent.compaction.row_kinds import (
     IMAGE_PARTS,
@@ -97,12 +98,6 @@ def body_of(summary: str) -> str:
     """A summary this module wrote, without the prefix it put on (what the next compaction updates)."""
     prefix = texts()["frame"]["prefix"]
     return summary[len(prefix):].strip() if summary.startswith(prefix) else summary.strip()
-
-
-def snapshot_section() -> re.Pattern[str]:
-    post = texts()["post"]
-    headings = "|".join(re.escape(h) for h in (post["snapshot_heading"], post["legacy_heading"]))
-    return re.compile(rf"(?ms)^(?:{headings})\s*\n.*?(?=^## |\Z)")
 
 
 def _said(row: Entry) -> str:

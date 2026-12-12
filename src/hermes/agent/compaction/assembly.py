@@ -9,6 +9,7 @@ import json
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 
+from hermes.agent.compaction import markers
 from hermes.agent.compaction.cut_plan import Window, demote
 from hermes.agent.compaction.policy import texts
 from hermes.agent.compaction.row_kinds import (
@@ -21,8 +22,8 @@ from hermes.agent.compaction.row_kinds import (
     text_of,
     visible_role,
 )
-from hermes.agent.compaction.skills import marked, marker, view_names, with_rule
-from hermes.agent.compaction.stubs import Archive, has_pointer, named_in, refs, view_failed, with_pointer
+from hermes.agent.compaction.skills import marker, view_names, with_rule
+from hermes.agent.compaction.stubs import Archive, has_pointer, refs, view_failed, with_pointer
 from hermes.agent.conversation import wire
 from hermes.agent.conversation.parts import (
     AssistantMessage,
@@ -123,7 +124,7 @@ def assemble(rows: Sequence[Entry], window: Window, tail_start: int, carriers: s
     tail = [kept for i in range(max(window.end, tail_start), len(rows))
             if not (i in carriers and i >= tail_start) and (kept := prior_content(rows[i])) is not None]
     named = refs(kept for row in rows if (kept := prior_content(row)) is not None)
-    missing = sorted(named - refs([*head, *tail]) - named_in(summary))
+    missing = sorted(named - refs([*head, *tail]) - set(markers.archives(summary)))
     body = _body(summary)
     text = summary
     if missing:
@@ -132,7 +133,8 @@ def assemble(rows: Sequence[Entry], window: Window, tail_start: int, carriers: s
     ruled, head, tail = with_rule(text, head, tail)
     if ruled != text:
         body += ruled[len(text):]
-    typed = Summary(ruled, body, archives=tuple(sorted(named_in(ruled))), skills=tuple(marked(ruled)))
+    typed = Summary(ruled, body, archives=tuple(sorted(markers.archives(ruled))),
+                    skills=markers.skills(ruled))
     return _restate(_place(head, tail, window.start, typed), _in_flight(originals))
 
 
@@ -301,5 +303,6 @@ def _restate(built: Assembled, request: _Request | None) -> Assembled:
         kept[at] = Entry({**steer.row, "content": f"{wire.restated(task)}\n\n{text_of(steer)}"},
                          UserMessage((Restated(task), *parts)))
     else:
-        kept.append(Entry({"role": "user", "content": wire.restated(task)}, UserMessage((Restated(task),)), request.uid))
+        kept.append(Entry({"role": "user", "content": wire.restated(task)},
+                          UserMessage((Restated(task),)), request.uid))
     return Assembled(tuple(kept), at_carrier)

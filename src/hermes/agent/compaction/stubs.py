@@ -15,6 +15,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from hermes.agent.compaction import markers
 from hermes.agent.compaction.policy import texts
 from hermes.agent.compaction.row_kinds import Entry, json_object
 from hermes.agent.compaction.skills import marker
@@ -24,7 +25,6 @@ from hermes.core.ids import SessionId
 from hermes.core.json import JsonObject
 
 MIN_CHARS = 200                        # a result this short is never stubbed
-_REFS = re.compile(r"cache/pruned/([A-Za-z0-9_.-]+)")
 _UNSAFE = re.compile(r"[^A-Za-z0-9_.-]+")
 _MAX_STEM = 120
 
@@ -185,12 +185,6 @@ def demotable(entry: Entry) -> bool:
         and len(entry.content) > MIN_CHARS
 
 
-def named_in(text: str) -> set[str]:
-    """The `cache/pruned/<name>` archives *text* (a summary being written, a tool's output, a person's
-    words) names."""
-    return {f"cache/pruned/{name}" for name in _REFS.findall(text)}
-
-
 def refs(rows: Iterable[Entry]) -> set[str]:
     """The `cache/pruned/<name>` archives the rows point at: a stub's or a summary's own, and any a
     tool's output or a person's words name."""
@@ -204,7 +198,7 @@ def refs(rows: Iterable[Entry]) -> set[str]:
             continue
         content = entry.content
         text = content if isinstance(content, str) else json.dumps(content, ensure_ascii=False, default=str)
-        found.update(named_in(text))
+        found.update(markers.archives(text))
     return found
 
 
