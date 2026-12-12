@@ -23,6 +23,7 @@ __all__ = [
     "sessions",
     "skills",
     "skin",
+    "slack",
     "status",
     "tools",
     "tui",
@@ -32,4 +33,5 @@ __all__ = [
     "webhook",
     "whatsapp",
     "whatsapp_cloud",
+    "worktree",
 ]
