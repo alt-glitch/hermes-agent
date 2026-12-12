@@ -8,7 +8,7 @@
 import { afterEach, expect, test } from 'bun:test'
 import { spawnSync } from 'node:child_process'
 import { once } from 'node:events'
-import { copyFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 import { field as wireField, isJsonArray, parseJson } from '@hermes/wire'
@@ -333,3 +333,61 @@ test('pages: portal: account sharing resets on each create and keeps rotating lo
     }
   })
 }, 180_000)
+
+test('portal: a plugin-owned profile keeps its roster and opens the selected chat after release', async () => {
+  const w = await World.create([{ text: 'Only in the selected chat.' }])
+  world = w
+  w.seed('Inventory remains visible')
+  const env = { HOME: w.dir, USERPROFILE: w.dir, HERMES_HOME: w.home }
+  const created = spawnSync(HERMES, ['profile', 'create', 'scout', '--clone'], {
+    env: { ...process.env, ...env },
+    cwd: w.dir,
+    timeout: 60000,
+  })
+  expect(created.status).toBe(0)
+  const home = join(w.home, 'profiles', 'scout')
+  copyFileSync(join(w.home, 'state.db'), join(home, 'state.db'))
+  const markers = join(w.home, 'profiles_run_elsewhere')
+  mkdirSync(markers, { recursive: true })
+  const marker = join(markers, 'scout.json')
+  writeFileSync(marker, JSON.stringify({ plugin: 'Lab Sandbox' }))
+  const app = await w.launch({ env })
+  const agent = '.portal-agent-group[aria-label^=Scout]'
+  const row = agent + ' .portal-chat-row-main'
+  const active = '[data-pane-active=true]'
+  await guard(w, app, 'marked-agent', async () => {
+    await app.waitFor(
+      `document.querySelector('${agent}')?.innerText.includes('Inventory remains visible')`,
+      'passive chat listing',
+    )
+    expect(existsSync(join(home, 'rpc'))).toBe(false)
+    await app.click(row)
+    await app.waitFor(
+      `document.querySelector('${active}')?.innerText.includes('Lab Sandbox')`,
+      'the plugin that owns this profile',
+    )
+    expect(await app.eval(`!!document.querySelector('${active} [data-composer-input]')`)).toBe(false)
+    expect(
+      await app.eval(`document.querySelectorAll('.portal-status-chip[aria-label*="Context"]').length`),
+    ).toBe(0)
+    expect(existsSync(join(home, 'rpc'))).toBe(false)
+    expect(await app.eval(has('profiles_run_elsewhere'))).toBe(false)
+    expect(app.page.logs.filter(line => line.includes('uncaught: BackendUnavailable'))).toEqual([])
+    expect(
+      await app.eval(
+        "[...document.querySelectorAll('.portal-status-chip')].some(e=>e.innerText.includes('Retry'))",
+      ),
+    ).toBe(false)
+    await app.screenshot(join(w.dir, 'marked-profile.png'))
+    renameSync(marker, join(w.dir, 'released.json'))
+    await clickText(app, active + ' button', 'Retry')
+    await app.waitFor(
+      `document.querySelector('${active}')?.innerText.includes('Only in the selected chat.')`,
+      'the newly released profile',
+      20000,
+    )
+    await app.waitFor(`!!document.querySelector('${active} [data-composer-input]')`, 'the active composer')
+    expect(existsSync(join(home, 'rpc'))).toBe(true)
+    expect(await app.eval(has('Lab Sandbox'))).toBe(false)
+  })
+}, 120000)

@@ -91,6 +91,13 @@ export function parseEnsure(stdout: string): Endpoint | BackendFailure {
   if (parsed === null || !parsed.ok) return startFailed('Hermes did not report where its backend is.')
   const record = parsed.value
   if (record['state'] !== 'ready') {
+    if (record['reason_code'] === 'profile_runs_elsewhere') {
+      const profile = record['profile']
+      const plugin = record['plugin']
+      const name = typeof profile === 'string' && profile ? '“' + profile + '”' : 'This profile'
+      const who = typeof plugin === 'string' && plugin ? 'the “' + plugin + '” plugin' : 'its plugin'
+      return startFailed(name + ' runs elsewhere. Return control to this machine in ' + who + ', then retry.')
+    }
     const detail =
       typeof record['detail'] === 'string' ? record['detail'] : 'The Hermes backend did not start.'
     return startFailed(detail)

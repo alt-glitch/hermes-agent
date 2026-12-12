@@ -6,13 +6,16 @@
  */
 
 import type { SessionId } from '@hermes/wire'
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, type ReactNode } from 'react'
 
 import { useChatTab } from '../app/chat-profile'
 import type { Route } from '../app/routes'
 import { useServices } from '../app/services'
 import { useScheduledResult } from '../inbox/context'
-import { derive } from '../core/store'
+import { createStore, derive } from '../core/store'
+import type { ResourceState } from '../core/latest'
+import { EmptyState } from '../ui/empty-state'
+import { Button } from '../ui/button'
 import { useStore } from '../core/react'
 import { useReadReceipt } from '../sessions/read-receipt'
 import type { LiveSession, Outgoing } from '../session/live'
@@ -47,25 +50,28 @@ export interface ComposerProps {
 /** The composer a shell draws. */
 export type ComposerSlot = (props: ComposerProps) => ReactNode
 
-/** The open conversation for a session (none for null), opened (and followed) on first use. */
-export const useLive = (profile: string | null, session: SessionId | null): LiveSession | null => {
+const empty = createStore<ResourceState<LiveSession | null>>({ status: 'idle', value: null, scope: null })
+const useOpening = (profile: string | null, session: SessionId | null) => {
   const { conversations } = useServices()
-  const [live, setLive] = useState<LiveSession | null>(() =>
-    session === null ? null : conversations.peek(profile, session),
-  )
+  const request = session === null ? null : conversations.opening(profile, session)
+  const result = useStore(request?.state ?? empty)
   useEffect(() => {
-    if (session === null) return undefined
-    let current = true
-    const known = conversations.peek(profile, session)
-    if (known !== null) setLive(known)
-    else void conversations.open(profile, session).then(opened => current && setLive(opened))
-    return () => {
-      current = false
-    }
-  }, [conversations, profile, session])
-  // Profiles may have chats with identical ids. Never render the previous owner's session while opening.
-  return session !== null && live === conversations.peek(profile, session) ? live : null
+    if (!request || !session) return
+    const { status } = request.state.get()
+    if (status === 'idle' || status === 'failed') void request.load(session)
+  }, [request, session])
+  return {
+    live: result.value,
+    result,
+    retry: () => {
+      if (request && session) void request.load(session)
+    },
+  }
 }
+
+/** Observers outside the conversation leave failure presentation and retry to the chat. */
+export const useLive = (profile: string | null, session: SessionId | null) =>
+  useOpening(profile, session).live
 
 const sender =
   (live: LiveSession, create: boolean): Send =>
@@ -204,9 +210,22 @@ export const OpenChat = ({
   readonly header?: ReactNode
   readonly density?: ThreadDensity
 }) => {
-  const { backends } = useServices()
+  const { backends, t } = useServices()
   const profile = route.owner?.profile ?? backends.home()
-  const live = useLive(profile, route.session)
+  const { live, result, retry } = useOpening(profile, route.session)
+  if (!live && result.status === 'failed')
+    return (
+      <div role="alert" className="grid min-h-0 flex-1 place-items-center overflow-auto p-6">
+        <EmptyState
+          className="max-w-md [overflow-wrap:anywhere]"
+          title={t.t('desktop.sessionOpenFailed')}
+          description={
+            result.error instanceof Error ? result.error.message : t.t('desktop.sessionUnavailable')
+          }
+          action={<Button onClick={retry}>{t.t('common.retry')}</Button>}
+        />
+      </div>
+    )
   if (live === null) return null
   return <SessionChat profile={profile} composer={composer} density={density} header={header} live={live} />
 }

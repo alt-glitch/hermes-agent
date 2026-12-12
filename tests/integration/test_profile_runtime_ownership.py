@@ -68,3 +68,18 @@ def test_running_session_honors_handoff_and_release_before_every_turn(tmp_path: 
         marker.unlink()
         assert session.run_turn("second").text == "two"
         assert "never send this" not in log.read_text()
+
+
+def test_attach_describes_a_plugin_for_desktop_without_making_the_cli_delete_hint_a_ui_message(
+        tmp_path: Path) -> None:
+    home = Home.at(tmp_path)
+    marker = _mark(tmp_path, "default", owner="Lab Sandbox")
+    for start in (False, True):
+        result = daemon.attach(home, start=start)
+        assert result["reason_code"] == "profile_runs_elsewhere" and result["endpoint"] is None
+        assert result["profile"] == "default"
+        assert result["plugin"] == "Lab Sandbox"
+        assert str(marker) in result["detail"]
+    marker.write_text("invalid")
+    assert daemon.attach(home, start=True)["plugin"] is None
+    assert not (tmp_path / "rpc").exists()

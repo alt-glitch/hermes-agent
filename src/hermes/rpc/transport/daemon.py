@@ -54,6 +54,12 @@ def ensure(home: Home, timeout: float = START_TIMEOUT) -> dict[str, Any]:
 def attach(home: Home, *, start: bool, timeout: float = START_TIMEOUT) -> dict[str, Any]:
     """The verdict plus a fresh single-use ticket; without *start*, only a running server is used."""
     raw = _ensure(home, timeout, start=start)
+    if raw.get("reason_code") == "profile_runs_elsewhere":
+        # The CLI detail includes a recovery path. Give Desktop a short owner
+        # label instead. A handoff during the lookup still requires a retry.
+        owner = marker(home)
+        plugin = owner.plugin() if owner else None
+        return raw | {"profile": home.profile.name, "plugin": plugin if plugin and len(plugin) <= 80 else None}
     if "process" not in raw:
         return raw
     import urllib.request  # only when a server is asked for a ticket

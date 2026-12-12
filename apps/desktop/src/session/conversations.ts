@@ -12,11 +12,14 @@ import { newSessionId, type Delegation, type SessionId } from '@hermes/wire'
 import type { Backends } from '../app/backends'
 import { owner as sessionOwner } from '../core/ids'
 import type { KeyValue } from '../core/kv'
+import { createResource, type Resource } from '../core/latest'
 import { createStore, type ReadStore, type Store } from '../core/store'
 import { openSession, type LiveSession } from './live'
 import { createStatuses, liveState, type Statuses } from './statuses'
 
 export interface Conversations {
+  /** Opening a selected tab is shared by its chat, context meter and other observers. */
+  opening(profile: string | null, session: SessionId): Resource<LiveSession | null>
   /** The open conversation for `session` of `profile` (null: the window's own profile). */
   open(profile: string | null, session: SessionId): Promise<LiveSession>
   /** A conversation the server does not have yet; its first send creates it. */
@@ -46,6 +49,7 @@ export const createConversations = (
   },
 ): Conversations => {
   const open = new Map<string, LiveSession>()
+  const openings = new Map<string, Resource<LiveSession | null>>()
   const watched = new Map<string, { controller: AbortController; following: boolean }>()
   const { statuses, update } = createStatuses()
   const trees = new Map<string, Store<Trees>>()
@@ -108,6 +112,7 @@ export const createConversations = (
       answered: deps.answered,
     })
     open.set(key, live)
+    openings.get(key)?.push(session, live)
     const publishStatus = () => update(owner, session, liveState(live.transcript.get(), live.activity.get()))
     let running: string | undefined
     let finish: (() => void) | undefined
@@ -157,6 +162,23 @@ export const createConversations = (
       watched.delete(profile)
       peer?.controller.abort()
       trees.delete(profile)
+      for (const [key, request] of openings) {
+        if (!key.startsWith(profile + '\0')) continue
+        openings.delete(key)
+        request.push(key.slice(profile.length + 1), null)
+      }
+    },
+    opening: (profile, session) => {
+      const owner = profile ?? backends.home()
+      const key = keyOf(owner, session)
+      let request = openings.get(key)
+      if (!request) {
+        request = createResource<LiveSession | null>(() => get(owner, session, false))
+        const known = open.get(key)
+        if (known) request.push(session, known)
+        openings.set(key, request)
+      }
+      return request
     },
     open: (profile, session) => get(profile, session, false),
     start: (profile, cwd, project) => get(profile, newSessionId(), true, cwd, project),
