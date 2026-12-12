@@ -49,6 +49,50 @@ const open = async (window: AppWindow) => {
 }
 
 for (const shell of ['portal', 'classic'] as const) {
+  test(`${shell}: plugin catalog searches the release and installs a reviewed port offline`, async () => {
+    const w = await World.create([])
+    world = w
+    const app = await w.launch({
+      prefs: shell === 'classic' ? { 'hermes.desktop.agentShell.v1': 'false' } : {},
+    })
+    const root = join(w.home, 'plugins', 'hermes-tern')
+    const pick = '[data-catalog-plugin="hermes-tern"]'
+    const explore = '.cap-filters button:has(.codicon-search)'
+    await guard(w, app, 'plugin-catalog-' + shell, async () => {
+      await open(app)
+      await app.click(explore)
+      await app.waitFor(`!!document.querySelector('${pick}')`, 'included catalog rows')
+      await app.click('[data-catalog-plugin="accent-picker"]')
+      await app.waitFor(
+        `document.querySelector('[role=dialog]')?.innerText.includes('Reviewed commit')`,
+        'pin',
+      )
+      await button(app, 'Back to results')
+      await fill(app, 'plugin-query', 'link_pull_request')
+      await button(app, 'Search')
+      await app.waitFor(
+        `!!document.querySelector('${pick}') && !document.querySelector('[data-catalog-plugin="spotify"]')`,
+        'catalog search by tool name',
+      )
+      await app.click(pick)
+      await button(app, 'Review repository')
+      await app.waitFor(
+        `document.querySelector('[role=dialog]')?.innerText.includes('write_review_guide')`,
+        'reviewed manifest',
+      )
+      expect(existsSync(root)).toBe(false)
+      await button(app, 'Install')
+      await app.waitFor(
+        `!!document.querySelector('[data-plugin="hermes-tern"] [role=switch][aria-checked=false]')`,
+        'disabled until activated',
+      )
+      expect(existsSync(join(root, 'frontend', 'dist', 'entry.js'))).toBe(true)
+      await app.click(explore)
+      await app.waitFor(`!!document.querySelector('${pick}:disabled')`, 'installed plugin marked in catalog')
+      await app.press('Escape')
+    })
+  }, 120_000)
+
   test(`${shell}: plugin review rejects changed files, settings survive restart and removal keeps data`, async () => {
     const w = await World.create([])
     world = w
