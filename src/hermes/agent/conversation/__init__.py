@@ -5,3 +5,5 @@
 - `codec` preserves message parts beside the original SQLite columns.
 - `rows` decodes a stored message, using `legacy` for older homes that lack parts.
 """
+
+__all__ = ["codec"]

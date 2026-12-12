@@ -6840,6 +6840,8 @@
         "statusRecovered": "Recovered",
         "statusDone": "Done",
         "resultUnavailable": "Result unavailable",
+        "resultRefused": "Refused",
+        "resultNotRun": "Not run",
         "resultInterrupted": "Interrupted",
         "memoryWriteNoted": "Memory write noted",
         "previewSummary": "Showing preview ({size} total)",

@@ -86,6 +86,12 @@ def test_denied_runs_nothing_and_the_model_hears_it(stdio: Any, tmp_path: Path) 
     assert peer.call("turn.respond", {"session": "ap-deny", "prompt": prompt["id"], "answer": answer})["accepted"]
     assert peer.until("turn.finished", since=0)["event"]["outcome"] == "answered"
     assert target.exists()
+    finished = peer.until("tool.finished", since=0)["event"]
+    assert finished["end"] == "refused" and finished["is_error"]
+    history = peer.call("sessions.messages", {"session": "ap-deny"})["messages"]
+    tool, = [message for message in history if message["role"] == "tool"]
+    assert tool["id"] == finished["result"]
+    assert tool["parts"][0]["end"] == finished["end"] and tool["parts"][0]["is_error"]
     result = _tool_result(peer, "ap-deny")
     assert result["status"] == "blocked" and "denied" in result["error"].lower()
     sent = [json.loads(line)["body"] for line in log.read_text().splitlines() if json.loads(line)["body"].get("tools")]

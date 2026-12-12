@@ -5,7 +5,14 @@
  * its rows and only the open block is laid out again.
  */
 
-import { isJsonObject, parseJson, type Message, type ToolCallId, type ToolResultPart } from '@hermes/wire'
+import {
+  isJsonObject,
+  parseJson,
+  type Message,
+  type ToolCallId,
+  type ToolEnd,
+  type ToolResultPart,
+} from '@hermes/wire'
 import { sanitize } from '../text/sanitize'
 import type { Line, Span, Style } from '../text/styled'
 import { truncate } from '../text/width'
@@ -150,6 +157,14 @@ export function resultText(content: string): string {
   return parts.length > 0 ? parts.join('\n') : content
 }
 
+const outcomeLabels = {
+  succeeded: '',
+  failed: '',
+  refused: ' refused',
+  not_run: ' not run',
+  interrupted: ' interrupted',
+} satisfies Record<ToolEnd, string>
+
 function toolRows(call: ToolCall, input: LayoutInput, o: LayoutOptions): Line[] {
   const t = o.theme
   const live = input.tool(call.call)
@@ -160,8 +175,10 @@ function toolRows(call: ToolCall, input: LayoutInput, o: LayoutOptions): Line[] 
   const markStyle: Style = { fg: state === 'error' ? t.error : state === 'running' ? t.warn : t.ok }
   const args = sanitize(toolPreview(call.name, call.arguments)).replace(/\s+/g, ' ')
   const secs = live?.seconds
-  const tail =
+  const outcome = result?.end ? outcomeLabels[result.end] : ''
+  const elapsed =
     secs === null || secs === undefined ? '' : ` ${secs < 10 ? secs.toFixed(1) : Math.round(secs)}s`
+  const tail = outcome + elapsed
   const head: Line = [
     gutter('  '),
     { text: `${mark} `, style: markStyle },

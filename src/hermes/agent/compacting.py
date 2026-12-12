@@ -17,7 +17,7 @@ from hermes.agent.compaction.media import image_cost, learn
 from hermes.agent.compaction.policy import CompactionPolicy, request_tokens, rough_rows, stated_window, texts
 from hermes.agent.compaction.row_kinds import Entry, entries, rows_of
 from hermes.agent.conversation import codec
-from hermes.agent.conversation.parts import AssistantMessage, ToolResult, UserMessage
+from hermes.agent.conversation.parts import AssistantMessage, UserMessage
 from hermes.agent.events import (
     Compacted,
     CompactionNotice,
@@ -26,7 +26,6 @@ from hermes.agent.events import (
     CompactionWarning,
     EventSink,
 )
-from hermes.agent.images import durable
 from hermes.agent.transcript import RowMeta, Transcript
 from hermes.core import units
 from hermes.core.ids import SessionId
@@ -36,7 +35,6 @@ from hermes.model import (
     Finish,
     ModelError,
     Reason,
-    ToolCall,
     Usage,
     cached_windows,
     complete,
@@ -224,12 +222,7 @@ def _metadata(entry: Entry, uid: str) -> RowMeta:
         metadata = codec.carried(summary, entry.content) if summary and isinstance(entry.content, str) else None
         return RowMeta(uid=uid, finish=message.finish.value if message.finish else None,
                        metadata=metadata, message=message)
-    assert isinstance(message, ToolResult)
-    stored = durable(entry.content)
-    stub = entry.stub
-    metadata = codec.stubbed(stub, stored) if stub and isinstance(stored, str) else None
-    return RowMeta(uid=uid, call=ToolCall(message.call, message.name, ""), status=message.state,
-                   metadata=metadata, message=message)
+    return RowMeta(uid=uid, message=message)
 
 
 @dataclass(slots=True)

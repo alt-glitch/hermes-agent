@@ -328,3 +328,41 @@ run(
     expect(await window.eval<number>(`document.querySelectorAll('.composer-attachment').length`)).toBe(0)
   },
 )
+
+const expectRefusal = async (window: AppWindow) => {
+  await window.waitFor(has('Keeping the folder.'), 'the reply after refusing')
+  await window.waitFor(`!document.querySelector('[aria-label="Stop"]')`, 'the turn to finish')
+  const fold = '.work-fold .scaffold-button[aria-expanded="false"]'
+  if (await window.eval<boolean>(`!!document.querySelector('${fold}')`)) await window.click(fold)
+  const label = await window.waitFor<string>(
+    `document.querySelector('.work-tool[data-end="refused"] .scaffold-label')?.innerText`,
+    'the refused command',
+  )
+  expect(label).toContain('Refused')
+  expect(label).toContain('build-output')
+}
+
+for (const shell of SHELLS) {
+  test(`${shell}: a refused command stays refused after restart`, async () => {
+    const w = await World.create(
+      [
+        { tool_calls: [{ name: 'terminal', arguments: { command: 'rm -rf build-output/' } }] },
+        { text: 'Keeping the folder.' },
+      ],
+      { aux: 'Keep build' },
+    )
+    world = w
+    const first = await w.launch({ prefs: prefs(shell) })
+    await guard(w, first, `refuse-first-${shell}`, async () => {
+      await sendPrompt(first, shell, 'Clean the build folder.')
+      await first.waitFor(`!!document.querySelector('.approval-card')`, 'the approval card', 60_000)
+      await first.click('.approval-actions .approval-button:first-child')
+      await expectRefusal(first)
+    })
+    const second = await w.launch({ prefs: prefs(shell) })
+    await guard(w, second, `refuse-second-${shell}`, async () => {
+      await openRow(second, 'Keep build')
+      await expectRefusal(second)
+    })
+  }, 120_000)
+}

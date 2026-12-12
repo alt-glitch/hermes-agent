@@ -6824,6 +6824,8 @@
         "statusRecovered": "تم الاسترداد",
         "statusDone": "تم",
         "resultUnavailable": "النتيجة غير متاحة",
+        "resultRefused": "رُفض",
+        "resultNotRun": "لم يُنفَّذ",
         "resultInterrupted": "تمت المقاطعة",
         "memoryWriteNoted": "تم تسجيل كتابة الذاكرة",
         "previewSummary": "عرض المعاينة ({size} إجمالاً)",

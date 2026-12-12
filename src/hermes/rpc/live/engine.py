@@ -65,7 +65,7 @@ from hermes.core.delegation import Delegation
 from hermes.model import context_window
 from hermes.rpc.events import TurnOutcome, WithdrawReason
 from hermes.rpc.handlers import config_files
-from hermes.rpc.handlers.records import message_of
+from hermes.rpc.handlers.records import message_of, tool_end
 from hermes.rpc.live.sessions import Ended, Host, Job, Unanswered
 from hermes.rpc.types import (
     Answer,
@@ -84,13 +84,11 @@ from hermes.rpc.types import (
     SessionId,
     SessionInfo,
     ToolCallId,
-    ToolEnd,
     ToolGroup,
     ToolLabel,
     TurnId,
     Usage,
 )
-from hermes.tools import Status
 from hermes.tools.exec import process_values, stop_process
 
 if TYPE_CHECKING:
@@ -318,12 +316,6 @@ class AgentEngine:
             opened.session.close()
 
 
-_END: dict[Status, ToolEnd] = {
-    Status.OK: "succeeded", Status.ERROR: "failed", Status.INVALID: "refused", Status.UNKNOWN_TOOL: "refused",
-    Status.NOT_RUN: "not_run", Status.OUTCOME_UNKNOWN: "interrupted"}
-"""The tools' `Status` as the wire says how a call ended: the one place the two meet."""
-
-
 _WITHDRAWN: dict[str, WithdrawReason] = {"timed_out": "timed_out", "undelivered": "undelivered"}
 """Why the asking tool stopped waiting (the tools' question `Outcome`), as `prompt.closed` says it."""
 
@@ -403,7 +395,7 @@ class _Relay:
             case ToolFinished(call, status, _content):
                 result = self.results.get(call.id)
                 if result is not None:
-                    self.host.tool_finished(ToolCallId(call.id), _END[status], result)
+                    self.host.tool_finished(ToolCallId(call.id), tool_end(status), result)
                 self._push_steer()
             case QuestionOpened(question):
                 self._ask(question)

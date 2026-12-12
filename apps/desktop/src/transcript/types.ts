@@ -172,6 +172,7 @@ export interface ToolView {
   readonly name: string
   readonly arguments: string
   readonly status: ToolState
+  readonly end: LiveTool['end']
   /** The latest progress line while it runs; empty once it is over. */
   readonly progress: string
   readonly result: string | null

@@ -6846,6 +6846,8 @@
         "statusRecovered": "Wiederhergestellt",
         "statusDone": "Fertig",
         "resultUnavailable": "Ergebnis nicht verfügbar",
+        "resultRefused": "Abgelehnt",
+        "resultNotRun": "Nicht ausgeführt",
         "resultInterrupted": "Unterbrochen",
         "memoryWriteNoted": "Speicher-Schreiben notiert",
         "previewSummary": "Vorschau ({size} gesamt)",

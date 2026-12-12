@@ -18,7 +18,6 @@ from hermes.agent.conversation.parts import (
     Message,
     Output,
     Said,
-    Stub,
     Summary,
     Thought,
     ToolResult,
@@ -97,15 +96,10 @@ def result(record: MessageRecord) -> ToolResult:
     """*record* (a tool row): its output, or the stub a compaction shortened it to (from its parts,
     else from its text)."""
     content = record.content or ""
-    stub: Stub | None = None
-    if record.display_metadata is not None:
-        try:
-            stub = codec.decode_stub(record.display_metadata, content)
-        except codec.Undecodable as error:
-            logger.info("a stored tool row's stub cannot be read (%s); reading its text", error)
-    if stub is None:
+    state, stub = codec.decode_tool(record.display_metadata, content)
+    if state is None and stub is None:
         stub = legacy.stub(content)
-    return ToolResult(record.tool_call_id or "", record.tool_name or "", stub if stub is not None else Output(content))
+    return ToolResult(record.tool_call_id or "", record.tool_name or "", stub or Output(content), state)
 
 
 def reply_of(row: Mapping[str, Any]) -> AssistantMessage:

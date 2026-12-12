@@ -186,7 +186,16 @@ function script(turns: readonly Turn[], chunk: number): Script {
         const row: Message = {
           id: result,
           role: 'tool',
-          parts: [{ kind: 'tool_result', call: c.call, name: c.name, content: c.result, is_error: c.error }],
+          parts: [
+            {
+              kind: 'tool_result',
+              call: c.call,
+              name: c.name,
+              content: c.result,
+              is_error: c.error,
+              end: c.error ? 'failed' : 'succeeded',
+            },
+          ],
           created_at: 0,
           display_kind: null,
         }

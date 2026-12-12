@@ -125,6 +125,7 @@ const toolsOf = (c: Context, message: MessageId, stored: Message | undefined): T
       name: call.name,
       arguments: call.arguments,
       status,
+      end: result?.end ?? live?.end ?? null,
       progress: status === 'running' ? (live?.progress ?? '') : '',
       result: result?.content ?? null,
     }

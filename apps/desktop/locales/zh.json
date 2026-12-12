@@ -6842,6 +6842,8 @@
         "statusRecovered": "已恢复",
         "statusDone": "完成",
         "resultUnavailable": "结果不可用",
+        "resultRefused": "已拒绝",
+        "resultNotRun": "未运行",
         "resultInterrupted": "已中断",
         "memoryWriteNoted": "已记下记忆写入",
         "previewSummary": "当前为预览（共 {size}）",

@@ -66,8 +66,6 @@ class RowMeta:
     """What a store needs beside the wire row: the call a tool row answers, how it ended, and
     the reply's finish reason."""
 
-    call: ToolCall | None = None
-    status: Status | None = None
     finish: str | None = None
     usage: Usage | None = None
     uid: str | None = None             # `messages.message_uid`; the sink mints one when None
@@ -301,7 +299,7 @@ class Transcript:
             row = {"role": "tool", "content": content, "tool_call_id": call_id}
         result = ToolResult(call_id, call.name, Output(content if isinstance(content, str) else tuple(content)),
                             outcome.status)
-        self._append(row, RowMeta(call=call, status=outcome.status, message=result), result)
+        self._append(row, RowMeta(message=result), result)
         if not self._round.open_ids():
             self._round = None
         return True

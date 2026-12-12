@@ -158,6 +158,8 @@ class ToolResultPart:
     name: str
     content: str
     is_error: bool = False
+    end: ToolEnd | None = None
+    """The live tool.finished outcome. Older rows may have no recorded outcome."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

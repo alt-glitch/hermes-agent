@@ -301,6 +301,7 @@ interface ToolDraft {
   name: string
   arguments: string
   status: ToolView['status']
+  end: ToolView['end']
   result: string | null
 }
 
@@ -546,6 +547,7 @@ class TurnRun {
       name: t.name,
       arguments: `{"n":${j}}`,
       status: 'cancelled',
+      end: null,
       result: null,
     }))
     const row: AssistantDraft = {
@@ -583,7 +585,15 @@ class TurnRun {
     }
     for (let p = 0; p < t.progress; p++) server.emit({ kind: 'tool.progress', call, text: `step ${p}` })
     const result = ids.result(this.i, k, j)
-    const part: Part = { kind: 'tool_result', call, name: t.name, content: t.result, is_error: t.isError }
+    const end = t.isError ? 'failed' : 'succeeded'
+    const part: Part = {
+      kind: 'tool_result',
+      call,
+      name: t.name,
+      content: t.result,
+      is_error: t.isError,
+      end,
+    }
     const message: Message = {
       id: result,
       role: 'tool',
@@ -594,6 +604,7 @@ class TurnRun {
     server.emit({ kind: 'message.committed', message, turn: this.id })
     if (draft !== undefined) {
       draft.status = t.isError ? 'error' : 'done'
+      draft.end = end
       draft.result = t.result
     }
     server.emit({
@@ -601,7 +612,7 @@ class TurnRun {
       call,
       is_error: t.isError,
       result,
-      end: t.isError ? 'failed' : 'succeeded',
+      end,
       duration_s: null,
     })
     return true

@@ -196,3 +196,32 @@ profile lifecycle, opening a search result outside the initial list, a tool
 turn and restart. Run `just desktop renderer-e2e 'a profile is created|resume after the app restarts|search finds a chat|send, stream reasoning'`.
 The 15 bounded models matched their expected verdicts with
 `WORKERS=4 bash formal/run.sh`, including the known OAuth crash counterexample.
+
+### Resume, compaction and tool outcomes, 12 December 2026
+
+- An original CLI can reopen a locally created session (`bffa857b19`).
+  The saved route wins over a changed default, while an explicit model
+  selection still wins over the saved one (`1d4c745b47`). Switching providers
+  drops private endpoint overrides. Original usage counts require a matching
+  fingerprint of the whole priced prefix (`6b66152492`).
+- `239e07c5ad` carries the typed message and its ID through compaction.
+  Looking up the ID by text reassigned a repeated request to an older turn.
+  The regression uses seven identical requests. An edited user row with
+  stale parts remains literal even when it begins with `[CONTEXT SUMMARY]:`.
+  See Pydantic AI's compaction checks in `_agent_graph.py` and oh-my-pi's
+  `append-only-context.ts` for the protected history and explicit replacement.
+- All 14 comparisons in `tests/differential/test_agent_compaction_vs_main.py`
+  passed in synthetic code workspaces. A prior run crossed UTC midnight
+  and the original CLI changed its start date. Another changed coding posture
+  mid-session. Both tripped the unchanged prompt assertion on the original.
+  Use an isolated directory with a project marker for each run. Three
+  shuffled runs of 75 agent checks (seeds 1241, 2101, 3121) passed with
+  coverage.py branch measurement enabled. Combined statement and branch
+  coverage was 88% across conversation, compaction, compacting and transcript.
+- Like Pydantic AI's `BaseToolReturnPart.outcome`, a tool result records
+  how it ended. The approval gate owns denial. The RPC event and history
+  share a single mapping. Older rows without an outcome report `end: null`.
+  Test with `tests/e2e/test_rpc_{conversation,approvals}.py` and the desktop
+  renderer test “a refused command stays refused after restart” in both shells.
+  The cross-server crash test waits for streamed text so the server being
+  killed has consumed its own scripted response.

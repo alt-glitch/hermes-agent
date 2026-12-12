@@ -14,8 +14,10 @@ from enum import Enum
 from typing import Any, Final, Literal
 
 from hermes.core.ids import SessionId
+from hermes.core.json import JsonObject
 from hermes.store import lineage
 from hermes.store.db import Database, StoreError
+from hermes.store.records import decode_metadata
 
 CONTENT_JSON_PREFIX: Final = "\x00json:"
 PREVIEW_CHARS: Final = 120
@@ -87,7 +89,7 @@ class StoredMessage:
     finish_reason: str | None
     timestamp: float
     display_kind: str | None = None    # `failed_turn`, `steer`, ...: how a client shows the row
-
+    tool_metadata: JsonObject | None = None
 
 
 
@@ -191,7 +193,8 @@ ORDER BY {{order}}
 _BY_IDS = "SELECT value, key FROM json_each(?)"
 _LINEAGE = "SELECT value FROM json_each(?)"  # bound to `_members(conn, root)`
 _MESSAGE_COLUMNS = ("m.id, m.message_uid, m.session_id, m.role, m.content, m.tool_calls, m.tool_call_id, m.tool_name,"
-                    " m.reasoning, m.finish_reason, m.timestamp, m.display_kind")
+                    " m.reasoning, m.finish_reason, m.timestamp, m.display_kind,"
+                    " CASE WHEN m.role = 'tool' THEN m.display_metadata END")
 
 
 def _session_row(row: Sequence[Any]) -> SessionRow:
@@ -264,10 +267,10 @@ def _shown_id(conn: sqlite3.Connection, root: SessionId, uid: str) -> int:
 
 
 def _stored_message(row: Sequence[Any]) -> StoredMessage:
-    rowid, uid, session_id, role, raw, calls, call_id, tool_name, reasoning, finish, timestamp, kind = row
+    rowid, uid, session_id, role, raw, calls, call_id, tool_name, reasoning, finish, timestamp, kind, metadata = row
     content, images = decode_content(raw)
     return StoredMessage(rowid, uid, session_id, role, content, images, _tool_calls(calls), call_id, tool_name,
-                         reasoning, finish, timestamp, kind)
+                         reasoning, finish, timestamp, kind, decode_metadata(metadata))
 
 
 class Catalog:
@@ -407,9 +410,11 @@ class Catalog:
             _insert_branch(conn, tip, new_id, title, now)
             copied = conn.execute(
                 "INSERT INTO messages (session_id, role, content, tool_call_id, tool_calls, tool_name, timestamp,"
-                " finish_reason, reasoning, reasoning_content, reasoning_details, message_uid)"
+                " finish_reason, reasoning, reasoning_content, reasoning_details, api_content, display_kind,"
+                " display_metadata, message_uid)"
                 " SELECT ?, role, content, tool_call_id, tool_calls, tool_name, timestamp, finish_reason, reasoning,"
-                " reasoning_content, reasoning_details, lower(hex(randomblob(16))) FROM messages"
+                " reasoning_content, reasoning_details, api_content, display_kind, display_metadata,"
+                " lower(hex(randomblob(16))) FROM messages"
                 f" WHERE session_id IN ({_LINEAGE}) AND active = 1 AND _compressed_summary = 0"
                 " AND (? IS NULL OR id <= ?) ORDER BY id", (new_id, _members(conn, root), bound, bound)).rowcount
             conn.execute(

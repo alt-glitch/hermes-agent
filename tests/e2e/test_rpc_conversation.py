@@ -303,7 +303,8 @@ def test_two_servers_on_one_profile_never_run_two_turns_in_one_session(world: An
     session, the other refuses a send to it as `busy` and admits nothing; once the turn ends (or its
     server dies) the other runs it, and the first server's next turn sees the rows the second wrote."""
     home, log = world([{"delay": 2.0, "text": "First, slowly."}, {"text": "Second, from B."},
-                       {"text": "Third, back in A."}, {"delay": 30.0, "text": "Never finished."}, {"text": "Rescued."}])
+                       {"text": "Third, back in A."}, {"chunk_delay": 0.2, "text": "Never finished. " * 40},
+                       {"text": "Rescued."}])
     procs: list[subprocess.Popen[bytes]] = []
 
     def server() -> Peer:
@@ -344,8 +345,11 @@ def test_two_servers_on_one_profile_never_run_two_turns_in_one_session(world: An
         sent = [m.get("content") for m in _requests(log)[2]["messages"]]
         assert sent[-3:] == ["two", "Second, from B.", "three"]  # A resumed what B wrote
 
+        # The killed server must have consumed the fourth provider step. A turn may start
+        # before the HTTP request goes out, leaving the slow reply for the recovery turn.
+        mark = len(a.events)
         a.call("turn.send", {"session": "shared", "request": "a3", "text": "four"})
-        a.until("turn.started", since=len(a.events))
+        a.until("text.delta", since=mark)
         assert refused(b, {"session": "shared", "request": "b2", "text": "five"})["data"]["kind"] == "busy"
         procs[0].kill()  # the holder dies mid-turn: the kernel frees its lease at once
         procs[0].wait(timeout=10)
@@ -353,7 +357,9 @@ def test_two_servers_on_one_profile_never_run_two_turns_in_one_session(world: An
         assert b.call("turn.send", {"session": "shared", "request": "b2", "text": "five"})["status"] == "started"
         finished = b.until("turn.finished", since=mark)["event"]
         assert finished["outcome"] == "answered", (finished, [e["event"] for e in b.events[mark:]])
-        users = [m["id"] for m in b.call("sessions.messages", {"session": "shared"})["messages"] if m["role"] == "user"]
+        history = b.call("sessions.messages", {"session": "shared"})["messages"]
+        assert history[-1]["parts"][0]["text"] == "Rescued."
+        users = [m["id"] for m in history if m["role"] == "user"]
         assert users == ["a1", "b1", "a2", "a3", "b2"]
     finally:
         for proc in procs:
@@ -491,3 +497,27 @@ def test_a_delegation_reaches_the_stream_as_one_tree_from_queued_to_each_childs_
     assert {t["id"] for t in trees()} == {tree["id"]}
     peer.until("turn.finished", since=0)
     assert peer.call("delegations.list", {"session": "chat-1"})["delegations"] == [trees()[-1]]
+
+
+def test_a_refused_tool_stays_refused_in_history_on_a_fresh_server(stdio: Any) -> None:
+    """A refusal followed by a successful retry must not turn into two successes on reload."""
+    missing = {"tool_calls": [{"name": "unavailable_tool", "arguments": {}}]}
+    peer, log = stdio([missing, *TOOL_TURN])
+    peer.call("session.follow", {"session": "retry"})
+    peer.call("turn.send", {"session": "retry", "request": "ask", "text": "Try it.", "create": {}})
+    peer.until("turn.finished")
+    events = [frame["event"] for frame in peer.events]
+    finished = [event for event in events if event["kind"] == "tool.finished"]
+    assert [event["end"] for event in finished] == ["refused", "succeeded"]
+    stored = [event["message"] for event in events if event["kind"] == "message.committed"
+              and event["message"]["role"] == "tool"]
+    fresh, _ = stdio([])
+    history = fresh.call("sessions.messages", {"session": "retry"})["messages"]
+    assert [message for message in history if message["role"] == "tool"] == stored
+    assert [message["id"] for message in stored] == [event["result"] for event in finished]
+    assert [message["parts"][0]["is_error"] for message in stored] == [True, False]
+    assert [message["parts"][0]["end"] for message in stored] == [event["end"] for event in finished]
+    assert chat_requests(log) == 3
+    fresh.call("sessions.branch", {"session": "retry", "request": "copy", "new_session": "branch"})
+    copied = fresh.call("sessions.messages", {"session": "branch"})["messages"]
+    assert [m["parts"] for m in copied if m["role"] == "tool"] == [m["parts"] for m in stored]

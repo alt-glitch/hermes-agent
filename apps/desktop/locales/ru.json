@@ -6840,6 +6840,8 @@
         "statusRecovered": "Восстановлено",
         "statusDone": "Готово",
         "resultUnavailable": "Результат недоступен",
+        "resultRefused": "Отклонено",
+        "resultNotRun": "Не выполнено",
         "resultInterrupted": "Прервано",
         "memoryWriteNoted": "Запись в память отмечена",
         "previewSummary": "Предпросмотр (всего {size})",

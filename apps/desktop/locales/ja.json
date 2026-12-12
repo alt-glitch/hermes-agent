@@ -6842,6 +6842,8 @@
         "statusRecovered": "回復しました",
         "statusDone": "完了",
         "resultUnavailable": "結果を取得できません",
+        "resultRefused": "拒否されました",
+        "resultNotRun": "未実行",
         "resultInterrupted": "中断されました",
         "memoryWriteNoted": "メモリへの書き込みを記録",
         "previewSummary": "プレビューを表示中（合計 {size}）",

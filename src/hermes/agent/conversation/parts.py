@@ -388,7 +388,7 @@ class ToolResult:
     call: str
     name: str
     body: Output | Stub
-    state: Status = Status.OK
+    state: Status | None = None  # Older rows may have no recorded outcome.
 
     @property
     def content(self) -> str | tuple[JsonObject, ...]:

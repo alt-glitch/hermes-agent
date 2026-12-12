@@ -22,7 +22,7 @@ import { Markdown } from './markdown'
 import { PromptCard } from './prompt-card'
 import { PromptRow, RerunContext, resent, type PinState, type Rerun } from './prompt-row'
 import { project, workDuration, type Block, type Item, type PromptBlock, type ResponseBlock } from './project'
-import { toolTitle } from './tool-title'
+import { toolLineTitle } from './tool-title'
 import { ReviewNote, reviewOf } from './review-note'
 import './thread.css'
 import { AgentOrb } from '../ui/agent-orb'
@@ -132,7 +132,7 @@ const ToolLine = ({
   const { tool } = item
   const running = tool.status === 'running'
   const started = timings.started.get(tool.call) ?? null
-  const title = toolTitle(t, tool.name, tool.arguments, !running)
+  const title = toolLineTitle(t, tool)
   const [open, setOpen] = useState(false)
   const [dismissed, setDismissed] = useState(false)
   if (dismissed) return null
@@ -152,7 +152,7 @@ const ToolLine = ({
   const took =
     started !== null && finished !== undefined ? `${((finished - started) / 1000).toFixed(1)}s` : null
   return (
-    <div className="work-line work-tool" data-status={tool.status}>
+    <div className="work-line work-tool" data-end={tool.end} data-status={tool.status}>
       <ScaffoldLine
         detail={took !== null && <span className="scaffold-duration">{took}</span>}
         label={title}

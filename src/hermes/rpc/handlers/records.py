@@ -1,7 +1,8 @@
 """Stored rows (`hermes.store.catalog`) as wire records. The one place a row becomes a `Message`."""
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, assert_never
 
+from hermes.agent.conversation import codec
 from hermes.rpc.types import (
     AttachmentId,
     AttachmentPart,
@@ -14,9 +15,11 @@ from hermes.rpc.types import (
     TextPart,
     ToolCallId,
     ToolCallPart,
+    ToolEnd,
     ToolResultPart,
     Usage,
 )
+from hermes.tools import Status
 
 if TYPE_CHECKING:
     from hermes.store.catalog import SessionRow, StoredMessage
@@ -50,10 +53,29 @@ def message_of(row: StoredMessage) -> Message:
                    display_kind=row.display_kind)
 
 
+def tool_end(status: Status) -> ToolEnd:
+    """One translation for both the live event and a later reading of its result."""
+    match status:
+        case Status.OK:
+            return "succeeded"
+        case Status.ERROR:
+            return "failed"
+        case Status.INVALID | Status.UNKNOWN_TOOL | Status.DENIED:
+            return "refused"
+        case Status.NOT_RUN:
+            return "not_run"
+        case Status.OUTCOME_UNKNOWN:
+            return "interrupted"
+        case _:
+            assert_never(status)
+
+
 def parts_of(row: StoredMessage) -> tuple[Part, ...]:
     if row.role == "tool":
+        status, _ = codec.decode_tool(row.tool_metadata, row.content or "")
+        end = tool_end(status) if status is not None else None
         return (ToolResultPart(call=ToolCallId(row.tool_call_id or ""), name=row.tool_name or "",
-                               content=row.content or ""),)
+                               content=row.content or "", end=end, is_error=end not in (None, "succeeded")),)
     parts: list[Part] = []
     if row.reasoning:
         parts.append(ReasoningPart(text=row.reasoning))

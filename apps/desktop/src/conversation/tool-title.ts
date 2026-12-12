@@ -4,6 +4,8 @@
  * The words are the catalog's (`assistant.tool.*`); which word goes where follows main's rules.
  */
 
+import type { ToolEnd } from '@hermes/wire'
+import type { ToolView } from '../transcript/types'
 import type { Translator } from '../i18n/load'
 import type { MessageKey } from '../i18n/types'
 
@@ -184,4 +186,22 @@ export const toolTitle = (t: Translator, name: string, rawArgs: string, done: bo
     if (path !== '') return basename(path)
   }
   return generic(t, name, done)
+}
+
+const unsuccessful = {
+  refused: 'assistant.tool.resultRefused',
+  not_run: 'assistant.tool.resultNotRun',
+  interrupted: 'assistant.tool.resultInterrupted',
+  failed: 'assistant.tool.statusError',
+} satisfies Record<Exclude<ToolEnd, 'succeeded'>, MessageKey>
+
+/** A command blocked before execution must never acquire a past-tense "Ran" title. */
+export const toolLineTitle = (t: Translator, tool: ToolView): string => {
+  const end =
+    tool.end ?? (tool.status === 'cancelled' ? 'interrupted' : tool.status === 'error' ? 'failed' : null)
+  if (end === null || end === 'succeeded')
+    return toolTitle(t, tool.name, tool.arguments, tool.status !== 'running')
+  const command = tool.name === 'terminal' ? firstString(parseArgs(tool.arguments), ['command']) : ''
+  const target = command ? compact(summarizeCommand(command), 160) : tool.name
+  return t.t('assistant.tool.titleTemplates.actionTarget', { action: t.t(unsuccessful[end]), target })
 }

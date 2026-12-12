@@ -1,5 +1,6 @@
 """Typed rows of `state.db`. Built once where the data enters; the store writes them as they are."""
 
+import json
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
@@ -37,6 +38,15 @@ class ChatColumns:
     origin: Mapping[str, Any] | None = None   # `origin_json`: the delivery origin as the gateway records it
 
 
+def decode_metadata(raw: str | None) -> JsonObject | None:
+    """A stored JSON object; anything else (not JSON, not an object) is no metadata."""
+    try:
+        value = json.loads(raw) if raw else None
+    except ValueError:
+        return None
+    return value if isinstance(value, dict) else None
+
+
 @dataclass(frozen=True, slots=True)
 class MessageRecord:
     """One transcript row in the persisted (OpenAI chat) shape."""
@@ -57,7 +67,7 @@ class MessageRecord:
     api_content: str | None = None     # what the model is sent when it differs from `content` (shown)
     display_kind: str | None = None    # `failed_turn`, `hidden`, `steer`, ...: how a client shows the row
     # `display_metadata`, a JSON object `main` reads by named keys and keeps others of: this build keeps
-    # a user row's typed parts there (`hermes_parts`, `hermes.agent.conversation.codec`).
+    # message parts and tool outcomes there (`hermes_parts`, `hermes.agent.conversation.codec`).
     display_metadata: JsonObject | None = None
 
 

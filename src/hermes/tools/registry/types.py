@@ -133,6 +133,7 @@ class Status(enum.Enum):
 
     OK = "ok"                          # the handler ran and returned
     ERROR = "error"                    # the handler ran and failed (its error text is the content)
+    DENIED = "denied"                  # blocked by a policy, plugin or approval decision
     INVALID = "invalid"                # refused before the handler: bad JSON, missing arguments
     UNKNOWN_TOOL = "unknown_tool"      # no such tool on this surface or in the catalog
     NOT_RUN = "not_run"                # never started (stop, failed save): synthetic result

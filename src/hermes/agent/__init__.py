@@ -309,6 +309,7 @@ __all__ += [
     "checkpoints",
     "compaction",
     "context_usage",
+    "conversation",
     "delegation",
     "events",
     "failures",

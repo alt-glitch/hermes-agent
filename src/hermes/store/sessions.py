@@ -17,7 +17,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
-from hermes.core.json import JsonObject, as_int, as_object
+from hermes.core.json import as_int, as_object
 from hermes.store import lineage, queries, skill_turns
 from hermes.store.db import Database, SchemaMismatch, upgrade_existing
 from hermes.store.queries import (
@@ -39,6 +39,7 @@ from hermes.store.records import (
     StoredSession,
     UsageAnchor,
     UsageDelta,
+    decode_metadata,
 )
 from hermes.store.state_upgrade import MAIN_VERSION as SCHEMA_VERSION
 from hermes.store.state_upgrade import plan as upgrade_plan
@@ -237,13 +238,13 @@ def _message_record(row: Sequence[Any]) -> MessageRecord:
      details, api_content, display_kind, metadata) = row
     return MessageRecord(role, content, timestamp, tuple(json.loads(calls)) if calls else (), call_id, name, finish,
                          reasoning, uid, tokens, bool(summary), reasoning_content, _details(details), api_content,
-                         display_kind, _metadata(metadata))
+                         display_kind, decode_metadata(metadata))
 
 
 def _usage_anchor(raw: str | None, messages: Sequence[MessageRecord]) -> UsageAnchor | None:
     """Read the original agent/usage_anchor.py format. An edit anywhere in the priced
     prefix invalidates the count, even if the last priced message survives."""
-    anchor = as_object((_metadata(raw) or {}).get("_usage_anchor"))
+    anchor = as_object((decode_metadata(raw) or {}).get("_usage_anchor"))
     if not anchor:
         return None
     prompt = as_int(anchor.get("prompt_tokens")) or 0
@@ -266,15 +267,6 @@ def _fingerprint(row: MessageRecord) -> str:
               "tool_call_id": row.tool_call_id, "tool_calls": row.tool_calls or None}
     payload = {key: value for key, value in fields.items() if value is not None}
     return text_hash(json.dumps(payload, sort_keys=True, separators=(",", ":")))
-
-
-def _metadata(raw: str | None) -> JsonObject | None:
-    """A stored JSON object; anything else (not JSON, not an object) is no metadata."""
-    try:
-        value = json.loads(raw) if raw else None
-    except ValueError:
-        return None
-    return value if isinstance(value, dict) else None
 
 
 def _details(raw: str | None) -> tuple[Mapping[str, Any], ...]:

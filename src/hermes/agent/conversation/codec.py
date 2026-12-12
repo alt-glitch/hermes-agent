@@ -39,6 +39,7 @@ from hermes.agent.conversation.wire import Stored
 from hermes.agent.notices import Intent, Kind, Notice, notice_ref
 from hermes.core.ids import InvalidId
 from hermes.core.json import JsonObject, JsonValue
+from hermes.tools import Status
 
 KEY = "hermes_parts"
 VERSION = 1
@@ -141,8 +142,7 @@ def carried(summary: Summary, content: str) -> JsonObject | None:
     return {KEY: {"v": VERSION, "parts": [_summary(summary)], "digest": digest(content, None)}}
 
 
-def stubbed(stub: Stub, content: str) -> JsonObject:
-    """The metadata of a tool row compaction shortened (*content*: the row's stored text)."""
+def _stub(stub: Stub) -> JsonObject:
     out: JsonObject = {"t": "stub", "kind": stub.kind.value}
     if stub.archive is not None:
         out["archive"] = stub.archive
@@ -150,7 +150,17 @@ def stubbed(stub: Stub, content: str) -> JsonObject:
         out["skills"] = list(stub.skills)
     if stub.failed:
         out["failed"] = True
-    return {KEY: {"v": VERSION, "parts": [out], "digest": digest(content, None)}}
+    return out
+
+
+def tool_parts(state: Status | None, stub: Stub | None, content: str) -> JsonObject | None:
+    """The outcome belongs to the call, even when compaction shortens the result."""
+    if state is None and stub is None:
+        return None
+    part: JsonObject = _stub(stub) if stub else {"t": "output"}
+    if state is not None:
+        part["status"] = state.value
+    return {KEY: {"v": VERSION, "parts": [part], "digest": digest(content, None)}}
 
 
 def _kept_part(metadata: Mapping[str, object], content: str | None) -> Mapping[str, object] | None:
@@ -178,13 +188,26 @@ def decode_summary(metadata: Mapping[str, object], content: str | None) -> Summa
     return decoded
 
 
-def decode_stub(metadata: Mapping[str, object], content: str) -> Stub | None:
-    """The stub a tool row was shortened to (*content*: what the model is sent of it)."""
-    part = _kept_part(metadata, content)
-    if part is None:
-        return None
-    if part.get("t") != "stub":
-        raise Undecodable("a tool row keeps a stub only")
+def decode_tool(metadata: Mapping[str, object] | None, content: str) -> tuple[Status | None, Stub | None]:
+    """Read an outcome only for the result whose text was stored with it."""
+    if not metadata:
+        return None, None
+    try:
+        part = _kept_part(metadata, content)
+        if part is None:
+            return None, None
+        status = Status(_str(part, "status")) if "status" in part else None
+        match part.get("t"):
+            case "output":
+                return status, None
+            case "stub":
+                return status, _decode_stub(part, content)
+    except ValueError:  # unreadable metadata or a status from a different version
+        return None, None
+    return None, None
+
+
+def _decode_stub(part: Mapping[str, object], content: str) -> Stub:
     skills = part.get("skills", [])
     failed = part.get("failed", False)
     if not isinstance(skills, list) or not all(isinstance(n, str) for n in skills) or not isinstance(failed, bool):

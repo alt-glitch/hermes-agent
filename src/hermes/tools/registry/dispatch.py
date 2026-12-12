@@ -263,7 +263,7 @@ def _invoke(spec: ToolSpec, args: dict[str, Any], surface: ToolSurface, ctx: Too
         rewritten, blocked = ctx.hooks.before(ctx.session_id or "", call_id, spec.name, args)
         if blocked:
             return ToolOutcome(tool_error(f"{spec.name} was blocked: {blocked}. The tool was NOT invoked."),
-                               Status.ERROR)
+                               Status.DENIED)
         args = dict(rewritten) if rewritten is not None else args
     if spec.guard is not None:  # after the hooks, as in main: the gate judges the arguments that will run
         cleared = _guard(spec, args, ctx)
@@ -297,9 +297,9 @@ def _guard(spec: ToolSpec, args: dict[str, Any], ctx: ToolContext) -> ToolContex
     extra = {"user_summary": summary} if summary else {}
     if request.kind is approval.Kind.CODE:
         body = {"status": "error", "error": verdict.message, "tool_calls_made": 0, "duration_seconds": 0, **extra}
-        return ToolOutcome(json.dumps(body, ensure_ascii=False), Status.OK)
+        return ToolOutcome(json.dumps(body, ensure_ascii=False), Status.DENIED)
     body = {"output": "", "exit_code": -1, "error": verdict.message, "status": "blocked", **extra}
-    return ToolOutcome(json.dumps(body, ensure_ascii=False), Status.OK)
+    return ToolOutcome(json.dumps(body, ensure_ascii=False), Status.DENIED)
 
 
 def _bridge(name: str, args: dict[str, Any], surface: ToolSurface, ctx: ToolContext, call_id: str) -> ToolOutcome:
