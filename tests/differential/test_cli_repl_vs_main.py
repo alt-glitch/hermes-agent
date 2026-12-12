@@ -44,7 +44,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from main_tree import hermes, launcher, requires_main
+from main_tree import environment, hermes, launcher, requires_main
 from tests.differential.intended import as_intended
 from tests.e2e import fake_provider
 from tests.e2e.repl_pty import Terminal, Timeout
@@ -77,6 +77,7 @@ class Scenario:
     prepare: tuple[str, ...] = ()  # a `chat -q` turn run first in the same home; its session id is $PRIOR
     pty: bool = True
     files: tuple[tuple[str, str], ...] = ()  # (path under the home, text) written before the run
+    empty_runtime: bool = False
 
 
 TURN = (("ready", None), ("type", "hello"), ("keys", ("enter",)), ("wait", "Hello there, friend."), ("settle", None))
@@ -97,8 +98,11 @@ LONG_REPLY = "\n".join(f"streamed line {n}" for n in range(1, 61))  # main strea
 PASTE3 = "alpha line\nbeta line\ngamma line"
 PASTE8 = "\n".join(f"pasted row {n}" for n in range(1, 9))
 
+START = (("ready", None), ("snap", "start"), ("keys", ("ctrl-d",)), ("exit", None))
+
 SCENARIOS: dict[str, Scenario] = {
-    "start-modern": Scenario((("ready", None), ("snap", "start"), ("keys", ("ctrl-d",)), ("exit", None))),
+    "start-modern": Scenario(START),
+    "start-without-runtime": Scenario(START, empty_runtime=True),
     "start-classic": Scenario((("ready", None), ("snap", "start"), ("keys", ("ctrl-d",)), ("exit", None)),
                               config="display:\n  cli_layout: classic\n"),
     "first-run-consent": Scenario((("wait", "No thanks"), ("idle", 800), ("snap", "offer"), ("keys", ("enter",)),
@@ -423,17 +427,22 @@ class Side:
     run: Path
     port: int = 0
     frames: list[str] = field(default_factory=list)
+    empty_runtime: bool = False
 
     def command(self, args: list[str]) -> tuple[list[str], dict[str, str]]:
         env = {"HOME": str(self.run / "u"), "HERMES_HOME": str(self.run / "home"), "LANG": "C.UTF-8",
                "LC_ALL": "C.UTF-8", "TZ": "UTC", "TERM": "xterm-256color", "HERMES_NO_UPDATE_CHECK": "1",
                "XDG_CACHE_HOME": str(self.run / "cache"), "XDG_CONFIG_HOME": str(self.run / "u" / ".config")}
+        # b.sh always loads baseline.env. Match its tool prerequisites even when pytest runs
+        # outside n.sh. An empty PM store leaves the same executables on PATH on both sides.
+        base = environment()
+        runtime = str(self.run / "empty-store") if self.empty_runtime else base["HERMES_RUNTIME_DIR"]
         if self.main:
             env.update(PATH="/usr/bin:/bin", BENCH_HOME=env["HERMES_HOME"], BENCH_CWD=str(self.run / "work"))
-            return [str(launcher()), str(hermes()), *args], env
-        env["PATH"] = os.environ.get("PATH", "/usr/bin:/bin")
-        if runtime := os.environ.get("HERMES_RUNTIME_DIR"):
-            env["HERMES_RUNTIME_DIR"] = runtime
+            override = ["/usr/bin/env", f"HERMES_RUNTIME_DIR={runtime}"] if self.empty_runtime else []
+            return [str(launcher()), *override, str(hermes()), *args], env
+        env.update(PATH=base["PATH"], HERMES_RUNTIME_DIR=runtime,
+                   PLAYWRIGHT_BROWSERS_PATH=base["PLAYWRIGHT_BROWSERS_PATH"])
         prefix = shlex.split(os.environ.get("HERMES_REPL_NEW", "")) or [str(NEW)]
         # Bare `hermes` here opens the terminal UI (plans/terminal.md MP7a); this judges the classic prompt.
         classic = ["--cli"] if not args or args[0].startswith("-") else []
@@ -554,7 +563,7 @@ def run_side(main: bool, name: str, scenario: Scenario, root: Path, record: Path
     log = run / "requests.jsonl"
     run.mkdir(parents=True)
     server = fake_provider.serve([dict(s) for s in scenario.script], log)
-    side = Side(main=main, run=run, port=server.server_address[1])
+    side = Side(main=main, run=run, port=server.server_address[1], empty_runtime=scenario.empty_runtime)
     clean = normalizer(scenario.normalize, run)
     styled = os.environ.get("HERMES_REPL_STYLED") == "1"
     try:
@@ -625,6 +634,9 @@ def test_repl_matches_main(name: str, record: Path, tmp_path: Path) -> None:
         shutil.rmtree(root / name)
     theirs = run_side(True, name, scenario, root, record)
     ours = run_side(False, name, scenario, root, record)
+    if name in {"start-modern", "start-without-runtime"}:
+        # The deferred driver only appears here when it is enabled but unavailable.
+        assert theirs.count("computer_use:") == ours.count("computer_use:") == int(scenario.empty_runtime)
     if name == "slow-reply":
         footer = "\n" + "─" * 40 + "\n\n─ $T · $TIME\n"
         assert theirs.count(footer) == ours.count(footer) == 1
