@@ -169,7 +169,8 @@ async def run(dispatcher: Dispatcher, host: str, port: int, token: str, ready: C
     async with serve(lambda socket: _session(socket, route, grants), host, port, process_request=check,
                      select_subprotocol=_select, max_size=MAX_FRAME, ping_interval=20, ping_timeout=60) as server:
         bound = next(iter(server.sockets)).getsockname()
-        ready(json.dumps({"url": f"ws://{bound[0]}:{bound[1]}/", "token": token, "subprotocol": SUBPROTOCOL}))
+        address = f"[{bound[0]}]" if ":" in bound[0] else bound[0]
+        ready(json.dumps({"url": f"ws://{address}:{bound[1]}/", "token": token, "subprotocol": SUBPROTOCOL}))
         await server.serve_forever()
 
 

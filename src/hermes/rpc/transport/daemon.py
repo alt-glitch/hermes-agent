@@ -17,16 +17,20 @@ handshake within 30 s, minted by the server for the holder of its token (`GET /a
 
 import json
 import os
+import re
+import stat
 import subprocess
 import sys
 import time
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from hermes.core.fs import MISSING, FileLock, read_json, write_secret
+from hermes.core.endpoint import Endpoint
+from hermes.core.fs import FileLock, write_secret
 from hermes.core.home import Home, ProfileRetired
 from hermes.core.proc import ProcessId, Verdict, verdict
-from hermes.core.profiles.ownership import marker
+from hermes.core.profiles.ownership import ProfileOwner, marker
 
 START_TIMEOUT = 30.0
 EXIT_CODES = {"ready": 0, "starting": 5, "inaccessible": 7}
@@ -57,38 +61,113 @@ def record(home: Home, ws_url: str, token: str) -> None:
                                    "http_origin": origin, "token": token}))
 
 
+@dataclass(frozen=True, slots=True)
+class _Server:
+    owner: ProfileOwner
+    process: ProcessId
+    ws_url: str
+    http_origin: str
+    socket: Endpoint
+    token: str = field(repr=False)
+
+    @classmethod
+    def read(cls, owner: ProfileOwner) -> _Server:
+        # This file is written atomically by record(). Never wait on a pipe or read a linked file.
+        path = owner.path / "rpc" / "endpoint.json"
+        before = path.lstat()
+        if not stat.S_ISREG(before.st_mode):
+            raise ValueError("not a regular endpoint record")
+        flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+        with os.fdopen(os.open(path, flags), "rb") as stream:
+            if not os.path.samestat(before, os.fstat(stream.fileno())):
+                raise ValueError("endpoint record changed")
+            data = stream.read(65537)
+            raw = json.loads(data) if len(data) <= 65536 else None
+        if not isinstance(raw, dict):
+            raise ValueError("invalid endpoint record")
+        ws = Endpoint.parse(raw["ws_url"])
+        host = f"[{ws.host}]" if ":" in ws.host else ws.host
+        authority = f"{host}:{ws.port}"
+        # Local discovery uses a numeric loopback listener. Remote machines have their own
+        # explicit connection settings. A profile selector or credentials cannot ride in the URL.
+        if (not ws.is_loopback or ws.host == "localhost" or not ws.port
+                or raw["ws_url"] not in (f"ws://{authority}/", f"ws://{authority}")
+                or raw["http_origin"] != f"http://{authority}"):
+            raise ValueError("invalid local server address")
+        token = raw["token"]
+        if not isinstance(token, str) or not token.isascii() or not token.isprintable() or not token.strip():
+            raise ValueError("invalid local server credential")
+        return cls(owner, ProcessId.parse(raw["process"]), raw["ws_url"], raw["http_origin"], ws, token)
+
+    def current(self) -> bool:
+        try:
+            self.owner.check()
+            return verdict(self.process) is Verdict.SAME and self == self.read(self.owner)
+        except (OSError, ValueError, TypeError, KeyError, RecursionError):
+            return False
+
+    def ready(self) -> dict[str, Any]:
+        return {"state": "ready", "reason_code": None,
+                "endpoint": {"ws_url": self.ws_url, "http_origin": self.http_origin}}
+
+    def get(self, *, ticket: bool) -> bytes:
+        # Connect directly to the recorded socket. A system proxy or redirect must never
+        # receive the profile credential. Health needs no credential.
+        from http.client import HTTPConnection, HTTPException
+
+        conn = HTTPConnection(self.socket.host, self.socket.port, timeout=5 if ticket else 2)
+        try:
+            conn.request("GET", "/api/ticket" if ticket else "/health",
+                         headers={"Authorization": f"Bearer {self.token}"} if ticket else {})
+            with conn.getresponse() as response:
+                if response.status != 200:
+                    raise ValueError("local gateway refused request")
+                data = response.read(4097) if ticket else b""
+                if len(data) > 4096:
+                    raise ValueError("oversized gateway response")
+                return data
+        except HTTPException as exc:
+            raise ValueError("invalid gateway response") from exc
+        finally:
+            conn.close()
+
+
 def ensure(home: Home, timeout: float = START_TIMEOUT) -> dict[str, Any]:
     """The verdict `gateway ensure` prints (no credential)."""
-    raw = _ensure(home, timeout, start=True)
-    return raw if "process" not in raw else _ready(raw)
+    result = _ensure(home, timeout, start=True)
+    return result.ready() if isinstance(result, _Server) else result
 
 
 def attach(home: Home, *, start: bool, timeout: float = START_TIMEOUT) -> dict[str, Any]:
     """The verdict plus a fresh single-use ticket; without *start*, only a running server is used."""
-    raw = _ensure(home, timeout, start=start)
-    if raw.get("reason_code") == "profile_runs_elsewhere":
-        # The CLI detail includes a recovery path. Give Desktop a short owner
-        # label instead. A handoff during the lookup still requires a retry.
-        owner = marker(home)
-        plugin = owner.plugin() if owner else None
-        return raw | {"profile": home.profile.name, "plugin": plugin if plugin and len(plugin) <= 80 else None}
-    if "process" not in raw:
-        return raw
-    import urllib.request  # only when a server is asked for a ticket
-
+    server = _ensure(home, timeout, start=start)
+    if not isinstance(server, _Server):
+        if server.get("reason_code") == "profile_runs_elsewhere":
+            # The CLI detail includes a recovery path. Desktop gets a short owner label.
+            owner = marker(home)
+            plugin = owner.plugin() if owner else None
+            server.update(profile=home.profile.name, plugin=plugin if plugin and len(plugin) <= 80 else None)
+        return server
     try:
-        request = urllib.request.Request(f"{raw['http_origin']}/api/ticket",
-                                         headers={"Authorization": f"Bearer {raw['token']}"})
-        with urllib.request.urlopen(request, timeout=5) as response:
-            ticket = json.loads(response.read())["ticket"]
-    except (OSError, ValueError, KeyError) as error:
-        return _failed("inaccessible", "ticket", f"the server gave no ticket: {error}")
+        result = json.loads(server.get(ticket=True))
+        ticket = result.get("ticket") if isinstance(result, dict) else None
+        if (not isinstance(ticket, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,256}", ticket)
+                or ticket == server.token):
+            raise ValueError("invalid ticket")
+    except (OSError, ValueError, RecursionError):
+        return _failed("inaccessible", "ticket", "The local gateway did not issue a valid ticket.")
+    if not server.current():
+        return _changed()
     from hermes.rpc.transport.websocket import SUBPROTOCOL, TOKEN_PREFIX
 
-    return _ready(raw) | {"url": raw["ws_url"], "protocols": [SUBPROTOCOL, TOKEN_PREFIX + ticket], "ticket": ticket}
+    return server.ready() | {"url": server.ws_url, "protocols": [SUBPROTOCOL, TOKEN_PREFIX + ticket], "ticket": ticket}
 
 
-def _ensure(home: Home, timeout: float, *, start: bool) -> dict[str, Any]:
+def _changed() -> dict[str, Any]:
+    return _failed("inaccessible", "owner_changed", "The gateway changed during connection. Try again.")
+
+
+def _ensure(home: Home, timeout: float, *, start: bool) -> _Server | dict[str, Any]:
     """The live record (with its token), or a failed verdict."""
     if owner := marker(home):
         return _failed("inaccessible", "profile_runs_elsewhere", owner.message()[:500])
@@ -96,14 +175,17 @@ def _ensure(home: Home, timeout: float, *, start: bool) -> dict[str, Any]:
         path = _prepare_endpoint(home)
     except ProfileRetired:
         return _failed("inaccessible", "absent", f"profile {home.profile.name!r} no longer exists at {home.path}")
+    profile = ProfileOwner.bind(home.path)
     with FileLock.beside(path, timeout=timeout + 5):
         if owner := marker(home):
             return _failed("inaccessible", "profile_runs_elsewhere", owner.message()[:500])
-        current = _live(path)
+        current = _live(profile)
         if current is not None:
             return current
         if not start:
             return _failed("inaccessible", "absent", "no server runs for this profile; pass --start")
+        if profile.problem():
+            return _changed()
         child = _spawn(home)
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
@@ -112,7 +194,7 @@ def _ensure(home: Home, timeout: float, *, start: bool) -> dict[str, Any]:
             # A starter may hand off to a running host before that host publishes
             # this new profile's endpoint. Its process and health still need proof.
             code = child.poll()
-            current = _live(path, pid=child.pid if code is None else None)
+            current = _live(profile, pid=child.pid if code is None else None)
             if current is not None:
                 return current
             if code is not None and code != 0:
@@ -122,28 +204,24 @@ def _ensure(home: Home, timeout: float, *, start: bool) -> dict[str, Any]:
         return _failed("starting", "deadline", f"no endpoint after {timeout:.0f} s")
 
 
-def _live(path: Path, pid: int | None = None) -> dict[str, Any] | None:
-    raw = read_json(path)
-    if raw is MISSING or not isinstance(raw, dict):
+def _live(owner: ProfileOwner, pid: int | None = None) -> _Server | dict[str, Any] | None:
+    if owner.problem():
+        return _changed()
+    try:
+        server = _Server.read(owner)
+    except FileNotFoundError:
+        return None
+    except (OSError, KeyError, ValueError, TypeError, RecursionError):
+        return _failed("inaccessible", "endpoint", "The local gateway record cannot be read. Restart the gateway.")
+    if (pid is not None and server.process.pid != pid) or verdict(server.process) is not Verdict.SAME:
         return None
     try:
-        process = ProcessId.parse(raw["process"])
-    except (KeyError, ValueError, TypeError):
+        server.get(ticket=False)
+    except (OSError, ValueError):
         return None
-    if (pid is not None and process.pid != pid) or verdict(process) is not Verdict.SAME:
-        return None
-    import urllib.request  # only when a recorded server is probed
-
-    try:
-        with urllib.request.urlopen(f"{raw['http_origin']}/health", timeout=2) as response:
-            return raw if response.status == 200 else None
-    except OSError:
-        return None
-
-
-def _ready(raw: dict[str, Any]) -> dict[str, Any]:
-    return {"state": "ready", "reason_code": None,
-            "endpoint": {"ws_url": raw["ws_url"], "http_origin": raw["http_origin"]}}
+    if not server.current():
+        return _changed()
+    return server
 
 
 def _failed(state: str, reason: str, detail: str) -> dict[str, Any]:
