@@ -3,7 +3,7 @@ tool_search (BM25 over the catalog), tool_describe (schemas) and tool_call (invo
 
 The catalog is the surface's own reachable definitions plus the tools that became reachable after
 it was built (MCP tools of servers that connected late): `tools[]` never changes, the catalog may
-grow. Hosted connector (`connectors__*`) search is not part of this build.
+grow. Hosted connector names come from the account's live directory.
 Every string here is what the model reads, in the wording it has always been given.
 """
 
@@ -13,9 +13,13 @@ import re
 from collections import Counter
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
-from typing import Any, Literal, NotRequired, Protocol, TypedDict
+from typing import TYPE_CHECKING, Any, Literal, NotRequired, Protocol, TypedDict
 
+from hermes.tools.connectors import bridge, gateway
 from hermes.tools.toolsets import CORE_TOOLS, GUI_TOOLSETS
+
+if TYPE_CHECKING:
+    from hermes.tools.registry.types import ToolContext
 
 SEARCH, DESCRIBE, CALL = "tool_search", "tool_describe", "tool_call"
 NAMES = frozenset({SEARCH, DESCRIBE, CALL})
@@ -28,8 +32,6 @@ _CONNECTIONS_HINT = (
     " Searches also cover the user's connected app accounts, whose tools are hosted and so never listed "
     "here (results named `connectors__<app>__<tool>`); `manage_connections` checks or connects an account "
     "and installs MCP servers.")
-# Hosted connector search is not part of this build: a session offering manage_connections hears
-# what a user who never set connectors up hears.
 _CONNECTORS_NOT_SET_UP = {"status": "not_set_up", "hint": (
     "Hosted connectors are not set up for this user yet. Call manage_connections to connect the app first; that "
     "sets them up. Hosted apps (Gmail, Calendar, Notion and more) are then searchable. If the request is better "
@@ -265,7 +267,7 @@ def _definition(name: str, description: str, properties: dict[str, Any], require
 
 
 class Match(TypedDict):
-    source: Literal["mcp", "plugin"]
+    source: Literal["mcp", "plugin", "connectors"]
     source_name: str
     description: str
     required: list[str]
@@ -402,7 +404,7 @@ def _names_arg(args: Mapping[str, object], key: str, *, unique: bool, most: int,
     return items
 
 
-def tool_search(args: Mapping[str, object], surface: Surface) -> str:
+def tool_search(args: Mapping[str, object], surface: Surface, ctx: ToolContext | None = None) -> str:
     queries = _names_arg(args, "queries", unique=False, most=MAX_QUERIES,
                          retry="Retry with fewer, more targeted queries.")
     if isinstance(queries, str):
@@ -427,12 +429,32 @@ def tool_search(args: Mapping[str, object], surface: Surface) -> str:
         results.append(result)
     payload: dict[str, object] = {"queries": queries, "total_available": len(index.entries), "results": results,
                                "tools": tools}
-    if "manage_connections" in _session_names(surface):
-        payload["connectors"] = _CONNECTORS_NOT_SET_UP
+    if hosts_connectors(surface) and (ctx is None or gateway.enabled(ctx)):
+        if ctx is None or not gateway.available(ctx):
+            payload["connectors"] = _CONNECTORS_NOT_SET_UP
+        else:
+            try:
+                groups = bridge.search(gateway.Client.open(ctx), queries)
+            except gateway.Failure as exc:
+                payload["connectors"] = {"status": "unavailable", "reason": exc.code, "hint": str(exc)}
+            else:
+                extra: set[str] = set()
+                for result, group in zip(results, groups, strict=True):
+                    for tool in group[:limit]:
+                        required = tool.parameters.get("required")
+                        tools[tool.name] = {"source": "connectors", "source_name": tool.connector,
+                                            "description": tool.description[:500],
+                                            "required": [s for s in required if isinstance(s, str)]
+                                            if isinstance(required, list) else []}
+                        result["matches"].append(tool.name)
+                        result.pop("hint", None)
+                        result.pop("available_sources", None)
+                        extra.add(tool.name)
+                payload["total_available"] = len(index.entries) + len(extra)
     return json.dumps(payload, ensure_ascii=False)
 
 
-def tool_describe(args: Mapping[str, object], surface: Surface) -> str:
+def tool_describe(args: Mapping[str, object], surface: Surface, ctx: ToolContext | None = None) -> str:
     names = _names_arg(args, "names", unique=True, most=MAX_DESCRIBE, retry="Retry with fewer names per call.")
     if isinstance(names, str):
         return names
@@ -440,6 +462,14 @@ def tool_describe(args: Mapping[str, object], surface: Surface) -> str:
     tools: dict[str, Any] = {}
     not_found: list[str] = []
     errors: dict[str, str] = {}
+    hosted = [n for n in names if n.startswith(bridge.PREFIX)]
+    if hosted and ctx is not None and hosts_connectors(surface) and gateway.available(ctx):
+        try:
+            found = bridge.describe(gateway.Client.open(ctx), hosted)
+        except gateway.Failure as exc:
+            errors.update(dict.fromkeys(hosted, str(exc)))
+        else:
+            served.update({name: tool.function for name, tool in found.items()})
     for name in names:
         if (function := served.get(name)) is not None:
             tools[name] = {"description": function.get("description", ""), "parameters": function.get("parameters", {})}
@@ -463,6 +493,10 @@ def tool_describe(args: Mapping[str, object], surface: Surface) -> str:
 
 def _session_names(surface: Surface) -> frozenset[str]:
     return frozenset(fn_name(d) for d in surface.reachable)
+
+
+def hosts_connectors(surface: Surface) -> bool:
+    return "manage_connections" in _session_names(surface)
 
 
 def _deferrable(name: str, surface: Surface) -> bool:
@@ -512,11 +546,17 @@ class _Call:
     arguments: dict[str, Any]
 
 
-def resolve_call(args: Mapping[str, object], surface: Surface) -> tuple[str, dict[str, Any]] | str:
+def resolve_call(
+    args: Mapping[str, object], surface: Surface,
+) -> tuple[str, dict[str, Any]] | list[_Call] | str:
     """The tool a tool_call names and its arguments, or the error text to answer instead."""
     calls = _parse_calls(args)
     if isinstance(calls, str):
         return _error(calls)
+    if all(call.name.startswith(bridge.PREFIX) for call in calls) and hosts_connectors(surface):
+        if len(calls) > bridge.LIMIT:
+            return _error(f"At most {bridge.LIMIT} connector tools may be called together.")
+        return calls
     if len(calls) > 1:
         return _error(_one_at_a_time(calls))
     name, arguments = calls[0].name, calls[0].arguments

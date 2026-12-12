@@ -28,7 +28,8 @@ _WARNING = (
 
 def _text(source: str, raw: str, *, first: bool) -> str:
     text = neutralise(raw)
-    if len(raw) < 32 or not (source in {"web_search", "web_extract"} or source.startswith(("browser_", "mcp_"))):
+    if len(raw) < 32 or not (source in {"web_search", "web_extract"}
+                             or source.startswith(("browser_", "mcp_", "connectors__"))):
         return text
     if first and len(raw) >= 1000 and _ELISION.search(raw, 0, 65536):
         text += _INCOMPLETE

@@ -14,6 +14,7 @@ resolver asks.
   commit); each provider is a `RefreshSpec` (data plus one reply reader).
 - `specs`: every provider's `RefreshSpec` (Codex, Nous, Anthropic, xAI, Qwen, MiniMax).
 - `login`: the sign-in flows, one module per provider.
+- `connectors`: profile-scoped Nous access for hosted app connectors.
 - `seed`, `singletons`, `providers`: a pool as `hermes auth` shows it (rows brought in line with
   their sources), the logins that seed rows, and the providers `hermes auth` knows.
 - `query`: `credential_for(store_or_snapshot, provider, endpoint, environ)`, pure, endpoint-bound.
@@ -163,6 +164,7 @@ def __getattr__(name: str) -> object:
 
 # The submodules other packages may import (scripts/lint/boundaries.py checks it).
 __all__ += [
+    "connectors",
     "keychain",
     "lending",
     "login",

@@ -19,8 +19,10 @@ from dataclasses import replace
 from difflib import SequenceMatcher
 from typing import Any
 
+from hermes.core.json import JsonObject, NotJson, parse_object
 from hermes.model import ToolCall
 from hermes.tools import registry
+from hermes.tools.connectors import bridge, gateway
 from hermes.tools.registry import spillover, tool_search
 from hermes.tools.registry.arguments import coerce_value
 from hermes.tools.registry.surface import ToolSurface
@@ -127,7 +129,8 @@ def normalize(call: ToolCall, surface: ToolSurface) -> ToolCall:
     if call.name in surface.names:
         return call
     name = registry.LEGACY_ALIASES.get(call.name, call.name)
-    if tool_search.CALL in surface.names and name in {e.name for e in tool_search.catalog(surface)}:
+    if tool_search.CALL in surface.names and (name in {e.name for e in tool_search.catalog(surface)}
+            or (name.startswith(bridge.PREFIX) and tool_search.hosts_connectors(surface))):
         try:
             args = json.loads(call.arguments.strip() or "{}")
         except json.JSONDecodeError:
@@ -304,12 +307,14 @@ def _guard(spec: ToolSpec, args: dict[str, Any], ctx: ToolContext) -> ToolContex
 
 def _bridge(name: str, args: dict[str, Any], surface: ToolSurface, ctx: ToolContext, call_id: str) -> ToolOutcome:
     if name == tool_search.SEARCH:
-        return ToolOutcome(tool_search.tool_search(args, surface), Status.OK)
+        return ToolOutcome(tool_search.tool_search(args, surface, ctx), Status.OK)
     if name == tool_search.DESCRIBE:
-        return ToolOutcome(tool_search.tool_describe(args, surface), Status.OK)
+        return ToolOutcome(tool_search.tool_describe(args, surface, ctx), Status.OK)
     resolved = tool_search.resolve_call(args, surface)
     if isinstance(resolved, str):
         return ToolOutcome(resolved, Status.INVALID)
+    if isinstance(resolved, list):
+        return _hosted(resolved, surface, ctx, call_id)
     target, target_args = resolved
     spec = surface.lookup(target)
     served = surface.served(target)
@@ -319,6 +324,35 @@ def _bridge(name: str, args: dict[str, Any], surface: ToolSurface, ctx: ToolCont
     if problem := tool_search.validate(target, target_args, served, spec.schema.get("parameters")):
         return ToolOutcome(problem, Status.INVALID)
     return replace(_invoke(spec, target_args, surface, ctx, call_id), deferred_tool=target)
+
+
+def _hosted(calls: list[tool_search._Call], surface: ToolSurface, ctx: ToolContext, call_id: str) -> ToolOutcome:
+    try:
+        client = gateway.Client.open(ctx)
+        tools = bridge.describe(client, [call.name for call in calls])
+    except gateway.Failure as exc:
+        return ToolOutcome(tool_error(str(exc)), Status.ERROR)
+    results: list[JsonObject] = []
+    for index, call in enumerate(calls):
+        ctx.cancel.check()
+        item: JsonObject = {"index": index, "name": call.name}
+        results.append(item)
+        if (tool := tools.get(call.name)) is None:
+            item["error"] = {"code": "NOT_FOUND", "message": "This connector tool is not available."}
+            continue
+        if problem := tool_search.validate(call.name, call.arguments, tool.function, tool.parameters):
+            item.update(parse_object(problem))
+            continue
+        spec = ToolSpec(call.name, "connections", tool.function, handler=bridge.Execute(client, tool))
+        outcome = _invoke(spec, call.arguments, surface, ctx, call_id)
+        try:
+            parsed = parse_object(outcome.content)
+        except NotJson:
+            item["response"] = outcome.content
+        else:
+            item.update({k: v for k, v in parsed.items() if k in {"response", "error", "account"}})
+    source = calls[0].name if len(calls) == 1 else bridge.PREFIX + "execute"
+    return ToolOutcome(bridge.envelope(results), Status.OK, deferred_tool=source)
 
 
 def run(call: ToolCall, surface: ToolSurface, ctx: ToolContext) -> ToolOutcome:
