@@ -27,7 +27,7 @@ CASES = {
 
 def run_oneshot(tmp_path: Path, prompt: str, steps: list[dict], *flags: str, hooks: dict | None = None):
     home, work, log = tmp_path / "home", tmp_path / "work", tmp_path / "requests.jsonl"
-    home.mkdir()
+    home.mkdir(exist_ok=True)
     work.mkdir()
     server = fake_provider.serve(steps, log)
     try:
@@ -80,10 +80,30 @@ def test_unanswerable_provider_fails_with_exit_2_and_mains_words(tmp_path: Path)
     assert proc.stdout.rstrip().endswith("Send it again if you still want me to carry it out.")
 
 
-def test_a_flag_this_build_cannot_honor_is_refused_before_any_request(tmp_path: Path) -> None:
+def test_unknown_skills_fail_before_any_request_or_session(tmp_path: Path) -> None:
     proc, bodies, home = run_oneshot(tmp_path, "Hi", [{"text": "never"}], "--skills", "example")
     assert proc.returncode == 2 and proc.stdout == "" and "--skills" in proc.stderr
     assert bodies == [] and not (home / "state.db").exists()
+
+
+def test_oneshot_preloads_skills_once_in_the_system_prompt(tmp_path: Path) -> None:
+    for name in ("record-tour", "stop-count"):
+        path = tmp_path / "home" / "skills" / "routes" / name
+        path.mkdir(parents=True)
+        (path / "SKILL.md").write_text(f"---\nname: {name}\ndescription: Guide\n---\n"
+                                      f"Private {name} content in ${{HERMES_SESSION_ID}}.")
+    proc, bodies, home = run_oneshot(tmp_path, "Map a tour.", [{"text": "The route."}],
+                                     "-s", "record-tour,not-a-skill", "--skills", "stop-count,routes/record-tour")
+    assert proc.returncode == 0 and proc.stdout == "The route.\n", proc.stderr
+    assert len(bodies) == 1
+    with sqlite3.connect(home / "state.db") as db:
+        sid, prompt = db.execute("SELECT s.id, p.prompt FROM sessions s JOIN system_prompts p"
+                                 " ON p.hash = s.system_prompt_hash").fetchone()
+    assert bodies[0]["messages"][0]["content"] == prompt
+    for name in ("record-tour", "stop-count"):
+        assert prompt.count(f"Private {name} content in {sid}.") == 1
+    assert "not-a-skill" not in prompt
+    assert bodies[0]["messages"][-1]["content"] == "Map a tour."
 
 
 def test_accept_hooks_blocks_before_the_first_model_request(tmp_path: Path) -> None:

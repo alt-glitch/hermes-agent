@@ -49,6 +49,7 @@ class Extras:
     memory_provider: str = ""          # an external memory provider's block, after the built-in memory
     plugin_sections: tuple[tuple[str, str], ...] = ()   # (name, text) from enabled plugins, after memory
     plugin_skills: tuple[tuple[str, Path], ...] = ()
+    preloaded_skills: str = ""
 
 
 def build(inputs: PromptInputs, extras: Extras | None = None) -> PromptSnapshot:
@@ -76,7 +77,8 @@ def _assemble(facts: Facts, extras: Extras, skills: str) -> tuple[PromptSection,
               ("docs", identity.docs_paragraph(facts, skills)),
               *guidance.sections(facts),
               ("model_identity", identity.alibaba(facts)),
-              ("coding_brief", posture.brief)]
+              ("coding_brief", posture.brief),
+              ("preloaded_skills", extras.preloaded_skills)]
     context = [("system_message", extras.system_message or ""),
                ("project_context", "" if facts.skip_context_files else context_files.render(facts))]
     if posture.workspace:

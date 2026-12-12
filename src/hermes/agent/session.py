@@ -225,10 +225,10 @@ class Session:
         questions tools put to the user (None: nobody can answer)."""
         started = time.time()
         with ExitStack() as opening:
-            setup = _open.setup(home, environ, options, packages or NoProvisioner())
+            cwd = cwd.resolve()
+            setup = _open.setup(home, environ, options, packages or NoProvisioner(), cwd=cwd)
             opening.callback(setup.store.db.close)
             sid = ids.session_id(session_id) if session_id else ids.new_session_id(datetime.fromtimestamp(started))
-            cwd = cwd.resolve()
             setup = _open.with_mcp(setup, cwd, opening)
             pinned = _open.pin(setup, sid, cwd, started)
             record = SessionRecord(
@@ -237,7 +237,8 @@ class Session:
                 profile_name=home.profile.name, user_id=options.user_id, system_prompt=pinned.prompt,
                 tool_surface=pinned.tools_document, billing_provider=setup.route.provider,
                 billing_base_url=setup.route.endpoint.url,
-                model_config=options.child.model_config if options.child else {},
+                model_config=options.child.model_config if options.child else (
+                    {"_preloaded_skills": setup.skills.text} if setup.skills.text else {}),
                 parent_session_id=options.child.parent_id if options.child else None, chat=options.chat,
                 cron=options.cron)
             transcript = Transcript(pinned.prompt)

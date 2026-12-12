@@ -107,6 +107,7 @@ class StoredSession:
     started_at: float | None = None
     provider: str | None = None        # `sessions.billing_provider`: the provider the conversation ran on
     usage_anchor: UsageAnchor | None = None
+    preloaded_skills: str = ""
 
 
 @dataclass(frozen=True, slots=True)

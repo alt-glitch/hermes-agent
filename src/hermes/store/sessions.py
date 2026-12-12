@@ -17,7 +17,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
-from hermes.core.json import as_int, as_object
+from hermes.core.json import JsonObject, as_int, as_object, as_str
 from hermes.store import lineage, queries, skill_turns
 from hermes.store.bot_chat import TITLE as BOT_CHAT_TITLE
 from hermes.store.db import Database, SchemaMismatch, upgrade_existing
@@ -192,8 +192,10 @@ class SessionStore:
             if row is None:
                 return None
             messages = _messages(conn, session_id)
+            config = decode_metadata(row[7]) or {}
             return StoredSession(session_id, *row[:5], messages=messages, started_at=row[5], provider=row[6] or None,
-                                 usage_anchor=_usage_anchor(row[7], messages))
+                                 usage_anchor=_usage_anchor(config, messages),
+                                 preloaded_skills=as_str(config.get("_preloaded_skills")) or "")
 
         return self.db.read(query)
 
@@ -250,10 +252,10 @@ def _message_record(row: Sequence[Any]) -> MessageRecord:
                          display_kind, decode_metadata(metadata))
 
 
-def _usage_anchor(raw: str | None, messages: Sequence[MessageRecord]) -> UsageAnchor | None:
+def _usage_anchor(config: JsonObject, messages: Sequence[MessageRecord]) -> UsageAnchor | None:
     """Read the original agent/usage_anchor.py format. An edit anywhere in the priced
     prefix invalidates the count, even if the last priced message survives."""
-    anchor = as_object((decode_metadata(raw) or {}).get("_usage_anchor"))
+    anchor = as_object(config.get("_usage_anchor"))
     if not anchor:
         return None
     prompt = as_int(anchor.get("prompt_tokens")) or 0

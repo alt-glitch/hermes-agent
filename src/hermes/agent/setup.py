@@ -8,7 +8,7 @@ import uuid
 from collections.abc import Callable, Mapping
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -29,6 +29,7 @@ from hermes.core.clock import Instant
 from hermes.core.config.env import EnvFile
 from hermes.core.config.layers import effective
 from hermes.core.config.store import Config, ConfigStore
+from hermes.core.config.views import SkillsSection
 from hermes.core.endpoint import provider_id
 from hermes.core.home import Home
 from hermes.core.ids import SessionId
@@ -63,6 +64,7 @@ from hermes.tools import (
     shell_hooks,
     sync_bundled_skills,
 )
+from hermes.tools.knowledge.skills import preload
 
 if TYPE_CHECKING:
     from hermes.agent.session import SessionOptions
@@ -73,6 +75,20 @@ if TYPE_CHECKING:
     from hermes.tools.registry.types import Guardian, Sampler
 
 log = logging.getLogger(__name__)
+
+
+@dataclass(slots=True)
+class SkillLaunch:
+    """A session's guidance. Rebuilding the prompt never reruns a skill."""
+    pending: preload.Selection | None = None
+    text: str = ""
+
+    def render(self, ctx: ToolContext, tools: ToolSurface) -> str:
+        if self.pending:
+            enabled = any(name in tools.names for name in ("skills_list", "skill_view", "skill_manage"))
+            self.text = self.pending.render(ctx, automatic=enabled)
+            self.pending = None
+        return self.text
 
 
 @dataclass(frozen=True, slots=True)
@@ -91,6 +107,8 @@ class Setup:
     memory_notice: str = ""            # the configured provider is unavailable: what the user is told
     providers: Catalog | None = None   # the provider table with the plugins' providers; None: the shipped one
     mcp: Hub | None = None
+    skills: SkillLaunch = field(default_factory=SkillLaunch)
+    state: ConversationState = field(default_factory=ConversationState, repr=False)
 
 
 @dataclass(frozen=True, slots=True)
@@ -114,7 +132,10 @@ class Resume:
 
 
 def setup(home: Home, environ: Mapping[str, str], options: SessionOptions, packages: Provisioner, *,
-          resume: Resume | None = None) -> Setup:
+          resume: Resume | None = None, cwd: Path | None = None) -> Setup:
+    isolated = options.ignore_user_config or options.child is not None
+    if isolated and options.skills:
+        raise preload.Unavailable("--skills cannot preload profile skills in an isolated session.")
     environ = _with_dotenv(home, environ)
     if options.ignore_user_config:
         config = Config(effective({}, lookup=environ.get), {})
@@ -126,11 +147,19 @@ def setup(home: Home, environ: Mapping[str, str], options: SessionOptions, packa
         route, options = _session_route(home, config, options, environ, table, resume)
     except RouteError as error:
         raise _explained(home, error) from error
+    state = ConversationState()
+    skills = SkillLaunch(text=resume.history.preloaded_skills if resume else "")
+    automatic = not (options.ignore_rules or parse_bool(environ.get("HERMES_IGNORE_RULES")))
+    if not resume and not isolated and cwd and (options.skills or (automatic and config.view(SkillsSection).auto_load)):
+        sync_bundled_skills(home, config=config, environ=environ)
+        context = ToolContext(home, cwd, environ, config, "", options.platform, state,
+                              plugin_skills=skill_dirs(plugins))
+        skills.pending = preload.Selection.read(context, options.skills, automatic=automatic)
     provider, notice = joining(options.memory if options.child is None else None, home)
     memory = Memory(provider, "", options.platform) if provider is not None else None
     store = resume.store if resume else SessionStore(open_state(home.path))
     return Setup(home, environ, config, route, store, packages, options, memory,
-                 plugins, memory_notice=notice, providers=table)
+                 plugins, memory_notice=notice, providers=table, skills=skills, state=state)
 
 
 def _explained(home: Home, error: RouteError) -> RouteError:
@@ -276,8 +305,8 @@ def _route_request(config: Config, options: SessionOptions) -> RouteRequest:
         configured = section.get("provider")
         if configured and provider_id(configured) not in ("auto", provider_id(options.provider)):
             # An endpoint and its credentials belong to the provider they were configured for.
-            for field in ("base_url", "api_key", "default_headers", "extra_headers"):
-                section.pop(field, None)
+            for key in ("base_url", "api_key", "default_headers", "extra_headers"):
+                section.pop(key, None)
         section["provider"] = options.provider
     agent = dict(config.get("agent") or {})
     if options.reasoning:
@@ -299,7 +328,8 @@ def with_mcp(setup: Setup, cwd: Path, opening: ExitStack) -> Setup:
 
 def surface(setup: Setup) -> ToolSurface:
     """Sync the bundled skills first: the skills index and the skill tools read the home's copy."""
-    sync_bundled_skills(setup.home, config=setup.config, environ=setup.environ)
+    if setup.skills.pending is None:
+        sync_bundled_skills(setup.home, config=setup.config, environ=setup.environ)
     options, child = setup.options, setup.options.child
     built = build_surface(SurfaceContext(
         platform=child.surface_platform if child else options.platform, model=setup.route.model,
@@ -361,13 +391,18 @@ def prompt(setup: Setup, session_id: SessionId, cwd: Path, started: float, tools
            now: float | None = None) -> PromptSnapshot:
     """The system prompt over *tools* as of *now* (None: the start), in its named sections."""
     options = setup.options
+    skills = setup.skills
+    if skills.pending:
+        ctx = ToolContext(setup.home, cwd, setup.environ, setup.config, session_id, options.platform, setup.state,
+                          oneshot=options.oneshot, plugin_skills=skill_dirs(setup.plugins))
+        skills.render(ctx, tools)
     return build_prompt(PromptInputs(
         home=setup.home, cwd=cwd, scratch=scratch(setup.home), config=setup.config, environ=setup.environ,
         model=setup.route.model, provider=setup.route.provider, platform=options.platform,
         session_id=session_id, started=Instant(started), tool_names=frozenset(tools.names)),
         Extras(oneshot=options.oneshot, pass_session_id=options.pass_session_id, toolsets=tools.live_toolsets,
                skip_context_files=options.ignore_rules or options.child is not None,
-               skip_memory=options.child is not None, toolchain=toolchain,
+               skip_memory=options.child is not None, toolchain=toolchain, preloaded_skills=skills.text,
                now=Instant(now) if now is not None else None,
                memory_provider=setup.memory.block() if setup.memory is not None and memory_exposed(
                    tools, options.toolsets, _disabled(setup.config)) else "",
@@ -387,7 +422,7 @@ def tool_context(setup: Setup, session_id: SessionId, cwd: Path) -> ToolContext:
     """*async_delivery*: a background process's notice can reach this conversation after its turn, which
     needs a host that runs turns between the user's (not a one-shot, cron, or a delegated child: nothing
     reads their notices once the turn is over; `main`'s `declare_stateless_channel`)."""
-    state = ConversationState()
+    state = setup.state
     state.approvals.yolo = setup.options.yolo
     options = setup.options
     return ToolContext(home=setup.home, cwd=cwd, environ={**setup.environ, "TMPDIR": str(scratch(setup.home))},

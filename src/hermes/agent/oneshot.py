@@ -1,8 +1,8 @@
 """`hermes -z PROMPT`: one turn on a new session, the final reply on stdout, nothing else.
 
 Exit codes as `main` (`hermes_cli/oneshot.py:_oneshot_exit_code`): 0 when the turn completed with a
-reply, 1 when it completed with no text, 2 when it failed or stopped short (the iteration cap) or a flag
-asks for something this build cannot do yet (said on stderr before anything runs), 130 on Ctrl-C. No
+reply, 1 when it completed with no text, 2 when it failed or stopped short (the iteration cap) or no requested skill
+can be loaded (said on stderr before a request), 130 on Ctrl-C. No
 gateway is started: nothing a one-shot prints depends on one. `--usage-file` gets `main`'s JSON usage
 report, written whatever the outcome.
 """
@@ -20,20 +20,18 @@ from hermes.agent.session import Session, SessionOptions
 from hermes.core.home import Home
 from hermes.core.ids import new_local_session_id
 from hermes.model import RouteError
-
-# Flags whose feature has no code in this build yet; running without it would quietly do less.
-_NOT_YET = (("skills", "--skills"),)
+from hermes.tools.knowledge.skills.preload import Unavailable
 
 
 def run(prompt: str, home: Home, options: SessionOptions, *, environ: Mapping[str, str], cwd: Path) -> int:
-    missing = [flag for field, flag in _NOT_YET if getattr(options, field)]
-    if missing:
-        sys.stderr.write(f"hermes: {', '.join(missing)} is not supported by this build yet\n")
-        return 2
     session_id = new_local_session_id()
     options = local_chat(replace(options, source="oneshot", oneshot=True))
     try:
         session = Session.open(home, environ=environ, cwd=cwd, options=options, session_id=session_id)
+    except Unavailable as error:
+        sys.stderr.write(f"hermes: {error}\n")
+        _write_usage(options.usage_file, {"failed": True, "failure": str(error)})
+        return 2
     except RouteError as error:
         message = str(error)  # names an unloaded previous-API plugin the provider comes from (`setup`)
         sys.stderr.write(f"hermes: {message}\n")
