@@ -10,10 +10,13 @@ import hashlib
 import os
 import shutil
 import socket
+import stat
 import sys
+import tempfile
 import time
 import urllib.request
 from collections.abc import Mapping
+from contextlib import ExitStack
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -40,6 +43,20 @@ class LaunchError(RuntimeError):
     pass
 
 
+@dataclass(frozen=True, slots=True)
+class _TemporaryProfile:
+    path: Path
+    identity: os.stat_result
+
+    def remove(self) -> None:
+        # The user may have moved the profile or replaced its home while Chrome ran.
+        try:
+            if os.path.samestat(self.identity, self.path.lstat()):
+                shutil.rmtree(self.path, ignore_errors=True)
+        except OSError:
+            return
+
+
 @dataclass
 class LocalBrowser:
     """A browser process this conversation started. `throwaway` is the profile dir to delete after."""
@@ -47,16 +64,18 @@ class LocalBrowser:
     child: Child
     cdp_url: str
     log: Path
-    throwaway: Path | None = None
+    throwaway: _TemporaryProfile | None = None
 
     def alive(self) -> bool:
         return self.child.poll() is None
 
     def stop(self) -> None:
-        self.child.kill()
-        self.child.close()
-        if self.throwaway is not None:
-            shutil.rmtree(self.throwaway, ignore_errors=True)
+        try:
+            stopped = self.child.kill()
+        finally:
+            self.child.close()
+        if stopped and self.throwaway is not None:
+            self.throwaway.remove()
 
 
 def browser_environ(ctx: ToolContext) -> dict[str, str]:
@@ -132,56 +151,83 @@ def chromium_argv(executable: str, profile: str, settings: Settings, *, packaged
     return [*argv, "about:blank"]
 
 
-def _throwaway_dir(ctx: ToolContext, key: str) -> Path:
+def _throwaway_dir(ctx: ToolContext, key: str) -> _TemporaryProfile:
     digest = hashlib.sha256(f"{ctx.home.key}\0{key}".encode()).hexdigest()[:16]
     me = ProcessId.current()
-    return Path(ctx.home.path) / "cache" / "browser" / "chromium" / f"{digest}-{me.pid}-{me.start_ticks}"
+    root = ctx.home.mkdir("cache", "browser", "chromium")
+    # Several chats in one gateway can use the same key concurrently.
+    path = Path(tempfile.mkdtemp(prefix=f"{digest}-{me.pid}-{me.start_ticks}-", dir=root))
+    return _TemporaryProfile(path, path.lstat())
 
 
 def _devtools(profile: Path) -> tuple[int, str] | None:
+    path = profile / "DevToolsActivePort"
     try:
-        lines = (profile / "DevToolsActivePort").read_text(encoding="utf-8-sig").splitlines()
-    except OSError:
+        info = path.lstat()
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_size > 1024:
+            return None
+        flags = os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
+        with os.fdopen(os.open(path, flags), "rb") as stream:
+            if not os.path.samestat(info, os.fstat(stream.fileno())):
+                return None
+            data = stream.read(1025)
+        lines = data.decode("utf-8-sig").splitlines()
+    except (OSError, UnicodeError):
         return None
-    if len(lines) < 2 or not lines[0].strip().isdigit() or not lines[1].startswith("/devtools/browser/"):
+    if len(data) > 1024 or len(lines) != 2 or not lines[0].isdecimal() or not 0 < int(lines[0]) <= 65535:
         return None
-    return int(lines[0]), lines[1].strip()
+    prefix = "/devtools/browser/"
+    if not lines[1].startswith(prefix) or not lines[1][len(prefix):].replace("-", "").isalnum():
+        return None
+    return int(lines[0]), lines[1]
 
 
 def launch_chromium(ctx: ToolContext, settings: Settings, key: str) -> LocalBrowser:
     executable = chromium_executable(ctx, settings)
-    persistent = bool(settings.user_data_dir)
-    profile = Path(settings.user_data_dir) if persistent else _throwaway_dir(ctx, key)
-    if not persistent:
-        shutil.rmtree(profile, ignore_errors=True)
-    try:
-        profile.mkdir(parents=True, exist_ok=True, mode=0o700)
-        (profile / "DevToolsActivePort").unlink(missing_ok=True)
-    except OSError as exc:
-        raise LaunchError(f"Could not create the browser profile directory {profile}: {exc}") from exc
-    env = browser_environ(ctx)
-    argv = chromium_argv(executable, str(profile), settings, packaged=not settings.executable,
-                         display=bool(env.get("DISPLAY") or env.get("WAYLAND_DISPLAY")))
-    log = profile / _LOG
-    try:
-        child = _spawn_logged(argv, env, log, str(profile))
-    except OSError as exc:
-        raise LaunchError(f"Failed to launch Chromium ({executable}): {exc}") from exc
-    browser = LocalBrowser(child, "", log, None if persistent else profile)
+    with ExitStack() as cleanup:
+        try:
+            temporary = None if settings.user_data_dir else _throwaway_dir(ctx, key)
+            if temporary is not None:
+                cleanup.callback(temporary.remove)
+                profile = temporary.path
+            else:
+                profile = Path(settings.user_data_dir)
+                profile.mkdir(parents=True, exist_ok=True, mode=0o700)
+                (profile / "DevToolsActivePort").unlink(missing_ok=True)
+        except OSError as exc:
+            raise LaunchError(f"Could not create the browser profile directory: {exc}") from exc
+        env = browser_environ(ctx)
+        argv = chromium_argv(executable, str(profile), settings, packaged=not settings.executable,
+                             display=bool(env.get("DISPLAY") or env.get("WAYLAND_DISPLAY")))
+        log = profile / _LOG
+        try:
+            child = _spawn_logged(argv, env, log, str(profile))
+        except OSError as exc:
+            raise LaunchError(f"Failed to launch Chromium ({executable}): {exc}") from exc
+        browser = LocalBrowser(child, "", log, temporary)
+        cleanup.pop_all()  # The child now owns this directory until its entire tree exits.
+        cleanup.callback(browser.stop)
+        browser.cdp_url = _wait_for_chromium(ctx, settings, child, profile, log)
+        cleanup.pop_all()
+        return browser
+
+
+def _wait_for_chromium(ctx: ToolContext, settings: Settings, child: Child, profile: Path, log: Path) -> str:
     deadline = time.monotonic() + settings.launch_timeout
-    while (found := _devtools(profile)) is None:
-        if child.poll() is not None or time.monotonic() >= deadline or ctx.cancel.is_set:
-            code = child.poll()
-            browser.stop()
+    while True:
+        found = _devtools(profile)
+        if ctx.cancel.is_set:
+            raise LaunchError("Chromium startup was cancelled.")
+        if (code := child.poll()) is not None:
             tail = _tail(log)
-            if code is None:
-                raise LaunchError("Chromium did not expose a DevTools endpoint in time.")
             hint = (" Chromium's sandbox could not start; add --no-sandbox to browser.chromium_args."
                     if "sandbox" in tail.lower() else "")
             raise LaunchError(f"Chromium exited with code {code} during startup.{hint}" + (f"\n{tail}" if tail else ""))
+        if found is not None:
+            return f"ws://127.0.0.1:{found[0]}{found[1]}"
+        if time.monotonic() >= deadline:
+            raise LaunchError("Chromium did not expose a DevTools endpoint in time.")
         time.sleep(0.1)
-    browser.cdp_url = f"ws://127.0.0.1:{found[0]}{found[1]}"
-    return browser
 
 
 # --- Lightpanda ----------------------------------------------------------------------------------
