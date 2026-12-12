@@ -4,7 +4,7 @@
 
 ## What to build next
 
-1. Finish shared work on Desktop. Local group chats support replies, mentions, cancellation, membership changes and confirmed disbanding. Bot sections, cross-machine participation, legacy history and interrupted work need more coverage. Verify board operations, delegation, process controls and approval recovery in both shells.
+1. Ship the Portal redesign as the sole desktop layout. Verify that existing Classic users can reopen their work in Portal. Local group chats support replies, mentions, cancellation, membership changes and confirmed disbanding. Bot sections, cross-machine participation, legacy history and interrupted work need more coverage. Verify board operations, delegation, process controls and approval recovery in Portal.
 2. Complete account setup, credential storage, remote connections, transfer and recovery. Check the remaining setup and preference controls against the original, including permissions, provider-specific errors and switching profiles mid-action.
 3. Compare chat rendering, session imports, search, previews, layouts, keyboard navigation, accessibility and native windows with the original. Check the HUD, tray, menus, updates and user-installed packages on supported systems.
 4. Alongside those slices, complete CLI handlers and slash commands, tools, provider and platform integrations, plugin ports including Tern, speech, gateway operations and service recovery. Every supported platform needs its own evidence.
@@ -63,7 +63,9 @@ Copied-home command checks passed 60/60 at `2adfc53bc0`. The Electron history sc
 
 ## Desktop checks since the initial review
 
-The two layouts run the same actions in Electron against disposable homes and a local scripted provider. Each result covers the named cases only.
+At `02bddcf34b`, the [Portal route comparison](contracts/desktop/README.md) found structure and pixel differences on all 15 routes. Check non-chat pages such as Messaging, where the rewrite retained the Chats panel and conversation tabs while the original used the full area beside the navigation rail. Restore the comparison backend's missing replies for `messaging.list`, `connectors.list` and `mcp.list` before judging the loaded content. Verify the same workflows in Electron with the real backend.
+
+Earlier runs exercised both layouts in Electron against disposable homes and a local scripted provider. Each result covers the named cases only. For v1.0, report Portal results separately. Classic-only checks no longer count toward release readiness.
 
 | Revision | Cases | What worked |
 |---|---:|---|

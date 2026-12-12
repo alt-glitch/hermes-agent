@@ -15,7 +15,8 @@ For example, when a background command ends, its owner knows which session launc
 
 ## What stays and what may change
 
-- Existing homes and supported user workflows remain usable. Protect command behavior, on-disk contracts, tool schemas and the desktop's structure, appearance and interactions. Keep the bots plugin.
+- Existing homes and supported user workflows remain usable. Protect command behavior, on-disk contracts and tool schemas. Keep the bots plugin.
+- **Portal is the only desktop layout required for v1.0.** Match the redesign on `main`, including the navigation rail, Chats panel, conversation tabs, composer and workspace. Retire Classic. Users with a saved Classic preference should open in Portal with their profiles, history, projects and other settings intact. Preserve in-scope workflows that previously depended on Classic.
 - Author the implementation afresh. Continue the current rewrite and improve what already meets the brief. Reuse sound presentation markup, Tailwind classes, user-facing content, data and libraries where appropriate. Eliminate the old internal coupling.
 - The rewritten desktop and core ship together. Their protocol can change. The plugin SDK can make a clean break with private imports. Ship working ports, including Hermes Tern.
 - Bare interactive `hermes` opens one excellent terminal UI. Normal commands and automation keep working. The terminal can change substantially to improve the experience.

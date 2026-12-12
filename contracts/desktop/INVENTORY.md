@@ -7,8 +7,10 @@ that cover the row (`-` = not captured yet, with the reason in "Not covered" bel
 The rewrite's plan (`notes/plans/desktop-ui.md`) tracks each id as matched,
 written-not-matching, or not started.
 
-Both shells are in scope for every row: `portal` (the redesign, the default) and
-`classic` (Settings › Interface, `?shell=classic`, key `hermes.desktop.agentShell.v1`).
+The original has two shells. **Only `portal` (the redesign) is in scope for v1.0.**
+Keep the Classic entries and captures as historical references. Check that users with
+`hermes.desktop.agentShell.v1=false` can continue their work in Portal. Retiring the
+Classic presentation does not remove the underlying workflows from scope.
 A second axis, interface mode `advanced | simple` (`store/interface-mode.ts:39`), hides
 rows tagged advanced.
 
