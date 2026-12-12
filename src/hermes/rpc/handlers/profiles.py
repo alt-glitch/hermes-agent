@@ -13,6 +13,7 @@ from contextlib import closing, contextmanager, suppress
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from hermes.agent import checkpoints
 from hermes.core import fs, liveness
 from hermes.core.config import yaml
 from hermes.core.config.store import ConfigStore, Unreadable, copy_tree
@@ -28,12 +29,12 @@ from hermes.core.home import (
 )
 from hermes.core.profiles import archive, clone, names
 from hermes.rpc import methods as m
-from hermes.rpc.handlers import avatars, config_files, profile_moves
+from hermes.rpc.handlers import avatars, config_files
 from hermes.rpc.handlers.gateway_state import read as read_gateway
 from hermes.rpc.server import Call, Fail, Handlers
 from hermes.rpc.transport import codec
 from hermes.rpc.types import AgentSection, Profile
-from hermes.store import StoreError, open_existing_state, purge_profile
+from hermes.store import StoreBusy, StoreError, open_existing_state, profile_moves
 from hermes.store.db import Database
 from hermes.store.sessions import inspect_history
 from hermes.tools.knowledge import profiles as descriptions
@@ -186,10 +187,7 @@ def profiles_delete(call: Call[Services], params: m.ProfileRef) -> m.Deleted:
         return m.Deleted(deleted=False)
     try:
         with _release_profile(call, home.store.home(profile)), _route_store(call) as routes:
-            if routes is None:
-                home.store.delete(profile)
-            else:
-                purge_profile(routes, profile.name, before_commit=lambda: home.store.delete(profile))
+            profile_moves.delete(home.store.home(profile), routes)
     except ProfileMissing:
         return m.Deleted(deleted=False)
     return m.Deleted(deleted=True)
@@ -206,7 +204,7 @@ def profiles_rename(call: Call[Services], params: m.RenameProfile) -> Profile:
     try:
         target = home.store.home(new)
         with _release_profile(call, home.store.home(old)), liveness.change_lock(target), _route_store(call) as routes:
-            profile_moves.rename(home.store, old, target, routes)
+            profile_moves.rename(home.store, old, target, routes, checkpoints.move_profile)
     except ProfileMissing:
         raise Fail("not_found", f"no profile named {old.name!r}", path="$.name") from None
     except ProfileExists as error:
@@ -228,6 +226,8 @@ def _route_store(call: Call[Services]) -> Generator[Database | None]:
         else:
             with closing(routes):
                 yield routes
+    except StoreBusy as error:
+        raise Fail("busy", str(error)) from None
     except (StoreError, sqlite3.Error) as error:
         raise Fail("conflict", f"Could not update the profile's conversation history: {error}") from None
 
@@ -266,25 +266,19 @@ def _release_profile(call: Call[Services], home: Home, *, timeout: float = 12) -
     delete so that cancellation, timeout or a crash during the wait leaves no tombstone.
     """
     name = home.profile.name
-    if not home.path.is_dir():
-        raise ProfileMissing(home.profile, home.path, f"No profile named '{name}'.", from_sticky=False)
-    if liveness.changing(home):
-        raise Fail("busy", "The profile is being changed. Try again.")
-    identity = home.path.lstat()
 
     def connected() -> None:
         if call.connection.closed:
             raise Fail("conflict", "The client disconnected before changing the profile.")
 
     try:
-        with liveness.change_lock(home):
-            liveness.wait_for_release(home, timeout=timeout, check=connected)
+        with liveness.release_profile(home, timeout=timeout, check=connected):
             if read_gateway(home.path).pid is not None:
                 raise Fail("busy", f"the gateway of {name!r} is running; stop it first "
                            f"(`hermes -p {name} gateway stop`)")
-            if not os.path.samestat(identity, home.path.lstat()):
-                raise Fail("conflict", "The profile was moved or replaced.")
             yield
+    except liveness.ProfileChanged as error:
+        raise Fail("conflict", str(error)) from None
     except liveness.ProfileBusy as error:
         raise Fail("busy", str(error)) from None
     except fs.LockTimeout:

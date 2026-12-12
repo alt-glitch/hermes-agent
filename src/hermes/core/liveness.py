@@ -12,12 +12,12 @@ import contextlib
 import json
 import os
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Generator
 from pathlib import Path
 from typing import NamedTuple
 
 from hermes.core import fs, proc
-from hermes.core.home import RESERVED_NAMES, Home, ProfileId, ProfileState
+from hermes.core.home import RESERVED_NAMES, Home, ProfileId, ProfileMissing, ProfileState
 
 
 def change_lock(home: Home) -> fs.FileLock:
@@ -59,8 +59,10 @@ def pending_rename(home: Home) -> PendingRename | None:
 def changing(home: Home) -> bool:
     if home.profile.is_default:
         return False
-    if proc.probe_held(change_lock(home).path):
-        return True
+    return proc.probe_held(change_lock(home).path) or _pending(home)
+
+
+def _pending(home: Home) -> bool:
     try:
         record = pending_rename(home)
     except (OSError, ValueError):
@@ -70,6 +72,31 @@ def changing(home: Home) -> bool:
 
 class ProfileBusy(RuntimeError):
     """An independent gateway or an unresponsive host still owns a profile."""
+
+
+class ProfileChanged(RuntimeError):
+    """A previously selected directory no longer owns the name."""
+
+
+@contextlib.contextmanager
+def release_profile(home: Home, *, timeout: float = 12, check: Callable[[], None] | None = None,
+                    expected: os.stat_result | None = None) -> Generator[None]:
+    """Hold a named profile offline while an editor changes it. Never move a
+    replacement that arrived during confirmation or while the host was closing."""
+    if not home.path.is_dir():
+        raise ProfileMissing(home.profile, home.path, f"No profile named '{home.profile}'.", from_sticky=False)
+    if changing(home):
+        raise ProfileBusy("The profile is being changed. Try again.")
+    identity = home.path.lstat()
+    if expected and not os.path.samestat(expected, identity):
+        raise ProfileChanged("The profile was moved or replaced.")
+    with change_lock(home):
+        if _pending(home):
+            raise ProfileBusy("A profile rename needs recovery. Restart the default gateway.")
+        wait_for_release(home, timeout=timeout, check=check)
+        if not os.path.samestat(identity, home.path.lstat()):
+            raise ProfileChanged("The profile was moved or replaced.")
+        yield
 
 
 def wait_for_release(home: Home, *, timeout: float = 12, check: Callable[[], None] | None = None) -> None:

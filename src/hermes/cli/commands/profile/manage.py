@@ -4,6 +4,7 @@ Each refusal reads and lands where the old command put it (most on stdout, exit 
 
 import contextlib
 import os
+import sqlite3
 import sys
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -17,9 +18,10 @@ from hermes.core.profiles import names
 from hermes.tools.knowledge import profiles as descriptions
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Generator, Mapping
 
     from hermes.cli.context import Context
+    from hermes.store import Database
 
 
 def use_profile(ctx: Context) -> int:
@@ -91,12 +93,16 @@ def skill_count(home: Path) -> int:
     return count
 
 
-def _stop_needed(ctx: Context, profile: homes.ProfileId, home: Path) -> None:
-    """A delete or rename that would have to stop or rewire something not rebuilt yet says so first."""
+def _hosted(ctx: Context, profile: homes.ProfileId, home: Path) -> bool:
+    """Check for other owners before touching the directory or asking for confirmation."""
     from hermes.cli.commands import profile as listing
 
-    if listing.gateway(home) is not None or listing.gateway(ctx.home.root) is not None:
+    peer, host = listing.gateway(home), listing.gateway(ctx.home.root)
+    if (peer and peer.by_main) or (host and host.by_main):
         raise NotBuilt(f"hermes profile {ctx.args.profile_action} (with a running gateway)")
+    if peer and not (host and host.owner and peer.owner == host.owner):
+        raise Refused(f"Error: the gateway of '{profile}' is running; stop it first "
+                      f"(`hermes -p {profile} gateway stop`)")
     if _gateway_unit(ctx.environ, profile):
         raise NotBuilt(f"hermes profile {ctx.args.profile_action} (a profile with a gateway service)")
     if _backends(profile, home):
@@ -109,6 +115,7 @@ def _stop_needed(ctx: Context, profile: homes.ProfileId, home: Path) -> None:
     memory = _config_of(home).get("memory")
     if ctx.args.profile_action == "rename" and isinstance(memory, dict) and memory.get("provider"):
         raise NotBuilt("hermes profile rename (a profile with a memory provider)")
+    return host is not None
 
 
 def _config_of(home: Path) -> Mapping[str, Any]:
@@ -213,15 +220,34 @@ def _refuse_pending_move(store: homes.ProfileStore, *profiles: homes.ProfileId) 
                           "Restart the default gateway to finish an interrupted rename.")
 
 
+@contextlib.contextmanager
+def _released(home: homes.Home, expected: os.stat_result) -> Generator[Database | None]:
+    """A live host owns the shared routing index. Hold the name until both
+    the directory and that index have been handed over."""
+    from hermes.core import fs
+    from hermes.store import StoreError, open_existing_state
+
+    try:
+        with liveness.release_profile(home, expected=expected):
+            routes = open_existing_state(home.root)
+            with contextlib.closing(routes) if routes else contextlib.nullcontext():
+                yield routes
+    except (StoreError, sqlite3.Error, liveness.ProfileBusy, liveness.ProfileChanged, fs.LockTimeout) as error:
+        raise Refused(f"Error: {error}") from None
+
+
 def delete_profile(ctx: Context) -> int:
     store = ctx.home.store
     try:
         profile = _existing(ctx.args.profile_name, store, default_refusal=(
             "Cannot delete the default profile (~/.hermes).\nTo remove everything, use: hermes uninstall"))
+        home = store.home(profile).path
+        selected = home.lstat()
+        hosted = _hosted(ctx, profile, home)
     except Refused as refused:
         return refused.report()
-    home = store.home(profile).path
-    _stop_needed(ctx, profile, home)
+    except OSError as error:
+        return Refused(f"Error: {error}").report()
     wrapper = names.our_wrapper(ctx.environ, profile.name)
     _summary(profile, home, wrapper)
     if not ctx.args.yes:
@@ -241,7 +267,8 @@ def delete_profile(ctx: Context) -> int:
 
         if sticky is not None and names.canonical(sticky) == profile.name:
             print("✓ Active profile reset to default")
-        settled[0] = identity.purge_deleted(ctx.home.root, profile.name)
+        if not hosted:
+            settled[0] = identity.purge_deleted(ctx.home.root, profile.name)
         if wrapper is not None:
             with contextlib.suppress(OSError):
                 wrapper.unlink()
@@ -249,7 +276,19 @@ def delete_profile(ctx: Context) -> int:
 
     try:
         _refuse_pending_move(store, profile)
-        store.delete(profile, prepare=prepare)
+        if not ctx.args.yes:
+            hosted = _hosted(ctx, profile, home) or hosted
+        if hosted:
+            from hermes.store import profile_moves
+
+            selected_home = store.home(profile)
+            with _released(selected_home, selected) as routes:
+                profile_moves.delete(selected_home, routes)
+                prepare(selected_home)
+        else:
+            if not os.path.samestat(selected, home.lstat()):
+                raise Refused("Error: The profile was moved or replaced.")
+            store.delete(profile, prepare=prepare)
     except Refused as refused:
         return refused.report()
     except OSError as error:
@@ -467,11 +506,21 @@ def rename_profile(ctx: Context) -> int:
         return Refused(f"Error: {refused}").report()
     except Refused as refused:
         return refused.report()
-    _stop_needed(ctx, old, source)
     sticky, live = store.read_sticky(), store.state(old) is homes.ProfileState.LIVE
+    moved = None
     try:
+        selected = source.lstat()
+        hosted = _hosted(ctx, old, source)
         _refuse_pending_move(store, old, new)
-        store.rename(old, new)
+        if hosted:
+            from hermes.agent import checkpoints
+            from hermes.store import profile_moves
+
+            destination = store.home(new)
+            with _released(store.home(old), selected) as routes, liveness.change_lock(destination):
+                moved = profile_moves.rename(store, old, destination, routes, checkpoints.move_profile)
+        else:
+            store.rename(old, new)
     except Refused as refused:
         return refused.report()
     except (homes.ProfileExists, OSError) as error:
@@ -479,13 +528,17 @@ def rename_profile(ctx: Context) -> int:
     if live:  # the old rename ran the moved home's first-run setup on the way (a half-deleted one refused it)
         initialize_home(target)
     print(f"✓ Renamed {old} → {new}")
-    _record_previous_name(target, old)
+    if moved is None:
+        _record_previous_name(target, old)
     _move_wrapper(ctx, old, new)
     if sticky is not None and names.canonical(sticky) == old.name:
         print(f"✓ Active profile updated: {new}")
     from hermes.cli.commands.profile import identity as identity
 
-    identity.migrate_renamed(ctx.home.root, old.name, new.name, source, target)
+    if moved is None:
+        identity.migrate_renamed(ctx.home.root, old.name, new.name, source, target)
+    else:
+        identity.report_checkpoints(old.name, new.name, *moved)
     print(f"\nProfile renamed: {args.old_name} → {args.new_name}\nPath: {target}\n")
     return 0
 

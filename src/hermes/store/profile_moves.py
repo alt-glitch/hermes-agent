@@ -1,4 +1,4 @@
-"""Crash recovery for the directory and two SQLite files of a desktop profile rename.
+"""Crash recovery for the directory and two SQLite files of a profile rename.
 
 The directory rename is the decision point. Before it, restore the old name. After it,
 complete both idempotent rekeys. Neither name may start a gateway or be reused until the
@@ -15,11 +15,23 @@ from pathlib import Path
 from hermes.core import fs, liveness
 from hermes.core.config import yaml
 from hermes.core.home import RESERVED_NAMES, Home, ProfileId, ProfileState, ProfileStore, Tomb
-from hermes.rpc.server import Fail
-from hermes.store import StoreError, open_existing_state, rekey_profile
-from hermes.store.db import Database
+from hermes.store.db import Database, StoreBusy, StoreError
+from hermes.store.identity import open_existing_state, purge_profile, rekey_profile
 
 log = logging.getLogger(__name__)
+
+type CheckpointMove = Callable[[Home, Path], tuple[int, int]]
+
+
+def delete(home: Home, routes: Database | None) -> None:
+    """Keep the routes if deleting the directory fails, including a refused tombstone."""
+    def remove() -> None:
+        home.store.delete(home.profile)
+
+    if routes is None:
+        remove()
+    else:
+        purge_profile(routes, home.profile.name, before_commit=remove)
 
 
 def _check(home: Home) -> None:
@@ -34,11 +46,10 @@ def _history(target: Home, old: ProfileId, before_commit: Callable[[], None] | N
             rekey_profile(history, old.name, target.profile.name, home=target.path, before_commit=before_commit)
 
 
-def _finish(record: Path, target: Home, old: ProfileId) -> None:
+def _finish(record: Path, target: Home, old: ProfileId, checkpoints: CheckpointMove) -> tuple[int, int]:
+    moved = failed = 0
     if (target.path / "checkpoints" / "store" / "HEAD").exists():
-        from hermes.agent.checkpoints import CheckpointStore
-
-        _, failed = CheckpointStore.of(target, os.environ).move_profile(target.store.home(old).path)
+        moved, failed = checkpoints(target, target.store.home(old).path)
         if failed:
             log.warning("Some checkpoints still use the old name. Retry with hermes profile migrate-identity %s %s",
                         old.name, target.profile.name)
@@ -54,16 +65,18 @@ def _finish(record: Path, target: Home, old: ProfileId) -> None:
                 fs.atomic_write(path, doc.text)
     record.unlink()
     fs.fsync_dir(record.parent)
+    return moved, failed
 
 
-def rename(store: ProfileStore, old: ProfileId, target: Home, routes: Database | None) -> None:
+def rename(store: ProfileStore, old: ProfileId, target: Home, routes: Database | None,
+           checkpoints: CheckpointMove) -> tuple[int, int]:
     new = target.profile
     previous = store.tomb(new)
     source = store.home(old).path
     if old.name in RESERVED_NAMES:
-        raise Fail("conflict", "This profile has a reserved name.")
+        raise StoreError("This profile has a reserved name.")
     if store.state(old) is not ProfileState.LIVE:
-        raise Fail("conflict", "The profile is incomplete. Finish its recovery before renaming.")
+        raise StoreError("The profile is incomplete. Finish its recovery before renaming.")
     _check(store.home(old))
     original = source.stat()
     record = liveness.rename_record(target)
@@ -95,15 +108,15 @@ def rename(store: ProfileStore, old: ProfileId, target: Home, routes: Database |
 
     with fs.FileLock.beside(record, timeout=0):
         if os.path.lexists(record):
-            raise Fail("busy", "A profile rename needs recovery. Restart the default gateway.")
+            raise StoreBusy("A profile rename needs recovery. Restart the default gateway.")
         if routes is None:
             publish()
         else:
             rekey_profile(routes, old.name, new.name, before_commit=publish)
-        _finish(record, target, old)
+        return _finish(record, target, old, checkpoints)
 
 
-def recover(home: Home, routes: Database) -> None:
+def recover(home: Home, routes: Database, checkpoints: CheckpointMove) -> None:
     """Only the root owning the routes settles an interrupted move, before adopting peers."""
     if not home.profile.is_default:
         return
@@ -136,7 +149,7 @@ def recover(home: Home, routes: Database) -> None:
                 store.mark(old, Tomb.INCOMPLETE)
                 store.mark(new, Tomb.NONE)
                 store.retarget_sticky(old, new)
-                _finish(record, target, old)
+                _finish(record, target, old, checkpoints)
     except fs.LockTimeout:
         return  # A live editor is still changing the profile.
     except (ValueError, StoreError, sqlite3.Error, OSError) as error:

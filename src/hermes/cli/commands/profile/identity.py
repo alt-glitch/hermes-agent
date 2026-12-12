@@ -70,17 +70,21 @@ def purge_deleted(root: Path, name: str) -> bool:
     return True
 
 
+def report_checkpoints(old: str, new: str, migrated: int, errors: int) -> None:
+    if migrated:
+        print(f"✓ Checkpoint identity updated: {migrated} project(s)")
+    if errors:
+        print("⚠ Profile was renamed, but checkpoint identity migration failed for "
+              f"{errors} project(s). Retry with:\n    hermes profile migrate-identity {old} {new}", file=sys.stderr)
+
+
 def migrate_renamed(root: Path, old: str, new: str, old_dir: Path, new_dir: Path) -> bool:
     """Move the renamed profile's identity: checkpoint projects, then the root's and its own `state.db`."""
     from hermes.agent.checkpoints import CheckpointStore
     from hermes.store import StoreError, open_existing_state, rekey_profile
 
     migrated, errors = CheckpointStore(new_dir / "checkpoints", os.environ).move_profile(old_dir)
-    if migrated:
-        print(f"✓ Checkpoint identity updated: {migrated} project(s)")
-    if errors:
-        print("⚠ Profile was renamed, but checkpoint identity migration failed for "
-              f"{errors} project(s). Retry with:\n    hermes profile migrate-identity {old} {new}", file=sys.stderr)
+    report_checkpoints(old, new, migrated, errors)
     success = not errors
     for home in (root, new_dir):
         try:

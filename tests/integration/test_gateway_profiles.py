@@ -468,3 +468,37 @@ def test_profile_create_announces_adoption_only_after_publication(root) -> None:
     assert "studio" in _state(path)["served_profiles"]
     assert _state(path)["pid"] == host.pid
     assert "Gateway: running" in hermes(path, "profile", "show", "studio").stdout
+
+
+def test_cli_rename_and_delete_leave_no_old_gateway_or_routes(root) -> None:
+    path, start = root
+    host = start()
+    source = path / "profiles" / "work"
+    target = path / "profiles" / "studio"
+    chat = Chat(source)
+    try:
+        chat.send("hi", "before")
+        assert chat.answer() == "from default"
+    finally:
+        chat.sock.close()
+
+    def routes() -> list[str]:
+        with sqlite3.connect(path / "state.db") as conn:
+            return [key for key, in conn.execute("SELECT session_key FROM gateway_routing")]
+
+    assert routes() == ["agent:work:loopback:dm:c1"]
+    renamed = hermes(path, "profile", "rename", "work", "studio")
+    assert renamed.returncode == 0, (renamed.stdout, renamed.stderr)
+    _until(lambda: _state(path)["served_profiles"] == ["default", "home", "studio"])
+    assert not source.exists() and target.is_dir()
+    assert routes() == ["agent:studio:loopback:dm:c1"]
+    with sqlite3.connect(target / "state.db") as conn:
+        assert conn.execute("SELECT session_key FROM sessions").fetchall() == [(routes()[0],)]
+    removed = hermes(path, "profile", "delete", "studio", "-y")
+    assert removed.returncode == 0, (removed.stdout, removed.stderr)
+    _until(lambda: _state(path)["served_profiles"] == ["default", "home"])
+    assert not target.exists() and not routes()
+    assert _state(path)["pid"] == host.pid and host.poll() is None
+    assert hermes(path, "profile", "create", "work", "--no-alias").returncode == 0
+    _until(lambda: _state(path)["served_profiles"] == ["default", "home", "work"])
+    assert not routes()

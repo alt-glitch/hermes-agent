@@ -12,6 +12,7 @@
 - `cron`: the cron execution ledger (`open_executions`, `ExecutionLedger`) and its records.
 - `kanban`: one board's `kanban.db` (`open_board`, `KanbanStore`, `Task` and its rows).
 - `pets`: the profile's installed sprite sheets, their metadata and exports.
+- `profile_moves`: recoverable profile moves across the home and shared routing index.
 - `projects`: a profile's `projects.db` (`open_projects`, `ProjectStore`, `Project`).
 - `migrate`: the upgrade engine every store file uses; `state_upgrade_steps` holds `main`'s own steps for `state.db`.
 - `schema/`: the DDL of each file, as data.
@@ -52,6 +53,7 @@ __all__ += [
     "lineage",
     "migrate",
     "pets",
+    "profile_moves",
     "projects",
     "queries",
     "records",

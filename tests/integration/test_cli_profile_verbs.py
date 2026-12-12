@@ -313,3 +313,83 @@ def test_profile_adoption_requires_the_same_host_and_a_published_peer(tmp_path: 
         assert wait_for_adoption(work, {}, owner, timeout=0) is None
     write(work.path / "config.yaml", "model: fox\n")
     assert wait_for_adoption(work, {}, owner, timeout=0) is None
+
+
+@pytest.mark.parametrize("args", [("rename", "work", "new"), ("delete", "work", "-y")])
+def test_cli_never_stops_a_standalone_gateway_to_change_its_profile(tmp_path: Path, args: tuple[str, ...]) -> None:
+    from hermes.core import proc
+
+    root = tmp_path / "h"
+    work = root / "profiles" / "work"
+    write(work / "config.yaml", "gateway: {standalone: true}\n")
+    write(root / "active_profile", "work")
+    lease = proc.acquire(work / "gateway.lock")
+    assert isinstance(lease, proc.Lease)
+    with lease:
+        env = {"HOME": str(tmp_path / "u"), "HERMES_HOME": str(root), "PATH": "/usr/bin:/bin"}
+        before = files(root)
+        done = subprocess.run([HERMES, "profile", *args], cwd=tmp_path, capture_output=True, text=True,
+                              env=env, timeout=15)
+        assert done.returncode == 1
+        assert "hermes -p work gateway stop" in done.stdout
+        assert files(root) == before
+
+
+@pytest.mark.parametrize("hosted", [False, True])
+def test_confirmation_does_not_delete_a_replacement_profile(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], hosted: bool,
+) -> None:
+    from contextlib import nullcontext
+    from types import SimpleNamespace
+
+    from hermes.cli.argv import scan
+    from hermes.cli.commands.profile.manage import delete_profile
+    from hermes.cli.context import Context
+    from hermes.core import proc
+    from hermes.core.home import Home
+
+    home = Home.at(tmp_path / "h")
+    work = home.root / "profiles" / "work"
+    write(work / "config.yaml", "model: original\n")
+    env = {"HOME": str(tmp_path / "u"), "HERMES_HOME": str(home.path), "PATH": "/usr/bin:/bin"}
+    ctx = Context(scan(["profile", "delete", "work"]), home, env,
+                  SimpleNamespace(profile_name="work", profile_action="delete", yes=False))
+
+    def replace(prompt: str) -> str:
+        assert "work" in prompt
+        work.rename(work.with_name("original"))
+        write(work / "config.yaml", "model: replacement\n")
+        return "work"
+
+    monkeypatch.setattr("builtins.input", replace)
+    host = proc.acquire(home.path / "gateway.lock") if hosted else nullcontext()
+    assert not isinstance(host, proc.Held)
+    with host:
+        assert delete_profile(ctx) == 1
+    assert "moved or replaced" in capsys.readouterr().out
+    assert files(work) == {"config.yaml": b"model: replacement\n"}
+
+
+def test_hosted_cli_refuses_a_route_collision_and_reserves_neither_name(tmp_path: Path) -> None:
+    from contextlib import closing
+
+    from hermes.core import liveness, proc
+    from hermes.core.home import Home
+    from hermes.store import open_state
+
+    root = tmp_path / "h"
+    work, new = root / "profiles" / "work", root / "profiles" / "studio"
+    write(work / "config.yaml", "model: fox\n")
+    env = {"HOME": str(tmp_path / "u"), "HERMES_HOME": str(root), "PATH": "/usr/bin:/bin"}
+    host = proc.acquire(root / "gateway.lock")
+    assert isinstance(host, proc.Lease)
+    with host, closing(open_state(root)) as db:
+        keys = ["agent:studio:chat", "agent:work:chat"]
+        db.write(lambda c: c.executemany("INSERT INTO gateway_routing VALUES ('',?,'{}',1)", [(k,) for k in keys]))
+        done = subprocess.run([HERMES, "profile", "rename", "work", "studio"], env=env, cwd=tmp_path,
+                              capture_output=True, text=True, timeout=15)
+        assert done.returncode == 1 and "collision" in done.stdout
+        assert work.is_dir() and not new.exists()
+        assert not liveness.changing(Home.at(work)) and not liveness.changing(Home.at(new))
+        query = "SELECT session_key FROM gateway_routing ORDER BY 1"
+        assert db.read(lambda c: [r[0] for r in c.execute(query)]) == keys
