@@ -205,7 +205,8 @@ async def _build(home: Home, environ: Mapping[str, str], tree: Mapping[str, Any]
                       tree=tree, transcribe=_transcriber(home, environ), speaker=partial(speech, home, environ))
     forward.bind(runtime)
     specs = (*platforms.SPECS, *_plugin_platforms(home, environ, runtime))
-    messaging = Messaging(home.path, specs, environ, user, launch=launch, inherited=inherited)
+    messaging = Messaging(home.path, specs, environ, user, launch=launch, inherited=inherited,
+                          owner=app.services.profile_owner)
     app.services.messaging = messaging
     voice = ChatVoice.of(home, environ, tree)
     for spec in specs:

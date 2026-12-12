@@ -16,11 +16,12 @@ from typing import TYPE_CHECKING
 
 from hermes.core.config.store import ConfigStore, Unreadable
 from hermes.core.fs import LockTimeout
+from hermes.core.profiles.ownership import ProfileOwner
 from hermes.core.scalars import parse_bool
 from hermes.gateway import platform_fields
 from hermes.gateway.config import plugin_disabled
 from hermes.gateway.pairing import LockedOut, PairingStore
-from hermes.gateway.relay_links import RelayLinks
+from hermes.gateway.relay_links import RelayLinks, require_current
 from hermes.gateway.telegram_setup import TelegramSetup
 from hermes.rpc import messaging as msg
 from hermes.rpc.cron_types import CronTarget
@@ -37,10 +38,11 @@ if TYPE_CHECKING:
 class Messaging:
     def __init__(self, path: Path, specs: tuple[PlatformSpec, ...], startup: Mapping[str, str],
                  user: Mapping[str, object], *, launch: bool = True,
-                 inherited: Mapping[str, str] | None = None) -> None:
+                 inherited: Mapping[str, str] | None = None, owner: ProfileOwner | None = None) -> None:
+        self._owner = owner or ProfileOwner.bind(path)
         self.store = ConfigStore(path)
         self._inherited = dict(os.environ if inherited is None else inherited)
-        self.relay = RelayLinks(path, startup, user, launch=launch)
+        self.relay = RelayLinks(path, startup, user, launch=launch, owner=self._owner)
         self._telegram = TelegramSetup(startup.get("TELEGRAM_ONBOARDING_URL"))
         self.pairing = PairingStore(path)
         self.specs = {s.name: s for s in specs if re.fullmatch(r"[a-zA-Z0-9_-]+", s.name)}
@@ -49,6 +51,7 @@ class Messaging:
         self._key = secrets.token_bytes(32)
 
     def _spec(self, platform: str) -> PlatformSpec:
+        require_current(self._owner)
         if platform not in self.specs:
             raise Fail("not_found", "This platform is no longer available.")
         return self.specs[platform]
@@ -87,6 +90,7 @@ class Messaging:
         return {**self._inherited, **env.resolve(self._inherited)}
 
     def channels(self) -> msg.MessagingChannels:
+        require_current(self._owner)
         try:
             user, env = self.store.user(), self.store.env()
             raw, values = env.raw, self._values(env)
@@ -95,6 +99,7 @@ class Messaging:
             raise Fail("internal", "The profile settings cannot be read.") from None
 
     def platform_homes(self) -> dict[str, str | None]:
+        require_current(self._owner)
         try:
             tree = self.store.user()
             values = self._values(self.store.env())
@@ -118,6 +123,7 @@ class Messaging:
             return self._channel(spec, user, env.raw, self._values(env))
 
         def check(user: Mapping[str, object], env: EnvFile) -> msg.MessagingChannel:
+            require_current(self._owner)
             current = read(user, env)
             if current.revision != params.revision:
                 raise Fail("conflict", "This platform changed. Reload it before saving.")
@@ -128,6 +134,7 @@ class Messaging:
             if params.enabled and current.blocked:
                 raise Fail("conflict", current.blocked)
             doc.set((spec.name, "enabled"), params.enabled)
+            require_current(self._owner)
 
         def save(env: EnvFile) -> None:
             current = check(self.store.user(), env)
@@ -146,12 +153,14 @@ class Messaging:
                     except ValueError as error:
                         raise Fail("invalid_params", str(error)) from error
                     env.set(edit.name, edit.value.strip())
+            require_current(self._owner)
 
         try:
             if params.enabled is not None:
                 self.store.update(toggle)
             else:
                 self.store.update_env(save)
+            require_current(self._owner)
             return read(self.store.user(), self.store.env())
         except LockTimeout:
             raise Fail("busy", "The profile is being edited. Try again.") from None
@@ -163,10 +172,17 @@ class Messaging:
         channel = next(row for row in self.channels().channels if row.platform == "telegram")
         if channel.revision != revision or channel.blocked:
             raise Fail("conflict", channel.blocked or "Telegram settings changed. Reload before starting.")
-        return self._telegram.start(revision)
+        invitation = self._telegram.start(revision)
+        if reason := self._owner.problem():
+            self._telegram.cancel(invitation.pairing)
+            raise Fail("conflict", reason)
+        return invitation
 
     def telegram_poll(self, pairing: str) -> msg.TelegramStatus:
-        return self._telegram.poll(pairing)
+        require_current(self._owner)
+        result = self._telegram.poll(pairing)
+        require_current(self._owner)
+        return result
 
     def telegram_cancel(self, pairing: str) -> None:
         self._telegram.cancel(pairing)
@@ -175,6 +191,7 @@ class Messaging:
         return self._telegram.apply(params, self.update)
 
     def pairings(self) -> msg.Pairings:
+        require_current(self._owner)
         users = []
         for name in self.pairing.platforms():
             if name in self.specs:

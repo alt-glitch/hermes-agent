@@ -235,3 +235,27 @@ def test_telegram_qr_expiry_cancellation_and_stale_editor(
         host.telegram_apply(msg.TelegramApply(invite.pairing, ("123",)))
     assert host.store.env().get("TELEGRAM_BOT_TOKEN") == TOKEN + "b"
     assert not host.store.env().get("TELEGRAM_ALLOWED_USERS")
+
+
+def test_replacement_profile_cannot_receive_an_existing_telegram_pairing(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from hermes.gateway import telegram_setup
+
+    def request(url: str, poll: str = "") -> dict[str, object]:
+        if not poll:
+            return {"pairing_id": "remote", "poll_token": "private", "expires_at": "2099-01-01T00:00:00Z",
+                    "deep_link": "https://t.me/newbot/HermesSetupBot/quiet_bot"}
+        return {"status": "ready", "token": TOKEN, "owner_user_id": 123}
+
+    monkeypatch.setattr(telegram_setup, "_request", request)
+    profile = tmp_path / "profiles/work"
+    profile.mkdir(parents=True)
+    host = _start(profile)
+    invite = host.telegram_start(_channel(host).revision)
+    assert host.telegram_poll(invite.pairing).state == "ready"
+    profile.rename(tmp_path / "previous")
+    profile.mkdir()
+    with pytest.raises(Fail) as problem:
+        host.telegram_apply(msg.TelegramApply(invite.pairing, ("123",)))
+    assert problem.value.kind == "conflict" and TOKEN not in str(problem.value)
+    assert not list(profile.iterdir()) and not (tmp_path / "previous/.env").exists()

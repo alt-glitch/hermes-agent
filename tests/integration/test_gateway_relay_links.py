@@ -202,3 +202,91 @@ def test_direct_adapter_is_suppressed_only_for_the_exclusive_launch_profile(tmp_
         other.relay.accounts("telegram")
     shared = Messaging(tmp_path, SPECS, _ENV | {"GATEWAY_RELAY_ALLOW_DIRECT_PLATFORMS": "true"}, {}, launch=True)
     assert load(shared).relay == "shared" and not load(shared).blocked
+
+
+@pytest.mark.parametrize("action", ["invite", "unlink"])
+def test_handoff_during_owner_check_refuses_the_mutation(
+        tmp_path: Path, connector: Connector, monkeypatch: pytest.MonkeyPatch, action: str) -> None:
+    from tests.integration.test_profile_ownership import _mark
+
+    links = RelayLinks(tmp_path, _ENV, {}, launch=True)
+    original = connector.respond
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        reply = original(request)
+        if request.url.path.endswith("access/list"):
+            _mark(tmp_path, "default")
+        return reply
+
+    monkeypatch.setattr(connector, "respond", respond)
+    with pytest.raises(Fail) as error:
+        if action == "invite":
+            links.invite("telegram")
+        else:
+            links.unlink("telegram", "123")
+    assert error.value.kind == "conflict"
+    assert connector.calls == ["link-status", "access/list"]
+    assert connector.users == ["123"]
+    with pytest.raises(Fail):
+        links.accounts("telegram")
+    assert len(connector.calls) == 2
+
+
+@pytest.mark.parametrize("expiry", [0, False, -1, 10**500, [], "bad"])
+def test_invalid_expiry_cannot_mint_an_invitation(
+        tmp_path: Path, connector: Connector, monkeypatch: pytest.MonkeyPatch, expiry: object) -> None:
+    links = RelayLinks(tmp_path, _ENV, {}, launch=True)
+    original = connector.respond
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/link"):
+            return httpx.Response(200, json={"code": "XYZ-99", "expiresAt": expiry})
+        return original(request)
+
+    monkeypatch.setattr(connector, "respond", respond)
+    with pytest.raises(Fail) as error:
+        links.invite("telegram")
+    assert "XYZ-99" not in str(error.value)
+
+
+def test_late_link_poll_cannot_resurrect_a_settled_invitation(
+        tmp_path: Path, connector: Connector, monkeypatch: pytest.MonkeyPatch) -> None:
+    links = RelayLinks(tmp_path, _ENV, {}, launch=True)
+    invitation = links.invite("telegram").invitation
+    original = connector.respond
+    competing = []
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("link/state") and not competing:
+            competing.append("first")
+            connector.users.append("456")
+            connector.state = "inactive"
+            assert links.poll(invitation).state == "linked"
+            return httpx.Response(200, json={"state": "pending"})
+        return original(request)
+
+    monkeypatch.setattr(connector, "respond", respond)
+    assert links.poll(invitation).state == "expired"
+    assert competing == ["first"]
+
+
+def test_handoff_while_rendering_qr_returns_no_new_invitation(
+        tmp_path: Path, connector: Connector, monkeypatch: pytest.MonkeyPatch) -> None:
+    from tests.integration.test_profile_ownership import _mark
+
+    from hermes.gateway import relay_links
+
+    links = RelayLinks(tmp_path, _ENV, {}, launch=True)
+    render = relay_links.qr_matrix
+
+    def change_owner(link: str) -> tuple[str, ...]:
+        qr = render(link)
+        _mark(tmp_path, "default")
+        return qr
+
+    monkeypatch.setattr(relay_links, "qr_matrix", change_owner)
+    with pytest.raises(Fail) as error:
+        links.invite("telegram")
+    assert error.value.kind == "conflict"
+    assert "XYZ-99" not in str(error.value)
+    assert not links._pending

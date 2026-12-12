@@ -8,6 +8,7 @@ of the connector's message stream.
 import base64
 import hmac
 import json
+import math
 import re
 import secrets
 import threading
@@ -19,6 +20,7 @@ from pathlib import Path
 from typing import Literal
 from urllib.parse import quote, urlsplit
 
+from hermes.core.profiles.ownership import ProfileOwner
 from hermes.core.secret import Secret
 from hermes.gateway.config import _explicit
 from hermes.gateway.pairing import qr_matrix
@@ -80,23 +82,36 @@ def _expires(value: object) -> float:
             return datetime.fromisoformat(value).timestamp()
         except (ValueError, OverflowError, OSError):
             raise Fail("internal", "Team Gateway sent an invalid expiry.") from None
-    if isinstance(value, int | float) and value > 0:
-        return value / 1000 if value >= 1e12 else float(value)
-    # A connector without a deadline still controls validity through /manage/link/state.
-    return time.time() + 600
+    if value is None:
+        # Older connectors control expiry through /manage/link/state alone.
+        return time.time() + 600
+    if isinstance(value, int | float) and not isinstance(value, bool) and value > 0:
+        try:
+            stamp = value / 1000 if value >= 1e12 else float(value)
+            if math.isfinite(stamp):
+                return stamp
+        except OverflowError:
+            pass
+    raise Fail("internal", "Team Gateway sent an invalid expiry.")
+
+
+def require_current(owner: ProfileOwner) -> None:
+    if reason := owner.problem():
+        raise Fail("conflict", reason)
 
 
 class RelayLinks:
     direct_notice = RELAY_NOTICE
 
-    def __init__(self, profile: Path, env: Mapping[str, str], user: Mapping[str, object], *, launch: bool) -> None:
+    def __init__(self, profile: Path, env: Mapping[str, str], user: Mapping[str, object], *,
+                 launch: bool, owner: ProfileOwner | None = None) -> None:
         gateway = user.get("gateway")
         block = gateway if isinstance(gateway, Mapping) else {}
 
         def get(key: str) -> str:
             return env.get(f"GATEWAY_RELAY_{key.upper()}", "").strip() or _text(block.get(f"relay_{key}"))
 
-        self._profile = profile
+        self._owner = owner or ProfileOwner.bind(profile)
         self._environment = env
         active = launch and _explicit(user, "relay") is not False
         self._url = get("url") if active else ""
@@ -140,6 +155,7 @@ class RelayLinks:
         return base._replace(scheme="wss" if base.scheme == "https" else "ws").geturl() + "/relay"
 
     def authorization(self) -> str:
+        require_current(self._owner)
         if not self.identity or not self._secret:
             raise Fail("conflict", "This instance has not been provisioned for Team Gateway.")
         signed = f"{self.identity}:{int(time.time()) + 300}"
@@ -155,6 +171,7 @@ class RelayLinks:
             with httpx.Client(timeout=10, follow_redirects=False, trust_env=False) as client:
                 result = client.request("GET" if data is None else "POST", url, json=data,
                                         headers={"Authorization": self.authorization()})
+                require_current(self._owner)
                 if result.status_code == 404 and path == "access/list":
                     return {"managedBy": "connector"}
                 if not result.is_success:
@@ -170,7 +187,8 @@ class RelayLinks:
         from hermes.model.credentials import AuthStore
         from hermes.model.credentials.login import nous
 
-        stored = AuthStore.at(self._profile).read().provider_state("nous")
+        require_current(self._owner)
+        stored = AuthStore.at(self._owner.path).read().provider_state("nous")
         url = nous.portal_of(stored or {}, self._environment)
         try:
             return _base(url) + "/agents"
@@ -204,6 +222,7 @@ class RelayLinks:
             authority = self._request("access/list").get("managedBy")
         except Fail:
             authority = None
+        require_current(self._owner)
         if authority == "portal":
             owner = "portal"
         elif authority == "connector":
@@ -224,10 +243,15 @@ class RelayLinks:
             raise Fail("internal", "Team Gateway did not issue an active link code.")
         link = _bot(platform, self._bots.get(platform), code)
         ticket = secrets.token_urlsafe(24)
+        qr = qr_matrix(link) if link else ()
         with self._lock:
-            self._pending = {k: v for k, v in self._pending.items() if v.expires > time.time()}
+            require_current(self._owner)
+            now = time.time()
+            if expires <= now:
+                raise Fail("internal", "Team Gateway did not issue an active link code.")
+            self._pending = {k: v for k, v in self._pending.items() if v.expires > now}
             self._pending[ticket] = _Invitation(platform, code, before, expires)
-        return msg.RelayInvitation(ticket, f"/link {code}", expires, link, qr_matrix(link) if link else ())
+        return msg.RelayInvitation(ticket, f"/link {code}", expires, link, qr)
 
     def poll(self, ticket: str) -> msg.RelayProgress:
         with self._lock:
@@ -237,8 +261,8 @@ class RelayLinks:
                 return msg.RelayProgress("expired")
         state = self._request("link/state", {"code": invitation.code}).get("state")
         if state == "pending":
-            return msg.RelayProgress("pending")
-        if state == "refused":
+            result = msg.RelayProgress("pending")
+        elif state == "refused":
             result = msg.RelayProgress("refused")
         elif state == "inactive":
             after = self.accounts(invitation.platform)
@@ -247,8 +271,14 @@ class RelayLinks:
         else:
             raise Fail("internal", _UNAVAILABLE)
         with self._lock:
-            self._pending.pop(ticket, None)
-        return result
+            # The request may have crossed expiry or a competing poll that consumed this ticket.
+            if self._pending.get(ticket) is not invitation:
+                return msg.RelayProgress("expired")
+            if invitation.expires <= time.time():
+                result = msg.RelayProgress("expired")
+            if result.state != "pending":
+                del self._pending[ticket]
+            return result
 
     def unlink(self, platform: str, user: str) -> None:
         if user not in self._editable(platform):
