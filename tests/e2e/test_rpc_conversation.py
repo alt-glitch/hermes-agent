@@ -91,7 +91,11 @@ def world(tmp_path: Path) -> Iterator[Callable[[list[dict[str, Any]]], tuple[Pat
 
 def environ(home: Path) -> dict[str, str]:
     env = {k: v for k, v in os.environ.items() if not k.startswith("HERMES_")}
-    return env | {"HERMES_HOME": str(home), "TZ": "UTC", "NO_COLOR": "1"}
+    # Keep credentials and home-relative approval rules independent of where
+    # pytest puts the working directory (which can be under the real HOME).
+    user = home.parent / "user"
+    user.mkdir(exist_ok=True)
+    return env | {"HOME": str(user), "USERPROFILE": str(user), "HERMES_HOME": str(home), "TZ": "UTC", "NO_COLOR": "1"}
 
 
 def chat_requests(log: Path) -> int:

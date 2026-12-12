@@ -12,6 +12,7 @@ import signal
 import socket
 import subprocess
 import sys
+import tempfile
 import time
 from collections.abc import Iterator
 from pathlib import Path
@@ -126,9 +127,10 @@ def test_a_second_gateway_is_refused_and_replace_takes_over(home: Path) -> None:
     assert second.finish()[0] == 0
 
 
-def test_ready_reaches_the_notify_socket(home: Path, tmp_path: Path) -> None:
-    address = str(tmp_path / "notify.sock")
-    with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as sock:
+def test_ready_reaches_the_notify_socket(home: Path) -> None:
+    # A pytest node's full directory name can already exceed sun_path.
+    with tempfile.TemporaryDirectory() as directory, socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as sock:
+        address = str(Path(directory) / "notify.sock")
         sock.bind(address)
         sock.settimeout(20)
         gateway = Gateway(home, env=_env(home) | {"NOTIFY_SOCKET": address})
