@@ -15,11 +15,12 @@ __all__ = ["table"]
 
 
 def table() -> Handlers[Services]:
-    from hermes.rpc.handlers import automation, capabilities, plugins, processes, sessions, settings, turns
+    from hermes.rpc.handlers import automation, bots, capabilities, plugins, processes, sessions, settings, turns
     from hermes.rpc.server import Handlers
 
     handlers: Handlers[Services] = Handlers()
     sessions.register(handlers)
+    bots.register(handlers)
     turns.register(handlers)
     settings.register(handlers)
     capabilities.register(handlers)
@@ -29,4 +30,4 @@ def table() -> Handlers[Services]:
     return handlers
 
 # The submodules other packages may import (scripts/lint/boundaries.py checks it).
-__all__ += ["automation", "capabilities", "plugins", "processes", "sessions", "settings", "turns"]
+__all__ += ["automation", "bots", "capabilities", "plugins", "processes", "sessions", "settings", "turns"]

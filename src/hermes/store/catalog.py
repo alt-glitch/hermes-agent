@@ -15,7 +15,7 @@ from typing import Any, Final, Literal
 
 from hermes.core.ids import SessionId
 from hermes.core.json import JsonObject
-from hermes.store import lineage
+from hermes.store import bot_chat, lineage
 from hermes.store.db import Database, StoreError
 from hermes.store.records import decode_metadata
 
@@ -24,6 +24,10 @@ PREVIEW_CHARS: Final = 120
 HIDDEN_SOURCES: Final = ("subagent", "tool")
 _TEXT_PARTS: Final = frozenset({"text", "input_text", "output_text"})
 _IMAGE_PARTS: Final = frozenset({"image_url", "input_image", "image"})
+
+
+class BotChatProtected(StoreError):
+    """The title names the agent's permanent conversation. Only archiving it frees the name."""
 
 
 class TitleTaken(StoreError):
@@ -317,11 +321,19 @@ class Catalog:
         return self.db.read(query)
 
     def update(self, session_id: str, *, title: str | Unset | None = UNSET, pinned: bool | None = None,
-               archived: bool | None = None, model: str | None = None, provider: str | None = None) -> SessionRow:
+               archived: bool | None = None, model: str | None = None, provider: str | None = None,
+               cwd: str | None = None) -> SessionRow:
         """Change what was given: title, pin and archive mark the conversation (its root row);
-        model and provider set what the next turn uses (its tip row). An empty title clears it."""
+        model, provider and cwd set what the next turn uses (its tip row). An empty title clears it."""
         def change(conn: sqlite3.Connection) -> SessionRow:
             root = _root(conn, session_id)
+            if archived or not isinstance(title, Unset):
+                chat = bot_chat.holder(conn)
+                if chat and chat.root == root:
+                    if archived:
+                        bot_chat.retire(conn, chat)
+                    elif chat.hidden and title != bot_chat.TITLE:
+                        raise BotChatProtected("Archive the agent chat to start fresh. Its name identifies it.")
             on_root: dict[str, Any] = {}
             if not isinstance(title, Unset):
                 on_root["title"] = title or None
@@ -332,7 +344,13 @@ class Catalog:
                 on_root["archived"] = int(archived)
             on_tip = {key: value for key, value in (("model", model), ("billing_provider", provider)) if value}
             _set(conn, root, on_root)
-            _set(conn, _tip(conn, root), on_tip)
+            tip = _tip(conn, root)
+            _set(conn, tip, on_tip)
+            if cwd is not None:
+                # Invalidate outstanding git probes and the old folder's project assignment together.
+                conn.execute("UPDATE sessions SET cwd = ?, git_branch = NULL, git_repo_root = NULL,"
+                             " project_id = NULL, git_metadata_generation = git_metadata_generation + 1"
+                             " WHERE id = ? AND cwd IS NOT ?", (cwd, tip, cwd))
             return _row(conn, root)
 
         return self.db.write(change)
@@ -352,6 +370,8 @@ class Catalog:
             root = _root(conn, session_id)
             held, held_source = conn.execute("SELECT title, title_source FROM sessions WHERE id = ?",
                                              (root,)).fetchone()
+            if held == bot_chat.TITLE:
+                return None
             if held and _TITLE_RANK.get(held_source or "user", 3) >= _TITLE_RANK[source]:
                 return None
             for attempt in range(1, 100 if source == "llm" else 2):

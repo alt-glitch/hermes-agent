@@ -49,7 +49,7 @@ class Services:
 # Verbs a client calls before anything else (open, list, read a session): they import nothing
 # beyond the store, so they never wait for `Modules`.
 LIGHT = frozenset({"hello", "ping", "session.follow", "session.unfollow", "sessions.list", "sessions.query",
-                   "sessions.get",
+                   "sessions.get", "bots.get", "bots.open",
                    "sessions.messages", "sessions.search", "turn.interrupt", "turn.unqueue", "turn.respond"})
 
 

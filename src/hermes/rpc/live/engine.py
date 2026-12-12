@@ -68,6 +68,7 @@ from hermes.rpc.events import TurnOutcome, WithdrawReason
 from hermes.rpc.handlers import config_files
 from hermes.rpc.handlers.records import message_of, tool_end
 from hermes.rpc.live.sessions import Ended, Host, Job, Unanswered
+from hermes.rpc.methods import NewSession
 from hermes.rpc.types import (
     Answer,
     ApprovalAnswer,
@@ -96,7 +97,7 @@ from hermes.tools.exec import process_history, process_values, stop_process
 
 if TYPE_CHECKING:
     from hermes.core.home import Home
-    from hermes.rpc.methods import ControlChild, NewSession
+    from hermes.rpc.methods import ControlChild
     from hermes.store.catalog import Catalog
 
 log = logging.getLogger("hermes.rpc.agent")
@@ -110,6 +111,7 @@ _OUTCOMES: dict[str, TurnOutcome] = {"answer": "answered", "model_error": "faile
 class _Open:
     session: Session
     choice: tuple[str | None, str | None]      # the (model, provider) it was opened with
+    cwd: str | None                           # the stored folder. None for a detached desktop chat
     last: int                                  # the newest messages.id when it last ran
     create: NewSession | None = None           # opened ahead of its first send (`session.info`) with this
 
@@ -262,19 +264,24 @@ class AgentEngine:
         with self._lock:
             cached = self._open.get(key)
         if row is None or (row.message_count == 0 and self._reserved(key)):  # a client's empty row
+            if row is not None and row.cwd:
+                create = replace(create or NewSession(source=row.source), cwd=row.cwd)
             if cached is not None and cached.last == 0 and cached.create == create:
                 return self._remember(key, cached), True  # opened ahead by `session.info`
             if cached is not None:  # deleted since, or asked for with other settings: forget it
                 self._forget(key)
             return self._remember(key, self._new(key, create)), True
         choice = (row.model, row.provider)
-        if cached is not None and cached.choice == choice and cached.last == self.catalog.last_message(row.tip):
+        if (cached is not None and cached.choice == choice and cached.cwd == row.cwd
+                and cached.last == self.catalog.last_message(row.tip)):
             return self._remember(key, cached), False
         if cached is not None:
             self._forget(key)
+        detached = row.source == "desktop" and not row.cwd
         session = Session.resume(self.home, row.tip, environ=self.environ, ask=_ask,
+                                 cwd=self.home.path if detached else None,
                                  options=SessionOptions(source=row.source, platform=self._platform(row.source)))
-        return self._remember(key, _Open(session, choice, self.catalog.last_message(row.tip))), False
+        return self._remember(key, _Open(session, choice, row.cwd, self.catalog.last_message(row.tip))), False
 
     def _reserved(self, key: SessionId) -> bool:
         """A client reserved the row and no turn has stored anything in it yet. Every reservation's id
@@ -298,10 +305,13 @@ class AgentEngine:
                               ignore_user_config=create.ignore_user_config)
         if source == "cli":
             options = local_chat(options)
+        if source == "desktop" and not (create and create.cwd):
+            options = replace(options, record_cwd=False)
         cwd = Path(create.cwd) if create and create.cwd else self.home.path
         session = Session.open(self.home, environ=self.environ, cwd=cwd, options=options, session_id=key,
                                ask=_ask)
-        return _Open(session, (session.route.model, session.route.provider), 0, create)
+        return _Open(session, (session.route.model, session.route.provider),
+                     str(session.cwd) if options.record_cwd else None, 0, create)
 
     def _platform(self, source: str) -> str:
         return self.platform_of(source) or surface_of(source)

@@ -6,11 +6,14 @@ session id a client holds stays valid when compression continues it in a new row
 
 import json
 import time
+from contextlib import closing
+from pathlib import Path
 from typing import TYPE_CHECKING, assert_never
 
 from hermes.rpc import events as ev
 from hermes.rpc import methods as m
 from hermes.rpc.handlers.records import message_of, message_ref, session_of, session_ref
+from hermes.rpc.live.sessions import Busy, BusyElsewhere
 from hermes.rpc.server import Call, Fail, Handlers
 from hermes.rpc.transport.codec import encode
 from hermes.rpc.types import (
@@ -25,6 +28,7 @@ from hermes.rpc.types import (
     SessionId,
     TitleMatch,
 )
+from hermes.store.projects import open_projects
 from hermes.store.queries import Archived, BadCursor, Filter, Match, SessionQuery, Sources, Span, Title, pinned_first
 from hermes.store.queries import MessageMatch as StoredMessageMatch
 from hermes.store.queries import TitleMatch as StoredTitleMatch
@@ -38,6 +42,7 @@ MAX_PAGE = 500
 
 
 def register(handlers: Handlers[Services]) -> None:
+    handlers.add(m.PROJECTS_LIST)(projects)
     handlers.add(m.SESSIONS_LIST)(list_sessions)
     handlers.add(m.SESSIONS_QUERY)(query)
     handlers.add(m.SESSIONS_SEARCH)(search)
@@ -48,6 +53,11 @@ def register(handlers: Handlers[Services]) -> None:
     handlers.add(m.SESSIONS_BRANCH)(branch)
     handlers.add(m.SESSIONS_EXPORT)(export)
     handlers.add(m.SESSIONS_REWIND)(rewind)
+
+
+def projects(call: Call[Services], params: m.Empty) -> m.Projects:
+    with closing(open_projects(call.services.home.path)) as store:
+        return m.Projects(projects=tuple(store.projects()))
 
 
 def list_sessions(call: Call[Services], params: m.ListSessions) -> m.SessionPage:
@@ -135,22 +145,44 @@ def messages(call: Call[Services], params: m.ReadMessages) -> m.MessagePage:
 
 
 def update(call: Call[Services], params: m.UpdateSession) -> Session:
-    from hermes.store.catalog import UNSET, TitleTaken
+    from hermes.store.catalog import UNSET, BotChatProtected, TitleTaken
 
     title = UNSET if params.title is None else (params.title.strip() or None)
-    try:
+    services = call.services
+
+    def write() -> Session:
         row = call.services.catalog.update(
-            params.session, title=title, pinned=params.pinned, archived=params.archived,
+            params.session, title=title, pinned=params.pinned, archived=params.archived, cwd=params.cwd,
             model=params.model.model if params.model else None,
             provider=params.model.provider if params.model else None)
+        session = session_of(row)
+        services.streams.emit(session.id, ev.SessionUpdated(session=session))
+        services.streams.emit(None, ev.SessionsChanged(session=session.id, change="updated"))
+        return session
+
+    try:
+        if params.cwd is None:
+            return write()
+        folder = Path(params.cwd)
+        if not folder.is_absolute() or not folder.is_dir():
+            raise Fail("invalid_params", "Choose an existing absolute directory.", path="$.cwd")
+        key = session_ref(_row(services.catalog, params.session).id)
+
+        def move() -> tuple[Session, None]:
+            if (any(not proc.finished for proc in services.engine.processes(key))
+                    or any(not tree.settled for tree in services.engine.delegations(key))):
+                raise Fail("busy", "Wait for background work to finish before changing folders.")
+            return write(), None
+
+        return services.live.exclusive(key, move)
+    except (Busy, BusyElsewhere) as busy:
+        raise Fail("busy", f"{busy}. Change folders when the turn ends.") from None
     except KeyError:
         raise Fail("not_found", f"no session {params.session}") from None
+    except BotChatProtected as error:
+        raise Fail("conflict", str(error), path="$.title") from None
     except TitleTaken:
         raise Fail("conflict", f"another session is titled {params.title!r}", path="$.title") from None
-    session = session_of(row)
-    call.services.streams.emit(session.id, ev.SessionUpdated(session=session))
-    call.services.streams.emit(None, ev.SessionsChanged(session=session.id, change="updated"))
-    return session
 
 
 def delete(call: Call[Services], params: m.SessionRef) -> m.Deleted:
@@ -188,7 +220,6 @@ def rewind(call: Call[Services], params: m.Rewind) -> m.Rewound:
     drops exactly those (a failed turn's notice after them included)."""
     from hermes.agent import SessionBusy
     from hermes.rpc.assembly import newest_message
-    from hermes.rpc.live.sessions import Busy, BusyElsewhere
 
     services = call.services
     key = session_ref(_row(services.catalog, params.session).id)

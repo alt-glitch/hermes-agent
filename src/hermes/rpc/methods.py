@@ -53,6 +53,7 @@ from hermes.rpc.types import (
     Toolset,
     TurnId,
 )
+from hermes.store.projects import Project
 from hermes.store.queries import SessionQuery
 
 PROTOCOL = 1
@@ -236,6 +237,8 @@ class MessagePage:
 @dataclass(frozen=True, slots=True, kw_only=True)
 class UpdateSession:
     session: SessionId
+    cwd: str | None = None
+    """Move an idle conversation to an existing absolute directory."""
     title: str | None = None
     pinned: bool | None = None
     archived: bool | None = None
@@ -294,7 +297,7 @@ SESSIONS_SEARCH = Method("sessions.search", SearchSessions, SearchResult, "Full-
 SESSIONS_GET = Method("sessions.get", SessionRef, Session, "One session's header.")
 SESSIONS_MESSAGES = Method("sessions.messages", ReadMessages, MessagePage, "A page of a session's stored transcript.")
 SESSIONS_UPDATE = Method("sessions.update", UpdateSession, Session,
-                         "Rename, pin, archive, or switch the model of a session. Fields left null are kept.",
+                         "Rename, pin, archive, or switch a session's folder or model. Fields left null are kept.",
                          Lane.WRITE, (ev.SessionUpdated, ev.SessionsChanged))
 SESSIONS_DELETE = Method("sessions.delete", SessionRef, Deleted, "Delete a session and its messages.", Lane.WRITE,
                          (ev.SessionsChanged,))
@@ -302,6 +305,14 @@ SESSIONS_BRANCH = Method("sessions.branch", BranchSession, Session,
                          "Copy a session's transcript into a new session, to continue it another way.",
                          Lane.WRITE, (ev.SessionsChanged,))
 SESSIONS_EXPORT = Method("sessions.export", ExportSession, Export, "A session as a downloadable document.")
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Projects:
+    projects: tuple[Project, ...]
+
+
+PROJECTS_LIST = Method("projects.list", Empty, Projects, "This profile's unarchived projects and their folders.")
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -541,6 +552,18 @@ SECRETS_SET = Method("secrets.set", SetSecret, SecretEntry, "Set or remove a cre
 
 
 # Profiles.
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class BotChat:
+    """The current chat in this profile. Reading the roster never mints a session."""
+    session: Session | None
+    created: bool = False
+
+
+BOTS_GET = Method("bots.get", Empty, BotChat, "Read the profile's permanent conversation.")
+BOTS_OPEN = Method("bots.open", Empty, BotChat, "Open the profile's permanent chat, creating it if needed.",
+                   Lane.WRITE, (ev.SessionsChanged,))
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -811,10 +834,11 @@ METHODS: tuple[Method, ...] = (
     HELLO, PING,
     SESSIONS_LIST, SESSIONS_QUERY, SESSIONS_SEARCH, SESSIONS_GET, SESSIONS_MESSAGES, SESSIONS_UPDATE, SESSIONS_DELETE,
     SESSIONS_BRANCH, SESSIONS_EXPORT, SESSIONS_REWIND, PROCESSES_LIST, PROCESSES_STOP, DELEGATIONS_LIST,
-    DELEGATIONS_CONTROL,
+    DELEGATIONS_CONTROL, PROJECTS_LIST,
     SESSION_INFO, SESSION_FOLLOW, SESSION_UNFOLLOW, TURN_SEND, TURN_INTERRUPT, TURN_UNQUEUE, TURN_RESPOND,
     MODELS_LIST, MODELS_SET_DEFAULT,
     CONFIG_GET, CONFIG_SET, CONFIG_SCHEMA, SECRETS_LIST, SECRETS_SET,
+    BOTS_GET, BOTS_OPEN,
     PROFILES_LIST, PROFILES_CREATE, PROFILES_DELETE, PROFILES_RENAME, PROFILES_ACTIVATE,
     SKILLS_LIST, SKILLS_VIEW, SKILLS_ENABLE, TOOLS_LIST, TOOLS_ENABLE, MEMORY_GET, MEMORY_SET,
     CRON_LIST, CRON_SAVE, CRON_DELETE, CRON_RUN, KANBAN_BOARD, KANBAN_MOVE, GATEWAY_STATUS,
