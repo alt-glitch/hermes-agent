@@ -46,6 +46,7 @@ from hermes.rpc.types import (
 
 if TYPE_CHECKING:
     from hermes.core.home import Home
+    from hermes.core.i18n import Strings
     from hermes.gateway.adapter import Adapter
     from hermes.plugins import Plugins
     from hermes.rpc.host import App
@@ -53,15 +54,22 @@ if TYPE_CHECKING:
 log = logging.getLogger("hermes.gateway")
 
 ACK_EVERY = 30.0
-# The command menu platforms show (`setMyCommands`): the commands answered here, in `main`'s words.
-COMMANDS = (
-    Command("new", "Start a new session (fresh session ID + history)"),
-    Command("stop", "Interrupt the running turn and stop this session's background subagents and processes"),
-    Command("approve", "Approve a pending dangerous command"),
-    Command("deny", "Deny a pending dangerous command (optionally with a reason)"),
-    Command("queue", "Queue a prompt for the next turn, or list/edit/rm/move/clear queued prompts"),
-    Command("steer", "Inject a message after the next tool call without interrupting"),
-)
+
+
+def command_menu(platform: str, config: Mapping[str, object], labels: Strings) -> tuple[Command, ...]:
+    """Canonical commands for menus. Slack uses this list to recognize typed names in threads
+    and after `/hermes`, including aliases and old names that should return a rename notice."""
+    from hermes.slash import registry
+
+    commands = registry()
+    rows = []
+    for entry in commands.gateway(config):
+        description = entry.describe(labels)
+        for name in entry.names if platform == "slack" else (entry.name,):
+            rows.append(Command(name, description))
+    if platform == "slack":
+        rows.extend(Command(old, f"Use /{new}") for old, new in commands.retired.items())
+    return tuple(rows)
 
 
 @dataclass(slots=True)

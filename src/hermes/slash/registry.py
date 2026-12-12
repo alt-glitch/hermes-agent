@@ -14,7 +14,10 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from functools import cache
 from importlib.resources import files
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from hermes.core.i18n import Strings
 
 
 class Surface(enum.StrEnum):
@@ -47,6 +50,9 @@ class SlashCommand:
 
     def runs_on(self, surface: Surface) -> bool:
         return self.surfaces is Surface.ALL or self.surfaces is surface
+
+    def describe(self, labels: Strings) -> str:
+        return labels.get(f"slash.{self.name}.description") or self.description
 
     @property
     def names(self) -> tuple[str, ...]:
@@ -84,6 +90,17 @@ class Registry:
         return command.surfaces is Surface.ALL or (command.surfaces is Surface.CLI and bool(
             command.extra and command.extra.get("gateway_gate")))
 
+    def gateway(self, config: Mapping[str, object]) -> tuple[SlashCommand, ...]:
+        """Commands available to messaging, including the terminal commands this profile opted into."""
+        from hermes.core.scalars import parse_bool
+
+        visible = []
+        for command in self.commands:
+            gate = (command.extra or {}).get("gateway_gate")
+            if command.runs_on(Surface.GATEWAY) or (gate and parse_bool(_dotted(config, gate), default=False)):
+                visible.append(command)
+        return tuple(visible)
+
     def by_category(self, surface: Surface) -> dict[str, list[SlashCommand]]:
         grouped: dict[str, list[SlashCommand]] = {}
         for command in self.commands:
@@ -109,3 +126,12 @@ def _row(row: dict[str, Any]) -> SlashCommand:
         aliases=tuple(row.get("aliases", ())), args=row.get("args", ""),
         subcommands=tuple(row.get("subcommands", ())), surfaces=Surface(row.get("surfaces", "all")),
         busy=Busy(row.get("busy", "reject")), extra=extra or None)
+
+
+def _dotted(config: Mapping[str, object], dotted: str) -> object:
+    node: object = config
+    for key in dotted.split("."):
+        if not isinstance(node, Mapping):
+            return None
+        node = node.get(key)
+    return node

@@ -196,6 +196,19 @@ def test_a_slash_command_reply_is_seen_by_its_sender_only(world: World) -> None:
     assert not standin.sent()
 
 
+def test_slack_menu_aliases_dispatch_without_starting_a_turn(world: World) -> None:
+    standin, home, log = world([])
+    _connected(standin, home)
+    trigger = standin.slash("/hermes", "q")
+    standin.wait(lambda: standin.responses)
+    sent_to, response = standin.responses[0]
+    assert sent_to == trigger and "Usage: /queue" in response["text"]
+    standin.user_says("!s")
+    standin.wait(lambda: standin.sent())
+    assert "Usage: /steer" in standin.sent()[-1]["text"]
+    assert not _user_texts(log)
+
+
 def test_new_asks_with_buttons_and_a_press_resets(world: World) -> None:
     standin, home, _log = world([{"text": "first answer"}])
     _connected(standin, home)

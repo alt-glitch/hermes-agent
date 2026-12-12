@@ -115,7 +115,7 @@ def _sections(t: Strings) -> list[tuple[str, list[tuple[str, str]]]]:
     for command in registry().commands:
         if not command.runs_on(Surface.CLI):
             continue
-        text = t.get(f"slash.{command.name}.description") or command.description
+        text = command.describe(t)
         rows = by_category.setdefault(command.category, [])
         rows.append((f"/{command.name}", t("cli.help.usage_suffix", description=text, command=command.name,
                                             args=command.args) if command.args else text))
@@ -195,15 +195,9 @@ def _gateway_help(call: Call) -> Reply:
 def _gateway_lines(call: Call) -> list[str]:
     """`/name args -- description (alias: /a)` for each command messaging runs: its own, the shared
     ones, and a terminal command whose `gateway_gate` config key is on."""
-    from hermes.core.scalars import parse_bool
-
     t, lines = call.host.strings, []
-    for command in registry().commands:
-        gate = (command.extra or {}).get("gateway_gate")
-        if command.surfaces is Surface.CLI and not (gate and parse_bool(_dotted(call.host.config, gate),
-                                                                         default=False)):
-            continue
-        described = t.get(f"slash.{command.name}.description") or command.description
+    for command in registry().gateway(call.host.config):
+        described = command.describe(t)
         aliases = ", ".join(f"`/{alias}`" for alias in command.aliases)
         note = t("slash.shared.alias_note", aliases=aliases) if aliases else ""
         lines.append(f"`/{command.name}{' ' + command.args if command.args else ''}` -- {described}{note}")
@@ -230,12 +224,3 @@ def _gateway_pages(call: Call, requested: int, skills: Mapping[str, SkillCommand
     if page != requested:
         lines.append(t("gateway.commands.out_of_range", requested=requested, page=page))
     return Reply.say(*lines)
-
-
-def _dotted(config: Mapping[str, Any], path: str) -> Any:
-    node: Any = config
-    for key in path.split("."):
-        if not isinstance(node, Mapping):
-            return None
-        node = node.get(key)
-    return node

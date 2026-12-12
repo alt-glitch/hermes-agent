@@ -25,6 +25,7 @@ from hermes.core.scalars import parse_bool
 from hermes.gateway.adapter import Command, Fatal, Sink
 from hermes.gateway.platforms.telegram.bot_api import Bot, Lost, NotSent, Refused
 from hermes.gateway.platforms.telegram.markup import to_html, to_plain
+from hermes.gateway.platforms.telegram.menu import Menu
 from hermes.gateway.types import (
     AdapterCaps,
     ChatRef,
@@ -66,9 +67,11 @@ CAPS = AdapterCaps(max_len=4096, length=Length.UTF16, edit=True, delete=True, ty
 
 
 class TelegramAdapter:
-    def __init__(self, bot: Bot, *, require_mention: bool = False, reactions: bool = False) -> None:
+    def __init__(self, bot: Bot, *, require_mention: bool = False, reactions: bool = False,
+                 menu: Menu | None = None) -> None:
         self.caps = dataclasses.replace(CAPS, reactions=reactions)   # `main`: off unless TELEGRAM_REACTIONS
         self.bot = bot
+        self.menu = menu or Menu()
         self.require_mention = require_mention
         self.me: dict[str, Any] = {}
         self.offset: int | None = None
@@ -272,7 +275,7 @@ class TelegramAdapter:
         return SendResult.refused("Telegram cannot look a message up by key")
 
     async def register(self, commands: Sequence[Command]) -> None:
-        listed = [{"command": c.name, "description": c.description[:256]} for c in commands[:60]]
+        listed = self.menu.entries(commands)
         for scope in ("default", "all_private_chats", "all_group_chats"):
             await self._quietly("setMyCommands", {"commands": listed, "scope": {"type": scope}})
 
@@ -311,4 +314,5 @@ def create(settings: PlatformSettings, home: Home) -> TelegramAdapter:
                          default=False)
     reactions = parse_bool(settings.env("TELEGRAM_REACTIONS", str(settings.extra.get("reactions", ""))),
                            default=False)
-    return TelegramAdapter(Bot(token, base, proxy), require_mention=mention, reactions=reactions)
+    return TelegramAdapter(Bot(token, base, proxy), require_mention=mention, reactions=reactions,
+                           menu=Menu.parse(settings.extra.get("command_menu")))

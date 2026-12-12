@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from hermes.core.home import account_home
+from hermes.core.i18n import Strings
 
 if TYPE_CHECKING:
     from hermes.core.home import Home
@@ -95,6 +96,7 @@ async def start(home: Home, environ: Mapping[str, str], tree: Mapping[str, Any],
                                                  name="rpc"))
     for name, why in down.items():   # configured, but its adapter could not be built
         report(name, PlatformState(LinkState.FATAL, why))
+    labels = Strings.for_profile(home.path, tree, environ)
     for name, served in list(runtime.platforms.items()):
         why = skip(name, served.settings)
         if why is not None:
@@ -103,7 +105,7 @@ async def start(home: Home, environ: Mapping[str, str], tree: Mapping[str, Any],
             log.error("%s", why)
             continue
         report(name, PlatformState(LinkState.CONNECTING))
-        running.tasks.append(asyncio.create_task(_platform(runtime, name, served, environ, report), name=name))
+        running.tasks.append(asyncio.create_task(_platform(runtime, name, served, environ, labels, report), name=name))
     running.tasks.append(asyncio.create_task(drive(groups, str(account_home(environ))), name="groups"))
     running.tasks.append(asyncio.create_task(runtime.recover(), name="recover"))
     running.tasks.append(asyncio.create_task(scheduler.run(runtime), name="cron"))
@@ -280,8 +282,8 @@ def _stranger_policy(settings: GatewaySettings, configured: Any, spec: Any, acce
 
 
 async def _platform(runtime: Runtime, name: str, served: Platform, environ: Mapping[str, str],
-                    report: Report) -> None:
-    from hermes.gateway.process.runtime import COMMANDS
+                    labels: Strings, report: Report) -> None:
+    from hermes.gateway.process.runtime import command_menu
     from hermes.gateway.process.supervisor import PlatformState, lock_dir, supervise
 
     def connected(identity: Any) -> None:
@@ -291,9 +293,10 @@ async def _platform(runtime: Runtime, name: str, served: Platform, environ: Mapp
         await runtime.receive(name, inbound)
 
     token = served.settings.secret(served.lock_env) if served.lock_env else served.settings.token
+    commands = command_menu(name, runtime.tree, labels)
     failure = await supervise(name, served.adapter, sink, token=token, locks=lock_dir(environ),
                               hidden=served.settings.credentials,
-                              commands=COMMANDS, connected=connected, lock=served.lock, link=served.link,
+                              commands=commands, connected=connected, lock=served.lock, link=served.link,
                               changed=lambda state, why: report(name, PlatformState(state, why)))
     if failure is not None:
         log.error("%s is not connected: %s", name, failure)

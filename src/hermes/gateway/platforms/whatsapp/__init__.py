@@ -53,6 +53,8 @@ if TYPE_CHECKING:
     from hermes.core.home import Home
     from hermes.gateway.config import PlatformSettings
 
+__all__ = ["WhatsAppAdapter", "bridge", "create", "settings"]
+
 log = logging.getLogger("hermes.gateway.platforms.whatsapp")
 
 LIMIT = 4096
