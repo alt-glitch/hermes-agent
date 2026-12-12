@@ -85,10 +85,12 @@ class Web:
         self.verify = verify
         self._context: ssl.SSLContext | None = None
 
-    def url(self, path: str) -> str:
-        return path if "://" in path else f"{self.base}{path}"
+    def url(self, url: str) -> str:
+        """An absolute URL overrides the base. A URL in the query does not."""
+        parts = urllib.parse.urlsplit(url)
+        return url if parts.scheme and parts.netloc else f"{self.base}{url}"
 
-    async def request(self, method: str, path: str, *, json_body: Any = None, form: Mapping[str, str] | None = None,
+    async def request(self, method: str, url: str, *, json_body: Any = None, form: Mapping[str, str] | None = None,
                       files: Files | None = None, body: bytes | None = None, content_type: str | None = None,
                       headers: Mapping[str, str] | None = None, timeout: float | None = None,
                       limit: int | None = None, follow: bool = False) -> Reply:
@@ -99,18 +101,18 @@ class Web:
         sent = {**self.headers, **(headers or {})}
         if kind:
             sent["Content-Type"] = kind
-        return await asyncio.to_thread(self._request, method, self.url(path), payload, sent,
+        return await asyncio.to_thread(self._request, method, self.url(url), payload, sent,
                                        timeout or self.timeout, limit, follow)
 
-    async def download(self, path: str, limit: int, *, headers: Mapping[str, str] | None = None,
+    async def download(self, url: str, limit: int, *, headers: Mapping[str, str] | None = None,
                        timeout: float = 60.0) -> bytes:
         """GET a file, following redirects, refusing more than *limit* bytes (`ValueError`)."""
-        reply = await self.request("GET", path, headers=headers, timeout=timeout, limit=limit, follow=True)
+        reply = await self.request("GET", url, headers=headers, timeout=timeout, limit=limit, follow=True)
         if not reply.ok:
             raise Lost(f"download failed: HTTP {reply.status}")
         return reply.body
 
-    async def lines(self, method: str, path: str, *, headers: Mapping[str, str] | None = None,
+    async def lines(self, method: str, url: str, *, headers: Mapping[str, str] | None = None,
                     json_body: Any = None, timeout: float = 90.0) -> AsyncIterator[str]:
         """Each line of a streamed response as it arrives (without its line break); ends when the
         server closes. A non-2xx answer raises `Lost` with its status; a stalled stream (nothing for
@@ -127,11 +129,13 @@ class Web:
         def put(item: str | BaseException | None) -> None:
             loop.call_soon_threadsafe(queue.put_nowait, item)
 
+        target = self.url(url)
+
         def run() -> None:
             try:
-                conn = self._connection(urllib.parse.urlsplit(self.url(path)), timeout)
+                conn = self._connection(urllib.parse.urlsplit(target), timeout)
                 holder.append(conn)
-                response = self._send(conn, method, self.url(path), payload, sent)
+                response = self._send(conn, method, target, payload, sent)
                 if response.status // 100 != 2:
                     put(Lost(f"HTTP {response.status}: {response.read(300).decode('utf-8', 'replace')}"))
                     return

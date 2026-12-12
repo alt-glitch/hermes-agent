@@ -92,7 +92,7 @@ def duration(seconds: float | None) -> str:
     return f"{total // 60}:{total % 60:02d}"
 
 
-def document_note(name: str, path: str, mime: str, *, inlined: bool) -> str:
+def document_note(name: str, path: Path, mime: str, *, inlined: bool) -> str:
     if mime.startswith("text/") and inlined:
         return (f"[The user sent a text document: '{name}'. Its content has been included below. "
                 f"The file is also saved at: {path}]")
@@ -106,7 +106,7 @@ def document_note(name: str, path: str, mime: str, *, inlined: bool) -> str:
             "to paste the contents.]")
 
 
-def file_note(kind: MediaKind, name: str, path: str) -> str:
+def file_note(kind: MediaKind, name: str, path: Path) -> str:
     what, noun, verb, tool = (("an audio file attachment", "audio", "transcribe or process",
                                "a transcription or media tool") if kind is MediaKind.AUDIO else
                               ("a video attachment", "video", "inspect or process", "a video analysis or media tool"))
@@ -164,7 +164,7 @@ async def prepare(inbound: Inbound, text: str, adapter: Adapter, home: Path, *, 
             spoken = voice_text(heard, path, ref)
             prepared.text = f"{spoken}\n\n{prepared.text}" if prepared.text else spoken
         elif ref.kind in (MediaKind.AUDIO, MediaKind.VIDEO):
-            notes.append(file_note(ref.kind, ref.name or path.name, str(path)))
+            notes.append(file_note(ref.kind, ref.name or path.name, path))
         else:
             notes.append(_document(ref, path, data, adapter.caps.inline_text_files, prepared))
     for note in notes:
@@ -202,7 +202,7 @@ def _document(ref: MediaRef, path: Path, data: bytes, inline: bool, prepared: Pr
             injected = f"[Content of {shown}]:\n{content}"
             prepared.text = f"{injected}\n\n{prepared.text}" if prepared.text else injected
             inlined = True
-    return document_note(name, str(path), mime, inlined=inlined)
+    return document_note(name, path, mime, inlined=inlined)
 
 
 # --- out: files the model asks to send ----------------------------------------------------------
