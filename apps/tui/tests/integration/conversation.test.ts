@@ -141,12 +141,28 @@ describe('the terminal UI against the real backend', () => {
     expect(shown).toEqual(Array.from({ length: 40 }, (_, i) => `word${i}`))
   }, 60_000)
 
+  test('/new during streaming leaves the first session running instead of offering to end it', async () => {
+    const { pty } = await start('new-busy', [
+      { text: 'A long answer that streams slowly while we open a second session.', chunk_delay: 0.7 },
+    ])
+    await waitFor(pty, READY)
+    await type(pty, 'hello\r')
+    await waitFor(pty, 'A long')
+    await type(pty, '/new\r')
+    const text = await waitFor(pty, 'the previous one keeps running in the background')
+    expect(text).not.toContain('Start a new session?')
+    expect(text).not.toContain('A long answer')
+  }, 60_000)
+
   test('/new asks first; the ended session is deleted from the switcher with d, d', async () => {
     const { pty } = await start('new-delete', [{ text: 'First answer.' }])
     await waitFor(pty, READY)
     await type(pty, 'hello\r')
     await waitFor(pty, '─ ready │')
     await waitFor(pty, 'First answer.')
+    // The initial ready row can still be on screen immediately after Enter.
+    // An answer can also be visible before the final turn event clears the busy state.
+    await waitFor(pty, '─ ready │')
     await type(pty, '/new\r')
     await waitFor(pty, 'Start a new session?')
     pty.write('n')
