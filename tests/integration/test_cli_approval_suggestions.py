@@ -1,6 +1,7 @@
 """A receipt must belong to its call, survive restart, and identify a human decision."""
 
 import json
+import os
 import sqlite3
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -10,7 +11,6 @@ from pathlib import Path
 import pytest
 from tests.integration.test_cli_entry import run
 
-from hermes.core import fs
 from hermes.core.config.store import ConfigStore
 from hermes.store import MessageRecord, open_state
 from hermes.store.sessions import insert_message
@@ -127,15 +127,23 @@ def test_interrupted_merge_leaves_old_policy_and_can_retry(tmp_path: Path, monke
     original = "# preserve\nmodel: previous\n"
     config.write_text(original)
 
+    # Exercise the real staging and validation path before interrupting the rename.
+    candidates: list[Path] = []
+
     def interrupt(staged: str, target: str) -> None:
         assert Path(target) == config
+        assert config.read_text() == original
+        candidates.append(Path(staged))
         assert "docker restart *" in Path(staged).read_text()
         raise InterruptedError("interrupted before replace")
 
     with monkeypatch.context() as patch:
-        patch.setattr(fs, "_replace", interrupt)
-        with pytest.raises(InterruptedError):
+        patch.setattr(os, "replace", interrupt)
+        with pytest.raises(InterruptedError, match="interrupted before replace"):
             merge(tmp_path, ["docker restart *"])
+    staged, = candidates
+    assert not staged.exists()
     assert config.read_text() == original
     assert merge(tmp_path, ["docker restart *"]) == {"docker restart *"}
     assert ConfigStore(tmp_path).user()["model"] == "previous"
+    assert ConfigStore(tmp_path).user()["command_allowlist"] == ["docker restart *"]
