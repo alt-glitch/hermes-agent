@@ -404,7 +404,12 @@ const rewound = (t: Transcript, event: HistoryRewound): Transcript => {
       ? t.runs
       : t.runs.map(run => (run.ids[0] === first ? { ...run, ids: [last, ...run.ids], start: false } : run))
   const next = forget({ ...t, runs }, event.removed)
-  if (last === null) return next
+  if (last === null) {
+    // An empty history is different from history we have never read. Keep
+    // the known start even if a reset only showed the removed turn's tip.
+    // A racing page cannot then place the next reply ahead of its prompt.
+    return next.runs.length ? next : { ...next, runs: placeReset([], null, t.generation).runs }
+  }
   if (isPlaced(next.runs, last)) return { ...next, tip: lastDescendant(next, last) }
   return { ...next, runs: [...next.runs, { ids: [last], start: false, seen: t.generation }] }
 }

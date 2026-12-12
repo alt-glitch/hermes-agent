@@ -117,6 +117,48 @@ describe('transcript store', () => {
     )
   })
 
+  for (const late of [false, true])
+    test(`a full rewind after reconnect keeps the next prompt ahead of an early answer page (late old page=${late})`, () => {
+      // Seed -606748000. The reset sees only the tip of the first turn. Its
+      // rewind removes everything, then a page sees the next reply before
+      // the stream announces even its prompt.
+      const turn: TurnSpec = {
+        prompt: 'yes',
+        attach: false,
+        mine: false,
+        queued: false,
+        steer: false,
+        notice: false,
+        rounds: [],
+        final: { reasoning: '', text: '', cuts: [] },
+        end: 'answered',
+        breakAt: 0,
+      }
+      const sim = simulate({
+        turns: [{ ...turn, notice: true }, turn],
+        refused: [],
+        rewind: { after: 0, to: 0 },
+      })
+      const result = hostile(
+        sim,
+        {
+          moves: [
+            { m: 'reset', ahead: 3 },
+            ...(late ? [{ m: 'page' as const, pick: 2, advance: 2, limit: 2, delay: 3 }] : []),
+            { m: 'next', n: 5 },
+            { m: 'page', pick: 0, advance: 4, limit: 1, delay: 0 },
+          ],
+          leads: [0],
+          refusals: [],
+        },
+        everyStep(sim),
+      )
+      const expected = canonical(sim, result.facts)
+      expect(thread(result.t)).toEqual(thread(expected))
+      expect(thread(result.t).filter(isDurable)).toEqual(sim.expected.filter(isDurable))
+      settled(result.t)
+    })
+
   test('a short page after reconnect cannot confirm a later message that was rewound', () => {
     const turn: TurnSpec = {
       prompt: 'yes',
