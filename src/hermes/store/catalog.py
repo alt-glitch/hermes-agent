@@ -23,6 +23,9 @@ from hermes.store.titles import next_title_in_lineage
 CONTENT_JSON_PREFIX: Final = "\x00json:"
 PREVIEW_CHARS: Final = 120
 HIDDEN_SOURCES: Final = ("subagent", "tool")
+# Search and list previews see compaction archives. Rewind and supersession
+# clear both flags. A hidden seed or widget prompt stays model-facing.
+DISCOVERABLE_MESSAGE: Final = "(m.active = 1 OR m.compacted = 1) AND COALESCE(m.display_kind, '') <> 'hidden'"
 _TEXT_PARTS: Final = frozenset({"text", "input_text", "output_text"})
 _IMAGE_PARTS: Final = frozenset({"image_url", "input_image", "image"})
 
@@ -198,7 +201,8 @@ agg(root, messages, input, output, cache_read, reasoning, calls, cost, activity)
 SELECT r.id, tip.id, r.title, r.source, tip.model, tip.billing_provider, r.started_at,
        COALESCE(agg.activity, r.last_activity_at, r.started_at), COALESCE(agg.messages, 0),
        (SELECT substr(ltrim({text_sql("m.content")}, char(32, 9, 10, 13)), 1, {PREVIEW_SOURCE_CHARS}) FROM messages m
-        WHERE m.session_id = r.id AND m.role = 'user' AND m.active = 1 ORDER BY m.id LIMIT 1),
+        WHERE m.session_id = r.id AND m.role = 'user' AND m.content IS NOT NULL AND {DISCOVERABLE_MESSAGE}
+          AND m._compressed_summary = 0 ORDER BY m.timestamp, m.id LIMIT 1),
        r.pinned, r.archived, r.parent_session_id, COALESCE(tip.cwd, r.cwd), tip.ended_at IS NOT NULL,
        COALESCE(agg.input, 0), COALESCE(agg.output, 0), COALESCE(agg.cache_read, 0), COALESCE(agg.reasoning, 0),
        COALESCE(agg.calls, 0), agg.cost, r.title_source,

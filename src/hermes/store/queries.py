@@ -16,14 +16,15 @@ import hashlib
 import json
 import sqlite3
 import unicodedata
-from collections.abc import Sequence
+from collections.abc import Generator, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from typing import Final, Literal, NewType, assert_never
 
 from hermes.core.ids import MessageId, MessageUid, SessionId
 from hermes.core.units import EpochSeconds
 from hermes.store import lineage
-from hermes.store.catalog import HIDDEN_SOURCES, SessionRow, fts_query, rows_by_id, text_sql
+from hermes.store.catalog import DISCOVERABLE_MESSAGE, HIDDEN_SOURCES, SessionRow, fts_query, rows_by_id, text_sql
 
 Cursor = NewType("Cursor", str)
 """Where the next page starts: opaque to callers, valid only for the query that issued it."""
@@ -340,7 +341,8 @@ def _hits(table: str, roles: Sequence[str], *, scored: bool) -> str:
     return (f"matched(id, score) AS MATERIALIZED (SELECT rowid, {score} FROM {table} WHERE {table} MATCH ?),"
             f" hits(root, message, n, score) AS MATERIALIZED (SELECT COALESCE(w.root, m.session_id), MAX(m.id),"
             f" COUNT(*), MIN(f.score) FROM matched f JOIN messages m ON m.id = f.id"
-            f" LEFT JOIN lineage_walk w ON w.id = m.session_id WHERE m.active = 1 AND m.role IN ({marks}) GROUP BY 1)")
+            f" LEFT JOIN lineage_walk w ON w.id = m.session_id WHERE {DISCOVERABLE_MESSAGE}"
+            f" AND m.role IN ({marks}) GROUP BY 1)")
 
 
 _KEYS: Final = {
@@ -451,15 +453,28 @@ class Selection:
     used: Literal["words", "substring", "none"]
 
 
+@contextmanager
+def _snapshot(conn: sqlite3.Connection) -> Generator[None]:
+    """Keep selection, previews and snippets on the same read, even if a second
+    process edits or rewinds while we page. A caller's transaction already does this."""
+    if conn.in_transaction:
+        yield
+        return
+    with conn:
+        conn.execute("BEGIN")
+        yield
+
+
 def query(conn: sqlite3.Connection, q: SessionQuery) -> QueryPage:
     """One page of conversations for *q*, as a list shows them (`select`, then each row read once)."""
     if not 1 <= q.limit <= MAX_LIMIT:
         raise ValueError(f"limit must be 1..{MAX_LIMIT}, got {q.limit}")
     q = replace(q, text=_clean(q.text))
-    found, more, table = _select(conn, q)
-    sessions = rows_by_id(conn, [hit.root for hit in found])
-    rows = tuple(ConversationRow(sessions[hit.root], _match(conn, table, q.text, sessions[hit.root].title, hit))
-                 for hit in found)
+    with _snapshot(conn):
+        found, more, table = _select(conn, q)
+        sessions = rows_by_id(conn, [hit.root for hit in found])
+        rows = tuple(ConversationRow(sessions[hit.root], _match(conn, table, q.text, sessions[hit.root].title, hit))
+                     for hit in found)
     return QueryPage(rows, _next(found, more, q), _used(table))
 
 
@@ -537,8 +552,9 @@ def _scan(conn: sqlite3.Connection, q: SessionQuery, table: str) -> tuple[list[_
             break
         fresh: list[str] = []
         for message, session in conn.execute(
-                f"SELECT id, session_id FROM messages WHERE id IN (SELECT value FROM json_each(?)) AND active = 1"
-                f" AND role IN ({roles}) ORDER BY id DESC", (json.dumps(rowids), *q.roles)):
+                "SELECT m.id, m.session_id FROM messages m WHERE m.id IN (SELECT value FROM json_each(?))"
+                f" AND {DISCOVERABLE_MESSAGE} AND m.role IN ({roles}) ORDER BY m.id DESC",
+                (json.dumps(rowids), *q.roles)):
             root = roots.get(session)
             if root is None:
                 root = roots[session] = str(lineage.root_of(conn, SessionId(session)) or session)
@@ -660,10 +676,11 @@ def _sqlite_order(cell: object) -> tuple[int, float | str]:
 def pinned_first(conn: sqlite3.Connection, q: SessionQuery) -> tuple[list[SessionRow], Cursor | None]:
     """A sidebar's page: on the first page every pinned conversation *q* selects, then `q.limit` unpinned ones;
     later pages (`q.after`) hold unpinned ones only. The cursor is the unpinned list's."""
-    pinned = () if q.after is not None else select(
-        conn, replace(q, filters=(*q.filters, Pinned(True)), limit=2**62)).ids
-    rest = select(conn, replace(q, filters=(*q.filters, Pinned(False))))
-    rows = rows_by_id(conn, [*pinned, *rest.ids])
+    with _snapshot(conn):
+        pinned = () if q.after is not None else select(
+            conn, replace(q, filters=(*q.filters, Pinned(True)), limit=2**62)).ids
+        rest = select(conn, replace(q, filters=(*q.filters, Pinned(False))))
+        rows = rows_by_id(conn, [*pinned, *rest.ids])
     return [rows[ident] for ident in (*pinned, *rest.ids) if ident in rows], rest.next
 
 

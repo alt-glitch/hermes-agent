@@ -4,7 +4,9 @@ person types finds what they wrote, previews show words, a conversation is one r
 Each test cites the `main` fix whose behaviour it holds (`plans/product.md`, "Five fixes replayed").
 """
 
+import sqlite3
 from collections.abc import Iterator
+from contextlib import closing
 from dataclasses import replace
 from pathlib import Path
 
@@ -13,9 +15,12 @@ import pytest
 from hermes.plugins.runtime.sessions import StoredSessions
 from hermes.store.db import Database
 from hermes.store.queries import (
+    BadCursor,
+    Cursor,
     Delegated,
     HasToolCalls,
     Hidden,
+    MessageMatch,
     MinMessages,
     SessionQuery,
     Sources,
@@ -69,6 +74,68 @@ def test_a_lone_surrogate_searches_like_any_text(db: Database) -> None:
     _create(db, "s1", 100.0, "hello there")
     assert _ids(db, SessionQuery(text="hello \ud800")) == _ids(db, SessionQuery(text="hello")) == ["s1"]
     assert _ids(db, SessionQuery(text="\ud800")) == []
+
+
+@pytest.mark.parametrize("text", ["needle", "eedl"])
+def test_discovery_pages_skip_hidden_and_rewound_rows_but_show_compacted_ones(db: Database, text: str) -> None:
+    for name in ("early", "hidden", "later", "rewound", "protected", "archived"):
+        _create(db, name, 100.0, f"needle {name}")
+    _raw(db, "UPDATE messages SET active = 0, compacted = 1 WHERE session_id = 'early'")
+    _raw(db, "UPDATE messages SET active = 0 WHERE session_id = 'rewound'")
+    _raw(db, "UPDATE messages SET display_kind = 'hidden' WHERE session_id = 'hidden'")
+    _raw(db, "UPDATE sessions SET hidden = 1 WHERE id = 'protected'")
+    _raw(db, "UPDATE sessions SET archived = 1 WHERE id = 'archived'")
+    q = SessionQuery(text=text, limit=1)
+    page = db.read(lambda conn: query(conn, q))
+    assert [row.session.id for row in page.rows] == ["later"]
+    assert page.next is not None
+    second = db.read(lambda conn: query(conn, replace(q, after=page.next)))
+    assert [row.session.preview for row in second.rows] == ["needle early"]
+    assert second.next is None
+    assert _ids(db, replace(q, offset=1)) == ["early"]
+    assert _ids(db, replace(q, filters=(Hidden(True),))) == ["protected"]
+    listed = db.read(lambda conn: query(conn, SessionQuery()))
+    assert {row.session.id: row.session.preview for row in listed.rows} == {
+        "early": "needle early", "later": "needle later", "hidden": "", "rewound": ""}
+
+
+def test_search_never_combines_a_hit_with_replacement_text_from_another_writer(db: Database) -> None:
+    _create(db, "one", 100.0, "visible sentence")
+    with closing(sqlite3.connect(db.path, isolation_level=None)) as writer:
+        def search_during_update(conn: sqlite3.Connection) -> str:
+            def update(sql: str) -> None:
+                if "page(id, ord)" in sql:
+                    writer.execute("UPDATE messages SET content = 'private replacement', display_kind = 'hidden'")
+
+            conn.set_trace_callback(update)
+            try:
+                [row] = query(conn, SessionQuery(text="visible")).rows
+                assert isinstance(row.match, MessageMatch)
+                assert row.session.preview == "visible sentence"
+                return row.match.snippet
+            finally:
+                conn.set_trace_callback(None)
+
+        assert db.read(search_during_update) == "visible sentence"
+        assert writer.total_changes > 0
+    assert _ids(db, SessionQuery(text="visible")) == []
+    assert _ids(db, SessionQuery(text="private")) == []
+
+
+def test_search_respects_a_callers_rollback_and_releases_its_own_failed_read(db: Database) -> None:
+    _create(db, "one", 100.0, "visible sentence")
+    q = SessionQuery(text="visible")
+    with pytest.raises(BadCursor):
+        db.read(lambda conn: query(conn, replace(q, after=Cursor("invalid"))))
+
+    def cancel(conn: sqlite3.Connection) -> None:
+        conn.execute("UPDATE messages SET active = 0")
+        assert query(conn, q).rows == ()
+        raise ValueError("cancel write")
+
+    with pytest.raises(ValueError, match="cancel write"):
+        db.write(cancel)
+    assert _ids(db, q) == ["one"]
 
 
 def test_a_conversation_filter_reads_every_segment(db: Database) -> None:
