@@ -25,7 +25,7 @@ from hermes.slash import Confirm, Host, skills
 from hermes.slash import answer as shared_answer
 from hermes.slash import dispatch as shared_dispatch
 from hermes.slash.registry import Surface, registry
-from hermes.slash.reply import EFFECTS, Effect, Reply
+from hermes.slash.reply import EFFECTS, Effect, Reply, RetryTarget
 from hermes.slash.reports import Facts
 
 
@@ -61,6 +61,10 @@ class FakeHost:
 
     def messages(self) -> tuple[Mapping[str, Any], ...]:
         return self._rows
+
+    def retry_target(self) -> RetryTarget | None:
+        users = (row for row in reversed(self._rows) if row.get("role") == "user")
+        return next((RetryTarget(row.get("content")) for row in users), None)
 
     def rewind(self, turns: int) -> tuple[int, str, int] | None:
         """As `Session.undo` does: the newest user turns leave; the oldest removed comes back."""
@@ -104,6 +108,7 @@ ARGS = st.one_of(st.text(max_size=40), st.sampled_from(["now", "--yes", "1", "2 
 @example(name="/queue", args="rm ²", busy=False, rows=[])
 @example(name="/undo", args="now", busy=False, rows=[{"role": "user", "content": "x"}])
 @example(name="/retry", args="", busy=False, rows=[{"role": "assistant", "content": "x"}])
+@example(name="/retry", args="", busy=False, rows=[{"role": "user", "content": None}])
 @example(name="/usage", args="", busy=False, rows=[])
 def test_every_command_answers_a_reply(home: Path, name: str, args: str, busy: bool,
                                        rows: list[dict[str, Any]]) -> None:
@@ -115,6 +120,24 @@ def test_every_command_answers_a_reply(home: Path, name: str, args: str, busy: b
     assert (reply.confirm is not None) == (reply.effect is Effect.CONFIRM)
     if reply.effect in (Effect.SUBMIT, Effect.QUEUE, Effect.STEER, Effect.RESUME):
         assert reply.payload
+
+
+@pytest.mark.parametrize("content", [None, "", "   ", [{"type": "image_url", "image_url": "photo.png"}],
+                                     [{"type": "text", "text": "hi", "metadata": "important"}]])
+def test_retry_does_not_rewind_an_unreplayable_turn(home: Path, content: object) -> None:
+    rows = ({"role": "user", "content": content}, {"role": "assistant", "content": "preserve"})
+    host = FakeHost(home, rows=rows)
+    reply = dispatch("/retry", host)
+    assert reply.effect is Effect.NONE and "Cannot retry" in reply.plain()
+    assert host.messages() == rows
+
+
+def test_retry_combines_text_parts_only_after_validating_the_whole_request(home: Path) -> None:
+    parts = ["start ", {"type": "input_text", "text": "here"}]
+    host = FakeHost(home, rows=({"role": "user", "content": parts}, {"role": "assistant", "content": "again"}))
+    reply = dispatch("/retry", host)
+    assert reply.effect is Effect.SUBMIT and reply.payload == "start here"
+    assert host.messages() == ()
 
 
 def test_a_host_without_a_needed_member_is_told_not_built(home: Path) -> None:

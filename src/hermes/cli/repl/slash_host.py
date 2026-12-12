@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from hermes.slash.registry import Surface
+from hermes.slash.reply import RetryTarget
 
 if TYPE_CHECKING:
     from hermes.agent import ContextBreakdown
@@ -41,6 +42,19 @@ class SlashHost:
         from hermes.cli.repl.paste import expand
 
         return expand(text)
+
+    def retry_target(self) -> RetryTarget | None:
+        """Inspect the same user turn Session.undo would take, without removing it."""
+        from hermes.agent import Typed
+
+        host = self._repl.host
+        if host is None:
+            return None
+        for message in reversed(host.session.transcript.users):
+            if message.user_typed:
+                uploads = any(isinstance(p, Typed) and p.uploads for p in message.parts)
+                return RetryTarget(message.words, bool(message.images) or uploads)
+        return None
 
     def rewind(self, turns: int) -> tuple[int, str, int] | None:
         """`Session.undo` for at most *turns* turns: the most there are, when there are fewer."""

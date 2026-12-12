@@ -145,8 +145,18 @@ class Queued(Protocol):
         ...
 
 
+@dataclass(frozen=True, slots=True)
+class RetryTarget:
+    """The last human request, before its exchange is removed. Notices and recall are excluded."""
+
+    content: object
+    attachments: bool = False
+
+
 class Rewinds(Protocol):
     """A host whose conversation can take back its newest user turns (`/undo`, `/retry`)."""
+
+    def retry_target(self) -> RetryTarget | None: ...
 
     def rewind(self, turns: int) -> tuple[int, str, int] | None:
         """Take back the newest *turns* user turns, fewer when the conversation has fewer: (turns taken

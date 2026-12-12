@@ -30,7 +30,7 @@ HANDLERS: Handlers = {
     "redraw": ("hermes.slash.session:redraw", ()),
     "history": ("hermes.slash.session:history", ()),
     "title": ("hermes.slash.session:title", ()),
-    "retry": ("hermes.slash.session:retry", ("rewind",)),
+    "retry": ("hermes.slash.session:retry", ("rewind", "retry_target")),
     "undo": ("hermes.slash.session:undo", ("rewind",)),
     "resume": ("hermes.slash.session:resume", ()),
     "stop": ("hermes.slash.session:stop", ()),

@@ -302,6 +302,28 @@ def _rename(host: Host, session_id: str, cleaned: str) -> str:
     return t("cli.title.set", title=cleaned) if renamed else t("gateway.shared.session_not_found")
 
 
+def _retry_text(content: object) -> str:
+    """Flatten only plain text parts. Dropping other parts would change the prompt on retry."""
+    pieces: list[str] = []
+    for part in content if isinstance(content, list | tuple) else (content,):
+        if isinstance(part, str):
+            pieces.append(part)
+        elif not isinstance(part, Mapping):
+            raise ValueError("retry does not support non-text content")
+        elif part.get("type") not in ("text", "input_text", "output_text"):
+            raise ValueError("retry does not support media or unknown content parts")
+        elif set(part) - {"text", "type"}:
+            raise ValueError("retry cannot losslessly flatten annotated text parts")
+        elif not isinstance(part.get("text"), str):
+            raise ValueError("retry text parts must contain text")
+        else:
+            pieces.append(part["text"])
+    text = "".join(pieces).strip()
+    if not text:
+        raise ValueError("retry found no text to send")
+    return text
+
+
 def retry(call: Call) -> Reply:
     """Take the last exchange back and send its user message again."""
     t, rows = call.host.strings, _conversation(call.host)
@@ -309,10 +331,18 @@ def retry(call: Call) -> Reply:
         return Reply.say(t("cli.session.retry_no_messages"))
     if call.host.busy:
         return Reply.indented(t("cli.commands.shared.agent_busy", command="/retry"))
-    rewound = cast(Rewinds, call.host).rewind(1)
-    if rewound is None:
+    host = cast(Rewinds, call.host)
+    target = host.retry_target()
+    if target is None:
         return Reply.say(t("cli.session.retry_no_user_message"))
-    text = rewound[1].strip()
+    try:
+        if target.attachments:
+            raise ValueError("retry does not support media or unknown content parts")
+        text = _retry_text(target.content)
+    except ValueError as error:
+        return Reply.say(t("cli.session.retry_unsafe", error=error))
+    if host.rewind(1) is None:
+        return Reply.say(t("cli.session.retry_no_user_message"))
     return Reply.say(t("cli.session.retrying", preview=_preview(text)), effect=Effect.SUBMIT, payload=text)
 
 
