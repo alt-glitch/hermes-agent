@@ -27,6 +27,8 @@ dependencies = [
   # Fernet (AES-128-CBC + HMAC) for browser_vault's vault.json.enc, the format main's vault writes; the
   # standard library has no AES.
   "cryptography==50.0.2",
+  # A2A Agent Card signatures (detached JWS), also used for Teams webhook tokens.
+  "PyJWT[crypto]==2.15.1",
   # The plugin API: the types plugins are written against, published on its own (sdk/python).
   "hermes-plugin-sdk==1.1.0",
   # Every HTTP client call to a model provider: pooling, proxies (and SOCKS), timeouts, as main makes them
@@ -49,6 +51,7 @@ dependencies = [
   "python-dotenv==1.2.4",
   "pillow==13.0.0",  # an attached image in a format providers refuse is converted to PNG (main's pin)
   "prompt_toolkit==3.0.53",  # the chat REPL's input line, key bindings and bottom chrome
+  "rich==14.3.4",  # vault tables and status panels as on main
   "ruamel.yaml==0.18.16",  # 0.18.17 needs ruamel.yaml.clib, which has no Windows ARM64 wheel
   # The C parser where a wheel exists (config.yaml loads ~10x faster); elsewhere the pure one.
   "ruamel.yaml.clib==0.2.15; platform_python_implementation == 'CPython' and (sys_platform == 'darwin' or (sys_platform == 'linux' and platform_machine in 'x86_64 aarch64 i686') or (sys_platform == 'win32' and platform_machine in 'AMD64 x86'))",
@@ -63,11 +66,11 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-# Microsoft Teams: the Bot Framework SDK, as main drives it (main's [teams] pin; aiohttp is in the base), and PyJWT
-# for main's unsigned precheck of a webhook's token (main pinned PyJWT and cryptography in its core).
+# Keep the OS keychain optional so headless installs can use the vault file.
+keychain = ["keyring==25.7.0"]
+# Microsoft Teams: the Bot Framework SDK as on main. aiohttp, PyJWT and cryptography are in the base.
 teams = [
   "microsoft-teams-apps==2.1.1",
-  "PyJWT[crypto]==2.15.1",
   "cryptography==50.0.2",
 ]
 # Discord: the gateway and REST client (main's [discord] pin; voice is not built here, the extra is main's).
