@@ -251,7 +251,8 @@ const routineKey = (page: CronPageState, id: CronJobId) => page.profile + '\0' +
 
 const Routines = ({ page, target, creating }: JobsProps) => {
   const { t } = useServices()
-  const { owners, snapshots, outcome, retry, failed, failureLabels, loading } = useRoutineSources(page)
+  const { owners, snapshots, outcome, retry, retrying, reconnect, failed, failureLabels, loading } =
+    useRoutineSources(page)
   useRefreshShortcut(() => {
     for (const owner of owners) void owner.page.reload()
   })
@@ -407,8 +408,8 @@ const Routines = ({ page, target, creating }: JobsProps) => {
         {failed && (
           <div className="routines-deleted" role="alert">
             <span>{[t.t('cron.failedLoad'), failureLabels].filter(Boolean).join(' · ')}</span>
-            <button type="button" onClick={retry}>
-              {t.t('common.retry')}
+            <button type="button" disabled={retrying} onClick={() => void retry()}>
+              {t.t(reconnect ? 'prompts.reconnect' : 'common.retry')}
             </button>
           </div>
         )}

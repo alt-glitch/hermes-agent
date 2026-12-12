@@ -18,7 +18,7 @@ import {
   type WireClient,
 } from '@hermes/wire'
 
-import { createResource, type Resource } from '../core/latest'
+import { createResource, type Resource, type ResourceState } from '../core/latest'
 import { createStore, type ReadStore } from '../core/store'
 import type { Translator } from '../i18n/load'
 import type { PageOutcome } from '../overlay/panel'
@@ -28,6 +28,7 @@ export interface CronPage {
   readonly profile: string
   client(): Promise<WireClient>
   readonly jobs: Resource<CronJobs>
+  readonly listing: ReadStore<ResourceState<CronJobs>>
   /** Keep the exact revision displayed when a dialog or menu opened, across polling. */
   reference(job: CronJob): CronJobRef
   readonly templates: Resource<CronBlueprints>
@@ -104,6 +105,12 @@ export const createCronPage = (deps: {
         return displayed
       }),
     }
+  })
+  // Keep the last answer, including its recovery action, throughout a background poll.
+  const listing = createStore(jobs.state.get())
+  jobs.state.subscribe(() => {
+    const current = jobs.state.get()
+    if (current.status !== 'loading') listing.set(current)
   })
   const templates = createResource<CronBlueprints>(async () => (await deps.client()).call('cron.blueprints'))
   const loadTemplates = () => templates.load(SCOPE)
@@ -243,6 +250,7 @@ export const createCronPage = (deps: {
     profile: deps.profile,
     client: deps.client,
     jobs,
+    listing,
     reference,
     busy,
     triggering,

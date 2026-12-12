@@ -1,12 +1,25 @@
 /** The current machine supplies a lightweight snapshot per agent. Attach to a
  * peer's own server only for a deliberate action, editor or history request. */
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useServices } from '../app/services'
 import { useStore } from '../core/react'
 import { combine, derive, NONE } from '../core/store'
 import type { PageOutcome } from '../overlay/panel'
 import { profileLabel } from '../profiles/label'
 import { createCronPage, type CronPage } from './store'
+
+/** The current agent owns its jobs. The home gateway supplies the roster and all passive reads. */
+export const offlineReaders = (
+  roster: { profile: string; online: boolean; failed: boolean },
+  active: { profile: string; online: boolean },
+  failed: readonly string[],
+) => {
+  const readers = new Set<string>()
+  if (!roster.online && (roster.failed || failed.some(name => name !== active.profile)))
+    readers.add(roster.profile)
+  if (!active.online && failed.includes(active.profile)) readers.add(active.profile)
+  return [...readers]
+}
 
 export const useRoutineSources = (page: CronPage) => {
   const { backends, profiles, t } = useServices()
@@ -32,7 +45,7 @@ export const useRoutineSources = (page: CronPage) => {
   }, [backends, list, page, t])
 
   const store = useMemo(
-    () => combine(owners.map(owner => derive(owner.page.jobs.state, state => ({ ...owner, state })))),
+    () => combine(owners.map(owner => derive(owner.page.listing, state => ({ ...owner, state })))),
     [owners],
   )
   const snapshots = useStore(store)
@@ -53,15 +66,37 @@ export const useRoutineSources = (page: CronPage) => {
   }, [owners, page])
 
   const failed = snapshots.filter(item => item.state.status === 'failed')
-  const retry = () => {
-    if (agents.status === 'failed') void profiles.load(backends.home())
-    for (const item of failed) void item.page.reload()
+  const disconnected = offlineReaders(
+    { profile: backends.home(), online: useStore(backends.connected), failed: agents.status === 'failed' },
+    { profile: page.profile, online: useStore(backends.attached(page.profile)) },
+    failed.map(item => item.page.profile),
+  )
+  const attempt = useRef<AbortController | null>(null)
+  const [retrying, setRetrying] = useState(false)
+  useEffect(() => () => attempt.current?.abort(), [page, backends])
+  const retry = async () => {
+    if (attempt.current) return
+    const controller = new AbortController()
+    attempt.current = controller
+    setRetrying(true)
+    try {
+      await Promise.allSettled(disconnected.map(name => backends.reconnect(name)))
+      if (controller.signal.aborted) return
+      const reads = failed.map(item => item.page.reload())
+      if (agents.status === 'failed') reads.push(profiles.load(backends.home()))
+      await Promise.all(reads)
+    } finally {
+      attempt.current = null
+      setRetrying(false)
+    }
   }
   return {
     owners,
     snapshots,
     outcome,
     retry,
+    retrying,
+    reconnect: disconnected.length > 0,
     failed: failed.length > 0 || agents.status === 'failed',
     failureLabels: failed.map(item => item.label).join(', '),
     loading: snapshots.some(item => !item.state.value && item.state.status !== 'failed'),

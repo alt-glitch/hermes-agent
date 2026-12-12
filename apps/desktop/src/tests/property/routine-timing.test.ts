@@ -4,6 +4,7 @@ import { parseId, type CronJob, type CronJobs, type Transport, field, parseJson 
 import { createBackends } from '../../app/backends'
 import { createTranslator } from '../../i18n/load'
 import { routineGroups } from '../../cron/model'
+import { offlineReaders } from '../../cron/sources'
 import { createCronPage, createRunHistory, queued } from '../../cron/store'
 import { templatesByCategory } from '../../cron/template-picker'
 
@@ -273,4 +274,39 @@ test('history keeps the rows being read through a failed next batch, ignores lat
   const short = createRunHistory(async () => batch(19))
   await short.load()
   expect(short.canGrow()).toBe(false)
+})
+
+test('a background routine poll keeps the previous failure until a successful reply', async () => {
+  const next = Promise.withResolvers<CronJobs>()
+  let first = true
+  const page = createCronPage({
+    profile: 'reporter',
+    t: createTranslator('en', [], 'portal'),
+    client: async () => {
+      throw new Error('must not open dormant agent')
+    },
+    overview: async () => {
+      if (first) {
+        first = false
+        throw new Error('offline')
+      }
+      return next.promise
+    },
+  })
+  await page.reload()
+  const retry = page.reload()
+  expect(page.listing.get().status).toBe('failed')
+  next.resolve({ jobs: [], options: [], live: [] })
+  await retry
+  expect(page.listing.get().status).toBe('ready')
+})
+
+test('a routine reconnect goes only to the gateway that failed the read', () => {
+  const roster = { profile: 'home', online: false, failed: false }
+  const active = { profile: 'selected', online: false }
+  expect(offlineReaders(roster, active, ['sleeping'])).toEqual(['home'])
+  expect(offlineReaders(roster, active, ['selected'])).toEqual(['selected'])
+  expect(offlineReaders({ ...roster, failed: true }, active, ['selected'])).toEqual(['home', 'selected'])
+  expect(offlineReaders(roster, roster, ['home', 'sleeping'])).toEqual(['home'])
+  expect(offlineReaders({ ...roster, online: true }, active, ['sleeping'])).toEqual([])
 })
