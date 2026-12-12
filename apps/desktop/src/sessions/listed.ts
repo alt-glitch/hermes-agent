@@ -22,7 +22,7 @@ export const useListed = (profiles: readonly string[]) => {
     incomplete,
     listed,
     matches,
-    pinned: filtering ? [] : visible.filter(({ session }) => session.pinned && !session.archived),
+    pinned: view.archived ? [] : visible.filter(({ session }) => session.pinned && !session.archived),
     include: (profile: string) => !filtering || matches.has(profile) || incomplete.has(profile),
   }
 }

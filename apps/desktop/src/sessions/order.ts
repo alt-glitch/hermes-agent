@@ -6,12 +6,13 @@ import { useServices, type Services } from '../app/services'
 import { owner, ownerKey } from '../core/ids'
 import { useStore } from '../core/react'
 import { runAction } from '../menus/session-actions'
-import { agentKey, AGENT_ORDER } from './agent-list'
+import { agentKey, AGENT_ORDER, PIN_ORDER } from './agent-list'
 import { rowKey, type ProfileSession } from './every-profile'
 
 const ORDER = 'hermes.desktop.historyOrder.v1'
 const AGENTS = 'hermes.desktop.portalSidebar.agentChatOrder.v1'
 const PROJECTS = 'hermes.desktop.portalSidebar.projectOrderByAgent.v1'
+const PIN_TYPE = 'application/x-hermes-portal-pin'
 const PROJECT_TYPE = 'application/x-hermes-portal-project'
 const CLASSIC = 'hermes.desktop.sessionOrder'
 const TYPE = 'application/x-hermes-sidebar-chat'
@@ -217,6 +218,30 @@ export const useProjectOrder = (
   })
 }
 
+export const usePinOrder = (rows: readonly ProfileSession[], searching: boolean) => {
+  const { backends, sessionView, kv } = useServices()
+  const manual = useStore(sessionView, view => view.ordering === 'updated')
+  const connection = backends.connection
+  const all = new Map(rows.map(row => [rowKey(connection, row), row]))
+  const ids = [...all.keys()]
+  // Legacy pins only rank already confirmed local chats. Never turn an
+  // unresolved id from another window or gateway into a pin operation.
+  if (manual && connection === 'local') {
+    const value = parseJson(kv.get('hermes.desktop.pinnedSessions') ?? '')
+    if (isJsonArray(value)) {
+      const rank = new Map(value.map((key, index) => [key, index]))
+      const position = (key: string) => rank.get(all.get(key)?.session.id ?? '') ?? value.length
+      ids.sort((a, b) => position(a) - position(b))
+    }
+  }
+  const arranged = useSidebarOrder(PIN_ORDER, PIN_TYPE, connection, ids)
+  if (!manual) return rows.map(row => ({ ...row, reorder: undefined }))
+  return arranged.flatMap(({ id, order }) => {
+    const row = all.get(id)
+    return row ? [{ ...row, reorder: searching ? undefined : order?.drag }] : []
+  })
+}
+
 export const useAgentOrder = (machine: string, ids: readonly string[]) =>
   useSidebarOrder(AGENT_ORDER, 'application/x-hermes-portal-agent', machine, ids)
 
@@ -260,7 +285,7 @@ const useReorder = (
         accepts && drag.over === id ? (group.indexOf(drag.from) > index ? 'before' : 'after') : undefined,
       onDragStart: event => {
         event.stopPropagation()
-        event.dataTransfer.setData(type, type === TYPE ? 'move' : id)
+        event.dataTransfer.setData(type, type === TYPE || type === PIN_TYPE ? 'move' : id)
         event.dataTransfer.effectAllowed = 'move'
         setDrag({ from: id })
       },

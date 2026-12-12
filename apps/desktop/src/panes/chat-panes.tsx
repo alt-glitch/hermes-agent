@@ -1,6 +1,7 @@
 /** Each split has its own tab strip and active chat. */
 import { ContextMenu } from 'radix-ui'
 import { useEffect, useRef, type ReactNode } from 'react'
+import { useCommands } from '../commands/commands'
 import { ChatPane } from '../app/chat-profile'
 import { useServices } from '../app/services'
 import { hasPageView, PageHost } from '../app/pages'
@@ -21,6 +22,7 @@ const TAB_DRAG = 'application/x-hermes-chat-tab'
 const Tab = ({ tab, group }: { readonly tab: ChatTab; readonly group: Group }) => {
   const { t, workspace } = useServices()
   const { tabs } = workspace
+  const { pinDrag } = useCommands()
   const title = useTabTitle(tab)
   const selected = group.selected === tab
   const button = useRef<HTMLDivElement>(null)
@@ -47,6 +49,8 @@ const Tab = ({ tab, group }: { readonly tab: ChatTab; readonly group: Group }) =
           tabIndex={selected ? 0 : -1}
           draggable
           onDragStart={event => {
+            if (tab.route.kind === 'session')
+              pinDrag.start(event, { profile: tab.profile, session: tab.route.session }, tab)
             event.dataTransfer.setData(TAB_DRAG, tab.key)
             event.dataTransfer.effectAllowed = 'move'
           }}

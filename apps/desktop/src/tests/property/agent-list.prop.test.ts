@@ -59,3 +59,24 @@ test('moving visible agents never moves a hidden slot or another machine', () =>
     80,
   )
 })
+
+test('renaming an agent moves its pin positions without adopting matching chat ids in other profiles', () => {
+  const key = 'hermes.desktop.portalSidebar.pinOrderByMachine.v1'
+  const initial = {
+    [key]: JSON.stringify({
+      local: ['local/work/1', 'local/default/1', 'local/workspace/1', 'local/work/2'],
+      lab: ['lab/work/1'],
+    }),
+  }
+  const moved = agentChanges(initial, 'local', 'work', 'team')
+  expect(moved[key]).toBe(
+    JSON.stringify({
+      local: ['local/team/1', 'local/default/1', 'local/workspace/1', 'local/team/2'],
+      lab: ['lab/work/1'],
+    }),
+  )
+  const removed = agentChanges(moved, 'local', 'team')
+  expect(removed[key]).toBe(
+    JSON.stringify({ local: ['local/default/1', 'local/workspace/1'], lab: ['lab/work/1'] }),
+  )
+})

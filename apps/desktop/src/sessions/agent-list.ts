@@ -1,9 +1,11 @@
 /** Portal's original preferences identify each agent by [machine, profile].
  * The local machine is null in owner keys and "local" in machine lists. */
 import { isJsonArray, isJsonObject, parseJson } from '@hermes/wire'
+import { owner, ownerKey } from '../core/ids'
 import type { Services } from '../app/services'
 import { runAction } from '../menus/session-actions'
 
+export const PIN_ORDER = 'hermes.desktop.portalSidebar.pinOrderByMachine.v1'
 export const AGENT_ORDER = 'hermes.desktop.portalSidebar.agentOrderByMachine.v1'
 export const HIDDEN = 'hermes.desktop.hiddenSidebarAgents.v1'
 export const HIDDEN_OPEN = 'hermes.desktop.hiddenSidebarAgentsExpanded.v1'
@@ -72,6 +74,16 @@ export const agentChanges = (prefs: Preferences, connection: string, name: strin
       ...order,
       [connection]: replace(list.filter((key): key is string => typeof key === 'string')),
     })
+  const pins = record(prefs[PIN_ORDER])
+  const slots = pins[connection]
+  const prefix = ownerKey(owner(connection, name)) + '/'
+  if (isJsonArray(slots) && slots.some(key => typeof key === 'string' && key.startsWith(prefix))) {
+    const changed = slots.flatMap(key => {
+      if (typeof key !== 'string' || !key.startsWith(prefix)) return [key]
+      return to ? [ownerKey(owner(connection, to)) + '/' + key.slice(prefix.length)] : []
+    })
+    changes[PIN_ORDER] = JSON.stringify({ ...pins, [connection]: [...new Set(changed)] })
+  }
   for (const key of [
     EXPANDED,
     'hermes.desktop.portalSidebar.agentChatOrder.v1',

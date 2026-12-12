@@ -7,6 +7,7 @@
 import type { Session, SessionId } from '@hermes/wire'
 import { createContext, useCallback, useContext, useEffect, useMemo, type ReactNode } from 'react'
 
+import { createPinDrag } from '../sessions/pinned'
 import { createProfileTransfer } from '../profiles/transfer'
 import { RenameProfileDialog } from '../profiles/profile-dialogs'
 import { createBotChats, type BotChats } from '../bots/chats'
@@ -51,6 +52,7 @@ interface PaletteState {
 }
 
 export interface CommandLayer {
+  readonly pinDrag: ReturnType<typeof createPinDrag>
   readonly bots: BotChats
   readonly palette: ReadStore<PaletteState>
   /** The agent (profile) the empty chat starts with; null: the window's own. */
@@ -118,6 +120,7 @@ export const createCommandLayer = (services: Services): CommandLayer => {
   }
   return {
     palette,
+    pinDrag: createPinDrag(services),
     bots: createBotChats(services),
     draftProfile,
     context,
@@ -371,6 +374,7 @@ const PaletteHost = ({ layer }: { readonly layer: CommandLayer }) => {
 export const Commands = ({ children }: { readonly children: ReactNode }) => {
   const services = useServices()
   const layer = useMemo(() => createCommandLayer(services), [services])
+  useEffect(() => layer.pinDrag.end, [layer])
   useKeyboard(layer, services)
   const transfer = layer.context.transfer
   const pending = useStore(transfer.pending)

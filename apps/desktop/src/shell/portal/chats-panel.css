@@ -557,3 +557,32 @@
 .portal-session-more-row > button:enabled:hover {
   background: var(--ui-control-hover-background);
 }
+
+/* An empty pin target appears over the list during a drag. It must not
+   move the source row or use up the agent's available height. */
+.portal-pin-shelf {
+  position: sticky;
+  top: 0;
+  height: 0;
+  z-index: 2;
+}
+.portal-pin-shelf > section {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 80px;
+  padding: 8px 16px;
+  border-radius: 8px;
+  background: var(--portal-surface-elevated);
+}
+.portal-pin-shelf > section,
+.portal-chats-section[data-pinning='true'] {
+  outline: 1px dashed var(--ui-text-secondary);
+  outline-offset: -1px;
+}
+
+.portal-pin-shelf small {
+  display: block;
+  color: var(--ui-text-secondary);
+  line-height: 16px;
+}

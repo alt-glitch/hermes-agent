@@ -28,7 +28,7 @@ import {
 import { AgentSections } from './agent-sections'
 import { useChatLimits, useChatWindow } from './chat-window'
 import { AgentScreen } from './agent-screen'
-import { useProjectOrder, type SidebarOrder, type OrderHandlers } from '../../sessions/order'
+import { usePinOrder, useProjectOrder, type SidebarOrder, type OrderHandlers } from '../../sessions/order'
 import '../../sessions/order.css'
 import { useDivisions } from '../../sessions/grouped'
 import { fileProjects } from '../../sessions/project-groups'
@@ -43,6 +43,7 @@ import { GroupRows, useGroupRows } from '../../bots/group-rows'
 import { SessionCard, figures, highlighted } from '../../sessions/card'
 import { profileScope, rowKey } from '../../sessions/every-profile'
 import { ListMore } from '../../sessions/list-more'
+import { pinHint } from '../../sessions/pinned'
 import { useListed } from '../../sessions/listed'
 import { useSessionColor } from '../../sessions/appearance'
 import { ActiveFilters, FilterMenu } from '../../menus/filter-menu'
@@ -91,6 +92,8 @@ const ChatRow = ({
   const numbers = figures(session, details)
   const ownerName = agent ?? (details.includes('profile') && profile !== 'default' ? profile : null)
   const open = useOpenSession(profile, session)
+  const { pinDrag } = useCommands()
+  const pinnable = !session.archived && !session.pinned
   const source = messagingSource(session.source, useSources().labels)
   const live = useRowLive(profile, session.id)
   const color = useSessionColor(profile, session)
@@ -120,6 +123,11 @@ const ChatRow = ({
       aria-current={open.selected ? 'page' : undefined}
       className="portal-chat-row"
       {...reorder}
+      draggable={pinnable || !!reorder}
+      onDragStart={event => {
+        reorder?.onDragStart(event)
+        if (pinnable) pinDrag.start(event, { profile, session: session.id })
+      }}
       onContextMenu={context.onContextMenu}
       data-selected={open.selected}
       data-unread={session.unread}
@@ -272,10 +280,7 @@ const AgentGroup = ({
   const searching = !!search
   const { archived, status, hideMessaging } = useStore(services.sessionView)
   const matches = search?.matches ?? history.matches.get(profile) ?? NONE
-  const sessions =
-    searching || status.length
-      ? matches
-      : matches.filter(({ session }) => !session.pinned || session.archived)
+  const sessions = searching ? matches : matches.filter(({ session }) => !session.pinned || session.archived)
   const showDraft = openDraft && !searching && !status.length && !archived
   const projects = workspace.projectsFor(profile)
   useEffect(() => projects.ensure(), [projects])
@@ -515,13 +520,14 @@ const ChatList = ({ now }: { readonly now: number }) => {
   const home = backends.home()
   const names = profiles.map(profile => profile.name)
   const history = useListed(names)
-  const { pinned } = history
   const { labels } = useSources()
   const messaging = [...history.listed.values()].some(rows =>
     rows.some(({ session }) => messagingSource(session.source, labels)),
   )
   const [announcement, setAnnouncement] = useState<string | null>(null)
-  const { bots, newChat, draftProfile } = useCommands()
+  const { bots, newChat, draftProfile, pinDrag } = useCommands()
+  const pinning = useStore(pinDrag.active)
+  const filtering = useStore(services.sessionView, filters => filters.archived || !!filters.status.length)
   const draft = useStore(draftProfile) ?? home
   const { panel, limits } = useChatLimits(route.kind === 'session' ? (route.owner?.profile ?? home) : draft)
   const split = useRef<HTMLDivElement>(null)
@@ -541,6 +547,14 @@ const ChatList = ({ now }: { readonly now: number }) => {
   const agents = sorted.filter(profile => searching || !hidden.has(key(profile.name)))
   const groups = useGroupRows(query)
   const search = useSidebarSearch(names, history.listed, query)
+  const pinned = usePinOrder(
+    searching
+      ? [...search.byProfile.values()].flatMap(result =>
+          result.matches.filter(({ session }) => session.pinned && !session.archived),
+        )
+      : history.pinned.filter(row => !hidden.has(key(row.profile))),
+    searching,
+  )
   const needle = query.trim().toLowerCase()
   const matched = agents.filter(agent => {
     if (!searching) return history.include(agent.name)
@@ -630,10 +644,28 @@ const ChatList = ({ now }: { readonly now: number }) => {
           </div>
         )}
         <ActiveFilters />
-        {pinned.length > 0 && !searching && (
-          <section aria-label={t.t('sidebar.pinned')} className="portal-chats-section">
+        {!pinned.length && !searching && !filtering && pinning && (
+          <div className="portal-pin-shelf">
+            <section aria-label={t.t('sidebar.pinned')} data-session-pin-drop="" {...pinDrag.target}>
+              <Codicon name="pinned" />
+              <div>
+                <span>{t.t('sidebar.pinned')}</span>
+                <small>{pinHint(t.locale)}</small>
+              </div>
+            </section>
+          </div>
+        )}
+        {pinned.length > 0 && (
+          <section
+            aria-label={t.t('sidebar.pinned')}
+            className="portal-chats-section"
+            data-session-pin-drop=""
+            data-pinning={pinning}
+            {...pinDrag.target}
+          >
             <button
-              aria-expanded={!pinnedFolded}
+              aria-expanded={searching || !pinnedFolded}
+              disabled={searching}
               className="portal-section-toggle"
               onClick={() => showSection(services, PINNED_OPEN, pinnedFolded)}
               type="button"
@@ -641,9 +673,10 @@ const ChatList = ({ now }: { readonly now: number }) => {
               {t.t('sidebar.pinned')}
               <Codicon name="chevron-down" />
             </button>
-            {(pinnedFolded ? [] : pinned).map(({ session, profile }) => (
+            {(pinnedFolded && !searching ? [] : pinned).map(({ session, profile, reorder }) => (
               <ChatRow
                 agent={agentName(profile)}
+                reorder={reorder}
                 key={rowKey(backends.connection, { profile, session })}
                 now={now}
                 profile={profile}
