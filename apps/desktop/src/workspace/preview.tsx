@@ -55,27 +55,29 @@ export const FilePreview = ({
   const file = preview?.kind === 'text' ? preview.file : null
   const name = leaf(path)
   const diagram = file && !file.truncated && !file.binary && /\.(?:mmd|mermaid)$/i.test(name)
-  const editable = file && !file.truncated && !file.binary && !file.text.includes('\uFFFD')
+  const editable =
+    result.status === 'ready' && file && !file.truncated && !file.binary && !file.text.includes('\uFFFD')
+  const changed =
+    edit?.state === 'editing' && result.status === 'ready' && (!editable || edit.original !== file.text)
   const save = async (force = false) => {
-    const current = edits.drafts.get().get(key)
-    if (!current || current.state === 'saving') return
-    const pending = { ...current, state: 'saving' } as const
-    edits.write(key, pending)
     try {
-      const response = await bridge.invoke('fs.writeText', {
-        path,
-        text: pending.text,
-        ...(force ? {} : { expected: pending.original }),
+      await edits.save(key, async current => {
+        const response = await bridge.invoke('fs.writeText', {
+          path,
+          text: current.text,
+          expected: force ? (current.observed ?? current.original) : current.original,
+        })
+        if (!response.ok && response.error.kind === 'changed') {
+          const latest = unwrap(await bridge.invoke('fs.readText', { path }))
+          if (latest.binary || latest.truncated || latest.text.includes('\uFFFD'))
+            throw new Error(response.error.message)
+          return latest.text
+        }
+        unwrap(response)
+        reload()
+        return null
       })
-      if (!response.ok && response.error.kind === 'changed') {
-        edits.write(key, { ...pending, state: 'conflict' })
-        return
-      }
-      unwrap(response)
-      edits.write(key, null)
-      reload()
     } catch (error) {
-      edits.write(key, { ...pending, state: 'editing' })
       toasts.show({
         kind: 'error',
         message: t.t('preview.saveFailed', {
@@ -132,13 +134,17 @@ export const FilePreview = ({
         </button>
       </header>
       {edit?.state === 'conflict' && <p role="alert">{t.t('preview.diskChangedBody')}</p>}
+      {changed && <p role="alert">{t.t('preview.diskChangedTitle')}</p>}
+      {edit && result.status === 'failed' && (
+        <p role="alert">{t.t('rightSidebar.couldNotPreview', { path })}</p>
+      )}
       {edit ? (
         <Suspense fallback={t.t('preview.loading')}>
           <CodeEditor
             filename={name}
             initial={edit.text}
-            onChange={text => edits.write(key, { ...edit, text })}
-            readOnly={edit.state === 'saving'}
+            onChange={text => edits.change(key, text)}
+            readOnly={false}
             onSave={() => void save()}
           />
         </Suspense>

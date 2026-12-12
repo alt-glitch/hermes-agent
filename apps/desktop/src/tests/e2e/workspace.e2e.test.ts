@@ -2,7 +2,7 @@
 import { afterEach, expect, test } from 'bun:test'
 import { spawnSync } from 'node:child_process'
 import { once } from 'node:events'
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 import { pressKeys } from '../../../tests/e2e/harness'
@@ -772,6 +772,68 @@ test(`portal: workspace file tabs keep unsaved edits through swaps, close reques
     expect(readFileSync(join(root, 'marker.txt'), 'utf8')).toBe('Edited Open files file contents')
     await app.click('.workspace-file-tabs button[aria-label="Close marker.txt"]')
     await app.waitFor(count + '===1 && ' + selected + "?.title.endsWith('/manual/intro.md')", 'other preview')
+  })
+}, 120000)
+
+test('portal: an unsaved conflict follows a renamed folder and never overwrites a later change silently', async () => {
+  const w = await World.create([])
+  world = w
+  const root = project(w, 'Editing')
+  mkdirSync(join(root, 'notes'))
+  const name = 'Report #1.md'
+  const source = join(root, 'notes', name)
+  const target = join(root, 'renamed', name)
+  writeFileSync(source, '# Before')
+  const app = await w.launch()
+  await guard(w, app, 'file-draft-rename', async () => {
+    await folderShown(app, 'Home')
+    await choose(app, 'Editing')
+    await folderShown(app, root)
+    await app.click('button[aria-label="Show right sidebar"]')
+    await pressButton(app, fileButton('notes'))
+    await pressButton(app, fileButton(name))
+    await pressButton(app, previewButton('Edit'))
+    await app.waitFor("document.activeElement.matches('.cm-content')", 'editor focus')
+    await app.type('My changes ')
+    writeFileSync(source, '# Another writer')
+    const warning = "document.querySelector('.workspace-preview [role=alert]')"
+    await app.waitFor(
+      warning + "?.textContent.includes('File changed on disk')",
+      'conflict before save',
+      6000,
+    )
+    await pressButton(app, previewButton('Save'))
+    const overwrite = previewButton('Overwrite')
+    await app.waitFor('!!(' + overwrite + ')', 'explicit confirmation')
+    await fileMenu(app, 'notes', 'Rename…')
+    const input = 'document.querySelector(\'.app-dialog input[aria-label="New name"]\')'
+    await app.waitFor('!!' + input, 'rename with unsaved draft')
+    await app.eval(input + '.select()')
+    await app.type('renamed')
+    await app.press('Enter')
+    await app.waitFor(
+      "document.querySelector('.workspace-file-tabs [aria-selected=true]')?.title===" +
+        JSON.stringify(target),
+      'new editor path',
+    )
+    const draft = "document.querySelector('.workspace-preview .cm-content')?.textContent"
+    await app.waitFor(draft + "==='My changes # Before'", 'unsaved text under the new path')
+    await app.waitFor(fileListed('renamed'), 'updated folder')
+    expect(await app.eval('!!(' + overwrite + ')')).toBe(true)
+    await app.screenshot(join(w.dir, 'renamed-draft.png'))
+    writeFileSync(target, '# Later change')
+    await pressButton(app, overwrite)
+    await app.waitFor(
+      '!!(' + overwrite + ') && !(' + overwrite + ').disabled',
+      'second change requires new confirmation',
+    )
+    expect(readFileSync(target, 'utf8')).toBe('# Later change')
+    expect(existsSync(source)).toBe(false)
+    await pressButton(app, overwrite)
+    await app.waitFor("!document.querySelector('.cm-editor')", 'confirmed save')
+    expect(readFileSync(target, 'utf8')).toBe('My changes # Before')
+    expect(await app.text('.workspace-panel')).not.toContain('Could not read this folder')
+    expect(existsSync(source)).toBe(false)
   })
 }, 120000)
 

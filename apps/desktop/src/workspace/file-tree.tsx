@@ -154,14 +154,20 @@ const FolderRead = ({
 
 const FileDialog = ({
   action,
+  profile,
   close,
   moved,
 }: {
   readonly action: FileAction
+  readonly profile: string
   readonly close: () => void
   readonly moved: (target: string | null) => void
 }) => {
-  const { bridge, t } = useServices()
+  const {
+    bridge,
+    t,
+    workspace: { edits },
+  } = useServices()
   const [name, setName] = useState(action.entry.name)
   const [failure, setFailure] = useState('')
   const [pending, setPending] = useState(false)
@@ -177,7 +183,10 @@ const FileDialog = ({
         busyLabel={t.t('sidebar.row.deleting')}
         failedLabel={t.t('common.error')}
         onConfirm={async () => {
-          unwrap(await bridge.invoke('fs.trash', { path }))
+          const ok = await edits.move(profile, path, null, async () => {
+            unwrap(await bridge.invoke('fs.trash', { path }))
+          })
+          if (!ok) throw new Error(t.t('preview.unsavedChanges'))
           moved(null)
         }}
       />
@@ -186,7 +195,11 @@ const FileDialog = ({
     if (pending || !name.trim()) return
     setPending(true)
     try {
-      const target = unwrap(await bridge.invoke('fs.rename', { path, name }))
+      const target = path.slice(0, -action.entry.name.length) + name
+      const ok = await edits.move(profile, path, target, async () => {
+        unwrap(await bridge.invoke('fs.rename', { path, name }))
+      })
+      if (!ok) throw new Error(t.t('preview.unsavedChanges'))
       moved(target)
       close()
     } catch (error) {
@@ -195,7 +208,13 @@ const FileDialog = ({
     }
   }
   return (
-    <DialogFrame open title={t.t('fileMenu.renameTitle')} onOpenChange={close}>
+    <DialogFrame
+      open
+      title={t.t('fileMenu.renameTitle')}
+      onOpenChange={open => {
+        if (!open && !pending) close()
+      }}
+    >
       <form
         onSubmit={event => {
           event.preventDefault()
@@ -238,7 +257,7 @@ export const FileTree = ({ cwd, profile }: { readonly cwd: string; readonly prof
   const visibilityLabel = t.t(showIgnored ? 'rightSidebar.hideIgnored' : 'rightSidebar.showIgnored')
   const [contents, setContents] = useState<ReadonlyMap<string, Folder>>(new Map())
   const [rev, refresh] = useState(0)
-  const [opened, setOpened] = useState<ReadonlySet<string>>(new Set([cwd]))
+  const [opened, setOpened] = useState<ReadonlySet<string>>(new Set())
   const chat = useStore(tabs.active)
   const [action, setAction] = useState<FileAction | null>(null)
   const tree = useRef<TreeApi<DirEntry>>(null)
@@ -261,11 +280,8 @@ export const FileTree = ({ cwd, profile }: { readonly cwd: string; readonly prof
   }
   const choose = (next: FileAction) => {
     const key = edits.key(profile, next.entry.path)
-    // A rename or trash would strand a draft. Keep the original path until
-    // this profile has saved or discarded edits anywhere under the entry.
-    const draft = Array.from(edits.drafts.get().keys()).find(
-      k => k === key || k.startsWith(key + '/') || k.startsWith(key + '\\'),
-    )
+    // A rename moves drafts with their files. Trash must never discard them.
+    const draft = next.kind === 'trash' && edits.under(key)
     if (draft) {
       tabs.files.open(chat, draft.slice(profile.length + 1))
       toasts.show({ kind: 'warning', message: t.t('preview.unsavedChanges') })
@@ -273,7 +289,15 @@ export const FileTree = ({ cwd, profile }: { readonly cwd: string; readonly prof
     }
     setAction(next)
   }
-  const failures = Array.from(opened).flatMap(path => {
+  // Expansion survives a collapse. Child watches and errors only belong to
+  // folders still reachable from the root, including after external renames.
+  const watching = [cwd]
+  for (const path of watching) {
+    for (const child of entries(path)) {
+      if (child.kind === 'directory' && opened.has(child.path)) watching.push(child.path)
+    }
+  }
+  const failures = watching.flatMap(path => {
     const folder = contents.get(path)
     return folder?.kind === 'failed' ? [folder.error] : []
   })
@@ -306,7 +330,7 @@ export const FileTree = ({ cwd, profile }: { readonly cwd: string; readonly prof
           <Codicon name="refresh" />
         </button>
       </header>
-      {Array.from(opened, path => (
+      {watching.map(path => (
         <FolderRead key={path} path={path} rev={rev} showIgnored={showIgnored} update={update} />
       ))}
       {failures.map((error, index) => (
@@ -384,6 +408,7 @@ export const FileTree = ({ cwd, profile }: { readonly cwd: string; readonly prof
       {action && (
         <FileDialog
           action={action}
+          profile={profile}
           close={() => setAction(null)}
           moved={target => {
             tabs.files.moved(profile, action.entry.path, target)
