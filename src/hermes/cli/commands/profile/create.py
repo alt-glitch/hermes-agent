@@ -1,7 +1,7 @@
 """`hermes profile create NAME`: a fresh profile, built in a hidden staging directory and published
 with one rename (`ProfileStore.create`), then announced as the old command announced it.
 
-A fresh profile gets the home layout, the launch profile's model block (stamped with the current
+A fresh profile gets the home layout, the launch profile's model and voice settings (stamped with the current
 config version), its provider keys (its `.env` without the messaging-channel lines), a placeholder
 `.env` when there is nothing to copy, the default SOUL.md, the bundled skills (only the essential
 ones with `--no-skills`), its description, and a `~/.local/bin` wrapper. Logins are shared: nothing
@@ -9,7 +9,7 @@ is copied, so the profile reads the default profile's `auth.json`.
 
 The clones (`--clone`, `--clone-from`, `--clone-all`) are built by `hermes.core.profiles.clone`
 (through `profile.clone`) and announced here. Forms not built yet raise `NotBuilt` before anything
-is written: a copy of `auth.json`, voice sections or a named endpoint carried with the model, a
+is written: a copy of `auth.json`, a named endpoint carried with the model, a
 running gateway that would create it instead, plugins of the launch profile, and homes a plugin
 runs elsewhere.
 """
@@ -24,7 +24,7 @@ from hermes.cli.commands.profile.names import Refused, initialize_home, write_me
 from hermes.cli.context import NotBuilt
 from hermes.core import home as homes
 from hermes.core.profiles import channels, names
-from hermes.core.profiles.clone import PLACEHOLDER_ENV, PROFILE_DIRS
+from hermes.core.profiles.clone import PLACEHOLDER_ENV, PROFILE_DIRS, seed_sections
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -57,10 +57,10 @@ def create_profile(ctx: Context) -> int:
         return _create_clone(ctx, profile)
     _not_built_forms(ctx)
     launch = ctx.home
-    seed = _model_seed(launch.path) if not args.no_credentials else None
+    seed = {} if args.no_credentials else seed_sections(_launch_tree(launch.path))
     try:
         made = _Made(store.home(profile).path)
-        store.create(profile, lambda staging: _build(staging, ctx, seed, made))
+        store.create(profile, lambda staging: _build(staging, ctx, seed or None, made))
     except (homes.ProfileExists, OSError, ValueError) as error:
         return Refused(f"Error: {error}").report()
     _announce(ctx, profile, made)
@@ -145,8 +145,6 @@ def _not_built_forms(ctx: Context) -> None:
         if (auth_home / "auth.json").exists() and (ctx.args.isolated_auth or not _same(auth_home, root)):
             raise NotBuilt("hermes profile create (copying logins)")
         tree = _launch_tree(launch)
-        if any(tree.get(k) for k in ("stt", "tts", "voice")):
-            raise NotBuilt("hermes profile create (voice settings)")
         model = tree.get("model")
         if isinstance(model, dict) and model.get("provider") and ("providers" in tree or "custom_providers" in tree):
             raise NotBuilt("hermes profile create (a model on a named endpoint)")
@@ -181,12 +179,6 @@ def _launch_tree(launch: Path) -> Mapping[str, Any]:
         return {}
 
 
-def _model_seed(launch: Path) -> dict[str, Any] | None:
-    """The launch profile's model block as written, or None when it has none."""
-    model = _launch_tree(launch).get("model")
-    return {"model": model} if model else None
-
-
 # --- the build, inside the staging directory ----------------------------------------------------
 
 
@@ -212,13 +204,21 @@ def _build(staging: Path, ctx: Context, seed: dict[str, Any] | None, made: _Made
 
 
 def _write_config(path: Path, seed: dict[str, Any]) -> None:
-    """The seed, migrated to the current schema (which stamps `_config_version`)."""
+    """A model gets migrated before speech settings are mirrored. A speech-only
+    file is the normal new config with its commented examples."""
     from hermes.core.config import migrations, schema, yaml
 
-    migrated = migrations.migrate(seed, migrations.Context(defaults=schema.defaults(), home_label=str(path.parent)))
+    if "model" not in seed:
+        from hermes.services.setup.files import config_comments
+
+        write_private(path, yaml.render(seed) + config_comments())
+        return
+    migrated = migrations.migrate({"model": seed["model"]},
+                                  migrations.Context(defaults=schema.defaults(), home_label=str(path.parent)))
     if migrated.effects or migrated.refusal:
         raise NotBuilt("hermes profile create (a launch model that needs migrating)")
-    write_private(path, yaml.render(migrated.doc))
+    voice = {key: value for key, value in seed.items() if key != "model"}
+    write_private(path, yaml.render({**migrated.doc, **voice}))
 
 
 def write_private(path: Path, text: str) -> None:

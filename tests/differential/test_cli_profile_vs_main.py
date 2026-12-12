@@ -463,6 +463,16 @@ def env_file(text: str, where: str = "h"):
 KEYS = ("OPENAI_API_KEY=sk-1\nexport TELEGRAM_BOT_TOKEN=1:a\r\nSLACK_ALLOWED_USERS=u1\n"
         "GATEWAY_ALLOW_ALL_USERS=true\n# note\n")
 CREATE = {
+    "model and voice settings": (
+        home_with(root_config="model:\n  provider: openai\n  default: x\ntts:\n  provider: gemini\n"),
+        ["profile", "create", "work", "--no-alias"]),
+    "voice settings with references": (
+        home_with(root_config="tts:\n  provider: openai\n  openai:\n    api_key: ${SPEECH_KEY}\n"
+                              "voice:\n  auto_tts: true\nstt:\n  provider: groq\n"),
+        ["profile", "create", "work", "--no-alias"]),
+    "voice settings without credentials": (
+        home_with(root_config="tts:\n  provider: edge\n"),
+        ["profile", "create", "work", "--no-credentials", "--no-alias"]),
     "plain, string model, keys and bots": (home_where(home_with(root_config="model: gpt-4o\n"), env_file(KEYS)),
                                            ["profile", "create", "work"]),
     "mapping model, no .env": (home_with(root_config="model:\n  default: x\n  provider: openai\n"),
@@ -1162,6 +1172,13 @@ def modes(spec: dict[str, int]):
 
 
 CLONE = {
+    "--clone-from inheriting a custom voice and preserving the source stt": (
+        home_where(home_with("coder", root_config="tts:\n  provider: gemini\nstt:\n  provider: openai\n"),
+                   files("h/profiles/coder", {"config.yaml": "stt:\n  provider: groq\n"})),
+        ["profile", "create", "work", "--clone-from", "coder", "--no-alias"]),
+    "--clone-from inheriting launch voice settings": (
+        home_where(home_with("coder", root_config="tts:\n  provider: edge\n")),
+        ["profile", "create", "work", "--clone-from", "coder"]),
     "--clone of the launch profile": (home_where(home_with(), files("h", SOURCE)),
                                       ["profile", "create", "work", "--clone"]),
     "--clone-all of the launch profile": (home_where(home_with(), files("h", SOURCE)),
@@ -1256,9 +1273,6 @@ CLONE_NOT_BUILT = {  # each says so on stderr, exits 69 and writes nothing
     "--clone-from inheriting the launch model": (
         home_where(home_with("coder", root_config="model:\n  default: m\n  provider: openai\n"),
                    files("h/profiles/coder", {"config.yaml": "agent: {}\n"})),
-        ["profile", "create", "work", "--clone-from", "coder"]),
-    "--clone-from inheriting launch voice settings": (
-        home_where(home_with("coder", root_config="tts:\n  provider: edge\n")),
         ["profile", "create", "work", "--clone-from", "coder"]),
     "--clone of a .env naming another variable": (home_where(home_with(), env_file("A=${B}\n")),
                                                   ["profile", "create", "work", "--clone"]),

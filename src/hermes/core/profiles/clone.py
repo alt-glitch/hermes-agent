@@ -13,7 +13,7 @@ stays as it was.
 `CloneRefused` carrying a `Refusal`, which the caller words. The refusals that are not "no such
 source" name forms whose outcome depends on parts not rebuilt: a copy of logins (their single-use
 grants must be dropped), a keychain vault, plugins or a memory provider in a `CLONE` source, a
-launch model or voice settings the clone would inherit, a config the migration cannot settle
+launch model the clone would inherit, a config the migration cannot settle
 without effects.
 """
 
@@ -74,7 +74,6 @@ class Refusal(enum.Enum):
     SOURCE_PLUGINS = "plugins of the source"  # CLONE
     MEMORY_PROVIDER = "a memory provider"  # CLONE
     COPIES_LOGINS = "copying logins"
-    LAUNCH_VOICE = "voice settings of the launch profile"
     LAUNCH_MODEL = "a launch model the clone would inherit"
     NEEDS_EFFECTS = "a config.yaml that needs more than a migration"  # CLONE
 
@@ -107,12 +106,28 @@ class Prepared:
     config: Tree  # the source's config.yaml ({} when absent or unreadable)
     env: bytes  # the source's `.env` (b"" when absent)
     running: frozenset[str]  # the shared-prefix platforms the source runs
+    launch_config: Tree
 
     def channels_left(self) -> list[str]:
         """The platforms whose settings the clone leaves behind, sorted; [] when they are kept."""
         if self.request.keep_channels:
             return []
         return channels.configured(self.config, self.env, _env_values(self.env))
+
+
+def _voice(launch: Tree, *, new_file: bool) -> dict[str, object]:
+    """Keep raw ${KEY} references and leave wake-word enrollment with its profile.
+    The original writer omits pins equal to defaults when merging into an existing file."""
+    from hermes.core.config import layers, schema
+
+    voice = {key: launch[key] for key in ("stt", "tts", "voice") if launch.get(key)}
+    return voice if new_file or not voice else layers.rebase(schema.defaults(), voice, {})
+
+
+def seed_sections(launch: Tree) -> dict[str, object]:
+    """A fresh profile's explicit model and speech choices."""
+    model = launch.get("model")
+    return {**({"model": model} if model else {}), **_voice(launch, new_file=not model)}
 
 
 def prepare(request: CloneRequest) -> Prepared:
@@ -122,7 +137,8 @@ def prepare(request: CloneRequest) -> Prepared:
         raise CloneRefused(Refusal.SOURCE_MISSING, source)
     env = _read(source / ".env")
     config = _tree(source / "config.yaml")
-    prepared = Prepared(request, config, env, channels.running(config, _env_values(env)))
+    launch = config if _same(request.launch.path, source) else _tree(request.launch.path / "config.yaml")
+    prepared = Prepared(request, config, env, channels.running(config, _env_values(env)), launch)
     reason = _refusal(prepared)
     if reason is not None:
         raise CloneRefused(reason, source)
@@ -153,10 +169,7 @@ def _refusal(prepared: Prepared) -> Refusal | None:
         return Refusal.COPIES_LOGINS
     clone_tree = _configured(prepared, _read(source / "config.yaml").decode("utf-8", errors="replace"),
                              dry_run=True)[1]
-    launch_tree = prepared.config if _same(launch, source) else _tree(launch / "config.yaml")
-    if any(launch_tree.get(k) and k not in clone_tree for k in ("stt", "tts", "voice")):
-        return Refusal.LAUNCH_VOICE
-    if _inherits_model(launch_tree.get("model"), clone_tree.get("model")):
+    if _inherits_model(prepared.launch_config.get("model"), clone_tree.get("model")):
         return Refusal.LAUNCH_MODEL
     return None
 
@@ -278,9 +291,12 @@ def _finish(staging: Path, prepared: Prepared) -> None:
     if not os.path.lexists(staging / ".env"):
         _write_private(staging / ".env", PLACEHOLDER_ENV.encode("utf-8"))
     config = staging / "config.yaml"
-    if config.is_file():
+    if config.is_file() or _voice(prepared.launch_config, new_file=True):
         text, _, migrated = _configured(prepared, _read(config).decode("utf-8", errors="replace"))
-        _write_if_changed(config, text.encode("utf-8"))
+        if not config.is_file():
+            _write_private(config, text.encode("utf-8"))
+        else:
+            _write_if_changed(config, text.encode("utf-8"))
         # The old migration wrote it owner-only; its other edits kept the mode. No access for others either way.
         os.chmod(config, (0o600 if migrated else stat.S_IMODE(config.stat().st_mode)) & ~0o007)
     if not os.path.lexists(staging / "SOUL.md"):
@@ -308,6 +324,11 @@ def _configured(prepared: Prepared, current: str, *, dry_run: bool = False) -> t
     if isinstance(update, dict) and "installs" in update:
         doc.delete(("update", "installs")) if len(update) > 1 else doc.delete(("update",))
     migrated = request.mode is CloneMode.CLONE and _migrate(doc, current, prepared, dry_run=dry_run)
+    # Preserve the source's choices, including an explicit empty section.
+    for key, value in _voice(prepared.launch_config, new_file=not current).items():
+        if key not in doc.data:
+            doc.set((key,), value)
+            migrated = True
     if doc.text == current:
         return current, doc.data, migrated
     # The old writers wrote what they changed as plain UTF-8 with LF line ends.

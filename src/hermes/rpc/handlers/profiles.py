@@ -71,7 +71,7 @@ def profiles_create(call: Call[Services], params: m.CreateProfile) -> Profile:
         raise Fail("invalid_params", f"{profile.name!r} is reserved; choose another name", path="$.name")
     home = call.services.home
     prepared = _prepare_clone(home, params.clone_from) if params.clone_from is not None else None
-    seed = config_files.read(home).user.get("model") if prepared is None else None
+    seed = clone.seed_sections(config_files.read(home).user) if prepared is None else {}
 
     def build(staging: Path) -> None:
         if prepared is not None:
@@ -81,7 +81,7 @@ def profiles_create(call: Call[Services], params: m.CreateProfile) -> Profile:
                 (staging / name).mkdir()
             fs.write_secret(staging / ".env", _PLACEHOLDER_ENV)
             if seed:
-                ConfigStore(staging).set(("model",), copy_tree(seed))
+                ConfigStore(staging).update(lambda doc: doc.replace(copy_tree(seed)))
         # Finish the identity before publication, including any override of a cloned SOUL.
         if params.soul is not None:
             soul = staging / "SOUL.md"

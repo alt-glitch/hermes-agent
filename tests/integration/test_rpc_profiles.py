@@ -18,6 +18,32 @@ def root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return home
 
 
+def test_speech_pins_follow_new_profiles_without_expansion_or_clobbering_a_clone(root: Path) -> None:
+    from hermes.core.config.store import ConfigStore
+
+    (root / ".env").write_text("SPEECH_KEY=private-key\n")
+    (root / "config.yaml").write_text(
+        "tts:\n  provider: openai\n  openai:\n    api_key: ${SPEECH_KEY}\n"
+        "stt:\n  provider: groq\nvoice:\n  stop_phrases: [done]\nwake_word:\n  enabled: true\n")
+    first = Client(root)
+    try:
+        first.ok("profiles.create", {"name": "speaker"})
+        folder = root / "profiles" / "speaker"
+        raw = ConfigStore(folder).user()
+        assert raw["tts"]["openai"]["api_key"] == "${SPEECH_KEY}"
+        assert raw["stt"]["provider"] == "groq" and "wake_word" not in raw
+        assert raw["voice"]["stop_phrases"] == ["done"]
+        original = "tts:\n  provider: gemini\nvoice: {}\n"
+        (folder / "config.yaml").write_text(original)
+        first.ok("profiles.create", {"name": "other", "clone_from": "speaker"})
+        cloned = ConfigStore(root / "profiles" / "other").user()
+        assert cloned["tts"] == {"provider": "gemini"} and cloned["voice"] == {}
+        assert cloned["stt"]["provider"] == "groq"
+        assert (folder / "config.yaml").read_text() == original
+    finally:
+        first.close()
+
+
 def test_profile_identity_created_and_edited_across_restart(root: Path) -> None:
     first = Client(root)
     try:

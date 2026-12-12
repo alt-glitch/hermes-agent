@@ -24,7 +24,6 @@ _WORDS = {
     cloning.Refusal.SOURCE_PLUGINS: "plugins of the source",
     cloning.Refusal.MEMORY_PROVIDER: "a memory provider",
     cloning.Refusal.COPIES_LOGINS: "copying logins",
-    cloning.Refusal.LAUNCH_VOICE: "voice settings of the launch profile",
     cloning.Refusal.LAUNCH_MODEL: "a launch model the clone would inherit",
     cloning.Refusal.NEEDS_EFFECTS: "a config.yaml that needs more than a migration",
 }
