@@ -124,3 +124,37 @@ def _type_into_private_window(viewer: Call[assembly.Services], generation: str, 
             assert window.wait(timeout=2) == 0
         finally:
             window.terminate()
+
+
+@pytest.mark.skipif(sys.platform != "linux" or not shutil.which("Xvfb"), reason="needs private Xvfb")
+def test_worker_death_releases_the_display_and_invalidates_the_lease(tmp_path: Path) -> None:
+    (tmp_path / "config.yaml").write_text("bot_desktop:\n  geometry: 480x320\n  min_free_memory_mb: 0\n")
+    with closing(assembly.start(Home.at(tmp_path))) as app:
+        caller = _desktop(app)
+        started = display.start(caller, Empty())
+        held = display.acquire(caller, DisplayChange(generation=started.generation))
+        assert app.services.screen and app.services.screen.process
+        process = app.services.screen.process
+        if not Path("/proc/self/task").is_dir():
+            pytest.skip("Linux procfs is needed to verify child cleanup")
+        pid = process.worker.pid
+        server = Path(f"/proc/{pid}/task/{pid}/children").read_text().split()[0]
+        assert Path(f"/proc/{server}/comm").read_text().strip() == "Xvfb"
+        process.worker.kill()
+        process.worker.wait(timeout=4)
+        assert not display.status(caller, Empty()).running
+        assert not process.root.exists()
+        deadline = time.monotonic() + 4
+        while True:
+            try:
+                state = Path(f"/proc/{server}/stat").read_text().split()[2]
+            except FileNotFoundError:
+                break
+            if state == "Z":
+                break
+            assert time.monotonic() < deadline, "private X server outlived the worker"
+            time.sleep(0.02)
+        restarted = display.start(caller, Empty())
+        assert restarted.running and restarted.generation != held.generation
+        with pytest.raises(Fail, match="Screen changed"):
+            display.stop(caller, DisplayChange(generation=held.generation))

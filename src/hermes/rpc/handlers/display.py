@@ -1,4 +1,4 @@
-"""Only an authenticated, local desktop may open or drive its profile's private screen."""
+"""A Screen belongs to the authenticated gateway profile. Only its lease holder may send input."""
 
 import json
 from collections.abc import Generator
@@ -6,6 +6,7 @@ from contextlib import contextmanager
 from dataclasses import asdict
 from typing import TYPE_CHECKING
 
+from hermes.core.config.store import Unreadable
 from hermes.rpc import display_types as dt
 from hermes.rpc import methods as m
 from hermes.rpc.handlers import config_files
@@ -30,6 +31,8 @@ def register(handlers: Handlers[Services]) -> None:
 @contextmanager
 def _access(call: Call[Services]) -> Generator[screen.Display]:
     conn, services = call.connection, call.services
+    # The socket's profile binding grants access. Loopback constrains transport,
+    # never identity: an authenticated user may also reach it through a tunnel.
     if not (conn.authenticated_socket and conn.loopback and conn.client == "desktop" and conn.desktop):
         raise Fail("unsupported", "Screen requires an authenticated local desktop connection.")
     with services.screen_lock:
@@ -42,7 +45,10 @@ def _access(call: Call[Services]) -> Generator[screen.Display]:
                 raise Fail("conflict", "This viewer has disconnected.")
             conn.detach_screen = lambda: display.detach(conn)
         try:
+            display.reap()
             yield display
+        except Unreadable:
+            raise Fail("conflict", "Check config.yaml before choosing the Screen host.") from None
         except screen.DisplayError as error:
             raise Fail("conflict", str(error)) from None
         except OSError:
@@ -66,7 +72,6 @@ def start(call: Call[Services], params: m.Empty) -> dt.DisplayStatus:
     with _access(call) as display:
         home = call.services.home
         env = config_files.environ(home)
-        config_files.read(home)  # Refuse malformed settings rather than assuming local placement.
         config = config_files.store(home).load(lookup=env.get)
         display.start(call.connection, *screen.options(config, env))
         return _status(display, call.connection)

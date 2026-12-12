@@ -12,6 +12,7 @@ import json
 import os
 import secrets
 import shutil
+import signal
 import struct
 import subprocess
 import sys
@@ -120,9 +121,18 @@ def main() -> None:
     # Avoid existing seats. An explicit high number also works on systems without
     # writable /tmp/.X11-unix where Xvfb must use its abstract local socket.
     requested = str(10000 + secrets.randbelow(40000))
+    # This worker is single threaded. Bind the server lifetime to it in the kernel
+    # too: SIGKILL or a native Xlib failure cannot run our Python finally block.
+    parent = os.getpid()
+    libc = ctypes.CDLL(None)
+
+    def die_with_worker() -> None:
+        if libc.prctl(1, signal.SIGTERM, 0, 0, 0) != 0 or os.getppid() != parent:  # PR_SET_PDEATHSIG
+            os._exit(1)
+
     server = subprocess.Popen(["Xvfb", ":" + requested, "-displayfd", "1", "-screen", "0", sys.argv[1] + "x24",
                                "-auth", str(auth), "-nolisten", "tcp", "-noreset"],
-                              stdin=subprocess.DEVNULL, stdout=subprocess.PIPE)
+                              stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, preexec_fn=die_with_worker)
     desktop = None
     try:
         assert server.stdout is not None
@@ -133,7 +143,7 @@ def main() -> None:
         os.environ["DISPLAY"] = display
         if shutil.which("xfce4-session") and shutil.which("dbus-run-session"):
             desktop = subprocess.Popen(["dbus-run-session", "--", "xfce4-session"],
-                                       stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL)
+                                       stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, preexec_fn=die_with_worker)
         elif shutil.which("xsetroot"):
             subprocess.run(["xsetroot", "-solid", "#202934"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL)
         _run(display)

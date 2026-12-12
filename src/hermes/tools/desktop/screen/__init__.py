@@ -104,6 +104,10 @@ class Display:
                 self.generation = secrets.token_hex(16)
             self.viewers.add(viewer)
 
+    def reap(self) -> None:
+        if self.process and self.process.worker.poll() is not None:
+            self.stop()
+
     def check(self, generation: str, viewer: object) -> Process:
         if not self.process or generation != self.generation or viewer not in self.viewers:
             raise DisplayError("Screen changed. Reopen it before trying again.")
@@ -171,6 +175,7 @@ def agent_action(ctx: ToolContext, tool: str) -> Generator[ToolContext]:
         yield ctx
         return
     with screen.lock:
+        screen.reap()
         if screen.human is not None or screen.process is None:
             raise DisplayError("A viewer controls Screen or the screen is closing. Wait for hand-back.")
         _placement(ctx.config, ctx.environ)
