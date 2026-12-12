@@ -237,6 +237,22 @@ class SessionContext:
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
+class Compress:
+    session: SessionId
+    through: MessageId | None
+    """The last visible message the user saw when confirming this operation."""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Compressed:
+    outcome: Literal["compacted", "fallback", "nothing", "aborted", "grew"]
+    tokens_before: int
+    tokens_after: int
+    rows_before: int
+    rows_after: int
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
 class ProcessList:
     processes: tuple[Process, ...]
     """Live background processes and retained results for this conversation, oldest first."""
@@ -363,6 +379,9 @@ SESSIONS_GET = Method("sessions.get", SessionRef, Session, "One session's header
 SESSION_CONTEXT_BREAKDOWN = Method(
     "session.context_breakdown", SessionRef, SessionContext,
     "Read the active transcript's measured or estimated context usage without waking the agent.")
+SESSION_COMPRESS = Method(
+    "session.compress", Compress, Compressed, "Summarize older context, keeping the readable history.", Lane.WRITE,
+    (ev.SessionUpdated, ev.SessionsChanged))
 SESSIONS_ARTIFACTS = Method("sessions.artifacts", ReadArtifacts, ArtifactPage,
                             "Files, images and links delivered in a page of the stored conversation.")
 SESSIONS_READ_ARTIFACT = Method("sessions.read_artifact", ReadArtifact, ArtifactFile,
@@ -2172,7 +2191,7 @@ METHODS: tuple[Method, ...] = (
     DELEGATIONS_CONTROL, PROJECTS_LIST, PROJECTS_OPEN, PROJECTS_CREATE, PROJECTS_DELETE,
     PROJECTS_UPDATE, PROJECTS_ADD_FOLDER, PROJECTS_SET_ACTIVE,
     PROJECTS_COUNTS, PROJECTS_SESSIONS,
-    SESSION_INFO, SESSION_CONTEXT_BREAKDOWN, SESSION_FOLLOW, SESSION_UNFOLLOW,
+    SESSION_INFO, SESSION_CONTEXT_BREAKDOWN, SESSION_COMPRESS, SESSION_FOLLOW, SESSION_UNFOLLOW,
     TURN_SEND, TURN_INTERRUPT, TURN_UNQUEUE, TURN_RESPOND,
     SETUP_RUNTIME_CHECK, MODELS_LIST, MODELS_SET_DEFAULT, MODELS_PRESET, MODELS_FALLBACKS,
     PETS_LIST, PETS_SELECT, PETS_READ, PETS_STUDIO,

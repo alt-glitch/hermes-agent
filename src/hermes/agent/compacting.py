@@ -26,9 +26,12 @@ from hermes.agent.events import (
     CompactionWarning,
     EventSink,
 )
+from hermes.agent.memory import CheckpointUnavailable
 from hermes.agent.transcript import RowMeta, Transcript
 from hermes.core import units
 from hermes.core.ids import SessionId
+from hermes.core.profiles.ownership import require_local
+from hermes.core.scalars import parse_bool
 from hermes.model import (
     Cancel,
     ChatRequest,
@@ -97,7 +100,8 @@ class Compaction:
     def for_turn(self, emit: EventSink, cancel: Cancel, surface: ToolSurface) -> TurnCompactor:
         return TurnCompactor(self, emit, cancel, surface)
 
-    def manual(self, focus: str | None, surface: ToolSurface, emit: EventSink) -> tuple[CompactionReport, ToolSurface]:
+    def manual(self, focus: str | None, surface: ToolSurface, emit: EventSink,
+               cancel: Cancel) -> tuple[CompactionReport, ToolSurface]:
         """`/compress`: no automatic gate applies, and it clears them; *focus* is the user's topic."""
         from hermes.agent.compaction.attempt import Outcome
 
@@ -106,23 +110,52 @@ class Compaction:
         if len(rows) < _MIN_MESSAGES:
             return CompactionReport(Outcome.NOTHING.value, tokens, tokens, len(rows), len(rows), ""), surface
         self.guard.forced()
-        result, new = self.run(tokens, "manual", (), focus, surface, emit, Cancel())
+        result, new = self.run(tokens, "manual", (), focus, surface, emit, cancel)
         after = request_tokens(self.transcript.system, self.transcript.messages, new.tools, self.policy.image_cost)
         return CompactionReport(result.outcome.value, tokens, after, len(rows), len(self.transcript.messages),
                                 result.error), new
 
     def run(self, tokens: int, trigger: str, lines: tuple[str, ...], focus: str | None, surface: ToolSurface,
             emit: EventSink, cancel: Cancel) -> tuple[Result, ToolSurface]:
-        from hermes.agent.compaction.attempt import Outcome, compact
+        from hermes.agent.compaction.attempt import Outcome, Result, compact
 
+        def refuse(reason: str) -> tuple[Result, ToolSurface]:
+            emit(CompactionWarning(CompactionNotice.ABORTED, reason))
+            return Result(Outcome.ABORTED, error=reason), surface
+
+        cancel.check()
+        changed = "The conversation changed. Reopen it before compacting."
+        saved = self.setup.store.compaction_input(self.session_id, self.transcript.uids)
+        if saved is None:
+            return refuse(changed)
         notices = texts()["notices"]
         self.guard.warned = ""
         emit(CompactionStarted(tokens, self.policy.threshold, trigger, (*lines, notices["started"])))
+        cancel.check()
         memory = self.setup.memory
         before = entries(self.transcript.messages, self.transcript.typed, self.transcript.uids)
         written = self.transcript.written()
-        result = compact(before, self.policy, self._place(), self._summarizer(cancel), focus=focus,
-                         memory=memory.pre_compress(written) if memory is not None else "")
+        required = parse_bool(self.setup.config.get("compression.checkpoint_required"), False)
+        if required and memory is None:
+            return refuse("Compression requires a completed memory checkpoint.")
+        context = ""
+        if memory is not None:
+            summaries = {i for i, entry in enumerate(before) if entry.summary is not None}
+            try:
+                context = memory.pre_compress(written, require_checkpoint=required, summaries=summaries)
+            except CheckpointUnavailable as error:
+                return refuse(str(error))
+        cancel.check()
+        result = compact(before, self.policy, self._place(), self._summarizer(cancel), focus=focus, memory=context)
+        cancel.check()
+        new = surface
+        if result.outcome in (Outcome.COMPACTED, Outcome.FALLBACK):
+            committed = self._commit(result, tokens, emit, cancel, saved)
+            if committed is None:
+                return refuse(changed)
+            new = committed
+            if memory is not None:
+                memory.ended(written)
         now = time.time()
         if result.outcome is Outcome.NOTHING:
             self.guard.nothing(now, len(self.transcript.messages))
@@ -139,11 +172,7 @@ class Compaction:
         if result.outcome is Outcome.FALLBACK:
             self.guard.backoff_until, self.guard.verify = 0.0, True
         self._save_guard()
-        if result.outcome not in (Outcome.COMPACTED, Outcome.FALLBACK):
-            return result, surface
-        if memory is not None:  # the rows that leave are, to the provider, a conversation that ended
-            memory.ended(written)
-        return result, self._commit(result, tokens, emit)
+        return result, new
 
     def _place(self) -> Place:
         from hermes.agent.compaction.attempt import Place
@@ -180,13 +209,18 @@ class Compaction:
 
         return summarize
 
-    def _commit(self, result: Result, tokens: int, emit: EventSink) -> ToolSurface:
+    def _commit(self, result: Result, tokens: int, emit: EventSink, cancel: Cancel,
+                expected: tuple[MessageRecord, ...]) -> ToolSurface | None:
         pinned = _open.pin(self.setup, self.session_id, self.cwd, self.started, time.time())
         rows = rows_of(result.rows)
         uids = [entry.uid or uuid.uuid4().hex for entry in result.rows]
         records = [_open.record(entry.row, _metadata(entry, uid), summary=i == result.carrier)
                    for i, (entry, uid) in enumerate(zip(result.rows, uids, strict=True))]
-        self.setup.store.replace_active(self.session_id, records, pinned.prompt, pinned.tools_document)
+        require_local(self.setup.home)
+        cancel.check()
+        if not self.setup.store.replace_active(self.session_id, records, pinned.prompt, pinned.tools_document,
+                                               expected=expected):
+            return None
         cost = self.policy.image_cost
         saved = rough_rows(self.transcript.messages, cost) - rough_rows(rows, cost)
         self.transcript.replace(pinned.prompt, rows, uids, [entry.message for entry in result.rows])

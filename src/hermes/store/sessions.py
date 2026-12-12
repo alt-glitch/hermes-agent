@@ -180,16 +180,31 @@ class SessionStore:
             self._pricing = updated
         return message_id
 
+    def compaction_input(self, session_id: str, uids: tuple[str, ...]) -> tuple[MessageRecord, ...] | None:
+        """Match the writer's transcript before asking a model to summarize it. A second
+        writer can edit a row without replacing its UID. Compare its content as well."""
+        rows = self.db.read(lambda conn: _messages(conn, session_id))
+        if tuple(row.uid for row in rows if row.in_context) != uids:
+            return None
+        prefix = self._pricing
+        if prefix and prefix.session_id == session_id:
+            if prefix.digest.digest() != _PricedPrefix(session_id, rows).digest.digest():
+                return None
+        return rows
+
     def replace_active(self, session_id: str, rows: Sequence[MessageRecord], system_prompt: str,
-                       tool_surface: str) -> None:
+                       tool_surface: str, *, expected: tuple[MessageRecord, ...] | None = None) -> bool:
         """Compaction in place, in one transaction: the active rows are archived (`compacted`, kept
         for display and search; one carried over into *rows* under its own uid is only deactivated,
         a superseded copy, so a reader of `active = 1 OR compacted = 1` sees it once), *rows* become
-        the active history, and the session points at its new prompt and tools[]."""
+        the active history, and the session points at its new prompt and tools[]. If the input
+        changed while a summary was being prepared, leave every row untouched and return False."""
         prompt_hash, tools_hash = text_hash(system_prompt), text_hash(tool_surface)
         carried = [(session_id, row.uid) for row in rows if row.uid]
 
-        def change(conn: sqlite3.Connection) -> None:
+        def change(conn: sqlite3.Connection) -> bool:
+            if expected is not None and _messages(conn, session_id) != expected:
+                return False
             conn.execute("UPDATE messages SET active = 0, compacted = 1 WHERE session_id = ? AND active = 1",
                          (session_id,))
             conn.executemany("UPDATE messages SET compacted = 0 WHERE session_id = ? AND message_uid = ?"
@@ -198,14 +213,19 @@ class SessionStore:
                 insert_message(conn, session_id, row, None)
             conn.executemany("INSERT OR IGNORE INTO system_prompts (hash, prompt) VALUES (?, ?)",
                              [(prompt_hash, system_prompt), (tools_hash, tool_surface)])
-            conn.execute("UPDATE sessions SET system_prompt_hash = ?, tool_names = ? WHERE id = ?",
+            conn.execute("UPDATE sessions SET system_prompt_hash = ?, tool_names = ?,"
+                         " model_config = CASE WHEN json_valid(model_config) THEN"
+                         " json_remove(model_config, '$._usage_anchor') ELSE model_config END WHERE id = ?",
                          (prompt_hash, tools_hash, session_id))
+            return True
 
         pricing = self._pricing
         updated = _PricedPrefix(session_id, rows) if pricing and pricing.session_id == session_id else None
-        self.db.write(change)
+        if not self.db.write(change):
+            return False
         if updated:
             self._pricing = updated
+        return True
 
     def compaction_guard(self, session_id: str) -> CompactionGuard:
         row = self.db.read(lambda conn: conn.execute(

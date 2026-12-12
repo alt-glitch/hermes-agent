@@ -23,7 +23,9 @@ from hermes.rpc.server import Call, Connection, Dispatcher, Fail, Handlers
 from hermes.rpc.types import Epoch, MessageId, NoticeId, Session, SessionId, SessionInfo
 
 if TYPE_CHECKING:
+    from hermes.agent import CompactionReport
     from hermes.core.home import Home
+    from hermes.model import Cancel
     from hermes.rpc.handlers.attachments import Attachments
     from hermes.rpc.handlers.groups import GroupHost
     from hermes.rpc.handlers.messaging import MessagingHost
@@ -199,6 +201,9 @@ class _Engine:
 
     def info(self, key: SessionId, create: NewSession | None) -> SessionInfo:
         return self._loaded().info(key, create)
+
+    def compact(self, key: SessionId, cancel: Cancel) -> CompactionReport:
+        return self._loaded().compact(key, cancel)
 
     def rewind(self, key: SessionId, through: MessageId) -> str | None:
         return self._loaded().rewind(key, through)

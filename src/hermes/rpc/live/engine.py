@@ -22,7 +22,8 @@ import os
 import threading
 import time
 from collections import OrderedDict, deque
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Generator, Mapping
+from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from functools import partial
 from pathlib import Path
@@ -34,6 +35,7 @@ from hermes.agent import (
     Clarify,
     ClarifyReply,
     Compacted,
+    CompactionReport,
     Event,
     MessageStarted,
     NoReply,
@@ -65,7 +67,7 @@ from hermes.agent import (
 from hermes.core import ids
 from hermes.core.background import Process, ProcId
 from hermes.core.delegation import Delegation
-from hermes.model import Cancelled, context_window, supported_efforts
+from hermes.model import Cancel, Cancelled, context_window, supported_efforts
 from hermes.rpc import prompt_context
 from hermes.rpc.events import TurnOutcome, WithdrawReason
 from hermes.rpc.handlers import config_files
@@ -141,10 +143,28 @@ class AgentEngine:
     _opening: dict[SessionId, threading.Lock] = field(default_factory=dict)
     _lock: threading.Lock = field(default_factory=threading.Lock)
 
-    def run(self, job: Job, host: Host) -> Ended:
+    @contextmanager
+    def _running_session(self, key: SessionId) -> Generator[None]:
+        """A turn or summary owns the cached agent until it finishes, even under eviction."""
         with self._lock:
-            self._running.add(job.session)
+            self._running.add(key)
         try:
+            yield
+        finally:
+            with self._lock:
+                self._running.discard(key)
+            self._evict()
+
+    def compact(self, key: SessionId, cancel: Cancel) -> CompactionReport:
+        with self._running_session(key):
+            opened, _ = self._session(key, None, for_turn=True)
+            report = opened.session.compact(cancel=cancel)
+            if report.outcome in ("compacted", "fallback"):
+                opened.last = self.catalog.last_message(opened.session.id)
+            return report
+
+    def run(self, job: Job, host: Host) -> Ended:
+        with self._running_session(job.session):
             uploads = tuple(Upload(file.id, file.name, file.mime) for file in job.attachments)
             message = (UserMessage((Relayed(job.text),)) if job.notice
                        else UserMessage.typed(job.text, uploads=uploads,
@@ -189,10 +209,6 @@ class AgentEngine:
                 job.redirect.set(None)
             host.steers_returned(relay.pushed)
             opened.last, opened.create = self.catalog.last_message(opened.session.id), None
-        finally:
-            with self._lock:
-                self._running.discard(job.session)
-            self._evict()
         outcome = _OUTCOMES.get(result.reason.value, "failed")
         if outcome == "answered" and relay.opening is not None:
             self._title_later(job.session, relay.opening, host)

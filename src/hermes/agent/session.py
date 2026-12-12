@@ -496,17 +496,26 @@ class Session:
                                                      str(self.cwd)))
         hooks.fire("turn.end", TurnEnd(self.id, self._turns, result.text or "", result.reason.value))
 
-    def compact(self, focus: str | None = None, on_event: EventSink | None = None) -> CompactionReport:
+    def compact(self, focus: str | None = None, on_event: EventSink | None = None, *,
+                cancel: Cancel | None = None) -> CompactionReport:
         """`/compress`: summarize the older rows now, whatever the automatic gates say. *focus*
         (`/compress <topic>`) is what the summary should keep in full. Raises `SessionBusy` while a
         turn runs."""
         require_local(self._setup.home)
         if not self._lock.acquire(blocking=False):
             raise SessionBusy(self.id)
+        lease = None
         try:
-            report, self.surface = self._compaction.manual(focus, self.surface, _serialized(on_event) if on_event
-                                                           else _ignore)
+            lease = self._lease()
+            self._cancel = cancel or Cancel()
+            sink = _serialized(on_event) if on_event else _ignore
+            report, self.surface = self._compaction.manual(focus, self.surface, sink, self._cancel)
+            if report.outcome in ("compacted", "fallback"):
+                self._readings = [None, None]
         finally:
+            self._cancel = None
+            if lease is not None:
+                lease.release()
             self._lock.release()
         return report
 

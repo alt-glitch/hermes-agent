@@ -11,6 +11,8 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING, assert_never
 
 from hermes.core.ids import stored_session_id
+from hermes.core.profiles.ownership import RunsElsewhere, require_local
+from hermes.core.scalars import parse_bool
 from hermes.rpc import events as ev
 from hermes.rpc import methods as m
 from hermes.rpc.handlers import config_files, effort, folders
@@ -62,6 +64,7 @@ def register(handlers: Handlers[Services]) -> None:
     handlers.add(m.SESSIONS_SEARCH)(search)
     handlers.add(m.SESSIONS_GET)(get)
     handlers.add(m.SESSION_CONTEXT_BREAKDOWN)(context_breakdown)
+    handlers.add(m.SESSION_COMPRESS)(compress)
     handlers.add(m.SESSIONS_MESSAGES)(messages)
     handlers.add(m.SESSIONS_UPDATE)(update)
     handlers.add(m.SESSIONS_DELETE)(delete)
@@ -174,6 +177,39 @@ def context_breakdown(call: Call[Services], params: m.SessionRef) -> m.SessionCo
     return m.SessionContext(model=report.model, context_max=window, context_used=report.context_used,
                             estimated_total=report.estimated_total, source=report.source,
                             categories=tuple(m.ContextCost(id=c.id, tokens=c.tokens) for c in report.categories))
+
+
+def compress(call: Call[Services], params: m.Compress) -> m.Compressed:
+    """The confirmation belongs to the last visible message, even across a lineage change."""
+    from hermes.agent import SessionBusy
+    from hermes.model import Cancelled
+    from hermes.rpc.assembly import newest_message
+
+    services = call.services
+    key = session_ref(_row(services.catalog, params.session).id)
+    try:
+        with services.live.compacting(key) as cancel:
+            require_local(services.home)
+            row = _row(services.catalog, key)
+            if row.source == "cron":
+                raise Fail("conflict", "This scheduled run is read-only.")
+            if newest_message(services.catalog, key) != params.through:
+                raise Fail("conflict", "The conversation has changed. Review it before compacting.")
+            config = config_files.read(services.home).merged.get("compression")
+            if isinstance(config, dict) and parse_bool(config.get("checkpoint_required"), False):
+                raise Fail("unsupported", "Compression requires a completed memory checkpoint.")
+            report = services.engine.compact(key, cancel)
+            if report.outcome in ("compacted", "fallback"):
+                services.live.updated(key)
+            return m.Compressed(outcome=report.outcome, tokens_before=report.tokens_before,
+                                tokens_after=report.tokens_after, rows_before=report.rows_before,
+                                rows_after=report.rows_after)
+    except (Busy, BusyElsewhere, SessionBusy) as busy:
+        raise Fail("busy", str(busy)) from None
+    except RunsElsewhere:
+        raise Fail("conflict", "This profile runs elsewhere.") from None
+    except Cancelled:
+        raise Fail("conflict", "Compression was interrupted.") from None
 
 
 def messages(call: Call[Services], params: m.ReadMessages) -> m.MessagePage:

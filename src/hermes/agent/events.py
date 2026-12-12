@@ -16,7 +16,7 @@ import enum
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from hermes.agent.context_usage import ContextOccupancy
 from hermes.agent.conversation.parts import Message
@@ -148,7 +148,7 @@ class CompletionReady:
 class CompactionReport:
     """What `Session.compact` (`/compress`) did."""
 
-    outcome: str                       # "compacted", "fallback", "nothing", "aborted" or "grew"
+    outcome: Literal["compacted", "fallback", "nothing", "aborted", "grew"]
     tokens_before: int
     tokens_after: int
     rows_before: int
