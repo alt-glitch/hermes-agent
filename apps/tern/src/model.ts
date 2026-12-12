@@ -1,10 +1,10 @@
-import { parseArgs } from 'node:util'
 import type { ModelChoice, WireClient } from '@hermes/wire'
 import type { Conversation } from './conversation'
 
 interface Change {
   readonly model?: ModelChoice
   readonly reasoning?: string
+  readonly revision?: string
 }
 
 export interface Picker {
@@ -49,7 +49,11 @@ export async function changeModel(client: WireClient, chat: Conversation, change
   const switched = model && (model.model !== current.model || model.provider !== current.provider)
   if (global && reasoning === 'inherit') throw new Error('Use /effort inherit for this conversation.')
   if (header) {
-    const updated = await client.call('sessions.update', { session, ...change })
+    const updated = await client.call('sessions.update', {
+      session,
+      ...(model && { model }),
+      ...(reasoning && { reasoning }),
+    })
     if (chat.header === header) chat.header = updated
   } else {
     const previous = switched ? null : (chat.create.reasoning ?? null)
@@ -68,8 +72,14 @@ export async function changeModel(client: WireClient, chat: Conversation, change
   chat.transcript.note('system', [label, reasoning].filter(Boolean).join(' · ') + ' from the next turn.')
   if (global) {
     try {
-      if (model) await client.call('models.set_default', { choice: model })
-      if (reasoning) {
+      if (model) {
+        if (!change.revision) throw new Error('Read the model list again before saving.')
+        await client.call('models.set_default', {
+          choice: model,
+          revision: change.revision,
+          ...(reasoning && { reasoning }),
+        })
+      } else if (reasoning) {
         // An existing model override wins over the agent setting, even when false.
         const key = 'model.reasoning_effort'
         const { values, revision } = await client.call('config.get', { keys: [key] })
@@ -93,49 +103,21 @@ export async function changeModel(client: WireClient, chat: Conversation, change
 }
 
 export async function modelCommand(client: WireClient, chat: Conversation, args: string) {
-  const { values, positionals } = parseArgs({
-    args: args ? args.split(/\s+/) : [],
-    options: {
-      global: { type: 'boolean' },
-      session: { type: 'boolean' },
-      'tui-session': { type: 'boolean' },
-      provider: { type: 'string' },
-      reasoning: { type: 'string' },
-    },
-    allowPositionals: true,
-  })
-  const model = positionals[0]
-  if (
-    positionals.length > 1 ||
-    (values.global && (values.session || values['tui-session'])) ||
-    (!model && values.reasoning !== undefined)
-  )
-    throw new Error('Use /model [id] [--provider name] [--reasoning level] [--session | --global].')
-  const global = values.global ?? false
   const current = currentModel(chat)
-  const { providers, current: fallback } = await client.call('models.list')
-  const offered = providers.filter(p => p.configured || p.id === current.provider)
-  const named = values.provider
-  const source = offered.find(p => named !== undefined && (p.id === named || p.aliases.includes(named)))
-  if (named !== undefined && !source) throw new Error('Choose a configured provider with /model.')
-  if (model) {
-    const provider = source?.id || current.provider || fallback?.provider
-    if (!provider) throw new Error('Supply --provider with a configured provider.')
-    return changeModel(
-      client,
-      chat,
-      {
-        model: { model, provider },
-        ...(values.reasoning !== undefined && { reasoning: level(values.reasoning) }),
-      },
-      global,
-    )
+  const plan = await client.call('models.plan', { args, current })
+  const { choice, provider: named, persist: global, reasoning, revision } = plan
+  if (choice) {
+    return changeModel(client, chat, { model: choice, revision, ...(reasoning && { reasoning }) }, global)
   }
-  const choices = (source ? [source] : offered).flatMap(provider =>
+  const { providers } = await client.call('models.list')
+  const offered = providers.filter(
+    p => (p.configured || p.id === current.provider) && (!named || named === p.id),
+  )
+  const choices = offered.flatMap(provider =>
     provider.models.map(item => ({
       label: item.id + ' · ' + provider.name,
       selected: current.model === item.id && current.provider === provider.id,
-      change: { model: { provider: provider.id, model: item.id } },
+      change: { model: { provider: provider.id, model: item.id }, revision },
     })),
   )
   if (!choices.length) throw new Error('No listed models. Use /model id --provider name.')

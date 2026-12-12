@@ -75,6 +75,32 @@ function setup(lostReply?: 'accepted' | 'refused', jobCharts?: boolean) {
         return { epoch: 'epoch', head: 0 }
       case 'session.unfollow':
         return { ok: true }
+      case 'models.plan': {
+        const args = String(field(params, 'args'))
+        const sample = {
+          provider: 'provider',
+          revision: 'before',
+          persist: false,
+          reasoning: null,
+          choice: { model: 'New', provider: 'provider' },
+        }
+        switch (args) {
+          case '':
+            return { ...sample, provider: null, choice: null }
+          case 'New --provider provider':
+            return sample
+          case 'New --provider provider --reasoning low --session':
+            return { ...sample, reasoning: 'low' }
+          case 'New --global':
+            return { ...sample, persist: true }
+          case 'New --reasoning high --global':
+            return { ...sample, persist: true, reasoning: 'high' }
+          case 'reset':
+            return { ...sample, choice: { model: 'M', provider: 'provider' }, reasoning: 'inherit' }
+          default:
+            throw new Error('Unexpected model plan')
+        }
+      }
       case 'models.list':
       case 'models.set_default':
         return {
@@ -194,6 +220,10 @@ function setup(lostReply?: 'accepted' | 'refused', jobCharts?: boolean) {
       return
     }
     const result =
+      (method === 'models.plan' &&
+        ['New --bogus', 'New --global --session', 'New --provider unknown --global'].includes(
+          String(field(field(data, 'params'), 'args')),
+        )) ||
       (method === 'turn.send' && lostReply !== 'accepted') ||
       (typeof method === 'string' && refused.has(method))
         ? { error: { message: 'Refused', code: -32602, data: { kind: 'invalid_params' } } }
@@ -606,7 +636,9 @@ test('the stored chat owns its next-turn settings and only --global changes its 
   expect(calls('sessions.update').at(-1)).toEqual({ session, reasoning: 'high' })
   expect(calls('config.set')).toHaveLength(0)
   await app.command('/model New --global')
-  expect(calls('models.set_default')).toEqual([{ choice: { provider: 'provider', model: 'New' } }])
+  expect(calls('models.set_default')).toEqual([
+    { choice: { provider: 'provider', model: 'New' }, revision: 'before' },
+  ])
   await app.command('/effort off --global')
   expect(calls('config.set')).toEqual([{ revision: 'before', changes: { 'agent.reasoning_effort': 'none' } }])
   config['model.reasoning_effort'] = false
@@ -619,6 +651,27 @@ test('the stored chat owns its next-turn settings and only --global changes its 
   await app.command('/effort low --global')
   expect(app.chat.header.reasoning).toBe('low')
   expect(app.chat.transcript.rows().at(-1)?.text).toContain('saving the default failed')
+  await app.close()
+})
+
+test('the same revision saves a model and effort together and reset restores only the chat', async () => {
+  const { app, client, io, sent } = setup()
+  await client.attach(io.transport)
+  await app.start()
+  const calls = (method: string) =>
+    sent.filter(frame => field(frame, 'method') === method).map(frame => field(frame, 'params'))
+  await app.command('/model New --reasoning high --global')
+  expect(calls('models.plan')).toEqual([
+    { args: 'New --reasoning high --global', current: { provider: 'provider', model: 'M' } },
+  ])
+  expect(calls('models.set_default')).toEqual([
+    { choice: { provider: 'provider', model: 'New' }, reasoning: 'high', revision: 'before' },
+  ])
+  expect(calls('config.set')).toEqual([])
+  await app.command('/model reset')
+  expect(app.chat.create.model).toEqual({ provider: 'provider', model: 'M' })
+  expect(app.chat.create.reasoning).toBeNull()
+  expect(calls('models.set_default')).toHaveLength(1)
   await app.close()
 })
 
