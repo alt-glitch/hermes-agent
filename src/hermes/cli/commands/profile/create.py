@@ -9,7 +9,7 @@ logins unless isolation is requested or a named source has its own store.
 
 The clones (`--clone`, `--clone-from`, `--clone-all`) are built by `hermes.core.profiles.clone`
 (through `profile.clone`) and announced here. Forms not built yet raise `NotBuilt` before anything
-is written: a running gateway that would create it instead, plugins of the launch profile, and homes a plugin
+is written: a legacy gateway that would create it instead, plugins of the launch profile, and homes a plugin
 runs elsewhere.
 """
 
@@ -22,6 +22,7 @@ from typing import TYPE_CHECKING, Any
 from hermes.cli.commands.profile.names import Refused, initialize_home, write_meta, write_wrapper
 from hermes.cli.context import NotBuilt
 from hermes.core import home as homes
+from hermes.core import liveness
 from hermes.core.profiles import channels, names
 from hermes.core.profiles.clone import (
     PLACEHOLDER_ENV,
@@ -151,7 +152,7 @@ def _not_built_anywhere(ctx: Context) -> None:
     launch, root, environ = ctx.home.path, ctx.home.root, ctx.environ
     if environ.get("HERMES_TUI_GATEWAY_URL", "").strip():
         raise NotBuilt("hermes profile create (through the gateway serving this terminal)")
-    if listing.gateway_pid(launch) is not None or listing.gateway_pid(root) is not None:
+    if any(active and active.by_main for active in map(listing.gateway, {launch, root})):
         raise NotBuilt("hermes profile create (with a running gateway)")
     if (root / "profiles_run_elsewhere").exists():
         raise NotBuilt("hermes profile create (plugins of the launch profile)")
@@ -165,9 +166,7 @@ def _has_entries(folder: Path) -> bool:
 
 
 def _lock_held(home: Path) -> bool:
-    from hermes.cli.commands import profile as listing
-
-    return (home / "gateway.lock").exists() and listing.lock_held(home / "gateway.lock")
+    return liveness.gateway(home) is not None
 
 
 def _launch_tree(launch: Path) -> Mapping[str, Any]:
@@ -286,6 +285,19 @@ def _seed_skills(staging: Path, environ: Mapping[str, str], made: _Made) -> Any:
 # --- the announcement ------------------------------------------------------------------------------
 
 
+def _gateway_hint(ctx: Context, profile: homes.ProfileId) -> str:
+    host = liveness.gateway(ctx.home.root)
+    if host and host.owner:
+        from hermes.gateway.ondemand import wait_for_adoption
+
+        served = wait_for_adoption(ctx.home.store.home(profile), ctx.environ, host.owner)
+        if served:
+            return "  (served now by the running multiplexed gateway — add its bot token and it connects)"
+        if served is False:
+            return "  hermes gateway restart    Serve this profile from the running multiplexed gateway"
+    return f"  {ctx.args.profile_name} gateway start      Start the messaging gateway"
+
+
 def _announce(ctx: Context, profile: homes.ProfileId, made: _Made) -> None:
     args, environ = ctx.args, ctx.environ
     raw = args.profile_name
@@ -312,7 +324,7 @@ def _announce(ctx: Context, profile: homes.ProfileId, made: _Made) -> None:
     out += [f"⚠ {w}" for w in made.warnings]
     shown = _display(made.path, environ)
     out += ["\nNext steps:", f"  {raw} setup              Configure API keys and model",
-            f"  {raw} chat               Start chatting", f"  {raw} gateway start      Start the messaging gateway"]
+            f"  {raw} chat               Start chatting", _gateway_hint(ctx, profile)]
     if made.env_copied or made.cloned is not None:
         out += [f"\n  Edit {shown}/.env for different API keys", f"  Edit {shown}/SOUL.md for different personality"]
     else:

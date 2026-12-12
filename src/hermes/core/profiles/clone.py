@@ -47,11 +47,16 @@ _INSTALL = frozenset({"hermes-agent", ".worktrees", "profiles", "bin", "node_mod
                       "models", "runtimes", "portal-recovery", "lost+found"})
 _GATEWAY_STORES = re.compile(r"gateway-connections?(?:-tokens)?\.json(?:\..+)?")
 _LOGIN_STORES = re.compile(r"(?:auth|\.anthropic_oauth)\.json(?:\..+)?")
-# Runtime identity of the source's processes: a clone that kept them could stop the source's.
-_RUNTIME = ("gateway.pid", "gateway_state.json", "processes.json", "bot-desktop/launcher.pid", "bot-desktop/env",
-            "bot-desktop/rfb.sock", "bot-desktop/lease.json", "bot-desktop/lease.lock",
-            "bot-desktop/browser-profile/DevToolsActivePort", "bot-desktop/browser-profile/SingletonLock",
-            "bot-desktop/browser-profile/SingletonCookie", "bot-desktop/browser-profile/SingletonSocket")
+# A clone must never inherit a running process's leases, endpoint tokens or browser identity.
+_RUNTIME = {
+    ".": {"gateway.pid", "gateway_state.json", "gateway.lock", "gateway.lock.lock", "gateway.lock.lease",
+          "gateway.parked", "gateway.restart", "processes.json"},
+    "rpc": {"endpoint.json", "endpoint.json.lock", "busy"},
+    "gateway": {"loopback.json", "loopback.json.lock"},
+    "bot-desktop": {"launcher.pid", "env", "rfb.sock", "lease.json", "lease.lock"},
+    "bot-desktop/browser-profile": {"devtoolsactiveport", "singletonlock", "singletoncookie", "singletonsocket"},
+    "runtime": {"provider-plugins"},
+}
 _UNCOPYABLE_SUFFIXES = (".sock", ".tmp", ".pyc", ".pyo")
 _CORE_MEMORY = frozenset({"", "builtin", "built-in", "core", "default", "local", "none"})
 
@@ -267,29 +272,31 @@ def _copy_everything(source: Path, staging: Path, *, is_root: bool) -> None:
                 shutil.copy2(target, path)
     for part in PROFILE_DIRS:  # the history folders left out still exist, empty, so the clone runs
         (staging / part).mkdir(parents=True, exist_ok=True)
-    for stale in _RUNTIME:
-        (staging / stale).unlink(missing_ok=True)
 
 
 def _whole_home_skip(source: Path, is_root: bool) -> Callable[[str, list[str]], set[str]]:
-    top = source.resolve()
     excluded = _HISTORY | (_INSTALL if is_root else frozenset())
 
     def skip(parent: str, entries: list[str]) -> set[str]:
         skipped = _uncopyable(parent, entries)
+        # Filter as copytree walks the source. Unlinking nested paths afterwards
+        # could follow a copied directory link and delete the original's files.
+        folder = Path(parent).relative_to(source).as_posix().casefold()
+        if folder not in _RUNTIME:
+            return skipped
+        for entry in entries:
+            name = entry.casefold()
+            if name in _RUNTIME[folder] or ((Path(folder) / name).as_posix() in _RUNTIME
+                                            and (Path(parent) / entry).is_symlink()):
+                skipped.add(entry)
         # A raw copy, even temporarily, could expose a rotating token before filtering or
         # inherit a permissive source mode. Only the credential writer creates auth.json.
-        if Path(parent) == source:
-            skipped |= {name for name in entries if _LOGIN_STORES.fullmatch(name.casefold()) or name == ".env"}
-        try:
-            here = Path(parent).resolve()
-        except (OSError, ValueError):
-            return skipped  # over-copy rather than drop the user's files
-        if "provider-plugins" in entries and here == top / "runtime":
-            skipped.add("provider-plugins")  # per-process snapshots, rebuilt from plugins/
-        if here == top:
-            skipped |= excluded & set(entries)
-            skipped |= {e for e in entries if _GATEWAY_STORES.fullmatch(e.casefold())}
+        if folder == ".":
+            for entry in entries:
+                name = entry.casefold()
+                if (name in excluded or name == ".env" or _LOGIN_STORES.fullmatch(name)
+                        or _GATEWAY_STORES.fullmatch(name)):
+                    skipped.add(entry)
         return skipped
 
     return skip

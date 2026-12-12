@@ -24,9 +24,12 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from hermes.core.home import Home
+
+if TYPE_CHECKING:
+    from hermes.core.proc import ProcessId
 
 STOP_WAIT = 60.0
 NO_SERVICE_NOTE = ("Hermes won't run in the background: open Hermes after you log in to use routines and phone "
@@ -87,6 +90,34 @@ def observe(home: Home) -> GatewayStatus:
         if home.profile.name in host.served and (local is None or local.pid == host.pid):
             return GatewayStatus(True, host.pid, via_default=True)
     return GatewayStatus(True, local.pid) if local is not None else GatewayStatus(False)
+
+
+def wait_for_adoption(home: Home, environ: Mapping[str, str], owner: ProcessId, *, timeout: float = 5) -> bool | None:
+    """After creation, wait for the host's next scan and served-set publication.
+    None means there is no longer a host to wait for, or this profile runs on its own.
+    """
+    from hermes.core.fs import read_json
+    from hermes.core.liveness import gateway
+    from hermes.gateway.process.host import standalone
+    from hermes.gateway.process.serve import load_config, profile_environ
+
+    tree, _ = load_config(home, profile_environ(home, environ), quiet=True)
+    if standalone(tree):
+        return None
+    deadline = time.monotonic() + timeout
+    while True:
+        host, peer = gateway(home.root), gateway(home.path)
+        if not host or host.owner != owner or (peer and peer.owner != owner):
+            return None
+        if peer:
+            state = read_json(home.root / "gateway_state.json")
+            if (isinstance(state, dict) and state.get("pid") == owner.pid
+                    and state.get("start_time") == owner.start_ticks
+                    and isinstance(names := state.get("served_profiles"), list) and home.profile.name in names):
+                return True
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(0.1)
 
 
 def systemd_available(environ: Mapping[str, str]) -> bool:

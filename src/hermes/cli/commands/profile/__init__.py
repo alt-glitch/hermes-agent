@@ -1,7 +1,8 @@
 """`hermes profile list`: every profile of the root with its model, gateway state, alias and
 distribution, the unfinished deletes, and the bot credentials a named profile shares with default.
 
-A gateway counts as running only on proof: the home's `gateway.lock` is held and a pid record
+A gateway of this build leases each home it serves, even when launched by Desktop or
+`gateway ensure`. Older gateways use different proof: the home's `gateway.lock` is held and a pid record
 (`gateway.pid`, then the lock's own) names a live process whose command line is that home's
 gateway; else `gateway_state.json` says running for such a process; else, for a named profile,
 the live default gateway lists it in `served_profiles` (or, with no such list, `multiplex_profiles`
@@ -25,7 +26,7 @@ from typing import TYPE_CHECKING, Any
 
 from hermes.cli.context import NotBuilt
 from hermes.core import home as homes
-from hermes.core import paths, proc
+from hermes.core import liveness, paths, proc
 from hermes.core.profiles.names import alias_map
 
 if TYPE_CHECKING:
@@ -292,11 +293,13 @@ def _distribution(path: Path) -> str:
 
 def _gateways(root: Path, named: list[str], root_tree: Mapping[str, Any] | None,
               environ: Mapping[str, str]) -> dict[str, bool]:
-    default_pid = gateway_pid(root)
-    running = {"default": default_pid is not None}
-    served = _served(root, root_tree, environ) if default_pid is not None and named else None
+    host = gateway(root)
+    running = {"default": host is not None}
+    # A host that leases its peers can be between a park and the next state publication.
+    # Only older hosts need the roster (or config) fallback.
+    served = _served(root, root_tree, environ) if host and host.by_main and named else None
     for name in named:
-        running[name] = gateway_pid(root / homes.PROFILES_DIR / name) is not None or (
+        running[name] = gateway(root / homes.PROFILES_DIR / name) is not None or (
             served is not None and served(name))
     return running
 
@@ -315,9 +318,11 @@ def _served(root: Path, root_tree: Mapping[str, Any] | None, environ: Mapping[st
     return lambda _name: on
 
 
-def served_by_default(root: Path, environ: Mapping[str, str]):
-    """Whether the live default gateway multiplexes a named profile (see `_served`)."""
-    return _served(root, _yaml(root / "config.yaml"), environ)
+def gateway_running(root: Path, profile: homes.ProfileId, environ: Mapping[str, str]) -> bool:
+    if not profile.is_default and host_owner_may_live(environ, root):
+        raise NotBuilt("hermes profile (a live host gateway)")
+    names = [] if profile.is_default else [profile.name]
+    return _gateways(root, names, _yaml(root / "config.yaml"), environ)[profile.name]
 
 
 def _multiplex_flag(tree: Mapping[str, Any] | None, environ: Mapping[str, str]) -> bool:
@@ -335,8 +340,16 @@ def _multiplex_flag(tree: Mapping[str, Any] | None, environ: Mapping[str, str]) 
     return bool(value)
 
 
-def gateway_pid(home: Path) -> int | None:
-    """The pid of the gateway proven to serve *home*, or None. Never writes or unlinks anything."""
+def gateway(home: Path) -> liveness.Running | None:
+    """Current gateways lease every home. Verify older pid files against the actual launcher."""
+    active = liveness.gateway(home)
+    if active is not None and not active.by_main:
+        return active
+    pid = _legacy_pid(home)
+    return liveness.Running(pid, None, by_main=True) if pid is not None else None
+
+
+def _legacy_pid(home: Path) -> int | None:
     if lock_held(home / "gateway.lock"):
         for name in ("gateway.pid", "gateway.lock"):
             found = _read_json(home / name, bare_pid=True)

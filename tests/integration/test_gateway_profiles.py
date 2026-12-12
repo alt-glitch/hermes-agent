@@ -456,3 +456,15 @@ def test_cli_repairs_an_adopted_profile_then_continues_the_same_chat(root) -> No
         assert db.execute("SELECT session_key FROM gateway_routing WHERE scope = ''").fetchall() == [
             ("agent:work:room",)]
     assert host.poll() is None
+
+
+def test_profile_create_announces_adoption_only_after_publication(root) -> None:
+    path, start = root
+    host = start()
+    added = hermes(path, "profile", "create", "studio", "--no-alias")
+    assert added.returncode == 0, added.stderr
+    assert "(served now by the running multiplexed gateway" in added.stdout
+    assert "studio gateway start" not in added.stdout
+    assert "studio" in _state(path)["served_profiles"]
+    assert _state(path)["pid"] == host.pid
+    assert "Gateway: running" in hermes(path, "profile", "show", "studio").stdout

@@ -229,3 +229,87 @@ def test_same_named_backend_only_blocks_its_own_profile_store(tmp_path: Path, bi
             assert backend.poll() is None
         finally:
             backend.communicate("\n", timeout=10)
+
+
+def test_profile_commands_follow_lease_ownership_not_stale_host_snapshots(tmp_path: Path) -> None:
+    from hermes.core import proc
+
+    root = tmp_path / "h"
+    work = root / "profiles" / "work"
+    parked = root / "profiles" / "parked"
+    for home in (root, work, parked):
+        write(home / "config.yaml", "model: fox\n")
+    write(root / "gateway_state.json", json.dumps({"gateway_state": "running", "pid": os.getpid(),
+                                                   "served_profiles": ["default", "parked"]}))
+
+    def invoke(*args: str) -> str:
+        env = {"HOME": str(tmp_path / "u"), "HERMES_HOME": str(root), "PATH": "/usr/bin:/bin"}
+        return subprocess.run([HERMES, *args], env=env, cwd=tmp_path, capture_output=True, text=True,
+                              timeout=15, check=True).stdout
+
+    def listing() -> dict[str, str]:
+        rows = invoke("profile", "list").splitlines()[3:6]
+        return {words[0].removeprefix("◆"): words[2] for words in map(str.split, rows)}
+
+    host, peer = proc.acquire(root / "gateway.lock"), proc.acquire(work / "gateway.lock")
+    assert isinstance(host, proc.Lease) and isinstance(peer, proc.Lease)
+    with peer:
+        with host:
+            before = files(tmp_path)
+            assert listing() == {"default": "running", "work": "running", "parked": "stopped"}
+            assert "Gateway:        running" in invoke("-p", "work", "profile")
+            assert "Gateway: running" in invoke("profile", "show", "work")
+            assert "Gateway: stopped" in invoke("profile", "show", "parked")
+            assert files(tmp_path) == before
+        assert listing() == {"default": "stopped", "work": "running", "parked": "stopped"}
+    assert listing() == {"default": "stopped", "work": "stopped", "parked": "stopped"}
+
+
+@pytest.mark.platforms("posix")
+def test_full_clone_skips_runtime_files_without_following_parent_links(tmp_path: Path) -> None:
+    root, elsewhere = tmp_path / "h", tmp_path / "elsewhere"
+    write(root / "config.yaml", "model: fox\n")
+    write(elsewhere / "env", "belongs to the source")
+    (root / "bot-desktop").symlink_to(elsewhere, target_is_directory=True)
+    write(root / "workspace" / "rpc" / "endpoint.json", "unrelated")
+    write(root / "rpc" / "readme.md", "kept")
+    launch_files = ("gateway.lock", "gateway.lock.lock", "gateway.lock.lease", "gateway/loopback.json",
+                    "gateway.parked", "gateway.restart", "rpc/endpoint.json", "rpc/busy/a", "Rpc/Endpoint.JSON.lock")
+    for name in launch_files:
+        write(root / name, "source identity")
+    added = _create(tmp_path, "profile", "create", "copy", "--clone-all", "--clone-channels")
+    assert added.returncode == 0, added.stderr
+    assert files(elsewhere) == {"env": b"belongs to the source"}
+    destination = root / "profiles" / "copy"
+    assert not (destination / "bot-desktop").is_symlink()
+    assert (destination / "workspace" / "rpc" / "endpoint.json").read_text() == "unrelated"
+    assert (destination / "rpc" / "readme.md").read_text() == "kept"
+    for name in launch_files:
+        assert (root / name).read_text() == "source identity"
+        assert not (destination / name).exists(), name
+
+
+def test_profile_adoption_requires_the_same_host_and_a_published_peer(tmp_path: Path) -> None:
+    from hermes.core import proc
+    from hermes.core.home import Home
+    from hermes.gateway.ondemand import wait_for_adoption
+
+    root = tmp_path / "h"
+    work = Home.at(root / "profiles" / "work")
+    write(work.path / "config.yaml", "model: fox\n")
+    owner = proc.ProcessId.current()
+    host, peer = proc.acquire(root / "gateway.lock"), proc.acquire(work.path / "gateway.lock")
+    assert isinstance(host, proc.Lease) and isinstance(peer, proc.Lease)
+    with host:
+        with peer:
+            assert wait_for_adoption(work, {}, owner, timeout=0) is False
+            state = {"start_time": owner.start_ticks, "served_profiles": ["work"]}
+            write(root / "gateway_state.json", json.dumps({**state, "pid": owner.pid + 1}))
+            assert wait_for_adoption(work, {}, owner, timeout=0) is False
+            write(root / "gateway_state.json", json.dumps({**state, "pid": owner.pid}))
+            assert wait_for_adoption(work, {}, owner, timeout=0) is True
+        assert wait_for_adoption(work, {}, owner, timeout=0) is False
+        write(work.path / "config.yaml", "gateway: {standalone: true}\n")
+        assert wait_for_adoption(work, {}, owner, timeout=0) is None
+    write(work.path / "config.yaml", "model: fox\n")
+    assert wait_for_adoption(work, {}, owner, timeout=0) is None

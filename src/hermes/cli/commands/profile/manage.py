@@ -91,26 +91,11 @@ def skill_count(home: Path) -> int:
     return count
 
 
-def gateway_running(ctx: Context, profile: homes.ProfileId, home: Path) -> bool:
-    from hermes.cli.commands import profile as listing
-
-    if listing.gateway_pid(home) is not None:
-        return True
-    if profile.is_default:
-        return False
-    if listing.host_owner_may_live(ctx.environ, ctx.home.root):
-        raise NotBuilt("hermes profile (a live host gateway)")
-    root = ctx.home.root
-    if listing.gateway_pid(root) is None:
-        return False
-    return listing.served_by_default(root, ctx.environ)(profile.name)
-
-
 def _stop_needed(ctx: Context, profile: homes.ProfileId, home: Path) -> None:
     """A delete or rename that would have to stop or rewire something not rebuilt yet says so first."""
     from hermes.cli.commands import profile as listing
 
-    if listing.gateway_pid(home) is not None or listing.gateway_pid(ctx.home.root) is not None:
+    if listing.gateway(home) is not None or listing.gateway(ctx.home.root) is not None:
         raise NotBuilt(f"hermes profile {ctx.args.profile_action} (with a running gateway)")
     if _gateway_unit(ctx.environ, profile):
         raise NotBuilt(f"hermes profile {ctx.args.profile_action} (a profile with a gateway service)")
@@ -316,13 +301,15 @@ def _summary(profile: homes.ProfileId, home: Path, wrapper: Path | None) -> None
 
 
 def show_profile(ctx: Context) -> int:
+    from hermes.cli.commands.profile import gateway_running
+
     raw, store = ctx.args.profile_name, ctx.home.store
     profile = _live(raw, store)
     if profile is None:
         return Refused(_no_profile(raw, store)).report()
     home = store.home(profile).path
     model, provider = model_of(home)
-    running = gateway_running(ctx, profile, home)
+    running = gateway_running(ctx.home.root, profile, ctx.environ)
     dist, version, source = distribution_of(home)
     alias = names.alias_map(ctx.environ).get(profile.name)
     display = str(read_meta(home).get("display_name") or "").strip()
