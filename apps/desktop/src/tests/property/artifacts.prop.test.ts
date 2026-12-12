@@ -16,6 +16,7 @@ import { clipKey, createVideoPlayback } from '../../artifacts/playback'
 import { sharedStorage } from './support/shared-storage'
 import { widgetEvent } from '../../artifacts/widget-runtime'
 import { parseListings } from '../../artifacts/listings'
+import { moveImage } from '../../artifacts/image-view'
 import { createBackends } from '../../app/backends'
 import { owner, sessionRef } from '../../core/ids'
 import { sessionAt } from './support/server-model'
@@ -722,4 +723,28 @@ test('positions expire by recency and cannot cross chats, delivery sources or wi
   playback.remember(clip, 0, true)
   expect(playback.recall(clip)).toBeUndefined()
   expect(storage.data.size).toBe(0)
+})
+
+test('modal zoom keeps the pinched point under the moving midpoint even at scale limits', () => {
+  const pixel = fc.integer({ min: -2000, max: 2000 })
+  const point = fc.record({ x: pixel, y: pixel })
+  holds(
+    fc.property(
+      point,
+      point,
+      point,
+      fc.integer({ min: 25, max: 800 }),
+      fc.nat(2000),
+      (origin, from, to, initial, next) => {
+        const view = { ...origin, scale: initial / 100 }
+        const moved = moveImage(view, next / 100, from, to)
+        expect(moved.scale).toBe(Math.max(0.25, Math.min(8, next / 100)))
+        for (const axis of ['x', 'y'] as const) {
+          const position = (from[axis] - origin[axis]) / view.scale
+          expect(position * moved.scale + moved[axis]).toBeCloseTo(to[axis], 7)
+        }
+      },
+    ),
+    1000,
+  )
 })

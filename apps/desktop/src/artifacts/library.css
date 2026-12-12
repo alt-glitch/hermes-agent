@@ -463,3 +463,29 @@
   display: block;
   text-align: start;
 }
+
+.library-preview button.image-viewport,
+.library-preview button.image-viewport:is(:hover, :focus-visible) {
+  display: block;
+  min-height: 0;
+  padding: 0;
+  background: var(--ui-bg-quinary);
+  overflow: clip;
+  cursor: zoom-out;
+  touch-action: none;
+  user-select: none;
+}
+.library-preview button.image-viewport[data-zoomed='true'] {
+  cursor: grab;
+}
+.library-preview button.image-viewport:active {
+  cursor: grabbing;
+}
+.library-preview button.image-viewport > span {
+  width: 100%;
+  height: 100%;
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  place-items: center;
+  pointer-events: none;
+}

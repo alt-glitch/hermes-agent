@@ -6,6 +6,7 @@ import { usePortalContainer } from '../ui/portal-container'
 import { useServices } from '../app/services'
 import { Codicon } from '../ui/icon'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '../ui/dialog'
+import { useImageView } from './image-view'
 import './library.css'
 
 export const ImageSteps = ({
@@ -50,19 +51,21 @@ export const ImageZoom = ({
   scale,
   setScale,
   fit,
+  reset,
 }: {
   readonly scale: number | null
   readonly setScale: (scale: number) => void
   readonly fit?: () => void
+  readonly reset?: () => void
 }) => {
   const { t } = useServices()
   const current = scale ?? 1
   const smaller = fit
     ? librarySteps.findLast(step => step < current)
     : current > 0.25
-      ? current - 0.25
+      ? current / 1.25
       : undefined
-  const larger = fit ? librarySteps.find(step => step > current) : current < 5 ? current + 0.25 : undefined
+  const larger = fit ? librarySteps.find(step => step > current) : current < 8 ? current * 1.25 : undefined
   return (
     <>
       <button
@@ -77,7 +80,7 @@ export const ImageZoom = ({
         type="button"
         aria-label={t.t('features.library.fit')}
         aria-pressed={fit ? scale === null : undefined}
-        onClick={fit ?? (() => setScale(1))}
+        onClick={fit ?? reset}
       >
         {fit && scale === null ? t.t('features.library.fit') : Math.round(current * 100) + '%'}
       </button>
@@ -156,17 +159,16 @@ const Gallery = ({ preview, close }: { readonly preview: Preview; readonly close
   const { images, title } = preview
   const [index, select] = useState(preview.index)
   const { t, bridge, toasts } = useServices()
-  const [scale, setScale] = useState(1)
   const image = useRef<HTMLImageElement>(null)
   const [ready, setReady] = useState(false)
   const src = images[index]
-  if (!src) return null
   const change = (by: number) => {
     if (images.length <= 1) return
-    setScale(1)
     setReady(false)
     select((images.length + index + by) % images.length)
   }
+  const viewer = useImageView(src ?? '', close, change)
+  if (!src) return null
   const network = /^https?:\/\//i.test(src)
   const action = async (kind: 'copy' | 'open' | 'download') => {
     try {
@@ -228,21 +230,19 @@ const Gallery = ({ preview, close }: { readonly preview: Preview; readonly close
             {network ? src : t.t('features.library.position', { index: index + 1, total: images.length })}
           </DialogDescription>
         </div>
-        <div className="library-image-view">
-          <div style={{ width: scale * 100 + '%', height: scale * 100 + '%' }}>
-            <img
-              key={src}
-              src={src}
-              ref={image}
-              alt={title}
-              referrerPolicy="no-referrer"
-              onLoad={() => setReady(true)}
-            />
-          </div>
-        </div>
+        {viewer.stage(
+          <img
+            key={src}
+            src={src}
+            ref={image}
+            alt={title}
+            referrerPolicy="no-referrer"
+            onLoad={() => setReady(true)}
+          />,
+        )}
         <div className="library-tools">
           <ImageSteps count={images.length} index={index} change={change} wrap />
-          <ImageZoom scale={scale} setScale={setScale} />
+          <ImageZoom {...viewer.zoom} />
           {!network && (
             <button
               type="button"

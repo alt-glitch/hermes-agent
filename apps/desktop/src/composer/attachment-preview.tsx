@@ -2,6 +2,7 @@ import type { ArtifactFile, Attachment } from '@hermes/wire'
 import { useEffect, useState } from 'react'
 import { useServices } from '../app/services'
 import { saveFile, saveWithFeedback } from '../artifacts/download'
+import { useImageView } from '../artifacts/image-view'
 import { ImageZoom } from '../artifacts/gallery'
 import { remotePreview, remoteUrl } from '../artifacts/remote'
 import { RemoteFileContent } from '../artifacts/remote-preview'
@@ -58,7 +59,9 @@ const Thumbnail = (upload: Upload) => {
   )
 }
 
-const Preview = (upload: Upload & { readonly available: (ready: boolean) => void }) => {
+const Preview = (
+  upload: Upload & { readonly close: () => void; readonly available: (ready: boolean) => void },
+) => {
   const services = useServices()
   const { t } = services
   const {
@@ -66,26 +69,21 @@ const Preview = (upload: Upload & { readonly available: (ready: boolean) => void
     file: { name },
   } = upload
   const file = useStagedFile(upload, false, upload.available)
-  const [scale, setScale] = useState(1)
+  const viewer = useImageView(upload.file.id, upload.close)
   if (file === 'missing') return <p role="alert">{t.t('rightSidebar.couldNotPreview', { path: name })}</p>
   if (!file) return <p>{t.t('preview.loading')}</p>
   const view = remotePreview(file)
-  const dimension = scale * 100 + '%'
   return (
     <>
       {view.kind === 'image' ? (
-        <div className="library-image-view">
-          <div style={{ width: dimension, height: dimension }}>
-            <img src={view.src} alt={name} />
-          </div>
-        </div>
+        viewer.stage(<img src={view.src} alt={name} />)
       ) : (
         <div className="workspace-source">
           <RemoteFileContent file={view} name={name} />
         </div>
       )}
       <div className="library-actions">
-        {view.kind === 'image' && <ImageZoom scale={scale} setScale={setScale} />}
+        {view.kind === 'image' && <ImageZoom {...viewer.zoom} />}
         <button
           aria-label={t.t('features.library.download')}
           type="button"
@@ -140,7 +138,7 @@ export const AttachmentTile = (upload: Upload) => {
         </div>
         {open &&
           (attached ? (
-            <Preview {...upload} available={setAvailable} />
+            <Preview {...upload} available={setAvailable} close={() => setOpen(false)} />
           ) : (
             <p role="alert">{t.t('fileMenu.revealUnavailable')}</p>
           ))}

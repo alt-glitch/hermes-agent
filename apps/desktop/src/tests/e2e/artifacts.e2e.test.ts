@@ -849,3 +849,118 @@ test('portal: transcript image zoom survives a redraw and Escape returns to the 
     expect(await app.eval('!!document.querySelector(".library-preview")')).toBe(false)
   })
 }, 120_000)
+
+test('portal: image gestures zoom at the pointer, pan, reset and step once per swipe', async () => {
+  const svg =
+    '<svg width="160" height="90" xmlns="http://www.w3.org/2000/svg"><circle fill="#57e" cx="80" cy="45" r="35"/></svg>'
+  const server = Bun.serve({
+    hostname: '127.0.0.1',
+    port: 0,
+    fetch: () => new Response(svg, { headers: { 'content-type': 'image/svg+xml' } }),
+  })
+  try {
+    const images = [1, 2, 3].map(n => 'http://127.0.0.1:' + server.port + '/image-' + n)
+    const w = await World.create(
+      [{ text: fence('listing', JSON.stringify({ address: 'Sunnyside', images })) }],
+      { aux: 'Photos' },
+    )
+    world = w
+    const app = await w.launch()
+    await guard(w, app, 'photo-gestures', async () => {
+      await sendPrompt(app, 'Show me a few photos')
+      await app.waitFor('document.querySelector(".listing-photos img")?.naturalWidth===160', 'thumbnail')
+      await app.click('.listing-photos button')
+      const picture = 'document.querySelector(".library-preview img")'
+      const fit = '.library-preview [aria-label="Fit"]'
+      const scale = (value: number) =>
+        app.waitFor(
+          'document.querySelector(\'.library-preview [aria-label="Fit"]\')?.textContent==="' + value + '%"',
+          'scale ' + value,
+        )
+      await app.waitFor(
+        picture +
+          '?.naturalWidth===160 && document.querySelector("[role=dialog]").getAnimations().length===0',
+        'first photo',
+      )
+      const rect = () =>
+        app.eval<{ x: number; y: number; width: number }>(picture + '.getBoundingClientRect().toJSON()')
+      const first = await rect()
+      const x = first.x + first.width / 4
+      const y = first.y + 80
+      const wheel = (deltaX: number, deltaY: number, ctrlKey = false) =>
+        app.eval<boolean>(
+          '!' +
+            picture +
+            '.dispatchEvent(new WheelEvent("wheel",' +
+            JSON.stringify({
+              deltaX,
+              deltaY,
+              ctrlKey,
+              clientX: x,
+              clientY: y,
+              bubbles: true,
+              cancelable: true,
+            }) +
+            '))',
+        )
+      expect(await wheel(0, -100)).toBe(true)
+      await scale(110)
+      const zoom = await rect()
+      expect(Math.abs(zoom.x + zoom.width / 4 - x)).toBeLessThan(2)
+      const mouse = (type: string, dx: number) =>
+        app.page.call('Input.dispatchMouseEvent', {
+          type,
+          x: x + dx,
+          y,
+          button: 'left',
+          buttons: type === 'mouseReleased' ? 0 : 1,
+          clickCount: 1,
+        })
+      await mouse('mousePressed', 0)
+      await mouse('mouseMoved', 48)
+      await mouse('mouseReleased', 48)
+      await app.waitFor(picture + '?.getBoundingClientRect().x > ' + (zoom.x + 42), 'drag without closing')
+      await wheel(0, 0, true)
+      await scale(100)
+      expect(Math.abs((await rect()).x - first.x)).toBeLessThan(1)
+      await app.click('.library-preview [aria-label="Zoom out"]')
+      expect(await app.text(fit)).toBe('80%')
+      await app.click(fit)
+      const finger = (event: string, id: number, dx: number) =>
+        app.eval(
+          picture +
+            '.dispatchEvent(new PointerEvent(' +
+            JSON.stringify(event) +
+            ',' +
+            JSON.stringify({
+              pointerId: id,
+              pointerType: 'touch',
+              clientX: x + dx,
+              clientY: y,
+              bubbles: true,
+            }) +
+            '))',
+        )
+      await finger('pointerdown', 7, 0)
+      await finger('pointerdown', 8, 40)
+      await finger('pointermove', 8, 80)
+      await scale(200)
+      await finger('pointercancel', 8, 80)
+      await finger('pointerup', 7, 0)
+      await mouse('mousePressed', 0)
+      await mouse('mouseMoved', 30)
+      await mouse('mouseReleased', 30)
+      await scale(200)
+      await wheel(125, 2)
+      await wheel(125, 2)
+      await app.waitFor(picture + '?.src.endsWith("image-2")', 'one image per swipe')
+      await scale(100)
+      await app.screenshot(join(w.dir, 'swiped-image-portal.png'))
+      expect(await app.eval(picture + '?.src.endsWith("image-2")')).toBe(true)
+      await app.click('.library-preview img')
+      await app.waitFor('!document.querySelector(".library-preview")', 'click to close')
+    })
+  } finally {
+    await server.stop(true)
+  }
+}, 120_000)

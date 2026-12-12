@@ -9,6 +9,7 @@ import { useAvailable } from './use-outputs'
 import { isUpload, localPath, type LibraryItem } from './library'
 import { served, readRemote, remoteUrl } from './remote'
 import { DeliveredPreview } from './remote-preview'
+import { useImageView } from './image-view'
 import { ImageSteps, ImageZoom } from './gallery'
 
 export const openChat = (services: Services, item: LibraryItem) => {
@@ -161,6 +162,7 @@ export const ItemPreview = ({
     const next = images[index + by]
     if (next) select(next.key)
   }
+  const viewer = useImageView(item.key, close, change)
   const keys = (event: KeyboardEvent<HTMLElement>) => {
     if (expanded || event.defaultPrevented) return
     if (event.key === 'Escape' && inline) {
@@ -176,8 +178,10 @@ export const ItemPreview = ({
   const dimension = (scale ?? 1) * 100 + '%'
   const size = { width: dimension, height: dimension }
   const steps = <ImageSteps count={images.length} index={index} change={change} />
-  const zoom = (
-    <ImageZoom scale={scale} setScale={setScale} {...(inline ? { fit: () => setScale(null) } : {})} />
+  const zoom = inline ? (
+    <ImageZoom scale={scale} setScale={setScale} fit={() => setScale(null)} />
+  ) : (
+    <ImageZoom {...viewer.zoom} />
   )
   const body = (
     <>
@@ -205,11 +209,7 @@ export const ItemPreview = ({
             <div className="library-zoom">{zoom}</div>
           </div>
         ) : (
-          <div className="library-image-view">
-            <div style={size}>
-              <Picture key={item.key} item={item} full />
-            </div>
-          </div>
+          viewer.stage(<Picture key={item.key} item={item} full />)
         )
       ) : ready && inline ? (
         <DeliveredPreview item={item} markdownSource={source} />
