@@ -84,10 +84,13 @@ def _ensure(home: Home, timeout: float, *, start: bool) -> dict[str, Any]:
         child = _spawn(home)
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
-            current = _live(path, pid=child.pid)
+            # A starter may hand off to a running host before that host publishes
+            # this new profile's endpoint. Its process and health still need proof.
+            code = child.poll()
+            current = _live(path, pid=child.pid if code is None else None)
             if current is not None:
                 return current
-            if child.poll() is not None:
+            if code is not None and code != 0:
                 return _failed("inaccessible", "exited",
                                f"the server exited with {child.returncode}; see {home.path / 'logs' / 'rpc.log'}")
             time.sleep(0.05)

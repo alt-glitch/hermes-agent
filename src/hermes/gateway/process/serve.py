@@ -24,11 +24,11 @@ import socket
 import sys
 import time
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from hermes.core import tls
+from hermes.core import liveness, tls
 from hermes.core.fs import write_json
 from hermes.core.proc import Lease, ProcessId, acquire
 
@@ -360,7 +360,10 @@ def run(home: Home, environ: Mapping[str, str], options: Options) -> int:
         elif options.force:
             reason = fleet.forced_reason(home.profile.name)
         elif options.ensure:
-            return run(fleet.root_home(home), environ, replace(options, ensure=False))
+            if fleet.parked(home):
+                sys.stderr.write(f"Profile {home.profile.name!r} is parked. Start it before attaching.\n")
+                return EXIT_CONFIG
+            return run(fleet.root_home(home), environ, options)
         else:
             host = fleet.serving(home)
             if host is not None and home.profile.name in host.served:
@@ -378,6 +381,12 @@ def run(home: Home, environ: Mapping[str, str], options: Options) -> int:
         return EXIT_CONFIG
     claimed = claim(home, replace=options.replace)
     if not isinstance(claimed, Lease):
+        if options.ensure:
+            # A new profile is picked up on the host's next reconciliation. Signal a
+            # successful handoff only to our starter, and only for a verified owner.
+            running = liveness.gateway(home.path)
+            if running and running.owner and running.pid == claimed:
+                return EXIT_OK
         sys.stdout.write(
             f"✗ A gateway is already running (PID {claimed}), so your bots are most likely online already.\n"
             "  Check with `hermes gateway status`.\n"

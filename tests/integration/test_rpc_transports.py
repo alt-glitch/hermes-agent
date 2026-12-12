@@ -258,3 +258,29 @@ def test_malformed_frames_do_not_disconnect_the_next_request(home: Path) -> None
         assert "result" in client.call("hello", {"protocol": 1, "client": "test"})
     finally:
         client.close()
+
+
+def test_attach_to_new_profile_while_its_host_is_running(home: Path) -> None:
+    """A newly published profile can be opened immediately, before the host's next scan."""
+    command = str(Path(sys.executable).with_name("hermes"))
+
+    def invoke(*args: str) -> str:
+        return subprocess.run([command, *args], env=environ(home), capture_output=True, text=True,
+                              timeout=30, check=True).stdout
+
+    invoke("--profile", "default", "gateway", "ensure", "--json")
+    root = json.loads((home / "rpc" / "endpoint.json").read_text())
+    try:
+        invoke("profile", "create", "fieldwork")
+        attach = invoke("--profile", "fieldwork", "gateway", "attach", "--start", "--json", "--timeout", "10")
+        result = json.loads(attach.strip().splitlines()[-1])
+        assert result["state"] == "ready"
+        assert result["url"] != root["ws_url"]
+        with connect(result["url"], subprotocols=result["protocols"], open_timeout=5) as socket:
+            socket.send(json.dumps({"jsonrpc": "2.0", "id": 1, "method": "hello",
+                                    "params": {"protocol": 1, "client": "test"}}))
+            assert json.loads(socket.recv(timeout=5))["result"]["pid"] == root["process"]["pid"]
+            socket.send(json.dumps({"jsonrpc": "2.0", "id": 2, "method": "profiles.list", "params": {}}))
+            assert json.loads(socket.recv(timeout=5))["result"]["serving"] == "fieldwork"
+    finally:
+        os.kill(root["process"]["pid"], signal.SIGTERM)
