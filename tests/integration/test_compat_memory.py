@@ -74,3 +74,16 @@ def test_an_external_provider_is_named_and_said_not_to_run_here(tmp_path: Path) 
     assert "sk-invented-123456" not in done.stdout
     assert "  Plugin:    not available in this build ✗\n" in done.stdout
     assert "    • invented-memory  (not loaded by this build) ← active\n" in done.stdout
+
+
+def test_provider_status_masks_credentials_in_nested_settings(tmp_path: Path) -> None:
+    settings = ("memory:\n  provider: campnotes\n  campnotes:\n"
+                "    auth: {api_key: invented-nested-01234, region: North}\n"
+                "    values: {password: [invented-many-23456]}\n"
+                "    services: [{access_token: invented-list-98765, name: Field}]\n")
+    done, root = status(tmp_path, settings)
+    assert done.returncode == 0, done.stderr
+    assert "North" in done.stdout and "Field" in done.stdout
+    assert "invented-nested-01234" not in done.stdout and "invented-list-98765" not in done.stdout
+    assert "invented-many-23456" not in done.stdout
+    assert (root / "config.yaml").read_text() == "_config_version: 57\n" + settings
