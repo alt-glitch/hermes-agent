@@ -22,6 +22,8 @@ import { FilterMenu } from '../../menus/filter-menu'
 import { useSessionSearch } from '../../sessions/search'
 import { SearchMore } from '../../sessions/search-more'
 import { sessionTitle } from '../../sessions/title'
+import type { OrderHandlers } from '../../sessions/order'
+import '../../sessions/order.css'
 import { useDivisions } from '../../sessions/grouped'
 import { useEveryProfileSessions, rowKey, profileScope } from '../../sessions/every-profile'
 import { SessionCard } from '../../sessions/card'
@@ -50,7 +52,7 @@ const SessionRow = ({
   readonly session: Session
   readonly parent?: Session | undefined
   readonly now: number
-  readonly reorder: boolean
+  readonly reorder?: OrderHandlers | undefined
   readonly showOwner?: boolean
   /** The profile whose server holds the chat. */
   readonly profile: string
@@ -68,18 +70,16 @@ const SessionRow = ({
     <div
       aria-current={open.selected ? 'page' : undefined}
       className="classic-session-row"
+      {...reorder}
       onContextMenu={context.onContextMenu}
       data-selected={open.selected}
       data-unread={session.unread}
       data-card={card}
     >
       {reorder && (
-        <button
-          aria-label={`Reorder ${title}`}
-          className="classic-session-grip"
-          tabIndex={-1}
-          type="button"
-        />
+        <span aria-hidden className="classic-session-grip">
+          <Codicon name="gripper" />
+        </span>
       )}
       <span aria-hidden className="classic-session-dot" />
       <BranchMarker profile={profile} session={session} parent={parent} />
@@ -135,7 +135,7 @@ const Results = ({
       {!folded && (
         <>
           {search.rows.map(session => (
-            <SessionRow key={session.id} now={now} profile={profile} reorder={false} session={session} />
+            <SessionRow key={session.id} now={now} profile={profile} session={session} />
           ))}
           <SearchMore search={search} />
         </>
@@ -158,7 +158,7 @@ const Sessions = ({
   const sessions = useEveryProfileSessions(profiles)
   const pinned = sessions.filter(row => row.session.pinned)
   const rest = sessions.filter(row => !row.session.pinned)
-  const grouped = useDivisions(rest, profiles, now)
+  const { entries: grouped, order } = useDivisions(rest, profiles, now)
   const multi = profiles.length > 1
   const [folded, setFolded] = useState<ReadonlySet<string>>(new Set())
   const fold = (id: string): void =>
@@ -188,7 +188,7 @@ const Sessions = ({
               now={now}
               profile={row.profile}
               showOwner={multi}
-              reorder={false}
+
               session={row.session}
             />
           ))}
@@ -227,7 +227,7 @@ const Sessions = ({
                     now={now}
                     profile={child.profile}
                     showOwner={multi}
-                    reorder
+                    reorder={child === row.item ? order(child) : undefined}
                     parent={row.item.session}
                     session={child.session}
                   />

@@ -12,6 +12,7 @@ import { shownStatus } from '../transcript/view'
 import { projectAt } from '../workspace/state'
 import { groupByRecency, weekStart, type Bucket } from './date-groups'
 import { rowKey, type ProfileSession } from './every-profile'
+import { useSessionOrder } from './order'
 import { branchGroups, type BranchGroup } from './branches'
 import type { SessionView } from './view'
 
@@ -168,9 +169,10 @@ export const useDivisions = (rows: readonly ProfileSession[], profiles: readonly
     available ?? new Map(),
     profiles.length === 1,
   )
-  return entries.map((entry): Divider | (BranchGroup & { kind: 'row' }) => {
+  const grouped = entries.map((entry): Divider | (BranchGroup & { kind: 'row' }) => {
     if (entry.kind === 'divider') return entry
     const group = groups?.get(entry.item)
     return { kind: 'row', item: group?.item ?? entry.item, branches: group?.branches ?? NONE }
   })
+  return useSessionOrder(grouped, profiles[0])
 }

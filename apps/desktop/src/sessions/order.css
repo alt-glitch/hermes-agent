@@ -1,0 +1,15 @@
+:is(.classic-session-row, .portal-chat-row)[data-order-target='before'] {
+  box-shadow: 0 -2px var(--theme-primary, var(--ui-text-secondary));
+}
+
+:is(.classic-session-row, .portal-chat-row)[data-order-target='after'] {
+  box-shadow: 0 2px var(--theme-primary, var(--ui-text-secondary));
+}
+
+.classic-session-row:hover > .classic-session-grip {
+  display: grid;
+  place-items: center;
+  opacity: 1;
+  cursor: grab;
+  color: var(--ui-text-tertiary);
+}

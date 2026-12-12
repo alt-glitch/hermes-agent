@@ -14,6 +14,8 @@ import { NONE } from '../../core/store'
 import { SearchMore } from '../../sessions/search-more'
 import { useSessionSearch } from '../../sessions/search'
 import { branchGroups, type BranchGroup } from '../../sessions/branches'
+import type { OrderHandlers } from '../../sessions/order'
+import '../../sessions/order.css'
 import { useDivisions } from '../../sessions/grouped'
 import { GroupRows } from '../../bots/group-rows'
 import { SessionCard } from '../../sessions/card'
@@ -52,6 +54,7 @@ const Announce = createContext<(text: string) => void>(() => undefined)
 const ChatRow = ({
   session,
   parent,
+  reorder,
   profile,
   agent,
   now,
@@ -59,6 +62,7 @@ const ChatRow = ({
 }: {
   readonly session: Session
   readonly parent?: Session | undefined
+  readonly reorder?: OrderHandlers | undefined
   readonly profile: string
   readonly agent: string | null
   readonly now: number
@@ -91,6 +95,7 @@ const ChatRow = ({
     <div
       aria-current={open.selected ? 'page' : undefined}
       className="portal-chat-row"
+      {...reorder}
       onContextMenu={context.onContextMenu}
       data-selected={open.selected}
       data-unread={session.unread}
@@ -150,10 +155,12 @@ const BranchRows = ({
   group,
   now,
   searching = false,
+  reorder,
 }: {
   readonly group: BranchGroup
   readonly now: number
   readonly searching?: boolean
+  readonly reorder?: OrderHandlers | undefined
 }) => {
   const { t, route, backends } = useServices()
   const {
@@ -171,7 +178,7 @@ const BranchRows = ({
   const count = branches.length - visible.length
   return (
     <>
-      <ChatRow agent={null} now={now} profile={profile} session={session} t={t} />
+      <ChatRow agent={null} now={now} profile={profile} session={session} t={t} reorder={reorder} />
       {visible.map(row => (
         <ChatRow
           agent={null}
@@ -218,7 +225,7 @@ const AgentGroup = ({
   const search = useSessionSearch(profile, listed, query)
   const sessions = searching ? search.rows : listed.filter(session => !session.pinned || session.archived)
   const rows = sessions.map(session => ({ profile, session }))
-  const grouped = useDivisions(rows, [profile], now)
+  const { entries: grouped, order } = useDivisions(rows, [profile], now)
   const [closed, setClosed] = useState<ReadonlySet<string>>(new Set())
   let hidden = false
   const display = useStore(
@@ -302,7 +309,14 @@ const AgentGroup = ({
               ].map(group => <BranchRows key={group.item.session.id} group={group} now={now} searching />)
             : grouped.map(entry => {
                 if (entry.kind === 'row')
-                  return hidden ? null : <BranchRows key={entry.item.session.id} group={entry} now={now} />
+                  return hidden ? null : (
+                    <BranchRows
+                      key={entry.item.session.id}
+                      group={entry}
+                      now={now}
+                      reorder={order(entry.item)}
+                    />
+                  )
                 hidden = closed.has(entry.key)
                 return (
                   <button
