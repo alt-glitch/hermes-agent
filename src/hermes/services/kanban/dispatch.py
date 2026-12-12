@@ -6,6 +6,7 @@ import sys
 from typing import TYPE_CHECKING
 
 from hermes.core.config.store import Unreadable
+from hermes.core.config.views import KanbanSection
 from hermes.kanban.dispatcher import TickResult
 from hermes.kanban.runner import Runner
 from hermes.store import StoreError
@@ -72,7 +73,7 @@ def command(ctx: Invocation) -> int:
         print(f"  - {tid}  ->  {who}  @ {res.workspaces.get(tid) or '-'}{tag}")
     if res.assigned:
         print(
-            f"Auto-assigned to kanban.default_assignee={config.get('kanban.default_assignee')!r}: "
+            f"Auto-assigned to kanban.default_assignee={config.view(KanbanSection).default_assignee!r}: "
             f"{', '.join(res.assigned)}"
         )
     if res.skipped_unassigned:

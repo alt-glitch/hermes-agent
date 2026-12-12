@@ -21,6 +21,8 @@ from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import TYPE_CHECKING
 
+from hermes.tools.scheduling.tool.scan import scan_assembled, scan_prompt
+
 if TYPE_CHECKING:
     from hermes.agent import Notice
 
@@ -123,8 +125,6 @@ def screened(parts: Parts, message: Message) -> Message | Blocked:
     strict scan its create and edit got; with skills or run data in it the whole text gets the looser
     one (and runs with invisible characters removed), and without skills the job's own words are
     still scanned strictly."""
-    from hermes.tools.scheduling.tool.scan import scan_assembled, scan_prompt
-
     words = f"{parts.prompt}\n\n## Run Context\n{parts.extra}" if parts.extra else parts.prompt
     if not (parts.skills or parts.context or parts.script is not None or parts.notepad or parts.monitor):
         error = scan_prompt(message.text)

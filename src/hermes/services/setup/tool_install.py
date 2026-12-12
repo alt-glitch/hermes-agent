@@ -4,12 +4,15 @@ from collections.abc import Mapping
 from pathlib import Path
 
 from hermes.core.config.layers import get
+from hermes.core.endpoint import provider_id
 from hermes.core.text import sanitize_display_text
 from hermes.services.setup import tool_providers
 from hermes.services.setup.files import Files
 from hermes.services.setup.flow import Ctx, Ending, Flow, ask
 from hermes.services.setup.steps import SignedIn, SignIn
-from hermes.tools import runtime
+from hermes.tools import runtime, xai_access
+from hermes.tools.desktop.computer_use.diagnostics import Driver, incompatibility
+from hermes.tools.specs.media import media_route
 from pm import Extras, InstallError, Layout, ensure_tool
 
 _EXTRAS = {"faster_whisper": "stt-whisper", "kittentts": "kittentts", "piper": "piper", "ddgs": "ddgs"}
@@ -18,8 +21,6 @@ KEYS = frozenset({"lightpanda", "chromium", "browserbase", "cua_driver", *_EXTRA
 
 
 def _driver(home: Path, environ: Mapping[str, str], config: Mapping[str, object], *, install: bool) -> str | None:
-    from hermes.tools.desktop.computer_use.diagnostics import Driver, incompatibility
-
     override = environ.get("HERMES_CUA_DRIVER_CMD", "").strip()
     if install and not override:
         path = str(ensure_tool(Layout.resolve({**environ, "HERMES_HOME": str(home)}), "cua-driver").executable)
@@ -93,10 +94,6 @@ def offer(ctx: Ctx, files: Files, key: str) -> Flow[None]:
 
 
 def post_setup(ctx: Ctx, key: str, *, interactive: bool) -> Flow[Ending]:
-    from hermes.core.endpoint import provider_id
-    from hermes.tools import xai_access
-    from hermes.tools.specs.media import media_route
-
     if key not in KEYS:
         ctx.error(f"Unknown post-setup key: {key!r}. Valid keys: {', '.join(sorted(KEYS))}")
         return Ending(code=2)

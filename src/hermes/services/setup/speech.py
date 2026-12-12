@@ -8,6 +8,8 @@ from hermes.services.setup.files import Files
 from hermes.services.setup.flow import Ctx, Flow, ask
 from hermes.services.setup.steps import Keyed, Masked, SignedIn, SignIn, SignInFailed, env_name
 from hermes.services.setup.wizard import choice, yes_no
+from hermes.tools import xai_access
+from pm import Extras, InstallError, Layout
 
 _KEYS = {
     "elevenlabs": ("ElevenLabs", "ELEVENLABS_API_KEY"),
@@ -29,8 +31,6 @@ def credentials(ctx: Ctx, files: Files, now: Current, provider: str, feature: st
             ctx.success(f"xAI {feature} will use your existing XAI_API_KEY (preferred over xAI Grok OAuth)")
         return True
     if provider == "xai":
-        from hermes.tools import xai_access
-
         if xai_access.present({**now.environ, **now.env}, files.home):
             ctx.success(f"xAI {feature} will use your existing xAI credentials")
             return True
@@ -66,8 +66,6 @@ def credentials(ctx: Ctx, files: Files, now: Current, provider: str, feature: st
 
 def install(ctx: Ctx, extra: str, name: str, hint: str) -> Flow[bool]:
     """Install only after a positive choice. Preserve an explicit selection on unsupported hosts."""
-    from pm import Extras, InstallError, Layout
-
     layout = Layout.resolve({**ctx.environ, "HERMES_HOME": str(ctx.home)})
     packages = Extras.load(layout) if (layout.checkout / "pyproject.toml").is_file() else None
     if packages and packages.available(extra):

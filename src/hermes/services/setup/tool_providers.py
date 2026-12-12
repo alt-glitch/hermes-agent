@@ -11,6 +11,8 @@ from hermes.services.setup.changes import Change, DropValue, SetEnv, SetKey, Set
 from hermes.services.setup.files import Files
 from hermes.services.setup.flow import Ctx, Flow, ask
 from hermes.services.setup.steps import Choice, Keyed, Masked, Picked, SignedIn, SignIn, Text, Typed, env_name
+from hermes.tools import xai_access
+from hermes.tools.specs.media import login_present
 from hermes.tools.toolsets import Table, rows
 
 CONFIGURABLE = frozenset({"vision", "tts", "stt", "web", "browser", "image_gen", "video_gen",
@@ -77,8 +79,6 @@ def needs_setup(ctx: Ctx, files: Files, key: str) -> bool:
     if key == "vision":
         return not model_setup.active_provider(current.read(files.store, ctx.environ), files)
     if key == "x_search":
-        from hermes.tools import xai_access
-
         return not xai_access.present({**ctx.environ, **files.store.env().raw}, ctx.home)
     return not get(files.store.user(), key, _FIELDS.get(key, "provider"))
 
@@ -107,16 +107,13 @@ def _credentials(ctx: Ctx, files: Files, provider: Provider) -> Flow[list[Change
     """An empty entry keeps an existing key. A missing required value cancels the entire change."""
     now = current.read(files.store, ctx.environ)
     changes: list[Change] = []
-    if provider.login:
-        from hermes.tools.specs.media import login_present
-
-        if not login_present(ctx.home, provider.login):
-            command = f"hermes auth add {provider.login}"
-            result = yield from ask(SignIn(provider_id(provider.login), provider.label, command,
-                                           activate_if_unset=False), "tools.login")
-            if not isinstance(result, SignedIn):
-                ctx.warning(f"Sign-in did not complete. Try again with `{command}`.")
-                return None
+    if provider.login and not login_present(ctx.home, provider.login):
+        command = f"hermes auth add {provider.login}"
+        result = yield from ask(SignIn(provider_id(provider.login), provider.label, command,
+                                       activate_if_unset=False), "tools.login")
+        if not isinstance(result, SignedIn):
+            ctx.warning(f"Sign-in did not complete. Try again with `{command}`.")
+            return None
     for name in provider.keys:
         keep = " (Enter to keep)" if now.value(name) else ""
         if name.endswith("_URL"):

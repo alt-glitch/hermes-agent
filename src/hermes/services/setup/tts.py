@@ -27,8 +27,8 @@ _EDGE = {
 }
 _LOCAL = {
     "neutts": "NeuTTS needs espeak-ng and downloads a model of about 300 MB on first use.",
-    "kittentts": "KittenTTS downloads a 25–80 MB model on first use.",
-    "piper": "Piper voices use about 20–90 MB each.",
+    "kittentts": "KittenTTS downloads a 25-80 MB model on first use.",
+    "piper": "Piper voices use about 20-90 MB each.",
 }
 
 
@@ -36,15 +36,15 @@ def _label(name: str) -> str:
     return "Nous Subscription" if name == "nous" else _PROVIDERS.get(name, name).partition(" (")[0]
 
 
-def _edge(ctx: Ctx, current_id: str) -> Flow[str]:
-    voices = _EDGE if current_id in _EDGE else {current_id: f"Current voice — {current_id}", **_EDGE}
+def _edge(ctx: Ctx, current_voice: str) -> Flow[str]:
+    voices = _EDGE if current_voice in _EDGE else {current_voice: f"Current voice — {current_voice}", **_EDGE}
     hint = "Choose a voice matching the language you want to speak."
     ctx.info(hint)
     labels = (*voices.values(), "Other voice (enter voice ID)")
-    index = yield from choice(ctx, "Select Edge TTS voice:", labels, tuple(voices).index(current_id),
+    index = yield from choice(ctx, "Select Edge TTS voice:", labels, tuple(voices).index(current_voice),
                               "tts.edge.voice", hint)
     if index == len(voices):
-        return (yield from prompt("Edge TTS voice ID", current_id, "tts.edge.custom"))
+        return (yield from prompt("Edge TTS voice ID", current_voice, "tts.edge.custom"))
     return tuple(voices)[index]
 
 

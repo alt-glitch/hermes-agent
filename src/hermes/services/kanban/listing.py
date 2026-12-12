@@ -2,11 +2,13 @@
 
 import json
 import sys
+import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, TypedDict
 
 from hermes.kanban.boards import BoardError, Boards, slug_of
+from hermes.store.kanban import open_board
 
 if TYPE_CHECKING:
     from argparse import Namespace
@@ -69,8 +71,6 @@ class Request:
 
 
 def _open(request: Request) -> tuple[str, KanbanStore]:
-    from hermes.store.kanban import open_board
-
     chosen = slug_of(request.board)
     if chosen is not None and not request.boards.exists(chosen):
         raise BoardError(f"board {chosen!r} does not exist")
@@ -160,8 +160,6 @@ def board_stats(tasks: list[Task], now: int) -> BoardStats:
 
 
 def stats(request: Request, say: Say) -> int:
-    import time
-
     try:
         _slug, store = _open(request)
     except BoardError as error:
@@ -190,8 +188,6 @@ def _counts(boards: Boards, slug: str) -> dict[str, int]:
     path = boards.database(slug, explicit=True)
     if not path.exists():
         return {}
-    from hermes.store.kanban import open_board
-
     try:
         store = open_board(path)
         try:

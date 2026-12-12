@@ -6,7 +6,7 @@ they ignore `--board` (they name their board themselves).
 import sys
 
 from hermes.kanban.boards import DEFAULT, BoardError, Boards, slug_of
-from hermes.services.kanban.listing import Request
+from hermes.services.kanban.listing import Request, _counts
 from hermes.services.kanban.verbs import Flags
 
 
@@ -27,12 +27,6 @@ def _slug(boards: Boards, raw: str | None, verb: str, *, must_exist: bool) -> st
     elif not slug:
         return _err(f"kanban boards {verb}: slug is required", 2)
     return slug
-
-
-def _counts(boards: Boards, slug: str) -> dict[str, int]:
-    from hermes.services.kanban.listing import _counts as counts
-
-    return counts(boards, slug)
 
 
 def switch_command(request: Request) -> int:

@@ -49,19 +49,19 @@ def run_due(home: Home, environ: Mapping[str, str]) -> None:
             review(home, environ, automatic=True)
 
 
-def main(args: list[str]) -> int:
-    home = Home.at(os.environ["HERMES_HOME"])
+def main(args: list[str], environ: Mapping[str, str]) -> int:
+    home = Home.at(environ["HERMES_HOME"])
     match args:
         case ["tick"]:
-            run_due(home, os.environ)
+            run_due(home, environ)
         case ["curator"]:
-            review(home, os.environ)
+            review(home, environ)
         case ["public-summary", "--consent", version]:
-            print(diagnostics.share(home, version, os.environ))
+            print(diagnostics.share(home, version, environ))
         case _:
             return 2
     return 0
 
 
 if __name__ == "__main__":
-    raise SystemExit(main(sys.argv[1:]))
+    raise SystemExit(main(sys.argv[1:], os.environ))

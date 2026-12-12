@@ -8,12 +8,13 @@ from typing import NamedTuple
 from hermes.core.config.env import UNWRITABLE
 from hermes.core.config.env_settings import EnvSetting, env_settings
 from hermes.core.secret import Secret
-from hermes.gateway.platform_fields import validate
+from hermes.gateway.platform_fields import direct_notice, validate
+from hermes.services import setup
 from hermes.services.setup import current
 from hermes.services.setup.changes import SetEnv, SetKey
 from hermes.services.setup.files import Files
-from hermes.services.setup.flow import Ctx, Flow, ask
-from hermes.services.setup.steps import Checked, Checklist, Keyed, Masked, Text, Typed, env_name
+from hermes.services.setup.flow import Cancelled, Ctx, Flow, ask
+from hermes.services.setup.steps import Cancel, Checked, Checklist, Keyed, Masked, Text, Typed, env_name
 
 _PLATFORMS = {"TELEGRAM": "📱 Telegram", "DISCORD": "💬 Discord", "SLACK": "💼 Slack"}
 
@@ -27,7 +28,7 @@ class Prompt(NamedTuple):
 @cache
 def _labels() -> dict[str, Prompt]:
     """User-facing strings from main's optional settings. The shared catalog decides which are secret."""
-    raw = resources.files("hermes.services.setup").joinpath("quick.json").read_text(encoding="utf-8")
+    raw = resources.files(setup).joinpath("quick.json").read_text(encoding="utf-8")
     return {key: Prompt(*values) for key, values in json.loads(raw).items()}
 
 
@@ -44,6 +45,8 @@ def value(ctx: Ctx, name: str, *, private: bool, keep: bool = False) -> Flow[Set
         ctx.info(f"  {prompt.url}")
     while True:
         answer = yield from ask(Masked(label) if private else Text(label), f"setup.key.{name}")
+        if isinstance(answer, Cancel):
+            raise Cancelled
         raw = answer.value.reveal() if isinstance(answer, Keyed) else answer.text if isinstance(answer, Typed) else ""
         if UNWRITABLE.search(raw):
             ctx.warning(f"Enter a single value for {name}.")
@@ -88,6 +91,9 @@ def missing(ctx: Ctx, files: Files) -> Flow[bool]:
             prefix = setting.name.partition("_")[0]
             if prefix in _PLATFORMS:
                 groups.setdefault(_PLATFORMS[prefix], []).append(setting)
+    if groups and (notice := direct_notice(ctx.home, {**ctx.environ, **now.env}, files.store.user())):
+        ctx.warning(notice)
+        return True
     if groups:
         ctx.header("Messaging Platforms", gap=True)
         ctx.info("Connect Hermes to messaging apps to chat from anywhere.",

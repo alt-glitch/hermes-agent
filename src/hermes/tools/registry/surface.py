@@ -112,7 +112,7 @@ class ToolSurface:
         return replace(self, tools=tools)
 
 
-def _available(specs: list[ToolSpec], ctx: SurfaceContext) -> list[ToolSpec]:
+def available(specs: list[ToolSpec], ctx: SurfaceContext) -> list[ToolSpec]:
     """Availability verdicts, one per distinct check; a check that raises counts as unavailable."""
     verdicts: dict[Any, bool] = {}
     out = []
@@ -156,7 +156,7 @@ def build(ctx: SurfaceContext, *, context_length: int | None = None) -> ToolSurf
     names = registry.select(ctx, table)
     plugin = {spec.name: spec for spec in ctx.plugin_specs if spec.name not in table}
     table = MappingProxyType({**table, **plugin}) if plugin else table
-    specs = _available([table[name] for name in sorted(names) if name in table], ctx)
+    specs = available([table[name] for name in sorted(names) if name in table], ctx)
     offer = ctx.mcp.offer(ctx, frozenset(table)) if ctx.mcp is not None else None
     extra = list(offer.specs) if offer is not None else []
     specs += extra

@@ -5,6 +5,7 @@ from dataclasses import replace
 
 from hermes.core import clock
 from hermes.core.config.store import ConfigStore
+from hermes.core.config.views import ConfigRoot
 from hermes.core.home import ProfileId, ProfileState
 from hermes.core.ids import TaskId
 from hermes.core.redact import Redactor
@@ -101,7 +102,7 @@ def schedule(request: Request, board: Board, flags: Flags) -> int:
     reason = " ".join(flags.words("reason")).strip() or None
     env = request.boards.environ
     config = ConfigStore(request.home.path).load(lookup=env.get)
-    zone, _ = clock.zone_or_host(env.get("HERMES_TIMEZONE") or config.get("timezone"), environ=env)
+    zone, _ = clock.zone_or_host(env.get("HERMES_TIMEZONE") or config.view(ConfigRoot).timezone, environ=env)
     try:
         wake = tasks.deadline(reason, flags.text("until"), zone)
     except (KanbanRefused, ValueError) as error:

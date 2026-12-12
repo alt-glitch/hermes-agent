@@ -9,14 +9,17 @@ and the environment; voice rows follow the configured provider as `main` does.
 import importlib.util
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
 
+from hermes.core.config.store import ConfigStore
+from hermes.core.config.views import ModelSection
 from hermes.services.setup.flow import Ctx
 from hermes.services.setup.steps import Tone
-
-if TYPE_CHECKING:
-    from hermes.core.config.store import ConfigStore
-    from hermes.tools import SurfaceContext
+from hermes.tools import SurfaceContext
+from hermes.tools.registry import load
+from hermes.tools.registry.surface import available
+from hermes.tools.specs.media import image_provider_available, login_present
+from hermes.tools.specs.video_capabilities import providers
+from hermes.tools.specs.web import web_available
 
 _WEB_MISSING = ("EXA_API_KEY, PARALLEL_API_KEY, FIRECRAWL_API_KEY/FIRECRAWL_API_URL, TAVILY_API_KEY, "
                 "PERPLEXITY_API_KEY, KEENABLE_API_KEY, or SEARXNG_URL")
@@ -62,29 +65,14 @@ def _voice(kind: str, provider: str, rows: Mapping[str, tuple[str, tuple[str, ..
 
 def _groups(store: ConfigStore, keys: Mapping[str, str]) -> tuple[SurfaceContext, dict[str, bool]]:
     """Toolset -> whether any of its tools is available here (the registry's own checks)."""
-    from hermes.tools import SurfaceContext
-    from hermes.tools.registry import load
-    from hermes.tools.registry.types import resolve_ref
-
     config = store.load(lookup=keys.get)
-    model = config.get("model")
-    model = model if isinstance(model, Mapping) else {}
-    ctx = SurfaceContext(platform="cli", model=str(model.get("default") or ""),
-                         provider=str(model.get("provider") or ""), oneshot=False, config=config,
+    model = config.view(ModelSection)
+    ctx = SurfaceContext(platform="cli", model=model.default or "", provider=model.provider or "",
+                         oneshot=False, config=config,
                          environ={"HERMES_INTERACTIVE": "1", **keys, "HERMES_HOME": str(store.root)})
-    verdicts: dict[object, bool] = {}
-    groups: dict[str, bool] = {}
-    for spec in load().values():
-        if spec.toolset not in {"vision", "browser"}:
-            continue
-        if spec.available is not None and spec.available not in verdicts:
-            try:
-                verdicts[spec.available] = bool(resolve_ref(spec.available)(ctx))
-            except Exception:  # a check that cannot run here counts as "not available"
-                verdicts[spec.available] = False
-        up = spec.available is None or verdicts[spec.available]
-        groups[spec.toolset] = groups.get(spec.toolset, False) or up
-    return ctx, groups
+    specs = [spec for spec in load().values() if spec.toolset in {"vision", "browser"}]
+    ready = {spec.toolset for spec in available(specs, ctx)}
+    return ctx, {name: name in ready for name in ("vision", "browser")}
 
 
 _MEDIA = {"xai": "xAI", "openrouter": "OpenRouter", "deepinfra": "DeepInfra", "openai": "OpenAI",
@@ -93,9 +81,6 @@ _MEDIA = {"xai": "xAI", "openrouter": "OpenRouter", "deepinfra": "DeepInfra", "o
 
 def _media(ctx: SurfaceContext, store: ConfigStore) -> list[Row]:
     """Show locally available backends, including those the user can select in hermes tools."""
-    from hermes.tools.specs.media import image_provider_available, login_present
-    from hermes.tools.specs.video_capabilities import providers
-
     if login_present(store.root, "nous") and not ctx.environ.get("FAL_KEY"):
         image = Row("Image Generation (Nous subscription)", True)
     elif image_provider_available(ctx, "fal"):
@@ -114,8 +99,6 @@ def _media(ctx: SurfaceContext, store: ConfigStore) -> list[Row]:
 
 
 def rows(store: ConfigStore, tree: Mapping[str, object], keys: Mapping[str, str]) -> list[Row]:
-    from hermes.tools.specs.web import web_available
-
     surface, groups = _groups(store, keys)
 
     def section(name: str) -> Mapping[str, object]:

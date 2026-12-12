@@ -3,7 +3,6 @@
 import json
 import os
 import sys
-import threading
 import time
 from collections.abc import Mapping
 from contextlib import closing, suppress
@@ -13,8 +12,9 @@ from hermes.agent import EndReason, Event, Session, SessionOptions, ToolFinished
 from hermes.core.config.store import ConfigStore
 from hermes.core.home import Home, ProfileState
 from hermes.core.ids import task_id
+from hermes.core.owner import Background, Ended, Job, Raised, Stop
 from hermes.core.redact import Redactor
-from hermes.core.units import EpochSeconds, epoch_seconds
+from hermes.core.units import EpochSeconds, epoch_seconds, seconds
 from hermes.kanban import cleanup
 from hermes.kanban.boards import Boards
 from hermes.kanban.context import brief
@@ -41,26 +41,23 @@ def _owns(store: KanbanStore, claim: Claim) -> bool:
     )
 
 
-def _watch(store: KanbanStore, claim: Claim, cancel: Cancel, stop: threading.Event, deadline: int | None) -> None:
+def _watch(stop: Stop, store: KanbanStore, claim: Claim, cancel: Cancel, deadline: EpochSeconds | None) -> None:
     """The dispatch command can exit long before this worker. Renew the lease without faking agent heartbeats."""
     writer = BoardWriter(store.db)
-    try:
-        while not stop.wait(1):
-            now = _now()
-            if deadline is not None and now >= deadline:
-                cancel.set("runtime limit")
+    while not stop.wait(seconds(1)):
+        now = _now()
+        if deadline is not None and now >= deadline:
+            cancel.set("runtime limit")
+            return
+        if not _owns(store, claim):
+            cancel.set("kanban claim ended")
+            return
+        if claim.expires - now <= DEFAULT_CLAIM_TTL / 2:
+            extended = writer.renew(claim, now)
+            if extended is None:
+                cancel.set("kanban claim lost")
                 return
-            if not _owns(store, claim):
-                cancel.set("kanban claim ended")
-                return
-            if claim.expires - now <= DEFAULT_CLAIM_TTL / 2:
-                extended = writer.renew(claim, now)
-                if extended is None:
-                    cancel.set("kanban claim lost")
-                    return
-                claim = extended
-    except Exception:
-        cancel.set("kanban lease check failed")
+            claim = extended
 
 
 _JUDGE = (
@@ -123,11 +120,16 @@ def _run(
     store: KanbanStore, task: Task, claim: Claim, env: Mapping[str, str], skills: tuple[str, ...], limit: int
 ) -> int:
     redact = Redactor(exact_secrets=held_secrets(env))
-    cancel, stop = Cancel(), threading.Event()
+    cancel = Cancel()
     run = next(row for row in store.runs(task.id) if row.id == claim.run)
-    deadline = run.started_at + run.max_runtime_seconds if run.max_runtime_seconds else None
-    monitor = threading.Thread(target=_watch, args=(store, claim, cancel, stop, deadline), name="kanban lease")
-    monitor.start()
+    deadline = epoch_seconds(run.started_at + run.max_runtime_seconds) if run.max_runtime_seconds else None
+
+    def on_end(_job: Job, result: Ended) -> None:
+        if isinstance(result, Raised):
+            cancel.set("kanban lease check failed")
+
+    monitor = Background("kanban worker", on_end=on_end)
+    monitor.thread("lease", _watch, store, claim, cancel, deadline)
     try:
         home = Home.at(env["HERMES_HOME"])
         if home.profile.name != task.assignee or home.store.state(home.profile) is not ProfileState.LIVE:
@@ -169,8 +171,8 @@ def _run(
             BoardWriter(store.db, holder=claim).fail(claim.task, outcome, reason, _now(), limit, run=claim.run)
         return 1
     finally:
-        stop.set()
-        monitor.join()
+        # The lease check may still be using the board connection owned by main.
+        monitor.close(timeout=None)
 
 
 def main() -> int:

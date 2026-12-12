@@ -5,6 +5,7 @@ from hermes.services.setup.changes import Change, DropValue, SetValue
 from hermes.services.setup.files import Files
 from hermes.services.setup.flow import Ctx, Flow
 from hermes.services.setup.wizard import choice, prompt
+from hermes.tools.media.stt import model_choices
 
 _PROVIDERS = {
     "local": "Local Whisper (free, on-device, no API key)",
@@ -18,8 +19,6 @@ _PROVIDERS = {
 
 
 def choose(ctx: Ctx, files: Files) -> Flow[None]:
-    from hermes.tools.media.stt import model_choices
-
     now = current.read(files.store, ctx.environ)
     providers = dict(_PROVIDERS)
     if now.value("TOOL_GATEWAY_USER_TOKEN"):

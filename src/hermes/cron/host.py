@@ -28,7 +28,9 @@ from hermes.cron.failure import Cause, Failure
 from hermes.cron.ledger import Delivery, Execution, Ledger, Status
 from hermes.cron.record import Job
 from hermes.cron.scheduler import MAX_KEPT, Outcome, Scheduler, Settings, this_process
+from hermes.store.admissions import run_session
 from hermes.store.cron import Incident, Incidents, open_executions
+from hermes.store.sessions import open_state_reader
 from hermes.tools.exec import child_environ
 from hermes.tools.scheduling import jobs as jobfile
 from hermes.tools.scheduling.schedule import Cron, next_after
@@ -211,13 +213,9 @@ class Work:
         start, end = row.started_at.epoch - 1, row.finished_at.epoch + 1
         written = [f for f in folder.glob("*.md") if start <= f.stat().st_mtime <= end]
         session = None
-        if not job.no_agent:
-            from hermes.store.admissions import run_session
-            from hermes.store.sessions import open_state_reader
-
-            if (db := open_state_reader(self.home.path)) is not None:
-                with closing(db):
-                    session = run_session(db, job.id, row.id)
+        if not job.no_agent and (db := open_state_reader(self.home.path)) is not None:
+            with closing(db):
+                session = run_session(db, job.id, row.id)
         if row.status is Status.COMPLETED:
             if not written:
                 return None
