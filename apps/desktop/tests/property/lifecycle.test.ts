@@ -24,6 +24,33 @@ import type { Logger } from '../../main/log.ts'
 
 const silent: Logger = { debug() {}, info() {}, warn() {}, error() {}, flush() {} }
 
+test('a file draft opened during the quit prompt prevents teardown until resolved, even on relaunch', () => {
+  let dirty = false
+  const lifecycle = new Lifecycle({
+    children: new ChildRegistry(() => {
+      throw new Error('no spawns')
+    }),
+    log: silent,
+    exit: () => {},
+    ask: () => {},
+    protectEdits: () => dirty,
+  })
+  lifecycle.reportWork(1, { count: 1, titles: ['live turn'] })
+  lifecycle.requestQuit()
+  expect(lifecycle.phase).toBe('asking')
+  dirty = true
+  lifecycle.requestQuit(true)
+  expect(lifecycle.phase).toBe('asking')
+  lifecycle.answer('quit')
+  expect(lifecycle.phase).toBe('running')
+  lifecycle.forgetWindow(1)
+  lifecycle.requestQuit()
+  expect(lifecycle.phase).toBe('running')
+  dirty = false
+  lifecycle.requestQuit()
+  expect(lifecycle.phase).toBe('quitting')
+})
+
 class FakeProcess implements Process {
   readonly pid: number
   readonly signals: ('SIGTERM' | 'SIGKILL')[] = []

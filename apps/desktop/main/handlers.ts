@@ -90,6 +90,7 @@ function coreHandlers(ctx: HandlerContext): HandlersOf<typeof coreChannels> {
     },
 
     'app.activeWork': (work, caller) => {
+      if ('unsavedFiles' in work) return ctx.windows.reportEdits(caller.windowId, work.unsavedFiles)
       ctx.lifecycle.reportWork(caller.windowId, work)
       ctx.workChanged()
     },
@@ -207,7 +208,7 @@ function coreHandlers(ctx: HandlerContext): HandlersOf<typeof coreChannels> {
 
     'updates.status': () => ctx.updater.status,
     'updates.check': ({ force }) => ctx.updater.check(force),
-    'updates.apply': () => ctx.updater.apply(),
+    'updates.apply': () => (ctx.windows.protectEdits() ? ctx.updater.status : ctx.updater.apply()),
 
     'log.write': ({ level, message, source }) =>
       ctx.log[level]('renderer', message, source === undefined ? undefined : { source }),

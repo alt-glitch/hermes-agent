@@ -7,6 +7,7 @@ import { StrictMode, useEffect, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 
 import { App } from '../app/app'
+import { FileExitGuard } from '../workspace/file-exit'
 import {
   createServices,
   createWindow,
@@ -66,6 +67,7 @@ const Provide = ({ services }: { readonly services: Services }) => {
     <ServicesContext value={t === services.t ? services : { ...services, t }}>
       <ProfileFont />
       <App />
+      <FileExitGuard />
     </ServicesContext>
   )
 }

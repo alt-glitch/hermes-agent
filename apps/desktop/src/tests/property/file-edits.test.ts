@@ -1,12 +1,32 @@
 /** Save/rename ordering, external edits and stale paths from 7cc7fee504 and ec7340dd52. */
 import { expect, test } from 'bun:test'
-import { createEdits } from '../../workspace/edits'
+import { createEdits, pendingEdits } from '../../workspace/edits'
 
 const refused = async () => {
   throw new Error('locked')
 }
 
 const draft = { original: 'initial', text: 'my changes', state: 'editing' } as const
+
+test('exit review keeps failed writes, pending saves and later typing in their original profile', async () => {
+  const edits = createEdits()
+  const key = edits.key('work', '/reports/notes.md')
+  const current = () => pendingEdits(edits.drafts.get())
+  edits.write(key, { ...draft, text: 'initial' })
+  expect(current()).toEqual([])
+  edits.write(key, draft)
+  await expect(edits.save(key, refused)).rejects.toThrow('locked')
+  expect(current()).toEqual([{ key, edit: draft, path: '/reports/notes.md', profile: 'work' }])
+  const result = Promise.withResolvers<null>()
+  const save = edits.save(key, () => result.promise)
+  edits.change(key, 'initial')
+  expect(current()[0]?.edit.state).toBe('saving')
+  result.resolve(null)
+  await save
+  expect(current()[0]?.edit).toEqual({ original: 'my changes', text: 'initial', state: 'editing' })
+  await edits.save(key, async () => null)
+  expect(current()).toEqual([])
+})
 
 test('folder rename waits for a started save and carries newer typing to the new path', async () => {
   const edits = createEdits()

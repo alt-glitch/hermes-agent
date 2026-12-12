@@ -58,6 +58,8 @@ export interface WorkSummary {
 
 export interface LifecycleDeps {
   readonly children: ChildRegistry
+  /** Before leaving running or accepting a pending quit, check each window's file editors. */
+  readonly protectEdits?: () => boolean
   /** Shows the "still working" prompt; the answer comes back through `answer()`. */
   readonly ask: (work: WorkSummary) => void
   /** Ends the process. Called once, after the registry is empty. */
@@ -110,10 +112,13 @@ export class Lifecycle {
   }
 
   requestQuit(force = false): void {
+    if ((this.#phase === 'running' || (force && this.#phase === 'asking')) && this.#deps.protectEdits?.())
+      return
     this.#dispatch({ type: 'quit', force })
   }
 
   answer(choice: 'keep' | 'quit'): void {
+    if (this.#phase === 'asking' && choice === 'quit' && this.#deps.protectEdits?.()) choice = 'keep'
     this.#dispatch({ type: 'answer', choice })
   }
 

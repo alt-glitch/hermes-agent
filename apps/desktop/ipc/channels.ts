@@ -73,10 +73,13 @@ export const coreChannels = {
 
   // The app as a whole.
   'app.activeWork': send(
-    s.object({
-      count: s.number({ int: true, min: 0, max: 10_000 }),
-      titles: s.array(s.string({ max: 500 }), { max: 50 }),
-    }),
+    s.union(
+      s.object({ unsavedFiles: s.boolean }),
+      s.object({
+        count: s.number({ int: true, min: 0, max: 10_000 }),
+        titles: s.array(s.string({ max: 500 }), { max: 50 }),
+      }),
+    ),
   ),
   'app.quit': send(s.none),
   'app.relaunch': send(s.none),

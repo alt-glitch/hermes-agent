@@ -150,7 +150,7 @@ export interface WindowState {
 }
 
 /** A menu item or window shortcut whose action lives in the renderer. */
-export type AppCommand = 'close-tab' | 'reload' | 'find' | 'open-folder' | 'open-updates'
+export type AppCommand = 'close-tab' | 'reload' | 'find' | 'open-folder' | 'open-updates' | 'review-unsaved'
 
 /** A `hermes://<kind>/<name>?<params>` link the renderer acts on. */
 export interface DeepLink {

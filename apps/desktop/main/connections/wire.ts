@@ -33,6 +33,7 @@ export interface WireInput {
   /** A ready backend stopped answering. */
   readonly onExit: (profile: ProfileId) => void
   readonly onConnections: (view: ConnectionsView) => void
+  readonly protectEdits: () => boolean
   /** Holds local dials while a `hermes update` replaces the install. */
   readonly gate: UpdateGate
   /** config.yaml `desktop.ssh_*`, once something reads them. */
@@ -68,6 +69,7 @@ export function wireConnections(input: WireInput): {
     log,
     profile: () => input.primary,
     onChanged: input.onConnections,
+    protectEdits: input.protectEdits,
     redial: () => backends.retarget(),
   })
   const backends = new Backends(

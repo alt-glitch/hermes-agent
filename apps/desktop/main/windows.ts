@@ -76,6 +76,7 @@ export class Windows {
   readonly #deps: WindowsDeps
   readonly #registry = new WindowRegistry<BrowserWindow>()
   readonly #published = new Map<Subscriber, string>()
+  readonly #dirty = new Set<number>()
   readonly #appUrlPrefix: string
   #main: BrowserWindow | null = null
   #closing = false
@@ -122,7 +123,10 @@ export class Windows {
     window.on('close', event => {
       this.#persistGeometry(window)
       const policy = this.#deps.mainClose()
-      if (policy === 'close') return
+      if (policy === 'close') {
+        if (this.protectEdits(window.id)) event.preventDefault()
+        return
+      }
       event.preventDefault()
       if (policy === 'hide') window.hide()
       else this.#deps.requestQuit()
@@ -244,11 +248,29 @@ export class Windows {
     }
   }
 
+  reportEdits(id: number, dirty: boolean) {
+    if (dirty) this.#dirty.add(id)
+    else this.#dirty.delete(id)
+  }
+
+  /** Stop a specific close, or an app-wide quit, at the first window that needs review. */
+  protectEdits(id?: number): boolean {
+    for (const owner of this.#dirty) {
+      if (id !== undefined && owner !== id) continue
+      const window = this.window(owner)
+      if (!window) continue
+      focusWindow(window)
+      this.pushTo(owner, 'app.command', 'review-unsaved')
+      return true
+    }
+    return false
+  }
+
   /** Asks the page to close, and takes the window away if it has not let go within the grace. */
   closeGracefully(window: BrowserWindow): void {
-    if (window.isDestroyed()) return
+    if (window.isDestroyed() || this.protectEdits(window.id)) return
     const deadline = setTimeout(() => {
-      if (!window.isDestroyed()) window.destroy()
+      if (!window.isDestroyed() && !this.protectEdits(window.id)) window.destroy()
     }, CLOSE_GRACE_MS)
     window.once('closed', () => clearTimeout(deadline))
     window.close()
@@ -293,7 +315,12 @@ export class Windows {
     this.#registry.add(window, role)
     if (policy.surface === 'overlay') this.#float(window, role.kind)
     this.#wire(window, role)
+    if (role.kind !== 'main')
+      window.on('close', event => {
+        if (this.protectEdits(id)) event.preventDefault()
+      })
     window.on('closed', () => {
+      this.#dirty.delete(id)
       this.#registry.remove(id)
       this.#deps.onWindowClosed(id)
     })
@@ -420,6 +447,7 @@ export class Windows {
     // A crashed app page reloads, but at most three times a minute, so a crash loop cannot spin.
     const crashes: number[] = []
     contents.on('render-process-gone', (_event, details) => {
+      this.#dirty.delete(window.id)
       this.#deps.log.error('windows', 'renderer gone', {
         kind: role.kind,
         reason: details.reason,

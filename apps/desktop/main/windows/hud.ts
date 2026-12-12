@@ -102,6 +102,7 @@ export class HudController {
   open(sessionId: string | null, profile: ProfileId | null): HudState {
     const hud = this.#hud
     if (hud.state === 'open' && profile !== null && profile !== hud.profile) {
+      if (this.#deps.windows.protectEdits(hud.window.id)) return this.state
       this.#spawn(sessionId, profile, hud.restoreMain)
       hud.window.destroy()
     } else if (hud.state === 'open') {
@@ -129,6 +130,7 @@ export class HudController {
   close(): void {
     const hud = this.#hud
     if (hud.state === 'open') {
+      if (this.#deps.windows.protectEdits(hud.window.id)) return
       this.#hud = { ...hud, state: 'closing' }
       this.#deps.windows.closeGracefully(hud.window)
     } else if (hud.state === 'closed') {

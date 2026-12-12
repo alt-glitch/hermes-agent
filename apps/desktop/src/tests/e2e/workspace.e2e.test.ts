@@ -707,6 +707,100 @@ test(`portal: workspace grid editor splits, merges and applies without losing th
   })
 }, 120000)
 
+test('portal: closing a window, reloading and quitting protect another window’s unsaved file edits', async () => {
+  const w = await World.create([])
+  world = w
+  const root = project(w, 'Keep drafts')
+  const path = join(root, 'marker.txt')
+  const app = await w.launch()
+  await guard(w, app, 'unsaved-exit', async () => {
+    await folderShown(app, 'Home')
+    const existing = new Set((await AppWindow.targets(app.port)).map(page => page.webSocketDebuggerUrl))
+    await app.eval("window.hermes.invoke('window.openInstance', {})")
+    const target = await until(
+      async () =>
+        (await AppWindow.targets(app.port)).find(
+          page => page.type === 'page' && !existing.has(page.webSocketDebuggerUrl),
+        ),
+      10000,
+      'second instance',
+    )
+    const other = new AppWindow(await Page.open(target.webSocketDebuggerUrl, target.url), app.port)
+    await other.waitFor(`!!document.querySelector('${chip}')`, 'second workspace')
+    await choose(other, 'Keep drafts')
+    await folderShown(other, root)
+    await other.click('button[aria-label="Show right sidebar"]')
+    await pressButton(other, fileButton('marker.txt'))
+    const edit = async (text: string) => {
+      await pressButton(other, previewButton('Edit'))
+      await other.waitFor("document.activeElement.matches('.cm-content')", 'file editor')
+      await other.type(text)
+    }
+    const dialog = "document.querySelector('.app-dialog')"
+    const review = async () =>
+      other.waitFor(dialog + "?.textContent.includes('marker.txt')", 'save before leaving', 6000)
+    await edit('keep ')
+    await other.eval("window.hermes.send('window.control',{action:'close'})")
+    await review()
+    await other.screenshot(join(w.dir, 'exit-review.png'))
+    await pressButton(other, button('Keep editing'))
+    expect(await other.text('.cm-content')).toContain('keep ')
+    const gateway = await app.eval<{ id: string; ok: boolean }>(
+      "window.hermes.invoke('connections.save',{kind:'remote',label:'Other machine',url:'http://127.0.0.1:9',token:'synthetic'})",
+    )
+    expect(gateway.ok).toBe(true)
+    const select = `window.hermes.invoke('connections.select',{id:${JSON.stringify(gateway.id)}})`
+    expect(await app.eval(select)).toMatchObject({ ok: false })
+    await review()
+    expect(await app.eval("window.hermes.invoke('connections.list')")).toMatchObject({
+      active: 'local',
+      primary: 'local',
+    })
+    await pressButton(other, button('Keep editing'))
+    // The CLI or another writer can update the saved primary under this app.
+    const registry = join(w.home, 'gateway-connections.json')
+    const before = JSON.parse(readFileSync(registry, 'utf8')) as Record<string, unknown>
+    writeFileSync(registry, JSON.stringify({ ...before, primary: gateway.id }))
+    await review()
+    expect(await app.eval("window.hermes.invoke('connections.list')")).toMatchObject({
+      active: 'local',
+      primary: gateway.id,
+    })
+    await pressButton(other, button('Keep editing'))
+    await app.eval("window.hermes.send('app.quit')")
+    await review()
+    writeFileSync(path, 'external')
+    await pressButton(other, button('Save all'))
+    await other.waitFor("!!document.querySelector('.app-dialog [role=alert]')", 'conflict when quitting')
+    expect(readFileSync(path, 'utf8')).toBe('external')
+    await pressButton(other, button('Keep editing'))
+    expect(await other.text('.cm-content')).toContain('keep ')
+    await other.eval('location.reload()')
+    await review()
+    await pressButton(other, button('Discard changes'))
+    await other.waitFor('!document.querySelector(".cm-editor")', 'discard finished')
+    expect(readFileSync(path, 'utf8')).toBe('external')
+    await edit('saved ')
+    expect(await other.text('.cm-content')).toContain('saved external')
+    await app.eval("window.hermes.send('app.quit')")
+    await review()
+    await pressButton(other, button('Save all'))
+    await other.waitFor(`!${dialog}&& !document.querySelector('.cm-editor')`, 'saved on request')
+    expect(readFileSync(path, 'utf8')).toBe('saved external')
+    await other.eval("window.hermes.send('window.control',{action:'close'})")
+    await until(
+      async () =>
+        (await AppWindow.targets(app.port)).some(
+          page => page.webSocketDebuggerUrl === target.webSocketDebuggerUrl,
+        )
+          ? null
+          : true,
+      5000,
+      'clean window closed',
+    )
+  })
+}, 120_000)
+
 test('portal: a second window can join a worktree during confirmation and keep an unsaved edit', async () => {
   const w = await World.create([])
   world = w

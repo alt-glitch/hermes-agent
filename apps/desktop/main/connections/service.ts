@@ -29,7 +29,7 @@ import { StoreBusy } from '../shared-file.ts'
 import type { Authorize, Flow } from './oauth.ts'
 import { AGENT_PROVIDER, PORTAL_PROVIDER, gatewayFlow, portalFlow, signIn, stale } from './oauth.ts'
 import type { Entry, Registry } from './registry.ts'
-import { findEntry, parseRegistry, Refusal, saveEntry, setPrimary } from './registry.ts'
+import { findEntry, LOCAL_ID, parseRegistry, Refusal, saveEntry, setPrimary } from './registry.ts'
 import { extraHeaders, GatewayHandshakes, headerNames } from './headers.ts'
 import { remoteEndpoint, testUpgrade } from './remote.ts'
 import { sshDefaults, sshHosts } from './ssh-config.ts'
@@ -58,6 +58,7 @@ export interface ConnectionsDeps {
   /** The profile a test dial uses. */
   readonly profile: () => ProfileId
   readonly onChanged: (view: ConnectionsView) => void
+  readonly protectEdits?: () => boolean
   /** The target may be another now, or a sign-in may unblock it: dial the primary again. */
   readonly redial: () => void
 }
@@ -163,14 +164,25 @@ export class Connections {
     return this.#deps.ssh.terminal(target.id, owner.profile, cwd)
   }
 
-  #current(): BackendTarget {
-    const chosen = this.#selected === null ? undefined : findEntry(this.#registry, this.#selected)
+  #current(registry = this.#registry, selected = this.#selected): BackendTarget {
+    const chosen = selected === null ? undefined : findEntry(registry, selected)
     if (chosen && this.#deps.override === null) return targetOf(chosen)
-    return resolveTarget(this.#deps.override, this.#registry)
+    return resolveTarget(this.#deps.override, registry)
+  }
+
+  #leaveWithEdits(registry: Registry, selected = this.#selected) {
+    return (
+      this.#current().kind === 'local' &&
+      this.#current(registry, selected).kind !== 'local' &&
+      this.#deps.protectEdits?.()
+    )
   }
 
   #changed(registry: Registry, selected = this.#selected, reauthorize = false): void {
     const before = this.#current()
+    // Another writer may have changed the saved primary. Accept its list but
+    // keep this launch on the local host until the user can safely switch.
+    if (this.#leaveWithEdits(registry, selected)) selected = LOCAL_ID
     this.#registry = registry
     this.#selected = selected !== null && findEntry(registry, selected) ? selected : null
     const after = this.#current()
@@ -263,7 +275,13 @@ export class Connections {
     selected?: string | null,
   ): Promise<ConnectionsResult> {
     try {
-      this.#changed(await this.#deps.store.update(change), selected)
+      const updated = await this.#deps.store.update(registry => {
+        const next = change(registry)
+        if (this.#leaveWithEdits(next, selected))
+          throw new Refusal('Resolve unsaved file edits before switching gateways.')
+        return next
+      })
+      this.#changed(updated, selected)
       return { ok: true, id: id(), view: this.view() }
     } catch (error) {
       if (error instanceof Refusal || error instanceof StoreBusy) return { ok: false, message: error.message }

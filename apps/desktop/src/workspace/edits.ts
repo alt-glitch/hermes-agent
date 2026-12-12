@@ -12,6 +12,14 @@ export interface Edit {
 
 const editKey = (profile: string, path: string) => profile + '\0' + path
 
+export const pendingEdits = (drafts: ReadonlyMap<string, Edit>) =>
+  [...drafts]
+    .filter(([, edit]) => edit.state === 'saving' || edit.text !== edit.original)
+    .map(([key, edit]) => {
+      const border = key.indexOf('\0')
+      return { key, edit, profile: key.slice(0, border), path: key.slice(border + 1) }
+    })
+
 const within = (key: string, root: string) =>
   key === root || key.startsWith(root + '/') || (!root.includes('\0/') && key.startsWith(root + '\\'))
 

@@ -110,6 +110,7 @@ export async function start(
   const settings = new Settings(app.getPath('userData'))
   const lifecycle = new Lifecycle({
     children,
+    protectEdits: () => windows.protectEdits(),
     log,
     // An update that installs on the way out replaces this once every child is stopped.
     exit: () => exitAction(),
@@ -266,6 +267,7 @@ export async function start(
     onStatus: status => windows.broadcast('backend.changed', status),
     onExit: profile => windows.broadcast('backend.exited', { profile, code: null, signal: null }),
     onConnections: view => windows.broadcast('connections.changed', view),
+    protectEdits: () => windows.protectEdits(),
   })
   const gatewayService = new GatewayService({
     children,
@@ -316,6 +318,7 @@ export async function start(
       hermesHome: startup.hermesHome,
       userData: app.getPath('userData'),
       quit: exit => {
+        if (windows.protectEdits()) return
         if (exit !== undefined) exitAction = exit
         lifecycle.requestQuit(true)
       },
@@ -391,6 +394,7 @@ export async function start(
             )
           },
           relaunch: () => {
+            if (windows.protectEdits()) return
             app.relaunch()
             lifecycle.requestQuit(true)
           },
@@ -452,7 +456,7 @@ export async function start(
   )
   const remedied = (outcome: Outcome): void => {
     writeRecord(context.remedyPath, outcome.record)
-    if (outcome.relaunch === null || lifecycle.phase !== 'running') return
+    if (outcome.relaunch === null || lifecycle.phase !== 'running' || windows.protectEdits()) return
     log.warn('launch', `relaunching with --${SWITCH[outcome.relaunch.remedy].name}`, {
       reason: outcome.relaunch.reason,
     })

@@ -1,6 +1,6 @@
 import type { Bridge, DataUrlFile, TextPreview } from '@hermes/desktop-ipc'
 import { isProfileId } from '@hermes/desktop-ipc'
-import { lazy, Suspense, useCallback, useMemo, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react'
 import { useServices } from '../app/services'
 import { createResource } from '../core/latest'
 import { useStore } from '../core/react'
@@ -9,6 +9,7 @@ import { Diagram } from '../artifacts/embeds'
 import { Codicon } from '../ui/icon'
 import { leaf } from './state'
 import { unwrap, useWatch } from './watch'
+import { writeEdit } from './file-write'
 
 const CodeEditor = lazy(async () => ({ default: (await import('../ui/code-editor')).CodeEditor }))
 
@@ -61,6 +62,16 @@ export const FilePreview = ({
   const target = preview?.file.path ?? path
   const key = edits.key(profile, target)
   const edit = useStore(edits.drafts, values => values.get(key))
+  // Another view of this file or the window's exit dialog can also finish
+  // a draft. Re-read before Edit is available again, even after a conflict.
+  useEffect(() => {
+    let active = edits.drafts.get().has(key)
+    return edits.drafts.subscribe(() => {
+      const next = edits.drafts.get().has(key)
+      if (active && !next) reload()
+      active = next
+    })
+  }, [edits, key, reload])
   const file = preview?.kind === 'text' ? preview.file : null
   const name = leaf(path)
   const diagram = file && !file.truncated && !file.binary && /\.(?:mmd|mermaid)$/i.test(name)
@@ -71,23 +82,7 @@ export const FilePreview = ({
     edit?.state === 'editing' && result.status === 'ready' && (!editable || edit.original !== file.text)
   const save = async (force = false) => {
     try {
-      await edits.save(key, async current => {
-        const response = await bridge.invoke('fs.writeText', {
-          path: target,
-          ...(isProfileId(profile) ? { profile } : {}),
-          text: current.text,
-          expected: force ? (current.observed ?? current.original) : current.original,
-        })
-        if (!response.ok && response.error.kind === 'changed') {
-          const latest = unwrap(await bridge.invoke('fs.readText', { path: target }))
-          if (latest.binary || latest.truncated || latest.text.includes('\uFFFD'))
-            throw new Error(response.error.message)
-          return latest.text
-        }
-        unwrap(response)
-        reload()
-        return null
-      })
+      await edits.save(key, current => writeEdit(bridge, profile, target, current, force))
     } catch (error) {
       toasts.show({
         kind: 'error',
@@ -99,7 +94,6 @@ export const FilePreview = ({
   }
   const discard = () => {
     edits.write(key, null)
-    reload()
   }
   const action = edit?.state === 'conflict' ? t.t('preview.overwrite') : t.t('common.save')
   const dirty = edit !== undefined && edit.text !== edit.original
