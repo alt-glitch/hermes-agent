@@ -627,41 +627,13 @@ def shared_credentials(ctx: Context, home: Path, source: Path) -> list[str]:
     return sorted(shared)
 
 
-def _run_elsewhere(root: Path):
-    """Whether a plugin runs a home's profile elsewhere (`<root>/profiles_run_elsewhere/<id>.json`):
-    such a home's `.env` is that backend's, so no credential of it is read here."""
-    folder = root / "profiles_run_elsewhere"
-    try:
-        names = os.listdir(folder)
-    except (FileNotFoundError, PermissionError):
-        return lambda _home: False
-    except OSError:
-        return lambda _home: True  # an unreadable marker folder marks every profile
-    marked = [n[:-5] for n in names
-              if n.endswith(".json") and (n == "default.json" or homes.PROFILE_ID_RE.fullmatch(n[:-5]))]
-
-    def covers(home: Path) -> bool:
-        for name in marked:
-            other = root if name == "default" else root / homes.PROFILES_DIR / name
-            try:
-                if other == home or os.path.samefile(other, home):
-                    return True
-            except OSError:
-                continue
-        return False
-
-    return covers
-
-
 def credential_reader(launch: homes.Home, environ: Mapping[str, str]) -> Callable[[Path], dict[str, str]]:
     """Read local bot credentials with the same ownership rules for list, clone and doctor."""
-    from hermes.core.profiles import channels
-
-    marked = _run_elsewhere(launch.root)
+    from hermes.core.profiles import channels, ownership
 
     def read(home: Path) -> dict[str, str]:
         path = home / ".env"
-        if marked(home) or not path.is_file():
+        if ownership.marker(home) or not path.is_file():
             return {}
         try:
             values = channels.values(path.read_bytes(), home, launch.path, environ)

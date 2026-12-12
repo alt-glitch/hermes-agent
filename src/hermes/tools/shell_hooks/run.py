@@ -9,6 +9,7 @@ from typing import Literal
 
 from hermes.core.home import Home
 from hermes.core.json import JsonObject, NotJson, as_object, as_str, parse_object
+from hermes.core.profiles import ownership
 from hermes.tools.exec import spawn
 from hermes.tools.exec.child_env import child_environ
 from hermes.tools.shell_hooks.config import Script
@@ -141,8 +142,7 @@ class Runner:
             return Result("error", err=f"command {script.command!r} cannot be parsed: {error}")
         if not argv:
             return Result("error", err="empty command")
-        marker = self.home.root / "profiles_run_elsewhere" / f"{self.home.profile.name}.json"
-        if marker.exists() or marker.is_symlink():
+        if ownership.marker(self.home):
             return Result("error", err="This profile runs elsewhere. Its shell hooks cannot run on this host.")
         env = child_environ(self.env)
         env["HERMES_HOME"] = str(self.home.path)
