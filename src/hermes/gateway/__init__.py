@@ -19,7 +19,6 @@ from hermes.gateway.adapter import Adapter, Command, Fatal, Listener, PlatformSp
 from hermes.gateway.config import HomeChannel, PlatformSettings
 from hermes.gateway.keys import Address, KeyPolicy, address, session_key
 from hermes.gateway.ondemand import GatewayStart, StartOutcome, restart_running, start_if_installed
-from hermes.gateway.process import KANBAN_WORKER
 from hermes.gateway.types import (
     AdapterCaps,
     Button,
@@ -42,7 +41,6 @@ from hermes.gateway.types import (
 )
 
 __all__ = [
-    "KANBAN_WORKER",
     "Adapter",
     "AdapterCaps",
     "Address",

@@ -89,7 +89,7 @@ class Caps:
     spawns: Cap = Cap()
     profiles: frozenset[str] | None = None
     installed: frozenset[str] | None = None
-    default_assignee: str = ""
+    default_assignee: str | None = None
     review: bool = True
     stale_seconds: int = 0
     reconcile_orphans: bool = True

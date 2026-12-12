@@ -3,6 +3,7 @@
 import json
 import os
 import subprocess
+import sys
 import time
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -98,7 +99,6 @@ class Launch:
     settings: KanbanSection
     explicit: bool
     failure_limit: int
-    command: tuple[str, ...]
     reapers: Background
 
     def spawn(self, task: Task, claim: Claim) -> Worker:
@@ -134,8 +134,10 @@ class Launch:
             env["HERMES_KANBAN_BRANCH"] = branch
         payload = json.dumps({"run": claim.run, "skills": task.skills, "limit": self.failure_limit}).encode() + b"\n"
         with _log(self.boards.files(slug) / "logs" / f"{claim.task}.log", self.settings) as log:
+            # Run the installed worker in this interpreter. -P keeps the untrusted task
+            # directory off sys.path and the service module stays out of the dispatch process.
             child = subprocess.Popen(
-                self.command,
+                [sys.executable, "-P", "-u", "-m", "hermes.services.kanban.worker"],
                 env=env,
                 cwd=path,
                 stdin=subprocess.PIPE,

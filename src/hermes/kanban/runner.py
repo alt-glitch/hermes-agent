@@ -91,11 +91,8 @@ def _others(boards: Boards, current: Path) -> int:
 
 
 class Runner:
-    def __init__(
-        self, home: Home, environ: Mapping[str, str], *, worker: tuple[str, ...], ask: Ask | None = None,
-    ) -> None:
+    def __init__(self, home: Home, environ: Mapping[str, str], *, ask: Ask | None = None) -> None:
         self.ask = ask
-        self.worker = worker
         self.reapers = Background("kanban reaper")
         self.home = home
         self.boards = Boards.at(home.root, environ)
@@ -131,7 +128,7 @@ class Runner:
                     failures = _positive(limit) or _positive(settings.failure_limit) or 2
                     spawner = Launch(
                         self.home, boards, boards.board(slug), writer, settings, explicit, failures,
-                        self.worker, self.reapers,
+                        self.reapers,
                     )
                     tick = Dispatcher(
                         store, writer, Local(), spawner, claimer(), failure_limit=failures, pause=self.gate
@@ -153,7 +150,7 @@ class Runner:
                         spawns=Cap(maximum),
                         profiles=_profiles(config),
                         installed=frozenset(installed),
-                        default_assignee=settings.default_assignee.strip().lower(),
+                        default_assignee=settings.default_assignee.strip().lower() or None,
                         review=settings.review_dispatch,
                         stale_seconds=settings.dispatch_stale_timeout_seconds,
                         reconcile_orphans=settings.reconcile_orphans,
@@ -235,9 +232,9 @@ class Runner:
         return max(section.dispatch_interval_seconds, 1)
 
 
-async def serve(home: Home, environ: Mapping[str, str], *, worker: tuple[str, ...], ask: Ask) -> None:
+async def serve(home: Home, environ: Mapping[str, str], *, ask: Ask) -> None:
     """One loop for the root. Each tick reloads dispatch policy before looking for work."""
-    runner = Runner(home, environ, worker=worker, ask=ask)
+    runner = Runner(home, environ, ask=ask)
     while True:
         try:
             interval = await asyncio.to_thread(runner.gateway_tick)

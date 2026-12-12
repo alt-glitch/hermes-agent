@@ -11,7 +11,6 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from hermes.core.config.store import Unreadable
-from hermes.gateway import KANBAN_WORKER
 from hermes.kanban.runner import Runner
 from hermes.services.kanban.verbs import _fmt_ts
 from hermes.store import StoreError
@@ -63,7 +62,7 @@ def command(ctx: Invocation) -> int:
     if not args.force:
         print(_DEPRECATED, file=sys.stderr)
         return 2
-    runner = Runner(ctx.home, ctx.environ, worker=KANBAN_WORKER)
+    runner = Runner(ctx.home, ctx.environ)
     try:
         with runner.boards.lock():
             slug = runner.boards.resolve(args.board)

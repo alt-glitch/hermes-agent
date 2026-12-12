@@ -31,7 +31,6 @@ from typing import TYPE_CHECKING, Any
 
 from hermes.gateway.inbound.profile_routes import ProfileRoute
 from hermes.gateway.listener.platform_routes import Ingress, ProfileListener
-from hermes.gateway.process import KANBAN_WORKER
 
 if TYPE_CHECKING:
     from hermes.core.home import Home
@@ -289,7 +288,7 @@ class Host:
                     from hermes.kanban.runner import serve as serve_kanban
                     from hermes.model.auxiliary import ask
 
-                    running.start_task("kanban", serve_kanban(home, environ, worker=KANBAN_WORKER, ask=ask))
+                    running.start_task("kanban", serve_kanban(home, environ, ask=ask))
             if self.restart is not None:
                 hook = self.restart
                 running.runtime.restart = lambda chat: hook(name, chat)
