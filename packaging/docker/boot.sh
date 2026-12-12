@@ -8,7 +8,7 @@
 set -u
 # Root must not resolve commands from a user's bind-mounted .local/bin.
 export PATH=/command:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
-HERMES_HOME=${HERMES_HOME:-/opt/data}
+export HERMES_HOME="${HERMES_HOME:-/opt/data}"
 REPO=/opt/hermes/repo
 log() { echo "[boot] $*"; }
 
@@ -92,8 +92,11 @@ for sub in cron sessions logs hooks memories skills skins plans workspace home p
         chown -R hermes:hermes "$path" 2>/dev/null || log "cannot chown $path"
     fi
 done
-for file in .env config.yaml auth.json state.db state.db-wal state.db-shm gateway.pid gateway_state.json; do
-    [ -e "$HERMES_HOME/$file" ] && [ ! -L "$HERMES_HOME/$file" ] && chown hermes:hermes "$HERMES_HOME/$file"
+for file in .env .env.lock config.yaml auth.json state.db state.db-wal state.db-shm gateway.pid gateway_state.json; do
+    path="$HERMES_HOME/$file"
+    if [ ! -L "$path" ] && [ -f "$path" ] && [ "$(stat -c %h "$path")" = 1 ]; then
+        chown -h hermes:hermes "$path"
+    fi
 done
 
 as_hermes mkdir -p "$HERMES_HOME/cron" "$HERMES_HOME/sessions" "$HERMES_HOME/logs" "$HERMES_HOME/hooks" \
@@ -102,17 +105,9 @@ as_hermes mkdir -p "$HERMES_HOME/cron" "$HERMES_HOME/sessions" "$HERMES_HOME/log
 seed() { # NAME SOURCE
     [ -e "$HERMES_HOME/$1" ] || [ ! -f "$REPO/$2" ] || as_hermes cp "$REPO/$2" "$HERMES_HOME/$1"
 }
-(umask 077 && seed .env .env.example)
 seed config.yaml cli-config.yaml.example
 seed SOUL.md SOUL.md
-[ -e "$HERMES_HOME/.env" ] || (umask 077 && as_hermes touch "$HERMES_HOME/.env")
-chmod 600 "$HERMES_HOME/.env" 2>/dev/null
-
-# The loopback API server (cron runs through it) needs a key; one from the container wins.
-if [ -z "${API_SERVER_KEY:-}" ] && ! grep -q '^API_SERVER_KEY=..' "$HERMES_HOME/.env" 2>/dev/null; then
-    key=$(od -An -tx1 -N32 /dev/urandom | tr -d ' \n')
-    printf 'API_SERVER_KEY=%s\n' "$key" >> "$HERMES_HOME/.env" && log "generated API_SERVER_KEY in $HERMES_HOME/.env"
-fi
+as_hermes /opt/hermes/store/python-*/bin/python3 -I /opt/hermes/docker/seed.py || log "API key setup failed"
 
 # s6-setuidgid rebuilds the group list from /etc/group, so `--group-add` alone is lost: give the
 # socket's GID a group entry and put hermes in it.

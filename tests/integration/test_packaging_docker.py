@@ -57,6 +57,8 @@ def volume(tmp_path: Path) -> Path:
 def _boot(volume: Path, **env: str) -> subprocess.CompletedProcess[str]:
     root = volume.parent
     script = (DOCKER / "boot.sh").read_text()
+    script = script.replace("/opt/hermes/store/python-*/bin/python3", sys.executable)
+    script = script.replace("/opt/hermes/docker/seed.py", str(DOCKER / "seed.py"))
     for path, target in (("/command", "commands"), ("/etc/hermes/build-uid", "build-uid"),
                          ("/opt/hermes/repo", "repo"), ("/var/run/docker.sock", "socket"),
                          ("/run/hermes-service", "run")):
@@ -150,3 +152,65 @@ def test_restart_recovers_passwd_if_remap_was_killed(volume: Path, uid: str) -> 
     _boot(volume, PUID="1234").check_returncode()
     assert (root / "home").read_text().strip() == "/opt/data"
     assert (root / "uid").read_text().strip() == "1234"
+
+
+@pytest.mark.parametrize("kind", ["link", "hardlink", "fifo"])
+def test_boot_never_edits_a_linked_or_special_env(volume: Path, kind: str) -> None:
+    outside = volume.parent / "other"
+    outside.write_text("keep\n")
+    outside.chmod(0o644)
+    path = volume / ".env"
+    if kind == "fifo":
+        os.mkfifo(path)
+    elif kind == "link":
+        path.symlink_to(outside)
+    else:
+        path.hardlink_to(outside)
+    _boot(volume).check_returncode()
+    assert outside.read_text() == "keep\n"
+    assert outside.stat().st_mode & 0o777 == 0o644
+    assert str(path) not in (volume.parent / "chowns").read_text()
+
+
+def test_boot_uses_the_runtime_dotenv_grammar_and_preserves_a_set_key(volume: Path) -> None:
+    path = volume / ".env"
+    original = "OTHER='a=b'\n export API_SERVER_KEY = 'prior-key-not-a-placeholder'\n"
+    path.write_text(original)
+    for _ in range(2):
+        result = _boot(volume)
+        result.check_returncode()
+        assert "prior-key" not in result.stdout + result.stderr
+        assert path.read_text() == original
+        assert path.stat().st_mode & 0o777 == 0o600
+
+
+def test_seed_is_readable_on_restart_without_a_final_newline(volume: Path) -> None:
+    path = volume / ".env"
+    path.write_text("HOST=local")
+    first = _boot(volume)
+    first.check_returncode()
+    content = path.read_text()
+    assert content.startswith("HOST=local\nAPI_SERVER_KEY=")
+    key = content.split("API_SERVER_KEY=")[1].strip()
+    assert len(bytes.fromhex(key)) == 32
+    assert key not in first.stdout + first.stderr
+    _boot(volume).check_returncode()
+    assert path.read_text() == content
+
+
+def test_container_key_is_never_saved_or_masked_by_an_old_empty_placeholder(volume: Path) -> None:
+    path = volume / ".env"
+    path.write_text("HOST=local\nAPI_SERVER_KEY=\n")
+    key = "container-environment-only"
+    result = _boot(volume, API_SERVER_KEY=key)
+    result.check_returncode()
+    assert path.read_text() == "HOST=local\n"
+    assert key not in result.stdout + result.stderr
+
+
+def test_env_lock_cannot_create_a_link_target(volume: Path) -> None:
+    outside = volume.parent / "missing"
+    (volume / ".env.lock").symlink_to(outside)
+    _boot(volume).check_returncode()
+    assert not outside.exists()
+    assert not (volume / ".env").exists()
