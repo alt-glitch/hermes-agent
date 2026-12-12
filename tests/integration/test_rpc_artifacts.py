@@ -409,3 +409,46 @@ def test_passive_library_uses_the_named_history_and_never_inherits_the_serving_t
         assert client.fails(read, local_preview) == "conflict"
     finally:
         client.close()
+
+
+def test_attachment_preview_requires_the_completed_upload_in_the_owning_profile(tmp_path: Path) -> None:
+    photo = tmp_path / "photo.png"
+    Image.new("RGB", (1200, 600), "blue").save(photo)
+    original = photo.read_bytes()
+    home, peer = tmp_path / "owner", tmp_path / "peer"
+    home.mkdir()
+    peer.mkdir()
+    owner = Client(home)
+    other = Client(peer)
+    method = "attachments.preview"
+    try:
+        receipt = owner.ok("attachments.add_path", {"path": str(photo)})
+        request = {"attachment": receipt}
+        photo.write_bytes(b"other file")
+        assert base64.b64decode(owner.ok(method, request)["data"]) == original
+        thumbnail = owner.ok(method, {**request, "thumbnail": True})
+        with Image.open(BytesIO(base64.b64decode(thumbnail["data"]))) as image:
+            assert image.size == (384, 192)
+        assert other.fails(method, request) == "not_found"
+        for change in ({"id": "a" * 32}, {"name": "other.png"}, {"size": 1}, {"mime": "text/plain"}):
+            assert owner.fails(method, {"attachment": {**receipt, **change}}) == "not_found"
+        folder = home / "attachments" / receipt["id"]
+        upload = folder / photo.name
+        record = folder / "meta.json"
+        detached = tmp_path / "removed.json"
+        record.rename(detached)
+        assert owner.fails(method, request) == "not_found"
+        record.symlink_to(detached)
+        assert owner.fails(method, request) == "not_found"
+        record.unlink()
+        detached.rename(record)
+        upload.write_bytes(b"short")
+        assert owner.fails(method, request) == "not_found"
+        upload.unlink()
+        assert owner.fails(method, request) == "not_found"
+        photo.write_bytes(original)
+        upload.symlink_to(photo)
+        assert owner.fails(method, request) == "not_found"
+    finally:
+        other.close()
+        owner.close()

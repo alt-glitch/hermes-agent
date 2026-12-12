@@ -7,6 +7,7 @@ Never follow a link below either or return a credential store through an alias.
 
 import base64
 import hashlib
+import json
 import mimetypes
 import os
 import re
@@ -21,7 +22,7 @@ from hermes.core.home import Home
 from hermes.rpc.artifacts import ArtifactChunk, ArtifactFile, ArtifactSource, DownloadArtifact, TerminalSource
 from hermes.rpc.handlers.attachments import valid_name
 from hermes.rpc.server import Fail
-from hermes.rpc.types import AttachmentPart
+from hermes.rpc.types import Attachment, AttachmentPart
 from hermes.tools import ToolContext
 from hermes.tools.exec import TerminalPolicy
 from hermes.tools.files.routing import download_remote, preview_remote, terminal_source
@@ -283,6 +284,23 @@ def staged(home: Home, part: AttachmentPart) -> Delivery:
         raise PermissionError
     mime = mimetypes.guess_type(part.name)[0] or part.mime
     return Delivery(mime, path)
+
+
+def preview_staged(home: Home, file: Attachment, thumbnail: bool) -> ArtifactFile:
+    """A draft has no message yet. Verify its receipt against this profile's completed upload."""
+    part = AttachmentPart(attachment=file.id, name=file.name, mime=file.mime)
+    delivery = staged(home, part)
+    path = delivery.content
+    if not isinstance(path, Path):
+        raise PermissionError
+    with open_regular(path.parent / "meta.json") as record:
+        raw = record.read(8193)
+    if len(raw) > 8192 or json.loads(raw) != {"name": file.name, "mime": file.mime, "size": file.size}:
+        raise PermissionError
+    data = _regular(path)
+    if len(data) != file.size:
+        raise PermissionError
+    return _file(delivery.mime, data, thumbnail)
 
 
 def embedded(value: str) -> Delivery:

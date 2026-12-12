@@ -6,7 +6,16 @@ from typing import TYPE_CHECKING
 
 from hermes.core.home import Home
 from hermes.rpc import methods as m
-from hermes.rpc.artifact_files import Delivery, artifact_source, download, embedded, preview, reference, staged
+from hermes.rpc.artifact_files import (
+    Delivery,
+    artifact_source,
+    download,
+    embedded,
+    preview,
+    preview_staged,
+    reference,
+    staged,
+)
 from hermes.rpc.artifacts import (
     ArtifactChunk,
     ArtifactFile,
@@ -33,6 +42,7 @@ if TYPE_CHECKING:
 
 
 def register(handlers: Handlers[Services]) -> None:
+    handlers.add(m.ATTACHMENTS_PREVIEW)(preview_attachment)
     handlers.add(m.SESSIONS_ARTIFACTS)(artifacts)
     handlers.add(m.SESSIONS_READ_ARTIFACT)(read_artifact)
     handlers.add(m.SESSIONS_DOWNLOAD_ARTIFACT)(download_artifact)
@@ -64,6 +74,13 @@ def artifacts(call: Call[Services], params: m.ReadArtifacts) -> ArtifactPage:
         items = tuple(replace(item, source=_source(home, session.cwd, item.value, guest,
                                                   records[item.message])) for item in items)
     return ArtifactPage(items=items, before=page.messages[0].id if page.more else None)
+
+
+def preview_attachment(call: Call[Services], params: m.PreviewAttachment) -> ArtifactFile:
+    try:
+        return preview_staged(call.services.home, params.attachment, params.thumbnail)
+    except (OSError, RuntimeError, ValueError):
+        raise Fail("not_found", "This attachment is unavailable.") from None
 
 
 def read_artifact(call: Call[Services], params: ReadArtifact) -> ArtifactFile:

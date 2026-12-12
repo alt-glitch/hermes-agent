@@ -2028,6 +2028,13 @@ class PutAttachment:
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
+class PreviewAttachment:
+    attachment: Attachment
+    """The receipt returned by this profile when it staged the file."""
+    thumbnail: bool = False
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
 class AttachPath:
     path: str
     """A file on the server's machine (drag and drop from a local file manager)."""
@@ -2099,6 +2106,8 @@ FILES_RENAME = Method("files.rename", RenameWorkspace, WorkspaceEntry,
                       "Rename a listed workspace entry without replacing any existing name.", Lane.WRITE)
 ATTACHMENTS_PUT = Method("attachments.put", PutAttachment, Attachment, "Upload a file to attach to the next send.",
                          Lane.WRITE)
+ATTACHMENTS_PREVIEW = Method("attachments.preview", PreviewAttachment, ArtifactFile,
+                             "Read a bounded preview of a staged attachment in this profile.")
 ATTACHMENTS_ADD_PATH = Method("attachments.add_path", AttachPath, Attachment,
                               "Attach a file that is already on the server's machine.", Lane.WRITE)
 VOICE_TRANSCRIBE = Method("voice.transcribe", Transcribe, Transcription, "Speech to text.", Lane.WRITE)
@@ -2197,7 +2206,7 @@ METHODS: tuple[Method, ...] = (
     KANBAN_DETACH, KANBAN_ESTIMATE, KANBAN_DEPENDENCY, KANBAN_PLAN, KANBAN_EXPORT_BOARD, KANBAN_IMPORT_BOARD,
     FOLDERS_LIST, FOLDERS_CREATE,
     COMMANDS_LIST, COMMANDS_RUN, FILES_COMPLETE, FILES_LIST, FILES_BROWSE, FILES_PREVIEW, FILES_DOWNLOAD, FILES_RENAME,
-    ATTACHMENTS_PUT, ATTACHMENTS_ADD_PATH,
+    ATTACHMENTS_PUT, ATTACHMENTS_ADD_PATH, ATTACHMENTS_PREVIEW,
     VOICE_TRANSCRIBE, VOICE_SPEAK,
     VOICE_STREAM, VOICE_RENDER, VOICE_LIVE_STATUS, VOICE_LIVE_SESSION, WAKE_CONTROL,
     CONNECTORS_LIST, CONNECTORS_CONNECT, CONNECTORS_STATUS, CONNECTORS_RENAME, CONNECTORS_REMOVE,
