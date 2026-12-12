@@ -1,6 +1,8 @@
 """Only a person's first-run choice can claim a trial. All Portal replies here are scripted."""
 
 import json
+import os
+import stat
 import sys
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
@@ -12,7 +14,7 @@ import pytest
 from hermes.core import platform
 from hermes.model.credentials.login import free_tier
 from hermes.model.credentials.oauth import TokenReply, TokenRequest
-from hermes.services.setup import commands, install, terminal, welcome
+from hermes.services.setup import commands, install, locations, terminal, welcome
 from hermes.services.setup.steps import Choice, Picked, Step
 from hermes.store import MessageRecord, SessionRecord, SessionStore, open_state
 
@@ -21,6 +23,8 @@ from hermes.store import MessageRecord, SessionRecord, SessionStore, open_state
 def account(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, str]:
     monkeypatch.setattr(sys, "stdin", SimpleNamespace(isatty=lambda: True))
     monkeypatch.setattr(platform, "is_container", lambda: False)
+    monkeypatch.setattr(locations, "SYSTEM_UNITS", tmp_path / "system")
+    monkeypatch.setattr(locations, "_registry_home", lambda: "")
     monkeypatch.setattr(welcome, "transport", lambda: pytest.fail("unexpected activation"))
     (tmp_path / "account").mkdir()
     (tmp_path / "home").mkdir()
@@ -66,6 +70,9 @@ def test_only_choosing_free_mints_and_the_primer_names_the_model(
     assert state["anon_token"] == "anon_synthetic"
     assert json.loads((home / "shared/nous_auth.json").read_text())["welcome_claim"] is True
     assert json.loads(install.markers(account)[0].read_text()) == {}
+    if os.name == "posix":
+        for path in (home / "auth.json", home / "shared/nous_auth.json", install.markers(account)[0]):
+            assert stat.S_IMODE(path.stat().st_mode) == 0o600
     assert not welcome.eligible(home, account)
 
 

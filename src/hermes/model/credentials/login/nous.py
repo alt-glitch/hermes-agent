@@ -19,6 +19,7 @@ from typing import Any
 from urllib.parse import urlparse
 
 from hermes.core.fs import write_secret
+from hermes.core.paths import expand_user
 from hermes.core.units import EpochSeconds, Seconds, UnitError, epoch_seconds, seconds
 from hermes.model.credentials.login.flow import (
     DEVICE_GRANT,
@@ -528,7 +529,8 @@ def _refresh_now(state: dict[str, Any], post: Post, timeout: Seconds, now: Epoch
 
 def shared_path(places: Places) -> Path:
     override = (places.environ.get("HERMES_SHARED_AUTH_DIR") or "").strip()
-    folder = Path(override).expanduser() if override else shared_root(places) / "shared"
+    account = {"HOME": str(places.user_home), "USERPROFILE": str(places.user_home)}
+    folder = Path(expand_user(override, account)) if override else shared_root(places) / "shared"
     return folder / "nous_auth.json"
 
 

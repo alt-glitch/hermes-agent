@@ -14,6 +14,7 @@ from hermes.core import fs
 from hermes.core.config.env_settings import env_settings
 from hermes.core.config.store import ConfigStore
 from hermes.core.home import ProfileStore, account_home
+from hermes.services.setup import locations
 from hermes.store import StoreBusy
 from hermes.store.sessions import inspect_history
 
@@ -34,7 +35,7 @@ def markers(env: Mapping[str, str]) -> tuple[Path, ...]:
     return (default,)
 
 
-def _roots(root: Path, env: Mapping[str, str]) -> Iterator[Path]:
+def _roots(root: Path, shared: Path, env: Mapping[str, str]) -> Iterator[Path]:
     user = account_home(env)
     yield root
     if sys.platform == "win32":
@@ -44,8 +45,9 @@ def _roots(root: Path, env: Mapping[str, str]) -> Iterator[Path]:
         yield user / ".hermes"
     else:
         yield from user.glob(".hermes*")
-    if shared := env.get("HERMES_SHARED_AUTH_DIR", "").strip():
-        yield Path(shared).expanduser()
+    if env.get("HERMES_SHARED_AUTH_DIR", "").strip():
+        yield shared.parent
+    yield from locations.previous_homes(env)
 
 
 def _file(path: Path) -> bool:
@@ -79,15 +81,11 @@ def _login(path: Path) -> bool:
 
 
 def _used(root: Path, env: Mapping[str, str]) -> bool:
+    locations.check_path(root, env)
     if root.is_symlink():
         return True
     if not root.is_dir():
         return False
-    if sys.platform == "darwin":
-        user = account_home(env)
-        if any(root.resolve().is_relative_to(user / name) for name in
-               ("Desktop", "Documents", "Downloads", "Library/Mobile Documents")):
-            return True
     if any((root / name).is_symlink() for name in ("profiles", "shared", "state.db")):
         return True
     if ProfileStore(root).profiles():
@@ -131,9 +129,13 @@ def _claimed(path: Path) -> bool:
 
 def used(root: Path, shared: Path, env: Mapping[str, str]) -> bool:
     primary, *older = markers(env)
+    for path in (root, shared.parent, primary, *older):
+        locations.check_path(path, env)
+        if path.is_symlink():
+            return True
     existing = [path for path in (primary, *older) if _file(path)]
     if not existing:
-        return any(_used(path, env) for path in dict.fromkeys(_roots(root, env)))
+        return any(_used(path, env) for path in _roots(root, shared, env))
     if any(fs.read_json(marker) != {"trial": "reserved"} for marker in existing):
         return True
     # Desktop reserves a trial before onboarding. If the guest was written and
