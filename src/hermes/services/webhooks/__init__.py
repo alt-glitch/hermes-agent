@@ -1,50 +1,73 @@
-"""The gateway's dynamic webhook routes in `<home>/webhook_subscriptions.json` (`{name: route}`, mode 0600:
-each route holds its HMAC secret).
+"""Dynamic webhook subscriptions.
 
-Every change is one locked read-modify-write on `.webhook_subscriptions.lock` (the lock `main` takes), so a
-route another writer added meanwhile is never lost, and the file is published by an atomic rename that is
-owner-only before it lands. Routes are kept as the JSON they are; a reader that finds the file unreadable or
-not an object sees no routes.
+Readers see a snapshot of the last atomic publish. Writers re-read under the same lock as
+main and publish owner-only files because every route contains a credential. An unreadable
+snapshot can look empty to a reader, but cannot be overwritten by an edit.
 """
 
 import json
 from collections.abc import Callable
 from pathlib import Path
 
-from hermes.core.json import JsonObject
+from hermes.core.fs import FileLock, write_secret
+from hermes.core.json import JsonObject, parse_object
 
 FILE = "webhook_subscriptions.json"
 LOCK = ".webhook_subscriptions.lock"
 
 
-def read(home: Path) -> JsonObject:
-    """The routes, lock-free (writers publish whole files)."""
+class SubscriptionConflict(ValueError):
+    """The route changed between selecting its profile/secret and acquiring the write lock."""
+
+
+def _load(home: Path) -> JsonObject:
     try:
-        data = json.loads((home / FILE).read_bytes().decode("utf-8-sig"))
+        return parse_object((home / FILE).read_bytes().decode("utf-8-sig"))
+    except FileNotFoundError:
+        return {}
+
+
+def read(home: Path) -> JsonObject:
+    try:
+        return _load(home)
     except (OSError, ValueError):
         return {}
-    return data if isinstance(data, dict) else {}
 
 
 def change[T](home: Path, edit: Callable[[JsonObject], T]) -> T:
-    """Lock, re-read, apply *edit* to the routes, publish (0600, `main`'s two-space JSON)."""
-    from hermes.core.fs import FileLock, write_secret
-
+    """Lock, re-read, apply *edit* to the routes, publish (0600, main's two-space JSON)."""
     with FileLock(home / LOCK):
-        routes = read(home)
+        routes = _load(home)
         result = edit(routes)
         write_secret(home / FILE, json.dumps(routes, indent=2, ensure_ascii=False))
         return result
 
 
+def replace(home: Path, name: str, route: JsonObject, snapshot: JsonObject) -> None:
+    """Only replace the selected route if unchanged. An update never enables a disabled route."""
+    def publish(routes: JsonObject) -> None:
+        current = routes.get(name)
+        if (name in routes) != (name in snapshot) or current != snapshot.get(name):
+            raise SubscriptionConflict(f"Webhook subscription '{name}' changed concurrently; retry the operation.")
+        if isinstance(current, dict) and current.get("enabled") is False:
+            route["enabled"] = False
+        routes[name] = route
+
+    change(home, publish)
+
+
 def remove(home: Path, name: str) -> bool:
-    """Drop the route *name* (lowercased, as `main` names routes); False when there is none."""
+    """Drop the route *name* (lowercased, as main names routes); False when there is none."""
     key = name.strip().lower()
 
-    def drop(routes: JsonObject) -> bool:
-        return routes.pop(key, None) is not None
+    def drop(routes: JsonObject) -> None:
+        del routes[key]
 
-    return change(home, drop)
+    try:
+        change(home, drop)
+    except KeyError:
+        return False
+    return True
 
 
-__all__ = ["FILE", "LOCK", "change", "read", "remove"]
+__all__ = ["FILE", "LOCK", "SubscriptionConflict", "change", "read", "remove", "replace"]
