@@ -2,9 +2,11 @@
 import {
   newRequestId,
   newSessionId,
+  type Project,
   type ProjectMove,
   type SessionId,
   type UpdateSession,
+  type WireClient,
 } from '@hermes/wire'
 import type { Services } from '../app/services'
 import { owner } from '../core/ids'
@@ -140,6 +142,25 @@ export interface ProjectChat extends ChatRef {
   readonly previous: string | null
 }
 
+/** Explicit removal and Undo both require the exact project the user saw.
+ * A failed refresh or an absent list row never releases a draft. */
+export const deleteProject = async (
+  services: Services,
+  client: WireClient,
+  profile: string,
+  project: Project,
+) => {
+  const { workspace } = services
+  try {
+    const result = await client.call('projects.delete', { id: project.id, expected: project })
+    if (!result.deleted) throw new Error('The project no longer exists in this profile.')
+  } finally {
+    void workspace.projectsFor(profile).reload()
+  }
+  // A local persistence error cannot undo the confirmed deletion.
+  await runAction(services, 'common.error', async () => workspace.tabs.detachProject(profile, project.id))
+}
+
 /** Creating a project is independent of filing a chat. On a refused move the project
  * still exists. Undo must never rewrite a filing belonging to somebody else's move. */
 export const createProject = async (
@@ -170,8 +191,7 @@ export const createProject = async (
         void runAction(services, 'common.error', async () => {
           if (chat && moved)
             await write(services, chat, { project: { expected: project.id, target: chat.previous } })
-          await client.call('projects.delete', { id: project.id, expected: project })
-          void list.reload()
+          await deleteProject(services, client, profile, project)
         }),
     },
   })

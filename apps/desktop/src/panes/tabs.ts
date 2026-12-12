@@ -335,7 +335,13 @@ export const createChatTabs = (
     if (replaceTab) return replaceCurrent(tab)
     append(from, tab)
   }
-  const promote = (tab: ChatTab, session: SessionId) => {
+  const promote = (draft: ChatTab, session: SessionId) => {
+    // A project can be removed while the first send is connecting. It is
+    // still the same tab as long as it has the originating composer.
+    const tab =
+      all().find(item => item.buffer === draft.buffer) ??
+      closed.find(item => item.tab.buffer === draft.buffer)?.tab
+    if (!tab || tab.route.kind !== 'new-chat') return
     const current = target(tab.profile, session)
     const key = refKey({ owner: owner(connection, tab.profile), sessionId: session })
     tab.buffer.moved(key)
@@ -403,6 +409,35 @@ export const createChatTabs = (
         closed.splice(i, 1)
     }
   }
+  const rewriteTabs = (move: (tab: ChatTab) => ChatTab | null) => {
+    for (let i = closed.length - 1; i >= 0; i--) {
+      const item = closed[i]
+      if (!item) continue
+      const next = move(item.tab)
+      if (next) item.tab = next
+      else closed.splice(i, 1)
+    }
+    const deck = state.get()
+    const groups = deck.groups.map(strip => {
+      const moved = strip.tabs.map(move)
+      if (moved.every((tab, index) => tab === strip.tabs[index])) return strip
+      const tabs = moved.filter(tab => tab !== null)
+      const previous = moved[strip.tabs.indexOf(strip.selected)]
+      const selected = previous ?? tabs[0]
+      const opener = previous && strip.opener ? moved[strip.tabs.indexOf(strip.opener)] : null
+      return selected ? { tabs, selected, opener: opener ?? null } : group(fresh())
+    })
+    const focused = groups[deck.groups.indexOf(deck.active)]
+    if (focused && groups.some((strip, i) => strip !== deck.groups[i])) state.set({ groups, active: focused })
+  }
+  // Only the successful deletion of this exact project releases its drafts.
+  // Keep the chosen working directory and the live buffer, including uploads.
+  const detachProject = (profile: string, project: string) =>
+    rewriteTabs(tab =>
+      tab.route.kind === 'new-chat' && tab.profile === profile && tab.project === project
+        ? { ...tab, project: null }
+        : tab,
+    )
   const changeProfile = (from: string, to?: string) => {
     const change = profileChange(kv, connection, from, to)
     const removeOriginals = change.copyDrafts()
@@ -417,26 +452,8 @@ export const createChatTabs = (
       panels.promote(tab, next)
       return next
     }
-    for (let i = closed.length - 1; i >= 0; i--) {
-      const item = closed[i]
-      if (!item) continue
-      const next = move(item.tab)
-      if (next) item.tab = next
-      else closed.splice(i, 1)
-    }
     files.changeProfile(from, to, change.rename)
-    const deck = state.get()
-    const groups = deck.groups.map(strip => {
-      if (!strip.tabs.some(tab => tab.profile === from)) return strip
-      const moved = strip.tabs.map(move)
-      const tabs = moved.filter(tab => tab !== null)
-      const previous = moved[strip.tabs.indexOf(strip.selected)]
-      const selected = previous ?? tabs[0]
-      const opener = previous && strip.opener ? moved[strip.tabs.indexOf(strip.opener)] : null
-      return selected ? { tabs, selected, opener: opener ?? null } : group(fresh())
-    })
-    const focused = groups[deck.groups.indexOf(deck.active)]
-    if (focused && groups.some((strip, i) => strip !== deck.groups[i])) state.set({ groups, active: focused })
+    rewriteTabs(move)
     removeOriginals()
     if (route.get().kind === 'session') front()
   }
@@ -535,6 +552,7 @@ export const createChatTabs = (
     close,
     find,
     forget,
+    detachProject,
     prepareProfileChange,
     reopen,
     move,

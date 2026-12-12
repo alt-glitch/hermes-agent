@@ -8,7 +8,7 @@ import { useStore } from '../../core/react'
 import { ConfirmDialog } from '../../menus/dialogs'
 import { MenuEntries, MenuSurface, useRowMenu, type MenuEntry } from '../../menus/menu'
 import { PROJECT_NAME_MAX, chooseProjectFolder } from '../../menus/project-dialog'
-import { runAction } from '../../menus/session-actions'
+import { deleteProject, runAction } from '../../menus/session-actions'
 import { ColorChoices } from '../../menus/session-options'
 import type { SidebarOrder } from '../../sessions/order'
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuTrigger } from '../../ui/context-menu'
@@ -204,15 +204,7 @@ export const ProjectHeader = ({
     })
   const remove = async (target: Project) => {
     try {
-      const draft = workspace.tabs.state
-        .get()
-        .groups.some(group =>
-          group.tabs.some(
-            tab => tab.profile === profile && tab.project === target.id && tab.route.kind === 'new-chat',
-          ),
-        )
-      if (draft) throw new Error('Close this project’s drafts before removing it.')
-      await write(client => client.call('projects.delete', { id: target.id, expected: target }))
+      await deleteProject(services, await backends.client(profile), profile, target)
       toasts.show({
         kind: 'info',
         message: t.t('features.portalProjects.deletedToast', { project: target.name }),

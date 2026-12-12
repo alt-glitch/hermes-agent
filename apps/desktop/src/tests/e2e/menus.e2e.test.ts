@@ -253,6 +253,75 @@ test('portal: edit a project, attach a folder, restore its appearance and remove
   })
 }, 120_000)
 
+test('portal: only a confirmed project deletion detaches its unsent draft', async () => {
+  const w = await World.create([{ text: 'Ready outside the project.' }], { aux: 'Retained notes' })
+  world = w
+  const first = await w.launch()
+  const trigger = `document.querySelector('.portal-project-heading [aria-haspopup="menu"]')`
+  const box = '[data-pane-active=true] [data-composer-input]'
+  const pending = `document.querySelector('${box}')?.textContent==='Keep this outline'`
+  const confirm = '.app-dialog-footer [data-variant=danger]'
+  await guard(w, first, 'project-detach', async () => {
+    await openMenu(
+      first,
+      `document.querySelector('.portal-agent-card-action[aria-haspopup="menu"]')`,
+      'agent',
+    )
+    await pick(first, 'menuitem', 'New project')
+    await first.waitFor("document.activeElement?.matches('.project-create input')", 'project name')
+    await first.type('Outline')
+    await first.press('Enter')
+    const start = '[aria-label="New chat in Outline"]'
+    await first.waitFor(`!!document.querySelector('${start}')`, 'project chat')
+    await first.click(start)
+    await first.waitFor(
+      "!!document.querySelector('.portal-project .portal-chat-row-draft')",
+      'draft in project',
+    )
+    await first.eval(`document.querySelector('${box}').focus()`)
+    await first.type('Keep this outline')
+    await first.waitFor(pending, 'unsent draft')
+    await openMenu(first, trigger, 'the current project')
+    await pick(first, 'menuitem', 'Delete project')
+    await first.waitFor(has('Delete “Outline”?'), 'confirmation for the original name')
+    const db = new Database(join(w.home, 'projects.db'))
+    try {
+      db.run("UPDATE projects SET name='Revised' WHERE name='Outline'")
+    } finally {
+      db.close()
+    }
+    await first.click(confirm)
+    await first.waitFor(has('The project changed in another window.'), 'stale deletion refused')
+    await first.press('Escape')
+    await first.waitFor(
+      `!!document.querySelector('.portal-project[aria-label=Revised] .portal-chat-row-draft') && ${pending}`,
+      'a refusal keeps the draft in its project',
+    )
+    await openMenu(first, trigger, 'the revised project')
+    await pick(first, 'menuitem', 'Delete project')
+    await first.waitFor(has('Delete “Revised”?'), 'confirmation for the revised name')
+    await first.click(confirm)
+    await first.waitFor(`!document.querySelector('.portal-project') && ${pending}`, 'draft survives deletion')
+    if (!first.process) throw new Error('Missing Electron process')
+    const exited = once(first.process, 'exit')
+    await first.eval("window.hermes.send('app.quit')")
+    expect((await exited)[0]).toBe(0)
+  })
+  const next = await w.launch()
+  await guard(w, next, 'project-detach-restart', async () => {
+    await next.waitFor(pending, 'draft restored')
+    await next.eval(`document.querySelector('${box}').focus()`)
+    await next.press('Enter')
+    await next.waitFor(has('Ready outside the project.'), 'draft can be sent after deleting the project')
+    const db = new Database(join(w.home, 'state.db'), { readonly: true })
+    try {
+      expect(db.query("SELECT project_id FROM sessions WHERE source='desktop'").values()).toEqual([[null]])
+    } finally {
+      db.close()
+    }
+  })
+}, 120_000)
+
 test('portal: start a folderless project chat, restore the draft and send into that project', async () => {
   const w = await World.create([{ text: 'A project answer.' }], { aux: 'Planning in the project' })
   world = w
