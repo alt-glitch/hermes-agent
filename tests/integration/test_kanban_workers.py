@@ -300,3 +300,141 @@ def test_checkout_cleanup_preserves_dirty_and_unpublished_work(tmp_path: Path) -
     git(checkout, "update-ref", "refs/remotes/fake/trunk", "HEAD")
     assert worktrees.retire(env, checkout, branch, generated=True)
     assert not checkout.exists() and (repo / ".git").exists()
+
+
+def test_triage_cli_uses_local_auxiliary_routes_and_holds_graph_until_dependencies_land(tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    profile = home / "profiles" / "writer"
+    profile.mkdir(parents=True)
+    (profile / "config.yaml").write_text("{}")
+    (profile / "profile.yaml").write_text("description: Write clear final reports\n")
+    answer = {"fanout": True, "tasks": [
+        {"title": "Research", "assignee": "writer"},
+        {"title": "Draft", "parents": [0], "assignee": "unknown"},
+    ]}
+    spec = routed_provider.serve(
+        {}, tmp_path / "spec.jsonl",
+        aux_text='Verified\n```json\n{"title":"Precise","body":"A concrete spec"}\n```',
+    )
+    server = routed_provider.serve({}, tmp_path / "triage.jsonl", aux_text=json.dumps(answer))
+
+    def run(*args: str) -> dict:
+        process = subprocess.run([str(HERMES), "kanban", *args, "--json"], env=_env(home),
+                                 capture_output=True, text=True, timeout=30)
+        assert process.returncode == 0, (process.stdout, process.stderr)
+        return json.loads(process.stdout)
+
+    try:
+        (home / "config.yaml").write_text(
+            "model:\n  provider: custom\n  default: main-fake\n"
+            f"  base_url: http://127.0.0.1:{server.server_address[1]}/v1\n"
+            "auxiliary:\n  triage_specifier:\n    model: fake-spec\n"
+            f"    base_url: http://127.0.0.1:{spec.server_address[1]}/v1\n"
+            "  kanban_decomposer:\n    model: fake-plan\n"
+        )
+        single = run("create", "rough idea", "--triage", "--tenant", "one")["id"]
+        root = run("create", "bigger task", "--triage", "--tenant", "two", "--assignee", "writer")["id"]
+        assert run("specify", "--all", "--tenant", "one", "--author", "planner") == {
+            "task_id": single, "reason": "specified", "new_title": "Precise", "ok": True,
+        }
+        expanded = run("decompose", root)
+        assert expanded["fanout"] and expanded["ok"]
+        research, draft = expanded["child_ids"]
+        assert run("decompose", "--all") == {"decomposed": 0, "total": 0}
+        with closing(open_board(home / "kanban.db")) as board:
+            one, two = board.task(single), board.task(root)
+            assert one and one.status == "ready" and one.body == "A concrete spec"
+            assert board.comments(single)[0].author == "planner"
+            assert two and two.status == "todo" and two.assignee == "writer"
+            first, second = board.task(research), board.task(draft)
+            assert first and second and first.status == "ready" and second.status == "todo"
+            assert first.tenant == second.tenant == "two" and second.assignee == "writer"
+            writer = BoardWriter(board.db)
+            now = epoch_seconds(time.time())
+            writer.complete_by_hand(research, now, summary="checked")
+            assert (next_task := board.task(draft)) and next_task.status == "ready"
+            writer.complete_by_hand(draft, now, summary="drafted")
+            assert (owner := board.task(root)) and owner.status == "ready"
+        transcript = (tmp_path / "triage.jsonl").read_text()
+        assert "fake-spec" in (tmp_path / "spec.jsonl").read_text()
+        assert "fake-plan" in transcript and "Write clear final reports" in transcript
+    finally:
+        spec.shutdown()
+        spec.server_close()
+        server.shutdown()
+        server.server_close()
+
+
+def test_gateway_triage_cap_toggle_and_pause_are_read_each_tick(tmp_path: Path) -> None:
+    from hermes.store.kanban_workflow import Start
+
+    home = Home.at(tmp_path)
+    setting = tmp_path / "config.yaml"
+
+    def configure(enabled: bool) -> None:
+        setting.write_text(
+            "kanban:\n  auto_decompose_per_tick: 1\n  dispatch_profiles: []\n"
+            f"  auto_decompose: {str(enabled).lower()}\n"
+        )
+
+    calls = []
+
+    def respond(*args: object, **kwargs: object) -> str:
+        calls.append(kwargs["slot"])
+        return '{"fanout":false,"title":"Assigned","body":"Spec","assignee":"not-installed"}'
+
+    configure(True)
+    runner = Runner(home, _env(tmp_path), ask=respond)
+    runner.boards.create("ops", {})
+    for slug in ("default", "ops"):
+        with closing(open_board(runner.boards.database(slug, explicit=True))) as store:
+            BoardWriter(store.db).create("idea", epoch_seconds(time.time()), start=Start.TRIAGE)
+    runner.gateway_tick()
+    assert calls == ["kanban_decomposer"]
+    with closing(open_board(tmp_path / "kanban.db")) as store:
+        [task] = store.tasks()
+        assert task.assignee == "default" and task.status == "ready" and task.body == "Spec"
+    configure(False)
+    runner.gateway_tick()
+    assert len(calls) == 1
+    configure(True)
+    Estop.of(home).engage("pause")
+    runner.gateway_tick()
+    assert len(calls) == 1
+    with closing(open_board(runner.boards.database("ops", explicit=True))) as store:
+        assert len(store.tasks(status="triage")) == 1
+
+
+def test_triage_rejects_cycles_and_inflight_edits_without_blocking_board_writes(tmp_path: Path) -> None:
+    from hermes.kanban.boards import Boards
+    from hermes.kanban.triage import Triage
+    from hermes.store.kanban_workflow import Start
+
+    boards = Boards.at(tmp_path, _env(tmp_path))
+    home = Home.at(tmp_path)
+    path = tmp_path / "kanban.db"
+    with closing(open_board(path)) as store:
+        key = BoardWriter(store.db).create("original", epoch_seconds(time.time()), start=Start.TRIAGE)
+    graph = {"fanout": True, "tasks": [{"title": "a", "parents": [1]}, {"title": "b", "parents": [0]}]}
+
+    def cyclic(*args: object, **kwargs: object) -> str:
+        return json.dumps(graph)
+
+    cycle = Triage(home, boards, None, cyclic).run(key, decompose=True, author="test")
+    assert not cycle.ok and "cycle" in cycle.reason
+    with closing(open_board(path)) as store:
+        assert len(store.tasks()) == 1 and not store.links() and not store.comments(key)
+
+    def intervening_edit(*args: object, **kwargs: object) -> str:
+        # A real second process would time out if the model held the board or its writer lock.
+        other = subprocess.run([str(HERMES), "kanban", "edit", key, "--title", "human correction"],
+                               env=_env(tmp_path), capture_output=True, text=True, timeout=8)
+        assert other.returncode == 0, other.stderr
+        return '{"title":"stale model answer","body":"something else"}'
+
+    stale = Triage(home, boards, None, intervening_edit).run(key, decompose=False, author="test")
+    assert not stale.ok and "changed" in stale.reason
+    with closing(open_board(path)) as store:
+        [current] = store.tasks()
+        assert current.title == "human correction" and current.status == "triage"
+        assert not store.comments(key) and not store.links()

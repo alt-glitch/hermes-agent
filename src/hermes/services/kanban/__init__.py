@@ -32,6 +32,7 @@ from hermes.services.kanban.daemon import command as daemon_command
 from hermes.services.kanban.dispatch import command as dispatch_command
 from hermes.services.kanban.listing import Request, list_boards, list_tasks, request_of, stats
 from hermes.services.kanban.stream import command as watch_command
+from hermes.services.kanban.triage import command as specify_command
 from hermes.store import StoreError
 
 if TYPE_CHECKING:
@@ -79,6 +80,7 @@ def point_board_at(data_root: Path, environ: Mapping[str, str], board: str, work
     return True
 
 
+decompose_command = specify_command
 tail_command = watch_command
 init_command = _command(cards.action(cards.init))
 assignees_command = _command(cards.action(cards.assignees))
@@ -156,6 +158,7 @@ __all__ = [
     "context_command",
     "create_command",
     "daemon_command",
+    "decompose_command",
     "diagnostics_command",
     "dispatch_command",
     "edit_command",
@@ -178,6 +181,7 @@ __all__ = [
     "schedule_command",
     "set_model_command",
     "show_command",
+    "specify_command",
     "stats_command",
     "swarm_command",
     "tail_command",

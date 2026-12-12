@@ -20,6 +20,7 @@ from hermes.core.units import epoch_seconds
 from hermes.kanban.boards import Boards
 from hermes.kanban.dispatcher import Cap, Caps, Dispatcher, TickResult, claimer, dispatch_lock
 from hermes.kanban.launch import Launch, Local
+from hermes.kanban.triage import Ask, Triage
 from hermes.store import StoreError
 from hermes.store.kanban import TaskStatus, open_board
 from hermes.store.kanban_writes import BoardWriter
@@ -89,7 +90,8 @@ def _others(boards: Boards, current: Path) -> int:
 
 
 class Runner:
-    def __init__(self, home: Home, environ: Mapping[str, str]) -> None:
+    def __init__(self, home: Home, environ: Mapping[str, str], *, ask: Ask | None = None) -> None:
+        self.ask = ask
         self.home = home
         self.boards = Boards.at(home.root, environ)
         self.gate = Gate(Estop.of(home), "kanban", log)
@@ -191,9 +193,22 @@ class Runner:
         section = config.view(KanbanSection)
         results = []
         if section.dispatch_in_gateway:
+            budget = max(1, section.auto_decompose_per_tick or 3) if section.auto_decompose else 0
             for board in self.boards.listed(include_archived=False):
                 if not self.boards.database(board.slug, explicit=True).is_file():
                     continue
+                if self.ask and budget > 0 and not self.gate.held():
+                    try:
+                        planner = Triage(self.home, self.boards, board.slug, self.ask)
+                        for key in planner.candidates(limit=budget):
+                            if self.gate.held():
+                                break
+                            budget -= 1
+                            outcome = planner.run(key, decompose=True, author="auto-decomposer")
+                            if not outcome.ok:
+                                log.warning("Kanban %s triage %s: %s", board.slug, key, outcome.reason)
+                    except _ERRORS:
+                        log.exception("kanban triage unavailable for %s", board.slug)
                 try:
                     result = self.once(config, board.slug, existing=True)
                     results.append(result)
@@ -212,9 +227,9 @@ class Runner:
         return max(section.dispatch_interval_seconds, 1)
 
 
-async def serve(home: Home, environ: Mapping[str, str]) -> None:
+async def serve(home: Home, environ: Mapping[str, str], *, ask: Ask) -> None:
     """One loop for the root. Each tick reloads dispatch policy before looking for work."""
-    runner = Runner(home, environ)
+    runner = Runner(home, environ, ask=ask)
     while True:
         try:
             interval = await asyncio.to_thread(runner.gateway_tick)

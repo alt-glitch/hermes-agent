@@ -354,3 +354,11 @@ def test_swarm_topology_and_replay_as_main(tmp_path: Path) -> None:
             rows = rows.replace(key, f"worker-{index}")
         graphs.append(json.loads(rows))
     assert graphs[0] == graphs[1]
+
+
+def test_empty_and_invalid_triage_commands_as_main(tmp_path: Path) -> None:
+    for verb in ["specify", "decompose"]:
+        for args in [[], ["--all", "--json"], ["--all", "--tenant", "other"], ["t_00000000", "--json"],
+                     ["t_00000000", "--all"]]:
+            outputs = [_run(side, tmp_path / side, ["kanban", verb, *args]) for side in ("main", "new")]
+            assert outputs[0] == outputs[1], (verb, args, outputs)

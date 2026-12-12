@@ -353,6 +353,7 @@ def __dir__() -> list[str]:
 
 # The submodules other packages may import (scripts/lint/boundaries.py checks it).
 __all__ += [
+    "auxiliary",
     "cache_tier",
     "cancel",
     "client",

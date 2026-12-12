@@ -452,6 +452,7 @@ NODES = (
         A('task_id'),
     )),
     C(('kanban', 'specify'),
+      handler='hermes.services.kanban:specify_command',
       help='Flesh out a triage-column task into a concrete spec (title + body) and promote it to todo. Uses the auxiliary LLM configured under auxiliary.triage_specifier.',
       arguments=(
         A('task_id', nargs='?', help='Task id to specify (required unless --all is given)'),
@@ -461,6 +462,7 @@ NODES = (
         A('--json', action='store_true', help='Emit one JSON object per task on stdout'),
     )),
     C(('kanban', 'decompose'),
+      handler='hermes.services.kanban:decompose_command',
       help="Decompose a triage-column task into a graph of child tasks routed to specialist profiles by description. Falls back to specify-style single-task promotion when the task doesn't benefit from fan-out. Uses auxiliary.kanban_decomposer.",
       arguments=(
         A('task_id', nargs='?', help='Task id to decompose (required unless --all is given)'),

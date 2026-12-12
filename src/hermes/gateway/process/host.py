@@ -287,8 +287,9 @@ class Host:
                     notify(running.runtime, environ, legacy=owner), name="kanban-notify"))
                 if owner:
                     from hermes.kanban.runner import serve as serve_kanban
+                    from hermes.model.auxiliary import ask
 
-                    running.tasks.append(asyncio.create_task(serve_kanban(home, environ), name="kanban"))
+                    running.tasks.append(asyncio.create_task(serve_kanban(home, environ, ask=ask), name="kanban"))
             if self.restart is not None:
                 hook = self.restart
                 running.runtime.restart = lambda chat: hook(name, chat)
