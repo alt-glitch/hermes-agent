@@ -6,6 +6,8 @@
 #   - a bind-mounted docker socket: hermes joins the socket's group
 #   - the runtime directory and the scandir the profile gateways register in
 set -u
+# Root must not resolve commands from a user's bind-mounted .local/bin.
+export PATH=/command:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 HERMES_HOME=${HERMES_HOME:-/opt/data}
 REPO=/opt/hermes/repo
 log() { echo "[boot] $*"; }
@@ -28,25 +30,50 @@ gid=${HERMES_GID:-${PGID:-}}
 uid=${HERMES_UID:-${PUID:-}}
 if valid_id "$gid" && [ "$gid" != "$(id -g hermes)" ]; then
     log "hermes group -> $gid"
-    groupmod -o -g "$gid" hermes
+    groupmod -o -g "$gid" hermes || exit 1
 fi
 if valid_id "$uid" && [ "$uid" != "$(id -u hermes)" ]; then
     log "hermes user -> $uid"
     # usermod re-owns everything under the passwd home, which is the whole volume: point the
     # home elsewhere for the change, then re-own only the build UID's files, once (below).
-    usermod -d /nonexistent hermes && usermod -o -u "$uid" hermes && usermod -d /opt/data hermes
+    home=$(getent passwd hermes | cut -d: -f6)
+    [ -n "$home" ] || exit 1
+    staging=$(mktemp -d /tmp/hermes-uid-remap.XXXXXXXX) || exit 1
+    status=0
+    if usermod -d "$staging" hermes; then
+        usermod -o -u "$uid" hermes || status=1
+        usermod -d "$home" hermes || status=1
+    else
+        status=1
+    fi
+    rmdir "$staging"
+    [ "$status" = 0 ] || exit 1
 fi
-hermes_uid=$(id -u hermes)
+hermes_uid=$(id -u hermes) || exit 1
 
 # Files the image's build UID left on the volume belong to hermes's new UID. The walk is recorded
 # only once it finished, so an interrupted one runs again; a volume as big as a NAS share is
 # walked once per UID change, not on every boot.
-build_uid=$(cat /etc/hermes/build-uid)
-marker="$HERMES_HOME/.hermes-volume-uid"
-if [ "$hermes_uid" != "$build_uid" ] && [ "$(cat "$marker" 2>/dev/null)" != "$hermes_uid" ]; then
+build_uid=$(cat /etc/hermes/build-uid) || exit 1
+marker="$HERMES_HOME/.hermes-uid-remap"
+recorded=
+if [ ! -L "$marker" ] && [ -f "$marker" ]; then
+    recorded=$(dd if="$marker" bs=16 count=1 iflag=nofollow,nonblock status=none) || recorded=
+fi
+# A default-UID boot can create more files. Invalidate any earlier walk, including
+# the one from a different UID when the new walk is interrupted.
+if [ "$hermes_uid" = "$build_uid" ] || [ "$recorded" != "$hermes_uid" ]; then
+    rm -f "$marker" || log "cannot clear $marker"
+fi
+if [ "$hermes_uid" != "$build_uid" ] && [ "$recorded" != "$hermes_uid" ]; then
     log "re-owning files of UID $build_uid in $HERMES_HOME"
-    find "$HERMES_HOME" -xdev -user "$build_uid" -exec chown -h "$hermes_uid" {} + \
-        && echo "$hermes_uid" > "$marker" && chown hermes "$marker"
+    # Create exclusively. A link or pipe planted during the walk cannot redirect the write.
+    if find "$HERMES_HOME" -xdev -user "$build_uid" -exec chown -h "$hermes_uid" {} + &&
+        printf '%s\n' "$hermes_uid" | dd of="$marker" conv=excl oflag=nofollow,nonblock status=none; then
+        chown -h hermes "$marker"
+    else
+        log "could not complete or record ownership repair, retrying at next boot"
+    fi
 fi
 
 # Only what Hermes writes: the volume may be a host directory holding the user's own files.
