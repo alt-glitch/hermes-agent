@@ -15,12 +15,12 @@ param(
     [string]$Publisher = 'CN=Nous Research',
     [string[]]$Combine = @()
 )
-$ErrorActionPreference = 'Continue'
+$ErrorActionPreference = 'Stop'
 $repo = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..'))
 if (-not $Out) { $Out = Join-Path $repo 'dist' }
-[void][IO.Directory]::CreateDirectory($Out)
+$Out = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Out)
 
-function Fail([string]$Text) { Write-Host "build.ps1: $Text"; exit 1 }
+function Fail([string]$Text) { throw "build.ps1: $Text" }
 
 function Find-MakeAppx {
     $command = Get-Command makeappx.exe -ErrorAction SilentlyContinue
@@ -33,41 +33,133 @@ function Find-MakeAppx {
 }
 $makeappx = Find-MakeAppx
 
-if ($Combine) {
-    $stage = Join-Path ([IO.Path]::GetTempPath()) "hermes-msixbundle-$PID"
-    [void][IO.Directory]::CreateDirectory($stage)
-    foreach ($package in $Combine) { Copy-Item -LiteralPath $package -Destination $stage }
-    $name = [IO.Path]::GetFileNameWithoutExtension($Combine[0]) -replace '-(x64|arm64)$', ''
-    & $makeappx bundle /o /d $stage /p (Join-Path $Out "$name.msixbundle")
-    $code = $LASTEXITCODE
-    Remove-Item -Recurse -Force -LiteralPath $stage
-    exit $code
+# The SDK works on a new directory. No Python dependency for -Combine.
+Add-Type -AssemblyName System.IO.Compression
+
+function Get-FolderStamp([string]$Path) {
+    $dir = [IO.DirectoryInfo]::new($Path)
+    for ($p = $dir; $null -ne $p; $p = $p.Parent) {
+        if (-not $p.Exists -or $p.Attributes -band [IO.FileAttributes]::ReparsePoint) { Fail "missing or linked directory $p" }
+    }
+    return $dir.CreationTimeUtc.Ticks
 }
 
-$arch = if ($env:PROCESSOR_ARCHITEW6432) { $env:PROCESSOR_ARCHITEW6432 } else { $env:PROCESSOR_ARCHITECTURE }
-$arch = switch ($arch) { 'ARM64' { 'arm64' } 'AMD64' { 'x64' } default { Fail "unsupported architecture $arch" } }
-if (-not $Version) {
-    $tag = git -C $repo describe --tags --exact-match --match 'v[0-9]*' $Ref 2>$null
-    $Version = if ($LASTEXITCODE -eq 0 -and $tag -match '^v(\d+)\.(\d+)\.(\d+)$') { "$($Matches[1]).$($Matches[2]).$($Matches[3]).0" } else { '0.0.0.0' }
+function Get-PackageStamp([string]$Path) {
+    try { $attributes = [IO.File]::GetAttributes($Path) }
+    catch [IO.FileNotFoundException] { return $null }
+    if ($attributes -band ([IO.FileAttributes]::Directory -bor [IO.FileAttributes]::ReparsePoint)) {
+        Fail "expected a regular package at $Path"
+    }
+    $file = [IO.File]::OpenRead($Path)
+    try {
+        $zip = [IO.Compression.ZipArchive]::new($file, [IO.Compression.ZipArchiveMode]::Read, $true)
+        try {
+            $root = if ($Path.EndsWith('.msixbundle')) { 'Bundle' } else { 'Package' }
+            $member = if ($root -eq 'Bundle') { 'AppxMetadata/AppxBundleManifest.xml' } else { 'AppxManifest.xml' }
+            $entry = $zip.GetEntry($member)
+            if (-not $zip.GetEntry('[Content_Types].xml') -or -not $entry -or $entry.Length -gt 8MB) {
+                Fail "missing or invalid manifest in $Path"
+            }
+            $reader = [Xml.XmlReader]::Create($entry.Open())
+            try {
+                [void]$reader.MoveToContent()
+                if ($reader.LocalName -cne $root) { Fail "unexpected manifest in $Path" }
+                $namespace = $reader.NamespaceURI
+                $found = $false
+                while ($reader.Read()) {
+                    if ($reader.NodeType -eq [Xml.XmlNodeType]::Element -and $reader.Depth -eq 1 -and
+                        $reader.LocalName -ceq 'Identity' -and $reader.NamespaceURI -ceq $namespace) {
+                        if ($found -or $reader.GetAttribute('Name') -cne 'NousResearch.HermesAgent') {
+                            Fail "unexpected identity in $Path"
+                        }
+                        $found = $true
+                    }
+                }
+                if (-not $found) { Fail "missing identity in $Path" }
+            } finally { $reader.Dispose() }
+        } finally { $zip.Dispose() }
+        $file.Position = 0
+        return (Get-FileHash -Algorithm SHA256 -InputStream $file).Hash
+    } finally { $file.Dispose() }
 }
 
-$work = Join-Path ([IO.Path]::GetTempPath()) "hermes-msix-$PID"
-$stage = Join-Path $work 'stage'
-try {
+function Publish-Package([string]$Mode, [string]$Name) {
+    $package = Join-Path $Out $Name
+    $archive = Join-Path $work $Name
+    $before = Get-PackageStamp $package
+    & $makeappx $Mode /d $stage /p $archive
+    if ($LASTEXITCODE -ne 0) { Fail "makeappx $Mode failed" }
+
+    # Serialize the final check and swap against other builds. A failed or
+    # interrupted SDK invocation never has a path to an existing release.
+    if ((Get-FolderStamp $Out) -ne $destination) { Fail "output directory changed during build of $package" }
+    $lock = [IO.FileStream]::new("$package.lock", [IO.FileMode]::CreateNew, [IO.FileAccess]::Write,
+                                 [IO.FileShare]::None, 1, [IO.FileOptions]::DeleteOnClose)
+    try {
+        if ((Get-FolderStamp $Out) -ne $destination -or (Get-FolderStamp $work) -ne $created -or
+            -not (Get-PackageStamp $archive) -or (Get-PackageStamp $package) -cne $before) {
+            Fail "archive or destination changed during build of $package"
+        }
+        if ($before) {
+            $backup = Join-Path $work "prior-$Name"
+            $script:retain = $true
+            [IO.File]::Replace($archive, $package, $backup)
+            if ((Get-PackageStamp $backup) -cne $before) { Fail "unexpected previous package at $backup" }
+            $script:retain = $false
+        } else {
+            [IO.File]::Move($archive, $package)
+        }
+    } finally { $lock.Dispose() }
+    Write-Host "built $package"
+}
+
+function Build-Package {
+    if ($Combine) {
+        foreach ($package in $Combine) {
+            $path = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($package)
+            [IO.File]::Copy($path, (Join-Path $stage ([IO.Path]::GetFileName($path))), $false)
+        }
+        $name = [IO.Path]::GetFileNameWithoutExtension($Combine[0]) -replace '-(x64|arm64)$', ''
+        Publish-Package bundle "$name.msixbundle"
+        return
+    }
+
+    $arch = if ($env:PROCESSOR_ARCHITEW6432) { $env:PROCESSOR_ARCHITEW6432 } else { $env:PROCESSOR_ARCHITECTURE }
+    $arch = switch ($arch) { 'ARM64' { 'arm64' } 'AMD64' { 'x64' } default { Fail "unsupported architecture $arch" } }
+    $commit = git -C $repo rev-parse --verify --end-of-options "$Ref^{commit}"
+    if ($LASTEXITCODE -ne 0 -or $commit -cnotmatch '^[a-f0-9]{40}([a-f0-9]{24})?$') { Fail "invalid commit $Ref" }
+    $short = git -C $repo rev-parse --short $commit
+    if ($LASTEXITCODE -ne 0) { Fail 'cannot name package' }
+    if (-not $Version) {
+        $tags = git -C $repo tag --points-at $commit --sort=-version:refname
+        if ($LASTEXITCODE -ne 0) { Fail 'cannot resolve version' }
+        $Version = '0.0.0.0'
+        foreach ($tag in $tags) {
+            if ($tag -cmatch '^v([0-9]+\.[0-9]+\.[0-9]+)$') { $Version = $Matches[1] + '.0'; break }
+        }
+    }
+    if ($Version -notmatch '^[0-9]+\.[0-9]+\.[0-9]+\.0$') { Fail 'expected -Version X.Y.Z.0' }
+    $Publisher = [Security.SecurityElement]::Escape($Publisher)
     $shell = (Get-Process -Id $PID).Path
     $python = & $shell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repo 'packaging\install.ps1') -InstallDir $repo -PrintPython |
         Select-Object -Last 1
-    if ($LASTEXITCODE -ne 0) { Fail 'no Python to run pm' }
-    $env:PYTHONPATH = Join-Path $repo 'src'
+    if ($LASTEXITCODE -ne 0 -or -not $python) { Fail 'no Python to run pm' }
+    $oldPath = $env:PYTHONPATH
     Push-Location -LiteralPath (Join-Path $repo 'src')
-    & $python -s -m pm bundle --ref $Ref --out (Join-Path $stage 'payload')
-    $bundled = $LASTEXITCODE -eq 0
-    Pop-Location
-    if (-not $bundled) { Fail 'pm bundle failed' }
+    try {
+        $env:PYTHONPATH = Join-Path $repo 'src'
+        & $python -s -m pm bundle --ref $commit --out (Join-Path $stage 'payload')
+        if ($LASTEXITCODE -ne 0) { Fail 'pm bundle failed' }
+    } finally {
+        $env:PYTHONPATH = $oldPath
+        Pop-Location
+    }
     $manifest = Get-Content -Raw -LiteralPath (Join-Path $stage 'payload\manifest.json') | ConvertFrom-Json
-    $launcher = 'payload\' + ($manifest.runtime.commands.hermes -replace '/', '\')
-    # An execution alias can only name an .exe; a .cmd launcher cannot be packaged.
-    if (-not $launcher.EndsWith('.exe')) { Fail "the payload launcher is $launcher; an MSIX needs an .exe launcher" }
+    $launcher = 'payload\bin\hermes.exe'
+    if ($manifest.commit -cne $commit -or $manifest.target -cne "win32-$arch" -or
+        $manifest.runtime.commands.hermes -cne 'bin/hermes.exe' -or -not [IO.File]::Exists((Join-Path $stage $launcher))) {
+        Fail 'unexpected payload revision, architecture or launcher'
+    }
 
     $assets = Join-Path $stage 'Assets'
     [void][IO.Directory]::CreateDirectory($assets)
@@ -108,11 +200,28 @@ try {
 </Package>
 "@
     [IO.File]::WriteAllText((Join-Path $stage 'AppxManifest.xml'), $xml)
-    $commit = git -C $repo rev-parse --short $Ref
-    $package = Join-Path $Out "hermes-agent-$commit-$arch.msix"
-    & $makeappx pack /o /d $stage /p $package
-    if ($LASTEXITCODE -ne 0) { Fail 'makeappx pack failed' }
-    Write-Host "built $package"
+    Publish-Package pack "hermes-agent-$short-$arch.msix"
+}
+
+# Check existing ancestors before creating missing folders. Keep both the
+# archive and the output on one volume for atomic replacement.
+$parent = [IO.DirectoryInfo]::new($Out)
+while (-not $parent.Exists -and $null -ne $parent.Parent) { $parent = $parent.Parent }
+[void](Get-FolderStamp $parent.FullName)
+[void][IO.Directory]::CreateDirectory($Out)
+$destination = Get-FolderStamp $Out
+$name = '.hermes-build-' + [guid]::NewGuid().ToString('N')
+$work = (New-Item -Path $Out -Name $name -ItemType Directory).FullName
+$created = Get-FolderStamp $work
+$script:retain = $false
+try {
+    $stage = Join-Path $work 'stage'
+    [void][IO.Directory]::CreateDirectory($stage)
+    Build-Package
 } finally {
-    if ([IO.Directory]::Exists($work)) { Remove-Item -Recurse -Force -LiteralPath $work }
+    if ($script:retain) {
+        Write-Warning "Check $work for the previous package after the interrupted replacement"
+    } elseif ((Get-FolderStamp $Out) -eq $destination -and (Get-FolderStamp $work) -eq $created) {
+        [IO.Directory]::Delete($work, $true)
+    }
 }
