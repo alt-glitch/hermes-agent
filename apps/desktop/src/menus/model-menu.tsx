@@ -7,17 +7,18 @@ import { pick } from '../settings/store'
 import { runAction } from './session-actions'
 import { useServices } from '../app/services'
 import { useStore } from '../core/react'
+import { effortKey, effortOf } from '../model/effort'
 import { effortShort, modelParts } from '../model/labels'
 import { Codicon } from '../ui/icon'
 import { MenuSurface } from './menu'
 import {
   chooseEffort,
   chooseModel,
-  EFFORT_KEY,
-  effortOf,
   modelSelection,
   modelSections,
   readFavorites,
+  readRecent,
+  rememberModel,
   toggleFavorite,
   type ModelRow,
 } from './model-choice'
@@ -36,7 +37,10 @@ export const useModelPicker = (profile: string, live: LiveSession | null) => {
     if (config.state.get().status === 'idle') void config.load(profile)
   }, [models, config, profile])
   const catalog = useStore(models.state, state => state.value)
-  const defaultEffort = useStore(config.state, state => effortOf(pick(state.value?.values ?? {}, EFFORT_KEY)))
+  const defaultEffort = useStore(config.state, state => {
+    const values = state.value?.values ?? {}
+    return effortOf(pick(values, effortKey(values['model'])))
+  })
   const header = useSyncExternalStore(
     live?.transcript.subscribe ?? noSubscription,
     () => live?.transcript.get().header ?? null,
@@ -66,10 +70,17 @@ const Row = ({ row, picker, onStar }: { row: ModelRow; picker: Picker; onStar: (
     <DropdownMenu.Item
       className="model-menu-row"
       data-current={row.current}
+      onClick={event => {
+        if (!event.shiftKey) return
+        event.preventDefault()
+        onStar()
+      }}
       onSelect={() =>
-        void runAction(services, 'shell.modelOptions.updateFailed', () =>
-          chooseModel(services, picker, { provider: row.provider, model: row.model }),
-        )
+        void runAction(services, 'shell.modelOptions.updateFailed', async () => {
+          const choice = { provider: row.provider, model: row.model }
+          await chooseModel(services, picker, choice)
+          rememberModel(services.kv, choice, services.clock())
+        })
       }
     >
       <button
@@ -103,22 +114,9 @@ const Row = ({ row, picker, onStar }: { row: ModelRow; picker: Picker; onStar: (
 }
 
 export const ModelMenu = ({ picker, label, className, children }: MenuProps) => {
-  const services = useServices()
-  const { t, kv } = services
-  const portal = t.shell === 'portal'
-  const { catalog, profile } = picker
-  const configure = (query: Record<string, string>) =>
-    services.navigate({
-      kind: 'page',
-      page: 'settings',
-      query: { ...query, agentProfile: profile, connection: services.backends.connection },
-    })
-  const [query, setQuery] = useState('')
-  const [favorites, setFavorites] = useState(() => readFavorites(kv))
   const search = useRef<HTMLInputElement>(null)
-  const sections = catalog === null ? [] : modelSections(catalog, favorites, query)
   return (
-    <DropdownMenu.Root modal={!portal} onOpenChange={open => (open ? undefined : setQuery(''))}>
+    <DropdownMenu.Root modal={false}>
       <DropdownMenu.Trigger aria-label={label} className={className} type="button">
         {children}
       </DropdownMenu.Trigger>
@@ -129,82 +127,182 @@ export const ModelMenu = ({ picker, label, className, children }: MenuProps) => 
         side="top"
         sideOffset={8}
       >
-        <div className="model-menu-head">
-          <label className="model-menu-search">
-            {portal && <Codicon name="search" />}
-            <input
-              aria-label={t.t('shell.modelMenu.search')}
-              onChange={event => setQuery(event.currentTarget.value)}
-              onKeyDown={event => {
-                if (!MENU_KEYS.has(event.key)) event.stopPropagation()
-              }}
-              placeholder={t.t('shell.modelMenu.search')}
-              ref={search}
-              value={query}
-            />
-          </label>
-          {portal && (
-            <>
-              <div className="model-menu-tool">
-                <button className="model-menu-button" type="button">
-                  <Codicon name="filter" />
-                  <span>{t.t('features.modelPicker.filter')}</span>
-                </button>
-                <span className="sr-only">{t.t('features.modelPicker.taskFilterNone')}</span>
-              </div>
-              <div className="model-menu-tool">
-                <button className="model-menu-button" type="button">
-                  <span>{t.t('features.modelPicker.allProviders')}</span>
-                  <Codicon name="chevron-down" />
-                </button>
-                <span className="sr-only">{t.t('features.modelPicker.providerFilterAll')}</span>
-              </div>
-            </>
-          )}
-        </div>
-        <DropdownMenu.Separator className="menu-separator model-menu-rule" />
-        <div className="model-menu-list">
-          {sections.map(section => (
-            <DropdownMenu.Group className="model-menu-group" key={section.provider ?? ''}>
-              <DropdownMenu.Item className="model-menu-provider" onSelect={event => event.preventDefault()}>
-                <span>{section.provider ?? t.t('shell.modelMenu.favorites')}</span>
-                <Codicon className="model-menu-fold" name="chevron-right" />
-              </DropdownMenu.Item>
-              {section.rows.map(row => (
-                <Row
-                  picker={picker}
-                  key={`${row.provider}::${row.model}`}
-                  onStar={() => setFavorites(toggleFavorite(kv, row.provider, row.model))}
-                  row={row}
-                />
-              ))}
-            </DropdownMenu.Group>
-          ))}
-        </div>
-        <DropdownMenu.Separator className="menu-separator model-menu-rule" />
-        <DropdownMenu.Item
-          className="model-menu-action"
-          onSelect={() => void services.modelCatalog(profile).load(profile)}
-        >
-          <Codicon name="sync" />
-          {t.t('shell.modelMenu.refreshModels')}
-        </DropdownMenu.Item>
-        <DropdownMenu.Item
-          className="model-menu-action"
-          onSelect={() => configure({ tab: 'providers', pview: 'custom-endpoints' })}
-        >
-          <Codicon name="add" />
-          {t.t('modelPicker.addCustomModelAction')}
-        </DropdownMenu.Item>
-        <DropdownMenu.Item
-          className="model-menu-action"
-          onSelect={() => configure({ tab: 'config:model', page: 'main' })}
-        >
-          <Codicon name="settings-gear" />
-          {t.t('shell.modelMenu.editModels')}
-        </DropdownMenu.Item>
+        <ModelList key={picker.key} picker={picker} search={search} />
       </MenuSurface>
     </DropdownMenu.Root>
+  )
+}
+
+const ModelList = ({
+  picker,
+  search,
+}: {
+  picker: Picker
+  search: React.RefObject<HTMLInputElement | null>
+}) => {
+  const services = useServices()
+  const { t, kv } = services
+  const { catalog, profile } = picker
+  const configure = (query: Record<string, string>) =>
+    services.navigate({
+      kind: 'page',
+      page: 'settings',
+      query: { ...query, agentProfile: profile, connection: services.backends.connection },
+    })
+  const [query, setQuery] = useState('')
+  const [favorites, setFavorites] = useState(() => readFavorites(kv))
+  const [recent] = useState(() => readRecent(kv))
+  const [recentFirst, setRecentFirst] = useState(false)
+  const [favoritesOnly, setFavoritesOnly] = useState(false)
+  const [selected, setSelected] = useState('')
+  const [folded, setFolded] = useState<readonly (string | null)[]>([])
+  const providers = catalog?.providers.filter(p => p.configured) ?? []
+  const provider = providers.find(p => p.id === selected)
+  const filters = { provider: provider?.id ?? null, favoritesOnly, recent: recentFirst ? recent : null }
+  const sections = catalog === null ? [] : modelSections(catalog, favorites, query, filters)
+  const all = t.t('features.modelPicker.allProviders')
+  return (
+    <>
+      <div className="model-menu-head">
+        <label className="model-menu-search">
+          <Codicon name="search" />
+          <input
+            aria-label={t.t('shell.modelMenu.search')}
+            onChange={event => {
+              setQuery(event.currentTarget.value)
+              setFolded([])
+            }}
+            onKeyDown={event => {
+              if (!MENU_KEYS.has(event.key)) event.stopPropagation()
+            }}
+            placeholder={t.t('shell.modelMenu.search')}
+            ref={search}
+            value={query}
+          />
+        </label>
+        <DropdownMenu.Sub>
+          <DropdownMenu.SubTrigger
+            className="model-menu-button"
+            data-active={favoritesOnly || recentFirst}
+            aria-label={t.t('features.modelPicker.filterMenuLabel')}
+          >
+            <Codicon name="filter" />
+            <span>{t.t('features.modelPicker.filter')}</span>
+          </DropdownMenu.SubTrigger>
+          <DropdownMenu.Portal>
+            <DropdownMenu.SubContent className="menu model-menu-filters" collisionPadding={8}>
+              <DropdownMenu.CheckboxItem
+                className="menu-item"
+                checked={favoritesOnly}
+                onCheckedChange={setFavoritesOnly}
+                onSelect={event => event.preventDefault()}
+              >
+                <span className="menu-label">{t.t('features.modelPicker.favoritesOnly')}</span>
+                <DropdownMenu.ItemIndicator>
+                  <Codicon name="check" />
+                </DropdownMenu.ItemIndicator>
+              </DropdownMenu.CheckboxItem>
+              <DropdownMenu.Separator className="menu-separator" />
+              <DropdownMenu.Label className="menu-heading">
+                {t.t('features.modelPicker.sortBy')}
+              </DropdownMenu.Label>
+              <DropdownMenu.RadioGroup
+                value={recentFirst ? 'mostRecentlyUsed' : 'alphabetical'}
+                onValueChange={value => setRecentFirst(value === 'mostRecentlyUsed')}
+              >
+                {(['alphabetical', 'mostRecentlyUsed'] as const).map(sort => (
+                  <DropdownMenu.RadioItem
+                    className="menu-item"
+                    key={sort}
+                    value={sort}
+                    onSelect={event => event.preventDefault()}
+                  >
+                    <span className="menu-label">{t.t(`features.modelPicker.${sort}`)}</span>
+                    <DropdownMenu.ItemIndicator>
+                      <Codicon name="check" />
+                    </DropdownMenu.ItemIndicator>
+                  </DropdownMenu.RadioItem>
+                ))}
+              </DropdownMenu.RadioGroup>
+            </DropdownMenu.SubContent>
+          </DropdownMenu.Portal>
+        </DropdownMenu.Sub>
+        <label className="model-menu-button model-menu-source" data-active={!!provider}>
+          <span>{provider?.name ?? all}</span>
+          <Codicon name="chevron-down" />
+          <select
+            aria-label={t.t('features.modelPicker.providerMenuLabel')}
+            value={provider?.id ?? ''}
+            onChange={event => setSelected(event.target.value)}
+            onKeyDown={event => event.stopPropagation()}
+          >
+            <option value="">{all}</option>
+            {providers.map(p => (
+              <option value={p.id} key={p.id}>
+                {p.name}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+      <DropdownMenu.Separator className="menu-separator model-menu-rule" />
+      <div className="model-menu-list">
+        {!sections.length && (
+          <DropdownMenu.Item className="menu-item" disabled>
+            {t.t('shell.modelMenu.noModels')}
+          </DropdownMenu.Item>
+        )}
+        {sections.map(section => {
+          const collapsed = folded.includes(section.id)
+          return (
+            <DropdownMenu.Group className="model-menu-group" key={section.id ?? ''}>
+              <DropdownMenu.Item
+                className="model-menu-provider"
+                aria-expanded={!collapsed}
+                onSelect={event => {
+                  event.preventDefault()
+                  setFolded(collapsed ? folded.filter(id => id !== section.id) : [...folded, section.id])
+                }}
+              >
+                <span>{section.provider ?? t.t('shell.modelMenu.favorites')}</span>
+                <Codicon className="model-menu-fold" name={collapsed ? 'chevron-right' : 'chevron-down'} />
+              </DropdownMenu.Item>
+              {!collapsed &&
+                section.rows.map(row => (
+                  <Row
+                    picker={picker}
+                    key={`${row.provider}::${row.model}`}
+                    onStar={() => setFavorites(toggleFavorite(kv, row.provider, row.model))}
+                    row={row}
+                  />
+                ))}
+            </DropdownMenu.Group>
+          )
+        })}
+      </div>
+      <DropdownMenu.Separator className="menu-separator model-menu-rule" />
+      <DropdownMenu.Item
+        className="model-menu-action"
+        onSelect={() => void services.modelCatalog(profile).load(profile)}
+      >
+        <Codicon name="sync" />
+        {t.t('shell.modelMenu.refreshModels')}
+      </DropdownMenu.Item>
+      <DropdownMenu.Item
+        className="model-menu-action"
+        onSelect={() => configure({ tab: 'providers', pview: 'custom-endpoints' })}
+      >
+        <Codicon name="add" />
+        {t.t('modelPicker.addCustomModelAction')}
+      </DropdownMenu.Item>
+      <DropdownMenu.Item
+        className="model-menu-action"
+        onSelect={() => configure({ tab: 'config:model', page: 'main' })}
+      >
+        <Codicon name="settings-gear" />
+        {t.t('shell.modelMenu.editModels')}
+      </DropdownMenu.Item>
+    </>
   )
 }
 

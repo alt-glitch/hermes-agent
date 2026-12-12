@@ -1,7 +1,8 @@
 /** One picker owner for both reads and writes, even when focus moves to a sibling pane. */
 import {
-  isJsonObject,
-  type Json,
+  field,
+  isJsonArray,
+  parseJson,
   type ModelCatalog,
   type ModelChoice,
   type Session,
@@ -10,24 +11,8 @@ import {
 
 import type { Services } from '../app/services'
 import type { KeyValue } from '../core/kv'
+import { effortKey, isLevel } from '../model/effort'
 import { modelParts } from '../model/labels'
-
-export const EFFORT_KEY = 'agent.reasoning_effort'
-const EFFORTS = ['minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'] as const
-type Level = (typeof EFFORTS)[number]
-const isLevel = (level: string): level is Level => EFFORTS.some(name => name === level)
-
-export const effortOf = (value: Json | undefined): string => {
-  if (isJsonObject(value)) {
-    if (value['enabled'] === false) return 'none'
-    value = value['effort']
-  }
-  const level = String(value ?? '')
-    .trim()
-    .toLowerCase()
-  if (['false', 'none', 'disabled'].includes(level)) return 'none'
-  return isLevel(level) ? level : 'medium'
-}
 
 export const modelSelection = (
   catalog: ModelCatalog | null,
@@ -61,9 +46,46 @@ export interface ModelRow {
 }
 
 export interface ModelSection {
+  readonly id: string | null
   /** A provider's name, or null for the favorites section. */
   readonly provider: string | null
   readonly rows: readonly ModelRow[]
+}
+
+interface Recent {
+  readonly key: string
+  readonly at: number
+}
+
+const RECENT_KEY = 'hermes.desktop.modelPicker.recents.v1'
+const RECENT_LIMIT = 24
+
+export const readRecent = (kv: KeyValue): readonly Recent[] => {
+  const data = parseJson(kv.get(RECENT_KEY) ?? '')
+  if (!isJsonArray(data)) return []
+  const seen = new Set<string>()
+  return data
+    .flatMap(item => {
+      const key = field(item, 'key')
+      const at = field(item, 'at')
+      if (typeof key !== 'string' || typeof at !== 'number' || seen.has(key)) return []
+      seen.add(key)
+      return [{ key, at }]
+    })
+    .toSorted((a, b) => b.at - a.at)
+    .slice(0, RECENT_LIMIT)
+}
+
+export const rememberModel = (kv: KeyValue, choice: ModelChoice, at: number): void => {
+  const key = favoriteKey(choice.provider, choice.model)
+  const other = readRecent(kv).filter(item => item.key !== key && item.at <= at)
+  kv.set(RECENT_KEY, JSON.stringify([{ key, at }, ...other].slice(0, RECENT_LIMIT)))
+}
+
+export interface ModelFilters {
+  readonly provider: string | null
+  readonly favoritesOnly: boolean
+  readonly recent: readonly Recent[] | null
 }
 
 const FAVORITES_KEY = 'hermes.desktop.favorite-models'
@@ -101,6 +123,7 @@ export const modelSections = (
   catalog: ModelCatalog,
   favorites: readonly string[],
   query: string,
+  filters?: ModelFilters,
 ): readonly ModelSection[] => {
   const needle = query.trim().toLowerCase()
   const current = catalog.current
@@ -115,23 +138,31 @@ export const modelSections = (
       favorite: favorites.includes(favoriteKey(provider, model)),
     }
   }
-  const providers = catalog.providers.filter(provider => provider.configured)
-  const names = new Map(providers.map(provider => [provider.id, provider.name]))
-  const starred = favorites.flatMap(key => {
-    const cut = key.indexOf('::')
-    const provider = key.slice(0, cut)
-    const model = key.slice(cut + 2)
-    const known = providers.find(p => p.id === provider)?.models.some(m => m.id === model) ?? false
-    return cut > 0 && known ? [row(provider, model)] : []
-  })
+  const recent = new Map(filters?.recent?.map(({ key }, index) => [key, index]))
+  const rank = (r: ModelRow) => recent.get(favoriteKey(r.provider, r.model)) ?? RECENT_LIMIT
+  const starred = new Map<string, ModelRow>()
   const sections: ModelSection[] = []
-  const favoriteRows = starred.filter(r => matches(r, names.get(r.provider) ?? '', needle))
-  if (favoriteRows.length > 0) sections.push({ provider: null, rows: favoriteRows })
-  for (const provider of providers) {
-    const rows = provider.models
-      .map(model => row(provider.id, model.id))
-      .filter(r => matches(r, provider.name, needle))
-    if (rows.length > 0) sections.push({ provider: provider.name, rows })
+  for (const provider of catalog.providers) {
+    if (!provider.configured || (filters?.provider && filters.provider !== provider.id)) continue
+    const rows: ModelRow[] = []
+    for (const model of provider.models) {
+      const item = row(provider.id, model.id)
+      if (!matches(item, provider.name, needle)) continue
+      if (item.favorite) starred.set(favoriteKey(provider.id, model.id), item)
+      if (
+        filters?.favoritesOnly &&
+        !item.favorite &&
+        !favorites.includes(favoriteKey(provider.id, model.id.replace(/-fast$/i, '')))
+      )
+        continue
+      rows.push(item)
+    }
+    if (filters?.recent) rows.sort((a, b) => rank(a) - rank(b) || a.model.localeCompare(b.model))
+    if (rows.length > 0) sections.push({ id: provider.id, provider: provider.name, rows })
+  }
+  if (starred.size && !filters?.favoritesOnly) {
+    const rows = favorites.flatMap(key => starred.get(key) ?? [])
+    sections.unshift({ id: null, provider: null, rows })
   }
   return sections
 }
@@ -166,6 +197,7 @@ export const chooseEffort = async (
     await client.call('sessions.update', { session, reasoning: effort })
     return
   }
-  const result = await services.settings.write(profile, EFFORT_KEY, effort)
+  const model = services.settings.config(profile).state.get().value?.values['model']
+  const result = await services.settings.write(profile, effortKey(model), effort)
   if (result.status === 'failed') throw new Error(result.message)
 }

@@ -9,6 +9,7 @@ import { isJsonObject, type ModelCatalog } from '@hermes/wire'
 import { useEffect, useState } from 'react'
 
 import { useServices } from '../../app/services'
+import { effortKey, effortOf, EFFORTS } from '../../model/effort'
 import { useStore } from '../../core/react'
 import { Button, Card, LinkRow, Section } from '../blocks'
 import { Choice, NumberBox } from '../controls'
@@ -34,18 +35,6 @@ const COPY = {
   subagentsValue: 'Inherits main',
   moaDesc: 'Combine multiple reference models and an aggregator',
 } as const
-
-/** Thinking off, then Hermes' levels in ascending order (the backend's VALID_REASONING_EFFORTS). */
-const EFFORTS = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'] as const
-
-/** What the select shows for a stored value: a hand-written `false` or `disabled` is Off, and an
- *  unset value is the backend's own default. */
-const effortOf = (value: unknown): string => {
-  const raw = String(value ?? '')
-    .trim()
-    .toLowerCase()
-  return raw === 'false' || raw === 'disabled' ? 'none' : raw || 'medium'
-}
 
 interface Draft {
   readonly provider: string
@@ -188,7 +177,8 @@ const MainModelRows = ({ grouped = false }: { readonly grouped?: boolean }) => {
 
 const ReasoningRow = ({ described }: { readonly described: boolean }) => {
   const { t } = useServices()
-  const { value, set } = useConfigValue('agent.reasoning_effort')
+  const model = useConfigValue('model').value
+  const { value, set } = useConfigValue(effortKey(model))
   const label = t.t('settings.model.reasoning')
   return (
     <SettingRow
@@ -196,7 +186,7 @@ const ReasoningRow = ({ described }: { readonly described: boolean }) => {
         <Choice
           label={label}
           onChange={set}
-          options={EFFORTS.map(effort => ({
+          options={(['none', ...EFFORTS] as const).map(effort => ({
             value: effort,
             label:
               effort === 'none' ? t.t('settings.model.reasoningOff') : t.t(`shell.modelOptions.${effort}`),

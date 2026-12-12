@@ -1,4 +1,4 @@
-/* The model and effort pill menus. Classic first, the portal's larger sheet after. */
+/* The compact composer pills open these menus in Portal and the HUD. */
 
 .model-menu {
   width: 288px;
@@ -226,7 +226,7 @@
 /* Portal. */
 
 :root[data-shell='portal'] .model-menu {
-  width: 416px;
+  width: min(416px, calc(100vw - 16px));
   padding: 4px;
 }
 
@@ -257,8 +257,58 @@
   line-height: 20px;
 }
 
-.model-menu-tool {
-  display: flex;
+.model-menu-search {
+  min-width: 0;
+}
+
+.model-menu-source {
+  position: relative;
+  max-width: 40%;
+}
+
+.model-menu-source select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  opacity: 0;
+}
+
+.model-menu-source span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.model-menu-button[data-active='true'] {
+  color: var(--ui-accent);
+  border-color: currentColor;
+}
+
+.model-menu-button:focus-within,
+.model-menu-button[data-highlighted] {
+  outline: 2px solid var(--ui-accent);
+}
+
+.model-menu-provider[data-highlighted],
+.model-menu-button[data-state='open'] {
+  background: var(--ui-control-active-background);
+}
+
+.model-menu-provider[data-highlighted] .model-menu-fold,
+.model-menu-provider[aria-expanded='false'] .model-menu-fold {
+  opacity: 1;
+}
+
+@media (width < 420px) {
+  .model-menu-head {
+    flex-wrap: wrap;
+  }
+  .model-menu-head .model-menu-search {
+    flex-basis: 100%;
+  }
+  .model-menu-head .model-menu-source {
+    flex: 1;
+    max-width: 60%;
+  }
 }
 
 .model-menu-button {
@@ -349,17 +399,4 @@
 
 :root[data-shell='portal'] .menu .effort-menu-item {
   border-radius: 3px;
-}
-
-/* Classic: the search field sits on the row's own line box, and the footer actions read muted. */
-:root[data-shell='classic'] .model-menu-search {
-  display: block;
-}
-
-:root[data-shell='classic'] .model-menu-action {
-  color: var(--dt-muted-foreground);
-}
-
-:root[data-shell='classic'] .model-menu-action .codicon {
-  width: 12px;
 }
