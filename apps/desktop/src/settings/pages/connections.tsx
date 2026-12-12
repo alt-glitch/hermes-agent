@@ -105,6 +105,8 @@ export const GatewayPage = ({ shell }: PageViewProps) => {
     view.connections.find(row => row.id === view.primary)
   if (!picked) return <Note>{t.t('settings.connections.loadFailed')}</Note>
   const mode = draft?.kind ?? (cloud ? 'cloud' : picked.kind)
+  const invalidPort =
+    draft?.port !== undefined && (!Number.isInteger(draft.port) || draft.port < 1 || draft.port > 65535)
   const directory = mode === 'cloud' && !draft
   const matches = view.connections.filter(row => row.kind === mode)
   const edit = (row: SavedConnection | null, kind: Kind = 'remote') => {
@@ -297,11 +299,17 @@ export const GatewayPage = ({ shell }: PageViewProps) => {
               view.connections.find(row => row.id === draft.id && row.url === draft.url)?.headerNames ?? []
             }
             change={next => {
+              if (busy) return
               clear()
               setDraft(next)
             }}
           />
         </fieldset>
+      )}
+      {invalidPort && (
+        <div className="gateway-feedback" role="alert">
+          Enter an SSH port between 1 and 65535.
+        </div>
       )}
       <Feedback action={action} />
       {!directory && (
@@ -312,21 +320,21 @@ export const GatewayPage = ({ shell }: PageViewProps) => {
             </Button>
           )}
           {mode !== 'local' && (
-            <Button disabled={busy} onClick={() => run(test)}>
+            <Button disabled={busy || invalidPort} onClick={() => run(test)}>
               {t.t('install.testConnection')}
             </Button>
           )}
           {draft && (
-            <Button disabled={busy} onClick={() => save('save')}>
+            <Button disabled={busy || invalidPort} onClick={() => save('save')}>
               {t.t('settings.connections.save')}
             </Button>
           )}
           {draft?.id === undefined && (
             <>
-              <Button disabled={busy} onClick={() => save('restart')} tone="ghost">
+              <Button disabled={busy || invalidPort} onClick={() => save('restart')} tone="ghost">
                 {t.t('settings.gateway.saveForRestart')}
               </Button>
-              <Button disabled={busy} onClick={() => save('now')} size="sm" tone="primary">
+              <Button disabled={busy || invalidPort} onClick={() => save('now')} size="sm" tone="primary">
                 {t.t('settings.gateway.saveAndReconnect')}
               </Button>
             </>

@@ -140,6 +140,13 @@ export const connectionsRows = (d: () => Driver): Rows => ({
   'connections.sshHosts': async () => {
     expect(Array.isArray(await d().invoke('connections.sshHosts'))).toBe(true)
   },
+  'connections.sshResolve': async () => {
+    expect(await d().invoke('connections.sshResolve', 'alice@fixture.invalid:2222')).toMatchObject({
+      user: 'alice',
+      port: 2222,
+    })
+    expect(await d().refused('connections.sshResolve', '')).toBeTruthy()
+  },
   'cloud.transfer': async () => {
     const target = { accountId: 'user:team', machineId: 'owl' }
     expect(await d().invoke('cloud.transfer', { accountId: target.accountId, kind: 'status' })).toMatchObject(

@@ -1,7 +1,7 @@
 /** The same fields create or edit a saved gateway. Leaving the password empty
  * means “keep” only when the URL still names the same gateway. */
-import type { ConnectionKind, SavedConnection } from '@hermes/desktop-ipc'
-import { useEffect, useId, useState } from 'react'
+import type { ConnectionKind, SavedConnection, SshDefaults } from '@hermes/desktop-ipc'
+import { useEffect, useEffectEvent, useState } from 'react'
 import { useServices } from '../app/services'
 import { Choice } from '../settings/controls'
 import { Card, Note, Button } from '../settings/blocks'
@@ -12,11 +12,11 @@ export const editorFor = (kind: ConnectionKind, saved?: SavedConnection): Draft 
   const entry = { ...(saved ? { id: saved.id } : {}), kind, label: saved?.label ?? '' }
   if (kind === 'local') return entry
   if (kind === 'ssh') {
-    const name = saved?.host ?? ''
-    const host = name.includes(':') ? '[' + name + ']' : name
     return {
       ...entry,
-      host: (saved?.user ? saved.user + '@' : '') + host + (saved?.port ? ':' + saved.port : ''),
+      host: saved?.host ?? '',
+      user: saved?.user ?? '',
+      ...(saved?.port ? { port: saved.port } : {}),
       keyPath: saved?.keyPath ?? '',
       remoteHermesPath: saved?.remoteHermesPath ?? '',
       remoteProfile: saved?.remoteProfile ?? '',
@@ -30,6 +30,102 @@ export const editorFor = (kind: ConnectionKind, saved?: SavedConnection): Draft 
   }
 }
 
+const SshHost = ({ draft, change }: { draft: Draft; change: (draft: Draft) => void }) => {
+  const { bridge, t } = useServices()
+  const [hosts, setHosts] = useState<readonly string[]>([])
+  const [custom, setCustom] = useState(false)
+  const [resolve, setResolve] = useState<string | null>(null)
+  const host = draft.host ?? ''
+  useEffect(() => {
+    void bridge.invoke('connections.sshHosts').then(setHosts, () => undefined)
+  }, [bridge])
+  const apply = useEffectEvent((selected: string, defaults: SshDefaults) => {
+    if (selected !== host) return
+    change({
+      ...draft,
+      user: draft.user || defaults.user || '',
+      keyPath: draft.keyPath || defaults.keyPath || '',
+      ...(draft.port === undefined && defaults.port !== null ? { port: defaults.port } : {}),
+    })
+  })
+  useEffect(() => {
+    if (!resolve) return
+    let active = true
+    void bridge.invoke('connections.sshResolve', resolve).then(
+      defaults => active && apply(resolve, defaults),
+      () => undefined,
+    )
+    return () => {
+      active = false
+    }
+  }, [bridge, resolve])
+  const select = (next: string) => {
+    if (next === host) return
+    const replacement = {
+      ...draft,
+      host: next,
+      user: '',
+      keyPath: '',
+      remoteHermesPath: '',
+      remoteProfile: '',
+    }
+    delete replacement.port
+    change(replacement)
+  }
+  if (hosts.length && !custom && (!host || hosts.includes(host))) {
+    const title = t.t('settings.gateway.sshHostPickTitle')
+    return (
+      <SettingRow
+        label={title}
+        description={t.t('settings.gateway.sshHostPickDesc')}
+        control={
+          <Choice
+            label={title}
+            placeholder={t.t('settings.gateway.sshHostPick')}
+            value={host}
+            options={[
+              ...hosts.map(value => ({ value, label: value })),
+              { value: 'custom host', label: t.t('settings.gateway.sshHostCustom') },
+            ]}
+            onChange={value => {
+              const next = value === 'custom host' ? '' : value
+              setCustom(!next)
+              select(next)
+              setResolve(next)
+            }}
+          />
+        }
+      />
+    )
+  }
+  const title = t.t('settings.connections.sshHostTitle')
+  return (
+    <SettingRow
+      label={title}
+      description={t.t('settings.gateway.sshHostDesc')}
+      control={
+        <input
+          className="s-input"
+          name="host"
+          autoComplete="off"
+          aria-label={title}
+          value={host}
+          placeholder="user@host:22"
+          onChange={event => {
+            setCustom(true)
+            setResolve(null)
+            select(event.currentTarget.value)
+          }}
+          onBlur={() => {
+            if (!host.trim()) setCustom(false)
+            else setResolve(host)
+          }}
+        />
+      }
+    />
+  )
+}
+
 export const GatewayEditor = ({
   draft,
   change,
@@ -41,15 +137,10 @@ export const GatewayEditor = ({
   readonly tokenSet: boolean
   readonly storedHeaders: readonly string[]
 }) => {
-  const { t, bridge } = useServices()
-  const [hosts, setHosts] = useState<readonly string[]>([])
-  const aliases = useId()
+  const { t } = useServices()
   const headers = draft.headers ?? []
-  useEffect(() => {
-    if (draft.kind === 'ssh') void bridge.invoke('connections.sshHosts').then(setHosts, () => undefined)
-  }, [bridge, draft.kind])
   const field = (
-    key: 'label' | 'host' | 'keyPath' | 'remoteHermesPath' | 'remoteProfile' | 'url' | 'token',
+    key: 'label' | 'user' | 'keyPath' | 'remoteHermesPath' | 'remoteProfile' | 'url' | 'token',
     label: string,
     placeholder = '',
     description?: string,
@@ -63,7 +154,6 @@ export const GatewayEditor = ({
           aria-label={label}
           name={key}
           autoComplete="off"
-          list={key === 'host' ? aliases : undefined}
           type={key === 'token' ? 'password' : 'text'}
           value={draft[key] ?? ''}
           placeholder={placeholder}
@@ -77,17 +167,35 @@ export const GatewayEditor = ({
       {field('label', t.t('settings.connections.labelTitle'), t.t('settings.connections.labelPlaceholder'))}
       {draft.kind === 'ssh' && (
         <>
+          <SshHost key={draft.id} draft={draft} change={change} />
           {field(
-            'host',
-            t.t('settings.connections.sshHostTitle'),
-            'user@host:22',
-            t.t('settings.gateway.sshHostDesc'),
+            'user',
+            t.t('settings.gateway.sshUserTitle'),
+            t.t('settings.gateway.sshUserPlaceholder'),
+            t.t('settings.gateway.sshUserDesc'),
           )}
-          <datalist id={aliases}>
-            {hosts.map(host => (
-              <option key={host} value={host} />
-            ))}
-          </datalist>
+          <SettingRow
+            label={t.t('settings.gateway.sshPortTitle')}
+            description={t.t('settings.gateway.sshPortDesc')}
+            control={
+              <input
+                className="s-input"
+                type="number"
+                min={1}
+                max={65535}
+                name="port"
+                aria-label={t.t('settings.gateway.sshPortTitle')}
+                placeholder="22"
+                value={draft.port ?? ''}
+                onChange={event => {
+                  const next = { ...draft }
+                  if (event.currentTarget.value) next.port = event.currentTarget.valueAsNumber
+                  else delete next.port
+                  change(next)
+                }}
+              />
+            }
+          />
           {field(
             'keyPath',
             t.t('settings.gateway.sshKeyTitle'),
@@ -98,6 +206,7 @@ export const GatewayEditor = ({
             'remoteHermesPath',
             t.t('settings.gateway.sshHermesPathTitle'),
             t.t('settings.gateway.sshHermesPathPlaceholder'),
+            t.t('settings.gateway.sshHermesPathDesc'),
           )}
           {field('remoteProfile', 'Remote profile', 'default')}
           <Note>{t.t('settings.gateway.sshTrustHint')}</Note>

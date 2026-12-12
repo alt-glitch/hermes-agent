@@ -451,3 +451,56 @@ test('Hermes Cloud lists a team, remembers a machine disconnect, and connects th
     server.stop()
   }
 }, 120_000)
+
+const fieldValue = (key: string) => "document.querySelector('.gateway-editor input[name=" + key + "]')?.value"
+
+test('SSH host selection fills profile defaults and never carries another host’s key across', async () => {
+  const local = await World.create([])
+  worlds.push(local)
+  const config = join(local.dir, '.ssh')
+  mkdirSync(config, { recursive: true })
+  writeFileSync(
+    join(config, 'config'),
+    'Host desk\n  User alice\n  IdentityFile ~/.ssh/desk\n  Port 2202\nHost travel\n  User guest\n',
+  )
+  const app = await local.launch({ env: { HOME: local.dir, USERPROFILE: local.dir } })
+  await guard(local, app, 'gateway-ssh-alias', async () => {
+    await open(app, 'portal')
+    await app.click('.s-mode-card[data-mode=ssh]')
+    await field(app, 'label', 'Portable')
+    const choose = async (host: string) => {
+      const trigger = "document.querySelector('.gateway-editor [role=combobox]')"
+      await app.waitFor('!!' + trigger, 'the host selector')
+      await app.eval(trigger + '.focus()')
+      await app.press('Enter')
+      const option =
+        "[...document.querySelectorAll('[role=option]')].find(o=>o.innerText.trim()===" +
+        JSON.stringify(host) +
+        ')'
+      await app.waitFor('!!(' + option + ')', host)
+      await app.eval('(' + option + ').focus()')
+      await app.press('Enter')
+    }
+    await choose('desk')
+    await app.waitFor(fieldValue('user') + "==='alice'", 'user from SSH config')
+    expect(await app.eval(fieldValue('port'))).toBe('2202')
+    expect(await app.eval(fieldValue('keyPath'))).toBe('~/.ssh/desk')
+    await field(app, 'remoteHermesPath', '/bin/desktop-hermes')
+    await field(app, 'remoteProfile', 'desk')
+    await choose('travel')
+    await app.waitFor(fieldValue('user') + "==='guest'", 'new host defaults')
+    for (const key of ['port', 'keyPath', 'remoteHermesPath', 'remoteProfile']) {
+      expect(await app.eval(fieldValue(key))).toBe('')
+    }
+    await field(app, 'port', '82413')
+    await app.waitFor("!!document.querySelector('.gateway-feedback[role=alert]')", 'invalid port')
+    await field(app, 'port', '2234')
+    await field(app, 'user', 'bob')
+    await click(app, '.s-mode-save', 'Save connection')
+    await app.waitFor("!!document.querySelector('[data-gateway=portable]')", 'saved SSH host')
+    await click(app, '[data-gateway=portable]', 'Edit')
+    await app.waitFor(fieldValue('user') + "==='bob'", 'saved user override')
+    expect(await app.eval(fieldValue('port'))).toBe('2234')
+    expect(await app.eval(fieldValue('keyPath'))).toBe('')
+  })
+}, 120_000)

@@ -12,6 +12,12 @@ import type { BackendFailure } from '../types.ts'
 
 export type ConnectionKind = 'local' | 'remote' | 'cloud' | 'ssh'
 
+export interface SshDefaults {
+  readonly user: string | null
+  readonly port: number | null
+  readonly keyPath: string | null
+}
+
 /** One saved connection as the renderer sees it. Fields that do not apply to its kind are null. */
 export interface SavedConnection {
   readonly id: string
@@ -144,6 +150,8 @@ export const connectionsChannels = {
   'connections.signOut': invoke(s.object({ id }), out<ConnectionsView>()),
   /** Host aliases from `~/.ssh/config` (and its `Include`s), for the SSH host field. */
   'connections.sshHosts': invoke(s.none, out<readonly string[]>()),
+  /** Local, literal SSH defaults. Never run ssh or a configured command while editing. */
+  'connections.sshResolve': invoke(s.string({ min: 1, max: 512 }), out<SshDefaults>()),
   'connections.changed': push(out<ConnectionsView>()),
   'cloud.signIn': invoke(s.none, out<SignInResult>()),
   'cloud.signOut': invoke(s.none, out<ConnectionsView>()),

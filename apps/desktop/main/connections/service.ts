@@ -30,7 +30,7 @@ import type { Entry, Registry } from './registry.ts'
 import { findEntry, parseRegistry, Refusal, saveEntry, setPrimary } from './registry.ts'
 import { extraHeaders, GatewayHandshakes, headerNames } from './headers.ts'
 import { remoteEndpoint, testUpgrade } from './remote.ts'
-import { sshHosts } from './ssh-config.ts'
+import { sshDefaults, sshHosts } from './ssh-config.ts'
 import type { SshTunnels } from './ssh.ts'
 import type { ConnectionStore } from './store.ts'
 import type { BackendTarget, Override } from './target.ts'
@@ -386,6 +386,7 @@ export class Connections {
         return this.view()
       },
       'connections.sshHosts': () => sshHosts(this.#deps.home),
+      'connections.sshResolve': host => sshDefaults(this.#deps.home, host),
       'cloud.transfer': action =>
         this.#transfer.action(
           this.#cloud,

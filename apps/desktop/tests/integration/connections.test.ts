@@ -35,7 +35,7 @@ import { exchangeForAgent, gatewayFlow, portalFlow, signIn, stale } from '../../
 import { remoteEndpoint } from '../../main/connections/remote.ts'
 import { CloudAccess } from '../../main/connections/cloud.ts'
 import { removeEntry, saveEntry } from '../../main/connections/registry.ts'
-import { sshHosts } from '../../main/connections/ssh-config.ts'
+import { sshDefaults, sshHosts } from '../../main/connections/ssh-config.ts'
 import { SshTunnels } from '../../main/connections/ssh.ts'
 import { ConnectionStore } from '../../main/connections/store.ts'
 import { SignInAgain, TokenStore } from '../../main/connections/tokens.ts'
@@ -680,5 +680,28 @@ describe('SSH with the stand-in client', () => {
     writeFileSync(join(dir, '.ssh', 'conf.d', 'b.conf'), '# Host commented\nHost nas\n')
     expect(sshHosts(dir)).toEqual(['homelab', 'work', 'box', 'nas'])
     expect(sshHosts(join(dir, 'nowhere'))).toEqual([])
+  })
+
+  test('SSH defaults follow included files, ignore Match exec and keep host overrides', () => {
+    const { dir } = scratch()
+    mkdirSync(join(dir, '.ssh', 'conf d'), { recursive: true })
+    writeFileSync(
+      join(dir, '.ssh', 'config'),
+      'Include "conf d/*.conf" # local aliases\nHost * !desk\n User bob\n Port 2209\n',
+    )
+    writeFileSync(
+      join(dir, '.ssh', 'conf d', 'a.conf'),
+      'Include config\nMatch exec "invalid-command"\n User wrong\nHost = desk # workstation\n User alice\n' +
+        ' IdentityFile "~/.ssh/key one"\n IdentityFile ~/.ssh/second\nHost des?\n Port 2203\n',
+    )
+    expect(sshHosts(dir)).toEqual(['desk'])
+    expect(sshDefaults(dir, 'desk')).toEqual({ user: 'alice', port: 2203, keyPath: '~/.ssh/key one' })
+    expect(sshDefaults(dir, 'custom@desk:8822')).toEqual({
+      user: 'custom',
+      port: 8822,
+      keyPath: '~/.ssh/key one',
+    })
+    expect(sshDefaults(dir, 'box')).toEqual({ user: 'bob', port: 2209, keyPath: null })
+    expect(sshDefaults(dir, '-invalid')).toEqual({ user: null, port: null, keyPath: null })
   })
 })
