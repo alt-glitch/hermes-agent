@@ -148,6 +148,8 @@ def update(call: Call[Services], params: m.UpdateSession) -> Session:
     title = UNSET if params.title is None else (params.title.strip() or None)
     services = call.services
 
+    if params.seen_through is not None and params.unread is not False:
+        raise Fail("invalid_params", "A read receipt requires unread=false.", path="$.seen_through")
     if params.project:
         with closing(open_projects(services.home.path)) as projects:
             target = projects.project(params.project)
@@ -157,7 +159,7 @@ def update(call: Call[Services], params: m.UpdateSession) -> Session:
     def write() -> Session:
         row = call.services.catalog.update(
             params.session, title=title, pinned=params.pinned, archived=params.archived, cwd=params.cwd,
-            unread=params.unread, project=params.project,
+            unread=params.unread, project=params.project, seen_through=params.seen_through,
             model=params.model.model if params.model else None,
             provider=params.model.provider if params.model else None)
         session = session_of(row)

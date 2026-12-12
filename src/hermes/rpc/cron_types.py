@@ -53,6 +53,24 @@ class CronOptions:
     last_error: str | None = None
     cancelled: bool = False
     completed: bool = False
+    spent: bool = False
+    delivery_error: bool = False
+    revision: str = ""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class CronRemoval:
+    """Hold the revision the operator saw. Undo and commit target that exact hold."""
+    id: CronJobId
+    action: Literal["hold", "undo", "commit"]
+    revision: str
+    token: str
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class CronRemovalState:
+    status: Literal["held", "restored", "removed"]
+    remaining_ms: int = 0
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

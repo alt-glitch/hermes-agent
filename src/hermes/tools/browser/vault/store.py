@@ -187,6 +187,27 @@ class VaultStore:
             self._write([*items, record])
         return Item.of(record)
 
+    def update(self, handle: str, *, label: str | None = None, origin: str | None = None,
+               secret: dict[str, str] | None = None) -> Item | None:
+        """Merge under the same lock as add and remove. Never return the saved fields to an editor."""
+        with self._lock():
+            items = self._read()
+            for item in items:
+                if item.get("id") != handle:
+                    continue
+                current = Item.of(item)
+                fields = dict(item.get("secret") or {})
+                if current.kind == "login":
+                    fields.update(identifier_type=current.identifier_type, identifier=current.identifier)
+                fields.update(secret or {})
+                next_label = current.label if label is None else label
+                next_origin = current.origin if origin is None else origin
+                validated = _validated(current.kind, next_label, fields, next_origin)
+                item.update(validated)
+                self._write(items)
+                return Item.of(item)
+            return None
+
     def remove(self, handle: str) -> bool:
         with self._lock():
             items = self._read()

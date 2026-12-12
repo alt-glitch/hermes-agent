@@ -92,6 +92,23 @@ def test_export_keeps_the_complete_display_history_without_replay_metadata(tmp_p
         assert "**User:** start here" in md["content"] and "12:00" in md["content"]
 
 
+def test_read_receipt_only_acknowledges_the_reply_visible_to_the_window(tmp_path: Path) -> None:
+    with closing(open_state(tmp_path)) as db:
+        db.write(_chat)
+    with closing(Client(tmp_path)) as client:
+        previous = client.ok("sessions.messages", ROOT)["messages"][-1]["id"]
+        read = {**ROOT, "unread": False, "seen_through": previous}
+        assert client.fails("sessions.update", {**read, "unread": True}) == "invalid_params"
+        assert not client.ok("sessions.update", read)["unread"]
+        with closing(open_state(tmp_path)) as db:
+            db.write(lambda c: insert_message(c, "continued", MessageRecord(
+                "assistant", "later", time.time(), uid="late"), None))
+        assert client.ok("sessions.update", read)["unread"]
+        assert not client.ok("sessions.update", {**read, **TIP, "seen_through": "late"})["unread"]
+        client.ok("sessions.update", {**ROOT, "unread": True})
+        assert client.ok("sessions.update", {**read, "seen_through": "unknown"})["unread"]
+
+
 def test_another_window_holds_the_conversation_during_delete(tmp_path: Path) -> None:
     from hermes.rpc.live.busy import SessionLeases
     from hermes.rpc.types import SessionId

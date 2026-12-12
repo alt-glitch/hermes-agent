@@ -362,7 +362,8 @@ class Catalog:
 
     def update(self, session_id: str, *, title: str | Unset | None = UNSET, pinned: bool | None = None,
                archived: bool | None = None, model: str | None = None, provider: str | None = None,
-               cwd: str | None = None, unread: bool | None = None, project: str | None = None) -> SessionRow:
+               cwd: str | None = None, unread: bool | None = None, project: str | None = None,
+               seen_through: str | None = None) -> SessionRow:
         """Change a conversation's title, lineage-wide flags, or the model and folder of its next turn."""
         def change(conn: sqlite3.Connection) -> SessionRow:
             root = _root(conn, session_id)
@@ -385,7 +386,18 @@ class Catalog:
             for member in members:
                 _set(conn, member, flags)
             if unread is not None:
-                lineage.mark_read(conn, members, read=not unread)
+                # A focus acknowledgement can cross a new reply in another window. Check
+                # the same display order as history, inside the transaction stamping it.
+                if seen_through is not None:
+                    ids = json.dumps(members)
+                    head = conn.execute(
+                        f"SELECT message_uid FROM messages WHERE id IN ({_SHOWN}) ORDER BY id DESC LIMIT 1",
+                        (ids, ids, ids)).fetchone()
+                    current = head is not None and head[0] == seen_through
+                else:
+                    current = True
+                if current:
+                    lineage.mark_read(conn, members, read=not unread)
             on_tip = {key: value for key, value in (("model", model), ("billing_provider", provider)) if value}
             _set(conn, tip, on_tip)
             if cwd is not None:

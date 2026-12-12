@@ -258,6 +258,8 @@ class UpdateSession:
     archived: bool | None = None
     unread: bool | None = None
     """True marks the conversation unread. False marks it read through its latest activity."""
+    seen_through: MessageId | None = None
+    """With unread=false, acknowledge only if this is still the newest visible message."""
     project: str | None = None
     """Move into the profile's project without changing the working directory. Empty detaches."""
     model: ModelChoice | None = None
@@ -1075,6 +1077,74 @@ MEMORY_SET = Method("memory.set", SetMemory, Memory, "Replace one memory file.",
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
+class VaultItem:
+    """Metadata only. The contents of an item never leave the vault in a reply."""
+
+    id: str
+    kind: str
+    label: str
+    origin: str | None
+    identifier_type: str | None
+    identifier: str | None
+    has_otp: bool
+    created_at: str
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class VaultItems:
+    items: tuple[VaultItem, ...]
+
+
+@dataclass(frozen=True, slots=True, kw_only=True, repr=False)
+class VaultFields:
+    """Write-only fields. An omitted value preserves that field on an edit."""
+
+    identifier_type: Literal["email", "phone", "username"] | None = None
+    identifier: str | None = None
+    password: str | None = None
+    otp_secret: str | None = None
+    card_number: str | None = None
+    cardholder_name: str | None = None
+    exp_month: str | None = None
+    exp_year: str | None = None
+    cvc: str | None = None
+    billing_postal_code: str | None = None
+    address_line1: str | None = None
+    address_line2: str | None = None
+    city: str | None = None
+    state: str | None = None
+    postal_code: str | None = None
+    country: str | None = None
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class AddVaultItem:
+    kind: Literal["login", "payment", "address"]
+    label: str
+    secret: VaultFields
+    origin: str | None = None
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class UpdateVaultItem:
+    id: str
+    label: str | None = None
+    origin: str | None = None
+    secret: VaultFields | None = None
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class VaultRef:
+    id: str
+
+
+VAULT_LIST = Method("vault.list", Empty, VaultItems, "List this profile's encrypted vault items.")
+VAULT_ADD = Method("vault.add", AddVaultItem, VaultItem, "Store an encrypted browser credential.", Lane.WRITE)
+VAULT_UPDATE = Method("vault.update", UpdateVaultItem, VaultItem, "Edit a saved browser credential.", Lane.WRITE)
+VAULT_REMOVE = Method("vault.remove", VaultRef, Ok, "Remove an encrypted browser credential.", Lane.WRITE)
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
 class BillingTier:
     name: str
     price_usd: str | None
@@ -1368,6 +1438,7 @@ class GatewayStatus:
 CRON_LIST = Method("cron.list", Empty, CronJobs, "Scheduled jobs.")
 CRON_SAVE = Method("cron.save", SaveCronJob, CronJob, "Create or change a scheduled job.", Lane.WRITE)
 CRON_DELETE = Method("cron.delete", CronJobRef, Deleted, "Delete a scheduled job.", Lane.WRITE)
+CRON_REMOVAL = Method("cron.removal", ct.CronRemoval, ct.CronRemovalState, "Hold or undo deletion.", Lane.WRITE)
 CRON_BLUEPRINTS = Method("cron.blueprints", Empty, ct.CronBlueprints, "Available automation templates.")
 CRON_INSTANTIATE = Method("cron.instantiate", ct.ScheduleBlueprint, CronJob, "Schedule a blueprint.", Lane.WRITE)
 CRON_TARGETS = Method("cron.targets", Empty, ct.CronTargets, "Configured destinations for scheduled results.")
@@ -1578,8 +1649,9 @@ METHODS: tuple[Method, ...] = (
     SKILLS_SEARCH, SKILLS_CATALOG, SKILLS_PREVIEW, SKILLS_INSTALL, SKILLS_UNINSTALL,
     SKILLS_UPDATES, SKILLS_UPDATE,
     SKILLS_LIST, SKILLS_VIEW, SKILLS_EDIT, SKILLS_LOCK, SKILLS_ENABLE, TOOLS_LIST, TOOLS_ENABLE, MEMORY_GET, MEMORY_SET,
+    VAULT_LIST, VAULT_ADD, VAULT_UPDATE, VAULT_REMOVE,
     BILLING_STATE, MEMORY_RESET, MAINTENANCE_RUN, CURATOR_STATUS, CURATOR_PAUSE, CURATOR_RUN,
-    CRON_LIST, CRON_SAVE, CRON_DELETE, CRON_RUN, CRON_TARGETS, CRON_HISTORY, CRON_CANCEL,
+    CRON_LIST, CRON_SAVE, CRON_DELETE, CRON_REMOVAL, CRON_RUN, CRON_TARGETS, CRON_HISTORY, CRON_CANCEL,
     CRON_BLUEPRINTS, CRON_INSTANTIATE,
     INBOX_LIST, INBOX_READ, GATEWAY_STATUS,
     MESSAGING_LIST, MESSAGING_UPDATE, TELEGRAM_START, TELEGRAM_POLL, TELEGRAM_APPLY, TELEGRAM_CANCEL,

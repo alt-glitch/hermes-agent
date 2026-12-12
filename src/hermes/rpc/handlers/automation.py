@@ -37,6 +37,7 @@ def register(handlers: Handlers[Services]) -> None:
     handlers.add(m.CRON_INSTANTIATE)(cron_instantiate)
     handlers.add(m.CRON_SAVE)(cron_save)
     handlers.add(m.CRON_DELETE)(cron_delete)
+    handlers.add(m.CRON_REMOVAL)(cron_removal)
     handlers.add(m.CRON_RUN)(cron_run)
     handlers.add(m.CRON_HISTORY)(cron_runs.history)
     handlers.add(m.CRON_CANCEL)(cron_runs.cancel)
@@ -132,6 +133,8 @@ def cron_list(call: Call[Services], params: m.Empty) -> m.CronJobs:
 
 
 def _options(job: Mapping[str, Any]) -> ct.CronOptions:
+    from hermes.tools.scheduling import jobs, removal
+
     model = str(job.get("model") or "")
     choice = ModelChoice(provider=str(job.get("provider") or ""), model=model) if model else None
     catch = job.get("catch_up")
@@ -139,6 +142,8 @@ def _options(job: Mapping[str, Any]) -> ct.CronOptions:
                           catch_up=catch if isinstance(catch, bool) else None,
                           script=str(job.get("script") or "") or None, script_only=job.get("no_agent") is True,
                           last_error=str(job.get("last_error") or "") or None,
+                          spent=jobs.terminal(job) and not jobs.recoverable_error(job),
+                          delivery_error=bool(job.get("last_delivery_error")), revision=removal.revision(job),
                           cancelled=job.get("last_status") == "cancelled", completed=job.get("state") == "completed")
 
 
@@ -163,6 +168,20 @@ def cron_save(call: Call[Services], params: m.SaveCronJob) -> CronJob:
     if params.enabled != shown.enabled:
         _manage(call, action="resume" if params.enabled else "pause", job_id=params.id)
     return _job(_stored(call, params.id))
+
+
+def cron_removal(call: Call[Services], params: ct.CronRemoval) -> ct.CronRemovalState:
+    from hermes.tools.scheduling import jobs, removal
+
+    store = jobs.Store(call.services.home, lambda: dt.datetime.now(dt.UTC))
+    try:
+        key = ids.job_id(params.id)
+        status, remaining = removal.change(store, key, params.action, params.revision, params.token)
+    except ids.InvalidId as error:
+        raise Fail("invalid_params", str(error), path="$.id") from None
+    except (jobs.StoreError, ValueError, OSError) as error:
+        raise Fail("conflict", str(error)) from None
+    return ct.CronRemovalState(status=status, remaining_ms=remaining)
 
 
 def cron_delete(call: Call[Services], params: m.CronJobRef) -> m.Deleted:
