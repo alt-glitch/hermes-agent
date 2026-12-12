@@ -52,6 +52,10 @@ export interface ChangedFile {
 }
 
 export interface ChangeList {
+  /** Paths beyond the review limit. Neither bulk operation can use a partial list. */
+  readonly omitted: number
+  readonly stageVersion: string | null
+  readonly indexVersion: string | null
   readonly files: readonly ChangedFile[]
   /** The commit the changes are against (`branch` and `since` scopes), or null. */
   readonly base: string | null
@@ -124,7 +128,8 @@ export type WorktreeUse = s.Infer<typeof worktreeUse>
 const branch = s.string({ pattern: BRANCH })
 const revision = s.string({ pattern: REVISION })
 const files = s.nullable(s.array(s.string({ min: 1, max: 4096 }), { max: 10_000 }))
-const fileSelection = { repo, files, version: s.optional(s.string({ pattern: /^[a-f0-9]{64}$/ })) }
+const version = s.optional(s.string({ pattern: /^[a-f0-9]{64}$/ }))
+const fileSelection = { repo, files, version }
 const changeScope = s.literal('uncommitted', 'branch', 'since')
 
 export const gitChannels = {
@@ -144,7 +149,7 @@ export const gitChannels = {
     }),
     out<string>(),
   ),
-  /** `files: null` means every change. */
+  /** `files: null` requires the complete review's stageVersion. */
   'git.stage': invoke(s.object(fileSelection), out<void>()),
   'git.unstage': invoke(s.object(fileSelection), out<void>()),
   /** Discards changes (untracked files too); the renderer confirms first. */
@@ -159,6 +164,7 @@ export const gitChannels = {
       message: s.string({ min: 1, max: 20_000 }),
       push: s.boolean,
       stagedOnly: s.optional(s.boolean),
+      indexVersion: version,
     }),
     out<void>(),
   ),

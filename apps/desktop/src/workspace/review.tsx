@@ -1,7 +1,7 @@
 /** The repository owns paths and mutations. The chat only chooses a starting
  * folder, which can be several levels down from the root. */
 import type { Bridge } from '@hermes/desktop-ipc'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useServices } from '../app/services'
 import { Highlighted } from '../conversation/markdown'
 import { createResource } from '../core/latest'
@@ -11,7 +11,7 @@ import { ConfirmDialog } from '../menus/dialogs'
 import { gitError } from './git-error'
 import { Codicon } from '../ui/icon'
 import { FilePreview } from './preview'
-import { reviewFile, reviewRows } from './review-files'
+import { reviewFile, reviewRows, type ReviewRow } from './review-files'
 import { ReviewEntry } from './review-entry'
 import { useWatch } from './watch'
 import './review.css'
@@ -27,7 +27,7 @@ const readReview = async (bridge: Bridge, cwd: string, scope: Scope, base: strin
     scope === 'lastTurn'
       ? base
         ? bridge.invoke('git.changes', { repo, scope: 'since', ref: base })
-        : { files: [], base: null }
+        : { files: [], base: null, stageVersion: null, indexVersion: null, omitted: 0 }
       : bridge.invoke('git.changes', { repo, scope }),
     bridge.invoke('git.branches', { repo }),
   ])
@@ -170,6 +170,59 @@ const Diff = ({
   )
 }
 
+// One fixed row per file or folder. Include some rows on either side so
+// keyboard focus can pass the viewport edge without leaving the list.
+const rowHeight = 24
+const overscan = 12
+const ReviewFiles = ({
+  rows,
+  selected,
+  render,
+  children,
+}: {
+  readonly rows: readonly ReviewRow[]
+  readonly selected: string | null
+  readonly render: (row: ReviewRow) => ReactNode
+  readonly children: ReactNode
+}) => {
+  const list = useRef<HTMLDivElement>(null)
+  const [top, setTop] = useState(0)
+  const [visible, setVisible] = useState(30)
+  const position = selected ? rows.findIndex(row => row.kind === 'file' && row.change.path === selected) : -1
+  useLayoutEffect(() => {
+    const element = list.current
+    if (!element) return
+    const measure = () => setVisible(Math.ceil(element.clientHeight / rowHeight))
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [])
+  useLayoutEffect(() => {
+    const element = list.current
+    if (!element || position < 0) return
+    const y = position * rowHeight
+    if (y < element.scrollTop) element.scrollTop = y
+    else if (y + rowHeight > element.scrollTop + element.clientHeight)
+      element.scrollTop = y + rowHeight - element.clientHeight + 8
+    setTop(Math.floor(element.scrollTop / rowHeight))
+  }, [position, visible])
+  const start = Math.max(0, Math.min(top, rows.length - visible) - overscan)
+  const end = Math.min(rows.length, start + visible + 2 * overscan)
+  return (
+    <div
+      className="review-files"
+      ref={list}
+      onScroll={event => setTop(Math.floor(event.currentTarget.scrollTop / rowHeight))}
+    >
+      {children}
+      <div style={{ height: start * rowHeight }} />
+      {rows.slice(start, end).map(render)}
+      <div style={{ height: (rows.length - end) * rowHeight }} />
+    </div>
+  )
+}
+
 const Changes = ({
   review,
   scope,
@@ -220,12 +273,24 @@ const Changes = ({
       setBusy(false)
     }
   }
+  const { stageVersion, indexVersion } = changes
   const canCommit =
-    scope === 'uncommitted' && !busy && !!status.staged && !status.conflicted && !!message.trim()
+    scope === 'uncommitted' &&
+    !busy &&
+    !!indexVersion &&
+    !!status.staged &&
+    !status.conflicted &&
+    !!message.trim()
   const commit = (push: boolean) => {
     if (!canCommit) return
     void act(async () => {
-      await bridge.invoke('git.commit', { repo, message: message.trim(), push: false, stagedOnly: true })
+      await bridge.invoke('git.commit', {
+        repo,
+        message: message.trim(),
+        push: false,
+        stagedOnly: true,
+        indexVersion,
+      })
       draft.update(text => (text === message ? '' : text))
       // A push can fail after a successful commit. Keep the draft cleared.
       if (push && status.branch) await bridge.invoke('git.push', { repo, branch: status.branch })
@@ -276,8 +341,11 @@ const Changes = ({
         {scope === 'uncommitted' && changes.files.length > 0 && (
           <button
             type="button"
-            disabled={busy}
-            onClick={() => void act(() => bridge.invoke('git.stage', { repo, files: null }))}
+            disabled={busy || !stageVersion}
+            onClick={() => {
+              if (stageVersion)
+                void act(() => bridge.invoke('git.stage', { repo, files: null, version: stageVersion }))
+            }}
           >
             {t.t('statusStack.coding.stageAll')}
           </button>
@@ -290,15 +358,17 @@ const Changes = ({
           {changes.base && <code title={changes.base}> {changes.base.slice(0, 8)}</code>}
         </p>
       )}
-      <div className="review-files">
-        {scope === 'lastTurn' && !changes.base ? (
-          <p>
-            No starting commit recorded for this folder. Send a message here to start tracking the next turn.
-          </p>
-        ) : (
-          changes.files.length === 0 && <p>{t.t('statusStack.coding.noChanges')}</p>
-        )}
-        {rows.map(row => {
+      {changes.omitted > 0 && (
+        <p className="review-scope-note" role="status">
+          Showing {changes.files.length} of {changes.files.length + changes.omitted} changed files.
+          {scope === 'uncommitted' &&
+            ' Use Git to review the remaining files before staging all or committing.'}
+        </p>
+      )}
+      <ReviewFiles
+        rows={rows}
+        selected={file}
+        render={row => {
           const style = { paddingInlineStart: Math.min(row.depth, 6) * 12 }
           if (row.kind === 'folder') {
             const expanded = !folded.has(row.path)
@@ -347,8 +417,16 @@ const Changes = ({
               revert={version => setRevert({ path: change.path, version })}
             />
           )
-        })}
-      </div>
+        }}
+      >
+        {scope === 'lastTurn' && !changes.base ? (
+          <p>
+            No starting commit recorded for this folder. Send a message here to start tracking the next turn.
+          </p>
+        ) : (
+          changes.files.length === 0 && <p>{t.t('statusStack.coding.noChanges')}</p>
+        )}
+      </ReviewFiles>
       {current && (
         <Diff key={current.path + ':' + current.staged} review={review} scope={scope} file={current.path} />
       )}

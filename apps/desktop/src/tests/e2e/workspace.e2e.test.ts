@@ -1713,3 +1713,34 @@ test('portal: a renamed folder, trash and branch switch wait for the other windo
     expect(existsSync(path)).toBe(false)
   })
 }, 120_000)
+
+test('portal: Review windows 5000 changed paths and Stage all includes the last one', async () => {
+  const w = await World.create([])
+  world = w
+  const { root, git } = gitProject(w, 'Bulk review')
+  mkdirSync(join(root, 'notes'))
+  for (let i = 0; i < 5000; i++) writeFileSync(join(root, 'notes', String(10000 + i)), 'added\n')
+  const app = await w.launch()
+  await guard(w, app, 'bulk-review', async () => {
+    await folderShown(app, 'Home')
+    await choose(app, 'Bulk review')
+    await folderShown(app, root)
+    await app.click('button[aria-label="Show right sidebar"]')
+    await app.click('.workspace-panel [aria-label="Review"]')
+    await app.waitFor('!!document.querySelector(\'.review-file [title="notes/10000"]\')', 'first path', 20000)
+    const count = "document.querySelectorAll('.review-file').length"
+    expect(await app.eval<number>(count)).toBeLessThan(120)
+    await app.eval("{const list=document.querySelector('.review-files'); list.scrollTop=list.scrollHeight}")
+    const last = '.review-file:has([title="notes/14999"])'
+    await app.waitFor(`!!document.querySelector('${last}')`, 'last path')
+    expect(await app.eval<number>(count)).toBeLessThan(120)
+    await app.screenshot(join(w.dir, 'review-large.png'))
+    await pressButton(
+      app,
+      "[...document.querySelectorAll('.workspace-heading button')].find(e=>e.textContent.trim()==='Stage all')",
+    )
+    await app.waitFor(`!!document.querySelector('${last} [aria-label="Unstage"]')`, 'staged last file', 30000)
+    expect(git('diff', '--cached', '--name-only').split('\n')).toHaveLength(5000)
+    expect(git('show', ':notes/14999')).toBe('added')
+  })
+}, 120000)

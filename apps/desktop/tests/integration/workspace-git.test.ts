@@ -567,3 +567,114 @@ test('a path through two folder aliases still protects the alias entry itself', 
   await expect(checkWorktreeUsers(parent, [{ kind: 'edit', path: draft }], dir)).rejects.toThrow('unsaved')
   await checkWorktreeUsers(link, [{ kind: 'edit', path: join(external, 'draft.txt') }], dir)
 })
+
+const reviewOf = (repo: string) => changes(git, repo, 'uncommitted', undefined)
+
+describe('Review bulk writes', () => {
+  test('Stage all refuses a stale path, a new sibling and a request without a review', async () => {
+    const repo = repository('stale bulk')
+    writeFileSync(join(repo, 'a.txt'), 'reviewed')
+    const old = await reviewOf(repo)
+    writeFileSync(join(repo, 'a.txt'), 'new text')
+    await expect(stage(git, repo, null, old.stageVersion ?? undefined)).rejects.toThrow('changed')
+    const next = await reviewOf(repo)
+    writeFileSync(join(repo, 'new'), 'unseen')
+    await expect(stage(git, repo, null, next.stageVersion ?? undefined)).rejects.toThrow('changed')
+    await expect(stage(git, repo, null)).rejects.toThrow('changed')
+    expect(sh(repo, 'diff', '--staged', '--name-only')).toBe('')
+  })
+
+  test('Stage all takes only reviewed literal paths even if a sibling arrives during the write', async () => {
+    const repo = repository('late sibling')
+    sh(repo, 'rm', 'b.txt')
+    const name = process.platform === 'win32' ? '-new [1]' : ':new [1]\nline'
+    writeFileSync(join(repo, name), 'one')
+    writeFileSync(join(repo, 'a.txt'), 'two')
+    const review = await reviewOf(repo)
+    class Late extends Git {
+      override change(...args: Parameters<Git['change']>) {
+        writeFileSync(join(repo, 'new'), 'unseen')
+        return super.change(...args)
+      }
+    }
+    const late = new Late({ children, env: () => env, git: 'git', gh: 'gh' })
+    await stage(late, repo, null, review.stageVersion ?? undefined)
+    expect(sh(repo, 'diff', '--staged', '--name-only', '-z').split('\0').toSorted()).toEqual(
+      ['', name, 'a.txt', 'b.txt'].toSorted(),
+    )
+    expect(sh(repo, 'ls-files', '--others')).toBe('new\n')
+    const ready = await reviewOf(repo)
+    sh(repo, 'add', 'new')
+    await expect(commit(git, repo, 'stale', false, true, ready.indexVersion ?? undefined)).rejects.toThrow(
+      'changed',
+    )
+    expect(sh(repo, 'log', '-1', '--format=%s')).toBe('first\n')
+    const fresh = await reviewOf(repo)
+    await commit(git, repo, 'reviewed', false, true, fresh.indexVersion ?? undefined)
+    expect(sh(repo, 'log', '-1', '--format=%s')).toBe('reviewed\n')
+  })
+
+  for (const bulk of [true, false])
+    test((bulk ? 'Stage all' : 'Stage') + ' refuses a late directory in place of a file', async () => {
+      const repo = repository('late directory ' + bulk)
+      writeFileSync(join(repo, 'note'), 'reviewed')
+      const review = await reviewOf(repo)
+      class Late extends Git {
+        override change(...args: Parameters<Git['change']>) {
+          renameSync(join(repo, 'note'), join(repo, 'old'))
+          mkdirSync(join(repo, 'note'))
+          writeFileSync(join(repo, 'note', 'new'), 'unseen')
+          return super.change(...args)
+        }
+      }
+      const late = new Late({ children, env: () => env, git: 'git', gh: 'gh' })
+      const version = bulk ? review.stageVersion : review.files[0]?.version
+      await expect(stage(late, repo, bulk ? null : ['note'], version ?? undefined)).rejects.toThrow()
+      expect(sh(repo, 'diff', '--cached', '--name-only')).toBe('')
+    })
+
+  test('committing an index reviewed before a staged replacement refuses to proceed', async () => {
+    const repo = repository('changed index')
+    writeFileSync(join(repo, 'a.txt'), 'reviewed')
+    sh(repo, 'add', 'a.txt')
+    const review = await reviewOf(repo)
+    writeFileSync(join(repo, 'a.txt'), 'replacement')
+    sh(repo, 'add', 'a.txt')
+    await expect(commit(git, repo, 'stale', false, true, review.indexVersion ?? undefined)).rejects.toThrow(
+      'changed',
+    )
+    expect(sh(repo, 'log', '-1', '--format=%s')).toBe('first\n')
+  })
+
+  test('Stage all retains staged renames, follows ignore rules and stages a symlink itself', async () => {
+    const repo = repository('bulk mixed')
+    sh(repo, 'mv', 'b.txt', 'moved')
+    writeFileSync(join(repo, '.gitignore'), 'private\n')
+    writeFileSync(join(repo, 'private'), 'ignored')
+    if (process.platform !== 'win32') symlinkSync('private', join(repo, 'link'))
+    const review = await reviewOf(repo)
+    writeFileSync(join(repo, '.gitignore'), 'private\nlink\n')
+    await expect(stage(git, repo, null, review.stageVersion ?? undefined)).rejects.toThrow('changed')
+    writeFileSync(join(repo, '.gitignore'), 'private\n')
+    const latest = await reviewOf(repo)
+    await stage(git, repo, null, latest.stageVersion ?? undefined)
+    expect(sh(repo, 'show', ':moved')).toBe('bee\n')
+    expect(sh(repo, 'ls-files', 'private')).toBe('')
+    if (process.platform !== 'win32') expect(sh(repo, 'show', ':link')).toBe('private')
+  })
+
+  test('truncated reviews count omitted paths and disable bulk writes', async () => {
+    const repo = repository('large review')
+    for (let i = 0; i < 10001; i++) writeFileSync(join(repo, String(i)), '')
+    sh(repo, 'add', '.')
+    writeFileSync(join(repo, 'last'), 'later')
+    const review = await reviewOf(repo)
+    expect(review.files.length).toBe(10000)
+    expect(review.omitted).toBe(2)
+    expect(review.stageVersion).toBeNull()
+    expect(review.indexVersion).toBeNull()
+    expect((await changes(git, repo, 'since', 'HEAD')).omitted).toBe(2)
+    await expect(stage(git, repo, null, '0'.repeat(64))).rejects.toThrow('changed')
+    expect(sh(repo, 'ls-files', '--others')).toBe('last\n')
+  }, 60000)
+})

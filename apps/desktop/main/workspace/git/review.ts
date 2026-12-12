@@ -43,8 +43,25 @@ export async function stage(
   files: readonly string[] | null,
   version?: string,
 ): Promise<void> {
-  await checkSelection(git, repo, files, version)
-  await git.change(repo, ['add', '--all', ...paths(files)])
+  let approved: readonly string[]
+  if (files === null) {
+    const status = version ? await reviewStatus(git, repo) : null
+    const selection = await status?.selection()
+    if (!selection || selection.stageVersion !== version)
+      throw new Error('The files or checkout changed. Refresh and review them again.')
+    approved = selection.paths
+  } else {
+    await checkSelection(git, repo, files, version)
+    approved = files
+  }
+  // Even a literal add pathspec would recurse into an unseen directory
+  // substituted after validation. update-index takes only exact paths.
+  await git.change(
+    repo,
+    ['update-index', '--add', '--remove', '-z', '--stdin'],
+    undefined,
+    approved.join('\0') + '\0',
+  )
 }
 
 export async function unstage(
@@ -86,7 +103,13 @@ export async function commit(
   message: string,
   andPush: boolean,
   stagedOnly = false,
+  indexVersion?: string,
 ): Promise<void> {
+  if (
+    indexVersion !== undefined &&
+    (!stagedOnly || (await reviewStatus(git, repo))?.indexVersion !== indexVersion)
+  )
+    throw new Error('The staged changes or checkout changed. Refresh and review them again.')
   // When the user chose the index explicitly, even an index emptied in
   // another client must never widen that selection to the whole checkout.
   if (!stagedOnly) {

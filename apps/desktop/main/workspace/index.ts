@@ -216,8 +216,8 @@ export function workspaceFeatures(deps: WorkspaceDeps): WorkspaceFeatures {
         release()
       }
     },
-    'git.commit': async ({ repo: path, message, push: andPush, stagedOnly }) =>
-      commit(git, await repo(path), message, andPush, stagedOnly),
+    'git.commit': async ({ repo: path, message, push: andPush, stagedOnly, indexVersion }) =>
+      commit(git, await repo(path), message, andPush, stagedOnly, indexVersion),
     'git.push': async ({ repo: path, branch }) => push(git, await repo(path), branch),
     'git.commitContext': ({ repo: path }) => repo(path).then(root => commitContext(git, root)),
     'git.revParse': ({ repo: path, ref }) => repo(path).then(root => revParse(git, root, ref)),

@@ -14,9 +14,14 @@
 }
 .review-files {
   overflow: auto;
+  overflow-anchor: none;
   flex: 1;
   min-height: 60px;
   padding: 4px;
+}
+.review-file,
+.review-folder {
+  height: 24px;
 }
 .review-file,
 .review-folder,

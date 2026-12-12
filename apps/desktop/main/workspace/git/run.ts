@@ -258,8 +258,13 @@ export class Git {
   }
 
   /** A change the user asked for; rejects with git's message when it fails. */
-  async change(cwd: string, args: readonly string[], timeoutMs = WRITE_TIMEOUT_MS): Promise<string> {
-    const ran = await this.#run(cwd, PLAIN, args, this.#env({ GIT_LITERAL_PATHSPECS: '1' }), timeoutMs)
+  async change(
+    cwd: string,
+    args: readonly string[],
+    timeoutMs = WRITE_TIMEOUT_MS,
+    input?: string,
+  ): Promise<string> {
+    const ran = await this.#run(cwd, PLAIN, args, this.#env({ GIT_LITERAL_PATHSPECS: '1' }), timeoutMs, input)
     if (ran.code === 0 && !ran.cut) return ran.stdout
     const said = (ran.stderr.trim() || ran.stdout.trim()).replace(/^(fatal|error): /gm, '')
     throw new GitError(
