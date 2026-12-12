@@ -9,6 +9,7 @@ id); the room's driver, which wakes the members a post @mentions, is not here.
 import asyncio
 import functools
 import hashlib
+import logging
 import os
 import re
 import sqlite3
@@ -21,7 +22,7 @@ from typing import TYPE_CHECKING
 
 from hermes.core.fs import FileLock, atomic_write
 from hermes.core.platform import system_tool
-from hermes.store.rooms import MAX_TEXT_BYTES, GroupMember, Refused, RoomBook, RoomId, append, compact
+from hermes.store.rooms import MAX_TEXT_BYTES, DiscussionLimits, GroupMember, Refused, RoomBook, RoomId, append, compact
 
 if TYPE_CHECKING:
     from hermes.core.home import Home
@@ -106,9 +107,25 @@ def _authority(root: Path) -> str:
         return "install:" + identifier
 
 
+def discussion_limits(config: Mapping[str, object]) -> DiscussionLimits:
+    """The hosting profile sets both ceilings. Ignore an invalid section as a unit."""
+    defaults = DiscussionLimits()
+    rooms = config.get("hosted_rooms", {})
+    settings = rooms.get("discussion", {}) if isinstance(rooms, Mapping) else None
+    if isinstance(settings, Mapping):
+        rounds = settings.get("max_rounds", defaults.max_rounds)
+        messages = settings.get("max_messages", defaults.max_messages)
+        if type(rounds) is int and rounds > 0 and type(messages) is int and messages > 0:
+            return DiscussionLimits(rounds, messages)
+    logging.getLogger(__name__).warning("Ignoring invalid hosted_rooms.discussion limits in config.yaml")
+    return defaults
+
+
 class LocalGroups:
-    def __init__(self, home: Home, db: Database, peers: Peers, environ: Mapping[str, str]) -> None:
+    def __init__(self, home: Home, db: Database, peers: Peers, environ: Mapping[str, str],
+                 limits: DiscussionLimits) -> None:
         self.home = home
+        self.limits = limits
         self.environ = environ
         self.db = db
         self.peers = peers
@@ -125,7 +142,7 @@ class LocalGroups:
                 return None
             authority = _authority(self.home.root)
         owner = f"uid:{os.getuid()}" if os.name != "nt" else _windows_owner()
-        return RoomBook(self.db, owner, authority)
+        return RoomBook(self.db, owner, authority, self.limits)
 
     def check_members(self, members: tuple[GroupMember, ...]) -> None:
         for member in members:

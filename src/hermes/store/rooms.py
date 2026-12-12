@@ -206,6 +206,8 @@ def _event(row: sqlite3.Row) -> GroupEvent:
         text = "Stopped" if kind == "turn.cancelled" else "Agent could not reply."
     elif kind == "room.activity" and payload.get("status") == "bounded":
         text = "Discussion paused"
+    elif kind == "room.activity" and payload.get("reason_code") == "stopped":
+        text = "Stopped"
     elif kind == "room.continued":
         text = "Continued"
     return GroupEvent(row["seq"], row["event_id"], kind, actor["id"], actor.get("display_name") or actor["id"],
@@ -268,6 +270,7 @@ class Discussion:
     context: tuple[GroupEvent, ...]
     last: bool
     round_index: int = 0
+    reply_required: bool = False
 
     @property
     def request(self) -> str:
@@ -468,8 +471,13 @@ def _respond(group: Group, post: GroupEvent, thread: str, context: tuple[GroupEv
             waiting = [m for m in ordered if (number, m.profile) not in done
                        and seen.get(m.profile, 0) < context[-1].seq]
             if waiting:
-                return Discussion(group, post, waiting[0], ordered.index(waiting[0]), thread, context,
-                                  len(waiting) == 1, number)
+                member = waiting[0]
+                watermark = seen.get(member.profile, 0)
+                delta = tuple(event for event in context if event.seq > watermark)
+                direct = number == 0 and (member in addressed(group, post.text, default_all=False)
+                                          or len(selected) < len(group.members))
+                return Discussion(group, post, member, ordered.index(member), thread, delta,
+                                  len(waiting) == 1, number, direct)
         if number not in replies:
             return None
         # Freeze each round's roster. A mention during it can only open a seat in the next round,
@@ -723,12 +731,7 @@ class RoomBook:
             "SELECT * FROM hosted_room_events WHERE room_id = ? AND seq > ? AND authority_epoch = ?"
             " AND json_extract(payload_json,'$.discussion_event_id') = ? ORDER BY seq",
             (room, post.seq, group.epoch, post.event_id)).fetchall()
-        previous = _rows(conn).execute(
-            "SELECT * FROM hosted_room_events WHERE room_id = ? AND seq <= ?"
-            " AND kind IN ('message.user','message.member') ORDER BY seq DESC LIMIT 24",
-            (room, post.seq)).fetchall()
-        context = tuple(_event(item) for item in reversed(previous)) + tuple(
-            _event(item) for item in results if item["kind"] == "message.member")
+        context = (post, *(_event(item) for item in results if item["kind"] == "message.member"))
         selected = addressed(group, post.text, default_all=False)
         if not selected and group.settings.routing != "everyone" and post.author == self.owner:
             decision = next((json.loads(result["payload_json"]) for result in results

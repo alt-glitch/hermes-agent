@@ -12,6 +12,7 @@ import pytest
 
 from hermes.gateway import bots
 from hermes.gateway.bots import discussion
+from hermes.gateway.bots.rooms import discussion_limits
 from hermes.store import open_state
 from hermes.store.rooms import (
     Discussion,
@@ -30,6 +31,43 @@ from hermes.store.rooms import (
 TEAM = (GroupMember("default", "dawn", "Dawn"), GroupMember("eve", "dusk", "Eve"))
 ROOM = RoomId("design")
 AUTHORITY = "install:" + "a" * 32
+
+
+@pytest.mark.parametrize("invalid", [None, [], {"max_rounds": True}, {"max_messages": 0, "max_rounds": 6},
+                                     {"max_messages": "private-value"}])
+def test_invalid_limits_fall_back_together_without_logging_values(invalid: object, caplog) -> None:
+    assert discussion_limits({"hosted_rooms": {"discussion": invalid}}) == DiscussionLimits()
+    assert "hosted_rooms.discussion" in caplog.text and "private-value" not in caplog.text
+
+
+def test_only_the_new_messages_reach_a_returning_speaker_and_continues_run_out(tmp_path: Path) -> None:
+    with closing(open_state(tmp_path)) as db:
+        limits = discussion_limits({"hosted_rooms": {"discussion": {"max_rounds": 1}}})
+        book = RoomBook(db, "uid:8", AUTHORITY, limits)
+        group = book.create(ROOM, "Design", TEAM)
+        book.post(ROOM, group.epoch, group.revision, "first", "@dawn old thread")
+        assert book.finish(book.next_turn(ROOM), text="PASS")
+        book.post(ROOM, group.epoch, group.revision, "next", "@dawn new thread")
+        for number in range(6):
+            turn = book.next_turn(ROOM)
+            assert isinstance(turn, Discussion) and turn.member == TEAM[number % 2]
+            prompt = discussion._prompt(turn)
+            assert "old thread" not in prompt
+            assert ("new thread" in prompt) == (number < 2)
+            if number:
+                assert f"handoff {number - 1}" in prompt
+            if number > 1:
+                assert f"handoff {number - 2}" not in prompt
+            assert book.finish(turn, text=f"@{TEAM[1 - number % 2].handle} handoff {number}")
+            paused = book.groups()[0]
+            item, = book.pauses(paused)
+            assert item.can_continue == (number < 5)
+            if item.can_continue:
+                book.resolve_pause(paused.version, item.discussion, "continue")
+        with pytest.raises(Refused):
+            book.resolve_pause(paused.version, item.discussion, "continue")
+        book.resolve_pause(paused.version, item.discussion, "stop")
+        assert not book.active() and not book.pauses(book.groups()[0])
 
 
 def test_peer_mentions_survive_reopen_and_a_duplicate_continue_cannot_spend_again(tmp_path: Path) -> None:

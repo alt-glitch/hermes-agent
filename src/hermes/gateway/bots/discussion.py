@@ -35,17 +35,30 @@ def _session(host: LocalGroups, turn: Discussion | Routing, profile: str) -> Ses
 def _shared(turn: Discussion | Routing) -> str:
     settings = turn.group.settings
     names = ", ".join(f"@{m.handle} ({m.display_name or m.profile})" for m in turn.group.members)
-    history = "\n".join(f"{event.label}: {event.text}" for event in turn.context if event.seq != turn.post.seq)
-    return (f"Members: {names}\nPurpose: {settings.purpose}\nShared notes: {settings.notes}\n"
-            f"Recent conversation:\n{history[-16000:]}\n\n{turn.post.label}: {turn.post.text}")
+    header = (f"Members: {names}\nPurpose: {settings.purpose}\nShared notes: {settings.notes}\n"
+              "New messages in this thread, oldest first:")
+    # Keep the most recent whole messages. Leave room for the role and participation instructions.
+    available = 128 * 1024 - len(header.encode()) - 1024
+    lines = []
+    for event in reversed(turn.context[-24:]):
+        line = f"{event.label}: {event.text}"
+        available -= len(line.encode()) + 1
+        if available < 0:
+            break
+        lines.append(line)
+    if len(lines) < len(turn.context):
+        lines.append("[Earlier messages omitted.]")
+    return "\n".join([header, *reversed(lines)])
 
 
 def _prompt(turn: Discussion | Routing) -> str:
     if isinstance(turn, Routing):
         return ('Choose the group members to answer the new message. Return only {"assign":["handle"]} '
                 'with one or more member handles. Do not answer the message or use tools.\n' + _shared(turn))
-    return (f"You are @{turn.member.handle} in a group chat. Address the user's message as yourself. "
-            "You may reply PASS if you have nothing to add.\n" + _shared(turn))
+    participation = ("Answer the request or explain what is blocking you." if turn.reply_required else
+                     "Reply PASS if you have nothing new to add.")
+    return (f"You are @{turn.member.handle} in a group chat. {participation} "
+            "Mention a teammate by handle to invite a reply in the next round.\n" + _shared(turn))
 
 
 def _auto_route(host: LocalGroups, turn: Routing) -> str:

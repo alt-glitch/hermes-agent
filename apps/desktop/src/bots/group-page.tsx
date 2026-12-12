@@ -1,4 +1,11 @@
-import { newRequestId, parseId, type Group, type GroupEvent, type GroupLog, type RoomId } from '@hermes/wire'
+import {
+  newRequestId,
+  parseId,
+  type Group,
+  type GroupLog,
+  type ResolveGroupPause,
+  type RoomId,
+} from '@hermes/wire'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 
 import type { PageProps } from '../app/pages'
@@ -71,14 +78,16 @@ const Room = ({ room }: { readonly room: RoomId }) => {
     }
   }, [room, backends, bots, refresh])
 
-  const act = async (group: Group, kind: 'post' | 'rename' | 'stop') => {
+  const act = async (group: Group, kind: 'post' | 'rename' | 'stop' | ResolveGroupPause) => {
     if (pending) return
     setPending(true)
     setError('')
     try {
       const client = await backends.client()
       const { epoch, revision } = group
-      if (kind === 'rename' && rename !== null) {
+      if (typeof kind === 'object') {
+        await client.call('groups.resolvePause', kind)
+      } else if (kind === 'rename' && rename !== null) {
         await client.call('groups.rename', { room_id: room, revision, name: rename })
         setRename(null)
       } else if (kind === 'post') {
@@ -248,7 +257,11 @@ const Room = ({ room }: { readonly room: RoomId }) => {
               </button>
             ))}
           </div>
-          <History events={log.events} />
+          <History
+            log={log}
+            busy={pending || !!readError || log.pending.length > 0}
+            resolve={decision => void act(group, decision)}
+          />
           {error && <p role="alert">{error}</p>}
           {log.pending.length > 0 && (
             <div className="group-working" role="status">
@@ -299,7 +312,15 @@ const Room = ({ room }: { readonly room: RoomId }) => {
   )
 }
 
-const History = ({ events }: { readonly events: readonly GroupEvent[] }) => {
+interface HistoryProps {
+  readonly log: GroupLog
+  readonly busy: boolean
+  readonly resolve: (decision: ResolveGroupPause) => void
+}
+
+const History = ({ log, busy, resolve }: HistoryProps) => {
+  const { t } = useServices()
+  const { events, group } = log
   const viewport = useRef<HTMLDivElement>(null)
   const pinned = useRef(true)
   const [count, setCount] = useState(100)
@@ -334,6 +355,27 @@ const History = ({ events }: { readonly events: readonly GroupEvent[] }) => {
         </button>
       )}
       {events.slice(-count).map(event => {
+        if (event.kind === 'room.activity') {
+          const pause = log.pauses.find(item => item.seq === event.seq)
+          if (!pause || !group.local) return event.text ? <p key={event.event_id}>{event.text}</p> : null
+          const decide = (action: ResolveGroupPause['action']) =>
+            resolve({ observed: observed(group), discussion: pause.discussion, action })
+          return (
+            <div className="group-working group-pause" key={event.event_id}>
+              <strong role="status">
+                {t.t('plugins.hermesBots.canonical.pausedAfter', { count: pause.messages })}
+              </strong>
+              <button type="button" disabled={busy || !pause.can_continue} onClick={() => decide('continue')}>
+                {t.t('plugins.hermesBots.canonical.continueDiscussion')}
+              </button>
+              <button type="button" disabled={busy} onClick={() => decide('stop')}>
+                {t.t('statusStack.stop')}
+              </button>
+            </div>
+          )
+        }
+        if (event.kind === 'room.continued')
+          return <p key={event.event_id}>{t.t('plugins.hermesBots.canonical.continued')}</p>
         if (
           event.kind === 'turn.failed' ||
           event.kind === 'turn.cancelled' ||

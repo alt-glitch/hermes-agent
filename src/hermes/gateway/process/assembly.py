@@ -26,6 +26,7 @@ from hermes.core.secret import Secret
 from hermes.gateway import platforms
 from hermes.gateway.adapter import Fatal
 from hermes.gateway.bots import LocalGroups, drive, lanes
+from hermes.gateway.bots.rooms import discussion_limits
 from hermes.gateway.config import (
     GatewaySettings,
     PlatformSettings,
@@ -115,7 +116,7 @@ async def start(home: Home, environ: Mapping[str, str], tree: Mapping[str, Any],
             return runtime.app
         return peers(name) if peers else None
 
-    groups = LocalGroups(home, runtime.app.services.state, peer, environ)
+    groups = LocalGroups(home, runtime.app.services.state, peer, environ, discussion_limits(tree))
     runtime.app.services.groups = groups
     scheduler.lanes = lanes(home, peer, str(account_home(environ)))
     settings = ApiSettings.parse(tree, environ, profile=home.profile.name)

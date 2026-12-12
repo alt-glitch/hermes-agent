@@ -1,7 +1,7 @@
 /** A roster click is a permanent chat. A regular conversation with the same profile stays separate. */
 import { afterEach, expect, test } from 'bun:test'
 import { spawnSync } from 'node:child_process'
-import { copyFileSync } from 'node:fs'
+import { appendFileSync, copyFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 import { guard, sendPrompt } from './conversation.e2e.test'
@@ -97,13 +97,8 @@ test(`portal: create a named agent, receive only one introduction and reopen its
   })
 }, 120_000)
 
-test('portal: group chat routes mentions, renames, reopens and stops a second discussion', async () => {
-  const w = await World.create(
-    [{ text: '<b>Inert group reply</b>' }, { text: 'Delayed words '.repeat(80), chunk_delay: 0.3 }],
-    { aux: 'Design' },
-  )
-  world = w
-  for (const profile of ['work', 'review']) {
+function createPeers(w: World, profiles: string[]) {
+  for (const profile of profiles) {
     expect(
       spawnSync(HERMES, ['profile', 'create', profile], {
         cwd: w.dir,
@@ -114,6 +109,15 @@ test('portal: group chat routes mentions, renames, reopens and stops a second di
     for (const file of ['config.yaml', '.env'])
       copyFileSync(join(w.home, file), join(w.home, 'profiles', profile, file))
   }
+}
+
+test('portal: group chat routes mentions, renames, reopens and stops a second discussion', async () => {
+  const w = await World.create(
+    [{ text: '<b>Inert group reply</b>' }, { text: 'Delayed words '.repeat(80), chunk_delay: 0.3 }],
+    { aux: 'Design' },
+  )
+  world = w
+  createPeers(w, ['work', 'review'])
   const first = await w.launch()
   await guard(w, first, 'group-create-portal', async () => {
     await click(first, '.group-create')
@@ -202,3 +206,48 @@ test('portal: group chat routes mentions, renames, reopens and stops a second di
     )
   })
 }, 120000)
+
+test('portal: paused group resumes after restart and stops without sending the draft', async () => {
+  const w = await World.create([{ text: 'Review the draft.' }, { text: 'Peer reviewed.' }], { aux: 'Team' })
+  world = w
+  createPeers(w, ['work'])
+  // Only the hosting profile limits replies. The peer still has the default budget.
+  appendFileSync(join(w.home, 'config.yaml'), 'hosted_rooms:\n  discussion:\n    max_messages: 1\n')
+  const first = await w.launch()
+  await guard(w, first, 'group-pause', async () => {
+    await click(first, '.group-create')
+    await fill(first, '.group-editor input[name=name]', 'Team')
+    await click(first, '.group-choice input[value=default]')
+    await click(first, '.group-choice input[value=work]')
+    await click(first, '.group-editor button[type=submit]')
+    await fill(first, '.group-compose textarea', 'Everyone please review')
+    await click(first, '.group-compose button')
+    await first.waitFor("!!document.querySelector('.group-pause button:enabled')", 'first pause')
+    expect(await first.text('.group-history')).toContain('Review the draft.')
+    expect(w.requests().filter(r => r.body['tools'])).toHaveLength(1)
+  })
+  const second = await w.launch()
+  await guard(w, second, 'group-continue', async () => {
+    await click(second, '.group-row')
+    await fill(second, '.group-compose textarea', 'Not ready yet')
+    await click(second, '.group-pause button:enabled')
+    await second.waitFor(
+      "document.querySelector('.group-pause')?.innerText.includes('Paused after 2 messages')",
+      'second pause after an additional reply',
+    )
+    const history = await second.text('.group-history')
+    expect(history).toContain('Continued')
+    expect(history).toContain('Peer reviewed.')
+    expect(await second.eval("document.querySelectorAll('.group-pause').length")).toBe(1)
+    await second.screenshot(join(w.dir, 'group-continue.png'))
+    await click(second, '.group-pause button:last-child')
+    await second.waitFor(
+      "!document.querySelector('.group-working') && document.querySelector('.group-history')?.innerText.includes('Stopped')",
+      'stop retired the offer to continue',
+    )
+    expect(await second.eval("document.querySelector('.group-compose textarea').value")).toBe('Not ready yet')
+    const calls = w.requests().filter(r => r.body['tools'])
+    expect(calls).toHaveLength(2)
+    expect(JSON.stringify(calls[1]?.body['messages'])).toContain('Review the draft.')
+  })
+})
