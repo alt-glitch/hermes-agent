@@ -121,6 +121,14 @@ const Catalog = ({ query, profile }: CatalogProps) => {
   const toolsets = useInventory(profile, tools)
   const extensions = useInventory(profile, plugins)
   const connectors = useInventory(profile, servers)
+  // The tabs share a profile and stay mounted across navigation. A plugin can contribute
+  // to all three other catalogs and the chat's command palette.
+  const refreshContributions = () => {
+    void installed.refresh()
+    void toolsets.refresh()
+    void connectors.refresh()
+    void slashCommands(profile).load(profile)
+  }
   const tab = query['tab']
   const current =
     tab === 'hub' || tab === 'skills'
@@ -180,7 +188,7 @@ const Catalog = ({ query, profile }: CatalogProps) => {
         <Mcp profile={profile} catalog={connectors} needle={needle} />
       </Tabs.Content>
       <Tabs.Content value="plugins">
-        <Plugins profile={profile} catalog={extensions} needle={needle} />
+        <Plugins profile={profile} catalog={extensions} needle={needle} changed={refreshContributions} />
       </Tabs.Content>
       <Tabs.Content value="skills">
         <Skills profile={profile} catalog={installed} needle={needle} />

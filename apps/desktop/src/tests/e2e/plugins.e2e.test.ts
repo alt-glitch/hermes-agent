@@ -32,6 +32,7 @@ id="trail"
 name="Trail notes"
 version="1.0"
 api=1
+skills="skills"
 [settings.title]
 type="string"
 [settings.token]
@@ -56,6 +57,12 @@ for (const shell of ['portal', 'classic'] as const) {
     mkdirSync(source)
     const file = join(source, 'plugin.toml')
     writeFileSync(file, manifest)
+    const skill = join(source, 'skills', 'map')
+    mkdirSync(skill, { recursive: true })
+    writeFileSync(
+      join(skill, 'SKILL.md'),
+      '---\nname: map\ndescription: Map a trail\n---\nPlot the route on paper.',
+    )
     const app = await w.launch({
       prefs: shell === 'classic' ? { 'hermes.desktop.agentShell.v1': 'false' } : {},
     })
@@ -95,6 +102,15 @@ for (const shell of ['portal', 'classic'] as const) {
       const config = readFileSync(join(w.home, 'config.yaml'), 'utf8')
       expect(config).toContain(configured)
       expect(config).not.toContain(secret)
+      await app.eval('location.hash="#/capabilities?tab=skills"')
+      await app.waitFor(`!!document.querySelector('[data-skill="trail:map"]')`, 'plugin skill')
+      await app.click('[data-skill="trail:map"] .cap-open')
+      await app.waitFor(
+        `document.querySelector('.cap-doc')?.innerText.includes('Plot the route')`,
+        'skill content',
+      )
+      expect(await app.eval("!!document.querySelector('[role=dialog] .codicon-edit')")).toBe(false)
+      await app.press('Escape')
     })
     const data = join(w.home, 'plugin-data', 'trail')
     mkdirSync(data, { recursive: true })

@@ -18,9 +18,10 @@ interface Props {
   readonly profile: string
   readonly catalog: Inventory<readonly PluginInfo[]>
   readonly needle: string
+  readonly changed: () => void
 }
 
-export const Plugins = ({ profile, catalog, needle }: Props) => {
+export const Plugins = ({ profile, catalog, needle, changed }: Props) => {
   const { t } = useServices()
   const [panel, show] = useState<Panel | null>(null)
   const rows = catalog.value
@@ -29,7 +30,10 @@ export const Plugins = ({ profile, catalog, needle }: Props) => {
     [row.id, row.name, row.description, ...row.tools].some(term => term.toLowerCase().includes(needle)),
   )
   const write = async (operation: (client: WireClient) => Promise<unknown>) => {
-    if (await catalog.write(operation)) show(null)
+    if (await catalog.write(operation)) {
+      show(null)
+      changed()
+    }
   }
   return (
     <>

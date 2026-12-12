@@ -153,20 +153,24 @@ export const SkillDialog = ({ profile, skill, close, refresh }: Props) => {
             ) : (
               <>
                 <div className="flex flex-wrap items-center gap-2">
-                  <Button disabled={busy} onClick={() => edit(doc.content)} variant="outline">
-                    <Codicon name="edit" />
-                    {t.t('skills.edit')}
-                  </Button>
-                  <Button
-                    aria-pressed={doc.locked}
-                    disabled={busy}
-                    variant="outline"
-                    onClick={() => void change(doc)}
-                    title={t.t(doc.locked ? 'skills.lockHint' : 'skills.unlockedHint')}
-                  >
-                    <Codicon name={doc.locked ? 'lock' : 'unlock'} />
-                    {t.t(doc.locked ? 'skills.locked' : 'skills.lock')}
-                  </Button>
+                  {skill.source !== 'plugin' && (
+                    <>
+                      <Button disabled={busy} onClick={() => edit(doc.content)} variant="outline">
+                        <Codicon name="edit" />
+                        {t.t('skills.edit')}
+                      </Button>
+                      <Button
+                        aria-pressed={doc.locked}
+                        disabled={busy}
+                        variant="outline"
+                        onClick={() => void change(doc)}
+                        title={t.t(doc.locked ? 'skills.lockHint' : 'skills.unlockedHint')}
+                      >
+                        <Codicon name={doc.locked ? 'lock' : 'unlock'} />
+                        {t.t(doc.locked ? 'skills.locked' : 'skills.lock')}
+                      </Button>
+                    </>
+                  )}
                   {skill.source === 'hub' && (
                     <Button disabled={busy} variant="destructiveOutline" onClick={() => setRemoving(true)}>
                       {t.t('skills.hub.uninstall')}
