@@ -203,7 +203,12 @@ def run(argv: Sequence[str], *, cwd: str, env: Mapping[str, str], timeout: float
     (exit 0). In the last three cases the whole tree is killed. *stdin* bytes are fed and closed."""
     child = spawn(argv, cwd=cwd, env=env, stdin=Stdin.NULL if stdin is None else Stdin.PIPE, merge=merge)
     try:
-        out, err, why = _pump(child, time.monotonic() + timeout, stop, stdin or b"", max_lines)
+        try:
+            out, err, why = _pump(child, time.monotonic() + timeout, stop, stdin or b"", max_lines)
+        except BaseException:
+            # The child owns a separate process group, so Ctrl+C only reached its caller.
+            child.kill(grace)
+            raise
         if why is not None:
             child.kill(grace)
     finally:
