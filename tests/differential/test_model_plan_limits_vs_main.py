@@ -11,12 +11,10 @@ from test_model_recovery_vs_main import (
     CODEX_ENV,
     FALLBACK,
     NO_CYCLES,
-    NOUS,
-    NOUS_AUTH,
-    NOUS_ENV,
     OK,
     Case,
     check,
+    nous_case,
     run,
 )
 from tests.e2e.failing_provider import requests
@@ -35,7 +33,7 @@ def test_a_model_exclusion_can_use_the_backup_but_a_plan_limit_requires_user_act
         tmp_path: Path, fallback: bool, provider: str) -> None:
     config = FALLBACK if fallback else NO_CYCLES
     if provider == "nous":
-        scenario = Case(NOUS + config, NOUS_ENV, [NOUS_LIMIT, OK], NOUS_AUTH)
+        scenario = nous_case([NOUS_LIMIT, OK], config=config)
         model, kind, duration = "deepseek/deepseek-v4.1-flash", "window", 5 * 3600
         expected = [(model, 402)]
     else:

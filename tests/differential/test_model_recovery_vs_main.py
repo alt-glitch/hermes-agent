@@ -25,6 +25,7 @@ import signal
 import subprocess
 import sys
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from importlib.metadata import distributions
@@ -70,7 +71,8 @@ REFUSED = {"status": 401, "body": {"error": {"message": "Authentication Fails, Y
 DOWN = {"status": 500, "body": {"error": {"message": "Internal server error"}}}
 MISSING = {"status": 404, "body": {"error": {"message": "The model `deepseek-flash` does not exist"}}}
 
-SCENARIOS: dict[str, Case | tuple[str, str, list[dict[str, Any]]]] = {
+type Scenario = Case | tuple[str, str, list[dict[str, Any]]] | Callable[[], Case]
+SCENARIOS: dict[str, Scenario] = {
     "429 twice, two keys: retry once, then the second key": (PRIMARY, TWO_KEYS, [LIMITED, LIMITED, OK]),
     "402, two keys: the second key at once": (PRIMARY, TWO_KEYS, [BROKE, OK]),
     "401 on an API key, two keys: the second key at once": (PRIMARY, TWO_KEYS, [REFUSED, OK]),
@@ -127,21 +129,36 @@ CODEX_SPENT = {"status": 429, "body": {"error": {"type": "usage_limit_reached",
                                                  "plan_type": "plus", "resets_in_seconds": 30995}},
                "clock": {"body.resets_at": ["epoch", 30995]}}
 
-NOUS_CLAIMS = {"exp": int(NOW + 3600), "iat": int(NOW - 60), "scope": "inference:invoke", "email": "n@example.com"}
-NOUS_OLD, NOUS_NEW = jwt({**NOUS_CLAIMS, "jti": "old"}), jwt({**NOUS_CLAIMS, "jti": "new"})
 NOUS = "model:\n  provider: nous\n  default: deepseek/deepseek-v4.1-flash\n"
 NOUS_ENV = "NOUS_INFERENCE_BASE_URL=$URL\n"
-NOUS_AUTH = {"version": 1, "active_provider": "nous", "providers": {"nous": {
-    "access_token": NOUS_OLD, "refresh_token": "rt-nous-1", "client_id": "hermes-cli",
-    "portal_base_url": "https://portal.nousresearch.com", "scope": "inference:invoke",
-    "inference_base_url": "$ORIGIN/v1", "token_type": "Bearer",
-    "obtained_at": datetime.fromtimestamp(NOW - 60, UTC).isoformat(),
-    "expires_at": "2099-01-01T00:00:00+00:00", "agent_key": NOUS_OLD}}}
 NOUS_EXPIRED = {"status": 401, "body": {"error": {"message": "Invalid or expired token",
                                                   "type": "invalid_request_error", "code": "invalid_api_key"}}}
-NOUS_RENEWED = {"status": 200, "body": {"access_token": NOUS_NEW, "refresh_token": "rt-nous-2", "token_type": "Bearer",
-                                        "expires_in": 3600, "scope": "inference:invoke",
-                                        "inference_base_url": "$ORIGIN/v1"}}
+
+
+def nous_case(steps: list[dict[str, Any]], *, config: str = "", renew: bool | None = None,
+              age: int = 0) -> Case:
+    """Both processes get the same grant. Mint it here, since a long shard can spend the
+    initial half-hour before this pair starts and make main refresh ahead of the tested reply.
+    """
+    now = time.time()
+    issued = now - age
+    claims = {"scope": "inference:invoke", "email": "n@example.com"}
+    token = jwt({"exp": int(issued + 3600), "iat": int(issued - 60), **claims, "jti": "old"})
+    auth = {"version": 1, "active_provider": "nous", "providers": {"nous": {
+        "access_token": token, "refresh_token": "rt-nous-1", "client_id": "hermes-cli",
+        "portal_base_url": "https://portal.nousresearch.com", "scope": "inference:invoke",
+        "inference_base_url": "$ORIGIN/v1", "token_type": "Bearer",
+        "obtained_at": datetime.fromtimestamp(issued - 60, UTC).isoformat(),
+        "expires_at": "2099-01-01T00:00:00+00:00", "agent_key": token}}}
+    tokens = None
+    if renew is not None:
+        fresh = jwt({"exp": int(now + 3600), "iat": int(now - 60), **claims, "jti": "new"})
+        tokens = [{"status": 200, "body": {"access_token": fresh, "refresh_token": "rt-nous-2",
+                                          "token_type": "Bearer", "expires_in": 3600,
+                                          "scope": "inference:invoke", "inference_base_url": "$ORIGIN/v1"}}
+                  if renew else GRANT_GONE]
+    return Case(NOUS + config, NOUS_ENV, steps, auth, tokens)
+
 
 THREE_KEYS = TWO_KEYS + "DEEPSEEK_API_KEY_3=sk-key-three-0003\n"
 RESET_HOUR = {**LIMITED, "clock": {"x-ratelimit-reset": ["epoch_ms", 3600]}}
@@ -441,8 +458,10 @@ def same_outputs(ours: list[Any], main: list[Any]) -> bool:
         a[0] == b[0] and (a[1] == b[1] or same_but_clock(a[1], b[1])) for a, b in zip(ours, main, strict=True))
 
 
-def case(entry: Case | tuple[str, str, list[dict[str, Any]]]) -> Case:
-    return entry if isinstance(entry, Case) else Case(*entry)
+def case(entry: Scenario) -> Case:
+    if isinstance(entry, tuple):
+        return Case(*entry)
+    return entry if isinstance(entry, Case) else entry()
 
 
 ANTHROPIC = "model:\n  provider: anthropic\n  default: claude-sonnet-4-6\n"
@@ -461,9 +480,10 @@ SCENARIOS.update({
         CODEX, CODEX_ENV, [CODEX_EXPIRED, OK], CODEX_AUTH, [CODEX_RENEWED]),
     "Codex 401 token expired, the refresh is refused: sign in again": Case(
         CODEX, CODEX_ENV, [CODEX_EXPIRED], CODEX_AUTH, [GRANT_GONE]),
-    "Nous 401, the refresh succeeds: refreshed once, resent": Case(
-        NOUS, NOUS_ENV, [NOUS_EXPIRED, OK], NOUS_AUTH, [NOUS_RENEWED]),
-    "Nous 401, the refresh is refused: sign in again": Case(NOUS, NOUS_ENV, [NOUS_EXPIRED], NOUS_AUTH, [GRANT_GONE]),
+    "Nous 401, the refresh succeeds: refreshed once, resent": lambda: nous_case(
+        [NOUS_EXPIRED, OK], renew=True),
+    "Nous 401, the refresh is refused: sign in again": lambda: nous_case(
+        [NOUS_EXPIRED], renew=False),
     # 2. A quota error that names its reset.
     "Codex usage_limit_reached with resets_in_seconds on the only login": Case(
         CODEX, CODEX_ENV, [CODEX_SPENT, OK], CODEX_AUTH),
