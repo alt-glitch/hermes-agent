@@ -4,8 +4,9 @@ A pid is a number the kernel hands out again, so a pid alone never says who hold
 
 - `ProcessId` is one incarnation: `(pid, start_ticks, boot_id, pidns)`. `ProcessId.current()` and
   `ProcessId.read(pid)` read it from the live system; `read` answers None only on proof that no
-  process runs under the pid (a zombie counts as none). `start_ticks` count 10 ms: since boot on Linux, where `boot_id` names that boot (a
-  Linux reading without its boot id carries no start), since the Unix epoch on macOS and Windows,
+  process runs under the pid (a zombie counts as none). `start_ticks` count 10 ms since boot
+  on Linux, where `boot_id` names that boot (a Linux reading without its boot id carries no
+  start), or since the Unix epoch on macOS and Windows,
   where `boot_id` is None. `pidns` is the PID namespace the number belongs to (Linux only; a Linux
   reader that cannot name its own namespace proves nothing).
 - `same(recorded, live, here)` is the one comparator. First matching rule wins:
@@ -33,10 +34,10 @@ import signal
 import sys
 import threading
 import time
-from collections.abc import Generator
+from collections.abc import Generator, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Final
+from typing import Any, Final, Literal
 
 import psutil
 
@@ -54,6 +55,37 @@ TICKS_PER_SECOND: Final = 100
 START_TOLERANCE_TICKS: Final = 2 * TICKS_PER_SECOND
 
 _Probe = tuple[bool, int | None, str | None, str | None]  # exists, start, boot id, pidns
+
+
+@dataclass(frozen=True, slots=True)
+class PythonTarget:
+    kind: Literal["script", "module", "inline"]
+    value: str
+    index: int  # interpreter option or script in the original argv
+
+
+def python_target(argv: Sequence[str]) -> PythonTarget | None:
+    """Stop at Python's entry point. Its remaining arguments belong to the application."""
+    args = iter(enumerate(argv[1:], start=1))
+    for index, token in args:
+        if token == "--":
+            script = next(args, None)
+            return PythonTarget("script", script[1], script[0]) if script else None
+        if token == "-" or not token.startswith("-"):
+            return PythonTarget("script", token, index)
+        if token in ("--check-hash-based-pycs", "--jit"):
+            next(args, None)
+        if token.startswith("--"):
+            continue
+        for i, letter in enumerate(token[1:], start=2):
+            if letter in "cm":
+                value = token[i:] or next(args, (0, ""))[1]
+                return PythonTarget("module" if letter == "m" else "inline", value, index)
+            if letter in "QWX":
+                if not token[i:]:
+                    next(args, None)
+                break
+    return None
 
 
 class Verdict(enum.Enum):

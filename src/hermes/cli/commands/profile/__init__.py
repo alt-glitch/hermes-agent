@@ -528,27 +528,8 @@ def _names_home(command_lc: str, home_lc: str) -> bool:
 
 
 def _inline_flag(tokens: list[str]) -> int | None:
-    """Index of `-c` when *tokens* (case kept) run inline source, walking interpreter options."""
-    index = 1
-    while index < len(tokens):
-        token = tokens[index]
-        if token == "--" or not token.startswith("-") or token == "-":
-            return None
-        if token in ("--check-hash-based-pycs", "--jit"):
-            index += 2
-            continue
-        if token.startswith("--"):
-            index += 1
-            continue
-        for position, letter in enumerate(token[1:]):
-            if letter == "c":
-                return index
-            if letter in "QWX":  # takes the rest of the cluster, or the next token, as its operand
-                index += 1 if token[position + 2:] else 2
-                break
-        else:
-            index += 1
-    return None
+    target = proc.python_target(tokens)
+    return target.index if target and target.kind == "inline" else None
 
 
 _Q = r"""['"]?"""

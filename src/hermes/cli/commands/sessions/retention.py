@@ -34,10 +34,6 @@ def archive(ctx: Context[SessionsArchive]) -> int:
 
 def prune(ctx: Context[SessionsPrune]) -> int:
     owner = bool(liveness.gateway(ctx.home.path) or liveness.gateway(ctx.home.root))
-    if (not ctx.args.dry_run and not ctx.args.force and not owner
-            and (refusal := holders.refusal(ctx.home.path / "state.db", "prune"))):
-        print(refusal)
-        return 1
     if ctx.args.never_active:
         raw = ctx.args.older_than
         seconds = filters.duration_seconds(raw) if raw is not None else 30 * 86400
@@ -172,6 +168,13 @@ def _commit(ctx: Context[SessionsArchive] | Context[SessionsPrune], criteria: Se
             print(f"Error: {error} Run `hermes sessions prune --dry-run` to review the current sessions.")
             return 1
         return report(result.deleted, result.routing_deleted, result.skipped)
+
+    # A preview, invalid filter or declined confirmation never opens a local writer.
+    # Check just before opening it, since another process may start during confirmation.
+    if (not isinstance(policy, retention.Archive) and not getattr(ctx.args, "force", False)
+            and (refusal := holders.refusal(ctx.home.path / "state.db", "prune"))):
+        print(refusal)
+        return 1
 
     def commit(store: SessionStore) -> int:
         def apply(conn: sqlite3.Connection) -> retention.Removed:

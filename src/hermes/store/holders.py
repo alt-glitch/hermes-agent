@@ -6,7 +6,7 @@ import sys
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from hermes.core.proc import lease_holder
+from hermes.core.proc import lease_holder, python_target
 
 if TYPE_CHECKING:
     import psutil
@@ -41,22 +41,32 @@ def _linux_holds(pid: int, watched: set[str], identities: set[tuple[int, int]]) 
     return False
 
 
+_COMMANDS = {"hermes", "hermes-agent", "hermes-acp", "hermes-gateway", "hermes-cli"}
+
+
 def _possible_owner(process: psutil.Process) -> bool:
-    """A sandboxed, unrelated process with private fds must not veto every prune.
-    Treat an unreadable Hermes launch (including Python module entry points) as busy."""
+    """An unreadable Hermes launch is busy. A private, unrelated process need not veto every prune."""
     name = process.name().lower().removesuffix(".exe")
-    if name.startswith("hermes"):
+    if name in _COMMANDS:
         return True
     if not name.startswith(("python", "pypy")):
         return False
-    for token in process.cmdline()[1:]:
-        if token == "-c":
-            break
-        if not token.startswith("-"):
-            target = token.lower().replace("\\", "/")
-            return (target.startswith(("hermes.", "hermes_cli.")) or target in ("hermes", "acp_adapter")
-                    or target.endswith(("/hermes", "/hermes_cli/main.py", "/run_agent.py")))
-    return False
+    target = python_target(process.cmdline())
+    if target is None:
+        return False
+    if target.kind == "inline":
+        # The old checkout and bundled launchers imported their entry point via python -I -c.
+        return any(prefix in target.value for prefix in (
+            "import hermes_bootstrap", "from hermes_bootstrap import", "from hermes_cli.main import",
+            "from hermes.cli import", "from hermes.cli.", "from acp_adapter import",
+        ))
+    if target.kind == "module":
+        return (target.value.partition(".")[0] in {"hermes", "hermes_cli", "acp_adapter", "run_agent"}
+                or target.value == "gateway.run")
+    script = Path(target.value.lower().replace("\\", "/"))
+    return (script.name.removesuffix(".exe") in _COMMANDS
+            or script.name in {"cli.py", "run_agent.py", "desktop-gateway.py"}
+            or script.parts[-2:] in {("hermes_cli", "main.py"), ("gateway", "run.py")})
 
 
 def refusal(path: Path, command: str) -> str | None:
