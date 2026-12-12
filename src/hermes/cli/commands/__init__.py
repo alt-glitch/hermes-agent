@@ -14,6 +14,7 @@ __all__ = [
     "cron",
     "curator",
     "dashboard",
+    "desktop",
     "doctor",
     "dump",
     "fallback",
