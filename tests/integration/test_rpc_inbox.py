@@ -118,19 +118,30 @@ def test_first_reply_replaces_pins_and_marks_continued_atomically(home: Path, cl
         assert client.ok("inbox.list")["unread_count"] == 1
 
 
-def test_edit_job_model_and_missed_run_policy(client: rpc.Client) -> None:
+def test_edit_job_model_and_missed_run_policy(home: Path, client: rpc.Client) -> None:
+    import hashlib
+    import json
+
+    def revision() -> str:
+        saved = json.loads((home / "cron/jobs.json").read_text())["jobs"][0]
+        data = json.dumps(saved, sort_keys=True, separators=(",", ":"))
+        return hashlib.sha256(data.encode()).hexdigest()
+
     args = {"name": "Brief", "schedule": "every 5m", "prompt": "check"}
     model = {"provider": "custom", "model": "pinned"}
     job = client.ok("cron.save", {"id": None, **args, "model": model, "catch_up": "skip"})
     ref = {"id": job["id"]}
     defaults = {**ref, "script": None, "script_only": False, "last_error": None, "cancelled": False,
-                "completed": False}
-    expected = [{**defaults, "model": model, "catch_up": False}]
-    assert client.ok("cron.list")["options"] == expected
+                "completed": False, "spent": False, "delivery_error": False, "run_limit": None, "remember": False,
+                "queued_at": None}
+    expected = {**defaults, "model": model, "catch_up": False}
+    initial = revision()
+    assert client.ok("cron.list")["options"] == [{**expected, "revision": initial}]
     client.ok("cron.save", {**ref, **args, "enabled": False})
-    assert client.ok("cron.list")["options"] == expected
+    assert revision() != initial
+    assert client.ok("cron.list")["options"] == [{**expected, "revision": revision()}]
     client.ok("cron.save", {**ref, **args, "catch_up": "default", "reset_model": True})
-    assert client.ok("cron.list")["options"] == [{**defaults, "model": None, "catch_up": None}]
+    assert client.ok("cron.list")["options"] == [{**defaults, "model": None, "catch_up": None, "revision": revision()}]
 
 
 def test_history_includes_legacy_sessions_and_stop_cannot_follow_a_rerun(home: Path, client: rpc.Client) -> None:
@@ -158,14 +169,14 @@ def test_history_includes_legacy_sessions_and_stop_cannot_follow_a_rerun(home: P
         assert history[0]["status"] == "running" and history[0]["execution"] == row.id
         assert client.ok("cron.list")["live"] == history[:1]
         assert client.fails("cron.cancel", {"id": "other", "execution": row.id}) == "not_found"
-        assert cancellation.reason(home / "cron", row.id) is None
+        assert cancellation.reason(home / "cron", row) is None
         assert ledger.finish(row.id, Status.COMPLETED, None, "delivered", Instant.now())
         store.end("current", "cron_complete", time.time())
         retry = ledger.claim(key, None, "direct", this_process(), Instant.now(), lambda *_: False).execution
         assert not client.ok("cron.cancel", {**ref, "execution": row.id})["requested"]
-        assert cancellation.reason(home / "cron", retry.id) is None
+        assert cancellation.reason(home / "cron", retry) is None
         assert client.ok("cron.cancel", {**ref, "execution": retry.id})["requested"]
-        assert cancellation.reason(home / "cron", retry.id) == "Stopped from the Desktop"
+        assert cancellation.reason(home / "cron", retry) == "Stopped from the Desktop"
         latest = client.ok("cron.history", {**ref, "limit": 2})["runs"]
         assert len(latest) == 2 and latest[0]["stopping"] and latest[1]["status"] == "completed"
         assert client.fails("cron.history", {**ref, "limit": 101}) == "invalid_params"
@@ -236,3 +247,26 @@ def test_mixed_history_matches_each_document_to_only_its_run(home: Path, client:
     assert rows[2]["preview"] == "A script result." and rows[2]["status"] == "completed"
     assert client.ok("cron.history", {"id": "pruned"})["runs"][0]["status"] == "completed"
     assert client.fails("cron.history", {"id": "../secret"}) == "invalid_params"
+
+
+def test_repeat_limit_and_remember_keep_progress_and_other_inputs(home: Path, client: rpc.Client) -> None:
+    import json
+
+    args = {"name": "Receipts", "schedule": "0 10 * * 1", "prompt": "check"}
+    original = client.ok("cron.save", {"id": None, **args, "run_limit": 8, "remember": True})
+    key = original["id"]
+    first = client.ok("cron.list")["options"][0]
+    assert first["run_limit"] == 8 and first["remember"]
+    created = client.ok("cron.save", {"id": None, **args, "name": "Earlier job"})
+    path = home / "cron/jobs.json"
+    state = json.loads(path.read_text())
+    state["jobs"][0]["repeat"]["completed"] = 3
+    state["jobs"][0]["context_from"].append(created["id"])
+    path.write_text(json.dumps(state))
+    client.ok("cron.save", {"id": key, **args, "run_limit": 0, "remember": False})
+    stored = json.loads(path.read_text())["jobs"][0]
+    assert stored["repeat"] == {"completed": 3, "times": None}
+    assert stored["context_from"] == [created["id"]]
+    client.ok("cron.save", {"id": key, **args, "name": "Monthly receipts"})
+    assert json.loads(path.read_text())["jobs"][0]["context_from"] == [created["id"]]
+    assert client.fails("cron.save", {"id": key, **args, "run_limit": -3}) == "invalid_params"

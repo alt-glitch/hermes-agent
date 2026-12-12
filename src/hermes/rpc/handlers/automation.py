@@ -138,10 +138,17 @@ def _options(job: Mapping[str, Any]) -> ct.CronOptions:
     model = str(job.get("model") or "")
     choice = ModelChoice(provider=str(job.get("provider") or ""), model=model) if model else None
     catch = job.get("catch_up")
+    times = jobs.repeat(job).get("times")
+    refs = job.get("context_from")
+    links = refs if isinstance(refs, list) else [refs]
+
     return ct.CronOptions(id=CronJobId(str(job["id"])), model=choice,
                           catch_up=catch if isinstance(catch, bool) else None,
                           script=str(job.get("script") or "") or None, script_only=job.get("no_agent") is True,
                           last_error=str(job.get("last_error") or "") or None,
+                          run_limit=times if type(times) is int and times > 0 else None,
+                          queued_at=_instant(job.get("manual_run_at")),
+                          remember=any(isinstance(ref, str) and ref.lower() == "self" for ref in links),
                           spent=jobs.terminal(job) and not jobs.recoverable_error(job),
                           delivery_error=bool(job.get("last_delivery_error")), revision=removal.revision(job),
                           cancelled=job.get("last_status") == "cancelled", completed=job.get("state") == "completed")
@@ -150,17 +157,25 @@ def _options(job: Mapping[str, Any]) -> ct.CronOptions:
 def cron_save(call: Call[Services], params: m.SaveCronJob) -> CronJob:
     from hermes.tools.scheduling.tool.manage import OperatorOptions
 
+    if params.run_limit is not None and params.run_limit < 0:
+        raise Fail("invalid_params", "Run limit must be zero or a positive integer.", path="$.run_limit")
     editor = OperatorOptions((params.model.provider, params.model.model) if params.model else None,
                              params.reset_model, params.catch_up)
     if params.id is None:
         made = _manage(call, action="create", editor=editor, name=params.name, schedule=params.schedule,
                        prompt=params.prompt, deliver=params.deliver, paused=not params.enabled,
-                       skills=list(params.skills) if params.skills else None)
+                       skills=list(params.skills) if params.skills else None,
+                       repeat=params.run_limit, continuity=params.remember)
         return _job(_stored(call, CronJobId(str(made["job_id"]))))
     job = _stored(call, params.id)
     shown = _job(job)
-    changes = {key: value for key, value in (("name", params.name), ("prompt", params.prompt),
-                                             ("deliver", params.deliver)) if getattr(shown, key) != value}
+    changes: dict[str, object] = {key: value for key, value in (
+        ("name", params.name), ("prompt", params.prompt), ("deliver", params.deliver))
+        if getattr(shown, key) != value}
+    if params.run_limit is not None:
+        changes["repeat"] = params.run_limit
+    if params.remember is not None:
+        changes["continuity"] = params.remember
     if params.schedule.strip() != shown.schedule:
         changes["schedule"] = params.schedule
     if changes or editor != OperatorOptions():

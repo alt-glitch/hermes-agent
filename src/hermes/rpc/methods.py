@@ -1257,6 +1257,10 @@ class SaveCronJob:
     """Skills to load for a new job prefilled from a blueprint."""
     catch_up: Literal["default", "run", "skip"] | None = None
     """An omitted choice preserves the saved setting, default inherits the profile."""
+    run_limit: int | None = None
+    """Total runs over the job's lifetime. Zero clears the limit. Omission preserves it."""
+    remember: bool | None = None
+    """Add or remove self from context_from without disturbing upstream jobs."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
