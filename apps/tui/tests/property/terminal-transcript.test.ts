@@ -9,6 +9,7 @@
 import { describe, expect, test } from 'bun:test'
 import fc from 'fast-check'
 import { parseId, type Message, type MessageId } from '@hermes/wire'
+import { SessionState } from '../../src/state/session'
 import { TranscriptStore } from '../../src/transcript/store'
 import { Viewport } from '../../src/transcript/viewport'
 import { NIGHT } from '../../src/views/palette'
@@ -119,4 +120,104 @@ describe('the new transcript', () => {
       { examples: [[40, 5, 1]] },
     )
   })
+})
+
+test('a reused tool id shows the outcome of its own message, across pages and rewind', () => {
+  const call = parseId('ToolCallId', 'call-1')
+  if (call === null) throw new Error('bad call id')
+  const pair = (n: number, refused: boolean): [Message, Message] => [
+    {
+      ...message(n, 0),
+      role: 'assistant',
+      parts: [{ kind: 'tool_call', name: 'terminal', call, arguments: '{}' }],
+    },
+    {
+      ...message(n + 1, 0),
+      role: 'tool',
+      parts: [
+        {
+          kind: 'tool_result',
+          name: 'terminal',
+          call,
+          content: refused ? 'first denied' : 'second allowed',
+          is_error: refused,
+          end: refused ? 'refused' : 'succeeded',
+        },
+      ],
+    },
+  ]
+  const store = new TranscriptStore()
+  const vp = new Viewport(store, NO_LIVE)
+  const rendered = (index: number) =>
+    vp
+      .rowsOf(index, OPTIONS, 'k')
+      .map(row => row.map(span => span.text).join(''))
+      .join('\n')
+  const first = pair(1, true)
+  const second = pair(3, false)
+  store.addPage(second, true, false)
+  store.addPage(first, false, true)
+  expect(rendered(0)).toContain('refused')
+  expect(rendered(0)).toContain('first denied')
+  expect(rendered(2)).toContain('second allowed')
+  expect(rendered(2)).not.toContain('refused')
+  store.remove(second.map(m => m.id))
+  expect(rendered(0)).toContain('first denied')
+  store.commit({ ...second[0], id: id(5) })
+  expect(rendered(2)).not.toContain('first denied')
+})
+
+test('a live tool reusing an id cannot change a previous reply', () => {
+  const call = parseId('ToolCallId', 'reused')
+  const turn = parseId('TurnId', 'a')
+  const session = parseId('SessionId', 'chat')
+  if (!session || !turn || !call) throw new Error('bad id')
+  const state = new SessionState(session)
+  const vp = new Viewport(state.store, {
+    tool: key => state.tool(key, 2),
+    calls: key => state.callsOf(key),
+  })
+  for (const n of [1, 3]) {
+    state.store.commit({
+      ...message(n, 0),
+      parts: [{ kind: 'tool_call', call, name: 'terminal', arguments: '{}' }],
+    })
+    state.apply(
+      {
+        kind: 'tool.started',
+        message: id(n),
+        turn,
+        call,
+        name: 'terminal',
+        arguments: '{}',
+        labels: [],
+        preview: null,
+        started_at: 1,
+      },
+      1,
+    )
+    if (n === 1) {
+      state.store.commit({
+        ...message(2, 0),
+        role: 'tool',
+        parts: [
+          { kind: 'tool_result', name: 'terminal', call, content: 'blocked', end: 'refused', is_error: true },
+        ],
+      })
+      state.apply(
+        { kind: 'tool.finished', call, end: 'refused', is_error: true, result: id(2), duration_s: 0.1 },
+        1.1,
+      )
+    }
+  }
+  expect(state.callsOf(id(3))).toHaveLength(1)
+  const line = (n: number) =>
+    vp
+      .rowsOf(n, OPTIONS, 'k')
+      .flatMap(row => row.map(span => span.text))
+      .join('')
+  expect(line(0)).toContain('✗')
+  expect(line(0)).toContain('refused')
+  expect(line(2)).toContain('◌')
+  expect(line(2)).not.toContain('blocked')
 })

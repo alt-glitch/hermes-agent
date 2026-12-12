@@ -18,6 +18,7 @@ export interface Stub {
   readonly shown: number
   /** Messages whose display is folded into another (a tool result shown under its call). */
   readonly folded: boolean
+  readonly revision: number
 }
 
 /** A message being written by the live turn: text and reasoning by offset. */
@@ -34,7 +35,6 @@ export class TranscriptStore {
   private ids: MessageId[] = []
   private readonly stubs = new Map<MessageId, Stub>()
   private readonly bodies = new Map<MessageId, Message>()
-  private readonly results = new Map<ToolCallId, ToolResultPart>()
   private readonly live = new Map<MessageId, Live>()
   /** Older messages exist in the store that are not in `ids` yet. */
   more = true
@@ -69,8 +69,23 @@ export class TranscriptStore {
     return this.live.get(id)
   }
 
-  result(call: ToolCallId): ToolResultPart | undefined {
-    return this.results.get(call)
+  /** Providers may restart call numbering on each reply. Only the consecutive tool rows
+   * after this assistant message can answer its calls, even when pages arrived out of order. */
+  resultsAfter(index: number) {
+    const parts = new Map<ToolCallId, ToolResultPart>()
+    const versions: number[] = []
+    for (let i = index + 1; i < this.ids.length; i++) {
+      const id = this.ids[i]
+      if (id === undefined) break
+      const stub = this.stubs.get(id)
+      if (stub?.role !== 'tool') break
+      const message = this.bodies.get(id)
+      versions.push(message ? stub.revision : -1)
+      for (const part of message?.parts ?? []) {
+        if (part.kind === 'tool_result') parts.set(part.call, part)
+      }
+    }
+    return { parts, key: versions.join(',') }
   }
 
   /** The newest page (`older = false`) or an older one; merged by id, so a page seen twice changes nothing. */
@@ -102,7 +117,7 @@ export class TranscriptStore {
       l = { id, text: '', reasoning: '', revision: 0 }
       this.live.set(id, l)
       if (this.indexOf(id) < 0) this.ids.push(id)
-      this.stubs.set(id, { id, role: 'assistant', shown: 0, folded: false })
+      this.stubs.set(id, { id, role: 'assistant', shown: 0, folded: false, revision: this.revision })
       this.revision++
     }
     return l
@@ -142,11 +157,7 @@ export class TranscriptStore {
       const i = this.indexOf(id)
       if (i < lo || i >= hi) dropped.push(id)
     }
-    for (const id of dropped) {
-      for (const p of this.bodies.get(id)?.parts ?? [])
-        if (p.kind === 'tool_result') this.results.delete(p.call)
-      this.bodies.delete(id)
-    }
+    for (const id of dropped) this.bodies.delete(id)
     if (dropped.length > 0) this.revision++
     return dropped
   }
@@ -176,7 +187,6 @@ export class TranscriptStore {
           shown += 80
           break
         case 'tool_result':
-          this.results.set(p.call, p)
           break
         case 'attachment':
           shown += 40
@@ -188,6 +198,6 @@ export class TranscriptStore {
       }
     }
     if (m.role === 'tool' && m.parts.length === 0) folded = true
-    this.stubs.set(m.id, { id: m.id, role: m.role, shown, folded })
+    this.stubs.set(m.id, { id: m.id, role: m.role, shown, folded, revision: this.revision })
   }
 }

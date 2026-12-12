@@ -5,7 +5,7 @@
  * laid out; their rows are cached by (message, width, options, revision) for a bounded number.
  */
 
-import type { Message, MessageId, ToolCallId } from '@hermes/wire'
+import type { MessageId, ToolCallId } from '@hermes/wire'
 import type { Line } from '../text/styled'
 import { BlockCache, messageRows, type LayoutOptions, type ToolCall, type ToolLive } from './layout'
 import type { TranscriptStore } from './store'
@@ -49,7 +49,18 @@ export class Viewport {
     const live = this.store.liveOf(id)
     const message = this.store.body(id) ?? null
     const calls = this.live.calls(id)
-    const key = `${o.width}|${optionsKey}|${live?.revision ?? -1}|${o.expanded.has(id) ? 1 : 0}|${message === null ? 0 : 1}|${this.toolKey(message, calls)}`
+    const results = message?.parts.some(p => p.kind === 'tool_call')
+      ? this.store.resultsAfter(index)
+      : undefined
+    const active = new Map<ToolCallId, ToolLive>()
+    const tools = calls.map(({ call }) => {
+      const t = this.live.tool(call)
+      if (t === undefined) return ''
+      active.set(call, t)
+      const seconds = t.state === 'running' ? Math.floor(t.seconds ?? 0) : ''
+      return `${t.state}:${t.progress.length}:${seconds}`
+    })
+    const key = `${o.width}|${optionsKey}|${live?.revision ?? -1}|${o.expanded.has(id) ? 1 : 0}|${message ? this.store.stub(id)?.revision : -1}|${tools.join(',')}|${results?.key ?? ''}`
     const hit = this.cache.get(id)
     if (hit !== undefined && hit.key === key) {
       this.cache.delete(id)
@@ -60,8 +71,8 @@ export class Viewport {
       {
         message,
         live: live === undefined ? null : { text: live.text, reasoning: live.reasoning },
-        result: call => this.store.result(call),
-        tool: call => this.live.tool(call),
+        result: call => results?.parts.get(call),
+        tool: call => active.get(call),
         calls,
       },
       o,
@@ -86,18 +97,6 @@ export class Viewport {
     const id = this.store.idAt(index)
     const body = id === undefined ? undefined : this.store.body(id)
     return role === 'assistant' && (body?.parts.some(p => p.kind === 'text' && p.text !== '') ?? false)
-  }
-
-  /** What of a message's tool calls can change after it is stored: state, result, progress, seconds. */
-  private toolKey(message: Message | null, calls: readonly ToolCall[]): string {
-    let key = ''
-    const one = (call: ToolCallId): void => {
-      const t = this.live.tool(call)
-      key += `${t?.state ?? '-'}${this.store.result(call) === undefined ? '' : 'r'}${t?.progress.length ?? 0}${t?.state === 'running' ? Math.floor(t.seconds ?? 0) : ''},`
-    }
-    for (const p of message?.parts ?? []) if (p.kind === 'tool_call') one(p.call)
-    for (const c of calls) one(c.call)
-    return key
   }
 
   private roleAt(index: number): string | undefined {

@@ -96,6 +96,7 @@ export class SessionState {
   apply(event: Event, now: number): void {
     switch (event.kind) {
       case 'reset': {
+        this.tools.clear()
         const s = event.state
         this.prompts = s === null ? [] : s.prompts.filter(p => !this.closed.has(p.id))
         this.queue = s?.queue ?? []
@@ -128,6 +129,7 @@ export class SessionState {
         return
       }
       case 'turn.started':
+        this.tools.clear()
         this.turn = { kind: 'running', id: event.turn, phase: 'requesting', startedAt: now, stopping: false }
         this.store.commit(event.message)
         return
@@ -141,7 +143,7 @@ export class SessionState {
         this.store.write(event.message, 'reasoning', event.offset, event.text)
         return
       case 'tool.started':
-        if (!this.tools.has(event.call))
+        if (this.tools.get(event.call)?.message !== event.message)
           this.tools.set(event.call, {
             name: event.name,
             message: event.message,
