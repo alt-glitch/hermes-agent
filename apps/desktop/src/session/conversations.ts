@@ -14,6 +14,7 @@ import { owner as sessionOwner } from '../core/ids'
 import type { KeyValue } from '../core/kv'
 import { createStore, type ReadStore, type Store } from '../core/store'
 import { openSession, type LiveSession } from './live'
+import { createStatuses, liveState, type Statuses } from './statuses'
 
 export interface Conversations {
   /** The open conversation for `session` of `profile` (null: the window's own profile). */
@@ -26,6 +27,7 @@ export interface Conversations {
   runningFolders(): readonly string[]
   /** Trees from the conversations this window follows in one profile. */
   delegations(profile: string): ReadStore<Trees>
+  statuses(profile: string): ReadStore<Statuses>
 }
 
 type Trees = ReadonlyMap<SessionId, readonly Delegation[]>
@@ -44,6 +46,7 @@ export const createConversations = (
 ): Conversations => {
   const open = new Map<string, LiveSession>()
   const watched = new Set<string>()
+  const { statuses, update } = createStatuses()
   const trees = new Map<string, Store<Trees>>()
 
   const delegations = (profile: string): Store<Trees> => {
@@ -93,9 +96,11 @@ export const createConversations = (
       answered: deps.answered,
     })
     open.set(key, live)
+    const publishStatus = () => update(owner, session, liveState(live.transcript.get(), live.activity.get()))
     let running: string | undefined
     let finish: (() => void) | undefined
     live.transcript.subscribe(() => {
+      publishStatus()
       const { turn, header } = live.transcript.get()
       if (running !== turn?.id) {
         finish?.()
@@ -110,6 +115,7 @@ export const createConversations = (
     })
     const store = delegations(owner)
     const publish = () => {
+      publishStatus()
       const next = live.activity.get().delegations
       const previous = store.get().get(session)
       if (next.length === (previous?.length ?? 0) && next.every((tree, i) => tree === previous?.[i])) return
@@ -125,6 +131,7 @@ export const createConversations = (
 
   return {
     delegations,
+    statuses,
     open: (profile, session) => get(profile, session, false),
     start: (profile, cwd, project) => get(profile, newSessionId(), true, cwd, project),
     peek: (profile, session) => open.get(keyOf(profile ?? backends.home(), session)) ?? null,

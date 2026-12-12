@@ -3,6 +3,10 @@ import { newSessionId, SessionActivity, WireClient, type Activity, type Delegati
 import fc from 'fast-check'
 
 import { spawnTree } from '../../agents/tree'
+import { createStatuses, liveState } from '../../session/statuses'
+import { liveCounts } from '../../shell/portal/live-summary'
+import { draw, emptyTranscript } from '../../transcript/reduce'
+import { ids as fixture, sessionAt } from './support/server-model'
 
 test('a late list cannot regress the child event or bring back work from a previous server', async () => {
   const session = newSessionId()
@@ -123,5 +127,80 @@ test('spawn tree follows session links even if the nested call arrived first', (
   expect(shown.map(row => [row.delegation.id, row.depth])).toEqual([
     ['deleg_outer', 0],
     ['deleg_inner', 1],
+  ])
+})
+
+test('waiting on the user takes priority over a sent prompt and ongoing delegation', () => {
+  const idle = emptyTranscript(fixture.session)
+  const submitted = draw(idle, { request: fixture.request(1), text: 'Hello', attachments: [] })
+  const tasks: Activity = {
+    processes: [],
+    delegations: [
+      {
+        parent: fixture.session,
+        id: 'tree',
+        mode: 'background',
+        started_at: 1,
+        children: [
+          {
+            index: 0,
+            goal: 'build',
+            subagent: 'builder',
+            model: null,
+            session: null,
+            state: { kind: 'queued' },
+          },
+        ],
+      },
+    ],
+  }
+  expect(liveState(idle, { processes: [], delegations: [] })).toBeNull()
+  expect(liveState(idle, tasks)).toBe('running')
+  expect(liveState(submitted, tasks)).toBe('working')
+  expect(
+    liveState(
+      {
+        ...submitted,
+        prompts: [
+          {
+            id: fixture.prompt(1, 1, 1),
+            turn: fixture.turn(1),
+            call: null,
+            kind: 'clarify',
+            questions: [],
+          },
+        ],
+      },
+      tasks,
+    ),
+  ).toBe('needs-input')
+})
+
+test('collapsed counts are local to the profile and project, and update only on status changes', () => {
+  const { statuses, update } = createStatuses()
+  const rows = Array.from({ length: 5 }, () => ({ ...sessionAt(1, 1), id: newSessionId() }))
+  const [a, b, c, d, e] = rows.map(row => row.id)
+  if (!(a && b && c && d && e)) throw new Error('Missing fixture row')
+  const work = statuses('work')
+  let published = 0
+  work.subscribe(() => published++)
+  update('work', a, 'running')
+  update('work', b, 'needs-input')
+  update('work', b, 'needs-input')
+  update('work', c, 'working')
+  update('other', c, 'running')
+  update('work', d, 'running')
+  update('other', e, 'needs-input')
+  expect(published).toBe(4)
+  expect(liveCounts(work.get(), rows)).toEqual([
+    { state: 'needs-input', count: 1 },
+    { state: 'working', count: 1 },
+    { state: 'running', count: 2 },
+  ])
+  update('work', c, null)
+  expect(liveCounts(work.get(), rows.slice(2))).toEqual([{ state: 'running', count: 1 }])
+  expect(liveCounts(statuses('other').get(), rows)).toEqual([
+    { state: 'needs-input', count: 1 },
+    { state: 'running', count: 1 },
   ])
 })

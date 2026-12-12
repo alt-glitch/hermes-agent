@@ -79,6 +79,8 @@
 }
 
 .portal-project-count {
+  min-width: 0;
+  max-width: 66%;
   color: var(--ui-text-tertiary);
   font-size: 12px;
   font-variant-numeric: tabular-nums;

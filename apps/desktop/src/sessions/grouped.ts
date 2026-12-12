@@ -7,7 +7,6 @@ import { owner, ownerKey } from '../core/ids'
 import { useStore } from '../core/react'
 import { combine, derive, NONE } from '../core/store'
 import type { Translator } from '../i18n/load'
-import { shownStatus } from '../transcript/view'
 import { projectAt } from '../workspace/state'
 import { groupByRecency, weekStart, type Bucket } from './date-groups'
 import { rowKey, type ProfileSession } from './every-profile'
@@ -147,23 +146,20 @@ export const useDivisions = (rows: readonly ProfileSession[], profiles: readonly
     for (const list of lists) list.ensure()
   }, [lists])
   const available = useStore(projects)
-  const states = useMemo(() => {
-    const live =
-      view.grouping !== 'status' && view.ordering !== 'status'
-        ? []
-        : rows.flatMap(item => {
-            const active = conversations.peek(item.profile, item.session.id)
-            return active
-              ? [
-                  derive(active.transcript, s =>
-                    shownStatus(s).running || s.prompts.length ? rowKey(backends.connection, item) : '',
-                  ),
-                ]
-              : []
-          })
-    return combine(live)
-  }, [view.grouping, view.ordering, rows, conversations, backends])
-  const active = useStore(states, list => list.filter(Boolean).join('\n'))
+  const liveScope = view.grouping === 'status' || view.ordering === 'status' ? profiles.join('\n') : ''
+  const statuses = useMemo(() => {
+    const owners = liveScope ? liveScope.split('\n') : []
+    return derive(
+      combine(owners.map(conversations.statuses)),
+      stores => new Map(owners.map((profile, index) => [profile, stores[index]])),
+    )
+  }, [conversations, liveScope])
+  const live = useStore(statuses)
+  const active = new Set(
+    rows
+      .filter(row => live.get(row.profile)?.has(row.session.id))
+      .map(row => rowKey(backends.connection, row)),
+  )
   // A user may file a branch in a different project or filter by live state. Group related
   // conversations only where it does not move a match out of the section it belongs to.
   const groups =
@@ -179,7 +175,7 @@ export const useDivisions = (rows: readonly ProfileSession[], profiles: readonly
     t,
     backends.connection,
     now,
-    new Set(active.split('\n')),
+    active,
     available,
     profiles.length === 1,
   )

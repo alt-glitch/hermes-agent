@@ -7,12 +7,13 @@
 
 import { isJsonArray, parseJson, type Session } from '@hermes/wire'
 import { createStore, type ReadStore } from '../core/store'
+import type { ActiveState } from '../session/statuses'
 
 export type Grouping = 'date' | 'profile' | 'project' | 'status'
 export type Ordering = 'updated' | 'created' | 'status' | 'tokens' | 'cost'
 export type RowDetail = 'preview' | 'updated' | 'profile' | 'tokens' | 'cost' | 'pr'
-export type LiveState = 'needs-input' | 'working' | 'idle'
-export type RowState = LiveState | 'unread' | 'draft'
+export type LiveState = ActiveState | 'idle'
+export type RowState = Exclude<LiveState, 'running'> | 'unread' | 'draft'
 
 export interface SessionView {
   readonly grouping: Grouping
@@ -92,7 +93,7 @@ export const applyView = (view: SessionView, sessions: readonly Session[]): Sess
 
 export const showsState = (view: SessionView, state: LiveState, unread = false, draft = false): boolean =>
   view.status.length === 0 ||
-  view.status.includes(state) ||
+  view.status.includes(state === 'running' ? 'working' : state) ||
   (unread && view.status.includes('unread')) ||
   (draft && view.status.includes('draft'))
 

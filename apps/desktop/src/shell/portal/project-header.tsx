@@ -13,6 +13,7 @@ import { ColorChoices } from '../../menus/session-options'
 import type { SidebarOrder } from '../../sessions/order'
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuTrigger } from '../../ui/context-menu'
 import { Codicon } from '../../ui/icon'
+import type { useLiveSummary } from './live-summary'
 
 const icons = [
   'folder-library',
@@ -145,6 +146,7 @@ export const ProjectHeader = ({
   start,
   open,
   count,
+  summary,
   toggle,
 }: {
   readonly profile: string
@@ -153,6 +155,7 @@ export const ProjectHeader = ({
   readonly start: () => void
   readonly open: boolean
   readonly count: number
+  readonly summary: ReturnType<typeof useLiveSummary>
   readonly toggle: (() => void) | undefined
 }) => {
   const services = useServices()
@@ -320,6 +323,7 @@ export const ProjectHeader = ({
         {...order?.drag}
         type="button"
         aria-expanded={open}
+        aria-label={summary?.label}
         aria-disabled={!toggle}
         onClick={toggle}
         title={path ?? project.name}
@@ -330,7 +334,7 @@ export const ProjectHeader = ({
         </span>
         <span className="portal-project-name">{project.name}</span>
         {active && <Codicon name="target" />}
-        <span className="portal-project-count">{count}</span>
+        <span className="portal-project-count">{summary?.content ?? count}</span>
         <Codicon name={open ? 'chevron-down' : 'chevron-right'} />
       </button>
       <DropdownMenu.Root {...menu}>

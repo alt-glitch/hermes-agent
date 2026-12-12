@@ -12,7 +12,6 @@ import { markChat, openChat } from '../menus/session-actions'
 import { showsState, type LiveState } from './view'
 import type { ReadStore } from '../core/store'
 import type { Transcript } from '../transcript/types'
-import { shownStatus } from '../transcript/view'
 import { chatName } from './title'
 import type { SearchRow } from './search'
 
@@ -80,10 +79,9 @@ export const useRowLive = (
   const live = conversations.peek(profile, session)
   const store: ReadStore<Transcript | null> = live?.transcript ?? NOTHING
   const name = useStore(store, t => (t === null ? null : chatName(t)))
-  const state = useStore(store, (t): LiveState => {
-    if (t === null) return 'idle'
-    if (t.prompts.length > 0) return 'needs-input'
-    return shownStatus(t).running ? 'working' : 'idle'
-  })
+  const state = useStore(
+    conversations.statuses(profile),
+    (states): LiveState => states.get(session) ?? 'idle',
+  )
   return { name, state }
 }

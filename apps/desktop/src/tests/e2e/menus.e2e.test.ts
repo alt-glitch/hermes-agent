@@ -913,3 +913,63 @@ test('portal: the first prompt after a fork names its row until explicitly renam
     )
   })
 }, 120_000)
+
+test('portal: collapsed projects and agents surface a waiting chat until it is answered', async () => {
+  const w = await World.create([
+    {
+      tool_calls: [
+        {
+          name: 'clarify',
+          arguments: { questions: [{ question: 'Which colour?', choices: ['Red', 'Blue'] }] },
+        },
+      ],
+    },
+    { text: 'Colour chosen.' },
+  ])
+  world = w
+  const window = await w.launch()
+  await guard(w, window, 'collapsed-activity', async () => {
+    await openMenu(
+      window,
+      "document.querySelector('.portal-agent-card-action[aria-haspopup=menu]')",
+      'the agent',
+    )
+    await pick(window, 'menuitem', 'New project')
+    await window.waitFor("document.activeElement?.matches('.project-create input')", 'project name')
+    await window.type('Paint')
+    await window.press('Enter')
+    const project = '.portal-project-heading [aria-expanded]'
+    await window.waitFor(`!!document.querySelector('${project}')`, 'the project')
+    await window.click('[aria-label="New chat in Paint"]')
+    await window.waitFor(
+      "!!document.querySelector('.portal-project .portal-chat-row-draft')",
+      'project draft',
+    )
+    await sendPrompt(window, 'Pick a colour')
+    await window.waitFor("!!document.querySelector('.clarify-card')", 'a question')
+    await window.waitFor(
+      "!!document.querySelector('.portal-project [data-state=needs-input]')",
+      'waiting row',
+    )
+    await window.click(project)
+    const waiting = `document.querySelector('${project}')?.ariaLabel==='Paint, 1 needs you'`
+    await window.waitFor(waiting, 'waiting count on the collapsed project')
+    await window.screenshot(join(w.dir, 'project-attention.png'))
+    await window.click('.portal-agent-card-toggle')
+    const card = "document.querySelector('.portal-agent-card-main')"
+    await window.waitFor(`${card}?.ariaLabel==='Hermes, 1 needs you'`, 'waiting count on the collapsed agent')
+    await window.screenshot(join(w.dir, 'agent-attention.png'))
+    await window.eval("document.querySelector('.clarify-choice input').click()")
+    await window.eval("document.querySelector('.clarify-card button[type=submit]').click()")
+    await window.waitFor(has('Colour chosen.'), 'the reply after answering')
+    await window.waitFor(
+      `${card}?.ariaLabel==='Hermes' && !document.querySelector('.portal-live-summary')`,
+      'idle agent',
+    )
+    await window.click('.portal-agent-card-toggle')
+    await window.waitFor(
+      `!!document.querySelector('${project}') && !document.querySelector('.portal-live-summary')`,
+      'idle project',
+    )
+  })
+}, 120_000)

@@ -13,6 +13,7 @@ import { expandedProject, expandProject } from '../../sessions/project-groups'
 import { useProjectPage, type useProjectCounts } from '../../sessions/project-pages'
 import { Codicon } from '../../ui/icon'
 import { ProjectHeader } from './project-header'
+import { useLiveSummary } from './live-summary'
 import './project-row.css'
 
 export const ProjectRow = ({
@@ -44,6 +45,7 @@ export const ProjectRow = ({
   const open = searching || expanded
   const page = useProjectPage(profile, project.id, expanded && !searching, counts.revision)
   const rows = searching ? listed : (page.rows ?? listed)
+  const summary = useLiveSummary(profile, project.name, open ? null : rows.map(row => row.session))
   const setOpen = (next: boolean) =>
     void runAction(services, 'common.error', () => expandProject(services, profile, project.id, next))
   const start = () => {
@@ -71,6 +73,7 @@ export const ProjectRow = ({
         order={projectOrder}
         open={open}
         count={counts.totals?.get(project.id) ?? rows.length}
+        summary={summary}
         toggle={searching ? undefined : () => setOpen(!open)}
         start={start}
       />

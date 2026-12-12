@@ -32,6 +32,7 @@ import { useDivisions } from '../../sessions/grouped'
 import { fileProjects } from '../../sessions/project-groups'
 import { useProjectCounts } from '../../sessions/project-pages'
 import { ProjectRow } from './project-row'
+import { useLiveSummary } from './live-summary'
 import { GroupRows } from '../../bots/group-rows'
 import { SessionCard, figures, highlighted } from '../../sessions/card'
 import {
@@ -110,7 +111,9 @@ const ChatRow = ({
       ? t.t('sidebar.row.statusWorking')
       : live.state === 'needs-input'
         ? t.t('sidebar.row.statusNeedsInput')
-        : null
+        : live.state === 'running'
+          ? t.t('sidebar.row.statusBackgroundSimple')
+          : null
   return (
     <div
       aria-current={open.selected ? 'page' : undefined}
@@ -130,7 +133,7 @@ const ChatRow = ({
         aria-label={
           live.state === 'idle'
             ? undefined
-            : `${title}, ${live.state === 'working' ? stateLabel : t.t('sidebar.row.needsInput')}`
+            : `${title}, ${live.state === 'needs-input' ? t.t('sidebar.row.needsInput') : stateLabel}`
         }
         className="portal-chat-row-main"
         onClick={open.go}
@@ -290,6 +293,7 @@ const AgentGroup = ({
   const [closed, setClosed] = useState<ReadonlySet<string>>(new Set())
   let hidden = false
   const name = agent.display_name || agentName(profile)
+  const summary = useLiveSummary(profile, name, folded && !searching ? sessions : null)
   const count = searching ? search.rows.length : listed.length
   const liveMore = useStore(services.sessions(profile).state, page => !!page.value?.next)
   const archived = useStore(services.sessionView, view => view.archived)
@@ -302,7 +306,7 @@ const AgentGroup = ({
       <div className="portal-agent-card" onContextMenu={contextMenu.onContextMenu}>
         <button
           {...agentOrder?.drag}
-          aria-label={name}
+          aria-label={summary?.label ?? name}
           aria-busy={opening}
           className="portal-agent-card-main"
           disabled={opening}
@@ -313,9 +317,12 @@ const AgentGroup = ({
           <span className="portal-agent-card-text">
             <span className="portal-agent-card-name">{name}</span>
             <span className="portal-agent-card-count">
-              {empty
-                ? t.t('simplifiedAgents.noChats')
-                : t.t(more ? 'simplifiedAgents.chatCountAtLeast' : 'simplifiedAgents.chatCount', { count })}
+              {summary?.content ??
+                (empty
+                  ? t.t('simplifiedAgents.noChats')
+                  : t.t(more ? 'simplifiedAgents.chatCountAtLeast' : 'simplifiedAgents.chatCount', {
+                      count,
+                    }))}
             </span>
           </span>
         </button>

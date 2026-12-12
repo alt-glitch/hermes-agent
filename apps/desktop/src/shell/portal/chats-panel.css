@@ -316,7 +316,7 @@
 
 .portal-chat-row-mark {
   position: absolute;
-  left: 10px;
+  inset-inline-start: 10px;
   width: 6px;
   height: 6px;
   border-radius: 999px;
@@ -326,24 +326,57 @@
   background: var(--ui-success, #22a06b);
 }
 
-.portal-chat-row-mark[data-state='working'] {
+.portal-live-summary {
+  display: block;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.portal-live-summary::before {
+  content: '';
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  margin-inline-end: 5px;
+  vertical-align: 1px;
+}
+
+.portal-chat-row-mark:is([data-state='working'], [data-state='running']),
+.portal-live-summary:is([data-state='working'], [data-state='running'])::before {
   width: 10px;
   height: 10px;
   border: 1.5px solid var(--ui-accent);
   border-top-color: transparent;
-  animation: thread-spin 0.9s linear infinite;
+  animation: thread-spin 1.2s linear infinite;
 }
 
-.portal-chat-row-mark[data-state='needs-input'] {
-  background: #b25e00;
+.portal-chat-row-mark[data-state='running'],
+.portal-live-summary[data-state='running']::before {
+  border-style: dotted;
+  animation-duration: 2.2s;
 }
 
+@media (prefers-reduced-motion: reduce) {
+  .portal-chat-row-mark[data-state],
+  .portal-live-summary[data-state]::before {
+    animation: none;
+  }
+}
+
+.portal-chat-row-mark[data-state='needs-input'],
+.portal-live-summary[data-state='needs-input']::before {
+  background: var(--portal-sidebar-amber);
+}
+
+.portal-chat-row-state[data-state='running'],
 .portal-chat-row-state[data-state='working'] {
   color: var(--ui-accent);
 }
 
 .portal-chat-row-state[data-state='needs-input'] {
-  color: #b25e00;
+  color: var(--portal-sidebar-amber);
 }
 
 /* The search field that takes the new-chat row's place while the panel searches. */
