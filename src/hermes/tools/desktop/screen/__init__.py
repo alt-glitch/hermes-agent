@@ -91,8 +91,8 @@ def options(config: Config, environ: Mapping[str, str]) -> tuple[int, int, float
 
 
 class Display:
-    def __init__(self, key: ProfileOwner) -> None:
-        self.key = key
+    def __init__(self, key: ProfileOwner | str) -> None:
+        self.key = ProfileOwner.bind(Path(key)) if isinstance(key, str) else key
         self.lock = threading.RLock()
         self.process: Process | None = None
         self.generation = secrets.token_hex(16)
@@ -107,7 +107,9 @@ class Display:
         self._timer: threading.Timer | None = None
 
     @classmethod
-    def for_profile(cls, key: ProfileOwner) -> Display:
+    def for_profile(cls, key: ProfileOwner | str) -> Display:
+        if isinstance(key, str):
+            key = ProfileOwner.bind(Path(key))
         # A status probe and a tool may arrive in either order. Creating this
         # handle never starts a display or a timer.
         with _registry:
@@ -149,6 +151,7 @@ class Display:
 
     def start(self, viewer: object | None, width: int, height: int, idle: float = 1800.0) -> None:
         with self.lock:
+            self.check_owner()
             if self.closed:
                 raise DisplayError("This gateway is closing.")
             if not self.process:
@@ -199,6 +202,7 @@ class Display:
         self.generation = secrets.token_hex(16)
 
     def send(self, command: str) -> str:
+        self.check_owner()
         if not self.process:
             raise DisplayError("Start Screen first.")
         if command != "thumbnail":
