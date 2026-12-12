@@ -56,8 +56,9 @@ def choice(home: Path, environ: Mapping[str, str]) -> Choice:
     directory = managed_directory(environ)
     admin = ConfigStore(directory) if directory else None
     managed = admin.user() if admin else {}
-    policy_env = {**environ, **admin.env().resolve(environ)} if admin else dict(environ)
-    env = {**environ, **store.env().resolve(environ)}
+    overrides = admin.env().resolve(environ) if admin else {}
+    policy_env = {**environ, **overrides}
+    env = {**environ, **store.env().resolve(environ), **overrides}
     config = store.load(lookup=env.get, managed=managed, managed_lookup=policy_env.get)
     origin = Origin.USER if _decided(config.user) else Origin.DEFAULT
     if _decided(managed):
@@ -72,16 +73,24 @@ def choice(home: Path, environ: Mapping[str, str]) -> Choice:
     return Choice(origin, settings, valid)
 
 
+def _check(owner: ProfileOwner, environ: Mapping[str, str], days: int | None) -> Choice:
+    owner.check()
+    current = choice(owner.path, environ)
+    if current.origin is Origin.MANAGED:
+        raise ValueError("Session retention is managed.")
+    if days is not None:
+        current.validate()
+        if current.origin is not Origin.DEFAULT or current.days != days or snoozed(owner.path, time.time()):
+            raise ValueError("Another writer changed session retention.")
+    return current
+
+
 def save(owner: ProfileOwner, environ: Mapping[str, str], enabled: bool, *, offered_days: int | None = None) -> None:
     """A delayed prompt may only decide the same, still-unset policy that was shown."""
     def change(doc: Document) -> None:
-        owner.check()
-        current = choice(owner.path, environ)
+        current = _check(owner, environ, offered_days)
         if enabled:
             current.validate()
-        if current.origin is Origin.MANAGED or (offered_days is not None and (
-                _decided(doc.data) or current.days != offered_days)):
-            raise ValueError("Another writer changed session retention.")
         doc.set(_KEY, enabled)
 
     owner.check()
@@ -93,13 +102,16 @@ def save(owner: ProfileOwner, environ: Mapping[str, str], enabled: bool, *, offe
         (owner.path / _SNOOZE).unlink(missing_ok=True)
 
 
-def later(owner: ProfileOwner, environ: Mapping[str, str]) -> None:
+def later(owner: ProfileOwner, environ: Mapping[str, str], *, offered_days: int | None = None) -> None:
+    """Serialize with an answer in another client without writing config.yaml."""
     owner.check()
-    if choice(owner.path, environ).origin is Origin.MANAGED:
-        raise ValueError("Session retention is managed.")
-    fs.write_json(owner.path / _SNOOZE, {"snoozed_until": time.time() + 7 * 86400}, mode=0o600)
+    with fs.FileLock.beside(ConfigStore(owner.path).config_path):
+        _check(owner, environ, offered_days)
+        owner.check()
+        fs.write_json(owner.path / _SNOOZE, {"snoozed_until": time.time() + 7 * 86400},
+                      mode=0o600, follow_symlinks=False)
 
 
 def snoozed(home: Path, now: float) -> bool:
-    data = fs.read_json(home / _SNOOZE)
+    data = fs.read_json(home / _SNOOZE, follow_symlinks=False)
     return isinstance(data, dict) and now < parse_float(data.get("snoozed_until"), 0)

@@ -113,12 +113,27 @@ def read_text_tolerant(path: str | os.PathLike[str]) -> str:
         return decode_text(handle.read())
 
 
-def read_json(path: str | os.PathLike[str]) -> Any:
+def _open_regular(path: str, flags: int) -> int:
+    """Open an application-owned file, refusing devices, pipes and links even if it changes."""
+    before = os.lstat(path)
+    if not stat.S_ISREG(before.st_mode):
+        raise OSError(errno.EINVAL, "Expected a regular file", path)
+    fd = os.open(path, flags | _O_NOFOLLOW | getattr(os, "O_NONBLOCK", 0))
+    try:
+        if not os.path.samestat(before, os.fstat(fd)):
+            raise OSError(errno.EINVAL, "File changed while opening", path)
+        return fd
+    except BaseException:
+        os.close(fd)
+        raise
+
+
+def read_json(path: str | os.PathLike[str], *, follow_symlinks: bool = True) -> Any:
     """The decoded JSON value, `MISSING`, or `Corrupt`. UTF-8, or the codec a BOM names; invalid
     UTF-8, an empty file, a torn write or a non-JSON hand edit are `Corrupt`. Other `OSError`s
     (permission denied, a directory) are raised: they are not facts about the content."""
     try:
-        with open(path, "rb") as handle:
+        with open(path, "rb", opener=None if follow_symlinks else _open_regular) as handle:
             raw = handle.read()
     except FileNotFoundError:
         return MISSING
@@ -189,18 +204,22 @@ def _replace(tmp: str, target: str) -> None:
 
 
 def atomic_write(path: str | os.PathLike[str], data: bytes | str, *, mode: int | None = None,
-                 encoding: str = "utf-8") -> Path:
+                 encoding: str = "utf-8", follow_symlinks: bool = True) -> Path:
     """Replace *path* with *data* so a crash leaves the old bytes or the new ones.
 
-    A symlink at *path* is kept and its target is replaced. *mode*: given, it is set on the temp
+    By default a symlink at *path* is kept and its target is replaced. Application state can set
+    follow_symlinks=False to require a regular file and rename onto the literal path.
+    *mode*: given, it is set on the temp
     file before the rename (the target never shows looser bits); omitted, an existing file keeps
     its mode and a new one gets the umask default. A root caller keeps the old file's owner.
     The parent directory must exist. Returns the path that was replaced."""
     payload = data.encode(encoding) if isinstance(data, str) else data
-    target = _publish_target(os.fspath(path))
+    target = _publish_target(os.fspath(path)) if follow_symlinks else os.fspath(path)
     directory = os.path.dirname(target) or "."
     try:
-        old = os.stat(target)
+        old = os.stat(target, follow_symlinks=follow_symlinks)
+        if not follow_symlinks and not stat.S_ISREG(old.st_mode):
+            raise OSError(errno.EINVAL, "Expected a regular file", target)
     except FileNotFoundError:
         old = None
     final_mode = mode if mode is not None else (stat.S_IMODE(old.st_mode) if old else _umask_mode())
@@ -238,7 +257,7 @@ def write_secret(path: str | os.PathLike[str], data: bytes | str, *, encoding: s
 
 
 def write_json(path: str | os.PathLike[str], value: Any, *, mode: int | None = None, indent: int | None = 2,
-               sort_keys: bool = False) -> Path:
+               sort_keys: bool = False, follow_symlinks: bool = True) -> Path:
     """`atomic_write` of *value* as UTF-8 JSON with a trailing newline. A string holding a lone
     surrogate (`os.fsdecode` of a non-UTF-8 path or argv) is written as a `\\udcff` escape, which
     `json.loads` turns back into the same string, instead of failing before any byte is written."""
@@ -249,7 +268,7 @@ def write_json(path: str | os.PathLike[str], value: Any, *, mode: int | None = N
         payload = text.encode("utf-8")
     except UnicodeEncodeError:
         payload = (json.dumps(value, indent=indent, ensure_ascii=True, sort_keys=sort_keys) + "\n").encode("ascii")
-    return atomic_write(path, payload, mode=mode)
+    return atomic_write(path, payload, mode=mode, follow_symlinks=follow_symlinks)
 
 
 # --- locking -------------------------------------------------------------------------------

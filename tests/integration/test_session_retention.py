@@ -95,3 +95,40 @@ def test_a_late_yes_cannot_change_a_new_decision_or_shorten_the_offer(tmp_path: 
     with pytest.raises(ValueError):
         retention.save(owner, {}, True, offered_days=shown.days)
     assert config.read_text() == text
+
+
+def test_snooze_cannot_follow_a_link_to_the_profile_config(tmp_path: Path) -> None:
+    config = tmp_path / "config.yaml"
+    original = "sessions:\n  retention_days: 47\n"
+    config.write_text(original)
+    (tmp_path / ".auto_prune_prompt.json").symlink_to(config)
+    message = command(tmp_path, "later")
+    assert config.read_text() == original
+    assert "Could not" in message
+
+
+def test_admin_environment_wins_for_user_and_managed_windows(tmp_path: Path) -> None:
+    policy = tmp_path / "admin"
+    policy.mkdir()
+    (tmp_path / ".env").write_text("DAYS=1\n")
+    (policy / ".env").write_text("DAYS=365\n")
+    cfg = 'sessions:\n  retention_days: "${DAYS}"\n'
+    (tmp_path / "config.yaml").write_text(cfg)
+    assert "retention 365 days" in command(tmp_path, "status", HERMES_MANAGED_DIR=str(policy))
+    (policy / "config.yaml").write_text(cfg)
+    assert "retention 365 days" in command(tmp_path, "status", HERMES_MANAGED_DIR=str(policy))
+
+
+def test_snooze_and_decisions_serialize_across_simultaneous_offers(tmp_path: Path) -> None:
+    from hermes.core.config import retention
+    from hermes.core.profiles.ownership import ProfileOwner
+
+    owner = ProfileOwner.bind(tmp_path)
+    retention.later(owner, {}, offered_days=90)
+    with pytest.raises(ValueError):
+        retention.save(owner, {}, True, offered_days=90)
+    assert not (tmp_path / "config.yaml").exists()
+    retention.save(owner, {}, False)
+    with pytest.raises(ValueError):
+        retention.later(owner, {}, offered_days=90)
+    assert not (tmp_path / ".auto_prune_prompt.json").exists()
