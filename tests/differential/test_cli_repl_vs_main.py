@@ -84,10 +84,12 @@ SLOW_TOOL = {"delay": 2, "tool_calls": [{"name": "terminal", "arguments": {"comm
 BUSY_SCRIPT = (SLOW_TOOL, {"text": "Finished first."}, {"text": "Answered second."})
 
 
-def busy(last_reply: str) -> tuple[Step, ...]:
+def busy(last_reply: str, *, queued: bool = False) -> tuple[Step, ...]:
     """Send a turn whose tool call is slow, type a second message while it runs, wait for `last_reply`."""
+    # Drawing the queue preview can take longer than the acknowledgement.
+    preview = (("wait", "1. second"), ("wait", "This tip only shows once.")) if queued else (("sleep", 0.7),)
     return (("ready", None), ("type", "first"), ("keys", ("enter",)), ("requests", 1), ("sleep", 0.5),
-            ("type", "second"), ("keys", ("enter",)), ("sleep", 0.7), ("snap", "typed-while-busy"),
+            ("type", "second"), ("keys", ("enter",)), *preview, ("snap", "typed-while-busy"),
             ("wait", last_reply), ("settle", None), ("snap", "after"), ("sent", None))
 
 
@@ -109,10 +111,11 @@ SCENARIOS: dict[str, Scenario] = {
          ("snap", "reply")),
         script=({"text": "# Title\n\nSome **bold** and `code`.\n\n- one\n- two\n\n```python\nprint(1)\n```\n\n"
                          "| a | b |\n|---|---|\n| 1 | 2 |\n\nclosing line"},)),
+    # Both terminals show a duration at 100 ms. Keep this call above that boundary.
     "tool-call": Scenario(
         (("ready", None), ("type", "run echo"), ("keys", ("enter",)), ("wait", "Ran it."), ("settle", None),
          ("snap", "reply"), ("sent", None)),
-        script=({"tool_calls": [{"name": "terminal", "arguments": {"command": "echo hi-from-tool"}}]},
+        script=({"tool_calls": [{"name": "terminal", "arguments": {"command": "sleep 0.2; echo hi-from-tool"}}]},
                 {"text": "Ran it."})),
     "parallel-tools": Scenario(
         (("ready", None), ("type", "run two"), ("keys", ("enter",)), ("wait", "Ran both."), ("settle", None),
@@ -134,12 +137,13 @@ SCENARIOS: dict[str, Scenario] = {
         (("ready", None), ("snap", "welcome"),
          ("type", "talk slowly"), ("keys", ("enter",)), ("wait", "streamed line 3"),
          ("keys", ("ctrl-c",)), ("sleep", 1.0), ("idle", 1500), ("snap", "interrupted"), ("sent", None)),
-        script=({"text": LONG_REPLY, "chunk_delay": 0.1},),
+        # Leave time for the key gap and terminal redraw before the next chunk.
+        script=({"text": LONG_REPLY, "chunk_delay": 0.6},),
         normalize=(*BASE, "spinner")),
     # Keep the replacement request in flight for the mid-run frame, even on a fast machine.
     "busy-interrupt": Scenario(busy("Finished first."), script=(SLOW_TOOL, {"delay": 3, "text": "Finished first."}),
                                normalize=(*BASE, "spinner"), config="display:\n  busy_input_mode: interrupt\n"),
-    "busy-queue": Scenario(busy("Answered second."), script=BUSY_SCRIPT, normalize=(*BASE, "spinner"),
+    "busy-queue": Scenario(busy("Answered second.", queued=True), script=BUSY_SCRIPT, normalize=(*BASE, "spinner"),
                            config="display:\n  busy_input_mode: queue\n"),
     "busy-steer": Scenario(busy("Finished first."), script=BUSY_SCRIPT, normalize=(*BASE, "spinner"),
                            config="display:\n  busy_input_mode: steer\n"),

@@ -755,6 +755,7 @@ class Repl:
         self._close_answer()
         if result.reason is EndReason.INTERRUPTED and not turn.calls and not turn.stopped_in_tool:
             self.view.write((result.notice or self.view.interrupted_call()) + "\n")
+            self._gap = False
         elif result.reason not in (EndReason.ANSWER, EndReason.INTERRUPTED) and result.error:
             self.view.write(self.view.error_line(result.error))
         now = self._clock()
