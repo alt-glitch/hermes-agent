@@ -40,6 +40,7 @@ HANDLERS: Handlers = {
     "busy": ("hermes.slash.settings:busy", ()),
     "status": ("hermes.slash.reports:status", ("facts", "environ")),
     "config": ("hermes.slash.reports:config", ("facts", "environ")),
+    "toolsets": ("hermes.slash.reports:toolsets", ("selected_toolsets",)),
     "usage": ("hermes.slash.reports:usage", ("facts",)),
     "context": ("hermes.slash.reports:context", ("context_breakdown",)),
     "verbose": ("hermes.slash.settings:verbose", ()),

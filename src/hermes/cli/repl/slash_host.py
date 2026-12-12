@@ -15,6 +15,7 @@ from hermes.slash.reports import Facts
 if TYPE_CHECKING:
     from hermes.agent import ContextBreakdown
     from hermes.cli.repl.app import Repl
+    from hermes.tools.toolsets import Selection
 
 
 class SlashHost:
@@ -92,6 +93,13 @@ class SlashHost:
         """`/context`: the open conversation's window by category (None before it opens)."""
         host = self._repl.host
         return host.session.context_breakdown() if host is not None else None
+
+    def selected_toolsets(self) -> Selection:
+        if self._repl.host and (active := self._repl.host.session.surface.selected_toolsets()):
+            return active
+        from hermes.slash.reports import preview_selection
+
+        return preview_selection(self, "cli", self._repl.conversation.launch.options.toolsets)
 
     def _toolsets(self) -> tuple[str, ...]:
         """The toolsets this chat enables: `-t`, else `platform_toolsets.cli`, else the platform's default."""

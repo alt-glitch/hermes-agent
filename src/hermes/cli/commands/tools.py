@@ -128,7 +128,7 @@ def _change(ctx: Context[ToolsEnable] | Context[ToolsDisable], *, enable: bool) 
 
 
 def plugin_table(ctx: Context[object]) -> Table:
-    from hermes.services.setup.tools import plugin_table as profile_table
+    from hermes.plugins import plugin_table as profile_table
 
     return profile_table(ctx.home, ctx.environ)
 

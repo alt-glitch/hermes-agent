@@ -514,6 +514,29 @@ def test_voice_reads_aloud_in_order_and_recovers_after_provider_failure(home: Pa
     assert list((home / "cache" / "voice").iterdir()) == []
 
 
+def test_toolset_report_uses_each_open_chats_selection_even_when_empty(home: Path) -> None:
+    config = ("model:\n  provider: custom\n  default: local-model\n  api_key: test\n"
+              "  base_url: http://127.0.0.1:9/v1\nplatform_toolsets:\n  cli: [web]\n")
+    (home / "config.yaml").write_text(config)
+    client = Client(home)
+    try:
+        def marked(key: str | None) -> list[str]:
+            result = client.ok("commands.run", {"request": f"read-{key}", "line": "/toolsets", "session": key})
+            rows = result["output"].splitlines()
+            assert any("Available Toolsets" in line for line in rows)
+            return [line.split()[1] for line in rows if line.startswith("  (*) ") and " tools]" in line]
+
+        assert marked(None) == ["web"]
+        client.ok("session.info", {"session": "work", "create": {"toolsets": ["todo"]}})
+        client.ok("session.info", {"session": "empty", "create": {"toolsets": []}})
+        assert marked("work") == ["todo"]
+        assert marked("empty") == []
+        assert marked(None) == ["web"]
+        assert (home / "config.yaml").read_text() == config
+    finally:
+        client.close()
+
+
 def test_slash_commands_run_against_the_session_verbs(home: Path) -> None:
     store = SessionStore(open_state(home))
     store.create(SessionRecord(id="s1", source="desktop", model="m", started_at=1000.0, cwd="/", profile_name="default",

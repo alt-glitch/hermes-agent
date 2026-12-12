@@ -104,6 +104,7 @@ if TYPE_CHECKING:
     from hermes.rpc.methods import ControlChild
     from hermes.store.catalog import Catalog
     from hermes.tools import ConversationState
+    from hermes.tools.toolsets import Selection
 
 log = logging.getLogger("hermes.rpc.agent")
 
@@ -206,6 +207,10 @@ class AgentEngine:
     def active_tools(self, key: SessionId) -> ConversationState | None:
         opened = self._opened(key)
         return opened.session.tool_state if opened else None
+
+    def selected_toolsets(self, key: SessionId) -> Selection | None:
+        opened = self._opened(key)
+        return opened.session.surface.selected_toolsets() if opened else None
 
     def processes(self, key: SessionId) -> tuple[Process, ...]:
         """Read-only results survive eviction, compaction and a fresh server."""

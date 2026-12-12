@@ -7,11 +7,42 @@ from pathlib import Path
 from typing import Any
 
 from hermes.core.config.store import ConfigStore
-from hermes.tools import SurfaceContext
+from hermes.tools import SurfaceContext, ToolSpec
+from hermes.tools.mcp.hub import Offer
 from hermes.tools.registry import select
+from hermes.tools.registry.surface import build
 from hermes.tools.toolsets import Facts, Table, change, list_text, platform_toolsets, summary_text
 
 TABLE = Table.load()
+
+
+def test_toolset_report_counts_late_mcp_aliases_without_changing_the_wire(tmp_path: Path) -> None:
+    home = _home(tmp_path, {})
+    env = {"HOME": str(tmp_path), "HERMES_HOME": str(home)}
+    before = ToolSpec("lookup", "mcp-reference", {"description": "Look up an entry"})
+    later = ToolSpec("read_page", "mcp-reference", {"description": "Read an entry"})
+    overlapping = ToolSpec("remote_web", "mcp-web", {"description": "Another web tool"})
+    discovered = [before]
+
+    class Hub:
+        def offer(self, *args: object) -> Offer:
+            return Offer((before,), lambda: tuple(discovered))
+
+    surface = build(SurfaceContext(platform="desktop", model="m", provider="p", oneshot=False, mcp=Hub(),
+                                   config=ConfigStore(home).load(lookup=env.get), environ=env))
+    wire = surface.wire
+    initial = surface.selected_toolsets()
+    assert initial and initial.table.resolve("reference") == {"lookup"}
+    discovered.extend((later, overlapping))
+    report = surface.selected_toolsets()
+    assert report and report.enabled and {"catalog", "desktop_ui", "project"} <= report.enabled
+    assert report.table.names().count("reference") == 1 and "mcp-reference" not in report.table.names()
+    assert report.table.description("reference") == "MCP server 'reference' tools"
+    assert report.table.resolve("reference") == {"lookup", "read_page"}
+    assert report.table.resolve("web") == TABLE.resolve("web") | {"remote_web"}
+    assert report.table.description("web") == TABLE.description("web")
+    assert initial.table.resolve("reference") == {"lookup"}
+    assert surface.wire == wire and "read_page" not in wire
 
 
 def _home(tmp_path: Path, config: dict[str, Any]) -> Path:

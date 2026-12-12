@@ -39,12 +39,13 @@ class Selection:
     """`enabled` None means every toolset a session may have without asking (not the same as `()`).
     `every_server`: the session takes every enabled MCP server, also one configured after it began."""
 
+    table: Table
     enabled: frozenset[str] | None
     disabled: tuple[str, ...]
     every_server: bool = False
 
-    def tools(self, table: Table) -> frozenset[str]:
-        return table.select(sorted(self.enabled) if self.enabled is not None else None, self.disabled)
+    def tools(self) -> frozenset[str]:
+        return self.table.select(sorted(self.enabled) if self.enabled is not None else None, self.disabled)
 
 
 def configured(table: Table, config: Mapping[str, Any], platform: str, facts: Facts) -> frozenset[str] | None:
@@ -68,4 +69,4 @@ def selection(table: Table, config: Mapping[str, Any], platform: str, facts: Fac
     names += ONESHOT_DISABLED if oneshot else ()
     every = enabled is None and takes_every_server(table, config, "cli" if platform in CLIENT_SURFACES else platform,
                                                    facts)
-    return Selection(chosen, tuple(dict.fromkeys(names)), every)
+    return Selection(table, chosen, tuple(dict.fromkeys(names)), every)

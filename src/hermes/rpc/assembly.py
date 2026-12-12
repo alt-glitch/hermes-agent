@@ -34,6 +34,7 @@ if TYPE_CHECKING:
     from hermes.store.db import Database
     from hermes.tools import ConversationState
     from hermes.tools.desktop.screen import Display
+    from hermes.tools.toolsets import Selection
 
 
 @dataclass
@@ -195,6 +196,9 @@ class _Engine:
 
     def active_tools(self, key: SessionId) -> ConversationState | None:
         return self._engine.active_tools(key) if self._engine else None
+
+    def selected_toolsets(self, key: SessionId) -> Selection | None:
+        return self._engine.selected_toolsets(key) if self._engine else None
 
     def processes(self, key: SessionId) -> tuple[Process, ...]:
         return self._loaded().processes(key)

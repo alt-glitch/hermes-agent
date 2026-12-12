@@ -14,8 +14,10 @@ from typing import TYPE_CHECKING, Any
 if TYPE_CHECKING:
     from hermes_plugin import Tool
 
+    from hermes.core.home import Home
     from hermes.plugins.runtime.host import Plugins
     from hermes.tools import ToolContext, ToolSpec
+    from hermes.tools.toolsets import PluginToolset, Table
 
 
 def tool_specs(plugins: Plugins, builtin: frozenset[str] = frozenset()) -> tuple[tuple[ToolSpec, ...], list[str]]:
@@ -74,7 +76,7 @@ def _available(plugins: Plugins, plugin_id: str, tool: Tool, ctx: Any) -> bool:
     return result is True
 
 
-def plugin_toolsets(plugins: Plugins) -> tuple[Any, ...]:
+def plugin_toolsets(plugins: Plugins) -> tuple[PluginToolset, ...]:
     """Enabled plugins' toolsets as rows of the toolset table (`hermes.tools.toolsets.PluginToolset`), for
     `hermes tools` and `/tools` to list and switch them as `main` lists plugin toolsets."""
     from hermes.tools.toolsets import PluginToolset
@@ -83,3 +85,21 @@ def plugin_toolsets(plugins: Plugins) -> tuple[Any, ...]:
     for _entry, tool in plugins.each_enabled(lambda m: m.tools):
         keys.setdefault(tool.toolset, []).append(tool.name)
     return tuple(PluginToolset(key, key, tuple(names)) for key, names in keys.items())
+
+
+def plugin_table(home: Home, environ: Mapping[str, str]) -> Table:
+    """Expose shipped rows once, plus toolsets from this profile's enabled plugins."""
+    from hermes.plugins.runtime.discover import has_any
+    from hermes.plugins.runtime.host import Plugins
+    from hermes.tools.toolsets import Table
+
+    table = Table.load()
+    if not has_any(home):
+        return table
+    host = Plugins.open(home, environ)
+    try:
+        bundled = {t.key for t in table.plugins}
+        extra = [t for t in plugin_toolsets(host) if t.key not in bundled]
+    finally:
+        host.close()
+    return Table.load(plugins=(*table.plugins, *extra)) if extra else table

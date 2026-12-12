@@ -15,7 +15,9 @@ from hermes.slash.reply import Call, Reply
 if TYPE_CHECKING:
     from hermes.agent import ContextBreakdown
     from hermes.core.i18n import Strings
+    from hermes.slash.reply import Host
     from hermes.store.catalog import SessionRow
+    from hermes.tools.toolsets import Selection
 
 _STAMP = "%Y-%m-%d %H:%M"
 _APPROVAL_MODES = ("manual", "smart", "off")
@@ -221,6 +223,35 @@ def compact_duration(seconds: float) -> str:
         rest = int(minutes % 60)
         return f"{int(hours)}h {rest}m" if rest else f"{int(hours)}h"
     return f"{hours / 24:.1f}d"
+
+
+def preview_selection(host: Host, platform: str, enabled: tuple[str, ...] | None = None) -> Selection:
+    """Show the defaults a new chat would get, without creating a session or opening a provider."""
+    from hermes.plugins import plugin_table
+    from hermes.tools.toolsets import Facts as ToolFacts
+    from hermes.tools.toolsets import selection
+
+    table = plugin_table(host.home, host.environ)
+    return selection(table, host.config, platform, ToolFacts.read(host.home.path, host.environ),
+                     enabled=enabled, disabled=(), oneshot=False)
+
+
+class ToolsetHost(Protocol):
+    def selected_toolsets(self) -> Selection: ...
+
+
+def toolsets(call: Call) -> Reply:
+    """Count each grant once before availability, and mark names from this conversation's selection."""
+    active = cast(ToolsetHost, call.host).selected_toolsets()
+    table, enabled = active.table, active.enabled or frozenset()
+    t = call.host.strings
+    border = "+" + "-" * 58 + "+"
+    lines = [border, "|" + t("cli.toolsets.header").center(58) + "|", border, ""]
+    for name in table.names():
+        marker = "(*)" if name in enabled else "   "
+        lines.append(f"  {marker} {name:<18} [{len(table.resolve(name)):>2} tools] - {table.description(name)}")
+    return Reply.say(*lines, "", "  " + t("cli.toolsets.currently_enabled_legend"), "",
+                     "  " + t("cli.toolsets.tip_enable_all"), "  " + t("cli.toolsets.example"))
 
 
 # --- /context --------------------------------------------------------------------------------------

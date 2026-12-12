@@ -166,6 +166,14 @@ class Table:
                    if not (k.startswith("mcp-") and k[4:] in self.mcp and k[4:] not in self.toolsets)]
         return sorted({*self.toolsets, *dynamic, *(s for s in self.mcp if s not in self.toolsets)})
 
+    def description(self, name: str) -> str:
+        """Display the declared description even when an MCP server extends a built-in group."""
+        if row := self.toolsets.get(name):
+            return row.description
+        if name in self.mcp:
+            return f"MCP server '{name}' tools"
+        return f"Plugin toolset: {name}"
+
     def known(self, name: str) -> bool:
         return (name in ALL or name in self.toolsets or name in self.retired or name in self._dynamic()
                 or name in self.mcp)

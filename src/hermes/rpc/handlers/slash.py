@@ -25,6 +25,7 @@ if TYPE_CHECKING:
     from hermes.rpc.assembly import Services
     from hermes.rpc.server import Call
     from hermes.slash import Reply
+    from hermes.tools.toolsets import Selection
 
 # Commands a client draws itself: the composer, the screen, the window.
 CLIENT = frozenset({"quit", "new", "clear", "redraw", "skin"})
@@ -73,6 +74,14 @@ class RpcHost:
         return [{"role": row.role, "content": row.content, "timestamp": row.timestamp,
                  **({"tool_calls": row.tool_calls} if row.tool_calls else {})} for row in rows]
 
+    def selected_toolsets(self) -> Selection:
+        if self._session and (active := self._services.engine.selected_toolsets(self._session)):
+            return active
+        from hermes.slash.reports import preview_selection
+
+        platform = self.setting("platform")
+        return preview_selection(self, platform if isinstance(platform, str) else "cli")
+
     def setting(self, name: str) -> JsonValue:
         return self._settings.get(name)
 
@@ -84,7 +93,8 @@ def run(call: Call[Services], params: m.RunCommand, environ: Mapping[str, str], 
         strings: Strings, *, cwd: Path | None = None) -> m.CommandResult:
     host = RpcHost(call.services, params.session, environ, config, strings)
     host.cwd = cwd or call.services.home.path
-    if call.connection.authenticated_socket and call.connection.client in ("desktop", "web"):
+    if call.connection.client == "tui" or (call.connection.authenticated_socket and
+                                           call.connection.client in ("desktop", "web")):
         host.set_setting("platform", call.connection.client)
     reply = dispatch(params.line, host)
     return _applied(call, params, reply)

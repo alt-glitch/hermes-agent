@@ -11,9 +11,13 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from types import MappingProxyType
+from typing import TYPE_CHECKING
 
 from hermes.tools.registry.types import SurfaceContext, ToolSpec
 from hermes.tools.specs import FAMILIES, family_schemas
+
+if TYPE_CHECKING:
+    from hermes.tools.toolsets import Selection
 
 LEGACY_ALIASES: Mapping[str, str] = MappingProxyType({
     "todo": "todo_list", "cronjob": "cronjob_manage", "process": "process_manage"})
@@ -80,10 +84,14 @@ def load() -> Mapping[str, ToolSpec]:
 def select(ctx: SurfaceContext, table: Mapping[str, ToolSpec] | None = None) -> frozenset[str]:
     """The built-in tool names a session's toolsets grant, before availability (`toolsets.selection`).
     *table* is the spec table, whose rows say which toolset each tool registers into."""
+    return selection(ctx, table if table is not None else load()).tools()
+
+
+def selection(ctx: SurfaceContext, specs: Mapping[str, ToolSpec]) -> Selection:
+    """Keep the session's named grants with the exact registry used to resolve them."""
     from hermes.tools import toolsets
     from hermes.tools.specs.availability import home_path
 
-    specs = table if table is not None else load()
     grid = toolsets.Table.load(registered=[(spec.toolset, name) for name, spec in specs.items()])
     plugin = [spec for spec in ctx.plugin_specs if spec.name not in specs]
     if plugin:  # enabled plugins' toolsets follow main's plugin-toolset rule (`_platform.Selection.plugins`)
@@ -94,9 +102,8 @@ def select(ctx: SurfaceContext, table: Mapping[str, ToolSpec] | None = None) -> 
         grid = dataclasses.replace(grid, plugins=(*grid.plugins, *ours), registered=MappingProxyType(
             {**grid.registered, **{key: (*grid.registered.get(key, ()), *names) for key, names in keys.items()}}))
     facts = toolsets.Facts.read(Path(home_path(ctx)), ctx.environ)
-    chosen = toolsets.selection(grid, ctx.config.data, ctx.platform, facts, enabled=ctx.enabled_toolsets,
-                                disabled=ctx.disabled_toolsets, oneshot=ctx.oneshot)
-    return chosen.tools(grid)
+    return toolsets.selection(grid, ctx.config.data, ctx.platform, facts, enabled=ctx.enabled_toolsets,
+                              disabled=ctx.disabled_toolsets, oneshot=ctx.oneshot)
 
 __all__ = [
     "ARG_RULES",

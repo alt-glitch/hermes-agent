@@ -21,12 +21,15 @@ import logging
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
 from types import MappingProxyType
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from hermes.tools import registry
 from hermes.tools.registry import strict_schema, tool_search
 from hermes.tools.registry.types import SurfaceContext, ToolSpec, resolve_ref
 from hermes.tools.specs import RenderContext
+
+if TYPE_CHECKING:
+    from hermes.tools.toolsets import Selection
 
 logger = logging.getLogger(__name__)
 
@@ -48,6 +51,7 @@ class ToolSurface:
     specs: Mapping[str, ToolSpec] = field(default_factory=lambda: MappingProxyType({}))
     deferred: frozenset[str] = frozenset()
     toolsets: Mapping[str, str] = field(default_factory=lambda: MappingProxyType({}))
+    selection: Selection | None = None
     registered: frozenset[str] = frozenset()
     search: tool_search.SearchConfig = field(default_factory=tool_search.SearchConfig)
     late: Callable[[], tuple[ToolSpec, ...]] | None = field(default=None, compare=False)
@@ -80,6 +84,18 @@ class ToolSurface:
         if (toolset := self.toolsets.get(name)) is not None:
             return toolset
         return next((s.toolset for s in self._late() if s.name == name), None)
+
+    def selected_toolsets(self) -> Selection | None:
+        """Include discovered MCP servers in reports without changing the prompt pinned at first send."""
+        if self.selection is None or self.late is None:
+            return self.selection
+        groups = {**self.toolsets, **{s.name: s.toolset for s in self._late()}}
+        servers: dict[str, list[str]] = {}
+        for name, group in groups.items():
+            if group.startswith("mcp-"):
+                servers.setdefault(group[4:], []).append(name)
+        mcp = MappingProxyType({key: tuple(names) for key, names in servers.items()})
+        return replace(self.selection, table=replace(self.selection.table, mcp=mcp))
 
     def _late(self) -> tuple[ToolSpec, ...]:
         if self.late is None:
@@ -153,7 +169,8 @@ def build(ctx: SurfaceContext, *, context_length: int | None = None) -> ToolSurf
     """The surface for a session. *context_length* bounds the catalog listing (5% of the window by
     default); unknown, a 10K-token listing budget applies."""
     table = registry.load()
-    names = registry.select(ctx, table)
+    selected = registry.selection(ctx, table)
+    names = selected.tools()
     plugin = {spec.name: spec for spec in ctx.plugin_specs if spec.name not in table}
     table = MappingProxyType({**table, **plugin}) if plugin else table
     specs = available([table[name] for name in sorted(names) if name in table], ctx)
@@ -166,6 +183,7 @@ def build(ctx: SurfaceContext, *, context_length: int | None = None) -> ToolSurf
     by_name = {spec.name: spec for spec, _ in rendered}
     search = tool_search.SearchConfig.parse((ctx.config.get("tools") or {}).get("tool_search"))
     plain = ToolSurface(tools=reachable, reachable=reachable, specs=MappingProxyType(by_name), search=search,
+                        selection=selected,
                         toolsets=MappingProxyType({**{n: s.toolset for n, s in table.items()},
                                                    **{s.name: s.toolset for s in extra}}),
                         registered=frozenset(table) | {s.name for s in extra},

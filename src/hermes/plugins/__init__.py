@@ -25,6 +25,7 @@ from hermes.plugins.bindings.env import mcp_servers
 _WHERE = {
     "automation_blueprints": "bindings.blueprints", "platform_specs": "bindings.gateway",
     "skill_dirs": "bindings.skills", "profile_skill_dirs": "bindings.skills",
+    "plugin_table": "bindings.tools",
     "tool_specs": "bindings.tools", "plugin_toolsets": "bindings.tools", "prompt_sections": "bindings.prompt",
     "Failed": "runtime.call", "CatalogEntry": "installation.catalog", "catalog_entry": "installation.catalog",
     "Origin": "runtime.discover",
@@ -62,6 +63,7 @@ __all__ = [
     "install",
     "mcp_servers",
     "platform_specs",
+    "plugin_table",
     "plugin_toolsets",
     "previous_api",
     "previous_api_notice",
@@ -89,7 +91,7 @@ if TYPE_CHECKING:
     from hermes.plugins.bindings.gateway import platform_specs
     from hermes.plugins.bindings.prompt import prompt_sections
     from hermes.plugins.bindings.skills import profile_skill_dirs, skill_dirs
-    from hermes.plugins.bindings.tools import plugin_toolsets, tool_specs
+    from hermes.plugins.bindings.tools import plugin_table, plugin_toolsets, tool_specs
     from hermes.plugins.installation.catalog import CatalogEntry, catalog_entry
     from hermes.plugins.installation.fetch import FetchError, Source
     from hermes.plugins.installation.ops import PluginOpError, disable, enable, install, remove, repair, update

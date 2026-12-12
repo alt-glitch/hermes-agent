@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING
 from hermes.core.config import layers
 from hermes.core.home import Home
 from hermes.core.text import sanitize_display_text
+from hermes.plugins import plugin_table
 from hermes.services.setup import tool_providers
 from hermes.services.setup.files import Files
 from hermes.services.setup.flow import Ctx, Ending, Flow, ask
@@ -15,22 +16,6 @@ from hermes.tools.toolsets.commands import SUMMARY_PLATFORMS, save_platform
 
 if TYPE_CHECKING:
     from hermes.core.config.yaml import Document
-
-
-def plugin_table(home: Home, environ: Mapping[str, str]) -> Table:
-    """Expose shipped rows once, plus toolsets from this profile's enabled plugins."""
-    from hermes.plugins import Plugins, has_any, plugin_toolsets
-
-    table = Table.load()
-    if not has_any(home):
-        return table
-    host = Plugins.open(home, environ)
-    try:
-        bundled = {t.key for t in table.plugins}
-        extra = [t for t in plugin_toolsets(host) if t.key not in bundled]
-    finally:
-        host.close()
-    return Table.load(plugins=(*table.plugins, *extra)) if extra else table
 
 
 def _enabled(table: Table, config: Mapping[str, object], facts: Facts, platform: str) -> frozenset[str]:
