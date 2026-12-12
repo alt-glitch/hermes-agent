@@ -5,7 +5,7 @@ configuration path separator. New keys belong in .env, never in a list result or
 """
 
 import re
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import suppress
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
@@ -112,26 +112,36 @@ def _model(config: Mapping[str, object]) -> Entry:
     return _map(layers.canonical_model(dict(config)).get("model"))
 
 
+def named_entries(config: Mapping[str, object]) -> Iterator[tuple[str, tuple[str, str], Entry]]:
+    """The picker and editor must agree on names. Keep literal keys, list indexes and raw
+    fields for the writer, without applying defaults to a user-owned provider block.
+    """
+    for key, value in _map(layers.get(config, "providers")).items():
+        if isinstance(value, dict):
+            yield str(key), ("providers", str(key)), value
+    legacy = layers.get(config, "custom_providers")
+    for index, item in enumerate(legacy if isinstance(legacy, list) else []):
+        entry = _map(item)
+        if name := _text(entry, "name"):
+            yield name, ("custom_providers", str(index)), entry
+
+
 def _records(config: Mapping[str, object]) -> dict[str, Record]:
-    # Inspect only the user's entries. Saving an endpoint must preserve legacy spelling,
-    # unrecognized fields and credentials without inserting provider defaults.
     model = _model(config)
     provider = slug(_text(model, "provider"))
     found: dict[str, Record] = {}
-    for key, value in _map(config.get("providers")).items():
-        entry = _map(value)
-        if _text(entry, *_ADDRESS):
-            active = provider in aliases(_text(entry, "name"), str(key))
-            found[str(key)] = Record(str(key), ("providers", str(key)), entry, active)
-    legacy = config.get("custom_providers")
-    for index, item in enumerate(legacy if isinstance(legacy, list) else []):
-        entry = _map(item)
-        name, address = _text(entry, "name"), _text(entry, *_ADDRESS)
-        if name and address:
+    for name, path, entry in named_entries(config):
+        address = _text(entry, *_ADDRESS)
+        if not address:
+            continue
+        if path[0] == "providers":
+            active = provider in aliases(_text(entry, "name"), name)
+            found[name] = Record(name, path, entry, active)
+        else:
             active = (provider in aliases(name) or
                       (provider == "custom" and _text(model, "base_url").rstrip("/") == address.rstrip("/")))
             key = _id(name)
-            found.setdefault(key, Record(key, ("custom_providers", str(index)), entry, active))
+            found.setdefault(key, Record(key, path, entry, active))
     if provider == "custom" and _text(model, "base_url") and not any(record.active for record in found.values()):
         found.setdefault("custom", Record("custom", ("model",), model, True))
     return found

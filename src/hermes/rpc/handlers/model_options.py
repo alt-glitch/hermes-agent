@@ -7,6 +7,7 @@ from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
 from hermes.core.config import layers
+from hermes.core.config.views import AuxiliarySection, ModelSection
 from hermes.core.endpoint import Endpoint
 from hermes.model.routing import is_local
 from hermes.rpc import methods as m
@@ -144,12 +145,12 @@ def _local_pin(url: str) -> bool:
 
 def auxiliary_pins(config: Mapping[str, object]) -> dict[str, str]:
     """Opaque dismissal identities. A new provider, model or endpoint re-arms the notice."""
-    main = str(layers.get(config, "model", "provider") or "").strip().lower()
-    tasks = config.get("auxiliary")
-    if not main or not isinstance(tasks, Mapping):
+    main = ModelSection.of(config).provider.strip().lower()
+    if not main:
         return {}
     pins = {}
-    for task, row in tasks.items():
+    # Include plugin tasks kept as unknown fields by the typed auxiliary view.
+    for task, row in AuxiliarySection.of(config).to_tree().items():
         if not isinstance(row, Mapping):
             continue
         provider = str(row.get("provider") or "").strip().lower()

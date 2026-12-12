@@ -144,7 +144,8 @@ def _catalog(home: Home, merged: Mapping[str, object]) -> m.ModelCatalog:
                                                        and a != key),
                                          credential=Credential(state=view.state.value, until=view.until,
                                                                source=view.source))
-    for slug, entry in _named_providers(merged):
+    for name, _path, entry in endpoints.named_entries(merged):
+        slug = _slug(name)
         entries.setdefault(slug, ProviderEntry(
             id=slug, name=str(entry.get("name") or slug.removeprefix("custom:")),
             configured=bool(entry.get("base_url")), models=_entry_models(slug, entry)))
@@ -156,20 +157,6 @@ def _catalog(home: Home, merged: Mapping[str, object]) -> m.ModelCatalog:
     return m.ModelCatalog(
         current=ModelChoice(provider=current_provider, model=current_model) if current_model else None,
         providers=tuple(entry for key, entry in entries.items() if key not in hidden or key == current_provider))
-
-
-def _named_providers(merged: Mapping[str, object]) -> list[tuple[str, Mapping[str, object]]]:
-    """`providers:` entries and the legacy `custom_providers:` list, as `custom:<name>` slugs."""
-    found: list[tuple[str, Mapping[str, object]]] = []
-    named = merged.get("providers")
-    for name, entry in (named.items() if isinstance(named, dict) else ()):
-        if isinstance(entry, dict):
-            found.append((_slug(str(name)), entry))
-    legacy = merged.get("custom_providers")
-    for entry in (legacy if isinstance(legacy, list) else ()):
-        if isinstance(entry, dict) and str(entry.get("name") or "").strip():
-            found.append((_slug(str(entry["name"])), entry))
-    return found
 
 
 def _slug(name: str) -> str:
