@@ -24,7 +24,7 @@ export interface Dictation {
   /** The mic's loudness now, 0..1 (0 when no meter could be opened). */
   level(): number
   toggle(): void
-  stop(andSend: boolean): void
+  stop(andSend: boolean): Promise<void>
   cancel(): void
 }
 
@@ -233,7 +233,7 @@ export const DictationStrip = ({ dictation }: { readonly dictation: Dictation })
         aria-label={t.t('composer.stopDictation')}
         className="dictation-button"
         disabled={waiting}
-        onClick={() => dictation.stop(false)}
+        onClick={() => void dictation.stop(false)}
         title={t.t('composer.stopDictation')}
         type="button"
       >
@@ -243,7 +243,7 @@ export const DictationStrip = ({ dictation }: { readonly dictation: Dictation })
         aria-label={t.t('composer.stopAndSend')}
         className="dictation-button dictation-send"
         disabled={waiting}
-        onClick={() => dictation.stop(true)}
+        onClick={() => void dictation.stop(true)}
         title={t.t('composer.stopAndSend')}
         type="button"
       >

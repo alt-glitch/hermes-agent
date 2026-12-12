@@ -171,10 +171,9 @@ const VoiceEngine = () => {
   if (!status) return null
   const change = async (mode: string) => {
     if (mode === status.mode || (mode !== 'gpt-live' && mode !== 'chained')) return
-    await settings.write(profile, 'voice.voice_chat_mode', mode)
-    const last = settings.lastWrite.get()
-    if (last.status === 'failed')
-      toasts.show({ kind: 'error', title: t.t('composer.voiceEngineChangeFailed'), message: last.message })
+    const result = await settings.write(profile, 'voice.voice_chat_mode', mode)
+    if (result.status === 'failed')
+      toasts.show({ kind: 'error', title: t.t('composer.voiceEngineChangeFailed'), message: result.message })
   }
   return (
     <>
@@ -219,6 +218,11 @@ export const VoiceItems = () => {
   const wake = useWakeSettings()
   const { profile } = useChatTab()
   const [auto, setAuto] = usePrefFlag(AUTO_SPEAK, false)
+  const setWake = async (enabled: boolean) => {
+    const result = await settings.write(profile, 'wake_word.enabled', enabled)
+    if (result.status === 'failed')
+      toasts.show({ kind: 'error', title: t.t('composer.wakeWordLabel'), message: result.message })
+  }
   return (
     <MenuEntries
       entries={[
@@ -236,12 +240,7 @@ export const VoiceItems = () => {
           label: t.t('composer.wakeWord', { phrase: wake.phrase }),
           checked: wake.enabled,
           icon: <Mic aria-hidden className="menu-icon" size={15} />,
-          onChange: async enabled => {
-            await settings.write(profile, 'wake_word.enabled', enabled)
-            const result = settings.lastWrite.get()
-            if (result.status === 'failed')
-              toasts.show({ kind: 'error', title: t.t('composer.wakeWordLabel'), message: result.message })
-          },
+          onChange: enabled => void setWake(enabled),
         },
         { kind: 'separator', key: 'separator' },
         {

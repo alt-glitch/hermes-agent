@@ -463,6 +463,64 @@ test('live dictation previews provisional text, commits once and falls back on a
       expect(uploads).toBe(1)
     })
   } finally {
-    server.stop(true)
+    await server.stop(true)
+  }
+}, 120_000)
+
+test('leaving the composer during stop and send drops the late transcript and allows a fresh take', async () => {
+  const w = await World.create([{ text: 'Fresh reply.' }], { aux: 'Late transcript' })
+  world = w
+  const release = Promise.withResolvers<void>()
+  let uploads = 0
+  const server = Bun.serve({
+    hostname: '127.0.0.1',
+    port: 0,
+    async fetch(request) {
+      if (new URL(request.url).pathname !== '/v1/audio/transcriptions')
+        return new Response('', { status: 404 })
+      const body = await request.formData()
+      if (!body.get('file')) return new Response('', { status: 400 })
+      uploads++
+      if (uploads === 1) {
+        await release.promise
+        return new Response('stale words')
+      }
+      return new Response('fresh words')
+    },
+  })
+  try {
+    appendFileSync(
+      join(w.home, 'config.yaml'),
+      `stt:\n  streaming: false\n  provider: openai\n  cloud_trim_silence: false\n  openai:\n    base_url: http://127.0.0.1:${server.port}/v1\n    api_key: local-dictation\n`,
+    )
+    const win = await w.launch({ switches: FAKE_MIC })
+    await guard(w, win, 'leave-dictation', async () => {
+      const dictate = async () => {
+        await win.waitFor(`!!document.querySelector('[aria-label="Dictate"]')`, 'the microphone')
+        await win.click('[aria-label="Dictate"]')
+        await win.waitFor(`!!document.querySelector('.dictation-send:enabled')`, 'recording')
+        await Bun.sleep(900)
+        await win.click('.dictation-send')
+      }
+      const compose = await win.eval<string>('location.hash')
+      await dictate()
+      await until(() => (uploads === 1 ? true : null), 20_000, 'pending transcription')
+      await win.eval('location.hash = "#/settings?tab=config:voice"')
+      await win.waitFor(
+        `!!document.querySelector('[aria-label="Read replies aloud in this app"]')`,
+        'settings',
+      )
+      release.resolve()
+      await win.eval(`location.hash = ${JSON.stringify(compose)}`)
+      await dictate()
+      await win.waitFor(has('Fresh reply.'), 'the next turn')
+      expect(uploads).toBe(2)
+      const turns = JSON.stringify(w.requests())
+      expect(turns).toContain('fresh words')
+      expect(turns).not.toContain('stale words')
+    })
+  } finally {
+    release.resolve()
+    await server.stop(true)
   }
 }, 120_000)

@@ -22,9 +22,9 @@ export interface ConfigView {
   readonly revision: string
 }
 
-export type WriteState =
-  | { readonly status: 'idle' }
-  | { readonly status: 'failed'; readonly key: string; readonly message: string }
+export type WriteResult =
+  | { readonly status: 'saved' }
+  | { readonly status: 'failed'; readonly message: string }
 
 export interface SettingsStore {
   /** The profile the scoped pages read and write ("Applies to"). */
@@ -33,10 +33,10 @@ export interface SettingsStore {
   readonly schema: Resource<ReadonlyMap<string, ConfigField>>
   /** Unconfirmed edits per `profile\u0000key`. */
   readonly pending: ReadStore<ReadonlyMap<string, Json>>
-  readonly lastWrite: ReadStore<WriteState>
   /** Read the scope's config and the schema if they are not read yet. */
   open(profile: string): void
-  write(profile: string, key: string, value: Json): Promise<void>
+  /** Each caller gets its own outcome, even if another edit completes in the same tick. */
+  write(profile: string, key: string, value: Json): Promise<WriteResult>
 }
 
 /** A dotted key's value in a nested config; `undefined` when a step is missing. */
@@ -57,7 +57,6 @@ export const createSettingsStore = (deps: {
 }): SettingsStore => {
   const configs = new Map<string, Resource<ConfigView>>()
   const pending = createStore<ReadonlyMap<string, Json>>(new Map())
-  const lastWrite = createStore<WriteState>({ status: 'idle' })
   const config = (profile: string): Resource<ConfigView> => {
     let resource = configs.get(profile)
     if (resource === undefined) {
@@ -104,7 +103,6 @@ export const createSettingsStore = (deps: {
     config,
     schema,
     pending,
-    lastWrite,
     open: profile => {
       if (schema.state.get().status === 'idle') void schema.load('schema')
       const resource = config(profile)
@@ -116,13 +114,9 @@ export const createSettingsStore = (deps: {
       try {
         await send(profile, key, value)
         await config(profile).load(profile)
-        lastWrite.set({ status: 'idle' })
+        return { status: 'saved' }
       } catch (error) {
-        lastWrite.set({
-          status: 'failed',
-          key,
-          message: error instanceof Error ? error.message : String(error),
-        })
+        return { status: 'failed', message: error instanceof Error ? error.message : String(error) }
       } finally {
         if (pending.get().get(id) === value) setPending(id, undefined)
       }
