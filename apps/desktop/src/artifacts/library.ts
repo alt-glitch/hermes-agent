@@ -163,7 +163,9 @@ export const createLibrary = (backends: Backends) => {
         previous.chat.session.last_active_at === chat.session.last_active_at &&
         previous.chat.session.message_count === chat.session.message_count &&
         previous.chat.session.cwd === chat.session.cwd &&
-        !previous.items.some(item => item.source && typeof item.source === 'object')
+        // A terminal switch changes the filesystem without appending chat
+        // history. Reuse only outputs that never depend on that terminal.
+        previous.items.every(item => item.source === 'profile' || /^(?:https?:|data:)/i.test(item.identity))
       ) {
         held.set(key, { chat, items: previous.items })
         continue

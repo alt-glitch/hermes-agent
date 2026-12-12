@@ -403,3 +403,29 @@ test('a photo holds its listed source for thumbnails, full previews and interrup
   const query = { session: 'chat', message, identity: '1', source: 'host' }
   expect(requests).toEqual([{ ...query, thumbnail: true }, { ...query, source: 'profile' }, query])
 })
+
+test('refresh rechecks the terminal for a host delivery even when history stayed unchanged', async () => {
+  const session = sessionAt(1, 1)
+  const photo = { ...file(1, 1), value: '/work/pic.png', kind: 'image' as const }
+  let current: Artifact = photo
+  const backends = await connected(method => {
+    if (method === 'sessions.query')
+      return { rows: [{ session, match: null, live: false }], used: 'none', took_ms: 1, next: null }
+    if (method === 'sessions.artifacts') return { items: [current], before: null }
+    throw new Error(method)
+  }, 'local')
+  const library = createLibrary(backends)
+  const refresh = async () => {
+    await library.refresh(['a'], () => 0)
+    const first = library.state.get().rows[0]
+    if (!first) throw new Error('missing photo')
+    return first
+  }
+  expect(localPath(await refresh())).toBe('/work/pic.png')
+  current = { ...photo, source: { token: 'attached' } }
+  const guest = await refresh()
+  expect(localPath(guest)).toBeNull()
+  expect(guest.source).toEqual(current.source)
+  current = { ...photo, source: { token: 'unavailable' } }
+  expect((await refresh()).source).toEqual(current.source)
+})

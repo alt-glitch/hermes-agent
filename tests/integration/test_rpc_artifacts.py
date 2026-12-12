@@ -12,6 +12,7 @@ from tests.integration.test_tools_remote_files import _context, _mount
 
 from hermes.agent.conversation import codec, wire
 from hermes.agent.conversation.parts import Upload, UserMessage
+from hermes.core.edits import FileEdit
 from hermes.core.home import Home
 from hermes.rpc import assembly, methods
 from hermes.rpc.artifacts import Artifact, ReadArtifact, TerminalSource
@@ -20,6 +21,7 @@ from hermes.rpc.server import Call, Connection, Fail
 from hermes.rpc.types import SessionId
 from hermes.store.records import MessageRecord, SessionRecord
 from hermes.store.sessions import SessionStore, open_state
+from hermes.tools import Status
 
 
 def test_library_pages_survive_compaction_and_restart(tmp_path: Path) -> None:
@@ -220,7 +222,9 @@ def test_staged_uploads_open_only_from_the_verified_chat_and_row(tmp_path: Path)
 
 
 @pytest.mark.platforms("posix")
-def test_guest_deliveries_keep_their_terminal_across_compaction(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_guest_deliveries_keep_their_terminal_across_compaction(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
     ctx = _context(tmp_path)
     host, guest = ctx.cwd, tmp_path / "sandbox"
     home = tmp_path / "hermes"
@@ -246,6 +250,13 @@ def test_guest_deliveries_keep_their_terminal_across_compaction(tmp_path: Path, 
     plan = str(guest / "plan.md")
     store.append("next", MessageRecord(role="tool", timestamp=4.0, tool_name="write_file", tool_call_id="a",
                                       content=json.dumps({"files_modified": [plan]}), uid="tool"))
+    edited = "./owned.md"
+    (host / "owned.md").write_bytes(b"host-private")
+    (guest / "owned.md").write_bytes(b"guest-edit")
+    text = json.dumps({"files_modified": [edited]})
+    metadata = codec.tool_parts(Status.OK, None, text, (FileEdit(edited, 1, 0, False),))
+    store.append("next", MessageRecord(role="tool", timestamp=5.0, tool_name="write_file", tool_call_id="b",
+                                      content=text, uid="stored-edit", display_metadata=metadata))
     store.db.close()
     app = assembly.start(Home.at(home))
     try:
@@ -264,6 +275,7 @@ def test_guest_deliveries_keep_their_terminal_across_compaction(tmp_path: Path, 
 
         assert log.source == items[plan].source and isinstance(log.source, TerminalSource)
         assert delivered(items[plan]) == b"tool"
+        assert delivered(items[edited]) == b"guest-edit"
         assert delivered(items[str(output)]) == b"generated"
         _mount(ctx, guest)
         with pytest.raises(Fail):
@@ -277,8 +289,21 @@ def test_guest_deliveries_keep_their_terminal_across_compaction(tmp_path: Path, 
         with pytest.raises(Fail):
             delivered(refreshed)
         assert delivered(items[str(output)]) == b"generated"
+        local = next(item for item in artifacts(call, params).items if item.value == "./log.md")
+        assert local.source == "host" and delivered(local) == b"host only"
+        # A fresh list and even a legacy read without a source claim must
+        # respect the guest edit's stored provenance after switching to local.
+        protected = next(item for item in artifacts(call, params).items if item.value == edited)
+        with pytest.raises(Fail):
+            read_artifact(call, ReadArtifact(session=tip, message=protected.message, identity=protected.identity))
+        assert isinstance(protected.source, TerminalSource)
+        with pytest.raises(Fail):
+            delivered(protected)
         (home / "config.yaml").write_text("terminal:\n  backend: ssh\n")
         with pytest.raises(Fail):
             read_artifact(call, query)
+        _mount(ctx, guest)
+        with pytest.raises(Fail, match="terminal changed"):
+            delivered(local)
     finally:
         app.close()

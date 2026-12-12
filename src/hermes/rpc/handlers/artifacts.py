@@ -3,11 +3,13 @@
 from dataclasses import replace
 from typing import TYPE_CHECKING
 
+from hermes.core.home import Home
 from hermes.rpc import methods as m
 from hermes.rpc.artifact_files import artifact_source, read, read_embedded, read_reference, read_upload
 from hermes.rpc.artifacts import (
     ArtifactFile,
     ArtifactPage,
+    ArtifactSource,
     ReadArtifact,
     TerminalSource,
     collect,
@@ -18,7 +20,7 @@ from hermes.rpc.handlers.completion import terminal
 from hermes.rpc.handlers.records import message_of
 from hermes.rpc.handlers.sessions import messages
 from hermes.rpc.server import Call, Fail, Handlers
-from hermes.rpc.types import AttachmentPart
+from hermes.rpc.types import AttachmentPart, Message, ToolResultPart
 from hermes.tools.files.routing import terminal_source
 
 if TYPE_CHECKING:
@@ -30,6 +32,15 @@ def register(handlers: Handlers[Services]) -> None:
     handlers.add(m.SESSIONS_READ_ARTIFACT)(read_artifact)
 
 
+def _source(home: Home, cwd: str | None, path: str, guest: str | None, message: Message) -> ArtifactSource | None:
+    # Re-listing after a terminal change must never promote a known guest
+    # edit to a host path, including a path inside the profile output tree.
+    if any(edit.path == path and not edit.host_path
+           for part in message.parts if isinstance(part, ToolResultPart) for edit in part.edits):
+        return TerminalSource(token=guest or "unavailable")
+    return artifact_source(home, cwd, path, guest)
+
+
 def artifacts(call: Call[Services], params: m.ReadMessages) -> ArtifactPage:
     page = messages(call, params)
     items = collect(page.messages)
@@ -38,8 +49,9 @@ def artifacts(call: Call[Services], params: m.ReadMessages) -> ArtifactPage:
         if not session:
             raise Fail("not_found", "This conversation is unavailable.")
         guest = terminal_source(*terminal(call.services, session))
-        items = tuple(replace(item, source=artifact_source(call.services.home, session.cwd, item.value, guest))
-                      for item in items)
+        records = {message.id: message for message in page.messages}
+        items = tuple(replace(item, source=_source(call.services.home, session.cwd, item.value, guest,
+                                                  records[item.message])) for item in items)
     return ArtifactPage(items=items, before=page.messages[0].id if page.more else None)
 
 
@@ -70,7 +82,7 @@ def read_artifact(call: Call[Services], params: ReadArtifact) -> ArtifactFile:
                                  if item.identity == params.identity and item.kind != "link"), None)
                 if path:
                     ctx, selected = terminal(call.services, session)
-                    source = artifact_source(ctx.home, session.cwd, path, terminal_source(ctx, selected))
+                    source = _source(ctx.home, session.cwd, path, terminal_source(ctx, selected), record)
                     if params.source is not None and params.source != source:
                         raise Fail("conflict", "The terminal changed. Refresh the library.")
                     if source == "profile":
