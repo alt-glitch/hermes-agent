@@ -101,14 +101,14 @@ def _no_overlay(ctx: ToolContext, env: Mapping[str, str]) -> bool:
         return parse_bool(explicit, False)
     if sys.platform != "linux":
         return sys.platform == "darwin"
-    wsl = bool(env.get("WSL_DISTRO_NAME")) or "microsoft" in _read("/proc/sys/kernel/osrelease").lower()
+    wsl = bool(env.get("WSL_DISTRO_NAME")) or "microsoft" in _read(Path("/proc/sys/kernel/osrelease")).lower()
     x11 = env.get("XDG_SESSION_TYPE") != "wayland" and not env.get("WAYLAND_DISPLAY")
     return wsl or not env.get("DISPLAY") or x11
 
 
-def _read(path: str) -> str:
+def _read(path: Path) -> str:
     try:
-        return Path(path).read_text(errors="replace")
+        return path.read_text(errors="replace")
     except OSError:
         return ""
 

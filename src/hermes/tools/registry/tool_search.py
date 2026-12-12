@@ -13,7 +13,7 @@ import re
 from collections import Counter
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
-from typing import Any, Protocol
+from typing import Any, Literal, NotRequired, Protocol, TypedDict
 
 from hermes.tools.toolsets import CORE_TOOLS, GUI_TOOLSETS
 
@@ -69,7 +69,7 @@ class SearchConfig:
     defer: frozenset[str] = frozenset()
 
     @classmethod
-    def parse(cls, raw: Any) -> SearchConfig:
+    def parse(cls, raw: object) -> SearchConfig:
         if not isinstance(raw, Mapping):
             raw = {"enabled": "off" if raw is False else "auto"}
         ceiling = _bounded(raw.get("max_search_limit"), 25, 1, 50)
@@ -92,22 +92,25 @@ class SearchConfig:
         return max(0, min(self.listing_max_tokens, share))
 
 
-def _switch(value: Any) -> str:
+def _switch(value: object) -> str:
     word = str(value).strip().lower()
     return _SWITCH_WORDS.get(word, word if word in ("auto", "on", "off") else "auto")
 
 
-def _real(value: Any, fallback: float) -> float:
-    try:
-        return float(value)
-    except (TypeError, ValueError):
+def _real(value: object, fallback: float) -> float:
+    if not isinstance(value, (str, int, float)):
         return fallback
-
-
-def _bounded(value: Any, fallback: int, lo: int, hi: int) -> int:
     try:
-        number = int(value)
-    except (TypeError, ValueError):
+        number = float(value)
+    except (ValueError, OverflowError):
+        return fallback
+    return number if math.isfinite(number) else fallback
+
+
+def _bounded(value: object, fallback: int, lo: int, hi: int) -> int:
+    try:
+        number = int(value) if isinstance(value, (str, int, float)) else fallback
+    except (ValueError, OverflowError):
         number = fallback
     return max(lo, min(hi, number))
 
@@ -261,6 +264,25 @@ def _definition(name: str, description: str, properties: dict[str, Any], require
 # --- the catalog and its search -------------------------------------------------------------------
 
 
+class Match(TypedDict):
+    source: Literal["mcp", "plugin"]
+    source_name: str
+    description: str
+    required: list[str]
+
+
+class Source(TypedDict):
+    name: str
+    tool_count: int
+
+
+class SearchResult(TypedDict):
+    query: str
+    matches: list[str]
+    available_sources: NotRequired[list[Source]]
+    hint: NotRequired[str]
+
+
 @dataclass(frozen=True, slots=True)
 class Entry:
     name: str
@@ -282,7 +304,7 @@ class Entry:
         return cls(name, description, definition, toolset or "",
                    tuple(_stems(f"{words} {source} {description} {params}")))
 
-    def record(self) -> dict[str, Any]:
+    def record(self) -> Match:
         """What tool_search tells about a match: enough to call it if the arguments are obvious."""
         required = (self.definition.get("function") or {}).get("parameters", {}).get("required")
         required = required if isinstance(required, list) else []
@@ -358,11 +380,11 @@ def search(entries: list[Entry], query: str, limit: int) -> list[Entry]:
 # --- tool_search and tool_describe ----------------------------------------------------------------
 
 
-def _error(message: str, **extra: Any) -> str:
+def _error(message: str, **extra: object) -> str:
     return json.dumps({"error": message, **extra}, ensure_ascii=False)
 
 
-def _names_arg(args: Mapping[str, Any], key: str, *, unique: bool, most: int, retry: str) -> list[str] | str:
+def _names_arg(args: Mapping[str, object], key: str, *, unique: bool, most: int, retry: str) -> list[str] | str:
     """A list-of-strings argument, or the error to answer; a bare string (a common slip) is one item."""
     raw = args.get(key)
     raw = [raw] if isinstance(raw, str) else raw
@@ -380,7 +402,7 @@ def _names_arg(args: Mapping[str, Any], key: str, *, unique: bool, most: int, re
     return items
 
 
-def tool_search(args: Mapping[str, Any], surface: Surface) -> str:
+def tool_search(args: Mapping[str, object], surface: Surface) -> str:
     queries = _names_arg(args, "queries", unique=False, most=MAX_QUERIES,
                          retry="Retry with fewer, more targeted queries.")
     if isinstance(queries, str):
@@ -391,25 +413,26 @@ def tool_search(args: Mapping[str, Any], surface: Surface) -> str:
                                                                      config.max_search_limit)
     index = _Index(catalog(surface))
     counts = Counter(_source_label(e.source_name) for e in index.entries)
-    sources = [{"name": name, "tool_count": counts[name]} for name in sorted(counts)]
-    results: list[dict[str, Any]] = []
-    tools: dict[str, Any] = {}
+    sources: list[Source] = [{"name": name, "tool_count": counts[name]} for name in sorted(counts)]
+    results: list[SearchResult] = []
+    tools: dict[str, Match] = {}
     for query in queries:
         hits = index.search(query, limit)
         for hit in hits:
             tools.setdefault(hit.name, hit.record())
-        result: dict[str, Any] = {"query": query, "matches": [h.name for h in hits]}
+        result: SearchResult = {"query": query, "matches": [h.name for h in hits]}
         if not hits and sources:
-            result |= {"available_sources": sources, "hint": _NO_MATCH_HINT}
+            result["available_sources"] = sources
+            result["hint"] = _NO_MATCH_HINT
         results.append(result)
-    payload: dict[str, Any] = {"queries": queries, "total_available": len(index.entries), "results": results,
+    payload: dict[str, object] = {"queries": queries, "total_available": len(index.entries), "results": results,
                                "tools": tools}
     if "manage_connections" in _session_names(surface):
         payload["connectors"] = _CONNECTORS_NOT_SET_UP
     return json.dumps(payload, ensure_ascii=False)
 
 
-def tool_describe(args: Mapping[str, Any], surface: Surface) -> str:
+def tool_describe(args: Mapping[str, object], surface: Surface) -> str:
     names = _names_arg(args, "names", unique=True, most=MAX_DESCRIBE, retry="Retry with fewer names per call.")
     if isinstance(names, str):
         return names
@@ -426,7 +449,7 @@ def tool_describe(args: Mapping[str, Any], surface: Surface) -> str:
             errors[name] = _misdirected(name, surface)
         else:
             not_found.append(name)
-    result: dict[str, Any] = {"tools": tools}
+    result: dict[str, object] = {"tools": tools}
     if not_found:
         result |= {"not_found": not_found,
                    "hint": "Names in not_found are not currently available. Re-run tool_search to refresh."}
@@ -489,7 +512,7 @@ class _Call:
     arguments: dict[str, Any]
 
 
-def resolve_call(args: Mapping[str, Any], surface: Surface) -> tuple[str, dict[str, Any]] | str:
+def resolve_call(args: Mapping[str, object], surface: Surface) -> tuple[str, dict[str, Any]] | str:
     """The tool a tool_call names and its arguments, or the error text to answer instead."""
     calls = _parse_calls(args)
     if isinstance(calls, str):
@@ -508,7 +531,7 @@ def resolve_call(args: Mapping[str, Any], surface: Surface) -> tuple[str, dict[s
         else f"'{name}' is not available in this session. Use tool_search to find tools you can call."))
 
 
-def _parse_calls(args: Mapping[str, Any]) -> list[_Call] | str:
+def _parse_calls(args: Mapping[str, object]) -> list[_Call] | str:
     """`{"calls": [{name, arguments}]}`; also the single `{name, arguments}` shape and a JSON-string
     `calls`, both of which models send."""
     raw = args.get("calls")

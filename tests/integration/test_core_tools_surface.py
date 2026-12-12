@@ -125,10 +125,27 @@ def test_refusals_equal_the_old_code(tmp_path: Path) -> None:
     assert outcome.status is Status.INVALID and outcome.content.startswith("Error: Invalid JSON arguments.")
 
 
+def test_invalid_search_limits_leave_the_tool_catalog_usable(tmp_path: Path) -> None:
+    home = _home(tmp_path, """tools:
+  tool_search:
+    threshold_pct: .nan
+    search_default_limit: .inf
+    max_search_limit: '-inf'
+    listing_max_tokens: -.inf
+""")
+    surface = build(_ctx(home))
+    assert surface.search.threshold_pct == 5.0
+    assert surface.search.search_default_limit == 5
+    assert surface.search.max_search_limit == 25
+    assert surface.search.listing_max_tokens == 4000
+    assert "tool_search" in surface.names
+
+
 def test_bridge_reaches_deferred_tools(tmp_path: Path) -> None:
     home = _home(tmp_path)
     surface, ctx = build(_ctx(home)), _tool_ctx(home, tmp_path)
-    found = json.loads(dispatch.run(ToolCall("s", "tool_search", '{"queries": ["schedule cron job"]}'), surface, ctx).content)
+    search = ToolCall("s", "tool_search", '{"queries": ["schedule cron job"]}')
+    found = json.loads(dispatch.run(search, surface, ctx).content)
     assert found["results"][0]["matches"] == ["cronjob_manage"]
     described = json.loads(dispatch.run(ToolCall("d", "tool_describe", '{"names": ["todo_list", "terminal"]}'),
                                         surface, ctx).content)
