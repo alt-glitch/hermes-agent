@@ -8,7 +8,7 @@ from itertools import islice
 from typing import Any
 
 from hermes.agent.checkpoints.maintenance import format_bytes
-from hermes.cli.context import Context, NotBuilt
+from hermes.cli.context import Context
 from hermes.core.config.store import Config, ConfigStore, Unreadable
 from hermes.core.config.views import CuratorSection, SkillsSection
 from hermes.core.profiles.ownership import ProfileOwner
@@ -60,6 +60,8 @@ def _status(ctx: Context, options: CuratorSection, rows: list[dict[str, Any]]) -
     print(f"  last run: {data.get('last_run_at') or 'never'}")
     if data.get("last_run_summary"):
         print(f"  {data['last_run_summary']}")
+    if data.get("last_report_path"):
+        print(f"  last report: {data['last_report_path']}/REPORT.md")
     for key in ("pinned", "locked"):
         names = sorted(row["name"] for row in rows if row.get(key))
         if names:
@@ -72,20 +74,22 @@ def _status(ctx: Context, options: CuratorSection, rows: list[dict[str, Any]]) -
 
 def _run(ctx: Context, options: CuratorSection) -> int:
     args = ctx.args
-    if args.consolidate or options.consolidate:
-        raise NotBuilt("hermes curator run with model consolidation")
+    if not options.enabled:
+        print("curator: disabled via config; enable with `curator.enabled: true`")
+        return 1
     owner = ProfileOwner.bind(ctx.home.mkdir())
     env = dict(ctx.environ)
     if ctx.ignores_user_config:
         env["HERMES_IGNORE_USER_CONFIG"] = "1"
-    if args.background and not args.dry_run:
+    if args.background and not args.synchronous and not args.dry_run:
+        extra = ["--consolidate"] if args.consolidate else []
         process = subprocess.Popen(
-            [sys.executable, "-I", "-m", "hermes.services.maintenance", *curator.worker_args(owner)],
+            [sys.executable, "-I", "-m", "hermes.services.maintenance", *curator.worker_args(owner), *extra],
             env={**env, "HERMES_HOME": str(ctx.home.path)}, start_new_session=True,
             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         print(f"curator: started review {process.pid}")
     else:
-        result = maintenance.review(ctx.home, env, preview=args.dry_run, owner=owner)
+        result = maintenance.review(ctx.home, env, preview=args.dry_run, owner=owner, consolidate=args.consolidate)
         print(("auto (preview): " if args.dry_run else "auto: ") + result)
     return 0
 

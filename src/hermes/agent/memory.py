@@ -242,7 +242,9 @@ class Memory:
         self.session_id = MemorySessionId(session_id)
 
         def start() -> bool:
-            scope = {"agent_context": "subagent", "parent_session_id": self._fork_of} if self._fork_of else {}
+            scope = {"agent_context": "subagent"} if self._fork_of is not None else {}
+            if self._fork_of:
+                scope["parent_session_id"] = self._fork_of
             self.provider.initialize(self.session_id, platform=self.platform, cwd=str(cwd), model=model, **scope)
             return True
 

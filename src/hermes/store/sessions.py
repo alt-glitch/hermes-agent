@@ -69,6 +69,12 @@ def open_state(home_path: Path) -> Database:
                          backup_dir=home_path / "backups" / "state")
 
 
+def open_temporary_state() -> Database:
+    """A private conversation for one review. The session owns its sole SQLite connection."""
+    path = Path(":memory:")
+    return Database.open(path, "state.sql", _init_state, upgrade_plan(path), SCHEMA_VERSION)
+
+
 def _init_state(conn: sqlite3.Connection) -> None:
     """The rows a fresh file starts with: it has no older rows to backfill or repair, so those
     markers start done."""

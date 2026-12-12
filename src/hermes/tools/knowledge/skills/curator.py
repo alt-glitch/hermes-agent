@@ -4,6 +4,7 @@ import json
 import time
 from collections.abc import Mapping
 from contextlib import nullcontext
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from functools import partial
 from pathlib import Path
@@ -118,8 +119,17 @@ def _transition(data: dict[str, Any], *, entry: SkillEntry, options: CuratorSect
         counts["reactivated"] += 1
 
 
+@dataclass(frozen=True, slots=True)
+class Transitions:
+    counts: dict[str, int]
+
+    @property
+    def summary(self) -> str:
+        return ", ".join(f"{value} {key}" for key, value in self.counts.items())
+
+
 def review(home: Home, config: Config, environ: Mapping[str, str], protected: set[str], *,
-           owner: ProfileOwner, scheduled: bool = False, preview: bool = False) -> str:
+           owner: ProfileOwner, scheduled: bool = False, preview: bool = False) -> Transitions | None:
     owner.check()
     options = config.view(CuratorSection)
     if not options.enabled:
@@ -135,7 +145,7 @@ def review(home: Home, config: Config, environ: Mapping[str, str], protected: se
         owner.check()
         state_data = _read(path)
         if scheduled and not _due(options, state_data, now):
-            return ""
+            return None
         skills = edits.Skills(settings, home.root, home.profile.name, scan=False)
         contained(settings.local, ".usage.json")
         manifest = library.builtin_names(settings.local)
@@ -164,11 +174,24 @@ def review(home: Home, config: Config, environ: Mapping[str, str], protected: se
                 else:
                     changes = library.Changes(settings, ledger=ledger)
                     changes.apply(partial(change, changes=changes))
-        summary = ", ".join(f"{value} {key}" for key, value in counts.items())
+        result = Transitions(counts)
         if not preview:
             owner.check()
-            state_data.update(last_run_at=now.isoformat(), last_run_summary=summary,
+            state_data.update(last_run_at=now.isoformat(), last_run_summary=result.summary,
                               last_run_duration_seconds=time.monotonic() - before,
                               run_count=usage._count(state_data.get("run_count")) + 1)
             fs.atomic_write(path, json.dumps(state_data, indent=2, sort_keys=True))
-        return summary
+        return result
+
+
+def reviewed(owner: ProfileOwner, summary: str, elapsed: float, report: Path) -> None:
+    """A long model review must not undo a concurrent pause or reset the idle clock."""
+    owner.check()
+    path = contained(owner.path, "skills/.curator_state")
+    path.parent.mkdir(exist_ok=True)
+    with fs.FileLock.beside(path):
+        owner.check()
+        current = _read(path)
+        current.update(last_run_summary=summary, last_run_duration_seconds=elapsed, last_report_path=str(report))
+        fs.atomic_write(path, json.dumps(current, indent=2, sort_keys=True), follow_symlinks=False,
+                        before_replace=owner.check)

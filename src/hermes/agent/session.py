@@ -80,6 +80,7 @@ from hermes.tools.exec import completions as process_events
 if TYPE_CHECKING:  # the store loads when checkpoints are on or asked about (off by default)
     from hermes.agent.checkpoints.store import Checkpoint, CheckpointDiff, CheckpointStore, Rollback
     from hermes.agent.delegation.calls import Delegations
+    from hermes.agent.review.curation import CuratorTask
     from hermes.tools.registry.types import Desktop, ToolContext
 
 logger = logging.getLogger(__name__)
@@ -152,6 +153,7 @@ class SessionOptions:
     # (`Session.on_review`). False for a host nobody watches (cron: `main`'s skip_background_review);
     # a one-shot or a child never reviews.
     background_review: bool = True
+    curator: CuratorTask | None = None  # standalone skill review, outside user history
 
 
 _DEFAULTS = SessionOptions()
@@ -197,14 +199,15 @@ class Session:
         self._building = threading.Lock()
         self._tools = replace(self._tools, delegate=lambda args, ctx: self._delegations.handle(args, ctx))
         self._waiting: list[Notice] = []   # process events offered and not yet delivered
-        self._snapshots = None if child else Snapshots.of(
+        self._snapshots = None if child or setup.options.curator else Snapshots.of(
             setup.home, setup.environ, CheckpointPolicy.from_config(setup.config, flag=setup.options.checkpoints))
         if self._snapshots is not None:
             self._tools = replace(self._tools, mutations=self._snapshots)
         if child is None and DelegationLedger(setup.store.db).running():
             self._delegations.recover()
         self._review = BackgroundReview(
-            setup.config, active=not (setup.options.oneshot or child or not setup.options.background_review),
+            setup.config, active=not (setup.options.oneshot or child or setup.options.curator
+                                     or not setup.options.background_review),
             prior_turns=sum(1 for m in transcript.users if m.user_typed),
             window=compaction.policy.context_length,
             caller=lambda: _open.caller(setup, self._limits))
@@ -262,6 +265,8 @@ class Session:
         the directory it was started in (or the process's, when that one is gone). For a one-time
         change of surface, *adopt* commits a fresh launch snapshot over the existing history.
         Inspection alone (`reopen=False`) preserves the session's end mark."""
+        if options.curator:
+            raise ValueError("A curator review cannot resume a chat.")
         require_local(home)
         try:
             sid = ids.session_id(session_id)
@@ -464,7 +469,7 @@ class Session:
         kernel lease (`<home>/state/turns/`), freed by the kernel if its holder dies. Raises
         `SessionBusy` while another holder runs a turn. A one-shot conversation is new and nobody
         else's, so it takes none."""
-        if self._setup.options.oneshot:
+        if self._setup.options.oneshot or self._setup.options.curator:
             return None
         path = turn_path(self._setup.home.path, self.id)
         path.parent.mkdir(parents=True, exist_ok=True)

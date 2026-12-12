@@ -59,6 +59,7 @@ from hermes.model import (
 )
 from hermes.plugins import bind_memory, mcp_servers, profile_skill_dirs, skill_dirs
 from hermes.store import MessageRecord, SessionRecord, SessionStore, StoredSession, UsageDelta, open_state
+from hermes.store.sessions import open_temporary_state
 from hermes.tools import (
     ConversationState,
     Provisioner,
@@ -143,11 +144,15 @@ def setup(home: Home, environ: Mapping[str, str], options: SessionOptions, packa
     # A new default home may not exist until opening the store. A named profile
     # must already be present. Pin existing homes before reading any settings.
     owner = resume.owner if resume else ProfileOwner.bind(home.path)
+    if task := options.curator:
+        if task.owner != owner or resume or options.child or options.ignore_user_config:
+            raise ValueError("The selected curator profile changed or is unavailable.")
+        task.owner.check()
     if owner.identity is None and home.profile.is_default and not home.path.exists() and not resume:
         require_local(home)
     else:
         require_local(owner)
-    isolated = options.ignore_user_config or options.child is not None
+    isolated = options.ignore_user_config or options.child is not None or task is not None
     if isolated and options.skills:
         raise preload.Unavailable("--skills cannot preload profile skills in an isolated session.")
     environ = _with_dotenv(home, environ)
@@ -162,6 +167,9 @@ def setup(home: Home, environ: Mapping[str, str], options: SessionOptions, packa
     except RouteError as error:
         raise _explained(home, error) from error
     state = ConversationState()
+    if task:
+        state.reviewed_skills = set()
+        state.curator = "preview" if task.preview else "live"
     skills = SkillLaunch(text=resume.history.preloaded_skills if resume else "")
     automatic = not (options.ignore_rules or parse_bool(environ.get("HERMES_IGNORE_RULES")))
     if not resume and not isolated and cwd and (options.skills or (automatic and config.view(SkillsSection).auto_load)):
@@ -173,7 +181,7 @@ def setup(home: Home, environ: Mapping[str, str], options: SessionOptions, packa
         owner = ProfileOwner.bind(home.mkdir())
     require_local(owner)
     state.profile_owner = owner
-    store = resume.store if resume else SessionStore(open_state(home.path))
+    store = resume.store if resume else SessionStore(open_temporary_state() if task else open_state(home.path))
     try:
         require_local(owner)
         memory, notice, options = _memory(home, options, config, plugins)
@@ -181,30 +189,33 @@ def setup(home: Home, environ: Mapping[str, str], options: SessionOptions, packa
         if resume is None:
             store.db.close()
         raise
+    # Only the selected provider and required checkpoint binding belong to the
+    # review. Do not expose chat hooks, prompt insertions or third-party tools.
     return Setup(home, environ, config, route, store, packages, options, owner, memory,
-                 plugins, memory_notice=notice, providers=table, skills=skills, state=state)
+                 None if task else plugins, memory_notice=notice, providers=table, skills=skills, state=state)
 
 
 def _memory(home: Home, options: SessionOptions, config: Config,
             plugins: Plugins | None) -> tuple[Memory | None, str, SessionOptions]:
     child = options.child
-    if child and not parse_bool(config.get("compression.checkpoint_required"), False):
+    fork = child is not None or options.curator is not None
+    if fork and not parse_bool(config.get("compression.checkpoint_required"), False):
         return None, "", options
     # Never reuse a directly injected parent provider. The selected plugin
     # creates a separate child-scoped instance for required checkpoints.
-    provider = options.memory if child is None else None
+    provider = None if fork else options.memory
     name = config.view(MemorySection).provider
     if not options.ignore_user_config and provider is None and plugins and not is_core_memory_provider(name):
         settings = config.get(("memory", name))
         binding = bind_memory(plugins, name, settings if isinstance(settings, dict) else {})
         if binding is not None and binding.available():
             memory = Memory(binding.provider, "", options.platform, binding=binding,
-                            fork_of=child.parent_id if child else None)
+                            fork_of=child.parent_id if child else "" if fork else None)
             notice = ""
         else:
             if binding is not None:
                 binding.close()
-            if child:
+            if fork:
                 return None, "", options
             options = replace(options, memory=Inactive(name))
             _, notice = joining(options.memory, home)
@@ -265,6 +276,9 @@ def _session_route(home: Home, config: Config, options: SessionOptions, environ:
     if options.child is not None and options.child.route is not None:
         return options.child.route, options
     auth = AuthStore.at(home.path).read()
+    if task := options.curator:
+        request = task.request(config, _route_request(config, options))
+        return task.overrides(config, resolve(request, environ, auth=auth, table=table)), options
     if resume and resume.history.model and not (options.child or options.model or options.provider):
         saved = replace(options, model=resume.history.model, provider=resume.history.provider)
         level = resume.history.reasoning
@@ -389,6 +403,8 @@ def _route_request(config: Config, options: SessionOptions) -> RouteRequest:
 def with_mcp(setup: Setup, cwd: Path, opening: ExitStack) -> Setup:
     """Keep discovery, tool calls and connections in this session's environment."""
     require_local(setup.owner)
+    if setup.options.curator:
+        return setup
     plugins = mcp_servers(setup.plugins) if setup.plugins else {}
     if not plugins and not setup.config.get("mcp_servers"):
         return setup
@@ -401,7 +417,7 @@ def with_mcp(setup: Setup, cwd: Path, opening: ExitStack) -> Setup:
 
 def surface(setup: Setup) -> ToolSurface:
     """Sync the bundled skills first: the skills index and the skill tools read the home's copy."""
-    if setup.skills.pending is None:
+    if setup.skills.pending is None and setup.options.curator is None:
         sync_bundled_skills(setup.home, config=setup.config, environ=setup.environ)
     options, child = setup.options, setup.options.child
     built = build_surface(SurfaceContext(
@@ -410,6 +426,8 @@ def surface(setup: Setup) -> ToolSurface:
         enabled_toolsets=options.toolsets, disabled_toolsets=child.disabled_toolsets if child else (),
         packages=setup.packages, mcp=setup.mcp, plugin_specs=_plugin_specs(setup),
         plugin_providers=_plugin_providers(setup)))
+    if options.curator:
+        return options.curator.restrict(built)
     if child is None:
         if setup.memory is not None and memory_exposed(built, options.toolsets, _disabled(setup.config)):
             return setup.memory.with_tools(built)
@@ -475,7 +493,8 @@ def prompt(setup: Setup, session_id: SessionId, cwd: Path, started: float, tools
         session_id=session_id, started=Instant(started), tool_names=frozenset(tools.names)),
         Extras(oneshot=options.oneshot, pass_session_id=options.pass_session_id, toolsets=tools.live_toolsets,
                skip_context_files=options.ignore_rules or options.child is not None, explain_files=explain_files,
-               skip_memory=options.child is not None, toolchain=toolchain, preloaded_skills=skills.text,
+               skip_memory=options.child is not None or options.curator is not None,
+               toolchain=toolchain, preloaded_skills=skills.text,
                now=Instant(now) if now is not None else None,
                memory_provider=setup.memory.block() if setup.memory is not None and memory_exposed(
                    tools, options.toolsets, _disabled(setup.config)) else "",
@@ -519,9 +538,9 @@ def tool_context(setup: Setup, session_id: SessionId, cwd: Path) -> ToolContext:
                        plugin_skills=skill_dirs(setup.plugins),
                        delegated=options.child is not None,
                        state=state, packages=setup.packages, oneshot=options.oneshot, mcp=setup.mcp,
-                       shell_hooks=shell_hooks.activate(setup.home, setup.config, setup.environ, cwd,
-                                                        accept=options.accept_hooks,
-                                                        delegated=options.child is not None),
+                       shell_hooks=None if options.curator else shell_hooks.activate(
+                           setup.home, setup.config, setup.environ, cwd,
+                           accept=options.accept_hooks, delegated=options.child is not None),
                        hooks=_tool_hooks(setup), guardian=guardian(setup), sampler=sampler(setup),
                        async_delivery=not options.oneshot and options.detached_results and options.child is None)
 
@@ -550,6 +569,8 @@ def caller(setup: Setup, limits: Limits) -> Caller:
     chain is the delegation's business), the credential store, and the retry budget."""
     config = setup.config.data
     chain = setup.options.child.fallback if setup.options.child else fallback_chain(config, setup.environ)
+    if setup.options.curator:
+        chain = ()
     policy = RetryPolicy.from_config(config)
     policy = RetryPolicy(max(limits.max_retries, 1), policy.recovery_cycles)
     require_local(setup.owner)
