@@ -17,6 +17,7 @@ const agent = (name: string, id: string, title: string): Profile => ({
   color: null,
   shape: null,
   avatar_revision: null,
+  screen_auto_open: false,
   section: id ? { id, name: title } : null,
 })
 

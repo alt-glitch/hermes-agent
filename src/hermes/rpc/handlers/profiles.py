@@ -222,6 +222,7 @@ def _profile(store: ProfileStore, profile: ProfileId, active: str) -> Profile:
                    display_name=label("display_name"), description=label("description"),
                    color=color if isinstance(color, str) else None, shape=shape if isinstance(shape, str) else None,
                    avatar_revision=avatars.revision(path),
+                   screen_auto_open=doc.get((*_BOT, "screenAutoOpen")) is True,
                    section=section, groups=_groups(groups), pinned=doc.get((*_BOT, "pinned")) is True,
                    revision=revision if _valid_revision(revision) else 0)
 
@@ -273,6 +274,8 @@ def _edit_agent(doc: yaml.Document, change: m.UpdateProfile) -> None:
             raise Fail("invalid_params", "Specify both section id and name or clear both.", path="$.section")
         doc.set((*_BOT, "sectionId"), sid or None)
         doc.set((*_BOT, "sectionName"), name or None)
+    if change.screen_auto_open is not None:
+        doc.set((*_BOT, "screenAutoOpen"), change.screen_auto_open)
     if change.pinned is not None:
         doc.set((*_BOT, "pinned"), change.pinned)
     if change.color is not None:
@@ -301,7 +304,8 @@ def _edit_agent(doc: yaml.Document, change: m.UpdateProfile) -> None:
 def _edit_meta(folder: Path, change: m.UpdateProfile) -> None:
     """Leave unrelated distribution metadata and handwritten comments in place."""
     agent = any(value is not None for value in
-                (change.section, change.groups, change.pinned, change.color, change.shape, change.avatar))
+                (change.section, change.groups, change.pinned, change.color, change.shape, change.avatar,
+                 change.screen_auto_open))
     if change.description is None and change.display_name is None and not agent:
         return
     path = folder / "profile.yaml"

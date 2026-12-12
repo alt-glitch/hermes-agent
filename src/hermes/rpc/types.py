@@ -459,6 +459,7 @@ class Profile:
     avatar_revision: str | None = None
     """Current photo file token. None when this agent uses artwork."""
     pinned: bool = False
+    screen_auto_open: bool = False
     groups: tuple[str, ...] = ()
     revision: int = 0
     """Version required for edits to this profile's hermes-bots metadata."""

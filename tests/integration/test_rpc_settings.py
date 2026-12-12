@@ -189,12 +189,14 @@ def test_profiles_create_rename_delete_leave_the_others_alone(client: Client, ho
                                                          "model": "m1", "display_name": "Main desk",
                                                          "description": "Writes the reports.", "section": None,
                                                          "color": None, "shape": None, "avatar_revision": None,
+                                                         "screen_auto_open": False,
                                                          "pinned": False, "groups": [], "revision": 0}],
                                            "serving": "default"}
     created = client.ok("profiles.create", {"name": "Work"})
     assert created == {"name": "work", "path": str(home / "profiles" / "work"), "active": False, "model": "m1",
                        "display_name": None, "description": None, "section": None, "pinned": False,
-                       "groups": [], "revision": 0, "color": None, "shape": None, "avatar_revision": None}
+                       "groups": [], "revision": 0, "color": None, "shape": None, "avatar_revision": None,
+                       "screen_auto_open": False}
     assert (home / "profiles" / "work" / ".env").exists() and (home / "profiles" / "work" / "memories").is_dir()
     client.ok("profiles.create", {"name": "keep"})
     (home / "profiles" / "keep" / "memories" / "MEMORY.md").write_text("mine")

@@ -549,6 +549,7 @@ export class FakeBackend {
             color: null,
             shape: null,
             avatar_revision: null,
+            screen_auto_open: false,
             section: null,
             pinned: false,
             groups: [],

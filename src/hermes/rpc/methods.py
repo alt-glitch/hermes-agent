@@ -1133,6 +1133,7 @@ class UpdateProfile:
     avatar_revision: str | None = None
     """Photo token from profiles.list, required when replacing or removing a photo."""
     pinned: bool | None = None
+    screen_auto_open: bool | None = None
     groups: tuple[str, ...] | None = None
     revision: int | None = None
 

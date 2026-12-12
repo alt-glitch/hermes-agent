@@ -311,3 +311,13 @@ def test_avatar_write_restores_original_file_when_metadata_publication_fails(roo
         raise OSError("storage full")
     assert original.read_bytes() == blob
     assert not (assets / "avatar.png").exists()
+
+
+def test_screen_auto_open_follows_profile_and_rejects_stale_updates(root: Path) -> None:
+    (root / "profile.yaml").write_text("ui_meta:\n  hermes-bots:\n    screenAutoOpen: true\n")
+    with closing(Client(root)) as client:
+        assert client.ok("profiles.list")["profiles"][0]["screen_auto_open"] is True
+        toggle = {"name": "default", "screen_auto_open": False, "revision": 0}
+        assert client.ok("profiles.update", toggle)["screen_auto_open"] is False
+        assert client.fails("profiles.update", {**toggle, "screen_auto_open": True}) == "conflict"
+        assert client.ok("profiles.list")["profiles"][0]["screen_auto_open"] is False
