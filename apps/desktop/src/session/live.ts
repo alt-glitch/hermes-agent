@@ -36,6 +36,8 @@ import {
   type WidgetOrigin,
 } from '@hermes/wire'
 
+import type { Draft } from '../composer/draft'
+import type { ComposerBuffer } from '../composer/buffer'
 import type { Owner } from '../core/ids'
 import type { KeyValue } from '../core/kv'
 import { recoverSends, type InterruptedSend } from './recovery'
@@ -56,6 +58,7 @@ export interface LiveSession {
   readonly recovery: ReadStore<readonly InterruptedSend[]>
   retry(request: RequestId): Promise<void>
   dismiss(request: RequestId): void
+  restore(request: RequestId, buffer: ComposerBuffer): boolean
   send(prompt: Outgoing): Promise<Receipt | { readonly refused: string; readonly unconfirmed?: true }>
   interrupt(turn?: TurnId): Promise<void>
   respond(prompt: PromptId, answer: Answer): Promise<boolean>
@@ -88,7 +91,8 @@ export interface Outgoing {
   /** Composer sends clear the original draft only after the journal write succeeds. */
   readonly prepared?: () => void
   /** False if the original editor has gone away and cannot accept the draft. */
-  readonly restore?: () => boolean | void
+  readonly restore?: (scope: string, request: RequestId) => boolean | void
+  readonly draft?: Draft
   readonly text: string
   readonly widget?: WidgetOrigin
   readonly attachments: readonly Attachment[]
@@ -252,32 +256,28 @@ export const openSession = (
       const uncertain =
         !(error instanceof RpcError) ||
         ['disconnected', 'bad_response', 'internal', 'protocol'].includes(error.kind)
-      // A rejected initial send can retire only after its draft has been
-      // restored. A retry has no editor and must leave the later draft alone.
-      let restored = false
-      if (!uncertain && restore) {
-        try {
-          restored = restore() !== false
-        } catch (failure) {
-          report(failure)
-        }
-      }
-      recovery.settle(request, !restored)
+      recovery.settle(request, uncertain ? 'unknown' : 'refused', restore)
       return { refused: message, ...(uncertain && { unconfirmed: true }) }
     }
     known = true
     store.update(t => admit(t, request))
-    recovery.settle(request, false)
+    recovery.settle(request, 'admitted')
     return receipt
   }
 
   const send = async (prompt: Outgoing) => {
     const create =
       !known && options.project
-        ? { source: 'desktop', cwd: options.cwd ?? null, ...prompt.create, project: options.project }
+        ? {
+            source: 'desktop',
+            cwd: options.cwd ?? null,
+            ...prompt.create,
+            project: options.project,
+          }
         : prompt.create
     const entry: InterruptedSend = {
       at: Math.floor(options.clock() / 1000),
+      ...(prompt.draft?.segments.some(segment => segment.kind === 'chip') && { draft: prompt.draft }),
       attachments: prompt.attachments,
       input: {
         session: id,
@@ -324,6 +324,7 @@ export const openSession = (
     refreshScheduledRun,
     recovery: recovery.pending,
     dismiss: recovery.dismiss,
+    restore: recovery.restore,
     retry: async request => {
       if (closed) return
       const entry = recovery.claim(request)
@@ -354,7 +355,11 @@ export const openSession = (
       const request = newRequestId()
       const command = line.trim().split(/\s/, 1)[0] ?? line
       try {
-        const result = await client.call('commands.run', { request, line, session: known ? id : null })
+        const result = await client.call('commands.run', {
+          request,
+          line,
+          session: known ? id : null,
+        })
         store.update(t => notify(t, { id: request, level: 'info', text: result.output, command }))
         return result.session
       } catch (error) {

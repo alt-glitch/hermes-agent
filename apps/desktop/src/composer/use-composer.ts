@@ -149,7 +149,8 @@ export const useComposer = (props: ComposerProps, attachments: Attachments): Com
         contextPaths: paths,
         ...(destination === null ? {} : { mode: destination }),
         prepared: clear,
-        restore: () => buffer.restore(sent, files),
+        draft: sent,
+        restore: (scope, request) => buffer.restoreOnce(scope, request, sent, files),
       }).catch((error: unknown) => {
         preparing.current = false
         toasts.show({ kind: 'error', message: error instanceof Error ? error.message : String(error) })

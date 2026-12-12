@@ -96,3 +96,18 @@
   flex-basis: 100%;
   margin-top: 6px;
 }
+
+[data-slot='interrupted-send'] > button {
+  padding: 3px 7px;
+  border-radius: 5px;
+  color: var(--ui-text-secondary);
+}
+
+[data-slot='interrupted-send'] > button:first-of-type {
+  background: var(--ui-row-hover-background);
+  color: var(--ui-text-primary);
+}
+
+[data-slot='interrupted-send'] > button:hover {
+  text-decoration: underline;
+}

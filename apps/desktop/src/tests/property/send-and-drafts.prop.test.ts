@@ -8,6 +8,12 @@
 
 import { describe, expect, test } from 'bun:test'
 import fc from 'fast-check'
+import { decode } from '@hermes/wire'
+import { createBuffer } from '../../composer/buffer'
+import { owner, sessionRef, refKey } from '../../core/ids'
+import { createStore } from '../../core/store'
+import { recoverSends, type InterruptedSend } from '../../session/recovery'
+import { emptyTranscript } from '../../transcript/reduce'
 
 import { emptyDraft, insertText, outgoing } from '../../composer/draft'
 import {
@@ -17,12 +23,67 @@ import {
   parseSaved,
   type DraftSlot,
 } from '../../composer/drafts'
-import { createOutbox, type Outbox, type OutboxEntry, type SubmitOutcome } from '../../session/outbox'
 import { holds } from './support/holds'
-import { sharedStorage } from './support/shared-storage'
+import { sharedStorage, type SharedStorage } from './support/shared-storage'
 
 const windows = ['w0', 'w1', 'w2'] as const
-const keys = ['chat-a', 'chat-b'] as const
+const chats = ['chat-a', 'chat-b'].map(id => sessionRef(owner('local', 'primary'), id))
+const keys = chats.map(refKey)
+type SubmitOutcome = 'refused' | 'admitted'
+
+// Only the transport is simulated. Enter, interrupted delivery, Retry and
+// Restore use the real per-conversation journal and the session's draft.
+function openWindow(
+  storage: SharedStorage,
+  name: string,
+  submit: (entry: InterruptedSend) => Promise<SubmitOutcome>,
+) {
+  const kv = storage.view(name)
+  const journals = chats.map(ref => {
+    const buffer = createBuffer(createDrafts(kv), refKey(ref))
+    const journal = recoverSends(kv, ref, createStore(emptyTranscript(ref.sessionId)), error => {
+      throw error
+    })
+    const deliver = async (entry: InterruptedSend, initial?: (scope: string, request: string) => boolean) => {
+      const { request } = entry.input
+      const result = await submit(entry).catch(() => 'unknown' as const)
+      journal.settle(request, result, initial)
+      if (!initial && result === 'refused') journal.restore(request, buffer)
+    }
+    return {
+      enter(text: string, n: number) {
+        const input = decode('Send', {
+          session: ref.sessionId,
+          request: 'sub-' + n,
+          text,
+          attachments: [],
+        })
+        const entry = { input, at: n, attachments: [] }
+        const draft = insertText(emptyDraft, 0, text)
+        buffer.edit(draft)
+        journal.prepare(entry, buffer.clear)
+        return deliver(entry, (scope, request) => buffer.restoreOnce(scope, request, draft, []))
+      },
+      async retryAll() {
+        for (const { input, refused } of journal.pending.get()) {
+          if (refused) {
+            journal.restore(input.request, buffer)
+            continue
+          }
+          const saved = journal.claim(input.request)
+          if (saved) await deliver(saved)
+        }
+      },
+      journal,
+    }
+  })
+  return {
+    enter: (key: number, text: string, n: number) => journals[key]?.enter(text, n),
+    retryAll: () => Promise.all(journals.map(item => item.retryAll())),
+    pending: () => journals.flatMap(item => item.journal.pending.get()),
+    close: () => journals.forEach(item => item.journal.close()),
+  }
+}
 
 const flush = async (): Promise<void> => {
   for (let i = 0; i < 6; i++) await Promise.resolve()
@@ -59,50 +120,36 @@ describe('send exactly once', () => {
           const inflight: {
             w: number
             life: number
-            entry: OutboxEntry
+            entry: InterruptedSend
             resolve: (o: SubmitOutcome) => void
             reject: (e: Error) => void
           }[] = []
           const life = windows.map(() => 0)
           const alive = windows.map(() => true)
           let minted = 0
-          const decide = (entry: OutboxEntry): SubmitOutcome => {
-            const known = decided.get(entry.submissionId)
+          const decide = (entry: InterruptedSend): SubmitOutcome => {
+            const known = decided.get(entry.input.request)
             if (known !== undefined) return known
             const outcome: SubmitOutcome = refusals[decided.size % refusals.length] ? 'refused' : 'admitted'
-            decided.set(entry.submissionId, outcome)
+            decided.set(entry.input.request, outcome)
             if (outcome === 'admitted')
-              admitted.set(entry.submissionId, (admitted.get(entry.submissionId) ?? 0) + 1)
+              admitted.set(entry.input.request, (admitted.get(entry.input.request) ?? 0) + 1)
             return outcome
           }
-          const outboxFor = (w: number, deliverNow: boolean): Outbox => {
-            const kv = storage.view(windows[w] ?? 'w0')
-            const drafts = createDrafts(kv)
+          const outboxFor = (w: number, deliverNow: boolean) => {
             const born = life[w] ?? 0
-            return createOutbox({
-              kv,
-              restore: entry => void drafts.restore(entry.draftKey, entry.submissionId, entry.draft),
-              submit: entry =>
-                deliverNow
-                  ? Promise.resolve(decide(entry))
-                  : new Promise<SubmitOutcome>((resolve, reject) =>
-                      inflight.push({ w, life: born, entry, resolve, reject }),
-                    ),
-            })
+            return openWindow(storage, windows[w] ?? 'w0', entry =>
+              deliverNow
+                ? Promise.resolve(decide(entry))
+                : new Promise<SubmitOutcome>((resolve, reject) =>
+                    inflight.push({ w, life: born, entry, resolve, reject }),
+                  ),
+            )
           }
           let outboxes = windows.map((_, w) => outboxFor(w, false))
           for (const c of commands) {
             if (c.kind === 'enter' && alive[c.w]) {
-              const draftKey = keys[c.key] ?? 'chat-a'
-              const draft = insertText(emptyDraft, 0, c.text)
-              createDrafts(storage.view(windows[c.w] ?? 'w0')).discard(draftKey)
-              void outboxes[c.w]?.enter({
-                submissionId: `sub-${minted++}`,
-                draftKey,
-                target: draftKey,
-                draft,
-                enteredAt: minted,
-              })
+              void outboxes[c.w]?.enter(c.key, c.text, minted++)
             } else if (c.kind === 'reply' && inflight.length > 0) {
               const [request] = inflight.splice(c.pick % inflight.length, 1)
               if (request === undefined) continue
@@ -112,20 +159,25 @@ describe('send exactly once', () => {
               if (c.lost) request.reject(new Error('connection lost'))
               else request.resolve(outcome)
             } else if (c.kind === 'crash') {
+              outboxes[c.w]?.close()
               alive[c.w] = false
               life[c.w] = (life[c.w] ?? 0) + 1
             } else if (c.kind === 'boot' && !alive[c.w]) {
               alive[c.w] = true
               outboxes[c.w] = outboxFor(c.w, false)
-              void outboxes[c.w]?.resume()
+              void outboxes[c.w]?.retryAll()
             }
             await flush()
           }
-          // Quiescence: every window boots with a reliable link and drains the journal.
+          // Quiescence: every window gets a reliable link and the users
+          // explicitly retry or restore every interrupted send.
+          for (const outbox of outboxes) outbox.close()
           outboxes = windows.map((_, w) => outboxFor(w, true))
-          for (const outbox of outboxes) await outbox.resume()
+          for (const outbox of outboxes) await outbox.retryAll()
           await flush()
           expect(outboxes[0]?.pending()).toEqual([])
+          expect(decided.size).toBe(minted)
+          for (const outbox of outboxes) outbox.close()
           for (let id = 0; id < minted; id++) {
             const submission = `sub-${id}`
             // How many times its text was put back into a draft, across every key.
@@ -146,30 +198,18 @@ describe('send exactly once', () => {
 describe('send exactly once, fixed cases', () => {
   test('two windows resume the same journaled entry and both hear it was refused: its text comes back once', async () => {
     const storage = sharedStorage()
-    const entry: OutboxEntry = {
-      submissionId: 'sub-0',
-      draftKey: 'chat-a',
-      target: 'chat-a',
-      draft: insertText(emptyDraft, 0, 'hi'),
-      enteredAt: 1,
-    }
-    // The window that pressed Enter crashed before any reply.
-    void createOutbox({
-      kv: storage.view('w0'),
-      restore: () => undefined,
-      submit: () => new Promise<SubmitOutcome>(() => undefined),
-    }).enter(entry)
-    const boot = (w: string): Promise<void> => {
-      const kv = storage.view(w)
-      const drafts = createDrafts(kv)
-      return createOutbox({
-        kv,
-        restore: e => drafts.restore(e.draftKey, e.submissionId, e.draft),
-        submit: () => Promise.resolve('refused'),
-      }).resume()
-    }
+    const first = openWindow(storage, 'w0', () => new Promise<SubmitOutcome>(() => undefined))
+    void first.enter(0, 'hi', 0)
+    first.close()
+    let refusals = 0
+    const boot = (name: string) =>
+      openWindow(storage, name, () => {
+        refusals++
+        return Promise.resolve('refused')
+      }).retryAll()
     await Promise.all([boot('w1'), boot('w2')])
-    const saved = parseSaved(storage.data.get(draftStorageKey('chat-a')) ?? null)
+    expect(refusals).toBe(2)
+    const saved = parseSaved(storage.data.get(draftStorageKey(keys[0] ?? '')) ?? null)
     expect(saved?.draft === null || saved?.draft === undefined ? null : outgoing(saved.draft).text).toBe('hi')
     expect(saved?.restored).toEqual(['sub-0'])
   })
@@ -186,7 +226,11 @@ type DraftCommand =
 const draftKeys = ['new-1', 'new-2', 'chat-a', 'chat-b'] as const
 
 const draftCommand: fc.Arbitrary<DraftCommand> = fc.oneof(
-  fc.record({ kind: fc.constant('type' as const), w: fc.nat(2), text: fc.constantFrom('h', 'ello', ' ') }),
+  fc.record({
+    kind: fc.constant('type' as const),
+    w: fc.nat(2),
+    text: fc.constantFrom('h', 'ello', ' '),
+  }),
   fc.record({ kind: fc.constant('send' as const), w: fc.nat(2) }),
   fc.record({ kind: fc.constant('notify' as const), w: fc.nat(2), drop: fc.boolean() }),
   fc.record({ kind: fc.constant('open' as const), w: fc.nat(2), key: fc.nat(3) }),

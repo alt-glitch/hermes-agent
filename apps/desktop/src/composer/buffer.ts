@@ -27,6 +27,12 @@ export const createBuffer = (drafts: Drafts, initialKey: string) => {
       const current = state.get()
       write({ segments: [...sent.segments, ...current.draft.segments] }, [...files, ...current.files])
     },
+    restoreOnce: (scope: string, request: string, draft: Draft, files: readonly Attachment[]) => {
+      if (scope !== key) return false
+      drafts.restore(key, request, draft, files)
+      state.set(read())
+      return true
+    },
     moved: (next: string) => {
       drafts.move(key, next)
       key = next

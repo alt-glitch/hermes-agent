@@ -196,7 +196,14 @@ export const HudComposer = ({
   const voice = useVoiceControls({ busy, live, openForVoice }, dictation)
   return (
     <div className="hud-bar" data-hud-bar {...dropHandlers(attachments)}>
-      {live !== null && <QueuePanel busy={busy} live={live} onEdit={edit} />}
+      {live !== null && (
+        <QueuePanel
+          busy={busy}
+          live={live}
+          onEdit={edit}
+          restored={words => edit([words, typedNow()].filter(Boolean).join(' '))}
+        />
+      )}
       <div className="hud-bar-surface">
         <AttachmentStrip attachments={attachments} />
         <DictationPreview dictation={dictation} />

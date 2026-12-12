@@ -9,7 +9,10 @@ import {
   type Send,
   type SessionId,
 } from '@hermes/wire'
-import { owner } from '../../core/ids'
+import { owner, refKey } from '../../core/ids'
+import { createDrafts } from '../../composer/drafts'
+import { createBuffer } from '../../composer/buffer'
+import { insertChip, emptyDraft, insertText, outgoing } from '../../composer/draft'
 import { openSession } from '../../session/live'
 import { sharedStorage } from './support/shared-storage'
 
@@ -274,4 +277,82 @@ test('journal cleanup failure cannot reverse a verified receipt', async () => {
     storage.data.delete = remove
     app.live.close()
   }
+})
+
+test('refusal after fresh tab promotion restores once even if cleanup fails and another window tries to recover it', async () => {
+  const storage = sharedStorage()
+  const drafts = createDrafts(storage.view('window'))
+  const key = refKey({ owner: scope, sessionId: session })
+  const buffer = createBuffer(drafts, 'fresh')
+  const draft = insertText(emptyDraft, 0, prompt.text)
+  buffer.edit(draft)
+  const first = await pane(storage, 'window')
+  buffer.moved(key)
+  first.outcome('refused')
+  const remove = storage.data.delete
+  try {
+    storage.data.delete = () => {
+      throw new Error('Disk unavailable')
+    }
+    await first.live.send({
+      ...prompt,
+      prepared: buffer.clear,
+      restore: (target, request) => buffer.restoreOnce(target, request, draft, files),
+    })
+  } finally {
+    storage.data.delete = remove
+  }
+  const request = first.sent[0]?.request
+  if (!request) throw new Error('Missing request')
+  expect(drafts.read('fresh')?.draft).toBeNull()
+  expect(drafts.read(key)?.restored).toEqual([request])
+  first.live.close()
+  const next = await pane(storage, 'other')
+  next.outcome('refused')
+  await next.live.retry(request)
+  const reopened = createBuffer(createDrafts(storage.view('other')), key)
+  next.live.restore(request, reopened)
+  expect(reopened.state.get().draft).toEqual(draft)
+  expect(reopened.state.get().files).toEqual(files)
+  expect(drafts.read(key)?.restored).toEqual([request])
+  next.live.close()
+})
+
+test('explicit Restore checks the live owner and preserves chips, staged files and later words exactly once', async () => {
+  const storage = sharedStorage()
+  const first = await pane(storage, 'first')
+  const draft = insertChip(emptyDraft, 0, {
+    kind: 'ref',
+    id: 'path',
+    text: '@notes',
+    label: 'notes',
+    status: 'ready',
+    href: null,
+  })
+  await first.live.send({ ...prompt, text: outgoing(draft).text, draft, prepared: () => undefined })
+  const request = first.sent[0]?.request
+  if (!request) throw new Error('Missing request')
+  first.live.close()
+  const second = await pane(storage, 'second')
+  const stale = await pane(storage, 'stale')
+  second.outcome('refused')
+  await second.live.retry(request)
+  expect(second.live.recovery.get()[0]?.refused).toBe(true)
+  const drafts = createDrafts(storage.view('second'))
+  const wrong = createBuffer(drafts, 'other')
+  expect(second.live.restore(request, wrong)).toBe(false)
+  expect(wrong.state.get().draft).toEqual(emptyDraft)
+  const key = refKey({ owner: scope, sessionId: session })
+  const buffer = createBuffer(drafts, key)
+  const later = insertText(emptyDraft, 0, 'Later draft')
+  buffer.edit(later)
+  expect(second.live.restore(request, buffer)).toBe(true)
+  expect(buffer.state.get().draft.segments).toEqual([...draft.segments, ...later.segments])
+  expect(buffer.state.get().files).toEqual(files)
+  expect(stale.live.restore(request, buffer)).toBe(false)
+  await stale.live.retry(request)
+  expect(stale.sent).toEqual([])
+  expect(drafts.read(key)?.restored).toEqual([request])
+  second.live.close()
+  stale.live.close()
 })

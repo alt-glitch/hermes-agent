@@ -31,7 +31,7 @@ export interface Drafts {
   /** The draft was sent. */
   discard(key: string): void
   /** Put a refused submission's text back in front of what is there, once per submission. */
-  restore(key: string, submission: string, draft: Draft): void
+  restore(key: string, submission: string, draft: Draft, files?: readonly Attachment[]): void
   /** A fresh chat got its session: the draft moves to the session's key unless one is there. */
   move(from: string, to: string): void
   subscribe(key: string, listener: () => void): Unsubscribe
@@ -118,13 +118,14 @@ export const createDrafts = (kv: KeyValue): Drafts => {
     write: (key, draft, files) =>
       put(key, { draft, restored: restoredOf(key), ...(files?.length ? { files } : {}) }),
     discard: key => put(key, { draft: null, restored: restoredOf(key) }),
-    restore: (key, submission, draft) => {
+    restore: (key, submission, draft, files = []) => {
       const current = read(key)
       if (current?.restored.includes(submission)) return
       const kept = current?.draft?.segments ?? []
       put(key, {
         ...current,
         draft: { segments: [...draft.segments, ...kept] },
+        files: [...files, ...(current?.files ?? []).filter(item => !files.some(file => file.id === item.id))],
         restored: [...(current?.restored ?? []), submission],
       })
     },

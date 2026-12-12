@@ -10,6 +10,9 @@ import {
   type RequestId,
   type Send,
 } from '@hermes/wire'
+import { parseDraft } from '../composer/drafts'
+import { emptyDraft, insertText, outgoing, type Draft } from '../composer/draft'
+import type { ComposerBuffer } from '../composer/buffer'
 import { refKey, type SessionRef } from '../core/ids'
 import type { KeyValue } from '../core/kv'
 import { createStore, type ReadStore } from '../core/store'
@@ -17,6 +20,8 @@ import { messageOf } from '../transcript/order'
 import type { Transcript } from '../transcript/types'
 
 export interface InterruptedSend {
+  readonly refused?: boolean
+  readonly draft?: Draft
   readonly input: Send
   readonly attachments: readonly Attachment[]
   readonly at: number
@@ -54,7 +59,9 @@ export function recoverSends(
         attachments.some((file, i) => file.id !== input.attachments?.[i])
       )
         return null
-      return { input, attachments, at }
+      const draft = parseDraft(field(field(record, 'draft'), 'segments'))
+      if (draft && outgoing(draft).text.trim() !== input.text) return null
+      return { input, attachments, at, ...(draft && { draft }), refused: field(record, 'refused') === true }
     } catch {
       return null
     }
@@ -114,7 +121,7 @@ export function recoverSends(
     claim(request: RequestId) {
       if (active.has(request) || !pending.get().some(entry => entry.input.request === request)) return null
       const saved = read(key(request))
-      if (!saved || confirmed(request)) {
+      if (!saved || saved.refused || confirmed(request)) {
         refresh()
         return null
       }
@@ -122,10 +129,44 @@ export function recoverSends(
       pending.update(rows => rows.filter(row => row.input.request !== request))
       return saved
     },
-    settle(request: RequestId, keep: boolean) {
+    settle(
+      request: RequestId,
+      outcome: 'admitted' | 'refused' | 'unknown',
+      restore?: (scope: string, request: RequestId) => boolean | void,
+    ) {
       if (!active.delete(request)) return
-      if (keep) refresh()
-      else dismiss(request)
+      if (outcome === 'admitted' || confirmed(request)) return dismiss(request)
+      if (outcome === 'refused') {
+        const entry = read(key(request))
+        if (!entry) return refresh()
+        try {
+          if (restore && restore(scope, request) !== false) return dismiss(request)
+        } catch (error) {
+          report(error)
+        }
+        try {
+          kv.set(key(request), JSON.stringify({ ...entry, scope, refused: true }))
+        } catch (error) {
+          report(error)
+        }
+      }
+      refresh()
+    },
+    restore(request: RequestId, buffer: ComposerBuffer) {
+      const entry = read(key(request))
+      if (!entry?.refused || active.has(request) || confirmed(request)) {
+        refresh()
+        return false
+      }
+      try {
+        const draft = entry.draft ?? insertText(emptyDraft, 0, entry.input.text)
+        if (!buffer.restoreOnce(scope, request, draft, entry.attachments)) return false
+        dismiss(request)
+        return true
+      } catch (error) {
+        report(error)
+        return false
+      }
     },
     close() {
       stop()

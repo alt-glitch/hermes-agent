@@ -9,6 +9,7 @@
 import type { QueuedInput } from '@hermes/wire'
 import { useState } from 'react'
 
+import { useChatTab } from '../app/chat-profile'
 import { useServices } from '../app/services'
 import { useStore } from '../core/react'
 import type { LiveSession } from '../session/live'
@@ -23,13 +24,16 @@ export const QueuePanel = ({
   live,
   busy,
   onEdit,
+  restored,
 }: {
   readonly live: LiveSession
   readonly busy: boolean
   /** Put a row's words back in the composer (it has left the queue). */
+  readonly restored?: (text: string) => void
   readonly onEdit: (text: string) => void
 }) => {
   const { t } = useServices()
+  const { buffer } = useChatTab()
   const entries = useStore(live.transcript, queued)
   const [open, setOpen] = useState(false)
   const interrupted = useStore(live.recovery)
@@ -39,18 +43,30 @@ export const QueuePanel = ({
   }
   return (
     <div className="composer-status" data-slot="status-section">
-      {interrupted.map(({ input, attachments }) => (
+      {interrupted.map(({ input, attachments, refused }) => (
         <div key={input.request} className="composer-queue-row" data-slot="interrupted-send">
+          <Codicon name="warning" />
           <span className="composer-queue-text">
             {input.text || attachments.map(file => file.name).join(', ')}
           </span>
-          <button
-            type="button"
-            title={t.t('promptNotices.legacySendUnconfirmed')}
-            onClick={() => void live.retry(input.request)}
-          >
-            {t.t('common.retry')}
-          </button>
+          {refused ? (
+            <button
+              type="button"
+              onClick={() => {
+                if (live.restore(input.request, buffer)) restored?.(input.text)
+              }}
+            >
+              {t.t('zones.restore')}
+            </button>
+          ) : (
+            <button
+              type="button"
+              title={t.t('promptNotices.legacySendUnconfirmed')}
+              onClick={() => void live.retry(input.request)}
+            >
+              {t.t('common.retry')}
+            </button>
+          )}
           <button type="button" onClick={() => live.dismiss(input.request)}>
             {t.t('statusStack.dismiss')}
           </button>

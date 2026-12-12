@@ -23,7 +23,7 @@ import { ActivityStack } from './activity'
 export type ChatRoute = Extract<Route, { kind: 'new-chat' | 'session' }>
 
 type Send = (
-  prompt: Pick<Outgoing, 'text' | 'attachments' | 'mode' | 'skill' | 'contextPaths'> &
+  prompt: Pick<Outgoing, 'text' | 'attachments' | 'mode' | 'skill' | 'contextPaths' | 'draft'> &
     Required<Pick<Outgoing, 'prepared' | 'restore'>>,
 ) => Promise<void>
 
