@@ -24,6 +24,7 @@ interrupted, and a turn that has not started yet is interrupted the moment it do
 """
 
 import asyncio
+import contextlib
 import json
 import logging
 import uuid
@@ -48,6 +49,7 @@ from pydantic import ValidationError
 
 from hermes.rpc import events as ev
 from hermes.rpc.acp import questions, tool_calls
+from hermes.rpc.acp.sessions import EditorSessionId
 from hermes.rpc.methods import Receipt
 from hermes.rpc.transport.codec import decode
 from hermes.rpc.types import (
@@ -93,7 +95,7 @@ class Turn:
     threads; it must not block)."""
 
     client: AgentSideConnection
-    session: str
+    session: EditorSessionId
     """The id the editor holds; every update is addressed to it."""
     request: RequestId
     form: bool
@@ -112,10 +114,8 @@ class Turn:
     _asking: dict[PromptId, asyncio.Task[None]] = field(default_factory=dict)
 
     def deliver(self, text: str) -> None:
-        try:
+        with contextlib.suppress(RuntimeError):  # a closed loop means the editor is gone
             self.loop.call_soon_threadsafe(self.inbox.put_nowait, text)
-        except RuntimeError:
-            pass  # the loop is closed: the editor is gone and nobody follows this turn
 
     async def sent(self, receipt: Receipt) -> None:
         """The send was admitted; a cancel that came first applies now."""

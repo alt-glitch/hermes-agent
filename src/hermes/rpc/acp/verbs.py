@@ -56,6 +56,7 @@ from acp.schema import (
 from hermes.rpc import methods as m
 from hermes.rpc.acp import prompts, questions
 from hermes.rpc.acp import sessions as _session
+from hermes.rpc.acp.sessions import EditorSessionId
 from hermes.rpc.acp.turn import Turn, Update
 from hermes.rpc.server import Call, Connection, Fail
 from hermes.rpc.types import Answer, Cursor, ModelChoice, PromptId, RequestId, SessionId, TurnId
@@ -88,11 +89,18 @@ def invalid() -> acp.RequestError:
     return acp.RequestError.internal_error({"details": "invalid_params"})
 
 
+def _editor_id(value: object) -> EditorSessionId:
+    """Keep the editor's address verbatim, including when it names an old tip."""
+    if not isinstance(value, str):
+        raise invalid()
+    return EditorSessionId(value)
+
+
 @dataclass(eq=False)
 class Held:
     """A session this editor has open."""
 
-    editor_id: str
+    editor_id: EditorSessionId
     key: SessionId
     """The conversation's id: the stream to follow and the session to send to."""
     cwd: str
@@ -120,7 +128,7 @@ class Agent:
     def __init__(self, home: Home, app: Callable[[], App]) -> None:
         self.home, self._app = home, app
         self._conn: AgentSideConnection | None = None
-        self._held: dict[str, Held] = {}
+        self._held: dict[EditorSessionId, Held] = {}
         self._lock = threading.Lock()
         self._form = False
         self._prompts: set[asyncio.Task[Any]] = set()
@@ -180,8 +188,8 @@ class Agent:
     async def ext_notification(self, method: str, params: dict[str, Any]) -> None:
         return None
 
-    async def cancel(self, session_id: str, **kwargs: Any) -> None:
-        held = self._held.get(session_id)
+    async def cancel(self, session_id: object, **kwargs: Any) -> None:
+        held = self._held.get(_editor_id(session_id))
         for turn in self._running(held) if held is not None else ():
             await turn.cancel()
 
@@ -189,26 +197,26 @@ class Agent:
 
     async def new_session(self, cwd: str, mcp_servers: McpServers = None, **kwargs: Any) -> NewSessionResponse:
         key = _mint()
-        held = Held(editor_id=key, key=key, cwd=_session.local_cwd(cwd))
+        held = Held(editor_id=EditorSessionId(key), key=key, cwd=_session.local_cwd(cwd))
         with self._lock:
-            self._held[key] = held
+            self._held[held.editor_id] = held
         fields = await off_loop(self._fields, held)
         return NewSessionResponse(session_id=key, models=fields.models, modes=fields.modes,
                                   config_options=list(fields.config_options), field_meta=fields.meta)
 
-    async def load_session(self, cwd: str, session_id: str, mcp_servers: McpServers = None,
+    async def load_session(self, cwd: str, session_id: object, mcp_servers: McpServers = None,
                            **kwargs: Any) -> LoadSessionResponse:
-        fields = await self._replayed(session_id, cwd)
+        fields = await self._replayed(_editor_id(session_id), cwd)
         return LoadSessionResponse(models=fields.models, modes=fields.modes,
                                    config_options=list(fields.config_options), field_meta=fields.meta)
 
-    async def resume_session(self, cwd: str, session_id: str, mcp_servers: McpServers = None,
+    async def resume_session(self, cwd: str, session_id: object, mcp_servers: McpServers = None,
                              **kwargs: Any) -> ResumeSessionResponse:
-        fields = await self._replayed(session_id, cwd)
+        fields = await self._replayed(_editor_id(session_id), cwd)
         return ResumeSessionResponse(models=fields.models, modes=fields.modes,
                                      config_options=list(fields.config_options), field_meta=fields.meta)
 
-    async def _replayed(self, editor_id: str, cwd: str) -> Fields:
+    async def _replayed(self, editor_id: EditorSessionId, cwd: str) -> Fields:
         """`session/load` and `session/resume`: replay the transcript as updates, then answer."""
 
         def read() -> tuple[list[Update], Fields]:
@@ -220,13 +228,13 @@ class Agent:
             await self._client().session_update(session_id=editor_id, update=update)
         return fields
 
-    async def fork_session(self, cwd: str, session_id: str, mcp_servers: McpServers = None,
+    async def fork_session(self, cwd: str, session_id: object, mcp_servers: McpServers = None,
                            **kwargs: Any) -> ForkSessionResponse:
-        held, fields = await off_loop(self._fork, session_id, cwd)
+        held, fields = await off_loop(self._fork, _editor_id(session_id), cwd)
         return ForkSessionResponse(session_id=held.editor_id, models=fields.models, modes=fields.modes,
                                    config_options=list(fields.config_options), field_meta=fields.meta)
 
-    def _fork(self, editor_id: str, cwd: str) -> tuple[Held, Fields]:
+    def _fork(self, editor_id: EditorSessionId, cwd: str) -> tuple[Held, Fields]:
         from hermes.rpc.handlers import sessions
 
         parent = self._held_or_stored(editor_id, cwd)
@@ -234,12 +242,13 @@ class Agent:
         child = _mint()
         sessions.branch(self._call(services), m.BranchSession(session=parent.key, request=RequestId(uuid.uuid4().hex),
                                                               new_session=child))
-        held = Held(editor_id=child, key=child, cwd=parent.cwd, mode=parent.mode, reasoning=parent.reasoning)
+        held = Held(editor_id=EditorSessionId(child), key=child, cwd=parent.cwd, mode=parent.mode,
+                    reasoning=parent.reasoning)
         with self._lock:
-            self._held[child] = held
+            self._held[held.editor_id] = held
         return held, self._fields(held)
 
-    def _attach(self, editor_id: str, cwd: str) -> Held:
+    def _attach(self, editor_id: EditorSessionId, cwd: str) -> Held:
         held = self._held.get(editor_id)
         if held is not None:
             return held
@@ -250,7 +259,7 @@ class Agent:
         with self._lock:
             return self._held.setdefault(editor_id, held)
 
-    def _held_or_stored(self, editor_id: str, cwd: str) -> Held:
+    def _held_or_stored(self, editor_id: EditorSessionId, cwd: str) -> Held:
         held = self._held.get(editor_id)
         if held is not None and self._services().catalog.get(held.key) is None:
             raise not_found()  # nothing stored yet to copy
@@ -276,7 +285,7 @@ class Agent:
 
     # Settings.
 
-    async def set_session_model(self, model_id: str, session_id: str, **kwargs: Any) -> SetSessionModelResponse:
+    async def set_session_model(self, model_id: str, session_id: object, **kwargs: Any) -> SetSessionModelResponse:
         held = self._held_session(session_id)
 
         def pick() -> None:
@@ -288,14 +297,14 @@ class Agent:
         await off_loop(pick)
         return SetSessionModelResponse()
 
-    async def set_session_mode(self, mode_id: str, session_id: str, **kwargs: Any) -> SetSessionModeResponse:
+    async def set_session_mode(self, mode_id: str, session_id: object, **kwargs: Any) -> SetSessionModeResponse:
         held = self._held_session(session_id)
         if mode_id not in _session.MODES:
             raise invalid()
         held.mode = mode_id
         return SetSessionModeResponse()
 
-    async def set_config_option(self, config_id: str, session_id: str, value: str | bool,
+    async def set_config_option(self, config_id: str, session_id: object, value: str | bool,
                                 **kwargs: Any) -> SetSessionConfigOptionResponse:
         held = self._held_session(session_id)
         options = await off_loop(self._set_option, held, config_id, value)
@@ -330,7 +339,7 @@ class Agent:
 
     # Prompts.
 
-    async def prompt(self, prompt: list[prompts.Block], session_id: str, message_id: str | None = None,
+    async def prompt(self, prompt: list[prompts.Block], session_id: object, message_id: str | None = None,
                      **kwargs: Any) -> PromptResponse:
         held = self._held_session(session_id)
         try:
@@ -402,8 +411,8 @@ class Agent:
         route = _session.route(self.home)
         return None if route is None else ModelChoice(provider=route.provider, model=route.model)
 
-    def _held_session(self, session_id: str) -> Held:
-        held = self._held.get(session_id)
+    def _held_session(self, session_id: object) -> Held:
+        held = self._held.get(_editor_id(session_id))
         if held is None:
             raise not_found()
         return held

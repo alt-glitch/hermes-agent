@@ -6,7 +6,7 @@ import os
 from collections.abc import Iterable, Iterator
 from datetime import UTC, datetime
 from importlib import metadata
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, NewType
 
 from acp.schema import (
     AgentMessageChunk,
@@ -39,6 +39,9 @@ from hermes.rpc.types import (
     ToolCallPart,
     ToolResultPart,
 )
+
+EditorSessionId = NewType("EditorSessionId", str)
+"""An editor can hold a compression tip while Hermes works on the conversation root."""
 
 if TYPE_CHECKING:
     from hermes.core.home import Home
@@ -84,8 +87,8 @@ def route(home: Home) -> Any:
     environ = {**os.environ, **dotenv}
     config = ConfigStore(home.path).load(lookup=environ.get)
     try:
-        return resolve(RouteRequest.from_section(config.get("model"), dict(config.get("agent") or {}), config=config.data),
-                       environ)
+        request = RouteRequest.from_section(config.get("model"), dict(config.get("agent") or {}), config=config.data)
+        return resolve(request, environ)
     except RouteError:
         return None
 
@@ -192,7 +195,7 @@ def config_options(mode: str, current: ModelChoice | None, reasoning: str) -> li
     return options
 
 
-def provenance(editor_id: str, key: SessionId, row: SessionRow | None) -> dict[str, Json]:
+def provenance(editor_id: EditorSessionId, key: SessionId, row: SessionRow | None) -> dict[str, Json]:
     """Where the editor's id sits: the conversation's root, its current row (a compression moves
     it), and the conversation it was branched from."""
     current = row.tip if row is not None else key
@@ -216,7 +219,8 @@ def usage(row: SessionRow | None) -> Usage | None:
 # The transcript.
 
 
-type Replayed = UserMessageChunk | AgentMessageChunk | AgentThoughtChunk | ToolCallStart | ToolCallProgress | AgentPlanUpdate
+type Replayed = (UserMessageChunk | AgentMessageChunk | AgentThoughtChunk | ToolCallStart | ToolCallProgress
+                 | AgentPlanUpdate)
 
 
 def replay(services: Services, key: SessionId) -> Iterator[Replayed]:
