@@ -227,5 +227,6 @@ NODES = (
       handler='hermes.cli.commands.skills.transfer:remove',
       arguments=SkillsTapRemove),
     C(('skills', 'config'),
+      handler='hermes.cli.commands.skills.configure:configure',
       help='Interactive skill configuration — enable/disable individual skills'),
 )

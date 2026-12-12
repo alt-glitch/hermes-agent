@@ -191,9 +191,19 @@ class Choice:
     def _numbered(self) -> int | Nav:
         print(self.title)
         for index, label in enumerate(self.labels):
-            print(f"  {index + 1}. {label}")
+            tick = ("[✓] " if index in self.chosen else "[ ] ") if self.multi else ""
+            print(f"  {index + 1}. {tick}{label}")
         print()
         try:
+            if self.multi:
+                raw = input("Toggle numbers separated by commas, Enter to keep, q to cancel: ").strip()
+                if not raw:
+                    return self.selected
+                tokens = raw.replace(",", " ").split()
+                if not tokens or any(not v.isdecimal() or not 1 <= int(v) <= len(self.labels) for v in tokens):
+                    return CANCEL
+                self.chosen.symmetric_difference_update({int(v) - 1 for v in tokens})
+                return self.selected
             raw = input(f"Choice [1-{len(self.labels)}] ({self.selected + 1}): ").strip()
         except EOFError, KeyboardInterrupt:
             print()
