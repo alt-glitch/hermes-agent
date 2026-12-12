@@ -1,0 +1,16 @@
+{
+ "ratios": ["16:9", "19.5:9", "1:1", "1:2", "1:4", "1:8", "20:9", "21:9", "2:1", "2:3", "3:2", "3:4", "4:1", "4:3", "4:5", "5:4", "8:1", "9:16", "9:19.5", "9:20", "9:21", "auto"],
+ "preferences": {"landscape": ["16:9", "3:2", "4:3", "5:4", "21:9", "2:1", "19.5:9", "20:9", "4:1", "8:1"], "portrait": ["9:16", "2:3", "3:4", "4:5", "9:21", "1:2", "9:19.5", "9:20", "1:4", "1:8"], "square": ["1:1"]},
+ "models": {
+  "google/gemini-3.1-flash-lite-image": {"quality": [], "background": [], "output_format": [], "compression": false, "seed": false, "resolutions": ["1K"], "aspect_ratios": ["1:1", "1:4", "1:8", "2:3", "3:2", "3:4", "4:1", "4:3", "4:5", "5:4", "8:1", "9:16", "16:9", "21:9"], "max_n": 1},
+  "google/gemini-3.1-flash-image": {"quality": [], "background": [], "output_format": [], "compression": false, "seed": false, "resolutions": ["512", "1K", "2K", "4K"], "aspect_ratios": ["1:1", "1:4", "1:8", "2:3", "3:2", "3:4", "4:1", "4:3", "4:5", "5:4", "8:1", "9:16", "16:9", "21:9"], "max_n": 1},
+  "openai/gpt-image-2": {"quality": ["auto", "low", "medium", "high"], "background": ["auto", "opaque"], "output_format": [], "compression": true, "seed": false, "resolutions": [], "aspect_ratios": ["1:1", "3:2", "2:3", "4:3", "3:4", "16:9", "9:16", "21:9", "auto"], "max_n": 10},
+  "openai/gpt-image-1-mini": {"quality": ["auto", "low", "medium", "high"], "background": ["auto", "transparent", "opaque"], "output_format": [], "compression": true, "seed": false, "resolutions": [], "aspect_ratios": ["1:1", "3:2", "2:3", "auto"], "max_n": 10},
+  "microsoft/mai-image-2.5": {"quality": [], "background": [], "output_format": [], "compression": false, "seed": false, "resolutions": [], "aspect_ratios": ["1:1", "4:3", "3:4", "16:9", "9:16", "3:2", "2:3", "auto"], "max_n": 1},
+  "microsoft/mai-image-2.5-pro": {"quality": [], "background": [], "output_format": [], "compression": false, "seed": false, "resolutions": [], "aspect_ratios": ["1:1", "4:3", "3:4", "16:9", "9:16", "3:2", "2:3", "auto"], "max_n": 1},
+  "x-ai/grok-imagine-image-2.0": {"quality": ["low", "medium"], "background": [], "output_format": [], "compression": false, "seed": false, "resolutions": ["1K", "2K"], "aspect_ratios": ["1:1", "3:4", "4:3", "9:16", "16:9", "2:3", "3:2", "9:19.5", "19.5:9", "9:20", "20:9", "1:2", "2:1", "auto"], "max_n": 1},
+  "krea/krea-2-medium": {"quality": [], "background": [], "output_format": [], "compression": false, "seed": true, "resolutions": ["1K"], "aspect_ratios": ["1:1", "4:3", "3:2", "16:9", "4:5", "2:3", "9:16"], "max_n": 1},
+  "krea/krea-2-medium-turbo": {"quality": [], "background": [], "output_format": [], "compression": false, "seed": true, "resolutions": ["1K"], "aspect_ratios": ["1:1", "4:3", "3:2", "16:9", "4:5", "2:3", "9:16"], "max_n": 1},
+  "qwen/qwen-image-3-pro": {"quality": [], "background": [], "output_format": [], "compression": false, "seed": true, "resolutions": ["1K", "2K"], "aspect_ratios": ["1:1", "1:2", "1:4", "2:1", "2:3", "3:2", "3:4", "4:1", "4:3", "4:5", "5:4", "9:16", "16:9"], "max_n": 6}
+ }
+}

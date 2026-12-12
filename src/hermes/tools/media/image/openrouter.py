@@ -3,8 +3,8 @@
 (unavailable, timed out, no image) hands over to the next of the default chain.
 
 Credentials and base URL are the model layer's route for that provider (`OPENROUTER_API_KEY`, the
-Nous login). Models served only by OpenRouter's separate Image API are refused by name: that surface
-(per-model payloads and its live catalog) is not built here.
+Nous login). The standalone OpenRouter Image API uses its own catalog,
+reference limits, payload and result format (`image_api`).
 """
 
 import base64
@@ -13,6 +13,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from hermes.model import AuthStore, RouteRequest, resolve
+from hermes.tools.media.image import image_api
 from hermes.tools.media.image.providers import Request, failure, save, success
 from hermes.tools.media.vision import source
 from hermes.tools.net import DIRECT, Endpoints, Http, HttpError
@@ -26,10 +27,6 @@ _HEADERS = {"Content-Type": "application/json", "HTTP-Referer": "https://github.
             "X-Title": "Hermes Agent"}
 _DISPLAY = {"openrouter": "OpenRouter", "nous": "Nous Portal"}
 _ENV = {"openrouter": "OPENROUTER_IMAGE_MODEL", "nous": "NOUS_IMAGE_MODEL"}
-IMAGE_API_ONLY = frozenset({"google/gemini-3.1-flash-lite-image", "google/gemini-3.1-flash-image", "openai/gpt-image-2",
-                            "openai/gpt-image-1-mini", "microsoft/mai-image-2.5", "microsoft/mai-image-2.5-pro",
-                            "x-ai/grok-imagine-image-2.0", "krea/krea-2-medium", "krea/krea-2-medium-turbo",
-                            "qwen/qwen-image-3-pro"})
 
 
 def _chain(ctx: ToolContext, provider: str, model: str | None) -> list[str]:
@@ -64,16 +61,21 @@ def generate(ctx: ToolContext, r: Request, provider: str, endpoints: Endpoints =
     if not key or not base:
         return failure(f"No {display} credentials found. Configure {display} in `hermes tools` → Image Generation.",
                        "missing_api_key", provider, r, prompt="")
-    content: list[dict[str, Any]] = [{"type": "text", "text": r.prompt}]
-    content += [{"type": "image_url", "image_url": {"url": part}} for ref in r.sources[:3]
-                if (part := _part(ref, ctx)) is not None]
     chain = _chain(ctx, provider, r.model)
     outcome: dict[str, Any] = {}
+    chat: list[dict[str, Any]] = []
     for i, model in enumerate(chain):
-        if provider == "openrouter" and model in IMAGE_API_ONLY:
-            return failure(f"Model '{model}' is served by the OpenRouter Image API, which this build does not "
-                           "speak yet; pick a chat image model.", "model_access", provider, r, model)
-        outcome, retry = _chat(ctx, r, provider, model, base, key, content)
+        if provider == "openrouter" and image_api.selected(ctx, model, base, key, CHAIN):
+            inputs = [(ref, _part(ref, ctx)) for ref in r.sources]
+            refs = [url for _, url in inputs if url]
+            unreadable = [ref for ref, url in inputs if not url]
+            outcome, retry = image_api.generate(ctx, r, model, base, key, _HEADERS, refs, unreadable)
+        else:
+            if not chat:
+                chat.append({"type": "text", "text": r.prompt})
+                chat.extend({"type": "image_url", "image_url": {"url": url}}
+                            for ref in r.sources[:3] if (url := _part(ref, ctx)))
+            outcome, retry = _chat(ctx, r, provider, model, base, key, chat)
         if outcome.get("success") or retry is None or i == len(chain) - 1:
             return outcome
         logger.info("%s model %s %s; retrying with fallback %s", provider, model, retry, chain[i + 1])
@@ -87,7 +89,7 @@ def _chat(ctx: ToolContext, r: Request, provider: str, model: str, base: str, ke
             "image_config": {"aspect_ratio": _RATIOS.get(r.aspect, "1:1")}}
     try:
         reply = Http(ctx.environ, cancel=ctx.cancel, timeout=300.0).post(
-            f"{base}/chat/completions", json_body=body, headers={"Authorization": f"Bearer {key}", **_HEADERS}).json()
+            f"{base}/chat/completions", json_body=body, redirects=0, headers={"Authorization": f"Bearer {key}", **_HEADERS}).json()
     except HttpError as error:
         detail = error.json()
         message = (detail.get("error", {}).get("message") if isinstance(detail, dict)
