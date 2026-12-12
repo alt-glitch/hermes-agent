@@ -165,6 +165,13 @@ class SessionStore:
             anchor = prefix.anchor(usage, updated.last)
 
         def change(conn: sqlite3.Connection) -> int:
+            # A user returning to a swept conversation restores the whole compression line.
+            # An explicit archive on any segment remains the user's decision.
+            if message.role == "user" and conn.execute(
+                    "SELECT 1 FROM sessions WHERE id = ? AND auto_archived = 1", (session_id,)).fetchone():
+                members = _lineage_of(conn, session_id)
+                conn.execute("UPDATE sessions SET archived=0, auto_archived=0 WHERE auto_archived=1 "
+                             "AND id IN (SELECT value FROM json_each(?))", (json.dumps(members),))
             message_id = insert_message(conn, session_id, message, usage)
             if anchor:
                 # Do not overwrite malformed metadata or any unrelated session settings.
