@@ -1,3 +1,3 @@
-"""What the agent remembers and knows how to do: memory, the todo list, session search, skills, and the screening of text that enters the prompt."""
+"""Memory, profile descriptions, skills, session search, tasks, and prompt screening."""
 
-__all__ = ["memory", "session_search", "skills", "threats", "todo"]
+__all__ = ["memory", "profiles", "session_search", "skills", "threats", "todo"]

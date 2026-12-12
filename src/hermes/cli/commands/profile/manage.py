@@ -11,7 +11,9 @@ from typing import TYPE_CHECKING, Any
 from hermes.cli.commands.profile.names import Refused, initialize_home, read_meta, write_meta, write_wrapper
 from hermes.cli.context import NotBuilt
 from hermes.core import home as homes
+from hermes.core.config.store import Unreadable
 from hermes.core.profiles import names
+from hermes.tools.knowledge import profiles as descriptions
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -398,7 +400,25 @@ def describe_profile(ctx: Context) -> int:
         if broken:
             return Refused(f"profile describe: {message}", code=2, stderr=True).report()
     if args.auto:
-        raise NotBuilt("hermes profile describe --auto")
+        try:
+            targets = descriptions.missing(ctx.home) if args.all_missing else [
+                ctx.home.store.home(names.parse(raw, reserved_ok=True))
+            ]
+        except (OSError, ValueError) as error:
+            return Refused(f"Error: {error}", stderr=True).report()
+        if not targets:
+            print("All profiles already have descriptions.")
+            return 0
+        done = False
+        for target in targets:
+            try:
+                description = descriptions.describe(ctx.home, target, ctx.environ, overwrite=args.overwrite)
+            except (OSError, ValueError, Unreadable) as error:
+                print(f"profile describe {target.profile.name}: {error}", file=sys.stderr)
+                continue
+            print(f"Described '{target.profile.name}': {description}")
+            done = True
+        return 0 if done else 1
     try:
         home = ctx.home.path if names.canonical(raw) == "default" else ctx.home.store.home(names.parse(
             raw, reserved_ok=True)).path

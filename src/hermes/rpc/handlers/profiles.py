@@ -30,6 +30,7 @@ from hermes.rpc.handlers.gateway_state import read as read_gateway
 from hermes.rpc.server import Call, Fail, Handlers
 from hermes.rpc.transport import codec
 from hermes.rpc.types import Profile
+from hermes.tools.knowledge import profiles as descriptions
 
 if TYPE_CHECKING:
     from hermes.rpc.assembly import Services
@@ -49,6 +50,7 @@ def register(handlers: Handlers[Services]) -> None:
     handlers.add(m.PROFILES_GET_SOUL)(get_soul)
     handlers.add(m.PROFILES_SET_SOUL)(set_soul)
     handlers.add(m.PROFILES_UPDATE)(update)
+    handlers.add(m.PROFILES_DESCRIBE)(describe)
     handlers.add(m.PROFILES_IMPORT)(import_profile)
     handlers.add(m.PROFILES_EXPORT)(export_profile)
 
@@ -329,3 +331,13 @@ def import_profile(call: Call[Services], params: m.ImportProfile) -> m.ImportedP
                 names.wrapper_path(environ, name)):
             names.write_wrapper(name, name, environ)
     return m.ImportedProfile(name=name, desktop=_appearance(imported))
+
+
+def describe(call: Call[Services], params: m.ProfileRef) -> Profile:
+    home = call.services.home
+    target = _live(home.store, params.name)
+    try:
+        descriptions.describe(home, target, config_files.environ(), overwrite=True)
+    except (OSError, Unreadable, ValueError) as error:
+        raise Fail("conflict", str(error)) from None
+    return _profile(target.store, target.profile, _active(target.store))

@@ -18,7 +18,7 @@ from hermes.core.home import InvalidProfileName, ProfileId
 from hermes.core.ids import InvalidId, task_id
 from hermes.core.redact import Mode, Redactor
 from hermes.core.units import epoch_seconds, seconds
-from hermes.kanban import attachments, tasks
+from hermes.kanban import attachments, tasks, transfer
 from hermes.kanban.boards import Board, BoardError, Boards, MissingBoard, required_slug
 from hermes.kanban.moves import MoveFailed, MoveRequest, move_task
 from hermes.kanban.triage import Triage
@@ -65,6 +65,8 @@ def register(handlers: Handlers[Services]) -> None:
     handlers.add(m.KANBAN_ESTIMATE)(estimate)
     handlers.add(m.KANBAN_DEPENDENCY)(dependency)
     handlers.add(m.KANBAN_PLAN)(plan)
+    handlers.add(m.KANBAN_EXPORT_BOARD)(export_board)
+    handlers.add(m.KANBAN_IMPORT_BOARD)(import_board)
 
 
 @contextmanager
@@ -446,3 +448,32 @@ def estimate(call: Call[Services], params: kt.EstimateTask) -> kt.TaskEstimate:
     complexity = str(parsed.get("complexity") or "").strip().upper()
     return kt.TaskEstimate(est_tokens=tokens, complexity=complexity if complexity in {"S", "M", "L"} else None,
                            rationale=str(parsed.get("rationale") or ""))
+
+
+def export_board(call: Call[Services], params: kt.ExportBoard) -> m.BoardArchive:
+    destination = Path(params.destination)
+    if not destination.is_absolute() or not destination.name.lower().endswith((".tar.gz", ".tgz")):
+        raise Fail("invalid_params", "Choose a .tar.gz or .tgz archive.", path="$.destination")
+    boards = _boards(call)
+    with _errors(), boards.lock():
+        try:
+            result = transfer.export_board(boards, params.board, destination)
+        except transfer.ERRORS as error:
+            raise Fail("invalid_params", str(error), path="$.destination") from None
+    return m.BoardArchive(destination=result["archive"])
+
+
+def import_board(call: Call[Services], params: kt.ImportBoard) -> kt.ImportedBoard:
+    archive = Path(params.archive)
+    if not archive.is_absolute():
+        raise Fail("invalid_params", "Choose an archive.", path="$.archive")
+    boards = _boards(call)
+    with _errors(), boards.lock():
+        try:
+            result = transfer.import_board(boards, archive)
+        except transfer.ERRORS as error:
+            raise Fail("invalid_params", str(error), path="$.archive") from None
+    return kt.ImportedBoard(
+        board=result["board"], name=result["name"], requested_board=result["requested_board"],
+        warnings=tuple(result["warnings"]),
+    )

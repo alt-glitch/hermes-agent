@@ -17,6 +17,7 @@ __all__ = [
     "moves",
     "runner",
     "tasks",
+    "transfer",
     "triage",
     "workers",
     "workspace",

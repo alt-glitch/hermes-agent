@@ -1065,6 +1065,9 @@ class ImportedProfile:
     desktop: ProfileAppearance | None
 
 
+PROFILES_DESCRIBE = Method(
+    "profiles.describe", ProfileRef, Profile, "Generate a description from the profile's skills.", Lane.WRITE,
+)
 PROFILES_UPDATE = Method("profiles.update", UpdateProfile, Profile, "Change profile presentation.", Lane.WRITE)
 PROFILES_GET_SOUL = Method("profiles.get_soul", ProfileRef, ProfileSoul, "Read SOUL.md and its revision.")
 PROFILES_SET_SOUL = Method("profiles.set_soul", SetProfileSoul, ProfileSoul, "Replace a profile's SOUL.md.", Lane.WRITE)
@@ -1584,6 +1587,12 @@ KANBAN_DOWNLOAD = Method("kanban.download", kt.TaskFileRef, kt.TaskDownload, "Re
 KANBAN_DETACH = Method("kanban.detach", kt.TaskFileRef, Deleted, "Remove a task attachment.", Lane.WRITE)
 KANBAN_ESTIMATE = Method("kanban.estimate", kt.EstimateTask, kt.TaskEstimate, "Estimate worker effort.", Lane.WRITE)
 KANBAN_DEPENDENCY = Method("kanban.dependency", kt.TaskDependency, KanbanTask, "Edit a dependency.", Lane.WRITE)
+KANBAN_EXPORT_BOARD = Method(
+    "kanban.export_board", kt.ExportBoard, BoardArchive, "Export a portable board.", Lane.WRITE,
+)
+KANBAN_IMPORT_BOARD = Method(
+    "kanban.import_board", kt.ImportBoard, kt.ImportedBoard, "Import a portable board.", Lane.WRITE,
+)
 KANBAN_PLAN = Method("kanban.plan", kt.PlanTask, KanbanTask, "Plan a triage task.", Lane.WRITE)
 GATEWAY_RESTART = Method("gateway.restart", Empty, Ok, "Request a messaging gateway restart.", Lane.WRITE)
 MESSAGING_LIST = Method("messaging.list", Empty, msg.MessagingChannels, "Messaging platforms on this profile.")
@@ -1781,7 +1790,7 @@ METHODS: tuple[Method, ...] = (
     BOTS_GET, BOTS_OPEN, GROUPS_SEND, GROUPS_STOP, GROUPS_LIST, GROUPS_CREATE, GROUPS_RENAME, GROUPS_LOG,
     GROUPS_MEMBERS, GROUPS_DISBAND,
     PROFILES_LIST, PROFILES_CREATE, PROFILES_DELETE, PROFILES_RENAME, PROFILES_ACTIVATE,
-    PROFILES_UPDATE, PROFILES_GET_SOUL, PROFILES_SET_SOUL, PROFILES_EXPORT, PROFILES_IMPORT,
+    PROFILES_UPDATE, PROFILES_DESCRIBE, PROFILES_GET_SOUL, PROFILES_SET_SOUL, PROFILES_EXPORT, PROFILES_IMPORT,
     SKILLS_SET_ENABLED, TOOLS_SET_ENABLED,
     SKILLS_SEARCH, SKILLS_CATALOG, SKILLS_PREVIEW, SKILLS_INSTALL, SKILLS_UNINSTALL,
     SKILLS_UPDATES, SKILLS_UPDATE,
@@ -1797,7 +1806,7 @@ METHODS: tuple[Method, ...] = (
     KANBAN_BOARDS, KANBAN_CREATE_BOARD, KANBAN_UPDATE_BOARD, KANBAN_ARCHIVE_BOARD,
     KANBAN_BOARD, KANBAN_MOVE, KANBAN_OPTIONS, KANBAN_CREATE, KANBAN_DETAIL, KANBAN_EDIT, KANBAN_COMMENT, KANBAN_DELETE,
     KANBAN_LOG, KANBAN_RECLAIM, KANBAN_REASSIGN, KANBAN_ATTACH, KANBAN_DOWNLOAD,
-    KANBAN_DETACH, KANBAN_ESTIMATE, KANBAN_DEPENDENCY, KANBAN_PLAN,
+    KANBAN_DETACH, KANBAN_ESTIMATE, KANBAN_DEPENDENCY, KANBAN_PLAN, KANBAN_EXPORT_BOARD, KANBAN_IMPORT_BOARD,
     COMMANDS_LIST, COMMANDS_RUN, FILES_COMPLETE, ATTACHMENTS_PUT, ATTACHMENTS_ADD_PATH, VOICE_TRANSCRIBE, VOICE_SPEAK,
     VOICE_STREAM, VOICE_RENDER, VOICE_LIVE_STATUS, VOICE_LIVE_SESSION, WAKE_CONTROL,
     MCP_LIST, MCP_ADD, MCP_ENABLE, MCP_FILTER, MCP_REMOVE, MCP_PROBE, MCP_LOGIN, MCP_LOGOUT,

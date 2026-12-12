@@ -88,3 +88,22 @@ class PlanTask:
     board: str
     task: str
     decompose: bool
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ExportBoard:
+    board: str
+    destination: str
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ImportBoard:
+    archive: str
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ImportedBoard:
+    board: str
+    requested_board: str
+    name: str
+    warnings: tuple[str, ...]
