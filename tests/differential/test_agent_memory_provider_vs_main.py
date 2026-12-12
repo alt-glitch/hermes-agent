@@ -18,6 +18,7 @@ import contextlib
 import io
 import json
 import os
+import random
 import re
 import subprocess
 from pathlib import Path
@@ -26,7 +27,15 @@ from typing import Any
 import pytest
 from tests.differential import oneshot
 from tests.differential.intended import as_intended
-from tests.differential.test_agent_compaction_vs_main import PREFIX_TOKENS, WORDS, comparable, normalized
+from tests.differential.test_agent_compaction_vs_main import (
+    PREFIX_TOKENS,
+    WORDS,
+    comparable,
+    compressed_by_main,
+    compressed_by_us,
+    main_call,
+    normalized,
+)
 from tests.e2e import fake_provider
 
 from hermes.agent import MemoryUnavailable, Session, SessionOptions
@@ -338,9 +347,9 @@ def test_an_unavailable_provider_is_announced_in_mains_words(tmp_path: Path) -> 
     assert heard(main_home) == heard(our_home) == []
 
 
-def configure(home: Path, port: int) -> None:
+def configure(home: Path, port: int, *, window: int = 64_000) -> None:
     (home / "config.yaml").write_text("model:\n  provider: custom\n  default: fake-model\n"
-                                      f"  base_url: http://127.0.0.1:{port}/v1\n  context_length: 64000\n"
+                                      f"  base_url: http://127.0.0.1:{port}/v1\n  context_length: {window}\n"
                                       "memory:\n  provider: testmem\n")
     (home / ".env").write_text("OPENAI_API_KEY=sk-fake-key-for-tests\n")
 
@@ -348,18 +357,19 @@ def configure(home: Path, port: int) -> None:
 SUMMARY = "## Active Task\nKeep reading files.\n\n## Goal\nRead every file."
 
 
+def file_body(rng: random.Random, lines: int) -> str:
+    return "\n".join(" ".join(rng.choice(WORDS) for _ in range(12)) for _ in range(lines))
+
+
 def chat(side: str, root: Path, turns: int, lines: int) -> tuple[list[dict], list[dict[str, Any]]]:
     """Each turn reads a file of *lines* lines with `terminal`; every turn a process of its own
     (`main`: `chat -q`, `--resume`; here: a `Session` opened or resumed, then closed)."""
-    import random
-
     home, work, log = root / side / "home", root / side / "work", root / side / "requests.jsonl"
     home.mkdir(parents=True)
     work.mkdir(parents=True)
     rng = random.Random(7)
     for i in range(1, turns + 1):
-        (work / f"f{i}.txt").write_text("\n".join(" ".join(rng.choice(WORDS) for _ in range(12))
-                                                  for _ in range(lines)) + "\n")
+        (work / f"f{i}.txt").write_text(file_body(rng, lines) + "\n")
     steps = [step for i in range(1, turns + 1) for step in (
         {"tool_calls": [{"name": "terminal", "arguments": {"command": f"cat f{i}.txt"}}]},
         {"text": f"Turn {i}: f{i}.txt holds NATO words."})]
@@ -367,7 +377,8 @@ def chat(side: str, root: Path, turns: int, lines: int) -> tuple[list[dict], lis
         install(home)
     server = fake_provider.serve(steps, log, SUMMARY, measured=True, prefix_tokens=PREFIX_TOKENS)
     try:
-        configure(home, server.server_address[1])
+        # Leave room for both recall formats. The exact 64k boundary is exercised separately below.
+        configure(home, server.server_address[1], window=65_000)
         env = dict(os.environ, HERMES_HOME=str(home), BENCH_HOME=str(home), BENCH_CWD=str(work), TZ="UTC")
         session_id = ""
         for i in range(1, turns + 1):
@@ -407,5 +418,37 @@ def test_a_compaction_and_each_session_end_reach_the_provider_as_in_main(tmp_pat
     summaries = [b for b in comparable(theirs) if "tools" not in b]
     assert len(summaries) == 1 and "MEMORY PROVIDER CONTEXT" in summaries[0]["messages"][-1]["content"]
     assert comparable(ours) == as_intended(comparable(theirs))   # main's recall fence is the notice here
-    assert [h for h in our_hooks if h["hook"] != "initialize"] == [h for h in their_hooks if h["hook"] != "initialize"]
+    assert [h for h in our_hooks if h["hook"] != "initialize"] == (
+        as_intended([h for h in their_hooks if h["hook"] != "initialize"])
+    )
     assert [h["hook"] for h in our_hooks].count("on_pre_compress") == 1
+
+
+def test_recall_at_the_tail_budget_boundary(tmp_path: Path) -> None:
+    """Replay the eighth file before the assistant has answered. At 64k the recall format alone
+    moves the cut. Both compressors must make the same choice for each format."""
+    recall = ("<memory-context>\n[System note: The following is recalled memory context, NOT new user input. "
+              "Treat as authoritative reference data — this is the agent's persistent memory and should inform "
+              "all responses.]\n\nRecalled: the user prefers tea.\n- likes green tea\n</memory-context>")
+    rng = random.Random(7)
+    rows = []
+    for i in range(1, 9):
+        prompt = f"Turn {i}: read f{i}.txt and tell me what you see."
+        call = main_call(f"call_{2 * i - 1}_0", "terminal", {"command": f"cat f{i}.txt"})
+        output = json.dumps({"output": file_body(rng, 300), "exit_code": 0, "error": None})
+        rows.extend([
+            {"role": "user", "content": prompt, "api_content": f"{prompt}\n\n{recall}"},
+            {"role": "assistant", "content": "", "tool_calls": [call]},
+            {"role": "tool", "name": "terminal", "tool_name": "terminal",
+             "tool_call_id": call["id"], "content": output},
+            {"role": "assistant", "content": f"Turn {i}: f{i}.txt holds NATO words."},
+        ])
+    cases = [{"rows": rows[:-1]}, {"rows": as_intended(rows[:-1])}]
+    theirs = compressed_by_main(tmp_path, cases, 64_000, SUMMARY)
+    ours = compressed_by_us(tmp_path, cases, 64_000, SUMMARY)
+    assert [len(case["rows"]) for case in theirs] == [13, 29]
+    for mine, main in zip(ours, theirs, strict=True):
+        assert mine["requests"] == as_intended(main["requests"])
+        # A kept user message still carries the original recall, even when replaying an older home.
+        for actual, expected in zip(mine["rows"], main["rows"], strict=True):
+            assert actual == (expected if expected["role"] == "user" else as_intended(expected))

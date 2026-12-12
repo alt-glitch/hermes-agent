@@ -42,7 +42,7 @@ def main() -> None:
                 patch.object(cc, "_today_for_prompt", lambda: spec["today"]):
             rows = compressor.compress([dict(r) for r in case["rows"]], current_tokens=10**6,
                                        focus_topic=case.get("focus"))
-        kept = ("role", "content", "tool_calls", "tool_call_id")
+        kept = ("role", "content", "api_content", "tool_calls", "tool_call_id")
         out.append({"requests": sent, "rows": [{k: r[k] for k in kept if k in r} for r in rows]})
     print(json.dumps(out, ensure_ascii=False))
 

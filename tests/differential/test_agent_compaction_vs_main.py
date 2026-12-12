@@ -230,6 +230,8 @@ def ours_shaped(row: dict) -> dict:
     """A row as the rewrite holds it: a tool row names no tool (the call it answers does), a call
     carries only its id (`main` adds the Responses ids beside it)."""
     shaped = {k: v for k, v in row.items() if k not in MAIN_ONLY}
+    if row.get("api_content"):
+        shaped["content"] = shaped.pop("api_content")  # recalled context is charged and sent with the user row
     if row.get("tool_calls"):
         shaped["tool_calls"] = [{k: v for k, v in call.items() if k not in MAIN_ONLY} for call in row["tool_calls"]]
     return shaped
