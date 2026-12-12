@@ -103,7 +103,7 @@ class ToolStarted:
     labels: tuple[ToolLabel, ...] = ()
     """What the line names instead of the bare tool name: one per bridged call, MCP or connector
     tool (`GitHub · create issue`); empty for a stock tool called directly."""
-    started_at: float | None = None
+    started_at: float
     """When the call started (Unix seconds, the server's clock): a row shows how long it has run.
     A stored call's duration is its `tool` row's `created_at` minus its assistant row's."""
 

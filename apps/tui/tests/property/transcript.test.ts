@@ -128,7 +128,7 @@ function script(turns: readonly Turn[], chunk: number): Script {
         end: null,
         preview: null,
         labels: [],
-        started_at: null,
+        started_at: event.started_at,
       })
     if (event.kind === 'tool.finished') {
       const tool = current.tools.get(event.call)
@@ -166,7 +166,7 @@ function script(turns: readonly Turn[], chunk: number): Script {
           arguments: '{}',
           preview: null,
           labels: [],
-          started_at: null,
+          started_at: 0,
         })
       const assistant: Message = {
         id: message,
@@ -287,7 +287,43 @@ function run(events: readonly Event[]): Transcript {
   return store
 }
 
+function firstTool(store: Transcript) {
+  const row = store.rows().find(r => r.kind === 'assistant')
+  return row?.kind === 'assistant' ? row.tools[0] : undefined
+}
+
 describe('transcript identity', () => {
+  test('a reconnect during a tool keeps its running state and server start time', () => {
+    const answer = {
+      text: '',
+      reasoning: '',
+      tools: [{ name: 'terminal', result: 'ok', error: false }],
+    }
+    const s = script([{ prompt: 'run', interrupted: false, replies: [answer] }], 1)
+    const at = s.events.findIndex(event => event.kind === 'tool.finished')
+    const state = s.live[at]
+    if (!state?.turn) throw new Error('missing live tool')
+    const replay = new Transcript(() => 12_000)
+    for (const event of s.events.slice(0, at)) replay.apply(event)
+    expect(firstTool(replay)).toMatchObject({ status: 'running', startedAt: 0, finishedAt: null })
+
+    for (const historyFirst of [true, false]) {
+      const resumed = new Transcript(() => 12_000)
+      const history = s.stored.filter(message => message.role !== 'tool')
+      if (historyFirst) resumed.history(history)
+      resumed.apply({ kind: 'reset', state })
+      if (!historyFirst) resumed.history(history)
+      expect(firstTool(resumed)).toEqual(firstTool(replay))
+      for (const event of s.events.slice(at)) resumed.apply(event)
+      expect(firstTool(resumed)).toMatchObject({
+        status: 'done',
+        result: 'ok',
+        startedAt: 0,
+        finishedAt: 12_000,
+      })
+    }
+  })
+
   test('duplicates, replays and resets give the clean transcript; history merges by id', () => {
     fc.assert(
       fc.property(

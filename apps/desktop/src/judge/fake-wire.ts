@@ -842,7 +842,7 @@ export class FakeBackend {
           arguments: JSON.stringify(push.args),
           preview: null,
           labels: [],
-          started_at: null,
+          started_at: this.clock() / 1000,
         })
         return
       }

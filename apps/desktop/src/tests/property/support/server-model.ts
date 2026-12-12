@@ -575,7 +575,7 @@ class TurnRun {
       arguments: `{"n":${j}}`,
       preview: null,
       labels: [],
-      started_at: null,
+      started_at: 1000 + server.frames.length,
     })
     if (t.ask !== 'none') {
       const prompt = promptFor(t.ask, ids.prompt(this.i, k, j), this.id, call)

@@ -248,7 +248,13 @@ export class Transcript {
         const row = this.assistant(event.message, event.turn)
         const key = this.callKey(event.message, event.call)
         if (!row.tools.includes(key)) row.tools.push(key)
-        if (this.calls.has(key)) return true
+        const known = this.calls.get(key)
+        if (known !== undefined) {
+          // A committed assistant row may introduce the call before its start event.
+          if (known.status === 'running')
+            this.calls.set(key, { ...known, startedAt: event.started_at * 1000 })
+          return true
+        }
         this.calls.set(key, {
           call: event.call,
           name: event.name,
@@ -256,7 +262,7 @@ export class Transcript {
           status: 'running',
           progress: '',
           result: null,
-          startedAt: this.now(),
+          startedAt: event.started_at * 1000,
           finishedAt: null,
         })
         return true
@@ -441,7 +447,8 @@ export class Transcript {
       const key = this.callKey(tool.message, tool.call)
       if (!row.tools.includes(key)) row.tools.push(key)
       const known = this.calls.get(key)
-      if (known !== undefined && known.finishedAt !== null) continue
+      // History alone cannot tell whether a call with no result is still running.
+      if (known !== undefined && known.result !== null) continue
       this.calls.set(key, {
         call: tool.call,
         name: tool.name,
@@ -449,7 +456,7 @@ export class Transcript {
         status: tool.status,
         progress: tool.progress,
         result: known?.result ?? null,
-        startedAt: known?.startedAt ?? this.now(),
+        startedAt: tool.started_at * 1000,
         finishedAt: tool.status === 'running' ? null : this.now(),
       })
     }

@@ -44,7 +44,7 @@ interface Tool {
   readonly name: string
   readonly message: MessageId
   readonly arguments: string
-  readonly startedAt: number | null
+  readonly startedAt: number
   state: ToolState
   progress: string
   finishedAt: number | null
@@ -82,7 +82,7 @@ export class SessionState {
     return {
       state: t.state,
       progress: t.progress,
-      seconds: t.startedAt === null ? null : Math.max(0, end - t.startedAt),
+      seconds: Math.max(0, end - t.startedAt),
     }
   }
 
@@ -156,7 +156,7 @@ export class SessionState {
             name: event.name,
             message: event.message,
             arguments: event.arguments,
-            startedAt: event.started_at ?? now,
+            startedAt: event.started_at,
             state: 'running',
             progress: '',
             finishedAt: null,

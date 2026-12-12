@@ -305,7 +305,7 @@ class LiveTool:
     """How it ended, once it has (`status` says done or error; this says which kind)."""
     preview: str | None = None
     labels: tuple[ToolLabel, ...] = ()
-    started_at: float | None = None
+    started_at: float
     """When the call started (Unix seconds, the server's clock), so a client that joins mid-call
     shows how long it has run."""
 
