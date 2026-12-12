@@ -93,6 +93,13 @@ def _pane(home: Path, work: Path, *args: str, resumed: str = "", native: bool = 
                 _until(master, b'["text","dock.draft","replace",""]')
                 _editor_event(master, "send", text="Second prompt")
             else:
+                os.write(master, b"/theme nous\r")
+                _until(master, b"light-dark(#956E00, #F5B820)")
+                os.write(master, b"/theme skin\r")
+                _until(master, b"light-dark(#D89B04, #FFBF00)")
+                os.write(master, b"/theme tern\r")
+                _until(master, b'"name":"hermes-theme"}')
+                assert json.loads((home / "hermes-tern" / "settings.json").read_text()) == {"theme": "tern"}
                 os.write(master, b"/model other-local --provider custom\r")
                 _until(master, "other-local · custom from the next turn.".encode())
                 os.write(master, b"/effort high\r")

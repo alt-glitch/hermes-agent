@@ -8,26 +8,9 @@
  */
 
 import type { Line, Span, Style } from '../text/styled'
-import SKINS from './skins.json'
+import { skinData } from '@hermes/terminal-model/skins'
+export { isSkin, SKIN_NAMES } from '@hermes/terminal-model/skins'
 import type { Theme } from './theme'
-
-interface SkinData {
-  readonly colors: Readonly<Record<string, string>>
-  readonly light_colors: Readonly<Record<string, string>>
-  readonly dark_colors: Readonly<Record<string, string>>
-  readonly branding: Readonly<Record<string, string>>
-  readonly tool_prefix: string
-  readonly banner_logo: string
-  readonly banner_hero: string
-}
-
-const TABLE: Readonly<Record<string, SkinData>> = SKINS
-
-export const SKIN_NAMES: readonly string[] = Object.keys(TABLE)
-
-export function isSkin(name: string): boolean {
-  return Object.hasOwn(TABLE, name)
-}
 
 /** Rich markup (`[bold #A3261F]…[/]`, the form main's skin art is written in) as styled lines. */
 export function markupLines(markup: string): Line[] {
@@ -61,7 +44,7 @@ export function markupLines(markup: string): Line[] {
 
 /** `base` (the dark or light palette) with skin `name` laid over it. Unknown names give `base`. */
 export function skinned(base: Theme, name: string): Theme {
-  const skin = TABLE[name]
+  const skin = skinData(name)
   if (skin === undefined || name === 'default') return { ...base, skin: name }
   const colors = { ...skin.colors, ...(base.name === 'light' ? skin.light_colors : skin.dark_colors) }
   const c = (...keys: string[]): string | undefined => {

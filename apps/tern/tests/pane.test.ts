@@ -192,8 +192,15 @@ function setup(lostReply?: 'accepted' | 'refused', jobCharts?: boolean) {
     io.push(JSON.stringify({ jsonrpc: '2.0', id, ...result }) + '\n')
   })
   const display = () => View.from(view(app))
-  const app = new Pane(client, spec, display, () => client.detach())
-  return { home, spec, client, io, sent, app, display, reviews, refused, config }
+  const sheets: (string | null)[] = []
+  const app = new Pane(
+    client,
+    spec,
+    display,
+    () => client.detach(),
+    css => sheets.push(css),
+  )
+  return { home, spec, client, io, sent, app, display, reviews, refused, config, sheets }
 }
 
 for (const outcome of ['accepted', 'refused'] as const) {
@@ -201,6 +208,11 @@ for (const outcome of ['accepted', 'refused'] as const) {
     const { app, client, io, sent } = setup(outcome)
     await client.attach(io.transport)
     await app.start()
+    const profileCalls = (method: string) =>
+      sent.filter(
+        call => field(call, 'method') === method && field(field(call, 'params'), 'session') === null,
+      )
+    expect(profileCalls('session.follow')).toHaveLength(1)
     app.chat.draft.set('Once')
     app.chat.attachments.push(
       decode('Attachment', { id: 'image1', name: 'image', mime: 'image/png', size: 4 }),
@@ -226,7 +238,12 @@ for (const outcome of ['accepted', 'refused'] as const) {
       expect(app.chat.attachments).toHaveLength(1)
       expect(app.chat.transcript.rows()).toHaveLength(0)
     }
+    expect(profileCalls('session.follow')).toHaveLength(2)
+    expect(client.cursor(null)).not.toBeNull()
     await app.close()
+    expect(profileCalls('session.unfollow')).toHaveLength(1)
+    expect(client.cursor(null)).toBeNull()
+    expect(client.cursor(app.chat.id)).toBeNull()
   })
 }
 
@@ -236,7 +253,10 @@ test('a real TSP tree, profile-local viewer registration, refused send and clean
   await client.attach(io.transport)
   await app.start()
   const session = app.chat.id
-  expect(field(sent[1], 'params')).toEqual({
+  expect(field(sent[1], 'method')).toBe('session.follow')
+  expect(field(sent[1], 'params')).toEqual({ session: null, epoch: null, after: null })
+  expect(field(sent[2], 'method')).toBe('plugin.call')
+  expect(field(sent[2], 'params')).toEqual({
     plugin: 'hermes-tern',
     method: 'viewer.set',
     session,
@@ -615,5 +635,99 @@ test('bad flags, unsupported settings and failed writes preserve the command and
   expect(app.chat.header).toBe(header)
   expect(sent.map(call => field(call, 'method'))).not.toContain('models.set_default')
   expect(sent.map(call => field(call, 'method'))).not.toContain('config.set')
+  await app.close()
+})
+
+test('theme preview cancels without writing and a confirmed theme preserves sibling settings', async () => {
+  const { app, client, io, home, display, sheets, config, sent } = setup(undefined, false)
+  const file = join(home, 'hermes-tern', 'settings.json')
+  const stored = { jobCharts: false, thoughts: false, unfamiliar: { name: 'keep' }, theme: 'nous' }
+  writeFileSync(file, JSON.stringify(stored))
+  await client.attach(io.transport)
+  await app.start()
+  expect(app.showReasoning).toBe(false)
+  expect(sheets.at(-1)).toContain('light-dark(#956E00, #F5B820)')
+  await app.command('/theme')
+  expect(display().find('layer')?.kind).toBe('picker')
+  const key = (name: string) => app.key({ name, shift: false, meta: false, ctrl: false, alt: false })
+  await key('down')
+  expect(sheets.at(-1)).toContain('light-dark(#D89B04, #FFBF00)')
+  await key('escape')
+  expect(display().find('layer')).toBeUndefined()
+  expect(sheets.at(-1)).toContain('#F5B820')
+  expect(readFileSync(file, 'utf8')).toBe(JSON.stringify(stored))
+  config['display.skin'] = 'slate'
+  await app.command('/theme')
+  await key('down')
+  await key('enter')
+  expect(display().find('layer')).toBeUndefined()
+  expect(sheets.at(-1)).toContain('#7eb8f6')
+  expect(parseJson(readFileSync(file, 'utf8'))).toEqual({ ...stored, theme: 'skin' })
+  config['display.skin'] = 'ares'
+  const params = { seq: 0, epoch: 'epoch', session: null, event: { kind: 'reset', state: null } }
+  io.push(JSON.stringify({ jsonrpc: '2.0', method: 'event', params }) + '\n')
+  const changed = { ...params, seq: 1, event: { kind: 'config.changed', keys: ['display.skin'] } }
+  io.push(JSON.stringify({ jsonrpc: '2.0', method: 'event', params: changed }) + '\n')
+  await new Promise(resolve => setImmediate(resolve))
+  expect(sheets.at(-1)).toContain('#DD4A3A')
+  expect(sent.map(call => field(call, 'method'))).not.toContain('config.set')
+  await app.command('/theme tern')
+  expect(sheets.at(-1)).toBeNull()
+  await app.close()
+})
+
+test('only confirmed skin writes repaint the Tern surface and corrupt preferences survive', async () => {
+  const { app, client, home, io, sheets, sent, refused } = setup()
+  await client.attach(io.transport)
+  await app.start()
+  await app.command('/theme skin')
+  await app.command('/skin mono')
+  expect(field(sent.at(-1), 'params')).toEqual({ changes: { 'display.skin': 'mono' }, revision: 'before' })
+  expect(sheets.at(-1)).toContain('#aaaaaa')
+  refused.add('config.set')
+  await app.run(() => app.command('/skin slate'))
+  expect(app.error).toContain('Refused')
+  expect(sheets.at(-1)).toContain('#aaaaaa')
+  const file = join(home, 'hermes-tern', 'settings.json')
+  writeFileSync(file, '{"jobCharts":')
+  await app.run(() => app.command('/theme nous'))
+  expect(app.error).toContain('settings.json')
+  expect(readFileSync(file, 'utf8')).toBe('{"jobCharts":')
+  expect(sheets.at(-1)).toContain('#aaaaaa')
+  await app.close()
+})
+
+test('reasoning cards follow Tern preferences across chats without changing the CLI or model', async () => {
+  const { app, client, io, sent, display, home } = setup()
+  await client.attach(io.transport)
+  await app.start()
+  const delta = decode('Event', {
+    kind: 'reasoning.delta',
+    message: 'message1',
+    offset: 0,
+    text: 'Test detail',
+  })
+  const tree = () => JSON.stringify(display().find('main')?.wire())
+  app.chat.apply(delta)
+  expect(tree()).toContain('Test detail')
+  expect(tree()).toContain('"collapsed":true')
+  await app.command('/reasoning hide')
+  expect(tree()).not.toContain('Test detail')
+  await app.command('/new')
+  app.chat.apply(delta)
+  expect(tree()).not.toContain('Test detail')
+  await app.command('/reasoning show')
+  await app.command('/reasoning full')
+  expect(tree()).toContain('Test detail')
+  expect(tree()).toContain('"collapsed":false')
+  const path = join(home, 'hermes-tern', 'settings.json')
+  expect(parseJson(readFileSync(path, 'utf8'))).toEqual({ thoughts: true, reasoningFull: true })
+  writeFileSync(path, JSON.stringify({ thoughts: false }))
+  await app.command('/new')
+  app.chat.apply(delta)
+  expect(tree()).not.toContain('Test detail')
+  expect(sent.map(call => field(call, 'method'))).not.toContain('commands.run')
+  expect(sent.map(call => field(call, 'method'))).not.toContain('config.set')
+  expect(sent.map(call => field(call, 'method'))).not.toContain('sessions.update')
   await app.close()
 })

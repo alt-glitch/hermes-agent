@@ -23,6 +23,12 @@ Open `/model` or `/effort` to choose settings for the next turn. You can also ty
 efforts, or use `/effort inherit` to follow your profile again. Add `--global` to
 a model or effort command to also save the choice for new conversations.
 
+Use `/theme` to preview Tern, Nous or Hermes skin colors. Press Enter to save or Esc
+to cancel. In skin mode, `/skin slate` changes the profile's built-in skin. Use
+`/reasoning hide` or `/reasoning show` to control the reasoning cards. Use
+`/reasoning full` to start them expanded or `/reasoning clamp` to start them collapsed.
+These display preferences live in `$HERMES_HOME/hermes-tern/settings.json`.
+
 Set `enterprise_hosts` through `hermes plugins config hermes-tern` to allow links to a GitHub
 Enterprise host.
 

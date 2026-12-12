@@ -5,6 +5,7 @@
   "type": "module",
   "exports": {
     "./palette": "./src/palette.ts",
+    "./skins": "./src/skins.ts",
     "./history": "./src/history.ts",
     "./transcript": "./src/transcript.ts"
   },

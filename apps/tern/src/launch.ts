@@ -1,5 +1,5 @@
 import { readFileSync, unlinkSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { preferences } from './preferences'
 import { paneFile, writePaneFile } from './paneFiles'
 import {
   decode,
@@ -26,17 +26,6 @@ export interface Launch {
   readonly toolProgress: string
   readonly charts: 'auto' | 'manual' | 'off'
   readonly tern: JsonObject
-}
-
-function chartPreference(home: string): Launch['charts'] {
-  try {
-    const settings = parseJson(readFileSync(join(home, 'hermes-tern', 'settings.json'), 'utf8'))
-    const charts = field(settings, 'jobCharts')
-    if (typeof charts === 'boolean') return charts ? 'auto' : 'off'
-  } catch {
-    // Without an explicit preference, ask before sending a sample to the chart model.
-  }
-  return 'manual'
 }
 
 export function launch(env: NodeJS.ProcessEnv): Launch {
@@ -78,7 +67,7 @@ export function launch(env: NodeJS.ProcessEnv): Launch {
     query: option('query'),
     image: option('image'),
     toolProgress: option('tool_progress'),
-    charts: chartPreference(home),
+    charts: preferences(home).charts,
     tern,
   }
 }

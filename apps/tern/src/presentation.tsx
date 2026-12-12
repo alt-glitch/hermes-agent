@@ -4,11 +4,12 @@ import { field, isJsonArray, type Json } from '@hermes/wire'
 import type { EditEvent, SendEvent, ViewInput } from '@stencil-hq/tern'
 import { changeModel, currentEffort } from './model'
 import type { Pane } from './pane'
+import { THEMES } from './theme'
 import { activity } from './activity'
 import { replyParts } from './replyParts'
 import type { Questions } from './questions'
 
-function message(row: Row, progress: string, showReasoning: boolean) {
+function message(row: Row, { progress, showReasoning, reasoningFull }: Pane) {
   if (row.kind === 'user')
     return (
       <message key={'message-' + row.id} author="You" side="end" tone={row.pending ? 'pending' : 'user'}>
@@ -29,7 +30,7 @@ function message(row: Row, progress: string, showReasoning: boolean) {
   return (
     <message key={'message-' + row.id} author="Hermes">
       {showReasoning && row.reasoning !== '' && (
-        <card head="Reasoning" collapsible collapsed icon="bulb">
+        <card head="Reasoning" collapsible collapsed={!reasoningFull} icon="bulb">
           <md>{row.reasoning}</md>
         </card>
       )}
@@ -291,7 +292,36 @@ export function view(app: Pane): ViewInput {
       )}
     </card>
   )
+  const { colors } = app
+  const preview = colors.preview
+  const select = (item?: string) => {
+    colors.select(item)
+    app.draw()
+  }
+  const use = (item?: string) => {
+    if (colors.preview && item) return app.run(() => colors.command(item))
+    return
+  }
   return {
+    layer: preview && (
+      <picker
+        title="Theme"
+        items={THEMES}
+        current={[colors.mode]}
+        selected={preview}
+        actions={[
+          { id: 'cancel', keys: ['esc'], label: 'Cancel' },
+          { id: 'use', keys: ['enter'], label: 'Use', primary: true },
+        ]}
+        onAction={{
+          cancel: () => select(),
+          close: () => select(),
+          use: () => use(colors.preview ?? undefined),
+        }}
+        onActivate={event => use(event.item)}
+        onSelect={event => select(event.item)}
+      />
+    ),
     main: [
       chat.older && (
         <button key="older" icon="history" onClick={() => app.run(() => app.older())}>
@@ -303,7 +333,7 @@ export function view(app: Pane): ViewInput {
           <text tone="muted">Use /attach to add a file or /sessions to resume a conversation.</text>
         </card>
       ),
-      rows.map(row => message(row, app.progress, app.showReasoning)),
+      rows.map(row => message(row, app)),
       activity(app),
       links(app),
     ],

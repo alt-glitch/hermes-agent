@@ -23,7 +23,9 @@ import {
 } from '@hermes/wire'
 import type { Key } from '@stencil-hq/tern'
 import { forget, remember, type Launch } from './launch'
-import { effortCommand, modelCommand } from './model'
+import { currentEffort, effortCommand, modelCommand } from './model'
+import { preferences, savePreference } from './preferences'
+import { Colors, THEMES } from './theme'
 import type { Questions } from './questions'
 
 const PLUGIN = 'hermes-tern'
@@ -37,11 +39,14 @@ export class Pane {
   private readonly history: History
   private items: Item[] = []
   private readonly drafts = new Map<SessionId, { text: string; attachments: Attachment[] }>()
+  private leaveServer?: () => void
   private hiddenPalette = ''
   private selectedIndex = 0
   private previousQuery = ''
   progress: string
+  readonly colors: Colors
   showReasoning = true
+  reasoningFull = false
   chat: Conversation
   results: Results | null = null
   mode: BusyMode = 'queue'
@@ -55,7 +60,9 @@ export class Pane {
     readonly spec: Launch,
     readonly draw: () => void,
     readonly quit: () => void,
+    stylesheet: (css: string | null) => void,
   ) {
+    this.colors = new Colors(client, spec.home, stylesheet)
     this.progress = spec.toolProgress
     this.history = new History(join(spec.home, '.hermes_history'))
     this.chat = new Conversation(newSessionId(), this.history, spec.create)
@@ -93,6 +100,8 @@ export class Pane {
       ['attach', 'Include a local file'],
       ['model', 'Choose a model for this conversation'],
       ['effort', 'Choose a reasoning effort for this conversation'],
+      ['theme', 'Preview Tern, Nous or Hermes skin colors'],
+      ['skin', 'Choose a Hermes skin for this profile'],
       ['older', 'Read earlier messages'],
       ['sessions', 'Switch conversations'],
       ['agents', 'Show delegated work'],
@@ -126,6 +135,13 @@ export class Pane {
     if (id && this.spec.worktree && this.spec.create.cwd) {
       await this.client.call('sessions.update', { session: id, cwd: this.spec.create.cwd })
     }
+    // Config edits are sent on the profile stream, separate from chat events.
+    this.leaveServer = await this.client.follow(null, event => {
+      if (event.kind !== 'config.changed' || !this.online) return
+      void this.commands().catch((error: unknown) => this.report(error))
+      if (this.colors.mode === 'skin' || this.colors.preview === 'skin')
+        void this.colors.skinCommand('').catch((error: unknown) => this.report(error))
+    })
     await this.open(id)
     this.online = true
     if (resume && this.spec.restored)
@@ -184,6 +200,8 @@ export class Pane {
     }
     if (chat.header) await Promise.all([this.refresh(chat), chat.activity.load(this.client, chat.id)])
     await Promise.all([this.linked(chat), this.commands()])
+    if (this.colors.mode === 'skin' || this.colors.preview === 'skin')
+      await this.colors.skinCommand('').catch((error: unknown) => this.report(error))
     this.online = true
     this.draw()
   }
@@ -201,8 +219,6 @@ export class Pane {
       // Follow first so messages committed during the history read are deduplicated by id.
       chat.leave = await this.client.follow(session, event => {
         chat.apply(event)
-        if (event.kind === 'config.changed' && chat === this.chat)
-          void this.commands().catch((error: unknown) => this.report(error))
         if (
           event.kind === 'plugin.event' &&
           event.plugin === PLUGIN &&
@@ -247,6 +263,10 @@ export class Pane {
       this.drafts.delete(session)
     }
     this.chat = chat
+    const settings = preferences(this.spec.home)
+    this.showReasoning = settings.thoughts
+    this.reasoningFull = settings.full
+    await this.colors.load(settings.theme).catch((error: unknown) => this.report(error))
     this.results = null
     if (old.leave) {
       old.leave()
@@ -264,6 +284,7 @@ export class Pane {
     this.closed = true
     forget(this.spec)
     this.chat.leave?.()
+    this.leaveServer?.()
     try {
       if (this.online) await this.viewer(this.chat, false)
     } finally {
@@ -304,9 +325,26 @@ export class Pane {
       case '/model':
         this.results = null
         return modelCommand(this.client, this.chat, args)
-      case '/reasoning':
-        if (!args || ['show', 'hide', 'full', 'clamp', 'status'].includes(args)) break
-        return effortCommand(this.client, this.chat, args)
+      case '/theme':
+        return this.colors.command(args)
+      case '/skin':
+        this.chat.transcript.note('system', await this.colors.skinCommand(args))
+        return
+      case '/reasoning': {
+        if (args === 'hide' || args === 'show') {
+          savePreference(this.spec.home, { thoughts: args === 'show' })
+          this.showReasoning = args === 'show'
+        } else if (args === 'full' || args === 'clamp') {
+          savePreference(this.spec.home, { reasoningFull: args === 'full' })
+          this.reasoningFull = args === 'full'
+        } else if (args && args !== 'status') return effortCommand(this.client, this.chat, args)
+        const state = !this.showReasoning ? 'hidden' : this.reasoningFull ? 'expanded' : 'collapsed'
+        this.chat.transcript.note(
+          'system',
+          'Reasoning · ' + (currentEffort(this.chat) ?? 'default') + ' · ' + state,
+        )
+        return
+      }
       case '/effort':
         this.results = null
         return effortCommand(this.client, this.chat, args)
@@ -380,11 +418,10 @@ export class Pane {
     })
     if (reply.session) await this.open(reply.session)
     if (reply.output) this.chat.transcript.note('panel', reply.output)
-    if (verb === '/reasoning' && (args === 'show' || args === 'hide')) this.showReasoning = args === 'show'
     if (verb === '/help')
       this.chat.transcript.note(
         'panel',
-        '**Tern** · /model · /effort · /sessions [search] · /older · /attach path · /queue · /steer · /interrupt · /stop · /new · /quit',
+        '**Tern** · /model · /effort · /theme · /skin · /reasoning · /sessions [search] · /older · /attach path · /queue · /steer · /interrupt · /stop · /new · /quit',
       )
   }
 
@@ -489,6 +526,17 @@ export class Pane {
     }
     if (key.ctrl && key.name === 'd' && !draft.text && !form) return this.close()
     if (!this.online || this.working) return
+    const preview = this.colors.preview
+    if (preview) {
+      if (key.name === 'enter') return this.run(() => this.colors.command(preview))
+      if (key.name === 'escape') this.colors.select(undefined)
+      if (key.name === 'up' || key.name === 'down') {
+        const index = THEMES.findIndex(theme => theme.id === preview)
+        this.colors.select(THEMES[(index + (key.name === 'up' ? -1 : 1) + THEMES.length) % THEMES.length]?.id)
+      }
+      this.draw()
+      return
+    }
     if (!form && key.alt && !key.ctrl && !key.meta) {
       const oldest = this.chat.queue[0]
       if (key.name === 'up' && oldest) return this.run(() => this.withdraw(oldest, 'edit'))

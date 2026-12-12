@@ -41,6 +41,7 @@ async function main() {
     () => {
       void terminal.close()
     },
+    css => surface.stylesheet('hermes-theme', css),
   )
 
   async function reconnect(delay = 250): Promise<void> {
