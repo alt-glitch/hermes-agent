@@ -1,5 +1,6 @@
 """A Screen belongs to the authenticated gateway profile. Only its lease holder may send input."""
 
+import base64
 import json
 from collections.abc import Generator
 from contextlib import contextmanager
@@ -25,6 +26,7 @@ def register(handlers: Handlers[Services]) -> None:
     handlers.add(m.DISPLAY_ACQUIRE)(acquire)
     handlers.add(m.DISPLAY_RELEASE)(release)
     handlers.add(m.DISPLAY_INPUT)(send)
+    handlers.add(m.DISPLAY_PASTE)(paste)
     handlers.add(m.DISPLAY_DETACH)(detach)
 
 
@@ -128,4 +130,20 @@ def send(call: Call[Services], params: dt.DisplayInput) -> m.Ok:
 def detach(call: Call[Services], params: m.Empty) -> m.Ok:
     with _access(call) as display:
         display.detach(call.connection)
+        return m.Ok()
+
+
+def paste(call: Call[Services], params: dt.DisplayPaste) -> m.Ok:
+    with _access(call) as display:
+        display.check(params.generation, call.connection)
+        if display.human is not call.connection:
+            raise Fail("conflict", "Take control of this display first.")
+        try:
+            data = params.text.encode("utf-8")
+        except UnicodeEncodeError:
+            raise Fail("invalid_params", "Paste requires valid Unicode text.") from None
+        if not data or b"\0" in data or len(data) > 256 * 1024:
+            raise Fail("invalid_params", "Paste plain text up to 256 KiB.")
+        if display.send("paste " + base64.b64encode(data).decode("ascii")) != "ok":
+            raise Fail("unsupported", "Pasting on this private display requires Tk on the gateway.")
         return m.Ok()

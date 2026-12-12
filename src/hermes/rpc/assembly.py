@@ -59,7 +59,7 @@ class Services:
 LIGHT = frozenset({"hello", "ping", "session.follow", "session.unfollow", "sessions.list", "sessions.query",
                    "sessions.get", "sessions.artifacts", "sessions.read_artifact", "bots.get", "bots.open",
                    "bots.activity", "display.status", "display.start", "display.stop", "display.frame",
-                   "display.detach", "display.input", "display.lease.acquire", "display.lease.release",
+                   "display.detach", "display.input", "display.paste", "display.lease.acquire", "display.lease.release",
                    "sessions.messages", "sessions.search", "turn.interrupt", "turn.unqueue", "turn.respond"})
 
 

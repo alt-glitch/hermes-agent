@@ -1107,6 +1107,7 @@ DISPLAY_ACQUIRE = Method("display.lease.acquire", dt.DisplayChange, dt.DisplaySt
                          "Take control of this display.", Lane.WRITE)
 DISPLAY_RELEASE = Method("display.lease.release", dt.DisplayChange, dt.DisplayStatus,
                          "Hand this display back to the agent.", Lane.WRITE)
+DISPLAY_PASTE = Method("display.paste", dt.DisplayPaste, Ok, "Paste plain text while holding control.", Lane.WRITE)
 DISPLAY_INPUT = Method("display.input", dt.DisplayInput, Ok, "Send input while holding control.", Lane.WRITE)
 
 
@@ -2050,7 +2051,7 @@ METHODS: tuple[Method, ...] = (
     PROVIDERS_CANCEL, ENDPOINTS_PROBE, ENDPOINTS_LIST, ENDPOINTS_SAVE, ENDPOINTS_REMOVE, ENDPOINTS_ACTIVATE,
     USAGE_SUMMARY, LOGS_READ, GATEWAY_RESTART,
     DISPLAY_STATUS, DISPLAY_START, DISPLAY_STOP, DISPLAY_FRAME, DISPLAY_DETACH,
-    DISPLAY_ACQUIRE, DISPLAY_RELEASE, DISPLAY_INPUT,
+    DISPLAY_ACQUIRE, DISPLAY_RELEASE, DISPLAY_INPUT, DISPLAY_PASTE,
     BOTS_GET, BOTS_ACTIVITY, BOTS_OPEN, GROUPS_SEND, GROUPS_STOP, GROUPS_LIST, GROUPS_CREATE, GROUPS_RENAME, GROUPS_LOG,
     GROUPS_MEMBERS, GROUPS_SETTINGS, GROUPS_DISBAND,
     PROFILES_LIST, PROFILES_CREATE, PROFILES_DELETE, PROFILES_RENAME, PROFILES_ACTIVATE,

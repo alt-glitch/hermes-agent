@@ -11,12 +11,17 @@ import io
 import json
 import os
 import secrets
+import select
 import shutil
 import signal
 import struct
 import subprocess
 import sys
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from tkinter import Tk
 
 
 def _authority(path: Path) -> None:
@@ -74,13 +79,48 @@ class _Seat:
     def flush(self) -> None:
         self.x.XSync(self.handle, 0)
 
+    def paste(self) -> None:
+        self.release()
+        self.key("Control_L", True)
+        self.key("v", True)
+        self.release()
+        self.flush()
+
+
+def _clipboard(display: str, text: str) -> Tk | None:
+    """Serve only the private X server's CLIPBOARD selection. No file or argv carries the text."""
+    try:
+        from tkinter import TclError, Tk
+    except ImportError:
+        return None
+    try:
+        root = Tk(screenName=display)
+        root.tk.call("encoding", "system", "utf-8")
+        root.withdraw()
+        root.clipboard_clear()
+        root.clipboard_append(text)
+        root.update()
+        return root
+    except TclError:
+        return None
+
 
 def _run(display: str) -> None:
     from PIL import ImageGrab
 
     seat = _Seat(display)
     print(display, flush=True)
-    for line in sys.stdin:
+    clipboard = None
+    while True:
+        # X selections are delivered by the owning process on request. Pump
+        # events only while this controller has explicitly supplied text.
+        if clipboard is not None:
+            clipboard.update()
+            if not select.select([sys.stdin], [], [], 0.025)[0]:
+                continue
+        line = sys.stdin.readline()
+        if not line:
+            break
         if line == "frame\n":
             # An explicit xdisplay disables Pillow's OS screenshot fallbacks.
             picture = ImageGrab.grab(xdisplay=display)
@@ -88,8 +128,21 @@ def _run(display: str) -> None:
             picture.save(buffer, format="JPEG", quality=82)
             print(base64.b64encode(buffer.getvalue()).decode("ascii"), flush=True)
             continue
-        if line == "release\n":
+        if line == "release\n" or line.startswith("paste "):
             seat.release()
+            if clipboard is not None:
+                clipboard.clipboard_clear()
+                clipboard.selection_clear(selection="CLIPBOARD")
+                clipboard.update()
+                clipboard.destroy()
+                clipboard = None
+            if line.startswith("paste "):
+                clipboard = _clipboard(display, base64.b64decode(line[6:]).decode("utf-8"))
+                line = ""
+                if clipboard is None:
+                    print("unsupported", flush=True)
+                    continue
+                seat.paste()
         else:
             for event in json.loads(line):
                 if event["key"]:

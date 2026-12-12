@@ -59,10 +59,30 @@ class Process:
         stream = self.worker.stdin
         assert stream is not None
         payload = (command + "\n").encode("ascii")
-        # Input batches fit one atomic pipe write. At most one command is outstanding.
-        if len(payload) > 4096 or stream.write(payload) != len(payload):
-            raise DisplayError("Screen input was not accepted.")
+        # The display lock allows only one outstanding command. A large paste
+        # needs more than one pipe write; never let a stalled worker block a lease.
+        if len(payload) <= 4096:
+            if stream.write(payload) != len(payload):
+                raise DisplayError("Screen input was not accepted.")
+        else:
+            self._write_large(stream.fileno(), payload)
         return self._reply()
+
+    @staticmethod
+    def _write_large(fd: int, payload: bytes) -> None:
+        deadline = time.monotonic() + 8
+        pending = memoryview(payload)
+        os.set_blocking(fd, False)
+        try:
+            with selectors.DefaultSelector() as selector:
+                selector.register(fd, selectors.EVENT_WRITE)
+                while pending:
+                    left = deadline - time.monotonic()
+                    if left <= 0 or not selector.select(left):
+                        raise DisplayError("The private display stopped accepting input.")
+                    pending = pending[os.write(fd, pending):]
+        finally:
+            os.set_blocking(fd, True)
 
     def close(self) -> None:
         if self.worker.stdin:

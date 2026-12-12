@@ -2,6 +2,7 @@
 
 import asyncio
 import base64
+import importlib.util
 import io
 import json
 import os
@@ -21,7 +22,7 @@ from websockets.typing import Subprotocol
 from hermes.core.config.store import Config
 from hermes.core.home import Home
 from hermes.rpc import assembly
-from hermes.rpc.display_types import DisplayChange, DisplayEvent, DisplayInput
+from hermes.rpc.display_types import DisplayChange, DisplayEvent, DisplayInput, DisplayPaste
 from hermes.rpc.handlers import display
 from hermes.rpc.methods import Empty
 from hermes.rpc.server import Call, Connection, Dispatcher, Fail
@@ -369,3 +370,66 @@ def test_automatic_screen_starts_only_for_a_headed_local_browser(tmp_path: Path)
         headed = replace(ctx, config=Config({**settings, "browser": {"headed": True}}))
         with agent_action(headed, "browser_exec") as private:
             assert private.environ["DISPLAY"] and display.status(viewer, Empty()).running
+
+@pytest.mark.skipif(sys.platform != "linux" or not shutil.which("Xvfb") or not importlib.util.find_spec("_tkinter"),
+                    reason="needs private Xvfb and Tk clipboard support")
+def test_explicit_paste_is_private_scoped_to_the_current_lease_and_cleared_on_release(tmp_path: Path) -> None:
+    (tmp_path / "config.yaml").write_text("bot_desktop:\n  geometry: 640x480\n  min_free_memory_mb: 0\n")
+    with closing(assembly.start(Home.at(tmp_path))) as app:
+        first, other = _desktop(app), _desktop(app)
+        opened = display.start(first, Empty())
+        display.frame(other, Empty())
+        payload = "private 🪴 日本語" * 1000
+        paste = DisplayPaste(generation=opened.generation, text=payload)
+        assert payload not in repr(paste)
+        with pytest.raises(Fail, match="Take control"):
+            display.paste(first, paste)
+        held = display.acquire(first, DisplayChange(generation=opened.generation))
+        paste = replace(paste, generation=held.generation)
+        with pytest.raises(Fail, match="Another viewer"):
+            display.paste(other, paste)
+        for invalid in ("", "\0", "📎" * 65537, "\ud800"):
+            with pytest.raises(Fail, match="Paste"):
+                display.paste(first, replace(paste, text=invalid))
+        assert app.services.screen and app.services.screen.process
+        env = app.services.screen.process.environment
+        ready = Path(env["HOME"]) / "ready"
+        client = """from pathlib import Path
+from tkinter import Entry, Tk
+root = Tk()
+entry = Entry(root)
+entry.pack()
+root.update()
+entry.focus_force()
+root.update()
+Path.home().joinpath("ready").touch()
+def check():
+    if entry.get() == "private 🪴 日本語" * 1000:
+        root.destroy()
+    else:
+        root.after(20, check)
+check()
+root.mainloop()
+"""
+        with subprocess.Popen([sys.executable, "-I", "-c", client], env=env) as window:
+            try:
+                deadline = time.monotonic() + 5
+                while not ready.exists():
+                    assert time.monotonic() < deadline and window.poll() is None
+                    time.sleep(0.02)
+                assert display.paste(first, paste).ok
+                assert window.wait(timeout=5) == 0
+            finally:
+                window.terminate()
+        returned = display.release(first, DisplayChange(generation=held.generation))
+        display.acquire(other, DisplayChange(generation=returned.generation))
+        with pytest.raises(Fail, match="Screen changed"):
+            display.paste(first, paste)
+        empty = """from tkinter import Tk, TclError
+root = Tk()
+try:
+    assert not root.clipboard_get()
+except TclError:
+    pass
+"""
+        subprocess.run([sys.executable, "-I", "-c", empty], env=env, check=True, timeout=5)

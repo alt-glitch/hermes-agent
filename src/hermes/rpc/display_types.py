@@ -40,3 +40,11 @@ class DisplayEvent:
 class DisplayInput:
     generation: str
     events: tuple[DisplayEvent, ...]
+
+
+@dataclass(frozen=True, slots=True, kw_only=True, repr=False)
+class DisplayPaste:
+    """One explicit user paste for the current Screen controller. Plain text, up to 256 KiB."""
+
+    generation: str
+    text: str
