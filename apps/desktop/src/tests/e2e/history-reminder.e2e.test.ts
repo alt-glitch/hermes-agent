@@ -19,6 +19,16 @@ const installReplies = `(() => {
   console.info('history signal ready')
   WebSocket.prototype.send = function (raw) {
     const request = JSON.parse(raw)
+    if (request.method === 'bots.activity') {
+      const observe = event => {
+        const message = JSON.parse(event.data)
+        if (message.id === request.id && message.result) {
+          this.removeEventListener('message', observe)
+          window.activityReady = true
+        }
+      }
+      this.addEventListener('message', observe)
+    }
     const reply = data => this.dispatchEvent(new MessageEvent('message', {
       data: JSON.stringify({jsonrpc:'2.0', id:request.id, ...data})
     }))
@@ -43,13 +53,15 @@ const installReplies = `(() => {
   }
 })()`
 
-for (const action of ['on', 'off', 'later', 'stale', 'reconnect']) {
+for (const action of ['on', 'off', 'later', 'stale', 'reconnect', 'delivery']) {
   test(`portal: history reminder needs an explicit decision (${action})`, async () => {
-    const w = await World.create([])
+    const w = await World.create(action === 'delivery' ? [{ text: 'A parcel arrived.' }] : [])
     world = w
     const app = await w.launch()
     await guard(w, app, 'history-reminder-' + action, async () => {
       await app.waitFor("!!document.querySelector('[data-composer-input]')", 'initial composer')
+      if (action === 'delivery')
+        await app.eval("localStorage.setItem('hermes.plugin.hermes-bots.activity-toasts','true')")
       await app.page.call('Page.enable', {})
       await app.page.call('Page.addScriptToEvaluateOnNewDocument', { source: installReplies })
       await app.page.call('Page.reload', {})
@@ -61,6 +73,20 @@ for (const action of ['on', 'off', 'later', 'stale', 'reconnect']) {
       const trigger =
         "[...document.querySelectorAll('.toast-action')].find(x=>x.innerText==='Review options')"
       await app.waitFor(`!!(${trigger})`, 'low disk warning', 10_000)
+      if (action === 'delivery') {
+        await app.waitFor('window.activityReady === true', 'first activity snapshot')
+        w.seed('Delivery status')
+        await app.waitFor(
+          "document.querySelector('.toast-title')?.innerText==='Hermes has new activity'",
+          'newer alert',
+        )
+        await app.click('.toast-action')
+        await app.waitFor(
+          `document.body.innerText.includes('A parcel arrived.') && !!(${trigger})`,
+          'chat and earlier warning',
+        )
+        expect(await app.eval('window.decisions')).toEqual([])
+      }
       expect(await app.eval("!!document.querySelector('[role=dialog]')")).toBe(false)
       await app.eval(`(${trigger}).click()`)
       const modal = "document.querySelector('[role=dialog]')"
@@ -80,7 +106,8 @@ for (const action of ['on', 'off', 'later', 'stale', 'reconnect']) {
         expect(await app.eval('window.decisions')).toEqual([])
       }
       if (action === 'later') await app.screenshot(join(w.dir, 'history-review.png'))
-      const pick = action === 'stale' ? 'on' : action === 'reconnect' ? 'off' : action
+      const pick =
+        action === 'stale' ? 'on' : action === 'reconnect' || action === 'delivery' ? 'off' : action
       const button = `[data-retention="${pick}"]`
       await app.click(button)
       await app.waitFor('window.decisions.length === 1', 'one request')

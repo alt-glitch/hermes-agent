@@ -1045,6 +1045,15 @@ test('portal: activity notifications survive restart and open a fresh CLI delive
     expect(await again.text('.toast-title')).toBe('Hermes has new activity')
     await again.screenshot(join(w.dir, 'activity-notification.png'))
     await again.click('.toast-action')
+    await again.waitFor(`!${has('Hermes has new activity')}`, 'the delivery notice closed')
+    // An independent disk warning can be underneath the delivery. Dismiss
+    // only that warning, leaving unexpected actions visible to the assertion.
+    await again.eval(`(() => {
+      const warning = document.querySelector('.toast[data-kind=warning]')
+      if (warning?.querySelector('.toast-action')?.innerText === 'Review options' &&
+          warning.querySelector('.toast-title')?.innerText === 'Low disk space · default')
+        warning.querySelector('.toast-dismiss').click()
+    })()`)
     await again.waitFor(
       `${has('Delivery status')} && ${has('A parcel arrived.')} && !document.querySelector('.toast-action')`,
       'opened the notified chat',
