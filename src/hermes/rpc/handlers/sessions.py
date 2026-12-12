@@ -20,6 +20,7 @@ from hermes.rpc.handlers.profiles import roster_history, roster_home
 from hermes.rpc.handlers.projects import directory, require_project
 from hermes.rpc.handlers.records import message_of, message_ref, session_of, session_ref, transcript_message
 from hermes.rpc.live.sessions import Busy, BusyElsewhere
+from hermes.rpc.maintenance import busy_checker
 from hermes.rpc.server import Call, Fail, Handlers
 from hermes.rpc.transport.codec import encode
 from hermes.rpc.types import (
@@ -35,6 +36,7 @@ from hermes.rpc.types import (
     SessionId,
     TextPart,
 )
+from hermes.store import retention
 from hermes.store.queries import (
     Archived,
     BadCursor,
@@ -50,8 +52,11 @@ from hermes.store.queries import (
 )
 from hermes.store.queries import MessageMatch as StoredMessageMatch
 from hermes.store.queries import query as run
+from hermes.store.sessions import DeleteRefused, SessionStore, Unsupported
 
 if TYPE_CHECKING:
+    import sqlite3
+
     from hermes.rpc.assembly import Services
     from hermes.store.catalog import Catalog, SessionRow, StoredMessage
 
@@ -65,6 +70,7 @@ def register(handlers: Handlers[Services]) -> None:
     handlers.add(m.SESSIONS_GET)(get)
     handlers.add(m.SESSION_CONTEXT_BREAKDOWN)(context_breakdown)
     handlers.add(m.SESSION_COMPRESS)(compress)
+    handlers.add(m.SESSION_PRUNE)(prune)
     handlers.add(m.SESSIONS_MESSAGES)(messages)
     handlers.add(m.SESSIONS_UPDATE)(update)
     handlers.add(m.SESSIONS_DELETE)(delete)
@@ -177,6 +183,32 @@ def context_breakdown(call: Call[Services], params: m.SessionRef) -> m.SessionCo
     return m.SessionContext(model=report.model, context_max=window, context_used=report.context_used,
                             estimated_total=report.estimated_total, source=report.source,
                             categories=tuple(m.ContextCost(id=c.id, tokens=c.tokens) for c in report.categories))
+
+
+def prune(call: Call[Services], params: m.PruneSessions) -> m.Pruned:
+    """Re-select inside the profile owner's transaction. Never trust a client list of ids."""
+    services = call.services
+    policy = (retention.NeverActive(params.never_active_before) if params.never_active_before is not None
+              else retention.Prune(params.include_archived, params.include_pinned))
+    if isinstance(policy, retention.NeverActive) and policy.before > time.time():
+        raise Fail("conflict", "The never-active cutoff must be in the past.")
+
+    def apply(conn: sqlite3.Connection) -> retention.Removed:
+        if reason := services.profile_owner.problem():
+            raise DeleteRefused(reason)
+        return retention.apply(conn, params.filters, policy, params.reviewed, time.time(),
+                               busy=busy_checker(services.home))
+
+    try:
+        result = services.state.write(apply)
+    except (DeleteRefused, RunsElsewhere) as error:
+        raise Fail("conflict", str(error)) from None
+    except Unsupported as error:
+        raise Fail("unsupported", str(error)) from None
+    retention.remove_transcripts(services.profile_owner, SessionStore(services.state), set(result.ids))
+    for ident in result.ids:
+        services.streams.emit(None, ev.SessionsChanged(session=session_ref(ident), change="deleted"))
+    return m.Pruned(deleted=len(result.ids), routing_deleted=result.routes, skipped=result.skipped)
 
 
 def compress(call: Call[Services], params: m.Compress) -> m.Compressed:

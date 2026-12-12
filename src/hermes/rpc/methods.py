@@ -73,6 +73,7 @@ from hermes.store.projects import Project
 from hermes.store.queries import BotActivity
 from hermes.store.queries import SessionQuery as StoreQuery
 from hermes.store.rooms import Group, GroupEvent, GroupMember, GroupPause, GroupSettings, GroupVersion, RoomId
+from hermes.store.session_dump import SessionMatch
 
 PROTOCOL = 1
 """Bumped when a change is not additive. `hello` refuses a client that speaks another number."""
@@ -237,6 +238,23 @@ class SessionContext:
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
+class PruneSessions:
+    """Profile-local maintenance. The fingerprint binds the write to the previewed rows."""
+    reviewed: str
+    filters: SessionMatch
+    include_archived: bool = False
+    include_pinned: bool = False
+    never_active_before: float | None = None
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Pruned:
+    deleted: int
+    routing_deleted: int
+    skipped: int
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
 class Compress:
     session: SessionId
     through: MessageId | None
@@ -379,6 +397,9 @@ SESSIONS_GET = Method("sessions.get", SessionRef, Session, "One session's header
 SESSION_CONTEXT_BREAKDOWN = Method(
     "session.context_breakdown", SessionRef, SessionContext,
     "Read the active transcript's measured or estimated context usage without waking the agent.")
+SESSION_PRUNE = Method(
+    "session.prune", PruneSessions, Pruned, "Prune reviewed history through the active owner.", Lane.WRITE,
+    (ev.SessionsChanged,))
 SESSION_COMPRESS = Method(
     "session.compress", Compress, Compressed, "Summarize older context, keeping the readable history.", Lane.WRITE,
     (ev.SessionUpdated, ev.SessionsChanged))
@@ -2191,7 +2212,7 @@ METHODS: tuple[Method, ...] = (
     DELEGATIONS_CONTROL, PROJECTS_LIST, PROJECTS_OPEN, PROJECTS_CREATE, PROJECTS_DELETE,
     PROJECTS_UPDATE, PROJECTS_ADD_FOLDER, PROJECTS_SET_ACTIVE,
     PROJECTS_COUNTS, PROJECTS_SESSIONS,
-    SESSION_INFO, SESSION_CONTEXT_BREAKDOWN, SESSION_COMPRESS, SESSION_FOLLOW, SESSION_UNFOLLOW,
+    SESSION_INFO, SESSION_CONTEXT_BREAKDOWN, SESSION_COMPRESS, SESSION_PRUNE, SESSION_FOLLOW, SESSION_UNFOLLOW,
     TURN_SEND, TURN_INTERRUPT, TURN_UNQUEUE, TURN_RESPOND,
     SETUP_RUNTIME_CHECK, MODELS_LIST, MODELS_SET_DEFAULT, MODELS_PRESET, MODELS_FALLBACKS,
     PETS_LIST, PETS_SELECT, PETS_READ, PETS_STUDIO,

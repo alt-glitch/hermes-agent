@@ -59,9 +59,9 @@ class SessionMatch:
     min_tool_calls: int | None = None
     max_tool_calls: int | None = None
 
-    def where(self) -> tuple[str, list[object]]:
-        """The SQL condition over `sessions s` and its parameters; only ended rows qualify."""
-        clauses, params = ["s.ended_at IS NOT NULL"], []
+    def where(self, *, include_open: bool = False) -> tuple[str, list[object]]:
+        """The SQL condition over `sessions s` and its parameters. Open sessions need explicit opt-in."""
+        clauses, params = ["1" if include_open else "s.ended_at IS NOT NULL"], []
         for field in fields(self):
             value = getattr(self, field.name)
             if value is None or (isinstance(value, str) and not value):

@@ -10,7 +10,7 @@ import hashlib
 from pathlib import Path
 
 from hermes.core.fs import read_state
-from hermes.core.proc import Lease, LeaseRecord, acquire
+from hermes.core.proc import Lease, LeaseRecord, acquire, lease_holder
 from hermes.rpc.types import SessionId
 
 
@@ -22,6 +22,9 @@ class SessionLeases:
         self.root.mkdir(parents=True, exist_ok=True)
         lease = acquire(self._path(session), timeout=5.0)
         return lease if isinstance(lease, Lease) else None
+
+    def held(self, session: SessionId) -> bool:
+        return lease_holder(self._path(session)) is not None
 
     def holder(self, session: SessionId) -> int | None:
         """The pid the holder published, for the message only (liveness is the kernel lock's)."""

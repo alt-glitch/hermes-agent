@@ -4,7 +4,6 @@ Commands that only look (`list`, `stats`) open the file read-only: a profile tha
 reports an empty history and keeps no `state.db`.
 """
 
-import contextlib
 import os
 import sys
 import time
@@ -14,7 +13,6 @@ from hermes.cli.context import NotBuilt
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
-    from pathlib import Path
 
     from hermes.cli.context import Context
     from hermes.cli.table.sessions import (
@@ -246,6 +244,11 @@ def _pin(ctx: Context[SessionsPin] | Context[SessionsUnpin], pinning: bool) -> i
 
 
 def delete(ctx: Context[SessionsDelete]) -> int:
+    from hermes.core.profiles.ownership import ProfileOwner
+    from hermes.store.retention import remove_transcripts
+
+    profile = ProfileOwner.bind(ctx.home.path)
+
     def act(store: SessionStore) -> int:
         sid = store.resolve_id(ctx.args.session_id)
         if not sid:
@@ -262,9 +265,12 @@ def delete(ctx: Context[SessionsDelete]) -> int:
                 return refused
         elif note:
             print(f"Warning: deleting a pinned session '{sid}'.")
+        if reason := profile.problem():
+            print(reason)
+            return 1
         if not store.delete(sid, time.time(), expected=targets):
             return _not_found(ctx.args.session_id)
-        _remove_transcripts(ctx.home.path / "sessions", store, set(targets))
+        remove_transcripts(profile, store, set(targets))
         print(f"Deleted session '{sid}'.")
         return 0
 
@@ -274,10 +280,15 @@ def delete(ctx: Context[SessionsDelete]) -> int:
 def _with_store(ctx: Context[object], action: str, use: Callable[[SessionStore], int]) -> int:
     import sqlite3
 
+    from hermes.core.profiles.ownership import RunsElsewhere, require_local
     from hermes.store.sessions import DeleteRefused, SessionStore, Unsupported, open_state
 
     try:
+        require_local(ctx.home)
         db = open_state(ctx.home.path)
+    except RunsElsewhere as error:
+        print(error, file=sys.stderr)
+        return 1
     except sqlite3.Error as error:
         print("Could not open your session history database. "
               "Run: hermes sessions repair to fix it (a backup is made first).")
@@ -285,7 +296,7 @@ def _with_store(ctx: Context[object], action: str, use: Callable[[SessionStore],
         return 1
     try:
         return use(SessionStore(db))
-    except DeleteRefused as changed:
+    except (DeleteRefused, RunsElsewhere) as changed:
         print(changed)
         return 1
     except Unsupported as missing:
@@ -299,7 +310,7 @@ def _not_found(session_id: str) -> int:
     return 1
 
 
-def _confirm(prompt: str) -> int | None:
+def _confirm(prompt: str, *, declined: str = "Cancelled.") -> int | None:
     """None to go ahead; else the exit code after saying why not. No answer at all (stdin at its
     end and not a terminal: cron, a wrapper) is not a no, and exits 1."""
     try:
@@ -315,7 +326,7 @@ def _confirm(prompt: str) -> int | None:
         return 130
     if answer:
         return None
-    print("Cancelled.")
+    print(declined)
     return 0
 
 
@@ -323,28 +334,3 @@ def _plugin_hooks(ctx: Context[object]) -> str | None:
     """Installed plugins hear about deletes; this build has no plugin hooks yet."""
     plugins = ctx.home.path / "plugins"
     return "sessions in a profile with plugins" if plugins.is_dir() and any(plugins.iterdir()) else None
-
-
-def _remove_transcripts(directory: Path, store: SessionStore, removed: set[str]) -> None:
-    """Match literal names in sessions/ only. A legacy snapshot or dump can also name a
-    surviving session (ids can contain underscores), so check every plausible owner."""
-    if directory.is_symlink():
-        return
-    try:
-        files = list(directory.iterdir())
-    except OSError:
-        return
-    for path in files:
-        if path.suffix not in (".json", ".jsonl"):
-            continue
-        stem = path.stem
-        owners = {stem}
-        if path.suffix == ".json":
-            if stem.startswith("session_"):
-                owners.add(stem.removeprefix("session_"))
-            if stem.startswith("request_dump_"):
-                dump = stem.removeprefix("request_dump_")
-                owners.update(dump[:i] for i, c in enumerate(dump) if c == "_")
-        if removed.intersection(owners) and not any(store.row(owner) for owner in owners):
-            with contextlib.suppress(OSError):
-                path.unlink(missing_ok=True)
