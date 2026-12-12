@@ -3,7 +3,7 @@
 import type { JsonObject, Process } from '@hermes/wire'
 import type { LiveSession } from '../session/live'
 import type { Services } from '../app/services'
-import { createStore } from '../core/store'
+import { createStore, type Store } from '../core/store'
 
 interface ProcessTab {
   readonly live: LiveSession
@@ -12,11 +12,14 @@ interface ProcessTab {
 
 export interface TerminalTab {
   readonly process?: ProcessTab
+  focus?: () => void
   shortcut?: (command: 'close-tab' | 'reload') => boolean
   read?: (start?: number, count?: number) => JsonObject
   readonly id: number
   readonly profile: string
-  readonly cwd: string | null
+  readonly opener: number | null
+  // Labels and cwd change without replacing the tab that owns a running PTY.
+  readonly details: Store<{ cwd: string | null; name: string; shell: string }>
 }
 
 interface Deck {
@@ -28,7 +31,8 @@ interface Deck {
 export const createTerminals = () => {
   let serial = 0
   const state = createStore<Deck>({ tabs: [], current: null, visible: false })
-  const select = (tab: TerminalTab) => state.update(old => ({ ...old, current: tab, visible: true }))
+  const select = (tab: TerminalTab) =>
+    state.update(old => (old.tabs.includes(tab) ? { ...old, current: tab, visible: true } : old))
   const hide = () => state.update(old => ({ ...old, visible: false }))
   const create = (profile: string, cwd: string | null, process?: ProcessTab) => {
     if (process) {
@@ -37,14 +41,33 @@ export const createTerminals = () => {
         .tabs.find(tab => tab.process?.live === process.live && tab.process.job.id === process.job.id)
       if (existing) return select(existing)
     }
-    const current = { id: ++serial, profile, cwd, ...(process ? { process } : {}) }
+    const previous = state.get().current
+    const current = {
+      id: ++serial,
+      profile,
+      opener: previous?.profile === profile ? previous.id : null,
+      details: createStore({ cwd, name: '', shell: '' }),
+      ...(process ? { process } : {}),
+    }
     state.update(old => ({ tabs: [...old.tabs, current], current, visible: true }))
   }
-  const close = (tab: TerminalTab) => {
+  const close = (tab: TerminalTab, scope: 'one' | 'others' | 'all' = 'one') => {
     state.update(old => {
-      const tabs = old.tabs.filter(item => item !== tab)
-      const current =
-        old.current === tab ? (tabs.findLast(item => item.profile === tab.profile) ?? null) : old.current
+      if (!old.tabs.includes(tab)) return old
+      const tabs = old.tabs.filter(
+        item =>
+          item.profile !== tab.profile ||
+          (scope === 'one' ? item !== tab : scope === 'others' && item === tab),
+      )
+      let current = old.current
+      if (current && !tabs.includes(current)) {
+        const choices = tabs.filter(item => item.profile === tab.profile)
+        current =
+          choices.find(item => item.id === tab.opener) ??
+          choices.find(item => item.id > tab.id) ??
+          choices.at(-1) ??
+          null
+      }
       return { tabs, current, visible: old.visible && current !== null }
     })
   }

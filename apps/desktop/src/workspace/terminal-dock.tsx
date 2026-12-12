@@ -1,4 +1,6 @@
-import { lazy, Suspense } from 'react'
+import { lazy, Suspense, useState } from 'react'
+import { ContextMenu } from 'radix-ui'
+import { DialogFrame } from '../menus/dialogs'
 import { useServices } from '../app/services'
 import { useStore } from '../core/react'
 import { Codicon } from '../ui/icon'
@@ -19,6 +21,108 @@ const ProcessOutput = ({ process }: { readonly process: NonNullable<TerminalTab[
   )
 }
 
+const TerminalButton = ({
+  tab,
+  selected,
+  others,
+}: {
+  readonly tab: TerminalTab
+  readonly selected: boolean
+  readonly others: boolean
+}) => {
+  const { workspace, t, bridge } = useServices()
+  const deck = workspace.terminals
+  const { cwd, name, shell } = useStore(tab.details)
+  const [editing, edit] = useState<string | null>(null)
+  const title = name || tab.process?.job.command || (shell || t.t('rightSidebar.terminal')) + ' ' + tab.id
+  return (
+    <div className="workspace-terminal-tab">
+      <ContextMenu.Root>
+        <ContextMenu.Trigger asChild>
+          <button
+            role="tab"
+            title={cwd ?? undefined}
+            type="button"
+            aria-selected={selected}
+            onClick={event => {
+              const close = bridge.boot.platform === 'darwin' ? event.metaKey : event.ctrlKey
+              if (close) deck.close(tab)
+              else if (selected) tab.focus?.()
+              else deck.select(tab)
+            }}
+            onAuxClick={event => {
+              if (event.button === 1) deck.close(tab)
+            }}
+            onDoubleClick={() => edit(title)}
+            onKeyDown={event => {
+              if (event.key === 'F2') {
+                event.preventDefault()
+                edit(title)
+              }
+            }}
+          >
+            <Codicon name="terminal" /> <span title={tab.process?.job.command}>{title}</span>
+          </button>
+        </ContextMenu.Trigger>
+        <ContextMenu.Portal>
+          <ContextMenu.Content className="menu menu-panel">
+            <ContextMenu.Item className="menu-item" onSelect={() => edit(title)}>
+              {t.t('fileMenu.rename')}
+            </ContextMenu.Item>
+            <ContextMenu.Item className="menu-item" onSelect={() => deck.close(tab)}>
+              {t.t('keybinds.actions.view.closeTerminal')}
+            </ContextMenu.Item>
+            <ContextMenu.Item
+              className="menu-item"
+              disabled={!others}
+              onSelect={() => deck.close(tab, 'others')}
+            >
+              {t.t('rightSidebar.terminalCloseOthers')}
+            </ContextMenu.Item>
+            <ContextMenu.Item className="menu-item" onSelect={() => deck.close(tab, 'all')}>
+              {t.t('rightSidebar.terminalCloseAll')}
+            </ContextMenu.Item>
+          </ContextMenu.Content>
+        </ContextMenu.Portal>
+      </ContextMenu.Root>
+      <button
+        type="button"
+        aria-label={t.t('keybinds.actions.view.closeTerminal')}
+        onClick={() => deck.close(tab)}
+      >
+        <Codicon name="close" />
+      </button>
+      {editing !== null && (
+        <DialogFrame open title={t.t('fileMenu.renameTitle')} onOpenChange={() => edit(null)}>
+          <form
+            onSubmit={event => {
+              event.preventDefault()
+              tab.details.update(value => ({ ...value, name: editing.trim() }))
+              edit(null)
+            }}
+          >
+            <input
+              aria-label={t.t('fileMenu.renameLabel')}
+              className="app-dialog-input"
+              value={editing}
+              onFocus={event => event.currentTarget.select()}
+              onChange={event => edit(event.currentTarget.value)}
+            />
+            <div className="app-dialog-footer">
+              <button className="app-dialog-button" type="button" onClick={() => edit(null)}>
+                {t.t('common.cancel')}
+              </button>
+              <button className="app-dialog-button" data-variant="primary" type="submit">
+                {t.t('common.save')}
+              </button>
+            </div>
+          </form>
+        </DialogFrame>
+      )}
+    </div>
+  )
+}
+
 export const TerminalDock = () => {
   const services = useServices()
   const { workspace, chat, backends, t, route } = services
@@ -33,39 +137,14 @@ export const TerminalDock = () => {
   const page = useStore(route, value => value.kind === 'page')
   const shown = !page && local && visible && current?.profile === profile
   if (tabs.length === 0) return null
+  const localTabs = tabs.filter(tab => tab.profile === profile)
   return (
     <section className="workspace-terminal" hidden={!shown} aria-label={t.t('rightSidebar.terminal')}>
       <header>
         <div role="tablist" aria-label={t.t('rightSidebar.terminalsAria')}>
-          {tabs
-            .filter(tab => tab.profile === profile)
-            .map(tab => (
-              <div key={tab.id} className="workspace-terminal-tab">
-                <button
-                  role="tab"
-                  title={tab.cwd ?? undefined}
-                  type="button"
-                  aria-selected={current === tab}
-                  onClick={() => deck.select(tab)}
-                >
-                  <Codicon name="terminal" />{' '}
-                  {tab.process ? (
-                    <span title={tab.process.job.command}>{tab.process.job.command}</span>
-                  ) : (
-                    <>
-                      {t.t('rightSidebar.terminal')} {tab.id}
-                    </>
-                  )}
-                </button>
-                <button
-                  type="button"
-                  aria-label={t.t('keybinds.actions.view.closeTerminal')}
-                  onClick={() => deck.close(tab)}
-                >
-                  <Codicon name="close" />
-                </button>
-              </div>
-            ))}
+          {localTabs.map(tab => (
+            <TerminalButton key={tab.id} tab={tab} selected={current === tab} others={localTabs.length > 1} />
+          ))}
         </div>
         <button
           type="button"

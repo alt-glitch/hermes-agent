@@ -19,6 +19,7 @@ import { readlink, stat } from 'node:fs/promises'
 import type { TerminalExit, TerminalOutput, TerminalStart } from '@hermes/desktop-ipc'
 import type { Child, ChildRegistry } from '../children.ts'
 import type { Logger } from '../log.ts'
+import { run } from './git/run.ts'
 import { canonical } from './paths.ts'
 import type { FromHost, ToHost } from './pty-protocol.ts'
 import type { ShellSpec } from './shell.ts'
@@ -45,6 +46,35 @@ export function step(phase: Phase, event: TerminalEvent): Phase | null {
 
 const HELD_OUTPUT = 1024 * 1024
 const CLOSE_WAIT_MS = 3000
+
+/** Ask the OS where the shell is, independently of its prompt or startup files. */
+export async function shellDirectory(
+  children: ChildRegistry,
+  pid: number,
+  platform: NodeJS.Platform,
+): Promise<string | null> {
+  if (!Number.isSafeInteger(pid) || pid <= 0) return null
+  try {
+    if (platform === 'linux') return await readlink(`/proc/${pid}/cwd`)
+    if (platform !== 'darwin') return null
+    const result = await run(
+      children,
+      'terminal.cwd',
+      '/usr/sbin/lsof',
+      ['-nP', '-a', '-p', String(pid), '-d', 'cwd', '-Fn0'],
+      { cwd: '/', env: {}, timeoutMs: 2000, maxBytes: 65536 },
+    )
+    if (result.code !== 0 || result.cut) return null
+    // The name field ends with NUL. Spaces and newlines belong to the path.
+    const fields = result.stdout.split('\0')
+    fields.pop() // Discard the final newline or a truncated field.
+    const name = fields.map(field => field.trimStart()).find(field => field.startsWith('n/'))
+    return name?.slice(1) ?? null
+  } catch {
+    // A vanished process or unavailable probe leaves the old directory intact.
+    return null
+  }
+}
 
 interface Terminal {
   readonly id: string
@@ -149,11 +179,12 @@ export class Terminals {
     return this.#owned(windowId, id)?.pid ?? null
   }
 
-  /** The shell's current folder (Linux reads /proc; elsewhere unknown). */
+  /** A process can exit or lose its owner while the query is running. */
   async cwd(windowId: number, id: string): Promise<string | null> {
     const pid = this.pid(windowId, id)
-    if (pid === null || process.platform !== 'linux') return null
-    return readlink(`/proc/${pid}/cwd`).catch(() => null)
+    if (pid === null) return null
+    const cwd = await shellDirectory(this.#deps.children, pid, process.platform)
+    return this.pid(windowId, id) === pid ? cwd : null
   }
 
   dispose(windowId: number, id: string): void {

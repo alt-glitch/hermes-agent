@@ -52,6 +52,7 @@ export const TerminalView = ({ tab, visible }: { readonly tab: TerminalTab; read
       theme: colors(look.get().theme === 'dark'),
     })
     terminal.current = term
+    tab.focus = () => term.focus()
     tab.read = (start, count) => {
       const buffer = term.buffer.active
       return readLines(
@@ -107,6 +108,7 @@ export const TerminalView = ({ tab, visible }: { readonly tab: TerminalTab; read
       selection.dispose()
       term.textarea?.removeEventListener('focus', mirrorSelection)
       delete tab.read
+      delete tab.focus
       terminal.current = null
       term.dispose()
     }
@@ -150,12 +152,35 @@ export const TerminalView = ({ tab, visible }: { readonly tab: TerminalTab; read
         else focusWithSelection({ route, workspace }, text, translator.get().t('rightSidebar.terminal'))
       }
     }
+    // Probe the owned PTY after output (including a new prompt after cd).
+    // A shell can print arbitrary OSC sequences, so don't use the paths it
+    // emits to choose the next shell's launch directory.
+    let probe: ReturnType<typeof setTimeout> | undefined
     const output = bridge.on('terminal.output', e => {
-      if (e.id === id) term.write(e.data)
+      if (e.id !== id) return
+      term.write(e.data)
+      if (probe !== undefined || bridge.boot.platform === 'win32') return
+      const active = id
+      probe = setTimeout(
+        () => {
+          void bridge
+            .invoke('terminal.cwd', { id: active })
+            .then(cwd => {
+              if (!cwd || closed || active !== id || cwd === tab.details.get().cwd) return undefined
+              return tab.details.update(value => ({ ...value, cwd }))
+            })
+            .catch(() => undefined)
+            .finally(() => {
+              probe = undefined
+            })
+        },
+        bridge.boot.platform === 'darwin' ? 2000 : 200,
+      )
     })
     const exited = bridge.on('terminal.exited', e => {
       if (e.id !== id) return
       id = null
+      clearTimeout(probe)
       setStatus({ kind: 'stopped', reason: '' })
     })
     const resize = term.onResize(({ cols, rows }) => {
@@ -174,10 +199,11 @@ export const TerminalView = ({ tab, visible }: { readonly tab: TerminalTab; read
       }
     })
     const start = async () => {
+      const { cwd } = tab.details.get()
       const result = await bridge.invoke('terminal.start', {
         cols: term.cols,
         rows: term.rows,
-        ...(tab.cwd ? { cwd: tab.cwd } : {}),
+        ...(cwd ? { cwd } : {}),
       })
       if (!result.ok) {
         if (!closed) setStatus({ kind: 'stopped', reason: result.reason })
@@ -185,6 +211,7 @@ export const TerminalView = ({ tab, visible }: { readonly tab: TerminalTab; read
       }
       if (closed) return bridge.send('terminal.dispose', { id: result.id })
       id = result.id
+      tab.details.update(value => ({ ...value, cwd: result.cwd, shell: result.shell }))
       bridge.send('terminal.attach', { id })
       bridge.send('terminal.resize', { id, cols: term.cols, rows: term.rows })
       setStatus({ kind: 'live', id })
@@ -195,6 +222,7 @@ export const TerminalView = ({ tab, visible }: { readonly tab: TerminalTab; read
     })
     return () => {
       closed = true
+      clearTimeout(probe)
       delete tab.shortcut
       act.current = () => undefined
       output()
@@ -217,8 +245,27 @@ export const TerminalView = ({ tab, visible }: { readonly tab: TerminalTab; read
   useEffect(() => {
     if (visible && status.kind === 'live') terminal.current?.focus()
   }, [visible, status])
+  const reconnect = () => {
+    setStatus({ kind: 'starting' })
+    restart(n => n + 1)
+  }
   return (
-    <div className="workspace-console" hidden={!visible}>
+    <div
+      className="workspace-console"
+      hidden={!visible}
+      onKeyDownCapture={event => {
+        if (
+          status.kind !== 'stopped' ||
+          event.key !== 'Enter' ||
+          event.repeat ||
+          !host.current?.contains(event.target as Node)
+        )
+          return
+        event.preventDefault()
+        event.stopPropagation()
+        reconnect()
+      }}
+    >
       <ContextMenu.Root
         onOpenChange={open => {
           if (open) setSelected(terminal.current?.hasSelection() ?? false)
@@ -271,14 +318,7 @@ export const TerminalView = ({ tab, visible }: { readonly tab: TerminalTab; read
         </ContextMenu.Portal>
       </ContextMenu.Root>
       {status.kind === 'stopped' && (
-        <button
-          type="button"
-          className="workspace-restart"
-          onClick={() => {
-            setStatus({ kind: 'starting' })
-            restart(n => n + 1)
-          }}
-        >
+        <button type="button" className="workspace-restart" onClick={reconnect}>
           {status.reason || t.t('rightSidebar.terminalDisconnectedBody')} · {t.t('rightSidebar.tryAgain')}
         </button>
       )}
