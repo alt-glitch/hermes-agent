@@ -12,23 +12,28 @@ turns what they declare into rows of Hermes' own registries. Plugins are written
 - `runtime.sessions`: read-only session facts for plugins.
 - `bindings.tools`: plugin tools as `ToolSpec` rows (`tool_specs`).
 - `providers`: plugin model providers as rows of the model layer's table (`catalog`), and their transports.
-- `installation.fetch`, `installation.catalog`, `installation.ops`: sources, the catalog, and the install/update/remove/enable/disable
-  transactions with `repair`.
+- `installation.fetch`, `installation.catalog`, `installation.ops`: sources, the catalog and plugin management.
 """
 
 import importlib
 from typing import TYPE_CHECKING, Any
 
+from hermes.plugins.bindings.env import mcp_servers
+
 # Names load on first use: a process asks `has_any(home)` first, and a profile with no plugins never imports
 # the rest of the host (or the SDK).
 _WHERE = {
     "tool_specs": "bindings.tools", "plugin_toolsets": "bindings.tools", "prompt_sections": "bindings.prompt",
-    "Failed": "runtime.call", "CatalogEntry": "installation.catalog", "catalog_entry": "installation.catalog", "Origin": "runtime.discover",
+    "Failed": "runtime.call", "CatalogEntry": "installation.catalog", "catalog_entry": "installation.catalog",
+    "Origin": "runtime.discover",
     "has_any": "runtime.discover", "unloaded": "runtime.discover", "previous_api": "runtime.discover",
-    "previous_api_notice": "runtime.discover", "FetchError": "installation.fetch", "Source": "installation.fetch", "Entry": "runtime.host",
+    "previous_api_notice": "runtime.discover", "FetchError": "installation.fetch", "Source": "installation.fetch",
+    "Entry": "runtime.host",
     "Lists": "runtime.host",
-    "Plugins": "runtime.host", "State": "runtime.host", "Phase": "runtime.load", "Unavailable": "runtime.load", "PluginOpError": "installation.ops",
-    "disable": "installation.ops", "enable": "installation.ops", "install": "installation.ops", "remove": "installation.ops", "repair": "installation.ops", "update": "installation.ops",
+    "Plugins": "runtime.host", "State": "runtime.host", "Phase": "runtime.load", "Unavailable": "runtime.load",
+    "PluginOpError": "installation.ops",
+    "disable": "installation.ops", "enable": "installation.ops", "install": "installation.ops",
+    "remove": "installation.ops", "repair": "installation.ops", "update": "installation.ops",
     "CatalogPin": "installation.records", "Record": "installation.records",
 }
 
@@ -52,6 +57,7 @@ __all__ = [
     "enable",
     "has_any",
     "install",
+    "mcp_servers",
     "plugin_toolsets",
     "previous_api",
     "previous_api_notice",

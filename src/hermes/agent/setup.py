@@ -7,6 +7,7 @@ import time
 import uuid
 from collections.abc import Callable, Mapping
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import ExitStack
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -65,6 +66,7 @@ if TYPE_CHECKING:
     from hermes.agent.titles import Source
     from hermes.plugins import Plugins
     from hermes.tools import ToolHooks, ToolSpec
+    from hermes.tools.mcp import Hub
     from hermes.tools.registry.types import Guardian, Sampler
 
 log = logging.getLogger(__name__)
@@ -85,6 +87,7 @@ class Setup:
     plugins: Plugins | None = None     # the profile's plugins (`hermes.plugins`); None when it has none
     memory_notice: str = ""            # the configured provider is unavailable: what the user is told
     providers: Catalog | None = None   # the provider table with the plugins' providers; None: the shipped one
+    mcp: Hub | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -281,6 +284,20 @@ def _route_request(config: Config, options: SessionOptions) -> RouteRequest:
     return RouteRequest.from_section(section, agent, config=config.data)
 
 
+def with_mcp(setup: Setup, cwd: Path, opening: ExitStack) -> Setup:
+    """Keep discovery, tool calls and connections in this session's environment."""
+    from hermes.plugins import mcp_servers
+
+    plugins = mcp_servers(setup.plugins) if setup.plugins else {}
+    if not plugins and not setup.config.get("mcp_servers"):
+        return setup
+    from hermes.tools.mcp import Hub
+
+    hub = Hub(setup.home, setup.environ, cwd=str(cwd), plugins=plugins)
+    opening.callback(hub.close)
+    return replace(setup, mcp=hub)
+
+
 def surface(setup: Setup) -> ToolSurface:
     """Sync the bundled skills first: the skills index and the skill tools read the home's copy."""
     sync_bundled_skills(setup.home, config=setup.config, environ=setup.environ)
@@ -289,7 +306,8 @@ def surface(setup: Setup) -> ToolSurface:
         platform=child.surface_platform if child else options.platform, model=setup.route.model,
         provider=setup.route.provider, oneshot=options.oneshot, config=setup.config, environ=setup.environ,
         enabled_toolsets=options.toolsets, disabled_toolsets=child.disabled_toolsets if child else (),
-        packages=setup.packages, plugin_specs=_plugin_specs(setup), plugin_providers=_plugin_providers(setup)))
+        packages=setup.packages, mcp=setup.mcp, plugin_specs=_plugin_specs(setup),
+        plugin_providers=_plugin_providers(setup)))
     if child is None:
         if setup.memory is not None and memory_exposed(built, options.toolsets, _disabled(setup.config)):
             return setup.memory.with_tools(built)
@@ -382,7 +400,7 @@ def tool_context(setup: Setup, session_id: SessionId, cwd: Path) -> ToolContext:
     options = setup.options
     return ToolContext(home=setup.home, cwd=cwd, environ={**setup.environ, "TMPDIR": str(scratch(setup.home))},
                        config=setup.config, session_id=session_id, platform=options.platform,
-                       state=state, packages=setup.packages, oneshot=options.oneshot,
+                       state=state, packages=setup.packages, oneshot=options.oneshot, mcp=setup.mcp,
                        hooks=_tool_hooks(setup), guardian=guardian(setup), sampler=sampler(setup),
                        async_delivery=not options.oneshot and options.detached_results and options.child is None)
 

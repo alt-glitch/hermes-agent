@@ -1,6 +1,6 @@
 """The MCP servers of one profile: one `Connection` per configured server, and their tools as specs.
 
-The process owner makes one `Hub` per profile home and hands it to every `SurfaceContext` and
+Each session hands the same hub to its `SurfaceContext` and
 `ToolContext` it builds (`mcp=hub`); `close()` ends every server it started.
 
 - `refresh(config)` reads the settings and reconciles: new or changed servers get a fresh
@@ -30,7 +30,7 @@ from hermes.tools.mcp.client.connection import Connection, Discovered, Hooks, Tr
 from hermes.tools.mcp.client.elicitation import Sampler, elicit
 from hermes.tools.mcp.client.jsonrpc import METHOD_NOT_FOUND, RpcError
 from hermes.tools.mcp.client.lifecycle import Park, State
-from hermes.tools.mcp.config import Context, ServerConfig, Settings, parse
+from hermes.tools.mcp.config import Context, ServerConfig, Settings, parse, section
 
 if TYPE_CHECKING:
     from hermes.core.home import Home
@@ -79,9 +79,11 @@ def selection(ctx: SurfaceContext, settings: Settings) -> Pick:
 
 class Hub:
     def __init__(self, home: Home, environ: Mapping[str, str], *, cwd: str | None = None,
-                 transports: Transports | None = None) -> None:
+                 transports: Transports | None = None,
+                 plugins: Mapping[str, Mapping[str, object]] | None = None) -> None:
         self.home, self.environ = home, {**environ, "HERMES_HOME": str(home.path)}
         self._transports = transports
+        self._plugins = plugins or {}
         self.cwd = cwd or environ.get("TERMINAL_CWD") or os.getcwd()
         self.settings = Settings()
         self._lock = threading.RLock()
@@ -95,18 +97,38 @@ class Hub:
 
     # --- configuration --------------------------------------------------------------------------
 
-    def refresh(self, config: Any) -> Settings:
+    def _servers(self, config: Any) -> dict[str, object]:
+        """Explicit profile entries win, including disabled ones. Apply the same
+        screening and environment expansion to plugin entries on every reload."""
+        tree = _tree(config)
+        if not self._plugins:
+            return tree
+        servers = dict(section(tree, "mcp_servers"))
+        plugins = config.get("plugins")
+        filters = section(plugins, "mcp_tools") if isinstance(plugins, Mapping) else {}
+        for name, entry in self._plugins.items():
+            if name in servers:
+                continue
+            server = dict(entry)
+            options = section(filters, name)
+            if isinstance(options.get("enabled"), bool):
+                server["enabled"] = options["enabled"]
+            server["tools"] = {k: options[k] for k in ("include", "exclude") if isinstance(options.get(k), list)}
+            servers[name] = server
+        return {**tree, "mcp_servers": servers}
+
+    def refresh(self, config: Any, *, start: bool = True) -> Settings:
         ctx = Context(self.environ, self.cwd, self.environ.get("HOME") or str(Path.home()), str(self.home.path))
-        settings = parse(_tree(config), ctx, profile=str(self.home.profile))
+        settings = parse(self._servers(config), ctx, profile=str(self.home.profile))
         for text in settings.warnings:
             if text not in self._warned:
                 self._warned.add(text)
                 logger.warning("%s", text)
         with self._reload:
-            self._reconcile(settings)
+            self._reconcile(settings, start=start)
         return settings
 
-    def _reconcile(self, settings: Settings) -> None:
+    def _reconcile(self, settings: Settings, *, start: bool) -> None:
         stale: list[Connection] = []
         with self._lock:
             if settings != self.settings:
@@ -128,7 +150,7 @@ class Hub:
             for name, cfg in wanted.items():
                 if name not in self._conns:
                     self._conns[name] = self._connection(cfg)
-                    if not cfg.lazy:
+                    if start and not cfg.lazy:
                         self._conns[name].start()
 
     def _revive(self, conn: Connection) -> bool:
@@ -211,7 +233,7 @@ class Hub:
     def offer(self, ctx: SurfaceContext, taken: frozenset[str] = frozenset()) -> Offer:
         """The specs for a surface being built now; *taken* are built-in names (they win)."""
         if not self._refreshed:
-            self.refresh(ctx.config)
+            self.refresh(ctx.config, start=False)  # only the selected servers below should launch
         settings = self.settings
         pick = selection(ctx, settings)
         names = sorted(n for n, cfg in settings.servers.items() if cfg.enabled and pick(n))

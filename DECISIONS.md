@@ -540,3 +540,15 @@ The 15 bounded models matched their expected verdicts with
   arrived. Confirmed empty calls and intentional repetitive writes still
   work. The formerly failing continuation now tells the model which
   tool was interrupted. All 41 selected checks passed.
+
+- MCP discovery and tool execution now share a session-owned hub.
+  The missing connection was also identified in rw/tools 4eaa72ee31.
+  Its process-wide cache keyed only by home could couple two chats with
+  different working directories or environments. Following the resource
+  lifetime of Session.resume, register cleanup on open and transfer
+  ownership to the session on success. The cost is a separate connection
+  per chat. Plugin manifest servers pass through the same config screening,
+  and an explicit profile entry wins. Initial discovery starts only the
+  selected servers. Six end-to-end checks include two simultaneous chats
+  in separate directories and verification that each child exits with its
+  owner. All 80 selected MCP, plugin and session tests passed.

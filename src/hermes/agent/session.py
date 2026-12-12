@@ -219,25 +219,29 @@ class Session:
         a client that minted the id keep it (default `YYYYmmdd_HHMMSS_xxxxxx`). *ask* receives the
         questions tools put to the user (None: nobody can answer)."""
         started = time.time()
-        setup = _open.setup(home, environ, options, packages or NoProvisioner())
-        sid = ids.session_id(session_id) if session_id else ids.new_session_id(datetime.fromtimestamp(started))
-        cwd = cwd.resolve()
-        pinned = _open.pin(setup, sid, cwd, started)
-        record = SessionRecord(
-            id=sid, source=options.source, model=setup.route.model, started_at=started,
-            cwd=str(cwd) if options.record_cwd else None,
-            profile_name=home.profile.name, user_id=options.user_id, system_prompt=pinned.prompt,
-            tool_surface=pinned.tools_document, billing_provider=setup.route.provider,
-            billing_base_url=setup.route.endpoint.url,
-            model_config=options.child.model_config if options.child else {},
-            parent_session_id=options.child.parent_id if options.child else None, chat=options.chat)
-        transcript = Transcript(pinned.prompt)
-        compaction = Compaction(setup, sid, cwd, started, transcript, compacting.policy(setup))
-        session = cls(setup, sid, cwd, pinned.surface, transcript, ask, compaction)
-        session._system_prefix = pinned.prefix
-        session._personality = _overlay(setup, options.child)
-        session._compose()
-        session.transcript.attach(_open.Sink(setup.store, record, created=False, stored=session._stored))
+        with ExitStack() as opening:
+            setup = _open.setup(home, environ, options, packages or NoProvisioner())
+            opening.callback(setup.store.db.close)
+            sid = ids.session_id(session_id) if session_id else ids.new_session_id(datetime.fromtimestamp(started))
+            cwd = cwd.resolve()
+            setup = _open.with_mcp(setup, cwd, opening)
+            pinned = _open.pin(setup, sid, cwd, started)
+            record = SessionRecord(
+                id=sid, source=options.source, model=setup.route.model, started_at=started,
+                cwd=str(cwd) if options.record_cwd else None,
+                profile_name=home.profile.name, user_id=options.user_id, system_prompt=pinned.prompt,
+                tool_surface=pinned.tools_document, billing_provider=setup.route.provider,
+                billing_base_url=setup.route.endpoint.url,
+                model_config=options.child.model_config if options.child else {},
+                parent_session_id=options.child.parent_id if options.child else None, chat=options.chat)
+            transcript = Transcript(pinned.prompt)
+            compaction = Compaction(setup, sid, cwd, started, transcript, compacting.policy(setup))
+            session = cls(setup, sid, cwd, pinned.surface, transcript, ask, compaction)
+            session._system_prefix = pinned.prefix
+            session._personality = _overlay(setup, options.child)
+            session._compose()
+            session.transcript.attach(_open.Sink(setup.store, record, created=False, stored=session._stored))
+            opening.pop_all()
         return session
 
     @classmethod
@@ -260,6 +264,7 @@ class Session:
                                 resume=_open.Resume(store, stored))
             if cwd is None:
                 cwd = Path(stored.cwd) if stored.cwd and Path(stored.cwd).is_dir() else Path.cwd()
+            setup = _open.with_mcp(setup, cwd.resolve(), opening)
             fresh = _open.surface(setup)
             surface = fresh.pinned(stored.tool_surface) if stored.tool_surface else fresh
             record = SessionRecord(id=sid, source=stored.source, model=stored.model or setup.route.model,
@@ -280,7 +285,7 @@ class Session:
             setup.store.reopen(sid)
             restore_todos(transcript.messages, session._tools.state)
             transcript.attach(_open.Sink(setup.store, record, created=True, stored=session._stored))
-            opening.pop_all()  # The live session now owns the database.
+            opening.pop_all()  # The live session now owns the database and MCP connections.
         return session
 
     def run_turn(self, text: str | Notice | UserMessage, on_event: EventSink | None = None, *,
@@ -741,6 +746,8 @@ class Session:
         self._review.cancel("session ended")
         if self._built is not None:
             self._built.close()
+        if self._setup.mcp is not None:
+            self._setup.mcp.close()
         self._tools.state.close()   # what tools started to outlive a call (background processes, sandboxes)
         if self._setup.plugins is not None and self._setup.plugins.any_hooks and self._turns:
             from hermes_plugin.hooks import SessionEnd

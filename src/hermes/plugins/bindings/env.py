@@ -9,8 +9,6 @@ from collections.abc import Mapping
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from hermes_plugin import McpServer
-
     from hermes.plugins.runtime.host import Plugins
 
 ENV_DEADLINE = 2.0
@@ -31,6 +29,14 @@ def session_env(plugins: Plugins, session_id: str) -> dict[str, str | None]:
     return out
 
 
-def mcp_servers(plugins: Plugins) -> tuple[tuple[str, McpServer], ...]:
-    """(plugin id, server) for every enabled plugin's MCP servers; a stdio server runs in its plugin's folder."""
-    return tuple((entry.id, server) for entry, server in plugins.each_enabled(lambda m: m.mcp))
+def mcp_servers(plugins: Plugins) -> dict[str, dict[str, object]]:
+    """Resolve enabled manifests to server entries without importing plugin code."""
+    servers: dict[str, dict[str, object]] = {}
+    for entry, server in plugins.each_enabled(lambda manifest: manifest.mcp):
+        config: dict[str, object] = {"env": {key: "${" + key + "}" for key in server.env}}
+        if server.url:
+            config["url"] = server.url
+        else:
+            config.update(command=server.command, args=list(server.args), cwd=str(entry.path))
+        servers.setdefault(server.name, config)
+    return servers
