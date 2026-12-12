@@ -79,7 +79,7 @@ def profiles_create(call: Call[Services], params: m.CreateProfile) -> Profile:
     if profile.name in RESERVED_NAMES:
         raise Fail("invalid_params", f"{profile.name!r} is reserved; choose another name", path="$.name")
     home = call.services.home
-    prepared = _prepare_clone(home, params.clone_from) if params.clone_from is not None else None
+    prepared = _prepare_clone(home, params.clone_from, params.share_auth) if params.clone_from is not None else None
     seed = clone.seed_sections(config_files.read(home).user) if prepared is None else {}
 
     def build(staging: Path) -> None:
@@ -89,6 +89,9 @@ def profiles_create(call: Call[Services], params: m.CreateProfile) -> Profile:
             for name in _PROFILE_DIRS:
                 (staging / name).mkdir()
             fs.write_secret(staging / ".env", _PLACEHOLDER_ENV)
+            if params.share_auth is not None:
+                clone.mirror_launch_env(staging, home)
+                clone.copy_accounts(home, staging, _copy_logins, isolated=not params.share_auth)
             if seed:
                 ConfigStore(staging).update(lambda doc: doc.replace(copy_tree(seed)))
         # Finish the identity before publication, including any override of a cloned SOUL.
@@ -106,12 +109,23 @@ def profiles_create(call: Call[Services], params: m.CreateProfile) -> Profile:
     return _profile(home.store, profile, _active(home.store))
 
 
-def _prepare_clone(home: Home, raw_source: str) -> clone.Prepared:
+def _copy_logins(source: Path, staging: Path) -> None:
+    from hermes.model.credentials import AuthStore
+
+    try:
+        AuthStore(source).copy_logins(staging)
+    except (OSError, ValueError):
+        raise Fail("conflict", "The source account file could not be copied safely.") from None
+
+
+def _prepare_clone(home: Home, raw_source: str, share_auth: bool | None) -> clone.Prepared:
     """A clone leaves the source's bot tokens, allowlists and platform sections behind."""
     from hermes.agent.prompt import DEFAULT_IDENTITY, SEEDED_SOULS
 
     source = live_profile(home.store, raw_source, "$.clone_from")
-    request = clone.CloneRequest(source=source, launch=home, soul=DEFAULT_IDENTITY, seeded_souls=SEEDED_SOULS)
+    request = clone.CloneRequest(source=source, launch=home, soul=DEFAULT_IDENTITY, seeded_souls=SEEDED_SOULS,
+                                 isolated_auth=share_auth is False,
+                                 copy_logins=_copy_logins if share_auth is not None else None)
     try:
         return clone.prepare(request)
     except clone.CloneRefused as refused:

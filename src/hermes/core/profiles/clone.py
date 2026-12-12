@@ -92,7 +92,8 @@ class CloneRequest:
     launch: Home  # the profile the caller runs as: an empty clone takes its keys
     mode: CloneMode = CloneMode.CLONE
     keep_channels: bool = False  # copy bot tokens, allowlists and platform sections too
-    isolated_auth: bool = False  # the clone would not share the default profile's logins
+    isolated_auth: bool = False  # copy even when the default profile is the source
+    copy_logins: Callable[[Path, Path], None] | None = None  # provisioner strips rotating tokens
     sync_imports: bool = False  # carry `import-sync.json` (CLONE)
     soul: str  # SOUL.md for a clone whose source has none, and in place of a seeded one
     seeded_souls: frozenset[str] = frozenset()  # SOUL.md texts Hermes wrote and the user never changed
@@ -165,7 +166,7 @@ def _refusal(prepared: Prepared) -> Refusal | None:
             return Refusal.MEMORY_PROVIDER
     auth_home = source if (source / "auth.json").exists() else root
     shared = not request.isolated_auth and _same(auth_home, root)
-    if not shared and (auth_home / "auth.json").is_file():
+    if not shared and (auth_home / "auth.json").is_file() and request.copy_logins is None:
         return Refusal.COPIES_LOGINS
     clone_tree = _configured(prepared, _read(source / "config.yaml").decode("utf-8", errors="replace"),
                              dry_run=True)[1]
@@ -200,7 +201,9 @@ def build(staging: Path, prepared: Prepared) -> bool:
             for entry in channels.state_entries(staging):
                 _remove(entry)
     _finish(staging, prepared)
-    return _mirror_launch_env(staging, request)
+    if request.copy_logins is not None:
+        copy_accounts(request.source, staging, request.copy_logins, isolated=request.isolated_auth)
+    return mirror_launch_env(staging, request.launch, keep_channels=request.keep_channels)
 
 
 def _copy_identity(source: Path, staging: Path, *, sync_imports: bool) -> None:
@@ -359,16 +362,27 @@ def _migrate(doc: yaml.Document, text: str, prepared: Prepared, *, dry_run: bool
     return migrated.changed
 
 
-def _mirror_launch_env(staging: Path, request: CloneRequest) -> bool:
+def copy_accounts(source: Home, staging: Path, copy_logins: Callable[[Path, Path], None], *, isolated: bool) -> None:
+    """A named source's own logins go with its keys. A source without its own
+    store uses the root, shared by default. Never substitute a different launch profile."""
+    if not source.path.is_dir():
+        raise FileNotFoundError(source.path)
+    local = source.path / "auth.json"
+    auth = local if os.path.lexists(local) else source.root / "auth.json"
+    if os.path.lexists(auth) and (isolated or not _same(auth.parent, source.root)):
+        copy_logins(auth, staging)
+
+
+def mirror_launch_env(staging: Path, home: Home, *, keep_channels: bool = False) -> bool:
     """A clone whose `.env` assigns nothing takes the launch profile's keys (its bots left out)."""
     from hermes.core.config.env import EnvFile
 
-    launch = _read(request.launch.path / ".env")
+    launch = _read(home.path / ".env")
     mine = EnvFile.parse(_read(staging / ".env")).assignments
     theirs = EnvFile.parse(launch).assignments
     if any(a.value is not None for a in mine) or not any(a.value is not None for a in theirs):
         return False
-    _write_private(staging / ".env", launch if request.keep_channels else channels.strip_env(launch))
+    _write_private(staging / ".env", launch if keep_channels else channels.strip_env(launch))
     return True
 
 

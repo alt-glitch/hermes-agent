@@ -21,6 +21,7 @@ import enum
 import hashlib
 import json
 import os
+import stat
 from collections.abc import Callable, Generator, Mapping
 from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass, field
@@ -304,6 +305,21 @@ class AuthStore:
         found = Home.at(os.path.abspath(home))
         lender = None if found.profile.is_default else cls(found.root / "auth.json")
         return cls(Path(home) / "auth.json", lender=lender)
+
+    def copy_logins(self, staging: Path) -> None:
+        """Take a local snapshot, excluding borrowed credentials and rotating grants.
+        The source is read atomically and never opened for writing, even on a corrupt file.
+        """
+        from hermes.model.credentials.lending import without_rotating_grants
+
+        info = self.path.lstat()
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+            raise ValueError("expected a private regular login file")
+        document, sound = self._document()
+        if not sound:
+            raise ValueError("unreadable login store")
+        without_rotating_grants(document)
+        write_secret(staging / "auth.json", render(document))
 
     def clear_login(self, provider: str, *, oauth_only: bool = False) -> bool:
         """Forget only the current profile's login. Reading the local document under its lock also

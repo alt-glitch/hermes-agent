@@ -156,3 +156,39 @@ def split(view: dict[str, Any], own: Mapping[str, object], lender: Mapping[str, 
         if not pool and "credential_pool" not in own:
             del view["credential_pool"]
     return view, root
+
+
+def without_rotating_grants(document: dict[str, Any]) -> None:
+    """Filter a private copy of a source store before a new agent receives it.
+
+    Never load another profile's plugins to classify their tokens. Treat unknown OAuth
+    grants as single-use. A Nous row containing only an agent key is safe to copy.
+    """
+    from hermes.model.credentials.providers import is_known
+
+    def rotating(provider: str, row: Any, *, pool: bool) -> bool:
+        if not isinstance(row, dict) or (provider not in SINGLE_USE and is_known(provider)):
+            return False
+        tokens = row.get("tokens")
+        pair = tokens if isinstance(tokens, dict) else row
+        if pair.get("refresh_token") or row.get("refresh_token"):
+            return True
+        if provider == "nous":
+            return False
+        return ((pool and str(row.get("auth_type", "")).strip().lower() == "oauth")
+                or str(pair.get("access_token", "")).startswith("sk-ant-oat"))
+
+    providers = document.get("providers")
+    if isinstance(providers, dict):
+        for key, block in list(providers.items()):
+            if rotating(key, block, pool=False):
+                del providers[key]
+    pools = document.get("credential_pool")
+    if isinstance(pools, dict):
+        for key, entries in list(pools.items()):
+            if isinstance(entries, list):
+                kept = [entry for entry in entries if not rotating(key, entry, pool=True)]
+                if kept:
+                    pools[key] = kept
+                else:
+                    del pools[key]
