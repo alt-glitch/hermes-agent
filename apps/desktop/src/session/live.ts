@@ -164,15 +164,18 @@ export const openSession = (
   let closed = false
   let unfollow: (() => void) | null = null
   let reading: Promise<void> | null = null
+  let earlier: { before: MessageId; generation: number; pending: Promise<void> } | null = null
   const original = client.hello
   let missingPage: number | null = null
 
-  const read = async (before: MessageId | null): Promise<void> => {
+  const read = async (before: MessageId | null, windowGeneration?: number): Promise<void> => {
     const generation = store.get().generation
     const page = await client.call('sessions.messages', { session: id, before, limit: PAGE }).catch(error => {
       if (before === null && error instanceof RpcError && error.kind === 'not_found') missingPage = generation
       throw error
     })
+    if (closed || (windowGeneration !== undefined && store.get().generation !== windowGeneration)) return
+    if (page.more && page.messages.length === 0) throw new Error('Empty history page with more messages')
     store.update(t => receivePage(t, { before, generation }, page))
   }
 
@@ -426,8 +429,17 @@ export const openSession = (
         })
       ).id,
     older: async () => {
-      const before = historyBefore(store.get())
-      if (before !== null) await read(before)
+      if (closed) return
+      const page = store.get()
+      const before = historyBefore(page)
+      if (!before) return
+      // The timeline and a reveal may request the same page before either has received it.
+      if (earlier?.before === before && earlier.generation === page.generation) return earlier.pending
+      const pending = read(before, page.generation).finally(() => {
+        if (earlier?.pending === pending) earlier = null
+      })
+      earlier = { before, generation: page.generation, pending }
+      return pending
     },
     close: () => {
       closed = true

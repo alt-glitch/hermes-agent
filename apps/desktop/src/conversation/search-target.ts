@@ -5,8 +5,14 @@ import { useEffect, useLayoutEffect } from 'react'
 import type { StickToBottomInstance } from 'use-stick-to-bottom'
 import { useChatTab } from '../app/chat-profile'
 import { useServices } from '../app/services'
+import { cursorPages } from '../core/cursor-pages'
 import { useStore } from '../core/react'
 import { historyBefore, type LiveSession } from '../session/live'
+import { isPlaced } from '../transcript/order'
+import type { Transcript } from '../transcript/types'
+
+// A disjoint page can add message content to the cache before its position is known.
+const located = (page: Transcript, id: MessageId) => page.stored.has(id) && isPlaced(page.runs, id)
 
 export const readToMessage = async (
   live: Pick<LiveSession, 'ready' | 'transcript' | 'older'>,
@@ -14,16 +20,24 @@ export const readToMessage = async (
   wanted: () => boolean,
 ) => {
   await live.ready
-  const generation = live.transcript.get().generation
-  while (wanted()) {
+  const first = live.transcript.get()
+  const active = (page: Transcript) => wanted() && page.generation === first.generation
+  if (!active(first)) return false
+  if (located(first, message)) return true
+  const before = historyBefore(first)
+  if (!before) return false
+  const read = async (cursor: MessageId | null) => {
     const page = live.transcript.get()
-    if (page.generation !== generation) return false
-    if (page.stored.has(message)) return true
-    const cursor = historyBefore(page)
-    if (!cursor) return false
-    // oxlint-disable-next-line no-await-in-loop -- one cursor per page
-    await live.older()
-    if (historyBefore(live.transcript.get()) === cursor) return false
+    if (active(page) && historyBefore(page) === cursor) await live.older()
+    const result = live.transcript.get()
+    const found = located(result, message)
+    const previous = active(result) && !found ? historyBefore(result) : null
+    return { found, next: previous === cursor ? null : previous }
+  }
+  for await (const { found } of cursorPages(read, page => page.next, { before })) {
+    const current = live.transcript.get()
+    if (!active(current)) return false
+    if (found) return located(current, message)
   }
   return false
 }
@@ -32,7 +46,7 @@ export const useSearchTarget = (live: LiveSession, scroll: StickToBottomInstance
   const { t, toasts } = useServices()
   const { reveal } = useChatTab()
   const target = useStore(reveal)
-  const found = useStore(live.transcript, page => target !== null && page.stored.has(target))
+  const found = useStore(live.transcript, page => target !== null && located(page, target))
   const { scrollRef, contentRef, stopScroll } = scroll
 
   useEffect(() => {

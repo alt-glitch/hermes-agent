@@ -139,3 +139,53 @@ test('paging to a search hit stops on the exact page, a cancellation or a cursor
   expect(await readToMessage(live, stored(90).id, () => true)).toBe(false)
   expect(remaining).toBe(0)
 })
+
+const tail = (i: number, more = true) =>
+  receivePage(emptyTranscript(chat(4).id), { before: null, generation: 0 }, { messages: [stored(i)], more })
+
+test('search only reveals a cached message once an ordered stretch reaches it', async () => {
+  const hit = stored(7)
+  const cached = (more: boolean) =>
+    receivePage(tail(10, more), { before: null, generation: 0 }, { messages: [hit], more: false })
+  const transcript = createStore(cached(true))
+  expect(transcript.get().stored.has(hit.id)).toBe(true)
+  expect(transcript.get().runs[0]?.ids).toEqual([stored(10).id])
+  let calls = 0
+  const live = {
+    ready: Promise.resolve(),
+    transcript,
+    older: async () => {
+      calls++
+      transcript.update(t =>
+        receivePage(
+          t,
+          { before: stored(10).id, generation: t.generation },
+          { messages: [hit, stored(8), stored(9)], more: true },
+        ),
+      )
+    },
+  }
+  expect(await readToMessage(live, hit.id, () => true)).toBe(true)
+  expect(calls).toBe(1)
+  expect(transcript.get().runs[0]?.ids[0]).toBe(hit.id)
+  transcript.set(cached(false))
+  expect(await readToMessage(live, hit.id, () => true)).toBe(false)
+  expect(calls).toBe(1)
+})
+
+test('search refuses a cycle of two older cursors and stops when history has been replaced', async () => {
+  const transcript = createStore(tail(10))
+  let calls = 0
+  const live = {
+    ready: Promise.resolve(),
+    transcript,
+    older: async () => {
+      calls++
+      transcript.set(tail(calls % 2 ? 9 : 10))
+    },
+  }
+  await expect(readToMessage(live, stored(7).id, () => calls < 4)).rejects.toThrow('Repeated history cursor')
+  expect(calls).toBe(2)
+  const replaced = { ...live, older: async () => transcript.set({ ...tail(7), generation: 1 }) }
+  expect(await readToMessage(replaced, stored(7).id, () => true)).toBe(false)
+})
