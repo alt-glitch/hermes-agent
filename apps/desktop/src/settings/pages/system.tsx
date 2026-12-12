@@ -143,13 +143,18 @@ export const SystemPage = () => {
                   </button>
                 </p>
               ) : (
-                <p className="s-sys-meta">
+                <div
+                  className="s-sys-meta"
+                  role="region"
+                  aria-label={t.t('shell.gatewayMenu.recentActivity')}
+                  tabIndex={0}
+                >
                   {current
                     ? current.recent || t.t('commandCenter.noLogs')
                     : machine.online
                       ? t.t('common.loading')
                       : machine.connection}
-                </p>
+                </div>
               )}
             </section>
             <div className="s-sys-links">

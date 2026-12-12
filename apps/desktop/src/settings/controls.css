@@ -1627,6 +1627,19 @@
 
 .s-sys-activity .s-sys-meta {
   margin: 0;
+  max-height: calc(8lh + 14px);
+  overflow: auto;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  border: 1px solid var(--ui-stroke-tertiary);
+  border-radius: var(--radius-md);
+  padding: 6px 10px;
+  font-family: var(--font-mono);
+  user-select: text;
+}
+.s-sys-activity .s-sys-meta:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
 }
 
 .s-sys-label {

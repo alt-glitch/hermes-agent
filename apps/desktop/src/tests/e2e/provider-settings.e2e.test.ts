@@ -459,6 +459,31 @@ test('portal: System shows recent GUI activity, refreshes on focus and exposes r
     expect(await window.text(activity)).toBe(
       Array.from({ length: 8 }, (_, n) => 'Activity ' + (n + 2)).join('\n'),
     )
+    const reading = `document.querySelector('${activity}')`
+    expect(await window.eval(`getComputedStyle(${reading}).userSelect`)).toBe('text')
+    expect(await window.eval(`${reading}.scrollHeight<=${reading}.clientHeight`)).toBe(true)
+    writeFileSync(gui, ('Long item ' + 'detail '.repeat(40) + '\n').repeat(8))
+    await window.eval("window.dispatchEvent(new Event('focus'))")
+    await window.waitFor(`${reading}.scrollHeight>${reading}.clientHeight`, 'wrapping log')
+    await window.eval(`${reading}.focus()`)
+    expect(await window.eval(`document.activeElement===${reading}`)).toBe(true)
+    for (const type of ['keyDown', 'keyUp'])
+      await window.page.call('Input.dispatchKeyEvent', {
+        type,
+        key: 'End',
+        code: 'End',
+        windowsVirtualKeyCode: 35,
+      })
+    await window.waitFor(`${reading}.scrollTop>0`, 'keyboard scroll')
+    expect(
+      await window.eval(`(() => {
+      const selection=getSelection()
+      selection.selectAllChildren(${reading})
+      const text=selection.toString()
+      selection.removeAllRanges()
+      return text.startsWith('Long item')
+    })()`),
+    ).toBe(true)
     writeFileSync(gui, 'Updated activity\n')
     await window.eval("window.dispatchEvent(new Event('focus'))")
     await window.waitFor(
