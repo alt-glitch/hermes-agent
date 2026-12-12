@@ -26,7 +26,13 @@ export interface OAuthStandin {
 
 const json = (body: unknown, status = 200): Response => Response.json(body, { status })
 
-export function startOAuthStandin(options: { readonly expiresIn?: number } = {}): OAuthStandin {
+export function startOAuthStandin(
+  options: {
+    readonly expiresIn?: number
+    readonly agents?: () => Response
+    readonly exchange?: (audience: string) => string | null
+  } = {},
+): OAuthStandin {
   const expiresIn = options.expiresIn ?? 3600
   const codes = new Map<string, { challenge: string; redirectUri: string }>()
   const refreshable = new Set<string>()
@@ -87,6 +93,12 @@ export function startOAuthStandin(options: { readonly expiresIn?: number } = {})
       if (url.pathname === '/health') return new Response('ok')
       if (url.pathname === '/auth/native/authorize' || url.pathname === '/oauth/authorize')
         return redirectWithCode(url)
+      if (url.pathname === '/api/agents' && options.agents) {
+        const authorization = request.headers.get('Authorization') ?? ''
+        return authorization.startsWith('Bearer ') && live.has(authorization.slice(7))
+          ? options.agents()
+          : json({ error: 'unauthorized' }, 401)
+      }
       if (request.method !== 'POST') return new Response('not found', { status: 404 })
       const body = (await request.json()) as Record<string, unknown>
       if (url.pathname === '/auth/native/token') {
@@ -111,7 +123,9 @@ export function startOAuthStandin(options: { readonly expiresIn?: number } = {})
           grant === 'urn:ietf:params:oauth:grant-type:token-exchange' &&
           live.has(String(body['subject_token']))
         ) {
-          const bearer = `agent-${String(body['audience'])}-${randomUUID()}`
+          const audience = String(body['audience'])
+          const bearer = options.exchange ? options.exchange(audience) : `agent-${audience}-${randomUUID()}`
+          if (!bearer) return json({ error: 'invalid_target' }, 400)
           live.add(bearer)
           return json({ access_token: bearer, expires_in: expiresIn })
         }

@@ -24,6 +24,7 @@ export interface SavedConnection {
   /** A token-auth remote has its token stored. */
   readonly tokenSet: boolean
   readonly headerNames: readonly string[]
+  readonly cloudLink?: { readonly accountId: string; readonly machineId: string }
   /** An OAuth remote or cloud machine has a sign-in stored. */
   readonly signedIn: boolean
   readonly host: string | null
@@ -55,6 +56,24 @@ export type ConnectionsResult =
   | { readonly ok: false; readonly message: string }
 
 export type ConnectionTest = { readonly ok: true } | { readonly ok: false; readonly failure: BackendFailure }
+
+/** Portal credentials and the authority to choose an exchange audience stay in main. */
+export interface CloudMachine {
+  readonly id: string
+  readonly name: string
+  readonly status: string
+  readonly sleeping: boolean
+  readonly url: string | null
+}
+
+export type CloudDiscovery =
+  | { readonly ok: false; readonly message: string }
+  | {
+      readonly ok: true
+      readonly accountId: string
+      readonly team: string
+      readonly machines: readonly CloudMachine[]
+    }
 
 export type SignInResult =
   | { readonly ok: true; readonly view: ConnectionsView }
@@ -102,4 +121,6 @@ export const connectionsChannels = {
   'connections.changed': push(out<ConnectionsView>()),
   'cloud.signIn': invoke(s.none, out<SignInResult>()),
   'cloud.signOut': invoke(s.none, out<ConnectionsView>()),
+  'cloud.discover': invoke(s.none, out<CloudDiscovery>()),
+  'cloud.reconnect': invoke(s.object({ accountId: id, machineId: id }), out<ConnectionsResult>()),
 } as const

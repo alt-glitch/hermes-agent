@@ -23,9 +23,9 @@ import type { Logger } from '../log.ts'
 import type { MediaSource } from '../media.ts'
 import { StoreBusy } from '../shared-file.ts'
 import type { Authorize, Flow } from './oauth.ts'
-import { exchangeForAgent, gatewayFlow, portalFlow, signIn, stale } from './oauth.ts'
+import { AGENT_PROVIDER, PORTAL_PROVIDER, gatewayFlow, portalFlow, signIn, stale } from './oauth.ts'
 import type { Entry, Registry } from './registry.ts'
-import { findEntry, parseRegistry, Refusal, removeEntry, saveEntry, setPrimary } from './registry.ts'
+import { findEntry, parseRegistry, Refusal, saveEntry, setPrimary } from './registry.ts'
 import { extraHeaders, GatewayHandshakes, headerNames } from './headers.ts'
 import { remoteEndpoint, testUpgrade } from './remote.ts'
 import { sshHosts } from './ssh-config.ts'
@@ -34,6 +34,8 @@ import type { ConnectionStore } from './store.ts'
 import type { BackendTarget, Override } from './target.ts'
 import { resolveTarget, targetOf } from './target.ts'
 import { SignInAgain } from './tokens.ts'
+import { CloudAccess } from './cloud.ts'
+import { atMachine, disconnect, syncCloud } from './cloud-sync.ts'
 import type { TokenKey } from './tokens.ts'
 
 export interface ConnectionsDeps {
@@ -68,10 +70,12 @@ export class Connections {
   /** A selection for this launch. Null follows the saved primary. */
   #selected: string | null = null
   #generation = 0
+  readonly #cloud: CloudAccess
   readonly handshakes = new GatewayHandshakes()
 
   constructor(deps: ConnectionsDeps) {
     this.#deps = deps
+    this.#cloud = new CloudAccess(deps.portalUrl, deps.store.tokens)
   }
 
   async load(): Promise<void> {
@@ -116,7 +120,7 @@ export class Connections {
 
   view(): ConnectionsView {
     const tokens = this.#deps.store.tokens
-    const cloudSignedIn = tokens.get({ id: null, url: this.#deps.portalUrl }) !== null
+    const cloudSignedIn = this.#cloud.signedIn()
     return {
       active: this.target().gateway,
       generation: this.#generation,
@@ -197,27 +201,25 @@ export class Connections {
             retryable: false,
           }
     }
-    const tokens = this.#deps.store.tokens
-    const key: TokenKey = { id: target.id, url: target.url }
     try {
+      if (target.kind === 'cloud' || (target.accountId && target.agentId))
+        return await this.#cloud.bearer(target.url, target.agentId, target.accountId)
+      const tokens = this.#deps.store.tokens
+      const key: TokenKey = { id: target.id, url: target.url }
+      const provider = tokens.get(key)?.provider
+      if (provider === PORTAL_PROVIDER || provider === AGENT_PROVIDER)
+        return reauth('Sign in to this gateway again.')
       return (
         await tokens.fresh(key, stale, set => gatewayFlow(target.url, undefined, target.headers).rotate(set))
       ).accessToken
     } catch (error) {
-      if (!(error instanceof SignInAgain)) throw error
-      if (target.kind !== 'cloud') return reauth(`Sign in to ${target.url} again.`)
-    }
-    if (target.agentId === null || target.id === null)
-      return reauth('Sign in to Hermes Cloud to use this machine.')
-    try {
-      const portal = await tokens.fresh({ id: null, url: this.#deps.portalUrl }, stale, set =>
-        portalFlow(this.#deps.portalUrl).rotate(set),
-      )
-      const bearer = await exchangeForAgent(this.#deps.portalUrl, portal.accessToken, target.agentId)
-      await tokens.put(key, bearer)
-      return bearer.accessToken
-    } catch (error) {
-      return reauth(`Sign in to Hermes Cloud again (${messageOf(error)}).`)
+      if (error instanceof SignInAgain || error instanceof Refusal) return reauth(error.message)
+      if (target.kind !== 'cloud') throw error
+      return {
+        kind: 'cloud-down',
+        message: 'Hermes Cloud is unavailable. Try signing in again or retry shortly.',
+        retryable: true,
+      }
     }
   }
 
@@ -248,13 +250,17 @@ export class Connections {
     } catch (error) {
       return { ok: false, cancelled: false, message: `The sign-in could not be saved: ${messageOf(error)}` }
     }
+    if (key.id === null) this.#cloud.clear()
     this.#authorizationChanged(key.id)
     return { ok: true, view: this.view() }
   }
 
   #authorizationChanged(id: string | null): void {
     const target = this.#current()
-    const active = id === null ? target.kind === 'cloud' : target.kind === 'remote' && target.id === id
+    const cloud =
+      target.kind === 'cloud' ||
+      (target.kind === 'remote' && !!target.accountId && !!target.agentId && target.auth === 'oauth')
+    const active = id === null ? cloud : target.kind === 'remote' && target.id === id
     this.#changed(this.#registry, this.#selected, active)
   }
 
@@ -321,7 +327,7 @@ export class Connections {
         ),
       'connections.remove': ({ id }) =>
         this.#update(
-          registry => removeEntry(registry, id),
+          registry => disconnect(registry, id),
           () => id,
         ),
       'connections.setPrimary': ({ id, now }) =>
@@ -370,7 +376,39 @@ export class Connections {
       },
       'connections.sshHosts': () => sshHosts(this.#deps.home),
       'cloud.signIn': () => this.#cloudSignIn(),
+      'cloud.discover': async () => {
+        try {
+          const current = await this.#cloud.discover()
+          const next = await this.#deps.store.update(registry => syncCloud(registry, current()))
+          this.#changed(next)
+          return current()
+        } catch (error) {
+          return { ok: false, message: messageOf(error) }
+        }
+      },
+      'cloud.reconnect': async ({ accountId, machineId }) => {
+        try {
+          const current = await this.#cloud.discover()
+          let id = ''
+          return await this.#update(
+            registry => {
+              const verified = current()
+              if (verified.accountId !== accountId)
+                throw new Refusal('This account changed. Refresh the machine list.')
+              const next = syncCloud(registry, verified, machineId)
+              const row = next.connections.find(entry => atMachine(entry, accountId, machineId))
+              if (!row) throw new Refusal('This machine is unavailable.')
+              id = row.id
+              return next
+            },
+            () => id,
+          )
+        } catch (error) {
+          return { ok: false, message: messageOf(error) }
+        }
+      },
       'cloud.signOut': async () => {
+        this.#cloud.clear()
         const tokens = this.#deps.store.tokens
         await tokens.drop({ id: null, url: this.#deps.portalUrl })
         // The machine bearers came from that session: they go with it.
@@ -400,14 +438,18 @@ function savedView(
   const head = { id: entry.id, kind: entry.kind, label: entry.label }
   if (entry.kind === 'local') return { ...head, ...blank, ...noSsh }
   if (entry.kind === 'ssh') return { ...head, ...blank, ...entry.ssh }
+  const accountId = entry.rest['cloudAccountId']
+  const machineId = entry.rest['cloudMachineId']
+  const linked = typeof accountId === 'string' && typeof machineId === 'string'
   return {
     ...head,
     ...noSsh,
+    ...(linked ? { cloudLink: { accountId, machineId } } : {}),
     url: entry.url,
     authMode: entry.authMode,
     tokenSet: entry.token !== null,
     headerNames: headerNames(entry.rest['headers']),
     signedIn:
-      signedIn({ id: entry.id, url: entry.url }) !== null || (entry.kind === 'cloud' && cloudSignedIn),
+      entry.kind === 'cloud' || linked ? cloudSignedIn : signedIn({ id: entry.id, url: entry.url }) !== null,
   }
 }

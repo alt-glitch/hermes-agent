@@ -146,4 +146,19 @@ export const connectionsRows = (d: () => Driver): Rows => ({
   'cloud.signOut': async () => {
     expect((await d().invoke<ConnectionsView>('cloud.signOut')).cloud.signedIn).toBe(false)
   },
+  'cloud.discover': async () => {
+    expect(await d().invoke('cloud.discover')).toMatchObject({ ok: false })
+  },
+  'cloud.reconnect': async () => {
+    expect(await d().invoke('cloud.reconnect', { accountId: 'user:team', machineId: 'owl' })).toMatchObject({
+      ok: false,
+    })
+    expect(
+      await d().refused('cloud.reconnect', {
+        accountId: 'user:team',
+        machineId: 'owl',
+        url: 'https://unlisted.invalid',
+      }),
+    ).toContain('unknown key')
+  },
 })

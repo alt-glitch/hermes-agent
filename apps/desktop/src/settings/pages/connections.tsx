@@ -20,6 +20,7 @@ import { useRef, useState, type ReactNode } from 'react'
 import { useServices } from '../../app/services'
 import { checked, reachable, useGateways, useGatewayAction, type Draft } from '../../gateways/use-gateways'
 import { editorFor, GatewayEditor } from '../../gateways/editor'
+import { CloudMachines } from '../../gateways/cloud'
 import { Feedback, Registry } from '../../gateways/registry'
 import '../../gateways/gateways.css'
 import { Choice } from '../controls'
@@ -88,6 +89,7 @@ export const GatewayPage = ({ shell }: PageViewProps) => {
   const { view, failed } = useGateways(bridge)
   const { action, run, busy, clear } = useGatewayAction()
   const [selected, setSelected] = useState<string | null>(null)
+  const [cloud, browse] = useState(false)
   const [draft, setDraft] = useState<Draft | null>(null)
   const form = useRef<HTMLFieldSetElement>(null)
   if (failed) return <Note>{t.t('settings.connections.loadFailed')}</Note>
@@ -102,11 +104,13 @@ export const GatewayPage = ({ shell }: PageViewProps) => {
     view.connections.find(row => row.id === (selected ?? view.primary)) ??
     view.connections.find(row => row.id === view.primary)
   if (!picked) return <Note>{t.t('settings.connections.loadFailed')}</Note>
-  const mode = draft?.kind ?? picked.kind
+  const mode = draft?.kind ?? (cloud ? 'cloud' : picked.kind)
+  const directory = mode === 'cloud' && !draft
   const matches = view.connections.filter(row => row.kind === mode)
   const edit = (row: SavedConnection | null, kind: Kind = 'remote') => {
     if (busy) return
     clear()
+    browse(false)
     setDraft(editorFor(row?.kind ?? kind, row ?? undefined))
     requestAnimationFrame(() => form.current?.querySelector('input')?.focus())
   }
@@ -115,8 +119,15 @@ export const GatewayPage = ({ shell }: PageViewProps) => {
     clear()
     setDraft(null)
     setSelected(id)
+    browse(false)
   }
   const pick = (kind: Kind) => {
+    if (busy) return
+    if (kind === 'cloud') {
+      choose(null)
+      browse(true)
+      return
+    }
     const existing = view.connections.find(row => row.kind === kind)
     if (existing) choose(existing.id)
     else edit(null, kind)
@@ -247,7 +258,19 @@ export const GatewayPage = ({ shell }: PageViewProps) => {
           }
         />
       )}
-      {mode !== 'local' && !draft && (
+      {directory && view.cloud.signedIn && <CloudMachines view={view} />}
+      {directory && (
+        <SettingRow
+          label={t.t('settings.connections.kindCloud')}
+          description={t.t('settings.connections.cloudAddHint')}
+          control={
+            <Button disabled={busy} onClick={() => edit(null, 'cloud')}>
+              {t.t('settings.connections.addConnection')}
+            </Button>
+          }
+        />
+      )}
+      {mode !== 'local' && !directory && !draft && (
         <SettingRow
           label={t.t('shell.gatewayMenu.gateway')}
           control={
@@ -281,33 +304,35 @@ export const GatewayPage = ({ shell }: PageViewProps) => {
         </fieldset>
       )}
       <Feedback action={action} />
-      <div className="s-toolbar s-mode-save gateway-tools">
-        {draft && (
-          <Button disabled={busy} onClick={() => choose(null)} tone="ghost">
-            {t.t('common.cancel')}
-          </Button>
-        )}
-        {mode !== 'local' && (
-          <Button disabled={busy} onClick={() => run(test)}>
-            {t.t('install.testConnection')}
-          </Button>
-        )}
-        {draft && (
-          <Button disabled={busy} onClick={() => save('save')}>
-            {t.t('settings.connections.save')}
-          </Button>
-        )}
-        {draft?.id === undefined && (
-          <>
-            <Button disabled={busy} onClick={() => save('restart')} tone="ghost">
-              {t.t('settings.gateway.saveForRestart')}
+      {!directory && (
+        <div className="s-toolbar s-mode-save gateway-tools">
+          {draft && (
+            <Button disabled={busy} onClick={() => choose(null)} tone="ghost">
+              {t.t('common.cancel')}
             </Button>
-            <Button disabled={busy} onClick={() => save('now')} size="sm" tone="primary">
-              {t.t('settings.gateway.saveAndReconnect')}
+          )}
+          {mode !== 'local' && (
+            <Button disabled={busy} onClick={() => run(test)}>
+              {t.t('install.testConnection')}
             </Button>
-          </>
-        )}
-      </div>
+          )}
+          {draft && (
+            <Button disabled={busy} onClick={() => save('save')}>
+              {t.t('settings.connections.save')}
+            </Button>
+          )}
+          {draft?.id === undefined && (
+            <>
+              <Button disabled={busy} onClick={() => save('restart')} tone="ghost">
+                {t.t('settings.gateway.saveForRestart')}
+              </Button>
+              <Button disabled={busy} onClick={() => save('now')} size="sm" tone="primary">
+                {t.t('settings.gateway.saveAndReconnect')}
+              </Button>
+            </>
+          )}
+        </div>
+      )}
       {view.notices.map(notice => (
         <Note key={notice}>{notice}</Note>
       ))}

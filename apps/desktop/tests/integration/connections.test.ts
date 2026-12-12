@@ -32,6 +32,7 @@ import { ChildRegistry, nodeSpawner } from '../../main/children.ts'
 import type { Doc } from '../../main/shared-file.ts'
 import type { Authorize } from '../../main/connections/oauth.ts'
 import { exchangeForAgent, gatewayFlow, portalFlow, signIn, stale } from '../../main/connections/oauth.ts'
+import { CloudAccess } from '../../main/connections/cloud.ts'
 import { removeEntry, saveEntry } from '../../main/connections/registry.ts'
 import { sshHosts } from '../../main/connections/ssh-config.ts'
 import { SshTunnels } from '../../main/connections/ssh.ts'
@@ -369,6 +370,51 @@ const followRedirects: Authorize = async ({ url, redirectUri }) => {
 }
 
 describe('OAuth against the stand-in servers', () => {
+  test('Cloud discovery retries one rejected login, verifies audience and invalidates in-flight listings at sign-out', async () => {
+    const audiences: string[] = []
+    const address = 'https://gateway.example/Research'
+    let attempts = 0
+    const server = startOAuthStandin({
+      agents: () =>
+        ++attempts === 1
+          ? new Response('', { status: 401 })
+          : Response.json({
+              userId: 'u1',
+              org: { id: 'lab' },
+              agents: [{ id: 'owl', dashboardUrl: address, status: 'RUNNING' }],
+            }),
+      exchange: audience => {
+        audiences.push(audience)
+        return 'machine-only'
+      },
+    })
+    try {
+      const { root } = scratch()
+      const key = { id: null, url: server.url }
+      const tokens = new TokenStore(join(root, 'gateway-connection-tokens.json'))
+      const signed = await signIn(portalFlow(server.url), followRedirects, { partition: 'p', title: 't' })
+      if (!signed.ok) throw new Error(signed.message)
+      await tokens.put(key, signed.set)
+      const cloud = new CloudAccess(server.url, tokens)
+      const read = await cloud.discover()
+      expect(read().accountId).toBe('u1:lab')
+      expect(server.refreshPosts).toHaveLength(1)
+      expect(attempts).toBe(2)
+      await expect(cloud.bearer(address.toLowerCase(), 'owl')).rejects.toThrow()
+      await expect(cloud.bearer(address, 'wrong')).rejects.toThrow()
+      expect(audiences).toEqual([])
+      const issued = await Promise.all([cloud.bearer(address, 'owl'), cloud.bearer(address, 'owl')])
+      expect(issued).toEqual(['machine-only', 'machine-only'])
+      expect(audiences).toEqual(['agent:owl'])
+      expect(readFileSync(tokens.file, 'utf8')).not.toContain('machine-only')
+      await tokens.drop(key)
+      expect(() => read()).toThrow()
+      await expect(cloud.bearer(address, 'owl')).rejects.toBeInstanceOf(SignInAgain)
+    } finally {
+      server.stop()
+    }
+  })
+
   test('a gateway sign-in stores a bound set; racing refreshes POST the refresh token once', async () => {
     const server = startOAuthStandin({ expiresIn: 1 })
     try {

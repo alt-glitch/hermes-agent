@@ -31,6 +31,7 @@ export type BackendTarget =
       readonly token: string
       /** A cloud machine's id at Hermes Cloud, for its bearer exchange. */
       readonly agentId: string | null
+      readonly accountId?: string
       readonly headers: ExtraHeaders
     }
   | { readonly kind: 'ssh'; readonly id: ConnectionId; readonly ssh: SshTarget }
@@ -62,10 +63,12 @@ export function targetOf(entry: Entry): BackendTarget {
     case 'cloud': {
       const token = entry.token?.['encoding'] === 'plain' ? textOf(entry.token['value']) : ''
       const agentId = entry.rest['cloudMachineId']
+      const accountId = entry.rest['cloudAccountId']
       return {
         kind: entry.kind,
         id: entry.id,
         url: entry.url,
+        ...(typeof accountId === 'string' && accountId ? { accountId } : {}),
         auth: entry.authMode,
         token,
         headers: extraHeaders(entry.rest['headers']),

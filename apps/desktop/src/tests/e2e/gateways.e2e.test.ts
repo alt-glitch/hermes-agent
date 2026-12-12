@@ -5,6 +5,7 @@ import { spawnSync } from 'node:child_process'
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { connect, createServer, type Socket } from 'node:net'
+import { startOAuthStandin } from '../../../tests/e2e/fixture/oauth-standin'
 import { guard, sendPrompt } from './conversation.e2e.test'
 import { HERMES, World, type AppWindow } from './world'
 
@@ -374,4 +375,79 @@ test('remote artifact library uses the delivering profile for thumbnails, Markdo
     await app.waitFor('location.hash===' + JSON.stringify(original), 'the original remote chat')
     expect(local.requests()).toHaveLength(0)
   })
+}, 120_000)
+
+test('Hermes Cloud lists a team, remembers a machine disconnect, and connects through an audience-bound exchange', async () => {
+  const local = await World.create([])
+  worlds.push(local)
+  const remote = await World.create([{ text: 'team gateway replied' }])
+  worlds.push(remote)
+  const endpoint = launchGateway(remote)
+  const audiences: string[] = []
+  let fetched = 0
+  const server = startOAuthStandin({
+    agents: () => {
+      fetched++
+      return Response.json({
+        org: { id: 'team', name: 'Lab team' },
+        userId: 'test',
+        agents: [
+          {
+            id: 'owl',
+            name: 'Night owl',
+            status: 'RUNNING',
+            dashboardUrl: endpoint.http_origin,
+            isSleeping: true,
+          },
+          { id: 'fox', name: 'New fox', status: 'STARTING', dashboardUrl: null },
+        ],
+      })
+    },
+    exchange: audience => {
+      audiences.push(audience)
+      return audience === 'agent:owl' ? endpoint.token : null
+    },
+  })
+  try {
+    const app = await local.launch({
+      env: { HOME: local.dir, USERPROFILE: local.dir, HERMES_PORTAL_BASE_URL: server.url },
+    })
+    const machine = '[data-cloud-machine=owl]'
+    await guard(local, app, 'gateway-cloud', async () => {
+      await open(app, 'portal')
+      await app.click('.s-mode-card[data-mode=cloud]')
+      await click(app, '.s-row-control', 'Sign in')
+      await app.waitFor(
+        "document.querySelector('[data-cloud-machine=owl]')?.innerText.includes('Sleeping')",
+        'team machine',
+      )
+      expect(await app.text('[data-cloud-machine=fox]')).toContain('Starting')
+      expect(await app.text('[data-gateway=night-owl]')).toContain(endpoint.http_origin)
+      await click(app, machine, 'Disconnect')
+      await click(app, '.app-dialog', 'Disconnect')
+      await app.waitFor("!document.querySelector('[data-gateway=night-owl]')", 'machine disconnected')
+      const before = fetched
+      await click(app, '.s-section-aside', 'Refresh')
+      await app.waitFor(
+        "document.querySelector('[data-cloud-machine=owl]')?.innerText.includes('Disconnected')",
+        'disconnect persisted',
+      )
+      expect(fetched).toBeGreaterThan(before)
+      expect(audiences).toEqual([])
+      await click(app, machine, 'Reconnect')
+      await app.waitFor("!!document.querySelector('[data-gateway=night-owl]')", 'gateway restored')
+      await click(app, machine, 'Connect')
+      await app.waitFor(
+        "!!document.querySelector('[data-composer-input]') && location.hash==='#/'",
+        'team gateway',
+      )
+      await sendPrompt(app, 'portal', 'Which team?')
+      await app.waitFor("document.body.innerText.includes('team gateway replied')", 'team answer')
+      expect(audiences).toEqual(['agent:owl'])
+      expect(local.requests()).toHaveLength(0)
+      expect(remote.requests().length).toBeGreaterThan(0)
+    })
+  } finally {
+    server.stop()
+  }
 }, 120_000)
