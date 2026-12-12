@@ -348,7 +348,7 @@ def cron_create(ctx: Context) -> int:
 
 
 def cron_edit(ctx: Context) -> int:
-    from hermes.cron.jobs import AmbiguousReference, Store
+    from hermes.cron.jobs import AmbiguousReference, Store, skills
 
     a = ctx.args
     try:
@@ -394,7 +394,8 @@ def cron_edit(ctx: Context) -> int:
         updated = summary(view(pinned or job))
     print(_paint(f"Updated job: {updated['job_id']}", GREEN))
     print(f"  Name: {updated['name']}\n  Schedule: {updated['schedule']}")
-    print(f"  Skills: {', '.join(updated['skills'])}" if updated.get("skills") else "  Skills: none")
+    names = skills(updated.get("skill"), updated.get("skills"))
+    print(f"  Skills: {', '.join(names) or 'none'}")
     _details(updated)
     return 0
 

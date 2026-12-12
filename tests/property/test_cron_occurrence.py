@@ -38,6 +38,7 @@ from hermes.core.home import Home
 from hermes.cron import jobs as jobfile
 from hermes.cron.ledger import Owner, Status
 from hermes.cron.record import decode_all
+from hermes.cron.run import Result
 from hermes.cron.schedule import Once, occurrences
 from hermes.cron.scheduler import Fire, Outcome, Plan, Scheduler, Settings
 from hermes.store.cron import open_executions
@@ -120,7 +121,7 @@ class Occurrences(RuleBasedStateMachine):
                 self.manual += 1
             else:
                 self.effects[(job.id, row.scheduled.epoch)] += 1
-            return Outcome(Status.COMPLETED)
+            return Outcome(Result(""))
         return run
 
     # --- rules ------------------------------------------------------------------------------------

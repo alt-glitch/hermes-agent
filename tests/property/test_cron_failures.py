@@ -74,7 +74,7 @@ class Failures(RuleBasedStateMachine):
         self.courier = Courier()
         self.ledger = open_executions(self.dir)
         self.incidents = Incidents(self.ledger.db)
-        self.work = Work(Home.at(self.dir), {}, Config(ZONE), self.courier, lambda *_: Result(True, ""),
+        self.work = Work(Home.at(self.dir), {}, Config(ZONE), self.courier, lambda *_: Result(""),
                          books=Books(self.ledger, self.incidents), clock=lambda: self.now)
         self.last: tuple[Cause, str, bool, str] | None = None
 
@@ -125,7 +125,7 @@ class Failures(RuleBasedStateMachine):
     @rule()
     def a_good_run(self) -> None:
         job = self._job()
-        self.work.deliver(job, Outcome(Status.COMPLETED, None, "all fine"))
+        self.work.deliver(job, Outcome(Result("all fine")))
         stored = self._stored()
         assert "unreachable_retry" not in stored and "quota_hold_until" not in stored
         assert not [i for i in self.incidents.find(job.id) if i.state in (IncidentState.DETECTED, IncidentState.ALERTED)
@@ -148,7 +148,7 @@ class Failures(RuleBasedStateMachine):
         failed = Failure(cause, error, reason, notice="⚠️ Cron 'watch' failed: its script timed out."
                          if cause is Cause.SOURCE else "", hold=3600.0 if cause is Cause.QUOTA else 0.0)
         before = len(self.courier.sent)
-        delivery, _errors = self.work.deliver(job, Outcome(Status.FAILED, error, "", failed, manual=manual))
+        delivery, _errors = self.work.deliver(job, Outcome(Result("", failed), manual=manual))
         sent = self.courier.sent[before:]
         stored = self._stored()
         rung = stored.get("unreachable_retry")
@@ -214,7 +214,7 @@ def test_a_retry_is_fired_once_and_spends_no_repeat(tmp_path: Path) -> None:
         assert len(fires) == 1 and fires[0].execution.scheduled == at
         assert ledger.runs("a1b2c3d4e5f6") == 0
         # It runs and succeeds: `repeat.completed` is still 0 and the job is not used up (`main`'s c84ef16384).
-        two[0].execute(fires[0], lambda *_: Outcome(Status.COMPLETED, None, "ok"), lambda *_: (Delivery.SUPPRESSED, ()))
+        two[0].execute(fires[0], lambda *_: Outcome(Result("ok")), lambda *_: (Delivery.SUPPRESSED, ()))
         stored = json.loads((tmp_path / "cron" / "jobs.json").read_text())["jobs"][0]
         assert stored["repeat"]["completed"] == 0 and stored["enabled"] is True
     finally:
@@ -284,7 +284,7 @@ def test_a_finished_run_never_sent_is_sent_once(tmp_path: Path) -> None:
         assert ledger.settle(ledger.get(lost.id), "holder died mid-run", now + seconds(1.0))   # `unknown`: never sent
         later = now + seconds(120.0)
         courier = Courier()
-        work = Work(Home.at(tmp_path), {}, Config(ZONE), courier, lambda *_: Result(True, ""),
+        work = Work(Home.at(tmp_path), {}, Config(ZONE), courier, lambda *_: Result(""),
                     books=Books(ledger, Incidents(ledger.db)), clock=lambda: later)
         store = jobfile.Store(Home.at(tmp_path), lambda: later.at(ZONE))
         two = [Scheduler(store, ledger, Owner(f"p{i}", i + 1, 1), ZONE, Settings(), clock=lambda: later)
@@ -297,5 +297,42 @@ def test_a_finished_run_never_sent_is_sent_once(tmp_path: Path) -> None:
         assert sorted(courier.sent)[0] == "answer 0" and "failed: boom" in sorted(courier.sent)[1], courier.sent
         assert ledger.get(rows[1].id).delivery == Delivery.QUEUED.value   # never sent again
         assert sum(s.redeliver(later, work.recover, work.deliver) for s in two) == 0
+    finally:
+        ledger.close()
+
+
+def test_manual_crash_has_one_failure_in_the_ledger_job_and_notice(tmp_path: Path) -> None:
+    from hermes.cron.jobs import Store
+    from hermes.cron.ledger import Owner, Source
+    from hermes.cron.scheduler import Fire, Scheduler
+
+    home = Home.at(tmp_path)
+    store = Store(home, lambda: START.at(ZONE))
+    record = {"id": "a1b2c3d4e5f6", "name": "watch", "prompt": "p", "deliver": "telegram",
+              "schedule": {"kind": "interval", "minutes": 60}, "created_at": START.isoformat(ZONE)}
+    (tmp_path / "cron").mkdir()
+    path = tmp_path / "cron" / "jobs.json"
+    path.write_text(json.dumps({"jobs": [record]}))
+    ledger = open_executions(tmp_path)
+    try:
+        owner = Owner("runner", 1, 1)
+        scheduler = Scheduler(store, ledger, owner, ZONE, clock=lambda: START)
+        job = scheduler.load().jobs[record["id"]]
+        row = ledger.claim(job.id, None, Source.MANUAL.value, owner, START, lambda *_: False).execution
+        courier = Courier()
+        work = Work(home, {}, Config(ZONE), courier, lambda *_: Result(""), clock=lambda: START)
+
+        def crash(*_) -> Outcome:
+            raise RuntimeError("runner crashed")
+
+        outcome = scheduler.execute(Fire(job, row), crash, work.deliver)
+        assert outcome is not None and outcome.manual and outcome.execution == row.id
+        assert outcome.result.failure == Failure(Cause.ERROR, "RuntimeError: runner crashed")
+        saved = ledger.get(row.id)
+        assert saved.status is Status.FAILED
+        stored = json.loads(path.read_text())["jobs"][0]
+        assert saved.error == stored["last_error"] == stored["last_failure"]["detail"] == outcome.result.error
+        assert stored["last_status"] == "error" and "unreachable_retry" not in stored
+        assert len(courier.sent) == 1 and "runner crashed" in courier.sent[0]
     finally:
         ledger.close()

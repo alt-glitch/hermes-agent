@@ -125,9 +125,7 @@ class Work:
         else:
             result, doc = self._agent(job, now, execution.scheduled is None, lost)
         written = turns.write_document(self.output_root / job.id, doc, now, job, self.config.output_retention)
-        return Outcome(Status.COMPLETED if result.ok else Status.FAILED, result.error, result.text, result.failure,
-                       manual=execution.scheduled is None, document=str(written), execution=execution.id,
-                       session=result.session)
+        return Outcome(result, manual=execution.scheduled is None, document=str(written), execution=execution.id)
 
     def _no_agent(self, job: Job, name: str, now: Instant, lost: threading.Event) -> tuple[turns.Result, str]:
         """The script is the job: its output is what is delivered; no model is called."""
@@ -136,12 +134,12 @@ class Work:
         if isinstance(got, script.Failed):
             log.warning("cron: job %s: script failed: %s", job.id, got.text)
             failed = Failure(Cause.SOURCE, got.text, notice=got.notice(job.name, job.id, self.output_shown(job)))
-            return turns.Result(False, "", got.text, failed), f"{head}**Status:** script failed\n\n{got.text}\n"
+            return turns.Result("", failed), f"{head}**Status:** script failed\n\n{got.text}\n"
         if not script.wakes(got.output):
-            return turns.Result(True, ""), f"{head}**Status:** silent (wakeAgent=false)\n"
+            return turns.Result(""), f"{head}**Status:** silent (wakeAgent=false)\n"
         if not got.output.strip():
-            return turns.Result(True, ""), f"{head}**Status:** silent (empty output)\n"
-        return turns.Result(True, got.output), f"{head}\n---\n\n{got.output}\n"
+            return turns.Result(""), f"{head}**Status:** silent (empty output)\n"
+        return turns.Result(got.output), f"{head}\n---\n\n{got.output}\n"
 
     def _watch(self, job: Job, now: Instant, lost: threading.Event) -> tuple[turns.Result, str] | str:
         """The monitor gate: the run's end (failed, unchanged) or the change report for the prompt."""
@@ -155,9 +153,9 @@ class Work:
                 told = failed.notice(job.name, job.id, self.output_shown(job))
                 cause = Failure(Cause.SOURCE, failed.text, notice=told)
                 document = f"{head}**Status:** monitor source failed\n\n{failed.text}\n"
-                return turns.Result(False, "", failed.text, cause), document
+                return turns.Result("", cause), document
             case monitor.Verdict.UNCHANGED:
-                return turns.Result(True, ""), f"{head}**Status:** no_change (agent run suppressed)\n"
+                return turns.Result(""), f"{head}**Status:** no_change (agent run suppressed)\n"
             case monitor.Verdict.CHANGED:
                 self._store_hash(job, seen.digest, now)
                 return seen.context
@@ -182,10 +180,10 @@ class Work:
         if job.script:
             got = self.scripts().run(job.script, job.workdir, job.interpreter, lost)
             if isinstance(got, script.Ran) and not script.wakes(got.output):
-                return turns.Result(True, ""), turns.gate_document(job, now)
+                return turns.Result(""), turns.gate_document(job, now)
             if isinstance(got, script.Ran) and not got.output:
                 log.info("cron: job %s: script produced no output, skipping AI call", job.id)
-                return turns.Result(True, ""), ""
+                return turns.Result(""), ""
             if isinstance(got, script.Failed):
                 log.warning("cron: job %s: pre-run script failed: %s", job.id, got.text)
             data = (prompt.Block(*prompt.SCRIPT_OUTPUT, got.output) if isinstance(got, script.Ran)
@@ -195,12 +193,12 @@ class Work:
         if isinstance(message, prompt.Blocked):
             log.warning("cron: job %s (%s): blocked by the prompt-injection scan: %s", job.name, job.id,
                         message.reason)
-            failed = turns.Result(False, "", message.reason, Failure(Cause.ERROR, message.reason))
+            failed = turns.Result("", Failure(Cause.ERROR, message.reason))
             return failed, turns.blocked_document(job, message.reason, now)
         try:
             result = self.turn(job, message, turns.session_environ(self.environ, job, targets), lost)
         except Exception as error:  # a failed setup is this run's failure, recorded like any other
-            result = turns.Result(False, "", f"{type(error).__name__}: {error}")
+            result = turns.Result("", Failure(Cause.ERROR, f"{type(error).__name__}: {error}"))
         return result, turns.document(job, message, result, now)
 
     def recover(self, job: Job, row: Execution) -> Outcome | None:
@@ -214,20 +212,20 @@ class Work:
             if not written:
                 return None
             text = archive.answer(max(written, key=lambda f: f.stat().st_mtime).read_text(encoding="utf-8")) or ""
-            return Outcome(Status.COMPLETED, None, text, execution=row.id)
-        return Outcome(Status.FAILED, row.error, "", Failure(Cause.ERROR, row.error or "the run failed"),
+            return Outcome(turns.Result(text), execution=row.id)
+        return Outcome(turns.Result("", Failure(Cause.ERROR, row.error or "the run failed")),
                        manual=row.scheduled is None, execution=row.id)
 
     def deliver(self, job: Job, outcome: Outcome) -> tuple[Delivery, tuple[str, ...]]:
         """The result to its targets; a failure to exactly one verdict (`failure.decide`): a silent
         re-run recorded in the job, a notice, or nothing because the user was already told."""
         now = self.clock()
-        if outcome.status is Status.COMPLETED:
+        result = outcome.result
+        failed = result.failure
+        if failed is None:
             self._recovered(job, now)
-            result = turns.Result(True, outcome.text, session=outcome.session)
             got = turns.deliver(job, result, self.courier, self.config.wrap_response, execution=outcome.execution)
             return got.outcome, got.errors
-        failed = outcome.failure or Failure(Cause.ERROR, outcome.error or "the run failed")
         natural = next_after(job.schedule, job.zone, now, job.phase)
         rung = failure.next_rung(job, failed, now, natural, outcome.manual, self.config.failures)
         if rung is not None:
@@ -248,7 +246,6 @@ class Work:
             case failure.Alert(text, key, held):
                 if held is not None:
                     self._patch(job, {"quota_hold_until": held.at(job.zone).isoformat()})
-                result = turns.Result(False, "", outcome.error, failed, outcome.session)
                 got = turns.deliver(job, result, self.courier, self.config.wrap_response, notice=text,
                                     execution=outcome.execution)
                 if key is not None and self.books is not None and got.outcome in (Delivery.DELIVERED,

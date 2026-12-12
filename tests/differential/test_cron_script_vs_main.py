@@ -132,7 +132,7 @@ def _ours(home: Path, job: dict[str, Any]) -> dict[str, Any]:
 
     def turn(_job: Job, message: Message, _env: object, _lost: object) -> Result:
         sent.append(message.shown())
-        return Result(True, "ok")
+        return Result("ok")
 
     environ = {"HOME": str(home.parent), "PATH": "/usr/bin:/bin", "HERMES_CRON_SCRIPT_TIMEOUT": "1"}
     tree = {"cron": {"script_timeout_seconds": 1}, "security": {"allow_private_urls": True}}
@@ -145,9 +145,9 @@ def _ours(home: Path, job: dict[str, Any]) -> dict[str, Any]:
     docs = sorted((home / "cron" / "output" / decoded.id).glob("*.md"))
     courier = Courier()
     # The failure notice as the host's verdict words it (`failure.notice`; a script's own for a failed source).
-    told = notice(decoded, outcome.failure, work.output_shown(decoded), backup_phrase="") if outcome.failure else ""
-    deliver(decoded, Result(outcome.status is Status.COMPLETED, outcome.text, outcome.error, outcome.failure),
-            courier, False, notice=told)
+    failed = outcome.result.failure
+    told = notice(decoded, failed, work.output_shown(decoded), backup_phrase="") if failed else ""
+    deliver(decoded, outcome.result, courier, False, notice=told)
     return {"ok": outcome.status is Status.COMPLETED, "doc": _mask(docs[-1].read_text(), home),
             "delivered": _mask(courier.sent[0], home) if courier.sent else ""} | _after(home)
 

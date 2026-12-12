@@ -4,11 +4,10 @@ guidance, a delivery that reaches nobody, a scheduler that is not running)."""
 import time
 from collections.abc import Mapping
 from datetime import datetime, timedelta
-from typing import Any
 
 from hermes.core import proc
 from hermes.core.home import Home
-from hermes.core.json import JsonMapping
+from hermes.core.json import JsonMapping, JsonObject
 from hermes.core.liveness import gateway
 from hermes.core.redact import Mode, Redactor, RedactPolicy
 from hermes.cron import jobs as _store
@@ -43,7 +42,7 @@ def repeat_text(record: JsonMapping) -> str:
     return f"{done}/{times}" if done else f"{times} times"
 
 
-def summary(record: JsonMapping, redact_errors: bool = True) -> dict[str, Any]:
+def summary(record: JsonMapping, redact_errors: bool = True) -> JsonObject:
     """The job as `list`, `create` and `update` show it."""
     prompt = _store.text(record.get("prompt"))
     names = _store.skills(record.get("skill"), record.get("skills"))
@@ -51,10 +50,10 @@ def summary(record: JsonMapping, redact_errors: bool = True) -> dict[str, Any]:
     error = record.get("last_error")
     if error and redact_errors:
         error = str(Redactor(RedactPolicy()).redact(str(error), Mode(force=True, urls=True)))
-    out: dict[str, Any] = {
+    out: JsonObject = {
         "job_id": job_id,
         "name": _store.text(record.get("name")) or prompt[:50] or (names[0] if names else "") or job_id,
-        "skill": names[0] if names else None, "skills": names,
+        "skill": names[0] if names else None, "skills": [*names],
         "prompt_preview": prompt[:100] + "..." if len(prompt) > 100 else prompt,
         "model": record.get("model"), "provider": record.get("provider"),
         "pinned": bool(_store.text(record.get("model")).strip()), "base_url": record.get("base_url"),
@@ -153,7 +152,7 @@ def scheduler_alive(home: Home) -> bool:
         return False
 
 
-def liveness(home: Home, *, plural: bool = False) -> dict[str, Any]:
+def liveness(home: Home, *, plural: bool = False) -> JsonObject:
     if scheduler_alive(home):
         return {"gateway_running": True}
     subject = "these jobs are saved" if plural else "this job is saved"

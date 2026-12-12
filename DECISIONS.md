@@ -409,3 +409,11 @@ The 15 bounded models matched their expected verdicts with
   composer with a separate draft bound to the worker selected at edit
   time, including when history arrives late. All three PTY workflows
   passed. Local just check passed with 158 desktop and 78 terminal tests.
+
+- A scheduled turn now has one result from execution through delivery.
+  The failure carries its own explanation, so the status in executions.db
+  and the error in jobs.json follow the same decision. A courier failure
+  stays separate, as in main cron/scheduler.py finish_completed_run.
+  A runner crash retains the manual request and execution ID. Verified
+  124 cron checks and a crash through the scheduler, SQLite, job file and
+  local test courier in tests/property/test_cron_failures.py.

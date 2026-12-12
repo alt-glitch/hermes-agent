@@ -113,7 +113,7 @@ CALLED: list[str] = []   # the jobs the model was called for, in this example
 
 def _turn(job, message, environ, lost) -> turns.Result:
     CALLED.append(job.id)
-    return turns.Result(True, f"report for {job.id}")
+    return turns.Result(f"report for {job.id}")
 
 
 def _pass(directory: Path) -> tuple[Scheduler, list]:

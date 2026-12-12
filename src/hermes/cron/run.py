@@ -34,11 +34,17 @@ NO_RESPONSE = "(No response generated)"
 class Result:
     """What the turn produced: the answer (empty when none) or why it failed."""
 
-    ok: bool
     text: str
-    error: str | None = None
-    failure: Failure | None = None   # why it failed, typed (None when ok)
+    failure: Failure | None = None
     session: str | None = None    # the run's own conversation (the Inbox files it)
+
+    @property
+    def ok(self) -> bool:
+        return self.failure is None
+
+    @property
+    def error(self) -> str | None:
+        return self.failure.error if self.failure is not None else None
 
 
 Turn = Callable[[Job, Message, Mapping[str, str], threading.Event], Result]
@@ -80,11 +86,11 @@ def agent_turn(home: Home, cwd: Path) -> Turn:
             text = result.text or ""
             if text.lstrip().startswith("[CRON_FAILURE]"):
                 said = text.lstrip()[len("[CRON_FAILURE]"):].strip() or "the run reported [CRON_FAILURE]"
-                return Result(False, text, said, Failure(Cause.DECLARED, said), ran)
-            return Result(True, text, session=ran)
+                return Result(text, Failure(Cause.DECLARED, said), ran)
+            return Result(text, session=ran)
         error = result.error or f"the turn ended: {result.reason.value}"
         cause = classify(result.reason.value, result.api_calls, result.failure, error)
-        return Result(False, result.text or "", error, cause, ran)
+        return Result(result.text or "", cause, ran)
 
     return turn
 

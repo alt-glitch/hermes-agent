@@ -78,7 +78,7 @@ def test_no_credential_reaches_the_script(names: list[str], value: str) -> None:
         (scripts / "env.sh").write_text("#!/bin/bash\nenv\n")
         environ = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": str(root), "LANG": "C.UTF-8"}
         environ |= {name: f"{value}-{name}" for name in names}
-        work = Work(Home.at(root), environ, Config(UTC), None, lambda *_: Result(True, ""))
+        work = Work(Home.at(root), environ, Config(UTC), None, lambda *_: Result(""))
         got = work.scripts().run("env.sh")
         assert isinstance(got, Ran), got
         for name in names:

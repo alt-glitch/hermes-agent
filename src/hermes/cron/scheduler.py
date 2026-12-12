@@ -26,12 +26,13 @@ from hermes.core import fs, proc
 from hermes.core.clock import Instant
 from hermes.core.json import JsonObject
 from hermes.core.owner import Background, Stop
-from hermes.core.units import Seconds, seconds
+from hermes.core.units import seconds
 from hermes.cron import jobs as jobfile
-from hermes.cron.failure import Failure
+from hermes.cron.failure import Cause, Failure
 from hermes.cron.ledger import Claimed, Delivery, Execution, Ledger, Owner, Source, Status
 from hermes.cron.policy import MISSED, catches_up, decide, grace_seconds
 from hermes.cron.record import Job, Loaded, decode_all
+from hermes.cron.run import Result
 from hermes.cron.schedule import Once, next_after, occurrences
 
 log = logging.getLogger("hermes.cron")
@@ -96,14 +97,16 @@ class Plan:
 
 @dataclass(frozen=True, slots=True)
 class Outcome:
-    status: Status            # COMPLETED or FAILED
-    error: str | None = None
-    text: str = ""            # the answer to deliver
-    failure: Failure | None = None   # FAILED: why, typed
-    manual: bool = False      # a run-now: never silently re-run
-    document: str = ""        # the run document it wrote
-    execution: str | None = None   # the execution row's id and the run's session: a delivery's identity
-    session: str | None = None
+    """One result, with the delivery context of the occurrence that produced it."""
+
+    result: Result
+    manual: bool = False      # a run-now is never silently retried
+    document: str = ""
+    execution: str | None = None
+
+    @property
+    def status(self) -> Status:
+        return Status.COMPLETED if self.result.ok else Status.FAILED
 
 
 Runner = Callable[[Job, Execution, threading.Event], Outcome]
@@ -323,8 +326,9 @@ class Scheduler:
                 outcome = runner(current, row, lost)
             except Exception as error:  # a runner bug must still end the occurrence
                 log.exception("cron: job %s crashed", fire.job.id)
-                outcome = Outcome(Status.FAILED, f"{type(error).__name__}: {error}", execution=row.id)
-        finished = self.ledger.finish(row.id, outcome.status, outcome.error, None, self.clock())
+                failure = Failure(Cause.ERROR, f"{type(error).__name__}: {error}")
+                outcome = Outcome(Result("", failure), manual=row.scheduled is None, execution=row.id)
+        finished = self.ledger.finish(row.id, outcome.status, outcome.result.error, None, self.clock())
         if not finished:
             log.warning("cron: execution %s of job %s lost its claim while running", row.id, fire.job.id)
         delivered = self._deliver(current, row, outcome, deliverer) if finished and deliverer else None
@@ -347,7 +351,7 @@ class Scheduler:
         return got
 
     def _renew(self, stop: Stop, execution_id: str, lost: threading.Event) -> None:
-        while not stop.wait(Seconds(self.settings.beat_every)):
+        while not stop.wait(seconds(self.settings.beat_every)):
             if not self.ledger.beat(execution_id, self.clock()):
                 lost.set()
                 return
@@ -359,13 +363,13 @@ class Scheduler:
         failed_send = delivered is not None and delivered[0] is Delivery.FAILED
         updates: JsonObject = {"last_run_at": now.at(job.zone).isoformat(),
                                    "last_status": "error" if not ok else "delivery_failed" if failed_send else "ok",
-                                   "last_error": outcome.error}
+                                   "last_error": outcome.result.error}
         if delivered is not None:
             updates["last_delivery_error"] = "; ".join(delivered[1])[:2000] or None
             updates["last_run_silent"] = delivered[0] is Delivery.SUPPRESSED and ok
         updates["failure_streak"] = 0 if ok else job.failure_streak + 1
         if not ok:
-            updates["last_failure"] = {"at": updates["last_run_at"], "detail": outcome.error}
+            updates["last_failure"] = {"at": updates["last_run_at"], "detail": outcome.result.error}
         if row.scheduled is None and job.manual_prompt:
             updates["manual_run_prompt"] = None
         if row.scheduled is not None and row.source != Source.RETRY:   # a re-run spends no `repeat` (c84ef16384)
@@ -435,4 +439,4 @@ class Scheduler:
                 delay = MAX_SLEEP if nxt is None else min(MAX_SLEEP, max(0.0, nxt - self.clock()) + 0.01)
                 wake.wait(delay)
                 wake.clear()
-            runs.close(Seconds(1.0))
+            runs.close(seconds(1.0))

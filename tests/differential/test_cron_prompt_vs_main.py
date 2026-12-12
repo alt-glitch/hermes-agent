@@ -125,7 +125,7 @@ def _ours(home: Path, job: dict[str, Any]) -> str:
     ledger = open_executions(home)
     try:
         work = Work(Home.at(home), {"HOME": str(home)}, CronConfig.of(tree, {}), None,
-                    lambda *_: Result(True, ""), Config(tree), Books(ledger, Incidents(ledger.db)))
+                    lambda *_: Result(""), Config(tree), Books(ledger, Incidents(ledger.db)))
         got = work.message(decoded, Instant.now(), manual=False)
         return f"BLOCKED: {got.reason}" if isinstance(got, Blocked) else got.shown()
     finally:
