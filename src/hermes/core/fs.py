@@ -14,9 +14,11 @@ Every state file goes through four rules:
   writers can never drop each other's change.
 """
 
+import ctypes
 import errno
 import os
 import stat
+import sys
 import threading
 import time
 from collections.abc import Callable
@@ -175,6 +177,54 @@ def _umask_mode() -> int:
     current = os.umask(0o077)
     os.umask(current)
     return 0o666 & ~current
+
+
+# The ordinary POSIX rename can overwrite a concurrent arrival after the last check.
+_EXCLUSIVE = {"linux": ("renameat2", 1), "darwin": ("renameatx_np", 4)}  # RENAME_NOREPLACE / RENAME_EXCL
+
+
+def supports_exclusive_rename() -> bool:
+    """The OS offers a native no-replace move. A particular filesystem can still refuse it."""
+    return _NT or (sys.platform in _EXCLUSIVE and hasattr(ctypes.CDLL(None), _EXCLUSIVE[sys.platform][0]))
+
+
+def _rename_at(source: int, old: str, target: int, new: str) -> None:
+    symbol, flag = _EXCLUSIVE[sys.platform]
+    rename = getattr(ctypes.CDLL(None, use_errno=True), symbol)
+    rename.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p, ctypes.c_uint]
+    rename.restype = ctypes.c_int
+    if rename(source, os.fsencode(old), target, os.fsencode(new), flag):
+        code = ctypes.get_errno()
+        raise OSError(code, os.strerror(code))
+
+
+def rename_exclusive(source: Path, target: Path, *, directory: int | None = None) -> None:
+    """Rename one entry only when the new name is free. Never fall back to overwriting.
+
+    An already pinned directory accepts only two child names. Otherwise open the two parents
+    separately, for example when publishing a staged tree across directories.
+    """
+    for path in (source, target):
+        if (not path.name or path.name == ".." or "\x00" in path.name
+                or (directory is not None and Path(path.name) != path)):
+            raise ValueError("Expected a file or folder name.")
+    if not supports_exclusive_rename() or (_NT and directory is not None):
+        raise OSError(errno.ENOTSUP, "This host has no exclusive rename for this operation.")
+    if _NT:
+        source.rename(target)  # Windows already refuses an occupied destination.
+    elif directory is not None:
+        _rename_at(directory, source.name, directory, target.name)
+    else:
+        flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+        old = os.open(source.parent, flags)
+        try:
+            new = os.open(target.parent, flags)
+            try:
+                _rename_at(old, source.name, new, target.name)
+            finally:
+                os.close(new)
+        finally:
+            os.close(old)
 
 
 def fsync_dir(path: str | os.PathLike[str]) -> None:

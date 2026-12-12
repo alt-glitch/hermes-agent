@@ -81,7 +81,7 @@ def _locked(home: Home, owner: ProfileOwner, ready: Path) -> Generator[None]:
 def _move(source: Path, target: Path) -> None:
     if os.path.lexists(target):
         raise ValueError("A file appeared during rollback.")
-    source.rename(target)
+    fs.rename_exclusive(source, target)
 
 
 def _swap(local: Path, ready: Path, previous: Path, check: Callable[[], None]) -> None:

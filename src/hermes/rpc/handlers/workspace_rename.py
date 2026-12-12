@@ -1,13 +1,13 @@
 """An in-place rename on a gateway. Keep both names relative to one open
 directory and rely on the filesystem to refuse destination collisions."""
 
-import ctypes
 import errno
 import os
 import stat
 import sys
 from pathlib import Path
 
+from hermes.core import fs
 from hermes.rpc import methods as m
 from hermes.rpc.artifact_files import DirectoryIdentity, credential_aliases, entry_version, sensitive
 from hermes.rpc.server import Fail
@@ -15,28 +15,22 @@ from hermes.tools import ToolContext
 from hermes.tools.files.paths import write_block_error
 from hermes.tools.files.write_lock import editing
 
-# Ordinary POSIX rename can replace a file that appears after validation.
-# Expose the action only where a directory-relative exclusive rename exists.
-_NATIVE = {"linux": ("renameat2", 1), "darwin": ("renameatx_np", 4)}  # RENAME_NOREPLACE / RENAME_EXCL
 _LIMIT = 10_000
 _SKIP = frozenset({"node_modules", "bower_components", "build", "dist", "target", "venv", "__pycache__", "Pods"})
 
 
 def available() -> bool:
-    return (sys.platform in _NATIVE and os.open in os.supports_dir_fd and os.scandir in os.supports_fd
-            and hasattr(os, "O_NOFOLLOW") and hasattr(ctypes.CDLL(None), _NATIVE[sys.platform][0]))
+    return (sys.platform != "win32" and os.open in os.supports_dir_fd and os.scandir in os.supports_fd
+            and hasattr(os, "O_NOFOLLOW") and fs.supports_exclusive_rename())
 
 
 def _move(fd: int, old: str, new: str) -> None:
-    name, flag = _NATIVE[sys.platform]
-    rename = getattr(ctypes.CDLL(None, use_errno=True), name)
-    rename.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p, ctypes.c_uint]
-    rename.restype = ctypes.c_int
-    if rename(fd, os.fsencode(old), fd, os.fsencode(new), flag):
-        code = ctypes.get_errno()
-        if code in {errno.ENOSYS, errno.ENOTSUP, errno.EINVAL}:
-            raise Fail("unsupported", "This filesystem cannot rename without replacing another file.")
-        raise OSError(code, os.strerror(code))
+    try:
+        fs.rename_exclusive(Path(old), Path(new), directory=fd)
+    except OSError as error:
+        if error.errno in {errno.ENOSYS, errno.ENOTSUP, errno.EINVAL}:
+            raise Fail("unsupported", "This filesystem cannot rename without replacing another file.") from error
+        raise
 
 
 def hidden(name: str) -> bool:

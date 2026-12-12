@@ -210,7 +210,7 @@ def snapshot(owner: ProfileOwner, options: CuratorBackupSection, reason: str, *,
                             create_only=True, before_replace=verify)
             fs.fsync_dir(staging)
             verify()
-            staging.rename(destination)
+            fs.rename_exclusive(staging, destination)
             fs.fsync_dir(root)
             fs.fsync_dir(root.parent)
         finally:
