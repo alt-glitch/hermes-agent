@@ -1,8 +1,11 @@
 .chat-reference {
-  display: inline-flex;
+  /* Keep adjacent words on one line when copied. Flex children introduce
+     line breaks into Chromium's text selection and accessible innerText. */
+  display: inline-block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   max-width: min(100%, 24em);
-  gap: 4px;
-  align-items: center;
   vertical-align: text-bottom;
   font-size: 0.94em;
   font-weight: 500;
@@ -13,10 +16,11 @@
   color: var(--ui-text-primary);
   background: var(--ui-bg-quinary);
 }
-.chat-reference > span:last-child {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+.chat-reference > .codicon,
+.chat-reference > img {
+  display: inline-block;
+  vertical-align: text-bottom;
+  margin-inline-end: 4px;
 }
 .chat-reference > img {
   width: 1.3em;
