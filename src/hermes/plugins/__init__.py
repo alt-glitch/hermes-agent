@@ -23,6 +23,7 @@ from hermes.plugins.bindings.env import mcp_servers
 # Names load on first use: a process asks `has_any(home)` first, and a profile with no plugins never imports
 # the rest of the host (or the SDK).
 _WHERE = {
+    "notify_curator": "bindings.hooks",
     "create_with_memory": "bindings.profile_memory", "notify_memory_renamed": "bindings.profile_memory",
     "MemoryBinding": "bindings.memory", "bind_memory": "bindings.memory", "memory_sources": "bindings.memory",
     "automation_blueprints": "bindings.blueprints", "platform_specs": "bindings.gateway",
@@ -68,6 +69,7 @@ __all__ = [
     "install",
     "mcp_servers",
     "memory_sources",
+    "notify_curator",
     "notify_memory_renamed",
     "platform_specs",
     "plugin_table",
@@ -96,6 +98,7 @@ def __getattr__(name: str) -> Any:
 if TYPE_CHECKING:
     from hermes.plugins.bindings.blueprints import automation_blueprints
     from hermes.plugins.bindings.gateway import platform_specs
+    from hermes.plugins.bindings.hooks import notify_curator
     from hermes.plugins.bindings.memory import MemoryBinding, bind_memory, memory_sources
     from hermes.plugins.bindings.profile_memory import create_with_memory, notify_memory_renamed
     from hermes.plugins.bindings.prompt import prompt_sections

@@ -1,6 +1,6 @@
 """`Hooks`: one profile's plugin hooks and the one rule per event (`hermes_plugin.hooks`).
 
-Notify events go to one background worker per profile, in order, each hook under the hook deadline: an
+Chat notifications go to one background worker per profile, in order, each hook under the hook deadline: an
 observer (a tracing exporter, a push notifier) that is slow or stuck never holds up a turn. Gate, contribute
 and transform events run inline under the deadline, because the turn needs their answer. Each failure is
 logged once per (plugin, event); `tool.before` fails closed (a safety check that cannot decide blocks).
@@ -10,12 +10,16 @@ import dataclasses
 import logging
 import queue
 import threading
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
+from contextlib import closing
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from hermes_plugin import Ref
 
+    from hermes.core.home import Home
+    from hermes.core.profiles.ownership import ProfileOwner
     from hermes.plugins.runtime.host import Plugins
 
 log = logging.getLogger(__name__)
@@ -61,7 +65,10 @@ class Hooks:
                                    deadline=self.plugins.hook_timeout)
         if isinstance(result, Failed) and (plugin_id, name) not in self._reported:
             self._reported.add((plugin_id, name))
-            log.warning("plugin %s: %s hook failed: %s", plugin_id, name, result.reason)
+            if name == "curator.end":
+                log.warning("plugin %s: %s hook failed", plugin_id, name)
+            else:
+                log.warning("plugin %s: %s hook failed: %s", plugin_id, name, result.reason)
         return result
 
     def _gate(self, name: str, event: Any, handlers: list[tuple[str, Ref]]) -> Any:
@@ -118,6 +125,39 @@ class Hooks:
             return
         self._queue.put(_STOP)
         worker.join(timeout)
+
+
+def notify_curator(home: Home, owner: ProfileOwner, folder: Path, dry_run: bool, check: Callable[[], None]) -> None:
+    """One short-lived worker, after publication. Observer failure cannot undo a completed review."""
+    from hermes.plugins.runtime.call import Failed, call
+
+    if isinstance(call(_notify_curator, home, owner, folder, dry_run, check), Failed):
+        log.warning("Could not notify plugins of the completed curator report.")
+
+
+def _notify_curator(home: Home, owner: ProfileOwner, folder: Path, dry_run: bool, check: Callable[[], None]) -> None:
+    from hermes_plugin.hooks import CuratorEnd
+
+    from hermes.plugins.runtime.discover import has_any
+    from hermes.plugins.runtime.host import Lists, Plugins
+
+    check()
+    local = home.path / "plugins"
+    if local.is_symlink() or local.is_junction() or not has_any(home):
+        return
+    # The worker can serve several profiles. Do not inherit the launcher's
+    # project, credentials or plugin instances. Drain synchronously under the
+    # normal per-handler deadline before this short-lived process exits.
+    with closing(Plugins.open(home, {})) as plugins:
+        if plugins.owner != owner or not plugins.any_hooks:
+            return
+        hooks = plugins.hooks()
+        event = CuratorEnd(str(folder), str(folder / "run.json"), str(folder / "REPORT.md"), dry_run)
+        for plugin_id, ref in hooks.handlers.get("curator.end", ()):
+            check()
+            if Lists.read(plugins.store.user()).on(plugin_id):
+                check()
+                hooks._call(plugin_id, ref, "curator.end", event)
 
 
 class ToolHookBridge:

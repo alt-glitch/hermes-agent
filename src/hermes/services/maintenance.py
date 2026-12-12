@@ -56,12 +56,10 @@ def review(home: Home, environ: Mapping[str, str], *, automatic: bool = False,
     try:
         owner.check()
         protected = curator.protected_names(home)
-        if consolidate or options.consolidate:
-            from hermes.services import curation
+        from hermes.services import curation
 
-            return curation.run(home, owner, env, config, protected, automatic=automatic, preview=preview)
-        result = curator.review(home, config, env, protected, owner=owner, scheduled=automatic, preview=preview)
-        return result.summary if result else ""
+        return curation.run(home, owner, env, config, protected, automatic=automatic, preview=preview,
+                            consolidate=consolidate or options.consolidate)
     except jobs.StoreError as error:
         raise ValueError(f"Could not verify the scheduled jobs: {error}") from error
     finally:

@@ -129,9 +129,9 @@ def _open_regular(path: str, flags: int, *, follow_symlinks: bool = False) -> in
         raise
 
 
-def read_regular_bytes(path: Path) -> bytes:
-    """Read a user file. A link to a regular file is valid, a stream is never a document."""
-    with open(path, "rb", opener=partial(_open_regular, follow_symlinks=True)) as handle:
+def read_regular_bytes(path: Path, *, follow_symlinks: bool = True) -> bytes:
+    """Require a regular file. App-owned records can refuse links even to regular files."""
+    with open(path, "rb", opener=partial(_open_regular, follow_symlinks=follow_symlinks)) as handle:
         return handle.read()
 
 

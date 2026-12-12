@@ -3,9 +3,10 @@
 import json
 import os
 import re
+import stat
 import time
 from collections import Counter
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from importlib import resources
@@ -20,6 +21,7 @@ from hermes.core.home import Home
 from hermes.core.profiles.ownership import ProfileOwner
 from hermes.core.text import sanitize_display_text
 from hermes.model import ModelError, RouteError
+from hermes.plugins import notify_curator
 from hermes.tools.knowledge.skills import ESSENTIAL_SKILLS, SkillSettings, curator, curator_backup, curator_library
 from hermes.tools.knowledge.skills.hub_sources import contained
 from hermes.tools.registry.types import SkillMerge
@@ -93,7 +95,8 @@ class Review:
         return self.error or _clip(self.final, 240) or "no change"
 
 
-def _save(owner: ProfileOwner, started: datetime, data: Mapping[str, object], text: str) -> Path:
+def _save(owner: ProfileOwner, started: datetime, data: Mapping[str, object],
+          text: str) -> tuple[Path, Callable[[], None]]:
     owner.check()
     root = contained(owner.path, "logs/curator")
     root.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -108,12 +111,19 @@ def _save(owner: ProfileOwner, started: datetime, data: Mapping[str, object], te
             suffix += 1
             folder = root / f"{stamp}-{suffix}"
     identity = folder.lstat()
+    written: dict[Path, os.stat_result] = {}
 
     def check() -> None:
         owner.check()
         current = contained(owner.path, f"logs/curator/{folder.name}")
         if not os.path.samestat(identity, current.lstat()):
             raise ValueError("The report directory changed.")
+        for path, previous in written.items():
+            info = path.lstat()
+            if (not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or not os.path.samestat(info, previous)
+                    or info.st_size != previous.st_size or info.st_ctime_ns != previous.st_ctime_ns
+                    or info.st_mtime_ns != previous.st_mtime_ns):
+                raise ValueError("The report changed.")
 
     files = {"run.json": json.dumps(data, ensure_ascii=False, indent=2) + "\n", "REPORT.md": text}
     receipt = data["cron_rewrites"]
@@ -121,13 +131,19 @@ def _save(owner: ProfileOwner, started: datetime, data: Mapping[str, object], te
         files["cron_rewrites.json"] = json.dumps(receipt, ensure_ascii=False, indent=2) + "\n"
     for filename, body in files.items():
         check()
-        fs.atomic_write(folder / filename, body, mode=0o600, create_only=True, before_replace=check)
+        path, payload = folder / filename, body.encode()
+        fs.atomic_write(path, payload, mode=0o600, create_only=True, before_replace=check)
+        written[path] = path.lstat()
+        check()
+        if written[path].st_size != len(payload) or fs.read_regular_bytes(path, follow_symlinks=False) != payload:
+            raise ValueError("The report contents changed during publication.")
     check()
-    return folder
+    return folder, check
 
 
-def _finish(owner: ProfileOwner, started: datetime, elapsed: float, automatic: curator.Transitions, review: Review,
-            before: Candidates, after: Candidates, message: str, *, preview: bool) -> str:
+def _finish(home: Home, owner: ProfileOwner, started: datetime, elapsed: float, automatic: curator.Transitions,
+            review: Review, before: Candidates, after: Candidates, message: str, *, preview: bool,
+            consolidate: bool, notify: bool) -> str:
     added, removed = sorted(after.keys() - before.keys()), sorted(before.keys() - after.keys())
     transitions = [{"name": name, "from": before[name]["state"], "to": after[name]["state"]}
                    for name in sorted(before.keys() & after.keys()) if before[name]["state"] != after[name]["state"]]
@@ -141,8 +157,12 @@ def _finish(owner: ProfileOwner, started: datetime, elapsed: float, automatic: c
               "archived_this_run": len(removed), "added_this_run": len(added), "consolidated_this_run": len(merged),
               "pruned_this_run": len(pruned), "state_transitions": len(transitions), "cron_jobs_rewritten": updated,
               "tool_calls_total": len(review.calls)}
+    auto = dict(automatic.counts)
+    auto["marked_stale"] = auto.pop("stale")
+    if preview:
+        auto = {name: value if name == "checked" else 0 for name, value in auto.items()}
     data = {"started_at": started.isoformat(), "duration_seconds": round(elapsed, 2),
-            "model": review.model, "provider": review.provider, "auto_transitions": automatic.counts,
+            "model": review.model, "provider": review.provider, "auto_transitions": auto,
             "counts": counts, "tool_call_counts": Counter(call["name"] for call in review.calls),
             "tool_calls": review.calls, "llm_final": review.final, "llm_summary": message, "llm_error": review.error,
             "archived": removed, "added": added, "consolidated": merged, "pruned": pruned,
@@ -161,19 +181,27 @@ def _finish(owner: ProfileOwner, started: datetime, elapsed: float, automatic: c
             prior, current = (_literal(", ".join(names)) for names in (row["before"], row["after"]))
             text += f"\n- {_literal(row['job_name'])} ({_literal(row['job_id'])}) — {prior} → {current}"
         text += "\n"
-    folder = _save(owner, started, data, text)
-    curator.reviewed(owner, ("dry-run auto: " if preview else "auto: ") + summary, elapsed, folder)
-    return sanitize_display_text(summary)
+    summary = sanitize_display_text(summary)
+    try:
+        folder, check = _save(owner, started, data, text)
+    except (OSError, ValueError):
+        owner.check()
+        return f"{summary}. Curator report unavailable."
+    if not preview or consolidate:
+        curator.reviewed(owner, ("dry-run auto: " if preview else "auto: ") + summary, elapsed, folder)
+    if notify:
+        notify_curator(home, owner, folder, preview, check)
+    return summary
 
 
 def run(home: Home, owner: ProfileOwner, env: Mapping[str, str], config: Config, protected: set[str], *,
-        automatic: bool, preview: bool) -> str:
+        automatic: bool, preview: bool, consolidate: bool) -> str:
     options = config.view(CuratorSection)
     if not options.enabled:
         raise ValueError("The skill curator is disabled.")
     started, clock = datetime.now(UTC), time.monotonic()
     owner.check()
-    if not preview and options.backup.enabled:
+    if consolidate and not preview and options.backup.enabled:
         curator_backup.snapshot(owner, options.backup, "pre-curator-run")
     result = curator.review(home, config, env, protected, owner=owner, scheduled=automatic, preview=preview)
     if result is None:
@@ -182,10 +210,11 @@ def run(home: Home, owner: ProfileOwner, env: Mapping[str, str], config: Config,
     settings = SkillSettings.parse(home, config, env)
     before = _candidates(settings)
     review = Review()
-    summary = "skipped (no candidates)"
-    if before:
+    summary = "skipped (no candidates)" if consolidate else "skipped (consolidation off)"
+    if consolidate and before:
         prompt = _prompt(before, protected, settings.desc_limit, preview=preview)
         summary = review.run(home, owner, env, prompt, preview=preview)
     owner.check()
-    after = _candidates(settings)
-    return _finish(owner, started, time.monotonic() - clock, result, review, before, after, summary, preview=preview)
+    after = _candidates(settings) if consolidate and before else before
+    return _finish(home, owner, started, time.monotonic() - clock, result, review, before, after, summary,
+                   preview=preview, consolidate=consolidate, notify=env.get("HERMES_IGNORE_USER_CONFIG") != "1")
