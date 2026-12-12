@@ -14,13 +14,15 @@ import json
 import math
 import sqlite3
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import asdict, dataclass, replace
 from typing import Any
 
 from hermes.core.delegation import Child, ChildQueued, ChildRunning, Delegation, finished
 from hermes.core.ids import SessionId, stored_session_id
-from hermes.core.json import as_array, as_float, as_int, as_object, as_str, parse_json, parse_object
+from hermes.core.json import JsonObject, as_array, as_float, as_int, as_object, as_str, parse_json, parse_object
+from hermes.core.proc import ProcessId, Verdict, verdict
+from hermes.core.redact import Mode, Redactor
 from hermes.core.units import epoch_seconds
 from hermes.store import lineage
 from hermes.store.db import Database
@@ -76,6 +78,73 @@ def _restore(parent: SessionId, subagent: str, session: SessionId, raw: object) 
         return None
     child = Child(index=index, goal=goal, model=as_str(run.get("model")), subagent=subagent, session=session, state=end)
     return Delegation(id=call, parent=parent, mode=mode, started_at=started, children=(child,))
+
+
+def _dispatch_link(task: JsonObject, session: str) -> tuple[str, int, str] | None:
+    links = as_object(task.get("_children")) or {}
+    goals = as_array(task.get("goals")) or []
+    indexes = as_array(task["task_indexes"]) if "task_indexes" in task else list(range(len(goals)))
+    if not indexes or any(as_int(i) is None for i in indexes) or len(indexes) != len(links):
+        return None
+    claimed: set[str] = set()
+    assigned: set[int] = set()
+    match = None
+    for key, value in links.items():
+        link = as_object(value) or {}
+        subagent, index = as_str(link.get("subagent")), as_int(link.get("index"))
+        if (not subagent or subagent in claimed or index is None or index in assigned
+                or not 0 <= index < len(goals) or index not in indexes):
+            return None
+        claimed.add(subagent)
+        assigned.add(index)
+        if key == session and (goal := as_str(goals[index])):
+            match = subagent, index, goal
+    return match
+
+
+def _interrupted(conn: sqlite3.Connection, owners: list[str]) -> Iterator[Delegation]:
+    """A child closed before its owner's result was saved. Never infer success, claim a
+    delivery or grant continuation. Older dispatch records cannot prove the child link."""
+    rows = conn.execute("""
+        SELECT d.origin_session, d.delegation_id, d.dispatched_at, d.owner_pid, d.owner_started_at,
+               d.task_json, s.id, s.model_config, s.model, s.ended_at, m.content,
+               count(*) OVER (PARTITION BY s.id)
+        FROM async_delegations d
+        JOIN sessions p ON p.id = d.origin_session_id
+        JOIN json_each(CASE WHEN json_valid(d.task_json) THEN d.task_json END, '$._children') link
+        JOIN sessions s ON s.id = link.key AND s.parent_session_id = p.id AND s.source = 'subagent'
+        JOIN messages m ON m.id = (SELECT id FROM messages WHERE session_id = s.id AND active = 1
+                                   AND timestamp BETWEEN d.dispatched_at AND s.ended_at ORDER BY id DESC LIMIT 1)
+        WHERE d.origin_session_id IN (SELECT value FROM json_each(?))
+          AND d.origin_session = p.id AND d.parent_session_id = p.id AND d.state IN ('running', 'unknown')
+          AND p.started_at <= d.dispatched_at AND s.started_at <= d.dispatched_at
+          AND s.end_reason = 'agent_close' AND m.role = 'assistant' AND m.display_kind IS NULL AND m.tool_calls IS NULL
+          AND NOT EXISTS (SELECT 1 FROM resumable_subagents WHERE subagent_id =
+                          json_extract(CASE WHEN json_valid(s.model_config) THEN s.model_config END, '$._subagent_id'))
+        """, (json.dumps(owners),))
+    for parent, unit, start, pid, ticks, task_data, session, metadata, model, end, reply, count in rows:
+        if count != 1 or not isinstance(unit, str) or not unit:
+            continue
+        try:
+            task, config = parse_object(task_data), parse_object(metadata)
+            owner = ProcessId.parse(task.get("_owner"))
+            if (owner.pid, owner.start_ticks) != (pid, ticks) or verdict(owner) is not Verdict.OTHER:
+                continue
+            link = _dispatch_link(task, session)
+            if not link or not isinstance(reply, str):
+                continue
+            subagent, index, goal = link
+            if config.get("_delegate_from") != parent or config.get("_subagent_id") != subagent:
+                continue
+            started, ended = epoch_seconds(start), epoch_seconds(end)
+            preview = str(Redactor().redact(reply, Mode(force=True)))[:2048]
+            state = finished("interrupted", preview, None, ended, ended - started)
+            child = Child(index=index, goal=goal, model=as_str(model), subagent=subagent,
+                          session=stored_session_id(session), state=state)
+            yield Delegation(id=unit.partition("-")[0], parent=stored_session_id(parent), mode="background",
+                             started_at=started, children=(child,))
+        except (ValueError, TypeError, KeyError, OverflowError):
+            continue
 
 
 class DelegationLedger:
@@ -185,6 +254,12 @@ class DelegationLedger:
                     if prior := groups.get(tree.id):
                         tree = replace(prior, children=prior.children + tree.children)
                     groups[tree.id] = tree
+            for tree in _interrupted(conn, owners):
+                if prior := groups.get(tree.id):
+                    if prior.parent != tree.parent or any(c.index == tree.children[0].index for c in prior.children):
+                        continue
+                    tree = replace(prior, children=prior.children + tree.children)
+                groups[tree.id] = tree
             return tuple(replace(t, children=tuple(sorted(t.children, key=lambda c: c.index)))
                          for t in sorted(groups.values(), key=lambda t: t.started_at))
 

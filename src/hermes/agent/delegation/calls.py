@@ -353,6 +353,10 @@ class Delegations:
             "goals": list(unit.goals), "context": unit.context, "toolsets": None, "role": "leaf",
             "model": self.family.route.model, "is_batch": True,
             **({"task_indexes": [t.index for t in unit.tasks]} if subset else {}),
+            # Keep a read-only link even if this owner dies between the child
+            # closing its session and _remember publishing the continuation.
+            "_owner": self._owner.to_json(),
+            "_children": {c.session.id: {"subagent": c.subagent_id, "index": c.task.index} for c in unit.children},
             "task_transcripts": {str(c.task.index): unit.logs.path(c.task.index) for c in unit.children},
             "owner_cwd": str(self.family.cwd)}, parent_session_id=self.family.parent_id,
             owner_pid=self._owner.pid, owner_started_at=self._owner.start_ticks)
