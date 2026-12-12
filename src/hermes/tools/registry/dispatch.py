@@ -260,6 +260,7 @@ def _handler_result(spec: ToolSpec, args: dict[str, Any], ctx: ToolContext) -> T
 
 def _invoke(spec: ToolSpec, args: dict[str, Any], surface: ToolSurface, ctx: ToolContext,
             call_id: str = "") -> ToolOutcome:
+    ctx.check_profile()
     if spec.name in tool_search.NAMES:
         return _bridge(spec.name, args, surface, ctx, call_id)
     args = coerce_value(args, spec.schema.get("parameters"))
@@ -288,6 +289,8 @@ def _invoke(spec: ToolSpec, args: dict[str, Any], surface: ToolSurface, ctx: Too
     if scripts is not None:
         scripts.fire("on_tool_start", shell_hooks.tool_fields(ctx, spec.name, call_id, args), ctx.cancel)
         ctx.cancel.check()
+    if spec.guard is not None or scripts is not None or ctx.hooks is not None:
+        ctx.check_profile()  # An approval or hook may have held the call.
     started = time.monotonic()
     if spec.name == "computer_use" or spec.name.startswith("browser_"):
         from hermes.tools.desktop.screen import DisplayError, agent_action

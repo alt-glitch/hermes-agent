@@ -126,8 +126,11 @@ class RunsElsewhere(RuntimeError):
     """A profile may be listed here, but its backend belongs to a plugin."""
 
 
-def require_local(home: Home | Path) -> None:
-    if claimed := marker(home):
+def require_local(home: Home | Path | ProfileOwner) -> None:
+    if isinstance(home, ProfileOwner):
+        if reason := home.problem():
+            raise RunsElsewhere(reason)
+    elif claimed := marker(home):
         raise RunsElsewhere(claimed.message())
 
 

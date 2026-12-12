@@ -302,7 +302,9 @@ def agent_action(ctx: ToolContext, tool: str) -> Generator[ToolContext]:
     # Resolve policy before considering liveness. A stopped Screen cannot make the
     # user's terminal boundary disappear.
     _placement(ctx.config, ctx.environ)
-    owner = ctx.state.extra.setdefault("screen.profile", ProfileOwner.bind(ctx.home.path))
+    if ctx.state.profile_owner is None:
+        ctx.state.profile_owner = ProfileOwner.bind(ctx.home.path)
+    owner = ctx.state.profile_owner
     if owner.path != ctx.home.path:
         raise DisplayError("The screen belongs to another profile.")
     screen = Display.for_profile(owner)

@@ -35,6 +35,7 @@ from hermes.core.config.views import MemorySection, SkillsSection
 from hermes.core.endpoint import provider_id
 from hermes.core.home import Home
 from hermes.core.ids import SessionId
+from hermes.core.profiles.ownership import ProfileOwner, require_local
 from hermes.core.scalars import parse_bool, parse_float, parse_int
 from hermes.core.text import strip_unicode_tags
 from hermes.model import (
@@ -105,6 +106,7 @@ class Setup:
     store: SessionStore
     packages: Provisioner
     options: SessionOptions
+    owner: ProfileOwner
     memory: Memory | None = None       # the external memory provider, where it may join (`hermes.agent.memory`)
     plugins: Plugins | None = None     # the profile's plugins (`hermes.plugins`); None when it has none
     memory_notice: str = ""            # the configured provider is unavailable: what the user is told
@@ -132,10 +134,18 @@ class Pinned:
 class Resume:
     store: SessionStore
     history: StoredSession
+    owner: ProfileOwner
 
 
 def setup(home: Home, environ: Mapping[str, str], options: SessionOptions, packages: Provisioner, *,
           resume: Resume | None = None, cwd: Path | None = None) -> Setup:
+    # A new default home may not exist until opening the store. A named profile
+    # must already be present. Pin existing homes before reading any settings.
+    owner = resume.owner if resume else ProfileOwner.bind(home.path)
+    if owner.identity is None and home.profile.is_default and not home.path.exists() and not resume:
+        require_local(home)
+    else:
+        require_local(owner)
     isolated = options.ignore_user_config or options.child is not None
     if isolated and options.skills:
         raise preload.Unavailable("--skills cannot preload profile skills in an isolated session.")
@@ -158,14 +168,19 @@ def setup(home: Home, environ: Mapping[str, str], options: SessionOptions, packa
         context = ToolContext(home, cwd, environ, config, "", options.platform, state,
                               plugin_skills=skill_dirs(plugins))
         skills.pending = preload.Selection.read(context, options.skills, automatic=automatic)
+    if owner.identity is None:
+        owner = ProfileOwner.bind(home.mkdir())
+    require_local(owner)
+    state.profile_owner = owner
     store = resume.store if resume else SessionStore(open_state(home.path))
     try:
+        require_local(owner)
         memory, notice, options = _memory(home, options, config, plugins)
     except BaseException:
         if resume is None:
             store.db.close()
         raise
-    return Setup(home, environ, config, route, store, packages, options, memory,
+    return Setup(home, environ, config, route, store, packages, options, owner, memory,
                  plugins, memory_notice=notice, providers=table, skills=skills, state=state)
 
 
@@ -349,6 +364,7 @@ def _route_request(config: Config, options: SessionOptions) -> RouteRequest:
 
 def with_mcp(setup: Setup, cwd: Path, opening: ExitStack) -> Setup:
     """Keep discovery, tool calls and connections in this session's environment."""
+    require_local(setup.owner)
     plugins = mcp_servers(setup.plugins) if setup.plugins else {}
     if not plugins and not setup.config.get("mcp_servers"):
         return setup

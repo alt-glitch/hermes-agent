@@ -9,7 +9,7 @@ import pytest
 from tests.integration.test_agent_session import bodies, provider
 from tests.integration.test_profile_ownership import _mark
 
-from hermes.agent import Session
+from hermes.agent import EndReason, Event, Session, ToolFinished, ToolStarted
 from hermes.core.home import Home
 from hermes.core.profiles import ownership
 from hermes.rpc.transport import daemon
@@ -83,3 +83,98 @@ def test_attach_describes_a_plugin_for_desktop_without_making_the_cli_delete_hin
     marker.write_text("invalid")
     assert daemon.attach(home, start=True)["plugin"] is None
     assert not (tmp_path / "rpc").exists()
+
+
+def _exchange(home: Path, retired: Path) -> None:
+    subprocess.run([sys.executable, "-c",
+                    "import os,sys; os.rename(sys.argv[1],sys.argv[2]); os.mkdir(sys.argv[1])",
+                    str(home), str(retired)], check=True)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="renames a folder containing open SQLite files")
+@pytest.mark.parametrize("operation", ["turn", "compact", "title", "skills", "screen"])
+def test_live_session_does_not_follow_a_replaced_folder(tmp_path: Path, operation: str) -> None:
+    from hermes.tools.desktop.screen import DisplayError, agent_action
+
+    with (provider(tmp_path, [{"text": "one"}, {"text": "never"}]) as (home, env, log),
+          Session.open(home, environ=env, cwd=tmp_path / "work") as session):
+        assert session.run_turn("first").text == "one"
+        ctx = session.skill_context()
+        before = bodies(log)
+        retired = tmp_path / "retired"
+        _exchange(home.path, retired)
+        try:
+            if operation == "screen":
+                with pytest.raises(DisplayError, match="profile folder changed"), agent_action(ctx, "computer_use"):
+                    pytest.fail("a stale session was admitted to Screen")
+            else:
+                with pytest.raises(ownership.RunsElsewhere, match="profile folder changed"):
+                    if operation == "turn":
+                        session.run_turn("never send this")
+                    elif operation == "compact":
+                        session.compact()
+                    elif operation == "title":
+                        session.title("never send this")
+                    else:
+                        session.skill_context()
+            assert bodies(log) == before
+            assert not list(home.path.iterdir())
+        finally:
+            home.path.rename(tmp_path / "replacement")
+            retired.rename(home.path)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="renames a folder containing open SQLite files")
+@pytest.mark.parametrize("resume", [False, True])
+def test_profile_replaced_while_opening_the_store(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, resume: bool) -> None:
+    from hermes.agent import session as live
+    from hermes.agent import setup
+    from hermes.store import open_state
+
+    with provider(tmp_path, [{"text": "one"}]) as (home, env, log):
+        with Session.open(home, environ=env, cwd=tmp_path / "work") as session:
+            assert session.run_turn("first").text == "one"
+        before = bodies(log)
+
+        def exchange(path: Path):
+            db = open_state(path)
+            _exchange(path, tmp_path / "retired")
+            return db
+
+        monkeypatch.setattr(live if resume else setup, "open_state", exchange)
+        with pytest.raises(ownership.RunsElsewhere, match="profile folder changed"):
+            if resume:
+                Session.resume(home, session.id, environ=env).close()
+            else:
+                Session.open(home, environ=env, cwd=tmp_path / "work").close()
+        assert bodies(log) == before
+        assert not list(home.path.iterdir())
+
+
+@pytest.mark.parametrize("boundary", [ToolStarted, ToolFinished])
+def test_handoff_mid_turn_blocks_the_next_dispatch_and_keeps_history(
+        tmp_path: Path, boundary: type[ToolStarted | ToolFinished]) -> None:
+    work = tmp_path / "work"
+    target = work / "result.txt"
+    write = {"name": "write_file", "arguments": {"path": str(target), "content": "written"}}
+    steps = [{"text": "first"}, {"tool_calls": [write]}, {"text": "after release"}]
+    with (provider(tmp_path, steps) as (home, env, log),
+          Session.open(home, environ=env, cwd=work) as session):
+        assert session.run_turn("hello").text == "first"
+        markers: list[Path] = []
+
+        def transfer(event: Event) -> None:
+            if isinstance(event, boundary):
+                markers.append(_mark(home.path, "default"))
+
+        result = session.run_turn("write it", transfer)
+        assert len(markers) == 1
+        assert target.exists() is (boundary is ToolFinished)
+        assert len(bodies(log)) == 2
+        assert result.reason is EndReason.INTERRUPTED and "runs elsewhere" in result.error
+        markers[0].rename(tmp_path / "released")
+        assert session.run_turn("continue").text == "after release"
+        messages = bodies(log)[-1]["messages"]
+        assert [row["content"] for row in messages if row["role"] == "user"] == ["hello", "write it", "continue"]
+        assert sum(row["role"] == "tool" for row in messages) == 1

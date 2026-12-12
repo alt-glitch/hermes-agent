@@ -69,7 +69,7 @@ from hermes.core import ids
 from hermes.core.delegation import ChildAction
 from hermes.core.home import Home
 from hermes.core.proc import Lease, acquire
-from hermes.core.profiles.ownership import require_local
+from hermes.core.profiles.ownership import ProfileOwner, require_local
 from hermes.model import Cancel, ChatRequest, Reason, Route
 from hermes.store import ChatColumns, MessageRecord, SessionRecord, SessionStore, open_state
 from hermes.store.delegations import DelegationLedger
@@ -221,7 +221,6 @@ class Session:
         answers for optional packages (None: none is installed or installable). *session_id* lets
         a client that minted the id keep it (default `YYYYmmdd_HHMMSS_xxxxxx`). *ask* receives the
         questions tools put to the user (None: nobody can answer)."""
-        require_local(home)
         started = time.time()
         with ExitStack() as opening:
             cwd = cwd.resolve()
@@ -269,15 +268,18 @@ class Session:
         except ids.InvalidId:
             raise SessionNotFound(session_id) from None
         with ExitStack() as opening:
+            owner = ProfileOwner.bind(home.mkdir())
+            require_local(owner)
             store = SessionStore(open_state(home.path))
             opening.callback(store.db.close)
+            require_local(owner)
             stored = store.load(sid)
             if stored is None:
                 raise SessionNotFound(sid)
             if adopt is not None:
                 stored = replace(stored, model=None, provider=None, usage_anchor=None)
             setup = _open.setup(home, environ, options, packages or NoProvisioner(),
-                                resume=_open.Resume(store, stored))
+                                resume=_open.Resume(store, stored, owner))
             if setup.memory is not None:
                 opening.callback(setup.memory.discard)
             if cwd is None:
@@ -333,7 +335,7 @@ class Session:
         (`ImagesAttached`, `ImageNoted` say which). *ahead*: notices that ride in front of the
         message (a cron run's), sent and stored with it. A caller that owns the work before the
         turn begins can supply its stop signal, including a stop already requested."""
-        require_local(self._setup.home)
+        require_local(self._setup.owner)
         base = text if isinstance(text, UserMessage) else \
             UserMessage.notice(text) if isinstance(text, Notice) else UserMessage.typed(text)
         if ahead:
@@ -502,7 +504,7 @@ class Session:
         """`/compress`: summarize the older rows now, whatever the automatic gates say. *focus*
         (`/compress <topic>`) is what the summary should keep in full. Raises `SessionBusy` while a
         turn runs."""
-        require_local(self._setup.home)
+        require_local(self._setup.owner)
         if not self._lock.acquire(blocking=False):
             raise SessionBusy(self.id)
         lease = None
@@ -595,6 +597,7 @@ class Session:
 
     def skill_context(self) -> ToolContext:
         """The current profile's skill permissions and this conversation's readiness grants."""
+        require_local(self._setup.owner)
         return _open.skill_context(self._setup, self.id, self.cwd)
 
     @property
@@ -609,7 +612,7 @@ class Session:
         `derived` for the greeting placeholder). None when titling is off or the reply is no title.
         Raises `ModelError`/`RouteError`. Safe from any thread; `titles.derive` is the instant
         title, without a model."""
-        require_local(self._setup.home)
+        require_local(self._setup.owner)
         return _open.title(self._setup, text, self.id)
 
     def interrupt(self, reason: str = "interrupted") -> bool:

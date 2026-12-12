@@ -208,6 +208,7 @@ class Turn:
             self.emit(piece)
 
         def call() -> AssistantTurn:
+            self.tools.check_profile()
             return self.caller.complete(request, on_delta=delta if self.displayed else None, on_notice=self.notice,
                                         cancel=cancel or self.cancel)
 

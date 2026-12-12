@@ -19,6 +19,7 @@ if TYPE_CHECKING:
     from hermes.core.delegation import Delegation
     from hermes.core.edits import FileEdit
     from hermes.core.home import Home
+    from hermes.core.profiles.ownership import ProfileOwner
     from hermes.tools.mcp import Hub
     from hermes.tools.questions.types import Asker
     from hermes.tools.shell_hooks import Live
@@ -193,6 +194,9 @@ class ConversationState:
     observe_delegation: Callable[[Delegation], None] | None = None
     """Told a delegation's whole value each time one of its children starts, changes tool or ends."""
 
+    profile_owner: ProfileOwner | None = None
+    """The profile directory attached to this conversation before its first turn."""
+
     def on_close(self, teardown: Callable[[], None]) -> None:
         self.closers.append(teardown)
 
@@ -307,6 +311,13 @@ class ToolContext:
     pictures: bool = False             # the model reads pictures in a tool result: return them in `ToolOutcome.parts`
     turn_images: tuple[str, ...] = ()  # where the images the user attached natively to this turn's message live
     delegated: bool = False            # a child keeps its interpreter between cells until its task ends
+
+    def check_profile(self) -> None:
+        """Interrupt stale work through the turn's usual cancellation and tool-result path."""
+        owner = self.state.profile_owner
+        if owner is not None and (problem := owner.problem()):
+            self.cancel.set(problem)
+            self.cancel.check()
 
 
 class Handler(Protocol):

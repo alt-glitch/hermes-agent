@@ -193,6 +193,7 @@ class Compaction:
 
         def summarize(messages: tuple[dict[str, Any], ...]) -> str:
             try:
+                require_local(self.setup.owner)
                 reply = complete(route, ChatRequest(messages, ()), self.setup.environ, cancel=cancel)
             except ModelError as error:
                 reason, message = error.classified.reason, error.classified.message
@@ -216,7 +217,7 @@ class Compaction:
         uids = [entry.uid or uuid.uuid4().hex for entry in result.rows]
         records = [_open.record(entry.row, _metadata(entry, uid), summary=i == result.carrier)
                    for i, (entry, uid) in enumerate(zip(result.rows, uids, strict=True))]
-        require_local(self.setup.home)
+        require_local(self.setup.owner)
         cancel.check()
         if not self.setup.store.replace_active(self.session_id, records, pinned.prompt, pinned.tools_document,
                                                expected=expected):
