@@ -175,6 +175,25 @@ def test_a_built_in_name_owned_by_a_providers_entry_says_where_requests_go(tmp_p
     lines = _doctor(tmp_path, {"config.yaml": config, ".env": "DEEPSEEK_API_KEY=sk-invented\n"},
                     DEEPSEEK_BASE_URL="http://127.0.0.1:9/v1")
     files = _section(lines, "Configuration Files")
-    assert "  ✓ API key or custom endpoint configured (for provider 'deepseek')" in files
-    assert ("  ⚠ model.provider 'deepseek' runs on the built-in endpoint, not your providers.deepseek endpoint "
-            "(this build does not route a built-in name to http://127.0.0.1:7/v1)") in files
+    assert "  ✓ API key or custom endpoint configured (custom endpoint 'deepseek', no key)" in files
+    assert ("  ⚠ model.provider 'deepseek' runs on your providers.deepseek endpoint, not the built-in "
+            "(http://127.0.0.1:7/v1)") in files
+    assert not any("127.0.0.1:9" in line or "sk-invented" in line for line in lines)
+
+
+def test_doctor_names_the_configured_credential_without_echoing_it(tmp_path: Path) -> None:
+    config = ("model:\n  provider: deepseek\n  default: m\nproviders:\n  deepseek:\n"
+              "    api: http://user:secret@127.0.0.1:7/v1?key=private\n    key_env: RELAY_KEY\n")
+    lines = _doctor(tmp_path, {"config.yaml": config, ".env": "RELAY_KEY=sk-test-credential\n"})
+    files = _section(lines, "Configuration Files")
+    assert "  ✓ API key or custom endpoint configured (from provider 'deepseek' in config.yaml)" in files
+    assert any("providers.deepseek endpoint, not the built-in (http://127.0.0.1:7/v1)" in line for line in files)
+    assert not any("user:secret" in line or "key=private" in line or "sk-test-credential" in line for line in lines)
+    assert not any("no API key is configured" in line for line in files)
+
+
+def test_a_vendor_key_cannot_satisfy_the_selected_endpoints_missing_key(tmp_path: Path) -> None:
+    config = ("model:\n  provider: deepseek\n  default: m\nproviders:\n  deepseek:\n"
+              "    api: http://127.0.0.1:7/v1\n    key_env: TEST_MISSING_RELAY_KEY\n")
+    lines = _doctor(tmp_path, {"config.yaml": config, ".env": "DEEPSEEK_API_KEY=sk-invented\n"})
+    assert any("reads its API key from TEST_MISSING_RELAY_KEY, which is not set" in line for line in lines)

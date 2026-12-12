@@ -100,3 +100,22 @@ def test_a_named_endpoint_resolves_as_main(provider: str, model: str, tmp_path: 
         assert mine.get("error"), (main, mine)
         return
     assert {k: mine.get(k) for k in main} == main
+
+
+@pytest.mark.parametrize("entry", ["", "    key_env: RELAY_KEY\n"])
+def test_a_builtin_name_with_its_own_url_uses_the_named_route(tmp_path: Path, entry: str) -> None:
+    routes = {}
+    for side in ("main", "rewrite"):
+        home = tmp_path / side / "home"
+        home.mkdir(parents=True)
+        (home.parent / "account").mkdir()
+        (home / "config.yaml").write_text("model:\n  provider: deepseek\n  default: m\nproviders:\n  deepseek:\n"
+                                          "    api: http://127.0.0.1:7/v1\n" + entry)
+        (home / ".env").write_text("DEEPSEEK_API_KEY=sk-invented\nDEEPSEEK_BASE_URL=http://127.0.0.1:9/v1\n"
+                                   "RELAY_KEY=sk-test-credential\n")
+        routes[side] = probe(side, home)
+    main, mine = routes["main"], routes["rewrite"]
+    assert {k: mine.get(k) for k in main} == main
+    assert main["provider"] == "custom" and main["base_url"] == "http://127.0.0.1:7/v1"
+    assert ("env:RELAY_KEY" in main["credential"]) == bool(entry)
+    assert "env:DEEPSEEK_API_KEY" not in main["credential"]

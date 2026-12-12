@@ -4,7 +4,7 @@ update channel records), Retired Model, the xAI retirement, Session Reset and Da
 main's words; the tables are main's data.
 
 Where main's row rests on something this build does not serve (a provider main loaded from a
-plugin, a `providers:` entry as a turn's endpoint) the row states that fact instead of main's
+plugin) the row states that fact instead of main's
 claim; contracts/intended/REASONS.md lists each such row.
 """
 
@@ -188,9 +188,13 @@ def credential_source(f: Facts) -> str:
             return f"custom endpoint {base_url}"
         raise NotBuilt("hermes doctor (a remote model.base_url with no provider named)")
     route = credential_route(f)
-    if route is None or route.provider in ("", "custom"):
+    if route is None or not route.provider:
         return ""
     key = route.api_key.reveal()
+    if route.provider == "custom":
+        if key and key != NO_KEY:
+            return f"from provider '{provider_raw}' in config.yaml"
+        return f"custom endpoint '{provider_raw}', no key"
     if (key and key != NO_KEY) or (route.quirks.auth not in ("api_key", "none") and _signed_in(f, route.provider)):
         return f"for provider '{route.provider}'"
     return ""
@@ -243,7 +247,8 @@ def _validate_model(r: Report, f: Facts) -> None:
                "(vendor-prefixed slugs belong to aggregators like openrouter)")
         r.issues.append(f"model.default '{default_model}' is vendor-prefixed but model.provider is '{provider_raw}'. "
                         "Either set model.provider to 'openrouter', or drop the vendor prefix.")
-    _builtin_owned_by_entry(r, f, provider_raw)
+    if _named_endpoint(r, f, provider_raw):
+        return
     if runtime and runtime not in ("auto", "custom") and not _has_key(f, runtime):
         r.fail(f"model.provider '{runtime}' is set but no API key is configured",
                f"(add it to {f.shown}/.env or run 'hermes setup')",
@@ -285,24 +290,6 @@ def _has_key(f: Facts, provider: str) -> bool:
 
 # --- named providers: `providers:` (keyed) and the legacy `custom_providers:` list ----------------
 
-def _dashed(value: Any) -> str:
-    return str(value or "").strip().lower().replace(" ", "-")
-
-
-def _aliases(name: Any, key: Any = "") -> set[str]:
-    """Every name main accepts for one configured endpoint: as written, dashed, and `custom:<name>`."""
-    found: set[str] = set()
-    for value in (name, key):
-        raw = str(value or "").strip().lower()
-        if not raw:
-            continue
-        dashed = raw.replace(" ", "-")
-        found |= {raw, dashed, dashed if dashed.startswith("custom:") else f"custom:{dashed}"}
-        if dashed.startswith("custom:") and (suffix := dashed.split(":", 1)[1]):
-            found |= {suffix, f"custom:{dashed}"}
-    return found
-
-
 def _enabled(entry: Any) -> bool:
     """`providers.<name>.enabled`: on unless explicitly off (a quoted "false" counts as off)."""
     flag = entry.get("enabled", True) if isinstance(entry, Mapping) else True
@@ -332,33 +319,49 @@ def _endpoints(written: Mapping[str, Any]) -> list[tuple[str, str, Mapping[str, 
 def _user_provider_names(written: Mapping[str, Any]) -> set[str]:
     """The names main's `model.provider` check accepts besides its own providers: each enabled
     `providers:` key, and every alias of each configured endpoint."""
+    from hermes.model.custom_endpoints import aliases
+
     keyed = written.get("providers")
     names = {str(k).strip().lower() for k, v in keyed.items() if str(k).strip() and _enabled(v)} \
         if isinstance(keyed, Mapping) else set()
     for name, key, _entry in _endpoints(written):
-        names |= _aliases(name, key)
+        names |= aliases(name, key)
     return names
 
 
-def _builtin_owned_by_entry(r: Report, f: Facts, provider_raw: str) -> None:
-    """main routes a built-in name to the user's `providers:` entry under that key when the entry
-    declares its own URL. This build's turn takes the built-in endpoint there, so the row says that."""
-    wanted = _dashed(provider_raw)
+def _named_endpoint(r: Report, f: Facts, provider_raw: str) -> bool:
+    """Validate the selected entry's key. A built-in account's credential cannot validate a relay."""
+    from hermes.model import providers
+    from hermes.model.custom_endpoints import find, slug
+    from hermes.model.routing import NO_KEY
+
+    builtins = frozenset(p.id for p in providers())
+    entry = find(f.config, provider_raw, builtins)
+    if entry is None:
+        return False
+    route = credential_route(f)
+    if route is None or route.provider != "custom":
+        return False
+    if entry.key_env and route.api_key.reveal() in ("", NO_KEY):
+        r.fail(f"model.provider '{provider_raw}' reads its API key from {entry.key_env}, which is not set",
+               f"(set {entry.key_env} in {f.shown}/.env)",
+               issue=f"Set {entry.key_env} in {f.shown}/.env or add api_key to the provider entry.")
+    wanted = slug(provider_raw)
     keyed = f.written.get("providers")
-    if not wanted or wanted in ("auto", "custom") or wanted.startswith("custom:") or not isinstance(keyed, Mapping) \
-            or _canonical(wanted) != wanted or wanted not in KNOWN_PROVIDERS:
-        return
-    owner = next((str(k) for k, v in keyed.items() if _dashed(k) == wanted and isinstance(v, Mapping)
-                  and _enabled(v) and _url(v)), None)
+    if wanted not in builtins or not isinstance(keyed, Mapping):
+        return True
+    owner = next((key for key in keyed if slug(str(key)) == wanted), None)
     if owner is None:
-        return
-    url = _url(keyed[owner])
-    r.warn(f"model.provider '{provider_raw}' runs on the built-in endpoint, not your providers.{owner} endpoint",
-           f"(this build does not route a built-in name to {url})")
-    r.issues.append(f"model.provider '{provider_raw}' names a built-in, and providers.{owner} declares its own "
-                    f"base_url ({url}), which this build does not send requests to: they go to the built-in "
-                    f"endpoint. Remove providers.{owner}.base_url to silence this, or pick a provider with "
-                    "'hermes model'.")
+        return True
+    # The resolved endpoint excludes credentials in the authority. Omit the query as well.
+    url = route.endpoint.url.partition("?")[0]
+    r.warn(f"model.provider '{provider_raw}' runs on your providers.{owner} endpoint, not the built-in",
+           f"({url})")
+    r.issues.append(f"model.provider '{provider_raw}' names a built-in, but providers.{owner} declares its own "
+                    f"base_url, so requests go to {url} (with that entry's credential when it declares one). "
+                    f"Run 'hermes config set model.provider custom:{wanted}' to say so explicitly, or remove "
+                    f"providers.{owner}.base_url to use the built-in provider.")
+    return True
 
 
 def _legacy_custom_providers(r: Report, f: Facts) -> None:

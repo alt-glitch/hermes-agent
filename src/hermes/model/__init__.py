@@ -358,6 +358,7 @@ __all__ += [
     "client",
     "context_probe",
     "credentials",
+    "custom_endpoints",
     "errors",
     "fallback",
     "metadata",
