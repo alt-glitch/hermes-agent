@@ -31,9 +31,9 @@ test('a login shell that hangs costs 3 s at most and is stopped', async () => {
   writeFileSync(shell, '#!/bin/sh\nexec sleep 30\n')
   chmodSync(shell, 0o755)
   const children = new ChildRegistry(nodeSpawner)
-  const started = Date.now()
+  const started = performance.now()
   expect(await loginShellPath(children, shell)).toBeNull()
-  expect(Date.now() - started).toBeLessThan(4000)
+  expect(performance.now() - started).toBeLessThan(4000)
   // The killed shell leaves the registry when its exit is reaped, a moment after the answer.
   for (let i = 0; i < 100 && children.size > 0; i += 1) await Bun.sleep(10)
   expect(children.size).toBe(0)
