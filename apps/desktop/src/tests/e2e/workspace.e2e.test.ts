@@ -7,7 +7,7 @@ import { join } from 'node:path'
 
 import { pressKeys } from '../../../tests/e2e/harness'
 import { guard, sendPrompt } from './conversation.e2e.test'
-import { HERMES, World, type AppWindow } from './world'
+import { HERMES, World, AppWindow, Page, until } from './world'
 
 let world: World | null = null
 afterEach(() => {
@@ -640,6 +640,77 @@ test(`portal: workspace grid editor splits, merges and applies without losing th
     await app.waitFor(`${paneCount}===2 && ${box}?.textContent==='Save my text'`, 'draft after reapplying')
   })
 }, 120000)
+
+test('portal: a second window can join a worktree during confirmation and keep an unsaved edit', async () => {
+  const w = await World.create([])
+  world = w
+  const { root, git } = gitProject(w, 'Shared checkout')
+  const tree = join(root, '.worktrees', 'side')
+  git('worktree', 'add', tree, 'other')
+  const app = await w.launch()
+  await guard(w, app, 'worktree-windows', async () => {
+    await folderShown(app, 'Home')
+    await choose(app, 'Shared checkout')
+    await folderShown(app, root)
+    await app.waitFor('!!document.querySelector("[data-branch=main]")', 'root checkout')
+    await choose(app, 'Remove worktree…')
+    await app.waitFor('!!document.querySelector(".app-dialog")', 'confirmation open')
+    const existing = new Set((await AppWindow.targets(app.port)).map(page => page.webSocketDebuggerUrl))
+    await app.eval("window.hermes.invoke('window.openInstance', {})")
+    const target = await until(
+      async () =>
+        (await AppWindow.targets(app.port)).find(
+          page => page.type === 'page' && !existing.has(page.webSocketDebuggerUrl),
+        ),
+      10_000,
+      'second window',
+    )
+    const other = new AppWindow(await Page.open(target.webSocketDebuggerUrl, target.url), app.port)
+    await other.waitFor("window.hermes?.boot.window.kind==='instance'", 'other workspace')
+    await other.waitFor(`!!document.querySelector('${chip}')`, 'second workspace')
+    await choose(other, 'Shared checkout')
+    await folderShown(other, root)
+    await choose(other, 'New conversation in other')
+    await folderShown(other, tree)
+    const blocked = async (reason: string) => {
+      await app.page.call('Page.bringToFront', {})
+      await pressButton(app, button('Remove worktree'))
+      await app.waitFor(
+        'document.querySelector(".app-dialog [role=alert]")?.textContent.includes(' +
+          JSON.stringify(reason) +
+          ')',
+        reason,
+        7000,
+      )
+      expect(existsSync(tree)).toBe(true)
+      await other.page.call('Page.bringToFront', {})
+    }
+    await blocked('chat')
+    await other.click('button[aria-label="Show right sidebar"]')
+    await pressButton(other, fileButton('marker.txt'))
+    await pressButton(other, previewButton('Edit'))
+    await other.waitFor("document.activeElement.matches('.cm-content')", 'second window editor')
+    await other.type('keep this ')
+    await choose(other, 'Shared checkout')
+    await folderShown(other, root)
+    await blocked('unsaved')
+    await choose(other, 'New conversation in other')
+    await folderShown(other, tree)
+    await pressButton(other, fileButton('marker.txt'))
+    await other.waitFor(
+      "document.querySelector('.cm-content')?.textContent.startsWith('keep this ')",
+      'preserved edit',
+    )
+    await pressButton(other, previewButton('Cancel'))
+    await choose(other, 'Shared checkout')
+    await folderShown(other, root)
+    await app.page.call('Page.bringToFront', {})
+    await pressButton(app, button('Remove worktree'))
+    await app.waitFor('!document.querySelector(".app-dialog")', 'no stale reservation', 7000)
+    expect(existsSync(tree)).toBe(false)
+    expect(git('show', 'other:marker.txt')).toBe('Shared checkout file contents')
+  })
+}, 120_000)
 
 test('portal: remove worktree protects open chats, drafts and a changed checkout then retries safely', async () => {
   const w = await World.create([])

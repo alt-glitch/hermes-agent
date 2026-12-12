@@ -137,9 +137,10 @@ export const createConversations = (
     peek: (profile, session) => open.get(keyOf(profile ?? backends.home(), session)) ?? null,
     runningFolders: () =>
       [...open.values()].flatMap(live => {
-        const { turn, header } = live.transcript.get()
+        const transcript = live.transcript.get()
+        const { header } = transcript
         const cwd = header ? header.cwd : live.initialCwd
-        return turn && cwd ? [cwd] : []
+        return cwd && liveState(transcript, live.activity.get()) ? [cwd] : []
       }),
   }
 }

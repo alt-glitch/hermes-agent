@@ -11,7 +11,7 @@
  */
 
 import * as s from '../schema.ts'
-import { invoke, out, path } from '../define.ts'
+import { id, invoke, out, path, push, send } from '../define.ts'
 
 export interface StatusFile {
   readonly path: string
@@ -119,6 +119,7 @@ export const REVISION = /^[^\s\-:?*[\\\x00-\x1f\x7f][^\s:?*[\\\x00-\x1f\x7f]{0,2
 
 const repo = path
 const worktreeUse = s.object({ path, kind: s.literal('edit', 'terminal', 'chat') })
+const worktreeUses = s.array(worktreeUse, { max: 4096 })
 export type WorktreeUse = s.Infer<typeof worktreeUse>
 const branch = s.string({ pattern: BRANCH })
 const revision = s.string({ pattern: REVISION })
@@ -171,6 +172,9 @@ export const gitChannels = {
   /** Resolves with the branch, or null for a folder that is not a repository. */
   'git.switch': invoke(s.object({ repo, branch }), out<string | null>()),
   'git.worktrees': invoke(s.object({ repo }), out<readonly Worktree[]>()),
+  /** The host requests a fresh snapshot. Only the host sees the paths. */
+  'git.worktreeCheck': push(out<string>()),
+  'git.worktreeUsage': send(s.object({ request: id, uses: s.nullable(worktreeUses) })),
   /**
    * A new worktree under `<repo>/.worktrees/`: a new branch (`branch`, default `hermes/<name>`)
    * off `base`, or a checkout of `existingBranch`. Makes the folder a repository if it is not.
@@ -193,7 +197,7 @@ export const gitChannels = {
       selection: s.optional(
         s.object({
           identity: s.string({ pattern: /^[a-f0-9]{64}$/ }),
-          uses: s.array(worktreeUse, { max: 4096 }),
+          uses: worktreeUses,
         }),
       ),
     }),

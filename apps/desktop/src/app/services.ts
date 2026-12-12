@@ -16,6 +16,7 @@ import { createLayout, MODE_KEY } from '../panes/layout'
 import { createUpdates, type Updates } from '../updates/state'
 import { desktopRequests } from '../workspace/desktop-requests'
 import { createWorkspace, type Workspace } from '../workspace/state'
+import { worktreeUsers } from '../workspace/worktree-users'
 import type { KeyValue } from '../core/kv'
 import { createResource, type Resource } from '../core/latest'
 import { createStore, derive, type ReadStore, type Store } from '../core/store'
@@ -393,6 +394,10 @@ export const createServices = async (deps: AppDeps, basics?: WindowBasics): Prom
     markdown: createMarkdownKit(),
   }
   desktop?.attach(services)
+  window.bridge.on('git.worktreeCheck', request => {
+    const uses = backends.connection === 'local' ? worktreeUsers(services) : null
+    window.bridge.send('git.worktreeUsage', { request, uses })
+  })
   return services
 }
 

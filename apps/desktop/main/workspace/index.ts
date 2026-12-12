@@ -34,6 +34,7 @@ import { Git } from './git/run.ts'
 import { scanRepos } from './git/scan.ts'
 import { changes, fileDiff, repoStatus } from './git/status.ts'
 import { canonical } from './paths.ts'
+import { worktreeChecks } from './worktree-checks.ts'
 import type { FromHost } from './pty-protocol.ts'
 import { resolveShell, terminalEnv } from './shell.ts'
 import { Terminals } from './terminal.ts'
@@ -50,6 +51,7 @@ export interface WorkspaceDeps {
   readonly dataUrlMaxMb: () => number
   /** Settings > Sessions' default project directory: where a terminal with no folder starts. */
   readonly projectDir: () => string | null
+  readonly localChatWindows: () => readonly number[] | null
   readonly terminal: (owner: TerminalOwner | undefined, cwd: string | undefined) => TerminalTarget | null
   readonly platform: NodeJS.Platform
   /** Where `dist/` is: the app's root in a tree run, `app.asar` packaged. */
@@ -110,6 +112,9 @@ const tool = (env: NodeJS.ProcessEnv, name: string): string =>
 
 export function workspaceFeatures(deps: WorkspaceDeps): WorkspaceFeatures {
   const { children, home, platform } = deps
+  const checks = worktreeChecks(deps.localChatWindows, (id, request) =>
+    deps.pushTo(id, 'git.worktreeCheck', request),
+  )
   const files = new FileOps({ home, dataUrlMaxMb: deps.dataUrlMaxMb, trash: path => shell.trashItem(path) })
   const previews = new BrowserPreviews(app.getPath('temp'), url => shell.openExternal(url))
   const watches = new Watches({
@@ -171,15 +176,14 @@ export function workspaceFeatures(deps: WorkspaceDeps): WorkspaceFeatures {
       const root = await repo(path)
       await unstage(git, root, list, version)
     },
-    'git.revert': async ({ repo: path, files: list, version, edits }) => {
+    'git.revert': async ({ repo: path, files: list, version, edits }, caller) => {
       const root = await repo(path)
-      if (edits?.length) {
+      const others = await checks.others(caller.windowId)
+      const drafts = others.filter(use => use.kind === 'edit')
+      for (const file of edits ?? []) drafts.push({ kind: 'edit', path: file })
+      if (drafts.length) {
         const target = list?.length === 1 && list[0] ? await repo(join(root, list[0])) : root
-        await checkWorktreeUsers(
-          target,
-          edits.map(file => ({ kind: 'edit', path: file })),
-          home,
-        )
+        await checkWorktreeUsers(target, drafts, home)
       }
       await revert(git, root, list, version)
     },
@@ -191,10 +195,12 @@ export function workspaceFeatures(deps: WorkspaceDeps): WorkspaceFeatures {
     'git.branches': ({ repo: path }) => repo(path).then(root => branches(git, root)),
     'git.switch': async ({ repo: path, branch }) => switchBranch(git, await repo(path), branch),
     'git.worktrees': ({ repo: path }) => repo(path).then(root => worktrees(git, root)),
+    'git.worktreeUsage': ({ request, uses }, caller) => checks.reply(caller.windowId, request, uses),
     'git.worktreeAdd': async ({ repo: path, ...request }) => addWorktree(git, await repo(path), request),
-    'git.worktreeRemove': async ({ repo: path, path: tree, force, selection }) => {
+    'git.worktreeRemove': async ({ repo: path, path: tree, force, selection }, caller) => {
       const target = await repo(tree)
-      if (selection) await checkWorktreeUsers(target, selection.uses, home)
+      const others = await checks.others(caller.windowId)
+      await checkWorktreeUsers(target, [...(selection?.uses ?? []), ...others], home)
       await removeWorktree(git, await repo(path), target, force, selection?.identity)
     },
     'git.scan': ({ roots, depth }) => scanRepos(roots, depth ?? 3, home, platform),
@@ -206,6 +212,7 @@ export function workspaceFeatures(deps: WorkspaceDeps): WorkspaceFeatures {
   return {
     handlers,
     forgetWindow: windowId => {
+      checks.forgetWindow(windowId)
       terminals.forgetWindow(windowId)
       watches.forgetWindow(windowId)
     },

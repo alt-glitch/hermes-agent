@@ -215,6 +215,13 @@ export async function start(
     dataUrlMaxMb: () => settings.get().dataUrlReadMaxMb,
     projectDir: () => settings.get().projectDir,
     terminal: (owner, cwd) => connections.terminal(owner, cwd),
+    localChatWindows: () => {
+      if (connections.target().kind !== 'local') return null
+      return windows.ids().filter(id => {
+        const kind = windows.roleOf(id)?.kind
+        return kind === 'main' || kind === 'instance' || kind === 'session' || kind === 'hud'
+      })
+    },
     platform,
     appRoot,
     version: app.getVersion(),

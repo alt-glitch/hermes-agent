@@ -15,6 +15,10 @@
       for (const channel of window.PUSH_CHANNELS) {
         window.hermes.on(channel, payload => window.received.push({ channel, payload }))
       }
+      window.worktreeUses = []
+      window.stopWorktreeReplies = window.hermes.on('git.worktreeCheck', request =>
+        window.hermes.send('git.worktreeUsage', { request, uses: window.worktreeUses }),
+      )
     </script>
   </body>
 </html>

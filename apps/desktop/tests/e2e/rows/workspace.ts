@@ -12,6 +12,7 @@ import { join } from 'node:path'
 import { until } from '../harness.ts'
 import type { Driver } from '../harness.ts'
 import type { Rows } from '../rows.ts'
+import { gone as windowGone, pageOf, received } from './windows.ts'
 
 interface Project {
   readonly root: string
@@ -320,6 +321,44 @@ export const workspaceRows = (d: () => Driver): Rows => {
     'git.worktrees': async () => {
       const trees = await d().invoke<{ path: string; branch: string }[]>('git.worktrees', { repo: p().root })
       expect(trees.map(t => t.branch)).toEqual(['main', 'hermes/e2e-work'])
+    },
+    'git.worktreeCheck': async () => {
+      await d().invoke('window.openInstance', {})
+      const peer = await pageOf(d().app, 'instance')
+      const path = join(p().root, '.worktrees', 'e2e-work')
+      const attempt = () => d().refused('git.worktreeRemove', { repo: p().root, path, force: false })
+      const requestAt = (index: number) =>
+        until(async () => (await received(peer, 'git.worktreeCheck'))[index], 2000, 'worktree check')
+      let closing: Promise<string> | undefined
+      try {
+        await peer.eval(
+          `window.worktreeUses = [{ kind: 'edit', path: ${JSON.stringify(join(path, 'README.md'))} }]`,
+        )
+        const failure = await attempt()
+        expect(failure).toContain('unsaved')
+        expect(await received(peer, 'git.worktreeCheck')).toEqual([expect.any(String)])
+        expect(existsSync(path)).toBe(true)
+        // A silent peer cannot be vouched for by the caller, nor can it answer
+        // its earlier check to clear a later one.
+        await peer.eval('window.stopWorktreeReplies()')
+        const silent = attempt()
+        const request = await requestAt(1)
+        await d().send('git.worktreeUsage', { request, uses: [] })
+        expect(await silent).toContain('every chat window')
+        closing = attempt()
+        expect(await requestAt(2)).not.toBe(request)
+        await peer.eval(
+          `window.hermes.send('git.worktreeUsage', { request: ${JSON.stringify(request)}, uses: [] })`,
+        )
+      } finally {
+        await peer.eval("window.hermes.send('window.control', { action: 'close' })")
+        await windowGone(d().app, 'instance')
+      }
+      expect(await closing).toContain('every chat window')
+      expect(existsSync(path)).toBe(true)
+    },
+    'git.worktreeUsage': async () => {
+      await d().refusedSend('git.worktreeUsage', { request: '', uses: [] })
     },
     'git.worktreeRemove': async () => {
       await d().invoke('git.worktreeRemove', {
