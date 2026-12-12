@@ -3,8 +3,6 @@ reconfigure wizard of an existing home, `--quick`, `--portal`, `--reset`, and on
 
 Each function is a flow (see `flow`): it says `main`'s words through `ctx`, asks through `ask`, and
 writes through `files.apply` at the points where `main` saves, so the files come out in `main`'s order.
-Sections that belong to other packages (messaging platforms, tools, text-to-speech) say they are not in
-this build yet, name the command that will do them, and the walk goes on.
 """
 
 import enum
@@ -303,7 +301,7 @@ def full(ctx: Ctx, files: Files, *, is_existing: bool, backup: Path | None) -> F
         ("Model & Provider", lambda: model_section(ctx, files)),
         ("Terminal Backend", lambda: terminal_section(ctx, files)),
         ("Messaging Platforms", lambda: elsewhere(ctx, "Messaging Platforms", _GATEWAY)),
-        ("Tools", lambda: elsewhere(ctx, "Tools", _TOOLS)),
+        ("Tools", lambda: tools_section(ctx, files, first=not is_existing)),
     ])
     files.apply(Stamp())
     if backup is not None and backup.exists():
@@ -416,9 +414,12 @@ def _ssh(ctx: Ctx, files: Files) -> Flow[None]:
 
 _GATEWAY = ("Setting up messaging platforms is not in this build of Hermes yet.",
             "`hermes gateway setup` will do it when it lands.")
-_TOOLS = ("Choosing tools is not in this build of Hermes yet.", "`hermes tools` will do it when it lands.")
-_TTS = ("Choosing a text-to-speech provider is not in this build of Hermes yet.",
-        "`hermes setup tts` will do it when it lands.")
+
+
+def tools_section(ctx: Ctx, files: Files, *, first: bool = False) -> Flow[None]:
+    from hermes.services.setup import tools
+
+    yield from tools.configure(ctx, files, first=first)
 
 
 def elsewhere(ctx: Ctx, title: str, lines: tuple[str, ...]) -> Flow[None]:
@@ -559,6 +560,8 @@ def offer_sharing(ctx: Ctx, files: Files) -> Flow[None]:
 
 
 def section(ctx: Ctx, files: Files, request: Request) -> Flow[None]:
+    from hermes.services.setup import tts
+
     label = SECTION_LABELS[request]
     banner(ctx, f"│     ☤ Hermes Setup — {label:<34s} │")
     body: dict[Request, Callable[[], Flow[None]]] = {
@@ -566,14 +569,14 @@ def section(ctx: Ctx, files: Files, request: Request) -> Flow[None]:
         Request.SECTION_TERMINAL: lambda: terminal_section(ctx, files),
         Request.SECTION_AGENT: lambda: agent_section(ctx, files),
         Request.SECTION_TELEMETRY: lambda: telemetry_section(ctx, files),
-        Request.SECTION_TTS: lambda: elsewhere(ctx, "Text-to-Speech Provider (optional)", _TTS),
+        Request.SECTION_TTS: lambda: tts.choose(ctx, files),
         Request.SECTION_GATEWAY: lambda: elsewhere(ctx, "Messaging Platforms", _GATEWAY),
-        Request.SECTION_TOOLS: lambda: elsewhere(ctx, "Tools", _TOOLS),
+        Request.SECTION_TOOLS: lambda: tools_section(ctx, files),
     }
     yield from sections(ctx, [(label, body[request])])
     files.apply(Stamp())
     files.finish()
-    if request in (Request.SECTION_TTS, Request.SECTION_GATEWAY, Request.SECTION_TOOLS):
+    if request in (Request.SECTION_GATEWAY, Request.SECTION_TOOLS):
         return
     ctx.say()
     ctx.success(f"{label} configuration complete!")
@@ -634,7 +637,7 @@ def _blank_walk(ctx: Ctx, files: Files) -> Flow[None]:
     ctx.info("Pick exactly which additional toolsets to turn on.",
              "(file and terminal are already on; leave the rest off if you want", " the most minimal agent.)")
     if (yield from yes_no("Open the tool selector to enable more tools?", False, "blank.tools")):
-        ctx.info(*_TOOLS)
+        yield from tools_section(ctx, files)
     else:
         ctx.info("Keeping the minimal toolset. Add tools later with `hermes tools`.")
     for header, question, yes, no in (

@@ -28,7 +28,7 @@ class StreamPlan:
     setup: dict[str, Any] | None = field(default=None, repr=False)
 
 
-def plan(settings: Settings) -> StreamPlan | None:
+def plan(settings: Settings, *, opening: bool = False) -> StreamPlan | None:
     """No socket is created while checking availability. Unsupported or disabled means normal upload."""
     if not parse_bool(settings.stt.get("streaming"), False):
         return None
@@ -57,8 +57,11 @@ def plan(settings: Settings) -> StreamPlan | None:
         audio = {"format": {"type": "audio/pcm", "rate": rate}, "transcription": options, "turn_detection": None}
         setup = {"type": "session.update", "session": {"type": "transcription", "audio": {"input": audio}}}
     elif name == "xai":
-        base = str(own.get("base_url") or settings.key("XAI_STT_BASE_URL") or "https://api.x.ai/v1")
-        auth = {"Authorization": f"Bearer {settings.key('XAI_API_KEY')}"}
+        access = settings.xai_endpoint(may_refresh=opening)
+        if access is None:
+            return None
+        base = access.base_url
+        auth = {"Authorization": f"Bearer {access.token}"}
         path = "stt"
         query = {"model": model_for(name, settings, None), "sample_rate": str(rate), "encoding": "pcm",
                  "interim_results": "true"}

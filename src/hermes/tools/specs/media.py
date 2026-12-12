@@ -75,7 +75,10 @@ def tts_available(ctx: SurfaceContext) -> bool:
     and environment synthesis uses (SPK-1). Plugin providers are not modelled and read as unavailable."""
     from hermes.tools.media.tts import ready
 
-    return ready(availability.section(ctx, "tts"), ctx.config.user, ctx.environ, ctx.packages,
+    tts = availability.section(ctx, "tts")
+    if str(tts.get("provider") or "").strip().lower() == "xai":
+        return xai_access.present(ctx.environ, availability.home_path(ctx))
+    return ready(tts, ctx.config.user, ctx.environ, ctx.packages,
                  availability.lazy_installs_allowed(ctx))
 
 

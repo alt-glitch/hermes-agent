@@ -88,7 +88,8 @@ def answer(step: Step) -> Answer:
                         description=ask.description)
             return _nav(menu.pick(), lambda index: Confirmed(index == 0))
         case Checklist():
-            menu = Menu(ask.title, ask.items, 0, back=step.back, chosen=set(ask.selected))
+            menu = Menu(ask.title, ask.items, 0, back=step.back, chosen=set(ask.selected),
+                        searchable=step.key == "tools.checklist")
             outcome = menu.pick_many()
             return outcome_nav(outcome) if isinstance(outcome, Nav) else Checked(outcome)
         case Text():

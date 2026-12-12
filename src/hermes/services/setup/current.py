@@ -19,6 +19,10 @@ class Current:
     api_mode: str  # model.api_mode, "" when unset
     effort: str  # agent.reasoning_effort as a tier word ("none" when disabled), "" when unset
     terminal: str  # terminal.backend, "local" when unset
+    tts: str
+    edge_voice: str
+    stt: str
+    stt_models: Mapping[str, str]
     max_turns: str  # agent.max_turns as `main` shows it: "None" when unset (unlimited, main's c32119b12c)
     tool_progress: str  # display.tool_progress, "" when unset
     compression: float  # compression.threshold, 0.5 when unset
@@ -66,6 +70,7 @@ def read(store: ConfigStore, environ: Mapping[str, str]) -> Current:
     model = _section(tree, "model")
     agent = _section(tree, "agent")
     shared = _section(_section(tree, "telemetry"), "shared_metrics")
+    tts, stt = _section(tree, "tts"), _section(tree, "stt")
     max_turns = agent.get("max_turns", tree.get("max_turns"))
     return Current(
         exists=store.config_path.exists(),
@@ -75,6 +80,11 @@ def read(store: ConfigStore, environ: Mapping[str, str]) -> Current:
         api_mode=_text(model.get("api_mode")).lower(),
         effort=_effort(agent.get("reasoning_effort")),
         terminal=_text(_section(tree, "terminal").get("backend")) or "local",
+        tts=_text(tts.get("provider")) or "edge",
+        edge_voice=_text(_section(tts, "edge").get("voice")) or "en-US-AriaNeural",
+        stt=_text(stt.get("provider")) or "local",
+        stt_models={key: _text(row.get("model_id" if key == "elevenlabs" else "model"))
+                    for key, row in stt.items() if isinstance(row, dict)},
         max_turns=str(max_turns),
         tool_progress=_text(_section(tree, "display").get("tool_progress")),
         compression=_float(_section(tree, "compression").get("threshold"), 0.5),

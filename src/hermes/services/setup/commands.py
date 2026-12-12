@@ -103,7 +103,8 @@ def terminal_sign_in(home: Path, environ: Mapping[str, str]) -> Callable[[SignIn
                           environ=dict(environ))
         sources = SignInSources(environ, home=home, user_home=Path(environ.get("HOME") or Path.home()))
         try:
-            sign_in(provider, AuthStore.at(home), sources, console, SignInOptions())
+            sign_in(provider, AuthStore.at(home), sources, console,
+                    SignInOptions(activate_if_unset=ask.activate_if_unset))
         except (KeyboardInterrupt, EOFError):
             return SignInFailed(ask.provider, ("", "Login cancelled."))
         except Exception as error:  # every failure a sign-in can meet is worded by failure_of

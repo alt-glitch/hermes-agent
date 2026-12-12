@@ -34,6 +34,11 @@ from hermes.services.setup.changes import (
 _ENDPOINT_FIELDS = ("api_key", "api", "key_env", "api_key_env")
 
 
+def config_comments() -> str:
+    """Example sections appended to a newly saved config."""
+    return resources.files("hermes.services.setup").joinpath("config_tail.txt").read_text(encoding="utf-8")
+
+
 class Files:
     """One home's setup files. `created` is true once this run created `config.yaml`."""
 
@@ -61,8 +66,11 @@ class Files:
                     stamp = routed = True
                 case SetEnv(name=name, value=value):
                     self.store.update_env(lambda env, n=name, v=value: env.set(n, v))
-                case SetKey(name=name, value=secret):
+                case SetKey(name=name, value=secret, reference=reference):
                     self.store.update_env(lambda env, n=name, v=secret: env.set(n, v.reveal()))
+                    if reference is not None:
+                        edits.append(_setter(reference, "${" + name + "}", True))
+                        stamp = True
                 case ClearEnv(name=name):
                     self.store.update_env(lambda env, n=name: env.delete(n))
                 case SetValue(path=path, value=value, always=always):
@@ -159,7 +167,7 @@ class Files:
     def finish(self) -> None:
         """Last write of a run that created config.yaml: `main`'s commented tail after every key."""
         if self.created:
-            tail = resources.files("hermes.services.setup").joinpath("config_tail.txt").read_text(encoding="utf-8")
+            tail = config_comments()
             self.store.update(lambda doc: doc.append_comments(tail))
             self.created = False
 

@@ -162,7 +162,8 @@ def deepinfra_models(environ: Mapping[str, str], cancel: Cancel, tag: str, key: 
     for item in data if isinstance(data, list) else []:
         meta = item.get("metadata") if isinstance(item, dict) else None
         tags = meta.get("tags") if isinstance(meta, dict) else None
-        if item.get("id") and isinstance(tags, list) and tag in tags and surfaces & set(tags):
+        if (isinstance(item, dict) and item.get("id") and isinstance(tags, list)
+                and tag in tags and surfaces & set(tags)):
             found.append(str(item["id"]))
     return found
 
@@ -239,10 +240,12 @@ def _clamp(raw: Any, cast: Callable[[Any], float], lo: float, hi: float) -> floa
 
 
 def speak_xai(call: Call, text: str, out: str) -> str:
-    key = call.key("XAI_API_KEY")
-    if not key:
-        raise ValueError("No xAI credentials found. Configure xAI OAuth in `hermes model` or set XAI_API_KEY.")
+    from hermes.tools.media.tts.xai import resolve
+
     own = call.own("xai")
+    access = resolve(call.home, call.environ, own.get("base_url"))
+    if access is None:
+        raise ValueError("No xAI credentials found. Configure xAI OAuth in `hermes model` or set XAI_API_KEY.")
     if parse_bool(own.get("auto_speech_tags", own.get("speech_tags")), False):
         text = xai_speech_tags(text)
     rate, bits = int(own.get("sample_rate", 24000)), int(own.get("bit_rate", 128000))
@@ -260,10 +263,9 @@ def speak_xai(call: Call, text: str, out: str) -> str:
         body["optimize_streaming_latency"] = latency
     if parse_bool(own.get("text_normalization"), False):
         body["text_normalization"] = True
-    base = str(own.get("base_url") or cfg.xai_base(call.environ)).strip().rstrip("/")
     try:
-        response = post(call, f"{base}/tts", "xAI TTS", json_body=body, headers={
-            "Authorization": f"Bearer {key}", "User-Agent": user_agent("Hermes-Agent")})
+        response = post(call, f"{access.base_url}/tts", "xAI TTS", json_body=body, headers={
+            "Authorization": f"Bearer {access.token}", "User-Agent": user_agent("Hermes-Agent")})
     except HttpError as error:
         raise http_failure(error) from error
     Path(out).write_bytes(response.body)

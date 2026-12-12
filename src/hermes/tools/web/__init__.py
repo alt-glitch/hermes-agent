@@ -18,8 +18,8 @@ from hermes.tools.web.handlers import extract_with, search_with, web_extract, we
 from hermes.tools.web.keyless import Ring
 from hermes.tools.web.selection import extract_vendor, search_vendor
 from hermes.tools.web.settings import Endpoints, WebSettings
-from hermes.tools.web.vendors import ORIGINS
+from hermes.tools.web.vendors import ORIGINS, VENDORS
 from hermes.tools.web.x_search import x_search, x_search_with
 
-__all__ = ["ORIGINS", "Endpoints", "Ring", "WebSettings", "extract_vendor", "extract_with", "search_vendor",
+__all__ = ["ORIGINS", "VENDORS", "Endpoints", "Ring", "WebSettings", "extract_vendor", "extract_with", "search_vendor",
            "search_with", "web_extract", "web_search", "x_search", "x_search_with"]

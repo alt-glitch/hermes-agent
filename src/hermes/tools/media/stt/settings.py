@@ -17,6 +17,7 @@ if TYPE_CHECKING:
     from hermes.core.config.store import Config
     from hermes.core.home import Home
     from hermes.model import Cancel
+    from hermes.tools.media.tts.xai import Access
     from hermes.tools.registry.types import Provisioner
 
 BUILTINS = frozenset({"local", "local_command", "groq", "openai", "mistral", "xai", "elevenlabs", "deepinfra"})
@@ -24,11 +25,29 @@ CLOUD = BUILTINS - {"local", "local_command"}
 AUTODETECT = ("groq", "openai", "mistral", "xai", "elevenlabs", "deepinfra")
 LOCAL_COMMAND_ENV = "HERMES_LOCAL_STT_COMMAND"
 LANGUAGE_ENV = "HERMES_LOCAL_STT_LANGUAGE"
-OPENAI_MODELS = frozenset({"whisper-1", "gpt-4o-mini-transcribe", "gpt-4o-transcribe", "gpt-transcribe"})
-GROQ_MODELS = frozenset({"whisper-large-v3-turbo", "whisper-large-v3"})
+_MODELS = {
+    "local": ("base", "tiny", "small", "medium", "large-v3", "turbo"),
+    "groq": ("whisper-large-v3-turbo", "whisper-large-v3"),
+    "openai": ("whisper-1", "gpt-4o-mini-transcribe", "gpt-4o-transcribe", "gpt-transcribe"),
+    "mistral": ("voxtral-mini-latest", "voxtral-mini-2602"),
+    "xai": ("grok-voice-transcribe-2.0", "grok-voice-transcribe-1.0"),
+    "elevenlabs": ("scribe_v2", "scribe_v1"),
+}
+OPENAI_MODELS = frozenset(_MODELS["openai"])
+GROQ_MODELS = frozenset(_MODELS["groq"])
 RETIRED_GROQ = frozenset({"distil-whisper-large-v3-en"})
-LOCAL_MODELS = ("base", "tiny", "small", "medium", "large-v3", "turbo")
+LOCAL_MODELS = _MODELS["local"]
 _BIN_DIRS = ("/opt/homebrew/bin", "/usr/local/bin")
+
+
+def model_choices(name: str, environ: Mapping[str, str]) -> tuple[str, ...]:
+    """Ordered model picker. Only DeepInfra needs its live catalog."""
+    if name == "deepinfra":
+        from hermes.model import Cancel
+        from hermes.tools.media.tts.vendors import deepinfra_models
+
+        return tuple(deepinfra_models(environ, Cancel(), "stt", env(environ, "DEEPINFRA_API_KEY")))
+    return _MODELS.get(name, ())
 
 
 class Speech(Protocol):
@@ -91,10 +110,11 @@ class Settings:
     user: Mapping[str, Any]
     environ: Mapping[str, str]
     packages: Provisioner
+    home: Path | None = None
 
     @classmethod
     def of(cls, ctx: Speech) -> Settings:
-        return cls(section(ctx.config.data, "stt"), ctx.config.user, ctx.environ, ctx.packages)
+        return cls(section(ctx.config.data, "stt"), ctx.config.user, ctx.environ, ctx.packages, ctx.home.path)
 
     def own(self, name: str) -> dict[str, Any]:
         return section(self.stt, name)
@@ -121,6 +141,12 @@ class Settings:
         return openai_audio("stt", self.own("openai"), selection(self.user, "stt"), self.environ,
                             self.key("STT_OPENAI_BASE_URL") or "https://api.openai.com/v1")
 
+    def xai_endpoint(self, *, may_refresh: bool = True) -> Access | None:
+        from hermes.tools.media.tts.xai import resolve
+
+        override = self.own("xai").get("base_url") or self.key("XAI_STT_BASE_URL")
+        return resolve(self.home, self.environ, override, may_refresh=may_refresh)
+
 
 def local_command(settings: Settings) -> str | None:
     """The local whisper command template: HERMES_LOCAL_STT_COMMAND, else a `whisper` CLI found on disk."""
@@ -141,9 +167,12 @@ def _cloud_ready(name: str, settings: Settings) -> bool:
         except EndpointUnavailable:
             return False
         return True
-    if name == "mistral" and not settings.packages.available("mistral"):
-        return False   # main selects Mistral only with its SDK present
-    key = {"groq": "GROQ_API_KEY", "mistral": "MISTRAL_API_KEY", "xai": "XAI_API_KEY",
+    if name == "mistral" and not (settings.packages.available("mistral") or
+                                  settings.packages.available("mistralai")):
+        return False  # main requires the optional SDK. It can also be installed independently.
+    if name == "xai":
+        return settings.xai_endpoint(may_refresh=False) is not None
+    key = {"groq": "GROQ_API_KEY", "mistral": "MISTRAL_API_KEY",
            "elevenlabs": "ELEVENLABS_API_KEY", "deepinfra": "DEEPINFRA_API_KEY"}[name]
     return bool(settings.key(key))
 

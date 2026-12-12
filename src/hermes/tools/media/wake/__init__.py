@@ -86,7 +86,9 @@ class Listener:
             resources.callback(self._stop_mic)
             self._mic.start()
         except Exception:
-            raise WakeError("Could not start the server microphone. Check the input device or use client capture.") from None
+            raise WakeError(
+                "Could not start the server microphone. Check the input device or use client capture."
+            ) from None
 
     def _stop_mic(self) -> None:
         with suppress(Exception):

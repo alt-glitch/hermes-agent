@@ -107,6 +107,7 @@ class SignIn:
     provider: ProviderId
     label: str
     command: str
+    activate_if_unset: bool = True  # auxiliary logins must leave the chat provider alone
 
 
 Ask = Choice | Text | Masked | YesNo | Checklist | Note | SignIn

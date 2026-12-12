@@ -201,12 +201,15 @@ def mistral(job: Job) -> Transcript:
 
 
 def _rest(job: Job, url: str, headers: dict[str, str], fields: dict[str, str], label: str, provider: str,
-          detail: Callable[[Any], str]) -> Transcript:
+          detail: Callable[[Any], str], retry_login: Callable[[], str] | None = None) -> Transcript:
     """The multipart REST flow: non-200 is `<label> API error (HTTP n): detail`, an empty transcript is
     `no_speech` (silence is not a failure)."""
     try:
         body, kind = job.form(fields)
         response = job.http(120.0).post(url, body=body, headers={**headers, **kind}, raise_for_status=False)
+        if response.status in (401, 403) and retry_login is not None and (token := retry_login()):
+            replaced = {**headers, **kind, "Authorization": f"Bearer {token}"}
+            response = job.http(120.0).post(url, body=body, headers=replaced, raise_for_status=False)
         if response.status != 200:
             try:
                 why = detail(response.json()) or response.text()[:300]
@@ -224,18 +227,13 @@ def _rest(job: Job, url: str, headers: dict[str, str], fields: dict[str, str], l
 
 
 def xai(job: Job) -> Transcript:
-    from hermes.tools.media.tts.settings import xai_base
     from hermes.tools.media.tts.vendors import user_agent
 
     settings = job.settings
-    key = settings.key("XAI_API_KEY")
-    if not key:
+    access = settings.xai_endpoint()
+    if access is None:
         return Transcript.failed("No xAI credentials found. Configure xAI OAuth in `hermes model` or set XAI_API_KEY")
     own = settings.own("xai")
-    shared = xai_base(settings.environ)
-    fallback = settings.key("XAI_STT_BASE_URL") or "https://api.x.ai/v1"
-    base = str(own.get("base_url") or settings.key("XAI_STT_BASE_URL") or
-               (shared if shared != "https://api.x.ai/v1" else fallback)).strip().rstrip("/")
     language = settings.language("xai") or ""
     fields = {"model": xai_model(job.model, settings.environ)}
     if language:
@@ -243,11 +241,16 @@ def xai(job: Job) -> Transcript:
     # `format` (spoken numbers as digits) requires `language`: without one the flag is dropped, not refused.
     flags = ((("format", True),) if language else ()) + (("diarize", False),)
     fields.update({flag: "true" for flag, default in flags if parse_bool(own.get(flag, default), default)})
-    headers = {"Authorization": f"Bearer {key}", "User-Agent": user_agent("Hermes-Agent")}
+    headers = {"Authorization": f"Bearer {access.token}", "User-Agent": user_agent("Hermes-Agent")}
 
     def error_message(body: Any) -> str:
         return body.get("error", {}).get("message", "") if isinstance(body, dict) else ""
-    return _rest(job, f"{base}/stt", headers, fields, "xAI STT", "xai", error_message)
+
+    def retry() -> str:
+        fresh = access.renew(rejected=True)
+        return fresh if fresh != access.token else ""
+
+    return _rest(job, f"{access.base_url}/stt", headers, fields, "xAI STT", "xai", error_message, retry)
 
 
 def elevenlabs(job: Job) -> Transcript:

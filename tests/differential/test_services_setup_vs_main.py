@@ -626,8 +626,6 @@ ELSEWHERE_STEPS: dict[str, str] = {
     "existing-keep": _GATEWAY,
     "section-gateway-esc": _GATEWAY,
     "existing-quick": _TOOLS,
-    "section-tools-esc": _TOOLS,
-    "section-tts-esc": "the text-to-speech provider menu is the tools lead's; not in this build",
     "first-free-offline": _FREE,
     "first-free-offline-esc": _FREE,
 }

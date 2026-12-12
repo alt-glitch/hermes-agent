@@ -8,13 +8,12 @@ toolsets are not listed, and the listing says which plugins those are.
 """
 
 import sys
-from typing import TYPE_CHECKING, Any
-
-from hermes.cli.context import NotBuilt
+from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from hermes.cli.context import Context
     from hermes.cli.table.tools import ToolsDisable, ToolsEnable, ToolsList
+    from hermes.tools.toolsets import Table
 
 NO_TERMINAL = ("Error: 'hermes tools' requires an interactive terminal.\n"
                "It cannot be run through a pipe or non-interactive subprocess.\n"
@@ -25,7 +24,49 @@ def main(ctx: Context) -> int:
     if not sys.stdin.isatty():
         sys.stderr.write(NO_TERMINAL)
         return 1
-    raise NotBuilt("hermes tools (the interactive configuration)")
+    if ctx.ignores_user_config:
+        print("Tool configuration needs access to the profile configuration.", file=sys.stderr)
+        return 1
+    from hermes.cli.commands.config.read import load
+    from hermes.cli.commands.mcp import detail
+    from hermes.core.config.store import Unreadable
+    from hermes.services.setup import commands, terminal, tools
+    from hermes.services.setup.flow import Ctx, Wizard
+    from hermes.services.setup.steps import Line
+    from hermes.tools.toolsets import Facts, summary_text
+
+    profile = load(ctx)
+    if getattr(ctx.args, "summary", False):
+        facts = Facts.read(ctx.home.path, profile.env)
+        sys.stdout.write(summary_text(plugin_table(ctx), profile.config, profile.env.get, facts, color=profile.color))
+        return 0
+    setup = Ctx(ctx.home.path, ctx.environ)
+    try:
+        has_mcp = profile.config.get("mcp_servers") or detail.plugins(ctx)
+        flow = tools.standalone(setup, (lambda: _mcp(ctx)) if has_mcp else None)
+        wizard = Wizard(setup, flow, cancelled=(Line("  Tool configuration closed."),))
+        return terminal.run(wizard, commands.terminal_sign_in(ctx.home.path, ctx.environ)).code
+    except (OSError, ValueError, Unreadable) as error:
+        print(error, file=sys.stderr)
+        return 1
+
+
+def _mcp(ctx: Context[object]) -> None:
+    from hermes.cli.commands.mcp import detail, selection
+    from hermes.core.config.store import ConfigStore
+    from hermes.core.text import sanitize_display_text
+    from hermes.services.setup.menu import Choice, Nav
+    from hermes.tools.mcp import commands
+
+    local = commands.servers(ctx.home)
+    entries = commands.with_plugins(ConfigStore(ctx.home.path).user(), detail.plugins(ctx))
+    names = list(entries)
+    labels = [sanitize_display_text(name) for name in names]
+    picked = Choice("Configure MCP server tools", [*labels, "Back"], searchable=True).pick()
+    if isinstance(picked, Nav) or picked == len(names):
+        return
+    name = names[picked]
+    selection.edit(ctx, name, entries[name], plugin=name not in local)
 
 
 def list_toolsets(ctx: Context[ToolsList]) -> int:
@@ -72,17 +113,10 @@ def _change(ctx: Context[ToolsEnable] | Context[ToolsDisable], *, enable: bool) 
     return 0
 
 
-def plugin_table(ctx: Context[object]) -> Any:
-    """The toolset table with the bundled plugin toolsets and the profile's enabled plugins' toolsets."""
-    from hermes.plugins import Plugins, has_any, plugin_toolsets
-    from hermes.tools.toolsets import Table
+def plugin_table(ctx: Context[object]) -> Table:
+    from hermes.services.setup.tools import plugin_table as profile_table
 
-    table = Table.load()
-    if not has_any(ctx.home):
-        return table
-    bundled = {t.key for t in table.plugins}
-    extra = [t for t in plugin_toolsets(Plugins.open(ctx.home, ctx.environ)) if t.key not in bundled]
-    return Table.load(plugins=(*table.plugins, *extra)) if extra else table
+    return profile_table(ctx.home, ctx.environ)
 
 
 def previous_api_plugins(ctx: Context[object]) -> list[str]:

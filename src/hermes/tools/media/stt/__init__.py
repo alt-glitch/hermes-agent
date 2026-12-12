@@ -9,7 +9,8 @@
 """
 
 from hermes.tools.media.stt.audio import hallucination, is_reply_echo
-from hermes.tools.media.stt.settings import HomeSpeech, Settings, Speech, Transcript, provider
+from hermes.tools.media.stt.settings import HomeSpeech, Settings, Speech, Transcript, model_choices, provider
 from hermes.tools.media.stt.transcription import transcribe, transcribe_local
 
-__all__ = ["HomeSpeech", "Settings", "Speech", "Transcript", "hallucination", "is_reply_echo", "provider", "transcribe", "transcribe_local"]
+__all__ = ["HomeSpeech", "Settings", "Speech", "Transcript", "cache", "hallucination", "is_reply_echo",
+           "model_choices", "provider", "streaming", "transcribe", "transcribe_local"]

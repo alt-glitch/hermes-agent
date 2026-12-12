@@ -54,6 +54,7 @@ class SetKey:
 
     name: EnvName
     value: Secret
+    reference: Path | None = None  # write a ${NAME} reference for endpoint-specific credentials
 
 
 @dataclass(frozen=True, slots=True)

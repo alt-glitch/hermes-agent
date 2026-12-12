@@ -9,6 +9,7 @@ server call `start` and answer the same steps. Every write goes through `Files.a
 - `wizard`: the flows of `hermes setup`: the first-run chooser and its branches, full, Blank Slate, quick,
   portal, the sections by name, the summary and the shared-metrics offer.
 - `model_setup`: the `hermes model` flow (provider menu, key, base URL, model menu, effort).
+- `tts`, `stt`: speech provider choices, voice, model and credentials.
 - `changes`: what an answer writes, as values; `files`: the one writer of `config.yaml`, `.env`, `auth.json`.
 - `current`: the home read once per step into a frozen `Current`.
 - `first_run`: whether a home has a provider (`provider_configured`) and the chat entry's offer.
@@ -55,4 +56,5 @@ def model(ctx: Invocation) -> int:
 __all__ = ["model", "setup", "start"]
 
 # The submodules other packages may import (scripts/lint/boundaries.py checks it).
-__all__ += ["changes", "commands", "current", "files", "first_run", "flow", "menu", "steps", "terminal", "wizard"]
+__all__ += ["changes", "commands", "current", "files", "first_run", "flow", "menu", "steps", "stt", "terminal",
+            "tools", "tts", "wizard"]

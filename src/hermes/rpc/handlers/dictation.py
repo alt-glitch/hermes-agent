@@ -77,7 +77,7 @@ def control(call: Call[Services], params: vt.DictationControl) -> vt.DictationRe
     connection = call.connection
     if params.action in {"status", "start"}:
         context = _speech(call.services.home)
-        target = plan(Settings.of(context))
+        target = plan(Settings.of(context), opening=params.action == "start")
         if target is None:
             return vt.DictationResult()
         status = vt.DictationResult(provider=target.provider, sample_rate=target.sample_rate,

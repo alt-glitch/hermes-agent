@@ -96,6 +96,7 @@ class SignInOptions:
     scope: str = ""
     tls: Tls = _SYSTEM_TRUST
     import_shared: SharedLogin = SharedLogin.ASK
+    activate_if_unset: bool = True
 
 
 @dataclass(frozen=True, slots=True)
@@ -291,7 +292,7 @@ def _store_row(ctx: Context, before: list[PoolRow], token: str, fields: Mapping[
     provider = ctx.provider
     label = ctx.options.label.strip() or label_from_token(token, f"{provider}-oauth-{len(before) + 1}")
     added, size = add_row(ctx.store, provider, {"label": label, "access_token": token, **fields})
-    if provider in ("openai-codex", "xai-oauth") and not before:
+    if ctx.options.activate_if_unset and provider in ("openai-codex", "xai-oauth") and not before:
         _activate_if_unset(ctx.store, provider)
     shown = str(added.raw.get("label"))
     ctx.console.say(f'Added {provider} OAuth credential #{size}: "{shown}"')
