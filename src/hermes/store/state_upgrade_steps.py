@@ -28,6 +28,7 @@ from pathlib import Path
 
 from hermes.store import ddl
 from hermes.store.migrate import Step
+from hermes.store.titles import next_title_in_lineage
 
 MAIN_VERSION = 35
 UID_DONE, UID_CURSOR = "message_uid_backfill", "message_uid_backfill_id"
@@ -395,24 +396,11 @@ def _gated(n: int, name: str, apply: Callable[[sqlite3.Connection], None]) -> St
 
 # --- unique titles -------------------------------------------------------------------------------
 
-_NUMBERED = re.compile(r"^(.*?) #(\d+)$")
 _RANK = {"derived": 0, "llm": 1, "user": 2}
 
 
 def _rank(source: str | None) -> int:
     return _RANK["user"] if source is None else _RANK.get(str(source), 0)
-
-
-def _next_title(conn: sqlite3.Connection, title: str) -> str:
-    match = _NUMBERED.match(title)
-    base = match[1] if match else title
-    like = base.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + " #%"
-    taken = [r[0] for r in conn.execute("SELECT title FROM sessions WHERE title = ? OR title LIKE ? ESCAPE '\\'",
-                                        (base, like))]
-    if not taken:
-        return base
-    numbers = [int(m[2]) for m in map(_NUMBERED.match, taken) if m]
-    return f"{base} #{max([1, *numbers]) + 1}"
 
 
 def _title_index_due(conn: sqlite3.Connection) -> bool:
@@ -432,7 +420,7 @@ def _unique_titles(conn: sqlite3.Connection) -> None:
         users = [r for r in reversed(group) if _rank(r[2]) == _RANK["user"]]
         keep = users[0] if users else group[0]
         for rowid, *_ in users[1:]:
-            conn.execute("UPDATE sessions SET title = ? WHERE rowid = ?", (_next_title(conn, title), rowid))
+            conn.execute("UPDATE sessions SET title = ? WHERE rowid = ?", (next_title_in_lineage(conn, title), rowid))
         for rowid, _title, source, _started in group:
             if rowid != keep[0] and _rank(source) != _RANK["user"]:
                 conn.execute("UPDATE sessions SET title = NULL WHERE rowid = ?", (rowid,))

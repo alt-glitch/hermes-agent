@@ -90,3 +90,31 @@ def test_export_keeps_the_complete_display_history_without_replay_metadata(tmp_p
         md = client.ok("sessions.export", ROOT)
         assert md["filename"] == "a-b-c-original.md"
         assert "**User:** start here" in md["content"] and "12:00" in md["content"]
+
+
+def test_branch_refuses_a_taken_name_and_never_inherits_a_schedule(tmp_path: Path) -> None:
+    def seed(conn: sqlite3.Connection) -> None:
+        _chat(conn)
+        conn.execute("INSERT INTO sessions(id,source,started_at,model_config,cwd,tool_names)"
+                     " VALUES('scheduled','cron',1,?,?,'scheduled tools')",
+                     (json.dumps({"cron_inbox": {"job_id": "job"}}), str(tmp_path)))
+        insert_message(conn, "scheduled", MessageRecord("user", "review", 2), None)
+
+    with closing(open_state(tmp_path)) as db:
+        db.write(seed)
+    request = {"session": "scheduled", "new_session": "copy", "request": "fork"}
+    with closing(Client(tmp_path)) as client:
+        assert client.fails("sessions.branch", request) == "busy"
+        with closing(open_state(tmp_path)) as db:
+            db.write(lambda c: c.execute("UPDATE sessions SET ended_at = 3 WHERE id = 'scheduled'"))
+        taken = client.ok("sessions.get", ROOT)["title"]
+        assert client.fails("sessions.branch", {**request, "title": taken}) == "conflict"
+        assert client.fails("sessions.get", {"session": "copy"}) == "not_found"
+        child = client.ok("sessions.branch", request)
+        assert child["source"] == "desktop" and child["cwd"] == str(tmp_path)
+        assert child["id"] == "copy" and child["title"] == "branch"
+        assert client.ok("sessions.branch", request) == child
+    with closing(open_state(tmp_path)) as db:
+        config, tools = db.read(lambda c: c.execute(
+            "SELECT model_config,tool_names FROM sessions WHERE id = 'copy'").fetchone())
+        assert json.loads(config) == {"_branched_from": "scheduled"} and tools is None

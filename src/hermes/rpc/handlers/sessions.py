@@ -200,13 +200,24 @@ def delete(call: Call[Services], params: m.SessionRef) -> m.Deleted:
 
 
 def branch(call: Call[Services], params: m.BranchSession) -> Session:
-    from hermes.store.catalog import SessionExists
+    from hermes.store.catalog import SessionExists, TitleTaken
 
     catalog = call.services.catalog
-    _row(catalog, params.session)
+    source = _row(catalog, params.session)
+    if source.source == "cron" and not source.ended:
+        raise Fail("busy", "Wait for the scheduled run to finish before branching.")
+    key = session_ref(source.id)
+
+    def copy() -> tuple[SessionRow, None]:
+        return catalog.branch(key, new_id=params.new_session, through=params.through, title=params.title,
+                              now=time.time()), None
+
     try:
-        row = catalog.branch(params.session, new_id=params.new_session, through=params.through, title=params.title,
-                             now=time.time())
+        row = call.services.live.exclusive(key, copy)
+    except (Busy, BusyElsewhere) as busy:
+        raise Fail("busy", f"{busy}. Branch when the turn ends.") from None
+    except TitleTaken:
+        raise Fail("conflict", f"another session is titled {params.title!r}", path="$.title") from None
     except KeyError:
         raise Fail("not_found", f"no message {params.through} in {params.session}", path="$.through") from None
     except SessionExists:

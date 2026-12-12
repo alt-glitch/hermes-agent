@@ -18,6 +18,7 @@ from hermes.core.json import JsonObject
 from hermes.store import bot_chat, lineage
 from hermes.store.db import Database, StoreError
 from hermes.store.records import decode_metadata
+from hermes.store.titles import next_title_in_lineage
 
 CONTENT_JSON_PREFIX: Final = "\x00json:"
 PREVIEW_CHARS: Final = 120
@@ -242,16 +243,6 @@ def _row(conn: sqlite3.Connection, root: str) -> SessionRow:
     return _rows_by_id(conn, [root])[root]
 
 
-def _message_id(conn: sqlite3.Connection, root: SessionId, uid: str) -> int:
-    """The row id of a shown message of the lineage (live, or archived by a compaction), by uid."""
-    row = conn.execute(f"SELECT id FROM messages WHERE message_uid = ? AND (active = 1 OR compacted = 1)"
-                       f" AND session_id IN ({_LINEAGE}) ORDER BY active DESC LIMIT 1",
-                       (uid, _members(conn, root))).fetchone()
-    if row is None:
-        raise KeyError(uid)
-    return row[0]
-
-
 # What history shows: each message once, at the place and with the content it was first stored
 # with. A compaction that carries a row over stores a copy under the same uid (later in the file,
 # a tool result possibly cut to a stub); the copy proves the message is still part of the
@@ -271,6 +262,24 @@ def _shown_id(conn: sqlite3.Connection, root: SessionId, uid: str) -> int:
     if row is None or row[0] is None:
         raise KeyError(uid)
     return row[0]
+
+
+def _branch_boundary(conn: sqlite3.Connection, root: SessionId, uid: str) -> int:
+    """An assistant action includes the tool replies immediately following it. Work in displayed
+    order: a compacted row can have a much later physical copy, and a rewind can remove it."""
+    start = _shown_id(conn, root, uid)
+    ids = _members(conn, root)
+    rows = conn.execute(f"SELECT id, role FROM messages WHERE id IN ({_SHOWN}) AND id >= ? ORDER BY id",
+                        (ids, ids, ids, start))
+    first = rows.fetchone()
+    if first is None or first[0] != start:
+        raise KeyError(uid)
+    if first[1] == "assistant":
+        for rowid, role in rows:
+            if role != "tool":
+                break
+            start = rowid
+    return start
 
 
 def _stored_message(row: Sequence[Any]) -> StoredMessage:
@@ -435,9 +444,9 @@ class Catalog:
 
     def branch(self, session_id: str, *, new_id: str, through: str | None, title: str | None,
                now: float) -> SessionRow:
-        """A new conversation `new_id` holding this one's live messages up to and including
-        message `through` (None: all), configured as its tip. Retrying with the same `new_id`
-        returns the branch already made."""
+        """An independent copy of the displayed history through the requested message and its
+        tool results (None: all), configured as its tip. An older fork must not inherit a later
+        compaction's summary. Retrying with the same `new_id` returns the branch already made."""
         def change(conn: sqlite3.Connection) -> SessionRow:
             root = _root(conn, session_id)
             existing = conn.execute("SELECT model_config FROM sessions WHERE id = ?", (new_id,)).fetchone()
@@ -447,8 +456,10 @@ class Catalog:
                     return _row(conn, _root(conn, new_id))
                 raise SessionExists(new_id)
             tip = _tip(conn, root)
-            bound = _message_id(conn, root, through) if through is not None else None
-            _insert_branch(conn, tip, new_id, title, now)
+            bound = _branch_boundary(conn, root, through) if through is not None else None
+            ids = _members(conn, root)
+            name = title or next_title_in_lineage(conn, _row(conn, root).title or "branch")
+            _insert_branch(conn, tip, new_id, name, "user" if title else "derived", now)
             copied = conn.execute(
                 "INSERT INTO messages (session_id, role, content, tool_call_id, tool_calls, tool_name, timestamp,"
                 " finish_reason, reasoning, reasoning_content, reasoning_details, api_content, display_kind,"
@@ -456,8 +467,8 @@ class Catalog:
                 " SELECT ?, role, content, tool_call_id, tool_calls, tool_name, timestamp, finish_reason, reasoning,"
                 " reasoning_content, reasoning_details, api_content, display_kind, display_metadata,"
                 " lower(hex(randomblob(16))) FROM messages"
-                f" WHERE session_id IN ({_LINEAGE}) AND active = 1 AND _compressed_summary = 0"
-                " AND (? IS NULL OR id <= ?) ORDER BY id", (new_id, _members(conn, root), bound, bound)).rowcount
+                f" WHERE id IN ({_SHOWN}) AND (? IS NULL OR id <= ?) ORDER BY id",
+                (new_id, ids, ids, ids, bound, bound)).rowcount
             conn.execute(
                 "UPDATE sessions SET message_count = ?, tool_call_count = (SELECT COALESCE(SUM(CASE WHEN"
                 " json_valid(tool_calls) THEN json_array_length(tool_calls) ELSE 0 END), 0) FROM messages"
@@ -494,19 +505,27 @@ def _config(raw: str | None) -> dict[str, Any]:
     return value if isinstance(value, dict) else {}
 
 
-def _insert_branch(conn: sqlite3.Connection, tip: str, new_id: str, title: str | None, now: float) -> None:
+def _insert_branch(conn: sqlite3.Connection, tip: str, new_id: str, title: str, title_source: str,
+                   now: float) -> None:
     # `_branched_from` keeps a branch its own conversation (`lineage.continues`) even when its
     # parent ended in compression.
-    config = conn.execute("SELECT model_config FROM sessions WHERE id = ?", (tip,)).fetchone()[0]
-    config = json.dumps({**_config(config), "_branched_from": tip})
+    raw, source = conn.execute("SELECT model_config, source FROM sessions WHERE id = ?", (tip,)).fetchone()
+    # A child of a scheduled run is an ordinary interactive chat. A continued run may already
+    # have an interactive prompt, but the result and its read state still belong to its parent.
+    options = {} if source == "cron" else _config(raw)
+    for marker in ("cron_inbox", "cron_inbox_continued", "_fork_after_row_id"):
+        options.pop(marker, None)
+    config = json.dumps({**options, "_branched_from": tip})
+    surface = "desktop" if source == "cron" else source
     try:
         conn.execute(
             "INSERT INTO sessions (id, source, created_source, model, model_config, system_prompt_hash, tool_names,"
             " cwd, billing_provider, billing_base_url, profile_name, parent_session_id, started_at,"
-            " last_activity_at, title)"
-            " SELECT ?, source, source, model, ?, system_prompt_hash, tool_names, cwd, billing_provider,"
-            " billing_base_url, profile_name, id, ?, ?, ? FROM sessions WHERE id = ?",
-            (new_id, config, now, now, title or None, tip))
+            " last_activity_at, title, title_source, project_id)"
+            " SELECT ?, ?, ?, model, ?, CASE WHEN source <> 'cron' THEN system_prompt_hash END,"
+            " CASE WHEN source <> 'cron' THEN tool_names END, cwd, billing_provider,"
+            " billing_base_url, profile_name, id, ?, ?, ?, ?, project_id FROM sessions WHERE id = ?",
+            (new_id, surface, surface, config, now, now, title, title_source, tip))
     except sqlite3.IntegrityError as error:
         if "sessions.title" in str(error):
             raise TitleTaken(title) from error

@@ -304,3 +304,44 @@ def test_a_compressed_conversation_reads_as_one_from_any_of_its_segments(tmp_pat
         latest = read_messages(db, session_id(asked), MessageQuery(limit=4, latest=True))
         assert [m.content for m in latest.rows] == everything[-4:] and latest.more
     db.close()
+
+
+def test_branch_includes_the_calls_results_and_no_later_reply(db: Database) -> None:
+    catalog = Catalog(db)
+    store = SessionStore(db)
+    _create(db, "src", 1)
+    catalog.update("src", title="Review %_")
+    calls = tuple({"id": key, "function": {"name": "lookup", "arguments": "{}"}} for key in ("a", "b"))
+    store.append("src", MessageRecord("assistant", "", 2, uid="calls", tool_calls=calls))
+    store.append("src", MessageRecord("tool", "one", 3, tool_call_id="a"))
+    store.append("src", MessageRecord("tool", "two", 4, tool_call_id="b"))
+    store.append("src", MessageRecord("assistant", "finished", 5))
+    branch = catalog.branch("src", new_id="sub", through="calls", title=None, now=6)
+    assert branch.title == "Review %_ #2" and branch.title_source == "derived"
+    assert [row.content for row in catalog.messages("sub", before=None, limit=10)[0]] == ["hello", "", "one", "two"]
+    child = catalog.branch("sub", new_id="grand", through=None, title=None, now=7)
+    assert child.title == "Review %_ #3"
+    assert [row.content for row in catalog.messages("src", before=None, limit=10)[0]][-1] == "finished"
+
+
+def test_branch_at_displayed_boundary_before_after_and_across_in_place_compaction(db: Database) -> None:
+    catalog = Catalog(db)
+    store = SessionStore(db)
+    _create(db, "src", 1, "original")
+    store.append("src", MessageRecord("assistant", "original answer", 2, uid="early"))
+    store.append("src", MessageRecord("user", "next", 3, uid="next"))
+    store.append("src", MessageRecord("assistant", "second answer", 4, uid="carried"))
+    store.replace_active("src", [
+        MessageRecord("user", "earlier summary", 5, uid="summary", summary=True),
+        MessageRecord("assistant", "shortened answer", 6, uid="carried"),
+    ], "prompt", "[]")
+    store.append("src", MessageRecord("user", "latest", 7))
+    shown = ["original", "original answer", "next", "second answer", "latest"]
+    for uid, expected in [("early", shown[:2]), ("carried", shown[:4]), (None, shown)]:
+        name = "branch-" + (uid or "all")
+        branch = catalog.branch("src", new_id=name, through=uid, title=None, now=8)
+        assert branch.message_count == len(expected)
+        assert [row.content for row in catalog.messages(name, before=None, limit=10)[0]] == expected
+    with pytest.raises(KeyError):
+        catalog.branch("src", new_id="bad", through="summary", title=None, now=8)
+    assert catalog.get("bad") is None
