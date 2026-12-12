@@ -1,11 +1,12 @@
 /** A scripted assistant delivers real files. Exercise retrieval via the rail
  * and return to the chat after a clean renderer restart. */
 import { afterEach, expect, test } from 'bun:test'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
+import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { guard, sendPrompt } from './conversation.e2e.test'
-import { until, World, type AppWindow } from './world'
+import { HERMES, until, World, type AppWindow } from './world'
 
 let world: World | null = null
 afterEach(() => {
@@ -264,6 +265,59 @@ test(`portal: artifact card opens the chosen version in an isolated interactive 
     await next.waitFor(
       'document.querySelector(".document-preview iframe")?.srcdoc.includes("Edition 2")',
       'chat items opens the latest version',
+    )
+  })
+}, 120_000)
+
+test('portal: artifact library previews an imported profile without starting its gateway', async () => {
+  const w = await World.create(dir => {
+    const folder = join(dir, 'home', 'profiles', 'work', 'cache', 'generated')
+    return [
+      {
+        text: ['Work output.', 'MEDIA:' + join(folder, 'brief.md'), 'MEDIA:' + join(folder, 'logo.svg')].join(
+          '\n',
+        ),
+      },
+    ]
+  })
+  world = w
+  w.seed('Summarize my research')
+  const env = { HOME: w.dir, USERPROFILE: w.dir, HERMES_HOME: w.home }
+  const created = spawnSync(HERMES, ['profile', 'create', 'work'], {
+    env: { ...process.env, ...env },
+    cwd: w.dir,
+    timeout: 60_000,
+  })
+  expect(created.status).toBe(0)
+  const peer = join(w.home, 'profiles', 'work')
+  const outputs = join(peer, 'cache', 'generated')
+  mkdirSync(outputs, { recursive: true })
+  writeFileSync(join(outputs, 'brief.md'), 'A **private brief**.')
+  writeFileSync(
+    join(outputs, 'logo.svg'),
+    '<svg xmlns="http://www.w3.org/2000/svg" width="53" height="22"><circle r="6"/></svg>',
+  )
+  for (const name of ['config.yaml', '.env']) copyFileSync(join(w.home, name), join(peer, name))
+  renameSync(join(w.home, 'state.db'), join(peer, 'state.db'))
+  const before = readFileSync(join(peer, 'state.db'))
+  const app = await w.launch({ env })
+  await guard(w, app, 'dormant-library', async () => {
+    await library(app)
+    await app.waitFor(
+      'document.querySelector(".library-tile img")?.naturalWidth === 53',
+      'work image from the primary reader',
+    )
+    await app.click('.library-table button[title="brief.md"]')
+    await app.waitFor(
+      'document.querySelector(".library-detail [data-streamdown=strong]")?.textContent === "private brief"',
+      'work preview',
+    )
+    expect(existsSync(join(peer, 'rpc', 'endpoint.json'))).toBe(false)
+    expect(readFileSync(join(peer, 'state.db')).equals(before)).toBe(true)
+    await app.click('.library-detail button[aria-label="Open chat"]')
+    await app.waitFor(
+      "location.hash.includes('profile=work') && document.querySelector('.thread-scroll')?.innerText.includes('Work output.')",
+      'only opening the chat routes to the work agent',
     )
   })
 }, 120_000)
