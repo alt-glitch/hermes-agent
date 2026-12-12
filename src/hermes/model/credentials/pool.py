@@ -156,7 +156,7 @@ def model_reset(row: PoolRow, now: float, model: str = "") -> float | None:
     return latest
 
 
-def _redacted(text: str, row: dict[str, Any]) -> str:
+def _redacted(text: str, row: Mapping[str, object]) -> str:
     # Providers echo the refused key back; the message lands in auth.json.
     for name in ("access_token", "refresh_token", "agent_key"):
         value = row.get(name)
@@ -168,12 +168,13 @@ def _redacted(text: str, row: dict[str, Any]) -> str:
 # Per-row operations ---------------------------------------------------------------------------
 
 
-def _strike(row: dict[str, Any], now: float) -> int:
+def _strike(row: dict[str, object], now: float) -> int:
     last, strikes = row.get("transient_at"), row.get("transient_strikes")
-    fresh = not isinstance(last, int | float) or not isinstance(strikes, int) or now - last > TRANSIENT_STREAK_RESET
-    row["transient_strikes"] = 1 if fresh else strikes + 1
-    row["transient_at"] = now
-    return row["transient_strikes"]
+    count = 1
+    if _instant(last) and type(strikes) is int and strikes > 0 and now - last <= TRANSIENT_STREAK_RESET:
+        count += strikes
+    row.update(transient_strikes=count, transient_at=now)
+    return count
 
 
 @dataclass(frozen=True, slots=True)
@@ -185,7 +186,7 @@ class Mark:
     model: str = ""
     sole: bool = False
 
-    def __call__(self, row: dict[str, Any], now: float) -> bool:
+    def __call__(self, row: dict[str, object], now: float) -> bool:
         held = self.original
         if held is not None:
             if any(row.get(k) != held.raw.get(k) for k in ("source", "access_token", "secret_fingerprint")):
@@ -210,7 +211,7 @@ class Mark:
             _strike(row, now)
         return True
 
-    def _mark_model(self, row: dict[str, Any], now: float) -> bool:
+    def _mark_model(self, row: dict[str, object], now: float) -> bool:
         """Keep a peer's longer window and every other model."""
         kind = self.failure.kind() or CooldownKind.WINDOW
         if self.failure.failure_reason == "model_entitlement":

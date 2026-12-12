@@ -183,3 +183,23 @@ def test_an_old_session_cannot_overwrite_a_peers_rekey_while_handling_a_limit(tm
     assert route(store, SONNET, replacement).api_key.reveal() == "replacement"
     assert route(store, OPUS, replacement).api_key.reveal() == SECOND
     assert store.read().rows("anthropic")[0].raw["model_cooldowns"] == {OPUS: reset}
+
+
+@pytest.mark.parametrize("when,strikes", [(10**400, 2), (True, 2), (90, True), (90, -1), (90, 2)])
+@pytest.mark.parametrize("model", [SONNET, ""])
+def test_malformed_transient_streak_starts_over_without_losing_the_refusal(
+        when: object, strikes: object, model: str) -> None:
+    from hermes.model.credentials.pool import Mark
+
+    row = {"transient_at": when, "transient_strikes": strikes, "access_token": FIRST}
+    record = Mark(Failure(429, message=f"Please retry {FIRST}"), model=model)
+    assert record(row, 100.0)
+    valid = type(when) is int and when == 90 and type(strikes) is int and strikes == 2
+    assert row["transient_at"] == 100.0
+    assert row["transient_strikes"] == (3 if valid else 1)
+    if model:
+        assert row["model_cooldowns"] == {SONNET: 400.0 if valid else 130.0}
+        assert "last_status" not in row
+    else:
+        assert row["last_status"] == "exhausted"
+        assert row["last_error_message"] == "Please retry ***"
