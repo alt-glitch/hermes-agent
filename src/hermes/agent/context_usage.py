@@ -88,10 +88,9 @@ def stored(session: StoredSession, window: int) -> ContextBreakdown:
     """A status bar read uses only persisted inputs. Frozen prompts have no separate rules or memory tiers."""
     from hermes.agent.setup import wire
 
-    sent = [row for row in session.messages if row.in_context]
+    sent, anchor = session.replay()
     rows = [wire(row) for row in sent]
     tokens = categories(session.system_prompt, "", "", (), _pinned_tools(session.tool_surface), rows)
-    anchor = session.usage_anchor
     current = None
     if anchor:
         uids = [row.uid or "" for row in sent]

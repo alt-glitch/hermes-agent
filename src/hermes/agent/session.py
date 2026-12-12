@@ -297,13 +297,14 @@ class Session:
                                    started_at=0.0, cwd=str(cwd), profile_name=home.profile.name, user_id=None,
                                    system_prompt=stored.system_prompt, tool_surface=stored.tool_surface,
                                    billing_provider=setup.route.provider, billing_base_url=setup.route.endpoint.url)
-            sent = [m for m in stored.messages if m.in_context]
+            sent, anchor = stored.replay()
             rows = [_open.wire(m) for m in sent]
             typed = [stored_rows.decode(m) for m in sent]
             transcript = Transcript.restore(stored.system_prompt, rows, uids=[m.uid for m in sent], typed=typed)
             # A provider count is only valid for the rows actually sent.
             unchanged = transcript.messages == tuple(rows)
-            anchor = stored.usage_anchor if unchanged else None
+            if not unchanged:
+                anchor = None
             compaction = Compaction.load(setup, sid, cwd.resolve(), stored.started_at or time.time(), transcript,
                                          rows, sent, anchor)
             session = cls(setup, sid, cwd.resolve(), surface, transcript, ask, compaction)

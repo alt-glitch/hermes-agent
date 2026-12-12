@@ -13,11 +13,11 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from hermes.core.profiles.ownership import ProfileOwner
+from hermes.store.records import tool_marker
 
 if TYPE_CHECKING:
     from hermes.store.db import Database
 
-_MARKER = re.compile(r"\[[A-Za-z_][A-Za-z0-9_.-]*\]")
 _INDEXES = ("messages_fts", "messages_fts_trigram")
 
 
@@ -95,7 +95,7 @@ def optimize(db: Database, target: StoreFile) -> Optimized:
 def stale_markers(conn: sqlite3.Connection) -> list[int]:
     rows = conn.execute("SELECT id, content FROM messages WHERE role='assistant'"
                         " AND tool_calls IS NOT NULL AND tool_calls != '' ORDER BY id")
-    return [key for key, text in rows if isinstance(text, str) and _MARKER.fullmatch(text.strip())]
+    return [key for key, text in rows if tool_marker(text)]
 
 
 def _snapshot(target: StoreFile) -> Path:

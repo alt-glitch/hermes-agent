@@ -1,11 +1,17 @@
 """Typed rows of `state.db`. Built once where the data enters; the store writes them as they are."""
 
 import json
+import re
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 from hermes.core.json import JsonObject
+
+
+def tool_marker(text: object) -> bool:
+    """Old templates stored a bare [tool.name] next to a tool call."""
+    return isinstance(text, str) and re.fullmatch(r"\[[A-Za-z_][A-Za-z0-9_.-]*\]", text.strip()) is not None
 
 
 @dataclass(frozen=True, slots=True)
@@ -135,6 +141,20 @@ class StoredSession:
     usage_anchor: UsageAnchor | None = None
     preloaded_skills: str = ""
     reasoning: str | None = None
+
+    def replay(self) -> tuple[list[MessageRecord], UsageAnchor | None]:
+        """Repair only the model's history. Preserve the displayed rows and any exact API bytes."""
+        sent: list[MessageRecord] = []
+        anchor = self.usage_anchor
+        for row in self.messages:
+            if not row.in_context:
+                continue
+            if row.role == "assistant" and row.tool_calls and tool_marker(row.content):
+                if anchor and len(sent) < anchor.rows and row.api_content is None:
+                    anchor = None
+                row = replace(row, content="")
+            sent.append(row)
+        return sent, anchor
 
 
 @dataclass(frozen=True, slots=True)
