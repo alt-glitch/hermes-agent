@@ -143,6 +143,8 @@ def test_hook_must_declare_chat_and_the_corresponding_api(tmp_path: Path, invali
     'return {"messages": messages}',
     'return [{"role":"system", "content":object()}]',
     'return [{"role":"system", "content":float("nan")}]',
+    'return [{"role":"system", "content":"ok", 1:"secret", "1":"ambiguous"}]',
+    'return [{"role":"user", "content":[{"type":"text", "nested": {2:"ambiguous"}}]}]',
     'return [1]',
     'time.sleep(2)',
 ])
@@ -162,6 +164,17 @@ def test_invalid_or_timed_out_preparation_fails_before_http_and_never_echoes_inp
         assert "private" not in str(failed.value)
         assert not requests(log)
         assert json.dumps(request.messages) == before
+
+
+@pytest.mark.parametrize("budget", [0, -1])
+def test_no_time_left_never_activates_the_hook(tmp_path: Path, budget: int) -> None:
+    with plugin(tmp_path) as (plugins, log):
+        route = resolve(ROUTE, KEY, table=catalog(plugins)[0])
+        with pytest.raises(ModelError) as failed:
+            complete(route, message(budget), KEY)
+        assert failed.value.classified.reason is Reason.plugin_unavailable
+        assert not (tmp_path / "plugins/adjust/received.json").exists()
+        assert not requests(log)
 
 
 @pytest.mark.parametrize("change", ["profile", "plugin", "disabled"])

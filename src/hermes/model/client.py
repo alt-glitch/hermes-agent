@@ -62,7 +62,7 @@ def complete(route: Route, request: ChatRequest, environ: Mapping[str, str], *,
     else:
         if not prepare.accepts(route.provider, route.api_mode, route.endpoint):
             raise ModelError(Classified(Reason.plugin_unavailable, message="Provider changed.", fallback=False))
-        timeout = float(request.timeout or route.timeouts.read)
+        timeout = route.timeouts.read if request.timeout is None else request.timeout
         sent = chat.build(route, request, stream=stream, prepare=lambda messages: prepare(messages, cancel, timeout))
         cancel.check()
     events = _post_events(route, sent, environ, cancel, stream=stream)

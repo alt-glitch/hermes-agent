@@ -14,6 +14,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
+from hermes.core.json import JsonObject
 from hermes.model import moonshot_schema
 from hermes.model import reasoning as reasoning_rules
 from hermes.model.cache_markers import envelope_markers, mark_envelope
@@ -99,7 +100,7 @@ def must_echo(route: Route) -> bool:
                for providers, subs, hosts in MUST_ECHO)
 
 
-type Prepare = Callable[[list[dict[str, Any]]], list[dict[str, Any]]]
+type Prepare = Callable[[list[JsonObject]], list[JsonObject]]
 
 
 def build(route: Route, request: ChatRequest, *, stream: bool = True, prepare: Prepare | None = None) -> HttpRequest:

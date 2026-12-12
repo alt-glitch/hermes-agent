@@ -19,6 +19,8 @@ from hermes.model.types import ApiMode
 
 if TYPE_CHECKING:
     from hermes.core.endpoint import Endpoint
+    from hermes.core.json import JsonObject
+    from hermes.core.units import Seconds
     from hermes.model.cancel import Cancel
     from hermes.model.types import ChatRequest, Route
 
@@ -36,7 +38,7 @@ class PrepareMessages(Protocol):
 
     def accepts(self, provider: str, wire: ApiMode, endpoint: Endpoint, /) -> bool: ...
 
-    def __call__(self, messages: list[dict[str, Any]], cancel: Cancel, timeout: float, /) -> list[dict[str, Any]]: ...
+    def __call__(self, messages: list[JsonObject], cancel: Cancel, timeout: Seconds, /) -> list[JsonObject]: ...
 
 
 WIRES: Mapping[str, ApiMode] = {

@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING, Any
 
 from hermes.core import units
 from hermes.core.endpoint import Endpoint
+from hermes.core.json import JsonObject, parse_json, to_json
 from hermes.model import ApiMode, Cancelled, Classified, ModelError, Provider, Reason
 from hermes.model.provider_table import WIRES
 from hermes.plugins.runtime import discover
@@ -32,7 +33,7 @@ if TYPE_CHECKING:
     from hermes_plugin.provider import Credential, ProviderCall
 
     from hermes.model import Cancel, Catalog, ChatRequest, Route
-    from hermes.plugins.runtime.host import Plugins
+    from hermes.plugins.runtime.host import Entry, Plugins
 
 # A transport provider has no HTTP endpoint; its route carries a host under the reserved `.invalid` top-level
 # domain (RFC 2606), so no HTTP client can ever reach anything with it.
@@ -45,7 +46,7 @@ def provider_rows(plugins: Plugins) -> tuple[Provider, ...]:
     """The enabled plugins' providers as table rows, in plugin order."""
     rows = []
     for entry, provider in plugins.each_enabled(lambda m: m.providers):
-        rows.append(_row(plugins, entry.id, provider))
+        rows.append(_row(plugins, entry, provider))
     return tuple(rows)
 
 
@@ -61,9 +62,9 @@ def catalog(plugins: Plugins | None, base: Catalog | None = None) -> tuple[Catal
     return table.with_rows(rows) if rows else (table, ())
 
 
-def _row(plugins: Plugins, plugin_id: str, declared: ModelProvider) -> Provider:
+def _row(plugins: Plugins, entry: Entry, declared: ModelProvider) -> Provider:
     if declared.transport is None:
-        prepare = Preparation(plugins, plugin_id, declared) if declared.prepare_messages else None
+        prepare = Preparation(plugins, entry, declared) if declared.prepare_messages else None
         return Provider(id=declared.id, wire=WIRES[declared.wire], display=declared.label,
                         base_url=declared.base_url, keys=(declared.key_env,) if declared.key_env else (),
                         aux_model=declared.aux_model, context_window=declared.context_window,
@@ -71,20 +72,18 @@ def _row(plugins: Plugins, plugin_id: str, declared: ModelProvider) -> Provider:
     return Provider(id=declared.id, wire=ApiMode.CHAT, display=declared.label,
                     base_url=f"https://{declared.id}.{INVALID_HOST}", auth="plugin", aux_model=declared.aux_model,
                     context_window=declared.context_window,
-                    transport=PluginTransport(plugins, plugin_id, declared))
+                    transport=PluginTransport(plugins, entry.id, declared))
 
 
 class Preparation:
     """An optional transformation for one explicitly chosen chat endpoint."""
 
-    def __init__(self, plugins: Plugins, plugin_id: str, declared: ModelProvider) -> None:
+    def __init__(self, plugins: Plugins, entry: Entry, declared: ModelProvider) -> None:
         assert declared.prepare_messages is not None
-        self.plugins, self.plugin_id, self.ref = plugins, plugin_id, declared.prepare_messages
+        self.plugins, self.plugin_id, self.ref = plugins, entry.id, declared.prepare_messages
         self.declared = declared
-        entry = plugins.entry(plugin_id)
-        assert entry is not None
         self.entry = entry
-        self.package = package_name(plugin_id, entry.path)
+        self.package = package_name(entry.id, entry.path)
 
     def accepts(self, provider: str, wire: ApiMode, endpoint: Endpoint) -> bool:
         try:
@@ -103,7 +102,7 @@ class Preparation:
                 or state_of(found, Lists.read(self.plugins.store.user()))[0] is not State.ENABLED):
             raise ValueError("Provider plugin changed")
 
-    def _invoke(self, activation: Activation, messages: list[dict[str, Any]], cancel: Cancel) -> list[dict[str, Any]]:
+    def _invoke(self, activation: Activation, messages: list[JsonObject], cancel: Cancel) -> list[JsonObject]:
         self._check()
         if activation.package != self.package:
             raise ValueError("Provider plugin was replaced")
@@ -116,14 +115,21 @@ class Preparation:
         result = fn(detached)
         if not isinstance(result, list):
             raise ValueError("Expected a list of messages")
-        clean = json.loads(json.dumps(result, allow_nan=False, ensure_ascii=False).encode())
-        if not clean or any(not isinstance(item, dict) or item.get("role") not in (
-                "system", "developer", "assistant", "user", "tool", "function") for item in clean):
+        # json.dumps alone would silently coerce non-text keys, potentially
+        # merging distinct fields. Reject them before detaching plugin types.
+        clean = parse_json(json.dumps(to_json(result), allow_nan=False, ensure_ascii=False).encode())
+        if not isinstance(clean, list) or not clean:
             raise ValueError("Expected chat messages")
+        prepared: list[JsonObject] = []
+        for item in clean:
+            if not isinstance(item, dict) or item.get("role") not in (
+                    "system", "developer", "assistant", "user", "tool", "function"):
+                raise ValueError("Expected a chat message")
+            prepared.append(item)
         self._check()
-        return clean
+        return prepared
 
-    def __call__(self, messages: list[dict[str, Any]], cancel: Cancel, timeout: float) -> list[dict[str, Any]]:
+    def __call__(self, messages: list[JsonObject], cancel: Cancel, timeout: units.Seconds) -> list[JsonObject]:
         cancel.check()
         activation = self.plugins.activation(self.plugin_id)
         limit = min(self.plugins.hook_timeout or 30.0, timeout)
