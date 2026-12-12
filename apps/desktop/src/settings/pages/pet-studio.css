@@ -1,0 +1,49 @@
+.s-pet-studio {
+  display: grid;
+  gap: 16px;
+  padding: 20px;
+  font-size: 14px;
+}
+.s-pet-studio label {
+  display: grid;
+  gap: 6px;
+}
+.s-pet-studio progress,
+:root[data-shell='portal'] .s-pet-studio .s-input {
+  width: 100%;
+}
+:root[data-shell='portal'] .s-pet-studio textarea.s-input {
+  height: auto;
+  resize: vertical;
+}
+.s-pet-options,
+.s-pet-looks {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 165px), 1fr));
+  gap: 12px;
+}
+.s-pet-looks {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.s-pet-looks button,
+.s-pet-preview {
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+  padding: 12px;
+  border: 1px solid var(--ui-stroke-secondary);
+  border-radius: 12px;
+}
+.s-pet-looks button[aria-pressed='true'] {
+  box-shadow: inset 0 0 0 2px var(--ui-accent);
+}
+.s-pet-looks img {
+  width: 100%;
+  aspect-ratio: 1;
+  object-fit: contain;
+}
+.s-pet-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}

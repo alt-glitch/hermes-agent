@@ -68,6 +68,7 @@ const TABS: readonly TabDef[] = [
       sub('window-layout', 'settings.subpages.appearanceWindowLayout'),
       sub('chat-display', 'settings.subpages.appearanceChatDisplay'),
       sub('pet', 'settings.subpages.appearancePet'),
+      sub('pet-studio', 'commandCenter.generatePet.title'),
     ],
   },
   {

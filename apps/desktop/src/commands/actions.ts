@@ -148,6 +148,7 @@ export const RUNS: Readonly<Record<string, (ctx: CommandContext) => void>> = {
   'cc.reloadWindow': () => globalThis.location.reload(),
   'appearance.theme': go(settingsRoute('config:appearance', 'theme')),
   'appearance.pets': go(settingsRoute('config:appearance', 'pet')),
+  'appearance.generatePet': go(settingsRoute('config:appearance', 'pet-studio')),
   'appearance.mode': go(settingsRoute('config:appearance', 'theme')),
   'appearance.toggleMode': ctx => toggleTheme(ctx.services),
   'view.toggleSimpleMode': ctx => toggleMode(ctx.services),

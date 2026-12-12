@@ -85,6 +85,7 @@ const Thumbnail = ({ profile, slug }: { readonly profile: string; readonly slug:
 
 const Gallery = ({ profile }: { readonly profile: string }) => {
   const { t, settings, backends } = useServices()
+  const openSettings = useOpenSettings()
   const enabled = useConfigValue('display.pet.enabled', profile)
   const slug = useConfigValue('display.pet.slug', profile).value
   const [roam, setRoam] = usePrefFlag(PET_ROAM, false)
@@ -159,6 +160,11 @@ const Gallery = ({ profile }: { readonly profile: string }) => {
     <Section
       region
       title={t.t('settings.appearance.pet.title')}
+      aside={
+        <Button onClick={() => openSettings('config:appearance', 'pet-studio')}>
+          {t.t('commandCenter.generatePet.title')}
+        </Button>
+      }
       description={t.t('settings.appearance.pet.intro')}
     >
       <Card>

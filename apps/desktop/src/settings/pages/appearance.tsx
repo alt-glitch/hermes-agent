@@ -19,6 +19,7 @@ import { RowSearch, SearchBox, SettingRow } from '../row'
 import { EmbedSettings } from '../../media/embed-settings'
 import { ChatDisplay, ChatSize, Typography, WindowLayout } from './reading'
 import { OpenPets, PetSettings } from './pet-settings'
+import { PetStudioPage } from './pet-studio'
 import { ACCENT_KEY, ARTWORK_KEY, BACKDROP_KEY, SIDEBAR_STYLE_KEY } from '../presentation'
 import type { PageViewProps } from './views'
 import './appearance.css'
@@ -507,6 +508,7 @@ export const AppearancePage = ({ page }: PageViewProps) => {
   const [query, setQuery] = useState('')
   const needle = query.trim().toLocaleLowerCase()
   if (page === 'pet') return <PetSettings />
+  if (page === 'pet-studio') return <PetStudioPage />
   const box = (
     <SearchBox placeholder={t.t('settings.search.appearancePlaceholder')} value={query} onChange={setQuery} />
   )

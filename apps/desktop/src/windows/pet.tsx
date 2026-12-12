@@ -20,6 +20,7 @@ interface Sprite {
   readonly slug: string
   readonly scale: number
   readonly mood: Mood
+  readonly preview?: string
 }
 
 export const petScale = (scale: unknown) =>
@@ -52,15 +53,16 @@ interface Sheet {
   readonly counts: readonly number[]
 }
 
-export const PetSprite = ({ profile, slug, scale, mood }: Sprite) => {
+export const PetSprite = ({ profile, slug, scale, mood, preview }: Sprite) => {
   const { backends } = useServices()
   const [sheet, setSheet] = useState<Sheet | null>(null)
   useEffect(() => {
     let live = true
     setSheet(null)
     const load = async () => {
-      const client = await backends.client(profile)
-      const asset = await client.call('pets.read', { slug })
+      const asset = preview
+        ? { content_type: 'image/webp', data: preview }
+        : await (await backends.client(profile)).call('pets.read', { slug })
       if (!live) return
       const image = new Image()
       image.src = 'data:' + asset.content_type + ';base64,' + asset.data
@@ -73,7 +75,7 @@ export const PetSprite = ({ profile, slug, scale, mood }: Sprite) => {
     return () => {
       live = false
     }
-  }, [backends, profile, slug])
+  }, [backends, profile, slug, preview])
   if (!sheet) return null
   const rows = sheet.counts.length
   const columns = Math.floor(sheet.image.width / 192)
