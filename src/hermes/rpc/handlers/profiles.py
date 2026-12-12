@@ -79,7 +79,23 @@ def profiles_create(call: Call[Services], params: m.CreateProfile) -> Profile:
     if profile.name in RESERVED_NAMES:
         raise Fail("invalid_params", f"{profile.name!r} is reserved; choose another name", path="$.name")
     home = call.services.home
+    try:
+        _create(home, profile, params)
+    except ProfileExists as error:
+        raise Fail("conflict", str(error), path="$.name") from None
+    except clone.CloneRefused as refused:
+        if refused.reason is clone.Refusal.SOURCE_CHANGED:
+            raise Fail("conflict", "The source profile changed. Refresh and try again.") from None
+        if refused.reason is clone.Refusal.SOURCE_MISSING:
+            raise Fail("not_found", f"no profile named {params.clone_from!r}", path="$.clone_from") from None
+        raise Fail("unsupported", f"Cannot clone {params.clone_from!r}: {refused.reason.value}",
+                   path="$.clone_from") from None
+    return _profile(home.store, profile, _active(home.store))
+
+
+def _create(home: Home, profile: ProfileId, params: m.CreateProfile) -> None:
     prepared = _prepare_clone(home, params.clone_from, params.share_auth) if params.clone_from is not None else None
+    identity = clone.source_identity(home) if prepared is None else None
     seed = clone.seed_sections(config_files.read(home).user) if prepared is None else {}
 
     def build(staging: Path) -> None:
@@ -101,12 +117,10 @@ def profiles_create(call: Call[Services], params: m.CreateProfile) -> Profile:
             fs.atomic_write(soul, params.soul)
         _edit_meta(staging, m.UpdateProfile(name=profile.name, description=params.description or None,
                                             display_name=params.display_name or None))
+        if identity is not None and not os.path.samestat(identity, clone.source_identity(home)):
+            raise clone.CloneRefused(clone.Refusal.SOURCE_CHANGED, home.path)
 
-    try:
-        home.store.create(profile, build)
-    except ProfileExists as error:
-        raise Fail("conflict", str(error), path="$.name") from None
-    return _profile(home.store, profile, _active(home.store))
+    home.store.create(profile, build)
 
 
 def _copy_logins(source: Path, staging: Path) -> None:
@@ -126,12 +140,7 @@ def _prepare_clone(home: Home, raw_source: str, share_auth: bool | None) -> clon
     request = clone.CloneRequest(source=source, launch=home, soul=DEFAULT_IDENTITY, seeded_souls=SEEDED_SOULS,
                                  isolated_auth=share_auth is False,
                                  copy_logins=_copy_logins if share_auth is not None else None)
-    try:
-        return clone.prepare(request)
-    except clone.CloneRefused as refused:
-        if refused.reason is clone.Refusal.SOURCE_MISSING:
-            raise Fail("not_found", f"no profile named {raw_source!r}", path="$.clone_from") from None
-        raise Fail("unsupported", f"Cannot clone {raw_source!r}: {refused.reason.value}", path="$.clone_from") from None
+    return clone.prepare(request)
 
 
 def live_profile(store: ProfileStore, name: str, path: str = "$.name") -> Home:

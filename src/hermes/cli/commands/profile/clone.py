@@ -53,13 +53,14 @@ def prepare(ctx: Context) -> Source:
     request = cloning.CloneRequest(
         source=source, launch=ctx.home, mode=cloning.CloneMode.CLONE_ALL if args.clone_all else cloning.CloneMode.CLONE,
         keep_channels=bool(args.clone_channels), isolated_auth=bool(args.isolated_auth),
+        recover_incomplete=raw is not None,
         sync_imports=bool(args.sync_imports), soul=DEFAULT_IDENTITY, seeded_souls=SEEDED_SOULS)
     try:
         return Source(label, cloning.prepare(request))
     except cloning.CloneRefused as refused:
         if refused.reason is cloning.Refusal.SOURCE_MISSING:
             raise Refused(f"Error: Source profile '{source.profile}' does not exist at {source.path}") from None
-        raise _not_built(ctx, refused) from None
+        raise _refusal(ctx, refused) from None
 
 
 def build(staging: Path, ctx: Context, source: Source) -> bool:
@@ -67,13 +68,15 @@ def build(staging: Path, ctx: Context, source: Source) -> bool:
     try:
         copied = cloning.build(staging, source.prepared)
     except cloning.CloneRefused as refused:
-        raise _not_built(ctx, refused) from None
+        raise _refusal(ctx, refused) from None
     if ctx.args.description and ctx.args.description.strip():
         write_meta(staging, {"description": ctx.args.description.strip(), "description_auto": False})
     return copied
 
 
-def _not_built(ctx: Context, refused: cloning.CloneRefused) -> NotBuilt:
+def _refusal(ctx: Context, refused: cloning.CloneRefused) -> NotBuilt | Refused:
+    if refused.reason is cloning.Refusal.SOURCE_CHANGED:
+        return Refused("Error: The source profile changed during creation. Try again.")
     what = "hermes profile create --clone-all" if ctx.args.clone_all else "hermes profile create --clone"
     return NotBuilt(f"{what} ({_WORDS[refused.reason]})")
 

@@ -109,3 +109,33 @@ def test_account_copy_requires_a_private_regular_file(
         store.copy_logins(destination)
     assert not (destination / "auth.json").exists()
     assert original.read_bytes() == b'{"providers":{}}'
+
+
+@pytest.mark.platforms("posix")
+def test_a_new_agent_never_mixes_keys_with_a_replacement_source(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from hermes.core.home import Home
+    from hermes.core.profiles import clone
+    from hermes.rpc import assembly, methods
+    from hermes.rpc.handlers.profiles import profiles_create
+    from hermes.rpc.server import Call, Connection, Fail
+
+    directory = tmp_path / "profiles" / "launcher"
+    _grant_store(directory, "original-key")
+    mirror = clone.mirror_launch_env
+
+    def replace(staging: Path, home: Home, *, keep_channels: bool = False) -> bool:
+        copied = mirror(staging, home, keep_channels=keep_channels)
+        directory.rename(tmp_path / "previous")
+        _grant_store(directory, "replacement-key")
+        return copied
+
+    with closing(assembly.start(Home.at(directory))) as app:
+        call = Call(Connection(send=lambda _: None), app.services)
+        monkeypatch.setattr(clone, "mirror_launch_env", replace)
+        with pytest.raises(Fail, match="changed"):
+            profiles_create(call, methods.CreateProfile(name="child", share_auth=False))
+        assert not (directory.parent / "child").exists()
+        assert not list(directory.parent.glob(".child.staging-*"))
+        assert "original-key" in (tmp_path / "previous" / "auth.json").read_text()
+        assert "replacement-key" in (directory / "auth.json").read_text()

@@ -28,7 +28,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from hermes.core.home import Home
+from hermes.core.home import Home, ProfileState
 from hermes.core.profiles import channels
 from hermes.core.profiles.channels import Tree
 
@@ -68,6 +68,7 @@ class Refusal(enum.Enum):
     """Why a clone is refused, before anything is written."""
 
     SOURCE_MISSING = "the source home does not exist"
+    SOURCE_CHANGED = "the source profile changed during creation"
     ENV_REFERENCE = "a .env value naming another variable"
     UNREADABLE_CONFIG = "a config.yaml this build cannot read"
     SOURCE_LOGINS = "logins and vaults of the source"  # CLONE_ALL
@@ -93,6 +94,7 @@ class CloneRequest:
     mode: CloneMode = CloneMode.CLONE
     keep_channels: bool = False  # copy bot tokens, allowlists and platform sections too
     isolated_auth: bool = False  # copy even when the default profile is the source
+    recover_incomplete: bool = False  # CLI recovery of a profile left by an interrupted delete
     copy_logins: Callable[[Path, Path], None] | None = None  # provisioner strips rotating tokens
     sync_imports: bool = False  # carry `import-sync.json` (CLONE)
     soul: str  # SOUL.md for a clone whose source has none, and in place of a seeded one
@@ -108,6 +110,18 @@ class Prepared:
     env: bytes  # the source's `.env` (b"" when absent)
     running: frozenset[str]  # the shared-prefix platforms the source runs
     launch_config: Tree
+    source_state: ProfileState
+    source_stat: os.stat_result
+    launch_stat: os.stat_result
+
+    def check_source(self) -> None:
+        """The same directory names must still refer to the homes that supplied the settings."""
+        request = self.request
+        current = source_identity(request.source, expected=self.source_state)
+        if not os.path.samestat(current, self.source_stat):
+            raise CloneRefused(Refusal.SOURCE_CHANGED, request.source.path)
+        if request.launch != request.source and not os.path.samestat(source_identity(request.launch), self.launch_stat):
+            raise CloneRefused(Refusal.SOURCE_CHANGED, request.launch.path)
 
     def channels_left(self) -> list[str]:
         """The platforms whose settings the clone leaves behind, sorted; [] when they are kept."""
@@ -131,15 +145,34 @@ def seed_sections(launch: Tree) -> dict[str, object]:
     return {**({"model": model} if model else {}), **_voice(launch, new_file=not model)}
 
 
+def source_identity(home: Home, *, expected: ProfileState = ProfileState.LIVE) -> os.stat_result:
+    from hermes.core import liveness
+
+    try:
+        info = home.path.stat()
+        if stat.S_ISDIR(info.st_mode) and not liveness.changing(home) and home.store.state(home.profile) is expected:
+            return info
+    except OSError:
+        pass
+    raise CloneRefused(Refusal.SOURCE_CHANGED, home.path)
+
+
 def prepare(request: CloneRequest) -> Prepared:
     """Read the source and refuse, before anything is written, what this build cannot clone."""
     source = request.source.path
     if not _same(source, request.launch.path) and not source.is_dir():
         raise CloneRefused(Refusal.SOURCE_MISSING, source)
+    state = ProfileState.LIVE
+    if (request.recover_incomplete
+            and request.source.store.state(request.source.profile) is ProfileState.DELETE_INCOMPLETE):
+        state = ProfileState.DELETE_INCOMPLETE
+    identity = source_identity(request.source, expected=state)
+    launch_identity = identity if request.launch == request.source else source_identity(request.launch)
     env = _read(source / ".env")
     config = _tree(source / "config.yaml")
     launch = config if _same(request.launch.path, source) else _tree(request.launch.path / "config.yaml")
-    prepared = Prepared(request, config, env, channels.running(config, _env_values(env)), launch)
+    prepared = Prepared(request, config, env, channels.running(config, _env_values(env)), launch,
+                        state, identity, launch_identity)
     reason = _refusal(prepared)
     if reason is not None:
         raise CloneRefused(reason, source)
@@ -189,6 +222,7 @@ def _inherits_model(launch: object, clone: object) -> bool:
 
 def build(staging: Path, prepared: Prepared) -> bool:
     """Fill *staging* with the clone. True when its `.env` took the launch profile's keys."""
+    prepared.check_source()
     request, source = prepared.request, prepared.request.source.path
     whole = request.mode is CloneMode.CLONE_ALL
     if whole:
@@ -203,7 +237,9 @@ def build(staging: Path, prepared: Prepared) -> bool:
     _finish(staging, prepared)
     if request.copy_logins is not None:
         copy_accounts(request.source, staging, request.copy_logins, isolated=request.isolated_auth)
-    return mirror_launch_env(staging, request.launch, keep_channels=request.keep_channels)
+    copied = mirror_launch_env(staging, request.launch, keep_channels=request.keep_channels)
+    prepared.check_source()
+    return copied
 
 
 def _copy_identity(source: Path, staging: Path, *, sync_imports: bool) -> None:
