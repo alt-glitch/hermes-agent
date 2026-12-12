@@ -26,3 +26,7 @@ For example, when a background command ends, its owner knows which session launc
 I can open a copy of my daily profile, find an old conversation, resume it, attach an image, approve a tool, delegate work, stop a process, restart Hermes and see the right history and outcomes everywhere. Other profiles stay untouched. I can read the code and point to the owner of each decision. The same standard applies across the rest of the shipped product.
 
 Continue on `rewrite/first-principles`. Read [the work specification](WORK_SPEC.md) for the first task, reference code, scope and release evidence. This goal and that specification reflect the latest direction. Earlier plans, line budgets and performance mandates are historical wherever they conflict.
+
+## Where to put the next effort
+
+Prioritize closing missing workflows. Allocate roughly 60% to Desktop and its backend, 25% to missing features elsewhere and 15% to debt, verification infrastructure and performance. Test each feature as it lands. Work across independent areas in parallel on the integration branch. Keep decisions and checks local. The [release worklist](RELEASE.md) tracks user actions, outstanding gaps and the next order of work. Continue through the whole release.
