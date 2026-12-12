@@ -1610,3 +1610,45 @@ test('portal: a large download saves original profile bytes and cancels partial 
     expect(local.requests()).toHaveLength(0)
   })
 }, 120000)
+
+test('portal: remote draft attachment preview drops both images when the gateway disconnects', async () => {
+  const local = await World.create([])
+  worlds.push(local)
+  const remote = await World.create([])
+  worlds.push(remote)
+  const endpoint = launchGateway(remote)
+  const proxy = await accessProxy(endpoint.http_origin)
+  try {
+    useLab(local, endpoint, proxy.url)
+    const app = await local.launch()
+    await guard(local, app, 'gateway-draft-preview', async () => {
+      const photo = join(local.dir, 'tile.png')
+      const bytes = readFileSync(join(import.meta.dir, '../../../../../tests/differential/fixtures/red.png'))
+      writeFileSync(photo, bytes)
+      await dropFile(app, photo)
+      writeFileSync(photo, 'device replacement')
+      const thumb = 'document.querySelector(".composer-attachment-tile img")'
+      await app.waitFor(thumb + '?.naturalWidth > 0', 'gateway thumbnail')
+      await app.click('button.composer-attachment-tile')
+      const full = 'document.querySelector(".composer-attachment-preview img")'
+      const staged = full + `?.src === 'data:image/png;base64,${bytes.toString('base64')}'`
+      await app.waitFor(staged, 'original staged photo on remote gateway')
+      proxy.drop()
+      await app.waitFor(
+        `!!document.querySelector('.composer-attachment-preview [role=alert]') && !${full} && !${thumb}`,
+        'no remote bytes after disconnect',
+        5000,
+      )
+      proxy.resume()
+      await app.waitFor(staged, 'gateway photo after reconnect')
+      await app.press('Escape')
+      await app.waitFor(thumb + '?.naturalWidth > 0', 'thumbnail after reconnect')
+      await app.click('.composer-attachment-remove')
+      await app.waitFor('!document.querySelector(".composer-attachment")', 'removed draft receipt')
+      expect(remote.requests()).toHaveLength(0)
+      expect(local.requests()).toHaveLength(0)
+    })
+  } finally {
+    proxy.close()
+  }
+}, 120_000)

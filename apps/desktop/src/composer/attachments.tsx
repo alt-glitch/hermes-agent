@@ -16,6 +16,7 @@ import { leaf } from '../workspace/state'
 import { FILE_DRAG } from '../workspace/file-refs'
 import { unwrap } from '../workspace/watch'
 import { Codicon } from '../ui/icon'
+import { AttachmentTile } from './attachment-preview'
 import './attachments.css'
 
 export type Attachments = ReturnType<typeof useAttachments>
@@ -93,6 +94,8 @@ export const useAttachments = () => {
     }
   }, [bridge, enqueue, report])
   return {
+    owner: tab.key,
+    profile,
     list,
     unsaved,
     retrySave: buffer.retrySave,
@@ -114,9 +117,6 @@ export const useAttachments = () => {
     clear: () => buffer.clearFiles(list),
   }
 }
-
-const iconFor = (mime: string): string =>
-  mime.startsWith('image/') ? 'file-media' : mime.startsWith('text/') ? 'file-text' : 'file'
 
 export const AttachmentStrip = ({ attachments }: { readonly attachments: Attachments }) => {
   const { t } = useServices()
@@ -145,17 +145,18 @@ export const AttachmentStrip = ({ attachments }: { readonly attachments: Attachm
         </div>
       )}
       {(updated ?? attachments.list).map(attachment => (
-        <div className="composer-attachment" key={attachment.id}>
-          <button
-            aria-label={t.t('composer.previewLabel', { label: attachment.name })}
-            className="composer-attachment-tile"
-            type="button"
-          >
-            <span aria-hidden className="composer-attachment-icon">
-              <Codicon name={iconFor(attachment.mime)} />
-            </span>
-            <span className="composer-attachment-label">{attachment.name}</span>
-          </button>
+        <div
+          className="composer-attachment"
+          key={JSON.stringify([
+            attachments.owner,
+            attachments.profile,
+            attachment.id,
+            attachment.name,
+            attachment.size,
+            attachment.mime,
+          ])}
+        >
+          <AttachmentTile file={attachment} profile={attachments.profile} />
           {!updated && (
             <button
               aria-label={t.t('composer.removeAttachment', { label: attachment.name })}

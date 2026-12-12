@@ -735,3 +735,79 @@ test('portal: save original attachment bytes after the source changes and a loca
     expect(readFileSync(staged, 'utf8')).toBe('staged')
   })
 })
+
+test('portal: draft attachment preview reads only staged bytes and discards a closed preview', async () => {
+  const w = await World.create([])
+  world = w
+  const app = await w.launch({ entry: join(import.meta.dir, 'fixture', 'session-picker.mjs') })
+  await guard(w, app, 'draft-preview', async () => {
+    const tile = 'button.composer-attachment-tile'
+    const preview = '.composer-attachment-preview'
+    const text = join(w.dir, 'notes.txt')
+    const photo = join(w.dir, 'tile.png')
+    writeFileSync(text, 'staged notes')
+    const bytes = readFileSync(join(import.meta.dir, '../../../../../tests/differential/fixtures/red.png'))
+    writeFileSync(photo, bytes)
+    await app.waitFor("!!document.querySelector('[data-composer-input]')", 'active chat')
+    await app.eval(`(() => {
+      const send = WebSocket.prototype.send
+      window.previews = []
+      WebSocket.prototype.send = function(raw) {
+        const frame = JSON.parse(raw)
+        if (frame.method === 'attachments.preview') {
+          window.previews.push(frame.params)
+          if (window.hold) {
+            window.hold = false
+            window.resumePreview = () => send.call(this, raw)
+            this.addEventListener('message', event => {
+              if (JSON.parse(event.data).id === frame.id) window.replied = true
+            })
+            return
+          }
+        }
+        return send.call(this, raw)
+      }
+    })()`)
+    await dropFile(app, text)
+    writeFileSync(text, 'device replacement')
+    expect(await app.eval<number>('window.previews.length')).toBe(0)
+    await app.click(tile)
+    const notes = `document.querySelector('${preview} pre')?.textContent === 'staged notes'`
+    await app.waitFor(notes, 'staged notes', 4000)
+    await app.click(preview + ' button:has(.codicon-desktop-download)')
+    const saved = join(w.userData, 'notes.txt')
+    await until(async () => existsSync(saved) || null, 10000, 'draft attachment export')
+    expect(readFileSync(saved, 'utf8')).toBe('staged notes')
+    await app.press('Escape')
+    const closed = `!document.querySelector('${preview}')`
+    await app.waitFor(closed, 'closed preview')
+    await app.eval('window.hold=true')
+    await app.click(tile)
+    await app.waitFor('!!window.resumePreview', 'held second read')
+    await app.press('Escape')
+    await app.waitFor(closed, 'cancelled second read')
+    await app.click('.composer-attachment-remove')
+    await dropFile(app, photo)
+    writeFileSync(photo, 'replaced')
+    await app.waitFor(`document.querySelector('${tile} img')?.naturalWidth > 0`, 'staged thumbnail')
+    expect(await app.eval<boolean>('window.previews.slice(2).every(p => p.thumbnail === true)')).toBe(true)
+    await app.click(tile)
+    const image = `document.querySelector('${preview} img')?.src === 'data:image/png;base64,${bytes.toString('base64')}'`
+    await app.waitFor(image, 'full staged image')
+    await app.eval('window.resumePreview()')
+    await app.waitFor('window.replied === true', 'cancelled reply')
+    await app.screenshot(join(w.dir, 'draft-image.png'))
+    expect(await app.eval<boolean>(image)).toBe(true)
+    await app.press('Escape')
+    await app.waitFor(closed, 'closed image')
+    const id = await app.eval<string>('window.previews.at(-1).attachment.id')
+    renameSync(join(w.home, 'attachments', id, 'tile.png'), join(w.dir, 'moved.png'))
+    await app.click(tile)
+    await app.waitFor(`!!document.querySelector('${preview} [role=alert]')`, 'missing staged file')
+    expect(await app.eval<boolean>(image)).toBe(false)
+    await app.press('Escape')
+    await app.waitFor(closed, 'closed missing attachment')
+    expect(await app.eval<boolean>(`!!document.querySelector('${tile} img')`)).toBe(false)
+    expect(w.requests().length).toBe(0)
+  })
+})

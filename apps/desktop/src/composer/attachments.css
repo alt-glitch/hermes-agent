@@ -179,3 +179,19 @@
   color: #fff;
   font-weight: 600;
 }
+
+.composer-attachment-icon img {
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  object-fit: cover;
+}
+
+button.composer-attachment-tile:is(:hover, :focus-visible) {
+  border-color: var(--ui-text-tertiary);
+}
+
+.composer-attachment-preview pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
