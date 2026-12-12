@@ -1,6 +1,6 @@
 /** Reopen a guide from Notifications without replacing the focused conversation. */
 import { useServices } from '../app/services'
-import type { Page } from '../app/routes'
+import { places, renames } from '../app/places'
 import { emptyDraft, insertText } from '../composer/draft'
 import { Codicon } from '../ui/icon'
 import { DialogFrame } from './dialogs'
@@ -24,43 +24,21 @@ export const Introduction = ({
   readonly show: (next: Guide | null) => void
   readonly answer: () => void
 }) => {
-  const { t, workspace, navigate, chatsOpen, chat } = useServices()
-  const go = (page: Page, tab?: string) => () => navigate({ kind: 'page', page, query: tab ? { tab } : {} })
-  const openChats = () => {
-    chatsOpen.set(true)
-    navigate(chat.get())
-  }
+  const services = useServices()
+  const { t, workspace, navigate } = services
   // Keep the user's draft intact. The suggested task waits for their input.
   const tryTask = (task: string) => {
     const tabs = workspace.tabs
     tabs.startIn(tabs.active.get().profile, null)
     tabs.active.get().buffer.edit(insertText(emptyDraft, 0, task))
   }
-  const destinations = {
-    chats: { glyph: 'comment-discussion', name: t.t('simplifiedAgents.chats'), run: openChats },
-    agents: { glyph: 'robot', name: t.t('profiles.title'), run: go('profiles') },
-    library: { glyph: 'files', name: t.t('simplifiedAgents.library'), run: go('artifacts') },
-    routines: { glyph: 'clock', name: t.t('cron.title'), run: go('cron') },
-    machines: { glyph: 'server', name: t.t('settings.nav.gateway'), run: go('settings', 'gateway') },
-    connections: {
-      glyph: 'symbol-misc',
-      name: t.t('features.connections.page.title'),
-      run: go('connections'),
-    },
-  }
-  const names = [
-    ['sessions', 'chats'],
-    ['profiles', 'agents'],
-    ['artifacts', 'library'],
-    ['cron', 'routines'],
-    ['gateways', 'machines'],
-  ] as const
+  const destinations = places(t)
   const tour = ['chats', 'agents', 'routines', 'connections'] as const
   const rows: readonly Place[] =
     guide === 'rename'
-      ? names.map(([previous, key]) => ({
+      ? renames.map(([previous, key]) => ({
           glyph: destinations[key].glyph,
-          run: destinations[key].run,
+          run: () => destinations[key].open(services),
           name: t.t('features.discovery.renameSplash.renamed', {
             classic: t.t(`features.discovery.classicNames.${previous}`),
             current: destinations[key].name,
@@ -70,7 +48,7 @@ export const Introduction = ({
       : guide === 'first-time'
         ? tour.map(key => ({
             glyph: destinations[key].glyph,
-            run: destinations[key].run,
+            run: () => destinations[key].open(services),
             name: destinations[key].name,
             line: t.t(`features.firstTime.splash.lines.${key}.example`),
           }))
@@ -154,7 +132,7 @@ export const Introduction = ({
               className="app-dialog-button"
               onClick={() => {
                 close()
-                go('settings', 'config:appearance')()
+                navigate({ kind: 'page', page: 'settings', query: { tab: 'config:appearance' } })
               }}
             >
               {t.t('features.firstTime.splash.style.action')}

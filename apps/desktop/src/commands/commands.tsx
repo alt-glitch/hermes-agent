@@ -1,6 +1,6 @@
 /**
  * The command layer of the app window: the palette's state, the keyboard's chords, and the acts
- * both run (`table.ts`). Each shell mounts `<Commands>` once around its content; its New chat
+ * both run (`actions.ts`). Portal mounts `<Commands>` once around its content; its New chat
  * button and the chord reach the same `newChat` through `useCommands`.
  */
 
@@ -35,15 +35,14 @@ import {
   capabilityRows,
   chatRow,
   paletteGroups,
-  RUNS,
   runnable,
   settingsGroup,
-  type CommandContext,
   type PaletteGroup,
   type PalettePage,
   type PaletteRow,
   type RowFacts,
 } from './table'
+import { RUNS, type CommandContext } from './actions'
 
 interface PaletteState {
   readonly open: boolean
@@ -263,7 +262,6 @@ const PaletteHost = ({ layer }: { readonly layer: CommandLayer }) => {
   }, [state, services, profile])
   const simple = useStore(services.look, value => value.simple)
   const rail = useProfileRail()
-  const bots = useStore(services.workspace.layout.bots)
   const logs = useStore(services.workspace.sidebar, side => side === 'logs')
   const statusBar = useStore(services.statusBarOpen)
   const chatsTab = useStore(services.chatsOpen)
@@ -271,7 +269,6 @@ const PaletteHost = ({ layer }: { readonly layer: CommandLayer }) => {
   const editing = useStore(services.workspace.layout.editing)
   const terminal = useStore(services.workspace.terminals.state, value => value.visible)
   const keybinds = useStore(prefs, values => values[KEYBINDS_PREF])
-  const portal = t.shell === 'portal'
   const facts = useMemo<RowFacts>(
     () => ({
       t,
@@ -279,7 +276,6 @@ const PaletteHost = ({ layer }: { readonly layer: CommandLayer }) => {
       statusBar,
       simple,
       rail,
-      bots,
       logs,
       chatsTab,
       tabs,
@@ -295,7 +291,6 @@ const PaletteHost = ({ layer }: { readonly layer: CommandLayer }) => {
       statusBar,
       simple,
       rail,
-      bots,
       logs,
       chatsTab,
       tabs,
@@ -308,8 +303,8 @@ const PaletteHost = ({ layer }: { readonly layer: CommandLayer }) => {
   )
   const groups = useCallback(
     (query: string): readonly PaletteGroup[] => {
-      if (state.page === 'settings') return [settingsGroup(facts, portal)]
-      const base = paletteGroups(facts, portal)
+      if (state.page === 'settings') return [settingsGroup(facts)]
+      const base = paletteGroups(facts)
       const combined: PaletteGroup[] = [...base]
       for (const plugin of plugins) {
         const slots = plugin.slots.filter(slot => slot.kind !== 'status')
@@ -329,11 +324,9 @@ const PaletteHost = ({ layer }: { readonly layer: CommandLayer }) => {
           })),
         })
       }
-      return query.trim() === ''
-        ? combined
-        : [...combined, capabilityRows(facts, portal), ...chatGroups(services, t)]
+      return query.trim() === '' ? combined : [...combined, capabilityRows(facts), ...chatGroups(services, t)]
     },
-    [facts, portal, services, state.page, t, plugins],
+    [facts, services, state.page, t, plugins],
   )
   const user = useMemo(() => bindingsFrom(keybinds), [keybinds])
   const chordOf = useCallback((action: string): Chord | undefined => chordsOf(action, user)[0], [user])
@@ -347,7 +340,6 @@ const PaletteHost = ({ layer }: { readonly layer: CommandLayer }) => {
       open={state.open}
       page={state.page}
       platform={bridge.boot.platform}
-      shell={t.shell}
       t={t}
     />
   )

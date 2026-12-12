@@ -106,7 +106,6 @@ export const createLayout = (kv: KeyValue, look: ReadStore<{ readonly simple?: b
   const saved = read(kv, 'hermes.desktop.templates.v1')
   const templates = createStore<readonly Template[]>(Array.isArray(saved) ? saved.filter(template) : [])
   templates.subscribe(() => kv.set('hermes.desktop.templates.v1', JSON.stringify(templates.get())))
-  const bots = createStore(false)
   const chats = createStore(initial.chats)
   const tabs = createStore(initial.tabs)
   const status = createStore(initial.status)
@@ -161,7 +160,6 @@ export const createLayout = (kv: KeyValue, look: ReadStore<{ readonly simple?: b
   return {
     simple: derive(look, value => !!value.simple),
     chats,
-    bots,
     status,
     tabs,
     side,

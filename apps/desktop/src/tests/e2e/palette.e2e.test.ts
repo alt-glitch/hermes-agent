@@ -134,3 +134,31 @@ test('portal: New chat in another agent starts the chat with that agent', async 
     )
   })
 }, 120_000)
+
+test('portal: the palette takes familiar names to their new destinations', async () => {
+  const w = await World.create([])
+  world = w
+  const window = await w.launch()
+  await guard(w, window, 'palette-renames', async () => {
+    await window.waitFor("!!document.querySelector('[data-composer-input]')", 'the composer')
+    await openPalette(window)
+    await window.type('scheduled jobs')
+    await window.waitFor(
+      `(${highlighted}).startsWith('Routines') && (${highlighted}).includes('Formerly Cron jobs')`,
+      'Routines offered first',
+    )
+    await window.press('Enter')
+    await window.waitFor("!!document.querySelector('.routines-new')", 'the Routines page')
+    await openPalette(window)
+    await window.type('sessions')
+    await window.waitFor(
+      `(${highlighted}).startsWith('Chats') && (${highlighted}).includes('Formerly Sessions')`,
+      'Chats offered first',
+    )
+    await window.press('Enter')
+    await window.waitFor(
+      "!!document.querySelector('[data-composer-input]') && !!document.querySelector('.portal-chat-search, [data-open-chat-search]')",
+      'back to Chats',
+    )
+  })
+})

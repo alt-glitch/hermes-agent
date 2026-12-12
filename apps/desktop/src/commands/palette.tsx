@@ -10,7 +10,8 @@ import { IconChevronLeft, IconChevronRight } from '@tabler/icons-react'
 import { Dialog } from 'radix-ui'
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 
-import type { Shell, Translator } from '../i18n/load'
+import { places, formerPlace } from '../app/places'
+import type { Translator } from '../i18n/load'
 import { showChord, type Chord } from '../settings/keymap'
 import { cn } from '../ui/cn'
 import { Command, CommandGroup, CommandInput, CommandItem, CommandList } from '../ui/command'
@@ -30,23 +31,17 @@ import { runnable, type Glyph, type PaletteGroup, type PalettePage, type Palette
 
 const GLYPH = 'size-3.5 shrink-0 text-muted-foreground'
 
-/**
- * A row's drawing. Classic draws Tabler glyphs as images, as main does; the portal's own set is
- * decorative and drawn at the portal's 16px menu-row size; a codicon is a font glyph at 14px.
- */
 export const RowGlyph = ({
   glyph,
-  shell,
   className = GLYPH,
 }: {
   readonly glyph: Glyph
-  readonly shell: Shell
   readonly className?: string
 }) => {
   if (glyph.kind === 'codicon')
     return <Codicon className={cn(className, 'text-[0.875rem]')} name={glyph.name} />
   const Drawn = glyph.icon
-  return shell === 'classic' || glyph.kept === true ? (
+  return glyph.compact === true ? (
     <Drawn className={className} size={14} stroke={2} />
   ) : (
     <Drawn aria-hidden className={cn(className, 'size-4')} size={14} stroke={2} />
@@ -55,7 +50,6 @@ export const RowGlyph = ({
 
 export interface PaletteProps {
   readonly t: Translator
-  readonly shell: Shell
   readonly platform: string
   readonly open: boolean
   readonly page: PalettePage
@@ -73,10 +67,32 @@ export const Palette = (props: PaletteProps) => (
   </Dialog.Root>
 )
 
-const PaletteBody = ({ t, shell, platform, page, groups, chordOf, onRun, onBack }: PaletteProps) => {
+const PaletteBody = ({ t, platform, page, groups, chordOf, onRun, onBack }: PaletteProps) => {
   const [query, setQuery] = useState('')
   const input = useRef<HTMLInputElement>(null)
-  const shown = useMemo(() => rank(groups(query), query), [groups, query])
+  const shown = useMemo(() => {
+    const results = rank(groups(query), query)
+    const match = page === 'root' ? formerPlace(t, query) : null
+    if (match) {
+      const place = places(t)[match.key]
+      results.unshift({
+        id: 'renamed',
+        heading: '',
+        items: [
+          {
+            id: 'renamed.' + match.key,
+            label: place.name,
+            detail: t.t('features.discovery.formerlyLine', { classic: match.previous }),
+            detailTone: 'muted',
+            glyph: { kind: 'codicon', name: place.glyph },
+            keywords: match.words,
+            run: ({ services }) => place.open(services),
+          },
+        ],
+      })
+    }
+    return results
+  }, [groups, query, page, t])
   // Landing on a page leaves the field typeable, even after the back button took a click.
   useEffect(() => input.current?.focus(), [page])
 
@@ -118,7 +134,7 @@ const PaletteBody = ({ t, shell, platform, page, groups, chordOf, onRun, onBack 
               onClick={back}
               type="button"
             >
-              <RowGlyph className="size-3.5" glyph={{ kind: 'glyph', icon: IconChevronLeft }} shell={shell} />
+              <RowGlyph className="size-3.5" glyph={{ kind: 'glyph', icon: IconChevronLeft }} />
               <span>{t.t('commandCenter.back')}</span>
               <span className="text-muted-foreground/50">/</span>
               <span className="font-medium text-foreground">{t.t('commandCenter.nav.settings.title')}</span>
@@ -152,7 +168,6 @@ const PaletteBody = ({ t, shell, platform, page, groups, chordOf, onRun, onBack 
                     onRun={onRun}
                     platform={platform}
                     row={row}
-                    shell={shell}
                   />
                 ))}
               </CommandGroup>
@@ -167,13 +182,11 @@ const PaletteBody = ({ t, shell, platform, page, groups, chordOf, onRun, onBack 
 const Row = ({
   row,
   chord,
-  shell,
   platform,
   onRun,
 }: {
   readonly row: PaletteRow
   readonly chord: Chord | undefined
-  readonly shell: Shell
   readonly platform: string
   readonly onRun: (row: PaletteRow) => void
 }) => (
@@ -184,7 +197,7 @@ const Row = ({
     onSelect={() => onRun(row)}
     value={row.id}
   >
-    <RowGlyph glyph={row.glyph} shell={shell} />
+    <RowGlyph glyph={row.glyph} />
     <span className="truncate">{row.label}</span>
     {row.detail !== undefined && (
       <span
@@ -201,7 +214,6 @@ const Row = ({
       <RowGlyph
         className={cn('size-3.5 shrink-0 text-muted-foreground/70', chord === undefined && 'ml-auto')}
         glyph={{ kind: 'glyph', icon: IconChevronRight }}
-        shell={shell}
       />
     )}
   </CommandItem>

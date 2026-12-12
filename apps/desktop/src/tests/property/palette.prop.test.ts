@@ -14,6 +14,8 @@
 import { describe, expect, test } from 'bun:test'
 import fc from 'fast-check'
 
+import { formerPlace, places } from '../../app/places'
+import { loadTranslator } from '../../i18n/load'
 import { rank, score, type Rankable } from '../../commands/rank'
 import {
   actionsPressedBy,
@@ -220,4 +222,25 @@ describe('keyboard chords', () => {
     expect(actionsPressedBy(chordOfPress(press, 'darwin') as Chord, {})).toEqual([])
     expect(actionsPressedBy(chordOfPress(press, 'linux') as Chord, {})).toContain('nav.commandPalette')
   })
+})
+
+test('the guide and palette share translated destination names and match legacy terms', async () => {
+  const t = await loadTranslator('en', 'portal')
+  const catalog = places(t)
+  for (const [term, destination] of [
+    ['session', 'Chats'],
+    ['PROF', 'Agents'],
+    ['artifacts', 'Library'],
+    ['  scheduled   JOBS ', 'Routines'],
+    ['gateways', 'Machines'],
+  ] as const) {
+    const match = formerPlace(t, term)
+    expect(match && catalog[match.key].name).toBe(destination)
+  }
+  expect(formerPlace(t, 'pr')).toBeNull()
+  expect(formerPlace(t, 'projects')).toBeNull()
+  expect(formerPlace(t, 'sessions about planning')).toBeNull()
+  const french = await loadTranslator('fr', 'portal')
+  expect(formerPlace(french, 'TÂCHES cron')?.key).toBe('routines')
+  expect(formerPlace(french, 'artifact')?.key).toBe('library')
 })
