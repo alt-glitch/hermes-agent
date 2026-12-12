@@ -4,7 +4,7 @@ import type { ArtifactFile } from '@hermes/wire'
 import type { Backends } from '../app/backends'
 import type { LibraryItem } from './library'
 
-type Delivery = Pick<LibraryItem, 'value' | 'chat' | 'identity' | 'message' | 'source'>
+type Delivery = Pick<LibraryItem, 'value' | 'chat' | 'identity' | 'message' | 'source' | 'reader'>
 
 export const served = (item: Delivery) =>
   (item.source !== 'host' || item.chat.owner.connection !== 'local') &&
@@ -28,8 +28,10 @@ export const readDelivery = async (
 ): Promise<ArtifactFile> => {
   const { owner, sessionId } = item.chat
   if (owner.connection !== backends.connection) throw new Error('This chat belongs to another machine.')
-  const client = await backends.client(owner.profile)
+  const reader = item.reader ?? owner.profile
+  const client = await backends.client(reader)
   return client.call('sessions.read_artifact', {
+    ...(reader !== owner.profile && { profile: owner.profile }),
     session: sessionId,
     message: item.message,
     identity: item.identity,

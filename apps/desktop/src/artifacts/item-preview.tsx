@@ -76,7 +76,7 @@ const LoadedPicture = ({ item, full = false, wrap }: PictureProps) => {
   const [image, setImage] = useState<string | null>(null)
   const path = localPath(item)
   const target = served(item)
-  const { chat, identity, message, value, source } = item
+  const { chat, identity, message, value, source, reader } = item
   useEffect(() => {
     if (!target && !path) return
     let current = true
@@ -85,7 +85,7 @@ const LoadedPicture = ({ item, full = false, wrap }: PictureProps) => {
     const load = async () => {
       if (path) return unwrap(await bridge.invoke('fs.readDataUrl', { path }))
       if (!target) return null
-      const file = await readRemote(backends, { chat, identity, message, value, source }, !full)
+      const file = await readRemote(backends, { chat, identity, message, value, source, reader }, !full)
       return { mime: file.mime, dataUrl: remoteUrl(file) }
     }
     void load().then(
@@ -102,7 +102,7 @@ const LoadedPicture = ({ item, full = false, wrap }: PictureProps) => {
     return () => {
       current = false
     }
-  }, [bridge, backends, path, target, full, chat, identity, message, value, source])
+  }, [bridge, backends, path, target, full, chat, identity, message, value, source, reader])
   const src = item.value.startsWith('data:image/') || (full && web(item)) ? item.value : image
   if (failed || (src === null && full && path === null && !target))
     return <span>{t.t('features.library.imageUnavailable')}</span>

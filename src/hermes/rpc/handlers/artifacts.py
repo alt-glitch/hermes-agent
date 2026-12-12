@@ -17,10 +17,12 @@ from hermes.rpc.artifacts import (
     prompt_file,
 )
 from hermes.rpc.handlers.completion import terminal
+from hermes.rpc.handlers.profiles import roster_history, roster_home
 from hermes.rpc.handlers.records import message_of
-from hermes.rpc.handlers.sessions import messages
+from hermes.rpc.handlers.sessions import message_page
 from hermes.rpc.server import Call, Fail, Handlers
 from hermes.rpc.types import AttachmentPart, Message, ToolResultPart
+from hermes.store.catalog import Catalog
 from hermes.tools.files.routing import terminal_source
 
 if TYPE_CHECKING:
@@ -41,25 +43,34 @@ def _source(home: Home, cwd: str | None, path: str, guest: str | None, message: 
     return artifact_source(home, cwd, path, guest)
 
 
-def artifacts(call: Call[Services], params: m.ReadMessages) -> ArtifactPage:
-    page = messages(call, params)
+def artifacts(call: Call[Services], params: m.ReadArtifacts) -> ArtifactPage:
+    home = roster_home(call, params.profile)
+    with roster_history(call, home) as db:
+        if db is None:
+            raise Fail("not_found", "This conversation is unavailable.")
+        catalog = Catalog(db)
+        page = message_page(catalog, params)
+        session = catalog.get(params.session)
+    if not session:
+        raise Fail("not_found", "This conversation is unavailable.")
     items = collect(page.messages)
     if items:
-        session = call.services.catalog.get(params.session)
-        if not session:
-            raise Fail("not_found", "This conversation is unavailable.")
-        guest = terminal_source(*terminal(call.services, session))
+        guest = terminal_source(*terminal(call.services, session, home=home))
         records = {message.id: message for message in page.messages}
-        items = tuple(replace(item, source=_source(call.services.home, session.cwd, item.value, guest,
+        items = tuple(replace(item, source=_source(home, session.cwd, item.value, guest,
                                                   records[item.message])) for item in items)
     return ArtifactPage(items=items, before=page.messages[0].id if page.more else None)
 
 
 def read_artifact(call: Call[Services], params: ReadArtifact) -> ArtifactFile:
     """The request names a delivery. Only the stored message supplies a path."""
-    catalog = call.services.catalog
-    session = catalog.get(params.session)
-    message = catalog.visible_message(params.session, params.message)
+    home = roster_home(call, params.profile)
+    with roster_history(call, home) as db:
+        if db is None:
+            raise Fail("not_found", "This conversation is unavailable.")
+        catalog = Catalog(db)
+        session = catalog.get(params.session)
+        message = catalog.visible_message(params.session, params.message)
     if session and message:
         record = message_of(message)
         try:
@@ -69,10 +80,10 @@ def read_artifact(call: Call[Services], params: ReadArtifact) -> ArtifactFile:
                         for index, value in enumerate(message.images):
                             if part.attachment == f"{message.uid}:{index}":
                                 return read_embedded(value, thumbnail=params.thumbnail)
-                        return read_upload(call.services.home, part, thumbnail=params.thumbnail)
+                        return read_upload(home, part, thumbnail=params.thumbnail)
             elif params.identity.startswith("prompt:"):
                 if path := prompt_file(record, params.identity.removeprefix("prompt:")):
-                    ctx, selected = terminal(call.services, session)
+                    ctx, selected = terminal(call.services, session, home=home)
                     return read_reference(ctx, selected, session.cwd, path, thumbnail=params.thumbnail)
             else:
                 if params.identity.startswith("reference:"):
@@ -81,7 +92,7 @@ def read_artifact(call: Call[Services], params: ReadArtifact) -> ArtifactFile:
                     path = next((item.value for item in collect((record,))
                                  if item.identity == params.identity and item.kind != "link"), None)
                 if path:
-                    ctx, selected = terminal(call.services, session)
+                    ctx, selected = terminal(call.services, session, home=home)
                     source = _source(ctx.home, session.cwd, path, terminal_source(ctx, selected), record)
                     if params.source is not None and params.source != source:
                         raise Fail("conflict", "The terminal changed. Refresh the library.")

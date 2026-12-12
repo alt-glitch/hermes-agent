@@ -259,6 +259,12 @@ class ReadMessages:
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
+class ReadArtifacts(ReadMessages):
+    profile: str | None = None
+    """Read a peer's stored deliveries without opening another gateway."""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
 class MessagePage:
     messages: tuple[Message, ...]
     """Oldest first."""
@@ -335,7 +341,7 @@ SESSIONS_QUERY = Method("sessions.query", SessionQuery, ConversationPage,
                         " session list, switcher and search.")
 SESSIONS_SEARCH = Method("sessions.search", SearchSessions, SearchResult, "Full-text search over messages.")
 SESSIONS_GET = Method("sessions.get", SessionRef, Session, "One session's header.")
-SESSIONS_ARTIFACTS = Method("sessions.artifacts", ReadMessages, ArtifactPage,
+SESSIONS_ARTIFACTS = Method("sessions.artifacts", ReadArtifacts, ArtifactPage,
                             "Files, images and links delivered in a page of the stored conversation.")
 SESSIONS_READ_ARTIFACT = Method("sessions.read_artifact", ReadArtifact, ArtifactFile,
                                 "Read the file a message delivered on this machine.")

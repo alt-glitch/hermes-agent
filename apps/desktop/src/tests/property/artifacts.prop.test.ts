@@ -2,7 +2,14 @@ import { documentSource, fileName, series } from '../../artifacts/documents'
 import { expect, test } from 'bun:test'
 import { parseId, type Artifact, type Transport } from '@hermes/wire'
 import fc from 'fast-check'
-import { createLibrary, distinct, localPath, readOutputs, type LibraryItem } from '../../artifacts/library'
+import {
+  available,
+  createLibrary,
+  distinct,
+  localPath,
+  readOutputs,
+  type LibraryItem,
+} from '../../artifacts/library'
 import { readRemote, remotePreview, served } from '../../artifacts/remote'
 import { fileReference, mediaPath, renderDeliveries, widgetHeight } from '../../artifacts/media'
 import { widgetEvent } from '../../artifacts/widget-runtime'
@@ -231,10 +238,15 @@ test('short snippets and custom renderers stay inline, a generated script has a 
   }
 })
 
-const connected = (respond: (method: string, params: unknown) => unknown, connection = 'away') => {
+const connected = (
+  respond: (method: string, params: unknown) => unknown,
+  connection = 'away',
+  disconnect?: AbortSignal,
+) => {
   let deliver: (text: string) => void
   const transport: Transport = {
-    listen: next => {
+    listen: (next, close) => {
+      disconnect?.addEventListener('abort', () => close('lost gateway'))
       deliver = next
     },
     close: () => {},
@@ -428,4 +440,49 @@ test('refresh rechecks the terminal for a host delivery even when history stayed
   expect(guest.source).toEqual(current.source)
   current = { ...photo, source: { token: 'unavailable' } }
   expect((await refresh()).source).toEqual(current.source)
+})
+
+test('Library inspects a dormant profile through the serving gateway and keeps its owner for previews', async () => {
+  const lost = new AbortController()
+  const dials: string[] = []
+  const requests: unknown[] = []
+  const session = sessionAt(1, 1)
+  const item = { ...file(1, 1), source: 'profile' }
+  const backends = await connected(
+    (method, params) => {
+      requests.push(params)
+      if (method === 'sessions.query')
+        return { rows: [{ session, match: null, live: false }], used: 'none', took_ms: 1, next: null }
+      if (method === 'sessions.artifacts') return { items: [item], before: null }
+      if (method === 'sessions.read_artifact') return { mime: 'text/plain', data: btoa('peer') }
+      throw new Error(method)
+    },
+    'local',
+    lost.signal,
+  )
+  const monitored = {
+    ...backends,
+    client: (profile?: string | null) => {
+      dials.push(profile ?? backends.home())
+      if (profile === 'work') throw new Error('Secondary profile started')
+      return backends.client(profile)
+    },
+  }
+  const library = createLibrary(monitored)
+  await library.refresh(['work'], () => 1)
+  expect(library.state.get().errors).toEqual([])
+  const output = library.state.get().rows[0]
+  if (!output) throw new Error('Missing profile output')
+  expect(output.chat.owner).toEqual(owner('local', 'work'))
+  expect(available(output, monitored)).toBe(true)
+  await readRemote(monitored, output, true)
+  expect(requests).toEqual([
+    { profile: 'work', limit: 30 },
+    { profile: 'work', session: session.id, before: null, limit: 100 },
+    { profile: 'work', session: session.id, message, identity: '1', source: 'profile', thumbnail: true },
+  ])
+  expect(dials).toEqual(['a', 'a', 'a'])
+  expect(backends.attached('work').get()).toBe(false)
+  lost.abort()
+  expect(available(output, monitored)).toBe(false)
 })

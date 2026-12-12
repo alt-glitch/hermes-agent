@@ -20,6 +20,8 @@ export const useOutputs = (live: LiveSession, profile: string) => {
  * must read a fresh copy before rendering any bytes. */
 export const useAvailable = (item: LibraryItem | undefined) => {
   const { backends } = useServices()
-  const online = useStore(item ? backends.attached(item.chat.owner.profile) : backends.connected)
+  const online = useStore(
+    item ? backends.attached(item.reader ?? item.chat.owner.profile) : backends.connected,
+  )
   return item !== undefined && available(item, backends, online)
 }

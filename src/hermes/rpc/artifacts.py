@@ -66,6 +66,8 @@ class ReadArtifact:
     """For an image grid, a small still instead of transferring the full original."""
     source: ArtifactSource | None = None
     """The listed source. Reject a stale click if the terminal has changed."""
+    profile: str | None = None
+    """Profile that owns the referenced delivery on this machine."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

@@ -12,6 +12,8 @@ import { sessionTitle } from '../sessions/title'
 export interface LibraryItem extends Artifact {
   readonly key: string
   readonly chat: SessionRef
+  /** The serving gateway can inspect a dormant sibling without starting it. */
+  readonly reader?: string | undefined
   readonly title: string
   readonly cwd: string | null
 }
@@ -19,6 +21,7 @@ export interface LibraryItem extends Artifact {
 export type Tab = 'all' | Artifact['kind']
 
 interface Chat {
+  readonly reader: string
   readonly ref: SessionRef
   readonly session: Session
 }
@@ -62,11 +65,12 @@ const reason = (error: unknown) => (error instanceof Error ? error.message : Str
 
 const flatten = (entries: Iterable<Indexed>): readonly LibraryItem[] =>
   Array.from(entries)
-    .flatMap(({ chat: { ref, session }, items }) => {
+    .flatMap(({ chat: { ref, session, reader }, items }) => {
       const title = sessionTitle(session)
       return items.map(item => ({
         ...item,
         chat: ref,
+        reader,
         title,
         cwd: session.cwd,
         key: refKey(ref) + '/' + item.identity,
@@ -103,17 +107,27 @@ export const createLibrary = (backends: Backends) => {
   let active: AbortController | undefined
 
   const list = async (profile: string): Promise<Chat[]> => {
-    const client = await backends.client(profile)
-    const result = await client.call('sessions.query', { limit: recent })
+    const reader = backends.attached(profile).get() ? profile : backends.home()
+    const client = await backends.client(reader)
+    const result = await client.call('sessions.query', {
+      limit: recent,
+      ...(reader !== profile && { profile }),
+    })
     const who = owner(backends.connection, profile)
-    return result.rows.map(({ session }) => ({ ref: { owner: who, sessionId: session.id }, session }))
+    return result.rows.map(({ session }) => ({ ref: { owner: who, sessionId: session.id }, session, reader }))
   }
 
-  const read = async (ref: SessionRef, signal: AbortSignal) => {
+  const read = async (ref: SessionRef, signal: AbortSignal, reader: string = ref.owner.profile) => {
     if (ref.owner.connection !== backends.connection) throw new Error('This chat belongs to another machine.')
-    const client = await backends.client(ref.owner.profile)
+    const client = await backends.client(reader)
     return readOutputs(
-      before => client.call('sessions.artifacts', { session: ref.sessionId, before, limit: 100 }),
+      before =>
+        client.call('sessions.artifacts', {
+          session: ref.sessionId,
+          before,
+          limit: 100,
+          ...(reader !== ref.owner.profile && { profile: ref.owner.profile }),
+        }),
       signal,
     )
   }
@@ -172,7 +186,7 @@ export const createLibrary = (backends: Backends) => {
       }
       try {
         // oxlint-disable-next-line no-await-in-loop -- avoid loading 30 long transcripts concurrently
-        const items = await read(chat.ref, signal)
+        const items = await read(chat.ref, signal, chat.reader)
         if (signal.aborted) return
         held.set(key, { chat, items })
       } catch (error) {
@@ -192,7 +206,7 @@ export const createLibrary = (backends: Backends) => {
       signal.throwIfAborted()
       const client = await backends.client(ref.owner.profile)
       const session = await client.call('sessions.get', { session: ref.sessionId })
-      return flatten([{ chat: { ref, session }, items }])
+      return flatten([{ chat: { ref, session, reader: ref.owner.profile }, items }])
     })
     const retry = () => void resource.load(scope)
     let seen: string | null | undefined
@@ -236,5 +250,5 @@ export const localPath = (item: LibraryItem): string | null => {
 export const available = (
   item: LibraryItem,
   backends: Backends,
-  online = backends.attached(item.chat.owner.profile).get(),
+  online = backends.attached(item.reader ?? item.chat.owner.profile).get(),
 ) => /^(?:https?:|data:)/i.test(item.value) || (item.chat.owner.connection === backends.connection && online)

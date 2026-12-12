@@ -263,7 +263,7 @@ def test_guest_deliveries_keep_their_terminal_across_compaction(
         call = Call(Connection(send=lambda _: None), app.services)
         monkeypatch.setattr(app.services.engine, "active_tools", lambda key: ctx.state if key == "trip" else None)
         tip = SessionId("next")
-        params = methods.ReadMessages(session=tip)
+        params = methods.ReadArtifacts(session=tip)
         items = {item.value: item for item in artifacts(call, params).items}
         log = items["./log.md"]
         query = ReadArtifact(session=tip, message=log.message, identity=log.identity)
@@ -307,3 +307,59 @@ def test_guest_deliveries_keep_their_terminal_across_compaction(
             delivered(local)
     finally:
         app.close()
+
+
+def test_passive_library_uses_the_named_history_and_never_inherits_the_serving_terminal(tmp_path: Path) -> None:
+    home = tmp_path / "hermes"
+    project = tmp_path / "workspace"
+    project.mkdir()
+    (project / "private.md").write_bytes(b"host only")
+    peer = home / "profiles/scout"
+    home.mkdir()
+    client = Client(home)
+    try:
+        client.ok("profiles.create", {"name": "scout"})
+        query = {"session": "trip", "profile": "scout"}
+        empty = set(peer.iterdir())
+        assert client.fails("sessions.artifacts", query) == "not_found"
+        assert set(peer.iterdir()) == empty
+        for root in (home, peer):
+            output = root / "cache/generated/photo.md"
+            output.parent.mkdir(parents=True, exist_ok=True)
+            output.write_bytes(root.name.encode())
+            alias = output.with_name("alias.md")
+            alias.symlink_to(project / "private.md")
+            store = SessionStore(open_state(root))
+            store.create(SessionRecord(id="trip", source="desktop", model="m", started_at=1.0, cwd=str(project),
+                                       profile_name=root.name, user_id=None, system_prompt="p", tool_surface="[]",
+                                       billing_provider="custom", billing_base_url="http://x"),
+                         MessageRecord(role="user", content="draw", timestamp=1.0))
+            store.append("trip", MessageRecord(role="assistant", timestamp=2.0, uid="same",
+                                              content=f"MEDIA:{output}\nMEDIA:{alias}\nMEDIA:./private.md"))
+            store.db.close()
+        (peer / "config.yaml").write_text("terminal:\n  backend: ssh\n")
+        before = {path: path.read_bytes() for path in peer.rglob("*") if path.is_file()}
+        rows = {row["label"]: row for row in client.ok("sessions.artifacts", query)["items"]}
+        assert rows["private.md"]["source"] == {"token": "unavailable"}
+        local = client.ok("sessions.artifacts", {"session": "trip"})["items"]
+        assert next(row for row in local if row["label"] == "private.md")["source"] == "host"
+
+        def photo(name: str) -> dict[str, object]:
+            item = rows[name]
+            return {**query, "message": item["message"], "identity": item["identity"], "source": item["source"]}
+
+        read = "sessions.read_artifact"
+        assert base64.b64decode(client.ok(read, photo("photo.md"))["data"]) == b"scout"
+        assert client.fails(read, {**photo("photo.md"), "profile": "default"}) == "not_found"
+        assert client.fails(read, photo("alias.md")) == "not_found"
+        assert client.fails(read, photo("private.md")) == "not_found"
+        for profile, code in [("missing", "not_found"), ("../scout", "invalid_params")]:
+            assert client.fails(read, {**photo("photo.md"), "profile": profile}) == code
+            assert client.fails("sessions.artifacts", {**query, "profile": profile}) == code
+        after = {path: path.read_bytes() for path in peer.rglob("*") if path.is_file()}
+        # SQLite can acquire a read lock in WAL mode even on a mode=ro connection.
+        assert after.keys() - before.keys() <= {peer / "state.db-shm", peer / "state.db-wal"}
+        assert not after.get(peer / "state.db-wal")
+        assert {path: after[path] for path in before} == before
+    finally:
+        client.close()

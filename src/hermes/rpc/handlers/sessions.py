@@ -150,7 +150,10 @@ def get(call: Call[Services], params: m.SessionRef) -> Session:
 
 
 def messages(call: Call[Services], params: m.ReadMessages) -> m.MessagePage:
-    catalog = call.services.catalog
+    return message_page(call.services.catalog, params)
+
+
+def message_page(catalog: Catalog, params: m.ReadMessages) -> m.MessagePage:
     _row(catalog, params.session)
     try:
         rows, more = catalog.messages(params.session, before=params.before, limit=_limit(params.limit))

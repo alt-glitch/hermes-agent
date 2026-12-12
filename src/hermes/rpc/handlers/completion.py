@@ -20,19 +20,21 @@ from hermes.tools.files.routing import complete_remote
 from hermes.tools.files.search import PRUNE_DIRS
 
 if TYPE_CHECKING:
+    from hermes.core.home import Home
     from hermes.rpc.assembly import Services
     from hermes.store.catalog import SessionRow
 
 
 def terminal(services: Services, row: SessionRow | None,
-             draft: str | None = None) -> tuple[ToolContext, TerminalPolicy]:
+             draft: str | None = None, *, home: Home | None = None) -> tuple[ToolContext, TerminalPolicy]:
     """Every compression segment shares the root conversation's active terminal."""
     key = SessionId(row.id) if row else None
     cwd = row.cwd if row else draft
-    home = services.home
+    home = home or services.home
     snapshot = config_files.read(home)
     config, environ = Config(snapshot.merged, snapshot.user), config_files.environ(home)
-    state = services.engine.active_tools(key) if key else None
+    # A peer's stored chat can have the same ID. Its terminal is never this gateway's.
+    state = services.engine.active_tools(key) if key and home.profile == services.home.profile else None
     ctx = ToolContext(home, Path(cwd) if cwd else home.path, environ, config, key or "",
                       "desktop", state or ConversationState())
     return ctx, policy(config, environ)

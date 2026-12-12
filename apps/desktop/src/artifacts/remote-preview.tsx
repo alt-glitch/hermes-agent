@@ -19,17 +19,17 @@ export const DeliveredPreview = ({
 }) => {
   const { bridge, backends, t } = useServices()
   const path = localPath(item)
-  const { chat, identity, message, value, source } = item
+  const { chat, identity, message, value, source, reader } = item
   const content = useMemo(
     () =>
       createResource<ReturnType<typeof remotePreview>>(async () => {
         if (path === null)
-          return remotePreview(await readRemote(backends, { chat, identity, message, value, source }))
+          return remotePreview(await readRemote(backends, { chat, identity, message, value, source, reader }))
         const file = unwrap(await bridge.invoke('fs.readText', { path }))
         if (file.binary) return { kind: 'binary' }
         return { kind: 'text', markdown: true, text: file.text, truncated: file.truncated }
       }),
-    [bridge, path, backends, chat, identity, message, value, source],
+    [bridge, path, backends, chat, identity, message, value, source, reader],
   )
   const state = useStore(content.state)
   useEffect(() => {
