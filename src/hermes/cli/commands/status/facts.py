@@ -110,15 +110,9 @@ def platforms(config: Config, environ: Mapping[str, str]) -> list[str]:
     of the settings (`platform_settings`), in `main`'s order (by platform id), connected as `main`
     judges it (`gateway/config.py` `_is_platform_connected`): a token or API key; the webhook
     platform once enabled; Graph webhooks with a client state; email with its four settings."""
-    from hermes.gateway.config import platform_settings
     from hermes.gateway.platforms import SPECS
 
-    labels = []
-    for spec in sorted(SPECS, key=lambda spec: spec.name):
-        found = platform_settings(config.data, config.user, environ, spec.name, spec.env, spec.env_prefix,
-                                  requires=spec.requires)
-        if found is not None and _connected(found, spec.name, environ):
-            labels.append(spec.label if spec.name in _LABELLED else spec.name)
+    labels = [label if name in LABELLED else name for name, label, live, _ in platform_rows(config, environ) if live]
     served = {spec.name for spec in SPECS}
     others = sorted(name for name in _configured_platforms(config.data, config.user) if name not in served)
     return labels + [f"{name} (not served by this build)" for name in others]
@@ -126,9 +120,23 @@ def platforms(config: Config, environ: Mapping[str, str]) -> list[str]:
 
 # The platforms `main` ships as bundled platform plugins (`plugins/platforms/`): its registry knows their
 # labels; a core one (webhook, api_server, ...) is shown by its id there.
-_LABELLED = frozenset({"a2a", "bluebubbles", "buzz", "discord", "email", "google_chat", "irc", "line", "matrix",
+LABELLED = frozenset({"a2a", "bluebubbles", "buzz", "discord", "email", "google_chat", "irc", "line", "matrix",
                        "mattermost", "ntfy", "photon", "raft", "signal", "simplex", "slack", "sms", "teams",
                        "telegram", "whatsapp", "whatsapp_cloud"})
+
+
+def platform_rows(config: Config, environ: Mapping[str, str]) -> list[tuple[str, str, bool, str]]:
+    from hermes.gateway.config import platform_settings
+    from hermes.gateway.platforms import SPECS
+
+    result = []
+    for spec in sorted(SPECS, key=lambda spec: spec.name):
+        found = platform_settings(config.data, config.user, environ, spec.name, spec.env, spec.env_prefix,
+                                  requires=spec.requires, home_env=spec.home_env, home_default=spec.home_default)
+        live = found is not None and _connected(found, spec.name, environ)
+        channel = str(found.home_channel.chat_id) if found and found.home_channel else ""
+        result.append((spec.name, spec.label, live, channel))
+    return result
 
 
 def _connected(found: Any, name: str, environ: Mapping[str, str]) -> bool:

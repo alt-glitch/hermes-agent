@@ -34,6 +34,9 @@ FORMS = [["status"], ["status", "--full"], ["status", "--deep"], ["tools", "list
 
 def run(argv: list[str], root: Path, new: bool, environ: dict[str, str] | None = None) -> tuple[str, str, int]:
     env = dict(CAPTURE, HOME=str(root / "u"), HERMES_HOME=str(root / "h"))
+    if argv == ["status", "--deep"]:
+        # A disposable key must never reach an external service, even in main.
+        env.update(HTTPS_PROXY="http://127.0.0.1:9", HTTP_PROXY="http://127.0.0.1:9")
     env.update(environ or {})
     if new:
         command, cwd = [str(NEW), *argv], Path(__file__).resolve().parents[2]
@@ -71,6 +74,19 @@ def test_read_form_matches_main(name: str, argv: list[str], tmp_path: Path) -> N
     assert tree(ours) == before, "new code changed the home"
     if new[2] == 69:
         pytest.skip(new[1].strip())
+    if argv in (["status", "--full"], ["status", "--deep"]):
+        # Full reports include absolute auth paths. Only main may dirty the synthetic
+        # fixture, and only after the no-write assertion above.
+        old = run(argv, ours, new=False)
+        assert new[2] == old[2] == 0
+        for output, checkout in ((new[0], Path(__file__).resolve().parents[2]), (old[0], CHECKOUT)):
+            assert f"  Project:      {checkout}\n" in output
+            assert f"    Auth file:  {ours / 'h' / 'auth.json'}\n" in output
+            assert f"    Auth file:  {ours / 'u' / '.qwen' / 'oauth_creds.json'}\n" in output
+        expected = old[0].replace(f"  Project:      {CHECKOUT}\n",
+                                  f"  Project:      {Path(__file__).resolve().parents[2]}\n", 1)
+        assert new[0] == expected
+        return
     theirs = tmp_path / "old"
     shutil.copytree(ours, theirs)
     old = run(argv, theirs, new=False)

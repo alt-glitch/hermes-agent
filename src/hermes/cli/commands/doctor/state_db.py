@@ -23,6 +23,7 @@ from typing import Any
 from hermes.cli.commands.doctor.facts import Facts
 from hermes.cli.commands.doctor.host import human_bytes
 from hermes.cli.commands.doctor.report import Report
+from hermes.store.db import inspect_database, wal_header
 
 FTS = ("messages_fts", "messages_fts_trigram")
 LARGE = 1 << 30           # main's STATE_DB_SIZE_WARN_BYTES, and its write-probe snapshot limit
@@ -76,22 +77,8 @@ def state_db(r: Report, f: Facts, selector: str) -> None:
 @contextlib.contextmanager
 def reader(path: Path) -> Generator[sqlite3.Connection]:
     """*path* open for reading only, creating nothing beside it."""
-    wal_mode = _header(path)[18:19] == b"\x02"
-    sidecars = all(Path(f"{path}-{s}").exists() for s in ("wal", "shm"))
-    query = "immutable=1" if wal_mode and not sidecars else "mode=ro"
-    conn = sqlite3.connect(f"{path.absolute().as_uri()}?{query}", uri=True, timeout=2.0)
-    try:
+    with inspect_database(path, timeout=2.0) as conn:
         yield conn
-    finally:
-        conn.close()
-
-
-def _header(path: Path) -> bytes:
-    try:
-        with path.open("rb") as handle:
-            return handle.read(20)
-    except OSError:
-        return b""
 
 
 def _health(r: Report, path: Path, shown: str, selector: str) -> None:
@@ -249,7 +236,7 @@ def _collect(path: Path) -> Stats:
         high, done = (number("SELECT value FROM state_meta WHERE key = ?", key)
                       for key in ("fts_rebuild_high_water", "fts_rebuild_progress"))
         # an immutable open reads a WAL file as a rollback one: its header says what the file is
-        journal = "wal" if _header(path)[18:19] == b"\x02" else one("PRAGMA journal_mode")
+        journal = "wal" if wal_header(path) else one("PRAGMA journal_mode")
         return Stats(number("PRAGMA page_count"), number("PRAGMA page_size"), number("PRAGMA freelist_count"),
                      str(journal) if journal is not None else None, number("SELECT COUNT(*) FROM messages"),
                      number("SELECT COUNT(*) FROM sessions"), tuple(t for t in FTS if t in names),

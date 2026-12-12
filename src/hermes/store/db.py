@@ -8,9 +8,12 @@ that is `StoreBusy`, never an empty answer.
 
 import random
 import sqlite3
+import stat
+import tempfile
 import threading
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Generator, Iterator
+from contextlib import closing, contextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING, TypeVar
 
@@ -33,6 +36,59 @@ class StoreBusy(StoreError):
 
 class SchemaMismatch(StoreError):
     """The file holds a schema this code cannot read or bring up to date (named in the message)."""
+
+
+def wal_header(path: Path) -> bool:
+    """Whether the database header specifies WAL, even on a checkpointed copy."""
+    try:
+        with path.open("rb") as handle:
+            return handle.read(20)[18:19] == b"\x02"
+    except OSError:
+        return False
+
+
+def _generation(path: Path) -> tuple[int, ...] | None:
+    try:
+        info = path.lstat()
+    except FileNotFoundError:
+        return None
+    if not stat.S_ISREG(info.st_mode):
+        raise sqlite3.OperationalError("expected a regular SQLite database or journal")
+    return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
+
+
+@contextmanager
+def inspect_database(path: Path, *, timeout: float = 5.0) -> Generator[sqlite3.Connection]:
+    """A diagnostic must not create WAL sidecars. Use SQLite's locking for a live writer.
+    A checkpointed WAL database or one copied without its index needs a private snapshot.
+    Never mark the original immutable: a writer can start and checkpoint between reads."""
+    path = path.resolve()
+    wal, shm = Path(f"{path}-wal"), Path(f"{path}-shm")
+    for _ in range(3):
+        if (wal.exists() and shm.exists()) or not wal_header(path):
+            with closing(sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True, timeout=timeout,
+                                         isolation_level=None)) as conn:
+                yield conn
+            return
+        with tempfile.TemporaryDirectory(prefix="hermes-wal-") as folder:
+            copy = Path(folder) / path.name
+            before = _generation(path), _generation(wal)
+            try:
+                # Path.copy uses a copy-on-write clone when the filesystem supports it.
+                path.copy(copy)
+                if before[1] is not None:
+                    wal.copy(Path(folder) / wal.name)
+            except FileNotFoundError:
+                continue
+            except OSError as error:
+                raise sqlite3.OperationalError("cannot snapshot the database for inspection") from error
+            if before != (_generation(path), _generation(wal)):
+                continue
+            with closing(sqlite3.connect(copy, timeout=timeout, isolation_level=None)) as conn:
+                conn.execute("PRAGMA query_only=ON")
+                yield conn
+            return
+    raise sqlite3.OperationalError("database changed during inspection")
 
 
 def statements(script: str) -> Iterator[str]:

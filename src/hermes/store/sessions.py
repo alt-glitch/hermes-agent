@@ -22,7 +22,7 @@ from typing import Any
 from hermes.core.json import JsonObject, as_int, as_object, as_str
 from hermes.store import lineage, queries, skill_turns
 from hermes.store.bot_chat import TITLE as BOT_CHAT_TITLE
-from hermes.store.db import Database, SchemaMismatch, upgrade_existing
+from hermes.store.db import Database, SchemaMismatch, inspect_database, upgrade_existing
 from hermes.store.migrate import UpgradeRefused, upgrade
 from hermes.store.queries import (
     Archived,
@@ -479,21 +479,21 @@ def _upgrade_in_place(path: Path, home_path: Path) -> None:
 
 
 @contextmanager
-def inspect_history(home: Path) -> Generator[SessionReader | None]:
+def inspect_history(home: Path, *, preserve_sidecars: bool = False) -> Generator[SessionReader | None]:
     """One read snapshot for a command. A live gateway can keep writing its WAL.
 
     Older schemas can need columns and data conversions even for listing. Run the
     same migration plan on a private SQLite backup, never on the observed file.
     """
     path = (home / "state.db").absolute()
-    try:
-        source = sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True, isolation_level=None)
-    except sqlite3.OperationalError:
-        if path.exists():
-            raise
+    if not path.exists():
         yield None
         return
-    with closing(source):
+    # Interactive history needs fast, locked reads even for large idle databases.
+    # Status additionally promises to leave no new journal or index behind.
+    reader = (inspect_database(path) if preserve_sidecars else
+              closing(sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True, isolation_level=None)))
+    with reader as source:
         source.execute("BEGIN")
         plan = upgrade_plan(path)
         try:
@@ -529,6 +529,17 @@ class SessionReader:
 
     def count(self, admit: SessionFilter) -> int:
         return self.db.read(lambda conn: queries.count(conn, admit.query()))
+
+    def active_gateway_sessions(self) -> tuple[int, float | None]:
+        """The gateway owns only the newest session of a routing key. An ended
+        replacement must not bring an older, still unclosed session back to life."""
+        sql = f"""
+            SELECT COUNT(*), MAX({lineage.freshest("s")}) FROM sessions s
+            WHERE s.session_key IS NOT NULL AND s.ended_at IS NULL
+              AND s.started_at = (SELECT MAX(t.started_at) FROM sessions t WHERE t.session_key = s.session_key)
+        """
+        count, last = self.db.read(lambda conn: conn.execute(sql).fetchone())
+        return count, last
 
     def message_total(self) -> int:
         return self.db.read(lambda conn: int(conn.execute("SELECT COUNT(*) FROM messages").fetchone()[0]))

@@ -6,8 +6,8 @@ a resolver of its own (READ-SURFACE-DIVERGENCE). Nothing here opens a store, tak
 directory or refreshes a credential. The other lines come from `status.facts`.
 
 Every fact is gathered before the first line prints, so a line this build cannot state honestly
-raises `NotBuilt` for the whole run. `--full`/`--deep` (key, login, terminal, session and service
-sections) are not built.
+raises `NotBuilt` for the whole run. Extended reports use local credential snapshots.
+Only an explicit `--deep` probes the network.
 """
 
 import sys
@@ -145,10 +145,19 @@ def _unloaded_plugin(home: Home, environ: Mapping[str, str], provider: str) -> s
 def main(ctx: Context) -> int:
     from hermes.cli.commands.status import facts as facts
 
-    if ctx.args.full or ctx.args.deep:
-        raise NotBuilt("hermes status --full")  # API key and login rows: the model package's credential store
     view = turn_view(ctx.home, ctx.environ, ignore_user_config=ctx.ignores_user_config)
     paint = _painter(ctx.environ)
+    paused = facts.paused(ctx.home)
+    facts.refuse_run_elsewhere(ctx.home)
+    out = ["", *(paint(line, CYAN) for line in HEADER)]
+    if paused is not None:
+        out += ["", paint(paused, YELLOW, BOLD)]
+    if ctx.args.full or ctx.args.deep:
+        from hermes.cli.commands.status.report import report
+
+        out.extend(report(ctx.home, view, ctx.args.deep, paint))
+        sys.stdout.write("\n".join(out) + "\n")
+        return 0
     current = view.route.provider if view.route is not None else ""
     rows = [("Model:", model_line(view)), ("Provider:", provider_line(view, ctx.home)),
             ("Providers:", ", ".join(facts.connected_providers(ctx.home, view.config, view.environ, current))
@@ -159,11 +168,6 @@ def main(ctx: Context) -> int:
         rows.append(("Web:", web))
     rows.append(("Platforms:", ", ".join(facts.platforms(view.config, view.environ)) or "none configured"))
     rows.append(("Jobs:", facts.jobs(ctx.home)))
-    paused = facts.paused(ctx.home)
-    facts.refuse_run_elsewhere(ctx.home)
-    out = ["", *(paint(line, CYAN) for line in HEADER)]
-    if paused is not None:
-        out += ["", paint(paused, YELLOW, BOLD)]
     out += ["", *(f"  {label:<14}{value}" for label, value in rows)]
     out += ["", paint("  Run 'hermes status --full' for every section", DIM), ""]
     sys.stdout.write("\n".join(out) + "\n")

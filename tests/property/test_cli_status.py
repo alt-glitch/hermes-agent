@@ -150,6 +150,8 @@ def test_status_writes_nothing(case: tuple[str, str, dict[str, str]], argv: str)
         before = _tree(Path(tmp))
         env = {**environ, "HERMES_HOME": str(home), "HOME": str(Path(tmp) / "u"), "PATH": "/usr/bin:/bin",
                "NO_COLOR": "1", "TERM": "dumb", "XDG_CACHE_HOME": str(Path(tmp) / "u" / ".cache")}
+        if argv == "status --deep":
+            env.update(HTTPS_PROXY="http://127.0.0.1:9", HTTP_PROXY="http://127.0.0.1:9")
         done = subprocess.run([str(NEW), *argv.split()], env=env, cwd=tmp, stdin=subprocess.DEVNULL,
                               capture_output=True, text=True, timeout=60, check=False)
         assert done.returncode in (0, 69), done.stderr
