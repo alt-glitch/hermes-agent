@@ -7,7 +7,6 @@ Never follow a link below either or return a credential store through an alias.
 
 import base64
 import hashlib
-import json
 import mimetypes
 import os
 import re
@@ -20,8 +19,8 @@ from typing import BinaryIO, NamedTuple
 
 from hermes.core.home import Home
 from hermes.rpc.artifacts import ArtifactChunk, ArtifactFile, ArtifactSource, DownloadArtifact, TerminalSource
-from hermes.rpc.handlers.attachments import valid_name
 from hermes.rpc.server import Fail
+from hermes.rpc.staging import BLOCK, Upload
 from hermes.rpc.types import Attachment, AttachmentPart
 from hermes.tools import ToolContext
 from hermes.tools.exec import TerminalPolicy
@@ -147,9 +146,11 @@ def open_regular(path: Path, *, root: DirectoryIdentity | None = None) -> Genera
         yield file
 
 
-def _regular(path: Path, *, root: DirectoryIdentity | None = None) -> bytes:
-    with open_regular(path, root=root) as file:
-        data = file.read(_LIMIT + 1) if os.fstat(file.fileno()).st_size <= _LIMIT else None
+def _regular(path: Path | Upload, *, root: DirectoryIdentity | None = None) -> bytes:
+    with open_regular(path.path if isinstance(path, Upload) else path, root=root) as file:
+        data = None
+        if os.fstat(file.fileno()).st_size <= _LIMIT:
+            data = b"".join(path.blocks(file)) if isinstance(path, Upload) else file.read(_LIMIT + 1)
         if data is None or len(data) > _LIMIT:
             raise Fail("invalid_params", "This file exceeds the 16 MiB remote preview limit.")
         return data
@@ -186,7 +187,7 @@ def _file(mime: str, data: bytes, thumbnail: bool) -> ArtifactFile:
 
 
 
-_CHUNK = 1024 * 1024
+_CHUNK = BLOCK
 _MAX_EXPORT = 256 * _CHUNK
 
 
@@ -199,7 +200,7 @@ class GuestFile(NamedTuple):
 
 class Delivery(NamedTuple):
     mime: str
-    content: Path | bytes | GuestFile
+    content: Path | bytes | GuestFile | Upload
 
 
 def preview(file: Delivery, thumbnail: bool) -> ArtifactFile:
@@ -209,7 +210,7 @@ def preview(file: Delivery, thumbnail: bool) -> ArtifactFile:
         if data is None:
             raise PermissionError
     else:
-        data = _regular(content) if isinstance(content, Path) else content
+        data = content if isinstance(content, bytes) else _regular(content)
     return _file(file.mime, data, thumbnail)
 
 
@@ -221,8 +222,9 @@ def entry_version(source: str, path: Path, info: os.stat_result) -> str:
     return hashlib.sha256(repr((source, str(path), *_version(info))).encode()).hexdigest()
 
 
-def _host_chunk(path: Path, offset: int, *, root: DirectoryIdentity | None = None,
+def _host_chunk(content: Path | Upload, offset: int, *, root: DirectoryIdentity | None = None,
                 listed: tuple[str, str] | None = None) -> tuple[bytes, list[int]]:
+    path = content.path if isinstance(content, Upload) else content
     with open_regular(path, root=root) as stream:
         info = os.fstat(stream.fileno())
         if listed and entry_version(listed[0], path, info) != listed[1]:
@@ -230,8 +232,11 @@ def _host_chunk(path: Path, offset: int, *, root: DirectoryIdentity | None = Non
         version = _version(info)
         if info.st_size > _MAX_EXPORT:
             raise Fail("invalid_params", "This file exceeds the 256 MiB download limit.")
-        stream.seek(offset)
-        data = stream.read(_CHUNK)
+        if isinstance(content, Upload):
+            data = b"".join(content.blocks(stream, offset, _CHUNK))
+        else:
+            stream.seek(offset)
+            data = stream.read(_CHUNK)
         if _version(os.fstat(stream.fileno())) != version or _version(path.lstat()) != version:
             raise Fail("conflict", "The file changed during download.")
         return data, version
@@ -261,10 +266,10 @@ def download(file: Delivery, request: DownloadArtifact) -> ArtifactChunk:
                                        source=content.source, offset=offset, length=_CHUNK)
         size = version[2]
         stamp = (content.source, version)
-    elif isinstance(content, Path):
+    elif isinstance(content, (Path, Upload)):
         data, version = _host_chunk(content, offset)
         size = version[2]
-        stamp = (str(content), version)
+        stamp = (str(content.path if isinstance(content, Upload) else content), version)
     else:
         size = len(content)
         data = content[offset:offset + _CHUNK]
@@ -275,32 +280,28 @@ def download(file: Delivery, request: DownloadArtifact) -> ArtifactChunk:
     return _chunk(offset, size, data, token)
 
 
+def uploaded(home: Home, ident: str) -> Upload:
+    if not re.fullmatch(r"[0-9a-f]{32}", ident):
+        raise PermissionError
+    folder = home.path / "attachments" / ident
+    with open_regular(folder / "meta.json") as record:
+        return Upload.parse(folder, record)
+
+
 def staged(home: Home, part: AttachmentPart) -> Delivery:
     """The verified user row names one staged file, never the original local path."""
-    if not re.fullmatch(r"[0-9a-f]{32}", part.attachment) or not valid_name(part.name):
+    upload = uploaded(home, part.attachment)
+    if upload.file.name != part.name or upload.file.mime != part.mime:
         raise PermissionError
-    path = home.path / "attachments" / part.attachment / part.name
-    if path.resolve(strict=True) != path:
-        raise PermissionError
-    mime = mimetypes.guess_type(part.name)[0] or part.mime
-    return Delivery(mime, path)
+    return Delivery(mimetypes.guess_type(part.name)[0] or part.mime, upload)
 
 
 def preview_staged(home: Home, file: Attachment, thumbnail: bool) -> ArtifactFile:
     """A draft has no message yet. Verify its receipt against this profile's completed upload."""
-    part = AttachmentPart(attachment=file.id, name=file.name, mime=file.mime)
-    delivery = staged(home, part)
-    path = delivery.content
-    if not isinstance(path, Path):
+    upload = uploaded(home, file.id)
+    if upload.file != file:
         raise PermissionError
-    with open_regular(path.parent / "meta.json") as record:
-        raw = record.read(8193)
-    if len(raw) > 8192 or json.loads(raw) != {"name": file.name, "mime": file.mime, "size": file.size}:
-        raise PermissionError
-    data = _regular(path)
-    if len(data) != file.size:
-        raise PermissionError
-    return _file(delivery.mime, data, thumbnail)
+    return _file(mimetypes.guess_type(file.name)[0] or file.mime, _regular(upload), thumbnail)
 
 
 def embedded(value: str) -> Delivery:

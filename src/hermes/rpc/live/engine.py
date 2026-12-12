@@ -71,6 +71,7 @@ from hermes.model import Cancel, Cancelled, context_window, supported_efforts
 from hermes.rpc import prompt_context
 from hermes.rpc.events import TurnOutcome, WithdrawReason
 from hermes.rpc.handlers import config_files
+from hermes.rpc.handlers.attachments import Attachments
 from hermes.rpc.handlers.records import tool_end, transcript_message
 from hermes.rpc.live.sessions import Ended, Host, Job, Unanswered
 from hermes.rpc.methods import NewSession
@@ -165,6 +166,10 @@ class AgentEngine:
 
     def run(self, job: Job, host: Host) -> Ended:
         with self._running_session(job.session):
+            # Queued turns can wait behind another turn long after initial admission.
+            for file in job.attachments:
+                if not Attachments(self.home).available(file):
+                    return Ended("failed", f"{file.name} changed or is unavailable. Attach the file again.")
             uploads = tuple(Upload(file.id, file.name, file.mime) for file in job.attachments)
             message = (UserMessage((Relayed(job.text),)) if job.notice
                        else UserMessage.typed(job.text, uploads=uploads,

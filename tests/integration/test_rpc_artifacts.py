@@ -237,6 +237,12 @@ def test_staged_uploads_open_only_from_the_verified_chat_and_row(tmp_path: Path)
         assert client.fails(read, {**params, "message": "edited"}) == "not_found"
         assert client.fails(read, {**params, "session": "wrong"}) == "not_found"
         path = tmp_path / "attachments" / upload.id / upload.name
+        download = "sessions.download_artifact"
+        assert client.ok(download, {"delivery": params})["data"] == "e30="
+        path.write_bytes(b"[]")
+        assert client.fails(read, params) == "not_found"
+        assert client.fails(download, {"delivery": params}) == "not_found"
+        path.write_bytes(b"{}")
         path.rename(path.parent / "original")
         path.symlink_to(path.parent / "meta.json")
         assert client.fails(read, params) == "not_found"
@@ -452,3 +458,155 @@ def test_attachment_preview_requires_the_completed_upload_in_the_owning_profile(
     finally:
         other.close()
         owner.close()
+
+
+@pytest.mark.parametrize("source", ["path", "bytes"])
+def test_draft_and_send_reject_an_in_place_edit_of_identical_length(tmp_path: Path, source: str) -> None:
+    block = 1 << 20
+    original = b"a" * block + b"tail"
+    device = tmp_path / "report.txt"
+    device.write_bytes(original)
+    client = Client(tmp_path)
+    try:
+        if source == "path":
+            file = client.ok("attachments.add_path", {"path": str(device)})
+        else:
+            file = client.ok("attachments.put", {"name": device.name, "mime": "text/plain",
+                                                 "data": base64.b64encode(original).decode()})
+        folder = tmp_path / "attachments" / file["id"]
+        upload = folder / device.name
+        preview = "attachments.preview"
+        request = {"attachment": file}
+        send = {"session": "unexpected", "request": "read", "text": "look", "attachments": [file["id"]],
+                "create": {"source": "desktop"}}
+        for index in (0, block, len(original) - 1):
+            with upload.open("r+b") as changed:
+                changed.seek(index)
+                changed.write(b"!")
+            assert client.fails(preview, request) == "not_found"
+            assert client.fails("turn.send", send) == "not_found"
+            upload.write_bytes(original)
+        record = folder / "meta.json"
+        receipt = json.loads(record.read_text())
+        assert len(receipt["block_sha256"]) == 2
+        for malformed in ([], ["a" * 64], ["?" * 64, "0" * 64], None):
+            record.write_text(json.dumps({**receipt, "block_sha256": malformed}))
+            assert client.fails(preview, request) == "not_found"
+            assert client.fails("turn.send", send) == "not_found"
+        # Older uploads have only these three fields and must remain usable.
+        legacy = {key: file[key] for key in ("name", "mime", "size")}
+        record.write_text(json.dumps(legacy))
+        assert base64.b64decode(client.ok(preview, request)["data"]) == original
+        assert client.ok("turn.send", send)["status"] == "started"
+        assert json.loads(record.read_text()) == legacy
+    finally:
+        client.close()
+
+
+def test_queue_rechecks_the_attachment_after_the_previous_turn(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import sqlite3
+    import threading
+    from contextlib import closing
+
+    from tests.e2e import fake_provider
+
+    started, release = threading.Event(), threading.Event()
+    original = fake_provider.Script.next_step
+
+    def hold(script, body):
+        step, number = original(script, body)
+        if number == 1:
+            started.set()
+            assert release.wait(30)
+        return step, number
+
+    monkeypatch.setattr(fake_provider.Script, "next_step", hold)
+    log = tmp_path / "requests"
+    server = fake_provider.serve([{"text": "first reply"}, {"text": "unexpected second request"}], log)
+    try:
+        (tmp_path / "config.yaml").write_text(
+            "model:\n  provider: custom\n  default: local-model\n  api_key: test\n"
+            f"  base_url: http://127.0.0.1:{server.server_address[1]}/v1\n")
+        key = {"session": "busy"}
+        with closing(Client(tmp_path)) as client:
+            upload = client.ok("attachments.put", {"name": "a.txt", "mime": "text/plain", "data": "YQ=="})
+            client.ok("turn.send", {**key, "request": "first", "text": "hello", "create": {"source": "desktop"}})
+            try:
+                assert started.wait(20)
+                receipt = client.ok("turn.send", {**key, "request": "second", "text": "read these notes",
+                                                 "mode": "queue", "attachments": [upload["id"]]})
+                assert receipt["status"] == "queued"
+                (tmp_path / "attachments" / upload["id"] / "a.txt").write_bytes(b"!")
+            finally:
+                release.set()
+            with closing(sqlite3.connect(tmp_path / "state.db")) as db:
+                def outcome():
+                    return db.execute("SELECT outcome FROM session_admissions WHERE request_id='second'").fetchone()
+
+                rows = client.until("sessions.messages", lambda _: outcome()[0] is not None, key)
+                assert outcome() == ("failed",)
+                assert [message["role"] for message in rows["messages"]] == ["user", "assistant"]
+        calls = [json.loads(line)["body"] for line in log.read_text().splitlines()]
+        assert len([body for body in calls if body.get("tools")]) == 1
+    finally:
+        release.set()
+        server.shutdown()
+        server.server_close()
+
+
+@pytest.mark.parametrize("size", [0, 1, 1 << 20, (1 << 20) + 19])
+def test_verified_staged_download_reads_only_approved_blocks(tmp_path: Path, size: int) -> None:
+    from hermes.rpc.artifact_files import download, staged
+    from hermes.rpc.handlers.attachments import Attachments
+    from hermes.rpc.types import AttachmentPart, MessageId
+
+    home = Home.at(tmp_path)
+    data = bytes(range(251)) * (size // 251) + bytes(range(size % 251))
+    receipt = Attachments(home).put("report.txt", "text/plain", data)
+    part = AttachmentPart(attachment=receipt.id, name=receipt.name, mime=receipt.mime)
+    delivery = staged(home, part)
+    origin = ReadArtifact(session=SessionId("chat"), message=MessageId("first"), identity="upload:" + receipt.id)
+    first = download(delivery, DownloadArtifact(delivery=origin))
+    assert first.size == size
+    assert base64.b64decode(first.data) == data[:1 << 20]
+    if size > 1 << 20:
+        partial = download(delivery, DownloadArtifact(delivery=origin, offset=17, version=first.version))
+        assert base64.b64decode(partial.data) == data[17:17 + (1 << 20)]
+        path = tmp_path / "attachments" / receipt.id / receipt.name
+        with path.open("r+b") as target:
+            target.seek(size - 1)
+            target.write(b"!")
+        with pytest.raises(PermissionError):
+            download(delivery, DownloadArtifact(delivery=origin, offset=1 << 20, version=first.version))
+
+
+def test_accepted_receipts_are_always_bounded_and_readable(tmp_path: Path) -> None:
+    from hermes.rpc.handlers.attachments import Attachments
+
+    store = Attachments(Home.at(tmp_path))
+    with pytest.raises(Fail):
+        store.put("notes.txt", "x" * 9000, b"x")
+    upload = store.put("📕" * 190, "text/plain", b"data")
+    assert store.resolve((upload.id,)) == (upload,)
+    assert store.file(upload.id).read_bytes() == b"data"
+
+
+def test_a_selection_that_grows_during_copy_leaves_no_unpublished_bytes(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from hermes.rpc.handlers import attachments
+
+    home = Home.at(tmp_path)
+    source = tmp_path / "report.txt"
+    source.write_bytes(b"one")
+    create = attachments.Attachments._publish
+
+    def grow(self, name, mime, stream):
+        source.write_bytes(b"unexpected increase")
+        return create(self, name, mime, stream)
+
+    monkeypatch.setattr(attachments, "MAX_BYTES", 8)
+    monkeypatch.setattr(attachments.Attachments, "_publish", grow)
+    with pytest.raises(Fail):
+        attachments.Attachments(home).add_path(str(source))
+    assert not any(path.is_file() for path in (tmp_path / "attachments").rglob("*"))

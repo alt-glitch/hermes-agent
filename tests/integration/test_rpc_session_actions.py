@@ -387,6 +387,11 @@ def test_uploads_survive_a_fork_and_preflight_before_an_edit(tmp_path: Path) -> 
         client.ok("sessions.branch", request)
         rows = client.ok("sessions.messages", {"session": "copy"})["messages"]
         assert rows[-2]["parts"] == expected
+        image.write_bytes(b"!")
+        refused = client.call("sessions.rewind", {"session": "copy", "through": rows[-2]["id"]})
+        assert refused["error"]["data"]["kind"] == "not_found"
+        assert client.ok("sessions.messages", {"session": "copy"})["messages"] == rows
+        image.write_bytes(b"a")
         image.rename(tmp_path / "gone")
         refused = client.call("sessions.rewind", {"session": "copy", "through": rows[-2]["id"]})
         assert refused["error"]["data"]["kind"] == "not_found"
