@@ -565,7 +565,7 @@ const ChatList = ({ now }: { readonly now: number }) => {
   }
   return (
     <Announce value={setAnnouncement}>
-      <section ref={panel} className="portal-chats-panel">
+      <section ref={panel} data-tour="sessions-sidebar" className="portal-chats-panel">
         <div className="portal-chats-header">
           <span className="portal-chats-title">{t.t('simplifiedAgents.chats')}</span>
           <FilterMenu className="portal-icon-button" hasMessaging={messaging}>
@@ -616,6 +616,7 @@ const ChatList = ({ now }: { readonly now: number }) => {
           <div className="portal-new-chat" ref={split}>
             <button
               aria-label={t.t('sidebar.nav.new-session')}
+              data-tour="sidebar-nav-new-session"
               className="portal-new-chat-main"
               onClick={() => newChat()}
               type="button"
