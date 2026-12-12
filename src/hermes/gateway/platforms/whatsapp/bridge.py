@@ -244,7 +244,7 @@ def _open_log(path: Path) -> Any:
         handle.close()
 
 
-def prepare(layout: Layout) -> None:
+def prepare(layout: Layout, *, pairing: bool = False) -> None:
     """What retrying cannot fix, checked before anything starts; then the bridge's packages."""
     if layout.node is None:
         raise Fatal("Node.js is not installed — install Node.js and re-run `hermes gateway`.")
@@ -255,10 +255,11 @@ def prepare(layout: Layout) -> None:
                             ignore=shutil.ignore_patterns("node_modules"))
     if not layout.script.exists():
         raise Fatal(f"WhatsApp bridge script missing at {layout.script}.")
-    if not (layout.session / "creds.json").exists():
+    if not pairing and not (layout.session / "creds.json").exists():
         raise Fatal("WhatsApp enabled but not paired — pair from the dashboard or run `hermes whatsapp`.")
-    with contextlib.suppress(OSError):
-        os.chmod(layout.session, 0o700)   # the session holds the account's keys
+    if not pairing:
+        with contextlib.suppress(OSError):
+            os.chmod(layout.session, 0o700)   # the session holds the account's keys
     install(layout)
 
 
@@ -337,6 +338,15 @@ def _recorded(pidfile: Path) -> tuple[int, int | None] | None:
 def _still(pid: int, start: int) -> bool:
     found = ProcessId.read(pid)
     return found is not None and found.start_ticks == start
+
+
+def running(layout: Layout) -> bool:
+    """A pairing must never replace a session in use by the gateway."""
+    recorded = _recorded(layout.pidfile)
+    if recorded is None:
+        return False
+    pid, start = recorded
+    return _still(pid, start) if start is not None else ProcessId.read(pid) is not None
 
 
 def reap(layout: Layout) -> None:

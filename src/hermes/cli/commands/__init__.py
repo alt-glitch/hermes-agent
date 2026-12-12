@@ -30,4 +30,6 @@ __all__ = [
     "vault",
     "version",
     "webhook",
+    "whatsapp",
+    "whatsapp_cloud",
 ]
