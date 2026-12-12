@@ -11,8 +11,9 @@ afterEach(() => {
 })
 
 const activate = async (app: AppWindow, text: string, modified: boolean) => {
+  // Xterm underlines OSC 8 labels and renders each underlined space as NBSP.
   const row =
-    "[...document.querySelectorAll('.xterm-rows > div')].find(e=>e.textContent.trim()===" +
+    "[...document.querySelectorAll('.xterm-rows > div')].find(e=>e.textContent.replaceAll('\\u00a0',' ').trim()===" +
     JSON.stringify(text) +
     ')'
   await app.waitFor('!!' + row, 'terminal output ' + text)
