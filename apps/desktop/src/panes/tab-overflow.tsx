@@ -1,5 +1,5 @@
 import { Popover } from 'radix-ui'
-import { useLayoutEffect, useState, type RefObject } from 'react'
+import { useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import { useServices } from '../app/services'
 import { useTabTitle } from '../sessions/tab-title'
 import { Command, CommandEmpty, CommandInput, CommandItem, CommandList } from '../ui/command'
@@ -77,6 +77,7 @@ export const TabOverflow = ({
 const Picker = ({ group, hidden }: { readonly group: Group; readonly hidden: number }) => {
   const { t, workspace } = useServices()
   const [open, setOpen] = useState(false)
+  const menu = useRef<HTMLDivElement>(null)
   const label = t.t('titlebar.search') + ' · ' + t.t('zones.tabCount', { count: group.tabs.length })
   return (
     <Popover.Root open={open} onOpenChange={setOpen}>
@@ -86,6 +87,12 @@ const Picker = ({ group, hidden }: { readonly group: Group; readonly hidden: num
       </Popover.Trigger>
       <Popover.Portal>
         <Popover.Content
+          ref={menu}
+          onCloseAutoFocus={event => {
+            // Radix defers returning focus to the trigger. Leave a reopened
+            // search field alone if it has already mounted in the meantime.
+            if (menu.current) event.preventDefault()
+          }}
           align="end"
           aria-label={label}
           className={menuSurfaceClass + ' portal-tab-overflow-menu'}
