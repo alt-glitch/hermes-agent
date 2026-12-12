@@ -20,6 +20,7 @@ export type Contribution =
 
 export interface PluginContext {
   readonly id: string
+  readonly source: string
   readonly storage: {
     get(key: string, fallback?: unknown): unknown
     set(key: string, value: unknown): void
@@ -28,8 +29,18 @@ export interface PluginContext {
   register(item: Contribution): () => void
   registerMany(items: readonly Contribution[]): () => void
   registerSettingsPage(page: SettingsPage): () => void
+  setTimeout(callback: () => void, ms: number): () => void
   setInterval(callback: () => void, ms: number): () => void
-  addEventListener(type: string, callback: EventListener): () => void
+  addEventListener(
+    ...args:
+      | [type: string, callback: EventListener]
+      | [
+          target: EventTarget,
+          type: string,
+          callback: EventListenerOrEventListenerObject,
+          options?: AddEventListenerOptions | boolean,
+        ]
+  ): () => void
   onDispose(dispose: () => void): void
 }
 

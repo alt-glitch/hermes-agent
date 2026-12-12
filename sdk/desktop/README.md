@@ -81,8 +81,12 @@ compiler at runtime.
   `ctx.storage.get(key, fallback)` and remove with `ctx.storage.remove(key)`.
   The local app stores the plugin's record in its UI preferences, with a
   256 KiB character limit. Keep credentials out of these values.
-- Registration functions return disposers. Use `ctx.setInterval`,
-  `ctx.addEventListener` and `ctx.onDispose` to tie work to the frame.
+- Registration functions return disposers. Use `ctx.setTimeout`,
+  `ctx.setInterval`, `ctx.addEventListener(target, type, listener, options)`
+  and `ctx.onDispose` to tie work to the frame. The two-argument form
+  `ctx.addEventListener(type, listener)` listens on the plugin's window.
+  `ctx.source` identifies the plugin as `plugin:<id>`.
+  Settings written during registration are saved only after it succeeds.
   A registration failure or a ten-second timeout surfaces on the plugin card.
   Reload, disable and window closure tear down the frame. Persist changes
   when they happen, since final cleanup cannot be guaranteed after a crash.

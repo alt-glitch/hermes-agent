@@ -7,6 +7,7 @@ import { parseJson } from '@hermes/wire'
 
 import { slotKey, type Instruction, type Load, type Notice, type Slot } from './messages'
 import * as sdk from './sdk'
+import { createLifetime } from './lifetime'
 
 const moduleUrl = (text: string) => URL.createObjectURL(new Blob([text], { type: 'text/javascript' }))
 
@@ -40,12 +41,12 @@ function valid(value: unknown): value is sdk.HermesPlugin {
   )
 }
 
-function storage(values: string | null, send: (message: Notice) => void): sdk.PluginContext['storage'] {
+function storage(values: string | null, write: (values: string) => void): sdk.PluginContext['storage'] {
   const saved = parseJson(values ?? '{}')
   const data = new Map<string, unknown>(
     saved && typeof saved === 'object' && !Array.isArray(saved) ? Object.entries(saved) : [],
   )
-  const save = () => send({ kind: 'save', values: JSON.stringify(Object.fromEntries(data)) })
+  const save = () => write(JSON.stringify(Object.fromEntries(data)))
   return {
     get: (key, fallback) => (data.has(key) ? data.get(key) : fallback),
     set: (key, value) => {
@@ -68,10 +69,11 @@ async function load({ id, source, values }: Load, port: MessagePort) {
       kind: 'failure',
       message: (error instanceof Error ? error.message : String(error)).slice(0, 1000),
     })
-  const clean: (() => void)[] = []
+  const lifetime = createLifetime(fail)
   const root = createRoot(document.body, { onUncaughtError: fail })
   const items = new Map<string, Item>()
   let name = ''
+  let pendingStorage: string | null = null
   const publish = () => {
     if (name)
       send({
@@ -110,6 +112,8 @@ async function load({ id, source, values }: Load, port: MessagePort) {
   }
   const context: sdk.PluginContext = {
     id,
+    source: 'plugin:' + id,
+    ...lifetime.resources,
     register,
     registerMany: additions => {
       const off = additions.map(register)
@@ -121,27 +125,20 @@ async function load({ id, source, values }: Load, port: MessagePort) {
       )
       return () => off.forEach(fn => fn())
     },
-    storage: storage(values, send),
-    setInterval: (callback, ms) => {
-      const timer = window.setInterval(callback, ms)
-      const off = () => window.clearInterval(timer)
-      clean.push(off)
-      return off
-    },
-    addEventListener: (type, callback) => {
-      window.addEventListener(type, callback)
-      const off = () => window.removeEventListener(type, callback)
-      clean.push(off)
-      return off
-    },
-    onDispose: fn => clean.push(fn),
+    // Failed setup must leave the previous working settings intact. Reads
+    // still see all staged writes during an async registration.
+    storage: storage(values, next => {
+      if (name) send({ kind: 'save', values: next })
+      else pendingStorage = next
+    }),
   }
   window.addEventListener('error', event => fail(event.message))
   window.addEventListener('unhandledrejection', event => fail(event.reason))
   port.addEventListener('message', ({ data }: MessageEvent<Instruction>) => {
     if (data.kind === 'dispose') {
-      root.unmount()
-      for (const fn of clean.toReversed()) fn()
+      context.onDispose(() => root.unmount())
+      lifetime.dispose()
+      port.postMessage('disposed')
       port.close()
       return
     }
@@ -176,6 +173,7 @@ async function load({ id, source, values }: Load, port: MessagePort) {
       throw new Error('A plugin needs a name and at least one supported contribution.')
     name = plugin.name
     publish()
+    if (pendingStorage !== null) send({ kind: 'save', values: pendingStorage })
   } catch (error) {
     fail(error)
   }

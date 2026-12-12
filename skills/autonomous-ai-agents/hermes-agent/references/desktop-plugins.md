@@ -55,7 +55,8 @@ terminal commands or chat-platform integrations, use the Python plugin SDK.
   `ctx.storage.get(key, fallback)` and clear via `ctx.storage.remove(key)`.
   The app persists up to 262,144 UTF-16 code units per plugin settings record.
   Keep credentials and sensitive data out of it.
-- Use `ctx.setInterval`, `ctx.addEventListener` and `ctx.onDispose` to
+- Use `ctx.setTimeout`, `ctx.setInterval`,
+  `ctx.addEventListener(target, type, listener, options)` and `ctx.onDispose` to
   manage subscriptions. Save changes promptly in case the app exits before
   a callback can run.
 

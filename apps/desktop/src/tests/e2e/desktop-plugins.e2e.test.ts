@@ -141,8 +141,14 @@ for (const shell of ['portal', 'classic'] as const) {
       )
       writeFileSync(
         file,
-        `export default {id:'trail',name:'Trail Notes',register(ctx){
+        `export default {id:'trail',name:'Trail Notes',async register(ctx){
         ctx.register({area:'statusBar.right',id:'pending',render:()=>null})
+        ctx.storage.set('count', 999)
+        ctx.onDispose(()=>{throw new Error('Bad cleanup')})
+        await new Promise(resolve=>{
+          ctx.addEventListener(window,ctx.source,resolve,{once:true})
+          ctx.setTimeout(()=>window.dispatchEvent(new Event('plugin:trail')),0)
+        })
         throw new Error('Failed after registration')
       }}`,
       )
@@ -158,6 +164,7 @@ for (const shell of ['portal', 'classic'] as const) {
         `document.querySelector('${row}').innerText.includes('Failed after registration') && !document.querySelector('iframe[title=trail]')`,
         'failed registration rolled back',
       )
+      expect(await next.eval(`${saved}.then(value=>value?.count)`)).toBe(2)
     })
   }, 120_000)
 }

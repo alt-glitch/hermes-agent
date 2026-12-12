@@ -50,12 +50,21 @@ export function launch(
   frame.style.cssText = 'border:0;display:block;width:100%;height:100%'
   const { port1, port2 } = new MessageChannel()
   let alive = true
+  let expiry: number | undefined
+  const remove = () => {
+    window.clearTimeout(expiry)
+    port1.close()
+    frame.remove()
+  }
   const timer = window.setTimeout(
     () => receive({ kind: 'failure', message: 'Plugin did not register within ten seconds.' }),
     10000,
   )
   port1.addEventListener('message', ({ data }: MessageEvent<unknown>) => {
-    if (!alive) return
+    if (!alive) {
+      if (data === 'disposed') remove()
+      return
+    }
     const parsed = notice.parse(data)
     if (!parsed.ok) {
       receive({ kind: 'failure', message: 'Invalid plugin response. Check the desktop SDK contract.' })
@@ -94,10 +103,9 @@ export function launch(
       window.clearTimeout(timer)
       frame.style.display = 'none'
       send({ kind: 'dispose' })
-      port1.close()
-      // Give synchronous disposal callbacks their final turn. Removing the
-      // document ends all timers and subscriptions even if teardown failed.
-      window.setTimeout(() => frame.remove(), 0)
+      // Let synchronous cleanup finish. A failed or unresponsive module
+      // cannot keep its document alive by withholding the acknowledgement.
+      expiry = window.setTimeout(remove, 250)
     },
   }
 }
