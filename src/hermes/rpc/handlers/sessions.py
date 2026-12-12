@@ -4,12 +4,15 @@ All on `hermes.store.catalog.Catalog`, which answers for a conversation by its l
 session id a client holds stays valid when compression continues it in a new row.
 """
 
+import hashlib
 import json
 import re
 import time
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, assert_never
 
+from hermes.core.config import retention as preferences
+from hermes.core.config.store import Unreadable
 from hermes.core.ids import stored_session_id
 from hermes.core.profiles.ownership import RunsElsewhere, require_local
 from hermes.core.scalars import parse_bool
@@ -36,7 +39,7 @@ from hermes.rpc.types import (
     SessionId,
     TextPart,
 )
-from hermes.store import retention
+from hermes.store import prune_advisor, retention
 from hermes.store.queries import (
     Archived,
     BadCursor,
@@ -71,6 +74,8 @@ def register(handlers: Handlers[Services]) -> None:
     handlers.add(m.SESSION_CONTEXT_BREAKDOWN)(context_breakdown)
     handlers.add(m.SESSION_COMPRESS)(compress)
     handlers.add(m.SESSION_PRUNE)(prune)
+    handlers.add(m.SESSIONS_PRUNE_ADVICE)(prune_advice)
+    handlers.add(m.SESSIONS_PRUNE_DECIDE)(prune_decide)
     handlers.add(m.SESSIONS_MESSAGES)(messages)
     handlers.add(m.SESSIONS_UPDATE)(update)
     handlers.add(m.SESSIONS_DELETE)(delete)
@@ -183,6 +188,45 @@ def context_breakdown(call: Call[Services], params: m.SessionRef) -> m.SessionCo
     return m.SessionContext(model=report.model, context_max=window, context_used=report.context_used,
                             estimated_total=report.estimated_total, source=report.source,
                             categories=tuple(m.ContextCost(id=c.id, tokens=c.tokens) for c in report.categories))
+
+
+def _offer(services: Services) -> prune_advisor.Offer | None:
+    owner = services.profile_owner
+    if owner.problem():
+        return None
+    current = prune_advisor.offer(owner.path, config_files.environ())
+    return current if current and current.owner == owner else None
+
+
+def _token(offer: prune_advisor.Offer) -> str:
+    policy = (str(offer.owner.path), offer.owner.identity, offer.days)
+    return hashlib.sha256(json.dumps(policy).encode()).hexdigest()
+
+
+def prune_advice(call: Call[Services], params: m.Empty) -> m.PruneAdvice:
+    current = _offer(call.services)
+    if current is not None:
+        advice = current.refresh() if current.stale else current.cached
+        if advice is not None:
+            return m.PruneAdvice(offer=_token(current), lines=advice.lines())
+    return m.PruneAdvice()
+
+
+def prune_decide(call: Call[Services], params: m.PruneDecision) -> m.Ok:
+    current = _offer(call.services)
+    if current is None or _token(current) != params.offer:
+        raise Fail("conflict", "This low-disk reminder is no longer current.")
+    try:
+        if params.action == "later":
+            preferences.later(current.owner, current.environ, offered_days=current.days)
+        else:
+            preferences.save(current.owner, current.environ, params.action == "on", offered_days=current.days)
+            config_files.changed(call.services, "sessions.auto_prune")
+    except ValueError as error:
+        raise Fail("conflict", str(error)) from error
+    except (OSError, Unreadable) as error:
+        raise Fail("internal", preferences.SAVE_FAILED) from error
+    return m.Ok()
 
 
 def prune(call: Call[Services], params: m.PruneSessions) -> m.Pruned:

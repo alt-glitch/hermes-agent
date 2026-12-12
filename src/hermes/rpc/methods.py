@@ -248,6 +248,18 @@ class PruneSessions:
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
+class PruneAdvice:
+    offer: str | None = None
+    lines: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class PruneDecision:
+    offer: str
+    action: Literal["on", "off", "later"]
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
 class Pruned:
     deleted: int
     routing_deleted: int
@@ -377,6 +389,10 @@ class Export:
     content: str
 
 
+SESSIONS_PRUNE_ADVICE = Method("sessions.prune_advice", Empty, PruneAdvice,
+                               "Check for a low-disk reminder for this profile.")
+SESSIONS_PRUNE_DECIDE = Method("sessions.prune_decide", PruneDecision, Ok,
+                               "Answer an outstanding low-disk reminder.", Lane.WRITE, (ev.ConfigChanged,))
 SESSIONS_LIST = Method("sessions.list", ListSessions, SessionPage, "A page of the session list.")
 PROCESSES_LIST = Method("processes.list", SessionRef, ProcessList,
                         "The session's background processes as values (state, output tail, watch).")
@@ -2207,6 +2223,7 @@ METHODS: tuple[Method, ...] = (
     HELLO, PING,
     SESSIONS_ARTIFACTS, SESSIONS_READ_ARTIFACT, SESSIONS_DOWNLOAD_ARTIFACT,
     LINKS_PREVIEW, FOREIGN_LIST, FOREIGN_PREVIEW, FOREIGN_IMPORT,
+    SESSIONS_PRUNE_ADVICE, SESSIONS_PRUNE_DECIDE,
     SESSIONS_LIST, SESSIONS_QUERY, SESSIONS_SEARCH, SESSIONS_GET, SESSIONS_MESSAGES, SESSIONS_UPDATE, SESSIONS_DELETE,
     SESSIONS_BRANCH, SESSIONS_EXPORT, SESSIONS_REWIND, PROCESSES_LIST, PROCESSES_STOP, DELEGATIONS_LIST,
     DELEGATIONS_CONTROL, PROJECTS_LIST, PROJECTS_OPEN, PROJECTS_CREATE, PROJECTS_DELETE,
