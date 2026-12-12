@@ -123,7 +123,7 @@ test('cron runs: portal: edit a script-only routine and preserve an unavailable 
       'its archived script output',
     )
     expect(await app.eval("!!document.querySelector('button.cron-attempt')")).toBe(false)
-    await app.click('.routines-icon')
+    await app.click('.routines-icon[aria-label="Edit routine"]')
     await app.waitFor(
       '!!document.querySelector(\'.cron-destinations input[value="bot-chat:default"]\')',
       'local Bot Chat as a destination',
@@ -272,7 +272,7 @@ test('routines: portal sets a weekday, clock, run limit and previous-run context
     expect(job.schedule.expr).toBe('20 14 * * 5')
     expect(job.repeat.times).toBe(6)
     expect(job.context_from).toEqual(['self'])
-    await app.click('.routines-card .routines-icon')
+    await app.click('.routines-card .routines-icon[aria-label="Edit routine"]')
     await app.waitFor(
       "document.querySelector('.cron-limit')?.value==='6' && document.querySelector('.cron-remember')?.checked",
       'advanced settings restored',
@@ -490,7 +490,7 @@ test('routines: portal creates on the chosen agent and preserves a stale editor 
       throw new Error('Expected a saved work routine')
     expect(jobs).toHaveLength(1)
     expect(field(jobs[0], 'prompt')).toBe('Review invoices')
-    await app.click('.routines-icon')
+    await app.click('.routines-icon[aria-label="Edit routine"]')
     await app.waitFor("!!document.querySelector('.cron-form textarea')", 'the edit form')
     await app.eval("document.querySelector('.cron-form textarea').select()")
     await app.type('Review quarterly invoices')
