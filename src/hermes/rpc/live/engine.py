@@ -91,8 +91,7 @@ from hermes.rpc.types import (
 )
 from hermes.store import lineage
 from hermes.store.delegations import DelegationLedger
-from hermes.tools.exec import process_values, stop_process
-from hermes.tools.exec.results import history
+from hermes.tools.exec import process_history, process_values, stop_process
 
 if TYPE_CHECKING:
     from hermes.core.home import Home
@@ -174,7 +173,7 @@ class AgentEngine:
         opened = self._opened(key)
         live = () if opened is None else process_values(opened.session.tool_state)
         owners = self.catalog.db.read(lambda conn: lineage.conversation(conn, ids.SessionId(key)))
-        return history(self.home.path, set(owners), live)
+        return process_history(self.home.path, set(owners), live)
 
     def delegations(self, key: SessionId) -> tuple[Delegation, ...]:
         """A running call can have finished siblings already in the ledger. Show the live tree once."""

@@ -35,10 +35,12 @@ from hermes.tools.exec.policy import (
     policy,
     unavailable,
 )
+from hermes.tools.exec.results import history as process_history
 
 __all__ = [
     "BACKENDS", "BackendSpec", "Notice", "PolicyError", "TerminalPolicy", "child_environ", "completions", "expecting",
-    "isolated", "next_completion", "policy", "process_values", "run_bounded", "run_text", "stop_process", "unavailable",
+    "isolated", "next_completion", "policy", "process_history", "process_values", "run_bounded", "run_text",
+    "stop_process", "unavailable",
 ]
 
 # The submodules other packages may import (scripts/lint/boundaries.py checks it).
