@@ -649,6 +649,11 @@ export class FakeBackend {
           cwd: session?.cwd ?? this.seed.cwd,
         }
       }
+      case 'setup.runtime_check': {
+        const { current, providers } = this.catalog()
+        const ready = providers.some(row => row.configured && row.id === current?.provider)
+        return { choice: ready ? current : null }
+      }
       case 'models.list':
         return this.catalog()
       case 'config.get':

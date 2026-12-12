@@ -7,8 +7,10 @@ from hermes.core.config import layers, schema
 from hermes.core.config.env import NAME, UNWRITABLE, write_denied
 from hermes.core.endpoint import ALIASES
 from hermes.core.fs import LockTimeout
-from hermes.model import catalog, inventory, supported_efforts
-from hermes.model.routing import fallback_ready
+from hermes.model import catalog, inventory, supported_efforts, turn_request
+from hermes.model.credentials import AuthStore
+from hermes.model.fallback import fallback_chain
+from hermes.model.routing import RouteError, fallback_ready, resolve
 from hermes.rpc import methods as m
 from hermes.rpc.handlers import (
     billing,
@@ -48,6 +50,7 @@ def register(handlers: Handlers[Services]) -> None:
     model_options.register(handlers)
     providers.register(handlers)
     vault.register(handlers)
+    handlers.add(m.SETUP_RUNTIME_CHECK)(runtime_check)
     handlers.add(m.MODELS_LIST)(models_list)
     handlers.add(m.MODELS_SET_DEFAULT)(models_set_default)
     handlers.add(m.CONFIG_GET)(config_get)
@@ -58,6 +61,29 @@ def register(handlers: Handlers[Services]) -> None:
 
 
 # Models.
+
+
+def runtime_check(call: Call[Services], params: m.Empty) -> m.RuntimeCheck:
+    """The static check uses the same routing and credential decisions as a turn.
+    Never send back the endpoint or a resolver error, which may contain credentials.
+    """
+    home = call.services.home
+    environ = config_files.environ(home)
+    snapshot = config_files.read(home)
+    config = layers.effective(snapshot.user, lookup=environ.get)
+    auth = AuthStore.at(home.path).read()
+    for request in (turn_request(config), *fallback_chain(config, environ)):
+        try:
+            route = resolve(request, environ, auth=auth)
+        except (RouteError, ValueError):
+            continue
+        if fallback_ready(route):
+            # An environment expansion can contain a secret, even in a model name.
+            raw = snapshot.merged
+            names = {turn_request(raw).model, *(row.model for row in fallback_chain(raw, {}))}
+            model = route.model if request.model in names else ""
+            return m.RuntimeCheck(choice=ModelChoice(provider=route.provider, model=model))
+    return m.RuntimeCheck(choice=None)
 
 
 def models_list(call: Call[Services], params: m.Empty) -> m.ModelCatalog:

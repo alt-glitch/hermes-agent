@@ -608,6 +608,16 @@ TURN_RESPOND = Method("turn.respond", Respond, Responded, "Answer an approval, c
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
+class RuntimeCheck:
+    choice: ModelChoice | None
+    """First usable route, including fallbacks. None if the profile still needs a provider."""
+
+
+SETUP_RUNTIME_CHECK = Method("setup.runtime_check", Empty, RuntimeCheck,
+                             "Resolve the configured routes without creating a session or sending a request.")
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
 class ModelCatalog:
     current: ModelChoice | None
     """The profile's default model."""
@@ -1946,7 +1956,7 @@ METHODS: tuple[Method, ...] = (
     PROJECTS_UPDATE, PROJECTS_ADD_FOLDER, PROJECTS_SET_ACTIVE,
     PROJECTS_COUNTS, PROJECTS_SESSIONS,
     SESSION_INFO, SESSION_FOLLOW, SESSION_UNFOLLOW, TURN_SEND, TURN_INTERRUPT, TURN_UNQUEUE, TURN_RESPOND,
-    MODELS_LIST, MODELS_SET_DEFAULT, MODELS_PRESET, MODELS_FALLBACKS,
+    SETUP_RUNTIME_CHECK, MODELS_LIST, MODELS_SET_DEFAULT, MODELS_PRESET, MODELS_FALLBACKS,
     PETS_LIST, PETS_SELECT, PETS_READ,
     CONFIG_GET, CONFIG_SET, CONFIG_SCHEMA, SECRETS_LIST, SECRETS_SET,
     PROVIDERS_ACCOUNTS, PROVIDERS_DISCONNECT, PROVIDERS_LOGIN, PROVIDERS_POLL, PROVIDERS_ANSWER,
