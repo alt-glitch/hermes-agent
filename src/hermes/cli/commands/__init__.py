@@ -25,6 +25,7 @@ __all__ = [
     "tools",
     "tui",
     "update",
+    "vault",
     "version",
     "webhook",
 ]

@@ -70,8 +70,8 @@ class Files:
                         raise SecretInConfig(".".join(path))
                     edits.append(_setter(path, value, always))
                     stamp = True
-                case DropValue(path=path):
-                    edits.append(lambda doc, p=path: _drop(doc, p))
+                case DropValue(path=path, prune_empty=prune):
+                    edits.append(functools.partial(_drop, path=path, prune_empty=prune))
                 case Stamp():
                     stamp = True
                 case Reset():
@@ -224,9 +224,11 @@ def _setter(path: tuple[str, ...], value: Value, always: bool) -> Callable[[Docu
     return edit
 
 
-def _drop(doc: Document, path: tuple[str, ...]) -> None:
-    if _at(doc.data, path) is not _MISSING:
-        doc.delete(path)
+def _drop(doc: Document, path: tuple[str, ...], *, prune_empty: bool = False) -> None:
+    if doc.delete(path) and prune_empty:
+        # Decide inside the same locked update, so a concurrently added sibling survives.
+        while (path := path[:-1]) and doc.get(path) == {}:
+            doc.delete(path)
 
 
 def _reset(doc: Document) -> None:

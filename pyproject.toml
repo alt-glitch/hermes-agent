@@ -109,6 +109,9 @@ matrix = [
   "aiohttp-socks==0.12.0; sys_platform == 'linux'",
 ]
 
+[tool.hermes.extras-anchors]
+keychain = "keyring"
+
 [project.scripts]
 hermes = "hermes.cli.entry:main"
 

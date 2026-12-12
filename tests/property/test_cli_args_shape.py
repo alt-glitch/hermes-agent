@@ -101,6 +101,13 @@ def test_each_field_is_argparse_dest_and_admits_what_argparse_stores(spec: Comma
 def _argv(spec: CommandSpec, data: st.DataObject) -> list[str]:
     draw = data.draw
     argv = list(spec.path)
+    # Each group contributes one argument, or none when argparse marks the group optional.
+    selected: dict[int, Arg | None] = {}
+    for group, required in enumerate(spec.groups, 1):
+        choices: list[Arg | None] = [arg for arg in spec.arguments if isinstance(arg, Arg) and arg.mutex == group]
+        if not required:
+            choices.append(None)
+        selected[group] = draw(st.sampled_from(choices))
     for declared in spec.arguments:
         if isinstance(declared, Sub):
             continue
@@ -113,7 +120,7 @@ def _argv(spec: CommandSpec, data: st.DataObject) -> list[str]:
             if o.get("nargs") in ("?", "*") and draw(st.booleans()):
                 continue
             argv.append(draw(word))
-        elif o.get("required") or draw(st.booleans()):
+        elif (selected[declared.mutex] is declared if declared.mutex else o.get("required") or draw(st.booleans())):
             flag = declared.flags[-1]
             if o.get("action") in ("store_true", "store_false", "count"):
                 argv.append(flag)

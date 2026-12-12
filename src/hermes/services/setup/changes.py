@@ -76,6 +76,7 @@ class SetValue:
 @dataclass(frozen=True, slots=True)
 class DropValue:
     path: Path
+    prune_empty: bool = False
 
 
 @dataclass(frozen=True, slots=True)

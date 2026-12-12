@@ -12,6 +12,7 @@ import json
 import re
 from typing import Any
 
+from hermes.core.config.views import VaultSection
 from hermes.tools.browser import session
 from hermes.tools.browser.session import BrowserState, Kind
 from hermes.tools.browser.vault import page as _vault_page
@@ -32,7 +33,7 @@ def _fail(error: str, kind: str | None = None, **extra: Any) -> dict[str, Any]:
 
 
 def _store(ctx: ToolContext) -> VaultStore:
-    return VaultStore(ctx.home.path)
+    return VaultStore(ctx.home.path, storage=ctx.config.view(VaultSection).key_storage)
 
 
 def _list(ctx: ToolContext) -> dict[str, Any]:

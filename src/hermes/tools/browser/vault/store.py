@@ -1,4 +1,4 @@
-"""The local vault: `<HERMES_HOME>/vault/vault.json.enc`, a Fernet token (key in `vault.key`, 0600) over
+"""Vault: `<HERMES_HOME>/vault/vault.json.enc`, a Fernet token (key in `vault.key`, 0600, or the OS keychain) over
 `{"version": 1, "items": [...]}`, the file `main` and `hermes vault` read and write.
 
 An item is `{"id": "vault_<12 hex>", "kind", "label", "origin", "identifier_type", "identifier",
@@ -22,7 +22,10 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
+from cryptography.fernet import InvalidToken
+
 from hermes.core import fs
+from hermes.tools.browser.vault.keys import Backend, Keys, Location, VaultError
 
 KINDS = ("login", "payment", "address")
 IDENTIFIER_TYPES = ("email", "phone", "username")
@@ -36,10 +39,6 @@ ADDRESS_FIELDS = {"address_line1": "address-line1", "address_line2": "address-li
                   "state": "address-level1", "postal_code": "postal-code", "country": "country-name"}
 _DEFAULT_PORTS = {"http": 80, "https": 443}
 _ALGOS = {"SHA1": "sha1", "SHA256": "sha256", "SHA512": "sha512"}
-
-
-class VaultError(Exception):
-    """Safe to show: never carries a secret value."""
 
 
 def normalize_origin(url: str) -> str:
@@ -134,45 +133,42 @@ class Item:
 
 
 class VaultStore:
-    def __init__(self, home: Path) -> None:
+    def __init__(self, home: Path, *, storage: str = "file", backend: Backend | None = None) -> None:
         self.base = Path(home) / "vault"
-        self.path, self.key_path = self.base / "vault.json.enc", self.base / "vault.key"
+        self.keys = Keys(self.base, storage=storage.strip().lower(), backend=backend)
+        self.path, self.key_path = self.keys.ciphertext, self.keys.file
 
     def _lock(self) -> fs.FileLock:
         self.base.mkdir(mode=0o700, parents=True, exist_ok=True)
         return fs.FileLock(str(self.base / ".vault.lock"))
 
-    def _fernet(self, *, create: bool) -> Any:
-        from cryptography.fernet import Fernet
+    def location(self) -> Location:
+        with self._lock():
+            return self.keys.location()
 
-        if self.key_path.exists():
-            return Fernet(self.key_path.read_bytes().strip())
-        if (self.base / "vault.keyref").exists():
-            raise VaultError("This vault's key is kept in the OS keychain (vault.key_storage: keychain), which this "
-                             "build cannot read. Run `hermes vault key migrate --to file` to keep it in vault.key.")
-        if self.path.exists() and self.path.stat().st_size:
-            raise VaultError(f"The vault key could not be found (vault.key is missing). vault.json.enc in {self.base} "
-                             "was left untouched.")
-        if not create:
-            return None
-        key = Fernet.generate_key()
-        fs.write_secret(self.key_path, key)
-        return Fernet(key)
+    def migrate_key(self, target: str) -> Location:
+        with self._lock():
+            self.keys.migrate(target)
+            return self.keys.location()
 
     def _read(self) -> list[dict[str, Any]]:
         if not self.path.exists() or not self.path.stat().st_size:
             return []
-        from cryptography.fernet import InvalidToken
-
         try:
-            raw = self._fernet(create=False).decrypt(self.path.read_bytes())
+            raw = self.keys.cipher().decrypt(self.path.read_bytes())
             data = json.loads(raw.decode("utf-8"))
         except InvalidToken as exc:
             raise VaultError("vault file could not be decrypted (key mismatch or corruption)") from exc
         except (ValueError, AttributeError) as exc:
             raise VaultError("vault file is corrupted (invalid JSON)") from exc
         items = data.get("items") if isinstance(data, dict) else None
-        return [i for i in items if isinstance(i, dict)] if isinstance(items, list) else []
+        if not isinstance(items, list) or any(not isinstance(item, dict) for item in items):
+            raise VaultError("vault file is corrupted (invalid items)")
+        return items
+
+    def _write(self, items: list[dict[str, Any]]) -> None:
+        payload = json.dumps({"version": 1, "items": items}).encode()
+        fs.write_secret(self.path, self.keys.cipher().encrypt(payload))
 
     def items(self) -> list[Item]:
         with self._lock():
@@ -188,9 +184,17 @@ class VaultStore:
                   "created_at": datetime.now(UTC).isoformat()}
         with self._lock():
             items = self._read()
-            fernet = self._fernet(create=True)
-            fs.write_secret(self.path, fernet.encrypt(json.dumps({"version": 1, "items": [*items, record]}).encode()))
+            self._write([*items, record])
         return Item.of(record)
+
+    def remove(self, handle: str) -> bool:
+        with self._lock():
+            items = self._read()
+            kept = [item for item in items if item.get("id") != handle]
+            if len(kept) == len(items):
+                return False
+            self._write(kept)
+            return True
 
 
 def _validated(kind: str, label: str, secret: dict[str, Any], origin: str | None) -> dict[str, Any]:
