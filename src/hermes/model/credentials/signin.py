@@ -36,9 +36,9 @@ from hermes.model.credentials.login.flow import (
     device_instructions,
     transport,
 )
-from hermes.model.credentials.oauth import Places, Post, jwt_claims, label_from_token
+from hermes.model.credentials.oauth import NotSent, Places, Post, jwt_claims, label_from_token
 from hermes.model.credentials.seed import STATUS_KEYS, Sources, disk_row, load, ordered
-from hermes.model.credentials.store import AuthStore, PoolRow, RowId, pool_rows
+from hermes.model.credentials.store import AuthStore, PoolRow, RowId, epoch, pool_rows
 
 if TYPE_CHECKING:
     from hermes.model.credentials.login.handoff import Outcome
@@ -420,8 +420,6 @@ def _nous(ctx: Context, before: list[PoolRow]) -> SignedIn:
 
 def grant_expiring(state: Mapping[str, object], now: EpochSeconds) -> bool:
     """The Nous grant behind a login ends within three days (its refresh horizon, else 30 days after approval)."""
-    from hermes.model.credentials.store import epoch
-
     deadline = epoch(state.get("refresh_expires_at"))
     approved = epoch(state.get("grant_obtained_at"))
     deadline = deadline if deadline is not None else (approved + 30 * 86400 if approved is not None else None)
@@ -594,7 +592,6 @@ def _login_failed_text(error: LoginFailed, home_name: str, in_profile: bool) -> 
 
 def _nous_failure_lines(error: BaseException, retry: str) -> list[str]:
     from hermes.model.credentials.login import nous
-    from hermes.model.credentials.oauth import NotSent
 
     if isinstance(error, nous.SignInCopy):
         return str(error).splitlines()

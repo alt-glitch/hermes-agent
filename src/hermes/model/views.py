@@ -79,26 +79,28 @@ class Inventory:
     @property
     def picker(self) -> tuple[ProviderView, ...]:
         """The providers a model picker lists, in `main`'s order and membership (`catalog.toml` [picker])."""
-        order = _picker()[0]
+        order = _picker().order
         by_id = {view.id: view for view in self.providers}
         return tuple(by_id[slug] for slug in order if slug in by_id)
 
 
-@functools.cache
-def _models() -> Mapping[str, tuple[str, ...]]:
-    data = tomllib.loads(resources.files("hermes.model").joinpath("catalog.toml").read_text(encoding="utf-8"))
-    return {provider: tuple(ids) for provider, ids in data["models"].items()}
+@dataclass(frozen=True, slots=True)
+class _Picker:
+    order: tuple[str, ...]
+    labels: Mapping[str, str]
+    models: Mapping[str, tuple[str, ...]]
 
 
 @functools.cache
-def _picker() -> tuple[tuple[str, ...], Mapping[str, str]]:
+def _picker() -> _Picker:
     data = tomllib.loads(resources.files("hermes.model").joinpath("catalog.toml").read_text(encoding="utf-8"))
-    return tuple(data["picker"]["order"]), dict(data["picker"].get("labels", {}))
+    return _Picker(tuple(data["picker"]["order"]), data["picker"].get("labels", {}),
+                   {provider: tuple(ids) for provider, ids in data["models"].items()})
 
 
 def models(provider: str) -> tuple[str, ...]:
     """The models *provider*'s picker offers without asking it (`main`'s static catalog)."""
-    return _models().get(provider, ())
+    return _picker().models.get(provider, ())
 
 
 def inventory(home: str | Path, config: Mapping[str, object], environ: Mapping[str, str], *,
@@ -180,7 +182,7 @@ def _view(row: Provider, snapshot: AuthSnapshot, environ: Mapping[str, str], now
     endpoint = _endpoint(row, environ)
 
     def view(state: CredentialState, source: str = "", until: float | None = None) -> ProviderView:
-        label = _picker()[1].get(row.id) or row.display or row.id
+        label = _picker().labels.get(row.id) or row.display or row.id
         return ProviderView(row.id, label, state, source, endpoint.url if endpoint else "",
                             models(row.id), until)
 

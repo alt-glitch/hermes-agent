@@ -25,6 +25,7 @@ from typing import TYPE_CHECKING, Any
 from hermes.core.fs import MISSING, Corrupt, read_json
 from hermes.core.secret import Secret
 from hermes.model.credentials.lending import SINGLE_USE
+from hermes.model.credentials.providers import auth_row, custom_entry
 from hermes.model.credentials.store import (
     AuthSnapshot,
     AuthStore,
@@ -317,8 +318,6 @@ def singleton_readers() -> Mapping[str, SingletonReader]:
 
 
 def _env_seeds(provider: str, rows: list[Any], sources: Sources) -> list[Seed]:
-    from hermes.model.credentials.providers import auth_row
-
     row = auth_row(provider)
     if provider == "openrouter":
         keys, base = ("OPENROUTER_API_KEY",), "https://openrouter.ai/api/v1"
@@ -348,8 +347,6 @@ def _env_seeds(provider: str, rows: list[Any], sources: Sources) -> list[Seed]:
 
 
 def _custom_seeds(provider: str, sources: Sources) -> list[Seed]:
-    from hermes.model.credentials.providers import custom_entry
-
     entry = custom_entry(provider, sources.config)
     if entry is None:
         return []
@@ -436,8 +433,6 @@ def _stored(snapshot: AuthSnapshot, provider: str) -> list[PoolRow]:
 
 def _with_secret(row: PoolRow, held: Mapping[str, str], sources: Sources) -> PoolRow:
     if row.source.startswith("env:"):
-        from hermes.model.credentials.providers import auth_row
-
         # `main` reads an `env:` row's variable only for a provider it knows (a plugin's that is not
         # loaded, say): otherwise the row holds a fingerprint and nothing to send.
         known = row.provider == "openrouter" or auth_row(row.provider) is not None

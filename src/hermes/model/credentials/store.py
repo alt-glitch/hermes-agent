@@ -33,7 +33,15 @@ from typing import Any, NewType, Protocol, TypeVar
 from hermes.core.fs import MISSING, Corrupt, CorruptFile, FileLock, decode_text, read_json, write_secret
 from hermes.core.secret import Secret
 from hermes.core.units import Seconds, seconds
-from hermes.model.credentials.lending import NOTHING_LENT, Lent, has_rows, layered, lends_login, split
+from hermes.model.credentials.lending import (
+    NOTHING_LENT,
+    Lent,
+    has_rows,
+    layered,
+    lends_login,
+    split,
+    without_rotating_grants,
+)
 
 T = TypeVar("T")
 STORE_VERSION = 1
@@ -311,8 +319,6 @@ class AuthStore:
         The source is read once and never opened for writing. Retain the source bytes when
         no grant was removed; otherwise publish a new versioned, timestamped store.
         """
-        from hermes.model.credentials.lending import without_rotating_grants
-
         info = self.path.lstat()
         if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
             raise ValueError("expected a private regular login file")
