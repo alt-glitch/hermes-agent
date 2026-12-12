@@ -57,6 +57,7 @@ __all__ += [
     "pets",
     "profile_moves",
     "projects",
+    "prune_advisor",
     "queries",
     "records",
     "retention",

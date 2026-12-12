@@ -443,3 +443,49 @@ def stop(call: Call) -> Reply:
     if call.host.busy:
         return Reply((indent(t("cli.tui.interrupting")), none), Effect.INTERRUPT)
     return Reply((none,))
+
+
+def autoprune(call: Call) -> Reply:
+    return Reply.say("", _autoprune(call), "")
+
+
+def _autoprune(call: Call) -> str:
+    """The same explicit /autoprune decision for interactive, RPC and messaging clients."""
+    from hermes.core.config import retention
+    from hermes.core.config.store import Unreadable
+    from hermes.core.profiles.ownership import ProfileOwner
+    from hermes.store.prune_advisor import disk, size
+
+    home, environ = call.host.home.path, call.host.environ
+    owner = ProfileOwner.bind(home)
+    if reason := owner.problem():
+        return reason
+    try:
+        current = retention.choice(home, environ)
+        action = call.args.strip().lower()
+        state = "on" if current.enabled else "off"
+        match action:
+            case "on" | "enable" | "yes":
+                value = True
+            case "off" | "disable" | "no":
+                value = False
+            case "later" | "snooze":
+                value = None
+            case _:
+                current.validate()
+                snap = disk(home)
+                space = (f" state.db {size(snap.size)}; {size(snap.free)} free of {size(snap.total)}"
+                         f"{' (low)' if snap.low else ''}." if snap else "")
+                return (f"Auto-prune is {state} ({current.origin}), retention {current.days} days.{space} "
+                        "Usage: /autoprune on | off | later")
+        if current.origin is retention.Origin.MANAGED:
+            return f"Auto-prune is {state}, set by your administrator; it cannot be changed here."
+        if value is None:
+            retention.later(owner, environ)
+            return "OK, I'll ask again in a week if the disk is still low."
+        retention.save(owner, environ, value)
+        if value:
+            return "Auto-prune is on: ended sessions inactive past retention_days are deleted once a day."
+        return "Auto-prune is off and you will not be asked again. `hermes sessions prune` still works any time."
+    except (OSError, Unreadable, ValueError):
+        return retention.SAVE_FAILED

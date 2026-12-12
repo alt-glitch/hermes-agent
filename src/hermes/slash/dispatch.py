@@ -37,6 +37,7 @@ HANDLERS: Handlers = {
     "stop": ("hermes.slash.session:stop", ()),
     "queue": ("hermes.slash.queue:queue", ("queued",)),
     "steer": ("hermes.slash.queue:steer", ()),
+    "autoprune": ("hermes.slash.session:autoprune", ("environ",)),
     "busy": ("hermes.slash.settings:busy", ()),
     "status": ("hermes.slash.reports:status", ("facts", "environ")),
     "config": ("hermes.slash.reports:config", ("facts", "environ")),

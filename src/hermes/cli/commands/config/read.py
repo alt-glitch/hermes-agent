@@ -16,7 +16,7 @@ from typing import Any
 from hermes.core import paths
 from hermes.core.config import backups, layers
 from hermes.core.config.env import EnvFile
-from hermes.core.config.store import ConfigStore, Unreadable
+from hermes.core.config.store import ConfigStore, Unreadable, managed_directory
 from hermes.core.profiles.ownership import Marker, marker
 
 TYPE_CHECKING = False
@@ -125,7 +125,9 @@ def load(ctx: Context[object], *, keep_good: bool = False) -> Profile:
     # A profile a plugin runs elsewhere has its home written by that backend: its .env is not read.
     owner = marker(home)
     env_file = store.env() if owner is None and store.env_path.exists() else None
-    managed_dir = _managed_dir(environ)
+    managed_dir = managed_directory(environ)
+    if managed_dir is not None and not managed_dir.is_dir():
+        managed_dir = None
     managed, managed_env_file = _managed_files(managed_dir)
     env, notes = _apply_dotenv(
         dict(environ), (store.env_path, env_file), (managed_dir / ".env" if managed_dir else None, managed_env_file)
@@ -217,12 +219,6 @@ def _warn_unreadable(path: Path, error: BaseException) -> None:
             "`hermes config check`."
         )
     sys.stderr.write(f"{message} Details: {details}\n⚠️  hermes config: {message}\n    Details: {details}\n")
-
-
-def _managed_dir(environ: Mapping[str, str]) -> Path | None:
-    override = environ.get("HERMES_MANAGED_DIR", "").strip()
-    path = Path(override) if override else (None if os.name == "nt" else Path("/etc/hermes"))
-    return path if path is not None and path.is_dir() else None
 
 
 def _managed_files(managed_dir: Path | None) -> tuple[dict[str, Any], EnvFile | None]:

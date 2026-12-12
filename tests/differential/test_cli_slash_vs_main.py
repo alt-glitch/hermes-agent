@@ -22,6 +22,9 @@ TWO_TURNS = (*TURN, ("type", "and again"), ("keys", ("enter",)), ("wait", "Secon
 SCRIPT = ({"text": "Hello there, friend."}, {"text": "Second answer."}, {"text": "Third answer."})
 
 SCENARIOS: dict[str, Scenario] = {
+    "slash-autoprune": Scenario((("ready", None), *slash("/autoprune later"), ("snap", "remind"),
+                                *slash("/autoprune on"), ("snap", "enabled"),
+                                *slash("/autoprune off"), ("snap", "disabled"))),
     "slash-report": Scenario((*TURN, *slash("/status"), ("snap", "status"), *slash("/config"), ("snap", "config")),
                              script=SCRIPT),
     "slash-toolsets": Scenario((*TURN, *slash("/toolsets"), ("snap", "toolsets")), script=SCRIPT),

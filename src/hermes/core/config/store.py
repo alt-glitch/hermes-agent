@@ -26,6 +26,11 @@ SecretNamer = Callable[[tuple[str, ...], Mapping[str, Any]], str]
 T = TypeVar("T")
 
 
+def managed_directory(environ: Mapping[str, str]) -> Path | None:
+    override = environ.get("HERMES_MANAGED_DIR", "").strip()
+    return Path(override) if override else (None if os.name == "nt" else Path("/etc/hermes"))
+
+
 class Unreadable(Exception):
     """A config file exists but cannot be read or parsed. It is never overwritten."""
 

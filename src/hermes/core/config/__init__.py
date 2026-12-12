@@ -19,6 +19,7 @@ __all__ = [
     "layers",
     "migration_table",
     "migrations",
+    "retention",
     "schema",
     "secret_refs",
     "section",
