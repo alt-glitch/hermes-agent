@@ -19,9 +19,8 @@ import { QueuePanel } from '../composer/queue-panel'
 import { useSendRoute } from '../composer/use-send-route'
 import { DictationPreview, useDictation, type Dictation } from '../composer/dictation'
 import type { ComposerProps } from '../conversation/chat-view'
-import { useStore } from '../core/react'
 import { MenuSurface } from '../menus/menu'
-import { EffortMenu, ModelMenu, useEffort } from '../menus/model-menu'
+import { EffortMenu, ModelMenu, useModelPicker } from '../menus/model-menu'
 import { effortShort, modelParts, providerName } from '../model/labels'
 import { Codicon } from '../ui/icon'
 import { useVoiceControls, VoiceItems, VoiceOptionsMenu, VoiceStrip } from '../voice/controls'
@@ -115,6 +114,7 @@ const VoiceMenu = ({
 }
 
 export const HudComposer = ({
+  profile,
   onSend,
   openForVoice,
   busy,
@@ -125,10 +125,10 @@ export const HudComposer = ({
   onReset,
   onExit,
 }: HudComposerProps) => {
-  const { t, models } = useServices()
+  const { t } = useServices()
   const portal = t.shell === 'portal'
-  const current = useStore(models.state, state => state.value?.current ?? null)
-  const effort = useEffort()
+  const picker = useModelPicker(profile, live)
+  const { current, effort } = picker
   const attachments = useAttachments(null)
   const placeholder = usePlaceholder(inConversation)
   const box = useRef<HTMLDivElement>(null)
@@ -221,6 +221,7 @@ export const HudComposer = ({
           <div className="hud-tools">
             {current !== null && (
               <ModelMenu
+                picker={picker}
                 className="hud-pill"
                 label={`Model · ${providerName(current.provider)}: ${current.model}`}
               >
@@ -229,6 +230,8 @@ export const HudComposer = ({
               </ModelMenu>
             )}
             <EffortMenu
+              picker={picker}
+              key={picker.key}
               className="hud-pill"
               label={`${t.t('shell.modelOptions.effort')}: ${effortShort(effort)}`}
             >

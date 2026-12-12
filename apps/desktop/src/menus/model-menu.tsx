@@ -1,12 +1,10 @@
-/**
- * The composer's model pill menu and effort pill menu. Each wraps the pill its composer draws (the
- * two shells draw different pills) and opens the same list: models grouped by provider with a
- * search, favorites and a check on the current one; Thinking and the effort levels.
- */
-
+/** The Portal and HUD composers share these menus and their selection. */
 import { DropdownMenu } from 'radix-ui'
-import { useRef, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 
+import type { LiveSession } from '../session/live'
+import { pick } from '../settings/store'
+import { runAction } from './session-actions'
 import { useServices } from '../app/services'
 import { useStore } from '../core/react'
 import { effortShort, modelParts } from '../model/labels'
@@ -17,32 +15,62 @@ import {
   chooseModel,
   EFFORT_KEY,
   effortOf,
-  EFFORTS,
+  modelSelection,
   modelSections,
   readFavorites,
-  refreshModels,
   toggleFavorite,
   type ModelRow,
 } from './model-choice'
 import './model-menu.css'
 
-/** The effort the next turn uses: the config value, `medium` when unset. */
-export const useEffort = (): string => {
-  const { config } = useServices()
-  return useStore(config.state, state => effortOf(state.value?.values[EFFORT_KEY]))
+const noSubscription = () => () => undefined
+
+/** The stream owns the session's confirmed choice. Drafts use the profile
+ * defaults and keep using them until this particular composer starts a chat. */
+export const useModelPicker = (profile: string, live: LiveSession | null) => {
+  const { modelCatalog, settings } = useServices()
+  const models = modelCatalog(profile)
+  const config = settings.config(profile)
+  useEffect(() => {
+    if (models.state.get().status === 'idle') void models.load(profile)
+    if (config.state.get().status === 'idle') void config.load(profile)
+  }, [models, config, profile])
+  const catalog = useStore(models.state, state => state.value)
+  const defaultEffort = useStore(config.state, state => effortOf(pick(state.value?.values ?? {}, EFFORT_KEY)))
+  const header = useSyncExternalStore(
+    live?.transcript.subscribe ?? noSubscription,
+    () => live?.transcript.get().header ?? null,
+  )
+  const selection = modelSelection(catalog, header, defaultEffort)
+  const session = live?.id ?? null
+  const key = JSON.stringify([profile, session, selection.current?.provider, selection.current?.model])
+  return { profile, session, key, ...selection }
+}
+
+type Picker = ReturnType<typeof useModelPicker>
+
+interface MenuProps {
+  readonly picker: Picker
+  readonly label: string
+  readonly className: string
+  readonly children: ReactNode
 }
 
 /** Keys the search field keeps; the rest drive the menu (arrows, Enter, Escape, Tab). */
 const MENU_KEYS = new Set(['ArrowDown', 'ArrowUp', 'Enter', 'Escape', 'Tab'])
 
-const Row = ({ row, effort, onStar }: { row: ModelRow; effort: string; onStar: () => void }) => {
+const Row = ({ row, picker, onStar }: { row: ModelRow; picker: Picker; onStar: () => void }) => {
   const services = useServices()
   const { t } = services
   return (
     <DropdownMenu.Item
       className="model-menu-row"
       data-current={row.current}
-      onSelect={() => void chooseModel(services, { provider: row.provider, model: row.model })}
+      onSelect={() =>
+        void runAction(services, 'shell.modelOptions.updateFailed', () =>
+          chooseModel(services, picker, { provider: row.provider, model: row.model }),
+        )
+      }
     >
       <button
         aria-label={row.favorite ? t.t('shell.modelMenu.removeFavorite') : t.t('shell.modelMenu.addFavorite')}
@@ -65,7 +93,7 @@ const Row = ({ row, effort, onStar }: { row: ModelRow; effort: string; onStar: (
       </span>
       {row.current && (
         <span className="model-menu-effort">
-          <span>{effortShort(effort)}</span>
+          <span>{effortShort(picker.effort)}</span>
         </span>
       )}
       {row.current && <Codicon className="model-menu-check" name="check" />}
@@ -74,20 +102,17 @@ const Row = ({ row, effort, onStar }: { row: ModelRow; effort: string; onStar: (
   )
 }
 
-export const ModelMenu = ({
-  label,
-  className,
-  children,
-}: {
-  readonly label: string
-  readonly className: string
-  readonly children: ReactNode
-}) => {
+export const ModelMenu = ({ picker, label, className, children }: MenuProps) => {
   const services = useServices()
-  const { t, models, kv } = services
+  const { t, kv } = services
   const portal = t.shell === 'portal'
-  const catalog = useStore(models.state, state => state.value)
-  const effort = useEffort()
+  const { catalog, profile } = picker
+  const configure = (query: Record<string, string>) =>
+    services.navigate({
+      kind: 'page',
+      page: 'settings',
+      query: { ...query, agentProfile: profile, connection: services.backends.connection },
+    })
   const [query, setQuery] = useState('')
   const [favorites, setFavorites] = useState(() => readFavorites(kv))
   const search = useRef<HTMLInputElement>(null)
@@ -147,7 +172,7 @@ export const ModelMenu = ({
               </DropdownMenu.Item>
               {section.rows.map(row => (
                 <Row
-                  effort={effort}
+                  picker={picker}
                   key={`${row.provider}::${row.model}`}
                   onStar={() => setFavorites(toggleFavorite(kv, row.provider, row.model))}
                   row={row}
@@ -157,16 +182,24 @@ export const ModelMenu = ({
           ))}
         </div>
         <DropdownMenu.Separator className="menu-separator model-menu-rule" />
-        <DropdownMenu.Item className="model-menu-action" onSelect={() => void refreshModels(services)}>
+        <DropdownMenu.Item
+          className="model-menu-action"
+          onSelect={() => void services.modelCatalog(profile).load(profile)}
+        >
           <Codicon name="sync" />
           {t.t('shell.modelMenu.refreshModels')}
         </DropdownMenu.Item>
-        {/* Custom models and the visible-models list are settings pages not built yet. */}
-        <DropdownMenu.Item className="model-menu-action">
+        <DropdownMenu.Item
+          className="model-menu-action"
+          onSelect={() => configure({ tab: 'providers', pview: 'custom-endpoints' })}
+        >
           <Codicon name="add" />
           {t.t('modelPicker.addCustomModelAction')}
         </DropdownMenu.Item>
-        <DropdownMenu.Item className="model-menu-action">
+        <DropdownMenu.Item
+          className="model-menu-action"
+          onSelect={() => configure({ tab: 'config:model', page: 'main' })}
+        >
           <Codicon name="settings-gear" />
           {t.t('shell.modelMenu.editModels')}
         </DropdownMenu.Item>
@@ -175,22 +208,26 @@ export const ModelMenu = ({
   )
 }
 
-export const EffortMenu = ({
-  label,
-  className,
-  children,
-}: {
-  readonly label: string
-  readonly className: string
-  readonly children: ReactNode
-}) => {
+export const EffortMenu = ({ picker, label, className, children }: MenuProps) => {
   const services = useServices()
-  const { t, models } = services
-  const effort = useEffort()
-  const current = useStore(models.state, state => state.value?.current?.model ?? null)
+  const { t } = services
+  const { current, levels, effort, pinned, canDisable } = picker
   const thinking = effort !== 'none'
-  // Thinking back on returns to the level the menu shows checked, else the default.
-  const shown = thinking ? effort : ''
+  const remembered = useRef<string | null>(null)
+  const select = (level: string) =>
+    void runAction(services, 'shell.modelOptions.updateFailed', () => chooseEffort(services, picker, level))
+  const toggle = () => {
+    if (thinking) {
+      remembered.current = effort
+      select('none')
+    } else {
+      const level =
+        levels.find(item => item === remembered.current) ??
+        levels.find(item => item === 'medium') ??
+        levels[0]
+      if (level) select(level)
+    }
+  }
   return (
     <DropdownMenu.Root>
       <DropdownMenu.Trigger aria-label={label} className={className} type="button">
@@ -200,39 +237,63 @@ export const EffortMenu = ({
         {t.shell === 'portal' && current !== null && (
           <>
             <div className="effort-menu-title">
-              {t.t('features.modelPicker.effortForModel', { model: modelParts(current).name })}
+              {t.t('features.modelPicker.effortForModel', { model: modelParts(current.model).name })}
             </div>
             <DropdownMenu.Separator className="menu-separator model-menu-rule" />
           </>
         )}
-        <DropdownMenu.Label className="menu-heading">{t.t('shell.modelOptions.options')}</DropdownMenu.Label>
-        <DropdownMenu.Item
-          className="menu-item effort-menu-item"
-          onSelect={event => {
-            event.preventDefault()
-            void chooseEffort(services, thinking ? 'none' : 'medium')
-          }}
-        >
-          <span className="menu-label">{t.t('shell.modelOptions.thinking')}</span>
-          <button aria-checked={thinking} className="effort-switch" role="switch" tabIndex={-1} type="button">
-            <span />
-          </button>
-        </DropdownMenu.Item>
-        <DropdownMenu.Separator className="menu-separator model-menu-rule" />
-        <DropdownMenu.Label className="menu-heading">{t.t('shell.modelOptions.effort')}</DropdownMenu.Label>
-        <DropdownMenu.RadioGroup
-          onValueChange={value => void chooseEffort(services, value as (typeof EFFORTS)[number])}
-          value={shown}
-        >
-          {EFFORTS.map(level => (
-            <DropdownMenu.RadioItem className="menu-item effort-menu-item" key={level} value={level}>
-              <span className="menu-label">{t.t(`shell.modelOptions.${level}`)}</span>
-              <DropdownMenu.ItemIndicator className="effort-menu-check">
-                <Codicon name="check" />
-              </DropdownMenu.ItemIndicator>
-            </DropdownMenu.RadioItem>
-          ))}
-        </DropdownMenu.RadioGroup>
+        {pinned && (
+          <DropdownMenu.Item className="menu-item effort-menu-item" onSelect={() => select('inherit')}>
+            <span className="menu-label">{t.t('shell.modelMenu.followDefault')}</span>
+          </DropdownMenu.Item>
+        )}
+        {levels.length === 0 ? (
+          <DropdownMenu.Item disabled className="menu-item">
+            {t.t('shell.modelOptions.noOptions')}
+          </DropdownMenu.Item>
+        ) : (
+          <>
+            {canDisable && (
+              <>
+                <DropdownMenu.Label className="menu-heading">
+                  {t.t('shell.modelOptions.options')}
+                </DropdownMenu.Label>
+                <DropdownMenu.Item
+                  className="menu-item effort-menu-item"
+                  onSelect={event => {
+                    event.preventDefault()
+                    toggle()
+                  }}
+                >
+                  <span className="menu-label">{t.t('shell.modelOptions.thinking')}</span>
+                  <button
+                    aria-checked={thinking}
+                    className="effort-switch"
+                    role="switch"
+                    tabIndex={-1}
+                    type="button"
+                  >
+                    <span />
+                  </button>
+                </DropdownMenu.Item>
+                <DropdownMenu.Separator className="menu-separator model-menu-rule" />
+              </>
+            )}
+            <DropdownMenu.Label className="menu-heading">
+              {t.t('shell.modelOptions.effort')}
+            </DropdownMenu.Label>
+            <DropdownMenu.RadioGroup onValueChange={select} value={effort}>
+              {levels.map(level => (
+                <DropdownMenu.RadioItem className="menu-item effort-menu-item" key={level} value={level}>
+                  <span className="menu-label">{t.t(`shell.modelOptions.${level}`)}</span>
+                  <DropdownMenu.ItemIndicator className="effort-menu-check">
+                    <Codicon name="check" />
+                  </DropdownMenu.ItemIndicator>
+                </DropdownMenu.RadioItem>
+              ))}
+            </DropdownMenu.RadioGroup>
+          </>
+        )}
       </MenuSurface>
     </DropdownMenu.Root>
   )

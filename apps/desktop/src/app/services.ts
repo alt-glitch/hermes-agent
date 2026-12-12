@@ -103,7 +103,9 @@ export interface Services extends WindowBasics {
   readonly sessionView: Store<SessionView>
   /** The slash commands a profile's server offers (null: the window's own), read on first use. */
   slashCommands(profile: string | null, cwd?: string | null): Resource<Commands>
+  /** The home catalog used at startup and for window-level status. */
   readonly models: Resource<ModelCatalog>
+  modelCatalog(profile: string): Resource<ModelCatalog>
   readonly config: Resource<ConfigSnapshot>
   /** Every conversation this window has open, followed while it lives. */
   readonly conversations: Conversations
@@ -237,7 +239,16 @@ export const createServices = async (deps: AppDeps, basics?: WindowBasics): Prom
   })
 
   const profiles = createResource(() => home.call('profiles.list'))
-  const models = createResource(() => home.call('models.list'))
+  const catalogs = new Map<string, Resource<ModelCatalog>>()
+  const modelCatalog = (profile: string): Resource<ModelCatalog> => {
+    let resource = catalogs.get(profile)
+    if (!resource) {
+      resource = createResource(async () => (await backends.client(profile)).call('models.list'))
+      catalogs.set(profile, resource)
+    }
+    return resource
+  }
+  const models = modelCatalog(backends.home())
   const config = createResource(() => home.call('config.get', {}))
   const scope = backends.home()
   await Promise.all([profiles.load(scope), models.load(scope), config.load(scope)])
@@ -286,6 +297,14 @@ export const createServices = async (deps: AppDeps, basics?: WindowBasics): Prom
   // agent resets it, including on a restored or split chat.
   let focused = tabs.active.get().profile
   const settings = createSettingsStore({ client: profile => backends.client(profile), home: scope })
+  const snapshot = config.state.get().value
+  if (snapshot) {
+    settings.config(scope).push(scope, {
+      values: snapshot.values,
+      revision: snapshot.revision,
+      auxiliaryPins: snapshot.auxiliary_pins,
+    })
+  }
   settings.scope.set(focused)
   tabs.active.subscribe(() => {
     const next = tabs.active.get().profile
@@ -346,6 +365,7 @@ export const createServices = async (deps: AppDeps, basics?: WindowBasics): Prom
     }),
     slashCommands,
     models,
+    modelCatalog,
     config,
     conversations,
     workspace,

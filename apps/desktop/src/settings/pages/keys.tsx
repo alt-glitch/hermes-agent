@@ -78,7 +78,7 @@ export type SaveSecret = (name: string, value: string | null) => Promise<void>
 
 /** Read the profile that owns the form. Even a delayed blur saves to that same profile. */
 export const useSecrets = (): [ReadonlyMap<string, SecretEntry>, SaveSecret, ReactNode] => {
-  const { backends, models, t } = useServices()
+  const { backends, modelCatalog, t } = useServices()
   const profile = useScopedConfig()
   const [secrets, setSecrets] = useState<ReadonlyMap<string, SecretEntry>>(new Map())
   const [state, setState] = useState<'loading' | 'failed' | 'ready'>('loading')
@@ -106,11 +106,11 @@ export const useSecrets = (): [ReadonlyMap<string, SecretEntry>, SaveSecret, Rea
       const client = await backends.client(profile)
       const entry = await client.call('secrets.set', { name, value })
       setSecrets(current => new Map(current).set(entry.name, entry))
-      if (profile === backends.home()) void models.load(profile)
+      void modelCatalog(profile).load(profile)
       if (value === null && entry.present)
         throw new Error('Removed from .env. The gateway still inherits this variable from its environment.')
     },
-    [backends, models, profile],
+    [backends, modelCatalog, profile],
   )
   const status =
     state === 'failed' ? (

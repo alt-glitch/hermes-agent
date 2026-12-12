@@ -232,7 +232,7 @@ const Picker = ({
   const showOthers = !collapsible || showAll
   const changed = (): void => {
     reload()
-    if (scope === backends.home()) void services.models.load(scope)
+    void services.modelCatalog(scope).load(scope)
   }
   const remove = async (account: ProviderAccount): Promise<void> => {
     setBusy(account.id)

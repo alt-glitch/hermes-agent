@@ -33,6 +33,7 @@ export type Send = (
 
 /** What a shell's composer is given: how to send and stop, and the chat it sends into. */
 export interface ComposerProps {
+  readonly profile: string
   readonly onSend: Send
   /** Open this tab for the first spoken turn. No empty chat is stored on microphone denial. */
   readonly openForVoice: () => Promise<LiveSession>
@@ -119,6 +120,7 @@ export const NewChat = ({
     <>
       {landing}
       {composer({
+        profile: profile ?? backends.home(),
         onSend,
         openForVoice: start,
         onCommand,
@@ -132,11 +134,13 @@ export const NewChat = ({
 }
 
 const SessionChat = ({
+  profile,
   live,
   composer,
   header,
   density = 'full',
 }: {
+  readonly profile: string
   readonly live: LiveSession
   readonly composer: ComposerSlot
   readonly header?: ReactNode
@@ -167,7 +171,7 @@ const SessionChat = ({
   const card = useStore(live.transcript, t => prompts(t).length > 0)
   const { navigate } = useServices()
   const tab = useChatTab()
-  useReadReceipt(live, tab.profile)
+  useReadReceipt(live, profile)
   const onCommand = async (line: string): Promise<void> => {
     const opened = await live.command(line)
     const here = tab.route
@@ -185,6 +189,7 @@ const SessionChat = ({
         </div>
       ) : (
         composer({
+          profile,
           onSend: sender(live, !stored),
           openForVoice: async () => live,
           onCommand,
@@ -209,7 +214,9 @@ export const OpenChat = ({
   readonly header?: ReactNode
   readonly density?: ThreadDensity
 }) => {
-  const live = useLive(route.owner?.profile ?? null, route.session)
+  const { backends } = useServices()
+  const profile = route.owner?.profile ?? backends.home()
+  const live = useLive(profile, route.session)
   if (live === null) return null
-  return <SessionChat composer={composer} density={density} header={header} live={live} />
+  return <SessionChat profile={profile} composer={composer} density={density} header={header} live={live} />
 }

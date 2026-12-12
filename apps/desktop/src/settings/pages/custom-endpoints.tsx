@@ -201,7 +201,7 @@ export const CustomEndpoints = ({ shell }: { readonly shell: Shell }) => {
       // cached consumers independently so a slow model listing can't
       // leave the newly displayed endpoint disabled.
       void settings.config(scope).load(scope)
-      if (scope === backends.home()) void services.models.load(scope)
+      void services.modelCatalog(scope).load(scope)
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : String(failure))
     } finally {

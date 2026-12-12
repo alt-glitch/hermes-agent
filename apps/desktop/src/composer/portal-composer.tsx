@@ -7,12 +7,10 @@ import { Layers3 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 
 import { useVoiceControls, VoiceStrip, VoiceOptionsMenu } from '../voice/controls'
-import { useChatProfile } from '../app/chat-profile'
 import { useServices } from '../app/services'
-import { useStore } from '../core/react'
 import { effortShort, modelParts, providerName } from '../model/labels'
 import { agentName } from '../shell/portal/chats-panel'
-import { EffortMenu, ModelMenu, useEffort } from '../menus/model-menu'
+import { EffortMenu, ModelMenu, useModelPicker } from '../menus/model-menu'
 import { Codicon } from '../ui/icon'
 import { PixelIcon } from '../ui/pixel-icon'
 import type { ComposerProps } from '../conversation/chat-view'
@@ -42,13 +40,13 @@ const WorkingStatus = ({ busy }: { readonly busy: boolean }) => {
 
 export const PortalComposer = (props: ComposerProps) => {
   const { busy, onStop, live } = props
-  const { t, models } = useServices()
-  const current = useStore(models.state, state => state.value?.current ?? null)
-  const effort = useEffort()
+  const { t } = useServices()
+  const picker = useModelPicker(props.profile, live)
+  const { current, effort } = picker
   const attachments = useAttachments(null)
   const composer = useComposer(props, attachments)
   const { editor, text, route, submit, setText } = composer
-  const agent = agentName(useChatProfile())
+  const agent = agentName(props.profile)
   const placeholder = t.list('composer.portalPlaceholders', { agent })[0] ?? ''
   const model = current === null ? null : modelParts(current.model)
   const joined = (words: string): string => (text.trim() === '' ? words : `${text.trimEnd()} ${words}`)
@@ -101,6 +99,7 @@ export const PortalComposer = (props: ComposerProps) => {
       <div className="portal-composer-tools">
         {current !== null && model !== null && (
           <ModelMenu
+            picker={picker}
             className="portal-composer-pill portal-composer-model"
             label={`Model · ${providerName(current.provider)}: ${current.model}`}
           >
@@ -108,6 +107,8 @@ export const PortalComposer = (props: ComposerProps) => {
           </ModelMenu>
         )}
         <EffortMenu
+          picker={picker}
+          key={picker.key}
           className="portal-composer-pill"
           label={`${t.t('shell.modelOptions.effort')}: ${effortShort(effort)}`}
         >

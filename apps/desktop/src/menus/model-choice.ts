@@ -1,26 +1,55 @@
-/**
- * The model and reasoning effort a turn runs with: what the pills show, what their menus list,
- * and how a pick reaches the server. A pick becomes the default for new chats
- * (`models.set_default`, `config.set agent.reasoning_effort`) and, when a chat is open, that
- * chat's own setting (`sessions.update`), so the very next request uses it either way.
- */
-
-import type { ModelCatalog, ModelChoice, SessionId } from '@hermes/wire'
+/** One picker owner for both reads and writes, even when focus moves to a sibling pane. */
+import {
+  isJsonObject,
+  type Json,
+  type ModelCatalog,
+  type ModelChoice,
+  type Session,
+  type SessionId,
+} from '@hermes/wire'
 
 import type { Services } from '../app/services'
 import type { KeyValue } from '../core/kv'
 import { modelParts } from '../model/labels'
 
 export const EFFORT_KEY = 'agent.reasoning_effort'
-export const DEFAULT_EFFORT = 'medium'
+const EFFORTS = ['minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'] as const
+type Level = (typeof EFFORTS)[number]
+const isLevel = (level: string): level is Level => EFFORTS.some(name => name === level)
 
-/** The levels the effort menu offers, low to high; `none` is Thinking off. */
-export const EFFORTS = ['minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'] as const
+export const effortOf = (value: Json | undefined): string => {
+  if (isJsonObject(value)) {
+    if (value['enabled'] === false) return 'none'
+    value = value['effort']
+  }
+  const level = String(value ?? '')
+    .trim()
+    .toLowerCase()
+  if (['false', 'none', 'disabled'].includes(level)) return 'none'
+  return isLevel(level) ? level : 'medium'
+}
 
-export type Effort = (typeof EFFORTS)[number] | 'none'
-
-export const effortOf = (value: unknown): string =>
-  typeof value === 'string' && value.trim() !== '' ? value.trim().toLowerCase() : DEFAULT_EFFORT
+export const modelSelection = (
+  catalog: ModelCatalog | null,
+  header: Session | null,
+  defaultEffort: string,
+) => {
+  const current = header?.model
+    ? { model: header.model, provider: header.provider || catalog?.current?.provider || '' }
+    : (catalog?.current ?? null)
+  const provider = catalog?.providers.find(
+    p => p.id === current?.provider || p.aliases.includes(current?.provider ?? ''),
+  )
+  const supported = provider?.models.find(m => m.id === current?.model)?.reasoning_levels ?? []
+  return {
+    current,
+    catalog: catalog && { ...catalog, current },
+    effort: header?.reasoning ?? defaultEffort,
+    pinned: header !== null && header.reasoning !== null,
+    levels: supported.filter(isLevel),
+    canDisable: supported.includes('none'),
+  }
+}
 
 export interface ModelRow {
   readonly provider: string
@@ -107,37 +136,36 @@ export const modelSections = (
   return sections
 }
 
-const openSession = (services: Services): { profile: string; session: SessionId } | null => {
-  const route = services.route.get()
-  if (route.kind !== 'session') return null
-  return { profile: route.owner?.profile ?? services.backends.home(), session: route.session }
+interface PickerTarget {
+  readonly profile: string
+  readonly session: SessionId | null
 }
 
-export const chooseModel = async (services: Services, choice: ModelChoice): Promise<void> => {
-  const home = services.backends.home()
-  const client = await services.backends.client(home)
+export const chooseModel = async (
+  services: Services,
+  { profile, session }: PickerTarget,
+  choice: ModelChoice,
+): Promise<void> => {
+  const client = await services.backends.client(profile)
+  if (session !== null) {
+    await client.call('sessions.update', { session, model: choice })
+    return
+  }
   const catalog = await client.call('models.set_default', { choice })
-  services.models.push(home, catalog)
-  const open = openSession(services)
-  if (open !== null) {
-    const owner = await services.backends.client(open.profile)
-    await owner.call('sessions.update', { session: open.session, model: choice })
-  }
+  services.modelCatalog(profile).push(profile, catalog)
+  await services.settings.config(profile).load(profile)
 }
 
-export const chooseEffort = async (services: Services, effort: Effort): Promise<void> => {
-  const home = services.backends.home()
-  const client = await services.backends.client(home)
-  // One key changes, so no revision: another writer's keys are not ours to guard.
-  const snapshot = await client.call('config.set', { changes: { [EFFORT_KEY]: effort } })
-  services.config.push(home, snapshot)
-  const open = openSession(services)
-  if (open !== null) {
-    const owner = await services.backends.client(open.profile)
-    await owner.call('sessions.update', { session: open.session, reasoning: effort })
+export const chooseEffort = async (
+  services: Services,
+  { profile, session }: PickerTarget,
+  effort: string,
+): Promise<void> => {
+  if (session !== null) {
+    const client = await services.backends.client(profile)
+    await client.call('sessions.update', { session, reasoning: effort })
+    return
   }
+  const result = await services.settings.write(profile, EFFORT_KEY, effort)
+  if (result.status === 'failed') throw new Error(result.message)
 }
-
-/** Re-read the catalog (a provider was configured elsewhere). */
-export const refreshModels = (services: Services): Promise<void> =>
-  services.models.load(services.backends.home())
