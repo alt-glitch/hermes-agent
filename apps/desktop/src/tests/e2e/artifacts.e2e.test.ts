@@ -811,3 +811,41 @@ test('portal: draft attachment preview reads only staged bytes and discards a cl
     expect(w.requests().length).toBe(0)
   })
 })
+
+test('portal: transcript image zoom survives a redraw and Escape returns to the chosen duplicate', async () => {
+  const chart = fence('mermaid', 'flowchart LR\n  A[Sketch] --> B[Build]')
+  const w = await World.create([{ text: chart + '\n\n' + chart }], { aux: 'Sketches' })
+  world = w
+  const app = await w.launch()
+  await guard(w, app, 'redrawn-image', async () => {
+    await sendPrompt(app, 'Draw the same chart twice')
+    const image = 'document.querySelectorAll(".chat-illustration img")[1]'
+    await app.waitFor(image + '?.naturalWidth>10', 'second copy of the diagram')
+    await app.eval('window.savedDrawing=' + image + ';window.savedDrawing.closest("button").focus()')
+    await app.press('Enter')
+    const overlay = 'document.querySelector(".library-preview img")'
+    await app.waitFor(overlay + '?.naturalWidth>10', 'a single enlarged diagram')
+    expect(await app.eval('document.querySelectorAll(".library-preview").length')).toBe(1)
+    await app.click('.library-preview [aria-label="Zoom in"]')
+    const fit = '.library-preview [aria-label="Fit"]'
+    expect(await app.text(fit)).toBe('125%')
+    await app.eval('document.documentElement.style.setProperty("--dt-primary","rgb(30 130 200)")')
+    await app.waitFor(
+      '!window.savedDrawing.isConnected && ' + image + '?.naturalWidth>10',
+      'replacement thumbnail',
+    )
+    expect(await app.eval('document.querySelectorAll(".library-preview").length')).toBe(1)
+    expect(await app.text(fit)).toBe('125%')
+    await app.screenshot(w.dir + '/image-redraw-portal.png')
+    await app.press('Escape')
+    await app.waitFor(
+      '!document.querySelector(".library-preview") && document.activeElement===' +
+        image +
+        '.closest("button")',
+      'focus on the chosen copy',
+    )
+    await app.eval('document.documentElement.style.removeProperty("--dt-primary")')
+    await app.waitFor(image + '?.src===window.savedDrawing.src', 'initial palette')
+    expect(await app.eval('!!document.querySelector(".library-preview")')).toBe(false)
+  })
+}, 120_000)

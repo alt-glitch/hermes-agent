@@ -1,4 +1,8 @@
-import { useRef, useState } from 'react'
+import { createContext, useContext, useMemo, useRef, useState, type ReactNode } from 'react'
+import { createStore } from '../core/store'
+import { useStore } from '../core/react'
+import type { LiveSession } from '../session/live'
+import { usePortalContainer } from '../ui/portal-container'
 import { useServices } from '../app/services'
 import { Codicon } from '../ui/icon'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '../ui/dialog'
@@ -102,17 +106,55 @@ export const png = (img: HTMLImageElement): string => {
   return canvas.toDataURL('image/png')
 }
 
-export const Gallery = ({
-  images,
-  index,
-  title,
-  select,
-}: {
+interface Preview {
   readonly images: readonly string[]
   readonly index: number
   readonly title: string
-  readonly select: (next: number | null) => void
+  readonly returnTo: () => HTMLButtonElement | null
+}
+
+const ShowImages = createContext<((preview: Preview) => void) | null>(null)
+
+/** The dialog belongs to this pane's conversation, not a Markdown leaf that
+ * a diagram redraw or a reparse can unmount. No state crosses live owners. */
+export const ThreadGallery = ({
+  live,
+  children,
+}: {
+  readonly live: LiveSession
+  readonly children: ReactNode
 }) => {
+  const previews = useMemo(() => createStore<Preview | null>(null), [live])
+  const current = useStore(previews)
+  return (
+    <ShowImages value={previews.set}>
+      {children}
+      {current && (
+        <Gallery
+          preview={current}
+          close={() => {
+            if (previews.get() === current) previews.set(null)
+          }}
+        />
+      )}
+    </ShowImages>
+  )
+}
+
+/** Documents in a separate pane or nested dialog own their preview locally. */
+export const useGallery = () => {
+  const show = useContext(ShowImages)
+  const nested = usePortalContainer()
+  const [local, setLocal] = useState<Preview | null>(null)
+  return {
+    open: show && !nested ? show : setLocal,
+    dialog: local && <Gallery preview={local} close={() => setLocal(null)} />,
+  }
+}
+
+const Gallery = ({ preview, close }: { readonly preview: Preview; readonly close: () => void }) => {
+  const { images, title } = preview
+  const [index, select] = useState(preview.index)
   const { t, bridge, toasts } = useServices()
   const [scale, setScale] = useState(1)
   const image = useRef<HTMLImageElement>(null)
@@ -159,13 +201,20 @@ export const Gallery = ({
     <Dialog
       open
       onOpenChange={open => {
-        if (!open) select(null)
+        if (!open) close()
       }}
     >
       <DialogContent
         closeLabel={t.t('common.close')}
         className="max-w-[min(92vw,65rem)]"
         bodyClassName="library-preview"
+        onCloseAutoFocus={event => {
+          const opener = preview.returnTo()
+          if (opener?.isConnected) {
+            event.preventDefault()
+            opener.focus({ preventScroll: true })
+          }
+        }}
         onKeyDown={event => {
           if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
           event.preventDefault()

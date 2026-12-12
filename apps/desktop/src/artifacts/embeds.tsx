@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { useServices } from '../app/services'
 import { Codicon } from '../ui/icon'
-import { Gallery } from './gallery'
+import { useGallery } from './gallery'
 import { parseListings, type Listing } from './listings'
 import './embeds.css'
 
@@ -11,33 +11,38 @@ export const Illustration = ({
   title,
   src,
   fallback,
+  anchor,
 }: {
   readonly title: string
   readonly src: string
+  readonly anchor?: RefObject<HTMLButtonElement | null>
   readonly fallback: ReactNode
 }) => {
   const { t } = useServices()
   const [error, failed] = useState(false)
-  const [open, setOpen] = useState(false)
+  const own = useRef<HTMLButtonElement>(null)
+  const trigger = anchor ?? own
+  const gallery = useGallery()
   if (error) return fallback
   return (
     <>
       <button
         type="button"
         className="chat-illustration not-prose"
-        onClick={() => setOpen(true)}
+        ref={trigger}
+        onClick={() => gallery.open({ images: [src], title, index: 0, returnTo: () => trigger.current })}
         aria-label={t.t('features.library.enlarge') + ' · ' + title}
       >
         <img src={src} alt={title} referrerPolicy="no-referrer" loading="lazy" onError={() => failed(true)} />
       </button>
-      {open && <Gallery images={[src]} title={title} index={0} select={at => setOpen(at !== null)} />}
+      {gallery.dialog}
     </>
   )
 }
 
 const Photos = ({ images, address }: Listing) => {
   const { t } = useServices()
-  const [active, select] = useState<number | null>(null)
+  const gallery = useGallery()
   const [failed, mark] = useState<readonly string[]>([])
   const live = images.filter(url => !failed.includes(url))
   const shown = live.slice(0, 3)
@@ -54,7 +59,10 @@ const Photos = ({ images, address }: Listing) => {
               ' · ' +
               t.t('features.library.position', { index: i + 1, total: live.length })
             }
-            onClick={() => select(i)}
+            onClick={event => {
+              const trigger = event.currentTarget
+              gallery.open({ images: live, title: address, index: i, returnTo: () => trigger })
+            }}
           >
             <img
               src={url}
@@ -67,9 +75,7 @@ const Photos = ({ images, address }: Listing) => {
           </button>
         ))}
       </div>
-      {active !== null && (
-        <Gallery title={address} images={live} index={Math.min(active, live.length - 1)} select={select} />
-      )}
+      {gallery.dialog}
     </>
   )
 }
@@ -118,6 +124,7 @@ const ListingCard = (card: Listing) => {
 
 export const Diagram = ({ code, fallback }: { readonly code: string; readonly fallback: ReactNode }) => {
   const [svg, show] = useState('')
+  const anchor = useRef<HTMLButtonElement>(null)
   useEffect(() => {
     let generation = 0
     let frame = 0
@@ -151,7 +158,7 @@ export const Diagram = ({ code, fallback }: { readonly code: string; readonly fa
   if (!svg) return fallback
   const title = /<title>\s*([^<>]{1,100})\s*<\/title>/i.exec(svg)?.[1] ?? 'Mermaid'
   const src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg.toWellFormed())
-  return <Illustration key={src} src={src} title={title} fallback={fallback} />
+  return <Illustration anchor={anchor} key={src} src={src} title={title} fallback={fallback} />
 }
 
 export const RichFence = ({

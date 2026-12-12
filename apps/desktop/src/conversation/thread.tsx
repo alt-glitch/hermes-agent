@@ -25,6 +25,7 @@ import { useChatTab } from '../app/chat-profile'
 import { emptyDraft, insertText } from '../composer/draft'
 import { openChatTab, runAction } from '../menus/session-actions'
 import { InlineDelivery } from '../artifacts/inline-delivery'
+import { ThreadGallery } from '../artifacts/gallery'
 import { AssistantMessage } from '../artifacts/card'
 import { derive } from '../core/store'
 import { useStore } from '../core/react'
@@ -574,18 +575,20 @@ export const Thread = ({
           <BranchFrom value={branch}>
             <RerunContext value={rerun}>
               <ThreadSession value={live}>
-                <AskedCalls value={asked}>
-                  {blocks.map(block => (
-                    <BlockView
-                      block={block}
-                      key={block.key}
-                      onStop={stop}
-                      pin={pin}
-                      timings={timings}
-                      target={history.target}
-                    />
-                  ))}
-                </AskedCalls>
+                <ThreadGallery live={live}>
+                  <AskedCalls value={asked}>
+                    {blocks.map(block => (
+                      <BlockView
+                        block={block}
+                        key={block.key}
+                        onStop={stop}
+                        pin={pin}
+                        timings={timings}
+                        target={history.target}
+                      />
+                    ))}
+                  </AskedCalls>
+                </ThreadGallery>
               </ThreadSession>
             </RerunContext>
           </BranchFrom>
