@@ -5,7 +5,7 @@
     DIR/repo/          the checkout at --ref (`git archive`)
     DIR/store/         the tool entries the target needs, and their store.json
     DIR/venv/          a relocatable venv with Hermes installed into it (not editable)
-    DIR/bin/hermes     the launcher (`hermes.cmd` on Windows), finding everything relative to itself
+    DIR/bin/hermes     the launcher (`hermes.exe` on Windows), finding everything relative to itself
 
 Publication keeps the previous payload in a named sibling for recovery. New builds never
 reuse temporary directories or remove unrelated output directories.
@@ -43,11 +43,11 @@ def bundle(args: argparse.Namespace) -> int:
             python = next(e for e in entries if e.package == "python")
             uv = next(e for e in entries if e.package == "uv")
             _venv(session, staging, python.name, uv.name, args.cache or layout.uv_cache)
-            _launcher(staging, layout, python.name, _tool_env(session, entries, staging))
+            launcher = _launcher(staging, layout, python.name, _tool_env(session, entries, staging))
             write_json(staging / "manifest.json", {
                 "schema": 1, "repo": "repo", "venv": "venv", "store": "store", "target": layout.target.value,
                 "commit": commit,
-                "runtime": {"commands": {"hermes": "bin/hermes.cmd" if layout.target.windows else "bin/hermes"}}})
+                "runtime": {"commands": {"hermes": launcher}}})
             write_json(staging / "install-stamp.json", stamp)
     except (InstallError, OSError, subprocess.CalledProcessError) as error:
         print(f"✗ bundle: {error}")
@@ -150,21 +150,64 @@ def _venv(session: Session, staging: Path, python_entry: str, uv_entry: str, cac
         remove_tree(venv / "bin")
 
 
-def _launcher(staging: Path, layout: Layout, python_entry: str, env: dict[str, list[str] | str]) -> None:
+# The pinned Windows interpreter already carries pip. Its distlib chooses the
+# native x64 or ARM64 console stub, including support for <launcher_dir>.
+_MINT = r"""
+import sys
+from pip._vendor.distlib.scripts import ScriptMaker
+
+maker = ScriptMaker(None, sys.argv[1])
+maker.variants = {""}
+maker.executable = sys.argv[2]
+maker.script_template = sys.stdin.buffer.read().decode("utf-8").replace("%", "%%")
+maker.make("hermes = hermes.cli.entry:main", {"interpreter_args": ["-I", "-B"]})
+"""
+
+
+def _mint(interpreter: Path, folder: Path, relative: str, wrapper: str) -> None:
+    subprocess.run([str(interpreter), "-I", "-B", "-c", _MINT, str(folder), relative],
+                   input=wrapper.encode("utf-8"), check=True, timeout=60)
+    if not (folder / "hermes.exe").is_file():
+        raise InstallError("bundle", "the native Windows launcher was not created")
+
+
+def _windows_launcher(staging: Path, python: str, env: dict[str, list[str] | str]) -> str:
+    wrapper = f"""import os, site, sys
+from pathlib import Path
+
+root = Path(sys.argv[0]).resolve().parents[1]
+for key, value in {env!r}.items():
+    if key == "PATH":
+        paths = [str(root / item) for item in value]
+        if os.environ.get(key):
+            paths.append(os.environ[key])
+        os.environ[key] = os.pathsep.join(paths)
+    else:
+        os.environ[key] = str(root / value)
+packages = str(root / "venv/Lib/site-packages")
+sys.path.insert(0, packages)
+site.addsitedir(packages)
+from hermes.cli.entry import main
+sys.exit(main())
+"""
+    folder = staging / "bin"
+    interpreter = staging / "store" / python / "python.exe"
+    relative = rf"<launcher_dir>\..\store\{python}\python.exe"
+    _mint(interpreter, folder, relative, wrapper)
+    (folder / "hermes.cmd").write_bytes(b'@"%~dp0hermes.exe" %*\r\n')
+    return "bin/hermes.exe"
+
+
+def _launcher(staging: Path, layout: Layout, python_entry: str, env: dict[str, list[str] | str]) -> str:
     folder = staging / "bin"
     folder.mkdir()
+    if layout.target.windows:
+        return _windows_launcher(staging, python_entry, env)
     snippet = ("import sys, pathlib; root = pathlib.Path(sys.argv.pop(1)); import site; "
                "[site.addsitedir(str(p)) for p in sorted((root / 'venv').glob('lib*/**/site-packages'))]; "
                "from hermes.cli.entry import main; sys.exit(main())")
     paths = env.get("PATH", [])
     exports = {k: v for k, v in env.items() if k != "PATH" and isinstance(v, str)}
-    if layout.target.windows:
-        lines = [f'set "PATH={";".join("%~dp0..\\" + p.replace("/", "\\") for p in paths)};%PATH%"']
-        lines += [f'set "{k}=%~dp0..\\{v.replace("/", "\\")}"' for k, v in exports.items()]
-        (folder / "hermes.cmd").write_text(
-            "@echo off\r\nsetlocal\r\n" + "\r\n".join(lines) +
-            f'\r\n"%~dp0..\\store\\{python_entry}\\python.exe" -I -c "{snippet}" "%~dp0.." %*\r\n', encoding="utf-8")
-        return
     # a link to the launcher (~/.local/bin/hermes, a package's /usr/bin) still finds the payload
     resolve = ('p="$0"\nwhile [ -L "$p" ]; do l=$(readlink "$p"); '
                'case $l in /*) p=$l ;; *) p=$(dirname "$p")/$l ;; esac; done\n'
@@ -177,3 +220,4 @@ def _launcher(staging: Path, layout: Layout, python_entry: str, env: dict[str, l
                       f'exec "$root/store/{python_entry}/bin/python3" -I -c "{snippet}" "$root" "$@"\n',
                       encoding="utf-8")
     script.chmod(0o755)
+    return "bin/hermes"

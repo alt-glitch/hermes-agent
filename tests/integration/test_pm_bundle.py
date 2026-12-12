@@ -248,6 +248,10 @@ def test_bundle_archive_and_stamp_pin_one_commit_even_if_the_ref_moves(
 
     monkeypatch.setattr(bundle, "_store", move)
     monkeypatch.setattr(bundle, "_venv", lambda session, staging, *args: (staging / "venv").mkdir())
+    if os.name == "nt":
+        # Use the host to mint the launcher. Our empty store has no python.exe.
+        mint, python = bundle._mint, Path(getattr(sys, "_base_executable", sys.executable))
+        monkeypatch.setattr(bundle, "_mint", lambda _, *args: mint(python, *args))
     assert bundle.bundle(argparse.Namespace(out=str(out), cache=None, ref="main")) == 0
     assert (out / "repo/content").read_text() == "first"
     assert json.loads((out / "manifest.json").read_text())["commit"] == commit

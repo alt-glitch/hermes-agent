@@ -64,11 +64,12 @@ def validate_payload(root: Path, target: Target) -> None:
     manifest = root / "manifest.json"
     if manifest.is_symlink() or not manifest.is_file():
         raise InstallError("bundle", "expected a regular manifest.json")
+    launchers = ("bin/hermes.exe", "bin/hermes.cmd") if target.windows else ("bin/hermes",)
     try:
         data = json.loads(manifest.read_bytes())
         if (type(data["schema"]) is not int or data["schema"] != 1 or data["target"] != target.value
                 or any(data[key] != key for key in ("repo", "venv", "store"))
-                or data["runtime"]["commands"]["hermes"] != ("bin/hermes.cmd" if target.windows else "bin/hermes")):
+                or data["runtime"]["commands"]["hermes"] not in launchers):
             raise ValueError
     except (OSError, KeyError, TypeError, ValueError, RecursionError) as error:
         raise InstallError("bundle", f"invalid manifest for {target.value}: {manifest}") from error

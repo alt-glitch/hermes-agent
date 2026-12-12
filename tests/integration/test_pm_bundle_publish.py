@@ -2,6 +2,8 @@
 
 import argparse
 import json
+import os
+import sys
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -24,6 +26,10 @@ def stage(monkeypatch: pytest.MonkeyPatch) -> None:
 
     monkeypatch.setattr(bundle, "_store", store)
     monkeypatch.setattr(bundle, "_venv", lambda session, staging, *args: (staging / "venv").mkdir())
+    if os.name == "nt":
+        # Use the host to mint the launcher. Our empty store has no python.exe.
+        mint, python = bundle._mint, Path(getattr(sys, "_base_executable", sys.executable))
+        monkeypatch.setattr(bundle, "_mint", lambda _, *args: mint(python, *args))
 
 
 def _build(out: Path) -> int:
