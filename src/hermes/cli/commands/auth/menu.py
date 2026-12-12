@@ -132,9 +132,10 @@ def _reset(auth: pool.Auth) -> None:
 def _strategy(auth: pool.Auth) -> None:
     from hermes.cli.commands.auth.add import ask
     from hermes.core.config.store import ConfigStore
+    from hermes.model.credentials import Strategy
 
     provider = _pick(auth, "Provider to set strategy for")
-    current = known.strategy(auth.config, provider)
+    current = Strategy.from_config(auth.config, provider)
     names = list(STRATEGIES)
     print(f"\nCurrent strategy for {provider}: {current}")
     print()

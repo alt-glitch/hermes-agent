@@ -53,6 +53,7 @@ from hermes.model.credentials import (
     RowStatus,
     Strategy,
     grant,
+    query,
     refresh,
     seed,
     urllib_post,
@@ -321,6 +322,7 @@ class Caller:
         self._backoff_level = 0
         self._probed_at: float | None = None
         self._pools: dict[str, Pool] = {}
+        self._pick_due = True
         self.profile_problem = profile_problem
         self._start()
 
@@ -331,12 +333,12 @@ class Caller:
         cancel.check()
 
     def _start(self) -> None:
-        """Load the primary's pool as the conversation starts, as `main` loads it while it resolves the route
+        """Load the selected route's pool as the conversation starts, as `main` loads it while it resolves the route
         (8d59881a62, `load_pool` in `_resolve_from_pool`): each environment key gets its row and a login its
         mirror row before the first request, so the bench, the rotation strategy and `hermes auth list` all
         see every key the conversation may use, and a key gone from the environment loses its row. Not for a
         key given on the command line (`main`'s explicit path) or an endpoint known only by its URL."""
-        route, credential = self.primary, self.primary.credential
+        route, credential = self.route, self.route.credential
         if credential is not None and credential.kind is CredentialKind.WELCOME:
             return
         if self.store is None or credential is None or route.provider in ("", "custom") \
@@ -382,6 +384,12 @@ class Caller:
                 on_delta(piece)
 
         while True:
+            if self._pick_due:
+                # A refusal before dispatch is not a provider response. It must
+                # never bench a key, rotate a login or trigger a paid fallback.
+                self._check(cancel)
+                self._select()
+                self._pick_due = False
             attempt.started = self.clock()
             try:
                 return self._send(attempt.request or request, delta, cancel, attempt)
@@ -592,6 +600,32 @@ class Caller:
 
     # Credentials ----------------------------------------------------------------------------------
 
+    def _select(self) -> None:
+        """Charge a pool once for a new conversation or fallback, never for previews or retries."""
+        credential = self.route.credential
+        if (credential is None or credential.kind is CredentialKind.WELCOME or self.store is None
+                or self.route.quirks.transport is not None):
+            return
+        pool = self._pools.get(credential.provider)
+        if pool is not None:
+            try:
+                selected = query.reserve(pool, self.route.endpoint, self.route.model)
+            except (OSError, ValueError):
+                pool = None
+            else:
+                if selected is not None:
+                    self._use(selected[1])
+                    return
+        if pool is None or credential.row_id is None:
+            # Main can run with a read-only store or an unpooled login. Check
+            # the live source, including any new suppression or sign-out.
+            current = query.credential_for(self.store, credential.provider, self.route.endpoint, self.environ,
+                                           now=self.wall(), model=self.route.model, table=self.table)
+            if current == credential:
+                return
+        raise ModelError(Classified(R.auth, message="The selected credential is no longer available.",
+                                    fallback=False))
+
     def _pool(self) -> tuple[Pool, PoolRow] | None:
         """The pool of the route's provider and the row the last request carried, when the route is
         still the provider's own (a fallback's error never benches the primary's keys). The pool is
@@ -609,7 +643,7 @@ class Caller:
                 nous.prepare_inference(self.store, credential.secret, self.environ, units.epoch_seconds(self.wall()))
             self._load(route.provider)
             pool = Pool(self.store, route.provider, self.environ, binding=Binding.of(route.quirks, self.environ),
-                        strategy=Strategy.from_config(self.config, route.provider), clock=self.wall)
+                        strategy=Strategy.from_config(self.config, route.provider), clock=self.wall, rng=self.rng)
             self._pools[route.provider] = pool
         else:
             pool.reload()
@@ -664,12 +698,12 @@ class Caller:
             failure = Failure(found.status or (402 if reason is R.billing else 429), found.code, found.message,
                               scope, found.resets_at, quota=spends_allowance(text))
             pool.mark(row.id, failure, model="" if found.account_window else self.route.model)
-        following = pool.select(self.route.endpoint, model=self.route.model, exclude=self.route.api_key)
+        following = query.reserve(pool, self.route.endpoint, self.route.model, exclude=self.route.api_key)
         if following is None:
             attempt.retried_429 = True
             return False
-        self._use(following)
-        notify(Rotated(self.route.provider, following.label, reason))
+        self._use(following[1])
+        notify(Rotated(self.route.provider, following[0].label, reason))
         return True
 
     def _leave_at_once(self, found: Classified, pool: Pool, row: PoolRow) -> bool:
@@ -683,14 +717,10 @@ class Caller:
         return any(r.id != row.id and r.secret != row.secret and r.status not in (RowStatus.EXHAUSTED, RowStatus.DEAD)
                    for r in pool.available(self.route.endpoint, model=self.route.model))
 
-    def _use(self, row: PoolRow) -> None:
-        old = self.route.credential
-        assert old is not None
-        credential = Credential(CredentialKind.POOL, old.provider, row.secret, old.origin,
-                                f"pool:{row.id}", row.id, GrantRef(row.provider, row.id) if row.is_oauth else None)
-        self.route = dataclasses.replace(self.route, api_key=row.secret, credential=credential)
+    def _use(self, credential: Credential) -> None:
+        self.route = dataclasses.replace(self.route, api_key=credential.secret, credential=credential)
         if self.route.provider == self.primary.provider and self.route.endpoint == self.primary.endpoint:
-            self.primary = dataclasses.replace(self.primary, api_key=row.secret, credential=credential)
+            self.primary = dataclasses.replace(self.primary, api_key=credential.secret, credential=credential)
 
     def _ensure_nous(self, credential: Credential, attempt: _Attempt) -> None:
         """Reserve enough time for inference, only when a paid JWT is about to be sent.
@@ -795,6 +825,8 @@ class Caller:
                 self._unavailable.add(key)
                 continue
             previous, self.route = self.route, route
+            self._start()
+            self._pick_due = True
             attempt.retries, attempt.retried_429, attempt.cycles = 0, False, 0
             notify(FellBack(previous, route, found.reason, _summary(found), cooldown))
             return True

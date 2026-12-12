@@ -17,7 +17,7 @@ from dataclasses import dataclass
 
 from hermes.core.endpoint import Endpoint
 from hermes.model.credentials.oauth import GrantRef, GrantState, Places, read_file, read_grant, site_of, specs
-from hermes.model.credentials.pool import Binding, env_names, hydrate, usable
+from hermes.model.credentials.pool import Binding, Pool, env_names, hydrate, usable
 from hermes.model.credentials.store import AuthSnapshot, AuthStore, PoolRow, RowId
 from hermes.model.provider_table import Catalog, Provider, catalog
 from hermes.model.types import Secret
@@ -78,6 +78,15 @@ def _from_row(snapshot: AuthSnapshot, row: PoolRow, endpoint: Endpoint, now: flo
                       row.id, grant, refresh_due=state not in (None, GrantState.LIVE))
 
 
+def reserve(pool: Pool, endpoint: Endpoint, model: str, *, exclude: Secret | None = None
+            ) -> tuple[PoolRow, Credential] | None:
+    """Select an eligible grant at dispatch using the same checks as the read-only query."""
+    def credential(snapshot: AuthSnapshot, row: PoolRow) -> Credential | None:
+        return _from_row(snapshot, row, endpoint, pool.clock(), None)
+
+    return pool.reserve(endpoint, model, credential, exclude=exclude)
+
+
 def credential_for(source: AuthStore | AuthSnapshot, provider_id: str, endpoint: Endpoint,
                    environ: Mapping[str, str], *, now: float | None = None, model: str = "",
                    table: Catalog | None = None, places: Places | None = None) -> Credential | None:
@@ -97,7 +106,8 @@ def credential_for(source: AuthStore | AuthSnapshot, provider_id: str, endpoint:
     spec = specs().get(provider_id)
     mirrored = spec is not None and any(r.source == spec.mirror for r in rows)
     guest = provider_id == "nous" and (snapshot.provider_state("nous") or {}).get("auth_method") == "anonymous"
-    if spec is not None and not mirrored and not guest:
+    owner_route = not snapshot.borrows(provider_id) or Binding.of(row, {}).allows(endpoint)
+    if spec is not None and not mirrored and not guest and owner_route:
         ref = GrantRef(provider_id)
         state = _grant_state(snapshot, ref, now, places)
         if state in (GrantState.LIVE, GrantState.DUE, GrantState.INTERRUPTED):

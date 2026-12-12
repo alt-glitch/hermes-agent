@@ -127,7 +127,7 @@ def reset(auth: pool.Auth, args: pool.Args) -> None:
 def report_priority(auth: pool.Auth, provider: str, moved: pool.PoolRow, requested: int, verb: str, prep: str) -> None:
     import sys
 
-    from hermes.model.credentials import providers as known
+    from hermes.model.credentials import Strategy
 
     print(
         f'{verb} {provider} credential "{moved.raw.get("label") or moved.source}" {prep} priority {moved.priority} '
@@ -144,7 +144,7 @@ def report_priority(auth: pool.Auth, provider: str, moved: pool.PoolRow, request
         sys.stderr.write(
             f"note: requested priority {requested}; effective priority is {moved.priority} because {reason}.\n"
         )
-    strategy = known.strategy(auth.config, provider)
+    strategy = Strategy.from_config(auth.config, provider)
     if strategy != "fill_first":
         sys.stderr.write(f"note: {provider} uses the {strategy} strategy; priority only orders fill_first selection.\n")
 

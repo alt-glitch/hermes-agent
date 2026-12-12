@@ -25,7 +25,16 @@ from typing import Any, TypeGuard
 
 from hermes.core.endpoint import Endpoint
 from hermes.core.secret import Secret
-from hermes.model.credentials.store import AuthSnapshot, AuthStore, PoolRow, RowId, RowStatus, fingerprint, pool_rows
+from hermes.model.credentials.store import (
+    AuthSnapshot,
+    AuthStore,
+    PoolRow,
+    RowChange,
+    RowId,
+    RowStatus,
+    fingerprint,
+    pool_rows,
+)
 from hermes.model.provider_table import Provider
 
 # Seconds a benched row rests when the provider names no reset time (`main`: agent/credential_pool.py).
@@ -264,10 +273,14 @@ class Use:
     """Add *count* picks to the row's use counter (a delta: two processes' flushes add up)."""
 
     count: int
+    priority: int | None = None
 
     def __call__(self, row: dict[str, Any], now: float) -> bool:
-        current = row.get("request_count")
-        row["request_count"] = (current if isinstance(current, int) else 0) + self.count
+        if self.count:
+            current = row.get("request_count")
+            row["request_count"] = (current if isinstance(current, int) else 0) + self.count
+        if self.priority is not None:
+            row["priority"] = self.priority
         return True
 
 
@@ -304,6 +317,14 @@ def hydrate(row: PoolRow, snapshot: AuthSnapshot, environ: Mapping[str, str]) ->
         state = snapshot.provider_state(row.provider) or {}
         if row.provider == "nous" and state.get("auth_method") == "anonymous":
             return row.with_secret(Secret(""))
+        # The Codex login's mirror stores its canonical URL. The owner's
+        # configured override follows that login on every fresh selection
+        # (main pool_row_route_override), never a borrowing profile's override.
+        if row.provider == "openai-codex" and not snapshot.borrows(row.provider, row.id) and not snapshot.borrows(
+                row.provider):
+            override = environ.get("HERMES_CODEX_BASE_URL", "").strip()
+            if override:
+                row = dataclasses.replace(row, base_url=override)
         tokens = state.get("tokens")
         token = tokens.get("access_token") if isinstance(tokens, Mapping) else state.get("access_token")
         return row.with_secret(Secret(token.strip() if isinstance(token, str) else ""))
@@ -446,6 +467,38 @@ class Pool:
                ) -> PoolRow | None:
         candidates = [row for row in self.available(endpoint, model=model) if row.secret != exclude]
         return self._count(self._pick(candidates)) if candidates else None
+
+    def reserve[T](self, endpoint: Endpoint, model: str, project: Callable[[AuthSnapshot, PoolRow], T | None],
+                   *, exclude: Secret | None = None) -> tuple[PoolRow, T] | None:
+        """Pick for a fresh runtime, where a later batch would race other conversations.
+
+        Read, choose and record in one lock. The projection checks the grant in that same
+        snapshot without refreshing or making requests. Borrowed rows stay in memory.
+        """
+        with self.store.lock():
+            snapshot = self.store.read()
+            self.rows = tuple(hydrate(row, snapshot, self.environ) for row in snapshot.rows(self.provider))
+            available = self.available(endpoint, model=model)
+            ready = [(row, value) for row in available if row.secret != exclude
+                     and (value := project(snapshot, row)) is not None]
+            if not ready:
+                return None
+            chosen = self._pick([row for row, _ in ready])
+            if snapshot.borrows(self.provider, chosen.id):
+                self._last = chosen.id
+            else:
+                self._record(chosen, rotate=self.strategy is Strategy.ROUND_ROBIN and len(ready) > 1)
+            return next(pair for pair in ready if pair[0] is chosen)
+
+    def _record(self, chosen: PoolRow, *, rotate: bool) -> None:
+        if not rotate:
+            self.store.apply(self.provider, chosen.id, Use(1), now=self.clock())
+            return
+        order = [row for row in self.rows if row.id != chosen.id] + [chosen]
+        changes: list[tuple[RowId, RowChange]] = [
+            (row.id, Use(int(row.id == chosen.id), priority))
+            for priority, row in enumerate(order) if row.id == chosen.id or row.priority != priority]
+        self.store.apply_many(self.provider, changes, now=self.clock())
 
     def rotation(self, endpoint: Endpoint | None = None, *, model: str = "") -> Iterator[PoolRow]:
         """The rows to try for one request, best first, each at most once. The caller marks a row

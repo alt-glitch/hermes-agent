@@ -91,9 +91,3 @@ def custom_twin(typed: str, config: Mapping[str, Any]) -> str | None:
         return None
     custom = name.replace(" ", "-")
     return next((CUSTOM_PREFIX + custom for e in custom_entries(config) if custom_pool_name(e["name"]) == custom), None)
-
-
-def strategy(config: Mapping[str, Any], provider: str) -> str:
-    section = config.get("credential_pool_strategies")
-    value = str(section.get(provider) or "").strip().lower() if isinstance(section, Mapping) else ""
-    return value if value in ("fill_first", "round_robin", "random", "least_used") else "fill_first"
