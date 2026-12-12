@@ -14,6 +14,7 @@ export type Dial = (
 ) => Promise<{
   readonly profile: string
   readonly transport: Transport
+  readonly screenSecure?: boolean
   readonly connection?: string
   readonly terminal?: WindowTarget
 }>
@@ -27,11 +28,22 @@ export interface Backends {
   attached(profile: string): ReadStore<boolean>
   readonly home: () => string
   client(profile?: string | null): Promise<WireClient>
+  screenAllowed(client: WireClient): boolean
   reconnect(profile: string): Promise<void>
   restart(profile: string): Promise<void>
 }
 
 export const APP_CLIENT = 'desktop'
+
+/** Private frames and input require TLS or the loopback hop of a local or
+ * forwarded gateway. The gateway still authorizes the socket and profile. */
+export const secureScreenSocket = (address: string): boolean => {
+  const url = URL.parse(address)
+  return (
+    url?.protocol === 'wss:' ||
+    (url?.protocol === 'ws:' && ['127.0.0.1', '[::1]', 'localhost'].includes(url.hostname))
+  )
+}
 
 export const createBackends = async (
   dial: Dial,
@@ -41,6 +53,7 @@ export const createBackends = async (
   const first = await dial(null)
   const connection = first.connection ?? 'local'
   const connected = createStore(false)
+  const screenClients = new WeakSet<WireClient>()
   const links = new Map([[first.profile, connected]])
   const attached = (profile: string) => {
     let link = links.get(profile)
@@ -54,12 +67,21 @@ export const createBackends = async (
   const open = async (profile: string | null) => {
     const online = profile === null ? connected : attached(profile)
     const endpoint = profile === null ? first : await dial(profile, { recycle: false, retry: true })
-    const accept = (next: typeof first) => {
+    let lost = false
+    const accept = async (next: typeof first, expected: string) => {
       if ((next.connection ?? 'local') !== connection) {
         next.transport.close()
         throw new Error('The active gateway has changed.')
       }
-      return next.transport
+      screenClients.delete(client)
+      online.set(false)
+      lost = false
+      const hello = await client.attach(next.transport, expected)
+      // A transport can disappear between the hello response and subscription recovery.
+      if (lost) throw new Error('The gateway disconnected during startup.')
+      if (next.screenSecure) screenClients.add(client)
+      online.set(true)
+      return hello
     }
     let timer: ReturnType<typeof setTimeout> | undefined
     let pending: Promise<void> | null = null
@@ -77,12 +99,13 @@ export const createBackends = async (
       ...(desktop && connection === 'local' ? { desktop: desktop(endpoint.profile) } : {}),
       version,
       onDisconnect: () => {
+        lost = true
+        screenClients.delete(client)
+        if (online.get() && pending === null) retry(500)
         online.set(false)
-        if (client.hello !== null && pending === null) retry(500)
       },
     })
-    const owner = await client.attach(accept(endpoint), profile ?? endpoint.profile)
-    online.set(true)
+    const owner = await accept(endpoint, profile ?? endpoint.profile)
     const attach = (recycle: boolean, delay = 500): Promise<void> => {
       if (pending) return pending
       clearTimeout(timer)
@@ -90,10 +113,7 @@ export const createBackends = async (
       pending = dial(owner.profile, { recycle, retry: true })
         .then(async next => {
           // A different gateway cannot replace a still healthy socket.
-          const transport = accept(next)
-          online.set(false)
-          await client.attach(transport, owner.profile)
-          online.set(true)
+          await accept(next, owner.profile)
           return undefined
         })
         .finally(() => {
@@ -126,6 +146,7 @@ export const createBackends = async (
     attached,
     home: () => home,
     client: async profile => (await server(profile)).client,
+    screenAllowed: client => screenClients.has(client),
     reconnect: async profile => (await server(profile)).attach(false),
     restart: async profile => (await server(profile)).attach(true),
   }

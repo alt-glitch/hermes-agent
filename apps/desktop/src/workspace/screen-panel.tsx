@@ -13,12 +13,12 @@ import './screen.css'
  * replays running tools, and must not steal the pane back from the user. */
 export const useScreenTools = () => {
   const { profiles, workspace, route } = useServices()
-  const { local, profile, live } = useWorkspace()
+  const { local, remote, profile, live } = useWorkspace()
   const enabled = useStore(profiles.state, s =>
     s.value?.profiles.some(p => p.name === profile && p.screen_auto_open),
   )
   useEffect(() => {
-    if (!enabled || !local || !live) return undefined
+    if (!enabled || (!local && !remote) || !live) return undefined
     const { transcript } = live
     let previous = transcript.get()
     return transcript.subscribe(() => {
@@ -27,7 +27,7 @@ export const useScreenTools = () => {
       previous = next
       if (started && route.get().kind === 'session') workspace.screen.open(profile, true)
     })
-  }, [enabled, local, live, profile, route, workspace])
+  }, [enabled, local, remote, live, profile, route, workspace])
   useEffect(() => () => workspace.screen.close(), [workspace])
 }
 

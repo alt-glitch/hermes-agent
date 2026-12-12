@@ -980,3 +980,50 @@ test('portal: browse and create a working folder on the gateway without a local 
     expect(local.requests()).toHaveLength(0)
   })
 }, 120_000)
+
+test('portal: a remote agent Screen uses its own profile and closes when the chat changes', async () => {
+  const local = await World.create([])
+  worlds.push(local)
+  const remote = await World.create([], { aux: 'Work on remote' })
+  worlds.push(remote)
+  useLab(local, launchGateway(remote))
+  const config = join(remote.home, 'profiles', 'work', 'config.yaml')
+  writeFileSync(
+    config,
+    readFileSync(config, 'utf8') + '\nbot_desktop:\n  geometry: 640x480\n  min_free_memory_mb: 0\n',
+  )
+  const app = await local.launch({ env: { HOME: local.dir, USERPROFILE: local.dir } })
+  const work = '.portal-agent-group[aria-label^=Work]'
+  const menu = work + ' .portal-agent-card-action[aria-haspopup=menu]'
+  const show = async () => {
+    await app.waitFor(`!!document.querySelector('${menu}')`, 'remote agent menu')
+    await app.eval(`document.querySelector('${menu}').focus()`)
+    await app.press('Enter')
+    const item =
+      "[...document.querySelectorAll('[role=menuitem]')].find(el=>el.innerText.trim()==='Open Screen')"
+    await app.waitFor(`!!(${item})`, 'remote Screen action')
+    await app.eval(`(${item}).click()`)
+    await app.waitFor(
+      "document.querySelector('.screen-panel')?.innerText.includes('Screen is off')",
+      'private Screen stopped',
+    )
+  }
+  await guard(local, app, 'remote-agent-screen', async () => {
+    await show()
+    await app.click('.screen-panel .workspace-empty button')
+    await app.waitFor(
+      "document.querySelector('.screen-stage img')?.naturalWidth===640 && document.querySelector('.screen-stage img').naturalHeight===480",
+      'remote work geometry',
+    )
+    await app.click('.screen-toolbar button:first-child')
+    await app.waitFor(
+      "document.querySelector('.screen-panel')?.innerText.includes('Hand back')",
+      'remote control',
+    )
+    await app.screenshot(join(local.dir, 'remote-agent-screen.png'))
+    await app.click(work + ' button:has(.codicon-add)')
+    await app.waitFor("!document.querySelector('.screen-panel')", 'private viewer detached on chat change')
+    await show()
+    expect(existsSync(join(local.home, 'profiles', 'work'))).toBe(false)
+  })
+}, 120_000)

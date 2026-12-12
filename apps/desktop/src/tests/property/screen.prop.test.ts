@@ -1,0 +1,155 @@
+import { expect, test } from 'bun:test'
+import {
+  newRequestId,
+  newSessionId,
+  parseId,
+  type DisplayFrame,
+  type LiveTool,
+  type Transport,
+} from '@hermes/wire'
+import { createBackends, secureScreenSocket } from '../../app/backends'
+import { emptyTranscript } from '../../transcript/reduce'
+import type { LiveTurnMirror } from '../../transcript/types'
+import { screenKey, screenPanel, startedScreenTool } from '../../workspace/screen'
+
+const gateway = (profile: string, frame: () => Promise<DisplayFrame>, screenSecure = true) => {
+  let deliver: (text: string) => void
+  let lost: (reason: string) => void
+  const calls: string[] = []
+  const transport: Transport = {
+    listen(reply, drop) {
+      deliver = reply
+      lost = drop
+    },
+    close() {},
+    send(text) {
+      const { method, id } = JSON.parse(text) as { method: string; id: number }
+      calls.push(method)
+      const reply = (result: unknown) => deliver(JSON.stringify({ jsonrpc: '2.0', id, result }))
+      if (method === 'hello')
+        reply({ profile, home: '/profile', pid: 1, protocol: 1, epoch: 'test', server_version: 'dev' })
+      else if (method === 'display.frame') void frame().then(reply)
+      else reply({ ok: true })
+    },
+  }
+  return { profile, connection: 'lab', screenSecure, transport, calls, drop: () => lost('offline') }
+}
+
+const frame = (jpeg: string): DisplayFrame => ({
+  status: { running: true, control: 'self', width: 640, height: 480, generation: 'one' },
+  jpeg,
+})
+
+const settled = () => new Promise<void>(resolve => setTimeout(resolve, 0))
+
+test('a late frame and a pending key cannot cross Screen profiles, even with the same generation', async () => {
+  const late = Promise.withResolvers<DisplayFrame>()
+  let frames = 0
+  const work = gateway('work', async () => (frames++ ? late.promise : frame('work')))
+  const other = gateway('other', async () => frame('other'))
+  const panel = screenPanel(await createBackends(async name => (name === 'other' ? other : work), '1'))
+  const seen: (string | null)[] = []
+  panel.view.subscribe(() => seen.push(panel.view.get()?.frame?.jpeg ?? null))
+  try {
+    panel.open('work')
+    await settled()
+    panel.watch()
+    await settled()
+    panel.input({ key: 'a', pressed: true })
+    panel.open('other')
+    late.resolve(frame('private'))
+    await settled()
+    expect(seen).not.toContain('private')
+    expect(panel.view.get()?.frame?.jpeg).toBe('other')
+    expect(work.calls).toEqual(['hello', 'display.frame', 'display.frame', 'display.detach'])
+    expect(other.calls).toEqual(['hello', 'display.frame'])
+    panel.close()
+    panel.open('other', true)
+    await settled()
+    expect(panel.view.get()).toBeNull()
+    expect(other.calls.at(-1)).toBe('display.detach')
+  } finally {
+    panel.close()
+  }
+})
+
+test('a disconnected Screen clears immediately and cannot resume over downgraded or unverified sockets', async () => {
+  for (const url of ['wss://lab.test/api/ws', 'ws://localhost:30', 'ws://127.0.0.1', 'ws://[::1]'])
+    expect(secureScreenSocket(url)).toBe(true)
+  for (const url of [
+    'ws://lab.test/api/ws',
+    'ws://localhost.example.com',
+    'ws://localhost@lab.test',
+    'invalid',
+  ])
+    expect(secureScreenSocket(url)).toBe(false)
+  let next = gateway('work', async () => frame('work'))
+  const backends = await createBackends(async () => next, '1')
+  const panel = screenPanel(backends)
+  try {
+    panel.open('work')
+    await settled()
+    expect(panel.view.get()?.frame?.jpeg).toBe('work')
+    next.drop()
+    expect(panel.view.get()?.frame).toBeNull()
+    next = gateway('work', async () => frame('insecure'), false)
+    await backends.reconnect('work')
+    panel.watch()
+    await settled()
+    expect(panel.view.get()?.error).toContain('secure gateway')
+    expect(next.calls).toEqual(['hello'])
+    next = gateway('different', async () => frame('unrelated'))
+    await expect(backends.reconnect('work')).rejects.toThrow('Expected profile work')
+    panel.watch()
+    await settled()
+    expect(panel.view.get()?.frame).toBeNull()
+    expect(next.calls).toEqual(['hello'])
+    next = gateway('work', async () => frame('recovered'))
+    await backends.reconnect('work')
+    panel.watch()
+    await settled()
+    expect(panel.view.get()?.frame?.jpeg).toBe('recovered')
+  } finally {
+    panel.close()
+  }
+})
+
+test('only fresh browser or computer actions in the current turn reveal Screen', () => {
+  const id = parseId('TurnId', 'turn')
+  const message = parseId('MessageId', 'message')
+  const call = parseId('ToolCallId', 'call')
+  if (!id || !message || !call) throw new Error('invalid fixture')
+  const turn: LiveTurnMirror = {
+    id,
+    request: newRequestId(),
+    startedAt: 1,
+    phase: 'tools',
+    stopping: false,
+    tools: [],
+  }
+  const before = { ...emptyTranscript(newSessionId()), turn }
+  const added = (name: string) => {
+    const tool: LiveTool = {
+      call,
+      message,
+      name,
+      arguments: '{}',
+      status: 'running',
+      progress: '',
+      end: null,
+      preview: null,
+      labels: [],
+      started_at: 1,
+    }
+    return { ...before, turn: { ...turn, tools: [tool] } }
+  }
+  const after = added('computer_use')
+  expect(startedScreenTool(before, after)).toBe(true)
+  expect(startedScreenTool(before, added('browser_navigate'))).toBe(true)
+  expect(startedScreenTool(before, added('terminal'))).toBe(false)
+  expect(startedScreenTool(after, after)).toBe(false)
+  expect(startedScreenTool(before, { ...after, generation: before.generation + 1 })).toBe(false)
+  expect(startedScreenTool({ ...before, turn: null }, after)).toBe(false)
+  expect(screenKey('ArrowLeft')).toBe('Left')
+  expect(screenKey('toString')).toBeUndefined()
+})

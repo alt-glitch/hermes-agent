@@ -3,6 +3,7 @@
 import { isProfileId } from '@hermes/desktop-ipc'
 import { dialWebSocket } from '@hermes/wire'
 
+import { secureScreenSocket } from '../app/backends'
 import { BackendUnavailable } from '../boot/driver'
 import { browserKeyValue } from '../core/kv'
 import { hashLocation, mount } from './root'
@@ -52,6 +53,7 @@ if (root !== null) {
             ssh: connection.ssh === true,
           },
           profile: connection.profile,
+          screenSecure: secureScreenSocket(connection.wsUrl),
           transport: await dialWebSocket(connection.wsUrl, connection.token),
         }
       } catch (error) {

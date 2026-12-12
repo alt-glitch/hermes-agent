@@ -27,35 +27,44 @@ export const startedScreenTool = (before: Transcript, after: Transcript) => {
   )
 }
 
-export const screenPanel = (backends: Pick<Backends, 'client'>) => {
+export const screenPanel = (backends: Pick<Backends, 'client' | 'screenAllowed' | 'attached'>) => {
   const view = createStore<View | null>(null)
   const lastClosed = new Map<string, number>()
   let queue: Promise<void> = Promise.resolve()
   let timer: ReturnType<typeof setTimeout> | undefined
   let viewer = 0
   let attached: WireClient | undefined
+  let unsubscribe: (() => void) | undefined
   let pending: DisplayEvent[] = []
   let sending = false
 
   const update = (change: Partial<View>) =>
     view.update(current => (current ? { ...current, ...change } : null))
 
-  const close = () => {
-    const current = view.get()
-    if (!current) return
+  const reset = () => {
     viewer++
-    lastClosed.set(current.profile, Date.now())
     clearTimeout(timer)
     pending = []
     sending = false
+    unsubscribe?.()
+    unsubscribe = undefined
+  }
+
+  const close = () => {
+    const current = view.get()
+    if (!current) return
+    reset()
+    lastClosed.set(current.profile, Date.now())
     view.set(null)
     const previous = attached
     attached = undefined
     if (!previous) return
+    const session = previous.hello
     // Queue behind any pending start, so even closing while starting tears down the seat.
     queue = queue
       .then(async () => {
-        await previous.call('display.detach')
+        if (previous.hello === session && backends.screenAllowed(previous))
+          await previous.call('display.detach')
         return undefined
       })
       .catch(() => undefined) // The gateway also detaches disconnected viewers.
@@ -70,7 +79,17 @@ export const screenPanel = (backends: Pick<Backends, 'client'>) => {
         if (mine !== viewer) return undefined
         const client = await backends.client(current.profile)
         if (mine !== viewer) return undefined
+        const online = backends.attached(current.profile)
+        if (!online.get()) throw new Error('Reconnect the gateway to view this Screen.')
+        if (!backends.screenAllowed(client))
+          throw new Error('Screen requires a secure gateway. Use HTTPS or an SSH tunnel.')
         attached = client
+        unsubscribe ??= online.subscribe(() => {
+          if (online.get() || mine !== viewer) return
+          reset()
+          attached = undefined
+          update({ frame: null, busy: false, error: 'Screen disconnected. Reconnect to view it again.' })
+        })
         const commit = await operation(client)
         if (mine === viewer) commit()
         return undefined
@@ -154,11 +173,7 @@ export const screenPanel = (backends: Pick<Backends, 'client'>) => {
 }
 
 export const openScreen = (services: Services, profile: string) => {
-  const { workspace, route, backends, t, toasts } = services
-  if (backends.connection !== 'local') {
-    toasts.show({ kind: 'info', message: t.t('plugins.hermesBots.screen.portalUnsupported') })
-    return
-  }
+  const { workspace, route } = services
   if (route.get().kind === 'page') workspace.tabs.select(workspace.tabs.active.get())
   workspace.screen.open(profile)
 }
