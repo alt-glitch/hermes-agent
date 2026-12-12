@@ -41,7 +41,11 @@ def image_generation_available(ctx: SurfaceContext) -> bool:
     """FAL with `FAL_KEY` or a Nous login for the gateway; a named provider with its credential. Reads
     the environment and `auth.json` only (no SDK import, no network)."""
     section = availability.section(ctx, "image_gen")
-    provider = Selection.read(section).provider
+    return image_provider_available(ctx, Selection.read(section).provider)
+
+
+def image_provider_available(ctx: SurfaceContext, provider: str | None) -> bool:
+    """Check a provider before selecting it, using the same credentials as the image tool."""
     if provider == "xai":
         return xai_access.present(ctx.environ, availability.home_path(ctx))
     if provider in ("openrouter", "openai-codex"):

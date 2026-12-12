@@ -98,7 +98,7 @@ class Selection:
                    model.strip() if isinstance(model, str) and model.strip() else None)
 
 
-def _available(config: Mapping[str, object], environ: Mapping[str, str], home: Path) -> tuple[str, ...]:
+def providers(config: Mapping[str, object], environ: Mapping[str, str], home: Path) -> tuple[str, ...]:
     found = []
     if xai_access.present(environ, home):
         found.append("xai")
@@ -146,7 +146,7 @@ def active(config: Mapping[str, object], environ: Mapping[str, str], home: str |
     selection = Selection.read(config)
     name = selection.provider
     if not name:
-        candidates = _available(config, environ, Path(home))
+        candidates = providers(config, environ, Path(home))
         if len(candidates) != 1:
             return None
         name = candidates[0]
@@ -218,7 +218,7 @@ def _schema(fn: Mapping[str, JsonValue], description: str, properties: JsonObjec
 
 
 def generation_available(ctx: SurfaceContext) -> bool:
-    return bool(_available(ctx.config.data, ctx.environ, Path(availability.home_path(ctx))))
+    return bool(providers(ctx.config.data, ctx.environ, Path(availability.home_path(ctx))))
 
 
 def xai_tools_available(ctx: SurfaceContext) -> bool:

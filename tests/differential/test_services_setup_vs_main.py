@@ -607,25 +607,19 @@ def render(scenario: Scenario, run: Run, home: Path) -> str:
 # -- the judge ---------------------------------------------------------------------------------------
 
 # scenario name -> why the rewrite differs from main there (REASONS.md row when a user can notice it)
-_SUMMARY = ("the Tool Availability Summary's rows follow this build's own tool checks: keyless web search "
-            "is available here, image and video generation through OpenRouter are not (REASONS.md, setup)")
 KNOWN: dict[str, str] = {
-    "first-blank-finish": _SUMMARY,
-    "first-blank-walk": _SUMMARY,
     # main's Nous flow swallows the failed sign-in, so `--portal` then says "Portal setup complete." (REASONS.md)
     "portal-offline": "a sign-in that did not complete is not followed by 'Portal setup complete.'",
 }
 # scenario name -> the part of `main`'s walk that another package builds and this build does not have yet;
 # the rewrite says so and goes on (the integration test drives those steps), so the record cannot match
 _GATEWAY = "messaging platform setup is the gateway lead's (`hermes gateway setup`); not in this build"
-_TOOLS = "the tools checklist and provider keys are the tools lead's (`hermes tools`); not in this build"
 _SIGNIN = "the Nous sign-in is the model lead's flow (plans/model.md R3.3), not merged; setup names the command"
 _FREE = "the free tier needs main's anonymous Nous identity (model lead, M10 not built); setup says so"
 ELSEWHERE_STEPS: dict[str, str] = {
     "first-full-esc-messaging": _GATEWAY,
     "existing-keep": _GATEWAY,
     "section-gateway-esc": _GATEWAY,
-    "existing-quick": _TOOLS,
     "first-free-offline": _FREE,
     "first-free-offline-esc": _FREE,
 }
@@ -690,6 +684,12 @@ def test_same_as_main(scenario: Scenario) -> None:
     got, expected = _sections(text), _sections(want)
     for title in ELSEWHERE:
         expected.pop(title, None)
+    # Main's quick summary records three provider probes as requests. This setup only inspects
+    # availability, so no pool or auth.json is created (contracts/intended/REASONS.md).
+    if scenario.name == "existing-quick":
+        title = "=== file auth.json ==="
+        assert title not in got
+        assert json.loads(_auth_data(expected.pop(title))) == {"providers": {}, "updated_at": "<time>", "version": 1}
     for title in ("=== file auth.json ===",):
         if title in expected and title in got:
             expected[title], got[title] = _auth_data(expected[title]), _auth_data(got[title])

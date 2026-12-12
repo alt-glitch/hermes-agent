@@ -614,7 +614,7 @@ def blank_slate(ctx: Ctx, files: Files) -> Flow[None]:
         "Start with everything disabled — finish now (most minimal)",
         "Walk through all configurations — opt in to tools, skills, plugins, MCP"), 0, "blank.next")
     if path == 0:
-        _no_bundled_skills(files)
+        _seed(ctx, files, full=False)
         _blank_done(ctx, files, "  Enable tools:        hermes tools", "  Enable plugins:      hermes plugins",
                     intro="Enable anything later, on demand:")
         return
@@ -625,10 +625,9 @@ def _blank_walk(ctx: Ctx, files: Files) -> Flow[None]:
     ctx.header("Bundled Skills", gap=True)
     ctx.info("Blank Slate ships with NO bundled skills by default.")
     if (yield from yes_no("Seed the full bundled skill catalog? (No = start with zero skills)", False, "blank.skills")):
-        ctx.info("Seeding the bundled skills is not in this build of Hermes yet; `hermes skills opt-in --sync` "
-                 "will do it.")
+        _seed(ctx, files, full=True)
     else:
-        _no_bundled_skills(files)
+        _seed(ctx, files, full=False)
         ctx.info("No skills seeded (except the essential `hermes-agent`",
                  "skill). A .no-bundled-skills marker keeps future",
                  "`hermes update` runs from re-injecting them. Opt back in any",
@@ -666,11 +665,20 @@ def _blank_done(ctx: Ctx, files: Files, tools_line: str, *extra: str, intro: str
     files.finish()
 
 
-def _no_bundled_skills(files: Files) -> None:
-    """The opt-out marker `hermes update` and the skills sync honour (`main`'s `.no-bundled-skills`)."""
-    marker = files.home / ".no-bundled-skills"
-    if not marker.exists():
-        marker.write_text("")
+def _seed(ctx: Ctx, files: Files, *, full: bool) -> None:
+    from hermes.core.home import Home
+    from hermes.tools.knowledge.skills import ensure_bundled
+    from hermes.tools.knowledge.skills.bundled import set_opt_out
+
+    home = Home.at(files.home)
+    try:
+        set_opt_out(home, not full)
+        result = ensure_bundled(home, config=files.store.load(lookup=ctx.environ.get), environ=ctx.environ)
+    except (OSError, ValueError) as error:
+        ctx.warning(f"Skill setup step encountered an error: {error}")
+        return
+    if full:
+        ctx.success(f"Seeded {len(result.copied)} bundled skills.")
 
 
 def _disabled_toolsets() -> tuple[str, ...]:
@@ -694,18 +702,19 @@ def _disabled_toolsets() -> tuple[str, ...]:
 
 
 def quick(ctx: Ctx, files: Files) -> Flow[None]:
-    """`--quick` on an existing home: only what is missing. This build checks the model; the tool and
-    messaging key checklists are not in it yet."""
+    """`--quick` on an existing home. Only request missing settings."""
+    from hermes.services.setup.quick import missing
+
     ctx.header("Quick Setup — Missing Items Only", gap=True)
     now = current.read(files.store, ctx.environ)
     if not model_setup.active_provider(now, files):
         yield from model_section(ctx, files)
+    if (yield from missing(ctx, files)):
+        summary(ctx, files)
     else:
         ctx.success("Everything is configured! Nothing to do.")
         ctx.info(None, "Run 'hermes setup' and choose 'Full Setup' to reconfigure,",
                  "or pick a specific section from the menu.")
-    if False:  # pragma: no cover - keeps this a generator when nothing is asked
-        yield from ask(Note(), "quick")
 
 
 def portal(ctx: Ctx, files: Files) -> Flow[None]:

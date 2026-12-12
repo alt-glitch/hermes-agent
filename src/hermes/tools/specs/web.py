@@ -35,7 +35,7 @@ def _keyless_ready(ctx: SurfaceContext, web: Mapping[str, object]) -> bool:
     return any(str(tiers.get(name) or "").strip().lower() != "paid" for name in _KEYLESS_RING)
 
 
-def web_available(ctx: SurfaceContext) -> bool:
+def web_available(ctx: SurfaceContext, *, implicit: bool = True) -> bool:
     """Any web backend can serve: a configured or keyed built-in backend, the ddgs package, else the
     keyless free tier (on unless `web.keyless_fallback: false`). The managed Nous gateway and
     plugin-registered providers are not modelled: they need an OAuth token or a plugin load."""
@@ -44,7 +44,10 @@ def web_available(ctx: SurfaceContext) -> bool:
     configured = str(web.get("backend") or "").strip().lower()
     if configured and configured not in names:
         names.insert(0, configured)
-    return any(_backend_available(ctx, name, web) for name in names) or _keyless_ready(ctx, web)
+    user = ctx.config.user.get("web")
+    selected = isinstance(user, Mapping) and any(user.get(k) for k in (*_BACKEND_KEYS, "keyless_fallback"))
+    return (any(_backend_available(ctx, name, web) for name in names)
+            or ((implicit or selected) and _keyless_ready(ctx, web)))
 
 
 def x_search_available(ctx: SurfaceContext) -> bool:
