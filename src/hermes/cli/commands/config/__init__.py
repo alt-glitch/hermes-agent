@@ -78,6 +78,8 @@ def show(ctx: Context) -> int:
         p.paint("└─────────────────────────────────────────────────────────┘", CYAN),
     ]
     lines += _managed_banner(p)
+    if p.owner:
+        lines += ["", p.paint(f"  {p.owner.keys_note()}", YELLOW)]
     lines += _section(
         p,
         "Paths",

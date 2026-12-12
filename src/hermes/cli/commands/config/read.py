@@ -17,6 +17,7 @@ from hermes.core import paths
 from hermes.core.config import backups, layers
 from hermes.core.config.env import EnvFile
 from hermes.core.config.store import ConfigStore, Unreadable
+from hermes.core.profiles.ownership import Marker, marker
 
 TYPE_CHECKING = False
 if TYPE_CHECKING:
@@ -105,6 +106,7 @@ class Profile:
     managed_env: dict[str, str]
     redact: bool
     color: bool
+    owner: Marker | None
 
     def env_value(self, name: str) -> str | None:
         value = self.env.get(name)
@@ -121,7 +123,8 @@ def load(ctx: Context[object], *, keep_good: bool = False) -> Profile:
     home, environ = ctx.home, ctx.environ
     store = ConfigStore(home.path)
     # A profile a plugin runs elsewhere has its home written by that backend: its .env is not read.
-    env_file = store.env() if store.env_path.exists() and not runs_elsewhere(home) else None
+    owner = marker(home)
+    env_file = store.env() if owner is None and store.env_path.exists() else None
     managed_dir = _managed_dir(environ)
     managed, managed_env_file = _managed_files(managed_dir)
     env, notes = _apply_dotenv(
@@ -130,7 +133,7 @@ def load(ctx: Context[object], *, keep_good: bool = False) -> Profile:
     if env_file or managed_env_file:
         notes += _strip_non_ascii_credentials(env)
     sys.stderr.write("".join(notes))
-    user, failed = _user_tree(store, keep_good=keep_good)
+    user, failed = _user_tree(store, keep_good=keep_good and owner is None)
     config = layers.effective(user, lookup=env.get, managed=managed)
     redact = _redact_enabled(env, None if failed or not store.config_path.exists() else config)
     written = {} if failed else user
@@ -148,6 +151,7 @@ def load(ctx: Context[object], *, keep_good: bool = False) -> Profile:
         managed_env_file.raw if managed_env_file else {},
         redact,
         color,
+        owner,
     )
 
 
@@ -282,22 +286,6 @@ def _bridge_terminal(env: dict[str, str], user: Mapping[str, Any], config: Mappi
 def install_root() -> Path:
     """The folder that holds `src/hermes/` (what `Install:` shows)."""
     return Path(os.path.realpath(__file__)).parents[5]
-
-
-def runs_elsewhere(home: Home) -> bool:
-    """A plugin runs this profile's backend on another host: `<root>/profiles_run_elsewhere/<name>.json`
-    names a profile whose home is this directory (an unreadable folder counts for every profile)."""
-    folder = home.root / "profiles_run_elsewhere"
-    try:
-        names = [entry.name.removesuffix(".json") for entry in os.scandir(folder) if entry.name.endswith(".json")]
-    except FileNotFoundError:
-        return False
-    except OSError:
-        return True
-    here = os.path.realpath(home.path)
-    return any(
-        os.path.realpath(home.root if name == "default" else home.root / "profiles" / name) == here for name in names
-    )
 
 
 _CREDENTIAL_SUFFIXES = ("_API_KEY", "_TOKEN", "_SECRET", "_KEY")

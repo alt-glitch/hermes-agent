@@ -7,19 +7,31 @@ from typing import TYPE_CHECKING
 from hermes.cli.context import NotBuilt
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+
     from hermes.cli.context import Context
     from hermes.core.config.store import Config
+    from hermes.core.home import Home
+    from hermes.core.profiles.ownership import Marker
 
 
 def secrets(ctx: Context[object]) -> dict[str, str]:
     """The launch environment with the profile's `.env` over it."""
-    from hermes.core.config.env import EnvFile
+    return environment(ctx.home, ctx.environ)[0]
 
+
+def environment(home: Home, environ: Mapping[str, str]) -> tuple[dict[str, str], Marker | None]:
+    """Report the same ownership decision used to withhold a remote profile's keys."""
+    from hermes.core.config.env import EnvFile
+    from hermes.core.profiles.ownership import marker
+
+    if owner := marker(home):
+        return dict(environ), owner
     try:
-        dotenv = EnvFile.parse((ctx.home.path / ".env").read_bytes()).resolve(ctx.environ)
+        dotenv = EnvFile.parse((home.path / ".env").read_bytes()).resolve(environ)
     except (FileNotFoundError, NotADirectoryError):
         dotenv = {}
-    return {**ctx.environ, **dotenv}
+    return {**environ, **dotenv}, None
 
 
 def config(ctx: Context[object], what: str, seen: dict[str, str] | None = None) -> Config:

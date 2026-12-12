@@ -229,3 +229,44 @@ def test_full_distinguishes_the_host_manager_from_a_registered_gateway(
     assert not (tmp_path / "wrong-tool-called").exists()
     monkeypatch.setitem(env, "PATH", "")
     assert "Manager:      manual process" in run()
+
+
+@pytest.mark.parametrize("kind", ["named", "alias", "invalid-folder"])
+def test_marked_home_inventory_never_opens_dotenv_and_still_sees_host_keys(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kind: str) -> None:
+    from types import SimpleNamespace
+
+    from hermes.cli.argv import scan
+    from hermes.cli.commands import status
+    from hermes.cli.commands.config import effective, read
+    from hermes.cli.context import Context
+    from hermes.core.home import Home
+
+    path = tmp_path / "profiles" / "work"
+    path.mkdir(parents=True)
+    folder = tmp_path / "profiles_run_elsewhere"
+    if kind == "invalid-folder":
+        folder.write_text("unavailable")
+    else:
+        folder.mkdir()
+        (folder / "work.json").write_text("malformed")
+    (path / ".env").write_text("OPENROUTER_API_KEY=private\n")
+    if kind == "alias":
+        alias = path.with_name("alternate")
+        alias.symlink_to(path, target_is_directory=True)
+        path = alias
+    home = Home.at(path)
+    env = {"HOME": str(tmp_path), "OPENROUTER_API_KEY": "host"}
+    previous = Path.open
+
+    def check_open(self: Path, *args, **kwargs):
+        if self.name == ".env":
+            pytest.fail("opened a remote profile's .env")
+        return previous(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", check_open)
+    monkeypatch.setattr(status, "_plugin_table", lambda *_: pytest.fail("loaded the remote profile's plugins"))
+    ctx = Context(scan(["config", "show"]), home, env, SimpleNamespace())
+    assert effective.secrets(ctx)["OPENROUTER_API_KEY"] == "host"
+    assert read.load(ctx).env_value("OPENROUTER_API_KEY") == "host"
+    assert status.turn_view(home, env).environ["OPENROUTER_API_KEY"] == "host"

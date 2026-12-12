@@ -16,6 +16,7 @@ from hermes.core.config.env import EnvFile
 from hermes.core.endpoint import Endpoint
 from hermes.core.home import account_home
 from hermes.core.json import as_object, to_json
+from hermes.core.profiles.ownership import marker
 from hermes.core.secret import Secret
 from hermes.core.units import epoch_seconds
 from hermes.model.credentials.login import free_tier, nous
@@ -81,6 +82,8 @@ def _owner_settings(root: Path, state: Mapping[str, object], portal: str, gatewa
     Only file-local settings are authoritative. The ambient environment may
     already include overrides from the profile borrowing this login.
     """
+    if marker(root):
+        raise Unavailable("The default profile runs elsewhere. Sign in to this profile to connect apps.")
     settings = _owner_env(root / ".env")
     local = settings.local_values()
     routes = {"CONNECTOR_GATEWAY_URL", "TOOL_GATEWAY_SCHEME", "TOOL_GATEWAY_DOMAIN", "HERMES_SHARED_AUTH_DIR"}

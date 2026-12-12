@@ -406,3 +406,17 @@ def test_a_simultaneous_root_setup_cannot_lend_to_an_unrelated_gateway(
     with pytest.raises(Unavailable):
         Identity(profile, {"TOOL_GATEWAY_DOMAIN": "different.example"}, "desktop").access(
             claim=True, post=lambda _: pytest.fail("unexpected exchange"))
+
+
+def test_a_borrower_never_reads_gateway_settings_from_a_profile_run_elsewhere(
+        script: Script, monkeypatch: pytest.MonkeyPatch) -> None:
+    from hermes.model.credentials import connectors
+
+    root = script.ctx.home.path
+    profile = root / "profiles/work"
+    profile.mkdir(parents=True)
+    (root / "profiles_run_elsewhere").mkdir()
+    (root / "profiles_run_elsewhere/default.json").write_text('{"plugin": "remote-test"}')
+    monkeypatch.setattr(connectors, "_owner_env", lambda _: pytest.fail("opened the remote profile's .env"))
+    with pytest.raises(connectors.Unavailable, match="runs elsewhere"):
+        Identity(profile, {}, "desktop").access(post=lambda _: pytest.fail("unexpected exchange"))

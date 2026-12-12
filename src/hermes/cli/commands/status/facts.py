@@ -230,16 +230,3 @@ def paused(home: Home) -> str | None:
         reason = raw.get("reason") if isinstance(raw, dict) else None
         return f"⏸️  PAUSED (global emergency stop{f' — reason: {reason}' if reason else ''}; `hermes resume` to lift)"
     return None
-
-
-def refuse_run_elsewhere(home: Home) -> None:
-    """main notes under the header why a profile a plugin runs elsewhere shows no keys; this build
-    has no such plugins."""
-    try:
-        marked = os.listdir(Path(home.root) / "profiles_run_elsewhere")
-    except FileNotFoundError:
-        return
-    except OSError:
-        marked = ["?"]
-    if marked:
-        raise NotBuilt("hermes status (a profile a plugin runs elsewhere)")

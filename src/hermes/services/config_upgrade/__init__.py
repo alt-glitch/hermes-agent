@@ -20,6 +20,7 @@ from pathlib import Path
 from hermes.core.config import migrations, schema, upgrade
 from hermes.core.config.store import ConfigStore, Unreadable
 from hermes.core.home import Home
+from hermes.core.profiles.ownership import marker
 
 log = logging.getLogger("hermes.config")
 
@@ -31,6 +32,11 @@ def on_start(home: Home, environ: Mapping[str, str], *, quiet: bool = False) -> 
     """Upgrade the profile's config.yaml when a pass is due; say so in one line (plus any line a
     step requires the user to read). Never stops the command: a failure is reported and the file
     stays as it was. *quiet*: every line goes to the log only (a server, not a terminal)."""
+
+    # The backend maintaining this home will migrate it. A host inventory
+    # command must not inspect that backend's .env or change its files.
+    if marker(home):
+        return
 
     def say(text: str) -> None:
         if quiet:

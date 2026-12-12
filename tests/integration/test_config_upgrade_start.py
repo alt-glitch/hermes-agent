@@ -155,3 +155,16 @@ def test_config_migrate_accepts_a_skill_default_once_and_respects_disabled_skill
     assert "off-duty" not in result.stdout
     assert parse((home / "config.yaml").read_text())["skills"]["config"] == {"demo": {"region": "west"}}
     assert "Configure skill settings" not in migrate(home).stdout
+
+
+def test_a_marked_home_defers_startup_maintenance_until_it_runs_here(tmp_path: Path) -> None:
+    home = home_with(tmp_path, {"config.yaml": "_config_version: 56\n", ".env": BROWSER_ENV})
+    marked = home / "profiles_run_elsewhere" / "default.json"
+    marked.parent.mkdir()
+    marked.write_text("{}")
+    before = {p: p.read_bytes() for p in home.rglob("*") if p.is_file()}
+    assert start(home).stderr == ""
+    assert {p: p.read_bytes() for p in home.rglob("*") if p.is_file()} == before
+    marked.unlink()
+    assert "Upgraded" in start(home).stderr
+    assert parse((home / "config.yaml").read_text())["_config_version"] == CONFIG_VERSION

@@ -21,6 +21,7 @@ if TYPE_CHECKING:
     from hermes.cli.context import Context
     from hermes.core.config.store import Config
     from hermes.core.home import Home
+    from hermes.core.profiles.ownership import Marker
     from hermes.model import Route, RouteError
 
 # main's `provider_label` where it differs from the provider's picker name (the catalog's `display`).
@@ -43,22 +44,19 @@ class TurnView:
     route: Route | None
     failure: RouteError | None
     environ: Mapping[str, str]
+    owner: Marker | None
 
 
 def turn_view(home: Home, environ: Mapping[str, str], *, ignore_user_config: bool = False) -> TurnView:
     """The route `Session.open` would resolve for *home*, by the same steps (`hermes.agent.setup.setup`):
     the launch environment with the home's `.env` over it, the effective config (defaults only when
     user config is ignored), `model` and `agent` handed to `hermes.model.resolve`."""
-    from hermes.core.config.env import EnvFile
+    from hermes.cli.commands.config.effective import environment
     from hermes.core.config.layers import effective
     from hermes.core.config.store import Config, ConfigStore, Unreadable
     from hermes.model import AuthStore, RouteError, RouteRequest, resolve
 
-    try:
-        dotenv = EnvFile.parse((home.path / ".env").read_bytes()).resolve(environ)
-    except FileNotFoundError:
-        dotenv = {}
-    seen = {**environ, **dotenv}
+    seen, owner = environment(home, environ)
     if ignore_user_config:
         config = Config(effective({}, lookup=seen.get), {})
     else:
@@ -70,10 +68,11 @@ def turn_view(home: Home, environ: Mapping[str, str], *, ignore_user_config: boo
     section = dict(section) if isinstance(section, dict) else {"default": section}
     try:
         request = RouteRequest.from_section(section, dict(config.get("agent") or {}), config=config.data)
-        table = None if ignore_user_config else _plugin_table(home, seen)
-        return TurnView(config, resolve(request, seen, auth=AuthStore.at(home.path).read(), table=table), None, seen)
+        table = None if owner or ignore_user_config else _plugin_table(home, seen)
+        route = resolve(request, seen, auth=AuthStore.at(home.path).read(), table=table)
+        return TurnView(config, route, None, seen, owner)
     except RouteError as failure:
-        return TurnView(config, None, failure, seen)
+        return TurnView(config, None, failure, seen, owner)
     except ValueError:  # an unparsable provider or base_url: the turn fails with a traceback today
         raise NotBuilt("hermes status (with a model section the resolver refuses)") from None
 
@@ -148,10 +147,11 @@ def main(ctx: Context) -> int:
     view = turn_view(ctx.home, ctx.environ, ignore_user_config=ctx.ignores_user_config)
     paint = _painter(ctx.environ)
     paused = facts.paused(ctx.home)
-    facts.refuse_run_elsewhere(ctx.home)
     out = ["", *(paint(line, CYAN) for line in HEADER)]
     if paused is not None:
         out += ["", paint(paused, YELLOW, BOLD)]
+    if view.owner:
+        out += ["", paint(f"  {view.owner.keys_note()}", YELLOW)]
     if ctx.args.full or ctx.args.deep:
         from hermes.cli.commands.status.report import report
 

@@ -248,3 +248,38 @@ def test_status_with_a_codex_home(location: str, tmp_path: Path) -> None:
     old = status(tmp_path / "old", False)
     assert new[2] == old[2] == 0
     assert new[0] == old[0]
+
+
+@pytest.mark.parametrize("argv", [["status"], ["status", "--full"], ["status", "--deep"],
+                                  ["config", "show"], ["config", "get", "OPENROUTER_API_KEY"]], ids=" ".join)
+def test_read_forms_explain_a_profile_run_by_a_plugin(argv: list[str], tmp_path: Path) -> None:
+    root = prepare(tmp_path, {"config.yaml": CUSTOM, ".env": "OPENROUTER_API_KEY=sk-or-marked-home\n"})
+    prepare_files(root, {"profiles_run_elsewhere/default.json": '{"plugin": "remote-test"}'})
+    before = tree(root)
+    new = run(argv, root, new=True)
+    assert tree(root) == before
+    old = run(argv, root, new=False)
+    assert new[2] == old[2]
+    expected = old[0]
+    if argv != ["config", "get", "OPENROUTER_API_KEY"]:
+        assert new[2] == 0
+        assert "the 'remote-test' plugin runs its backend" in expected
+        if argv != ["status"]:
+            label = "  Project:      " if argv[0] == "status" else "  Install:      "
+            here = Path(__file__).resolve().parents[2]
+            assert f"{label}{here}\n" in new[0]
+            assert f"{label}{CHECKOUT}\n" in expected
+            expected = expected.replace(f"{label}{CHECKOUT}\n", f"{label}{here}\n", 1)
+    assert new[0] == expected
+    assert "sk-or-marked-home" not in new[0] + new[1]
+
+
+def test_status_for_an_unmarked_sibling_still_reads_its_keys(tmp_path: Path) -> None:
+    root = prepare(tmp_path, {"config.yaml": CUSTOM, ".env": "TELEGRAM_BOT_TOKEN=123:test\n"})
+    prepare_files(root, {"profiles_run_elsewhere/other.json": ""})
+    before = tree(root)
+    new = run(["status"], root, new=True)
+    assert tree(root) == before
+    old = run(["status"], root, new=False)
+    assert new[2] == old[2] == 0
+    assert "Telegram" in new[0] and new[0] == old[0]

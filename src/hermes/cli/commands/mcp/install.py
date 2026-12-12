@@ -9,9 +9,9 @@ from urllib.parse import urlsplit
 
 from hermes.cli.commands.config import effective
 from hermes.cli.commands.config.keys import is_secret_key
-from hermes.cli.commands.config.read import runs_elsewhere
 from hermes.cli.commands.mcp import _hide, detail, selection
 from hermes.core.config.store import ConfigStore
+from hermes.core.profiles.ownership import marker
 from hermes.core.redact import Redactor
 from hermes.core.text import sanitize_display_text
 from hermes.tools.mcp import commands, screen
@@ -135,7 +135,7 @@ def _select(name: str, found: commands.Probe, entry: dict[str, Any]) -> bool:
 
 def add(ctx: Context[Add]) -> int:
     args, name = ctx.args, ctx.args.name
-    if runs_elsewhere(ctx.home):
+    if marker(ctx.home):
         print("  ✗ Add the server on the host running this profile.")
         return 1
     secrets: dict[str, str] = {}

@@ -6,9 +6,9 @@ from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
 from hermes.cli.commands.config import effective
-from hermes.cli.commands.config.read import runs_elsewhere
 from hermes.cli.commands.mcp import _hide, detail
 from hermes.core.config.store import ConfigStore
+from hermes.core.profiles.ownership import marker
 from hermes.core.redact import Redactor
 from hermes.core.text import sanitize_display_text
 from hermes.tools.mcp import commands
@@ -34,7 +34,7 @@ def display(link: str, code: str) -> None:
 
 def sign_in(ctx: Context[object], name: str, entry: Mapping[str, Any], *, flow: str | None = None,
             plugin: bool = False) -> bool:
-    if runs_elsewhere(ctx.home):
+    if marker(ctx.home):
         print("  ✗ Sign in on the host running this profile.")
         return False
     if not entry.get("url"):
