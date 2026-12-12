@@ -25,7 +25,7 @@ test('only the current synthesis reaches audio when calls settle in arbitrary or
           async () => {
             const id = index++
             await pending[id]?.promise
-            return { audio: String(id), mime: 'audio/mp3', remaining: [] }
+            return { audio: String(id), mime: 'audio/mp3', text: 'Reply', remaining: [] }
           },
           async ({ audio }, _signal, playing) => {
             expect(playback.state.get()?.status).toBe('preparing')
@@ -51,7 +51,12 @@ test('only the current synthesis reaches audio when calls settle in arbitrary or
 test('a stop ends the current clip and never plays the next clip', async () => {
   const spoken: string[] = []
   const playback = createPlayback(
-    async () => ({ audio: 'first', mime: 'audio/wav', remaining: [{ audio: 'next', mime: 'audio/wav' }] }),
+    async () => ({
+      audio: 'first',
+      mime: 'audio/wav',
+      text: 'First',
+      remaining: [{ audio: 'next', mime: 'audio/wav', text: 'Next' }],
+    }),
     async (clip, signal, playing) => {
       spoken.push(clip.audio)
       playing()

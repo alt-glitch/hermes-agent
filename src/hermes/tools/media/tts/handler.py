@@ -13,7 +13,7 @@ import re
 import tempfile
 import uuid
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -48,15 +48,17 @@ def refusal(message: str) -> str:
 class Clip:
     """One independently playable part of a reply."""
 
-    audio: bytes
+    audio: bytes = field(repr=False)
     mime: str
+    text: str = field(repr=False)
 
 
 class SynthesisError(Exception):
     """A playback failure safe to show on a client, without command output, keys or paths."""
 
 
-def speech_clips(text: str, ctx: Speech, *, max_bytes: int) -> tuple[Clip, ...]:
+def speech_clips(text: str, ctx: Speech, *, max_bytes: int,
+                 check_owner: Callable[[], None] | None = None) -> tuple[Clip, ...]:
     """Render cleaned speech for a client. Send each provider chunk in order, including when
     ffmpeg is absent. The client never receives a local path or a messaging delivery tag."""
     tts = cfg.section(ctx.config.data, "tts")
@@ -78,6 +80,8 @@ def speech_clips(text: str, ctx: Speech, *, max_bytes: int) -> tuple[Clip, ...]:
         raise SynthesisError(str(error)) from error
     with tempfile.TemporaryDirectory(dir=ctx.home.mkdir("cache", "voice")) as folder:
         for index, part in enumerate(parts):
+            if check_owner is not None:
+                check_owner()
             path = str(Path(folder) / f"{index}.{extension}")
             try:
                 out, _ = _speak_one(part, path, plan, engine, provider, call)
@@ -91,7 +95,7 @@ def speech_clips(text: str, ctx: Speech, *, max_bytes: int) -> tuple[Clip, ...]:
             # A WAV-native engine without ffmpeg can write RIFF bytes to a .mp3 path.
             kind = audio.sniff(data[:12]) or Path(out).suffix.lstrip(".")
             mime = {"mp3": "audio/mpeg", "opus": "audio/ogg", "m4a": "audio/mp4"}.get(kind, f"audio/{kind}")
-            clips.append(Clip(data, mime))
+            clips.append(Clip(data, mime, part))
     return tuple(clips)
 
 

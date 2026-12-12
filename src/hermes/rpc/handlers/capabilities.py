@@ -11,6 +11,7 @@ platform key the desktop and terminal UI share), both written through `ConfigSto
 import base64
 import binascii
 import hashlib
+import json
 import os
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -381,14 +382,30 @@ def voice_transcribe(call: Call[Services], params: m.Transcribe) -> m.Transcript
 def voice_speak(call: Call[Services], params: m.Speak) -> m.Speech:
     if not (text := spoken_text(params.text)):
         raise Fail("invalid_params", "No text to read aloud", path="$.text")
+
+    def check_owner() -> None:
+        if problem := call.services.profile_owner.problem():
+            raise Fail("conflict", problem)
+        if call.connection.closed:
+            raise Fail("conflict", "The voice client disconnected.")
+
+    check_owner()
     try:
-        # Leave room for base64 and the response envelope in one 64 MiB transport frame.
-        clips = speech_clips(text, voice.context(call.services.home), max_bytes=45 * 1024 * 1024)
+        # Leave room for the clip text, base64 and envelope in one 64 MiB frame.
+        clips = speech_clips(text, voice.context(call.services.home), max_bytes=45 * 1024 * 1024,
+                             check_owner=check_owner)
     except SynthesisError as error:
         raise Fail("internal", str(error)) from error
-    first, *remaining = (m.SpeechPart(audio=base64.b64encode(clip.audio).decode("ascii"), mime=clip.mime)
-                         for clip in clips)
-    return m.Speech(audio=first.audio, mime=first.mime, remaining=tuple(remaining))
+    # Reserve one MiB for the RPC envelope. Account for padding, escaped
+    # strings and object keys even with very small provider split limits.
+    size = sum(4 * ((len(clip.audio) + 2) // 3)
+               + len(json.dumps((clip.text, clip.mime), ensure_ascii=False).encode()) + 64 for clip in clips)
+    if size > 63 * 1024 * 1024:
+        raise Fail("invalid_params", "The spoken reply is too large. Read a shorter reply.", path="$.text")
+    first, *remaining = (m.SpeechPart(audio=base64.b64encode(clip.audio).decode("ascii"),
+                                      mime=clip.mime, text=clip.text) for clip in clips)
+    check_owner()
+    return m.Speech(audio=first.audio, mime=first.mime, text=first.text, remaining=tuple(remaining))
 
 
 def _commands(settings: SkillSettings, catalog: Catalog) -> dict[str, SkillEntry]:

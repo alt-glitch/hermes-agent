@@ -511,7 +511,30 @@ def test_voice_reads_aloud_in_order_and_recovers_after_provider_failure(home: Pa
     clips = [reply, *reply["remaining"]]
     assert [clip["mime"] for clip in clips] == ["audio/wav", "audio/wav"]
     assert [base64.b64decode(clip["audio"]) for clip in clips] == [b"RIFF0000WAVEhello", b"RIFF0000WAVEworld!"]
+    assert [clip["text"] for clip in clips] == ["hello", "world!"]
+    assert "private" not in str(reply)
+    assert "world!" not in str(client.events)
     assert list((home / "cache" / "voice").iterdir()) == []
+
+
+@pytest.mark.parametrize("when", ["before", "between", "after"])
+def test_read_aloud_aborts_at_a_profile_handoff(home: Path, client: Client, when: str) -> None:
+    import shlex
+
+    folder = home / "profiles_run_elsewhere"
+    folder.mkdir()
+    command = ("printf RIFF0000WAVE > {output_path}; cat {input_path} >> {output_path}; "
+               f"cd {shlex.quote(str(home))} && echo called >> attempts && touch profiles_run_elsewhere/default.json")
+    (home / "config.yaml").write_text("tts:\n  provider: echoer\n  providers:\n    echoer:\n"
+                                      f"      max_text_length: 6\n      command: {command}\n")
+    if when == "before":
+        (folder / "default.json").touch()
+    text = "hello" if when == "after" else "hello world!"
+    response = client.call("voice.speak", {"text": text})
+    attempts = home / "attempts"
+    assert (attempts.read_text() if attempts.exists() else "") == ("" if when == "before" else "called\n")
+    assert response["error"]["data"]["kind"] == "conflict"
+    assert "hello" not in str(response) and "audio" not in str(response)
 
 
 def test_toolset_report_uses_each_open_chats_selection_even_when_empty(home: Path) -> None:

@@ -2120,6 +2120,8 @@ class SpeechPart:
     audio: str
     """Base64 of the audio."""
     mime: str
+    text: str = field(default="", repr=False)
+    """Cleaned text spoken by this clip, when reported by the gateway."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -2129,6 +2131,8 @@ class Speech:
     mime: str
     remaining: tuple[SpeechPart, ...] = ()
     """Long replies can span several independently encoded clips, played in order."""
+    text: str = field(default="", repr=False)
+    """Cleaned text spoken by the first clip, when reported by the gateway."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
