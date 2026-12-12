@@ -1,6 +1,7 @@
 export * from './contract'
 export {
   RpcError,
+  UnsentRequestError,
   WireClient,
   type DesktopEndpoint,
   type DesktopMethod,

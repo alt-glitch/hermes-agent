@@ -246,6 +246,9 @@ run(
       }
     }
     expect(presses).toBeLessThan(30)
+    const replies = w.requests().filter(({ body }) => body['stream'] === true)
+    expect(replies).toHaveLength(2)
+    expect(JSON.stringify(replies[1]?.body['messages'])).toContain('Second prompt')
   },
 )
 

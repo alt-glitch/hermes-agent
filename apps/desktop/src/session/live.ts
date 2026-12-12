@@ -16,6 +16,7 @@
 
 import {
   RpcError,
+  UnsentRequestError,
   SessionActivity,
   type Activity,
   type ChildAction,
@@ -253,9 +254,13 @@ export const openSession = (
       store.update(t => refuse(t, request))
       const message = reason(error)
       store.update(t => notify(t, { id: request, level: 'error', text: message }))
+      // Only the initial submit owns a draft restore callback. An offline
+      // Retry tells us nothing about the original request's delivery.
       const uncertain =
-        !(error instanceof RpcError) ||
-        ['disconnected', 'bad_response', 'internal', 'protocol'].includes(error.kind)
+        error instanceof UnsentRequestError
+          ? !restore
+          : !(error instanceof RpcError) ||
+            ['disconnected', 'bad_response', 'internal', 'protocol'].includes(error.kind)
       recovery.settle(request, uncertain ? 'unknown' : 'refused', restore)
       return { refused: message, ...(uncertain && { unconfirmed: true }) }
     }

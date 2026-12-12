@@ -57,6 +57,14 @@ export class RpcError extends Error {
   }
 }
 
+/** No transport existed when this call was made. A disconnect after
+ * dispatch has no such guarantee, even with the same error message. */
+export class UnsentRequestError extends RpcError {
+  constructor() {
+    super('disconnected', 'not connected')
+  }
+}
+
 type NoParams = (typeof NO_PARAMS)[number]
 type Args<M extends MethodName> = M extends NoParams ? [params?: Params<M>] : [params: Params<M>]
 
@@ -237,7 +245,7 @@ export class WireClient {
 
   call<M extends MethodName>(method: M, ...args: Args<M>): Promise<Result<M>> {
     const transport = this.transport
-    if (transport === null) return Promise.reject(new RpcError('disconnected', 'not connected'))
+    if (transport === null) return Promise.reject(new UnsentRequestError())
     const id = this.nextId++
     return new Promise<Result<M>>((resolve, reject) => {
       const settle = (result: unknown): void => {

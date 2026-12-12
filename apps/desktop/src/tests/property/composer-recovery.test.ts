@@ -34,7 +34,7 @@ async function pane(
 ) {
   const client = new WireClient({ client: 'desktop' })
   const kv = storage.view(name)
-  let outcome: 'lost' | 'accepted' | 'refused' | 'internal' = 'lost'
+  let outcome: 'lost' | 'disconnected' | 'accepted' | 'refused' | 'internal' = 'lost'
   const sent: Send[] = []
   const io = lineTransport(raw => {
     const message = parseJson(raw)
@@ -60,6 +60,7 @@ async function pane(
         const input = decode('Send', field(message, 'params'))
         sent.push(input)
         if (outcome === 'lost') return io.end()
+        if (outcome === 'disconnected') return io.end('not connected')
         if (outcome === 'refused' || outcome === 'internal')
           return io.push(
             JSON.stringify({
@@ -86,6 +87,7 @@ async function pane(
     live,
     sent,
     connect,
+    disconnect: io.end,
     event: (seq: number, event: unknown) => {
       const params = { session: id, seq, epoch: 'epoch', event }
       io.push(JSON.stringify({ jsonrpc: '2.0', method: 'event', params }) + '\n')
@@ -95,6 +97,65 @@ async function pane(
     },
   }
 }
+
+test('a disconnect before dispatch restores only the original chat and preserves newer edits and attachments', async () => {
+  const storage = sharedStorage()
+  const key = refKey({ owner: scope, sessionId: session })
+  const drafts = createDrafts(storage.view('window'))
+  const buffer = createBuffer(drafts, key)
+  const draft = insertText(emptyDraft, 0, prompt.text)
+  const later = insertText(emptyDraft, 0, ' and my appendix')
+  const extra = decode('Attachment', { id: 'file2', name: 'more.txt', mime: 'text/plain', size: 3 })
+  buffer.edit(draft)
+  buffer.files(() => files)
+  const app = await pane(storage, 'window')
+  const result = app.live.send({
+    ...prompt,
+    prepared: () => {
+      buffer.clear()
+      app.disconnect()
+    },
+    restore: (target, request) => buffer.restoreOnce(target, request, draft, files),
+  })
+  buffer.edit(later)
+  buffer.files(() => [extra])
+  expect(await result).toEqual({ refused: 'not connected' })
+  expect(app.sent).toEqual([])
+  expect(app.live.recovery.get()).toEqual([])
+  const restored = buffer.state.get()
+  expect(outgoing(restored.draft).text).toBe('Check the report and my appendix')
+  expect(restored.files).toEqual([...files, extra])
+  expect(createBuffer(drafts, key).state.get()).toEqual(restored)
+  await app.connect()
+  expect(app.sent).toEqual([])
+  app.live.close()
+})
+
+test('a transport loss after dispatch and a disconnected Retry preserve the original request', async () => {
+  const app = await pane(sharedStorage(), 'window')
+  app.outcome('disconnected')
+  let restored = false
+  const result = await app.live.send({
+    ...prompt,
+    prepared: () => undefined,
+    restore: () => {
+      restored = true
+    },
+  })
+  expect(result).toEqual({ refused: 'not connected', unconfirmed: true })
+  expect(restored).toBe(false)
+  const original = app.sent[0]
+  if (!original) throw new Error('Expected dispatch')
+  await app.live.retry(original.request)
+  expect(app.live.recovery.get()[0]?.input).toEqual(original)
+  await app.connect()
+  expect(app.sent).toHaveLength(1)
+  app.outcome('accepted')
+  await app.live.retry(original.request)
+  expect(app.sent).toEqual([original, original])
+  expect(app.live.recovery.get()).toEqual([])
+  app.live.close()
+})
 
 test('a lost composer receipt keeps the exact request through reconnect and restart, only on explicit retry', async () => {
   const storage = sharedStorage()
