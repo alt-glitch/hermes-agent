@@ -1,0 +1,227 @@
+"""Team Gateway account links for a gateway's launch profile.
+
+Only the gateway talks to the connector. A poll handle belongs to this profile and
+never accepts an arbitrary code from a client. Account management is independent
+of the connector's message stream.
+"""
+
+import base64
+import hmac
+import json
+import re
+import secrets
+import threading
+import time
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from datetime import datetime
+from pathlib import Path
+from typing import Literal
+from urllib.parse import quote, urlsplit
+
+from hermes.core.scalars import parse_bool
+from hermes.core.secret import Secret
+from hermes.gateway.config import _explicit
+from hermes.gateway.pairing import qr_matrix
+from hermes.rpc import messaging as msg
+from hermes.rpc.server import Fail
+
+_UNAVAILABLE = "Team Gateway is unavailable. Check the connector and try again."
+_MANAGED = "Use Nous Portal to manage this agent's accounts."
+_MESSAGES = {
+    401: "Team Gateway no longer accepts the gateway credentials. Restart the gateway to reconnect.",
+    403: "Team Gateway is not set up for this platform.",
+    409: "The gateway is not bound to Team Gateway yet. Restart the gateway and try again.",
+}
+
+
+@dataclass(frozen=True, slots=True)
+class _Invitation:
+    platform: str
+    code: str = field(repr=False)
+    before: frozenset[str]
+    expires: float
+
+
+def _text(raw: object) -> str:
+    return raw.strip() if isinstance(raw, str) else ""
+
+
+def _base(raw: str) -> str:
+    parsed = urlsplit(raw.rstrip("/"))
+    scheme = {"wss": "https", "ws": "http"}.get(parsed.scheme, parsed.scheme)
+    local = parsed.hostname in {"localhost", "127.0.0.1", "::1"}
+    if (not parsed.hostname or parsed.username is not None or parsed.password is not None or
+            parsed.fragment or parsed.query or "\\" in raw or not raw.isprintable() or
+            (scheme != "https" and not (local and scheme == "http"))):
+        raise ValueError("Invalid Team Gateway URL")
+    return parsed._replace(scheme=scheme, path=parsed.path.removesuffix("/relay")).geturl()
+
+
+def _bot(platform: str, entry: object, code: str) -> str | None:
+    if not isinstance(entry, Mapping):
+        return None
+    user = _text(entry.get("username")).lstrip("@")
+    bot = _text(entry.get("botId"))
+    if platform == "telegram" and re.fullmatch(r"[a-zA-Z0-9_]{1,64}", user):
+        return f"https://t.me/{user}"
+    if platform == "discord" and re.fullmatch("[0-9]{1,32}", bot):
+        return f"https://discord.com/users/{bot}"
+    if platform == "whatsapp":
+        number = re.sub("[^0-9]", "", _text(entry.get("waNumber")) or bot)
+        if number and len(number) <= 32:
+            return f"https://wa.me/{number}?text={quote('/link ' + code)}"
+    return None
+
+
+def _expires(value: object) -> float:
+    if isinstance(value, str) and value:
+        try:
+            return datetime.fromisoformat(value).timestamp()
+        except (ValueError, OverflowError, OSError):
+            raise Fail("internal", "Team Gateway sent an invalid expiry.") from None
+    if isinstance(value, int | float) and value > 0:
+        return value / 1000 if value >= 1e12 else float(value)
+    # A connector without a deadline still controls validity through /manage/link/state.
+    return time.time() + 600
+
+
+class RelayLinks:
+    direct_notice = ("Team Gateway disables direct messaging on this instance. "
+                     "This gateway can manage shared bot accounts but cannot relay messages yet.")
+
+    def __init__(self, profile: Path, env: Mapping[str, str], user: Mapping[str, object], *, launch: bool) -> None:
+        gateway = user.get("gateway")
+        block = gateway if isinstance(gateway, Mapping) else {}
+
+        def get(key: str) -> str:
+            return env.get(f"GATEWAY_RELAY_{key.upper()}", "").strip() or _text(block.get(f"relay_{key}"))
+
+        self._profile = profile
+        self._environment = env
+        active = launch and _explicit(user, "relay") is not False
+        self._url = get("url") if active else ""
+        self._identity = get("id")
+        self._secret = Secret(get("secret"))
+        self.exclusive = bool(self._url and env.get("GATEWAY_RELAY_URL", "").strip() and
+                              not parse_bool(env.get("GATEWAY_RELAY_ALLOW_DIRECT_PLATFORMS")))
+        names = env.get("GATEWAY_RELAY_PLATFORMS", "").split(",") if self._url else []
+        supported = {"telegram", "slack", "discord", "whatsapp"}
+        self.platforms = frozenset(p.strip() for p in names if p.strip() in supported)
+        try:
+            bots = json.loads(env.get("GATEWAY_RELAY_BOT_IDS", "{}"))
+        except ValueError:
+            bots = {}
+        self._bots = bots if isinstance(bots, dict) else {}
+        self._pending: dict[str, _Invitation] = {}
+        self._lock = threading.Lock()
+
+    def direct_blocked(self, platform: str) -> bool:
+        return self.exclusive and platform not in {"loopback", "webhook", "api_server"}
+
+    def _request(self, path: str, data: Mapping[str, object] | None = None) -> dict[str, object]:
+        import httpx
+
+        if not self._identity or not self._secret:
+            raise Fail("conflict", "This instance has not been provisioned for Team Gateway.")
+        signed = f"{self._identity}:{int(time.time()) + 300}"
+        digest = hmac.digest(self._secret.reveal().encode(), signed.encode(), "sha256").hex()
+        bearer = base64.urlsafe_b64encode(f"{signed}:{digest}".encode()).decode().rstrip("=")
+        try:
+            url = _base(self._url) + "/manage/" + path
+            with httpx.Client(timeout=10, follow_redirects=False, trust_env=False) as client:
+                result = client.request("GET" if data is None else "POST", url, json=data,
+                                        headers={"Authorization": f"Bearer {bearer}"})
+                if result.status_code == 404 and path == "access/list":
+                    return {"managedBy": "connector"}
+                if not result.is_success:
+                    raise Fail("internal", _MESSAGES.get(result.status_code, _UNAVAILABLE))
+                decoded = result.json() if result.content else {}
+        except (ValueError, httpx.HTTPError, httpx.InvalidURL):
+            raise Fail("internal", _UNAVAILABLE) from None
+        if not isinstance(decoded, dict):
+            raise Fail("internal", _UNAVAILABLE)
+        return decoded
+
+    def _portal(self) -> str:
+        from hermes.model.credentials import AuthStore
+        from hermes.model.credentials.login import nous
+
+        stored = AuthStore.at(self._profile).read().provider_state("nous")
+        url = nous.portal_of(stored or {}, self._environment)
+        try:
+            return _base(url) + "/agents"
+        except ValueError:
+            return nous.PORTAL + "/agents"
+
+    def accounts(self, platform: str) -> msg.RelayAccounts:
+        if platform not in self.platforms:
+            raise Fail("unsupported", "Team Gateway does not serve this platform on this profile.")
+        reply = self._request("link-status", {"platforms": [platform]})
+        rows = reply.get("statuses")
+        if not isinstance(rows, list):
+            raise Fail("internal", _UNAVAILABLE)
+        linked: dict[str, msg.RelayAccount] = {}
+        for row in rows:
+            if not isinstance(row, Mapping) or row.get("platform") != platform:
+                continue
+            accounts = row.get("accounts")
+            if not isinstance(accounts, list):
+                raise Fail("internal", _UNAVAILABLE)
+            for entry in accounts:
+                if not isinstance(entry, Mapping) or not (user := _text(entry.get("platformUserId"))):
+                    raise Fail("internal", _UNAVAILABLE)
+                handle = _text(entry.get("handle")).lstrip("@")
+                label = _text(entry.get("displayName")) or (f"@{handle}" if handle else user)
+                linked[user] = msg.RelayAccount(user, label)
+        owner: Literal["portal", "connector", "unknown"]
+        try:
+            owner = "portal" if self._request("access/list").get("managedBy") == "portal" else "connector"
+        except Fail:
+            owner = "unknown"
+        return msg.RelayAccounts(owner, self._portal() if owner == "portal" else None, tuple(linked.values()))
+
+    def _editable(self, platform: str) -> frozenset[str]:
+        current = self.accounts(platform)
+        if current.managed_by != "connector":
+            raise Fail("conflict", _MANAGED if current.managed_by == "portal" else _UNAVAILABLE)
+        return frozenset(row.user for row in current.accounts)
+
+    def invite(self, platform: str) -> msg.RelayInvitation:
+        before = self._editable(platform)
+        reply = self._request("link", {"platform": platform})
+        code, expires = _text(reply.get("code")), _expires(reply.get("expiresAt"))
+        if not re.fullmatch("[a-zA-Z0-9_-]{1,128}", code) or expires <= time.time():
+            raise Fail("internal", "Team Gateway did not issue an active link code.")
+        link = _bot(platform, self._bots.get(platform), code)
+        ticket = secrets.token_urlsafe(24)
+        with self._lock:
+            self._pending = {k: v for k, v in self._pending.items() if v.expires > time.time()}
+            self._pending[ticket] = _Invitation(platform, code, before, expires)
+        return msg.RelayInvitation(ticket, f"/link {code}", expires, link, qr_matrix(link) if link else ())
+
+    def poll(self, ticket: str) -> msg.RelayProgress:
+        with self._lock:
+            invitation = self._pending.get(ticket)
+            if invitation is None or invitation.expires <= time.time():
+                self._pending.pop(ticket, None)
+                return msg.RelayProgress("expired")
+        state = self._request("link/state", {"code": invitation.code}).get("state")
+        if state == "pending":
+            return msg.RelayProgress("pending")
+        if state == "refused":
+            result = msg.RelayProgress("refused")
+        elif state == "inactive":
+            after = self.accounts(invitation.platform)
+            new = any(row.user not in invitation.before for row in after.accounts)
+            result = msg.RelayProgress("linked" if new else "inactive")
+        else:
+            raise Fail("internal", _UNAVAILABLE)
+        with self._lock:
+            self._pending.pop(ticket, None)
+        return result
+
+    def unlink(self, platform: str, user: str) -> None:
+        if user not in self._editable(platform):
+            raise Fail("not_found", "This account is no longer linked to this platform.")
+        self._request("unlink", {"platform": platform, "platformUserId": user})

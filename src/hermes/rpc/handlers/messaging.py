@@ -12,7 +12,16 @@ if TYPE_CHECKING:
     from hermes.rpc.cron_types import CronTarget
 
 
+class RelayAccess(Protocol):
+    def accounts(self, platform: str) -> msg.RelayAccounts: ...
+    def invite(self, platform: str) -> msg.RelayInvitation: ...
+    def poll(self, ticket: str) -> msg.RelayProgress: ...
+    def unlink(self, platform: str, user: str) -> None: ...
+
+
 class MessagingHost(Protocol):
+    @property
+    def relay(self) -> RelayAccess: ...
     def channels(self) -> msg.MessagingChannels: ...
     def cron_targets(self) -> tuple[CronTarget, ...]: ...
     def update(self, params: msg.UpdateChannel) -> msg.MessagingChannel: ...
@@ -32,6 +41,10 @@ def register(handlers: Handlers[Services]) -> None:
     handlers.add(m.TELEGRAM_POLL)(telegram_poll)
     handlers.add(m.TELEGRAM_CANCEL)(telegram_cancel)
     handlers.add(m.TELEGRAM_APPLY)(telegram_apply)
+    handlers.add(m.RELAY_LIST)(relay_list)
+    handlers.add(m.RELAY_INVITE)(relay_invite)
+    handlers.add(m.RELAY_POLL)(relay_poll)
+    handlers.add(m.RELAY_UNLINK)(relay_unlink)
     handlers.add(m.PAIRING_LIST)(pairings)
     handlers.add(m.PAIRING_APPROVE)(approve)
     handlers.add(m.PAIRING_REVOKE)(revoke)
@@ -53,6 +66,23 @@ def update(call: Call[Services], params: msg.UpdateChannel) -> msg.MessagingChan
     config_files.changed(call.services, f"{params.platform}.enabled" if params.enabled is not None
                          else f"messaging.{params.platform}")
     return result
+
+
+def relay_list(call: Call[Services], params: msg.RelayPlatform) -> msg.RelayAccounts:
+    return _host(call).relay.accounts(params.platform)
+
+
+def relay_invite(call: Call[Services], params: msg.RelayPlatform) -> msg.RelayInvitation:
+    return _host(call).relay.invite(params.platform)
+
+
+def relay_poll(call: Call[Services], params: msg.RelayPoll) -> msg.RelayProgress:
+    return _host(call).relay.poll(params.invitation)
+
+
+def relay_unlink(call: Call[Services], params: msg.RelayUnlink) -> m.Ok:
+    _host(call).relay.unlink(params.platform, params.user)
+    return m.Ok()
 
 
 def pairings(call: Call[Services], params: m.Empty) -> msg.Pairings:

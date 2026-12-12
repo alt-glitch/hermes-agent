@@ -20,6 +20,7 @@ from hermes.core.scalars import parse_bool
 from hermes.gateway import platform_fields
 from hermes.gateway.config import platform_settings, plugin_disabled
 from hermes.gateway.pairing import LockedOut, PairingStore
+from hermes.gateway.relay_links import RelayLinks
 from hermes.gateway.telegram_setup import TelegramSetup
 from hermes.rpc import messaging as msg
 from hermes.rpc.cron_types import CronTarget
@@ -35,8 +36,9 @@ if TYPE_CHECKING:
 
 class Messaging:
     def __init__(self, path: Path, specs: tuple[PlatformSpec, ...], startup: Mapping[str, str],
-                 user: Mapping[str, object]) -> None:
+                 user: Mapping[str, object], *, launch: bool = True) -> None:
         self.store = ConfigStore(path)
+        self.relay = RelayLinks(path, startup, user, launch=launch)
         self._telegram = TelegramSetup(startup.get("TELEGRAM_ONBOARDING_URL"))
         self.pairing = PairingStore(path)
         self.specs = {s.name: s for s in specs if re.fullmatch(r"[a-zA-Z0-9_-]+", s.name)}
@@ -68,8 +70,15 @@ class Messaging:
         # Never hand clients an unkeyed digest of low-entropy credentials.
         signature = (enabled, blocked, [(f.name, raw.get(f.name), values.get(f.name)) for f in fields])
         revision = hashlib.blake2b(repr(signature).encode(), key=self._key, digest_size=16).hexdigest()
+        if self.relay.direct_blocked(spec.name):
+            enabled = ready = restart = False
+            configured = configured or spec.name in self.relay.platforms
+            blocked = self.relay.direct_notice
+        mode = None
+        if spec.name in self.relay.platforms:
+            mode = "exclusive" if self.relay.exclusive else "shared"
         return msg.MessagingChannel(spec.name, spec.label, enabled, configured, ready, blocked,
-                                    restart, revision, fields)
+                                    restart, revision, fields, mode)
 
     def channels(self) -> msg.MessagingChannels:
         try:
@@ -88,7 +97,7 @@ class Messaging:
             raise Fail("internal", "The profile settings cannot be read.") from None
         targets = []
         for spec in self.specs.values():
-            if spec.trusted or plugin_disabled(tree, spec.name):
+            if spec.trusted or plugin_disabled(tree, spec.name) or self.relay.direct_blocked(spec.name):
                 continue
             active = platform_settings(tree, tree, values, spec.name, spec.env, spec.env_prefix,
                                        home_env=spec.home_env, home_default=spec.home_default,
@@ -100,6 +109,8 @@ class Messaging:
 
     def update(self, params: msg.UpdateChannel) -> msg.MessagingChannel:
         spec = self._spec(params.platform)
+        if self.relay.direct_blocked(spec.name):
+            raise Fail("conflict", self.relay.direct_notice)
         if (params.enabled is None) != bool(params.edits):
             raise Fail("invalid_params", "Change the switch or save fields in separate requests.")
 

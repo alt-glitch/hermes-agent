@@ -24,6 +24,7 @@ class MessagingChannel:
     restart_required: bool
     revision: str
     fields: tuple[ChannelField, ...]
+    relay: Literal["shared", "exclusive"] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -104,3 +105,46 @@ class TelegramStatus:
 class TelegramApply:
     pairing: str
     allowed_users: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class RelayPlatform:
+    platform: str
+
+
+@dataclass(frozen=True, slots=True)
+class RelayAccount:
+    user: str
+    label: str
+
+
+@dataclass(frozen=True, slots=True)
+class RelayAccounts:
+    managed_by: Literal["connector", "portal", "unknown"]
+    portal_url: str | None
+    accounts: tuple[RelayAccount, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class RelayInvitation:
+    invitation: str
+    command: str = field(repr=False)
+    expires_at: float
+    bot_url: str | None
+    qr: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class RelayPoll:
+    invitation: str
+
+
+@dataclass(frozen=True, slots=True)
+class RelayProgress:
+    state: Literal["pending", "refused", "expired", "inactive", "linked"]
+
+
+@dataclass(frozen=True, slots=True)
+class RelayUnlink:
+    platform: str
+    user: str

@@ -13,6 +13,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from urllib.parse import urlsplit
 
+from hermes.gateway.pairing import qr_matrix
 from hermes.rpc import messaging as msg
 from hermes.rpc.server import Fail
 
@@ -57,14 +58,6 @@ def _request(url: str, poll: str = "") -> dict[str, object]:
     return body
 
 
-def _qr(link: str) -> tuple[str, ...]:
-    import qrcode
-
-    code = qrcode.QRCode(border=4)
-    code.add_data(link)
-    return tuple("".join("1" if cell else "0" for cell in line) for line in code.get_matrix())
-
-
 class TelegramSetup:
     def __init__(self, base: str | None) -> None:
         self._base = (base or _DEFAULT).strip().rstrip("/") + "/v1/telegram/pairings"
@@ -97,7 +90,7 @@ class TelegramSetup:
             raise Fail("not_found", _EXPIRED)
         # The QR and the clickable target must agree. Render locally, without a third party.
         handle = secrets.token_urlsafe(24)
-        invite = msg.TelegramInvitation(handle, link, _qr(link), expires, _string(body, "suggested_username"))
+        invite = msg.TelegramInvitation(handle, link, qr_matrix(link), expires, _string(body, "suggested_username"))
         with self._lock:
             self._prune()
             self._pending[handle] = _Pending(f"{self._base}/{remote}", revision, expires, token)

@@ -276,7 +276,7 @@ class Host:
                 running = await start(home, environ, tree, user, port=self.port if launch else 0, report=report,
                                       routing=routing, skip=self._duplicate(name),
                                       listener=ProfileListener(self.mounts, name, shared=not launch),
-                                      peers=self._peer)
+                                      peers=self._peer, launch=launch)
                 from hermes.gateway.process.maintenance import serve as serve_maintenance
 
                 running.tasks.append(asyncio.create_task(serve_maintenance(home, environ), name="maintenance"))

@@ -64,7 +64,7 @@ async def start(home: Home, environ: Mapping[str, str], tree: Mapping[str, Any],
                 port: int | None = None, engine: Engine | None = None, adapters: Mapping[str, Adapter] | None = None,
                 report: Report = lambda _name, _state: None, routing: Routing | None = None,
                 skip: Skip = lambda _name, _settings: None, listener: Listener | None = None,
-                peers: Peers | None = None) -> Running:
+                peers: Peers | None = None, launch: bool = True) -> Running:
     """Build and start. *port*: serve the rpc WebSocket there (None: not at all). *adapters*: use
     these instead of building the configured platforms' (a test's in-process adapters). *listener*:
     where this profile's HTTP-receiving adapters are served (`adapter.Listener`; None: own ports).
@@ -78,7 +78,7 @@ async def start(home: Home, environ: Mapping[str, str], tree: Mapping[str, Any],
     scheduler = Scheduler(home, environ, tree)   # before the adapters: a webhook route may fire its jobs
     down: dict[str, str] = {}
     runtime = await _build(home, environ, tree, user, engine, adapters, routing or Routing(), listener, scheduler,
-                           down)
+                           down, launch=launch)
     own = home.profile.name
 
     def peer(name: str) -> App | None:
@@ -137,7 +137,7 @@ async def stop(running: Running) -> None:
 async def _build(home: Home, environ: Mapping[str, str], tree: Mapping[str, Any], user: Mapping[str, Any],
                  engine: Engine | None, adapters: Mapping[str, Adapter] | None, routing: Routing,
                  listener: Listener | None = None, jobs: JobTrigger | None = None,
-                 down: dict[str, str] | None = None) -> Runtime:
+                 down: dict[str, str] | None = None, *, launch: bool = True) -> Runtime:
     """The runtime with the platforms ready to connect; *down* gets each configured platform whose
     adapter could not be built, with why."""
     from hermes.gateway import platforms
@@ -163,12 +163,17 @@ async def _build(home: Home, environ: Mapping[str, str], tree: Mapping[str, Any]
                       tree=tree, transcribe=_transcriber(home, environ))
     forward.bind(runtime)
     specs = (*platforms.SPECS, *_plugin_platforms(home, environ, runtime))
-    app.services.messaging = Messaging(home.path, specs, environ, user)
+    messaging = Messaging(home.path, specs, environ, user, launch=launch)
+    app.services.messaging = messaging
     for spec in specs:
         configured = platform_settings(tree, user, environ, spec.name, spec.env, spec.env_prefix,
                                        home_env=spec.home_env, home_default=spec.home_default,
                                        requires=spec.requires)
         if configured is None:
+            continue
+        if messaging.relay.direct_blocked(spec.name):
+            if down is not None:
+                down[spec.name] = messaging.relay.direct_notice
             continue
         if (entry := plugin_disabled(tree, spec.name)) is not None:
             log.warning("%s stays off: plugins.disabled lists %s", spec.label, entry)

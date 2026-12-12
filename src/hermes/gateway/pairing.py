@@ -208,3 +208,11 @@ def _failure(data: dict[str, Any], platform: str, now: float) -> None:
         data[f"_lockout:{platform}"] = now + LOCKOUT
         data[key] = 0
 
+
+
+def qr_matrix(link: str) -> tuple[str, ...]:
+    import qrcode
+
+    code = qrcode.QRCode(border=4)
+    code.add_data(link)
+    return tuple("".join("1" if cell else "0" for cell in line) for line in code.get_matrix())

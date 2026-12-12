@@ -1546,6 +1546,14 @@ TELEGRAM_APPLY = Method("messaging.telegramApply", msg.TelegramApply, msg.Messag
                         "Save the confirmed bot and allowed Telegram users.", Lane.WRITE, (ev.ConfigChanged,))
 TELEGRAM_CANCEL = Method("messaging.telegramCancel", msg.TelegramRef, Ok,
                          "Forget a pending Telegram bot setup.", Lane.WRITE)
+RELAY_LIST = Method("messaging.relayList", msg.RelayPlatform, msg.RelayAccounts,
+                    "List this profile's linked Team Gateway accounts.")
+RELAY_INVITE = Method("messaging.relayInvite", msg.RelayPlatform, msg.RelayInvitation,
+                      "Issue one Team Gateway link code.", Lane.WRITE)
+RELAY_POLL = Method("messaging.relayPoll", msg.RelayPoll, msg.RelayProgress,
+                    "Check for a newly linked messaging account.")
+RELAY_UNLINK = Method("messaging.relayUnlink", msg.RelayUnlink, Ok,
+                      "Unlink the selected Team Gateway account.", Lane.WRITE)
 PAIRING_LIST = Method("pairing.list", Empty, msg.Pairings, "Pending and approved messaging users.")
 PAIRING_APPROVE = Method("pairing.approve", msg.ApprovePairing, Ok, "Approve a pending request by id.", Lane.WRITE)
 PAIRING_REVOKE = Method("pairing.revoke", msg.RevokePairing, Ok, "Revoke paired messaging access.", Lane.WRITE)
@@ -1732,6 +1740,7 @@ METHODS: tuple[Method, ...] = (
     CRON_BLUEPRINTS, CRON_INSTANTIATE,
     INBOX_LIST, INBOX_READ, GATEWAY_STATUS,
     MESSAGING_LIST, MESSAGING_UPDATE, TELEGRAM_START, TELEGRAM_POLL, TELEGRAM_APPLY, TELEGRAM_CANCEL,
+    RELAY_LIST, RELAY_INVITE, RELAY_POLL, RELAY_UNLINK,
     PAIRING_LIST, PAIRING_APPROVE, PAIRING_REVOKE,
     KANBAN_BOARDS, KANBAN_CREATE_BOARD, KANBAN_UPDATE_BOARD, KANBAN_ARCHIVE_BOARD,
     KANBAN_BOARD, KANBAN_MOVE, KANBAN_OPTIONS, KANBAN_CREATE, KANBAN_DETAIL, KANBAN_EDIT, KANBAN_COMMENT, KANBAN_DELETE,
