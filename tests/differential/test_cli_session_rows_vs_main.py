@@ -90,13 +90,17 @@ def run_case(main: bool, name: str, root: Path) -> list[dict[str, object]]:
     side = Side(main=main, run=run, port=server.server_address[1])
     clean = normalizer(BASE, run)
     try:
-        prepare_home(side, Scenario((), config=NO_CONFIRM))  # `/new` runs without main's confirmation
+        # Decide the startup prompt explicitly on both sides. On a nearly full disk
+        # the resumed terminal otherwise waits for a pruning choice instead of a turn.
+        config = NO_CONFIRM + "sessions:\n  auto_prune: false\n"
+        prepare_home(side, Scenario((), config=config))
         for step in CASES[name]:
             if step[0] == "plain":
                 run_plain(side, list(step[1]), clean)
             else:
                 drive(side, Scenario(step[2]), clean, list(step[1]), styled=False)
                 stop_daemons(run)
+                assert side.frames[-1].startswith("=== after exit (status 0)"), side.frames[-1]
     finally:
         server.shutdown()
         server.server_close()
