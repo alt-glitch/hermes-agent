@@ -10,13 +10,16 @@
 """
 
 import sqlite3
+from contextlib import closing
 from pathlib import Path
 
 from hermes.core.clock import Instant
 from hermes.store.cron import (
     KEEP_TERMINAL,
     Claimed,
+    DeliveryReceipt,
     DeliveryStatus,
+    DeliveryTombstone,
     Owner,
     Status,
     Taken,
@@ -116,7 +119,12 @@ def test_a_delivery_is_taken_once_and_a_dead_takers_send_is_never_retried(tmp_pa
         assert other.fence("e1", "gateway exited during delivery", now)
         assert not queue.finish("e1", OWNER, error=None, suppressed=False, now=now)
         settled = queue.get("e1")
-        assert settled is not None and settled.status is DeliveryStatus.UNKNOWN and settled.content == ""
+        assert isinstance(settled, DeliveryReceipt) and settled.status is DeliveryStatus.UNKNOWN
+        assert settled.error == "gateway exited during delivery"
+        assert settled.created_at == settled.finished_at == first.created_at
+        assert queue.enqueue("e1", "{}", "late", for_failure=True, now=now) == settled
+        with closing(sqlite3.connect(tmp_path / "cron" / "deliveries.db")) as reader:
+            assert reader.execute("SELECT job_json, content FROM deliveries").fetchall() == [("{}", "")]
     finally:
         queue.close()
         other.close()
@@ -131,7 +139,12 @@ def test_settled_deliveries_past_the_limit_leave_tombstones(tmp_path: Path) -> N
             queue.take(OWNER)
             queue.finish(f"e{i:04}", OWNER, error=None if i else "boom", suppressed=False, now=at)
         oldest = queue.get("e0000")
-        assert oldest is not None and oldest.status is DeliveryStatus.FAILED and oldest.created_at is None
+        assert type(oldest) is DeliveryTombstone and oldest.status is DeliveryStatus.FAILED
+        assert oldest.finished_at is not None
+        with closing(sqlite3.connect(tmp_path / "cron" / "deliveries.db")) as reader:
+            assert reader.execute("SELECT 1 FROM deliveries WHERE execution_id='e0000'").fetchone() is None
+            row = reader.execute("SELECT terminal_status FROM delivery_tombstones WHERE execution_id='e0000'")
+            assert row.fetchone() == ("failed",)
         again = queue.enqueue("e0000", "{}", "late", for_failure=False, now=Instant(1_900_000_000.0))
         assert again.status is DeliveryStatus.FAILED  # a late enqueue learns how it ended, nothing is resent
     finally:

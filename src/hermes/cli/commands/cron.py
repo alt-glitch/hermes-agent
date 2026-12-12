@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from hermes.cli.context import Context
+    from hermes.core.ids import JobId
     from hermes.core.json import JsonMapping
     from hermes.cron.ledger import Execution
 
@@ -72,7 +73,7 @@ def _warn_not_ready(ctx: Context) -> None:
 
 # --- list ------------------------------------------------------------------------------------------
 
-def _latest(ctx: Context, job_ids: list[str]) -> dict[str, Execution]:
+def _latest(ctx: Context, job_ids: list[JobId]) -> dict[JobId, Execution]:
     """Each job's newest execution, read without creating the ledger."""
     path = ctx.home.path / "cron" / "executions.db"
     if not path.exists() or not job_ids:
@@ -238,7 +239,8 @@ def cron_list(ctx: Context) -> int:
     for line in (f"┌{rule}┐", "│" + " " * 25 + f"Scheduled Jobs (profile: {profile})".ljust(48) + "│", f"└{rule}┘"):
         print(_paint(line, CYAN))
     print()
-    latest = _latest(ctx, [str(j["id"]) for j in jobs])
+    visible = {j["id"] for j in jobs}
+    latest = _latest(ctx, [key for key in loaded.jobs if key in visible])
     for job in jobs:
         badge = {"paused": ("[paused]", YELLOW), "completed": ("[completed]", BLUE)}.get(job["state"]) or (
             ("[active]", GREEN) if job.get("enabled", True) else ("[disabled]", RED))

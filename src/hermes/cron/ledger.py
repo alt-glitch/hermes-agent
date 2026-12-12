@@ -23,6 +23,7 @@ the real file (`open_executions`), and the records live there, below cron, re-ex
 from typing import Protocol
 
 from hermes.core.clock import Instant
+from hermes.core.ids import JobId
 from hermes.store.cron import (
     OPEN,
     TERMINAL,
@@ -43,7 +44,7 @@ __all__ = ["OPEN", "TERMINAL", "TRANSITIONS", "Claimed", "Delivery", "Execution"
 
 
 class Ledger(Protocol):
-    def claim(self, job_id: str, scheduled: Instant | None, source: str, owner: Owner, now: Instant,
+    def claim(self, job_id: JobId, scheduled: Instant | None, source: str, owner: Owner, now: Instant,
               lapsed: Lapsed, limit: int | None = None) -> Claimed | Taken:
         """Take the occurrence: insert a `claimed` row unless a row exists for it or for a later
         occurrence of the job, or the job already has *limit* runs (`runs`); a `claimed` row whose
@@ -57,7 +58,7 @@ class Ledger(Protocol):
 
     def finish(self, execution_id: str, status: Status, error: str | None, delivery: str | None,
                now: Instant) -> bool: ...
-    def miss(self, job_id: str, scheduled: Instant, reason: str, owner: Owner, now: Instant) -> bool: ...
+    def miss(self, job_id: JobId, scheduled: Instant, reason: str, owner: Owner, now: Instant) -> bool: ...
     def settle(self, execution: Execution, reason: str, now: Instant) -> bool:
         """`running` -> `unknown`, only if the row is still as *execution* saw it."""
         ...
@@ -68,15 +69,15 @@ class Ledger(Protocol):
 
     def cancel(self, execution_id: str, reason: str, now: Instant) -> bool: ...
     def set_delivery(self, execution_id: str, expected: str | None, outcome: str) -> bool: ...
-    def last_scheduled(self, job_id: str) -> Instant | None:
+    def last_scheduled(self, job_id: JobId) -> Instant | None:
         """The latest scheduled instant booked for the job, any status."""
         ...
 
     def open_rows(self) -> list[Execution]: ...
     def get(self, execution_id: str) -> Execution | None: ...
     def close(self) -> None: ...
-    def history(self, job_id: str | None = None, limit: int = 20) -> list[Execution]: ...
-    def runs(self, job_id: str) -> int:
+    def history(self, job_id: JobId | None = None, limit: int = 20) -> list[Execution]: ...
+    def runs(self, job_id: JobId) -> int:
         """Scheduled occurrences of the job that ran or may have (claimed, running, completed,
         failed, unknown): what `repeat: N` counts."""
         ...

@@ -90,7 +90,7 @@ class Owner:
 @dataclass(frozen=True, slots=True)
 class Execution:
     id: str
-    job_id: str
+    job_id: JobId
     source: str
     owner: Owner
     status: Status
@@ -149,7 +149,7 @@ def _execution(r: tuple) -> Execution:
         status = Status(r[6])
     except ValueError:
         status = Status.UNKNOWN
-    return Execution(id=r[0], job_id=r[1], source=r[2], owner=Owner(r[3], int(r[4] or 0), r[5]), status=status,
+    return Execution(id=r[0], job_id=JobId(r[1]), source=r[2], owner=Owner(r[3], int(r[4] or 0), r[5]), status=status,
                      claimed_at=_when(r[7]) or Instant(0.0), started_at=_when(r[8]), finished_at=_when(r[9]),
                      error=r[10], delivery=r[11], scheduled=_when(r[12]), progress_at=_when(r[13]))
 
@@ -224,14 +224,14 @@ class ExecutionLedger:
     def _get(c: sqlite3.Connection, execution_id: str) -> Execution:
         return _execution(c.execute(f"SELECT {_COLUMNS} FROM executions WHERE id=?", (execution_id,)).fetchone())
 
-    def claim(self, job_id: str, scheduled: Instant | None, source: str, owner: Owner, now: Instant,
+    def claim(self, job_id: JobId, scheduled: Instant | None, source: str, owner: Owner, now: Instant,
               lapsed: Lapsed, limit: int | None = None) -> Claimed | Taken:
         """Take the occurrence: insert a `claimed` row unless a row exists for it or for a later
         occurrence of the job, or the job already has *limit* runs; a `claimed` row whose holder
         *lapsed* is reclaimed under a new id."""
         return self.db.write(lambda c: self._claim(c, job_id, scheduled, source, owner, now, lapsed, limit))
 
-    def _claim(self, c: sqlite3.Connection, job_id: str, scheduled: Instant | None, source: str, owner: Owner,
+    def _claim(self, c: sqlite3.Connection, job_id: JobId, scheduled: Instant | None, source: str, owner: Owner,
                now: Instant, lapsed: Lapsed, limit: int | None) -> Claimed | Taken:
         new_id, stamp = uuid.uuid4().hex, instant_text(now)
         if scheduled is not None:
@@ -280,7 +280,7 @@ class ExecutionLedger:
             self.prune()
         return done
 
-    def miss(self, job_id: str, scheduled: Instant, reason: str, owner: Owner, now: Instant) -> bool:
+    def miss(self, job_id: JobId, scheduled: Instant, reason: str, owner: Owner, now: Instant) -> bool:
         when, stamp = instant_text(scheduled), instant_text(now)
 
         def book(c: sqlite3.Connection) -> bool:
@@ -326,7 +326,7 @@ class ExecutionLedger:
 
     # --- reads --------------------------------------------------------------------------------------
 
-    def last_scheduled(self, job_id: str) -> Instant | None:
+    def last_scheduled(self, job_id: JobId) -> Instant | None:
         """The latest scheduled instant booked for the job, any status."""
         rows = self.db.read(lambda c: c.execute(
             "SELECT scheduled_instant FROM executions WHERE job_id=? AND scheduled_instant IS NOT NULL",
@@ -343,13 +343,13 @@ class ExecutionLedger:
                                                (execution_id,)).fetchone())
         return None if row is None else _execution(row)
 
-    def history(self, job_id: str | None = None, limit: int = 20) -> list[Execution]:
+    def history(self, job_id: JobId | None = None, limit: int = 20) -> list[Execution]:
         where, args = ("WHERE job_id=?", (job_id,)) if job_id else ("", ())
         return self.db.read(lambda c: [_execution(r) for r in c.execute(
             f"SELECT {_COLUMNS} FROM executions {where} ORDER BY claimed_at DESC, id DESC LIMIT ?",
             (*args, max(1, limit)))])
 
-    def runs(self, job_id: str) -> int:
+    def runs(self, job_id: JobId) -> int:
         """Scheduled occurrences of the job that ran or may have: what `repeat: N` counts."""
         marks = ",".join("?" * len(_RAN))
         return self.db.read(lambda c: c.execute(
@@ -381,20 +381,38 @@ _OLDEST = "julianday(finished_at), finished_at, julianday(created_at), created_a
 
 @dataclass(frozen=True, slots=True)
 class QueuedDelivery:
+    """A pending or in-flight send. Only live rows have a payload."""
+
     execution_id: str
     status: DeliveryStatus
-    job_json: str                 # '{}' once settled (payloads are not kept)
+    job_json: str
     content: str
     for_failure: bool
     owner: Owner | None
-    created_at: str | None        # None for a row known only by its tombstone
+    created_at: str
+
+
+@dataclass(frozen=True, slots=True)
+class DeliveryTombstone:
+    """What pruning keeps so a duplicate send still learns how the first ended."""
+
+    execution_id: str
+    status: DeliveryStatus
     finished_at: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class DeliveryReceipt(DeliveryTombstone):
+    created_at: str
     error: str | None
 
 
-def _delivery(r: tuple) -> QueuedDelivery:
+type DeliveryRecord = QueuedDelivery | DeliveryTombstone
+
+
+def _live_delivery(r: tuple) -> QueuedDelivery:
     owner = Owner(r[5], int(r[6] or 0), r[7]) if r[5] else None
-    return QueuedDelivery(r[0], DeliveryStatus(r[4]), r[1], r[2], bool(r[3]), owner, r[8], r[9], r[10])
+    return QueuedDelivery(r[0], DeliveryStatus(r[4]), r[1], r[2], bool(r[3]), owner, r[8])
 
 
 _DELIVERY_COLUMNS = ("execution_id, job_json, content, for_failure, status, owner_process_id, owner_pid, "
@@ -458,11 +476,11 @@ class DeliveryQueue:
         self.db.close()
 
     def enqueue(self, execution_id: str, job_json: str, content: str, *, for_failure: bool,
-                now: Instant) -> QueuedDelivery:
+                now: Instant) -> DeliveryRecord:
         """Queue one send, once per execution: a second call returns the first row (or its tombstone)."""
-        def put(c: sqlite3.Connection) -> QueuedDelivery:
+        def put(c: sqlite3.Connection) -> DeliveryRecord:
             known = self._get(c, execution_id)
-            if known is not None and known.created_at is None:
+            if known is not None:
                 return known
             c.execute("INSERT OR IGNORE INTO deliveries (execution_id, job_json, content, for_failure, status, "
                       "created_at) VALUES (?, ?, ?, ?, 'pending', ?)",
@@ -473,16 +491,18 @@ class DeliveryQueue:
         return self.db.write(put)
 
     @staticmethod
-    def _get(c: sqlite3.Connection, execution_id: str) -> QueuedDelivery | None:
+    def _get(c: sqlite3.Connection, execution_id: str) -> DeliveryRecord | None:
         row = c.execute(f"SELECT {_DELIVERY_COLUMNS} FROM deliveries WHERE execution_id=?", (execution_id,)).fetchone()
         if row is not None:
-            return _delivery(row)
+            status = DeliveryStatus(row[4])
+            if status in SETTLED:
+                return DeliveryReceipt(row[0], status, row[9], row[8], row[10])
+            return _live_delivery(row)
         stone = c.execute("SELECT terminal_status, finished_at FROM delivery_tombstones WHERE execution_id=?",
                           (execution_id,)).fetchone()
-        return None if stone is None else QueuedDelivery(execution_id, DeliveryStatus(stone[0]), "{}", "", False,
-                                                         None, None, stone[1], None)
+        return None if stone is None else DeliveryTombstone(execution_id, DeliveryStatus(stone[0]), stone[1])
 
-    def get(self, execution_id: str) -> QueuedDelivery | None:
+    def get(self, execution_id: str) -> DeliveryRecord | None:
         return self.db.read(lambda c: self._get(c, execution_id))
 
     def take(self, owner: Owner, execution_id: str | None = None) -> QueuedDelivery | None:
@@ -497,7 +517,9 @@ class DeliveryQueue:
                     "WHERE execution_id=? AND status='pending'",
                     (owner.process_id, owner.pid, owner.started, row[0])).rowcount != 1:
                 return None
-            return self._get(c, row[0])
+            taken = self._get(c, row[0])
+            assert isinstance(taken, QueuedDelivery)
+            return taken
         return self.db.write(claim)
 
     def finish(self, execution_id: str, owner: Owner, *, error: str | None, suppressed: bool,
@@ -517,7 +539,7 @@ class DeliveryQueue:
 
     def delivering(self) -> list[QueuedDelivery]:
         """Rows being sent: the caller fences those whose taker is no longer alive."""
-        return self.db.read(lambda c: [_delivery(r) for r in c.execute(
+        return self.db.read(lambda c: [_live_delivery(r) for r in c.execute(
             f"SELECT {_DELIVERY_COLUMNS} FROM deliveries WHERE status='delivering'")])
 
     def _settle(self, sql: str, args: tuple[object, ...]) -> bool:
