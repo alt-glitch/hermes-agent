@@ -159,6 +159,14 @@ class Usage:
 
 
 @dataclass(frozen=True, slots=True)
+class TruncatedCall:
+    """Identity for recovery, without incomplete arguments that could be executed."""
+
+    id: str
+    name: str
+
+
+@dataclass(frozen=True, slots=True)
 class AssistantTurn:
     """One model reply. `tool_calls` holds only complete calls (their JSON closed); a call the
     stream cut off is named in `truncated` and is never dispatched."""
@@ -168,7 +176,7 @@ class AssistantTurn:
     finish: Finish
     usage: Usage | None = None
     reasoning: str | None = None
-    truncated: tuple[str, ...] = ()
+    truncated: tuple[TruncatedCall, ...] = ()
     # Opaque reasoning the provider wants back on the next request (Anthropic signed thinking blocks,
     # Responses encrypted reasoning items). Stored on the assistant row as `reasoning_details`.
     reasoning_details: tuple[Mapping[str, Any], ...] = ()

@@ -106,6 +106,7 @@ if TYPE_CHECKING:
         TextDelta,
         Timeouts,
         ToolCall,
+        TruncatedCall,
         Usage,
     )
     from hermes.model.views import (
@@ -196,6 +197,7 @@ _WHERE = {
     "TextDelta": "hermes.model.types",
     "Timeouts": "hermes.model.types",
     "ToolCall": "hermes.model.types",
+    "TruncatedCall": "hermes.model.types",
     "Usage": "hermes.model.types",
     "Waiting": "hermes.model.recovery",
     "auxiliary_request": "hermes.model.fallback",
@@ -296,6 +298,7 @@ __all__ = [
     "Timeouts",
     "ToolCall",
     "Transport",
+    "TruncatedCall",
     "Usage",
     "Waiting",
     "auxiliary_request",

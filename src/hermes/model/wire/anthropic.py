@@ -29,6 +29,7 @@ from hermes.model.types import (
     TextDelta,
     Timeouts,
     ToolCall,
+    TruncatedCall,
     Usage,
     join,
 )
@@ -792,7 +793,7 @@ class Accumulator:
         reasoning: list[str] = []
         details: list[dict[str, Any]] = []
         calls: list[ToolCall] = []
-        truncated: list[str] = []
+        truncated: list[TruncatedCall] = []
         for index in sorted(self.blocks):
             block = self.blocks[index]
             if block.kind == "text":
@@ -811,19 +812,20 @@ class Accumulator:
                              reasoning="\n\n".join(r for r in reasoning if r) or None, truncated=tuple(truncated),
                              reasoning_details=tuple(details))
 
-    def _call(self, block: _Block, finish: Finish, calls: list[ToolCall], truncated: list[str]) -> None:
+    def _call(self, block: _Block, finish: Finish, calls: list[ToolCall], truncated: list[TruncatedCall]) -> None:
         call_id = str(block.data.get("id") or "")
+        raw_name = str(block.data.get("name") or "")
+        name = self.names.get(raw_name, raw_name)
         raw = "".join(block.parts)
         if not raw and isinstance(block.data.get("input"), dict) and block.data["input"]:
             raw = json.dumps(block.data["input"])
         canonical = canonical_arguments(raw)
         if canonical is None and finish is Finish.LENGTH:
-            truncated.append(call_id)
+            truncated.append(TruncatedCall(call_id, name))
             return
-        name = str(block.data.get("name") or "")
         # Stored as `main` stores it (`json.dumps(block.input)`); requests send the canonical form.
         stored = decoded_arguments(raw) if canonical is not None else None
-        calls.append(ToolCall(call_id, self.names.get(name, name), stored if stored is not None else raw))
+        calls.append(ToolCall(call_id, name, stored if stored is not None else raw))
 
 
 def _to_usage(raw: Mapping[str, int]) -> Usage:

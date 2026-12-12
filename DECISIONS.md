@@ -531,3 +531,12 @@ The 15 bounded models matched their expected verdicts with
   stream and reports a terminal finish before dispatch. Tests exercise
   interleaved tool calls, late loops, ordinary batches and the original
   command's notice, exit status, request count and usage report.
+
+- A dropped tool call carries its ID and name for recovery, with no
+  arguments to dispatch. Compare pydantic-ai _agent_graph.py:1443 for
+  checking the call identity against the finish reason. Main
+  agent/chat_completion_helpers.py:3193 also rejects a missing argument
+  stream or a loop that happens to end with valid JSON when no finish
+  arrived. Confirmed empty calls and intentional repetitive writes still
+  work. The formerly failing continuation now tells the model which
+  tool was interrupted. All 41 selected checks passed.

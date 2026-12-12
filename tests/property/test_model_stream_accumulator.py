@@ -13,7 +13,7 @@ import json
 from hypothesis import example, given
 from hypothesis import strategies as st
 
-from hermes.model import Finish, canonical_arguments
+from hermes.model import Finish, TruncatedCall, canonical_arguments
 from hermes.model.wire.chat import Accumulator
 
 TRICKY = st.text(alphabet=st.sampled_from(list('ab }]{[",\\:\n\N{LINE SEPARATOR}é')), max_size=12)
@@ -60,7 +60,7 @@ def test_a_cut_call_is_never_dispatched_with_other_values(args, cut, finish) -> 
     prefix = text[:min(cut, len(text) - 1)]
     turn = stream(chunks_of(prefix, [cut // 2]), finish)
     if turn.finish is Finish.LENGTH:
-        assert turn.tool_calls == () and turn.truncated == ("c1",)
+        assert turn.tool_calls == () and turn.truncated == (TruncatedCall("c1", "write_file"),)
         return
     (call,) = turn.tool_calls
     if not prefix:
@@ -80,3 +80,22 @@ def test_a_cut_call_is_never_dispatched_with_other_values(args, cut, finish) -> 
 def test_canonical_form_is_valid_json_or_absent(text) -> None:
     canonical = canonical_arguments(text)
     assert canonical is None or strict_loads(canonical) is not None
+
+
+@given(whitespace=st.text(alphabet=" \r\n\t", max_size=24))
+def test_no_arguments_before_eof_is_not_permission_to_run_an_empty_call(whitespace: str) -> None:
+    interrupted = stream([whitespace], None)
+    assert interrupted.partial and not interrupted.tool_calls
+    confirmed = stream([whitespace], "tool_calls")
+    assert len(confirmed.tool_calls) == 1 and confirmed.tool_calls[0].arguments == "{}"
+
+
+@given(cuts=st.lists(st.integers(0, 400), max_size=6))
+def test_a_loop_can_leave_valid_json_but_no_confirmation(cuts: list[int]) -> None:
+    raw = json.dumps({"content": "again and again " * 100})
+    pieces = chunks_of(raw, cuts)
+    interrupted = stream(pieces, None)
+    assert interrupted.partial and not interrupted.tool_calls
+    confirmed = stream(pieces, "tool_calls")
+    assert len(confirmed.tool_calls) == 1 and confirmed.tool_calls[0].arguments == raw
+    assert stream(['{"ok": true}'], None).tool_calls[0].arguments == '{"ok": true}'

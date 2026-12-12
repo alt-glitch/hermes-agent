@@ -19,6 +19,7 @@ from hermes.model.types import (
     Route,
     TextDelta,
     ToolCall,
+    TruncatedCall,
     Usage,
 )
 from hermes.model.wire.chat import canonical_arguments
@@ -178,13 +179,14 @@ class Accumulator:
                 self.reason, Finish.OTHER)
         return Finish.OTHER
 
-    def _calls(self, ordered: list[_Item], finish: Finish) -> tuple[list[ToolCall], list[str]]:
+    def _calls(self, ordered: list[_Item], finish: Finish) -> tuple[list[ToolCall], list[TruncatedCall]]:
         complete: list[ToolCall] = []
-        truncated: list[str] = []
+        truncated: list[TruncatedCall] = []
         for item in ordered:
             if item.kind not in ("function_call", "custom_tool_call"):
                 continue
             text = _call_arguments(item)
+            name = self.aliases.get(item.name, item.name)
             call_id = derive_call_id({"call_id": item.call_id, "id": item.id}, item.name, text, len(complete),
                                from_item=False)
             settled = self.status == "completed" and item.done is None  # announced, never confirmed
@@ -192,9 +194,8 @@ class Accumulator:
             canonical = canonical_arguments(text)
             # Never ran to its end: cut by the length limit, or the stream stopped before the call closed.
             if not (closed or settled) or (finish is Finish.LENGTH and (canonical is None or not text.strip())):
-                truncated.append(call_id)
+                truncated.append(TruncatedCall(call_id, name))
                 continue
-            name = self.aliases.get(item.name, item.name)
             # The provider's text is kept, as `main` stores it; requests send the canonical form.
             complete.append(ToolCall(call_id, name, text if text.strip() else canonical or text))
         return complete, truncated

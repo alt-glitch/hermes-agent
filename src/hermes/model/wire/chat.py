@@ -18,6 +18,7 @@ from hermes.model import moonshot_schema
 from hermes.model import reasoning as reasoning_rules
 from hermes.model.cache_markers import envelope_markers
 from hermes.model.errors import Classified, ModelError, Reason
+from hermes.model.repetition import dominated
 from hermes.model.types import (
     ApiMode,
     AssistantTurn,
@@ -29,6 +30,7 @@ from hermes.model.types import (
     TextDelta,
     Timeouts,
     ToolCall,
+    TruncatedCall,
     Usage,
     join,
 )
@@ -530,14 +532,14 @@ class Accumulator:
             return cut
         finish = _FINISH.get(str(self.finish or "").lower(), Finish.OTHER)
         complete: list[ToolCall] = []
-        truncated: list[str] = []
+        truncated: list[TruncatedCall] = []
         for index in sorted(self.calls):
             call = self.calls[index]
             text = "".join(call.arguments)
             canonical = canonical_arguments(text)
             # Cut off by the length limit before its JSON closed (or began): never run.
             if finish is Finish.LENGTH and (canonical is None or not text.strip()):
-                truncated.append(call.id)
+                truncated.append(TruncatedCall(call.id, call.name))
                 continue
             # The provider's text is kept (requests send the canonical form); no text at all is `{}`.
             complete.append(ToolCall(call.id, call.name, text if text.strip() else canonical or text))
@@ -553,10 +555,14 @@ class Accumulator:
         text, reasoning = "".join(self.text), "".join(self.reasoning) or None
         if not self.text and not self.reasoning and not self.calls:
             raise ModelError(Classified(Reason.incomplete_response, None, EMPTY_STREAM), stage="stream")
-        unclosed = any(canonical_arguments("".join(c.arguments)) is None for c in self.calls.values())
-        if unclosed or (not self.calls and self.usage is None):
+        # With no finish event an absent argument stream is a dropped call,
+        # even for a tool that accepts {}. A loop may leave valid JSON too.
+        calls = [self.calls[i] for i in sorted(self.calls)]
+        arguments = ("".join(call.arguments) for call in calls)
+        dropped = any(not raw.strip() or canonical_arguments(raw) is None or dominated(raw) for raw in arguments)
+        if dropped or (not calls and self.usage is None):
             return AssistantTurn(text=text, tool_calls=(), finish=Finish.LENGTH, usage=self.usage, reasoning=reasoning,
-                                 truncated=tuple(c.id for c in self.calls.values()), partial=True)
+                                 truncated=tuple(TruncatedCall(c.id, c.name) for c in calls), partial=True)
         return None
 
 

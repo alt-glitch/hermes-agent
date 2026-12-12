@@ -31,6 +31,7 @@ from hermes.model.types import (
     TextDelta,
     Timeouts,
     ToolCall,
+    TruncatedCall,
     Usage,
 )
 from hermes.model.wire.anthropic import forbids_sampling, output_limit, thinking_fields
@@ -464,7 +465,7 @@ class Accumulator:
                                     **({"signature": block.signature} if block.signature else {})})
                 details.extend({"type": "redacted_thinking", "data": data} for data in block.redacted)
             elif (canonical := canonical_arguments(joined)) is None and finish is Finish.LENGTH:
-                truncated.append(block.call_id)
+                truncated.append(TruncatedCall(block.call_id, block.name))
             else:
                 # Stored as `main` stores it (`json.dumps(input_dict)`); requests send the canonical form.
                 stored = decoded_arguments(joined) if canonical is not None else None

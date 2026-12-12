@@ -505,7 +505,8 @@ def _continue(turn: Turn, state: _State, reply: AssistantTurn, uid: ids.MessageU
         state.parts.append((reply.text, reply.partial))
     if state.continued < CONTINUATIONS:
         if reply.partial and reply.truncated:
-            nudge = CONTINUED_AFTER_DROPPED_CALL.format(tools=", ".join(reply.truncated[:3]))
+            names = (call.name or "?" for call in reply.truncated[:3])
+            nudge = CONTINUED_AFTER_DROPPED_CALL.format(tools=", ".join(names))
         else:
             nudge = CONTINUED_AFTER_DROP if reply.partial else CONTINUED_AFTER_CAP
         turn.transcript.append_user(UserMessage.notice(Note(Kind.CONTINUATION, nudge)))

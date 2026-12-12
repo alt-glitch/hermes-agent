@@ -19,7 +19,7 @@ from typing import Any
 from hypothesis import example, given
 from hypothesis import strategies as st
 
-from hermes.model import ChatRequest, Finish, RouteRequest, build_request, resolve
+from hermes.model import ChatRequest, Finish, RouteRequest, TruncatedCall, build_request, resolve
 from hermes.model.wire.responses_stream import Accumulator
 
 ROUTES = {
@@ -191,4 +191,5 @@ def test_a_call_cut_by_the_output_limit_never_runs(arguments: str, cut: int, cut
     prefix = arguments[:min(cut, len(arguments) - 1)]
     reply = {"summaries": [], "text": "", "calls": [prefix], "done": done, "end": "max_output_tokens"}
     turn = fold(events(reply, cuts))
-    assert turn.finish is Finish.LENGTH and turn.tool_calls == () and turn.truncated == ("call_2",)
+    assert turn.finish is Finish.LENGTH and turn.tool_calls == ()
+    assert turn.truncated == (TruncatedCall("call_2", "write_file"),)
