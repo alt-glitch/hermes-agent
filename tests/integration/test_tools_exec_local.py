@@ -87,6 +87,21 @@ def test_no_credential_reaches_a_child_unless_granted(tmp_path: Path) -> None:
         ctx.state.close()
 
 
+def test_terminal_grants_exclude_profile_credentials(tmp_path: Path) -> None:
+    managed = {"OPENAI_API_KEY", "anthropic_auth_token", "TELEGRAM_BOT_TOKEN", "PRIVATE_PROVIDER_3",
+               "HERMES_MODEL_API_KEY", "AUXILIARY_TEST_API_KEY", "GATEWAY_RELAY_X_SECRET", "USER_SELECTED"}
+    names = sorted(managed | {"MY_TOOL_TOKEN"})
+    config = ("model:\n  key_env: PRIVATE_PROVIDER\nproviders:\n  local:\n    api_key: ${USER_SELECTED}\n"
+              f"terminal:\n  env_passthrough: {json.dumps(names)}\n")
+    ctx = _context(tmp_path, extra_env=dict.fromkeys(names, "fake"), config_yaml=config)
+    try:
+        seen = set(run(ctx, command="env | cut -d= -f1")["output"].split())
+        assert "MY_TOOL_TOKEN" in seen
+        assert not seen & managed
+    finally:
+        ctx.state.close()
+
+
 def test_background_poll_log_wait_and_one_completion(ctx: ToolContext) -> None:
     started = run(ctx, command="for i in 1 2 3; do echo line$i; sleep 0.2; done", background=True, notify=True)
     assert list(started) == ["output", "session_id", "pid", "exit_code", "error", "notify_on_complete"]

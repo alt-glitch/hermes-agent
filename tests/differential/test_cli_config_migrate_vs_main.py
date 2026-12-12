@@ -38,7 +38,7 @@ HOMES = {
 
 
 def every_setting(value: str) -> str:
-    from hermes.cli.commands.config.keys import env_settings
+    from hermes.core.config.env_settings import env_settings
 
     return "".join(f"{setting.name}={value}\n" for setting in env_settings())
 

@@ -9,9 +9,13 @@ import json
 import os
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, fields
-from typing import Any, Protocol
+from typing import TYPE_CHECKING, Any, Protocol
 
 from hermes.core.scalars import FALSE_WORDS, TRUE_WORDS
+from hermes.tools.exec.grants import permitted
+
+if TYPE_CHECKING:
+    from hermes.core.config.store import Config
 
 SANDBOX_IMAGE = "nousresearch/hermes-sandbox:desktop"
 VERCEL_IMAGE = "vercel/sandbox/universal:latest"
@@ -106,11 +110,11 @@ def _coerce(value: Any, default: Any, name: str, *, from_env: bool) -> Any:
                           "~/.hermes/.env or environment variables.") from exc
 
 
-def policy(config: Any, environ: Mapping[str, str]) -> TerminalPolicy:
+def policy(config: Config, environ: Mapping[str, str]) -> TerminalPolicy:
     """Parse the terminal settings once. Raises `PolicyError` on a `TERMINAL_*` value that does not parse."""
-    written = config.user.get("terminal") if isinstance(getattr(config, "user", None), dict) else None
+    written = config.user.get("terminal")
     written = written if isinstance(written, dict) else {}
-    merged = config.get("terminal") if hasattr(config, "get") else None
+    merged = config.get("terminal")
     merged = merged if isinstance(merged, dict) else {}
     values: dict[str, Any] = {}
     for f in fields(TerminalPolicy):
@@ -124,6 +128,9 @@ def policy(config: Any, environ: Mapping[str, str]) -> TerminalPolicy:
                                      from_env=True)
         elif f.name not in _ENV_ONLY and merged.get(f.name) not in (None, ""):
             values[f.name] = _coerce(merged[f.name], default, env, from_env=False)
+    for key in ("env_passthrough", "docker_forward_env"):
+        if names := values.get(key):
+            values[key] = permitted(names, config)
     if "docker_env" in values and isinstance(values["docker_env"], tuple):
         values["docker_env"] = tuple(p for p in values["docker_env"] if isinstance(p, tuple))
     values["backend"] = str(values.get("backend") or "local").strip().lower()
@@ -295,7 +302,7 @@ def unavailable(p: TerminalPolicy, environ: Mapping[str, str], packages: Package
     return unknown_backend(p.backend) if spec is None else spec.check(p, environ, packages, which)
 
 
-def isolated(config: Any, environ: Mapping[str, str]) -> bool:
+def isolated(config: Config, environ: Mapping[str, str]) -> bool:
     """True when commands cannot touch this host: a container or cloud sandbox without host bind
     mounts. A policy that does not parse is not isolated."""
     try:

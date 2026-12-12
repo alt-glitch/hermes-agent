@@ -6,9 +6,9 @@ import sys
 from collections.abc import Mapping
 from typing import Any
 
-from hermes.cli.commands.config.keys import env_settings
 from hermes.cli.commands.config.read import BOLD, CYAN, DIM, YELLOW, Profile, load
 from hermes.core.config import schema
+from hermes.core.config.env_settings import env_settings
 
 TYPE_CHECKING = False
 if TYPE_CHECKING:

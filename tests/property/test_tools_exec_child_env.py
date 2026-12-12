@@ -23,7 +23,7 @@ from hermes.tools.exec import child_environ
 from hermes.tools.exec.terminal import terminal
 from hermes.tools.registry.types import ConversationState, ToolContext
 
-_SETTINGS = Path(__file__).resolve().parents[2] / "src" / "hermes" / "cli" / "data" / "env_settings.json"
+_SETTINGS = Path(__file__).resolve().parents[2] / "src" / "hermes" / "core" / "config" / "env_settings.json"
 _KNOWN = (
     "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_API_KEY", "ANTHROPIC_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN", "OPENAI_API_KEY",
     "OPENROUTER_API_KEY", "DEEPSEEK_API_KEY", "GITHUB_TOKEN", "GH_TOKEN", "TELEGRAM_BOT_TOKEN", "MODAL_TOKEN_ID",
@@ -77,3 +77,18 @@ def test_a_real_terminal_child_sees_no_credential() -> None:
         names = set(json.loads(terminal({"command": "env | cut -d= -f1"}, ctx))["output"].split())
         ctx.state.close()
     assert names & set(CREDENTIALS) == set()
+
+
+def test_managed_names_are_never_terminal_grants() -> None:
+    from hermes.core.config.store import Config
+    from hermes.model import providers
+    from hermes.tools.exec import policy
+
+    managed = set(CREDENTIALS)
+    for provider in providers():
+        managed.update(provider.keys)
+    grants = [variant(name) for name in managed for variant in _VARIANTS]
+    grants += ["MY_TOOL_TOKEN", "DEMO_STAGE"]
+    config = Config({"terminal": {"env_passthrough": grants, "docker_forward_env": grants}})
+    result = policy(config, {})
+    assert result.env_passthrough == result.docker_forward_env == ("MY_TOOL_TOKEN", "DEMO_STAGE")

@@ -3,10 +3,10 @@ whether the schema knows it, and how its value prints."""
 
 import json
 import re
-from functools import cache
-from typing import Any, NamedTuple
+from typing import Any
 
 from hermes.core.config import schema
+from hermes.core.config.env_settings import is_registered_env_name
 
 MISSING = object()
 
@@ -355,39 +355,6 @@ def display_platform_key(segs: list[str]) -> tuple[list[str], str | None]:
     if len(segs) == 3 and segs[0] == "platforms" and segs[2] in DISPLAY_KEYS:
         segs = ["display", "platforms", segs[1], segs[2]]
     return segs, legacy
-
-
-class EnvSetting(NamedTuple):
-    """One environment setting Hermes enumerates (`data/env_settings.json`)."""
-
-    name: str
-    category: str
-    secret: bool
-    advanced: bool
-    tools: tuple[str, ...]
-
-
-@cache
-def _env_data() -> dict[str, Any]:
-    from importlib.resources import files
-
-    from hermes import cli
-
-    return json.loads(files(cli).joinpath("data", "env_settings.json").read_text(encoding="utf-8"))
-
-
-def env_settings() -> tuple[EnvSetting, ...]:
-    """The settings `config check` lists, in its order."""
-    return tuple(EnvSetting(n, c, s, a, tuple(t)) for n, c, s, a, t in _env_data()["optional"])
-
-
-def is_registered_env_name(name: str) -> bool:
-    data = _env_data()
-    return (
-        any(row[0] == name for row in data["optional"])
-        or name in data["extra"]
-        or name.endswith(tuple(data["self_configuring"]))
-    )
 
 
 def is_env_setting_key(key: str) -> bool:

@@ -580,3 +580,11 @@ The 15 bounded models matched their expected verdicts with
   both shells save a synthetic key, show a blank second field and skip it.
   Use the same runtime setting restrictions in the CLI, desktop settings
   and skill prompts, including mixed case on hosts that fold names.
+
+- Treat terminal.env_passthrough and docker_forward_env as requests for
+  third-party names. Main's terminal_backends/env_passthrough.py rejects
+  Hermes credentials even when named explicitly. A real bash child here
+  received profile and provider keys before the fix. Filter both lists at
+  terminal policy construction, including config key pointers, references,
+  case variants and numbered pool entries. Config commands and the filter
+  share the same environment settings catalog in core.config.

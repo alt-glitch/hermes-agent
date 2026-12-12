@@ -12,10 +12,11 @@ from typing import TYPE_CHECKING
 
 from hermes import cli
 from hermes.cli.commands.config.check import config_version, missing_options, toolset_warnings
-from hermes.cli.commands.config.keys import env_settings, is_secret_key
+from hermes.cli.commands.config.keys import is_secret_key
 from hermes.cli.commands.config.read import BOLD, CYAN, GREEN, YELLOW, Profile, load
 from hermes.cli.commands.config.settings import declarations
 from hermes.core.config import layers, schema, upgrade
+from hermes.core.config.env_settings import env_settings
 from hermes.core.config.store import ConfigStore, Unreadable
 from hermes.services.config_upgrade import context
 
