@@ -1,13 +1,18 @@
 /** Profile-local chat pages. New activity reloads the window the user has already opened.
  * An older page finishing after a refresh cannot put a removed chat back into the list. */
 
-import type { Cursor, SessionPage } from '@hermes/wire'
+import type { Cursor, Session, SessionPage } from '@hermes/wire'
 import type { Backends } from '../app/backends'
 import type { ResourceState } from '../core/latest'
 import { createStore } from '../core/store'
 
-export const sessionPages = (profile: string, fetch: (before: Cursor | null) => Promise<SessionPage>) => {
-  const state = createStore<ResourceState<SessionPage>>({ status: 'idle', scope: profile, value: null })
+type Page<Row extends Session> = Pick<SessionPage, 'next'> & { readonly sessions: readonly Row[] }
+
+export const sessionPages = <Row extends Session>(
+  profile: string,
+  fetch: (before: Cursor | null) => Promise<Page<Row>>,
+) => {
+  const state = createStore<ResourceState<Page<Row>>>({ status: 'idle', scope: profile, value: null })
   let depth = 0
   let generation = 0
   let retryAppend = false

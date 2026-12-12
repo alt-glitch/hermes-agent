@@ -7,10 +7,21 @@
 
 import type { MessageId, Prompt } from '@hermes/wire'
 import { IconCopy, IconGitFork, IconRefresh } from '@tabler/icons-react'
-import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react'
 import { useStickToBottom } from 'use-stick-to-bottom'
 
 import { useServices } from '../app/services'
+import { useConfigValue } from '../settings/fields'
+import { REASONING_KEY } from '../settings/presentation'
 import { useChatTab } from '../app/chat-profile'
 import { emptyDraft, insertText } from '../composer/draft'
 import { openChatTab, runAction } from '../menus/session-actions'
@@ -111,8 +122,15 @@ const ReasoningLine = ({
   readonly item: Extract<Item, { kind: 'reasoning' }>
   readonly since: number | null
 }) => {
-  const { t } = useServices()
-  const [open, setOpen] = useState(false)
+  const { t, prefs, look, settings } = useServices()
+  const { profile } = useChatTab()
+  useEffect(() => settings.open(profile), [settings, profile])
+  const enabled = useConfigValue('display.show_reasoning', profile).value
+  const collapsed = useStore(prefs, values => values[REASONING_KEY] !== 'false')
+  const simple = useStore(look, value => value.simple)
+  const [manual, setOpen] = useState<boolean | null>(null)
+  const open = manual ?? (!simple && !collapsed)
+  if (enabled === false || enabled === 'false') return null
   const label = item.streaming ? t.t('assistant.thread.thinking') : t.t('assistant.thread.thoughtBriefly')
   return (
     <div className="work-line work-reasoning">
@@ -148,7 +166,7 @@ const ToolLine = ({
   if (dismissed) return null
   if (running)
     return (
-      <div className="work-line work-tool" data-status="running">
+      <div className="work-line work-tool" data-message-id={item.message} data-status="running">
         <ScaffoldLine
           disabled={!SHOWS_INPUT.has(tool.name)}
           label={title}
@@ -162,7 +180,12 @@ const ToolLine = ({
   const took =
     started !== null && finished !== undefined ? `${((finished - started) / 1000).toFixed(1)}s` : null
   return (
-    <div className="work-line work-tool" data-end={tool.end} data-status={tool.status}>
+    <div
+      className="work-line work-tool"
+      data-message-id={item.message}
+      data-end={tool.end}
+      data-status={tool.status}
+    >
       <ScaffoldLine
         detail={took !== null && <span className="scaffold-duration">{took}</span>}
         label={title}
@@ -203,7 +226,7 @@ const ItemView = ({
       return asked.has(item.tool.call) ? null : <ToolLine item={item} timings={timings} />
     case 'text':
       return (
-        <div className="response-text">
+        <div className="response-text" data-message-id={item.message}>
           <AssistantMessage value={item.message}>
             <Markdown live={live} text={item.text} components={replies} />
           </AssistantMessage>
@@ -306,10 +329,21 @@ const Loading = ({ since }: { readonly since: number | null }) => {
   )
 }
 
-const ResponseView = ({ block, timings }: { readonly block: ResponseBlock; readonly timings: Timings }) => {
+const ResponseView = ({
+  block,
+  timings,
+  target,
+}: {
+  readonly block: ResponseBlock
+  readonly timings: Timings
+  readonly target: MessageId | null
+}) => {
   const { t } = useServices()
   const [open, setOpen] = useState(false)
   const fold = block.fold
+  useLayoutEffect(() => {
+    if (target && fold?.work.some(item => item.kind !== 'reasoning' && item.message === target)) setOpen(true)
+  }, [fold, target])
   const hasText = block.items.some(item => item.kind === 'text')
   return (
     <div className="response" data-live={block.live}>
@@ -366,11 +400,13 @@ const usePinState = (density: ThreadDensity): PinState | null => {
 
 const BlockView = ({
   block,
+  target,
   timings,
   onStop,
   pin,
 }: {
   readonly block: Block
+  readonly target: MessageId | null
   readonly timings: Timings
   readonly onStop: () => void
   readonly pin: PinState | null
@@ -380,7 +416,7 @@ const BlockView = ({
     case 'prompt':
       if (block.widget)
         return (
-          <details className="widget-receipt">
+          <details className="widget-receipt" data-message-id={block.stored}>
             <summary>
               <Codicon name="browser" /> {block.widget.split(/[\\/]/).at(-1)}
             </summary>
@@ -390,7 +426,7 @@ const BlockView = ({
         )
       return <PromptRow block={block} onStop={onStop} pin={pin} />
     case 'response':
-      return <ResponseView block={block} timings={timings} />
+      return <ResponseView block={block} timings={timings} target={target} />
     case 'turn-end':
       return <TurnEndView error={block.error} outcome={block.outcome} />
     case 'notice': {
@@ -561,7 +597,14 @@ export const Thread = ({
               <ThreadSession value={live}>
                 <AskedCalls value={asked}>
                   {blocks.map(block => (
-                    <BlockView block={block} key={block.key} onStop={stop} pin={pin} timings={timings} />
+                    <BlockView
+                      block={block}
+                      key={block.key}
+                      onStop={stop}
+                      pin={pin}
+                      timings={timings}
+                      target={history.target}
+                    />
                   ))}
                 </AskedCalls>
               </ThreadSession>

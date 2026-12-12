@@ -20,7 +20,7 @@ export type Item =
       readonly text: string
       readonly streaming: boolean
     }
-  | { readonly kind: 'tool'; readonly key: string; readonly tool: ToolView }
+  | { readonly kind: 'tool'; readonly key: string; readonly message: RowKey; readonly tool: ToolView }
 
 export interface PromptBlock {
   readonly widget?: string
@@ -72,7 +72,7 @@ const itemsOf = (row: Extract<Row, { kind: 'assistant' }>): Item[] => {
     })
   if (row.text !== '')
     items.push({ kind: 'text', key: `${row.key}/text`, message: row.key, text: row.text, streaming })
-  for (const tool of row.tools) items.push({ kind: 'tool', key: tool.key, tool })
+  for (const tool of row.tools) items.push({ kind: 'tool', key: tool.key, message: row.key, tool })
   return items
 }
 

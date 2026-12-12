@@ -4,7 +4,7 @@
  * who owns an editor, an upload, or a send already in flight.
  */
 import { isProfileId, s } from '@hermes/desktop-ipc'
-import { isId, type SessionId } from '@hermes/wire'
+import { isId, type MessageId, type SessionId } from '@hermes/wire'
 import type { Route } from '../app/routes'
 import type { WindowBasics } from '../app/services'
 import { createBuffer, type ComposerBuffer } from '../composer/buffer'
@@ -23,6 +23,8 @@ export interface ChatTab {
   readonly route: ChatRoute
   readonly profile: string
   readonly buffer: ComposerBuffer
+  /** A search selection for this visit only. Never replay it on restart. */
+  readonly reveal: Store<MessageId | null>
   /** undefined follows the machine default, null means the user chose Home. */
   readonly folder: Store<string | null | undefined>
 }
@@ -111,6 +113,7 @@ export const createChatTabs = (
       route: current,
       profile,
       buffer: createBuffer(drafts, key),
+      reveal: createStore<MessageId | null>(null),
       folder: createStore<string | null | undefined>(connection === 'local' ? folder : undefined),
     }
   }

@@ -43,3 +43,9 @@
   font-variant-numeric: tabular-nums;
   color: var(--ui-text-tertiary);
 }
+
+.session-match {
+  color: inherit;
+  background: color-mix(in srgb, currentColor 18%, transparent);
+  border-radius: 2px;
+}

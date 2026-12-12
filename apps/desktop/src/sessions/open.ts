@@ -14,8 +14,9 @@ import type { ReadStore } from '../core/store'
 import type { Transcript } from '../transcript/types'
 import { shownStatus } from '../transcript/view'
 import { chatName } from './title'
+import type { SearchRow } from './search'
 
-export const useOpenSession = (profile: string, row: Session) => {
+export const useOpenSession = (profile: string, row: SearchRow) => {
   const services = useServices()
   const { route, backends } = services
   const session = row.id
@@ -26,6 +27,9 @@ export const useOpenSession = (profile: string, row: Session) => {
   const go = () => {
     const chat = { profile, session }
     openChat(services, chat)
+    services.workspace.tabs
+      .find(profile, session)
+      ?.reveal.set(row.match?.kind === 'message' ? row.match.message : null)
     if (row.unread) void markChat(services, chat, false)
   }
   return { selected, go }

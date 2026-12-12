@@ -12,13 +12,13 @@ import { useGateways } from '../../gateways/use-gateways'
 import { useStore } from '../../core/react'
 import { NONE } from '../../core/store'
 import { SearchMore } from '../../sessions/search-more'
-import { useSessionSearch } from '../../sessions/search'
+import { useSessionSearch, type SearchRow } from '../../sessions/search'
 import { branchGroups, type BranchGroup } from '../../sessions/branches'
 import type { OrderHandlers } from '../../sessions/order'
 import '../../sessions/order.css'
 import { useDivisions } from '../../sessions/grouped'
 import { GroupRows } from '../../bots/group-rows'
-import { SessionCard, figures } from '../../sessions/card'
+import { SessionCard, figures, highlighted } from '../../sessions/card'
 import {
   useEveryProfileSessions,
   type ProfileSession,
@@ -60,7 +60,7 @@ const ChatRow = ({
   now,
   t,
 }: {
-  readonly session: Session
+  readonly session: SearchRow
   readonly parent?: Session | undefined
   readonly reorder?: OrderHandlers | undefined
   readonly profile: string
@@ -116,10 +116,15 @@ const ChatRow = ({
         }
         className="portal-chat-row-main"
         onClick={open.go}
+        title={session.match?.snippet}
         type="button"
       >
         <span className="portal-chat-row-title" style={{ color }}>
-          {card ? <SessionCard row={session} title={title} profile={profile} /> : title}
+          {card ? (
+            <SessionCard row={session} title={title} profile={profile} />
+          ) : (
+            highlighted(title, session.match)
+          )}
         </span>
       </button>
       <span className="portal-chat-row-meta">

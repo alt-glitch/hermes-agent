@@ -1,6 +1,6 @@
 /** Search a single profile. Local rows appear immediately, then follow the server's ranking. */
 
-import type { ConversationPage, Cursor, Session } from '@hermes/wire'
+import type { ConversationHit, ConversationPage, Cursor, SearchMatch, Session } from '@hermes/wire'
 import { useEffect, useMemo } from 'react'
 
 import { useServices } from '../app/services'
@@ -12,17 +12,31 @@ import { isMessaging } from './view'
 
 const DEBOUNCE_MS = 200
 
+/** Only a search result carries a reason for matching. Never save it to the session list. */
+export type SearchRow = Session & { readonly match?: SearchMatch }
+
+const searchRow = ({ session, match }: ConversationHit): SearchRow => {
+  if (!match) return session
+  const preview = match.kind === 'message' ? match.snippet.trim() || session.preview : session.preview
+  return { ...session, preview, match }
+}
+
 /** A loaded row has fresher metadata than its search hit. IDs are unique within this profile. */
 export const mergeSearch = (
   loaded: readonly Session[],
   query: string,
-  hits: readonly Session[],
-): Session[] => {
+  hits: readonly SearchRow[],
+): SearchRow[] => {
   const needle = query.trim().toLowerCase()
   if (!needle) return []
   const current = new Map(loaded.map(row => [row.id, row]))
-  const out = new Map(hits.map(row => [row.id, current.get(row.id) ?? row]))
+  const out = new Map<Session['id'], SearchRow>()
+  for (const hit of hits) {
+    const row = current.get(hit.id) ?? hit
+    out.set(row.id, hit.match ? { ...row, match: hit.match } : row)
+  }
   for (const row of loaded) {
+    if (out.has(row.id)) continue
     const fields = [row.id, sessionTitle(row), row.preview, row.cwd ?? '', row.source]
     if (fields.some(value => value.toLowerCase().includes(needle))) out.set(row.id, row)
   }
@@ -31,9 +45,9 @@ export const mergeSearch = (
 
 /** One query owns its cursor. Use the same retry and refresh semantics as the full list. */
 export const searchPages = (fetch: (after: Cursor | null) => Promise<ConversationPage>, profile = '') => {
-  const pages = sessionPages(profile, async after => {
+  const pages = sessionPages<SearchRow>(profile, async after => {
     const { rows, next } = await fetch(after)
-    return { sessions: rows.map(hit => hit.session), next }
+    return { sessions: rows.map(searchRow), next }
   })
   const state = derive(pages.state, page => ({
     status: page.status,

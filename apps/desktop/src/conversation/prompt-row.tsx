@@ -155,7 +155,12 @@ export const PromptRow = ({
   const [confirming, setConfirming] = useState(false)
   const from = block.stored
   return (
-    <div className="prompt-row" data-editing={editing} data-pending={block.pending}>
+    <div
+      className="prompt-row"
+      data-message-id={block.stored}
+      data-editing={editing}
+      data-pending={block.pending}
+    >
       <div className="prompt-line">
         <div className="prompt-bubble-wrap">
           {block.attachments.length > 0 && (

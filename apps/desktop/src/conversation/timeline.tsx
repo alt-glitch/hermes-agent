@@ -9,12 +9,14 @@ import { useServices } from '../app/services'
 import { useStore } from '../core/react'
 import { historyBefore, type LiveSession } from '../session/live'
 import type { PromptBlock } from './project'
+import { useSearchTarget } from './search-target'
 import './timeline.css'
 
 /** Scrolling back keeps the reader's place. Clicking "Show earlier" reveals the new page. */
 export const useHistoryNavigation = (live: LiveSession, scroll: StickToBottomInstance) => {
   const { t } = useServices()
   const before = useStore(live.transcript, historyBefore)
+  const search = useSearchTarget(live, scroll)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const jump = useRef(false)
@@ -22,17 +24,19 @@ export const useHistoryNavigation = (live: LiveSession, scroll: StickToBottomIns
   const { scrollRef, stopScroll } = scroll
   const cancelJump = () => {
     jump.current = false
+    search.cancel()
   }
 
   useLayoutEffect(() => {
     if (jump.current && scrollRef.current) scrollRef.current.scrollTop = 0
-    cancelJump()
+    jump.current = false
     setError(null)
   }, [before, scrollRef])
 
   const earlier = async (reveal: boolean) => {
     if (before === null || busy.current) return
     busy.current = true
+    search.cancel()
     stopScroll()
     jump.current = reveal
     setError(null)
@@ -51,6 +55,7 @@ export const useHistoryNavigation = (live: LiveSession, scroll: StickToBottomIns
   const showEarlier = before === null ? null : () => void earlier(true)
   const label = t.t('assistant.thread.showEarlier')
   return {
+    target: search.target,
     showEarlier,
     loading,
     cancelJump,

@@ -20,14 +20,14 @@ import { ListMore } from '../../sessions/list-more'
 import { useListed } from '../../sessions/listed'
 import { useSessionColor } from '../../sessions/appearance'
 import { FilterMenu } from '../../menus/filter-menu'
-import { useSessionSearch } from '../../sessions/search'
+import { useSessionSearch, type SearchRow } from '../../sessions/search'
 import { SearchMore } from '../../sessions/search-more'
 import { sessionTitle } from '../../sessions/title'
 import type { OrderHandlers } from '../../sessions/order'
 import '../../sessions/order.css'
 import { useDivisions } from '../../sessions/grouped'
 import { useEveryProfileSessions, rowKey, profileScope } from '../../sessions/every-profile'
-import { SessionCard, figures } from '../../sessions/card'
+import { SessionCard, figures, highlighted } from '../../sessions/card'
 import { BranchMarker } from '../../sessions/branch-marker'
 import { SessionMenu, useSessionMenu } from '../../menus/session-menu'
 import { Codicon } from '../../ui/icon'
@@ -50,7 +50,7 @@ const SessionRow = ({
   showOwner = false,
   profile,
 }: {
-  readonly session: Session
+  readonly session: SearchRow
   readonly parent?: Session | undefined
   readonly now: number
   readonly reorder?: OrderHandlers | undefined
@@ -85,8 +85,18 @@ const SessionRow = ({
       )}
       <span aria-hidden className="classic-session-dot" />
       <BranchMarker profile={profile} session={session} parent={parent} />
-      <button className="classic-session-title" style={{ color }} onClick={open.go} type="button">
-        {card ? <SessionCard row={session} profile={profile} title={title} /> : title}
+      <button
+        className="classic-session-title"
+        style={{ color }}
+        onClick={open.go}
+        type="button"
+        title={session.match?.snippet}
+      >
+        {card ? (
+          <SessionCard row={session} profile={profile} title={title} />
+        ) : (
+          highlighted(title, session.match)
+        )}
       </button>
       {(showOwner || (details.includes('profile') && profile !== 'default')) && !card && (
         <span className="classic-session-owner">{profile}</span>

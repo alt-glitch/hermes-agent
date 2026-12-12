@@ -752,6 +752,25 @@ for (const shell of SHELLS) {
 const selectedPrompt = (n: number) =>
   `document.querySelector('.timeline-tick[aria-current]')?.ariaLabel === 'Question ${n}'`
 
+const seedTimeline = (w: World) => {
+  w.seed('Earliest question')
+  const db = new Database(join(w.home, 'state.db'))
+  try {
+    db.transaction(() => {
+      const insert = db.prepare(
+        'INSERT INTO messages (session_id,role,content,timestamp,message_uid) SELECT id,?,?,started_at+?,? FROM sessions WHERE rowid=1',
+      )
+      for (let n = 1; n <= 62; n++) {
+        insert.run('user', 'Question ' + n, n * 2, 'question-' + n)
+        insert.run('assistant', 'Reply ' + n, n * 2 + 1, 'answer-' + n)
+      }
+      db.run("UPDATE sessions SET message_count=126,title='Earliest question' WHERE rowid=1")
+    })()
+  } finally {
+    db.close()
+  }
+}
+
 run(
   'page through the transcript and jump along the timeline',
   [{ text: 'The first reply.' }],
@@ -785,22 +804,39 @@ run(
       'following the newest reply again',
     )
   },
-  w => {
-    w.seed('Earliest question')
-    const db = new Database(join(w.home, 'state.db'))
-    try {
-      db.transaction(() => {
-        const insert = db.prepare(
-          'INSERT INTO messages (session_id,role,content,timestamp,message_uid) SELECT id,?,?,started_at+?,? FROM sessions WHERE rowid=1',
-        )
-        for (let n = 1; n <= 62; n++) {
-          insert.run('user', 'Question ' + n, n * 2, 'question-' + n)
-          insert.run('assistant', 'Reply ' + n, n * 2 + 1, 'answer-' + n)
-        }
-        db.run("UPDATE sessions SET message_count=126,title='Earliest question' WHERE rowid=1")
-      })()
-    } finally {
-      db.close()
+  seedTimeline,
+)
+
+run(
+  'open a search hit at its older reply and then at another prompt in the same tab',
+  [{ text: 'The first reply.' }],
+  async (_w, window, shell) => {
+    if (shell === 'portal') await press(window, 'Search chats')
+    const selector = shell === 'portal' ? '.portal-chat-search input' : '.classic-search input'
+    const box = `document.querySelector(${JSON.stringify(selector)})`
+    await window.waitFor(`!!${box}`, 'search box')
+    for (const [text, id] of [
+      ['Reply 16', 'answer-16'],
+      ['Question 55', 'question-55'],
+    ] as const) {
+      await window.eval(`${box}.select()`)
+      await window.type(text)
+      const row = `[...document.querySelectorAll('.portal-chat-row-main,.classic-session-title')].find(e => e.title===${JSON.stringify(text)})`
+      await window.waitFor(`!!(${row})`, 'the matching snippet for ' + text)
+      expect(await window.eval<string>(`(${row}).innerText.trim()`)).toBe('Earliest question')
+      await window.eval(`(${row}).click()`)
+      await window.waitFor(
+        `(() => {
+        const item = document.querySelector('[data-message-id="${id}"]')
+        if (!item) return false
+        const row = item.getBoundingClientRect()
+        const view = item.closest('.thread-scroll').getBoundingClientRect()
+        return row.top >= view.top && row.bottom <= view.bottom && item.innerText.includes(${JSON.stringify(text)})
+      })()`,
+        'jump to ' + text,
+      )
     }
+    expect(await window.eval<number>("document.querySelectorAll('.prompt-row').length")).toBe(50)
   },
+  seedTimeline,
 )
