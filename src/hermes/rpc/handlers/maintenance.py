@@ -66,7 +66,8 @@ def run(call: Call[Services], params: m.MaintenanceAction) -> m.MaintenanceResul
             if (home.path / "backups").is_symlink():
                 raise Fail("conflict", "Refusing to write an archive through a linked backup folder.")
             stamp = datetime.now().strftime("%Y-%m-%d-%H%M%S")
-            path = home.mkdir("backups") / f"hermes-backup-{stamp}-{secrets.token_hex(4)}.zip"
+            prefix = "hermes-transfer" if params.routines_paused else "hermes-backup"
+            path = home.mkdir("backups") / f"{prefix}-{stamp}-{secrets.token_hex(8)}.zip"
             options = ["--routines-paused"] if params.routines_paused else []
             process = _perform(home, "backup", "--output", str(path), "--keep", "0", *options, timeout=1800)
         elif params.action == "doctor":

@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import subprocess
 import sys
 import zipfile
@@ -27,6 +28,16 @@ def backend(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Client]
         client.close()
 
 
+def test_paused_backup_matches_the_desktop_transfer_picker(backend: Client, tmp_path: Path) -> None:
+    # Only a deliberately paused copy may pass the Electron transfer validator.
+    result = backend.ok("maintenance.run", {"action": "backup", "routines_paused": True})
+    path = Path(result["path"])
+    assert result["success"] and path.parent == tmp_path / "backups"
+    assert re.fullmatch(r"hermes-transfer-\d{4}-\d{2}-\d{2}-\d{6}-[a-f0-9]{16}\.zip", path.name)
+    assert not path.stat().st_mode & 0o077
+    assert zipfile.is_zipfile(path)
+
+
 def test_full_private_backup_and_reset_one_file(backend: Client, tmp_path: Path) -> None:
     backend.ok("memory.set", {"target": "memory", "content": "Agent notes"})
     backend.ok("memory.set", {"target": "user", "content": "Person"})
@@ -35,6 +46,7 @@ def test_full_private_backup_and_reset_one_file(backend: Client, tmp_path: Path)
     assert result["success"] and "fictional-private-key" not in json.dumps(result)
     path = Path(result["path"])
     assert path.parent == tmp_path / "backups"
+    assert path.name.startswith("hermes-backup-")
     assert not path.stat().st_mode & 0o077
     with zipfile.ZipFile(path) as archive:
         assert b"fictional-private-key" in archive.read(".env")
