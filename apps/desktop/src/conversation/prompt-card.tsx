@@ -10,6 +10,7 @@ import { DropdownMenu } from 'radix-ui'
 import { useState, type FormEvent } from 'react'
 
 import { useServices } from '../app/services'
+import { composing } from '../core/ime'
 import { useStore } from '../core/react'
 import type { LiveSession } from '../session/live'
 import { Codicon } from '../ui/icon'
@@ -55,14 +56,25 @@ const CallLine = ({ live, prompt }: { readonly live: LiveSession; readonly promp
 const Approval = ({ live, prompt }: { readonly live: LiveSession; readonly prompt: ApprovalPrompt }) => {
   const { t } = useServices()
   const { busy, answer } = useAnswer(live, prompt.id)
-  const decide = (decision: ApprovalPrompt['choices'][number]) => () => answer({ kind: 'approval', decision })
+  const offered = (decision: ApprovalPrompt['choices'][number]) => prompt.choices.includes(decision)
+  const decide = (decision: ApprovalPrompt['choices'][number]) => () => {
+    if (offered(decision)) answer({ kind: 'approval', decision })
+  }
   return (
     <div className="card-wrap">
       <div className="card-surface">
         <article
           className="approval-card"
-          onKeyDown={event => {
-            if (event.key === 'Enter' && !event.shiftKey) decide('once')()
+          onKeyDownCapture={event => {
+            // Each button (including Reject) and menu item owns its activation.
+            // A held key or an IME confirmation must never authorize a command.
+            if (
+              (event.key === 'Enter' || event.key === ' ') &&
+              (event.repeat || composing(event.nativeEvent))
+            ) {
+              event.preventDefault()
+              event.stopPropagation()
+            }
           }}
         >
           <div className="approval-head">
@@ -71,43 +83,49 @@ const Approval = ({ live, prompt }: { readonly live: LiveSession; readonly promp
           </div>
           <pre className="approval-detail">{prompt.detail}</pre>
           <div className="approval-actions">
-            <button className="approval-button" disabled={busy} onClick={decide('deny')} type="button">
-              {t.t('assistant.approval.reject')}
-            </button>
-            <DropdownMenu.Root>
-              <DropdownMenu.Trigger asChild disabled={busy}>
-                <button
-                  aria-label={t.t('assistant.approval.moreOptions')}
-                  className="approval-button approval-more"
-                  type="button"
-                >
-                  {t.t('assistant.approval.alwaysAllowMenu')}
-                  <Codicon name="chevron-down" />
-                </button>
-              </DropdownMenu.Trigger>
-              <DropdownMenu.Portal>
-                <DropdownMenu.Content align="end" className="approval-menu" sideOffset={4}>
-                  {prompt.choices.includes('session') && (
-                    <DropdownMenu.Item className="approval-menu-item" onSelect={decide('session')}>
-                      {t.t('assistant.approval.allowSession')}
-                    </DropdownMenu.Item>
-                  )}
-                  {prompt.choices.includes('always') && (
-                    <DropdownMenu.Item className="approval-menu-item" onSelect={decide('always')}>
-                      {t.t('assistant.approval.alwaysAllow')}
-                    </DropdownMenu.Item>
-                  )}
-                </DropdownMenu.Content>
-              </DropdownMenu.Portal>
-            </DropdownMenu.Root>
-            <button
-              className="approval-button approval-run"
-              disabled={busy}
-              onClick={decide('once')}
-              type="button"
-            >
-              {t.t('assistant.approval.run')} <span className="approval-enter">↵</span>
-            </button>
+            {offered('deny') && (
+              <button className="approval-button" disabled={busy} onClick={decide('deny')} type="button">
+                {t.t('assistant.approval.reject')}
+              </button>
+            )}
+            {(offered('session') || offered('always')) && (
+              <DropdownMenu.Root>
+                <DropdownMenu.Trigger asChild disabled={busy}>
+                  <button
+                    aria-label={t.t('assistant.approval.moreOptions')}
+                    className="approval-button approval-more"
+                    type="button"
+                  >
+                    {t.t('assistant.approval.alwaysAllowMenu')}
+                    <Codicon name="chevron-down" />
+                  </button>
+                </DropdownMenu.Trigger>
+                <DropdownMenu.Portal>
+                  <DropdownMenu.Content align="end" className="approval-menu" sideOffset={4}>
+                    {offered('session') && (
+                      <DropdownMenu.Item className="approval-menu-item" onSelect={decide('session')}>
+                        {t.t('assistant.approval.allowSession')}
+                      </DropdownMenu.Item>
+                    )}
+                    {offered('always') && (
+                      <DropdownMenu.Item className="approval-menu-item" onSelect={decide('always')}>
+                        {t.t('assistant.approval.alwaysAllow')}
+                      </DropdownMenu.Item>
+                    )}
+                  </DropdownMenu.Content>
+                </DropdownMenu.Portal>
+              </DropdownMenu.Root>
+            )}
+            {offered('once') && (
+              <button
+                className="approval-button approval-run"
+                disabled={busy}
+                onClick={decide('once')}
+                type="button"
+              >
+                {t.t('assistant.approval.run')} <span className="approval-enter">↵</span>
+              </button>
+            )}
           </div>
         </article>
       </div>
