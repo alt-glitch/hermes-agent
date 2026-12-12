@@ -28,17 +28,24 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 
 
-def durations(files: set[Path], previous: Path) -> dict[Path, float]:
-    """Pytest uses module or module.Class in classname. Accept only paths in this run."""
+def cases(report: Path, files: set[Path]) -> list[tuple[Path | None, ET.Element]]:
+    """Resolve pytest's module or module.Class against the files sent to this worker."""
     modules = {".".join(path.relative_to(ROOT).with_suffix("").parts): path for path in files}
+    rows = []
+    for case in ET.parse(report).iter("testcase"):
+        module = case.get("classname", "")
+        while module and module not in modules:
+            module = module.rpartition(".")[0]
+        rows.append((modules.get(module), case))
+    return rows
+
+
+def durations(files: set[Path], previous: Path) -> dict[Path, float]:
     elapsed: dict[Path, float] = defaultdict(float)
     for report in sorted(previous.glob("shard-*.xml")):
-        for case in ET.parse(report).iter("testcase"):
-            module = case.get("classname", "")
-            while module and module not in modules:
-                module = module.rpartition(".")[0]
-            if module:
-                elapsed[modules[module]] += float(case.get("time", "0"))
+        for path, case in cases(report, files):
+            if path is not None:
+                elapsed[path] += float(case.get("time", "0"))
     return dict(elapsed)
 
 
@@ -122,6 +129,7 @@ def main() -> int:
     totals: dict[str, int] = {}
     skips: dict[str, int] = {}
     bad: list[str] = []
+    executed = 0
     ok = True
     for index, log, process in running:
         try:
@@ -145,11 +153,22 @@ def main() -> int:
                 bad.append(f"NO SUMMARY shard {index} (exit {code}): see {args.homes}/shard-{index}.log")
         else:
             try:
-                if ET.parse(args.homes / f"shard-{index}.xml").find(".//testcase") is None:
+                rows = cases(args.homes / f"shard-{index}.xml", set(shards[index]))
+                if not rows:
                     raise ValueError("empty report")
+                for path, case in rows:
+                    if case.find("failure") is not None or case.find("error") is not None:
+                        raise ValueError(f"failed case despite zero exit: {case.get('name')}")
+                    if case.find("skipped") is None:
+                        if path is None:
+                            raise ValueError(f"unselected test module: {case.get('classname')}")
+                        executed += 1
             except (OSError, ET.ParseError, ValueError) as error:
                 ok = False
                 bad.append(f"NO RESULTS shard {index}: {error}")
+    if ok and not executed:
+        ok = False
+        bad.append("NO RESULTS: every selected test was skipped")
     for line in sorted(set(bad)):
         print(line)
     for reason, count in sorted(skips.items(), key=lambda item: -item[1])[:8]:

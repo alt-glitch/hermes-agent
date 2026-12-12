@@ -36,6 +36,29 @@ def test_old_shard_results_cannot_be_credited_to_a_new_checkout(tmp_path: Path) 
     assert not (tmp_path / "RUN").exists() and old.exists()
 
 
+def test_success_requires_a_passing_selected_case_and_no_junit_failures(tmp_path: Path) -> None:
+    wrapper = tmp_path / "worker"
+    wrapper.write_text(
+        f"#!{sys.executable}\n"
+        "from pathlib import Path\n"
+        "import sys\n"
+        "report = next(arg.split('=', 1)[1] for arg in sys.argv if arg.startswith('--junitxml='))\n"
+        "Path(report).write_text(Path(__file__).with_suffix('.xml').read_text())\n")
+    wrapper.chmod(0o700)
+    command = [sys.executable, str(ROOT / "scripts/test/shards.py"), "--wrapper", str(wrapper),
+               str(Path(__file__).resolve())]
+    selected = '<testcase classname="tests.property.test_shards" name="test_example">'
+    for name, cases, status in [
+        ("other", '<testcase classname="tests.other" name="test_example"/>', 1),
+        ("skips", selected + "<skipped/></testcase>", 1),
+        ("failed", selected + "</testcase>" + selected + "<failure/></testcase>", 1),
+        ("passed", selected + "</testcase>", 0),
+    ]:
+        wrapper.with_suffix(".xml").write_text(f"<testsuite>{cases}</testsuite>")
+        result = subprocess.run([*command, "--homes", str(tmp_path / name)], capture_output=True, text=True)
+        assert result.returncode == status, result.stdout + result.stderr
+
+
 def test_durations_group_by_module_and_ignore_retired_tests(tmp_path: Path) -> None:
     module = ROOT / "tests" / "unit" / "test_parser.py"
     (tmp_path / "shard-1.xml").write_text(
