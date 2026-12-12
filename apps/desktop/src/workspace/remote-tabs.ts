@@ -6,6 +6,7 @@ type Chat = Pick<ChatTab, 'key' | 'profile'>
 interface Group {
   readonly cwd: string
   readonly files: ReturnType<typeof createFileTabs>
+  readonly current: () => boolean
   source: string | null
 }
 
@@ -29,7 +30,12 @@ export const createRemoteTabs = (backends: Pick<Backends, 'attached'>) => {
     }
     const prior = chats.get(chat)
     if (prior?.cwd === cwd) return prior
-    const group: Group = { cwd, files: createFileTabs(), source: null }
+    const group: Group = {
+      cwd,
+      files: createFileTabs(),
+      current: () => watched.get(profile)?.get(chat) === group,
+      source: null,
+    }
     chats.set(chat, group)
     return group
   }

@@ -1,6 +1,6 @@
 /** A directory on the selected gateway. Paths are relative to one chat's
  * workspace and travel only over its profile client, never to native fs IPC. */
-import type { SessionId } from '@hermes/wire'
+import { RpcError, type SessionId, type WorkspaceBrowse, type WireClient } from '@hermes/wire'
 import { ContextMenu } from 'radix-ui'
 import { useEffect, useMemo, useState } from 'react'
 import { useServices } from '../app/services'
@@ -13,6 +13,7 @@ import { leaf } from './state'
 import { FileTabList } from './file-previews'
 import { fileStrip } from './file-tabs'
 import { gatewayPath } from './remote-tabs'
+import { RenameDialog } from './rename-dialog'
 
 interface Workspace {
   readonly profile: string
@@ -23,6 +24,12 @@ interface Workspace {
 interface Selection {
   readonly source: string
   readonly path: string
+}
+
+interface Rename extends Selection {
+  readonly version: string
+  readonly name: string
+  readonly client: WireClient
 }
 
 const Preview = ({
@@ -93,17 +100,38 @@ interface FolderProps extends Workspace {
   readonly source: string | null
   readonly after?: string
   readonly open: (file: Selection) => void
+  readonly rename: (entry: Rename) => void
+  readonly expanded: ReadonlySet<string>
+  readonly setExpanded: (folders: ReadonlySet<string>) => void
 }
 
-const Folder = ({ profile, session, cwd, path, source, after, open }: FolderProps) => {
+const Folder = ({
+  profile,
+  session,
+  cwd,
+  path,
+  source,
+  after,
+  open,
+  rename,
+  expanded,
+  setExpanded,
+}: FolderProps) => {
   const { backends, t, bridge } = useServices()
-  const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set())
   const [more, setMore] = useState(false)
   const listing = useMemo(
     () =>
       createResource(async () => {
         const client = await backends.client(profile)
-        return client.call('files.list', { session, cwd, path, source, after: after ?? null })
+        const query = { session, cwd, path, source, after: after ?? null }
+        const page = await client
+          .call('files.browse', query)
+          .catch(async (error: unknown): Promise<WorkspaceBrowse> => {
+            // Older gateways support previews only. Never downgrade a policy or ownership refusal.
+            if (!(error instanceof RpcError && error.kind === 'method_not_found')) throw error
+            return { ...(await client.call('files.list', query)), rename_versions: {} }
+          })
+        return { ...page, client }
       }),
     [backends, profile, session, cwd, path, source, after],
   )
@@ -125,15 +153,20 @@ const Folder = ({ profile, session, cwd, path, source, after, open }: FolderProp
       </>
     )
   if (!state.value) return <p>{t.t('rightSidebar.loadingTree')}</p>
-  const { entries, source: origin } = state.value
+  const { entries, source: origin, rename_versions, client } = state.value
   const last = entries.at(-1)?.name
-  const nested = { profile, session, cwd, source: origin, open }
+  const nested = { profile, session, cwd, source: origin, open, rename, expanded, setExpanded }
   return (
     <>
       {!entries.length && !after && <p>{t.t('rightSidebar.emptyBody')}</p>}
       {entries.map(entry => {
         const relative = path ? path + '/' + entry.name : entry.name
-        const shown = expanded.has(entry.name)
+        const shown = entry.directory && expanded.has(relative)
+        const version = rename_versions[entry.name]
+        const edit =
+          typeof version === 'string'
+            ? () => rename({ client, source: origin, path: relative, name: entry.name, version })
+            : null
         return (
           <div key={entry.name}>
             <ContextMenu.Root>
@@ -143,11 +176,17 @@ const Folder = ({ profile, session, cwd, path, source, after, open }: FolderProp
                   className="workspace-entry"
                   title={relative}
                   aria-expanded={entry.directory ? shown : undefined}
+                  onKeyDown={event => {
+                    if (event.key !== 'F2' || !edit) return
+                    event.preventDefault()
+                    event.stopPropagation()
+                    edit()
+                  }}
                   onClick={() => {
                     if (!entry.directory) return open({ source: origin, path: relative })
                     const next = new Set(expanded)
-                    if (shown) next.delete(entry.name)
-                    else next.add(entry.name)
+                    if (shown) next.delete(relative)
+                    else next.add(relative)
                     setExpanded(next)
                   }}
                 >
@@ -158,6 +197,11 @@ const Folder = ({ profile, session, cwd, path, source, after, open }: FolderProp
               </ContextMenu.Trigger>
               <ContextMenu.Portal>
                 <ContextMenu.Content className="menu menu-panel">
+                  {edit && (
+                    <ContextMenu.Item className="menu-item" onSelect={edit}>
+                      {t.t('fileMenu.rename')}
+                    </ContextMenu.Item>
+                  )}
                   <ContextMenu.Item
                     className="menu-item"
                     onSelect={() => bridge.send('clipboard.writeText', { text: gatewayPath(cwd, relative) })}
@@ -211,7 +255,9 @@ export const RemoteFiles = (workspace: Workspace) => {
     files.open(chat, item.path)
   }
   const close = (paths: readonly string[]) => files.close(chat, new Set(paths))
-  const [revision, refresh] = useState(0)
+  const [tree, refresh] = useState<{ revision: number; source: string | null }>({ revision: 0, source: null })
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set())
+  const [renaming, rename] = useState<Rename | null>(null)
   return (
     <>
       <header className="workspace-heading">
@@ -221,15 +267,56 @@ export const RemoteFiles = (workspace: Workspace) => {
           aria-label={t.t('rightSidebar.refreshTree')}
           onClick={() => {
             files.forget(chat)
-            refresh(n => n + 1)
+            setExpanded(new Set())
+            refresh(old => ({ revision: old.revision + 1, source: null }))
           }}
         >
           <Codicon name="refresh" />
         </button>
       </header>
       <div className="workspace-tree workspace-remote" aria-label={t.t('rightSidebar.files')}>
-        <Folder key={revision} {...workspace} path="" source={null} open={preview} />
+        <Folder
+          key={tree.revision}
+          {...workspace}
+          path=""
+          source={tree.source}
+          open={preview}
+          rename={rename}
+          expanded={expanded}
+          setExpanded={setExpanded}
+        />
       </div>
+      {renaming && (
+        <RenameDialog
+          initial={renaming.name}
+          close={() => rename(null)}
+          rename={async name => {
+            if (!group.current() || chats.active.get() !== chat) return
+            const { path, source: origin, version, client } = renaming
+            const result = await client.call('files.rename', {
+              session: workspace.session,
+              cwd: workspace.cwd,
+              path,
+              source: origin,
+              version,
+              name,
+            })
+            if (!group.current()) return
+            const next = path.slice(0, -renaming.name.length) + result.name
+            if (group.source === origin) files.moved(workspace.profile, path, next)
+            if (result.directory) {
+              setExpanded(
+                new Set(
+                  [...expanded].map(item =>
+                    item === path || item.startsWith(path + '/') ? next + item.slice(path.length) : item,
+                  ),
+                ),
+              )
+            }
+            refresh(old => ({ revision: old.revision + 1, source: origin }))
+          }}
+        />
+      )}
       {active && source && (
         <>
           <FileTabList tabs={tabs} active={active} open={path => files.open(chat, path)} close={close} />

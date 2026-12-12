@@ -637,6 +637,120 @@ test('portal: browse the remote project, reject a stale file and refresh a repla
   })
 }, 120_000)
 
+const remoteEntry = (path: string) => '.workspace-remote button[title="' + path + '"]'
+
+test('portal: rename on the gateway follows previews and rejects stale selections or name collisions', async () => {
+  const local = await World.create([])
+  worlds.push(local)
+  const remote = await World.create([{ text: 'Rename in this project.' }])
+  worlds.push(remote)
+  remote.seed('Edit names')
+  const project = join(remote.dir, 'Lab')
+  const notes = join(project, 'notes')
+  const draft = join(notes, 'draft.txt')
+  const shared = join(notes, 'shared.txt')
+  mkdirSync(notes, { recursive: true })
+  writeFileSync(shared, 'Existing report')
+  writeFileSync(draft, 'Private report')
+  const db = new Database(join(remote.home, 'state.db'))
+  db.run('UPDATE sessions SET cwd=?', [project])
+  db.close()
+  const endpoint = launchGateway(remote)
+  const proxy = await accessProxy(endpoint.http_origin)
+  try {
+    useLab(local, endpoint, proxy.url)
+    const app = await local.launch({ env: { HOME: local.dir, USERPROFILE: local.dir } })
+    await guard(local, app, 'remote-rename', async () => {
+      const title =
+        "[...document.querySelectorAll('.portal-chat-row-main')].find(el=>el.innerText.trim()==='Edit names')"
+      await app.waitFor('!!(' + title + ')', 'the remote chat')
+      await app.eval('(' + title + ').click()')
+      await app.waitFor("document.body.innerText.includes('Rename in this project.')", 'remote transcript')
+      await app.click('button[aria-label="Show right sidebar"]')
+      const input = 'document.querySelector(\'.app-dialog input[aria-label="New name"]\')'
+      const error = "document.querySelector('.app-dialog [role=alert]')?.textContent"
+      const selected = "document.querySelector('.workspace-file-tabs [aria-selected=true]')?.title"
+      const content = "document.querySelector('.workspace-preview pre')?.textContent"
+      const show = async (path: string) => {
+        await app.waitFor("!!document.querySelector('" + remoteEntry(path) + "')", 'remote ' + path)
+        await app.click(remoteEntry(path))
+      }
+      const rename = async (name: string) => {
+        await app.waitFor('!!' + input, 'rename dialog')
+        await app.eval(input + '.select()')
+        await app.type(name)
+        await app.press('Enter')
+      }
+      await show('notes')
+      await show('notes/draft.txt')
+      await app.waitFor(content + "==='Private report'", 'remote preview')
+      await app.eval("document.querySelector('" + remoteEntry('notes/draft.txt') + "').focus()")
+      await app.page.call('Input.dispatchKeyEvent', {
+        type: 'rawKeyDown',
+        key: 'F2',
+        code: 'F2',
+        windowsVirtualKeyCode: 113,
+      })
+      await app.page.call('Input.dispatchKeyEvent', {
+        type: 'keyUp',
+        key: 'F2',
+        code: 'F2',
+        windowsVirtualKeyCode: 113,
+      })
+      await app.waitFor(input + "?.value==='draft.txt'", 'keyboard rename')
+      await app.press('Escape')
+      await app.waitFor('!' + input, 'cancelled rename')
+      await fileMenu(app, 'draft.txt', 'Rename…')
+      await rename('shared.txt')
+      await app.waitFor(error + "?.includes('already taken')", 'name collision')
+      expect(readFileSync(shared, 'utf8')).toBe('Existing report')
+      expect(readFileSync(draft, 'utf8')).toBe('Private report')
+      renameSync(draft, join(notes, 'first.txt'))
+      writeFileSync(draft, 'Replacement')
+      await rename('done.txt')
+      await app.waitFor(error + "?.includes('entry changed')", 'replaced source')
+      expect(existsSync(join(notes, 'done.txt'))).toBe(false)
+      await app.press('Escape')
+      await app.waitFor('!' + input, 'dismissed error')
+      await app.click('.workspace-panel button[aria-label="Refresh tree"]')
+      await show('notes')
+      await show('notes/draft.txt')
+      await app.waitFor(content + "==='Replacement'", 'refreshed contents')
+      await fileMenu(app, 'draft.txt', 'Rename…')
+      await rename('done.txt')
+      await app.waitFor(selected + "==='notes/done.txt' && " + content + "==='Replacement'", 'renamed tab')
+      await fileMenu(app, 'notes', 'Rename…')
+      await rename('reports')
+      await app.waitFor(
+        selected + "==='reports/done.txt' && " + content + "==='Replacement'",
+        'renamed parent',
+      )
+      expect(readFileSync(join(project, 'reports', 'first.txt'), 'utf8')).toBe('Private report')
+      expect(readFileSync(join(project, 'reports', 'shared.txt'), 'utf8')).toBe('Existing report')
+      await app.waitFor(
+        "!!document.querySelector('" + remoteEntry('reports/done.txt') + "')",
+        'kept expanded',
+      )
+      await app.screenshot(join(local.dir, 'remote-renamed.png'))
+      await fileMenu(app, 'reports', 'Rename…')
+      await app.waitFor(input + "?.value==='reports'", 'pending decision')
+      proxy.drop()
+      await app.waitFor(
+        "!document.querySelector('.app-dialog,.workspace-remote,.workspace-preview')",
+        'old selection retired',
+      )
+      proxy.resume()
+      await show('reports')
+      await show('reports/done.txt')
+      await app.waitFor(content + "==='Replacement'", 'new listing after reconnect')
+      expect(await app.eval('!!' + input)).toBe(false)
+      expect(local.requests()).toHaveLength(0)
+    })
+  } finally {
+    proxy.close()
+  }
+}, 120_000)
+
 test('portal: a disconnected workspace drops its file preview and reloads the tree on reconnect', async () => {
   const local = await World.create([])
   worlds.push(local)

@@ -7,7 +7,8 @@ import { Tree, type TreeApi, type NodeRendererProps } from 'react-arborist'
 import { useServices } from '../app/services'
 import { NONE } from '../core/store'
 import { Codicon } from '../ui/icon'
-import { DialogFrame, ConfirmDialog } from '../menus/dialogs'
+import { ConfirmDialog } from '../menus/dialogs'
+import { RenameDialog } from './rename-dialog'
 import { watchPath, unwrap } from './watch'
 import { leaf } from './state'
 import { addReference, FILE_DRAG, relativePath } from './file-refs'
@@ -168,7 +169,6 @@ const FileDialog = ({
     t,
     workspace: { edits },
   } = useServices()
-  const [name, setName] = useState(action.entry.name)
   const [failure, setFailure] = useState('')
   const [pending, setPending] = useState(false)
   const path = action.entry.path
@@ -179,7 +179,7 @@ const FileDialog = ({
         onOpenChange={() => {
           if (!pending) close()
         }}
-        title={t.t('fileMenu.deleteTitle', { name })}
+        title={t.t('fileMenu.deleteTitle', { name: action.entry.name })}
         description={t.t('fileMenu.deleteBody')}
         confirmLabel={t.t('fileMenu.delete')}
         busyLabel={t.t('sidebar.row.deleting')}
@@ -200,59 +200,21 @@ const FileDialog = ({
         }}
       />
     )
-  const submit = async () => {
-    if (pending || !name.trim()) return
-    setPending(true)
-    try {
-      const target = path.slice(0, -action.entry.name.length) + name
-      const ok = await edits.move(profile, path, target, async () => {
-        unwrap(await bridge.invoke('fs.rename', { path, name, edits: edits.paths(edits.key(profile, path)) }))
-      })
-      if (!ok) throw new Error(t.t('preview.unsavedChanges'))
-      moved(target)
-      close()
-    } catch (error) {
-      setFailure(error instanceof Error ? error.message : String(error))
-      setPending(false)
-    }
-  }
   return (
-    <DialogFrame
-      open
-      title={t.t('fileMenu.renameTitle')}
-      onOpenChange={open => {
-        if (!open && !pending) close()
+    <RenameDialog
+      initial={action.entry.name}
+      close={close}
+      rename={async name => {
+        const target = path.slice(0, -action.entry.name.length) + name
+        const ok = await edits.move(profile, path, target, async () => {
+          unwrap(
+            await bridge.invoke('fs.rename', { path, name, edits: edits.paths(edits.key(profile, path)) }),
+          )
+        })
+        if (!ok) throw new Error(t.t('preview.unsavedChanges'))
+        moved(target)
       }}
-    >
-      <form
-        onSubmit={event => {
-          event.preventDefault()
-          void submit()
-        }}
-      >
-        <input
-          aria-label={t.t('fileMenu.renameLabel')}
-          value={name}
-          onChange={event => setName(event.currentTarget.value)}
-          disabled={pending}
-          className="app-dialog-input"
-        />
-        {failure && <p role="alert">{failure}</p>}
-        <div className="app-dialog-footer">
-          <button className="app-dialog-button" type="button" disabled={pending} onClick={close}>
-            {t.t('common.cancel')}
-          </button>
-          <button
-            className="app-dialog-button"
-            data-variant="primary"
-            type="submit"
-            disabled={pending || !name.trim()}
-          >
-            {t.t('common.save')}
-          </button>
-        </div>
-      </form>
-    </DialogFrame>
+    />
   )
 }
 
