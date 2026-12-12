@@ -7,16 +7,16 @@ import { useEffect, useMemo, useState } from 'react'
 import { useServices } from '../app/services'
 import { createResource } from '../core/latest'
 import { useStore } from '../core/react'
+import { boardKeys } from './preferences'
 
 type Write = { status: 'idle' } | { status: 'moving'; task: string } | { status: 'failed'; message: string }
 
-// The local plugin's original storage keys. The empty slug follows the CLI's current board.
-const SELECTION = 'hermes.plugin.kanban.boardSlug'
-
 export const useBoard = () => {
   const { backends, kv } = useServices()
+  const { selection } = boardKeys(backends.connection)
+  // An empty slug follows the CLI’s current board.
   const [slug, setSlug] = useState(() => {
-    const stored = parseJson(kv.get(SELECTION) ?? '')
+    const stored = parseJson(kv.get(selection) ?? '')
     return typeof stored === 'string' ? stored : ''
   })
   const read = useMemo(
@@ -53,7 +53,7 @@ export const useBoard = () => {
 
   const select = (next: string) => {
     const selected = next === state.value?.list.current ? '' : next
-    kv.set(SELECTION, JSON.stringify(selected))
+    kv.set(selection, JSON.stringify(selected))
     setWrite({ status: 'idle' })
     if (slug === selected) void reload()
     else setSlug(selected)

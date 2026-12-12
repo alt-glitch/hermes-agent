@@ -3,6 +3,7 @@
 import { expect, test } from 'bun:test'
 import { execFileSync } from 'node:child_process'
 import { once } from 'node:events'
+import { join } from 'node:path'
 
 import { guard } from './conversation.e2e.test'
 import { HERMES, World, type AppWindow } from './world'
@@ -305,6 +306,39 @@ for (const shell of ['classic', 'portal']) {
         )
         await next.click('.kanban-files .kanban-row button:last-child')
         await next.waitFor(`!document.querySelector('.kanban-files .kanban-row')`, 'detached file')
+      })
+    } finally {
+      w.close()
+    }
+  }, 180_000)
+}
+
+for (const shell of ['classic', 'portal']) {
+  test(`kanban: ${shell}: export and import publish a new board without replacing the original`, async () => {
+    const w = await World.create([])
+    try {
+      const cli = (...args: string[]) =>
+        execFileSync(HERMES, ['kanban', ...args], {
+          cwd: w.home,
+          env: { ...process.env, HERMES_HOME: w.home },
+          encoding: 'utf8',
+        })
+      cli('create', 'First draft', '--triage')
+      const prefs = { 'hermes.desktop.agentShell.v1': String(shell === 'portal') }
+      const entry = join(import.meta.dir, 'fixture', 'profile-picker.mjs')
+      const first = await w.launch({ prefs, entry })
+      await guard(w, first, `kanban-transfer-${shell}`, async () => {
+        await first.eval('location.hash = "#/kanban"')
+        await first.waitFor(`!!${card('triage')}`, 'the original board')
+        await boardMenu(first, 'Export…')
+        await first.waitFor("document.body.innerText.includes('Board exported')", 'the archive')
+        cli('create', 'Later work', '--triage')
+        await boardMenu(first, 'Import…')
+        await first.waitFor("document.body.innerText.includes('default-2')", 'the renamed imported board')
+        expect(cli('--board', 'default-2', 'list', '--status', 'triage')).toContain('First draft')
+        expect(cli('--board', 'default-2', 'list', '--status', 'triage')).not.toContain('Later work')
+        expect(cli('list', '--status', 'triage')).toContain('Later work')
+        await first.waitFor(`${card('triage')}?.textContent.includes('First draft')`, 'the imported task')
       })
     } finally {
       w.close()

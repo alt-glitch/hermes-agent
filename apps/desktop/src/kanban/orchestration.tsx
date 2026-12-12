@@ -92,6 +92,12 @@ export const Orchestration = () => {
         <Description
           key={JSON.stringify([profile.name, profile.description])}
           profile={profile}
+          auto={() =>
+            void save(async client => {
+              await client.call('profiles.describe', { name: profile.name })
+              await profiles.load(backends.home())
+            })
+          }
           save={description =>
             void save(async client => {
               await client.call('profiles.update', { name: profile.name, description })
@@ -111,9 +117,11 @@ export const Orchestration = () => {
 
 const Description = ({
   profile,
+  auto,
   save,
 }: {
   readonly profile: Profile
+  readonly auto: () => void
   readonly save: (text: string) => void
 }) => {
   const { t } = useServices()
@@ -135,6 +143,15 @@ const Description = ({
           placeholder={t.t('plugins.kanban.profileGoodAt')}
         />
       </label>
+      <button
+        type="button"
+        className="app-dialog-button"
+        onClick={auto}
+        title={t.t('plugins.kanban.makesModelCall')}
+        disabled={draft.trim() !== (profile.description ?? '')}
+      >
+        {t.t('plugins.kanban.auto')}
+      </button>
       <button
         type="submit"
         disabled={draft.trim() === (profile.description ?? '')}

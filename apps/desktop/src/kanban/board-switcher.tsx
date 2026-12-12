@@ -14,8 +14,9 @@ import {
   DropdownMenuTrigger,
 } from '../ui/dropdown-menu'
 import { Codicon } from '../ui/icon'
+import { boardKeys } from './preferences'
 
-const PINS = 'hermes.plugin.kanban.pinnedBoards'
+const ARCHIVES = [{ name: 'Hermes board', extensions: ['tar.gz', 'tgz'] }]
 
 type Action = { kind: 'create' } | { kind: 'rename' | 'settings' | 'archive'; before: BoardInfo }
 
@@ -27,10 +28,12 @@ interface SwitcherProps {
 }
 
 export const BoardSwitcher = ({ list, slug, disabled, choose }: SwitcherProps) => {
-  const { t, kv } = useServices()
+  const { t, kv, backends, bridge, toasts } = useServices()
+  const [transferring, setTransferring] = useState(false)
+  const keys = boardKeys(backends.connection)
   const [action, setAction] = useState<Action | null>(null)
   const [pins, setPins] = useState<readonly string[]>(() => {
-    const saved = parseJson(kv.get(PINS) ?? '')
+    const saved = parseJson(kv.get(keys.pins) ?? '')
     return saved !== undefined && isJsonArray(saved)
       ? [...new Set(saved.filter((v): v is string => typeof v === 'string'))]
       : []
@@ -41,7 +44,56 @@ export const BoardSwitcher = ({ list, slug, disabled, choose }: SwitcherProps) =
   const visible = pins.flatMap(pin => list.boards.filter(board => board.slug === pin))
   const persist = (next: readonly string[]) => {
     setPins(next)
-    kv.set(PINS, JSON.stringify(next))
+    kv.set(keys.pins, JSON.stringify(next))
+  }
+  const transfer = async (direction: 'export' | 'import') => {
+    if (transferring) return
+    setTransferring(true)
+    try {
+      if (direction === 'export') {
+        const destination = await bridge.invoke('dialog.save', {
+          defaultName: slug + '.tar.gz',
+          filters: ARCHIVES,
+        })
+        if (destination === null) return
+        const result = await (
+          await backends.client()
+        ).call('kanban.export_board', { board: slug, destination })
+        toasts.show({
+          kind: 'success',
+          title: current?.name ?? slug,
+          message: t.t('plugins.kanban.boardExported', { path: result.destination }),
+        })
+      } else {
+        const [file] = await bridge.invoke('dialog.open', {
+          mode: 'files',
+          multiple: false,
+          filters: ARCHIVES,
+          title: t.t('plugins.kanban.importBoardTitle'),
+        })
+        if (!file) return
+        const result = await (await backends.client()).call('kanban.import_board', { archive: file.path })
+        choose(result.board)
+        const notes = [...result.warnings]
+        if (result.board !== result.requested_board)
+          notes.unshift(t.t('plugins.kanban.boardImportedAs', { slug: result.board }))
+        toasts.show({
+          kind: 'success',
+          title: t.t('plugins.kanban.boardImported', { name: result.name }),
+          message: notes.join('\n'),
+        })
+      }
+    } catch (error) {
+      toasts.show({
+        kind: 'error',
+        title: t.t(
+          direction === 'export' ? 'plugins.kanban.exportBoardTitle' : 'plugins.kanban.importBoardTitle',
+        ),
+        message: error instanceof Error ? error.message : String(error),
+      })
+    } finally {
+      setTransferring(false)
+    }
   }
   const reorder = (from: string, to: string) => {
     if (from === to || !pins.includes(from) || !pins.includes(to)) return
@@ -55,7 +107,7 @@ export const BoardSwitcher = ({ list, slug, disabled, choose }: SwitcherProps) =
         <DropdownMenuTrigger asChild>
           <button
             className="kanban-switch"
-            disabled={disabled}
+            disabled={disabled || transferring}
             type="button"
             aria-label={t.t('plugins.kanban.switchBoard')}
           >
@@ -94,6 +146,19 @@ export const BoardSwitcher = ({ list, slug, disabled, choose }: SwitcherProps) =
             <Codicon name="add" />
             {t.t('plugins.kanban.newBoardDots')}
           </DropdownMenuItem>
+          {backends.connection === 'local' && (
+            <>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem onSelect={() => void transfer('export')}>
+                <Codicon name="package" />
+                {t.t('plugins.kanban.exportDots')}
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => void transfer('import')}>
+                <Codicon name="cloud-download" />
+                {t.t('plugins.kanban.importDots')}
+              </DropdownMenuItem>
+            </>
+          )}
           {current !== undefined && current.slug !== 'default' && (
             <>
               <DropdownMenuSeparator />
