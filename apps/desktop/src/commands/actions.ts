@@ -1,3 +1,5 @@
+import type { Project } from '@hermes/wire'
+import { owner } from '../core/ids'
 import type { ProfileTransfer } from '../profiles/transfer'
 import type { Page, Route } from '../app/routes'
 import type { Services } from '../app/services'
@@ -55,6 +57,26 @@ const search = ({ services }: CommandContext) => {
   })
 }
 
+/** A fresh draft for the selected agent. Plain clicks in simple mode replace the
+ * current conversation. Tabs protect an existing draft regardless of placement. */
+export const startAgentChat = (
+  { services: { workspace, backends, look }, focusComposer }: CommandContext,
+  profile: string,
+  event?: Pick<MouseEvent, 'ctrlKey' | 'metaKey'>,
+  project?: Project,
+) => {
+  const placement = event?.ctrlKey || event?.metaKey ? 'stack' : look.get().simple ? 'replace' : 'auto'
+  workspace.tabs.startIn(
+    profile,
+    project?.primary_path
+      ? { owner: owner(backends.connection, profile), path: project.primary_path }
+      : undefined,
+    project?.id,
+    placement,
+  )
+  requestAnimationFrame(focusComposer)
+}
+
 /** Shared actions for keyboard shortcuts and command palette rows. */
 export const RUNS: Readonly<Record<string, (ctx: CommandContext) => void>> = {
   'plugins.reload': ({ services }) => {
@@ -97,7 +119,7 @@ export const RUNS: Readonly<Record<string, (ctx: CommandContext) => void>> = {
       query: { create: 'bot', clone: ctx.services.backends.home() },
     }),
   'session.focusSearch': search,
-  'session.new': ctx => ctx.newChat(),
+  'session.new': ctx => startAgentChat(ctx, ctx.services.workspace.tabs.active.get().profile),
   'session.newTab': ctx => {
     ctx.services.workspace.tabs.newTab()
     requestAnimationFrame(ctx.focusComposer)

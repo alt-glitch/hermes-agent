@@ -88,11 +88,7 @@
 }
 
 @container chat-list (max-width: 298px) {
-  .portal-new-chat-main {
-    flex: 1;
-    min-width: 0;
-  }
-  .portal-new-chat-main kbd {
+  .portal-new-chat-main [data-slot='kbd-group'] {
     display: none;
   }
   .portal-machine-header {

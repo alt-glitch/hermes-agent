@@ -1,9 +1,8 @@
 import type { Project } from '@hermes/wire'
 import { useEffect, useMemo, useRef } from 'react'
 
-import { useServices } from '../../app/services'
 import { useCommands } from '../../commands/commands'
-import { owner } from '../../core/ids'
+import { startAgentChat } from '../../commands/actions'
 import { useStore } from '../../core/react'
 
 export type ChatClick = Pick<MouseEvent, 'ctrlKey' | 'metaKey'>
@@ -11,20 +10,8 @@ export type ChatClick = Pick<MouseEvent, 'ctrlKey' | 'metaKey'>
 /** The agent and project plus buttons share the same owner and placement
  * rules. A modified click explicitly requests a separate tab. */
 export const useNewAgentChat = (profile: string, project?: Project) => {
-  const { workspace, backends, look } = useServices()
   const { context } = useCommands()
-  return (event?: ChatClick) => {
-    const placement = event?.ctrlKey || event?.metaKey ? 'stack' : look.get().simple ? 'replace' : 'auto'
-    workspace.tabs.startIn(
-      profile,
-      project?.primary_path
-        ? { owner: owner(backends.connection, profile), path: project.primary_path }
-        : undefined,
-      project?.id,
-      placement,
-    )
-    requestAnimationFrame(context.focusComposer)
-  }
+  return (event?: ChatClick) => startAgentChat(context, profile, event, project)
 }
 
 export function useTouchActions() {

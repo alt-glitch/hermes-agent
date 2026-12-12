@@ -18,7 +18,6 @@ import { useStore } from '../core/react'
 import { createStore, type ReadStore } from '../core/store'
 import type { LiveSession } from '../session/live'
 import type { Transcript } from '../transcript/types'
-import { agentName } from '../shell/portal/chats-panel'
 import { prompts as openPrompts, shownStatus, thread } from '../transcript/view'
 import { bandDeadline, bandShown, bandStep, IDLE_BAND } from './band'
 import { HudComposer } from './hud-composer'
@@ -159,7 +158,7 @@ const Stage = ({
       <OpenChat
         composer={composer}
         density="compact"
-        header={t.shell === 'portal' ? <AgentChip name={agentName(profile)} profile={profile} /> : undefined}
+        header={t.shell === 'portal' ? <AgentChip profile={profile} /> : undefined}
         key={route.session}
         route={route}
       />

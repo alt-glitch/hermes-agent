@@ -12,7 +12,7 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFil
 import { join } from 'node:path'
 
 import { field as wireField, isJsonArray, parseJson } from '@hermes/wire'
-import { guard } from './conversation.e2e.test'
+import { guard, sendPrompt } from './conversation.e2e.test'
 import { HERMES, until, World, type AppWindow } from './world'
 
 let world: World | null = null
@@ -391,3 +391,50 @@ test('portal: a plugin-owned profile keeps its roster and opens the selected cha
     expect(await app.eval(has('Lab Sandbox'))).toBe(false)
   })
 }, 120000)
+
+test('portal: Start blank chat follows the saved agent without sending a different draft', async () => {
+  const w = await World.create([{ text: 'Research confirms.' }])
+  world = w
+  const made = spawnSync(HERMES, ['profile', 'create', 'research', '--clone'], {
+    env: { ...process.env, HERMES_HOME: w.home },
+    cwd: w.home,
+    timeout: 60_000,
+  })
+  expect(made.status).toBe(0)
+  writeFileSync(join(w.home, 'profiles', 'research', 'profile.yaml'), 'display_name: Research Analyst\n')
+  const app = await w.launch()
+  await guard(w, app, 'blank-chat-default', async () => {
+    const input = "document.querySelector('[data-pane-active=true] [data-composer-input]')"
+    await fill(app, input, 'Hold this draft', 'original composer')
+    await app.eval('location.hash = "#/profiles"')
+    await openMenu(app, menuOf('Research Analyst'), 'research agent')
+    await pickItem(app, 'Set as default')
+    await outcome(app, 'Research Analyst is now the default')
+    await app.press('Escape')
+    await app.waitFor(`${input}?.textContent === 'Hold this draft'`, 'original draft')
+    const picker = "document.querySelector('.portal-new-chat-target')"
+    await app.eval(`${picker}.focus()`)
+    await app.press('Enter')
+    const blank =
+      "[...document.querySelectorAll('.new-chat-option')].find(item => item.innerText.includes('Start blank chat'))"
+    await app.waitFor(`!!(${blank})`, 'blank chat action')
+    await app.screenshot(join(w.dir, 'agent-picker.png'))
+    await app.eval(`(${blank}).focus()`)
+    await app.press('Enter')
+    await app.waitFor("!document.querySelector('[role=listbox]')", 'the picker to close')
+    await app.waitFor(activeDraft('Research'), 'saved default agent owns new draft')
+    expect(await app.eval(`${input}.textContent`)).toBe('')
+    expect(await app.eval(`${picker}.getAttribute('aria-label')`)).toContain('Research Analyst')
+    await sendPrompt(app, 'Check the sources')
+    await app.waitFor("location.hash.includes('profile=research')", 'research session')
+    await app.waitFor(has('Research confirms.'), 'agent replies')
+    expect(await app.eval("document.querySelector('.thread-agent-name')?.textContent")).toBe(
+      'Research Analyst',
+    )
+    await app.click('.portal-tab')
+    await app.waitFor(
+      `${input}?.textContent === 'Hold this draft' && ${activeDraft('Hermes')}`,
+      'original unsent draft',
+    )
+  })
+}, 120_000)

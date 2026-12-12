@@ -61,13 +61,10 @@ import { AgentMenu } from '../../menus/agent-menu'
 import { Codicon } from '../../ui/icon'
 import { rowAge } from '../../ui/time'
 import './chats-panel.css'
+import { agentName } from '../../profiles/label'
 import { AgentOrb } from '../../ui/agent-orb'
 
 const MACHINE = 'settings.gateway.webappHostTitle'
-
-/** How the app names a profile: the default profile is the agent "Hermes". */
-export const agentName = (profile: string): string =>
-  profile === 'default' ? 'Hermes' : profile.charAt(0).toUpperCase() + profile.slice(1)
 
 /** Where a row says what the list's live region announces (one polite region per list). */
 const Announce = createContext<(text: string) => void>(() => undefined)
@@ -322,7 +319,7 @@ const AgentGroup = ({
   const fold = useChatWindow(profile, grouped, now, limit)
   const [closed, setClosed] = useState<ReadonlySet<string>>(new Set())
   let hidden = false
-  const name = agent.display_name || agentName(profile)
+  const name = agentName(profile, agent.display_name)
   const summary = useLiveSummary(
     profile,
     name,
@@ -521,12 +518,9 @@ const ChatList = ({ now }: { readonly now: number }) => {
   const roster = useStore(services.profiles.state)
   const all = roster.value?.profiles ?? NONE
   const filter = useStore(services.sessionView, view => view.profiles)
-  const scope = profileScope(
-    all.map(profile => profile.name),
-    null,
-    filter,
-  )
-  const profiles = all.filter(profile => scope.includes(profile.name))
+  const agentLabels = new Map(all.map(agent => [agent.name, agentName(agent.name, agent.display_name)]))
+  const scope = new Set(profileScope([...agentLabels.keys()], null, filter))
+  const profiles = all.filter(profile => scope.has(profile.name))
   const route = useStore(services.route)
   const { view } = useGateways(services.bridge)
   const active = view?.connections.find(row => row.id === view.active)
@@ -540,14 +534,13 @@ const ChatList = ({ now }: { readonly now: number }) => {
     rows.some(({ session }) => messagingSource(session.source, labels)),
   )
   const [announcement, setAnnouncement] = useState<string | null>(null)
-  const { bots, newChat, draftProfile, pinDrag } = useCommands()
+  const { bots, draftProfile, pinDrag } = useCommands()
   const pinning = useStore(pinDrag.active)
   const filtering = useStore(services.sessionView, filters => filters.archived || !!filters.status.length)
   const draft = useStore(draftProfile) ?? home
   const current = route.kind === 'session' ? (route.owner?.profile ?? home) : draft
   const { panel, limits } = useChatLimits(current)
   const touch = useTouchActions()
-  const split = useRef<HTMLDivElement>(null)
   const searchToggle = useRef<HTMLButtonElement>(null)
   const [searchOpen, setSearchOpen] = useState(false)
   const [query, setQuery] = useState('')
@@ -556,7 +549,7 @@ const ChatList = ({ now }: { readonly now: number }) => {
   const hidden = hiddenAgents(useStore(services.prefs, prefs => prefs[HIDDEN]))
   const sorted = profiles.toSorted(
     (a, b) =>
-      (a.display_name || agentName(a.name)).localeCompare(b.display_name || agentName(b.name)) ||
+      (agentLabels.get(a.name) ?? a.name).localeCompare(agentLabels.get(b.name) ?? b.name) ||
       a.name.localeCompare(b.name),
   )
   const key = (name: string) => agentKey(backends.connection, name)
@@ -576,7 +569,7 @@ const ChatList = ({ now }: { readonly now: number }) => {
   const matched = agents.filter(agent => {
     if (!searching) return history.include(agent.name)
     const result = search.byProfile.get(agent.name)
-    const label = agent.display_name || agentName(agent.name)
+    const label = agentLabels.get(agent.name) ?? agent.name
     // A partial search can still have older results or a retry to offer.
     return !!result?.matches.length || !!result?.more || label.toLowerCase().includes(needle)
   })
@@ -644,21 +637,13 @@ const ChatList = ({ now }: { readonly now: number }) => {
             )}
           </div>
         ) : (
-          <div className="portal-new-chat" ref={split}>
-            <button
-              aria-label={t.t('sidebar.nav.new-session')}
-              data-tour="sidebar-nav-new-session"
-              className="portal-new-chat-main"
-              onClick={() => newChat()}
-              type="button"
-            >
-              <Codicon name="comment" />
-              <span>{t.t('sidebar.nav.new-session')}</span>
-              <kbd aria-hidden>CTRL</kbd>
-              <kbd aria-hidden>N</kbd>
-            </button>
-            <NewChatPicker agentName={agentName} anchor={split} />
-          </div>
+          <NewChatPicker
+            profiles={all}
+            viewed={current}
+            machine={machine}
+            listed={history.listed}
+            now={now}
+          />
         )}
         <ActiveFilters />
         {!pinned.length && !searching && !filtering && pinning && (
@@ -692,7 +677,7 @@ const ChatList = ({ now }: { readonly now: number }) => {
             </button>
             {(pinnedFolded && !searching ? [] : pinned).map(({ session, profile, reorder }) => (
               <ChatRow
-                agent={agentName(profile)}
+                agent={agentLabels.get(profile) ?? agentName(profile)}
                 reorder={reorder}
                 key={rowKey(backends.connection, { profile, session })}
                 now={now}

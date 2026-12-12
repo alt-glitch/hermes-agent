@@ -5,12 +5,14 @@ import {
   AGENT_ORDER,
   agentChanges,
   agentKey,
+  rankAgents,
   expandedAgent,
   hiddenAgents,
   HIDDEN,
 } from '../../sessions/agent-list'
 import { sidebarOrder } from '../../sessions/order'
 import { holds } from './support/holds'
+import { sessionAt } from './support/server-model'
 
 test('rename, delete and re-create leave a namesake on another machine untouched', () => {
   const first = '[null,"work"]'
@@ -79,4 +81,26 @@ test('renaming an agent moves its pin positions without adopting matching chat i
   expect(removed[key]).toBe(
     JSON.stringify({ local: ['local/default/1', 'local/workspace/1'], lab: ['lab/work/1'] }),
   )
+})
+
+test('New chat prioritizes the viewed agent, then frequency weighted by age, then display name and id', () => {
+  const profiles = ['beta', 'new', 'alice', 'bob', 'old', 'current', 'alpha'].map(name => ({
+    name,
+    display_name: name === 'alice' ? 'Zelda' : name === 'bob' ? 'Andy' : null,
+  }))
+  const week = 7 * 86400
+  const now = 6 * week
+  const history = (profile: string, ages: number[]) =>
+    ages.map((weeks, index) => ({
+      profile,
+      session: { ...sessionAt(index, 1), last_active_at: now - weeks * week },
+    }))
+  const listed = new Map([
+    ['new', history('new', [0])],
+    ['old', history('old', [3, 3])],
+    ['alpha', history('alpha', [1, 1, 1])],
+  ])
+  const ordered = (viewed: string) => rankAgents(profiles, viewed, listed, now * 1000).map(item => item.name)
+  expect(ordered('current')).toEqual(['current', 'alpha', 'new', 'old', 'bob', 'beta', 'alice'])
+  expect(ordered('gone')).toEqual(['alpha', 'new', 'old', 'bob', 'beta', 'current', 'alice'])
 })

@@ -79,19 +79,20 @@ export const Kbd = ({ children, className, size = 'md', variant = 'default', ...
 type KbdGroupProps = Omit<ComponentProps<'span'>, 'children'> & Look & { readonly keys: readonly string[] }
 
 /** A chord's keys; assistive tech reads them as one label. */
-export const KbdGroup = ({ className, keys, size, variant, ...props }: KbdGroupProps) => (
-  <span
-    aria-label={keys.join(' ')}
-    className={cn('inline-flex shrink-0 items-center gap-1', className)}
-    data-slot="kbd-group"
-    {...props}
-  >
-    {keys.map((key, index) => (
-      // A chord names one key twice only by mistake; the index keeps React's keys apart.
-      // oxlint-disable-next-line no-array-index-key
-      <Kbd key={`${key}-${index}`} size={size} variant={variant}>
-        {key}
-      </Kbd>
-    ))}
-  </span>
-)
+export const KbdGroup = ({ className, keys, size, variant, ...props }: KbdGroupProps) => {
+  const caps = [...new Set(keys)]
+  return (
+    <span
+      aria-label={caps.join(' ')}
+      className={cn('inline-flex shrink-0 items-center gap-1', className)}
+      data-slot="kbd-group"
+      {...props}
+    >
+      {caps.map(key => (
+        <Kbd key={key} size={size} variant={variant}>
+          {key}
+        </Kbd>
+      ))}
+    </span>
+  )
+}

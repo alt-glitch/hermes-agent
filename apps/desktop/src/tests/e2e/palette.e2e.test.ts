@@ -402,3 +402,31 @@ test('portal: every indexed control has a visible keyboard destination', async (
     }
   })
 }, 120_000)
+
+test('portal: new chat hint follows custom bindings and starts a fresh draft', async () => {
+  const w = await World.create([])
+  world = w
+  const key = 'hermes.desktop.keybinds'
+  const app = await w.launch({ prefs: { [key]: JSON.stringify({ 'session.new': [['Mod', 'Y']] }) } })
+  await guard(w, app, 'new-chat-shortcut', async () => {
+    const keys =
+      "[...document.querySelectorAll('.portal-new-chat-main kbd')].map(e=>e.textContent.toUpperCase())"
+    const input = "document.querySelector('[data-pane-active=true] [data-composer-input]')"
+    await app.waitFor(`!!${input}`, 'original composer')
+    expect(await app.eval(keys)).toEqual([process.platform === 'darwin' ? '⌘' : 'CTRL', 'Y'])
+    await app.eval(`${input}.focus()`)
+    await app.type('Keep this draft')
+    if (process.platform === 'darwin') {
+      const event = { key: 'y', code: 'KeyY', windowsVirtualKeyCode: 89, modifiers: 4 }
+      await app.page.call('Input.dispatchKeyEvent', { type: 'rawKeyDown', ...event })
+      await app.page.call('Input.dispatchKeyEvent', { type: 'keyUp', ...event })
+    } else await chord(app, 'Y')
+    await app.waitFor(`${input}?.textContent === '' && document.activeElement === ${input}`, 'fresh composer')
+    await app.click('.portal-tab')
+    await app.waitFor(`${input}?.textContent === 'Keep this draft'`, 'original draft')
+    await app.eval(
+      `window.hermes.invoke('prefs.write',{changes:[{key:'${key}',value:JSON.stringify({'session.new':[]})}]})`,
+    )
+    await app.waitFor(`${keys}.length===0`, 'unbound shortcut hidden')
+  })
+}, 120_000)

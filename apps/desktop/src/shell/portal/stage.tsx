@@ -5,7 +5,6 @@ import { PortalComposer } from '../../composer/portal-composer'
 import type { ComposerSlot } from '../../conversation/chat-view'
 import { AgentChip } from '../../conversation/thread'
 import { ChatPanes } from '../../panes/chat-panes'
-import { agentName } from './chats-panel'
 import { NavToggle } from './navigation-sheet'
 import { ViewMenu } from '../../panes/view-menu'
 import './stage.css'
@@ -19,7 +18,7 @@ export const Stage = () => {
   return (
     <ChatPanes
       composer={composer}
-      header={profile => <AgentChip name={agentName(profile)} profile={profile} />}
+      header={profile => <AgentChip profile={profile} />}
       landing={
         <section aria-label={t.t('notifications.native.approvalTitle')} className="portal-approval-region" />
       }

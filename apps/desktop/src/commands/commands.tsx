@@ -1,7 +1,7 @@
 /**
  * The command layer of the app window: the palette's state, the keyboard's chords, and the acts
  * both run (`actions.ts`). Portal mounts `<Commands>` once around its content; its New chat
- * button and the chord reach the same `newChat` through `useCommands`.
+ * button and the chord reach the same `startAgentChat` through `useCommands`.
  */
 
 import type { Session, SessionId } from '@hermes/wire'

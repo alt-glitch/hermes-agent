@@ -4,102 +4,131 @@
  * it starts the empty chat with that agent at once (main never holds a selection here).
  */
 
+import type { Profile } from '@hermes/wire'
 import { Select } from 'radix-ui'
-import { useState, type RefObject } from 'react'
+import { useRef, useState } from 'react'
 
 import { useServices } from '../app/services'
+import { startAgentChat } from '../commands/actions'
 import { useCommands } from '../commands/commands'
 import { useStore } from '../core/react'
-import { NONE } from '../core/store'
+import { rankAgents } from '../sessions/agent-list'
+import { DEFAULT_PROFILE } from '../profiles/label'
+import type { ProfileSession } from '../sessions/every-profile'
+import { bindingsFrom, chordsOf, KEYBINDS_PREF, showChord } from '../settings/keymap'
 import { Codicon } from '../ui/icon'
-import './new-chat-picker.css'
+import { KbdGroup } from '../ui/kbd'
 import { AgentOrb } from '../ui/agent-orb'
+import './new-chat-picker.css'
 
-const MACHINE = 'settings.gateway.webappHostTitle'
 const BLANK = '\u0000blank'
 
-export interface NewChatPickerProps {
-  /** How an agent is named (the default profile is "Hermes"). */
-  readonly agentName: (profile: string) => string
-  /** The split button the list matches in width. */
-  readonly anchor: RefObject<HTMLElement | null>
+interface NewChatPickerProps {
+  readonly profiles: readonly Profile[]
+  readonly machine: string
+  readonly viewed: string
+  readonly listed: ReadonlyMap<string, readonly ProfileSession[]>
+  readonly now: number
 }
 
-export const NewChatPicker = ({ agentName, anchor }: NewChatPickerProps) => {
-  const { t, profiles, route: location, backends } = useServices()
-  const { draftProfile, newChat } = useCommands()
-  const names = useStore(profiles.state, state => state.value?.profiles ?? NONE).map(profile => profile.name)
-  const route = useStore(location)
-  const draft = useStore(draftProfile)
+export const NewChatPicker = (props: NewChatPickerProps) => {
+  const { t, prefs, bridge } = useServices()
+  const { context } = useCommands()
+  const { profiles, machine, viewed } = props
+  const anchor = useRef<HTMLDivElement>(null)
   const [width, setWidth] = useState<number | undefined>(undefined)
-  const home = backends.home()
-  const machine = t.t(MACHINE)
-  const viewed = (route.kind === 'session' ? route.owner?.profile : draft) ?? home
-  const ranked = [...names.filter(name => name === viewed), ...names.filter(name => name !== viewed)]
+  const ranked = rankAgents(profiles, viewed, props.listed, props.now)
+  const selected = ranked[0]
   const label = t.t('features.newSession.newSessionIn')
+  const bindings = useStore(prefs, values => values[KEYBINDS_PREF])
+  const shortcut = chordsOf('session.new', bindingsFrom(bindings))[0]
+  const keys = shortcut && showChord(shortcut, bridge.boot.platform)
+  const pick = (value: string) => {
+    const target =
+      value === BLANK
+        ? (profiles.find(item => item.active) ?? profiles.find(item => item.name === DEFAULT_PROFILE))
+        : profiles.find(item => item.name === value)
+    if (target) startAgentChat(context, target.name)
+  }
   return (
-    <Select.Root
-      onOpenChange={open => open && setWidth(anchor.current?.getBoundingClientRect().width)}
-      onValueChange={value => newChat(value === BLANK ? null : value)}
-      value=""
-    >
-      <Select.Trigger
-        aria-label={`${label}: ${agentName(viewed)} · ${machine}`}
-        className="portal-new-chat-target"
+    <div className="portal-new-chat" ref={anchor}>
+      <button
+        aria-label={t.t('sidebar.nav.new-session')}
+        data-tour="sidebar-nav-new-session"
+        className="portal-new-chat-main"
+        onClick={event => startAgentChat(context, selected?.name ?? viewed, event)}
+        type="button"
       >
-        <AgentOrb className="portal-agent-avatar portal-agent-avatar-small" profile={viewed} />
-        <Codicon name="chevron-down" />
-      </Select.Trigger>
-      <Select.Portal>
-        <Select.Content
-          align="end"
-          className="new-chat-picker"
-          collisionPadding={8}
-          position="popper"
-          sideOffset={4}
-          style={width === undefined ? undefined : { width }}
+        <Codicon name="comment" />
+        <span>{t.t('sidebar.nav.new-session')}</span>
+        {keys?.length ? <KbdGroup aria-hidden keys={keys} title={keys.join('+')} size="sm" /> : null}
+      </button>
+      {selected && ranked.length > 1 && (
+        <Select.Root
+          onOpenChange={open => open && setWidth(anchor.current?.getBoundingClientRect().width)}
+          onValueChange={pick}
+          value=""
         >
-          <Select.Viewport className="new-chat-picker-viewport">
-            <Select.Group>
-              <Select.Label className="new-chat-picker-label">{label}</Select.Label>
-              {ranked.map(name => (
-                <Select.Item
-                  aria-label={`${agentName(name)} · ${machine}`}
-                  aria-labelledby={undefined}
-                  className="new-chat-option"
-                  key={name}
-                  textValue={agentName(name)}
-                  value={name}
-                >
-                  <span className="new-chat-option-check" />
-                  <Select.ItemText>
-                    <AgentOrb className="portal-agent-avatar new-chat-option-avatar" profile={name} />
-                    <span className="new-chat-option-name">{agentName(name)}</span>
-                    <span className="new-chat-option-meta">{machine}</span>
-                  </Select.ItemText>
-                </Select.Item>
-              ))}
-              <Select.Separator className="new-chat-picker-separator" />
-              <Select.Item
-                className="new-chat-option"
-                textValue={t.t('features.newSession.blank')}
-                value={BLANK}
-              >
-                <span className="new-chat-option-check" />
-                <Select.ItemText>
-                  <span aria-hidden className="new-chat-option-tile">
-                    <Codicon name="circle-outline" />
-                  </span>
-                  <span className="new-chat-option-name">
-                    {t.t('features.newSession.blank')}
-                    <span className="new-chat-option-hint">{t.t('features.newSession.blankHint')}</span>
-                  </span>
-                </Select.ItemText>
-              </Select.Item>
-            </Select.Group>
-          </Select.Viewport>
-        </Select.Content>
-      </Select.Portal>
-    </Select.Root>
+          <Select.Trigger
+            aria-label={`${label}: ${selected.label} · ${machine}`}
+            className="portal-new-chat-target"
+          >
+            <AgentOrb className="portal-agent-avatar portal-agent-avatar-small" profile={selected.name} />
+            <Codicon name="chevron-down" />
+          </Select.Trigger>
+          <Select.Portal>
+            <Select.Content
+              align="end"
+              className="new-chat-picker"
+              collisionPadding={8}
+              position="popper"
+              sideOffset={4}
+              style={width === undefined ? undefined : { width }}
+            >
+              <Select.Viewport className="new-chat-picker-viewport">
+                <Select.Group>
+                  <Select.Label className="new-chat-picker-label">{label}</Select.Label>
+                  {ranked.map(({ name, label: display }) => (
+                    <Select.Item
+                      aria-label={`${display} · ${machine}`}
+                      aria-labelledby={undefined}
+                      className="new-chat-option"
+                      key={name}
+                      title={`${display} · ${machine}`}
+                      textValue={display}
+                      value={name}
+                    >
+                      <span className="new-chat-option-check" />
+                      <Select.ItemText>
+                        <AgentOrb className="portal-agent-avatar new-chat-option-avatar" profile={name} />
+                        <span className="new-chat-option-name">{display}</span>
+                        <span className="new-chat-option-meta">{machine}</span>
+                      </Select.ItemText>
+                    </Select.Item>
+                  ))}
+                  <Select.Separator className="new-chat-picker-separator" />
+                  <Select.Item
+                    className="new-chat-option"
+                    textValue={t.t('features.newSession.blank')}
+                    value={BLANK}
+                  >
+                    <span className="new-chat-option-check" />
+                    <Select.ItemText>
+                      <span aria-hidden className="new-chat-option-tile">
+                        <Codicon name="circle-outline" />
+                      </span>
+                      <span className="new-chat-option-name">
+                        {t.t('features.newSession.blank')}
+                        <span className="new-chat-option-hint">{t.t('features.newSession.blankHint')}</span>
+                      </span>
+                    </Select.ItemText>
+                  </Select.Item>
+                </Select.Group>
+              </Select.Viewport>
+            </Select.Content>
+          </Select.Portal>
+        </Select.Root>
+      )}
+    </div>
   )
 }

@@ -1,5 +1,63 @@
 /* The portal's "New chat in" list. Values from main's resolved styles. */
 
+.portal-new-chat {
+  display: flex;
+  height: 40px;
+  margin-bottom: 12px;
+  border-radius: 3px;
+  background: var(--portal-sidebar-action);
+  box-shadow: inset 0 0 0 1px var(--portal-sidebar-action-rim);
+}
+
+.portal-new-chat-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 12px;
+  border-radius: 3px;
+  font-size: 14px;
+  line-height: 20px;
+  white-space: nowrap;
+}
+
+.portal-new-chat-main > span:not([data-slot]) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.portal-new-chat-main [data-slot='kbd-group'] {
+  gap: 10px;
+  flex-shrink: 1;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.portal-new-chat-main kbd {
+  text-transform: uppercase;
+  border: none;
+  box-shadow: none;
+  display: flex;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 3px;
+  background: var(--portal-sidebar-action-key);
+  font-family: var(--portal-font-mono);
+  font-size: 12px;
+  line-height: 20px;
+  color: var(--ui-text-tertiary);
+}
+
+.portal-new-chat-target {
+  flex: 0 0 59px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  border-left: 1px solid var(--portal-sidebar-action-rim);
+}
+
 .new-chat-picker {
   z-index: 60;
   display: flex;
@@ -81,8 +139,14 @@
   font-weight: 600;
 }
 
+.new-chat-option:not(:has(.new-chat-option-tile)) .new-chat-option-name {
+  display: block;
+  text-overflow: ellipsis;
+}
+
 .new-chat-option-meta {
-  flex: none;
+  max-width: 45%;
+  text-overflow: ellipsis;
   overflow: hidden;
   color: var(--dt-muted-foreground);
 }

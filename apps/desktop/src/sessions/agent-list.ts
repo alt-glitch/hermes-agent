@@ -1,6 +1,8 @@
 /** Portal's original preferences identify each agent by [machine, profile].
  * The local machine is null in owner keys and "local" in machine lists. */
-import { isJsonArray, isJsonObject, parseJson } from '@hermes/wire'
+import { agentName } from '../profiles/label'
+import type { ProfileSession } from './every-profile'
+import { type Profile, isJsonArray, isJsonObject, parseJson } from '@hermes/wire'
 import { owner, ownerKey } from '../core/ids'
 import type { Services } from '../app/services'
 import { runAction } from '../menus/session-actions'
@@ -100,3 +102,28 @@ export const agentChanges = (prefs: Preferences, connection: string, name: strin
   }
   return changes
 }
+
+/** Prefer the current agent, then frequently and recently used ones, using
+ * only chats already on this machine's shelves. A week-old chat counts half. */
+export const rankAgents = (
+  profiles: readonly Pick<Profile, 'name' | 'display_name'>[],
+  viewed: string,
+  listed: ReadonlyMap<string, readonly ProfileSession[]>,
+  now: number,
+) =>
+  profiles
+    .map(({ name, display_name }) => {
+      let score = 0
+      for (const { session } of listed.get(name) ?? []) {
+        const weeks = Math.max(0, now / 1000 - session.last_active_at) / (7 * 86400)
+        score += 1 / (1 + weeks)
+      }
+      return { name, label: agentName(name, display_name), score }
+    })
+    .toSorted(
+      (a, b) =>
+        Number(b.name === viewed) - Number(a.name === viewed) ||
+        b.score - a.score ||
+        a.label.localeCompare(b.label) ||
+        a.name.localeCompare(b.name),
+    )

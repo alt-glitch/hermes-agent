@@ -11,7 +11,7 @@ import { useChatTab } from '../app/chat-profile'
 import { useStore } from '../core/react'
 import { useServices } from '../app/services'
 import { effortShort, modelParts, providerName } from '../model/labels'
-import { agentName } from '../shell/portal/chats-panel'
+import { useAgentName } from '../profiles/agent-name'
 import { EffortMenu, ModelMenu, useModelPicker } from '../menus/model-menu'
 import { Codicon } from '../ui/icon'
 import { PixelIcon } from '../ui/pixel-icon'
@@ -51,7 +51,7 @@ export const PortalComposer = (props: ComposerProps) => {
   const blocked = attachments.pending.length > 0 || attachments.unsaved !== null
   const composer = useComposer(props, attachments)
   const { editor, text, route, submit, setText } = composer
-  const agent = agentName(props.profile)
+  const agent = useAgentName(props.profile)
   const placeholder = t.list('composer.portalPlaceholders', { agent })[0] ?? ''
   const model = current === null ? null : modelParts(current.model)
   const joined = (words: string): string => (text.trim() === '' ? words : `${text.trimEnd()} ${words}`)

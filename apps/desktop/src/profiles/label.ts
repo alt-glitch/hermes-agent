@@ -29,3 +29,7 @@ export const displayPath = (path: string): string => {
 
 /** main's profile name rule: lowercase letters, digits, `-` and `_`, starting with a letter or digit. */
 export const isValidProfileName = (name: string): boolean => /^[a-z0-9][a-z0-9_-]{0,63}$/.test(name.trim())
+
+/** Agent surfaces title-case an unlabelled folder. A configured name keeps its own casing. */
+export const agentName = (name: string, display?: string | null): string =>
+  display?.trim() || (name === DEFAULT_PROFILE ? 'Hermes' : name.charAt(0).toUpperCase() + name.slice(1))

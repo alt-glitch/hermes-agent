@@ -44,6 +44,7 @@ import { toolLineTitle } from './tool-title'
 import { ChangedFiles } from './changed-files'
 import { ReviewNote, reviewOf } from './review-note'
 import './thread.css'
+import { useAgentName } from '../profiles/agent-name'
 import { AgentOrb } from '../ui/agent-orb'
 
 const replies = withDeliveries(InlineDelivery)
@@ -491,11 +492,11 @@ const useTimings = (live: LiveSession, rows: readonly Row[]): Timings => {
   return ref.current
 }
 
-export const AgentChip = ({ name, profile }: { readonly name: string; readonly profile: string }) => (
+export const AgentChip = ({ profile }: { readonly profile: string }) => (
   <div className="thread-agent">
     <button className="thread-agent-chip" type="button">
       <AgentOrb className="thread-agent-avatar" profile={profile} />
-      <span className="thread-agent-name">{name}</span>
+      <span className="thread-agent-name">{useAgentName(profile)}</span>
     </button>
   </div>
 )

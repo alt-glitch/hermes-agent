@@ -17,7 +17,7 @@ import {
 } from '../settings/keymap'
 import { usePrefFlag } from '../settings/machine'
 import { settingsRoute } from '../settings/tabs'
-import { agentName } from '../shell/portal/chats-panel'
+import { useAgentName } from '../profiles/agent-name'
 import { AgentOrb } from '../ui/agent-orb'
 import { AUTO_SPEAK } from './options'
 import { useLiveStatus } from './live-status'
@@ -109,10 +109,10 @@ export const useVoiceControls = (
 export const VoiceStrip = () => {
   const { t, voice } = useServices()
   const { profile } = useChatTab()
+  const agent = useAgentName(profile)
   const active = useStore(voice.state)
   if (!active) return null
   const { phase, muted } = active
-  const agent = agentName(profile)
   const portal = t.shell === 'portal'
   const label =
     muted && (phase === 'opening' || phase === 'listening' || phase === 'transcribing')

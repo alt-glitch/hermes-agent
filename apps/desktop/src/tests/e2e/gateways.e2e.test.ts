@@ -1652,3 +1652,42 @@ test('portal: remote draft attachment preview drops both images when the gateway
     proxy.close()
   }
 }, 120_000)
+
+test('portal: blank chat uses the current remote machine and its own saved default', async () => {
+  const local = await World.create([])
+  const remote = await World.create([{ text: 'Only the Lab agent answers.' }])
+  worlds.push(local, remote)
+  useLab(local, launchGateway(remote))
+  writeFileSync(join(remote.home, 'active_profile'), 'work\n')
+  writeFileSync(join(remote.home, 'profiles', 'work', 'profile.yaml'), 'display_name: Lab Analyst\n')
+  const app = await local.launch({ env: { HOME: local.dir, USERPROFILE: local.dir } })
+  await guard(local, app, 'remote-blank-chat', async () => {
+    const target = "document.querySelector('.portal-new-chat-target')"
+    await app.waitFor(
+      `${target}?.getAttribute('aria-label').endsWith(' · Lab')`,
+      'current machine in the picker',
+    )
+    await app.eval(`${target}.focus()`)
+    await app.press('Enter')
+    const blank =
+      "[...document.querySelectorAll('.new-chat-option')].find(item=>item.innerText.includes('Start blank chat'))"
+    await app.waitFor(`!!(${blank})`, 'blank chat option')
+    expect(
+      await app.eval(
+        "document.querySelector('[role=option][aria-label^=\"Lab Analyst\"]')?.getAttribute('aria-label')",
+      ),
+    ).toBe('Lab Analyst · Lab')
+    await app.eval(`(${blank}).focus()`)
+    await app.press('Enter')
+    await app.waitFor(
+      `${target}?.getAttribute('aria-label').endsWith('Lab Analyst · Lab')`,
+      'remote work agent selected',
+    )
+    await sendPrompt(app, 'Check our lab')
+    await app.waitFor(
+      "location.hash.includes('profile=work') && document.body.innerText.includes('Only the Lab agent answers.')",
+      'Lab work agent response',
+    )
+    expect(local.requests()).toHaveLength(0)
+  })
+}, 120_000)
