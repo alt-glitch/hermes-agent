@@ -18,7 +18,7 @@ const projectList = (backends: Backends, profile: string) => {
 
 export const projectLists = (backends: Backends) => {
   const lists = new Map<string, ReturnType<typeof projectList>>()
-  return (profile: string) => {
+  const resource = (profile: string) => {
     let list = lists.get(profile)
     if (!list) {
       list = projectList(backends, profile)
@@ -26,4 +26,5 @@ export const projectLists = (backends: Backends) => {
     }
     return list
   }
+  return Object.assign(resource, { retire: (profile: string) => lists.delete(profile) })
 }

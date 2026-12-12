@@ -66,5 +66,8 @@ export const sessionLists = (backends: Backends, archived: boolean) => {
     }
     return list
   }
-  return Object.assign(resource, { loaded: () => lists.entries() })
+  return Object.assign(resource, {
+    loaded: () => lists.entries(),
+    retire: (profile: string) => lists.delete(profile),
+  })
 }

@@ -236,14 +236,15 @@ export const createServices = async (deps: AppDeps, basics?: WindowBasics): Prom
   const sessions = sessionLists(backends, false)
   const archivedSessions = sessionLists(backends, true)
 
-  const commandLists = new Map<string, Resource<Commands>>()
+  const commandLists = new Map<string, Map<string | null, Resource<Commands>>>()
   const slashCommands = (profile: string | null, cwd: string | null = null): Resource<Commands> => {
     const owner = profile ?? backends.home()
-    const key = JSON.stringify([owner, cwd])
-    let resource = commandLists.get(key)
+    const folders = commandLists.get(owner) ?? new Map<string | null, Resource<Commands>>()
+    let resource = folders.get(cwd)
     if (resource === undefined) {
       resource = createResource(async () => (await backends.client(owner)).call('commands.list', { cwd }))
-      commandLists.set(key, resource)
+      folders.set(cwd, resource)
+      commandLists.set(owner, folders)
     }
     return resource
   }
@@ -300,6 +301,27 @@ export const createServices = async (deps: AppDeps, basics?: WindowBasics): Prom
   // agent resets it, including on a restored or split chat.
   let focused = tabs.active.get().profile
   const settings = createSettingsStore({ client: profile => backends.client(profile), home: scope })
+  // A profile name can be reused immediately after a rename or deletion.
+  // Only an authoritative roster refresh retires peers. An offline gateway
+  // must keep its streams, drafts and reconnect cursors.
+  profiles.state.subscribe(() => {
+    const { status, value } = profiles.state.get()
+    if (status !== 'ready' || !value) return
+    const current = new Set(value.profiles.map(profile => profile.name))
+    for (const name of profileNames) {
+      if (name === scope || current.has(name)) continue
+      profileNames.delete(name)
+      conversations.retire(name)
+      backends.retire(name)
+      sessions.retire(name)
+      archivedSessions.retire(name)
+      workspace.projectsFor.retire(name)
+      settings.retire(name)
+      commandLists.delete(name)
+      catalogs.delete(name)
+    }
+    for (const name of current) profileNames.add(name)
+  })
   const snapshot = config.state.get().value
   if (snapshot) {
     settings.config(scope).push(scope, {

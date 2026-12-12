@@ -31,6 +31,8 @@ export interface Backends {
   attached(profile: string): ReadStore<boolean>
   readonly home: () => string
   client(profile?: string | null): Promise<WireClient>
+  /** A retired peer cannot be reattached, even if its name is reused. */
+  retire(profile: string): void
   screenAllowed(client: WireClient): boolean
   /** Inspect only a secure session already attached by this window. Never dial. */
   screenAttachment(profile: string): ScreenAttachment | undefined
@@ -70,7 +72,7 @@ export const createBackends = async (
     return link
   }
 
-  const open = async (profile: string | null) => {
+  const open = async (profile: string | null, signal: AbortSignal) => {
     const online = profile === null ? connected : attached(profile)
     const endpoint = profile === null ? first : await dial(profile, { recycle: false, retry: true })
     const revoke = () => {
@@ -79,7 +81,7 @@ export const createBackends = async (
     }
     let lost = false
     const accept = async (next: typeof first, expected: string) => {
-      if ((next.connection ?? 'local') !== connection) {
+      if (signal.aborted || (next.connection ?? 'local') !== connection) {
         next.transport.close()
         throw new Error('The active gateway has changed.')
       }
@@ -88,7 +90,7 @@ export const createBackends = async (
       lost = false
       const hello = await client.attach(next.transport, expected)
       // A transport can disappear between the hello response and subscription recovery.
-      if (lost) throw new Error('The gateway disconnected during startup.')
+      if (lost || signal.aborted) throw new Error('The gateway disconnected during startup.')
       if (next.screenSecure) screenClients.set(hello.profile, { client, sequence: ++sequence })
       online.set(true)
       return hello
@@ -98,7 +100,7 @@ export const createBackends = async (
     // A dropped remote socket may leave /health green. Re-open the transport
     // without replaying a failed request or disturbing another profile.
     const retry = (delay: number) => {
-      if (connection === 'local' || timer !== undefined || delay > 16_000) return
+      if (signal.aborted || connection === 'local' || timer !== undefined || delay > 16_000) return
       timer = setTimeout(() => {
         timer = undefined
         void attach(false, delay * 2).catch(() => undefined)
@@ -115,8 +117,15 @@ export const createBackends = async (
         online.set(false)
       },
     })
+    signal.addEventListener('abort', () => {
+      clearTimeout(timer)
+      revoke()
+      online.set(false)
+      client.detach('Profile retired.')
+    })
     const owner = await accept(endpoint, profile ?? endpoint.profile)
     const attach = (recycle: boolean, delay = 500): Promise<void> => {
+      if (signal.aborted) return Promise.reject(new Error('Profile retired.'))
       if (pending) return pending
       clearTimeout(timer)
       timer = undefined
@@ -136,18 +145,23 @@ export const createBackends = async (
     }
     return { profile: owner.profile, client, attach }
   }
-  const initial = await open(null)
-  const home = initial.profile
-  const servers = new Map([[home, Promise.resolve(initial)]])
+  const start = (profile: string | null) => {
+    const controller = new AbortController()
+    return { controller, ready: open(profile, controller.signal) }
+  }
+  const initial = start(null)
+  const home = (await initial.ready).profile
+  const servers = new Map([[home, initial]])
   const server = (profile: string | null | undefined) => {
     const key = profile ?? home
-    let opened = servers.get(key)
-    if (opened === undefined) {
-      opened = open(key)
-      servers.set(key, opened)
-      opened.catch(() => servers.delete(key))
-    }
-    return opened
+    const existing = servers.get(key)
+    if (existing) return existing.ready
+    const opened = start(key)
+    servers.set(key, opened)
+    opened.ready.catch(() => {
+      if (servers.get(key) === opened) servers.delete(key)
+    })
+    return opened.ready
   }
   return {
     connection,
@@ -155,6 +169,13 @@ export const createBackends = async (
     connected,
     attached,
     home: () => home,
+    retire: profile => {
+      if (profile === home) return
+      const peer = servers.get(profile)
+      servers.delete(profile)
+      links.delete(profile)
+      peer?.controller.abort()
+    },
     client: async profile => (await server(profile)).client,
     screenAllowed: client => !!client.hello && screenClients.get(client.hello.profile)?.client === client,
     screenAttachment: profile => screenClients.get(profile),

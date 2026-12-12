@@ -30,6 +30,7 @@ export type WriteResult =
 export interface SettingsStore {
   /** The profile the scoped pages read and write ("Applies to"). */
   readonly scope: Store<string>
+  retire(profile: string): void
   config(profile: string): Resource<ConfigView>
   readonly schema: Resource<ReadonlyMap<string, ConfigField>>
   /** Unconfirmed edits per `profile\u0000key`. */
@@ -114,8 +115,13 @@ export const createSettingsStore = (deps: {
     }
   }
 
+  const scope = createStore(deps.home)
   return {
-    scope: createStore(deps.home),
+    scope,
+    retire: profile => {
+      configs.delete(profile)
+      if (scope.get() === profile) scope.set(deps.home)
+    },
     config,
     schema,
     pending,

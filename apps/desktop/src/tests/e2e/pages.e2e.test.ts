@@ -8,7 +8,7 @@
 import { afterEach, expect, test } from 'bun:test'
 import { spawnSync } from 'node:child_process'
 import { once } from 'node:events'
-import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 import { field as wireField, isJsonArray, parseJson } from '@hermes/wire'
@@ -128,6 +128,53 @@ test(`pages: portal: a scheduled job is created, paused, run, kept across a rest
 
 const activeDraft = (name: string) =>
   `!!document.querySelector('.portal-agent-group[aria-label^=${name}] .portal-chat-row-draft')`
+
+test('portal: reusing an agent name does not bring back a retired chat, project or gateway', async () => {
+  const w = await World.create([{ text: 'Reply to a new owner.' }])
+  world = w
+  w.seed('Original private thread')
+  const env = { HOME: w.dir, USERPROFILE: w.dir, HERMES_HOME: w.home }
+  for (const args of [
+    ['profile', 'create', 'scout', '--clone'],
+    ['--profile', 'scout', 'project', 'create', 'Private notes', join(w.home, 'profiles', 'scout')],
+  ]) {
+    const created = spawnSync(HERMES, args, {
+      env: { ...process.env, ...env },
+      cwd: w.dir,
+      timeout: 60_000,
+    })
+    expect(created.status).toBe(0)
+  }
+  copyFileSync(join(w.home, 'state.db'), join(w.home, 'profiles', 'scout', 'state.db'))
+  const app = await w.launch({ env })
+  const scout = '.portal-agent-group[aria-label^=Scout]'
+  const group = `document.querySelector('${scout}')`
+  const oldThread = `${group}?.innerText.includes('Original private thread')`
+  const oldProject = `${group}?.innerText.includes('Private notes')`
+  await guard(w, app, 'retired-agent', async () => {
+    await app.waitFor(`${oldThread} && ${oldProject}`, 'the original agent with a chat and project')
+    await app.click(scout + ' .portal-chat-row-main')
+    await app.waitFor(`${group}?.querySelector('[aria-current=page]')!==null`, 'selected owner')
+    await app.eval('location.hash = "#/profiles"')
+    await openMenu(app, menuOf('scout'), 'the scout profile')
+    await pickItem(app, 'Rename…')
+    await fill(app, "document.querySelector('.profile-form input')", 'ranger', 'the new name field')
+    await app.click('.profile-form .app-dialog-button[data-variant="primary"]')
+    await app.waitFor(`!document.querySelector('.profile-form') && ${has('ranger')}`, 'renamed')
+    await clickText(app, '.agent-directory-button', 'Create agent')
+    await fill(app, "document.querySelector('.profile-form input')", 'scout', 'new agent with former name')
+    await app.click('.profile-form .app-dialog-button[data-variant="primary"]')
+    await app.waitFor(`!document.querySelector('.profile-form') && ${has('scout')}`, 'new agent created')
+    await app.press('Escape')
+    await app.waitFor(`!!${group}`, 'new agent in the roster')
+    expect(await app.eval(oldThread)).toBe(false)
+    expect(await app.eval(oldProject)).toBe(false)
+    await app.waitFor(
+      "document.querySelector('.portal-agent-group[aria-label^=Ranger]')?.innerText.includes('Original private thread')",
+      'original chat under its new name',
+    )
+  })
+}, 120_000)
 
 test('portal: an unsent draft follows a renamed agent across restart', async () => {
   const w = await World.create([])

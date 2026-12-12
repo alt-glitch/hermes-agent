@@ -28,6 +28,7 @@ export interface Conversations {
   /** Trees from the conversations this window follows in one profile. */
   delegations(profile: string): ReadStore<Trees>
   statuses(profile: string): ReadStore<Statuses>
+  retire(profile: string): void
 }
 
 type Trees = ReadonlyMap<SessionId, readonly Delegation[]>
@@ -45,7 +46,7 @@ export const createConversations = (
   },
 ): Conversations => {
   const open = new Map<string, LiveSession>()
-  const watched = new Set<string>()
+  const watched = new Map<string, { controller: AbortController; following: boolean }>()
   const { statuses, update } = createStatuses()
   const trees = new Map<string, Store<Trees>>()
 
@@ -58,17 +59,27 @@ export const createConversations = (
     return store
   }
 
-  const watch = (profile: string): void => {
-    if (watched.has(profile)) return
-    watched.add(profile)
+  const watch = (profile: string) => {
+    const peer = watched.get(profile) ?? { controller: new AbortController(), following: false }
+    const { signal } = peer.controller
+    if (peer.following) return signal
+    peer.following = true
+    watched.set(profile, peer)
     void backends
       .client(profile)
-      .then(client =>
-        client.follow(null, event => {
-          if (event.kind === 'sessions.changed') deps.listChanged(profile)
-        }),
-      )
-      .catch(() => watched.delete(profile))
+      .then(async client => {
+        if (signal.aborted) return undefined
+        const stop = await client.follow(null, event => {
+          if (!signal.aborted && event.kind === 'sessions.changed') deps.listChanged(profile)
+        })
+        if (signal.aborted) stop()
+        else signal.addEventListener('abort', stop)
+        return undefined
+      })
+      .catch(() => {
+        peer.following = false
+      })
+    return signal
   }
 
   const get = async (
@@ -79,11 +90,12 @@ export const createConversations = (
     project: string | null = null,
   ): Promise<LiveSession> => {
     const owner = profile ?? backends.home()
-    watch(owner)
+    const signal = watch(owner)
     const key = keyOf(owner, session)
     const known = open.get(key)
     if (known !== undefined) return known
     const client = await backends.client(owner)
+    signal.throwIfAborted()
     const again = open.get(key)
     if (again !== undefined) return again
     const live = openSession(client, session, {
@@ -99,7 +111,7 @@ export const createConversations = (
     const publishStatus = () => update(owner, session, liveState(live.transcript.get(), live.activity.get()))
     let running: string | undefined
     let finish: (() => void) | undefined
-    live.transcript.subscribe(() => {
+    const stopTranscript = live.transcript.subscribe(() => {
       publishStatus()
       const { turn, header } = live.transcript.get()
       if (running !== turn?.id) {
@@ -124,7 +136,15 @@ export const createConversations = (
       else changed.delete(session)
       store.set(changed)
     }
-    live.activity.subscribe(publish)
+    const stopActivity = live.activity.subscribe(publish)
+    signal.addEventListener('abort', () => {
+      stopTranscript()
+      stopActivity()
+      finish?.()
+      live.close()
+      open.delete(key)
+      update(owner, session, null)
+    })
     publish()
     return live
   }
@@ -132,6 +152,12 @@ export const createConversations = (
   return {
     delegations,
     statuses,
+    retire: profile => {
+      const peer = watched.get(profile)
+      watched.delete(profile)
+      peer?.controller.abort()
+      trees.delete(profile)
+    },
     open: (profile, session) => get(profile, session, false),
     start: (profile, cwd, project) => get(profile, newSessionId(), true, cwd, project),
     peek: (profile, session) => open.get(keyOf(profile ?? backends.home(), session)) ?? null,

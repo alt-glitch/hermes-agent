@@ -42,6 +42,59 @@ const frame = (jpeg: string): DisplayFrame => ({
 
 const settled = () => new Promise<void>(resolve => setTimeout(resolve, 0))
 
+test('retiring a profile cuts off its client and a late dial cannot grant access to its namesake', async () => {
+  const primary = gateway('default', async () => frame('home'))
+  const old = gateway('old', async () => frame('private'))
+  const current = gateway('old', async () => frame('replacement'))
+  const delayed = Promise.withResolvers<typeof old>()
+  let dials = 0
+  const backends = await createBackends(async profile => {
+    if (!profile) return primary
+    dials++
+    if (dials === 1) return old
+    if (dials === 2) return delayed.promise
+    return current
+  }, '1')
+  const first = await backends.client('old')
+  const reconnecting = backends.reconnect('old')
+  await settled()
+  backends.retire('old')
+  expect(backends.screenAllowed(first)).toBe(false)
+  expect(backends.attached('old').get()).toBe(false)
+  await expect(first.call('display.frame')).rejects.toThrow()
+  const next = await backends.client('old')
+  expect(next).not.toBe(first)
+  delayed.resolve(old)
+  await expect(reconnecting).rejects.toThrow()
+  expect(await backends.client('old')).toBe(next)
+  expect(backends.screenAllowed(next)).toBe(true)
+  expect(backends.attached('old').get()).toBe(true)
+  expect((await next.call('display.frame')).jpeg).toBe('replacement')
+  expect(backends.connected.get()).toBe(true)
+  expect(dials).toBe(3)
+})
+
+test('retiring before hello does not let an obsolete connection erase its replacement', async () => {
+  const primary = gateway('default', async () => frame('home'))
+  const old = gateway('other', async () => frame('retired'))
+  const replacement = gateway('other', async () => frame('current'))
+  const late = Promise.withResolvers<typeof old>()
+  let attempts = 0
+  const backends = await createBackends(async name => {
+    if (!name) return primary
+    return ++attempts === 1 ? late.promise : replacement
+  }, '1')
+  const pending = backends.client('other')
+  backends.retire('other')
+  const current = await backends.client('other')
+  late.resolve(old)
+  await expect(pending).rejects.toThrow()
+  expect(old.calls).toEqual([])
+  expect(await backends.client('other')).toBe(current)
+  expect(backends.screenAttachment('other')?.client).toBe(current)
+  expect(attempts).toBe(2)
+})
+
 test('a late frame and a pending key cannot cross Screen profiles, even with the same generation', async () => {
   const late = Promise.withResolvers<DisplayFrame>()
   let frames = 0
