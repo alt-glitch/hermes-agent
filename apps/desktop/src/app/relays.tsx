@@ -11,7 +11,7 @@ import { useEffect } from 'react'
 import { useServices } from './services'
 
 export const QuickEntryRelay = () => {
-  const { bridge, conversations, navigate, route } = useServices()
+  const { bridge, conversations, navigate, route, workspace } = useServices()
   useEffect(
     () =>
       bridge.on('quickEntry.submitted', submission => {
@@ -30,17 +30,19 @@ export const QuickEntryRelay = () => {
           })
         void (async () => {
           const live =
-            session === null ? await conversations.start(null) : await conversations.open(null, session)
+            session === null
+              ? await conversations.start(null, workspace.defaultDir.get().value)
+              : await conversations.open(null, session)
           navigate({ kind: 'session', session: live.id, owner: null })
           const receipt = await live.send({
             text: submission.text,
             attachments: [],
-            ...(session === null ? { create: { source: 'desktop' } } : {}),
+            ...(session === null ? { create: { source: 'desktop', cwd: live.initialCwd } } : {}),
           })
           ack(!('refused' in receipt), 'refused' in receipt ? receipt.refused : undefined)
         })().catch(error => ack(false, String(error)))
       }),
-    [bridge, conversations, navigate, route],
+    [bridge, conversations, navigate, route, workspace],
   )
   return null
 }

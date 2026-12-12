@@ -15,6 +15,7 @@ import type {
 } from '@hermes/wire'
 import { createContext, useContext } from 'react'
 
+import { createWorkspace, type Workspace } from '../workspace/state'
 import type { KeyValue } from '../core/kv'
 import { createResource, type Resource } from '../core/latest'
 import { createStore, type ReadStore, type Store } from '../core/store'
@@ -98,6 +99,7 @@ export interface Services extends WindowBasics {
   readonly config: Resource<ConfigSnapshot>
   /** Every conversation this window has open, followed while it lives. */
   readonly conversations: Conversations
+  readonly workspace: Workspace
   /** The chat panel beside the rail is shown. */
   readonly chatsOpen: Store<boolean>
   readonly statusBarOpen: Store<boolean>
@@ -200,6 +202,7 @@ export const createServices = async (deps: AppDeps, basics?: WindowBasics): Prom
   trackChat()
   const backends = await createBackends(deps.dial, deps.bridge.boot.version)
 
+  const workspace = createWorkspace(window.bridge, backends)
   const home = await backends.client()
   const sessionLists = new Map<string, Resource<SessionPage>>()
   const sessions = (profile: string): Resource<SessionPage> => {
@@ -244,7 +247,7 @@ export const createServices = async (deps: AppDeps, basics?: WindowBasics): Prom
   const models = createResource(() => home.call('models.list'))
   const config = createResource(() => home.call('config.get', {}))
   const scope = backends.home()
-  await Promise.all([profiles.load(scope), models.load(scope), config.load(scope)])
+  await Promise.all([workspace.ready, profiles.load(scope), models.load(scope), config.load(scope)])
   // The agent's saved language wins over the machine's, as in main (`display.language`).
   const display = config.state.get().value?.values['display']
   const saved =
@@ -274,6 +277,7 @@ export const createServices = async (deps: AppDeps, basics?: WindowBasics): Prom
     models,
     config,
     conversations,
+    workspace,
     chat,
     chatsOpen: createStore(true),
     statusBarOpen: createStore(true),

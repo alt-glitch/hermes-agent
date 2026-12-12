@@ -41,6 +41,7 @@ import { paging, status } from '../transcript/view'
 
 export interface LiveSession {
   readonly id: SessionId
+  readonly initialCwd: string | null
   readonly transcript: ReadStore<Transcript>
   readonly activity: ReadStore<Activity>
   stopProcess(process: ProcId): Promise<void>
@@ -113,7 +114,7 @@ const until = <T>(store: ReadStore<T>, test: (value: T) => boolean, ms: number):
 export const openSession = (
   client: WireClient,
   id: SessionId,
-  options: { readonly clock: () => number; readonly fresh?: boolean },
+  options: { readonly clock: () => number; readonly fresh?: boolean; readonly cwd?: string | null },
 ): LiveSession => {
   const store = createStore<Transcript>(emptyTranscript(id))
   const activity = createStore<Activity>({ processes: [], delegations: [] })
@@ -213,6 +214,7 @@ export const openSession = (
 
   return {
     id,
+    initialCwd: options.cwd ?? null,
     transcript: store,
     activity,
     stopProcess: process => work.stop(client, process).catch(report),

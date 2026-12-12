@@ -71,7 +71,7 @@ const sender =
       text,
       attachments,
       ...(mode === null ? {} : { mode }),
-      ...(create ? { create: { source: 'desktop' } } : {}),
+      ...(create ? { create: { source: 'desktop', cwd: live.initialCwd } } : {}),
     })
     return !('refused' in receipt)
   }
@@ -86,16 +86,23 @@ export const NewChat = ({
   /** The agent the chat starts with; null: the window's own. */
   readonly profile?: string | null
 }) => {
-  const { conversations, navigate } = useServices()
+  const { conversations, navigate, workspace, backends } = useServices()
+  const start = async () => {
+    const owner = profile ?? backends.home()
+    const draft = workspace.draft.get()
+    const live = await conversations.start(profile, workspace.directory(owner))
+    if (draft?.profile === owner && draft === workspace.draft.get()) workspace.draft.set(null)
+    return live
+  }
   const owner = profile === null ? null : { connection: 'local', profile }
   const onSend: Send = async (text, attachments) => {
-    const live = await conversations.start(profile)
+    const live = await start()
     navigate({ kind: 'session', session: live.id, owner })
     return sender(live, true)(text, attachments, null)
   }
   // A command on the landing opens a chat for its output, as main's does.
   const onCommand = async (line: string): Promise<void> => {
-    const live = await conversations.start(profile)
+    const live = await start()
     navigate({ kind: 'session', session: live.id, owner })
     const opened = await live.command(line)
     if (opened !== null) navigate({ kind: 'session', session: opened, owner })

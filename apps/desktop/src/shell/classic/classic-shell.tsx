@@ -6,7 +6,6 @@
 import {
   IconChevronDown,
   IconHash,
-  IconHome,
   IconMicrophone,
   IconPlus,
   IconShield,
@@ -16,6 +15,7 @@ import {
 import { Layers3 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 
+import { FolderMenu } from '../../workspace/folder-menu'
 import introCopy from '../../assets/intro-copy.jsonl?raw'
 import { PageHost } from '../../app/pages'
 import { useNewChatDraft, useTabTitle } from '../../sessions/tab-title'
@@ -370,20 +370,12 @@ const StatusBar = () => {
   })
   return (
     <footer className="classic-status-bar">
-      {/* The terminal pane, the folder picker and the update panel are not built yet: drawn disabled. */}
+      {/* The terminal pane and the update panel are not built yet: drawn disabled. */}
       <button className="classic-status-item" disabled type="button">
         <IconTerminal2 size={12} />
       </button>
       <BackendMenu className="classic-status-item" label="Backend ready" />
-      <button
-        aria-label={t.t('sidebar.projects.home')}
-        className="classic-status-item"
-        disabled
-        type="button"
-      >
-        <IconHome aria-hidden size={12} />
-        <span aria-hidden>{t.t('sidebar.projects.home')}</span>
-      </button>
+      <FolderMenu className="classic-status-item" />
       <span className="classic-status-spacer" />
       <ApprovalMenu className="classic-status-item" mode={mode}>
         <IconShield size={12} />
