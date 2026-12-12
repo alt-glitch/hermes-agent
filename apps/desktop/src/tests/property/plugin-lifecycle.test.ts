@@ -7,7 +7,7 @@ import { createRuntime } from '../../plugins/runtime'
 const plugin: Candidate = { id: 'trail', path: '/local/trail/plugin.js', source: 'first', digest: 'sha-1' }
 const key = reviewKey(plugin.id)
 
-function fixture() {
+function fixture(other: readonly Candidate[] = []) {
   const prefs = createStore<Readonly<Record<string, string>>>({})
   const frames = new Set<symbol>()
   let resume: Promise<void> | null = null
@@ -23,7 +23,7 @@ function fixture() {
     createRuntime({
       prefs,
       connected: createStore(true),
-      scan: async () => [await read()],
+      scan: async () => [await read(), ...other],
       read,
       bundle: async () => 'isolated React bundle',
       launch: (_code, source, _values, receive) => {
@@ -42,9 +42,13 @@ function fixture() {
       },
       save: async () => {},
       writePrefs: async (changes, expected) => {
-        if (expected && (prefs.get()[key] ?? null) !== expected[key]) throw new Error('stale')
-        const approved = changes[key]
-        prefs.set(approved ? { [key]: approved } : {})
+        const next = { ...prefs.get() }
+        for (const [name, value] of Object.entries(changes)) {
+          if (expected && (next[name] ?? null) !== expected[name]) throw new Error('stale')
+          if (value === null) delete next[name]
+          else next[name] = value
+        }
+        prefs.set(next)
       },
     })
   const start = async (runtime = make()) => {
@@ -71,6 +75,38 @@ function fixture() {
     },
   }
 }
+
+test('switching another plugin on and off keeps the first plugin and its in-memory state', async () => {
+  const companion = { ...plugin, id: 'other', path: '/local/other/plugin.js' }
+  const f = fixture([companion])
+  const { stop, runtime, row } = await f.start()
+  await runtime.enable(row())
+  const original = [...f.frames]
+  const other = runtime.state.get().plugins[1]
+  if (!other) throw new Error('Missing companion')
+  await runtime.enable(other)
+  expect(f.frames.size).toBe(2)
+  await runtime.disable(other.id)
+  expect([...f.frames]).toEqual(original)
+  stop()
+  expect(f.frames.size).toBe(0)
+})
+
+test('an approved change in another window activates the matching local version only', async () => {
+  const f = fixture()
+  const first = await f.start()
+  const second = await f.start()
+  await first.runtime.enable(first.row())
+  expect(f.frames.size).toBe(2)
+  f.edit()
+  await first.runtime.reload()
+  await first.runtime.enable(first.row())
+  expect(second.row().digest).toBe('sha-2')
+  expect(f.frames.size).toBe(2)
+  second.stop()
+  first.stop()
+  expect(f.frames.size).toBe(0)
+})
 
 for (const same of [false, true]) {
   test(

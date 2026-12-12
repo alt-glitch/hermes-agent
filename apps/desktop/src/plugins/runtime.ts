@@ -5,6 +5,7 @@ import { createStore, type ReadStore } from '../core/store'
 import { discover, readCandidate, reviewKey, storageKey, type Candidate } from './discovery'
 import { slotKey, type Notice, type Slot } from './messages'
 import { launch, type Sandbox } from './sandbox'
+import { watchPlugins } from './watch'
 
 export interface DesktopPlugin extends Candidate {
   readonly approval: string | null
@@ -28,6 +29,7 @@ interface Runtime extends Pick<WindowBasics, 'prefs' | 'writePrefs'> {
   bundle(): Promise<string>
   launch: typeof launch
   save(key: string, value: string, base: string | null): Promise<void>
+  observe?(inventory: ReadStore<Inventory>, refresh: () => void): () => void
 }
 
 export const createDesktopPlugins = (
@@ -42,6 +44,7 @@ export const createDesktopPlugins = (
     read: ({ id, path }) => readCandidate(bridge, id, path),
     bundle: async () => (await import('virtual:desktop-plugin-frame')).default,
     launch,
+    observe: (inventory, refresh) => watchPlugins(bridge, inventory, refresh),
     save: async (key, value, base) => {
       await bridge.invoke('prefs.write', { changes: [{ key, value, base }] })
     },
@@ -77,7 +80,7 @@ export const createRuntime = (io: Runtime) => {
     dispose(id)
     update(id, { state: 'failed', problem: message, slots: [] })
   }
-  const receive = (id: string, initial: string | null, version: number) => {
+  const receive = (id: string, initial: string | null) => {
     const key = storageKey(id)
     let base = initial
     let pending = Promise.resolve()
@@ -87,7 +90,8 @@ export const createRuntime = (io: Runtime) => {
           update(id, { state: 'active', name: message.name, slots: message.slots })
           gateway()
           return
-        case 'save':
+        case 'save': {
+          const frame = live.get(id)
           pending = pending
             .then(async () => {
               const value = message.values
@@ -96,51 +100,73 @@ export const createRuntime = (io: Runtime) => {
               return undefined
             })
             .catch((error: unknown) => {
-              if (version === generation) fail(id, explain(error))
+              if (frame && live.get(id) === frame) fail(id, explain(error))
             })
           return
+        }
         case 'failure':
           fail(id, message.message)
       }
     }
   }
-  const reload = async () => {
+  // Only an explicit reload restarts an unchanged plugin. A directory edit
+  // or another plugin's approval must leave its in-memory state alone.
+  const reconcile = async (force = false, retry?: string) => {
     if (!owner) return
     const version = ++generation
-    state.update(current => ({ ...current, pending: true, problem: '' }))
+    if (force) state.update(current => ({ ...current, pending: true, problem: '' }))
     try {
       const candidates = await io.scan()
       if (version !== generation) return
+      const approved = (source: Candidate) => prefs.get()[reviewKey(source.id)] ?? null
+      const code = candidates.some(source => source.digest && approved(source) === source.digest)
+        ? await io.bundle()
+        : ''
+      if (version !== generation) return
+      const previous = new Map(state.get().plugins.map(row => [row.id, row]))
+      const keep = new Set<string>()
       const plugins: DesktopPlugin[] = []
       for (const source of candidates) {
-        const approved = prefs.get()[reviewKey(source.id)]
+        const approval = approved(source)
+        const row = previous.get(source.id)
+        if (
+          !state.get().pending &&
+          source.id !== retry &&
+          row &&
+          row.approval === approval &&
+          row.path === source.path &&
+          row.digest === source.digest &&
+          (source.digest || row.problem === source.problem)
+        ) {
+          keep.add(row.id)
+          plugins.push(row)
+          continue
+        }
         plugins.push({
           ...source,
-          approval: approved ?? null,
+          approval,
           name: source.id,
           slots: [],
           state: source.problem
             ? 'failed'
-            : !approved
+            : !approval
               ? 'disabled'
-              : approved === source.digest
+              : approval === source.digest
                 ? 'loading'
                 : 'changed',
         })
       }
-      const enabled = plugins.filter(item => item.state === 'loading')
-      const code = enabled.length ? await io.bundle() : ''
-      if (version !== generation) return
-      for (const id of live.keys()) dispose(id)
+      for (const id of live.keys()) if (!keep.has(id)) dispose(id)
       state.set({ pending: false, plugins, problem: '' })
-      for (const row of enabled) {
+      for (const row of plugins) {
+        if (row.state !== 'loading' || keep.has(row.id)) continue
         try {
           if (prefs.get()[reviewKey(row.id)] !== row.digest) {
             update(row.id, { state: 'disabled' })
             continue
           }
           const values = prefs.get()[storageKey(row.id)] ?? null
-          live.set(row.id, io.launch(code, row, values, receive(row.id, values, version)))
+          live.set(row.id, io.launch(code, row, values, receive(row.id, values)))
         } catch (error) {
           fail(row.id, explain(error))
         }
@@ -151,33 +177,31 @@ export const createRuntime = (io: Runtime) => {
       state.set({ pending: false, plugins: [], problem: explain(error) })
     }
   }
+  const reload = () => reconcile(true)
   const enable = async (candidate: DesktopPlugin) => {
     const started = owner
-    const current = generation
     const key = reviewKey(candidate.id)
     const latest = await io.read(candidate)
+    if (started && started === owner && (!latest.digest || latest.digest !== candidate.digest)) {
+      await reconcile()
+      throw new Error('The plugin changed. Review its current code before enabling it.')
+    }
     if (
       !started ||
       started !== owner ||
-      current !== generation ||
       !state.get().plugins.includes(candidate) ||
       (prefs.get()[key] ?? null) !== candidate.approval
     )
       throw new Error('This review is no longer current. Open the plugin again.')
-    if (!latest.digest || latest.digest !== candidate.digest) {
-      await reload()
-      throw new Error('The plugin changed. Review its current code before enabling it.')
-    }
     await writePrefs({ [key]: candidate.digest }, { [key]: candidate.approval })
-    if (started === owner) await reload()
+    if (started === owner) await reconcile(false, candidate.state === 'failed' ? candidate.id : undefined)
   }
   const disable = async (id: string) => {
     const started = owner
     if (!started) return
     await writePrefs({ [reviewKey(id)]: null })
     if (started !== owner) return
-    dispose(id)
-    await reload()
+    await reconcile()
   }
   return {
     state,
@@ -188,22 +212,30 @@ export const createRuntime = (io: Runtime) => {
       const token = Symbol()
       owner = token
       const unwatch = connected.subscribe(gateway)
+      const stopWatching = io.observe?.(state, () => void reconcile())
       const off = prefs.subscribe(() => {
+        let changed = false
         for (const row of state.get().plugins) {
-          if (live.has(row.id) && prefs.get()[reviewKey(row.id)] !== row.digest) {
+          const approval = prefs.get()[reviewKey(row.id)] ?? null
+          if (approval === row.approval) continue
+          changed = true
+          if (live.has(row.id)) {
             dispose(row.id)
-            update(row.id, { state: 'disabled', slots: [], approval: prefs.get()[reviewKey(row.id)] ?? null })
+            update(row.id, { state: approval ? 'changed' : 'disabled', slots: [], approval: null })
           }
         }
+        if (changed) void reconcile()
       })
       void reload()
       return () => {
         off()
         unwatch()
+        stopWatching?.()
         if (owner !== token) return
         owner = null
         generation++
         for (const id of live.keys()) dispose(id)
+        state.set({ plugins: [], pending: false, problem: '' })
       }
     },
     mount(id: string, slot: Slot, node: HTMLElement) {

@@ -1,7 +1,7 @@
 /** A real ES module in a disposable local desktop home. Its contributions
  * and its private preference survive a restart, and an edit revokes consent. */
 import { afterEach, expect, test } from 'bun:test'
-import { copyFileSync, mkdirSync, writeFileSync } from 'node:fs'
+import { copyFileSync, mkdirSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 import { guard } from './conversation.e2e.test'
@@ -194,5 +194,43 @@ test('desktop plugin SDK template offers a working palette command and settings 
     expect(await app.eval(`document.querySelector('iframe[title="my-plugin"]').contentDocument===null`)).toBe(
       true,
     )
+  })
+}, 120_000)
+
+test('desktop plugin folder changes retire stale views without restarting unaffected modules', async () => {
+  const w = await World.create([])
+  world = w
+  const app = await w.launch()
+  await guard(w, app, 'desktop-plugin-watches', async () => {
+    await app.eval('location.hash="#/capabilities?tab=plugins"')
+    await app.waitFor(`document.body.innerText.includes('Desktop plugins · 0')`, 'empty inventory')
+    const folder = join(w.home, 'desktop-plugins', 'trail')
+    const file = join(folder, 'plugin.js')
+    mkdirSync(folder, { recursive: true })
+    writeFileSync(file, code)
+    await inventory(app)
+    await action(app, 'Review code')
+    await action(app, 'Enable this version')
+    await app.waitFor(`${saved}.then(value=>value?.lastChip===0)`, 'loaded first plugin')
+    const other = join(w.home, 'desktop-plugins', 'companion')
+    mkdirSync(other)
+    writeFileSync(join(other, 'plugin.js'), "export default {id:'companion',register(){}}")
+    await app.waitFor(
+      `document.querySelector('[data-desktop-plugin=companion]')?.innerText.includes('disabled')`,
+      'discovered new plugin without running its code',
+    )
+    await action(app, 'Record walk')
+    await app.waitFor(`${saved}.then(value=>value?.lastChip===1)`, 'original instance remains active')
+    expect(await app.eval(`${saved}.then(value=>value?.starts)`)).toBe(1)
+    const replacement = join(folder, 'temp.js')
+    writeFileSync(replacement, code + '\n// unreviewed')
+    renameSync(replacement, file)
+    await app.waitFor(
+      `document.querySelector('${row}').innerText.includes('changed') && !document.querySelector('iframe[title=trail]')`,
+      'replacement save revoked active code',
+    )
+    renameSync(folder, join(w.home, 'detached'))
+    await app.waitFor(`!document.querySelector('${row}')`, 'removed folder disappeared')
+    expect(await app.eval(`${saved}.then(value=>value?.starts)`)).toBe(1)
   })
 }, 120_000)

@@ -3,27 +3,49 @@ import type { Bridge, FsResult } from '@hermes/desktop-ipc'
 
 /** Subscribe before the initial read so an edit while that read is in flight
  * wins. The host watches replacement saves and coalesces bursts. */
-export const watchPath = (bridge: Bridge, path: string, refresh: () => void): (() => void) => {
+export const watchPath = (
+  bridge: Bridge,
+  path: string,
+  refresh: () => void,
+  retryMissing = false,
+): (() => void) => {
   let disposed = false
   let id: string | null = null
+  let retry: ReturnType<typeof setTimeout> | undefined
+  const unavailable = () => {
+    if (disposed) return
+    if (!retryMissing) {
+      refresh()
+      return
+    }
+    // Some paths are optional until a first install. Reattach if a watched
+    // directory disappears too, since the original handle may be stale.
+    retry = setTimeout(start, 5000)
+  }
   const stop = bridge.on('watch.changed', event => {
-    if (event.id === id) refresh()
+    if (event.id !== id) return
+    if (retryMissing && !event.exists) {
+      bridge.send('watch.stop', { id })
+      id = null
+      unavailable()
+    }
+    refresh()
   })
-  void bridge.invoke('watch.start', { path }).then(
-    result => {
+  function start() {
+    void bridge.invoke('watch.start', { path }).then(result => {
       if (disposed) {
         if (result.ok) bridge.send('watch.stop', { id: result.value })
         return undefined
       }
-      if (result.ok) id = result.value
+      if (!result.ok) return unavailable()
+      id = result.value
       return refresh()
-    },
-    () => {
-      if (!disposed) refresh()
-    },
-  )
+    }, unavailable)
+  }
+  start()
   return () => {
     disposed = true
+    clearTimeout(retry)
     stop()
     if (id) bridge.send('watch.stop', { id })
   }
