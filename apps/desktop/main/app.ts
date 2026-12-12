@@ -214,6 +214,7 @@ export async function start(
     home: homedir(),
     dataUrlMaxMb: () => settings.get().dataUrlReadMaxMb,
     projectDir: () => settings.get().projectDir,
+    terminal: (owner, cwd) => connections.terminal(owner, cwd),
     platform,
     appRoot,
     version: app.getVersion(),

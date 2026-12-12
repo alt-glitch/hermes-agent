@@ -148,12 +148,13 @@ export const TerminalDock = () => {
   const height = workspace.layout.terminalHeight
   const percent = useStore(height)
   const drag = useRef({ y: 0, pixels: 0 })
-  const { profile, cwd, local } = useWorkspace()
+  const { profile, cwd, local, remote } = useWorkspace()
+  const ssh = services.backends.terminal?.ssh
   useEffect(() => {
-    if (local && cwd) deck.follow(profile, cwd)
-  }, [deck, local, profile, cwd])
+    if ((local || (remote && ssh)) && cwd) deck.follow(profile, cwd)
+  }, [deck, local, remote, ssh, profile, cwd])
   const page = useStore(route, value => value.kind === 'page')
-  const shown = !page && local && visible && current?.profile === profile
+  const shown = !page && (local || remote) && visible && current?.profile === profile
   if (tabs.length === 0) return null
   const localTabs = tabs.filter(tab => tab.profile === profile)
   return (
@@ -193,6 +194,11 @@ export const TerminalDock = () => {
         onDoubleClick={() => height.set(TERMINAL_HEIGHT.initial)}
       />
       <header>
+        {remote && (
+          <span className="workspace-terminal-host">
+            {ssh ? `SSH · ${services.backends.connection}` : t.t('commandCenter.thisDevice')}
+          </span>
+        )}
         <div role="tablist" aria-label={t.t('rightSidebar.terminalsAria')}>
           {localTabs.map(tab => (
             <TerminalButton key={tab.id} tab={tab} selected={current === tab} others={localTabs.length > 1} />

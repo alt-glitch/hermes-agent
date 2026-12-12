@@ -199,9 +199,10 @@ export type TerminalAction = 'toggle' | 'new' | 'next' | 'previous' | 'close'
 
 export const terminalAction = (services: Services, action: TerminalAction): void => {
   const { workspace, backends, chat, conversations, sessions } = services
-  if (backends.connection !== 'local') return
+  const local = backends.connection === 'local'
+  if (!local && !backends.terminal) return
   const route = chat.get()
-  if (route.kind === 'session' && route.owner && route.owner.connection !== 'local') return
+  if (route.kind === 'session' && (route.owner?.connection ?? 'local') !== backends.connection) return
   const profile =
     (route.kind === 'session' ? route.owner?.profile : workspace.draftProfile.get()) ?? backends.home()
   const deck = workspace.terminals
@@ -216,6 +217,9 @@ export const terminalAction = (services: Services, action: TerminalAction): void
     const existing = current?.profile === profile ? current : tabs.findLast(item => item.profile === profile)
     if (existing) return deck.select(existing)
   }
+  // A URL or cloud gateway has no shell transport. Its device terminal never inherits
+  // a remote folder, even if a folder with that name also exists on this machine.
+  if (!local && !backends.terminal?.ssh) return deck.create(profile, null)
   if (route.kind === 'new-chat') return deck.create(profile, workspace.directory())
   const live = conversations.peek(profile, route.session)
   const stored =

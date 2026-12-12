@@ -22,6 +22,7 @@ import { answers, isFailure, lastLine, parseEnsure, runCaptured } from '../backe
 import type { Child, ChildRegistry } from '../children.ts'
 import { SpawnRefused } from '../children.ts'
 import type { Logger } from '../log.ts'
+import type { TerminalTarget } from '../workspace/terminal.ts'
 import type { ConnectionId, SshTarget } from './registry.ts'
 
 const ENSURE_BUDGET_MS = 75_000
@@ -45,6 +46,9 @@ export interface SshDeps {
 }
 
 interface Forward {
+  readonly target: SshTarget
+  readonly remotePort: number
+  readonly lifetime: AbortController
   readonly child: Child
   readonly localPort: number
 }
@@ -115,9 +119,14 @@ export class SshTunnels {
   }
 
   /** ssh's options and the destination; the command (if any) follows `--`. */
-  #base(target: SshTarget): string[] {
+  #base(target: SshTarget, interactive = false): string[] {
     const { connectTimeoutS } = this.#deps.options
-    const args = ['-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=accept-new']
+    const args = [
+      '-o',
+      'BatchMode=yes',
+      '-o',
+      interactive ? 'StrictHostKeyChecking=yes' : 'StrictHostKeyChecking=accept-new',
+    ]
     args.push(
       '-o',
       `ConnectTimeout=${connectTimeoutS}`,
@@ -197,25 +206,38 @@ export class SshTunnels {
     if (isFailure(remote)) return remote
     if (generation !== this.#generation) return switched
     const remoteBase = new URL(remote.httpOrigin)
-    const key = `${id}\0${remoteBase.port}`
+    const key = `${id}\0${profile}`
+    const remotePort = Number(remoteBase.port || 80)
     let forward = this.#forwards.get(key)
-    if (forward === undefined || !(await answers({ httpOrigin: `http://127.0.0.1:${forward.localPort}` }))) {
+    if (
+      forward === undefined ||
+      forward.remotePort !== remotePort ||
+      !(await answers({ httpOrigin: `http://127.0.0.1:${forward.localPort}` }))
+    ) {
       if (generation !== this.#generation) return switched
+      forward?.lifetime.abort()
       forward?.child.process.kill('SIGTERM')
-      const opened = await this.#forward(target, Number(remoteBase.port || 80))
+      const opened = await this.#forward(target, remotePort)
       if ('kind' in opened) return opened
       if (generation !== this.#generation) {
         opened.child.process.kill('SIGTERM')
         return switched
       }
+      const previous = this.#forwards.get(key)
+      if (previous && previous !== forward) {
+        previous.lifetime.abort()
+        previous.child.process.kill('SIGTERM')
+      }
       forward = opened
       this.#forwards.set(key, forward)
       const held = forward
-      void held.child.process.exited.then(
-        () => this.#forwards.get(key) === held && this.#forwards.delete(key),
-      )
+      void held.child.process.exited.then(() => {
+        held.lifetime.abort()
+        if (this.#forwards.get(key) === held) this.#forwards.delete(key)
+        return undefined
+      })
     }
-    if (generation !== this.#generation) return switched
+    if (generation !== this.#generation || forward.lifetime.signal.aborted) return switched
     const local = `127.0.0.1:${forward.localPort}`
     const ws = new URL(remote.wsUrl)
     return {
@@ -223,6 +245,53 @@ export class SshTunnels {
       httpOrigin: `http://${local}${remoteBase.pathname.replace(/\/$/, '')}`,
       token: remote.token,
       ...(remote.singleUse === true ? { singleUse: true } : {}),
+    }
+  }
+
+  /** An interactive shell uses only the live profile's saved destination. A failed cd must
+   * fail the session instead of running future input in another directory. */
+  terminal(id: ConnectionId, profile: ProfileId, cwd: string | undefined): TerminalTarget | null {
+    const forward = this.#forwards.get(`${id}\0${profile}`)
+    if (!forward || forward.lifetime.signal.aborted) return null
+    if (cwd !== undefined && (!cwd.startsWith('/') || /\p{Cc}/u.test(cwd))) return null
+    const { target } = forward
+    const args = [
+      ...this.#base(target, true),
+      '-tt',
+      '-S',
+      'none',
+      '-o',
+      'ClearAllForwardings=yes',
+      '-o',
+      'ForwardAgent=no',
+      '-o',
+      'ForwardX11=no',
+      '-o',
+      'EscapeChar=none',
+      '--',
+      target.host,
+    ]
+    if (cwd !== undefined) args.push(`cd ${quote(cwd)} && exec "$SHELL" -l`)
+    // Neither provider credentials nor the gateway ticket belong in this PTY.
+    const env: Record<string, string> = { TERM: 'xterm-256color', COLORTERM: 'truecolor' }
+    for (const key of [
+      'PATH',
+      'HOME',
+      'USERPROFILE',
+      'SystemRoot',
+      'SSH_AUTH_SOCK',
+      'LANG',
+      'LC_CTYPE',
+      'TMPDIR',
+    ]) {
+      const value = this.#deps.env[key]
+      if (value !== undefined) env[key] = value
+    }
+    return {
+      kind: 'ssh',
+      signal: forward.lifetime.signal,
+      spec: { file: this.#deps.options.command, name: 'ssh', args },
+      env,
     }
   }
 
@@ -253,7 +322,7 @@ export class SshTunnels {
       // oxlint-disable-next-line no-await-in-loop -- polling the new forward
       if (await answers({ httpOrigin: `http://127.0.0.1:${localPort}` }, 1000)) {
         this.#deps.log.info('ssh', `forwarding 127.0.0.1:${localPort} to ${who(target)}:${remotePort}`)
-        return { child, localPort }
+        return { child, localPort, remotePort, target, lifetime: new AbortController() }
       }
       // oxlint-disable-next-line no-await-in-loop
       await new Promise(resolve => setTimeout(resolve, 100))
@@ -275,6 +344,7 @@ export class SshTunnels {
     this.#generation++
     for (const [key, forward] of this.#forwards) {
       if (keep !== null && key.startsWith(`${keep}\0`)) continue
+      forward.lifetime.abort()
       forward.child.process.kill('SIGTERM')
       this.#forwards.delete(key)
     }

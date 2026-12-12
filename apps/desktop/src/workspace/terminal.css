@@ -41,6 +41,14 @@
   flex: 1;
   overflow-x: auto;
 }
+.workspace-terminal-host {
+  max-width: 35%;
+  padding-inline: 6px;
+  color: var(--ui-text-secondary);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
 .workspace-terminal button {
   height: 24px;
   padding: 0 6px;

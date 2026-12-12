@@ -76,6 +76,15 @@ export async function shellDirectory(
   }
 }
 
+export type TerminalTarget =
+  | { readonly kind: 'local' | 'device'; readonly signal: AbortSignal }
+  | {
+      readonly kind: 'ssh'
+      readonly signal: AbortSignal
+      readonly spec: ShellSpec
+      readonly env: Record<string, string>
+    }
+
 interface Terminal {
   readonly id: string
   readonly windowId: number
@@ -87,6 +96,9 @@ interface Terminal {
   readonly started: (result: TerminalStart) => void
   readonly shell: string
   readonly cwd: string
+  readonly ssh: boolean
+  readonly release: () => void
+  killed: boolean
 }
 
 export interface TerminalsDeps {
@@ -120,17 +132,35 @@ export class Terminals {
   async start(
     windowId: number,
     request: { cwd?: string; cols: number; rows: number },
+    target?: TerminalTarget,
   ): Promise<TerminalStart> {
-    const cwd = await this.#cwd(request.cwd)
+    const ssh = target?.kind === 'ssh'
+    // Never stat a remote directory on this machine or tell the user that ssh's own cwd
+    // is the working directory of the remote shell.
+    const cwd = target && target.kind !== 'local' ? this.#deps.home : await this.#cwd(request.cwd)
+    if (target?.signal.aborted) return { ok: false, reason: 'The active gateway has changed.' }
     let host
     try {
       host = this.#ensureHost()
     } catch (error) {
       return { ok: false, reason: error instanceof Error ? error.message : String(error) }
     }
-    const spec = this.#deps.shell()
+    const spec = ssh ? target.spec : this.#deps.shell()
     const id = randomUUID()
     return new Promise<TerminalStart>(resolve => {
+      const disconnect = () => {
+        const terminal = this.#terminals.get(id)
+        if (!terminal) return
+        if (terminal.phase !== 'running') return this.#end(terminal)
+        this.#move(terminal, 'exit')
+        terminal.pid = null
+        terminal.held = ''
+        this.#kill(terminal)
+        const exit = { id, code: null, signal: 'disconnected' }
+        if (terminal.attached) this.#finish(terminal, exit)
+        else terminal.heldExit = exit
+      }
+      target?.signal.addEventListener('abort', disconnect, { once: true })
       this.#terminals.set(id, {
         id,
         windowId,
@@ -141,7 +171,10 @@ export class Terminals {
         heldExit: null,
         started: resolve,
         shell: spec.name,
-        cwd,
+        cwd: ssh ? (request.cwd ?? '~') : cwd,
+        ssh,
+        release: () => target?.signal.removeEventListener('abort', disconnect),
+        killed: false,
       })
       host.port.post({
         type: 'start',
@@ -149,7 +182,7 @@ export class Terminals {
         file: spec.file,
         args: spec.args,
         cwd,
-        env: this.#deps.env(),
+        env: ssh ? target.env : this.#deps.env(),
         cols: request.cols,
         rows: request.rows,
       })
@@ -181,6 +214,7 @@ export class Terminals {
 
   /** A process can exit or lose its owner while the query is running. */
   async cwd(windowId: number, id: string): Promise<string | null> {
+    if (this.#owned(windowId, id)?.ssh) return null
     const pid = this.pid(windowId, id)
     if (pid === null) return null
     const cwd = await shellDirectory(this.#deps.children, pid, process.platform)
@@ -256,9 +290,11 @@ export class Terminals {
         return
       case 'failed':
         if (this.#move(terminal, 'failed')) {
+          terminal.release()
           this.#terminals.delete(terminal.id)
-          this.#deps.log.warn('terminal', 'shell did not start', { reason: message.reason })
-          terminal.started({ ok: false, reason: message.reason })
+          const reason = terminal.ssh ? 'Could not start the SSH client.' : message.reason
+          this.#deps.log.warn('terminal', 'shell did not start', { reason })
+          terminal.started({ ok: false, reason })
         }
         return
       case 'data':
@@ -284,21 +320,23 @@ export class Terminals {
 
   /** Reports the exit to the window, forgets the terminal, and ends what its shell left behind. */
   #finish(terminal: Terminal, exit: TerminalExit): void {
-    this.#terminals.delete(terminal.id)
-    terminal.phase = 'gone'
     this.#deps.exited(terminal.windowId, exit)
-    if (this.#host === null) return
-    this.#killing.set(terminal.id, () => undefined)
-    this.#host.port.post({ type: 'kill', id: terminal.id })
+    this.#end(terminal)
   }
 
   /** Disposes: the host kills the session (also after the shell exited: its jobs may linger). */
   #end(terminal: Terminal): void {
     const was = terminal.phase
     if (!this.#move(terminal, 'dispose')) return
+    terminal.release()
     this.#terminals.delete(terminal.id)
     if (was === 'starting') terminal.started({ ok: false, reason: 'The terminal was closed.' })
-    if (this.#host === null) return
+    this.#kill(terminal)
+  }
+
+  #kill(terminal: Terminal): void {
+    if (this.#host === null || terminal.killed) return
+    terminal.killed = true
     this.#killing.set(terminal.id, () => undefined)
     this.#host.port.post({ type: 'kill', id: terminal.id })
   }
@@ -308,6 +346,7 @@ export class Terminals {
     this.#killing.clear()
     for (const terminal of this.#terminals.values()) {
       if (terminal.phase === 'starting') {
+        terminal.release()
         this.#terminals.delete(terminal.id)
         terminal.started({ ok: false, reason: 'The terminal host stopped.' })
       } else if (terminal.phase === 'running') {

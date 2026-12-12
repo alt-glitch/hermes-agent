@@ -17,11 +17,13 @@ import type {
   ProfileId,
   SavedConnection,
   SignInResult,
+  TerminalOwner,
 } from '@hermes/desktop-ipc'
 import type { connectionsChannels } from '../../ipc/features/connections.ts'
 import type { Dialer, Target } from '../backend.ts'
 import { isFailure } from '../backend.ts'
 import type { Logger } from '../log.ts'
+import type { TerminalTarget } from '../workspace/terminal.ts'
 import type { MediaSource } from '../media.ts'
 import { StoreBusy } from '../shared-file.ts'
 import type { Authorize, Flow } from './oauth.ts'
@@ -141,6 +143,23 @@ export class Connections {
           n => `${n.connectionId === '' ? 'A saved connection' : n.connectionId}: ${n.field} (${n.reason})`,
         ),
     }
+  }
+
+  /** A stale window must not direct its next keystrokes or working directory to another host. */
+  terminal(owner: TerminalOwner | undefined, cwd: string | undefined): TerminalTarget | null {
+    const target = this.#current()
+    const signal = this.#requests.signal
+    if (!owner) return target.kind === 'local' ? { kind: 'local', signal } : null
+    if (
+      owner.generation !== this.#generation ||
+      owner.gateway !== this.target().gateway ||
+      owner.ssh !== (target.kind === 'ssh')
+    )
+      return null
+    if (target.kind === 'local') return { kind: 'local', signal }
+    // URL and cloud gateways can explicitly open a device shell, always at home.
+    if (target.kind !== 'ssh') return cwd === undefined ? { kind: 'device', signal } : null
+    return this.#deps.ssh.terminal(target.id, owner.profile, cwd)
   }
 
   #current(): BackendTarget {

@@ -16,6 +16,7 @@ import {
 import { join } from 'node:path'
 import { connect, createServer, type Socket } from 'node:net'
 import { startOAuthStandin } from '../../../tests/e2e/fixture/oauth-standin'
+import { alive, eventually, script } from '../../../tests/integration/fixtures/workspace'
 import { guard, sendPrompt } from './conversation.e2e.test'
 import { choose as chooseProject, project as createProject } from './workspace.e2e.test'
 import { HERMES, World, type AppWindow } from './world'
@@ -730,6 +731,113 @@ test('agent overview: a remote routine cannot follow a same-name profile to anot
     expect(remote.requests()).toHaveLength(0)
   })
 }, 120000)
+
+test('portal: SSH terminal starts in the remote project and retires on a gateway switch', async () => {
+  const local = await World.create([])
+  worlds.push(local)
+  const remote = await World.create([])
+  worlds.push(remote)
+  const folder = createProject(remote, "Lab's notes")
+  const login = script(
+    join(local.dir, 'login'),
+    `echo $$ > "${local.dir}/shell.pid"
+echo simulated-login
+exec /bin/sh -i`,
+  )
+  // The only SSH executable used here lives in this test's private home. The forward is
+  // a local TCP proxy. A real PTY runs the client's quoted cd against the other test home.
+  const fixture = join(import.meta.dir, '../../../tests/e2e/fixture/ssh')
+  const ssh = script(
+    join(local.dir, 'ssh'),
+    `case " $* " in
+  *" -tt "*)
+    test -z "$HERMES_HOME$OPENAI_API_KEY$HERMES_DESKTOP_HERMES" || exit 7
+    test "$PWD" = "${local.dir}" || exit 8
+    while [ "$#" -gt 0 ] && [ "$1" != "--" ]; do shift; done
+    test "$2" = box.invalid || exit 9
+    export SHELL="${login}"
+    exec /bin/sh -c "$3" ;;
+  *" -L "*)
+    export STANDIN_DIR="${local.dir}"
+    exec "${fixture}" "$@" ;;
+  *" gateway attach "*)
+    export HOME="${remote.dir}" HERMES_HOME="${remote.home}"
+    exec "${HERMES}" gateway attach --start --json ;;
+  *) exit 10 ;;
+esac`,
+  )
+  const config = join(local.home, 'config.yaml')
+  writeFileSync(config, readFileSync(config, 'utf8') + 'desktop:\n  ssh_path: ' + JSON.stringify(ssh) + '\n')
+  writeFileSync(
+    join(local.home, 'gateway-connections.json'),
+    JSON.stringify({
+      version: 2,
+      primary: 'box',
+      connections: [
+        { id: 'local', kind: 'local', label: 'This device' },
+        { id: 'box', kind: 'ssh', label: 'Box', host: 'alice@box.invalid' },
+      ],
+    }),
+  )
+  const app = await local.launch({
+    env: {
+      HOME: local.dir,
+      USERPROFILE: local.dir,
+      PATH: local.dir + ':' + process.env['PATH'],
+      OPENAI_API_KEY: 'synthetic-key',
+    },
+  })
+  await guard(local, app, 'gateway-ssh-terminal', async () => {
+    await app.waitFor("!!document.querySelector('button[aria-label=Workspace]')", 'SSH workspace')
+    await chooseProject(app, "Lab's notes")
+    await app.waitFor(
+      "document.querySelector('button[aria-label=Workspace]')?.title===" + JSON.stringify(folder),
+      'remote draft project',
+    )
+    const generation = await app.eval<number>(
+      "window.hermes.invoke('connections.list').then(view=>view.generation)",
+    )
+    const owner = { gateway: 'box', generation, profile: 'default', ssh: true }
+    const start = (request: unknown) =>
+      app.eval(
+        `window.hermes.invoke('terminal.start', ${JSON.stringify({ owner: request, cwd: folder, cols: 80, rows: 24 })}).then(value=>value.ok)`,
+      )
+    expect(await start({ ...owner, profile: 'missing' })).toBe(false)
+    expect(await start({ ...owner, generation: generation + 1 })).toBe(false)
+    expect(await start({ ...owner, ssh: false })).toBe(false)
+    expect(await start(undefined)).toBe(false)
+    expect(existsSync(join(local.dir, 'shell.pid'))).toBe(false)
+    await app.click('button[aria-label="Show right sidebar"]')
+    const opener = '.workspace-panel button[aria-label="Terminal · SSH · box"]'
+    await app.waitFor(`!!document.querySelector('${opener}')`, 'SSH terminal action')
+    await app.click(opener)
+    await app.waitFor(
+      "document.querySelector('.xterm-rows')?.textContent.includes('simulated-login')",
+      'SSH login',
+    )
+    expect(await app.text('.workspace-terminal-host')).toBe('SSH · box')
+    const pid = Number(readFileSync(join(local.dir, 'shell.pid'), 'utf8'))
+    expect(alive(pid)).toBe(true)
+    await app.type('cat marker.txt')
+    await app.press('Enter')
+    await app.waitFor(
+      `document.querySelector('.xterm-rows')?.textContent.includes("Lab's notes file contents")`,
+      'remote relative command',
+    )
+    await open(app)
+    await click(app, '[data-gateway=box]', 'Remove')
+    await click(app, '.app-dialog', 'Remove')
+    await app.waitFor(
+      "!!document.querySelector('[data-composer-input]') && location.hash==='#/'",
+      'local workspace',
+    )
+    expect(await eventually(() => !alive(pid), 5000)).toBe(true)
+    expect(await start(owner)).toBe(false)
+    expect(await app.eval("!!document.querySelector('.workspace-terminal')")).toBe(false)
+    expect(local.requests()).toHaveLength(0)
+    expect(remote.requests()).toHaveLength(0)
+  })
+}, 120_000)
 
 test('portal: choose projects on a remote gateway before first send and between turns', async () => {
   const local = await World.create([])

@@ -12,7 +12,7 @@
 
 import { app, shell, utilityProcess } from 'electron'
 import { join } from 'node:path'
-import type { HandlersOf, PayloadOf, PushName } from '@hermes/desktop-ipc'
+import type { HandlersOf, PayloadOf, PushName, TerminalOwner } from '@hermes/desktop-ipc'
 import type { fsChannels } from '../../ipc/features/fs.ts'
 import type { gitChannels } from '../../ipc/features/git.ts'
 import type { terminalChannels } from '../../ipc/features/terminal.ts'
@@ -30,7 +30,7 @@ import { canonical } from './paths.ts'
 import type { FromHost } from './pty-protocol.ts'
 import { resolveShell, terminalEnv } from './shell.ts'
 import { Terminals } from './terminal.ts'
-import type { HostPort, LaunchHost } from './terminal.ts'
+import type { HostPort, LaunchHost, TerminalTarget } from './terminal.ts'
 import { WATCH_DEFAULTS, Watches } from './watch.ts'
 
 export interface WorkspaceDeps {
@@ -43,6 +43,7 @@ export interface WorkspaceDeps {
   readonly dataUrlMaxMb: () => number
   /** Settings > Sessions' default project directory: where a terminal with no folder starts. */
   readonly projectDir: () => string | null
+  readonly terminal: (owner: TerminalOwner | undefined, cwd: string | undefined) => TerminalTarget | null
   readonly platform: NodeJS.Platform
   /** Where `dist/` is: the app's root in a tree run, `app.asar` packaged. */
   readonly appRoot: string
@@ -140,8 +141,11 @@ export function workspaceFeatures(deps: WorkspaceDeps): WorkspaceFeatures {
     'watch.start': ({ path }, caller) => watches.start(caller.windowId, path),
     'watch.stop': ({ id }, caller) => watches.stop(caller.windowId, id),
 
-    'terminal.start': ({ cwd, cols, rows }, caller) =>
-      terminals.start(caller.windowId, { cols, rows, ...(cwd === undefined ? {} : { cwd }) }),
+    'terminal.start': ({ owner, cwd, cols, rows }, caller) => {
+      const target = deps.terminal(owner, cwd)
+      if (!target) return { ok: false, reason: 'The terminal host is unavailable. Check the active gateway.' }
+      return terminals.start(caller.windowId, { cols, rows, ...(cwd === undefined ? {} : { cwd }) }, target)
+    },
     'terminal.attach': ({ id }, caller) => terminals.attach(caller.windowId, id),
     'terminal.write': ({ id, data }, caller) => terminals.write(caller.windowId, id, data),
     'terminal.resize': ({ id, cols, rows }, caller) => terminals.resize(caller.windowId, id, cols, rows),

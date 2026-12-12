@@ -41,6 +41,8 @@ import { ConnectionStore } from '../../main/connections/store.ts'
 import { SignInAgain, TokenStore } from '../../main/connections/tokens.ts'
 import type { Logger } from '../../main/log.ts'
 import { startOAuthStandin } from '../e2e/fixture/oauth-standin.ts'
+import { Terminals } from '../../main/workspace/terminal.ts'
+import type { FromHost, ToHost } from '../../main/workspace/pty-protocol.ts'
 
 const TMP = process.env['DESKTOP_TEST_TMP'] ?? '/home/dev/workspaces/_refs/tmp/desktop-main'
 const FIXTURE = join(import.meta.dir, '..', 'e2e', 'fixture')
@@ -638,6 +640,102 @@ describe('SSH with the stand-in client', () => {
       process.kill(remote.pid, 'SIGKILL')
     } finally {
       await children.drain()
+    }
+  }, 30_000)
+
+  test('only an attached SSH profile can open a shell, a lost forward retires even unattached PTYs', async () => {
+    const { dir } = scratch()
+    const standin = join(dir, 'standin')
+    const children = new ChildRegistry(nodeSpawner)
+    const ssh = tunnels(children, {
+      PATH: `${FIXTURE}:${process.env['PATH'] ?? ''}`,
+      STANDIN_DIR: standin,
+      HOME: dir,
+      OPENAI_API_KEY: 'never-in-pty',
+      HERMES_DESKTOP_REMOTE_TOKEN: 'never-in-pty',
+    })
+    const id = 'box' as never
+    const messages: ToHost[] = []
+    const exits: string[] = []
+    let receive: (message: FromHost) => void = silent.flush
+    const sessions = new Terminals({
+      children,
+      log: silent,
+      home: dir,
+      launch: () => {
+        const child = children.list()[0]
+        if (!child) throw new Error('expected a running forward')
+        return {
+          child,
+          port: {
+            onMessage: fn => {
+              receive = fn
+            },
+            post: msg => {
+              messages.push(msg)
+              if (msg.type === 'kill') receive({ type: 'killed', id: msg.id })
+            },
+          },
+        }
+      },
+      shell: () => {
+        throw new Error('must not fall back to local')
+      },
+      env: () => {
+        throw new Error('must not use local environment')
+      },
+      output: () => {
+        throw new Error('stale output')
+      },
+      exited: (_, exit) => exits.push(exit.signal ?? ''),
+    })
+    const cwd = "/project user's notes; echo $(pwd)"
+    const request = { cols: 80, rows: 24, cwd }
+    try {
+      expect(ssh.terminal(id, DEFAULT_PROFILE, cwd)).toBeNull()
+      const endpoint = await ssh.open(id, target, DEFAULT_PROFILE)
+      if (isFailure(endpoint)) throw new Error(endpoint.message)
+      expect(ssh.terminal(id, 'work' as ProfileId, cwd)).toBeNull()
+      expect(ssh.terminal('other' as never, DEFAULT_PROFILE, cwd)).toBeNull()
+      expect(ssh.terminal(id, DEFAULT_PROFILE, '../bad')).toBeNull()
+      expect(ssh.terminal(id, DEFAULT_PROFILE, '/bad\npath')).toBeNull()
+      const owned = ssh.terminal(id, DEFAULT_PROFILE, cwd)
+      if (!owned) throw new Error('missing SSH shell')
+      const launched = sessions.start(2, request, owned)
+      const start = messages[0]
+      if (start?.type !== 'start') throw new Error('missing PTY')
+      expect(start.file).toBe(join(FIXTURE, 'ssh'))
+      expect(start.cwd).toBe(dir)
+      expect(start.args).toEqual(
+        expect.arrayContaining(['StrictHostKeyChecking=yes', 'ForwardAgent=no', '-tt', 'alice', '2222']),
+      )
+      expect(start.args.slice(-3)).toEqual([
+        '--',
+        'box.test',
+        "cd '/project user'\\''s notes; echo $(pwd)' && exec \"$SHELL\" -l",
+      ])
+      expect(JSON.stringify(start)).not.toContain('never-in-pty')
+      expect(JSON.stringify(start)).not.toContain(endpoint.token)
+      receive({ type: 'started', id: start.id, pid: process.pid })
+      expect(await launched).toEqual({ ok: true, id: start.id, shell: 'ssh', cwd })
+      expect(await sessions.cwd(2, start.id)).toBeNull()
+      receive({ type: 'data', id: start.id, data: 'discard this' })
+      const pending = sessions.start(2, request, owned)
+      ssh.closeExcept(null)
+      expect(await pending).toMatchObject({ ok: false })
+      expect(ssh.terminal(id, DEFAULT_PROFILE, cwd)).toBeNull()
+      expect(await sessions.start(2, request, owned)).toMatchObject({ ok: false })
+      sessions.write(2, start.id, 'stale')
+      sessions.attach(2, start.id)
+      expect(exits).toEqual(['disconnected'])
+      expect(messages.map(message => message.type)).toEqual(['start', 'start', 'kill', 'kill'])
+      expect(sessions.size).toBe(0)
+    } finally {
+      await sessions.close()
+      await children.drain()
+      const file = join(standin, 'remote', 'backend-default.json')
+      if (existsSync(file))
+        process.kill((JSON.parse(readFileSync(file, 'utf8')) as { pid: number }).pid, 'SIGKILL')
     }
   }, 30_000)
 

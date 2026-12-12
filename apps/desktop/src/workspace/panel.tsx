@@ -68,6 +68,14 @@ const Body = () => {
   const services = useServices()
   const { workspace, t } = services
   const { profile, cwd, local, remote, live } = useWorkspace()
+  const terminal =
+    t.t('rightSidebar.terminal') +
+    (remote
+      ? ' · ' +
+        (services.backends.terminal?.ssh
+          ? 'SSH · ' + services.backends.connection
+          : t.t('commandCenter.thisDevice'))
+      : '')
   const side = useStore(workspace.sidebar)
   const review = local && side === 'review'
   const shelf = live && !review ? workspace.artifacts(live) : null
@@ -144,11 +152,11 @@ const Body = () => {
                 <Codicon name="folder-opened" />
               </button>
             )}
-            {local && (
+            {(local || (remote && services.backends.terminal)) && (
               <button
                 type="button"
-                title={t.t('rightSidebar.terminal')}
-                aria-label={t.t('rightSidebar.terminal')}
+                title={terminal}
+                aria-label={terminal}
                 onClick={() => run('view.showTerminal')}
               >
                 <Codicon name="terminal" />

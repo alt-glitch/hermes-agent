@@ -1,6 +1,7 @@
 import { FitAddon } from '@xterm/addon-fit'
 import { Unicode11Addon } from '@xterm/addon-unicode11'
 import { Terminal } from '@xterm/xterm'
+import { isProfileId } from '@hermes/desktop-ipc'
 import { ContextMenu } from 'radix-ui'
 import { focusWithSelection } from './selection'
 import { FILE_DRAG } from './file-refs'
@@ -31,7 +32,9 @@ const colors = (dark: boolean) =>
 type Status = { kind: 'starting' } | { kind: 'live'; id: string } | { kind: 'stopped'; reason: string }
 
 export const TerminalView = ({ tab, visible }: { readonly tab: TerminalTab; readonly visible: boolean }) => {
-  const { bridge, t, look, translator, toasts, route, workspace, settings } = useServices()
+  const { bridge, t, look, translator, toasts, route, workspace, settings, backends } = useServices()
+  const local = backends.connection === 'local'
+  const ssh = backends.terminal?.ssh === true
   const family = terminalFont(useConfigValue('terminal.font_family', tab.profile).value)
   useEffect(() => settings.open(tab.profile), [settings, tab.profile])
   const refit = useRef<() => void>(() => undefined)
@@ -52,7 +55,7 @@ export const TerminalView = ({ tab, visible }: { readonly tab: TerminalTab; read
       const active = workspace.tabs.active.get()
       if (workspace.terminals.state.get().current !== tab || active.profile !== tab.profile) return
       if (link.external) void bridge.invoke('shell.openExternal', { url: link.url }).catch(() => false)
-      else if (workspace.browser.preview(active, link.url)) workspace.sidebar.set('browser')
+      else if (local && workspace.browser.preview(active, link.url)) workspace.sidebar.set('browser')
     }
     const term = new Terminal({
       allowProposedApi: true, // Unicode11Addon requires the xterm unicode API.
@@ -127,7 +130,7 @@ export const TerminalView = ({ tab, visible }: { readonly tab: TerminalTab; read
       terminal.current = null
       term.dispose()
     }
-  }, [look, tab, bridge, workspace])
+  }, [look, tab, bridge, workspace, local])
   useEffect(() => {
     const term = terminal.current
     if (!term) return undefined
@@ -174,7 +177,7 @@ export const TerminalView = ({ tab, visible }: { readonly tab: TerminalTab; read
     const output = bridge.on('terminal.output', e => {
       if (e.id !== id) return
       term.write(e.data)
-      if (probe !== undefined || bridge.boot.platform === 'win32') return
+      if (!local || probe !== undefined || bridge.boot.platform === 'win32') return
       const active = id
       probe = setTimeout(
         () => {
@@ -215,10 +218,20 @@ export const TerminalView = ({ tab, visible }: { readonly tab: TerminalTab; read
     })
     const start = async () => {
       const { cwd } = tab.details.get()
+      const { profile } = tab
+      if (
+        !isProfileId(profile) ||
+        (!local && !backends.terminal) ||
+        (ssh && !backends.attached(profile).get())
+      ) {
+        setStatus({ kind: 'stopped', reason: '' })
+        return
+      }
       const result = await bridge.invoke('terminal.start', {
         cols: term.cols,
         rows: term.rows,
-        ...(cwd ? { cwd } : {}),
+        ...(backends.terminal ? { owner: { ...backends.terminal, profile } } : {}),
+        ...(cwd && (local || ssh) ? { cwd } : {}),
       })
       if (!result.ok) {
         if (!closed) setStatus({ kind: 'stopped', reason: result.reason })
@@ -226,7 +239,7 @@ export const TerminalView = ({ tab, visible }: { readonly tab: TerminalTab; read
       }
       if (closed) return bridge.send('terminal.dispose', { id: result.id })
       id = result.id
-      tab.details.update(value => ({ ...value, cwd: result.cwd, shell: result.shell }))
+      tab.details.update(value => ({ ...value, cwd: local ? result.cwd : value.cwd, shell: result.shell }))
       bridge.send('terminal.attach', { id })
       bridge.send('terminal.resize', { id, cols: term.cols, rows: term.rows })
       setStatus({ kind: 'live', id })
@@ -246,7 +259,7 @@ export const TerminalView = ({ tab, visible }: { readonly tab: TerminalTab; read
       resize.dispose()
       if (id) bridge.send('terminal.dispose', { id })
     }
-  }, [bridge, tab, attempt, toasts, translator, route, workspace])
+  }, [bridge, tab, attempt, toasts, translator, route, workspace, backends, local, ssh])
   useEffect(() => {
     const term = terminal.current
     if (!term || term.options.fontFamily === family) return
@@ -274,7 +287,7 @@ export const TerminalView = ({ tab, visible }: { readonly tab: TerminalTab; read
       onDragOver={event => {
         if (!event.dataTransfer.types.some(type => type === FILE_DRAG || type === 'Files')) return
         event.preventDefault()
-        event.dataTransfer.dropEffect = status.kind === 'live' ? 'copy' : 'none'
+        event.dataTransfer.dropEffect = !ssh && status.kind === 'live' ? 'copy' : 'none'
       }}
       onDrop={event => {
         const transfer = event.dataTransfer
@@ -283,7 +296,13 @@ export const TerminalView = ({ tab, visible }: { readonly tab: TerminalTab; read
         event.preventDefault()
         event.stopPropagation()
         const term = terminal.current
-        if (!visible || !term || status.kind !== 'live' || workspace.terminals.state.get().current !== tab)
+        if (
+          ssh ||
+          !visible ||
+          !term ||
+          status.kind !== 'live' ||
+          workspace.terminals.state.get().current !== tab
+        )
           return
         const paths = internal
           ? [workspace.fileDrag.takePath(transfer.getData(FILE_DRAG), tab.profile) ?? '']
