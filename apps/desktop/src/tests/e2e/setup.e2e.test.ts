@@ -123,20 +123,22 @@ test('a backend that will not start: the cause, then Retry once it can', async (
   })
 }, 120_000)
 
+const portalSetup = `document.querySelector('.setup-card h1')?.textContent === "Let's set up your agent"`
+
 test('no provider: the setup card, a local endpoint set up through it, and the backend chats with it', async () => {
   world = await World.create([{ text: 'Hello through the endpoint the card set up.' }, { text: 'Title' }], {
     configured: false,
   })
   const window = await world.launch()
   await inspect(window, 'no-provider', async () => {
-    await window.waitFor(shows("Let's get you setup with Hermes Agent"), 'the setup card in Portal')
+    await window.waitFor(portalSetup, 'the setup card in Portal')
     await window.screenshot(`${world?.dir}/setup-card.png`)
     await press(window, 'I have an API key')
     await press(window, 'Local / custom endpoint')
     await fill(window, 'http://127.0.0.1:8000/v1', world?.baseUrl ?? '')
     await fill(window, 'Model name (e.g. command-a-plus-05-2026)', 'fake-model')
     await press(window, 'Connect')
-    await window.waitFor(`!${shows("Let's get you setup with Hermes Agent")}`, 'the card to go')
+    await window.waitFor(`!document.querySelector('.setup-card')`, 'the card to go')
     await window.screenshot(`${world?.dir}/after-setup.png`)
   })
   const config = readFileSync(join(world.home, 'config.yaml'), 'utf8')
@@ -169,7 +171,7 @@ test('portal: an unavailable named provider opens setup and switching endpoints 
   )
   const window = await local.launch()
   await inspect(window, 'disconnected-provider', async () => {
-    await window.waitFor(shows("Let's get you setup with Hermes Agent"), 'first run with no usable key')
+    await window.waitFor(portalSetup, 'first run with no usable key')
     await press(window, 'I have an API key')
     await press(window, 'Local / custom endpoint')
     await fill(window, 'http://127.0.0.1:8000/v1', local.baseUrl)
