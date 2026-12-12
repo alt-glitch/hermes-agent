@@ -21,6 +21,7 @@ is that sequence as a fixed example.
 import itertools
 import json
 import tempfile
+import threading
 import time
 from collections.abc import Mapping
 from pathlib import Path
@@ -32,7 +33,7 @@ from tests.integration.mcp_servers.inprocess import InProcess, World
 
 from hermes.core.config.store import Config
 from hermes.core.home import Home
-from hermes.tools.mcp import calls
+from hermes.tools.mcp import Hub, calls
 from hermes.tools.mcp.client.connection import Connection, Hooks
 from hermes.tools.mcp.client.jsonrpc import Closed
 from hermes.tools.mcp.client.lifecycle import TABLE, Park, State
@@ -215,3 +216,33 @@ def test_repeated_disconnects_after_discovery_park_until_woken() -> None:
         assert conn.request("ping", None, timeout=2) == {}
     finally:
         conn.close()
+
+
+def test_reload_during_initialize_closes_the_old_transport_first(tmp_path: Path) -> None:
+    """A config change while waiting for initialize must never leave two children alive."""
+    started = threading.Event()
+
+    class StalledServer(InProcess):
+        def send(self, message: Mapping[str, object]) -> None:
+            if message.get("method") == "initialize":
+                started.set()  # Leave the RPC unanswered until close.
+            else:
+                super().send(message)
+
+    def settings_for(command: str) -> Config:
+        return Config({"mcp_servers": {"s": {"command": command, "connect_timeout": 10}}})
+
+    world = World()
+    hub = Hub(Home.at(tmp_path), {}, transports=lambda cfg: (
+        StalledServer(world) if cfg.command == "original" else InProcess(world)))
+    try:
+        hub.refresh(settings_for("original"))
+        assert started.wait(5)
+        hub.refresh(settings_for("replacement"))
+        conn = hub.connection("s")
+        assert conn is not None and conn.ensure(5)
+        assert world.most_alive == 1
+        assert world.attempts == 2
+    finally:
+        hub.close()
+    assert not world.alive

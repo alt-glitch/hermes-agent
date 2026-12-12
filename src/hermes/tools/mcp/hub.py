@@ -85,6 +85,7 @@ class Hub:
         self.cwd = cwd or environ.get("TERMINAL_CWD") or os.getcwd()
         self.settings = Settings()
         self._lock = threading.RLock()
+        self._reload = threading.Lock()
         self._conns: dict[str, Connection] = {}
         self._breakers: dict[str, calls.Breaker] = {}
         self._samplers: dict[str, Sampler] = {}
@@ -101,9 +102,13 @@ class Hub:
             if text not in self._warned:
                 self._warned.add(text)
                 logger.warning("%s", text)
+        with self._reload:
+            self._reconcile(settings)
+        return settings
+
+    def _reconcile(self, settings: Settings) -> None:
         stale: list[Connection] = []
         with self._lock:
-            self.settings, self._refreshed = settings, True
             wanted = {name: cfg for name, cfg in settings.servers.items() if cfg.enabled}
             for name, conn in list(self._conns.items()):
                 cfg = wanted.get(name)
@@ -112,14 +117,17 @@ class Hub:
                     self._specs.pop(name, None)
                 else:
                     conn.config = cfg                   # call settings apply without a reconnect
+        # Session shutdown can run a hook that reads the hub. Keep the registry
+        # lock free, but drain the old transport before starting its replacement.
+        for old in stale:
+            old.close()
+        with self._lock:
+            self.settings, self._refreshed = settings, True
             for name, cfg in wanted.items():
                 if name not in self._conns:
                     self._conns[name] = self._connection(cfg)
                     if not cfg.lazy:
                         self._conns[name].start()
-        for conn in stale:
-            threading.Thread(target=conn.close, daemon=True, name=f"mcp-close-{conn.name}").start()
-        return settings
 
     def _revive(self, conn: Connection) -> bool:
         """A parked server is rebuilt at every reload: one fresh attempt, whatever parked it (the user
@@ -158,10 +166,12 @@ class Hub:
             return self._conns.get(name)
 
     def close(self) -> None:
-        with self._lock:
-            conns, self._conns = list(self._conns.values()), {}
-        for conn in conns:
-            conn.close()
+        with self._reload:
+            with self._lock:
+                conns, self._conns = list(self._conns.values()), {}
+                self._specs.clear()
+            for conn in conns:
+                conn.close()
 
     # --- what servers ask of us -----------------------------------------------------------------
 
@@ -180,12 +190,16 @@ class Hub:
     def _connected(self, conn: Connection) -> None:
         """A (re)connected server starts with a closed breaker."""
         with self._lock:
+            if self._conns.get(conn.name) is not conn:
+                return
             breaker = self._breakers.get(conn.name)
         if breaker is not None:
             breaker.reset()
 
     def _changed(self, conn: Connection) -> None:
         with self._lock:
+            if self._conns.get(conn.name) is not conn:
+                return
             self._specs.pop(conn.name, None)
         if conn.discovered is not None:
             self._write_cache(conn.config, conn.discovered)

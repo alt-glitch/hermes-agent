@@ -84,7 +84,6 @@ class Connection:
         self.callers: list[ToolContext] = []
         self._cond = threading.Condition()
         self._session: Session | None = None
-        self._transport: Transport | None = None
         self._sse = config.transport is Kind.SSE
         self._woken = False
         self._in_flight = 0
@@ -301,8 +300,10 @@ class Connection:
             # Publish only a live session. After publication _on_closed owns the drop.
             error = session.closed
             publish = self.life.state is State.CONNECTING and error is None
-            if publish:
-                self._session, self.discovered = session, discovered
+            if not publish:
+                self._session = None
+            else:
+                self.discovered = discovered
                 self.life.fire(Event.CONNECTED)
                 self.error, self.generation = "", self.generation + 1
                 self._live_since = self._last_used = time.monotonic()
@@ -371,17 +372,19 @@ class Connection:
         return LegacySse(options) if self._sse else StreamableHttp(options)
 
     def _handshake(self, transport: Transport) -> tuple[Session, Discovered]:
-        holder: list[Session] = []
-
         def closed(error: BaseException) -> None:
-            if holder:
-                self._on_closed(holder[0], error)
+            self._on_closed(session, error)
 
         session = Session(transport, on_request=lambda m, p: self.hooks.server_request(self, m, p),
                           on_notify=self._notified, on_closed=closed)
-        holder.append(session)
         timeout = self.config.connect_timeout
         try:
+            # Own the attempt from startup so a reload can cancel even a stalled
+            # initialize. Only LIVE connections admit ordinary calls.
+            with self._cond:
+                if self.life.state is not State.CONNECTING:
+                    raise Closed("the connection was closed during startup")
+                self._session = session
             session.start()
             capabilities: dict[str, Any] = {}
             if self.config.elicitation:
@@ -398,6 +401,9 @@ class Connection:
             tools = self._list(session, "tools/list", "tools", timeout) if "tools" in caps or not caps else []
         except BaseException:
             session.close()
+            with self._cond:
+                if self._session is session:
+                    self._session = None
             raise
         return session, Discovered(tuple(tools), caps, str(result.get("instructions") or ""),
                                    section(result, "serverInfo"))

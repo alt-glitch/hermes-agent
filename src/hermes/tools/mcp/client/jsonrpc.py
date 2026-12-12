@@ -81,6 +81,8 @@ class Session:
                  on_notify: Callable[[str, Mapping[str, Any]], None],
                  on_closed: Callable[[BaseException], None] = lambda _e: None) -> None:
         self._transport = transport
+        self._lifetime = threading.Lock()  # Serialize transport startup and disposal independently of replies.
+        self._disposed = False
         self._on_request, self._on_notify, self._on_closed = on_request, on_notify, on_closed
         self._ids = itertools.count(1)
         self._pending: dict[Any, _Slot] = {}
@@ -88,7 +90,10 @@ class Session:
         self._closed: BaseException | None = None
 
     def start(self) -> None:
-        self._transport.start(self._deliver, self._fail)
+        with self._lifetime:
+            if self._disposed:
+                raise Closed("the MCP session was closed")
+            self._transport.start(self._deliver, self._fail)
 
     @property
     def closed(self) -> BaseException | None:
@@ -136,7 +141,10 @@ class Session:
 
     def close(self) -> None:
         self._fail(None, Closed("the MCP session was closed"))
-        self._transport.close()
+        with self._lifetime:
+            if not self._disposed:
+                self._disposed = True
+                self._transport.close()
 
     # --- what the transport hands back --------------------------------------------------------
 
@@ -151,10 +159,10 @@ class Session:
                 slots = [s for s in [self._pending.get(rid)] if s is not None]
         if rid is None and isinstance(error, Closed) and not error.in_flight:
             error = Closed(str(error), in_flight=True)   # every pending request had been sent
+        if first:
+            self._on_closed(error)  # Retire the session before a waiting caller asks for a replacement.
         for slot in slots:
             slot.settle(error=error)
-        if first:
-            self._on_closed(error)
 
     def _deliver(self, message: Mapping[str, Any]) -> None:
         if "id" in message and ("result" in message or "error" in message) and "method" not in message:
