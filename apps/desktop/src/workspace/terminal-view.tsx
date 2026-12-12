@@ -5,7 +5,7 @@ import { ContextMenu } from 'radix-ui'
 import { focusWithSelection } from './selection'
 import { FILE_DRAG } from './file-refs'
 import { terminalDrop } from './terminal-drop'
-import { terminalIntent, type TerminalIntent } from './terminal-input'
+import { terminalIntent, terminalLink, terminalWebLinks, type TerminalIntent } from './terminal-input'
 import { useEffect, useRef, useState } from 'react'
 import { readLines, type TerminalTab } from './terminals'
 import { useServices } from '../app/services'
@@ -46,8 +46,18 @@ export const TerminalView = ({ tab, visible }: { readonly tab: TerminalTab; read
   useEffect(() => {
     const element = host.current
     if (!element) return undefined
+    const activate = (event: MouseEvent, href: string) => {
+      const link = terminalLink(event, href, bridge.boot.platform)
+      if (!link || !element.getClientRects().length) return
+      const active = workspace.tabs.active.get()
+      if (workspace.terminals.state.get().current !== tab || active.profile !== tab.profile) return
+      if (link.external) void bridge.invoke('shell.openExternal', { url: link.url }).catch(() => false)
+      else if (workspace.browser.preview(active, link.url)) workspace.sidebar.set('browser')
+    }
     const term = new Terminal({
       allowProposedApi: true, // Unicode11Addon requires the xterm unicode API.
+      altClickMovesCursor: false,
+      linkHandler: { activate },
       fontFamily: defaultFont,
       fontSize: 13,
       scrollback: 5000,
@@ -71,6 +81,9 @@ export const TerminalView = ({ tab, visible }: { readonly tab: TerminalTab; read
     term.loadAddon(fit)
     term.loadAddon(new Unicode11Addon())
     term.unicode.activeVersion = '11'
+    term.registerLinkProvider({
+      provideLinks: (row, done) => done(terminalWebLinks(term, row, activate)),
+    })
     term.open(element)
     // Xterm owns a canvas selection. Mirror it for Edit > Copy while this
     // shell has focus, keeping any live selection in the chat intact.
@@ -114,7 +127,7 @@ export const TerminalView = ({ tab, visible }: { readonly tab: TerminalTab; read
       terminal.current = null
       term.dispose()
     }
-  }, [look, tab, bridge])
+  }, [look, tab, bridge, workspace])
   useEffect(() => {
     const term = terminal.current
     if (!term) return undefined
