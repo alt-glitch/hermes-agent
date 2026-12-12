@@ -230,6 +230,8 @@ class Session:
             cwd = cwd.resolve()
             setup = _open.setup(home, environ, options, packages or NoProvisioner(), cwd=cwd)
             opening.callback(setup.store.db.close)
+            if setup.memory is not None:
+                opening.callback(setup.memory.discard)
             sid = ids.session_id(session_id) if session_id else ids.new_session_id(datetime.fromtimestamp(started))
             setup = _open.with_mcp(setup, cwd, opening)
             pinned = _open.pin(setup, sid, cwd, started)
@@ -279,6 +281,8 @@ class Session:
                 stored = replace(stored, model=None, provider=None, usage_anchor=None)
             setup = _open.setup(home, environ, options, packages or NoProvisioner(),
                                 resume=_open.Resume(store, stored))
+            if setup.memory is not None:
+                opening.callback(setup.memory.discard)
             if cwd is None:
                 cwd = Path(stored.cwd) if stored.cwd and Path(stored.cwd).is_dir() else Path.cwd()
             setup = _open.with_mcp(setup, cwd.resolve(), opening)

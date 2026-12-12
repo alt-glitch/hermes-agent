@@ -94,6 +94,58 @@ Hermes folds the chunks as it folds any chat-completions stream. A transport tha
 other than a dict, sends nothing for `timeout` seconds or cannot be imported ends that one request with a
 classified error; an interrupt sets `cancelled()` and the request stops at once.
 
+## `hermes_plugin.memory`
+
+A memory backend adds recall, tools and optional retention to the built-in stores. Enable the plugin with
+`hermes plugins enable local-notes`, then select its backend with `hermes memory setup notebook`.
+`hermes memory status` checks availability. `hermes memory off` leaves the files and provider settings intact.
+
+```toml
+[plugin]
+id = "local-notes"
+name = "Local notes"
+api = 1
+version = "1.0.0"
+
+[[backend]]
+family = "memory"
+name = "notebook"
+label = "Notebook"
+factory = "notes:open_notes"
+```
+
+In `notes.py`, return a fresh provider for every call. This example recalls a short note written to
+`plugin-data/local-notes/note.txt` under the selected profile.
+
+```python
+from hermes_plugin.memory import MemoryProvider
+
+
+def open_notes(plugin):
+    class Notes(MemoryProvider):
+        name = "notebook"
+
+        def prefetch(self, query, *, session_id=""):
+            path = plugin.data_dir / "note.txt"
+            return path.read_text(encoding="utf-8") if path.is_file() else ""
+
+    return Notes()
+```
+
+Hermes calls `configure(settings)` with a copy of `memory.notebook`, then `is_available()`. The status and doctor
+commands close the probe after this step. For a conversation, `initialize(session_id, **kwargs)` receives
+`platform`, `cwd` and `model`. Use `plugin.secret` for declared credentials. Keep all per-session data on the
+instance. Return text from `system_prompt_block` or `prefetch` and declare tools with `tool_schemas`.
+`sync_turn` and `queue_prefetch` run in the background. Routine silence markers suppress those writes and
+`on_session_end`. A successful compaction also calls `on_session_end` for the old rows. Release resources in
+`shutdown`, including when a probe or a failed session startup did not call `initialize`.
+
+The default `on_pre_compress(messages)` offers optional text to retain in a summary. Only set
+`pre_compress_checkpoint_api_version = 2` when every successful return means the supplied direct user and
+assistant evidence has been durably saved. The hook may accept the keyword `require_checkpoint`. Raise if a
+save fails. When the user requires a checkpoint, an unsupported, failed or timed-out save preserves the
+uncompressed transcript. An empty summary string is valid after a successful save.
+
 ## `hermes_plugin.hooks`
 
 | Event | Class (fields) | Rule |

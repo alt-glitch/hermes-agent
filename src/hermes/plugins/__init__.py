@@ -23,6 +23,7 @@ from hermes.plugins.bindings.env import mcp_servers
 # Names load on first use: a process asks `has_any(home)` first, and a profile with no plugins never imports
 # the rest of the host (or the SDK).
 _WHERE = {
+    "MemoryBinding": "bindings.memory", "bind_memory": "bindings.memory", "memory_sources": "bindings.memory",
     "automation_blueprints": "bindings.blueprints", "platform_specs": "bindings.gateway",
     "skill_dirs": "bindings.skills", "profile_skill_dirs": "bindings.skills",
     "plugin_table": "bindings.tools",
@@ -47,6 +48,7 @@ __all__ = [
     "Failed",
     "FetchError",
     "Lists",
+    "MemoryBinding",
     "Origin",
     "Phase",
     "PluginOpError",
@@ -56,12 +58,14 @@ __all__ = [
     "State",
     "Unavailable",
     "automation_blueprints",
+    "bind_memory",
     "catalog_entry",
     "disable",
     "enable",
     "has_any",
     "install",
     "mcp_servers",
+    "memory_sources",
     "platform_specs",
     "plugin_table",
     "plugin_toolsets",
@@ -89,6 +93,7 @@ def __getattr__(name: str) -> Any:
 if TYPE_CHECKING:
     from hermes.plugins.bindings.blueprints import automation_blueprints
     from hermes.plugins.bindings.gateway import platform_specs
+    from hermes.plugins.bindings.memory import MemoryBinding, bind_memory, memory_sources
     from hermes.plugins.bindings.prompt import prompt_sections
     from hermes.plugins.bindings.skills import profile_skill_dirs, skill_dirs
     from hermes.plugins.bindings.tools import plugin_table, plugin_toolsets, tool_specs

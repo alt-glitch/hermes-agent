@@ -38,6 +38,7 @@ from typing import TYPE_CHECKING, Any
 
 from hermes_plugin.memory import MemoryProvider as MemoryProvider
 
+from hermes.agent.failures import only_explainer
 from hermes.agent.notices import Kind, Notice, render
 from hermes.core import fs
 from hermes.core.home import Home
@@ -47,9 +48,11 @@ from hermes.core.proc import ProcessId
 from hermes.core.redact import Mode, Redactor, is_secret_field_name
 from hermes.model import ReasoningDelta, TextDelta
 from hermes.tools import ToolContext, ToolSpec, ToolSurface
+from hermes.tools.scheduling.replies import NO_RESPONSE, silent
 
 if TYPE_CHECKING:
     from hermes.agent.events import Event, EventSink
+    from hermes.plugins import MemoryBinding
     from hermes.tools.registry.types import ToolHooks
 
 logger = logging.getLogger(__name__)
@@ -81,6 +84,19 @@ UNAVAILABLE = ("⚠ Memory provider {name!r} is selected but reports unavailable
                "this session (built-in memory still works). Check the provider's credentials/config with 'hermes "
                "memory status'. Note: systemd/gateway services do not inherit ~/.hermes/.env automatically; set any "
                "required variables in the service environment.{reason}")
+
+
+class Inactive(MemoryProvider):
+    """Represent a configured plugin that failed to load without retaining or exposing its exception."""
+
+    def __init__(self, name: str) -> None:
+        self.name = name
+
+    def is_available(self) -> bool:
+        return False
+
+    def unavailable_reason(self) -> str:
+        return "Check the selected plugin with hermes memory status."
 
 
 class CheckpointUnavailable(RuntimeError):
@@ -195,11 +211,21 @@ def _ask[T](provider: MemoryProvider, hook: str, call: Callable[[], T], default:
         return default
 
 
+def _delivered(reply: object) -> bool:
+    if isinstance(reply, list):
+        reply = "\n".join(str(part.get("text") or "") for part in reply if isinstance(part, dict))
+    text = reply.strip() if isinstance(reply, str) else ""
+    return bool(text) and text != NO_RESPONSE and not silent(text) and not only_explainer(text)
+
+
 class Memory:
     """One conversation's provider: every call guarded and its arguments scrubbed, the after-turn
     work on one background thread."""
 
-    def __init__(self, provider: MemoryProvider, session_id: str, platform: str = "cli") -> None:
+    def __init__(self, provider: MemoryProvider, session_id: str, platform: str = "cli", *,
+                 binding: MemoryBinding | None = None) -> None:
+        self._binding = binding
+        self._cron_delivered: bool | None = None
         self.provider, self.session_id, self.platform = provider, session_id, platform
         self._pool = ThreadPoolExecutor(1, thread_name_prefix="memory-sync")
         self._pending: list[Future[None]] = []
@@ -208,6 +234,8 @@ class Memory:
         self._closed = False
 
     def _guarded[T](self, hook: str, call: Callable[[], T], default: T) -> T:
+        if self._binding is not None:
+            return self._binding.invoke(hook, call, default)
         return _ask(self.provider, hook, call, default)
 
     def _scrubbed(self, values: Sequence[object], urls: bool) -> list[object]:
@@ -250,11 +278,15 @@ class Memory:
 
     def _handler(self, name: str) -> Callable[[dict[str, Any], ToolContext], str]:
         def handle(args: dict[str, Any], _ctx: ToolContext) -> str:
-            return self.provider.handle_tool_call(name, self.scrubbed_object(args, urls=False))
+            clean = self.scrubbed_object(args, urls=False)
+            if self._binding is None:
+                return self.provider.handle_tool_call(name, clean)
+            return self._binding.invoke("handle_tool_call", lambda: self.provider.handle_tool_call(name, clean),
+                                        '{"error":"The memory provider could not run this tool."}')
         return handle
 
     def block(self) -> str:
-        return self._guarded("system_prompt_block", self.provider.system_prompt_block, "") or ""
+        return self._guarded("system_prompt_block", lambda: self.provider.system_prompt_block(), "") or ""
 
     def turn_started(self, turn: int, query: str, *, model: str, previous: str) -> str:
         """The fenced recall for this turn's message ("" when nothing was recalled)."""
@@ -268,6 +300,10 @@ class Memory:
 
     def turn_answered(self, user: str, assistant: str) -> None:
         """In the background: the turn to the provider, then the next prefetch keyed on it."""
+        if self.platform == "cron":
+            self._cron_delivered = _delivered(assistant)
+            if not self._cron_delivered:
+                return
         if not (user.strip() and assistant.strip()):
             return
         user, assistant = self.scrubbed_texts(user, assistant)
@@ -357,8 +393,22 @@ class Memory:
 
     def ended(self, rows: Sequence[JsonMapping]) -> None:
         """`on_session_end` with *rows* (the conversation's, or those a compaction took away)."""
+        if self.platform == "cron":
+            if self._cron_delivered is False:
+                return
+            if self._cron_delivered is None:
+                last = next((row for row in reversed(rows) if row.get("role") == "assistant"), None)
+                if last and not last.get("tool_calls") and not _delivered(last.get("content")):
+                    return
         given = self.scrubbed_rows(rows)
         self._guarded("on_session_end", lambda: self.provider.on_session_end(given), None)
+
+    def discard(self) -> None:
+        """An open failed. Release the provider without archiving a conversation."""
+        if not self._closed:
+            self._closed = True
+            self._pool.shutdown(wait=False)
+            self._guarded("shutdown", lambda: self.provider.shutdown(), None)
 
     def close(self, rows: Sequence[JsonMapping], timeout: float = 10.0) -> None:
         """Let the background work finish (bounded), tell the provider the conversation ended, then
@@ -375,7 +425,7 @@ class Memory:
                 logger.warning("memory provider %r: a background sync did not finish", self.provider.name)
         self._pool.shutdown(wait=False)
         self.ended(rows)
-        self._guarded("shutdown", self.provider.shutdown, None)
+        self._guarded("shutdown", lambda: self.provider.shutdown(), None)
 
 
 def watching(memory: Memory | None, ctx: ToolContext) -> ToolContext:

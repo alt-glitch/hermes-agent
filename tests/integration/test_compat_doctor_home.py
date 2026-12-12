@@ -128,7 +128,7 @@ def test_named_profiles_wrappers_and_a_shared_bot_token(tmp_path: Path) -> None:
 
 
 def test_a_webapp_setting_and_an_external_memory_provider_are_named_not_refused(tmp_path: Path) -> None:
-    """This build serves no Webapp and loads no memory provider plugin: doctor says so, adds no issue."""
+    """An unavailable provider and Webapp are reported without adding issues."""
     root = tmp_path / "h"
     write(root / "config.yaml", "model: m-default\nwebapp:\n  enabled: true\n")
     write(root / "profiles" / "work" / "config.yaml", "model: m-work\nmemory:\n  provider: invented-memory\n")
@@ -139,8 +139,8 @@ def test_a_webapp_setting_and_an_external_memory_provider_are_named_not_refused(
         "✓ gateway owns sessions",
         "⚠ gateway Webapp not served (webapp.enabled is true; this build's gateway has no Webapp yet)"]
     assert section(done.stdout, "Memory Provider") == [
-        "⚠ invented-memory configured but not available (no memory provider plugin is written for this build's "
-        "plugin API yet; built-in memory is used)"]
+        "⚠ invented-memory configured but not available (no enabled memory backend for this provider, "
+        "built-in memory is used)"]
     summary = done.stdout.split("────")[-1]
     assert "Webapp" not in summary and "invented-memory" not in summary
 

@@ -25,10 +25,9 @@ from hermes.cron.ledger import Delivery
 from hermes.cron.prompt import Message
 from hermes.cron.record import Job
 from hermes.model.errors import Classified
+from hermes.tools.scheduling.replies import NO_RESPONSE
 
 log = logging.getLogger("hermes.cron")
-
-NO_RESPONSE = "(No response generated)"
 
 
 @dataclass(frozen=True, slots=True)

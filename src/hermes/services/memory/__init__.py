@@ -5,12 +5,12 @@
 - `verbs`: `status`, `setup`, `off`, `reset` (`Target`) with `main`'s screens.
 
 The command-line side (effective config, toolsets, the home as shown) is `hermes.cli.commands.memory`.
-This build loads no memory provider plugin (the plugin host has no memory backend yet): `setup` reports
-what is installed and changes nothing; `off` and `reset` are whole.
+The plugin host probes only the selected backend. Earlier packages remain visible for migration.
 """
 
-from hermes.services.memory.providers import ProviderPlugin, installed
+from hermes.services.memory.providers import ProviderPlugin, State, backends, installed
 from hermes.services.memory.settings import MemorySettings, ProviderName
 from hermes.services.memory.verbs import Target, off, reset, setup, status
 
-__all__ = ["MemorySettings", "ProviderName", "ProviderPlugin", "Target", "installed", "off", "reset", "setup", "status"]
+__all__ = ["MemorySettings", "ProviderName", "ProviderPlugin", "State", "Target", "backends",
+           "installed", "off", "reset", "setup", "status"]

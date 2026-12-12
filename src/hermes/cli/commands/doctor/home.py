@@ -16,6 +16,8 @@ from hermes.cli.commands.doctor.host import human_bytes
 from hermes.cli.commands.doctor.report import Report
 from hermes.cli.commands.doctor.state_db import checkpoint_notice, state_db
 from hermes.cli.context import NotBuilt
+from hermes.core.config.store import Config
+from hermes.services.memory import State, backends
 
 SIGN_INS = (("nous", "Nous Portal auth"), ("openai-codex", "OpenAI Codex auth"), ("minimax-oauth", "MiniMax OAuth"),
             ("xai-oauth", "xAI OAuth"))
@@ -280,8 +282,7 @@ def _gh_signed_in(f: Facts) -> bool:
 
 
 def memory_provider(r: Report, f: Facts) -> None:
-    """An external provider is a plugin; none is written for this build's plugin API yet, so a turn
-    uses built-in memory and the row says so (main: `<name> provider active`)."""
+    """Report the availability of the selected backend without starting unrelated providers."""
     r.section("Memory Provider")
     memory = f.section("memory") if f.config_exists else {}
     name = str(memory.get("provider") or "").strip()
@@ -293,8 +294,19 @@ def memory_provider(r: Report, f: Facts) -> None:
         r.warn(f"{name} is turned off", "(plugins.disabled lists it, so built-in memory is used)")
         r.manual.append(f"Memory provider '{name}' is turned off — run: hermes plugins enable {name}")
         return
+    if f.view.owner:
+        r.info(f"{name} configured (profile runs elsewhere, provider probe skipped)")
+        return
+    found = backends(f.home, f.environ, Path.cwd(), Config(f.config, f.written), name)
+    for choice in found:
+        if choice.name == name and choice.state is State.AVAILABLE:
+            r.ok(f"{name} provider active")
+            return
+        if choice.name == name and choice.state in (State.FAILED, State.UNAVAILABLE):
+            r.warn(f"{name} configured but not available", "(check hermes memory status, built-in memory is used)")
+            return
     r.warn(f"{name} configured but not available",
-           "(no memory provider plugin is written for this build's plugin API yet; built-in memory is used)")
+           "(no enabled memory backend for this provider, built-in memory is used)")
 
 
 def relay_plugins(r: Report, f: Facts) -> None:

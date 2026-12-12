@@ -11,6 +11,11 @@ from typing import Any
 type JsonMapping = Mapping[str, Any]
 
 
+def is_core_memory_provider(name: str | None) -> bool:
+    """Names that mean no external provider, even if a plugin claims the name."""
+    return (name or "").strip().lower() in ("", "default", "builtin", "built-in", "none")
+
+
 class MemoryProvider:
     """Override what the provider does; every hook defaults to doing nothing."""
 

@@ -160,6 +160,23 @@ def explained(text: str, exit_reason: str, model: str) -> str:
     return line if empty else f"{stripped}\n\n{line}"
 
 
+def only_explainer(reply: str) -> bool:
+    """A complete host-generated notification. A quote or a longer report is still an answer."""
+    phrases = _copy()["explainer"]
+    text = reply.strip()
+    if not text.startswith(phrases["prefix"]):
+        return False
+    body = text.removeprefix(phrases["prefix"])
+    for key, template in phrases.items():
+        if key in ("prefix", "the_model"):
+            continue
+        before, slot, after = template.partition("{model}")
+        if body == template or (slot and body.startswith(before) and body.endswith(after)
+                                and len(body) > len(before) + len(after) and "\n" not in body):
+            return True
+    return False
+
+
 def closed(text: str, partial: bool) -> str:
     """*text* followed by the boundary notice of a turn that did not complete."""
     notice = _copy()["notice"]["partial" if partial else "failed"]

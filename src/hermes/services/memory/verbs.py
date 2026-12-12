@@ -11,13 +11,13 @@ from pathlib import Path
 
 from hermes.core.config.store import ConfigStore
 from hermes.core.config.yaml import MISSING, Document
-from hermes.services.memory.providers import ProviderPlugin
+from hermes.services.memory.providers import ProviderPlugin, State
 from hermes.services.memory.settings import MemorySettings
 
 Say = Callable[[str], None]
 Ask = Callable[[str], str]  # raises EOFError / KeyboardInterrupt when the user leaves
 
-NOT_LOADED = "  This build does not load memory provider plugins yet; built-in memory (MEMORY.md / USER.md) is used."
+NOT_LOADED = ("  This plugin needs an API 1 memory backend. Built-in memory (MEMORY.md / USER.md) is used.")
 
 
 def _mark(enabled: bool) -> str:
@@ -37,13 +37,22 @@ def status(settings: MemorySettings, memory_tool: bool, plugins: list[ProviderPl
             say(f"\n  {settings.provider} config:")
             for key, value in settings.shown_settings:
                 say(f"    {key}: {value}")
-        say("\n  Plugin:    not available in this build ✗")
-        say(NOT_LOADED)
+        match = next((p for p in plugins if p.name == settings.provider and p.state not in
+                      (State.DISABLED, State.LEGACY)), None)
+        if match is not None:
+            say("\n  Plugin:    installed ✓")
+            mark = "✓" if match.state is State.AVAILABLE else "✗"
+            say(f"  Status:    {match.state.value} {mark}")
+        elif any(p.state is State.DISABLED and p.name == settings.provider for p in plugins):
+            say("\n  Plugin:    turned off ✗")
+        else:
+            say("\n  Plugin:    not available in this build ✗")
+            say(NOT_LOADED)
     if plugins:
         say("\n  Installed plugins:")
         for plugin in plugins:
             active = " ← active" if plugin.name == settings.provider else ""
-            say(f"    • {plugin.name}  (not loaded by this build){active}")
+            say(f"    • {plugin.name}  ({plugin.hint or plugin.state.value}){active}")
     say("")
     return 0
 
@@ -51,7 +60,7 @@ def status(settings: MemorySettings, memory_tool: bool, plugins: list[ProviderPl
 def setup(
     wanted: str | None, plugins: list[ProviderPlugin], install_hint: Callable[[str], str | None], say: Say
 ) -> int:
-    """`setup` without a provider plugin this build can load: say what was found and change nothing."""
+    """Report catalog hints, legacy plugins and options that did not result in a selection."""
     if wanted:
         if any(p.name == wanted for p in plugins):
             say(f"\n  Memory provider '{wanted}' is installed, but this build cannot set it up.")
@@ -72,7 +81,14 @@ def setup(
         )
         return 0
     say(f"\n  Memory provider plugins installed: {', '.join(p.name for p in plugins)}.")
-    say(NOT_LOADED)
+    if any(p.state is not State.LEGACY for p in plugins):
+        for plugin in plugins:
+            if plugin.state is State.INACTIVE:
+                say(f"  To select {plugin.name}: hermes memory setup {plugin.name}")
+            elif plugin.hint:
+                say(f"  {plugin.name}: {plugin.hint}")
+    else:
+        say(NOT_LOADED)
     say("  To stop naming one in config: hermes memory off\n")
     return 0  # nothing failed and nothing changed, as main's picker closed without a choice
 

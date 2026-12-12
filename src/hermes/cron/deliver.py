@@ -26,14 +26,14 @@ from typing import Protocol
 
 from hermes.cron.ledger import Delivery
 from hermes.cron.record import Job, Origin
+from hermes.tools.scheduling.replies import silent as silent
 
 # `main`'s `_HOME_TARGET_PRIORITY`; other platforms follow by name.
 HOME_ORDER = ("matrix", "telegram", "discord", "slack", "signal", "mattermost", "sms", "email", "dingtalk",
               "feishu", "wecom", "weixin", "bluebubbles", "qqbot", "whatsapp", "whatsapp_cloud")
 BOT_CHAT, INBOX, ROOM = "bot-chat", "inbox", "room"
 _ROOM_ADDRESS = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]*(?:@[A-Za-z0-9_-]+)?")
-_SILENT = frozenset({"[silent]", "silent", "no_reply", "no reply"})
-_WRAPPING = re.compile(r"^[`*_~\s]+|[`*_~\s]+$")
+
 
 
 @dataclass(frozen=True, slots=True)
@@ -151,20 +151,6 @@ def resolve(job: Job, homes: Mapping[str, Target], *, for_failure: bool = False,
             continue
         found += [t for t in got if t not in found]
     return found, skipped
-
-
-def silent(text: str) -> bool:
-    """The run meant to say nothing (CRON-11): the whole reply is a silence marker (`[SILENT]`,
-    `SILENT`, `NO_REPLY`, `NO REPLY`, any case, code or emphasis around it), or a one-line reply
-    opens with `[SILENT]` (`[SILENT] no changes`). A reply with more lines is a report and is
-    delivered: `main` also hid a report whose first or last line was a marker (`ALERT: disk full`
-    / `Silent`), the bug class's counterexample."""
-    stripped = text.strip()
-    if not stripped:
-        return False
-    if _WRAPPING.sub("", stripped).lower() in _SILENT:
-        return True
-    return len(stripped.splitlines()) == 1 and _WRAPPING.sub("", stripped).upper().startswith("[SILENT]")
 
 
 def wrap(job: Job, text: str, config_wrap: bool) -> str:

@@ -12,10 +12,12 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from hermes_plugin.memory import is_core_memory_provider
+
 from hermes.agent.conversation import codec
 from hermes.agent.conversation.parts import Message, ToolResult, stub_of
 from hermes.agent.images import durable
-from hermes.agent.memory import Memory, joining
+from hermes.agent.memory import Inactive, Memory, joining
 from hermes.agent.memory import exposed as memory_exposed
 from hermes.agent.prompt.build import Extras
 from hermes.agent.prompt.build import build as build_prompt
@@ -29,7 +31,7 @@ from hermes.core.clock import Instant
 from hermes.core.config.env import EnvFile
 from hermes.core.config.layers import effective
 from hermes.core.config.store import Config, ConfigStore
-from hermes.core.config.views import SkillsSection
+from hermes.core.config.views import MemorySection, SkillsSection
 from hermes.core.endpoint import provider_id
 from hermes.core.home import Home
 from hermes.core.ids import SessionId
@@ -53,7 +55,7 @@ from hermes.model import (
     resolve,
     supported_efforts,
 )
-from hermes.plugins import mcp_servers, profile_skill_dirs, skill_dirs
+from hermes.plugins import bind_memory, mcp_servers, profile_skill_dirs, skill_dirs
 from hermes.store import MessageRecord, SessionRecord, SessionStore, StoredSession, UsageDelta, open_state
 from hermes.tools import (
     ConversationState,
@@ -156,11 +158,38 @@ def setup(home: Home, environ: Mapping[str, str], options: SessionOptions, packa
         context = ToolContext(home, cwd, environ, config, "", options.platform, state,
                               plugin_skills=skill_dirs(plugins))
         skills.pending = preload.Selection.read(context, options.skills, automatic=automatic)
-    provider, notice = joining(options.memory if options.child is None else None, home)
-    memory = Memory(provider, "", options.platform) if provider is not None else None
     store = resume.store if resume else SessionStore(open_state(home.path))
+    try:
+        memory, notice, options = _memory(home, options, config, plugins)
+    except BaseException:
+        if resume is None:
+            store.db.close()
+        raise
     return Setup(home, environ, config, route, store, packages, options, memory,
                  plugins, memory_notice=notice, providers=table, skills=skills, state=state)
+
+
+def _memory(home: Home, options: SessionOptions, config: Config,
+            plugins: Plugins | None) -> tuple[Memory | None, str, SessionOptions]:
+    isolated = options.ignore_user_config or options.child is not None
+    provider = options.memory if options.child is None else None
+    name = config.view(MemorySection).provider
+    if not isolated and provider is None and plugins and not is_core_memory_provider(name):
+        settings = config.get(("memory", name))
+        binding = bind_memory(plugins, name, settings if isinstance(settings, dict) else {})
+        if binding is not None and binding.available():
+            memory = Memory(binding.provider, "", options.platform, binding=binding)
+            notice = ""
+        else:
+            if binding is not None:
+                binding.close()
+            options = replace(options, memory=Inactive(name))
+            _, notice = joining(options.memory, home)
+            memory = None
+    else:
+        provider, notice = joining(provider, home)
+        memory = Memory(provider, "", options.platform) if provider is not None else None
+    return memory, notice, options
 
 
 def _explained(home: Home, error: RouteError) -> RouteError:

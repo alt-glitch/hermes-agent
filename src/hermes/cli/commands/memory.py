@@ -3,13 +3,17 @@
 environment), the CLI's toolsets decide whether the model has the memory tool (offered only while one
 store is on), and the home is named as the user knows it.
 
-This build loads no memory provider plugin yet (plugin API 1 has no memory backend): a profile that
-selects one is told so, and built-in memory is what runs. Provider plugins found are listed, not loaded.
+Provider discovery reads manifests. Only the selected, explicitly enabled plugin is probed.
 """
 
 import os
 from pathlib import Path
 from typing import TYPE_CHECKING
+
+from hermes.cli.commands.config import effective
+from hermes.core.config.store import ConfigStore
+from hermes.core.profiles.ownership import marker
+from hermes.services.memory import State, backends
 
 if TYPE_CHECKING:
     from hermes.cli.context import Context
@@ -23,7 +27,6 @@ def main(ctx: Context) -> int:
 
 
 def status(ctx: Context) -> int:
-    from hermes.cli.commands.config import effective
     from hermes.services.memory import MemorySettings
     from hermes.services.memory import status as show
     from hermes.tools.toolsets import Table, platform_toolsets
@@ -32,17 +35,38 @@ def status(ctx: Context) -> int:
     settings = MemorySettings.parse(config.data)
     toolsets = platform_toolsets(Table.load(), config.data, "cli", include_default_mcp=False)
     tool = "memory" in toolsets and (settings.memory_enabled or settings.user_profile_enabled)
-    return show(settings, tool, _plugins(ctx), print)
+    candidates = _plugins(ctx)
+    if not ctx.ignores_user_config:
+        candidates += backends(ctx.home, ctx.environ, Path.cwd(), config, settings.provider)
+    return show(settings, tool, candidates, print)
 
 
 def setup(ctx: Context) -> int:
     from hermes.services.memory import setup as choose
 
-    return choose(getattr(ctx.args, "provider", None), _plugins(ctx), lambda name: _install_hint(ctx, name), print)
+    wanted = getattr(ctx.args, "provider", None)
+    candidates = _plugins(ctx)
+    if not ctx.ignores_user_config:
+        config = effective.config(ctx, "hermes memory setup")
+        candidates += backends(ctx.home, ctx.environ, Path.cwd(), config, wanted or "")
+    if wanted:
+        for candidate in candidates:
+            if candidate.name != wanted or candidate.state is State.LEGACY:
+                continue
+            if owner := marker(ctx.home):
+                print(owner.message())
+                return 1
+            if candidate.state is State.AVAILABLE:
+                ConfigStore(ctx.home.path).set(("memory", "provider"), wanted)
+                print(f"\n  Memory provider: {wanted}")
+                print("  Activation saved to config.yaml\n")
+                return 0
+            print(f"  {wanted}: {candidate.state.value}. {candidate.hint}")
+            return 1
+    return choose(wanted, candidates, lambda name: _install_hint(ctx, name), print)
 
 
 def off(ctx: Context) -> int:
-    from hermes.core.config.store import ConfigStore
     from hermes.services.memory import off as turn_off
 
     return turn_off(ConfigStore(ctx.home.path), print)
