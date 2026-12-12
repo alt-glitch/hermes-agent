@@ -8,6 +8,7 @@ import { useStore } from '../../core/react'
 import { runAction } from '../../menus/session-actions'
 import { branchGroups, type BranchGroup } from '../../sessions/branches'
 import type { ProfileSession } from '../../sessions/every-profile'
+import { useShownRows } from '../../sessions/open'
 import { useSessionOrder, type OrderHandlers, type SidebarOrder } from '../../sessions/order'
 import { expandedProject, expandProject } from '../../sessions/project-groups'
 import { useProjectPage, type useProjectCounts } from '../../sessions/project-pages'
@@ -44,7 +45,10 @@ export const ProjectRow = ({
   )
   const open = searching || expanded
   const page = useProjectPage(profile, project.id, expanded && !searching, counts.revision)
-  const rows = searching ? listed : (page.rows ?? listed)
+  const { status, hideMessaging } = useStore(services.sessionView)
+  const filtered = !!status.length || hideMessaging
+  const loaded = useShownRows(page.rows ?? [])
+  const rows = searching || !page.rows ? listed : loaded
   const summary = useLiveSummary(profile, project.name, open ? null : rows.map(row => row.session))
   const setOpen = (next: boolean) =>
     void runAction(services, 'common.error', () => expandProject(services, profile, project.id, next))
@@ -59,12 +63,19 @@ export const ProjectRow = ({
     )
   }
   const nested = [
-    ...branchGroups(rows, searching ? context.map(session => ({ profile, session })) : []).values(),
+    ...branchGroups(
+      rows,
+      searching && !status.length ? context.map(session => ({ profile, session })) : [],
+    ).values(),
   ]
   const { entries, order } = useSessionOrder(
     nested.map(({ item, branches }) => ({ item, branches, kind: 'row' as const })),
     profile,
   )
+  const total = counts.totals?.get(project.id)
+  // An unexplored page can still contain matches. Keep its disclosure or Load older control.
+  if (filtered && !draft && !rows.length && !searching && (open ? !page.loading && !page.more : total === 0))
+    return null
   return (
     <div className="portal-project" role="group" aria-label={project.name}>
       <ProjectHeader
@@ -72,7 +83,7 @@ export const ProjectRow = ({
         project={project}
         order={projectOrder}
         open={open}
-        count={counts.totals?.get(project.id) ?? rows.length}
+        count={filtered ? rows.length : (total ?? rows.length)}
         summary={summary}
         toggle={searching ? undefined : () => setOpen(!open)}
         start={start}

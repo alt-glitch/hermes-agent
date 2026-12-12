@@ -212,14 +212,16 @@
 .portal-machine-header {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 1px;
   height: 40px;
 }
 
 .portal-machine-name {
   display: flex;
-  align-items: center;
-  gap: 8px;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  min-width: 0;
   height: 40px;
   padding: 0 4px 0 12px;
   border-radius: 3px;
@@ -287,6 +289,27 @@
   font-weight: 600;
   line-height: 16.8px;
   white-space: nowrap;
+}
+
+.portal-sidebar-empty {
+  color: var(--portal-sidebar-agent-subtitle);
+  font-size: 12px;
+  padding: 12px;
+}
+
+.portal-machine-name span,
+.portal-machine-name small,
+.portal-agent-card-count {
+  display: block;
+  max-width: 100%;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+
+.portal-machine-name small {
+  font-size: 11px;
+  line-height: 14px;
+  color: var(--portal-sidebar-agent-subtitle);
 }
 
 .portal-agent-card-count {

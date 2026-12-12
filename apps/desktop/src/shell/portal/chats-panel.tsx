@@ -37,18 +37,13 @@ import { useLiveSummary } from './live-summary'
 import { WorkerDetails } from './worker-details'
 import { GroupRows } from '../../bots/group-rows'
 import { SessionCard, figures, highlighted } from '../../sessions/card'
-import {
-  useEveryProfileSessions,
-  type ProfileSession,
-  profileScope,
-  rowKey,
-} from '../../sessions/every-profile'
+import { profileScope, rowKey } from '../../sessions/every-profile'
 import { ListMore } from '../../sessions/list-more'
 import { useListed } from '../../sessions/listed'
 import { useSessionColor } from '../../sessions/appearance'
 import { ActiveFilters, FilterMenu } from '../../menus/filter-menu'
 import { sessionTitle } from '../../sessions/title'
-import { useOpenSession, useRowLive, useShown } from '../../sessions/open'
+import { useOpenSession, useRowLive, useShownRows } from '../../sessions/open'
 import type { Translator } from '../../i18n/load'
 import { BranchMarker } from '../../sessions/branch-marker'
 import { SessionMenu } from '../../menus/session-menu'
@@ -92,7 +87,6 @@ const ChatRow = ({
   const ownerName = agent ?? (details.includes('profile') && profile !== 'default' ? profile : null)
   const open = useOpenSession(profile, session)
   const live = useRowLive(profile, session.id)
-  const shown = useShown(profile, session, live.state)
   const color = useSessionColor(profile, session)
   const context = useRowMenu()
   const announce = useContext(Announce)
@@ -107,7 +101,6 @@ const ChatRow = ({
       announce(`${title}: ${t.t('sidebar.row.needsInput')}`)
     previous.current = live.state
   }, [announce, live.state, t, title])
-  if (!shown) return null
   const stateLabel =
     live.state === 'working'
       ? t.t('sidebar.row.statusWorking')
@@ -233,6 +226,7 @@ const BranchRows = ({
 
 const AgentGroup = ({
   agent,
+  history,
   machine,
   openDraft,
   now,
@@ -243,6 +237,7 @@ const AgentGroup = ({
   readonly agentOrder: SidebarOrder | undefined
   readonly isHidden: boolean
   readonly agent: Profile
+  readonly history: ReturnType<typeof useListed>
   readonly machine: string
   readonly openDraft: boolean
   readonly now: number
@@ -258,52 +253,54 @@ const AgentGroup = ({
     services.prefs,
     prefs => !expandedAgent(prefs, services.backends.connection, profile),
   )
-  const listed = useListed(profile)
+  const listed = (history.listed.get(profile) ?? NONE).map(row => row.session)
   const searching = query.trim() !== ''
   const search = useSessionSearch(profile, listed, query)
-  const sessions = searching ? search.rows : listed.filter(session => !session.pinned || session.archived)
+  const { status, hideMessaging } = useStore(services.sessionView)
+  const found = useShownRows(search.rows.map(session => ({ profile, session })))
+  const matches = searching ? found : (history.matches.get(profile) ?? NONE)
+  const sessions =
+    searching || status.length
+      ? matches
+      : matches.filter(({ session }) => !session.pinned || session.archived)
+  const showDraft = openDraft && !searching && !status.length
   const projects = workspace.projectsFor(profile)
   useEffect(() => projects.ensure(), [projects])
   const names = useStore(projects.state, page => page.value?.projects ?? NONE)
   const counts = useProjectCounts(profile, names, searching)
   const pending = useStore(workspace.tabs.active, tab =>
-    openDraft && !searching && profile === tab.profile ? tab.project : null,
+    showDraft && profile === tab.profile ? tab.project : null,
   )
-  const {
-    groups,
-    loose: rows,
-    context,
-  } = fileProjects(
-    names,
-    sessions.map(session => ({ profile, session })),
-    listed,
-  )
+  const { groups, loose: rows, context } = fileProjects(names, sessions, listed)
   const orderedProjects = useProjectOrder(profile, groups, searching)
-  const draft =
-    openDraft && !searching ? (
-      <div className="portal-chat-row" data-active="true">
-        <button
-          className="portal-chat-row-main"
-          onClick={() => document.querySelector<HTMLElement>('[data-composer-input]')?.focus()}
-          type="button"
-        >
-          <span className="portal-chat-row-title portal-chat-row-draft">
-            {t.t('sidebar.row.untitledPlaceholder')}
-          </span>
-        </button>
-      </div>
-    ) : null
+  const draft = showDraft ? (
+    <div className="portal-chat-row" data-active="true">
+      <button
+        className="portal-chat-row-main"
+        onClick={() => document.querySelector<HTMLElement>('[data-composer-input]')?.focus()}
+        type="button"
+      >
+        <span className="portal-chat-row-title portal-chat-row-draft">
+          {t.t('sidebar.row.untitledPlaceholder')}
+        </span>
+      </button>
+    </div>
+  ) : null
   const { entries: grouped, order } = useDivisions(rows, [profile], now)
   const [closed, setClosed] = useState<ReadonlySet<string>>(new Set())
   let hidden = false
   const name = agent.display_name || agentName(profile)
-  const summary = useLiveSummary(profile, name, folded && !searching ? sessions : null)
-  const count = searching ? search.rows.length : listed.length
+  const summary = useLiveSummary(
+    profile,
+    name,
+    folded && !searching ? sessions.map(row => row.session) : null,
+  )
+  const count = matches.length
   const liveMore = useStore(services.sessions(profile).state, page => !!page.value?.next)
   const archived = useStore(services.sessionView, view => view.archived)
   const archiveMore = useStore(services.archivedSessions(profile).state, page => !!page.value?.next)
   const more = searching ? !!search.more : liveMore || (archived && archiveMore)
-  const empty = !more && count === 0 && (searching || (!openDraft && !groups.size))
+  const empty = !more && count === 0 && (searching || (!showDraft && !groups.size))
   if (searching && empty && !search.more) return null
   return (
     <div aria-label={`${name} · ${machine}`} className="portal-agent-group" role="group">
@@ -324,9 +321,14 @@ const AgentGroup = ({
               {summary?.content ??
                 (empty
                   ? t.t('simplifiedAgents.noChats')
-                  : t.t(more ? 'simplifiedAgents.chatCountAtLeast' : 'simplifiedAgents.chatCount', {
-                      count,
-                    }))}
+                  : t.t(
+                      more && !status.length && !hideMessaging && !searching
+                        ? 'simplifiedAgents.chatCountAtLeast'
+                        : 'simplifiedAgents.chatCount',
+                      {
+                        count,
+                      },
+                    ))}
             </span>
           </span>
         </button>
@@ -393,7 +395,7 @@ const AgentGroup = ({
             ? [
                 ...branchGroups(
                   rows,
-                  (context.get(null) ?? NONE).map(session => ({ profile, session })),
+                  status.length ? NONE : (context.get(null) ?? NONE).map(session => ({ profile, session })),
                 ).values(),
               ].map(group => <BranchRows key={group.item.session.id} group={group} now={now} searching />)
             : grouped.map(entry => {
@@ -434,10 +436,6 @@ const AgentGroup = ({
   )
 }
 
-/** Every profile's pinned chats. */
-const usePinned = (profiles: readonly string[]): readonly ProfileSession[] =>
-  useEveryProfileSessions(profiles, false).filter(({ session }) => session.pinned)
-
 export const ChatsPanel = ({ now }: { readonly now: number }) => {
   const services = useServices()
   const { t, backends } = services
@@ -455,7 +453,8 @@ export const ChatsPanel = ({ now }: { readonly now: number }) => {
   const machine =
     active && (active.kind !== 'local' || active.label !== 'This device') ? active.label : t.t(MACHINE)
   const home = backends.home()
-  const pinned = usePinned(profiles.map(profile => profile.name))
+  const history = useListed(profiles.map(profile => profile.name))
+  const { pinned } = history
   const [announcement, setAnnouncement] = useState<string | null>(null)
   const { bots, newChat, draftProfile } = useCommands()
   const draft = useStore(draftProfile) ?? home
@@ -474,7 +473,13 @@ export const ChatsPanel = ({ now }: { readonly now: number }) => {
   const key = (name: string) => agentKey(backends.connection, name)
   const tucked = sorted.filter(profile => hidden.has(key(profile.name)))
   const agents = sorted.filter(profile => searching || !hidden.has(key(profile.name)))
+  const matched = searching ? agents : agents.filter(agent => history.include(agent.name))
   const [machineFolded, setMachineFolded] = useState(false)
+  const collapsed = machineFolded && !searching
+  const toggleAgents = t.t(
+    collapsed ? 'shell.gatewayMenu.expandAgentsFor' : 'shell.gatewayMenu.collapseAgentsFor',
+    { device: machine },
+  )
   const closeSearch = (): void => {
     setQuery('')
     setSearchOpen(false)
@@ -589,14 +594,18 @@ export const ChatsPanel = ({ now }: { readonly now: number }) => {
             <div aria-label={machine} className="portal-machine-group" role="group">
               <div className="portal-machine-header">
                 <button
-                  aria-expanded={!machineFolded}
-                  aria-label={`Collapse agents for ${machine}`}
+                  aria-expanded={!collapsed}
+                  aria-label={toggleAgents}
                   className="portal-machine-name"
+                  title={machine}
                   disabled={searching}
                   onClick={() => setMachineFolded(!machineFolded)}
                   type="button"
                 >
-                  {machine}
+                  <span>{machine}</span>
+                  {collapsed && (
+                    <small>{t.t('features.settingsPages.gateway.agents', { count: matched.length })}</small>
+                  )}
                 </button>
                 <button
                   aria-label={t.t('shell.gatewayMenu.deviceActions', { device: machine })}
@@ -618,33 +627,41 @@ export const ChatsPanel = ({ now }: { readonly now: number }) => {
                   <Codicon name="add" />
                 </button>
                 <button
-                  aria-expanded={!machineFolded}
-                  aria-label={`Collapse agents for ${machine}`}
+                  aria-expanded={!collapsed}
+                  aria-label={toggleAgents}
                   className="portal-icon-button"
                   disabled={searching}
                   onClick={() => setMachineFolded(!machineFolded)}
                   type="button"
                 >
-                  <Codicon name="chevron-up" />
+                  <Codicon name={collapsed ? 'chevron-down' : 'chevron-up'} />
                 </button>
               </div>
             </div>
           )}
-          {(!machineFolded || searching) && (
-            <AgentSections agents={agents} searching={searching}>
-              {(agent, order) => (
-                <AgentGroup
-                  agentOrder={order}
-                  isHidden={hidden.has(key(agent.name))}
-                  key={key(agent.name)}
-                  machine={machine}
-                  now={now}
-                  openDraft={route.kind === 'new-chat' && agent.name === draft}
-                  agent={agent}
-                  query={query}
-                />
+          {!collapsed && (
+            <>
+              {agents.length > 0 && !matched.length && (
+                <p className="portal-sidebar-empty" role="status">
+                  {t.t('sidebar.noFilterMatches')}
+                </p>
               )}
-            </AgentSections>
+              <AgentSections agents={matched} searching={searching}>
+                {(agent, order) => (
+                  <AgentGroup
+                    history={history}
+                    agentOrder={order}
+                    isHidden={hidden.has(key(agent.name))}
+                    key={key(agent.name)}
+                    machine={machine}
+                    now={now}
+                    openDraft={route.kind === 'new-chat' && agent.name === draft}
+                    agent={agent}
+                    query={query}
+                  />
+                )}
+              </AgentSections>
+            </>
           )}
           {!searching && tucked.length > 0 && <HiddenAgents profiles={tucked} machine={machine} />}
         </section>

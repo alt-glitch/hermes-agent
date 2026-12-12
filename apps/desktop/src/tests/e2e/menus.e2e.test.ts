@@ -42,6 +42,45 @@ const projectHeading = (name: string) =>
 const dragProject = (name: string, event: string) =>
   `${projectHeading(name)}.dispatchEvent(new DragEvent('${event}',{bubbles:true,cancelable:true,dataTransfer:window.transfer}))`
 
+test('portal: active status filters count matching chats and leave an empty view recoverable', async () => {
+  const w = await World.create([{ text: 'First reply.' }, { text: 'Second reply.' }])
+  world = w
+  w.seed('Read report')
+  w.seed('Unseen report')
+  const app = await w.launch()
+  const count = "document.querySelector('.portal-agent-card-count')?.innerText"
+  const current = `[...document.querySelectorAll('.portal-chat-row')].find(row=>row.innerText.includes('Unseen report'))`
+  const filter = "document.querySelector('button[aria-label=Filters]')"
+  await guard(w, app, 'filtered-agent', async () => {
+    await app.waitFor(`${count}==='2 chats'`, 'two available chats')
+    await openMenu(app, `${current}.querySelector('.portal-chat-row-actions')`, 'one chat')
+    await pick(app, 'menuitem', 'Mark as unread')
+    await app.waitFor(`${current}?.dataset.unread==='true'`, 'one unread chat')
+    await openMenu(app, filter, 'filter chats')
+    await app.eval(
+      `[...document.querySelectorAll('[role=menuitem]')].find(item=>item.querySelector('.menu-label')?.textContent==='Status').click()`,
+    )
+    await pick(app, 'menuitemcheckbox', 'Unread')
+    await app.press('Escape')
+    await app.waitFor("!document.querySelector('[role=menu]')", 'filter menu closed')
+    await app.waitFor(
+      `${count}==='1 chat' && ${current} && !${has('Read report')}`,
+      'only the matching chat counts',
+    )
+    await openMenu(app, filter, 'filtered chats')
+    await pick(app, 'menuitem', 'Mark all as read')
+    await app.waitFor(
+      `${has('No chats match these filters')} && !document.querySelector('.portal-agent-group') && !!document.querySelector('.portal-machine-group')`,
+      'empty filtered view keeps the machine available',
+    )
+    await app.screenshot(join(w.dir, 'status-filter-empty.png'))
+    await app.click('.portal-sidebar-filter-bar button')
+    await app.waitFor(`${count}==='2 chats' && ${has('Read report')}`, 'all chats available again')
+    await app.click('[aria-label^="Collapse agents for"]')
+    await app.waitFor(has('1 agent'), 'the folded machine counts agents, not chats')
+  })
+}, 120_000)
+
 test('portal: count collapsed project chats and page an older project independently', async () => {
   const w = await World.create([{ text: 'The archived design.' }])
   world = w

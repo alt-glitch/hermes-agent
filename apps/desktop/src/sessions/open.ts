@@ -1,16 +1,16 @@
 /** Opening a chat from a list row, and whether it is the one open now. */
 
-import type { Session, SessionId } from '@hermes/wire'
+import type { SessionId } from '@hermes/wire'
 import { useMemo } from 'react'
 
 import { useServices } from '../app/services'
 import { isEmptyDraft } from '../composer/draft'
 import { createDrafts } from '../composer/drafts'
-import { owner, refKey } from '../core/ids'
+import { rowKey, type ProfileSession } from './every-profile'
 import { useStore } from '../core/react'
 import { markChat, openChat } from '../menus/session-actions'
 import { showsState, type LiveState } from './view'
-import type { ReadStore } from '../core/store'
+import { combine, type ReadStore } from '../core/store'
 import type { Transcript } from '../transcript/types'
 import { chatName } from './title'
 import type { SearchRow } from './search'
@@ -34,35 +34,44 @@ export const useOpenSession = (profile: string, row: SearchRow) => {
   return { selected, go }
 }
 
-/** A saved draft may not have an open tab. Read storage only when this filter is on. */
-export const useShown = (profile: string, row: Session, live: LiveState) => {
-  const { sessionView, workspace, kv, backends } = useServices()
+/** Filter before grouping, so hidden chats don't leave counts or section headings.
+ * A saved draft may not have an open tab. Only read storage for the draft filter. */
+export const useShownRows = (rows: readonly ProfileSession[]): readonly ProfileSession[] => {
+  const { sessionView, workspace, kv, backends, conversations } = useServices()
   const view = useStore(sessionView)
-  const filter = view.status.includes('draft')
-  const tab = useStore(workspace.tabs.state, () =>
-    filter ? workspace.tabs.find(profile, row.id) : undefined,
-  )
-  const source = useMemo<ReadStore<boolean>>(() => {
-    if (!filter) return { get: () => false, subscribe: () => () => undefined }
-    if (tab) {
-      const { state } = tab.buffer
-      return {
-        subscribe: state.subscribe,
-        get: () => state.get().files.length > 0 || !isEmptyDraft(state.get().draft),
-      }
-    }
-    const saved = createDrafts(kv)
-    const key = refKey({ owner: owner(backends.connection, profile), sessionId: row.id })
-    return {
-      subscribe: listener => saved.subscribe(key, listener),
-      get: () => {
-        const entry = saved.read(key)
-        return !!entry?.files?.length || (!!entry?.draft && !isEmptyDraft(entry.draft))
-      },
-    }
-  }, [filter, tab, kv, backends, profile, row.id])
-  const draft = useStore(source)
-  return showsState(view, live, row.unread, draft)
+  const deck = useStore(workspace.tabs.state, tabs => (view.status.includes('draft') ? tabs : null))
+  const source = useMemo<ReadStore<readonly boolean[] | null>>(() => {
+    if (!view.status.length) return NOTHING
+    const editors = new Map(
+      deck?.groups.flatMap(group => group.tabs.map(tab => [tab.key, tab.buffer.state] as const)),
+    )
+    const drafts = deck && createDrafts(kv)
+    return combine(
+      rows.map<ReadStore<boolean>>(row => {
+        const live = conversations.statuses(row.profile)
+        const key = drafts ? rowKey(backends.connection, row) : ''
+        const editor = editors.get(key)
+        return {
+          subscribe: listener => {
+            const stop = live.subscribe(listener)
+            const release = editor ? editor.subscribe(listener) : drafts?.subscribe(key, listener)
+            return () => {
+              stop()
+              release?.()
+            }
+          },
+          get: () => {
+            const state = live.get().get(row.session.id) ?? 'idle'
+            const entry = editor?.get() ?? drafts?.read(key)
+            const draft = !!entry?.files?.length || (!!entry?.draft && !isEmptyDraft(entry.draft))
+            return showsState(view, state, row.session.unread, draft)
+          },
+        }
+      }),
+    )
+  }, [rows, view, deck, kv, backends, conversations])
+  const shown = useStore(source)
+  return shown ? rows.filter((_, index) => shown[index]) : rows
 }
 
 const NOTHING: ReadStore<null> = { get: () => null, subscribe: () => () => undefined }

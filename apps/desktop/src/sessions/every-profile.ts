@@ -36,10 +36,7 @@ export const historyRows = (
   return [...byOwner.values()].toSorted((a, b) => compareSessions(view, a.session, b.session))
 }
 
-export const useEveryProfileSessions = (
-  profiles: readonly string[],
-  includeArchived = true,
-): readonly ProfileSession[] => {
+export const useEveryProfileSessions = (profiles: readonly string[], includeArchived = true) => {
   const services = useServices()
   const view = useStore(services.sessionView)
   const archived = includeArchived && view.archived
@@ -48,16 +45,29 @@ export const useEveryProfileSessions = (
   const every = useMemo(() => {
     const lists = names.flatMap(profile =>
       (archived ? [services.sessions, services.archivedSessions] : [services.sessions]).map(list =>
-        derive(list(profile).state, state =>
-          (state.value?.sessions ?? NONE).map(session => ({ profile, session })),
-        ),
+        derive(list(profile).state, state => ({
+          profile,
+          incomplete: state.status !== 'ready' || !!state.value.next,
+          rows: (state.value?.sessions ?? NONE).map(session => ({ profile, session })),
+        })),
       ),
     )
-    return derive(combine(lists), all => all.flat())
+    return combine(lists)
   }, [names, services, archived])
   useEffect(() => {
     if (archived) for (const profile of names) void services.archivedSessions(profile).load(profile)
   }, [names, archived, services])
-  const rows = useStore(every)
-  return useMemo(() => historyRows(services.backends.connection, rows, view), [rows, services, view])
+  const pages = useStore(every)
+  return useMemo(
+    () => ({
+      rows: historyRows(
+        services.backends.connection,
+        pages.flatMap(page => page.rows),
+        view,
+      ),
+      // Keep an agent's Load older or Retry reachable, even when no loaded row matches.
+      incomplete: new Set(pages.filter(page => page.incomplete).map(page => page.profile)),
+    }),
+    [pages, services, view],
+  )
 }

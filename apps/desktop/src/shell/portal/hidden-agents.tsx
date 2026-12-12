@@ -27,7 +27,7 @@ export const HiddenAgents = ({
   const { t, conversations } = services
   const { bots } = useCommands()
   const expanded = useStore(services.prefs, prefs => prefs[HIDDEN_OPEN] === 'true')
-  const rows = useEveryProfileSessions(
+  const { rows } = useEveryProfileSessions(
     profiles.map(profile => profile.name),
     false,
   )
