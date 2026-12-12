@@ -1,7 +1,9 @@
-"""Making a profile from another: what a new profile starts with and what it must not inherit.
+"""Creating profiles and deciding which host may run them.
 
 - `archive`: portable, scrubbed exports and checked, atomic imports.
 - `names`: name validation and command aliases shared by local clients.
+- `ownership`: check whether a plugin runs the profile elsewhere before reading its keys
+  or starting local services.
 - `channels`: which `.env` keys, config.yaml sections and home entries make a home a messaging
   channel (bot tokens, allowlists, platform sections, a bot's runtime state), so a new profile can
   take keys and config without them.
@@ -11,4 +13,4 @@
 Import the module you need (`from hermes.core.profiles import clone`).
 """
 
-__all__ = ["archive", "channels", "clone", "names"]
+__all__ = ["archive", "channels", "clone", "names", "ownership"]
