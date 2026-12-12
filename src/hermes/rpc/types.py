@@ -456,6 +456,8 @@ class Profile:
     section: AgentSection | None = None
     color: str | None = None
     shape: str | None = None
+    avatar_revision: str | None = None
+    """Current photo file token. None when this agent uses artwork."""
     pinned: bool = False
     groups: tuple[str, ...] = ()
     revision: int = 0

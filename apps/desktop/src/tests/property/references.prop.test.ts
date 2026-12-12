@@ -110,6 +110,7 @@ test('completion scopes typed prefixes, retains quoted folders on Tab and separa
     display_name: null,
     color: null,
     shape: null,
+    avatar_revision: null,
     section: null,
     pinned: false,
     groups: [],

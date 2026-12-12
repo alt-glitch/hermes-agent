@@ -234,3 +234,80 @@ def test_avatar_updates_follow_agent_metadata_revision(root: Path) -> None:
         assert meta["imageKind"] == "shape" and meta["custom"] and meta["pinned"]
         assert meta["unrelated"] == "keep"
         assert client.ok("profiles.list")["profiles"][0] == changed
+
+
+def test_profile_photo_is_lazy_and_guards_against_outside_replacements(root: Path) -> None:
+    import base64
+
+    def png(blob: bytes) -> str:
+        return "data:image/png;base64," + base64.b64encode(blob).decode()
+
+    ref = {"name": "default"}
+    assets = root / "assets"
+    picture = assets / "avatar.png"
+    image = b"\x89PNG\r\n\x1a\n" + b"test"
+    with closing(Client(root)) as client:
+        assert client.ok("profiles.avatar", ref) == {"data": None}
+        profile = client.ok("profiles.list")["profiles"][0]
+        change = {**ref, "revision": profile["revision"], "avatar": png(image)}
+        for invalid in [png(b"not an image"), png(image + bytes(2_000_000)), "data:image/png;base64,***",
+                        "data:image/svg+xml;base64,PHN2Zy8+"]:
+            assert client.fails("profiles.update", {**change, "avatar": invalid}) == "invalid_params"
+            assert not picture.exists()
+            assert client.ok("profiles.list")["profiles"][0] == profile
+        saved = client.ok("profiles.update", change)
+        assert picture.read_bytes() == image
+        assert saved["avatar_revision"] and saved["revision"] == profile["revision"] + 1
+        assert png(image) not in json.dumps(client.ok("profiles.list"))
+        assert client.ok("profiles.avatar", ref) == {"data": png(image)}
+        clear = {**ref, "revision": saved["revision"], "avatar": ""}
+        assert client.fails("profiles.update", clear) == "conflict"
+        picture.write_bytes(image + b"another desktop")
+        stale = {**clear, "avatar_revision": saved["avatar_revision"]}
+        assert client.fails("profiles.update", stale) == "conflict"
+        changed = client.ok("profiles.list")["profiles"][0]
+        assert changed["avatar_revision"] != saved["avatar_revision"]
+        assert client.fails("profiles.update", {**stale, "avatar": png(image)}) == "conflict"
+        assert picture.read_bytes() == image + b"another desktop"
+        updated = client.ok("profiles.update", {**clear, "avatar_revision": changed["avatar_revision"]})
+        assert updated["avatar_revision"] is None
+        assert not picture.exists()
+        assert client.ok("profiles.avatar", ref) == {"data": None}
+
+
+def test_avatar_skips_symlinks_and_migrates_older_photo_types(root: Path, tmp_path: Path) -> None:
+    ref = {"name": "default"}
+    assets = root / "assets"
+    assets.mkdir()
+    outside = tmp_path / "avatar.png"
+    outside.write_bytes(b"\x89PNG\r\n\x1a\noutside")
+    target = assets / "avatar.png"
+    target.symlink_to(outside)
+    with closing(Client(root)) as client:
+        change = {**ref, "revision": 0, "avatar": "data:image/png;base64,iVBORw0KGgo="}
+        assert client.ok("profiles.avatar", ref) == {"data": None}
+        assert client.fails("profiles.update", change) == "conflict"
+        assert outside.read_bytes().endswith(b"outside")
+        target.unlink()
+        previous = assets / "avatar.jpg"
+        previous.write_bytes(b"\xff\xd8\xffhello")
+        old = client.ok("profiles.list")["profiles"][0]
+        assert client.ok("profiles.avatar", ref)["data"].startswith("data:image/jpeg;")
+        client.ok("profiles.update", {**change, "avatar_revision": old["avatar_revision"]})
+        assert target.read_bytes() == b"\x89PNG\r\n\x1a\n" and not previous.exists()
+
+
+def test_avatar_write_restores_original_file_when_metadata_publication_fails(root: Path) -> None:
+    from hermes.rpc.handlers import avatars
+
+    assets = root / "assets"
+    assets.mkdir()
+    original = assets / "avatar.webp"
+    blob = b"RIFF\x00\x00\x00\x00WEBP"
+    original.write_bytes(blob)
+    edit = avatars.change(root, "data:image/png;base64,iVBORw0KGgo=", avatars.revision(root))
+    with pytest.raises(OSError, match="storage"), edit:
+        assert (assets / "avatar.png").exists()
+        raise OSError("storage full")
+    assert original.read_bytes() == blob
+    assert not (assets / "avatar.png").exists()

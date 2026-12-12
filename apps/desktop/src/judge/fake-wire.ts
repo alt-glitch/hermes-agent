@@ -548,6 +548,7 @@ export class FakeBackend {
             display_name: p.displayName ?? null,
             color: null,
             shape: null,
+            avatar_revision: null,
             section: null,
             pinned: false,
             groups: [],

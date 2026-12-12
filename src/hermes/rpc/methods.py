@@ -1129,9 +1129,18 @@ class UpdateProfile:
     """Hexadecimal avatar color."""
     shape: str | None = None
     """Artwork in the form orb:<0..255> with an optional :inv suffix."""
+    avatar: str | None = None
+    """PNG/JPEG/WebP data URL. An empty string removes the current photo."""
+    avatar_revision: str | None = None
+    """Photo token from profiles.list, required when replacing or removing a photo."""
     pinned: bool | None = None
     groups: tuple[str, ...] | None = None
     revision: int | None = None
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ProfileAvatar:
+    data: str | None
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -1186,6 +1195,7 @@ PROFILES_DESCRIBE = Method(
     "profiles.describe", ProfileRef, Profile, "Generate a description from the profile's skills.", Lane.WRITE,
 )
 PROFILES_UPDATE = Method("profiles.update", UpdateProfile, Profile, "Change profile presentation.", Lane.WRITE)
+PROFILES_AVATAR = Method("profiles.avatar", ProfileRef, ProfileAvatar, "Read a profile photo as a data URL.")
 PROFILES_GET_SOUL = Method("profiles.get_soul", ProfileRef, ProfileSoul, "Read SOUL.md and its revision.")
 PROFILES_SET_SOUL = Method("profiles.set_soul", SetProfileSoul, ProfileSoul, "Replace a profile's SOUL.md.", Lane.WRITE)
 PROFILES_EXPORT = Method("profiles.export", ExportProfile, ProfileArchive, "Export a portable profile.", Lane.WRITE)
@@ -2006,7 +2016,8 @@ METHODS: tuple[Method, ...] = (
     BOTS_GET, BOTS_ACTIVITY, BOTS_OPEN, GROUPS_SEND, GROUPS_STOP, GROUPS_LIST, GROUPS_CREATE, GROUPS_RENAME, GROUPS_LOG,
     GROUPS_MEMBERS, GROUPS_SETTINGS, GROUPS_DISBAND,
     PROFILES_LIST, PROFILES_CREATE, PROFILES_DELETE, PROFILES_RENAME, PROFILES_ACTIVATE,
-    PROFILES_UPDATE, PROFILES_DESCRIBE, PROFILES_GET_SOUL, PROFILES_SET_SOUL, PROFILES_EXPORT, PROFILES_IMPORT,
+    PROFILES_UPDATE, PROFILES_AVATAR, PROFILES_DESCRIBE, PROFILES_GET_SOUL, PROFILES_SET_SOUL,
+    PROFILES_EXPORT, PROFILES_IMPORT,
     SKILLS_SET_ENABLED, TOOLS_SET_ENABLED,
     SKILLS_SEARCH, SKILLS_CATALOG, SKILLS_PREVIEW, SKILLS_INSTALL, SKILLS_UNINSTALL,
     SKILLS_UPDATES, SKILLS_UPDATE,

@@ -26,7 +26,7 @@ from hermes.core.home import (
 )
 from hermes.core.profiles import archive, clone, names
 from hermes.rpc import methods as m
-from hermes.rpc.handlers import config_files
+from hermes.rpc.handlers import avatars, config_files
 from hermes.rpc.handlers.gateway_state import read as read_gateway
 from hermes.rpc.server import Call, Fail, Handlers
 from hermes.rpc.transport import codec
@@ -51,6 +51,7 @@ def register(handlers: Handlers[Services]) -> None:
     handlers.add(m.PROFILES_GET_SOUL)(get_soul)
     handlers.add(m.PROFILES_SET_SOUL)(set_soul)
     handlers.add(m.PROFILES_UPDATE)(update)
+    handlers.add(m.PROFILES_AVATAR)(get_avatar)
     handlers.add(m.PROFILES_DESCRIBE)(describe)
     handlers.add(m.PROFILES_IMPORT)(import_profile)
     handlers.add(m.PROFILES_EXPORT)(export_profile)
@@ -220,6 +221,7 @@ def _profile(store: ProfileStore, profile: ProfileId, active: str) -> Profile:
                    model=str(name) if isinstance(name, str) and name.strip() else None,
                    display_name=label("display_name"), description=label("description"),
                    color=color if isinstance(color, str) else None, shape=shape if isinstance(shape, str) else None,
+                   avatar_revision=avatars.revision(path),
                    section=section, groups=_groups(groups), pinned=doc.get((*_BOT, "pinned")) is True,
                    revision=revision if _valid_revision(revision) else 0)
 
@@ -283,7 +285,9 @@ def _edit_agent(doc: yaml.Document, change: m.UpdateProfile) -> None:
             raise Fail("invalid_params", "Choose one of the 256 artwork cells.", path="$.shape")
         doc.set((*_BOT, "shape"), change.shape)
         doc.set((*_BOT, "imageKind"), "shape")
-    if change.color is not None or change.shape is not None:
+    if change.avatar is not None:
+        doc.set((*_BOT, "imageKind"), "photo" if change.avatar else "shape")
+    if change.color is not None or change.shape is not None or change.avatar is not None:
         doc.set((*_BOT, "custom"), True)
     if change.groups is not None:
         groups = _groups(change.groups)
@@ -297,7 +301,7 @@ def _edit_agent(doc: yaml.Document, change: m.UpdateProfile) -> None:
 def _edit_meta(folder: Path, change: m.UpdateProfile) -> None:
     """Leave unrelated distribution metadata and handwritten comments in place."""
     agent = any(value is not None for value in
-                (change.section, change.groups, change.pinned, change.color, change.shape))
+                (change.section, change.groups, change.pinned, change.color, change.shape, change.avatar))
     if change.description is None and change.display_name is None and not agent:
         return
     path = folder / "profile.yaml"
@@ -309,7 +313,16 @@ def _edit_meta(folder: Path, change: m.UpdateProfile) -> None:
     if change.description is not None:
         doc.set(("description",), change.description.strip())
         doc.set(("description_auto",), False)
-    fs.atomic_write(path, doc.text)
+    if change.avatar is None:
+        fs.atomic_write(path, doc.text)
+    else:
+        with avatars.change(folder, change.avatar, change.avatar_revision):
+            fs.atomic_write(path, doc.text)
+
+
+def get_avatar(call: Call[Services], params: m.ProfileRef) -> m.ProfileAvatar:
+    folder = live_profile(call.services.home.store, params.name).path
+    return m.ProfileAvatar(data=avatars.read(folder))
 
 
 def update(call: Call[Services], params: m.UpdateProfile) -> Profile:
