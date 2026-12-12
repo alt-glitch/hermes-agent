@@ -82,6 +82,7 @@ def sign_in(console: Console, post: Post, *, open_browser: bool, timeout: Second
             },
             timeout,
             headers={"x-request-id": str(uuid.uuid4())},
+            same_origin_redirects=True,
         )
     )
     if reply.status != 200:
@@ -137,6 +138,7 @@ def _poll(
                     "code_verifier": verifier,
                 },
                 timeout,
+                same_origin_redirects=True,
             )
         )
         if reply.status != 200:
@@ -177,6 +179,7 @@ def refresh_requests(
                 "refresh_token": refresh_token,
             },
             seconds(15.0),
+            same_origin_redirects=True,
         ),
     )
 

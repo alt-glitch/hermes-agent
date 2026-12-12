@@ -10,19 +10,21 @@ import base64
 import hashlib
 import json
 import os
+import sys
 import threading
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
+from urllib.error import URLError
 from urllib.parse import parse_qs, urlencode, urlparse
 
 from hermes.core import tls
 from hermes.core.units import EpochSeconds, Seconds, epoch_seconds, seconds
 from hermes.model.credentials.login.callback_page import HEADERS as PAGE_HEADERS
 from hermes.model.credentials.login.callback_page import provider_page
-from hermes.model.credentials.oauth import NotSent, Post, TokenReply, TokenRequest
+from hermes.model.credentials.oauth import Post, TokenReply, TokenRequest, urllib_post
 from hermes.model.errors import wait_seconds
 
 DEVICE_GRANT = "urn:ietf:params:oauth:grant-type:device_code"
@@ -107,8 +109,6 @@ def wall_clock() -> EpochSeconds:
 
 
 def _warn(line: str) -> None:
-    import sys
-
     sys.stdout.flush()
     sys.stderr.write(line + "\n")
 
@@ -143,7 +143,6 @@ class Console:
     @property
     def graphical(self) -> bool:
         """A graphical browser is likely to open (not a text browser taking over the terminal)."""
-        import sys
         import webbrowser
 
         browser = self.environ.get("BROWSER", "")
@@ -171,27 +170,13 @@ def _console_browser(value: str) -> bool:
 
 def transport(verify: bool | str = True) -> Post:
     """A `Post` over the standard library. *verify*: False skips TLS checks, a path names a CA bundle."""
-    import socket
-    import urllib.error
-    import urllib.request
-
     context = tls.context(os.environ, verify=verify is not False,
                           ca_bundle=verify if isinstance(verify, str) and verify else None)
 
     def post(request: TokenRequest) -> TokenReply:
-        body = request.body if request.method != "GET" else None
-        outgoing = urllib.request.Request(request.url, data=body, method=request.method)
-        for key, value in request.headers:
-            # A redirect must never carry the login's bearer or shared secret to a second endpoint.
-            outgoing.add_unredirected_header(key, value)
         try:
-            with urllib.request.urlopen(outgoing, timeout=request.timeout, context=context) as reply:
-                return TokenReply(reply.status, reply.read(1 << 20), dict(reply.headers))
-        except urllib.error.HTTPError as error:
-            return TokenReply(error.code, error.read(1 << 20), dict(error.headers or {}))
-        except urllib.error.URLError as error:
-            if isinstance(error.reason, ConnectionRefusedError | socket.gaierror):
-                raise NotSent(str(error.reason)) from error
+            return urllib_post(request, context=context)
+        except URLError as error:
             raise Unreachable(str(error.reason)) from error
         except (TimeoutError, ConnectionError) as error:
             raise Unreachable(str(error)) from error
@@ -200,10 +185,12 @@ def transport(verify: bool | str = True) -> Post:
 
 
 def form(
-    url: str, fields: Mapping[str, str], timeout: Seconds, *, headers: Mapping[str, str] | None = None
+    url: str, fields: Mapping[str, str], timeout: Seconds, *, headers: Mapping[str, str] | None = None,
+    same_origin_redirects: bool = False,
 ) -> TokenRequest:
     sent = {"Content-Type": "application/x-www-form-urlencoded", "Accept": "application/json", **(headers or {})}
-    return TokenRequest(url, tuple(sent.items()), urlencode(fields).encode(), timeout)
+    return TokenRequest(url, tuple(sent.items()), urlencode(fields).encode(), timeout,
+                        same_origin_redirects=same_origin_redirects)
 
 
 def json_body(

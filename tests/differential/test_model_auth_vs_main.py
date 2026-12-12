@@ -55,19 +55,19 @@ if _target:
             return url, None
         return _target + parts.path + ("?" + parts.query if parts.query else ""), parts.netloc
 
-    _urlopen = _ur.urlopen
+    # Both urlopen() and credential clients with an explicit redirect policy use
+    # OpenerDirector. Map each hop separately, including redirects to another host.
+    _open = _ur.OpenerDirector.open
 
-    def urlopen(request, *args, **kwargs):
-        if isinstance(request, str):
-            request = _ur.Request(request)
+    def local_open(self, fullurl, *args, **kwargs):
+        request = _ur.Request(fullurl) if isinstance(fullurl, str) else fullurl
         moved, host = _move(request.full_url)
         if host:
             request.full_url = moved
-            request.add_header("X-original-host", host)
-            kwargs.pop("context", None)
-        return _urlopen(request, *args, **kwargs)
+            request.add_unredirected_header("X-original-host", host)
+        return _open(self, request, *args, **kwargs)
 
-    _ur.urlopen = urlopen
+    _ur.OpenerDirector.open = local_open
     try:
         import httpx as _hx
     except ImportError:
@@ -539,3 +539,26 @@ if os.environ.get("HERMES_AUTH_DIFF_DEBUG"):  # print both sides of one command 
         for side in ("main", "new"):
             print(side, run(side, tmp_path, argv.split(), SCENARIOS[name][1], ""))
         print(json.dumps({s: stored(tmp_path, s) for s in ("main", "new")}, indent=1))
+
+
+def test_standin_routes_both_urllib_clients_and_preserves_redirect_authority(tmp_path: Path) -> None:
+    script = """
+import urllib.request as http
+with http.urlopen("https://first.invalid/start", timeout=3) as response:
+    assert response.read() == b"arrived"
+with http.build_opener().open(fullurl="https://third.invalid/exchange", data=b"synthetic", timeout=3) as response:
+    assert response.read() == b"accepted"
+"""
+    with StandIn().running() as server:
+        env = network(tmp_path, server)
+        env["PYTHONPATH"] = env.pop("_SHIM")
+        env["HOME"] = str(tmp_path)
+        server.routes["first.invalid", "/start"] = lambda *_: (302, {"Location": "https://second.invalid/end"}, b"")
+        server.routes["second.invalid", "/end"] = lambda *_: (200, {}, b"arrived")
+        server.routes["third.invalid", "/exchange"] = lambda *_: (200, {}, b"accepted")
+        subprocess.run([sys.executable, "-c", script], env=env, check=True, timeout=15)
+    assert [(verb, host, path, body) for verb, host, path, _, body in server.seen] == [
+        ("GET", "first.invalid", "/start", b""),
+        ("GET", "second.invalid", "/end", b""),
+        ("POST", "third.invalid", "/exchange", b"synthetic"),
+    ]

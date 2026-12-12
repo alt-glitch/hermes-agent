@@ -33,7 +33,7 @@ from typing import Any
 
 import pytest
 from main_tree import environment, hermes, requires_main
-from test_model_auth_vs_main import same_but_clock
+from test_model_auth_vs_main import SHIM, same_but_clock
 from tests.e2e import failing_provider
 
 pytestmark = requires_main
@@ -192,51 +192,6 @@ if _log:
         return _sleep(seconds)
 
     _threading.Event.wait, _time.sleep = _wait, _slept
-"""
-
-
-SHIM = """
-import os
-_target = os.environ.get("HERMES_TEST_STANDIN")
-if _target:
-    from urllib.parse import urlsplit
-    import urllib.request as _ur
-
-    def _move(url):
-        parts = urlsplit(url)
-        if parts.hostname in ("127.0.0.1", "localhost", "::1"):
-            return url, None
-        return _target + parts.path + ("?" + parts.query if parts.query else ""), parts.netloc
-
-    _urlopen = _ur.urlopen
-
-    def urlopen(request, *args, **kwargs):
-        if isinstance(request, str):
-            request = _ur.Request(request)
-        moved, host = _move(request.full_url)
-        if host:
-            request.full_url = moved
-            request.add_header("X-original-host", host)
-            kwargs.pop("context", None)
-        return _urlopen(request, *args, **kwargs)
-
-    _ur.urlopen = urlopen
-    try:
-        import httpx as _hx
-    except ImportError:
-        _hx = None
-    if _hx is not None:
-        _send = _hx.Client.send
-
-        def send(self, request, *args, **kwargs):
-            moved, host = _move(str(request.url))
-            if host:
-                request.url = _hx.URL(moved)
-                request.headers["Host"] = request.url.netloc.decode()
-                request.headers["X-Original-Host"] = host
-            return _send(self, request, *args, **kwargs)
-
-        _hx.Client.send = send
 """
 
 

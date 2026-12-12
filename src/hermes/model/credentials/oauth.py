@@ -26,6 +26,7 @@ import dataclasses
 import enum
 import json
 import os
+import sys
 import time
 from collections.abc import Callable, Mapping
 from contextlib import ExitStack
@@ -33,7 +34,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, NoReturn
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlsplit
 
 from hermes.core.fs import MISSING, Corrupt, FileLock, read_json, write_secret
 from hermes.core.units import EpochSeconds, Seconds, epoch_seconds, seconds
@@ -50,6 +51,10 @@ from hermes.model.credentials.store import (
 )
 
 if TYPE_CHECKING:
+    from http.client import HTTPMessage
+    from ssl import SSLContext
+    from typing import IO
+
     from hermes.model.credentials.keychain import Keychain
 
 INTENT = "refresh_intent"
@@ -104,6 +109,7 @@ class TokenRequest:
     body: bytes = field(repr=False)
     timeout: Seconds
     method: str = "POST"
+    same_origin_redirects: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -491,21 +497,44 @@ def _sign_in_again(document: dict[str, Any], ref: GrantRef, spec: RefreshSpec, c
 # The one writer -------------------------------------------------------------------------------
 
 
-def urllib_post(request: TokenRequest) -> TokenReply:
-    """The standard library's HTTP client; a refused connection or an unknown host is `NotSent`."""
-    import socket
-    import urllib.error
-    import urllib.request
+def urllib_post(request: TokenRequest, *, context: SSLContext | None = None) -> TokenReply:
+    """Send a credential request only to its chosen origin.
 
+    MiniMax allows redirects. Even then a refused second connection cannot prove the first
+    request was never sent. In particular, a refresh token may already have been spent.
+    """
+    import socket
+    from urllib.error import HTTPError, URLError
+    from urllib.request import HTTPRedirectHandler, HTTPSHandler, Request, build_opener
+
+    # A forward proxy can rewrite Request.host. Compare to the endpoint the caller selected.
+    origin = urlsplit(request.url)
+
+    class Redirects(HTTPRedirectHandler):
+        followed = False
+
+        def redirect_request(self, req: Request, fp: IO[bytes], code: int, msg: str, headers: HTTPMessage,
+                             newurl: str) -> Request | None:
+            target = urlsplit(newurl)
+            if not request.same_origin_redirects or (target.scheme, target.netloc) != (origin.scheme, origin.netloc):
+                return None
+            self.followed = True
+            return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+    redirects = Redirects()
+    opener = build_opener(redirects, HTTPSHandler(context=context))
     body = request.body if request.method != "GET" else None
-    outgoing = urllib.request.Request(request.url, data=body, headers=dict(request.headers), method=request.method)
+    outgoing = Request(request.url, data=body, method=request.method)
+    for key, value in request.headers:
+        outgoing.add_unredirected_header(key, value)
     try:
-        with urllib.request.urlopen(outgoing, timeout=request.timeout) as reply:
+        with opener.open(outgoing, timeout=request.timeout) as reply:
             return TokenReply(reply.status, reply.read(1 << 20), dict(reply.headers))
-    except urllib.error.HTTPError as error:
-        return TokenReply(error.code, error.read(1 << 20), dict(error.headers or {}))
-    except urllib.error.URLError as error:
-        if isinstance(error.reason, ConnectionRefusedError | socket.gaierror):
+    except HTTPError as error:
+        with error:
+            return TokenReply(error.code, error.read(1 << 20), dict(error.headers or {}))
+    except URLError as error:
+        if not redirects.followed and isinstance(error.reason, ConnectionRefusedError | socket.gaierror):
             raise NotSent(str(error.reason)) from error
         raise
 
@@ -516,8 +545,6 @@ def default_places(store: AuthStore) -> Places:
 
 def system_keychain() -> Keychain | None:
     """The login Keychain on macOS (through `security`), else None."""
-    import sys
-
     if sys.platform != "darwin":
         return None
     from hermes.model.credentials.keychain import Keychain
