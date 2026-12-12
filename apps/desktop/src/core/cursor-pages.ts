@@ -1,6 +1,6 @@
 /** Fetch the next page only when requested. Each read owns a tentative set
  * of visited cursors so a failed append can retry from its last good page. */
-export async function* cursorPages<Key extends string, Page>(
+export async function* cursorPages<Key extends string | number, Page>(
   read: (cursor: Key | null) => Promise<Page>,
   next: (page: Page) => Key | null,
   options: { before?: Key | null; visited?: Set<Key>; signal?: AbortSignal } = {},

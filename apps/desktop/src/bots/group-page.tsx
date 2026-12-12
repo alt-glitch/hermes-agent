@@ -34,6 +34,8 @@ export const GroupPage = ({ query }: PageProps) => {
   )
 }
 
+const behind = (log: GroupLog | null) => log !== null && log.group.latest > (log.events.at(-1)?.seq ?? 0)
+
 const Room = ({ room }: { readonly room: RoomId }) => {
   const { backends, route, t, toasts } = useServices()
   const { bots, newChat } = useCommands()
@@ -69,7 +71,10 @@ const Room = ({ room }: { readonly room: RoomId }) => {
         if (!signal.aborted) setReadError(describe(reason))
       } finally {
         if (!signal.aborted)
-          timer = window.setTimeout(() => void update(), latest.current?.pending.length ? 450 : 3000)
+          timer = window.setTimeout(
+            () => void update(),
+            latest.current?.pending.length || behind(latest.current) ? 450 : 3000,
+          )
       }
     }
     void update()
@@ -79,8 +84,9 @@ const Room = ({ room }: { readonly room: RoomId }) => {
     }
   }, [room, backends, bots, refresh])
 
+  const stale = !!readError || behind(log)
   const act = async (group: Group, kind: 'post' | 'rename' | 'stop' | ResolveGroupPause) => {
-    if (pending) return
+    if (pending || (stale && kind !== 'stop')) return
     setPending(true)
     setError('')
     try {
@@ -107,6 +113,11 @@ const Room = ({ room }: { readonly room: RoomId }) => {
   }
   const disband = async () => {
     if (!deleting) return
+    if (stale) {
+      const message = 'Refresh the group history before disbanding.'
+      setDeleteError(message)
+      throw new Error(message)
+    }
     const before = route.get()
     try {
       const client = await backends.client()
@@ -166,14 +177,19 @@ const Room = ({ room }: { readonly room: RoomId }) => {
             {rename === null ? (
               <>
                 <h2>{group.name}</h2>
-                <button aria-label="Rename group" type="button" onClick={() => setRename(group.name)}>
+                <button
+                  aria-label="Rename group"
+                  disabled={pending || stale}
+                  type="button"
+                  onClick={() => setRename(group.name)}
+                >
                   <Codicon name="edit" />
                 </button>
                 <button
                   type="button"
                   className="group-manage"
                   onClick={() => setEdit(group)}
-                  disabled={pending || !group.local || log.pending.length > 0}
+                  disabled={pending || stale || !group.local || log.pending.length > 0}
                 >
                   {t.t('plugins.hermesBots.group.manageMembers')}
                 </button>
@@ -183,14 +199,14 @@ const Room = ({ room }: { readonly room: RoomId }) => {
                   aria-label="Group settings"
                   title="Purpose, shared notes and routing"
                   onClick={() => setPreferences(group)}
-                  disabled={pending || !group.local || log.pending.length > 0}
+                  disabled={pending || stale || !group.local || log.pending.length > 0}
                 >
                   <Codicon name="settings-gear" />
                 </button>
                 <button
                   type="button"
                   className="group-disband"
-                  disabled={pending || !group.local || log.pending.length > 0}
+                  disabled={pending || stale || !group.local || log.pending.length > 0}
                   aria-label={t.t('plugins.hermesBots.group.disbandLabel', { group: group.name })}
                   title={t.t('plugins.hermesBots.group.disbandAction')}
                   onClick={() => {
@@ -233,7 +249,7 @@ const Room = ({ room }: { readonly room: RoomId }) => {
                   value={rename}
                   onChange={e => setRename(e.target.value)}
                 />
-                <button type="submit" disabled={pending}>
+                <button type="submit" disabled={pending || stale}>
                   Save
                 </button>
                 <button type="button" onClick={() => setRename(null)}>
@@ -259,8 +275,9 @@ const Room = ({ room }: { readonly room: RoomId }) => {
             ))}
           </div>
           <History
+            key={group.epoch}
             log={log}
-            busy={pending || !!readError || log.pending.length > 0}
+            busy={pending || stale || log.pending.length > 0}
             resolve={decision => void act(group, decision)}
           />
           {error && <p role="alert">{error}</p>}
@@ -279,7 +296,7 @@ const Room = ({ room }: { readonly room: RoomId }) => {
               className="group-compose"
               onSubmit={e => {
                 e.preventDefault()
-                if (!pending && draft.trim()) void act(group, 'post')
+                if (!pending && !stale && draft.trim()) void act(group, 'post')
               }}
             >
               <textarea
@@ -300,7 +317,7 @@ const Room = ({ room }: { readonly room: RoomId }) => {
               <button
                 className="group-primary"
                 type="submit"
-                disabled={pending || !draft.trim()}
+                disabled={pending || stale || !draft.trim()}
                 aria-label="Send group message"
               >
                 <Codicon name="send" />

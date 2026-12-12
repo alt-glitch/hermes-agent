@@ -264,3 +264,52 @@ test('portal: paused group resumes after restart and stops without sending the d
     expect(JSON.stringify(calls[1]?.body['messages'])).toContain('Review the draft.')
   })
 })
+
+test('portal: incomplete group history preserves the draft but blocks sending until retry', async () => {
+  const w = await World.create([{ text: 'Confirmed once' }], { aux: 'Notes' })
+  world = w
+  createPeers(w, ['work'])
+  const app = await w.launch()
+  await guard(w, app, 'group-history-retry', async () => {
+    await click(app, '.group-create')
+    await fill(app, '.group-editor input[name=name]', 'Studio')
+    await click(app, '.group-choice input[value=default]')
+    await click(app, '.group-choice input[value=work]')
+    await click(app, '.group-editor button[type=submit]')
+    await fill(app, '.group-compose textarea', '@work still drafting')
+    await app.eval(`(() => {
+      const send = WebSocket.prototype.send
+      WebSocket.prototype.send = function (raw) {
+        const frame = JSON.parse(raw)
+        if (frame.method === 'groups.log') {
+          queueMicrotask(() => this.dispatchEvent(new MessageEvent('message', {
+            data: JSON.stringify({jsonrpc:'2.0',id:frame.id,error:{code:-32602,message:'History temporarily unavailable',data:{kind:'internal'}}})
+          })))
+          return
+        }
+        send.call(this,raw)
+      }
+      window.releaseHistory = () => { WebSocket.prototype.send = send }
+    })()`)
+    await app.waitFor(
+      "!!document.querySelector('.group-page [role=alert] button')",
+      'Retry for stale history',
+    )
+    expect(await app.eval("document.querySelector('.group-compose button').disabled")).toBe(true)
+    expect(await app.eval("document.querySelector('.group-settings').disabled")).toBe(true)
+    await app.eval("document.querySelector('.group-compose').requestSubmit()")
+    expect(await app.eval("document.querySelector('.group-compose textarea').value")).toBe(
+      '@work still drafting',
+    )
+    expect(w.requests().filter(r => r.body['tools'])).toHaveLength(0)
+    await app.eval('window.releaseHistory()')
+    await click(app, '.group-page [role=alert] button')
+    await app.waitFor("document.querySelector('.group-compose button')?.disabled===false", 'fresh group')
+    await click(app, '.group-compose button')
+    await app.waitFor(
+      "document.querySelector('.group-history')?.innerText.includes('Confirmed once')",
+      'delivered',
+    )
+    expect(w.requests().filter(r => r.body['tools'])).toHaveLength(1)
+  })
+}, 120_000)
