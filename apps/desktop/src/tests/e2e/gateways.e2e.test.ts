@@ -79,6 +79,21 @@ test('portal: manage remote gateways, reject a bad token and route only to the c
     }
   const tools = '.s-mode-save'
   await guard(local, first, 'gateway-add-portal', async () => {
+    await first.waitFor("!!document.querySelector('.portal-machine-state')", 'machine status')
+    await first.click('.portal-machine-state')
+    await first.waitFor("!!document.querySelector('.backend-menu')", 'gateway actions')
+    expect(
+      await first.eval("[...document.querySelectorAll('.backend-menu-tool')].map(b => b.ariaLabel)"),
+    ).toEqual(['Reconnect machine', 'Open system panel', 'Restart Hermes'])
+    await first.click('.backend-menu-tool[aria-label="Restart Hermes"]')
+    await first.waitFor(
+      "document.querySelector('[role=dialog]')?.innerText.includes('Restart Hermes on this machine?')",
+      'restart confirmation',
+    )
+    await first.press('Escape')
+    await first.waitFor("!document.querySelector('[role=dialog]')", 'restart cancelled')
+    await first.press('Escape')
+    await first.waitFor("!document.querySelector('.backend-menu')", 'gateway actions dismissed')
     await open(first)
     await first.click('.s-mode-card[data-mode=remote]')
     await field(first, 'label', 'Lab')

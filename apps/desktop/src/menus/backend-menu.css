@@ -1,4 +1,7 @@
-/* The classic status bar's backend menu. Values from main's resolved styles. */
+.portal-machine-state:is(:hover, [data-state='open']) {
+  background: var(--ui-row-hover-background);
+  border-radius: 4px;
+}
 
 .backend-menu {
   z-index: 60;

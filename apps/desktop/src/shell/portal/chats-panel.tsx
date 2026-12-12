@@ -9,6 +9,7 @@ import { createContext, useContext, useEffect, useRef, useState } from 'react'
 
 import { useServices } from '../../app/services'
 import { useGateways } from '../../gateways/use-gateways'
+import { BackendMenu } from '../../menus/backend-menu'
 import { useStore } from '../../core/react'
 import { NONE } from '../../core/store'
 import { SearchMore } from '../../sessions/search-more'
@@ -596,9 +597,7 @@ export const ChatsPanel = ({ now }: { readonly now: number }) => {
                 >
                   <Codicon name="ellipsis" />
                 </button>
-                <span aria-live="polite" className="portal-machine-state">
-                  {t.t('connectors.connected')}
-                </span>
+              <BackendMenu />
                 <button
                   aria-label={`New agent: ${machine}`}
                   className="portal-icon-button"

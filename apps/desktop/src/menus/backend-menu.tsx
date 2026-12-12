@@ -1,9 +1,6 @@
-/**
- * The classic status bar's backend item and its menu: the connection's state, and the three
- * things a user does about it (reconnect, open the system panel, restart the gateway).
- */
+/** Connection status and gateway actions on the active machine in Chats. */
 
-import { IconCommand, IconPower, IconRefresh, IconWaveSine } from '@tabler/icons-react'
+import { IconCommand, IconPower, IconRefresh } from '@tabler/icons-react'
 import { DropdownMenu } from 'radix-ui'
 import { useState } from 'react'
 
@@ -15,11 +12,10 @@ import { ConfirmDialog } from './dialogs'
 import { MenuEntries } from './menu'
 import './backend-menu.css'
 
-export const BackendMenu = ({ className, label }: { readonly className: string; readonly label: string }) => {
+export const BackendMenu = () => {
   const services = useServices()
   const { t, bridge, navigate, models, backends, toasts } = services
   const { view } = useGateways(bridge)
-  const active = view?.connections.find(row => row.id === view.active)
   const [confirming, setConfirming] = useState(false)
   const switchTo = async (id: string) => {
     try {
@@ -43,16 +39,15 @@ export const BackendMenu = ({ className, label }: { readonly className: string; 
   return (
     <>
       <DropdownMenu.Root>
-        <DropdownMenu.Trigger className={className} type="button">
-          <IconWaveSine size={12} />
-          {active && (view?.connections.length ?? 0) > 1 ? active.label : label}
+        <DropdownMenu.Trigger aria-live="polite" className="portal-machine-state" type="button">
+          {t.t('connectors.connected')}
         </DropdownMenu.Trigger>
         <DropdownMenu.Portal>
           <DropdownMenu.Content
             align="start"
             className="backend-menu"
             collisionPadding={8}
-            side="top"
+            side="bottom"
             sideOffset={4}
           >
             <div className="backend-menu-row">
