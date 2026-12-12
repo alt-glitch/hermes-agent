@@ -4,13 +4,18 @@ import { Codicon } from '../ui/icon'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '../ui/dialog'
 import { FilePreview } from '../workspace/preview'
 import { unwrap } from '../workspace/watch'
-import { isUpload, localPath, type LibraryItem } from './library'
+import { useAvailable } from './use-outputs'
+import { available, isUpload, localPath, type LibraryItem } from './library'
 import { served, readRemote, remoteUrl } from './remote'
 import { RemotePreview } from './remote-preview'
 import { GalleryControls } from './gallery'
 
 export const openChat = (services: Services, item: LibraryItem) => {
   const { owner, sessionId } = item.chat
+  if (owner.connection !== services.backends.connection) {
+    services.toasts.show({ kind: 'error', message: services.t.t('artifacts.openFailed') })
+    return
+  }
   services.navigate({
     kind: 'session',
     session: sessionId,
@@ -51,6 +56,15 @@ export const Copy = ({ item }: { readonly item: LibraryItem }) => {
 /** Never turn imported or remote file paths into a browser URL. Network
  * images are requested only when the user explicitly opens one. */
 export const Picture = ({ item, full = false }: { readonly item: LibraryItem; readonly full?: boolean }) => {
+  const { t } = useServices()
+  return useAvailable(item) ? (
+    <LoadedPicture item={item} full={full} />
+  ) : (
+    <span>{t.t('features.library.imageUnavailable')}</span>
+  )
+}
+
+const LoadedPicture = ({ item, full }: { readonly item: LibraryItem; readonly full: boolean }) => {
   const { bridge, backends, t } = useServices()
   const [failed, setFailed] = useState(false)
   const [image, setImage] = useState<string | null>(null)
@@ -104,12 +118,14 @@ export const download = async (services: Services, item: LibraryItem) => {
   const path = localPath(item)
   if (web(item)) return openWeb(services, item)
   try {
+    if (!available(item, services.backends)) throw new Error(t.t('fileMenu.revealUnavailable'))
     const link = document.createElement('a')
     link.download = item.label
     if (path !== null) link.href = unwrap(await bridge.invoke('fs.readDataUrl', { path })).dataUrl
     else if (item.value.startsWith('data:image/')) link.href = item.value
     else if (served(item)) link.href = remoteUrl(await readRemote(services.backends, item))
     else throw new Error(t.t('fileMenu.revealUnavailable'))
+    if (!available(item, services.backends)) throw new Error(t.t('fileMenu.revealUnavailable'))
     link.click()
   } catch (error) {
     toasts.show({
@@ -144,7 +160,8 @@ export const ItemPreview = ({
   }, [])
   useEffect(() => setScale(1), [item.key])
   const close = () => select(null)
-  const path = localPath(item)
+  const ready = useAvailable(item)
+  const path = ready ? localPath(item) : null
   const image = item.kind === 'image'
   const index = images.findIndex(row => row.key === item.key)
   const change = (by: number) => {
@@ -186,7 +203,7 @@ export const ItemPreview = ({
         </div>
       ) : path ? (
         <FilePreview key={path} path={path} profile={item.chat.owner.profile} close={close} />
-      ) : served(item) ? (
+      ) : ready && served(item) ? (
         <RemotePreview item={item} />
       ) : (
         <p>{t.t('fileMenu.revealUnavailable')}</p>
@@ -223,7 +240,7 @@ export const ItemPreview = ({
             <Codicon name="folder-opened" />
           </button>
         )}
-        {(path || item.value.startsWith('data:') || web(item) || served(item)) && (
+        {ready && (path || item.value.startsWith('data:') || web(item) || served(item)) && (
           <button
             type="button"
             aria-label={t.t(web(item) ? 'preview.openInBrowser' : 'features.library.download')}

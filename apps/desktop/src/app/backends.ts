@@ -14,6 +14,8 @@ export interface Backends {
   readonly connection: string
   /** Whether this window's primary profile has an attached gateway. */
   readonly connected: ReadStore<boolean>
+  /** Observe the owning gateway without dialing it. */
+  attached(profile: string): ReadStore<boolean>
   readonly home: () => string
   client(profile?: string | null): Promise<WireClient>
   reconnect(profile: string): Promise<void>
@@ -30,9 +32,18 @@ export const createBackends = async (
   const first = await dial(null)
   const connection = first.connection ?? 'local'
   const connected = createStore(false)
+  const links = new Map([[first.profile, connected]])
+  const attached = (profile: string) => {
+    let link = links.get(profile)
+    if (!link) {
+      link = createStore(false)
+      links.set(profile, link)
+    }
+    return link
+  }
 
   const open = async (profile: string | null) => {
-    const online = profile === null ? connected : createStore(false)
+    const online = profile === null ? connected : attached(profile)
     const endpoint = profile === null ? first : await dial(profile, { recycle: false, retry: true })
     const accept = (next: typeof first) => {
       if ((next.connection ?? 'local') !== connection) {
@@ -102,6 +113,7 @@ export const createBackends = async (
   return {
     connection,
     connected,
+    attached,
     home: () => home,
     client: async profile => (await server(profile)).client,
     reconnect: async profile => (await server(profile)).attach(false),

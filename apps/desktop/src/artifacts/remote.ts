@@ -33,7 +33,7 @@ export const readDelivery = async (
     session: sessionId,
     message: item.message,
     identity: item.identity,
-    ...(item.source && typeof item.source === 'object' ? { source: item.source } : {}),
+    ...(item.source ? { source: item.source } : {}),
     ...(thumbnail ? { thumbnail: true } : {}),
   })
 }

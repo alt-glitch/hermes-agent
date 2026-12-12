@@ -15,7 +15,7 @@ import { download, ItemPreview, openWeb, Picture } from './item-preview'
 import { localPath, type LibraryItem } from './library'
 import { fileReference, mediaPath, widgetHeight } from './media'
 import { readRemote, served, remoteUrl } from './remote'
-import { useOutputs } from './use-outputs'
+import { useAvailable, useOutputs } from './use-outputs'
 import { Widget } from './widget'
 import './inline-delivery.css'
 
@@ -63,8 +63,9 @@ const Delivery = ({
   const { t } = services
   const profile = useChatProfile()
   const { state, retry } = useOutputs(live, profile)
-  const [chosen, select] = useState<string | null>(null)
   const item = state.value?.find(entry => entry.value === path || entry.identity === path)
+  const ready = useAvailable(item)
+  const [chosen, select] = useState<string | null>(null)
   const selected = chosen && state.value?.find(entry => entry.key === chosen)
   if (!item)
     return (
@@ -78,6 +79,7 @@ const Delivery = ({
       </span>
     )
   const origin = parseId('MessageId', message)
+  if (!ready) return <span title={t.t('fileMenu.revealUnavailable')}>{item.label}</span>
   if (height !== null && origin && item.kind === 'file' && /\.(?:html?|xhtml)$/i.test(item.label))
     return (
       <Widget

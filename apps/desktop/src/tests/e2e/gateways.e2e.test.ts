@@ -351,7 +351,7 @@ test('a gateway access header reaches the test, ticket issuer and live WebSocket
   }
 }, 120_000)
 
-const useLab = (local: World, endpoint: ReturnType<typeof launchGateway>) => {
+const useLab = (local: World, endpoint: ReturnType<typeof launchGateway>, proxy?: string) => {
   writeFileSync(
     join(local.home, 'gateway-connections.json'),
     JSON.stringify({
@@ -365,7 +365,8 @@ const useLab = (local: World, endpoint: ReturnType<typeof launchGateway>) => {
           id: 'lab',
           kind: 'remote',
           label: 'Lab',
-          url: endpoint.http_origin,
+          url: proxy ?? endpoint.http_origin,
+          ...(proxy ? { headers: { 'X-Lab-Access': 'allow-lab' } } : {}),
           authMode: 'token',
           token: { encoding: 'plain', value: endpoint.token },
         },
@@ -466,42 +467,58 @@ test('remote artifact library uses the delivering profile for thumbnails, Markdo
     join(outputs, 'brief.md'),
     '**Gateway document**\n\n[remote link](https://example.org/hidden)',
   )
-  useLab(local, endpoint)
-  const app = await local.launch({ env: { HOME: local.dir, USERPROFILE: local.dir } })
-  await guard(local, app, 'artifact-remote', async () => {
-    const work = '.portal-agent-group[aria-label^=Work] button:has(.codicon-add)'
-    await app.waitFor(`!!document.querySelector('${work}')`, 'the remote profile')
-    await app.click(work)
-    await sendPrompt(app, 'Prepare the remote drawings')
-    await app.waitFor(
-      'document.body.innerText.includes("The remote drawings are ready.") && !document.querySelector(\'[aria-label="Stop"]\')',
-      'the remote reply',
-    )
-    const original = await app.eval<string>('location.hash')
-    expect(original).toContain('connection=lab&profile=work')
-    await app.click('.portal-rail button[aria-label="Library"]')
-    await app.waitFor('document.querySelector(".library-tile img")?.naturalWidth===42', 'remote thumbnail')
-    await app.click('.library-page button[title="config.yaml"]')
-    await app.waitFor(
-      'document.querySelector(".library-preview [role=alert]")?.innerText.includes("no longer available")',
-      'blocked credential reference',
-    )
-    await app.press('Escape')
-    await app.waitFor('!document.querySelector(".library-preview")', 'closed refusal')
-    await app.click('.library-page button[title="brief.md"]')
-    await app.waitFor(
-      'document.querySelector(".library-preview [data-streamdown=strong]")?.textContent==="Gateway document"',
-      'inert Markdown from remote profile',
-    )
-    expect(
-      await app.eval(
-        '!!document.querySelector(".library-preview a, .library-preview .workspace-heading, .library-preview .codicon-folder-opened")',
-      ),
-    ).toBe(false)
-    await app.click('.library-preview button[aria-label="Open chat"]')
-    await app.waitFor('location.hash===' + JSON.stringify(original), 'the original remote chat')
-    expect(local.requests()).toHaveLength(0)
-  })
+  const proxy = await accessProxy(endpoint.http_origin)
+  try {
+    useLab(local, endpoint, proxy.url)
+    const app = await local.launch({ env: { HOME: local.dir, USERPROFILE: local.dir } })
+    await guard(local, app, 'artifact-remote', async () => {
+      const work = '.portal-agent-group[aria-label^=Work] button:has(.codicon-add)'
+      await app.waitFor(`!!document.querySelector('${work}')`, 'the remote profile')
+      await app.click(work)
+      await sendPrompt(app, 'Prepare the remote drawings')
+      await app.waitFor(
+        'document.body.innerText.includes("The remote drawings are ready.") && !document.querySelector(\'[aria-label="Stop"]\')',
+        'the remote reply',
+      )
+      const original = await app.eval<string>('location.hash')
+      expect(original).toContain('connection=lab&profile=work')
+      await app.click('.portal-rail button[aria-label="Library"]')
+      await app.waitFor('document.querySelector(".library-tile img")?.naturalWidth===42', 'remote thumbnail')
+      await app.click('.library-page button[title="config.yaml"]')
+      await app.waitFor(
+        'document.querySelector(".library-preview [role=alert]")?.innerText.includes("no longer available")',
+        'blocked credential reference',
+      )
+      await app.press('Escape')
+      await app.waitFor('!document.querySelector(".library-preview")', 'closed refusal')
+      await app.click('.library-page button[title="brief.md"]')
+      await app.waitFor(
+        'document.querySelector(".library-preview [data-streamdown=strong]")?.textContent==="Gateway document"',
+        'inert Markdown from remote profile',
+      )
+      expect(
+        await app.eval(
+          '!!document.querySelector(".library-preview a, .library-preview .workspace-heading, .library-preview .codicon-folder-opened")',
+        ),
+      ).toBe(false)
+      proxy.drop()
+      await app.waitFor(
+        '!!document.querySelector(".library-preview") && !document.querySelector(".library-tile img, .library-preview [data-streamdown=strong], .library-preview .codicon-desktop-download")',
+        'no remote bytes or downloads while offline',
+      )
+      writeFileSync(join(outputs, 'brief.md'), '**New remote bytes**')
+      proxy.resume()
+      await app.waitFor(
+        'document.querySelector(".library-preview [data-streamdown=strong]")?.textContent==="New remote bytes" && document.querySelector(".library-tile img")?.naturalWidth===42',
+        'fresh preview on the recovered profile',
+      )
+      await app.click('.library-preview button[aria-label="Open chat"]')
+      await app.waitFor('location.hash===' + JSON.stringify(original), 'the original remote chat')
+      expect(local.requests()).toHaveLength(0)
+    })
+  } finally {
+    proxy.close()
+  }
 }, 120_000)
 
 test('Hermes Cloud lists a team, remembers a machine disconnect, and connects through an audience-bound exchange', async () => {

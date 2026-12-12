@@ -5,7 +5,7 @@ import type { Artifact, ArtifactPage, MessageId, Session } from '@hermes/wire'
 import type { Backends } from '../app/backends'
 import { createResource } from '../core/latest'
 import type { LiveSession } from '../session/live'
-import { owner, refKey, type SessionRef } from '../core/ids'
+import { owner, ownerKey, refKey, type SessionRef } from '../core/ids'
 import { createStore } from '../core/store'
 import { sessionTitle } from '../sessions/title'
 
@@ -79,9 +79,18 @@ const flatten = (entries: Iterable<Indexed>): readonly LibraryItem[] =>
 export const distinct = (items: readonly LibraryItem[]): readonly LibraryItem[] => {
   const seen = new Set<string>()
   return items.filter(item => {
+    // Links and inline data are independent of any filesystem. Use the
+    // newest delivery's chat for navigation, even when a photo repeats.
+    const { identity, source, chat, cwd } = item
     const scope =
-      item.source && typeof item.source === 'object' ? refKey(item.chat) : item.chat.owner.connection
-    const key = scope + '\0' + item.identity
+      source && typeof source === 'object'
+        ? refKey(chat)
+        : source === 'profile'
+          ? ownerKey(chat.owner)
+          : encodeURIComponent(chat.owner.connection)
+    const key = /^(?:https?:|data:)/i.test(identity)
+      ? identity
+      : JSON.stringify([scope, /^\.\.?[\\/]/.test(identity) ? cwd : null, identity])
     if (seen.has(key)) return false
     seen.add(key)
     return true
@@ -221,3 +230,9 @@ export const localPath = (item: LibraryItem): string | null => {
   if (/^\.\.?[\\/]/.test(value)) return item.cwd ? item.cwd + '/' + value : null
   return value
 }
+
+export const available = (
+  item: LibraryItem,
+  backends: Backends,
+  online = backends.attached(item.chat.owner.profile).get(),
+) => /^(?:https?:|data:)/i.test(item.value) || (item.chat.owner.connection === backends.connection && online)

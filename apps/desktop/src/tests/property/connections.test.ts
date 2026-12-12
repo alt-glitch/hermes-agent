@@ -96,3 +96,25 @@ test('a failed manual redial after socket loss still recovers and follows its st
     unsubscribe()
   }
 }, 2500)
+
+test('each agent loses access to its own previews until it reconnects', async () => {
+  const primary = dialed('work', 'local')
+  let agent = dialed('photo', 'local')
+  const backends = await createBackends(async profile => (profile === null ? primary : agent), '0')
+  const photos = backends.attached('photo')
+  expect(photos.get()).toBe(false)
+  expect(agent.calls).toEqual([])
+  const seen: boolean[] = []
+  const stop = photos.subscribe(() => seen.push(photos.get()))
+  await backends.client('photo')
+  agent.drop()
+  expect(backends.connected.get()).toBe(true)
+  expect(photos.get()).toBe(false)
+  agent = dialed('photo', 'local')
+  await backends.reconnect('photo')
+  primary.drop()
+  expect(backends.connected.get()).toBe(false)
+  expect(photos.get()).toBe(true)
+  expect(seen).toEqual([true, false, true])
+  stop()
+})

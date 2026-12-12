@@ -284,7 +284,7 @@ test('remote previews ask only the owning machine for that exact delivery', asyn
     await expect(readRemote(backends, wrong)).rejects.toThrow('another machine')
   const found = await readRemote(backends, row('away', 'a'))
   expect(requests).toEqual([
-    { method: 'sessions.read_artifact', params: { session: 'chat', message, identity: '1' } },
+    { method: 'sessions.read_artifact', params: { session: 'chat', message, identity: '1', source: 'host' } },
   ])
   expect(remotePreview(found)).toEqual({ kind: 'text', text: '## Title', markdown: true, truncated: false })
   expect(remotePreview({ mime: 'text/html', data: btoa('<script>hello</script>') })).toMatchObject({
@@ -337,4 +337,69 @@ test('failed refresh keeps the last complete chat and a slow older response cann
   expect(library.state.get().rows.map(entry => entry.identity)).toEqual(['4'])
   await library.refresh([], () => turn)
   expect(library.state.get().rows).toHaveLength(0)
+})
+
+test('a page, web photo or inline image keeps one newest owner across machines', () => {
+  for (const [identity, value] of [
+    ['https://example.org/page', 'https://example.org/page'],
+    ['https://example.org/pic.png', 'https://example.org/pic.png'],
+    ['data:0001', 'data:image/png;base64,AAAA'],
+  ] as const) {
+    const kind = value.endsWith('/page') ? 'link' : 'image'
+    const photo = (connection: string, at: number): LibraryItem => ({
+      ...row(connection, 'a'),
+      identity,
+      value,
+      at,
+      kind,
+      source: null,
+    })
+    const recent = photo('away', 8)
+    const old = photo('local', 2)
+    expect(distinct([recent, old])).toEqual([recent])
+    expect(served(recent)).toBe(false)
+    expect(localPath(old)).toBeNull()
+  }
+})
+
+const chart = (cwd: string): LibraryItem => ({
+  ...row('local', 'a'),
+  cwd,
+  value: './chart.png',
+  identity: './chart.png',
+  kind: 'image',
+})
+
+test('identical relative image names in two folders and in two terminals remain separate', () => {
+  const first = chart('/work')
+  const second = chart('/another')
+  const guest = { ...first, source: { token: 'guest' } }
+  const other = { ...guest, chat: sessionRef(guest.chat.owner, 'chat2') }
+  expect(distinct([first, second, guest, other, chart('/work')])).toEqual([first, second, guest, other])
+})
+
+test('a photo holds its listed source for thumbnails, full previews and interrupted reads', async () => {
+  const requests: unknown[] = []
+  const pending = Promise.withResolvers<void>()
+  const entered = Promise.withResolvers<void>()
+  const backends = await connected((_, params) => {
+    requests.push(params)
+    if (requests.length === 3) {
+      entered.resolve()
+      return pending.promise
+    }
+    return { mime: 'image/png', data: 'AAAA' }
+  })
+  const photo = { ...row('away', 'a'), kind: 'image' as const, value: '/work/chart.png' }
+  await readRemote(backends, photo, true)
+  await readRemote(backends, { ...photo, source: 'profile' })
+  const interrupted = readRemote(backends, photo)
+  await entered.promise
+  const client = await backends.client()
+  client.detach('lost photo gateway')
+  await expect(interrupted).rejects.toThrow('lost photo gateway')
+  pending.resolve()
+  await expect(readRemote(backends, photo)).rejects.toThrow('not connected')
+  const query = { session: 'chat', message, identity: '1', source: 'host' }
+  expect(requests).toEqual([{ ...query, thumbnail: true }, { ...query, source: 'profile' }, query])
 })
