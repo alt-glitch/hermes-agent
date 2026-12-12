@@ -198,6 +198,48 @@ def widget_source(message: Message, identity: str) -> bool:
     return False
 
 
+_PROMPT_TOKEN = re.compile(
+    r"(`+)|(?<![\w/])@(file|folder|image|url|tool|line|terminal|session|git):"
+    r'''(`[^`\n]+`|"(?:\\.|[^"\\\n])+"|'[^'\n]+'|[^\s`"']+)'''
+    r"|:([\w-]{1,64})\[([^\]\n]{1,1024})\](?:\{name=([^}\n]{1,1024})\})?")
+
+
+def _prompt_targets(text: str) -> Iterator[str]:
+    # Keep in step with the prompt renderer. Consume code and quoted directives
+    # whole, so an example or another token's label can never confer access.
+    at = 0
+    while match := _PROMPT_TOKEN.search(text, at):
+        at = match.end()
+        ticks, kind, raw, canonical, label, name = match.groups()
+        if ticks:
+            end = text.find(ticks, at)
+            if end < 0:
+                return
+            at = end + len(ticks)
+        elif canonical in ("file", "image"):
+            yield name or label
+        elif kind in ("file", "image"):
+            if raw.startswith('"') and '\\"' in raw:
+                try:
+                    yield json.loads(raw)
+                except ValueError:
+                    continue
+            elif raw[0] in "`'\"":
+                yield raw[1:-1]
+            else:
+                yield raw.rstrip(",.;!?")
+
+
+def prompt_file(message: Message, target: str) -> str | None:
+    """A sent reference stays with the user row, never with the assistant's output library."""
+    if not target or message.role != "user" or message.display_kind == "hidden":
+        return None
+    for part in message.parts:
+        if isinstance(part, TextPart) and target in _prompt_targets(part.text):
+            return target
+    return None
+
+
 def linked_file(message: Message, target: str) -> str | None:
     """A named Markdown file link may be opened on demand without appearing
     in the library as a file the assistant produced."""

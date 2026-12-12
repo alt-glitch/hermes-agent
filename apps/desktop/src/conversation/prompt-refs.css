@@ -1,0 +1,79 @@
+.chat-reference {
+  display: inline-flex;
+  max-width: min(100%, 24em);
+  gap: 4px;
+  align-items: center;
+  vertical-align: text-bottom;
+  font-size: 0.94em;
+  font-weight: 500;
+  line-height: 1.45;
+  padding-inline: 5px;
+  border: 1px solid var(--ui-stroke-tertiary);
+  border-radius: 5px;
+  color: var(--ui-text-primary);
+  background: var(--ui-bg-quinary);
+}
+.chat-reference > span:last-child {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.chat-reference > img {
+  width: 1.3em;
+  height: 1.3em;
+  object-fit: cover;
+  border-radius: 3px;
+}
+.chat-reference > .codicon {
+  color: var(--ui-text-secondary);
+}
+.chat-reference:is([data-ref='session'], [data-ref='url'], [data-ref='skill']) > .codicon {
+  color: var(--ui-text-link, var(--ui-text-primary));
+}
+button.chat-reference:hover,
+a:hover > .chat-reference {
+  background: var(--ui-bg-hover);
+}
+.prompt-rich,
+.prompt-rich > .prompt-text {
+  min-width: 0;
+  max-width: 100%;
+}
+.prompt-rich {
+  align-items: flex-end;
+}
+.prompt-rich > .prompt-text {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.prompt-rich pre {
+  display: block;
+  padding: 8px;
+  background: var(--ui-bg-editor);
+  overflow-x: auto;
+  border-radius: 6px;
+  font-size: 0.92em;
+  text-align: start;
+}
+.prompt-prose {
+  display: inline;
+  vertical-align: baseline;
+  max-width: 100%;
+  text-align: inherit;
+  white-space: inherit;
+  user-select: text;
+}
+.prompt-prose code {
+  background: var(--ui-bg-editor);
+  border-radius: 4px;
+  padding-inline: 4px;
+}
+.prompt-pencil {
+  display: flex;
+  align-items: center;
+  height: 1.6em;
+  color: var(--ui-text-secondary);
+}
+.prompt-pencil:hover {
+  color: var(--ui-text-primary);
+}

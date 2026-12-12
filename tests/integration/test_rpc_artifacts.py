@@ -57,6 +57,7 @@ def test_only_visible_deliveries_of_this_chat_are_downloadable(tmp_path: Path) -
     (project / "delivered.md").write_bytes(b"Hello")
     (project / "unmentioned.md").write_bytes(b"private")
     (project / "my notes.md").write_bytes(b"Notes")
+    (project / "example.md").write_bytes(b"example only")
     (project / "config.yaml").write_bytes(b"secret")
     (project / "linked.md").symlink_to(project / "unmentioned.md")
     (project / "copy.md").hardlink_to(project / "unmentioned.md")
@@ -77,11 +78,15 @@ def test_only_visible_deliveries_of_this_chat_are_downloadable(tmp_path: Path) -
                "./apparently-safe.md", "./missing.md", "../another.txt", "https://example.org/another.md"]
     values = ["./delivered.md", str(picture), str(large), *refused]
     store = SessionStore(open_state(home))
+    prompt = 'Export @file:`my notes.md`, @file:config.yaml and @image:linked.md. Example `@file:example.md`'
+    prompt += '\n``@file:example.md``\n@tool:"Example @file:example.md"'
+    prompt += '\n```sh\n@file:example.md\n```'
     for chat in ("trip", "other"):
         store.create(SessionRecord(id=chat, source="desktop", model="m", started_at=1.0, cwd=str(project),
                                    profile_name="default", user_id=None, system_prompt="p", tool_surface="[]",
                                    billing_provider="custom", billing_base_url="http://x"),
-                     MessageRecord(role="user", content="export", timestamp=1.0, uid=chat + "-first"))
+                     MessageRecord(role="user", content=prompt if chat == "trip" else "export",
+                                   timestamp=1.0, uid=chat + "-first"))
     content = "\n".join(f'MEDIA:"{value}"' for value in values)
     content += "\n[Read my notes](./my%20notes.md)\n[config](./config.yaml)\n`[example](./unmentioned.md)`"
     store.append("trip", MessageRecord(role="assistant", content=content, timestamp=2.0, uid="delivery"))
@@ -99,6 +104,12 @@ def test_only_visible_deliveries_of_this_chat_are_downloadable(tmp_path: Path) -
         assert client.fails(read, {**note, "message": "trip-first"}) == "not_found"
         assert client.fails(read, {**note, "identity": "reference:./config.yaml"}) == "not_found"
         assert client.fails(read, {**note, "identity": "reference:./unmentioned.md"}) == "not_found"
+        prompt_read = {**params, "message": "trip-first", "identity": "prompt:my notes.md"}
+        assert client.ok(read, prompt_read)["data"] == "Tm90ZXM="
+        for name in ("my", "config.yaml", "linked.md", "unmentioned.md", "example.md", "./delivered.md"):
+            assert client.fails(read, {**prompt_read, "identity": "prompt:" + name}) == "not_found"
+        assert client.fails(read, {**prompt_read, "session": "other", "message": "other-first"}) == "not_found"
+        assert client.fails(read, {**params, "identity": "prompt:my notes.md"}) == "not_found"
         image = {**params, "identity": str(picture)}
         full = client.ok(read, image)
         assert full["mime"] == "image/png" and base64.b64decode(full["data"]) == picture.read_bytes()

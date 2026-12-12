@@ -15,6 +15,7 @@ import { ConfirmDialog } from '../menus/dialogs'
 import type { AttachmentView } from '../transcript/types'
 import { Codicon } from '../ui/icon'
 import { clockTime } from '../ui/time'
+import { PromptContent } from './prompt-content'
 import type { PromptBlock } from './project'
 
 /** Run a stored prompt again from its place, with these words (an edit) or its own. */
@@ -174,18 +175,14 @@ export const PromptRow = ({
             />
           ) : (
             block.text !== '' && (
-              <button
-                aria-label={t.t('assistant.thread.editMessage')}
-                className="prompt-bubble"
-                onClick={() => {
-                  // Finishing a drag-select is not a click to edit.
+              <PromptContent
+                text={block.text}
+                message={block.stored}
+                edit={() => {
                   if (window.getSelection()?.isCollapsed === false) return
                   if (from !== null) setEditing(true)
                 }}
-                type="button"
-              >
-                <span className="prompt-text">{block.text}</span>
-              </button>
+              />
             )
           )}
           {pin !== null && !editing && block.text !== '' && <PromptPin pin={pin} />}

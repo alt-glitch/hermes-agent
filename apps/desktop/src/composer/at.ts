@@ -58,8 +58,9 @@ export const pathRows = (items: readonly string[], scope: RefScope | null): AtRo
 /** Whitespace and directive punctuation must stay inside the reference.
  * Try the delimiters understood by the transcript before escaping quotes. */
 const quoted = (value: string): string => {
-  if (!/[\s()[\]{}<>"'`]/.test(value)) return value
+  if (!/[\s()[\]{}<>"'`]/.test(value) && !/[,.;!?]$/.test(value)) return value
   const delimiter = ['`', '"', "'"].find(mark => !value.includes(mark))
+  if (delimiter === '"' && value.endsWith('\\')) return JSON.stringify(value)
   return delimiter ? delimiter + value + delimiter : JSON.stringify(value)
 }
 

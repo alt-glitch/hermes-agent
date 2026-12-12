@@ -32,6 +32,8 @@ import { documentSource } from '../artifacts/documents'
 import { ThreadSession } from './thread-session'
 import { alertQuote, writtenNumbers } from './markdown-structure'
 import { MarkdownHeading, MarkdownTable } from './markdown-table'
+import { SessionLink } from './session-link'
+import { referenceTarget, sessionReferences } from './references'
 import { TrackedLink } from './tracked-link'
 import { trackedLink } from './tracked-links'
 import { cn } from '../ui/cn'
@@ -164,7 +166,7 @@ const CodeCard = ({
   return <RichFence code={code} language={language.toLowerCase()} fallback={fallback} />
 }
 
-const Link = ({
+export const Link = ({
   href,
   children,
   label,
@@ -280,6 +282,7 @@ const elementsOf = (live: boolean): Components => ({
 const LIVE = elementsOf(true)
 const SETTLED = elementsOf(false)
 const REMARK = [...Object.values(defaultRemarkPlugins), writtenNumbers]
+const REPLY_REMARK = [...REMARK, sessionReferences]
 
 /** Only assistant replies can resolve delivery links. The thread provides
  * the renderer so document previews can render Markdown independently. */
@@ -288,6 +291,8 @@ export const withDeliveries = (
 ): Components => ({
   ...SETTLED,
   a: ({ href, children, node }) => {
+    const target = href && referenceTarget(href)
+    if (target) return <SessionLink target={target} />
     if (href?.startsWith('#media:')) return <InlineDelivery href={href}>{children}</InlineDelivery>
     const link = (
       <Link href={href} label={node && toText(node)}>
@@ -355,7 +360,7 @@ export const Markdown = memo(
           mode={live ? 'streaming' : 'static'}
           parseIncompleteMarkdown={live}
           plugins={markdown.plugins}
-          remarkPlugins={REMARK}
+          remarkPlugins={components && !live ? REPLY_REMARK : REMARK}
         >
           {components && !live ? renderDeliveries(text) : text}
         </Streamdown>

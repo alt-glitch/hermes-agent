@@ -1,6 +1,7 @@
 // Keep the real consent, webview attachment, partition and wrapper. Replace
 // only third-party bytes and fail closed if the partition ever changes.
 import { app, session } from 'electron'
+import { Buffer } from 'node:buffer'
 import { appendFileSync } from 'node:fs'
 import { join } from 'node:path'
 
@@ -48,7 +49,17 @@ app.on('web-contents-created', (_created, contents) => {
     // Main mutates this object on attach. Inspect the final preferences.
     contents.once('did-attach-webview', (_attached, guest) => {
       guest.on('console-message', ({ message }) => {
-        if (message === 'Offline player painted') record('painted.log', message)
+        if (message !== 'Offline player painted') return
+        // A guest can finish painting while its host still shows the empty
+        // placeholder. Wait for the orange fixture in the composite itself.
+        const composited = async () => {
+          if (guest.isDestroyed() || contents.isDestroyed()) return
+          const frame = await contents.capturePage()
+          if (frame.toBitmap().includes(Buffer.from('77aaffff'.repeat(8), 'hex')))
+            record('painted.log', message)
+          else setTimeout(() => void composited(), 50)
+        }
+        void composited()
       })
       record('guest.log', {
         preload: !!prefs.preload,

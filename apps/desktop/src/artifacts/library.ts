@@ -206,7 +206,7 @@ export const createLibrary = (backends: Backends) => {
 
 export const isUpload = (item: Pick<LibraryItem, 'identity'>) => item.identity.startsWith('upload:')
 export const serverOnly = (item: Pick<LibraryItem, 'identity'>) =>
-  isUpload(item) || item.identity.startsWith('reference:')
+  isUpload(item) || item.identity.startsWith('reference:') || item.identity.startsWith('prompt:')
 
 export const localPath = (item: LibraryItem): string | null => {
   const value = item.value
