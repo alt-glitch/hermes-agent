@@ -8,7 +8,7 @@ import { useAvailable } from './use-outputs'
 import { available, isUpload, localPath, type LibraryItem } from './library'
 import { served, readRemote, remoteUrl } from './remote'
 import { RemotePreview } from './remote-preview'
-import { GalleryControls } from './gallery'
+import { ImageSteps, ImageZoom } from './gallery'
 
 export const openChat = (services: Services, item: LibraryItem) => {
   const { owner, sessionId } = item.chat
@@ -181,26 +181,33 @@ export const ItemPreview = ({
   }
   const description = isUpload(item) || item.value.startsWith('data:') ? item.title : item.value
   const size = { width: scale * 100 + '%', height: scale * 100 + '%' }
+  const steps = <ImageSteps count={images.length} index={index} change={change} />
+  const zoom = <ImageZoom scale={scale} setScale={setScale} />
   const body = (
     <>
       {image ? (
-        <div className="library-image-view">
-          {inline ? (
-            <button
-              ref={trigger}
-              type="button"
-              aria-label={t.t('features.library.enlarge')}
-              style={size}
-              onClick={() => enlarge(true)}
-            >
-              <Picture key={item.key} item={item} full />
-            </button>
-          ) : (
+        inline ? (
+          <div className="library-stage">
+            <div className="library-image-view">
+              <button
+                ref={trigger}
+                type="button"
+                aria-label={t.t('features.library.enlarge')}
+                style={size}
+                onClick={() => enlarge(true)}
+              >
+                <Picture key={item.key} item={item} full />
+              </button>
+            </div>
+            <div className="library-zoom">{zoom}</div>
+          </div>
+        ) : (
+          <div className="library-image-view">
             <div style={size}>
               <Picture key={item.key} item={item} full />
             </div>
-          )}
-        </div>
+          </div>
+        )
       ) : path ? (
         <FilePreview key={path} path={path} profile={item.chat.owner.profile} close={close} />
       ) : ready && served(item) ? (
@@ -208,52 +215,67 @@ export const ItemPreview = ({
       ) : (
         <p>{t.t('fileMenu.revealUnavailable')}</p>
       )}
-      <div className="library-tools">
-        {image && (
-          <GalleryControls
-            count={images.length}
-            index={index}
-            scale={scale}
-            change={change}
-            setScale={setScale}
-          />
+      <div className={inline ? 'library-meta' : 'library-tools'}>
+        {inline ? (
+          <dl>
+            <div>
+              <dt>{t.t('features.library.meta.chat')}</dt>
+              <dd title={item.title}>{item.title}</dd>
+            </div>
+            <div>
+              <dt>{t.t('features.library.meta.created')}</dt>
+              <dd>{new Date(item.at * 1000).toLocaleString(t.locale)}</dd>
+            </div>
+            <div>
+              <dt>{t.t('features.library.meta.path')}</dt>
+              <dd title={description}>{item.value.startsWith('data:') ? item.label : description}</dd>
+            </div>
+          </dl>
+        ) : (
+          image && (
+            <>
+              {steps}
+              {zoom}
+            </>
+          )
         )}
-        <button
-          className="library-chat"
-          type="button"
-          aria-label={t.t('features.library.openChat')}
-          onClick={() => {
-            close()
-            openChat(services, item)
-          }}
-        >
-          <Codicon name="comment" />
-          <span>{item.title}</span>
-        </button>
-        {!isUpload(item) && !item.value.startsWith('data:') && <Copy item={item} />}
-        {path && (
+        <div className="library-actions">
+          {!isUpload(item) && !item.value.startsWith('data:') && <Copy item={item} />}
+          {path && (
+            <button
+              type="button"
+              aria-label={t.t('sidebar.projects.reveal')}
+              onClick={() => bridge.send('shell.reveal', { path })}
+            >
+              <Codicon name="folder-opened" />
+            </button>
+          )}
+          {ready && (path || item.value.startsWith('data:') || web(item) || served(item)) && (
+            <button
+              type="button"
+              aria-label={t.t(web(item) ? 'preview.openInBrowser' : 'features.library.download')}
+              onClick={() => void download(services, item)}
+            >
+              <Codicon name={web(item) ? 'link-external' : 'desktop-download'} />
+            </button>
+          )}
           <button
+            className="library-chat"
             type="button"
-            aria-label={t.t('sidebar.projects.reveal')}
-            onClick={() => bridge.send('shell.reveal', { path })}
+            aria-label={t.t('features.library.openChat')}
+            onClick={() => {
+              close()
+              openChat(services, item)
+            }}
           >
-            <Codicon name="folder-opened" />
+            <Codicon name="comment" />
+            <span>{inline ? t.t('features.library.openChat') : item.title}</span>
           </button>
-        )}
-        {ready && (path || item.value.startsWith('data:') || web(item) || served(item)) && (
-          <button
-            type="button"
-            aria-label={t.t(web(item) ? 'preview.openInBrowser' : 'features.library.download')}
-            onClick={() => void download(services, item)}
-          >
-            <Codicon name={web(item) ? 'link-external' : 'desktop-download'} />
-          </button>
-        )}
+        </div>
       </div>
     </>
   )
   if (inline) {
-    const when = new Date(item.at * 1000).toLocaleString(t.locale)
     return (
       <div className="library-preview library-detail" onKeyDown={keys}>
         <header>
@@ -265,10 +287,9 @@ export const ItemPreview = ({
             <h1 ref={title} tabIndex={-1}>
               {item.label}
             </h1>
-            <small title={description}>
-              {description} · {when}
-            </small>
+            {!image && <small>Markdown</small>}
           </div>
+          {image && <div className="library-tools">{steps}</div>}
         </header>
         {body}
         {image && images.length > 1 && (
@@ -278,7 +299,7 @@ export const ItemPreview = ({
                 type="button"
                 key={row.key}
                 aria-label={row.label}
-                aria-pressed={row.key === item.key}
+                aria-current={row.key === item.key ? 'true' : undefined}
                 onClick={() => select(row.key)}
               >
                 <Picture item={row} />

@@ -292,6 +292,11 @@ test('portal: artifact library pages and zooms without losing the active collect
       'document.querySelector(".library-tools")?.innerText.includes("26 of 26")',
       'next image',
     )
+    await app.waitFor(
+      'document.querySelector(".library-strip [aria-current]")?.getAttribute("aria-label")==="drawing-25.svg" && document.querySelector(".library-meta dl > div:last-child dd")?.textContent.endsWith("drawing-25.svg")',
+      'current image, metadata and thumbnail agree',
+    )
+    await app.screenshot(w.dir + '/library-image-portal.png')
     await app.click('button[aria-label="Open full size"]')
     await app.waitFor('!!document.querySelector("[role=dialog] .library-image-view img")', 'enlarged drawing')
     await app.press('Escape')

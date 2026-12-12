@@ -4,45 +4,52 @@ import { Codicon } from '../ui/icon'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '../ui/dialog'
 import './library.css'
 
-export const GalleryControls = ({
+export const ImageSteps = ({
   count,
   index,
-  scale,
   change,
-  setScale,
   wrap = false,
 }: {
   readonly count: number
   readonly index: number
-  readonly scale: number
   readonly change: (by: number) => void
-  readonly setScale: (scale: number) => void
   readonly wrap?: boolean
+}) => {
+  const { t } = useServices()
+  if (count <= 1) return null
+  return (
+    <>
+      <button
+        type="button"
+        aria-label={t.t('features.library.previousImage')}
+        disabled={!wrap && index === 0}
+        onClick={() => change(-1)}
+      >
+        <Codicon name="chevron-left" />
+      </button>
+      <span>{t.t('features.library.position', { index: index + 1, total: count })}</span>
+      <button
+        type="button"
+        aria-label={t.t('features.library.nextImage')}
+        disabled={!wrap && index === count - 1}
+        onClick={() => change(1)}
+      >
+        <Codicon name="chevron-right" />
+      </button>
+    </>
+  )
+}
+
+export const ImageZoom = ({
+  scale,
+  setScale,
+}: {
+  readonly scale: number
+  readonly setScale: (scale: number) => void
 }) => {
   const { t } = useServices()
   return (
     <>
-      {count > 1 && (
-        <>
-          <button
-            type="button"
-            aria-label={t.t('features.library.previousImage')}
-            disabled={!wrap && index === 0}
-            onClick={() => change(-1)}
-          >
-            <Codicon name="chevron-left" />
-          </button>
-          <span>{t.t('features.library.position', { index: index + 1, total: count })}</span>
-          <button
-            type="button"
-            aria-label={t.t('features.library.nextImage')}
-            disabled={!wrap && index === count - 1}
-            onClick={() => change(1)}
-          >
-            <Codicon name="chevron-right" />
-          </button>
-        </>
-      )}
       <button
         type="button"
         aria-label={t.t('features.library.zoomOut')}
@@ -165,14 +172,8 @@ export const Gallery = ({
           </div>
         </div>
         <div className="library-tools">
-          <GalleryControls
-            wrap
-            count={images.length}
-            index={index}
-            scale={scale}
-            setScale={setScale}
-            change={change}
-          />
+          <ImageSteps count={images.length} index={index} change={change} wrap />
+          <ImageZoom scale={scale} setScale={setScale} />
           {!network && (
             <button
               type="button"
