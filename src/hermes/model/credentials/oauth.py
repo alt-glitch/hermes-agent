@@ -437,31 +437,55 @@ def _commit(document: dict[str, Any], ref: GrantRef, spec: RefreshSpec, tokens: 
             row["last_refresh"] = z_time(now)
 
 
+def _quarantine_rejected_pair(document: dict[str, Any], spec: RefreshSpec, rejected: Grant) -> bool:
+    """A pooled Codex or xAI login can alias the singleton. Only the rejected grant can
+    clear that login, never an unrelated manual account or a newer rotation."""
+    def matches(pair: object) -> bool:
+        refresh_token = _text(pair, "refresh_token")
+        if refresh_token:
+            return refresh_token == rejected.refresh_token
+        return bool(rejected.access_token) and _text(pair, "access_token") == rejected.access_token
+
+    login = _home(document, GrantRef(spec.provider))
+    if not isinstance(login, dict) or not matches(login.get(spec.tokens_key)):
+        return False
+    rows = pool_rows(document, spec.provider)
+    rows[:] = [row for row in rows if not (_text(row, "source") == spec.mirror and matches(row))]
+    return True
+
+
 def _sign_in_again(document: dict[str, Any], ref: GrantRef, spec: RefreshSpec, code: str, message: str,
-                   now: float, reason: str, environ: Mapping[str, str]) -> None:
+                   now: float, reason: str, environ: Mapping[str, str], rejected: Grant | None) -> None:
     """Drop the spent pair everywhere it is written and say so in `main`'s words. A file another
     program owns is left as it is: only the row leaves rotation."""
     home = _home(document, ref)
-    site = site_of(spec, home, ref)
-    pair = home if site is not None else _pair(home, ref, spec)
-    old_access = _text(pair, "access_token")
-    if isinstance(pair, dict) and ref.row_id is None:
-        for name in ("access_token", "refresh_token", *spec.spent):
-            pair.pop(name, None)
-    if ref.row_id is None:
-        spec.settle(home, environ)
-        home[AUTH_ERROR] = {"provider": ref.provider, "code": code, "message": message,
-                            "reason": reason, "relogin_required": True, "at": iso_now(now)}
+    home.pop(INTENT, None)
     if ref.row_id is not None:
         # An added login keeps its spent pair, as `main` keeps it: dead, it is never sent or POSTed again.
         home.update(last_status=str(RowStatus.DEAD), last_status_at=now, last_error_code=None,
                     last_error_reason=code, last_error_message=message)
+    if rejected is not None:
+        if not _quarantine_rejected_pair(document, spec, rejected):
+            return
+        ref = GrantRef(ref.provider)
+        home = _home(document, ref)
+    elif ref.row_id is not None:
+        return
+    pair = _pair(home, ref, spec)
+    old_access = _text(pair, "access_token")
+    if isinstance(pair, dict):
+        for name in ("access_token", "refresh_token", *spec.spent):
+            pair.pop(name, None)
+    spec.settle(home, environ)
+    home[AUTH_ERROR] = {"provider": ref.provider, "code": code, "message": message,
+                        "reason": reason, "relogin_required": True, "at": iso_now(now)}
+    if rejected is not None:
+        return
     for row in _mirrors(document, ref, spec, old_access):
         row.pop("refresh_token", None)
         row["access_token"] = ""
         row.update(last_status=str(RowStatus.DEAD), last_status_at=now, last_error_code=401,
                    last_error_reason=code, last_error_message=message)
-    home.pop(INTENT, None)
 
 
 # The one writer -------------------------------------------------------------------------------
@@ -556,7 +580,7 @@ def _refresh_locked(store: AuthStore, ref: GrantRef, spec: RefreshSpec, post: Po
     if state is GrantState.INTERRUPTED:
         _declare(store, ref, spec, "refresh_interrupted",
                  "A token refresh was interrupted before its result was saved.", now, reason=reason)
-    if state is GrantState.LIVE and not force and held.access_token != failed:
+    if state is GrantState.LIVE and held.access_token != failed and (failed or not force):
         return held  # fresh, or a peer replaced the token the request was refused with
     try:
         requests = () if spec.exchange else spec.requests(home, held.refresh_token, user_agent, timeout, post)
@@ -580,7 +604,8 @@ def _refresh_locked(store: AuthStore, ref: GrantRef, spec: RefreshSpec, post: Po
                        epoch_seconds(now))
         return committed
     if outcome.terminal:
-        _declare(store, ref, spec, outcome.code, outcome.message, now, places=places, reason=reason)
+        rejected = held if spec.tokens_key and reason == "credential_pool_refresh_failure" else None
+        _declare(store, ref, spec, outcome.code, outcome.message, now, places=places, reason=reason, rejected=rejected)
     store.transact(lambda document: _home(document, ref).pop(INTENT, None), now=now)
     raise RefreshUnavailable(ref, outcome.code, outcome.message, outcome.retry_after)
 
@@ -618,9 +643,11 @@ def _write_file(site: FileSite, path: Path, tokens: Tokens, now: float) -> None:
 
 
 def _declare(store: AuthStore, ref: GrantRef, spec: RefreshSpec, code: str, message: str, now: float,
-             cause: BaseException | None = None, *, places: Places | None = None, reason: str) -> NoReturn:
+             cause: BaseException | None = None, *, places: Places | None = None, reason: str,
+             rejected: Grant | None = None) -> NoReturn:
     environ = (places or default_places(store)).environ
-    store.transact(lambda document: _sign_in_again(document, ref, spec, code, message, now, reason, environ), now=now)
+    store.transact(lambda document: _sign_in_again(document, ref, spec, code, message, now, reason, environ, rejected),
+                   now=now)
     if ref.row_id is None:
         spec.after("dead", {}, places or default_places(store), epoch_seconds(now))
     raise SignInRequired(ref, code, f"{message} Sign in to {ref.provider} again.") from cause

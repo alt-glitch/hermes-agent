@@ -315,3 +315,105 @@ def test_a_profile_borrows_nothing_from_a_corrupt_root_and_never_writes_it(tmp_p
     store.transact(lambda document: document.setdefault("providers", {}).update({"nous": {"access_token": "t"}}))
     assert (root / "auth.json").read_text() == broken
     assert json.loads((profile / "auth.json").read_text())["providers"]["nous"] == {"access_token": "t"}
+
+
+POOL_FAILURE = "credential_pool_refresh_failure"
+
+
+def _reject(_: TokenRequest) -> TokenReply:
+    return TokenReply(400, b'{"error":"invalid_grant"}')
+
+
+def test_codex_recovery_drops_only_the_rejected_login_mirror(tmp_path: Path) -> None:
+    document = main_shaped()
+    rows = document["credential_pool"]["openai-codex"]
+    # A separately added login can even carry the same access token with a different refresh grant.
+    other = dict(rows[0], id="manual", source="manual:device_code", refresh_token="other-grant",
+                 last_status="exhausted", last_error_reset_at=time.time() + 600)
+    rows.append(other)
+    path = write(tmp_path, document)
+    with pytest.raises(SignInRequired):
+        refresh(AuthStore.at(tmp_path), CODEX, _reject, reason=POOL_FAILURE)
+    after = json.loads(path.read_text())
+    login = after["providers"]["openai-codex"]
+    assert login["last_auth_error"]["relogin_required"] is True
+    assert login["tokens"] == {"account_id": "acct-1", "id_token": "idt"}
+    assert after["credential_pool"]["openai-codex"] == [other]
+    assert after["credential_pool"]["openrouter"] == document["credential_pool"]["openrouter"]
+    assert after["suppressed_sources"] == document["suppressed_sources"]
+
+
+@pytest.mark.parametrize("shared", [True, False])
+def test_a_refused_manual_grant_can_only_clear_a_matching_login(tmp_path: Path, shared: bool) -> None:
+    document = main_shaped()
+    rows = document["credential_pool"]["openai-codex"]
+    manual = dict(rows[0], id="alternate", source="manual:device_code")
+    if not shared:
+        manual.update(access_token="another-token", refresh_token="other-grant")
+    rows.append(manual)
+    path = write(tmp_path, document)
+    store = AuthStore.at(tmp_path)
+    with pytest.raises(SignInRequired):
+        ref = GrantRef("openai-codex", store.read().rows("openai-codex")[1].id)
+        refresh(store, ref, _reject, reason=POOL_FAILURE, force=True)
+    after = json.loads(path.read_text())
+    login = after["providers"]["openai-codex"]
+    remaining = after["credential_pool"]["openai-codex"]
+    assert remaining[-1]["id"] == "alternate" and remaining[-1]["last_status"] == "dead"
+    if shared:
+        assert len(remaining) == 1 and login["last_auth_error"]["relogin_required"] is True
+    else:
+        assert login == document["providers"]["openai-codex"]
+        assert remaining[0] == rows[0]
+
+
+@pytest.mark.parametrize("reply", [TokenReply(429, b"{}"), TokenReply(503, b"{}"), TokenReply(200, b"not JSON")])
+def test_a_temporary_refresh_failure_keeps_both_copies(tmp_path: Path, reply: TokenReply) -> None:
+    document = main_shaped()
+    path = write(tmp_path, document)
+    with pytest.raises(RefreshUnavailable):
+        refresh(AuthStore.at(tmp_path), CODEX, lambda _: reply, reason=POOL_FAILURE)
+    after = json.loads(path.read_text())
+    assert after["providers"] == document["providers"]
+    assert after["credential_pool"] == document["credential_pool"]
+
+
+def test_a_401_for_an_old_bearer_does_not_spend_the_peer_rotation(tmp_path: Path) -> None:
+    access = jwt(time.time() + 3600)
+    path = write(tmp_path, main_shaped(access, "peer-grant"))
+    before = path.read_bytes()
+    held = refresh(AuthStore.at(tmp_path), CODEX, _reject, failed_access_token="older-access", force=True,
+                   reason=POOL_FAILURE)
+    assert held.access_token == access and held.refresh_token == "peer-grant"
+    assert path.read_bytes() == before
+
+
+def test_borrowed_codex_refusal_only_changes_the_grant_owner(tmp_path: Path) -> None:
+    owner = write(tmp_path, main_shaped())
+    child = tmp_path / "profiles" / "work"
+    child.mkdir(parents=True)
+    local = write(child, {"version": 1, "providers": {"nous": {"access_token": "local"}}})
+    before = local.read_bytes()
+    with pytest.raises(SignInRequired):
+        refresh(AuthStore.at(child), CODEX, _reject, reason=POOL_FAILURE)
+    root = json.loads(owner.read_text())
+    assert root["credential_pool"]["openai-codex"] == []
+    assert root["providers"]["openai-codex"]["last_auth_error"]["relogin_required"] is True
+    assert local.read_bytes() == before
+
+
+def test_xai_tier_denial_preserves_the_login_until_an_actual_grant_refusal(tmp_path: Path) -> None:
+    provider = "xai-oauth"
+    tokens = {"access_token": "old", "refresh_token": "synthetic"}
+    login = {"tokens": tokens, "discovery": {"token_endpoint": "https://auth.x.ai/oauth2/token"}}
+    row = {"id": "first", "source": "device_code", "auth_type": "oauth", **tokens}
+    path = write(tmp_path, {"providers": {provider: login}, "credential_pool": {provider: [row]}})
+    store = AuthStore.at(tmp_path)
+    ref = GrantRef(provider)
+    with pytest.raises(RefreshUnavailable):
+        refresh(store, ref, lambda _: TokenReply(403, b"{}"), force=True, reason=POOL_FAILURE)
+    assert json.loads(path.read_text())["credential_pool"][provider] == [row]
+    assert store.read().provider_state(provider) == login
+    with pytest.raises(SignInRequired):
+        refresh(store, ref, _reject, force=True, reason=POOL_FAILURE)
+    assert json.loads(path.read_text())["credential_pool"][provider] == []

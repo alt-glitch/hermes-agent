@@ -53,9 +53,6 @@ class Case:
     # An intended difference (`contracts/intended/REASONS.md`): (requests `main` sends, requests this build
     # sends, how this build's words begin); the exit code is still `main`'s.
     intended: tuple[int, int, str] | None = None
-    # A difference left in another owner's code: the requests and words are judged, and the test is an
-    # expected failure (strict) on `auth.json` until that code changes.
-    pending: str = ""
     # A scenario `main` cannot be run on in this harness: skipped with the reason, never counted as a match.
     unjudged: str = ""
 
@@ -460,9 +457,7 @@ SCENARIOS.update({
     "Codex 401 token expired, the refresh succeeds: refreshed once, resent": Case(
         CODEX, CODEX_ENV, [CODEX_EXPIRED, OK], CODEX_AUTH, [CODEX_RENEWED]),
     "Codex 401 token expired, the refresh is refused: sign in again": Case(
-        CODEX, CODEX_ENV, [CODEX_EXPIRED], CODEX_AUTH, [GRANT_GONE],
-        pending="credentials/seed.py keeps a Codex `device_code` row whose login was cleared (benched dead, "
-                "no token); main's next load drops it"),
+        CODEX, CODEX_ENV, [CODEX_EXPIRED], CODEX_AUTH, [GRANT_GONE]),
     "Nous 401, the refresh succeeds: refreshed once, resent": Case(
         NOUS, NOUS_ENV, [NOUS_EXPIRED, OK], NOUS_AUTH, [NOUS_RENEWED]),
     "Nous 401, the refresh is refused: sign in again": Case(NOUS, NOUS_ENV, [NOUS_EXPIRED], NOUS_AUTH, [GRANT_GONE]),
@@ -511,11 +506,6 @@ def test_recovery_sends_what_main_sends(tmp_path: Path, name: str) -> None:
     if scenario.unjudged:
         pytest.skip(scenario.unjudged)
     main, ours = run("main", tmp_path, scenario), run("ours", tmp_path, scenario)
-    if scenario.pending:
-        assert (ours["sent"], ours["tokens"], ours["outputs"]) == (main["sent"], main["tokens"], main["outputs"])
-        with pytest.raises(AssertionError):
-            check(main, ours)
-        pytest.xfail(scenario.pending)
     if scenario.intended is None:
         check(main, ours)
         return
