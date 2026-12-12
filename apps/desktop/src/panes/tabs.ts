@@ -52,29 +52,31 @@ const remove = (from: Group, tab: ChatTab): Group | null => {
   return { tabs, selected: from.opener ?? neighbor, opener: null }
 }
 
-const savedTabs = s.object({
-  focus: s.number({ int: true, min: 0 }),
-  groups: s.array(
+const savedTab = s.object({
+  profile: s.brand(s.string(), isProfileId, 'profile'),
+  chat: s.union(
     s.object({
-      selected: s.number({ int: true, min: 0 }),
-      tabs: s.array(
-        s.object({
-          profile: s.brand(s.string(), isProfileId, 'profile'),
-          chat: s.union(
-            s.object({
-              session: s.brand(s.string(), (id): id is SessionId => isId('SessionId', id), 'session'),
-            }),
-            s.object({
-              draft: s.string({ pattern: /^[0-9a-f-]{36}$/ }),
-              folder: s.optional(s.nullable(s.string({ min: 1 }))),
-              gatewayFolder: s.optional(s.string({ min: 1 })),
-              project: s.optional(s.string({ min: 1 })),
-            }),
-          ),
-        }),
-      ),
+      session: s.brand(s.string(), (id): id is SessionId => isId('SessionId', id), 'session'),
+    }),
+    s.object({
+      draft: s.string({ pattern: /^[0-9a-f-]{36}$/ }),
+      folder: s.optional(s.nullable(s.string({ min: 1 }))),
+      gatewayFolder: s.optional(s.nullable(s.string({ min: 1 }))),
+      project: s.optional(s.string({ min: 1 })),
     }),
   ),
+})
+
+// Preserve the saved indices until each pane's selection has been resolved.
+// One obsolete entry should leave a hole, never invalidate its neighbors.
+const savedIndex = s.withDefault(s.number({ int: true, min: 0 }), 0)
+const savedGroup = s.object({
+  selected: savedIndex,
+  tabs: s.array(s.withDefault(s.nullable(savedTab), null)),
+})
+const savedTabs = s.object({
+  focus: savedIndex,
+  groups: s.array(s.withDefault(s.nullable(savedGroup), null)),
 })
 
 interface Options {
@@ -134,45 +136,41 @@ export const createChatTabs = (
   }
   const fresh = (profile = home) => make(profile, { kind: 'new-chat' })
   const restore = (): ChatDeck => {
-    const fallback = group(fresh())
-    if (persist) {
-      const saved = kv.get(storage)
-      if (saved) {
-        let data: unknown
-        try {
-          data = JSON.parse(saved)
-        } catch {
-          data = null
-        }
-        const decoded = savedTabs.parse(data)
-        if (decoded.ok) {
-          const keys = new Set<string>()
-          const groups = decoded.value.groups.map(entry => {
-            const tabs: ChatTab[] = []
-            for (const { profile, chat } of entry.tabs) {
-              if (!profiles.has(profile)) continue
-              const tab =
-                'session' in chat
-                  ? make(profile, target(profile, chat.session))
-                  : make(
-                      profile,
-                      { kind: 'new-chat' },
-                      chat.draft,
-                      connection === 'local' ? chat.folder : chat.gatewayFolder,
-                      chat.project,
-                    )
-              if (keys.has(tab.key)) continue
-              keys.add(tab.key)
-              tabs.push(tab)
-            }
-            const selected = tabs[entry.selected] ?? tabs[0]
-            return selected ? { tabs, selected, opener: null } : group(fresh())
-          })
-          const active = groups[decoded.value.focus] ?? groups[0]
-          if (active) return { groups, active }
-        }
+    const saved = persist ? kv.get(storage) : null
+    if (saved) {
+      const decoded = s.parseJsonText(savedTabs, saved)
+      if (decoded.ok) {
+        const keys = new Set<string>()
+        const groups = decoded.value.groups.map(entry => {
+          if (!entry) return group(fresh())
+          const tabs: ChatTab[] = []
+          let selected: ChatTab | undefined
+          for (const [index, item] of entry.tabs.entries()) {
+            if (!item || !profiles.has(item.profile)) continue
+            const { profile, chat } = item
+            const tab =
+              'session' in chat
+                ? make(profile, target(profile, chat.session))
+                : make(
+                    profile,
+                    { kind: 'new-chat' },
+                    chat.draft,
+                    connection === 'local' ? chat.folder : chat.gatewayFolder,
+                    chat.project,
+                  )
+            if (keys.has(tab.key)) continue
+            keys.add(tab.key)
+            tabs.push(tab)
+            if (index === entry.selected) selected = tab
+          }
+          selected ??= tabs[0]
+          return selected ? { tabs, selected, opener: null } : group(fresh())
+        })
+        const active = groups[decoded.value.focus] ?? groups[0]
+        if (active) return { groups, active }
       }
     }
+    const fallback = group(fresh())
     return { groups: [fallback], active: fallback }
   }
   const state = createStore<ChatDeck>(restore())
@@ -202,7 +200,7 @@ export const createChatTabs = (
                     project: tab.project ?? undefined,
                     ...(connection === 'local'
                       ? { folder: tab.folder.get() }
-                      : { gatewayFolder: tab.folder.get() ?? undefined }),
+                      : { gatewayFolder: tab.folder.get() }),
                   },
           })),
         })),

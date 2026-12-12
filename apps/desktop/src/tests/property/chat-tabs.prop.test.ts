@@ -259,6 +259,69 @@ test('project tabs preserve draft folders through restart, delayed pickers and e
   expect(remote.tabs.active.get().folder.get()).toBeUndefined()
 })
 
+test('a retired agent before the selected draft does not shift selection on restart', () => {
+  const kv = memoryKeyValue()
+  const { tabs } = setup(kv)
+  tabs.active.get().buffer.edit(text('first'))
+  tabs.startIn('retired', undefined, 'old')
+  tabs.active.get().buffer.edit(text('retired'))
+  tabs.startIn('other', undefined, 'review')
+  tabs.active.get().buffer.edit(text('kept'))
+  tabs.startIn('default', '/workspace')
+  tabs.slot(2)
+  const restored = setup(kv)
+  expect(restored.tabs.state.get().active.tabs.map(tab => tab.profile)).toEqual([
+    'default',
+    'other',
+    'default',
+  ])
+  expect(restored.tabs.active.get().project).toBe('review')
+  expect(restored.typed()).toBe('kept')
+})
+
+test('broken or duplicate tab records leave valid drafts in their original panes', () => {
+  const kv = memoryKeyValue()
+  const { tabs, splits } = setup(kv)
+  const first = tabs.active.get()
+  first.buffer.edit(text('first'))
+  tabs.split(tabs.state.get().active, 'rows')
+  const selected = tabs.active.get()
+  selected.buffer.edit(text('active'))
+  tabs.newTab()
+  const last = tabs.active.get()
+  last.buffer.edit(text('last'))
+  const saved = (draft: string) => ({ profile: selected.profile, chat: { draft } })
+  kv.set(
+    'hermes.desktop.tabs.v1:local/default',
+    JSON.stringify({
+      focus: 1,
+      groups: [
+        { selected: 0, tabs: [saved(first.draftId)] },
+        {
+          selected: 2,
+          tabs: [saved(first.draftId), saved('invalid'), saved(selected.draftId), saved(last.draftId)],
+        },
+      ],
+    }),
+  )
+  const restored = setup(kv, 'local', splits.get())
+  expect(restored.tabs.state.get().groups.map(group => group.tabs.length)).toEqual([1, 2])
+  expect(restored.typed()).toBe('active')
+  restored.tabs.slot(1)
+  expect(restored.typed()).toBe('last')
+})
+
+test('a gateway draft remembers explicit Home separately from an untouched folder', () => {
+  const kv = memoryKeyValue()
+  const { tabs } = setup(kv, 'lab')
+  tabs.startIn('default', null)
+  const restored = setup(kv, 'lab')
+  expect(restored.tabs.active.get().folder.get()).toBeNull()
+  restored.tabs.newTab()
+  expect(restored.tabs.state.get().active.tabs).toHaveLength(2)
+  expect(restored.tabs.active.get().folder.get()).toBeUndefined()
+})
+
 test('reapplying a grid does not accumulate temporary blank chat tabs', () => {
   const { tabs, splits } = setup()
   const first = tabs.active.get()

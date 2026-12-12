@@ -26,6 +26,41 @@ const chord = async (app: AppWindow, letter: string, shift = false) => {
   await app.page.call('Input.dispatchKeyEvent', { type: 'keyUp', ...key })
 }
 
+test('portal: a stale tab cannot displace a selected unsent draft after restart', async () => {
+  const w = await World.create([])
+  world = w
+  const first = await w.launch()
+  await guard(w, first, 'tab-restore-setup', async () => {
+    await first.waitFor(`!!document.querySelector('${box}')`, 'fresh draft')
+    await first.eval(`document.querySelector('${box}').focus()`)
+    await first.type('First draft')
+    await first.click('.portal-tab-new')
+    await first.waitFor(`${count}===2 && ${content}===''`, 'another draft')
+    await first.eval(`document.querySelector('${box}').focus()`)
+    await first.type('Selected draft')
+    await first.waitFor(`${content}==='Selected draft'`, 'selected text')
+    // An interrupted migration left one obsolete entry before the selected draft.
+    await first.eval(`(() => {
+      const key = 'hermes.desktop.tabs.v1:local/default'
+      const state = JSON.parse(localStorage.getItem(key))
+      const strip = state.groups[state.focus]
+      strip.tabs.splice(1, 0, {profile:'retired', chat:{draft:'broken'}})
+      strip.selected++
+      localStorage.setItem(key, JSON.stringify(state))
+    })()`)
+    if (!first.process) throw new Error('Missing Electron process')
+    const exited = once(first.process, 'exit')
+    await first.eval("window.hermes.send('app.quit')")
+    expect((await exited)[0]).toBe(0)
+  })
+  const next = await w.launch()
+  await guard(w, next, 'tab-restore-recovered', async () => {
+    await next.waitFor(`${count}===2 && ${content}==='Selected draft'`, 'selected draft restored')
+    await next.click(tabs)
+    await next.waitFor(`${content}==='First draft'`, 'other draft still available')
+  })
+}, 120_000)
+
 test(`portal: chat tabs keep unsent files, reopen, split and restore after restart`, async () => {
   const w = await World.create([{ text: 'Delivered in the second tab.' }], { aux: 'Second tab' })
   world = w
