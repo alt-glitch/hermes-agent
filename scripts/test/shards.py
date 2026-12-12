@@ -1,9 +1,10 @@
 """Run the Python test suite as N parallel pytest processes and print one summary.
 
     python3 scripts/test/shards.py --wrapper /path/to/env-wrapper.sh --main /path/to/main-checkout \
-        [--jobs 8] [--homes DIR] [paths...]
+        [--jobs 8] [--homes DIR] [--timings PREVIOUS_RUN] [paths...]
 
-Test files are dealt round-robin (largest first) into N shards; each shard is its own pytest process
+With --timings, distribute the slowest files first using a previous run's JUnit reports.
+Otherwise deal files round-robin by size. Each shard is its own pytest process
 with its own HERMES_HOME (BENCH_HOME for the wrapper), so shards share nothing but the machine. The
 summary lists every FAILED and ERROR line, the totals, and why tests were skipped; logs stay in
 --homes for reading.
@@ -15,12 +16,44 @@ Exit status is 0 only when every shard passed.
 
 import argparse
 import re
+import statistics
 import subprocess
 import sys
 import time
+import xml.etree.ElementTree as ET
+from collections import defaultdict
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+
+
+def durations(files: set[Path], previous: Path) -> dict[Path, float]:
+    """Pytest uses module or module.Class in classname. Accept only paths in this run."""
+    modules = {".".join(path.relative_to(ROOT).with_suffix("").parts): path for path in files}
+    elapsed: dict[Path, float] = defaultdict(float)
+    for report in sorted(previous.glob("shard-*.xml")):
+        for case in ET.parse(report).iter("testcase"):
+            module = case.get("classname", "")
+            while module and module not in modules:
+                module = module.rpartition(".")[0]
+            if module:
+                elapsed[modules[module]] += float(case.get("time", "0"))
+    return dict(elapsed)
+
+
+def distribute(files: set[Path], jobs: int, times: dict[Path, float]) -> list[list[Path]]:
+    """Place each whole file on the worker with the least estimated time left."""
+    if not times:
+        ordered = sorted(files, key=lambda f: (-f.stat().st_size, f))
+        return [ordered[i::jobs] for i in range(jobs)]
+    default = statistics.median(times.values())
+    shards: list[list[Path]] = [[] for _ in range(jobs)]
+    loads = [0.0] * jobs
+    for path in sorted(files, key=lambda f: (-times.get(f, default), f)):
+        worker = min(range(jobs), key=lambda i: (loads[i], len(shards[i])))
+        shards[worker].append(path)
+        loads[worker] += times.get(path, default)
+    return shards
 
 
 def main() -> int:
@@ -28,13 +61,19 @@ def main() -> int:
     parser.add_argument("--wrapper", required=True, help="script that sets the environment and execs its arguments")
     parser.add_argument("--jobs", type=int, default=8)
     parser.add_argument("--homes", type=Path, default=Path("/tmp/hermes-test-shards"))
+    parser.add_argument("--timings", type=Path, help="previous run directory containing shard-*.xml")
     parser.add_argument("--timeout", type=int, default=3600)
     parser.add_argument("--main", type=Path, help="the original's checkout; sets HERMES_MAIN and HERMES_BASELINE")
     parser.add_argument("paths", nargs="*", default=["tests", "plugins"])
     args = parser.parse_args()
 
-    files = sorted({f for p in args.paths for f in (ROOT / p).rglob("test_*.py")}, key=lambda f: -f.stat().st_size)
-    shards = [files[i::args.jobs] for i in range(args.jobs)]
+    if args.jobs < 1:
+        parser.error("--jobs must be positive")
+    files = {f for p in args.paths for f in (ROOT / p).rglob("test_*.py")}
+    times = durations(files, args.timings) if args.timings else {}
+    if args.timings and not times:
+        parser.error("no matching test times in the supplied directory")
+    shards = distribute(files, args.jobs, times)
     args.homes.mkdir(parents=True, exist_ok=True)
     # The commit under test and one JUnit file per shard: the parity ledger reads which tests passed from them.
     head = subprocess.run(["git", "-C", str(ROOT), "rev-parse", "HEAD"], capture_output=True, text=True, check=False)
