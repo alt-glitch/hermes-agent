@@ -63,6 +63,19 @@ def test_paths_match_even_when_a_later_turn_uses_a_different_spelling() -> None:
     assert [i.label for i in found] == ["Notes.md", "foo.png", "image.jpg"]
 
 
+def test_standalone_deliveries_allow_spaces_and_exclude_examples() -> None:
+    found = collect([assistant(
+        "MEDIA:/tmp/user's chart (1).png\n"
+        "MEDIA:C:\\my files\\result.md\n"
+        "Other outputs: MEDIA:/tmp/one.csv, MEDIA:/tmp/two.wav!\n"
+        "MEDIA:`/tmp/data set.txt`\n"
+        "`MEDIA:/tmp/sample.md`\n"
+        "~~~\nMEDIA:/tmp/code.html\n~~~\n"
+        "> MEDIA:/tmp/quoted.zip"
+    )])
+    assert [i.label for i in found] == ["user's chart (1).png", "result.md", "one.csv", "two.wav", "data set.txt"]
+
+
 @pytest.mark.parametrize("unsafe", ["javascript:alert(0)", "file:///tmp/%00evil", "https://[bad/",
                                     "data:text/html,test", "https://bad:pw@example.org", "mailto:test@host"])
 def test_non_deliveries_are_ignored(unsafe: str) -> None:

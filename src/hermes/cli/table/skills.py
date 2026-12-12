@@ -5,6 +5,14 @@ from typing import Annotated
 from hermes.cli.spec import A, Args, C, S
 
 
+class SkillsProject(Args):
+    path: Annotated[str | None, A('path', nargs='?', help='Project root to trust (default: enclosing git checkout of cwd)')]
+
+
+class SkillsUntrust(Args):
+    path: Annotated[str | None, A('path', nargs='?', help='Project root to untrust (default: enclosing git checkout of cwd)')]
+
+
 class SkillsList(Args):
     source: Annotated[str, A('--source', default='all', choices=['all', 'hub', 'builtin', 'local'])]
     enabled_only: Annotated[bool, A('--enabled-only', action='store_true', help='Hide disabled skills. Use with -p <profile> to see exactly which skills will load for that profile.')]
@@ -12,6 +20,16 @@ class SkillsList(Args):
 
 class SkillsCheck(Args):
     name: Annotated[str | None, A('name', nargs='?', help='Specific skill to check (default: all)')]
+
+
+class SkillsUpdate(Args):
+    name: Annotated[str | None, A('name', nargs='?', help='Specific skill to update (default: all outdated skills)')]
+    force: Annotated[bool, A('--force', action='store_true', help='Overwrite skills you have edited locally (they are skipped by default)')]
+
+
+class SkillsAudit(Args):
+    name: Annotated[str | None, A('name', nargs='?', help='Specific skill to audit (default: all)')]
+    deep: Annotated[bool, A('--deep', action='store_true', help='Run AST-level analysis on Python files (opt-in diagnostic)')]
 
 
 class SkillsListModified(Args):
@@ -77,14 +95,12 @@ NODES = (
     )),
     C(('skills', 'trust'),
       help='Trust a project so its repo-local skills (./.hermes/skills, ./.agents/skills) load',
-      arguments=(
-        A('path', nargs='?', help='Project root to trust (default: enclosing git checkout of cwd)'),
-    )),
+      handler='hermes.cli.commands.skills.project:trust',
+      arguments=SkillsProject),
     C(('skills', 'untrust'),
       help='Revoke project-skill trust for a repo',
-      arguments=(
-        A('path', nargs='?', help='Project root to untrust (default: enclosing git checkout of cwd)'),
-    )),
+      handler='hermes.cli.commands.skills.project:untrust',
+      arguments=SkillsUntrust),
     C(('skills', 'browse'),
       help='Browse all available skills (paginated)',
       handler='hermes.cli.commands.skills.hub:browse',
@@ -111,16 +127,12 @@ NODES = (
       arguments=SkillsCheck),
     C(('skills', 'update'),
       help='Update installed hub skills',
-      arguments=(
-        A('name', nargs='?', help='Specific skill to update (default: all outdated skills)'),
-        A('--force', action='store_true', help='Overwrite skills you have edited locally (they are skipped by default)'),
-    )),
+      handler='hermes.cli.commands.skills.hub:update',
+      arguments=SkillsUpdate),
     C(('skills', 'audit'),
       help='Re-scan installed hub skills',
-      arguments=(
-        A('name', nargs='?', help='Specific skill to audit (default: all)'),
-        A('--deep', action='store_true', help='Run AST-level analysis on Python files (opt-in diagnostic)'),
-    )),
+      handler='hermes.cli.commands.skills.hub:audit',
+      arguments=SkillsAudit),
     C(('skills', 'uninstall'),
       help='Remove a hub-installed skill',
       handler='hermes.cli.commands.skills.hub:uninstall',

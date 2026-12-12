@@ -216,6 +216,7 @@ def _hello(services: Services, connection: Connection, params: methods.HelloPara
         raise Fail("protocol", f"this server speaks protocol {methods.PROTOCOL}, the client {params.protocol}",
                    server=methods.PROTOCOL)
     connection.client, connection.ready = params.client, True
+    connection.advertise(params.desktop)
     return methods.Hello(protocol=methods.PROTOCOL, epoch=services.epoch, server_version=services.version,
                          profile=services.home.profile.name, home=str(services.home.path), pid=os.getpid())
 

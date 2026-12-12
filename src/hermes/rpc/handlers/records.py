@@ -42,7 +42,7 @@ def session_of(row: SessionRow) -> Session:
         started_at=row.started_at, last_active_at=row.last_active_at, message_count=row.message_count,
         preview=row.preview, pinned=row.pinned, archived=row.archived,
         unread=row.unread, project=row.project,
-        parent=session_ref(row.parent) if row.parent else None, cwd=row.cwd, ended=row.ended,
+        parent=session_ref(row.branch_parent) if row.branch_parent else None, cwd=row.cwd, ended=row.ended,
         system_prompt_chars=row.system_prompt_chars,
         usage=Usage(input_tokens=row.input_tokens, output_tokens=row.output_tokens,
                     cache_read_tokens=row.cache_read_tokens, reasoning_tokens=row.reasoning_tokens,
@@ -51,8 +51,26 @@ def session_of(row: SessionRow) -> Session:
 
 def message_of(row: StoredMessage) -> Message:
     role = row.role if row.role in ("user", "assistant", "tool", "system") else "system"
-    return Message(id=message_ref(row.uid), role=role, parts=parts_of(row), created_at=row.timestamp,
-                   display_kind=row.display_kind)
+    parts, widget = _stored_parts(row)
+    return Message(id=message_ref(row.uid), role=role, parts=parts, created_at=row.timestamp,
+                   display_kind=row.display_kind, widget=widget)
+
+
+def _stored_parts(row: StoredMessage) -> tuple[tuple[Part, ...], str | None]:
+    if row.role == "user" and row.display_metadata:
+        # Read only verified client file tokens. A pathname typed into the prompt must never
+        # become an attachment, and a later edit must not resurrect a stale set of files.
+        try:
+            message = codec.decode(row.display_metadata, row.content, row.api_content)
+        except codec.Undecodable:
+            message = None
+        if message is not None:
+            files = tuple(AttachmentPart(attachment=AttachmentId(file.id), name=file.name, mime=file.mime)
+                          for typed in message.parts if isinstance(typed, Typed) for file in typed.uploads)
+            widget = next((part.widget for part in message.parts if isinstance(part, Typed) and part.widget), None)
+            if files or widget:
+                return ((TextPart(text=message.words), *files) if message.words else files), widget
+    return parts_of(row), None
 
 
 def tool_end(status: Status) -> ToolEnd:
@@ -78,18 +96,6 @@ def parts_of(row: StoredMessage) -> tuple[Part, ...]:
         end = tool_end(status) if status is not None else None
         return (ToolResultPart(call=ToolCallId(row.tool_call_id or ""), name=row.tool_name or "",
                                content=row.content or "", end=end, is_error=end not in (None, "succeeded")),)
-    if row.role == "user" and row.display_metadata:
-        # Read only verified client file tokens. A pathname typed into the prompt must never
-        # become an attachment, and a later edit must not resurrect a stale set of files.
-        try:
-            message = codec.decode(row.display_metadata, row.content, row.api_content)
-        except codec.Undecodable:
-            message = None
-        if message is not None:
-            files = tuple(AttachmentPart(attachment=AttachmentId(file.id), name=file.name, mime=file.mime)
-                          for typed in message.parts if isinstance(typed, Typed) for file in typed.uploads)
-            if files:
-                return (TextPart(text=message.words), *files) if message.words else files
     parts: list[Part] = []
     if row.reasoning:
         parts.append(ReasoningPart(text=row.reasoning))

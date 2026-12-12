@@ -12,6 +12,7 @@ instead of silently doing nothing. Every problem is collected; `ManifestError.pr
 
 import json
 import re
+import string
 import tomllib
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
@@ -254,6 +255,52 @@ class Page:
 
 
 @dataclass(frozen=True, slots=True)
+class BlueprintSlot:
+    """One field of an automation's setup form."""
+    name: str
+    type: Literal["time", "enum", "weekdays", "text"]
+    label: str
+    default: str | None = None
+    options: tuple[str, ...] = ()
+    optional: bool = False
+    strict: bool = True
+    help: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class Blueprint:
+    """A parameterized job. The host supplies the owning plugin's namespace."""
+    key: str
+    title: str
+    description: str
+    schedule_template: str
+    prompt_template: str
+    slots: tuple[BlueprintSlot, ...] = ()
+    category: str = "general"
+    deliver_default: str = "origin"
+    skills: tuple[str, ...] = ()
+    tags: tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        fields = {slot.name: slot for slot in self.slots}
+        if len(fields) != len(self.slots):
+            raise ValueError("slot names must be unique")
+        derived = {"dow": None, "hour": "time", "minute": "time"}
+        for template in ("prompt_template", "schedule_template"):
+            for _, name, spec, conversion in string.Formatter().parse(getattr(self, template)):
+                if name is None:
+                    continue
+                if spec or conversion or not _IDENT.fullmatch(name):
+                    raise ValueError(f"{template} must use plain slot names in braces")
+                key = derived.get(name, name) if template == "schedule_template" else name
+                if key is not None:
+                    if key not in fields:
+                        raise ValueError(f"{template} needs a slot named {key!r}")
+                    if fields[key].optional and not fields[key].default:
+                        raise ValueError(f"{template} uses optional slot {key!r} without a default")
+
+
+@dataclass(frozen=True, slots=True)
 class Manifest:
     """One plugin, as its `plugin.toml` declares it."""
 
@@ -285,6 +332,7 @@ class Manifest:
     env: tuple[SessionEnv, ...] = ()
     tasks: tuple[Task, ...] = ()
     pages: tuple[Page, ...] = ()
+    blueprints: tuple[Blueprint, ...] = ()
     skills: str = ""
     raw: Mapping[str, Any] = field(default_factory=dict, compare=False, repr=False)
 
@@ -311,7 +359,7 @@ class Manifest:
                   "model providers": len(self.providers), "backends": len(self.backends),
                   "mcp servers": len(self.mcp), "session env": len(self.env),
                   "rpc methods": len(self.rpc), "pages": len(self.pages), "tasks": len(self.tasks),
-                  "skills": 1 if self.skills else 0}
+                  "blueprints": len(self.blueprints), "skills": 1 if self.skills else 0}
         return {kind: n for kind, n in counts.items() if n}
 
 
@@ -484,7 +532,7 @@ class _Reader:
             rpc=self.each(top, "rpc", self.rpc),
             events=top.texts("events", pattern=_RPC, rule="dotted lowercase names such as 'charts.authored'"),
             env=self.each(top, "env", self.env), tasks=self.each(top, "task", self.task),
-            pages=self.each(top, "page", self.page))
+            pages=self.each(top, "page", self.page), blueprints=self.each(top, "blueprint", self.blueprint))
         top.close()
         self.duplicates(fields)
         if api is None or self.problems:
@@ -701,10 +749,37 @@ class _Reader:
         page = Page(surface, entry, t.text("label", required=True), t.text("icon"))
         return page if surface and entry else None
 
+    def blueprint_slot(self, t: _Table) -> BlueprintSlot:
+        name = t.text("name", required=True, pattern=_IDENT, rule="a plain field name")
+        kind = t.text("type", required=True)
+        if kind not in ("time", "enum", "weekdays", "text"):
+            self.problem(f"{t.where}.type", "must be time, enum, weekdays or text")
+        default = t.text("default") or None
+        strict = t.flag("strict") if "strict" in t.data else True
+        options = t.texts("options")
+        if strict and options and default and default not in options:
+            self.problem(f"{t.where}.default", "must be one of the field options")
+        return BlueprintSlot(name, cast(Literal["time", "enum", "weekdays", "text"], kind),
+                             t.text("label", required=True), default, options, t.flag("optional"),
+                             strict, t.text("help"))
+
+    def blueprint(self, t: _Table) -> Blueprint | None:
+        try:
+            return Blueprint(
+                key=t.text("key", required=True, pattern=_ID, rule="lowercase letters, digits, '-' and '_'"),
+                title=t.text("title", required=True), description=t.text("description", required=True),
+                schedule_template=t.text("schedule_template", required=True),
+                prompt_template=t.text("prompt_template", required=True),
+                slots=self.each(t, "slots", self.blueprint_slot), category=t.text("category") or "general",
+                deliver_default=t.text("deliver_default") or "origin", skills=t.texts("skills"), tags=t.texts("tags"))
+        except ValueError as error:
+            self.problem(t.where, str(error))
+            return None
+
     def duplicates(self, fields: Mapping[str, Any]) -> None:
         for kind, key in (("tools", "name"), ("commands", "name"), ("cli", "name"), ("platforms", "name"),
                           ("mcp", "name"), ("providers", "id"), ("rpc", "method"), ("prompts", "id"),
-                          ("tasks", "name")):
+                          ("tasks", "name"), ("blueprints", "key")):
             seen: set[str] = set()
             for item in fields[kind]:
                 names = [getattr(item, key), *getattr(item, "aliases", ())]

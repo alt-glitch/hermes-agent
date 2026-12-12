@@ -204,3 +204,100 @@ def test_direct_url_and_github_preview_only_activate_reviewed_bytes(tmp_path: Pa
     finally:
         server.shutdown()
         server.server_close()
+
+
+def test_update_covers_local_and_remote_bytes_without_losing_edits(tmp_path: Path) -> None:
+    folder = source(tmp_path)
+    target = tmp_path / "skills/personal" / NAME
+    assert cli(tmp_path, "install", NAME, "-y", "--category", "personal").returncode == 0
+    client = Client(tmp_path)
+    try:
+        def updates() -> dict:
+            row, = client.ok("skills.updates")["skills"]
+            return row
+
+        assert updates()["status"] == "up_to_date"
+        script = folder / "scripts/note.py"
+        script.write_text("print('first update')")
+        available = updates()
+        assert available["status"] == "update_available" and not available["modified"]
+        apply = {"name": NAME, "revision": available["revision"]}
+        script.write_text("print('newer update')")
+        assert client.fails("skills.update", apply) == "conflict"
+        apply["revision"] = updates()["revision"]
+        (target / ".notes").write_text("mine")
+        assert client.fails("skills.update", {**apply, "overwrite": True}) == "conflict"
+        edited = updates()
+        assert edited["modified"]
+        apply["revision"] = edited["revision"]
+        assert client.fails("skills.update", apply) == "conflict"
+        kept = cli(tmp_path, "update", NAME)
+        assert kept.returncode == 0 and "local edits" in kept.stdout and (target / ".notes").is_file()
+        backup = Path(client.ok("skills.update", {**apply, "overwrite": True})["backup"])
+        assert (backup / ".notes").read_text() == "mine"
+        assert (target / "scripts/note.py").read_text() == script.read_text()
+        assert updates()["status"] == "up_to_date"
+        assert client.fails("skills.update", {**apply, "overwrite": True}) == "conflict"
+        script.write_text("import importlib\nprint('latest update')")
+        done = cli(tmp_path, "update")
+        assert done.returncode == 0 and "Updated 1 skill" in done.stdout
+        assert (target / "scripts/note.py").read_text() == script.read_text()
+        assert "up_to_date" in cli(tmp_path, "check").stdout
+        assert "UPDATE river-walk official:builtin" in (tmp_path / "skills/.hub/audit.log").read_text()
+    finally:
+        client.close()
+
+
+def test_audit_deep_only_reads_selected_skill_python_without_running_it(tmp_path: Path) -> None:
+    source(tmp_path)
+    assert cli(tmp_path, "install", NAME, "-y").returncode == 0
+    target = tmp_path / "skills" / IDENT.removeprefix("official/")
+    (target / "scripts/note.py").write_text(
+        "from importlib import util\n"
+        "open('executed', 'w').close()\n"
+        "getattr(util, key)\n"
+        "getattr(util, 'literal')\n"
+        "print(util.__dict__[key])\n")
+    (tmp_path / "elsewhere.py").write_text("import importlib")
+    (target / "scripts/linked.py").symlink_to(tmp_path / "elsewhere.py")
+    assert "dynamic_getattr" not in cli(tmp_path, "audit").stdout
+    result = cli(tmp_path, "audit", "--deep", NAME)
+    assert result.returncode == 0 and "AST deep scan: river-walk" in result.stdout
+    assert "importlib_import" in result.stdout and "dict_access" in result.stdout
+    assert result.stdout.count("dynamic_getattr") == result.stdout.count("importlib_import") == 1
+    assert "symlink points outside" in result.stdout
+    assert not (tmp_path / "executed").exists()
+    assert cli(tmp_path, "audit", "missing").returncode != 0
+
+
+def test_updates_pin_source_and_rollback_failed_lock_write(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from hermes.core.config.store import ConfigStore
+    from hermes.core.home import Home
+    from hermes.tools.knowledge.skills import SkillSettings, hub
+    from hermes.tools.net import UrlPolicy
+
+    folder = source(tmp_path)
+    assert cli(tmp_path, "install", NAME, "-y").returncode == 0
+    (folder / "SKILL.md").write_text(CONTENT + "\nLatest weather.")
+    home = Home.at(tmp_path)
+    env = {"HERMES_OPTIONAL_SKILLS": str(tmp_path / "optional")}
+    settings = SkillSettings.parse(home, ConfigStore(tmp_path).load(lookup=lambda _: None), env)
+    lock = settings.local / ".hub/lock.json"
+    target = settings.local / IDENT.removeprefix("official/") / "SKILL.md"
+    prior = lock.read_bytes()
+
+    def disk_full(*_args: object) -> None:
+        raise OSError("No space left")
+
+    change, = hub.updates(settings.local, env, UrlPolicy())
+    monkeypatch.setattr(hub, "write_json", disk_full)
+    with pytest.raises(OSError, match="No space left"):
+        hub.update(home, settings, change)
+    assert target.read_text() == CONTENT and lock.read_bytes() == prior
+    data = json.loads(prior)
+    data["installed"][NAME].update({"source": "unsupported", "identifier": NAME})
+    lock.write_text(json.dumps(data))
+    result, = hub.updates(settings.local, env, UrlPolicy())
+    assert result.status == "unavailable" and result.package is None
+    assert cli(tmp_path, "update", NAME, "--force").returncode != 0
+    assert target.read_text() == CONTENT

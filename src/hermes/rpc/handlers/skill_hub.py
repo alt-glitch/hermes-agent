@@ -20,6 +20,8 @@ def register(handlers: Handlers[Services]) -> None:
     handlers.add(m.SKILLS_CATALOG)(catalog)
     handlers.add(m.SKILLS_PREVIEW)(preview)
     handlers.add(m.SKILLS_INSTALL)(install)
+    handlers.add(m.SKILLS_UPDATES)(updates)
+    handlers.add(m.SKILLS_UPDATE)(update)
     handlers.add(m.SKILLS_UNINSTALL)(uninstall)
 
 
@@ -120,3 +122,40 @@ def uninstall(call: Call[Services], params: st.UninstallSkill) -> m.Ok:
         hub.uninstall(home, settings, entry.skill_dir.name, params.revision)
     config_files.changed(call.services, "skills")
     return m.Ok()
+
+
+def updates(call: Call[Services], params: m.Empty) -> st.SkillUpdates:
+    from hermes.tools.knowledge.skills import hub
+    from hermes.tools.net import UrlPolicy
+
+    home = call.services.home
+    with _errors():
+        env = config_files.environ(home)
+        policy = UrlPolicy.from_settings(config_files.store(home).load(lookup=env.get), env)
+        rows = []
+        for result in hub.updates(home.path / "skills", env, policy):
+            review = result.review
+            rows.append(st.SkillUpdate(name=result.name, identifier=result.identifier,
+                                       status=result.status, modified=result.modified,
+                                       revision=result.revision, verdict=review.verdict if review else "",
+                                       trust=review.trust if review else "",
+                                       findings=review.findings if review else (), error=result.error))
+        return st.SkillUpdates(skills=tuple(rows))
+
+
+def update(call: Call[Services], params: st.UpdateSkill) -> st.SkillUpdated:
+    from hermes.rpc.handlers.capabilities import skill_catalog
+    from hermes.tools.knowledge.skills import hub
+    from hermes.tools.net import UrlPolicy
+
+    home = call.services.home
+    with _errors():
+        env = config_files.environ(home)
+        settings, _ = skill_catalog(home)
+        policy = UrlPolicy.from_settings(config_files.store(home).load(lookup=env.get), env)
+        change = next(hub.updates(settings.local, env, policy, name=params.name), None)
+        if change is None or not params.revision or change.revision != params.revision:
+            raise hub.Conflict("Skill files changed. Check for updates again.")
+        backup = hub.update(home, settings, change, overwrite=params.overwrite)
+    config_files.changed(call.services, "skills")
+    return st.SkillUpdated(backup=str(backup))

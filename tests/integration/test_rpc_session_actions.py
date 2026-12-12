@@ -92,6 +92,24 @@ def test_export_keeps_the_complete_display_history_without_replay_metadata(tmp_p
         assert "**User:** start here" in md["content"] and "12:00" in md["content"]
 
 
+def test_branch_parent_is_the_listed_root_but_new_is_not_a_fork(tmp_path: Path) -> None:
+    def seed(conn: sqlite3.Connection) -> None:
+        _chat(conn)
+        conn.execute("INSERT INTO sessions(id,source,started_at,parent_session_id,model_config)"
+                     " VALUES('fresh','desktop',5,'continued',?)", (json.dumps({"_reset_from": "continued"}),))
+        insert_message(conn, "fresh", MessageRecord("user", "new chat", 6), None)
+
+    with closing(open_state(tmp_path)) as db:
+        db.write(seed)
+    with closing(Client(tmp_path)) as client:
+        branch = client.ok("sessions.branch", {**TIP, "request": "fork", "new_session": "copy"})
+        assert branch["parent"] == ROOT["session"]
+        nested = client.ok("sessions.branch", {"session": "copy", "request": "again", "new_session": "nested"})
+        assert nested["parent"] == "copy"
+        parents = {row["id"]: row["parent"] for row in client.ok("sessions.list")["sessions"]}
+        assert parents == {"original1": None, "fresh": None, "copy": "original1", "nested": "copy"}
+
+
 def test_branch_refuses_a_taken_name_and_never_inherits_a_schedule(tmp_path: Path) -> None:
     def seed(conn: sqlite3.Connection) -> None:
         _chat(conn)

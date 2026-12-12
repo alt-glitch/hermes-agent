@@ -33,6 +33,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Literal, Protocol
 
 from hermes.rpc import events as ev
+from hermes.rpc.artifacts import WidgetOrigin
 from hermes.rpc.events import TurnOutcome
 from hermes.rpc.live.streams import Streams
 from hermes.rpc.methods import NewSession, Receipt, Send
@@ -59,6 +60,7 @@ from hermes.rpc.types import (
 
 if TYPE_CHECKING:
     from hermes.model import Cancel
+    from hermes.rpc.desktop import DesktopRequests
     from hermes.store.admissions import Admission, AdmissionId, Admissions
 
 log = logging.getLogger("hermes.rpc.live")
@@ -105,6 +107,8 @@ class Job:
     create: NewSession | None = None
     redirect: Redirect = field(default_factory=Redirect)
     notice: bool = False
+    desktop: DesktopRequests | None = None  # per socket, never part of the admission payload
+    widget: WidgetOrigin | None = None
     instructions: str = ""
     skill: bool = False
 
@@ -211,6 +215,8 @@ class Entry:
     attachments: tuple[Attachment, ...] = ()
     create: NewSession | None = None
     notice: bool = False
+    desktop: DesktopRequests | None = None  # per socket, never part of the admission payload
+    widget: WidgetOrigin | None = None
     instructions: str = ""
     skill: bool = False
     note: Admission | None = None   # a finished local result, stored in order without a model turn
@@ -239,6 +245,8 @@ def _payload(item: Send | Entry | Job) -> dict[str, Any]:
         payload["skill"] = True
     if item.notice:
         payload["notice"] = True
+    if item.widget:
+        payload["widget"] = {"identity": item.widget.identity, "message": item.widget.message}
     if item.instructions:
         payload["instructions"] = item.instructions
     return payload
@@ -274,7 +282,8 @@ class Live:
         with live.lock:
             return live.claim.turn if live.claim else None
 
-    def send(self, params: Send, exists: Callable[[SessionId], bool]) -> Receipt:
+    def send(self, params: Send, exists: Callable[[SessionId], bool], *,
+             desktop: DesktopRequests | None = None) -> Receipt:
         from hermes.store.admissions import Intent, Status
 
         live = self.session(params.session)
@@ -282,9 +291,10 @@ class Live:
             duplicate = self._duplicate_locked(live, params)
             if duplicate is not None:
                 return duplicate
-            entry = Entry(request=params.request, text=params.text, mode=params.mode,
+            entry = Entry(request=params.request, text=params.text, mode=params.mode, desktop=desktop,
                           attachments=self.resolve_attachments(tuple(params.attachments)), create=params.create,
-                          notice=params.notice, instructions=params.instructions, skill=params.skill)
+                          notice=params.notice, widget=params.widget, instructions=params.instructions,
+                          skill=params.skill)
             if not exists(params.session) and params.create is None and live.claim is None:
                 raise KeyError(params.session)
             if live.claim is None and not live.inbox:
@@ -523,7 +533,11 @@ class Live:
             log.warning("queued input %s of %s names a missing attachment", admission.request, key)
             self.ledger.finish(admission.id, "failed")
             return Receipt(request=request, status="done", duplicate=True)
-        entry = Entry(request=request, text=payload.get("text", ""),
+        origin = payload.get("widget")
+        widget = WidgetOrigin(identity=origin["identity"], message=MessageId(origin["message"])) if (
+            isinstance(origin, dict) and isinstance(origin.get("identity"), str)
+            and isinstance(origin.get("message"), str)) else None
+        entry = Entry(request=request, text=payload.get("text", ""), widget=widget,
                       mode=_MODES.get(admission.intent.value, "queue"), attachments=attachments,
                       notice=payload.get("notice") is True, instructions=payload.get("instructions", ""),
                       skill=payload.get("skill") is True)
@@ -575,7 +589,7 @@ class Live:
         turn = TurnId(uuid.uuid4().hex)
         job = Job(session=key, request=entry.request, text=entry.text, turn=turn, cancel=Cancel(),
                   attachments=entry.attachments, create=entry.create, notice=entry.notice,
-                  instructions=entry.instructions, skill=entry.skill)
+                  widget=entry.widget, instructions=entry.instructions, skill=entry.skill, desktop=entry.desktop)
         claim = Claim(turn=turn, job=job, generation=live.generation)
         live.claim = claim
         from hermes.core.home import carry

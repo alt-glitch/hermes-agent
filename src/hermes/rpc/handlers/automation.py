@@ -33,6 +33,8 @@ _PLATFORM_STATES: Mapping[str, Literal["connected", "connecting", "disconnected"
 def register(handlers: Handlers[Services]) -> None:
     handlers.add(m.CRON_LIST)(cron_list)
     handlers.add(m.CRON_TARGETS)(cron_targets)
+    handlers.add(m.CRON_BLUEPRINTS)(cron_blueprints)
+    handlers.add(m.CRON_INSTANTIATE)(cron_instantiate)
     handlers.add(m.CRON_SAVE)(cron_save)
     handlers.add(m.CRON_DELETE)(cron_delete)
     handlers.add(m.CRON_RUN)(cron_run)
@@ -66,6 +68,42 @@ def inbox_read(call: Call[Services], params: m.ReadInbox) -> m.InboxReceipt:
         raise Fail("not_found", "This scheduled result is no longer in the Inbox.")
     call.services.streams.emit(None, ev.SessionsChanged(session=session_ref(root), change="updated"))
     return m.InboxReceipt(session=session_ref(root), unread=not params.read)
+
+
+def cron_blueprints(call: Call[Services], params: m.Empty) -> ct.CronBlueprints:
+    from dataclasses import asdict
+
+    from hermes.cron.blueprints import catalog
+
+    items = []
+    for row in catalog.catalog(call.services.home, os.environ).values():
+        prefill = None
+        try:
+            job = catalog.fill(row, {})
+        except ValueError:
+            pass  # This form needs at least one answer before there is a draft job.
+        else:
+            prefill = ct.BlueprintDraft(prompt=job.prompt, schedule=job.schedule, deliver=job.deliver,
+                                        skills=job.skills)
+        items.append(ct.AutomationBlueprint(
+            key=row.key, title=row.title, description=row.description, category=row.category,
+            tags=row.tags, plugin=row.key.rpartition(":")[0] or None, prefill=prefill,
+            fields=tuple(ct.BlueprintField(**asdict(slot)) for slot in row.slots)))
+    return ct.CronBlueprints(blueprints=tuple(items))
+
+
+def cron_instantiate(call: Call[Services], params: ct.ScheduleBlueprint) -> CronJob:
+    from hermes.cron.blueprints import catalog
+
+    template = catalog.catalog(call.services.home, os.environ).get(params.key)
+    if template is None:
+        raise Fail("not_found", f"No such blueprint: {params.key}", path="$.key")
+    try:
+        job = catalog.fill(template, params.values)
+    except ValueError as error:
+        raise Fail("invalid_params", str(error), path="$.values") from None
+    return cron_save(call, m.SaveCronJob(id=None, name=job.name, prompt=job.prompt, schedule=job.schedule,
+                                        deliver=job.deliver, skills=job.skills or None))
 
 
 def cron_targets(call: Call[Services], params: m.Empty) -> ct.CronTargets:
@@ -109,7 +147,8 @@ def cron_save(call: Call[Services], params: m.SaveCronJob) -> CronJob:
                              params.reset_model, params.catch_up)
     if params.id is None:
         made = _manage(call, action="create", editor=editor, name=params.name, schedule=params.schedule,
-                       prompt=params.prompt, deliver=params.deliver, paused=not params.enabled)
+                       prompt=params.prompt, deliver=params.deliver, paused=not params.enabled,
+                       skills=list(params.skills) if params.skills else None)
         return _job(_stored(call, CronJobId(str(made["job_id"]))))
     job = _stored(call, params.id)
     shown = _job(job)

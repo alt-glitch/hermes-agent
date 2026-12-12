@@ -27,7 +27,7 @@ from hermes.rpc import messaging as msg
 from hermes.rpc import plugin_types as pt
 from hermes.rpc import skill_types as st
 from hermes.rpc import voice_types as vt
-from hermes.rpc.artifacts import ArtifactFile, ArtifactPage, ReadArtifact
+from hermes.rpc.artifacts import ArtifactFile, ArtifactPage, ReadArtifact, WidgetOrigin
 from hermes.rpc.foreign import ForeignImport, ForeignPage, ForeignPreview, ForeignRef, ListForeign
 from hermes.rpc.transport.codec import Json
 from hermes.rpc.types import (
@@ -128,6 +128,9 @@ class HelloParams:
     client: str
     """"tui", "desktop", "web", "acp", ..."""
     version: str = ""
+    desktop: tuple[Literal["preview.open", "preview.close", "preview.read", "terminal.read", "terminal.close",
+                           "pane.reveal"], ...] = ()
+    """The Desktop requests this renderer answers on the socket that sent the turn."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -433,6 +436,8 @@ class Send:
     notice: bool = False
     """Not the user's words but a notice written into the chat (a routine's result, another
     agent's message); answered like any message, stored as `main`'s `internal_notification` row."""
+    widget: WidgetOrigin | None = None
+    """An explicitly confirmed widget prompt. Stored as a hidden user turn with visible provenance."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -1050,6 +1055,9 @@ SKILLS_CATALOG = Method("skills.catalog", Empty, st.SkillOffers, "Optional skill
 SKILLS_PREVIEW = Method("skills.preview", st.PreviewSkill, st.SkillPreview, "Inspect a skill package.", Lane.PLUGIN)
 SKILLS_INSTALL = Method("skills.install", st.InstallSkill, Ok, "Install the reviewed skill.", Lane.PLUGIN,
                         (ev.ConfigChanged,))
+SKILLS_UPDATES = Method("skills.updates", Empty, st.SkillUpdates, "Check installed Hub skills.", Lane.PLUGIN)
+SKILLS_UPDATE = Method("skills.update", st.UpdateSkill, st.SkillUpdated, "Apply a reviewed update.", Lane.PLUGIN,
+                       (ev.ConfigChanged,))
 SKILLS_UNINSTALL = Method("skills.uninstall", st.UninstallSkill, Ok, "Remove a hub skill, keeping a backup.",
                           Lane.WRITE, (ev.ConfigChanged,))
 SKILLS_LIST = Method("skills.list", Empty, Skills, "Installed skills.")
@@ -1131,6 +1139,8 @@ class SaveCronJob:
     model: ModelChoice | None = None
     """Select a job-specific model. None leaves the existing pin alone."""
     reset_model: bool = False
+    skills: tuple[str, ...] | None = None
+    """Skills to load for a new job prefilled from a blueprint."""
     catch_up: Literal["default", "run", "skip"] | None = None
     """An omitted choice preserves the saved setting, default inherits the profile."""
 
@@ -1323,6 +1333,8 @@ class GatewayStatus:
 CRON_LIST = Method("cron.list", Empty, CronJobs, "Scheduled jobs.")
 CRON_SAVE = Method("cron.save", SaveCronJob, CronJob, "Create or change a scheduled job.", Lane.WRITE)
 CRON_DELETE = Method("cron.delete", CronJobRef, Deleted, "Delete a scheduled job.", Lane.WRITE)
+CRON_BLUEPRINTS = Method("cron.blueprints", Empty, ct.CronBlueprints, "Available automation templates.")
+CRON_INSTANTIATE = Method("cron.instantiate", ct.ScheduleBlueprint, CronJob, "Schedule a blueprint.", Lane.WRITE)
 CRON_TARGETS = Method("cron.targets", Empty, ct.CronTargets, "Configured destinations for scheduled results.")
 CRON_HISTORY = Method("cron.history", ct.CronRuns, ct.CronHistory, "A scheduled job's newest runs.")
 CRON_CANCEL = Method("cron.cancel", ct.CancelCron, ct.CronCancellation, "Stop this execution only.", Lane.WRITE)
@@ -1462,6 +1474,8 @@ ATTACHMENTS_PUT = Method("attachments.put", PutAttachment, Attachment, "Upload a
 ATTACHMENTS_ADD_PATH = Method("attachments.add_path", AttachPath, Attachment,
                               "Attach a file that is already on the server's machine.", Lane.WRITE)
 VOICE_TRANSCRIBE = Method("voice.transcribe", Transcribe, Transcription, "Speech to text.", Lane.WRITE)
+VOICE_STREAM = Method("voice.stream", vt.DictationControl, vt.DictationResult,
+                      "Stream microphone frames for live partial and final transcription.", Lane.WRITE)
 VOICE_SPEAK = Method("voice.speak", Speak, Speech, "Text to speech.", Lane.WRITE)
 VOICE_RENDER = Method("voice.render", Speak, Transcription, "The speakable text of a reply, without audio.")
 VOICE_LIVE_STATUS = Method("voice.live_status", Empty, vt.LiveVoiceStatus,
@@ -1512,15 +1526,17 @@ METHODS: tuple[Method, ...] = (
     PROFILES_UPDATE, PROFILES_GET_SOUL, PROFILES_SET_SOUL, PROFILES_EXPORT, PROFILES_IMPORT,
     SKILLS_SET_ENABLED, TOOLS_SET_ENABLED,
     SKILLS_SEARCH, SKILLS_CATALOG, SKILLS_PREVIEW, SKILLS_INSTALL, SKILLS_UNINSTALL,
+    SKILLS_UPDATES, SKILLS_UPDATE,
     SKILLS_LIST, SKILLS_VIEW, SKILLS_EDIT, SKILLS_LOCK, SKILLS_ENABLE, TOOLS_LIST, TOOLS_ENABLE, MEMORY_GET, MEMORY_SET,
     MEMORY_RESET, MAINTENANCE_RUN, CURATOR_STATUS, CURATOR_PAUSE, CURATOR_RUN,
     CRON_LIST, CRON_SAVE, CRON_DELETE, CRON_RUN, CRON_TARGETS, CRON_HISTORY, CRON_CANCEL,
+    CRON_BLUEPRINTS, CRON_INSTANTIATE,
     INBOX_LIST, INBOX_READ, GATEWAY_STATUS,
     MESSAGING_LIST, MESSAGING_UPDATE, PAIRING_LIST, PAIRING_APPROVE, PAIRING_REVOKE,
     KANBAN_BOARDS, KANBAN_CREATE_BOARD, KANBAN_UPDATE_BOARD, KANBAN_ARCHIVE_BOARD,
     KANBAN_BOARD, KANBAN_MOVE, KANBAN_OPTIONS, KANBAN_CREATE, KANBAN_DETAIL, KANBAN_EDIT, KANBAN_COMMENT, KANBAN_DELETE,
     COMMANDS_LIST, COMMANDS_RUN, FILES_COMPLETE, ATTACHMENTS_PUT, ATTACHMENTS_ADD_PATH, VOICE_TRANSCRIBE, VOICE_SPEAK,
-    VOICE_RENDER, VOICE_LIVE_STATUS, VOICE_LIVE_SESSION, WAKE_CONTROL,
+    VOICE_STREAM, VOICE_RENDER, VOICE_LIVE_STATUS, VOICE_LIVE_SESSION, WAKE_CONTROL,
     MCP_LIST, MCP_ADD, MCP_ENABLE, MCP_FILTER, MCP_REMOVE, MCP_PROBE, MCP_LOGIN, MCP_LOGOUT,
     PLUGINS_LIST, PLUGINS_ENABLE, PLUGINS_SETTINGS, PLUGINS_REMOVE, PLUGINS_INSPECT, PLUGINS_INSTALL,
     PLUGIN_CALL,

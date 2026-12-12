@@ -8,7 +8,15 @@ from hermes.cli.commands.skills import _config
 
 if TYPE_CHECKING:
     from hermes.cli.context import Context
-    from hermes.cli.table.skills import SkillsBrowse, SkillsInspect, SkillsInstall, SkillsSearch, SkillsUninstall
+    from hermes.cli.table.skills import (
+        SkillsAudit,
+        SkillsBrowse,
+        SkillsInspect,
+        SkillsInstall,
+        SkillsSearch,
+        SkillsUninstall,
+        SkillsUpdate,
+    )
     from hermes.tools.knowledge.skills.hub_sources import Offer, Package
 
 
@@ -138,3 +146,95 @@ def uninstall(ctx: Context[SkillsUninstall]) -> int:
     except (ValueError, OSError) as error:
         print(error, file=sys.stderr)
         return 1
+
+
+def update(ctx: Context[SkillsUpdate]) -> int:
+    from hermes.tools.knowledge.skills import SkillSettings, hub
+    from hermes.tools.net import UrlPolicy
+
+    config = _config(ctx)
+    settings = SkillSettings.parse(ctx.home, config, ctx.environ)
+    policy = UrlPolicy.from_settings(config, ctx.environ)
+    updated, skipped, failed = 0, [], []
+    try:
+        for change in hub.updates(settings.local, ctx.environ, policy, name=ctx.args.name):
+            if change.status == "up_to_date":
+                continue
+            if change.status != "update_available":
+                print(f"{change.name}: {change.error or change.status}", file=sys.stderr)
+                failed.append(change.name)
+                continue
+            if change.modified and not ctx.args.force:
+                skipped.append(change.name)
+                continue
+            print(f"Updating: {change.name}")
+            if change.review:
+                print(f"Scan: {change.review.verdict} ({change.review.trust})")
+                for finding in change.review.findings:
+                    print(finding)
+            try:
+                backup = hub.update(ctx.home, settings, change, overwrite=ctx.args.force)
+            except (ValueError, OSError) as error:
+                print(f"{change.name}: {error}", file=sys.stderr)
+                failed.append(change.name)
+            else:
+                updated += 1
+                print(f"Backup at {backup}")
+    except (ValueError, OSError) as error:
+        print(error, file=sys.stderr)
+        return 1
+    if updated:
+        print(f"Updated {updated} skill(s).")
+    if skipped:
+        print(f"{len(skipped)} skill(s) kept your local edits: {', '.join(skipped)}.")
+        print("Overwrite with: hermes skills update <name> --force")
+    if failed:
+        print(f"Not updated: {', '.join(failed)}", file=sys.stderr)
+        return 1
+    if not updated and not skipped:
+        print("No updates available.")
+    return 0
+
+
+def audit(ctx: Context[SkillsAudit]) -> int:
+    from hermes.tools.knowledge.skills import guard, hub
+    from hermes.tools.knowledge.skills.hub_sources import install_dir
+
+    local = ctx.home.path / "skills"
+    try:
+        installed = hub.installed(local)
+    except (ValueError, OSError) as error:
+        print(error, file=sys.stderr)
+        return 1
+    selected = ctx.args.name
+    if selected and selected not in installed:
+        print(f"{selected!r} is not a hub-installed skill.", file=sys.stderr)
+        return 1
+    if not installed:
+        print("No hub-installed skills to audit.")
+        return 0
+    failed = False
+    for name, row in installed.items():
+        if selected and name != selected:
+            continue
+        try:
+            target = install_dir(local, row.get("install_path"), name)
+            if not target.is_dir():
+                raise ValueError("Installed skill directory is missing.")
+            verdict, findings = guard.scan(target)
+            print(f"Scan: {name}  Verdict: {verdict.upper()}")
+            for finding in findings:
+                print(f"  {finding.file}:{finding.line} {finding.severity}  {finding.description}")
+            if ctx.args.deep:
+                print(f"AST deep scan: {name}")
+                hints = guard.dynamic_access(target)
+                for hint in hints:
+                    print(f"  {hint}")
+                if hints:
+                    print("  Review these hints before running the skill.")
+                else:
+                    print("  No dynamic import/access patterns detected.")
+        except (ValueError, OSError) as error:
+            print(f"{name}: {error}", file=sys.stderr)
+            failed = True
+    return int(failed)

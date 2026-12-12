@@ -143,7 +143,8 @@ class AgentEngine:
         try:
             uploads = tuple(Upload(file.id, file.name, file.mime) for file in job.attachments)
             message = (UserMessage((Relayed(job.text),)) if job.notice
-                       else UserMessage.typed(job.text, uploads=uploads))
+                       else UserMessage.typed(job.text, uploads=uploads,
+                                              widget=job.widget.identity if job.widget else None))
             if job.skill:
                 context = capabilities.skill_context(self.home, job.session, job.text)
                 message = message.with_context(context)
@@ -158,8 +159,9 @@ class AgentEngine:
             job.redirect.set((lambda text, uid: redirect(text, uid=uid)) if redirect is not None else None)
             try:
                 with job.cancel.on_cancel(stop):
+                    desktop = job.desktop.bind(job.session, job.cancel) if job.desktop else None
                     result = opened.session.run_turn(message, relay, uid=job.request, images=self._images(job),
-                                                     instructions=job.instructions)
+                                                     instructions=job.instructions, desktop=desktop)
             finally:
                 job.redirect.set(None)
             host.steers_returned(relay.pushed)

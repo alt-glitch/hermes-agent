@@ -241,6 +241,8 @@ def display_kind(message: UserMessage) -> DisplayKind | None:
     Hermes' own (notices or a bare form, no words) is labelled by its kind; a person's row by nothing."""
     if any(isinstance(p, Relayed) for p in message.parts):
         return DisplayKind.INTERNAL
+    if any(isinstance(p, Typed) and p.widget is not None for p in message.parts):
+        return DisplayKind.HIDDEN
     if any(isinstance(p, Typed | Image | ImageText) for p in message.parts):
         return None
     for part in message.parts:

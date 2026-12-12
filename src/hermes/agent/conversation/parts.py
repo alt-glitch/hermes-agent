@@ -48,6 +48,7 @@ class Typed:
 
     text: str
     uploads: tuple[Upload, ...] = ()
+    widget: str | None = None  # Source file of an explicitly confirmed inline widget request.
 
 
 @dataclass(frozen=True, slots=True)
@@ -228,8 +229,8 @@ class UserMessage:
     parts: tuple[Part, ...]
 
     @classmethod
-    def typed(cls, text: str, *, uploads: tuple[Upload, ...] = ()) -> UserMessage:
-        return cls((Typed(text, uploads),))
+    def typed(cls, text: str, *, uploads: tuple[Upload, ...] = (), widget: str | None = None) -> UserMessage:
+        return cls((Typed(text, uploads, widget),))
 
     @classmethod
     def literal(cls, content: str, api_content: str | None) -> UserMessage:

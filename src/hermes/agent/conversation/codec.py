@@ -60,9 +60,9 @@ def encode(message: UserMessage, row: Stored) -> JsonObject | None:
     """The metadata for *message* stored as *row*. A part the model alone is sent is kept only when the
     row keeps the model's copy (`api_content`). A literal row keeps its interpretation across
     compaction even when the text would match a legacy control message."""
-    if message.parts and isinstance(message.parts[0], Earlier):
-        if message == UserMessage.literal(row.content, row.api_content):
-            return {KEY: {"v": VERSION, "parts": [{"t": "literal"}], "digest": digest(row.content, row.api_content)}}
+    if (message.parts and isinstance(message.parts[0], Earlier)
+            and message == UserMessage.literal(row.content, row.api_content)):
+        return {KEY: {"v": VERSION, "parts": [{"t": "literal"}], "digest": digest(row.content, row.api_content)}}
     if any(isinstance(p, Earlier) or (isinstance(p, Summary) and p.raw is not None) for p in message.parts):
         return None
     keep_model_only = row.api_content is not None
@@ -73,10 +73,12 @@ def encode(message: UserMessage, row: Stored) -> JsonObject | None:
 
 def _part(part: Part) -> JsonObject:
     match part:
-        case Typed(text, uploads):
+        case Typed(text, uploads, widget):
             typed: JsonObject = {"t": "typed", "text": text}
             if uploads:
                 typed["uploads"] = [{"id": file.id, "name": file.name, "mime": file.mime} for file in uploads]
+            if widget is not None:
+                typed["widget"] = widget
             return typed
         case Relayed(text):
             return {"t": "relayed", "text": text}
@@ -292,7 +294,7 @@ def _decode_part(value: object) -> Part:
     try:
         match value.get("t"):
             case "typed":
-                return Typed(_str(value, "text"), _uploads(value.get("uploads", [])))
+                return Typed(_str(value, "text"), _uploads(value.get("uploads", [])), _opt(value, "widget"))
             case "relayed":
                 return Relayed(_str(value, "text"))
             case "bare":

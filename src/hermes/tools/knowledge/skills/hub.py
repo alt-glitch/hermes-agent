@@ -5,6 +5,7 @@ both pass. The active-directory rename is undone if writing the lock fails. Remo
 stay under .hub/removed so a user's edits to the package are recoverable.
 """
 
+import hashlib
 import json
 import tempfile
 from collections.abc import Generator, Mapping
@@ -16,11 +17,12 @@ from typing import Any
 
 from hermes.core.fs import FileLock, write_json
 from hermes.core.home import Home
-from hermes.tools.knowledge.skills import edits, guard, manage, records
+from hermes.tools.knowledge.skills import edits, guard, hub_sources, manage, records
 from hermes.tools.knowledge.skills.catalog import load_catalog
 from hermes.tools.knowledge.skills.hub_sources import Package, contained, install_dir, relative_path
 from hermes.tools.knowledge.skills.settings import SkillSettings
 from hermes.tools.knowledge.skills.sync import MANIFEST
+from hermes.tools.net import UrlPolicy
 
 
 class Conflict(ValueError):
@@ -91,7 +93,7 @@ def _audit(local: Path, action: str, name: str, row: Mapping[str, Any], extra: s
     with suppress(OSError, ValueError):
         now = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
         source = f"{row.get('source', '')}:{row.get('trust_level', '')}"
-        verdict = row.get("scan_verdict") if action == "INSTALL" else "n/a"
+        verdict = row.get("scan_verdict") if action != "UNINSTALL" else "n/a"
         with contained(local, ".hub/audit.log").open("a", encoding="utf-8") as stream:
             stream.write(f"{now} {action} {name} {source} {verdict} {extra}\n")
 
@@ -103,6 +105,19 @@ def _move(local: Path, state: dict[str, Any], source: Path, destination: Path) -
     except BaseException:
         destination.rename(source)
         raise
+
+
+def _row(package: Package, checked: Review, relative: str) -> dict[str, Any]:
+    now = datetime.now(UTC).isoformat()
+    return {"identifier": package.offer.identifier, "source": package.source, "trust_level": checked.trust,
+            "scan_verdict": checked.verdict, "install_path": relative, "content_hash": package.content_hash,
+            "installed_at": now, "updated_at": now, "metadata": {}, "files": sorted(package.files)}
+
+
+def _backup(local: Path, name: str) -> Path:
+    removed = contained(local, ".hub/removed")
+    removed.mkdir(exist_ok=True)
+    return Path(tempfile.mkdtemp(dir=removed)) / name
 
 
 def install(home: Home, settings: SkillSettings, package: Package, revision: str, *,
@@ -124,10 +139,7 @@ def install(home: Home, settings: SkillSettings, package: Package, revision: str
             staged = Path(directory) / name
             checked = _stage(staged, package)
             checked.check(force)
-            now = datetime.now(UTC).isoformat()
-            row = {"identifier": package.offer.identifier, "source": package.source, "trust_level": checked.trust,
-                   "scan_verdict": checked.verdict, "install_path": relative, "content_hash": package.content_hash,
-                   "installed_at": now, "updated_at": now, "metadata": {}, "files": sorted(package.files)}
+            row = _row(package, checked, relative)
             state["installed"][name] = row
             target.parent.mkdir(parents=True, exist_ok=True)
             _move(local, state, staged, target)
@@ -152,13 +164,105 @@ def uninstall(home: Home, settings: SkillSettings, name: str, revision: str | No
                 raise Conflict("The install path no longer holds this skill.")
             if revision is not None and manage.document(md)[1] != revision:
                 raise Conflict("The installed skill changed. Reopen the skill and review its changes.")
-            removed = contained(local, ".hub/removed")
-            removed.mkdir(exist_ok=True)
-            backup = Path(tempfile.mkdtemp(dir=removed)) / name
+            backup = _backup(local, name)
             _move(local, state, target, backup)
         elif revision is None:
             write_json(contained(local, ".hub/lock.json"), state)
         else:
             raise Conflict("The installed skill has already been removed.")
         _audit(local, "UNINSTALL", name, row, "user_request")
+        return backup
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Update:
+    name: str
+    identifier: str
+    status: str
+    modified: bool = False
+    package: Package | None = None
+    revision: str = ""
+    review: Review | None = None
+    error: str = ""
+
+
+def _local_hash(target: Path) -> str:
+    """Include even dotfiles the user added. Never descend through a link or read a pipe."""
+    digest = hashlib.sha256()
+    for relative in sorted(p.relative_to(target).as_posix() for p in target.rglob("*")):
+        path = contained(target, relative)
+        if path.is_file():
+            digest.update(relative.encode("utf-8") + b"\0")
+            with path.open("rb") as stream:
+                for chunk in iter(lambda: stream.read(65536), b""):
+                    digest.update(chunk)
+        elif not path.is_dir():
+            raise ValueError(f"Unexpected file in skill: {relative!r}.")
+    return digest.hexdigest()
+
+
+def _revision(row: Mapping[str, Any], local_hash: str, package: Package) -> str:
+    data = json.dumps([row, local_hash, package.revision], sort_keys=True)
+    return hashlib.sha256(data.encode()).hexdigest()
+
+
+def updates(local: Path, environ: Mapping[str, str], policy: UrlPolicy, *,
+            name: str | None = None) -> Generator[Update]:
+    """Contact only the registry recorded at install, without holding a filesystem lock.
+    Yield one package at a time, so a bulk update need never keep the whole catalog in memory.
+    """
+    for key, row in installed(local).items():
+        if name is not None and key != name:
+            continue
+        identifier = str(row.get("identifier") or "")
+        try:
+            target = install_dir(local, row.get("install_path"), key)
+            if not contained(target, "SKILL.md").is_file():
+                yield Update(name=key, identifier=identifier, status="orphaned")
+                continue
+            source = str(row.get("source", ""))
+            pinned = hub_sources.pinned_identifier(source, identifier)
+            package = hub_sources.fetch(hub_sources.optional_skills_dir(environ), pinned, environ,
+                                        policy=policy, name=key)
+            digest = _local_hash(target)
+            recorded = row.get("content_hash")
+            modified = "sha256:" + digest[:16] != recorded
+            if package.content_hash == recorded:
+                yield Update(name=key, identifier=identifier, status="up_to_date", modified=modified)
+            else:
+                yield Update(name=key, identifier=identifier, status="update_available", modified=modified,
+                             revision=_revision(row, digest, package), review=review(package), package=package)
+        except (ValueError, OSError, RuntimeError) as error:
+            yield Update(name=key, identifier=identifier, status="unavailable", error=str(error))
+
+
+def update(home: Home, settings: SkillSettings, change: Update, *, overwrite: bool = False) -> Path:
+    """An update can opt into replacing local edits. The scan gate remains unconditional."""
+    name, package, local = change.name, change.package, settings.local
+    if package is None or package.name != name:
+        raise Conflict("No update is available for this skill.")
+    if change.modified and not overwrite:
+        raise Conflict("This skill has local edits. Review the changes before overwriting them.")
+    with _locked(home, settings, name) as state:
+        previous = state["installed"].get(name)
+        if not previous:
+            raise Conflict("This skill has already been removed.")
+        target = install_dir(local, previous.get("install_path"), name)
+        with tempfile.TemporaryDirectory(dir=local / ".hub") as directory:
+            staged = Path(directory) / name
+            checked = _stage(staged, package)
+            checked.check(force=False)
+            if change.revision != _revision(previous, _local_hash(target), package):
+                raise Conflict("Skill files changed. Check for updates again.")
+            row = _row(package, checked, target.relative_to(local).as_posix())
+            row["installed_at"] = previous.get("installed_at", row["installed_at"])
+            state["installed"][name] = row
+            backup = _backup(local, name)
+            target.rename(backup)
+            try:
+                _move(local, state, staged, target)
+            except BaseException:
+                backup.rename(target)
+                raise
+        _audit(local, "UPDATE", name, row, package.content_hash)
         return backup

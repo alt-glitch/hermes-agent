@@ -67,7 +67,7 @@ class SessionRow:
     preview: str
     pinned: bool
     archived: bool
-    parent: str | None                 # the session this conversation was branched from
+    parent: str | None                 # physical parent segment, including /new and delegation
     cwd: str | None
     ended: bool
     input_tokens: int
@@ -79,6 +79,7 @@ class SessionRow:
     system_prompt_chars: int | None    # the tip's stored system prompt; None before the first message
     unread: bool = False
     project: str | None = None
+    branch_parent: str | None = None    # visible conversation the user forked
 
 
 @dataclass(frozen=True, slots=True)
@@ -191,7 +192,7 @@ SELECT r.id, tip.id, r.title, r.source, tip.model, tip.billing_provider, r.start
        COALESCE(agg.calls, 0), agg.cost, r.title_source,
        COALESCE((SELECT length(p.prompt) FROM system_prompts p WHERE p.hash = tip.system_prompt_hash),
                 length(tip.system_prompt)),
-       COALESCE(tip.last_read_at = 0 OR agg.activity > tip.last_read_at, 0), tip.project_id
+       COALESCE(tip.last_read_at = 0 OR agg.activity > tip.last_read_at, 0), tip.project_id, {lineage.branch_parent("r")}
 FROM page JOIN sessions r ON r.id = page.id
 JOIN sessions tip ON tip.id = (SELECT t.id FROM lineage_members lm JOIN sessions t ON t.id = lm.id
                                WHERE lm.root = r.id ORDER BY t.started_at DESC, t.rowid DESC LIMIT 1)
@@ -211,10 +212,10 @@ _MESSAGE_COLUMNS = ("m.id, m.message_uid, m.session_id, m.role, m.content, m.too
 def _session_row(row: Sequence[Any]) -> SessionRow:
     (ident, tip, title, source, model, provider, started, active, count, first, pinned, archived, parent, cwd,
      ended, input_tokens, output_tokens, cache_read, reasoning, calls, cost, title_source, prompt_chars,
-     unread, project) = row
+     unread, project, branch_parent) = row
     return SessionRow(ident, tip, title, title_source, source, model, provider, started, active, count, _preview(first),
                       bool(pinned), bool(archived), parent, cwd, bool(ended), input_tokens, output_tokens,
-                      cache_read, reasoning, calls, cost, prompt_chars or None, bool(unread), project)
+                      cache_read, reasoning, calls, cost, prompt_chars or None, bool(unread), project, branch_parent)
 
 
 def _rows_by_id(conn: sqlite3.Connection, ids: Iterable[str]) -> dict[str, SessionRow]:

@@ -44,9 +44,12 @@ class Package:
     files: Mapping[str, bytes]
     revision: str
     content_hash: str
+    override: str = ""
 
     @property
     def name(self) -> str:
+        if self.override:
+            return self.override
         return self.offer.name if self.offer.identifier.startswith(("https://", "http://")) else (
             self.offer.identifier.rsplit("/", 1)[-1])
 
@@ -130,8 +133,8 @@ def _resolve(optional: Path, identifier: str) -> Offer:
 
 
 def _ship(relative: str) -> bool:
-    return not (relative.rsplit("/", 1)[-1].startswith(".") or relative.endswith(".pyc")
-                or "__pycache__" in relative.split("/"))
+    return not (relative.endswith(".pyc") or any(p.startswith(".") or p == "__pycache__"
+                                                for p in relative.split("/")))
 
 
 def _local(folder: Path) -> dict[str, bytes]:
@@ -236,14 +239,27 @@ def fetch(optional: Path, identifier: str, environ: Mapping[str, str], *, name: 
     # provenance and file boundaries, so byte sequences cannot shift between files.
     legacy = hashlib.sha256()
     review = hashlib.sha256()
-    for field in (offer.identifier, offer.name, offer.upstream, offer.path):
+    for field in (offer.identifier, offer.name, offer.upstream, offer.path, name):
         review.update(field.encode("utf-8") + b"\x00")
     for relative, data in sorted(files.items()):
         key = relative.encode("utf-8") + b"\x00"
         legacy.update(key + data)
         review.update(key + len(data).to_bytes(8, "big"))
         review.update(data)
-    return Package(offer, files, review.hexdigest(), "sha256:" + legacy.hexdigest()[:16])
+    return Package(offer, files, review.hexdigest(), "sha256:" + legacy.hexdigest()[:16], name)
+
+
+def pinned_identifier(source: str, identifier: str) -> str:
+    """A bare name in a legacy lock belongs to the recorded registry alone."""
+    if source == "official":
+        return "official/" + relative_path(identifier.removeprefix("official/"))
+    if source == "url" and identifier.startswith(("https://", "http://")):
+        return identifier
+    if source in ("github", "skills.sh", "skills-sh"):
+        kind = "github" if source == "github" else "skills-sh"
+        body = identifier.removeprefix(source + "/").removeprefix(kind + "/")
+        return github_offer(f"{kind}/{body}").identifier
+    raise ValueError(f"Unsupported skill source: {source!r}")
 
 
 def official_hash(optional: Path, identifier: str) -> str | None:

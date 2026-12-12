@@ -189,6 +189,8 @@ class Message:
     """How the row is shown when it is not an ordinary message, as stored: `failed_turn` (the notice
     a turn that got no answer leaves; the turn's end already said it live, so draw it from pages),
     `steer` (text the user sent into a running turn), `auto_continue`, `hidden`; None otherwise."""
+    widget: str | None = None
+    """Source file of a confirmed widget turn. Clients can show its prompt on demand."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

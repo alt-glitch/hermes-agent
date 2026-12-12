@@ -38,7 +38,8 @@ def control(call: Call[Services], params: vt.WakeControl) -> vt.WakeStatus:
         plan = Plan.of(speech)
         status = _status(plan)
         if params.action == "status":
-            return connection.wake.status if connection.wake else status
+            active = connection.wake
+            return active.status if active else status
         if not plan.enabled:
             raise Fail("unsupported", "Enable wake words for the desktop in Settings.")
         try:

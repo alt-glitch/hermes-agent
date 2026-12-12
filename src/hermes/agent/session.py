@@ -79,6 +79,7 @@ from hermes.tools.exec import completions as process_events
 if TYPE_CHECKING:  # the store loads when checkpoints are on or asked about (off by default)
     from hermes.agent.checkpoints.store import Checkpoint, CheckpointDiff, CheckpointStore, Rollback
     from hermes.agent.delegation.calls import Delegations
+    from hermes.tools.registry.types import Desktop
 
 logger = logging.getLogger(__name__)
 
@@ -308,7 +309,7 @@ class Session:
 
     def run_turn(self, text: str | Notice | UserMessage, on_event: EventSink | None = None, *,
                  uid: str | None = None, images: Sequence[Path] = (), ahead: Sequence[Notice] = (),
-                 cancel: Cancel | None = None, instructions: str = "") -> TurnResult:
+                 cancel: Cancel | None = None, instructions: str = "", desktop: Desktop | None = None) -> TurnResult:
         """Send a message and run until the model answers, fails or is interrupted. Raises
         `SessionBusy` when another thread's turn is still running. *text*: the person's words (a
         `str`), a `Notice` (what `deliver` runs), or a `UserMessage` of typed parts (a surface's
@@ -341,7 +342,8 @@ class Session:
                       if self._ask is not None else None)
             self._turns += 1
             turn = Turn(caller=self._caller, surface=self.surface, transcript=self.transcript,
-                        tools=watching(self._memory, replace(self._tools, cancel=cancel, turn=self._turns)),
+                        tools=watching(self._memory, replace(self._tools, cancel=cancel, turn=self._turns,
+                                                            desktop=desktop)),
                         environ=self._setup.environ,
                         limits=self._limits, emit=emit, cancel=cancel,
                         compactor=self._compaction.for_turn(emit, cancel, self.surface)

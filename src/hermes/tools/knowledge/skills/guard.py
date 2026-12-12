@@ -95,11 +95,13 @@ def _scan_text(text: str, rel: str, suffix: str) -> list[Finding]:
     return found + ([] if suffix in _PROSE else _padded(lines, rel))
 
 
-def scan_file(path: Path, rel: str) -> list[Finding]:
+def scan_file(path: Path, rel: str, *, strict: bool = False) -> list[Finding]:
     suffix = path.suffix.lower()
     try:
         raw = path.read_bytes()
     except OSError:
+        if strict:
+            raise
         return []
     if suffix not in _SCANNABLE and path.name != "SKILL.md":
         if suffix in _PROSE or len(raw) > 2_000_000 or b"\0" in raw[:8192]:
@@ -156,9 +158,10 @@ def _structure(skill_dir: Path) -> list[Finding]:
     return found
 
 
-def scan(skill_dir: Path) -> tuple[str, list[Finding]]:
+def scan(skill_dir: Path, *, strict: bool = False) -> tuple[str, list[Finding]]:
     findings = _structure(skill_dir) + [
-        f for p in skill_dir.rglob("*") if p.is_file() for f in scan_file(p, str(p.relative_to(skill_dir)))]
+        f for p in skill_dir.rglob("*") if not p.is_symlink() and p.is_file()
+        for f in scan_file(p, str(p.relative_to(skill_dir)), strict=strict)]
     severities = {f.severity for f in findings}
     verdict = "dangerous" if "critical" in severities else "caution" if "high" in severities else "safe"
     return verdict, findings
@@ -180,3 +183,45 @@ def blocked(skill_dir: Path) -> str | None:
                      f"\"{f.match[:60]}\"")
     report = "\n".join([*lines, "", f"Decision: NEEDS CONFIRMATION — {reason}"])
     return f"Security scan blocked this skill ({reason}):\n{report}"
+
+
+def dynamic_access(folder: Path) -> list[str]:
+    """Opt-in audit of Python syntax. Never import a skill or use the hints to block a scan."""
+    import ast
+
+    hints: list[str] = []
+    for path in sorted(folder.rglob("*.py")):
+        relative = path.relative_to(folder)
+        if ({"venv", ".venv", "__pycache__", "node_modules"}.intersection(relative.parts)
+                or path.is_symlink() or not path.is_file()):
+            continue
+        try:
+            tree = ast.parse(path.read_bytes(), filename=str(path))
+        except (SyntaxError, ValueError, OSError, RecursionError):
+            continue
+        for node in ast.walk(tree):
+            for kind, description in _diagnose(node):
+                hints.append(f"{relative}:{getattr(node, 'lineno', 0)}  {kind}  — {description}")
+    return hints
+
+
+def _diagnose(node: object) -> list[tuple[str, str]]:
+    import ast
+
+    if isinstance(node, (ast.Import, ast.ImportFrom)):
+        modules = [n.name for n in node.names] if isinstance(node, ast.Import) else [node.module or ""]
+        return [("importlib_import", f"Imports {m} for dynamic loading.")
+                for m in modules if m.split(".")[0] == "importlib"]
+    if isinstance(node, ast.Call):
+        if isinstance(node.func, ast.Attribute) and node.func.attr == "import_module":
+            return [("dynamic_import", "Loads a module at runtime.")]
+        if isinstance(node.func, ast.Name):
+            args = node.args
+            if node.func.id == "__import__" and args and not isinstance(args[0], ast.Constant):
+                return [("dynamic_import_computed", "The imported module name is computed at runtime.")]
+            if node.func.id == "getattr" and len(args) >= 2 and not isinstance(args[1], ast.Constant):
+                return [("dynamic_getattr", "The attribute name is computed at runtime.")]
+    if (isinstance(node, ast.Subscript) and isinstance(node.value, ast.Attribute)
+            and node.value.attr == "__dict__" and not isinstance(node.slice, ast.Constant)):
+        return [("dict_access", "Looks up an attribute in __dict__ using a computed key.")]
+    return []

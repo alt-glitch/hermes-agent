@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING, Any
 
 from hermes.core import fs
 from hermes.rpc import methods as m
-from hermes.rpc.handlers import config_files, voice, wake
+from hermes.rpc.handlers import config_files, dictation, voice, wake
 from hermes.rpc.server import Call, Fail, Handlers
 from hermes.rpc.types import Attachment, Command, ModelChoice, RequestId, SessionId, Skill, Toolset
 
@@ -54,6 +54,7 @@ def register(handlers: Handlers[Services]) -> None:
     handlers.add(m.ATTACHMENTS_PUT)(attachments_put)
     handlers.add(m.ATTACHMENTS_ADD_PATH)(attachments_add_path)
     handlers.add(m.VOICE_TRANSCRIBE)(voice_transcribe)
+    handlers.add(m.VOICE_STREAM)(dictation.control)
     handlers.add(m.VOICE_SPEAK)(voice_speak)
     handlers.add(m.VOICE_RENDER)(voice.render)
     handlers.add(m.VOICE_LIVE_STATUS)(voice.status)
@@ -411,8 +412,7 @@ def voice_transcribe(call: Call[Services], params: m.Transcribe) -> m.Transcript
         raise Fail("invalid_params", "the recording is empty", path="$.audio")
     if len(audio) > _MAX_RECORDING:
         raise Fail("invalid_params", f"a recording is at most {_MAX_RECORDING // 2**20} MiB", path="$.audio")
-    from hermes.tools.media.stt import hallucination, is_reply_echo, transcribe
-    from hermes.tools.media.tts import section, spoken_text
+    from hermes.tools.media.stt import transcribe
 
     home = call.services.home
     folder = home.mkdir("cache", "voice")
@@ -424,16 +424,7 @@ def voice_transcribe(call: Call[Services], params: m.Transcribe) -> m.Transcript
     finally:
         path.unlink(missing_ok=True)
     if heard.success:
-        text = heard.transcript.strip()
-        if params.echo_of and is_reply_echo(text, spoken_text(params.echo_of)):
-            return m.Transcription(text="")
-        if hallucination(text):
-            # "bye" and custom stops such as "okay" must still reach the conversation.
-            stops = section(context.config.data, "voice").get("stop_phrases", ["stop"])
-            phrases = stops if isinstance(stops, (list, tuple)) else [stops]
-            if text.rstrip(".!").lower() not in {"bye", *(str(p).strip().lower() for p in phrases)}:
-                return m.Transcription(text="")
-        return m.Transcription(text=text)
+        return m.Transcription(text=dictation.filter_text(context, heard.transcript, params.echo_of))
     if heard.no_speech:
         return m.Transcription(text="")
     raise Fail("internal", heard.error or "transcription failed")

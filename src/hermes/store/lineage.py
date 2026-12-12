@@ -125,18 +125,33 @@ def members_walk(roots: str) -> str:
     JOIN sessions c ON c.parent_session_id = p.id WHERE m.walks AND {continues('c', 'p')})"""
 
 
-# The conversation of the session `?1`: CTE definitions for a `WITH RECURSIVE` clause naming
-# `conversation(id)` (empty when no such session). Up to the root, then down from it.
-CONVERSATION: Final = f"""lineage_up(id) AS (
-    SELECT id FROM sessions WHERE id = ?1
+def _root_walk(ident: str) -> str:
+    """CTEs walking one session expression up to the root, or itself for a broken cycle."""
+    return f"""lineage_up(id) AS (
+    SELECT id FROM sessions WHERE id = {ident}
     UNION
     SELECT p.id FROM lineage_up u JOIN sessions c ON c.id = u.id JOIN sessions p ON p.id = c.parent_session_id
     WHERE {continues('c', 'p')}),
 lineage_top(id, walks) AS (
     SELECT u.id, 1 FROM lineage_up u JOIN sessions s ON s.id = u.id WHERE {is_root('s')}
     UNION ALL
-    SELECT id, 0 FROM sessions WHERE id = ?1 AND NOT EXISTS (
-        SELECT 1 FROM lineage_up u JOIN sessions s ON s.id = u.id WHERE {is_root('s')})),
+    SELECT id, 0 FROM sessions WHERE id = {ident} AND NOT EXISTS (
+        SELECT 1 FROM lineage_up u JOIN sessions s ON s.id = u.id WHERE {is_root('s')}))"""
+
+
+def branch_parent(alias: str) -> str:
+    """Conversation id to open for a fork. A /new or delegation can also have a physical parent.
+    Older forks lack a _branched_from marker, and compression points forks at an interior segment."""
+    parent = f"{alias}.parent_session_id"
+    return (f"CASE WHEN {parent} IS NOT NULL AND {parent} <> {alias}.id"
+            f" AND COALESCE({_marker(alias, '_reset_from')}, '') <> {parent}"
+            f" AND NOT {_worker_row(alias)} THEN"
+            f" (WITH RECURSIVE {_root_walk(parent)} SELECT id FROM lineage_top) END")
+
+
+# The conversation of the session `?1`: CTE definitions for a `WITH RECURSIVE` clause naming
+# `conversation(id)` (empty when no such session). Up to the root, then down from it.
+CONVERSATION: Final = f"""{_root_walk('?1')},
 conversation(id) AS (
     SELECT id FROM lineage_top
     UNION

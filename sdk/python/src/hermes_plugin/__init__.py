@@ -2,7 +2,8 @@
 
 - `plugin.toml` and its parse: `Manifest` and one class per contribution kind (`Tool`, `Hook`,
   `PromptSection`, `Command`, `CliCommand`, `Platform`, `ModelProvider`, `Backend`, `McpServer`, `Rpc`,
-  `SessionEnv`, `Task`, `Page`, `Setting`, `Secret`), `load_manifest`, `parse_manifest`, `ManifestError`.
+  `Blueprint`, `BlueprintSlot`, `SessionEnv`, `Task`, `Page`, `Setting`, `Secret`), `load_manifest`,
+  `parse_manifest`, `ManifestError`.
 - `API_VERSION`, `ApiVersion`: the API's own version and the rule for which plugins a host loads.
 - What handlers are handed: `Plugin` (the plugin's handle in one profile), `ToolCall`, `CommandCall`,
   `RpcCall`, `CliContext`, `PromptFacts`, `SessionFacts`, `Sessions`, `Completion`; what they raise:
@@ -26,7 +27,7 @@ _WHERE = {
     "McpServer": "_internal.manifest", "ModelProvider": "_internal.manifest", "Page": "_internal.manifest", "Platform": "_internal.manifest",
     "Problem": "_internal.manifest", "PromptSection": "_internal.manifest", "Ref": "_internal.manifest", "Rpc": "_internal.manifest",
     "Secret": "_internal.manifest", "SessionEnv": "_internal.manifest", "Setting": "_internal.manifest", "Task": "_internal.manifest",
-    "Tool": "_internal.manifest",
+    "Tool": "_internal.manifest", "Blueprint": "_internal.manifest", "BlueprintSlot": "_internal.manifest",
     "CliContext": "_internal.context", "CommandCall": "_internal.context", "Completion": "_internal.context", "NoModel": "_internal.context",
     "Plugin": "_internal.context", "PluginError": "_internal.context", "PromptFacts": "_internal.context", "RpcCall": "_internal.context",
     "RpcError": "_internal.context", "SessionFacts": "_internal.context", "Sessions": "_internal.context", "ToolCall": "_internal.context",
@@ -39,6 +40,8 @@ __all__ = [
     "MANIFEST_NAME",
     "ApiVersion",
     "Backend",
+    "Blueprint",
+    "BlueprintSlot",
     "CliCommand",
     "CliContext",
     "Command",
@@ -107,6 +110,8 @@ if TYPE_CHECKING:
     from hermes_plugin._internal.manifest import (
         MANIFEST_NAME,
         Backend,
+        Blueprint,
+        BlueprintSlot,
         CliCommand,
         Command,
         Hook,

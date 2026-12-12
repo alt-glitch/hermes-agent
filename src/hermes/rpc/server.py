@@ -20,12 +20,14 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Protocol
 
 from hermes.rpc import methods
+from hermes.rpc.desktop import DesktopRequests
 from hermes.rpc.methods import ERROR_CODES, ErrorKind, Lane, Method
 from hermes.rpc.transport.codec import WireError, decode, encode
 from hermes.rpc.types import Epoch, SessionId
 
 if TYPE_CHECKING:
     from hermes.model.credentials.signin import Attempt
+    from hermes.rpc.handlers.dictation import Recording
     from hermes.rpc.handlers.wake import Claim
 
 log = logging.getLogger("hermes.rpc")
@@ -62,8 +64,19 @@ class Connection:
     lock: threading.Lock = field(default_factory=threading.Lock)
     login: tuple[str, Attempt] | None = field(default=None, repr=False)
 
+    recording: Recording | None = field(default=None, repr=False)
     wake: Claim | None = field(default=None, repr=False)
     wake_lock: threading.Lock = field(default_factory=threading.Lock)
+
+    desktop: DesktopRequests | None = field(default=None, repr=False)
+
+    def advertise(self, methods: tuple[str, ...]) -> None:
+        with self.lock:
+            if self.desktop is not None:
+                self.desktop.close()
+                self.desktop = None
+            if methods and self.authenticated_socket and self.client == "desktop" and not self.closed:
+                self.desktop = DesktopRequests(self.deliver, methods)
 
     def deliver(self, text: str) -> None:
         if not self.closed:
@@ -138,6 +151,11 @@ class Dispatcher[S]:
             connection.send(_error(None, "invalid_request", "expected a string, number or null request id"))
             return
         well_formed = isinstance(message, dict) and message.get("jsonrpc") == "2.0"
+        if (well_formed and isinstance(request_id, str) and request_id.startswith("desktop:")
+                and "method" not in message and ("result" in message or "error" in message)):
+            if connection.desktop is not None:
+                connection.desktop.answer(request_id, message)
+            return
         if not well_formed or not isinstance(message.get("method"), str):
             connection.send(_error(request_id, "invalid_request", "expected a JSON-RPC 2.0 request object"))
             return
@@ -184,9 +202,15 @@ class Dispatcher[S]:
         """The transport lost this connection: stop sending it events."""
         with connection.lock:
             connection.closed = True
+            if connection.desktop is not None:
+                connection.desktop.close()
             if connection.login is not None:
                 connection.login[1].cancel()
                 connection.login = None
+            recording = connection.recording
+            connection.recording = None
+        if recording is not None:
+            recording.close()
         with connection.wake_lock:
             if connection.wake is not None:
                 connection.wake.close()

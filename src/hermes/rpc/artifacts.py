@@ -39,6 +39,13 @@ class ArtifactPage:
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
+class WidgetOrigin:
+    message: MessageId
+    identity: str
+    """The delivered HTML file whose widget proposed this user-confirmed prompt."""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
 class ReadArtifact:
     session: SessionId
     message: MessageId
@@ -122,21 +129,79 @@ def _reference(text: str, message: Message, *, explicit: bool = False) -> Artifa
 # is only a working file. A creation cue applies to paths after it on that same line.
 _CREATED = re.compile(r"\b(?:creat(?:e[ds]?|ing)|wr(?:ote|itten)|sav(?:e[ds]?|ing)|generat(?:e[ds]?|ing)|"
                       r"(?:export|render)(?:ed|s|ing)?|produc(?:e[ds]?|ing))\b", re.I)
-_MEDIA = re.compile(r"""(?<![\w#])MEDIA:[ \t]*(?:"([^"]+)"|'([^']+)'|`([^`]+)`|([^\s"'`<>]+))""")
+_MEDIA = re.compile(r"""`[^`\n]*`|(?<![\w#])MEDIA:[ \t]*(?:"([^"]+)"|'([^']+)'|`([^`]+)`|([^\s"`<>]+))""")
+_MEDIA_LINE = re.compile(r"""[ \t]*MEDIA:[ \t]*((?:/|~[\\/]|\.\.?[\\/]|[A-Za-z]:[\\/])"""
+                         r"""[^\n"`<>]*\.[A-Za-z0-9]{1,8})[ \t]*""")
+_FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
+_PREVIEW = re.compile(r"[ \t]*::preview\{([^{}\n]{1,2048})\}[ \t]*")
+_ATTRIBUTE = re.compile(r"""[ \t]*([\w-]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"']+))""")
 _REFERENCES = re.compile(r"""(?P<image>!?)\[[^\]\n]{0,1024}\]\((?P<href>[^)\s]+)\)"""
                          r"""|(?P<url>https?://[^\s<>"')`]+)"""
                          rf"""|(?<![^\s("'`])(?P<path>{_PATH.pattern}[^\s"'`<>]+)""")
 
 
 def _media(text: str, message: Message) -> Iterator[Artifact]:
+    # An unquoted standalone path may contain spaces and apostrophes.
+    if (single := _MEDIA_LINE.fullmatch(text)) and "MEDIA:" not in single[1]:
+        if item := _reference(single[1], message, explicit=True):
+            yield item
+        return
     for tag in _MEDIA.finditer(text):
-        value = next(part for part in tag.groups() if part)
+        if not tag.lastindex:
+            continue  # inline code example
+        value = tag[4].rstrip(".,;:!?)*") if tag[4] else tag[tag.lastindex]
         if item := _reference(value, message, explicit=True):
             yield item
 
 
-def _prose(text: str, message: Message, *, producer: bool = False) -> Iterator[Artifact]:
+def _preview(body: str) -> str:
+    """Resolve a relative ::preview file against this session's cwd at read time."""
+    cursor = 0
+    path = ""
+    while attr := _ATTRIBUTE.match(body, cursor):
+        if attr[1] == "file":
+            path = (attr[2] or attr[3] or attr[4] or "").strip()
+        cursor = attr.end()
+    if not path or body[cursor:].strip() or (":" in path and not re.match(r"[A-Za-z]:[\\/]", path)):
+        return ""
+    return path if _PATH.match(path) else "./" + path
+
+
+def _lines(text: str) -> Iterator[str]:
+    fence = ""
     for line in text.splitlines():
+        if marker := _FENCE.match(line):
+            if not fence:
+                fence = marker[1]
+            elif marker[1].startswith(fence):
+                fence = ""
+            continue
+        if fence or line.lstrip().startswith(">"):
+            continue
+        yield line
+
+
+def widget_source(message: Message, identity: str) -> bool:
+    """Only a standalone preview directive in this assistant reply can own a widget prompt."""
+    if message.role != "assistant" or message.display_kind == "hidden":
+        return False
+    for part in message.parts:
+        if isinstance(part, TextPart):
+            for line in _lines(part.text):
+                if not (match := _PREVIEW.fullmatch(line)):
+                    continue
+                item = _reference(_preview(match[1]), message, explicit=True)
+                if item and item.identity == identity and item.label.lower().endswith((".html", ".htm", ".xhtml")):
+                    return True
+    return False
+
+
+def _prose(text: str, message: Message, *, producer: bool = False) -> Iterator[Artifact]:
+    for line in _lines(text):
+        if match := _PREVIEW.fullmatch(line):
+            if message.role == "assistant" and (item := _reference(_preview(match[1]), message, explicit=True)):
+                yield item
+            continue
         yield from _media(line, message)
         cue = _CREATED.search(line)
         for match in _REFERENCES.finditer(line):

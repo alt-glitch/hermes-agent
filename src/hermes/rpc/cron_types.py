@@ -1,4 +1,5 @@
 """Run history and operator cancellation for scheduled jobs."""
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Literal
 
@@ -65,3 +66,46 @@ class CronTarget:
 @dataclass(frozen=True, slots=True, kw_only=True)
 class CronTargets:
     targets: tuple[CronTarget, ...]
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class BlueprintField:
+    name: str
+    label: str
+    type: Literal["time", "enum", "weekdays", "text"]
+    default: str | None
+    options: tuple[str, ...]
+    optional: bool
+    strict: bool
+    help: str
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class BlueprintDraft:
+    prompt: str
+    schedule: str
+    deliver: str
+    skills: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class AutomationBlueprint:
+    key: str
+    title: str
+    description: str
+    category: str
+    tags: tuple[str, ...]
+    plugin: str | None
+    fields: tuple[BlueprintField, ...]
+    prefill: BlueprintDraft | None
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class CronBlueprints:
+    blueprints: tuple[AutomationBlueprint, ...]
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ScheduleBlueprint:
+    key: str
+    values: Mapping[str, str]

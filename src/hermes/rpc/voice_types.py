@@ -51,3 +51,23 @@ class WakeStatus:
     token: str = ""
     detected: bool = False
     profile: str = ""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class DictationControl:
+    """Each stream belongs to one microphone take. Partial text stays out of the chat until end."""
+
+    action: Literal["status", "start", "feed", "end", "cancel"] = "status"
+    token: str = ""
+    pcm: str = ""
+    echo_of: str | None = None
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class DictationResult:
+    provider: str = ""
+    sample_rate: int = 0
+    frame_length: int = 0
+    token: str = ""
+    transcript: str = ""
+    final: bool = False

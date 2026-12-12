@@ -65,3 +65,34 @@ class UninstallSkill:
     name: str
     revision: str
     """The revision of the installed document. Removed packages are kept under skills/.hub."""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class SkillUpdate:
+    name: str
+    identifier: str
+    status: str
+    modified: bool
+    revision: str
+    verdict: str
+    trust: str
+    findings: tuple[str, ...]
+    error: str
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class SkillUpdates:
+    skills: tuple[SkillUpdate, ...]
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class UpdateSkill:
+    name: str
+    revision: str
+    overwrite: bool = False
+    """Replace edited files only with explicit consent. Scan checks always apply."""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class SkillUpdated:
+    backup: str

@@ -36,6 +36,17 @@ def send(call: Call[Services], params: m.Send) -> m.Receipt:
     if params.create is not None and not SESSION_ID.fullmatch(params.session):
         raise Fail("invalid_params", "a new session id is 1-128 letters, digits and _ . : -", path="$.session")
     row = services.catalog.get(params.session)
+    if widget := params.widget:
+        from hermes.rpc.artifacts import widget_source
+        from hermes.rpc.handlers.records import message_of
+
+        if (params.mode != "queue" or params.create or params.notice or params.skill or params.instructions
+                or params.attachments or len(params.text) > 500):
+            raise Fail("invalid_params", "a widget can send only a plain prompt of at most 500 characters",
+                       path="$.widget")
+        source = services.catalog.visible_message(params.session, widget.message)
+        if not source or not widget_source(message_of(source), widget.identity):
+            raise Fail("invalid_params", "widget missing from this chat's visible history", path="$.widget")
     if params.create and params.create.source == "desktop" and params.create.cwd is not None and row is None:
         directory(params.create.cwd, path="$.create.cwd")
     if params.skill and (params.notice or params.mode == "steer" or not params.text.lstrip().startswith("/")):
@@ -55,7 +66,8 @@ def send(call: Call[Services], params: m.Send) -> m.Receipt:
         if params.session != row.id:
             params = replace(params, session=SessionId(row.id))
     try:
-        return services.live.send(params, lambda session: services.catalog.get(session) is not None)
+        return services.live.send(params, lambda session: services.catalog.get(session) is not None,
+                                  desktop=call.connection.desktop)
     except KeyError:
         raise Fail("not_found", f"no session {params.session}; pass `create` to start one") from None
     except BusyElsewhere as busy:
