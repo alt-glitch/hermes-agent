@@ -76,7 +76,8 @@ STEPS: tuple[tuple[list[str], str], ...] = (
 
 
 def test_vault_as_main(tmp_path: Path) -> None:
-    roots = {side: tmp_path / side for side in ("main", "new")}
+    # Rich wraps long paths before we mask them. Equal-width homes compare the exact same terminal layout.
+    roots = {"main": tmp_path / "main", "new": tmp_path / "ours"}
     for root in roots.values():
         for part in ("home", "user"):
             (root / part).mkdir(parents=True)

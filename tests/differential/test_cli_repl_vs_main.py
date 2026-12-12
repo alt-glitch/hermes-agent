@@ -120,7 +120,7 @@ SCENARIOS: dict[str, Scenario] = {
     "parallel-tools": Scenario(
         (("ready", None), ("type", "run two"), ("keys", ("enter",)), ("wait", "Ran both."), ("settle", None),
          ("snap", "reply"), ("sent", None)),
-        script=({"tool_calls": [{"name": "terminal", "arguments": {"command": "echo first-call"}},
+        script=({"tool_calls": [{"name": "terminal", "arguments": {"command": "sleep 0.2; echo first-call"}},
                                 {"name": "read_file", "arguments": {"path": "notes.txt"}}]},
                 {"text": "Ran both."})),
     "multiline-alt-enter": Scenario(
