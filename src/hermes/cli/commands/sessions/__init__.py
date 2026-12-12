@@ -102,7 +102,6 @@ def _with_reader[T](ctx: Context[object], action: str, use: Callable[[SessionRea
     """*use* applied to a read-only reader; the exit code when there is nothing to read (*empty* said)."""
     import sqlite3
 
-    from hermes.store import SchemaMismatch
     from hermes.store.sessions import Unsupported, inspect_history
 
     try:
@@ -111,9 +110,6 @@ def _with_reader[T](ctx: Context[object], action: str, use: Callable[[SessionRea
                 print(empty)
                 return 0
             return use(reader)
-    except SchemaMismatch as error:
-        print(f"Could not open your session history database. {error}")
-        return 1
     except sqlite3.Error as error:
         print("Could not open your session history database. "
               "Run: hermes sessions repair to fix it (a backup is made first).")

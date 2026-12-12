@@ -120,7 +120,31 @@ def test_reader_never_creates_or_repairs_an_unusable_database(tmp_path: Path, ki
         assert not path.exists()
         assert result.returncode == 0 and "No sessions" in result.stdout
     else:
-        assert result.returncode == 1 and "Could not open" in result.stdout
+        assert result.returncode == 1
+        if kind == "broken":
+            assert "Could not open" in result.stdout
+        else:
+            assert not result.stdout
+            assert len(result.stderr.splitlines()) == 1
+            assert ("newer Hermes" if kind == "newer" else "not a Hermes state.db") in result.stderr
         assert "Traceback" not in result.stderr
         assert path.read_bytes() == before
     assert not (tmp_path / "backups").exists()
+
+
+def test_a_newer_schema_committed_in_the_wal_blocks_history_export(tmp_path: Path) -> None:
+    path = _seed(tmp_path)
+    with closing(sqlite3.connect(path, isolation_level=None)) as owner:
+        owner.execute("PRAGMA wal_autocheckpoint = 0")
+        owner.execute("UPDATE schema_version SET version = 12345")
+        owner.execute("BEGIN IMMEDIATE")
+        owner.execute("UPDATE schema_version SET version = 35")
+        wal = tmp_path / "state.db-wal"
+        before = path.read_bytes(), wal.read_bytes()
+        result = run(tmp_path, "sessions", "export", "-")
+        assert result.returncode == 1 and not result.stdout
+        assert len(result.stderr.splitlines()) == 1
+        assert str(path) in result.stderr and "newer Hermes" in result.stderr and "Update Hermes" in result.stderr
+        assert (path.read_bytes(), wal.read_bytes()) == before
+        assert not (tmp_path / "state.db.upgrade.lock").exists()
+        assert not (tmp_path / "backups").exists()
