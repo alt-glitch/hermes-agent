@@ -290,12 +290,17 @@ export const createChatTabs = (
     if (typeof folder === 'string') return connection === 'local' ? folder : undefined
     return sameOwner(owner(connection, profile), folder.owner) ? folder.path : undefined
   }
-  const startIn = (profile: string, folder: Folder | null | undefined, project?: string) => {
+  const startIn = (
+    profile: string,
+    folder: Folder | null | undefined,
+    project?: string,
+    placement: 'stack' | 'replace' | 'auto' = 'auto',
+  ) => {
     const path = folder === undefined || folder === null ? folder : folderFor(profile, folder)
     if (folder && !path) return
     const tab = make(profile, { kind: 'new-chat' }, undefined, path, project)
     const strip = state.get().active
-    if (blank(strip.selected)) replaceCurrent(tab)
+    if (placement === 'replace' || (placement === 'auto' && blank(strip.selected))) replaceCurrent(tab)
     else append(strip, tab)
   }
   const chooseFolder = (tab: ChatTab, folder: Folder) => {

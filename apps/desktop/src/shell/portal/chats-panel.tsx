@@ -26,6 +26,7 @@ import {
   showSection,
 } from '../../sessions/agent-list'
 import { AgentSections } from './agent-sections'
+import { useNewAgentChat, useTouchActions, useRevealAgent } from './agent-controls'
 import { useChatLimits, useChatWindow } from './chat-window'
 import { AgentScreen } from './agent-screen'
 import { usePinOrder, useProjectOrder, type SidebarOrder, type OrderHandlers } from '../../sessions/order'
@@ -252,11 +253,15 @@ const AgentGroup = ({
   openDraft,
   now,
   agentOrder,
+  current,
+  touch,
   limit,
   isHidden,
   search,
 }: {
   readonly agentOrder: SidebarOrder | undefined
+  readonly current: boolean
+  readonly touch: boolean
   readonly limit: number | undefined
   readonly isHidden: boolean
   readonly agent: Profile
@@ -270,7 +275,9 @@ const AgentGroup = ({
   const { t, workspace } = services
   const profile = agent.name
   const contextMenu = useRowMenu()
-  const { bots, newChat } = useCommands()
+  const { bots } = useCommands()
+  const start = useNewAgentChat(profile)
+  const heading = useRevealAgent(current)
   const opening = useStore(bots.opening, name => name === profile)
   const folded = useStore(
     services.prefs,
@@ -322,15 +329,34 @@ const AgentGroup = ({
     folded && !searching ? sessions.map(row => row.session) : null,
   )
   const count = matches.length
-  const liveMore = useStore(services.sessions(profile).state, page => !!page.value?.next)
-  const archiveMore = useStore(services.archivedSessions(profile).state, page => !!page.value?.next)
-  const more = searching ? !!search.more : archived ? archiveMore : liveMore
+  const page = useStore((archived ? services.archivedSessions : services.sessions)(profile).state)
+  const more = searching ? !!search.more : !!page.value?.next
+  const loading = search?.loading ?? (page.status === 'loading' || page.status === 'idle')
+  const failed = search?.failed ?? page.status === 'failed'
+  const caption = count
+    ? t.t(
+        more && !archived && !status.length && !hideMessaging && !searching
+          ? 'simplifiedAgents.chatCountAtLeast'
+          : 'simplifiedAgents.chatCount',
+        { count },
+      )
+    : t.t(loading ? 'sidebar.loading' : failed ? 'sidebar.projectLoadFailed' : 'simplifiedAgents.noChats')
   // A failed first page has no rows or cursor, but its Retry button still needs a disclosure.
   const empty =
     !more && count === 0 && (searching || (!showDraft && !groups.size && !history.incomplete.has(profile)))
   return (
-    <div aria-label={`${name} · ${machine}`} className="portal-agent-group" role="group">
-      <div className="portal-agent-card" onContextMenu={contextMenu.onContextMenu}>
+    <div
+      aria-label={`${name} · ${machine}`}
+      aria-current={current || undefined}
+      className="portal-agent-group"
+      role="group"
+    >
+      <div
+        ref={heading}
+        data-active-agent={current ? '' : undefined}
+        className="portal-agent-card"
+        onContextMenu={contextMenu.onContextMenu}
+      >
         <button
           {...agentOrder?.drag}
           aria-label={summary?.label ?? name}
@@ -343,24 +369,13 @@ const AgentGroup = ({
           <AgentOrb className="portal-agent-avatar" profile={profile} />
           <span className="portal-agent-card-text">
             <span className="portal-agent-card-name">{name}</span>
-            <span className="portal-agent-card-count">
-              {summary?.content ??
-                (empty
-                  ? t.t(search?.loading ? 'sidebar.loading' : 'simplifiedAgents.noChats')
-                  : t.t(
-                      more && !archived && !status.length && !hideMessaging && !searching
-                        ? 'simplifiedAgents.chatCountAtLeast'
-                        : 'simplifiedAgents.chatCount',
-                      {
-                        count,
-                      },
-                    ))}
-            </span>
+            <span className="portal-agent-card-count">{summary?.content ?? caption}</span>
           </span>
         </button>
         <AgentMenu
           className="portal-agent-card-action"
           order={agentOrder}
+          newChat={touch ? start : undefined}
           hidden={isHidden}
           menu={contextMenu.menu}
           label={`${t.t('features.hiddenAgent.actions')}: ${name} · ${machine}`}
@@ -371,15 +386,15 @@ const AgentGroup = ({
         <button
           aria-label={`${t.t('features.hiddenAgent.newChat')}: ${name}`}
           className="portal-agent-card-action"
-          onClick={() => newChat(profile)}
+          onClick={start}
           type="button"
         >
           <Codicon name="add" />
         </button>
         {!empty && (
           <button
-            aria-expanded={!folded}
-            aria-label={`${t.t('common.collapse')}: ${name}`}
+            aria-expanded={searching || !folded}
+            aria-label={`${t.t(searching || !folded ? 'common.collapse' : 'common.expand')}: ${name}`}
             className="portal-agent-card-toggle"
             disabled={searching}
             onClick={() =>
@@ -387,7 +402,7 @@ const AgentGroup = ({
             }
             type="button"
           >
-            <Codicon name="chevron-down" />
+            <Codicon name={searching || !folded ? 'chevron-down' : 'chevron-right'} />
           </button>
         )}
       </div>
@@ -529,7 +544,9 @@ const ChatList = ({ now }: { readonly now: number }) => {
   const pinning = useStore(pinDrag.active)
   const filtering = useStore(services.sessionView, filters => filters.archived || !!filters.status.length)
   const draft = useStore(draftProfile) ?? home
-  const { panel, limits } = useChatLimits(route.kind === 'session' ? (route.owner?.profile ?? home) : draft)
+  const current = route.kind === 'session' ? (route.owner?.profile ?? home) : draft
+  const { panel, limits } = useChatLimits(current)
+  const touch = useTouchActions()
   const split = useRef<HTMLDivElement>(null)
   const searchToggle = useRef<HTMLButtonElement>(null)
   const [searchOpen, setSearchOpen] = useState(false)
@@ -773,6 +790,8 @@ const ChatList = ({ now }: { readonly now: number }) => {
                       history={history}
                       agentOrder={order}
                       limit={limits.get(agent.name)}
+                      current={current === agent.name}
+                      touch={touch}
                       isHidden={hidden.has(key(agent.name))}
                       key={key(agent.name)}
                       machine={machine}

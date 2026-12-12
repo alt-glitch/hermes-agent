@@ -3,6 +3,7 @@
 import type { Project, UpdateProject, WireClient } from '@hermes/wire'
 import { DropdownMenu } from 'radix-ui'
 import { useEffect, useRef, useState } from 'react'
+import type { ChatClick } from './agent-controls'
 import { useServices } from '../../app/services'
 import { useStore } from '../../core/react'
 import { ConfirmDialog } from '../../menus/dialogs'
@@ -152,7 +153,7 @@ export const ProjectHeader = ({
   readonly profile: string
   readonly project: Project
   readonly order: SidebarOrder | undefined
-  readonly start: () => void
+  readonly start: (event?: ChatClick) => void
   readonly open: boolean
   readonly count: number
   readonly summary: ReturnType<typeof useLiveSummary>

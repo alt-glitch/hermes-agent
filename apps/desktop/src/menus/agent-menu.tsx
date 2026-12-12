@@ -28,6 +28,7 @@ export interface AgentMenuProps {
   readonly label: string
   readonly className: string
   readonly order: SidebarOrder | undefined
+  readonly newChat: (() => void) | undefined
   readonly hidden: boolean
   readonly menu: ReturnType<typeof useRowMenu>['menu']
   readonly children: ReactNode
@@ -43,7 +44,16 @@ const item = (key: string, label: string, icon: string, extra: Partial<ItemEntry
   ...extra,
 })
 
-export const AgentMenu = ({ agent, label, className, order, hidden, menu, children }: AgentMenuProps) => {
+export const AgentMenu = ({
+  agent,
+  label,
+  className,
+  order,
+  newChat,
+  hidden,
+  menu,
+  children,
+}: AgentMenuProps) => {
   const { bots, context } = useCommands()
   const services = useServices()
   const { t, bridge, navigate, backends, sessions, profiles } = services
@@ -101,6 +111,7 @@ export const AgentMenu = ({ agent, label, className, order, hidden, menu, childr
   const [groups, setGroups] = useState(false)
   const opening = useRef(false)
   const entries: readonly MenuEntry[] = [
+    ...(newChat ? [item('new', t.t('features.hiddenAgent.newChat'), 'add', { onSelect: newChat })] : []),
     item('manage', t.t('features.hiddenAgent.manageAgent'), 'person', {
       onSelect: () => navigate({ kind: 'page', page: 'profiles', query: { edit: profile } }),
     }),

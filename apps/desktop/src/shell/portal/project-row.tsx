@@ -3,7 +3,7 @@
 import type { Project, Session } from '@hermes/wire'
 import type { ReactNode } from 'react'
 import { useServices } from '../../app/services'
-import { owner } from '../../core/ids'
+import { useNewAgentChat, type ChatClick } from './agent-controls'
 import { useStore } from '../../core/react'
 import { runAction } from '../../menus/session-actions'
 import { branchGroups, type BranchGroup } from '../../sessions/branches'
@@ -39,7 +39,7 @@ export const ProjectRow = ({
   readonly render: (group: BranchGroup, order?: OrderHandlers) => ReactNode
 }) => {
   const services = useServices()
-  const { workspace, backends, t } = services
+  const { backends, t } = services
   const expanded = useStore(services.prefs, prefs =>
     expandedProject(prefs, backends.connection, profile, project.id),
   )
@@ -59,15 +59,10 @@ export const ProjectRow = ({
   const summary = useLiveSummary(profile, project.name, open ? null : rows.map(row => row.session))
   const setOpen = (next: boolean) =>
     void runAction(services, 'common.error', () => expandProject(services, profile, project.id, next))
-  const start = () => {
+  const newChat = useNewAgentChat(profile, project)
+  const start = (event?: ChatClick) => {
     if (!expanded) setOpen(true)
-    workspace.tabs.startIn(
-      profile,
-      project.primary_path
-        ? { owner: owner(backends.connection, profile), path: project.primary_path }
-        : undefined,
-      project.id,
-    )
+    newChat(event)
   }
   const nested = [
     ...branchGroups(
