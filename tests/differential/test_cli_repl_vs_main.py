@@ -37,6 +37,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -78,6 +79,7 @@ class Scenario:
     pty: bool = True
     files: tuple[tuple[str, str], ...] = ()  # (path under the home, text) written before the run
     empty_runtime: bool = False
+    slow_read: bool = False
 
 
 TURN = (("ready", None), ("type", "hello"), ("keys", ("enter",)), ("wait", "Hello there, friend."), ("settle", None))
@@ -129,7 +131,7 @@ SCENARIOS: dict[str, Scenario] = {
          ("snap", "reply"), ("sent", None)),
         script=({"tool_calls": [{"name": "terminal", "arguments": {"command": "sleep 0.2; echo first-call"}},
                                 {"name": "read_file", "arguments": {"path": "notes.txt"}}]},
-                {"text": "Ran both."})),
+                {"text": "Ran both."}), slow_read=True),
     "multiline-alt-enter": Scenario(
         (("ready", None), ("type", "line one"), ("keys", ("alt-enter",)), ("type", "line two"),
          ("keys", ("alt-enter",)), ("type", "line three"), ("idle", 500), ("snap", "draft"), ("keys", ("enter",)),
@@ -428,6 +430,7 @@ class Side:
     port: int = 0
     frames: list[str] = field(default_factory=list)
     empty_runtime: bool = False
+    title_ready: threading.Event | None = None
 
     def command(self, args: list[str]) -> tuple[list[str], dict[str, str]]:
         env = {"HOME": str(self.run / "u"), "HERMES_HOME": str(self.run / "home"), "LANG": "C.UTF-8",
@@ -494,9 +497,39 @@ def frame_text(term: Terminal, clean: Callable[[str], str], styled: bool) -> str
     return "\n".join(original.get(row, row) for row in text.split("\n"))
 
 
+def delay_notes_open(side: Side, argv: list[str], env: dict[str, str]) -> None:
+    """Cross the actual 100ms tool timer threshold on both machines regardless of disk load.
+    Delay only the first open of this exercise's file. All reads and timers stay real.
+    """
+    hook = side.run / "slow-disk"
+    hook.mkdir()
+    (hook / "sitecustomize.py").write_text("""
+import os, sys, time
+folder = os.path.dirname(__file__)
+target = os.path.abspath(os.path.join(folder, "..", "work", "notes.txt"))
+seen = False
+def on_open(event, args):
+    global seen
+    if seen or event != "open" or not isinstance(args[0], str) or not args[0].endswith("notes.txt"):
+        return
+    if os.path.abspath(args[0]) == target:
+        seen = True
+        time.sleep(0.2)
+        with open(os.path.join(folder, "notes-opened"), "x") as proof:
+            proof.write(target)
+sys.addaudithook(on_open)
+""")
+    if side.main:
+        argv[1:1] = ["/usr/bin/env", f"PYTHONPATH={hook}:{environment()['PYTHONPATH']}"]
+    else:
+        env["PYTHONPATH"] = str(hook)
+
+
 def drive(side: Side, scenario: Scenario, clean: Callable[[str], str], args: list[str], styled: bool) -> None:
     """Run the scenario's steps against one program, appending frames as it goes."""
     argv, env = side.command(args)
+    if scenario.slow_read:
+        delay_notes_open(side, argv, env)
     with Terminal.spawn(argv, env=env, cwd=side.run / "work", columns=COLUMNS, lines=LINES) as term:
         try:
             for verb, arg in scenario.steps:
@@ -536,6 +569,8 @@ def act(term: Terminal, side: Side, verb: str, arg: Any, clean: Callable[[str], 
         term.wait_for(lambda _: len(side.requests()) >= int(arg), timeout=90, what=f"{arg} model request(s)")
     elif verb == "snap":
         side.frames.append(f"=== {arg}\n{frame_text(term, clean, styled)}")
+        if arg == "stopped" and side.title_ready is not None:
+            side.title_ready.set()
     elif verb == "exit":
         code = term.wait_exit(60)
         side.frames.append(f"=== after exit (status {code})\n{frame_text(term, clean, styled)}")
@@ -562,8 +597,11 @@ def run_side(main: bool, name: str, scenario: Scenario, root: Path, record: Path
     run = root / name / "run"
     log = run / "requests.jsonl"
     run.mkdir(parents=True)
-    server = fake_provider.serve([dict(s) for s in scenario.script], log)
-    side = Side(main=main, run=run, port=server.server_address[1], empty_runtime=scenario.empty_runtime)
+    # A concurrent title update in main can overwrite the interrupted prompt itself.
+    # Release the actual auxiliary reply only after capturing that exact prompt.
+    gate = threading.Event() if name == "clarify-interrupted" else None
+    server = fake_provider.serve([dict(s) for s in scenario.script], log, aux_ready=gate)
+    side = Side(main, run, port=server.server_address[1], empty_runtime=scenario.empty_runtime, title_ready=gate)
     clean = normalizer(scenario.normalize, run)
     styled = os.environ.get("HERMES_REPL_STYLED") == "1"
     try:
@@ -581,6 +619,8 @@ def run_side(main: bool, name: str, scenario: Scenario, root: Path, record: Path
             out, err, code = run_plain(side, args, clean)
             side.frames.append(f"=== status {code}\n--- stdout\n{out}--- stderr\n{err}")
     finally:
+        if gate is not None:
+            gate.set()
         server.shutdown()
         server.server_close()
         stop_daemons(run)
@@ -665,6 +705,16 @@ def test_repl_matches_main(name: str, record: Path, tmp_path: Path) -> None:
     if name in {"start-modern", "start-without-runtime"}:
         # The deferred driver only appears here when it is enabled but unavailable.
         assert theirs.count("computer_use:") == ours.count("computer_use:") == int(scenario.empty_runtime)
+    if name == "parallel-tools":
+        for arm, screen in (("main", theirs), ("new", ours)):
+            proof = (root / name / arm / "slow-disk" / "notes-opened").read_text()
+            assert proof == str((root / name / "run" / "work" / "notes.txt").absolute())
+            assert screen.splitlines().count("💻 $ sleep 0.2 + 1 command  $T") == 1
+            assert screen.splitlines().count("📖 Read notes.txt  $T") == 1
+            sent = Side(arm == "main", root / name / arm).requests()
+            assert len(sent) == 2
+            tools = [json.loads(m["content"]) for m in sent[-1]["messages"] if m["role"] == "tool"]
+            assert [tools[0]["output"], tools[1]["content"]] == ["first-call", "1|a note for read_file"]
     if name == "slow-reply":
         footer = "\n" + "─" * 40 + "\n\n─ $T · $TIME\n"
         assert theirs.count(footer) == ours.count(footer) == 1
@@ -722,3 +772,40 @@ def test_repl_matches_main(name: str, record: Path, tmp_path: Path) -> None:
     if ours != theirs:
         diff = "".join(difflib.unified_diff(theirs.splitlines(True), ours.splitlines(True), "main", "new", n=2))
         pytest.fail(f"{name}: the screens differ (main and new under {record})\n{diff[:6000]}")
+
+
+def test_tool_timer_matches_main_at_the_display_boundary(tmp_path: Path) -> None:
+    from hermes.cli.repl.display.toolrows import rows
+    from hermes.cli.repl.display.view import View
+    from hermes.core.i18n import Strings
+
+    durations = [0, 0.099, 0.1, 1.0]
+    probe = '''
+import json, sys
+from hermes_cli.cli_modern_layout import _ANSI_RE, tool_row
+print(json.dumps([_ANSI_RE.sub("", tool_row("read_file", {"path": "notes.txt"}, t)) for t in json.load(sys.stdin)]))
+'''
+    home = tmp_path / "home"
+    home.mkdir()
+    raw = subprocess.check_output([launcher(), hermes().with_name("python"), "-c", probe],
+                                  input=json.dumps(durations), text=True,
+                                  env={"HOME": str(home), "BENCH_HOME": str(home), "PATH": "/usr/bin:/bin"})
+    labels = Strings()
+    view = View(labels, color=False)
+    found = rows("read_file", '{"path":"notes.txt"}', "", False, labels)
+    expected = ["📖 Read notes.txt" + tail for tail in ("", "", "  0.1s", "  1.0s")]
+    assert json.loads(raw) == expected == [view.tool_rows(found, seconds) for seconds in durations]
+
+
+@pytest.mark.parametrize("main", [True, False])
+def test_simultaneous_title_redraw_cannot_replace_the_interrupted_prompt(main: bool) -> None:
+    # Main's observed redraw inserted a second title, placeholder and partial status across the
+    # prompt. It must still fail comparison, including when all the conversation words survive.
+    welcome = "=== welcome\nWelcome\n✦ Tip: $TIP\n"
+    prefix = welcome + "\n=== stopped\nWelcome\n✦ Tip: $TIP\n"
+    rule = "─" * 40
+    body = f"\n{PROMPT} design a logo\n{rule}\n❓ Clarify Which color should the logo be?  $T\n"
+    assert interrupt_frames(prefix + rule + body, main=main) == welcome + "\n=== stopped\n" + rule + body
+    overwritten = f"─ $T · called 1 tool · $TIME\n{rule} Fake title ─\n{PROMPT} $PLACEHOLDER\n{rule} ~0% · ◷ $T"
+    with pytest.raises(AssertionError):
+        interrupt_frames(prefix + overwritten + body, main=main)

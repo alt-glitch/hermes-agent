@@ -58,12 +58,13 @@ def requests(log: Path) -> list[dict]:
 
 class Script:
     def __init__(self, steps: list[dict], log: Path, aux_text: str, measured: bool = False,
-                 prefix_tokens: int | None = None) -> None:
+                 prefix_tokens: int | None = None, aux_ready: threading.Event | None = None) -> None:
         self.steps = steps
         self.measured = measured
         self.prefix_tokens = prefix_tokens
         self.log = log
         self.aux_text = aux_text
+        self.aux_ready = aux_ready
         self.lock = threading.Lock()
         self.cursor = 0
         self.seq = 0
@@ -84,6 +85,8 @@ class Script:
         probes an implementation makes first.
         """
         if not body.get("tools"):
+            if self.aux_ready is not None and not self.aux_ready.wait(90):
+                raise TimeoutError("the test did not release the auxiliary reply")
             return {"text": self.aux_text}, 0
         with self.lock:
             self.turns += 1
@@ -255,9 +258,10 @@ def handler_for(script: Script) -> type[BaseHTTPRequestHandler]:
 
 
 def serve(steps: list[dict], log: Path, aux_text: str = "Fake title", port: int = 0,
-          measured: bool = False, prefix_tokens: int | None = None) -> ThreadingHTTPServer:
+          measured: bool = False, prefix_tokens: int | None = None,
+          aux_ready: threading.Event | None = None) -> ThreadingHTTPServer:
     server = ThreadingHTTPServer(("127.0.0.1", port),
-                                 handler_for(Script(steps, log, aux_text, measured, prefix_tokens)))
+                                 handler_for(Script(steps, log, aux_text, measured, prefix_tokens, aux_ready)))
     threading.Thread(target=server.serve_forever, daemon=True).start()
     return server
 
