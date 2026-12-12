@@ -30,12 +30,11 @@ class Decision:
     action: str
     reason: str
     age_hours: float
-    # Reserved keys in the CLI's JSON sweep. Neither is populated by a prune decision.
-    branch: None = None
+    branch: str | None = None
     mtime: float = 0
     force: bool = False
     verdict: str = ""
-    lock_state: None = None
+    lock_state: str | None = None
     size_mb: int | None = None
     tier_hours: float = 0
     planned_at: float = 0

@@ -73,7 +73,7 @@ def history(call: Call[Services], params: ct.CronRuns) -> ct.CronHistory:
             # Older sessions have no execution id. Match one unclaimed ledger
             # entry by the time it ran, never by a reused job id alone.
             if chat.execution is None:
-                index = _writer(runs, clock.Instant(chat.started), allow_session=False)
+                index = _writer(runs, chat.started, allow_session=False)
                 if index is not None:
                     runs[index] = replace(runs[index], session=session_ref(chat.id), preview=chat.title)
                     continue
@@ -87,10 +87,8 @@ def history(call: Call[Services], params: ct.CronRuns) -> ct.CronHistory:
     return ct.CronHistory(runs=tuple(runs[:params.limit]))
 
 
-def _writer(runs: list[ct.CronAttempt], written: clock.Instant, *, allow_session: bool,
-            used: set[int] | None = None) -> int | None:
+def _writer(runs: list[ct.CronAttempt], at: float, *, allow_session: bool, used: set[int] | None = None) -> int | None:
     """A run's file may be stamped at either end of its lifetime, rounded down to seconds."""
-    at = written.epoch
     choices = [i for i, run in enumerate(runs) if (allow_session or run.session is None)
                and (not used or i not in used) and run.status != "missed"
                and run.started_at - 1 <= at <= (run.finished_at or run.started_at) + 1]
@@ -111,7 +109,7 @@ def _outputs(services: Services, key: ids.JobId, runs: list[ct.CronAttempt], lim
     if folder.is_dir():
         used: set[int] = set()
         for at, preview in recent_documents(folder, zone, limit):
-            match = _writer(runs, clock.Instant(at), allow_session=True, used=used)
+            match = _writer(runs, at, allow_session=True, used=used)
             if match is not None:
                 used.add(match)
                 if runs[match].session is None:

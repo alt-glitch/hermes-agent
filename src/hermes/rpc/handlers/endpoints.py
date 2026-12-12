@@ -104,15 +104,15 @@ class Record:
 def _records(config: Mapping[str, object]) -> dict[str, Record]:
     # Inspect only the user's entries. Saving an endpoint must preserve legacy spelling,
     # unrecognized fields and credentials without inserting provider defaults.
-    model = _map(layers.get(config, "model"))
+    model = _map(config.get("model"))
     provider = slug(_text(model, "provider"))
     found: dict[str, Record] = {}
-    for key, value in _map(layers.get(config, "providers")).items():
+    for key, value in _map(config.get("providers")).items():
         entry = _map(value)
         if _text(entry, *_ADDRESS):
             active = provider in aliases(_text(entry, "name"), str(key))
             found[str(key)] = Record(str(key), ("providers", str(key)), entry, active)
-    legacy = layers.get(config, "custom_providers")
+    legacy = config.get("custom_providers")
     for index, item in enumerate(legacy if isinstance(legacy, list) else []):
         entry = _map(item)
         name, address = _text(entry, "name"), _text(entry, *_ADDRESS)
