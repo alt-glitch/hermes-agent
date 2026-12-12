@@ -30,7 +30,7 @@ from hermes.tools.mcp.client.connection import Connection, Discovered, Hooks, Tr
 from hermes.tools.mcp.client.elicitation import Sampler, elicit
 from hermes.tools.mcp.client.jsonrpc import METHOD_NOT_FOUND, RpcError
 from hermes.tools.mcp.client.lifecycle import Park, State
-from hermes.tools.mcp.config import Context, ServerConfig, Settings, parse, section
+from hermes.tools.mcp.config import Context, ServerConfig, Settings, parse
 
 if TYPE_CHECKING:
     from hermes.core.home import Home
@@ -103,18 +103,9 @@ class Hub:
         tree = _tree(config)
         if not self._plugins:
             return tree
-        servers = dict(section(tree, "mcp_servers"))
-        filters = section(section(tree, "plugins"), "mcp_tools")
-        for name, entry in self._plugins.items():
-            if name in servers:
-                continue
-            server = dict(entry)
-            options = section(filters, name)
-            if isinstance(options.get("enabled"), bool):
-                server["enabled"] = options["enabled"]
-            server["tools"] = {k: options[k] for k in ("include", "exclude") if isinstance(options.get(k), list)}
-            servers[name] = server
-        return {**tree, "mcp_servers": servers}
+        from hermes.tools.mcp.commands import with_plugins
+
+        return {**tree, "mcp_servers": with_plugins(tree, self._plugins)}
 
     def refresh(self, config: Any, *, start: bool = True) -> Settings:
         ctx = Context(self.environ, self.cwd, self.environ.get("HOME") or str(Path.home()), str(self.home.path))

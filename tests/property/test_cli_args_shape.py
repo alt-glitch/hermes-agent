@@ -72,7 +72,7 @@ def _needs(declared: Arg | Sub) -> list[object]:
         return [0, 3] if "default" in o else [None, 3]
     sample: object = 7 if given is int or (isinstance(given, Type) and given.name in ("int", "positive_int")) else (
         1.5 if given is float else "v")
-    if nargs in ("*", "+") or action == "append":
+    if nargs in ("*", "+", "...") or action == "append":
         values: list[object] = [[sample]]
         if nargs == "*" and positional:
             values.append([])

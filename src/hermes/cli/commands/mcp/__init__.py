@@ -5,18 +5,25 @@ listed as disabled: the runtime never starts it, and main switches it off in con
 """
 
 import json
+import re
 import sys
 from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from hermes.cli.context import Context
+    from hermes.cli.table.mcp import List
     from hermes.core.redact import Redactor
+
+__all__ = ["auth", "detail", "install", "list_servers", "menu", "selection"]
 
 CYAN, GREEN, BOLD, DIM, RESET = "\033[36m", "\033[32m", "\033[1m", "\033[2m", "\033[0m"
 
 
-def list_servers(ctx: Context) -> int:
+_SECRET_FLAG = re.compile(r"--?[\w-]*(?:key|token|secret|password|authorization|credential)[\w-]*", re.I)
+
+
+def list_servers(ctx: Context[List]) -> int:
     from hermes.cli.commands.config import effective
     from hermes.core.redact import Redactor
     from hermes.tools.mcp.config import Context as McpContext
@@ -29,7 +36,7 @@ def list_servers(ctx: Context) -> int:
     refused = parse(tree, McpContext(seen, ".", seen.get("HOME", ""), str(ctx.home.path))).rejected
     redactor = Redactor()
     paint = _painter(ctx.environ)
-    if getattr(ctx.args, "as_json", False):
+    if ctx.args.as_json:
         rows = [{"name": name, "transport": "http" if "url" in cfg else "stdio",
                  "target": _hide(redactor, str(cfg["url"] if "url" in cfg else cfg.get("command") or "")),
                  "enabled": server_enabled(cfg) and name not in refused} for name, cfg in servers.items()]
@@ -60,8 +67,20 @@ def list_servers(ctx: Context) -> int:
 
 def _hide(redactor: Redactor, text: str) -> str:
     from hermes.core.redact import Mode
+    from hermes.core.text import sanitize_display_text
 
-    return str(redactor.redact(text, Mode(force=True, urls=True)))
+    return sanitize_display_text(str(redactor.redact(text, Mode(force=True, urls=True))))
+
+
+def arguments(redactor: Redactor, args: list[str]) -> list[str]:
+    shown: list[str] = []
+    mask = False
+    for arg in args:
+        key, sep, _ = arg.partition("=")
+        sensitive = _SECRET_FLAG.fullmatch(key)
+        shown.append("***" if mask else key + "=***" if sensitive and sep else _hide(redactor, arg))
+        mask = bool(sensitive and not sep)
+    return shown
 
 
 def _transport(redactor: Redactor, cfg: Mapping[str, Any]) -> str:
@@ -69,8 +88,8 @@ def _transport(redactor: Redactor, cfg: Mapping[str, Any]) -> str:
         shown = _hide(redactor, str(cfg["url"]))
     elif "command" in cfg:
         args = cfg.get("args")
-        shown = " ".join(_hide(redactor, str(part)) for part in [cfg["command"], *(args[:2] if isinstance(args, list)
-                                                                                    else [])])
+        argv = [str(a) for a in args[:2]] if isinstance(args, list) else []
+        shown = " ".join([_hide(redactor, str(cfg["command"])), *arguments(redactor, argv)])
     else:
         shown = "?"
     return shown[:25] + "..." if len(shown) > 28 else shown

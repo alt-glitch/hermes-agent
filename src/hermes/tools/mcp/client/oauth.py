@@ -16,11 +16,13 @@ already refreshed. Signing in from nothing (discovery, client registration, the 
 import contextlib
 import json
 import logging
+import math
 import re
 import threading
 import time
+import urllib.error
 import urllib.parse
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -34,7 +36,7 @@ _SAFE = re.compile(r"[^\w\-]")
 
 
 def safe_name(server: str) -> str:
-    return _SAFE.sub("_", server)[:128]
+    return _SAFE.sub("_", server).strip("_")[:128] or "default"
 
 
 def token_dir(home: Path) -> Path:
@@ -114,9 +116,50 @@ class Tokens:
             data["hermes_issuer"] = issuer
         _write(self._path(".json"), data)
 
-    def clear(self) -> None:
-        for suffix in (".json", ".client.json", ".meta.json"):
-            self._path(suffix).unlink(missing_ok=True)
+    def clear(self, *, forget: bool = False) -> None:
+        if not self._path(".json").parent.is_dir():
+            return
+        with FileLock(self._path(".client-binding.lock"), timeout=30):
+            binding = self._path(".client-binding.json")
+            if not forget and not binding.exists():
+                previous = _read(self._path(".client.json")) or {}
+                issuer = (self.stored() or {}).get("hermes_issuer")
+                if previous.get("client_id") and issuer:
+                    _write(binding, {"client_id": previous["client_id"], "evidence": issuer})
+            for suffix in (".json", ".client.json", ".meta.json"):
+                self._path(suffix).unlink(missing_ok=True)
+            if forget:
+                binding.unlink(missing_ok=True)
+
+    def bind(self, options: Mapping[str, Any], meta: Mapping[str, Any]) -> None:
+        """A configured client remains tied to its issuer across logout and reauthorization."""
+        client_id = options.get("client_id")
+        if not client_id:
+            return
+        issuer = str(meta.get("issuer") or "").rstrip("/")
+        if not issuer:
+            raise ValueError("Cannot verify the authorization server for this OAuth client.")
+        binding = self._path(".client-binding.json")
+        binding.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        with FileLock(self._path(".client-binding.lock"), timeout=30):
+            saved = _read(binding)
+            if saved is None and binding.exists():
+                raise ValueError("Cannot read the configured OAuth client binding.")
+            previous = _read(self._path(".client.json")) or {}
+            known = ""
+            if saved and saved.get("client_id") == client_id:
+                known = str(saved.get("issuer") or saved.get("evidence") or "")
+            elif previous.get("client_id") == client_id:
+                known = str((self.stored() or {}).get("hermes_issuer") or "")
+            if known and known.rstrip("/") != issuer:
+                raise ValueError("The configured OAuth client belongs to another authorization server.")
+            _write(binding, {"client_id": client_id, "issuer": issuer})
+
+    def complete(self, client: dict[str, Any], meta: dict[str, Any], fresh: dict[str, Any]) -> None:
+        """Publish only an approved grant, keeping a failed or cancelled attempt out of token files."""
+        _write(self._path(".client.json"), client)
+        _write(self._path(".meta.json"), meta)
+        self.save(fresh, issuer=meta.get("issuer"))
 
     def _token_endpoint(self) -> str | None:
         meta = _read(self._path(".meta.json")) or {}
@@ -130,7 +173,8 @@ class Tokens:
         return str(found.get("token_endpoint") or "") or None if found else None
 
 
-def _post_form(url: str, fields: dict[str, str], client: dict[str, Any]) -> dict[str, Any]:
+def _post_form(url: str, fields: dict[str, str], client: dict[str, Any], *,
+               timeout: float = 30, token: bool = True) -> dict[str, Any]:
     import base64
     import urllib.request
 
@@ -146,9 +190,9 @@ def _post_form(url: str, fields: dict[str, str], client: dict[str, Any]) -> dict
         if method == "client_secret_post" and client.get("client_secret"):
             body["client_secret"] = str(client["client_secret"])
     request = urllib.request.Request(url, data=urllib.parse.urlencode(body).encode(), headers=headers, method="POST")
-    with urllib.request.urlopen(request, timeout=30) as response:
+    with urllib.request.urlopen(request, timeout=timeout) as response:
         data = json.loads(response.read().decode("utf-8"))
-    if not isinstance(data, dict) or not data.get("access_token"):
+    if not isinstance(data, dict) or (token and not data.get("access_token")):
         raise ValueError("the token endpoint answered without an access_token")
     return data
 
@@ -181,6 +225,9 @@ def discover(server_url: str) -> dict[str, Any] | None:
     for candidate in (f"{base}/.well-known/oauth-authorization-server{path}",
                       f"{base}/.well-known/openid-configuration{path}", f"{issuer}/.well-known/openid-configuration"):
         if (meta := _get_json(candidate)) and meta.get("token_endpoint"):
+            if str(meta.get("issuer") or issuer).rstrip("/") != issuer:
+                continue
+            meta.setdefault("issuer", issuer)
             return meta
     return None
 
@@ -190,8 +237,7 @@ def discover(server_url: str) -> dict[str, Any] | None:
 
 @dataclass(frozen=True, slots=True)
 class Started:
-    """An authorization waiting for the user: open `url`; `done` is set when the code came back
-    (or the wait ended), `error` says why it failed."""
+    """Open `url`; `done` means the token exchange finished or failed. `error` says why."""
 
     url: str
     done: threading.Event
@@ -234,7 +280,9 @@ def authorize(home: Path, server: str, url: str, options: Any = None, *, wait: f
     meta = discover(url)
     if not meta or not meta.get("authorization_endpoint"):
         raise ValueError(f"MCP server '{server}' publishes no OAuth authorization server metadata")
-    done, error, verifier, state = threading.Event(), [], secrets.token_urlsafe(48), secrets.token_urlsafe(16)
+    arrived, done = threading.Event(), threading.Event()
+    error: list[str] = []
+    verifier, state = secrets.token_urlsafe(48), secrets.token_urlsafe(16)
     host = str(options.get("redirect_host") or "127.0.0.1")
     got: dict[str, str] = {}
 
@@ -249,14 +297,15 @@ def authorize(home: Path, server: str, url: str, options: Any = None, *, wait: f
             self.send_header("Content-Type", "text/plain; charset=utf-8")
             self.end_headers()
             self.wfile.write(b"Signed in; you can close this tab." if ok else b"Sign-in failed.")
-            if ok or "error" in query:
+            if not arrived.is_set() and query.get("state") == state and (ok or "error" in query):
                 got.update(query)
-                done.set()
+                arrived.set()
 
     httpd = ThreadingHTTPServer((host, int(options.get("redirect_port") or 0)), Callback)
     redirect = str(options.get("redirect_uri") or f"http://{host}:{httpd.server_address[1]}/callback")
     tokens = Tokens(home, server, url)
     try:
+        tokens.bind(options, meta)
         client = _register(meta, redirect, options)
     except Exception:
         httpd.server_close()
@@ -271,15 +320,13 @@ def authorize(home: Path, server: str, url: str, options: Any = None, *, wait: f
     def finish() -> None:
         threading.Thread(target=httpd.serve_forever, daemon=True).start()
         try:
-            if not done.wait(wait) or "code" not in got:
+            if not arrived.wait(wait) or "code" not in got:
                 error.append(got.get("error_description") or got.get("error") or "the sign-in was not completed")
                 return
             grant = {"grant_type": "authorization_code", "code": got["code"], "redirect_uri": redirect,
                      "code_verifier": verifier}
             fresh = _post_form(str(meta["token_endpoint"]), grant, client)
-            _write(tokens._path(".client.json"), client)
-            _write(tokens._path(".meta.json"), meta)
-            tokens.save(fresh, issuer=meta.get("issuer"))
+            tokens.complete(client, meta, fresh)
         except Exception as exc:
             error.append(str(exc) or type(exc).__name__)
         finally:
@@ -289,3 +336,70 @@ def authorize(home: Path, server: str, url: str, options: Any = None, *, wait: f
 
     threading.Thread(target=finish, daemon=True, name=f"mcp-oauth-{server}").start()
     return Started(link, done, error)
+
+
+def _seconds(value: object) -> float:
+    try:
+        seconds = float(str(value))
+    except ValueError:
+        seconds = 0
+    if seconds <= 0 or not math.isfinite(seconds):
+        raise ValueError("Invalid OAuth device authorization lifetime or interval")
+    return seconds
+
+
+def _poll_error(response: urllib.error.HTTPError) -> str:
+    with response:
+        try:
+            body = json.loads(response.read())
+        except ValueError:
+            body = {}
+    return str(body.get("error", "")) if isinstance(body, dict) else ""
+
+
+def authorize_device(home: Path, server: str, url: str, options: Mapping[str, Any],
+                     display: Callable[[str, str], None]) -> None:
+    """RFC 8628. Keep the prior grant until the user has approved the replacement."""
+    meta = discover(url)
+    if not meta or not meta.get("device_authorization_endpoint"):
+        raise ValueError(f"MCP server '{server}' has no device authorization endpoint")
+    tokens = Tokens(home, server, url)
+    tokens.bind(options, meta)
+    redirect = str(options.get("redirect_uri") or "http://127.0.0.1:8420/callback")
+    client = _register(meta, redirect, options)
+    fields = {"resource": url}
+    if options.get("scope"):
+        fields["scope"] = str(options["scope"])
+    result = _post_form(str(meta["device_authorization_endpoint"]), fields, client, token=False)
+    link = result.get("verification_uri_complete") or result.get("verification_uri")
+    code, device = result.get("user_code"), result.get("device_code")
+    if (not isinstance(link, str) or urllib.parse.urlsplit(link).scheme not in ("http", "https")
+            or not code or not device):
+        raise ValueError("Device authorization response has invalid fields")
+    interval = _seconds(result.get("interval", 5))
+    deadline = time.monotonic() + _seconds(result.get("expires_in"))
+    display(link, str(code))
+    grant = {"grant_type": "urn:ietf:params:oauth:grant-type:device_code", "device_code": str(device),
+             "resource": url}
+    while time.monotonic() + interval < deadline:
+        time.sleep(interval)
+        try:
+            fresh = _post_form(str(meta["token_endpoint"]), grant, client,
+                               timeout=max(0.01, deadline - time.monotonic()))
+        except urllib.error.HTTPError as failure:
+            reason = _poll_error(failure)
+            if reason == "authorization_pending":
+                continue
+            if reason == "slow_down":
+                interval += 5
+                continue
+            label = reason if reason in ("access_denied", "expired_token") else f"HTTP {failure.code}"
+            raise ValueError(f"Device authorization failed: {label}") from None
+        except TimeoutError:
+            interval *= 2
+            continue
+        if not fresh.get("scope") and options.get("scope"):
+            fresh["scope"] = options["scope"]
+        tokens.complete(client, meta, fresh)
+        return
+    raise ValueError("Device authorization expired before approval; run login again")

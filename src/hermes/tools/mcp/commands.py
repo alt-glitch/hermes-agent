@@ -8,7 +8,7 @@ the tools and closes it, so it never disturbs a running session's servers.
 
 import re
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 from urllib.parse import urlsplit
@@ -16,7 +16,7 @@ from urllib.parse import urlsplit
 from hermes.core.config.store import ConfigStore
 from hermes.core.config.yaml import Document
 from hermes.core.home import Home
-from hermes.tools.mcp.config import Context, ServerConfig, section, server, server_enabled
+from hermes.tools.mcp.config import Context, ServerConfig, interpolate, section, server, server_enabled
 from hermes.tools.mcp.screening import problems
 
 
@@ -36,6 +36,23 @@ def servers(home: Home) -> dict[str, dict[str, Any]]:
     """`mcp_servers` as the file holds it (references unexpanded)."""
     raw = ConfigStore(home.path).user().get("mcp_servers")
     return {str(k): dict(v) for k, v in raw.items() if isinstance(v, Mapping)} if isinstance(raw, Mapping) else {}
+
+
+def with_plugins(tree: Mapping[str, Any],
+                 plugins: Mapping[str, Mapping[str, object]]) -> dict[str, dict[str, Any]]:
+    """Apply the same per-profile switches and filters in live sessions and the terminal picker."""
+    servers = {str(k): dict(v) for k, v in section(tree, "mcp_servers").items() if isinstance(v, Mapping)}
+    filters = section(section(tree, "plugins"), "mcp_tools")
+    for name, entry in plugins.items():
+        if name in section(tree, "mcp_servers"):
+            continue
+        server = dict(entry)
+        options = section(filters, name)
+        if isinstance(options.get("enabled"), bool):
+            server["enabled"] = options["enabled"]
+        server["tools"] = {k: options[k] for k in ("include", "exclude") if isinstance(options.get(k), list)}
+        servers[name] = server
+    return servers
 
 
 def _entry(home: Home, name: str) -> dict[str, Any]:
@@ -74,10 +91,15 @@ def delete_entry(doc: Document, name: str) -> None:
     doc.delete(("mcp_servers",) if len(current) == 1 else ("mcp_servers", name))
 
 
-def remove(home: Home, name: str) -> None:
+def remove(home: Home, name: str, *, expected: Mapping[str, Any] | None = None) -> None:
     """Delete the entry and the server's OAuth token files."""
-    ConfigStore(home.path).update(lambda doc: delete_entry(doc, name))
-    logout(home, name)
+    def change(doc: Document) -> None:
+        if expected is not None and section(doc.data, "mcp_servers").get(name) != expected:
+            raise Refused(f"Server '{name}' changed during confirmation. Try again.")
+        delete_entry(doc, name)
+
+    ConfigStore(home.path).update(change)
+    logout(home, name, forget=True)
 
 
 def set_entry_enabled(doc: Document, name: str, enabled: bool) -> None:
@@ -101,10 +123,10 @@ def signed_in(home: Home, name: str) -> bool:
     return Tokens(home.path, name).present()
 
 
-def logout(home: Home, name: str) -> None:
+def logout(home: Home, name: str, *, forget: bool = False) -> None:
     from hermes.tools.mcp.client.oauth import Tokens
 
-    Tokens(home.path, name).clear()
+    Tokens(home.path, name).clear(forget=forget)
 
 
 @dataclass(frozen=True, slots=True)
@@ -152,8 +174,10 @@ class Probe:
 
 def parse(home: Home, name: str, entry: Mapping[str, Any], environ: Mapping[str, str], cwd: str) -> ServerConfig:
     """*entry* as a connection would use it (references expanded from *environ*)."""
-    parsed = server(name, entry, Context(environ, cwd, environ.get("HOME", ""), str(home.path)),
-                    profile=str(home.profile))
+    ctx = Context(environ, cwd, environ.get("HOME", ""), str(home.path))
+    if issues := problems(name, interpolate(dict(entry), ctx)[0]):
+        raise Refused("; ".join(issues))
+    parsed = server(name, entry, ctx, profile=str(home.profile))
     if parsed is None:
         raise ValueError(f"MCP server '{name}' names neither a url nor a command")
     return parsed
@@ -193,15 +217,16 @@ def launch(entry: Mapping[str, Any]) -> str:
 
 
 def probe(home: Home, cfg: ServerConfig, environ: Mapping[str, str], cwd: str,
-          timeout: float | None = None) -> Probe:
+          timeout: float | None = None, *, cached_auth: bool = True) -> Probe:
     """Connect once, list the tools, close."""
     from hermes.tools.mcp.client.connection import Connection, Hooks
     from hermes.tools.mcp.client.lifecycle import State
     from hermes.tools.mcp.client.oauth import Tokens
 
     tokens = Tokens(home.path, cfg.name, cfg.url or "")
-    hooks = Hooks(server_request=lambda _c, _m, _p: {}, bearer=lambda c: tokens.bearer() if c.oauth else None,
-                  refresh=lambda c: c.oauth and tokens.refresh())
+    hooks = Hooks(server_request=lambda _c, _m, _p: {},
+                  bearer=lambda c: tokens.bearer() if cached_auth and c.oauth else None,
+                  refresh=lambda c: cached_auth and c.oauth and tokens.refresh())
     conn = Connection(cfg, environ={**environ, "HERMES_HOME": str(home.path)}, cwd=cwd,
                       stderr_log=home.path / "logs" / "mcp-stderr.log", hooks=hooks)
     began = time.monotonic()
@@ -236,7 +261,11 @@ def test(home: Home, name: str, environ: Mapping[str, str], cwd: str) -> Probe:
 
 def get(home: Home, name: str) -> dict[str, Any]:
     """`hermes mcp get <name> --json` without the probe: the entry's shape."""
-    cfg = _entry(home, name)
+    return details(name, _entry(home, name))
+
+
+def details(name: str, cfg: Mapping[str, Any]) -> dict[str, Any]:
+    """Fields for a single inspection, from the same snapshot the probe will connect to."""
     return {"name": name, "transport": "http" if "url" in cfg else "stdio", "enabled": server_enabled(cfg),
             "url": cfg.get("url"), "command": cfg.get("command"), "args": [str(a) for a in cfg.get("args") or ()],
             "tools": cfg.get("tools")}
@@ -256,3 +285,21 @@ def sign_in(home: Home, cfg: ServerConfig) -> str:
     from hermes.tools.mcp.client.oauth import authorize
 
     return authorize(home.path, cfg.name, cfg.url or "", cfg.oauth_options).url
+
+
+def authenticate(home: Home, cfg: ServerConfig, flow: str, display: Callable[[str, str], None]) -> None:
+    """Sign in and wait for tokens to reach disk before a short-lived CLI process exits."""
+    from hermes.tools.mcp.client.oauth import authorize, authorize_device
+
+    if not cfg.url:
+        raise ValueError(f"Server '{cfg.name}' has no URL — not an OAuth-capable server")
+    if flow == "device":
+        authorize_device(home.path, cfg.name, cfg.url, cfg.oauth_options, display)
+    elif flow == "browser":
+        started = authorize(home.path, cfg.name, cfg.url, cfg.oauth_options)
+        display(started.url, "")
+        started.done.wait()
+        if started.error:
+            raise ValueError(started.error[0])
+    else:
+        raise ValueError("oauth.flow must be browser or device")
