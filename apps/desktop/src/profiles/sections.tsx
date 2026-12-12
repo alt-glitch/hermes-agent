@@ -11,21 +11,21 @@ import { DialogFrame } from '../menus/dialogs'
 import { MenuEntries, MenuSurface } from '../menus/menu'
 import { runAction } from '../menus/session-actions'
 import { Codicon } from '../ui/icon'
-import { rosterSections, sectionsKey } from './section-model'
+import { rosterSections, sectionsKey, sectionsPreference } from './section-model'
 
 export const useRosterSections = () => {
   const { backends, profiles, prefs, kv } = useServices()
-  const key = sectionsKey(backends.connection)
-  const raw = useStore(prefs, values => values[key])
+  const legacy = sectionsKey(backends.connection)
+  const raw = useStore(prefs, values => values[sectionsPreference(backends.connection)])
   const list = useStore(profiles.state, state => state.value?.profiles ?? NONE)
   // Main's plugin used localStorage. Keep it readable until the first edit.
-  return useMemo(() => rosterSections(raw ?? kv.get(key), list), [raw, kv, key, list])
+  return useMemo(() => rosterSections(raw ?? kv.get(legacy), list), [raw, kv, legacy, list])
 }
 
 export const useAgentSections = () => {
   const services = useServices()
   const { t, profiles, backends, prefs, writePrefs } = services
-  const key = sectionsKey(backends.connection)
+  const key = sectionsPreference(backends.connection)
   const saved = useStore(prefs, values => values[key] ?? null)
   const sections = useRosterSections()
   const list = useStore(profiles.state, state => state.value?.profiles ?? NONE)

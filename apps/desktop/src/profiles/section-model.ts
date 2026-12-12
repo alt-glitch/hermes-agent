@@ -5,6 +5,10 @@ import { isJsonArray, isJsonObject, parseJson, type AgentSection, type Profile }
 export const sectionsKey = (connection: string) =>
   'hermes.plugin.hermes-bots.bot-sections-v1' + (connection === 'local' ? '' : '.' + connection)
 
+// Main's plugin storage remains readable. New edits belong to the desktop
+// preference namespace so they can be shared between windows.
+export const sectionsPreference = (connection: string) => 'hermes.desktop.agentSections.v1.' + connection
+
 export function rosterSections(raw: string | null, profiles: readonly Profile[]): AgentSection[] {
   const saved = parseJson(raw ?? '')
   const headings = new Map<string, string>()

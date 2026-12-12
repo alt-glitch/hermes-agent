@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test'
 import fc from 'fast-check'
 import type { Profile } from '@hermes/wire'
-import { rosterSections, sectionGroups, sectionsKey } from '../../profiles/section-model'
+import { rosterSections, sectionGroups, sectionsKey, sectionsPreference } from '../../profiles/section-model'
 import { holds } from './support/holds'
 
 const agent = (name: string, id: string, title: string): Profile => ({
@@ -36,6 +36,8 @@ test('existing headings stay in order through interrupted and complete renames o
   expect(rosterSections(saved, [agent('old', 'a', '')])).toEqual(sections.slice(0, 2))
   expect(sectionsKey('local')).toBe('hermes.plugin.hermes-bots.bot-sections-v1')
   expect(sectionsKey('work')).not.toBe(sectionsKey('local'))
+  expect(sectionsPreference('local')).toStartWith('hermes.desktop.')
+  expect(sectionsPreference('work')).not.toBe(sectionsPreference('local'))
 })
 
 test('every visible profile appears once, in its current section or unassigned, preserving user order', () => {
