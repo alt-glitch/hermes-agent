@@ -5,7 +5,7 @@ The destructive ones (`/new`, `/reset`, `/clear`, `/undo`) ask first unless
 `approvals.destructive_slash_confirm` is false or the line holds `now`, `--yes` or `-y`."""
 
 from collections.abc import Callable, Mapping, Sequence
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any
 
 from hermes.slash.reply import Call, Choice, Confirm, Effect, Line, Reply, Rewinds, Span, Tone, indent
 
@@ -318,14 +318,14 @@ def _retry_text(content: object) -> str:
     return text
 
 
-def retry(call: Call) -> Reply:
+def retry(call: Call[Rewinds]) -> Reply:
     """Take the last exchange back and send its user message again."""
     t, rows = call.host.strings, _conversation(call.host)
     if not rows:
         return Reply.say(t("cli.session.retry_no_messages"))
     if call.host.busy:
         return Reply.indented(t("cli.commands.shared.agent_busy", command="/retry"))
-    host = cast(Rewinds, call.host)
+    host = call.host
     target = host.retry_target()
     if target is None:
         return Reply.say(t("cli.session.retry_no_user_message"))
@@ -340,7 +340,7 @@ def retry(call: Call) -> Reply:
     return Reply.say(t("cli.session.retrying", preview=_preview(text)), effect=Effect.SUBMIT, payload=text)
 
 
-def undo(call: Call) -> Reply:
+def undo(call: Call[Rewinds]) -> Reply:
     """`/undo [N]`: after a yes, the newest N user turns (1 by default) leave the conversation and the
     oldest of them goes back into the composer, not sent."""
     t = call.host.strings
@@ -360,7 +360,7 @@ def undo(call: Call) -> Reply:
         return asked
     if call.host.busy:
         return Reply.indented(t("cli.commands.shared.agent_busy", command="/undo"))
-    rewound = cast(Rewinds, call.host).rewind(turns)
+    rewound = call.host.rewind(turns)
     if rewound is None:
         return Reply.say(t("cli.session.undo_no_user_message"))
     taken, text, removed = rewound

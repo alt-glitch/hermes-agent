@@ -1,14 +1,16 @@
 """Terminal-local controls for speech, transcription and hands-free activation."""
 
-from typing import cast
+from typing import TYPE_CHECKING
 
 from hermes.cli.repl.audio import context
-from hermes.cli.repl.slash_host import SlashHost
 from hermes.cli.repl.voice import Phase
 from hermes.core.config.store import Unreadable
 from hermes.model import Cancel
 from hermes.slash import Call, Reply
 from hermes.tools.media import stt
+
+if TYPE_CHECKING:
+    from hermes.cli.repl.slash_host import SlashHost
 
 
 def _usage(call: Call) -> Reply:
@@ -17,8 +19,8 @@ def _usage(call: Call) -> Reply:
                      t(f"cli.commands.{name}.usage"))
 
 
-def voice(call: Call) -> Reply:
-    speech, t = cast(SlashHost, call.host).speech, call.host.strings
+def voice(call: Call[SlashHost]) -> Reply:
+    speech, t = call.host.speech, call.host.strings
     action = call.args.strip().lower() or ("off" if speech.enabled or speech.phase is Phase.CHECKING else "on")
     if action == "on":
         return speech.enable()
@@ -45,8 +47,8 @@ def voice(call: Call) -> Reply:
     return Reply.say(*lines)
 
 
-def wake(call: Call) -> Reply:
-    speech, t = cast(SlashHost, call.host).speech, call.host.strings
+def wake(call: Call[SlashHost]) -> Reply:
+    speech, t = call.host.speech, call.host.strings
     action = call.args.strip().lower() or ("off" if speech.wanted else "on")
     if action in {"on", "off"}:
         return speech.wake_toggle(action == "on")

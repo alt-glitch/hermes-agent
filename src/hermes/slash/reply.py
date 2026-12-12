@@ -11,7 +11,7 @@ import enum
 from collections.abc import Mapping, MutableSequence, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING, Any, Generic, Protocol, TypeVar
 
 if TYPE_CHECKING:
     from hermes.core.home import Home
@@ -135,7 +135,7 @@ class Host(Protocol):
     def set_setting(self, name: str, value: Any) -> None: ...
 
 
-class Queued(Protocol):
+class Queued(Host, Protocol):
     """A host whose prompts wait for the next turn in a list the queue verbs may change."""
 
     @property
@@ -154,7 +154,7 @@ class RetryTarget:
     attachments: bool = False
 
 
-class Rewinds(Protocol):
+class Rewinds(Host, Protocol):
     """A host whose conversation can take back its newest user turns (`/undo`, `/retry`)."""
 
     def retry_target(self) -> RetryTarget | None: ...
@@ -165,10 +165,15 @@ class Rewinds(Protocol):
         ...
 
 
+_H = TypeVar("_H", bound=Host, default=Host, covariant=True)
+
+
 @dataclass(frozen=True, slots=True)
-class Call:
+class Call(Generic[_H]):
+    """The handler's host type names the capabilities its dispatch entry requires."""
+
     command: SlashCommand
     typed: str                  # the name as typed, without the slash
     args: str
-    host: Host
+    host: _H
     extra: Mapping[str, Any] = field(default_factory=dict)

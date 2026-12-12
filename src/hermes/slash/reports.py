@@ -8,15 +8,14 @@ created and last activity, the tokens and calls summed over the conversation's l
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime
-from typing import TYPE_CHECKING, Any, Protocol, cast, runtime_checkable
+from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 
 from hermes.core.text import sanitize_display_text
-from hermes.slash.reply import Call, Reply
+from hermes.slash.reply import Call, Host, Reply
 
 if TYPE_CHECKING:
     from hermes.agent import ContextBreakdown
     from hermes.core.i18n import Strings
-    from hermes.slash.reply import Host
     from hermes.store.catalog import SessionRow
     from hermes.tools.toolsets import Selection
 
@@ -44,12 +43,8 @@ class Facts:
     compressions: int                  # compactions in this chat
 
 
-class Reports(Protocol):
+class Reports(Host, Protocol):
     def facts(self) -> Facts: ...
-
-
-def _facts(call: Call) -> Facts:
-    return cast(Reports, call.host).facts()
 
 
 def _row(call: Call) -> SessionRow | None:
@@ -72,9 +67,9 @@ def _row(call: Call) -> SessionRow | None:
 
 # --- /status ---------------------------------------------------------------------------------------
 
-def status(call: Call) -> Reply:
+def status(call: Call[Reports]) -> Reply:
     """Session id, home, title, route, reasoning, approvals, context, times, tokens, running."""
-    t, host, facts, row = call.host.strings, call.host, _facts(call), _row(call)
+    t, host, facts, row = call.host.strings, call.host, call.host.facts(), _row(call)
     created = datetime.fromtimestamp(row.started_at if row else facts.started)
     last = datetime.fromtimestamp(row.last_active_at) if row and row.last_active_at else created
     tokens = (row.input_tokens + row.output_tokens + row.cache_read_tokens) if row else 0
@@ -131,9 +126,9 @@ def _context(call: Call, facts: Facts) -> str | None:
 
 # --- /config ---------------------------------------------------------------------------------------
 
-def config(call: Call) -> Reply:
+def config(call: Call[Reports]) -> Reply:
     """The route, the terminal backend, the agent's limits and the config file, boxed as main does."""
-    t, environ, facts = call.host.strings, call.host.environ, _facts(call)
+    t, environ, facts = call.host.strings, call.host.environ, call.host.facts()
     unset = t("cli.config.value_not_set")
     backend = environ.get("TERMINAL_ENV", "local")
     terminal = call.host.config.get("terminal")
@@ -175,7 +170,7 @@ def _masked(key: str, t: Any) -> str:
 
 # --- /usage ----------------------------------------------------------------------------------------
 
-def usage(call: Call) -> Reply:
+def usage(call: Call[Reports]) -> Reply:
     """The conversation's tokens and calls, its duration, and the context the last request used.
     `/usage reset` redeems a Codex reset credit: not in this build."""
     from hermes.slash.dispatch import not_built
@@ -185,7 +180,7 @@ def usage(call: Call) -> Reply:
         return not_built("usage reset")
     if words:
         return Reply.say(f"  {t('cli.usage.unknown_subcommand', args=' '.join(words))}")
-    row, facts = _row(call), _facts(call)
+    row, facts = _row(call), call.host.facts()
     if row is None or not row.api_calls:
         return Reply.say(t("cli.usage.no_api_calls"))
     import time
@@ -237,15 +232,15 @@ def preview_selection(host: Host, platform: str, enabled: tuple[str, ...] | None
                      enabled=enabled, disabled=(), oneshot=False)
 
 
-class ToolsetHost(Protocol):
+class ToolsetHost(Host, Protocol):
     def selected_toolsets(self) -> Selection: ...
 
 
-class PlatformHost(Protocol):
+class PlatformHost(Host, Protocol):
     def platform_homes(self) -> dict[str, str | None]: ...
 
 
-def platforms(call: Call) -> Reply:
+def platforms(call: Call[PlatformHost]) -> Reply:
     """Show the owning profile's configuration. Reconnect controls belong to messaging chats."""
     from hermes.core.config.store import Unreadable
 
@@ -254,7 +249,7 @@ def platforms(call: Call) -> Reply:
     if action in {"pause", "resume"}:
         return Reply.say("  " + t("commands.platforms_messaging_only", action=action))
     try:
-        homes = cast(PlatformHost, call.host).platform_homes()
+        homes = call.host.platform_homes()
     except (Unreadable, OSError):
         return Reply.say(t("cli.gateway_status.load_error", error="Could not read this profile's settings."))
     border = "+" + "-" * 60 + "+"
@@ -274,9 +269,9 @@ def platforms(call: Call) -> Reply:
                      "  " + t("cli.gateway_status.config_file", path=f"{_shown(call)}/config.yaml"), "")
 
 
-def toolsets(call: Call) -> Reply:
+def toolsets(call: Call[ToolsetHost]) -> Reply:
     """Count each grant once before availability, and mark names from this conversation's selection."""
-    active = cast(ToolsetHost, call.host).selected_toolsets()
+    active = call.host.selected_toolsets()
     table, enabled = active.table, active.enabled or frozenset()
     t = call.host.strings
     border = "+" + "-" * 58 + "+"

@@ -4,8 +4,7 @@
 alone, `edit N ...`, `rm N`, `move A B`) manages the waiting prompts instead, and anything else is
 still a prompt (`/queue clear the logs`); `/queue add <prompt>` always queues."""
 
-from collections.abc import Callable, MutableSequence
-from typing import cast
+from collections.abc import Callable
 
 from hermes.slash.reply import Call, Effect, Queued, Reply, Span, indent
 
@@ -14,11 +13,6 @@ _PREVIEW = 80
 
 def _preview(text: str) -> str:
     return text[:_PREVIEW] + ("..." if len(text) > _PREVIEW else "")
-
-
-def _expand(call: Call, text: str) -> str:
-    """The prompt as the model will get it: the surface swaps its paste placeholders for their text."""
-    return cast(Queued, call.host).expand(text)
 
 
 def _index(token: str) -> int | None:
@@ -31,11 +25,7 @@ def _index(token: str) -> int | None:
         return None
 
 
-def _items(call: Call) -> MutableSequence[str]:
-    return cast(Queued, call.host).queued
-
-
-def queue(call: Call) -> Reply:
+def queue(call: Call[Queued]) -> Reply:
     payload = call.args
     if not payload:
         return _list(call, "")
@@ -49,14 +39,14 @@ def queue(call: Call) -> Reply:
     return _enqueue(call, payload)
 
 
-def _enqueue(call: Call, text: str) -> Reply:
-    payload = _expand(call, text)
+def _enqueue(call: Call[Queued], text: str) -> Reply:
+    payload = call.host.expand(text)
     key = "cli.queue.queued_next_turn" if call.host.busy else "cli.queue.queued"
     return Reply.indented(call.host.strings(key, preview=_preview(payload)), effect=Effect.QUEUE, payload=payload)
 
 
-def _list(call: Call, rest: str) -> Reply:
-    t, items = call.host.strings, list(_items(call))
+def _list(call: Call[Queued], rest: str) -> Reply:
+    t, items = call.host.strings, list(call.host.queued)
     if not items:
         return Reply.indented(t("cli.queue.empty") + ("" if rest else "  " + t("cli.queue.usage")))
     lines = [indent(t("cli.queue.pending_header", count=len(items)))]
@@ -64,16 +54,16 @@ def _list(call: Call, rest: str) -> Reply:
     return Reply(tuple(lines))
 
 
-def _clear(call: Call, rest: str) -> Reply:
-    items = _items(call)
+def _clear(call: Call[Queued], rest: str) -> Reply:
+    items = call.host.queued
     count = len(items)
     items.clear()
     key = "cli.queue.cleared_one" if count == 1 else "cli.queue.cleared_other"
     return Reply.indented(call.host.strings(key, count=count))
 
 
-def _remove(call: Call, rest: str) -> Reply:
-    t, items = call.host.strings, _items(call)
+def _remove(call: Call[Queued], rest: str) -> Reply:
+    t, items = call.host.strings, call.host.queued
     words = rest.split()
     number = _index(words[0]) if len(words) == 1 else None
     if number is None:
@@ -85,21 +75,21 @@ def _remove(call: Call, rest: str) -> Reply:
     return Reply.indented(t("cli.queue.removed", index=number, preview=_preview(removed)))
 
 
-def _edit(call: Call, rest: str) -> Reply:
-    t, items = call.host.strings, _items(call)
+def _edit(call: Call[Queued], rest: str) -> Reply:
+    t, items = call.host.strings, call.host.queued
     words = rest.split(None, 1)
     number = _index(words[0]) if len(words) == 2 else None
     if number is None:
         return Reply.indented(t("cli.queue.usage_edit"))
-    text = _expand(call, words[1].strip())
+    text = call.host.expand(words[1].strip())
     if not 1 <= number <= len(items) or items[number - 1] == text:
         return Reply.indented(t("cli.queue.item_not_found", index=number, size=len(items)))
     items[number - 1] = text
     return Reply.indented(t("cli.queue.updated", index=number, preview=_preview(text)))
 
 
-def _move(call: Call, rest: str) -> Reply:
-    t, items = call.host.strings, _items(call)
+def _move(call: Call[Queued], rest: str) -> Reply:
+    t, items = call.host.strings, call.host.queued
     words = rest.split()
     source, target = (_index(words[0]), _index(words[1])) if len(words) == 2 else (None, None)
     if source is None or target is None:
@@ -116,7 +106,7 @@ def _move(call: Call, rest: str) -> Reply:
 
 # verb -> (handler, takes a leading item number). A verb without a number is management only when it
 # stands alone; a numbered verb when a number follows or when it stands alone (it then shows its usage).
-_VERBS: dict[str, tuple[Callable[[Call, str], Reply], bool]] = {
+_VERBS: dict[str, tuple[Callable[[Call[Queued], str], Reply], bool]] = {
     "list": (_list, False), "ls": (_list, False), "show": (_list, False), "clear": (_clear, False),
     "edit": (_edit, True), "set": (_edit, True),
     "rm": (_remove, True), "remove": (_remove, True), "delete": (_remove, True), "del": (_remove, True),
