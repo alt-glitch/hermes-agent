@@ -39,7 +39,7 @@ _UNFORWARDED = {"api_key": "--api-key", "base_url": "--base-url", "reasoning": "
 _NOT_CARRIED = {"query": "-q", "query_file": "--query-file", "image": "--image", "model": "--model",
                 "provider": "--provider", "tui_native": "--native",
                 "verbose": "--verbose", "quiet": "--quiet", "source": "--source",
-                "cpu_profile": "--cpu-profile", "run_budget": "--run-budget", "oneshot_exit": "--oneshot"}
+                "run_budget": "--run-budget", "oneshot_exit": "--oneshot"}
 # Internal hand-offs to the UI: a value inherited from an outer launch must never leak into this one.
 _HANDOFFS = ("HERMES_TUI_RESUME_CWD", "HERMES_TUI_RESUME",
              "HERMES_TUI_OWNER_PID", "HERMES_TUI_RESUME_ARGV", "HERMES_TUI_RESUME_SESSION_ONLY",

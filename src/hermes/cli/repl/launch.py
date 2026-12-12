@@ -22,9 +22,8 @@ if TYPE_CHECKING:
     from hermes.agent import SessionOptions
     from hermes.core.ids import SessionId
 
-# Flags that select another program around the chat (the terminal UI, a profiler).
+# Flags that select another program around the chat (the terminal UI).
 _OTHER_LAUNCH = {"tui": "--tui", "tui_native": "--native", "tui_dev": "--dev",
-                 "cpu_profile": "--cpu-profile",
                  "base_url": "--base-url", "api_key": "--api-key",
                  "run_budget": "--run-budget"}
 

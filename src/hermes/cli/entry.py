@@ -66,6 +66,42 @@ def run(invocation: Invocation, environ: Mapping[str, str]) -> int:
     namespace, path = parse(list(invocation.rest), lambda: placeholders(home, environ),
                             lambda prog, value: _unknown_hint(prog, value, home))
     spec = node(path)
+    if profile := getattr(namespace, "cpu_profile", None):
+        return _profiled(profile, invocation, home, environ, spec, namespace)
+    return _dispatch(invocation, home, environ, spec, namespace)
+
+
+def _profiled(profile: str, invocation: Invocation, home: Home, environ: Mapping[str, str],
+              spec: CommandSpec, namespace: argparse.Namespace) -> int:
+    """--cpu-profile records this process. Write both reports even on an early exit."""
+    import cProfile
+    import pstats
+    from pathlib import Path
+
+    try:
+        target = Path(profile).expanduser()
+        if not target.is_absolute():
+            target = home.path / "logs" / "profiles" / target
+        target = target.resolve()
+        target.parent.mkdir(parents=True, exist_ok=True)
+    except (OSError, RuntimeError) as error:
+        print(f"Cannot start CPU profiling: {error}", file=sys.stderr)
+        return 1
+    print(f"CPU profiling enabled: {target}", file=sys.stderr)
+    recorder = cProfile.Profile()
+    try:
+        return recorder.runcall(_dispatch, invocation, home, environ, spec, namespace)
+    finally:
+        try:
+            recorder.dump_stats(str(target))
+            with target.with_suffix(target.suffix + ".txt").open("w", encoding="utf-8") as summary:
+                pstats.Stats(recorder, stream=summary).sort_stats("cumulative").print_stats(80)
+        except OSError as error:
+            print(f"Failed to write CPU profile: {error}", file=sys.stderr)
+
+
+def _dispatch(invocation: Invocation, home: Home, environ: Mapping[str, str],
+              spec: CommandSpec, namespace: argparse.Namespace) -> int:
     handler, what = _handler(spec, namespace)
     from hermes.cli.context import user_config_ignored
 

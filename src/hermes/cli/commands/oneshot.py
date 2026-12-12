@@ -14,11 +14,11 @@ from hermes.core.home import initialize
 if TYPE_CHECKING:
     from hermes.cli.context import Context
 
-# Flags that pick another launch (TUI, worktree, resumed session, profiler) around the one turn. Flags
+# Flags that pick another launch (TUI, worktree, resumed session) around the one turn. Flags
 # that shape the turn itself go to the agent, which refuses (exit 2) any it cannot honor yet.
 _OTHER_LAUNCH = {"tui": "--tui", "tui_native": "--native", "cli": "--cli", "tui_dev": "--dev",
                  "worktree": "--worktree", "in_dir": "--in", "no_restore_cwd": "--no-restore-cwd",
-                 "cpu_profile": "--cpu-profile", "resume": "--resume", "continue_last": "--continue"}
+                 "resume": "--resume", "continue_last": "--continue"}
 
 
 def main(ctx: Context) -> int:
