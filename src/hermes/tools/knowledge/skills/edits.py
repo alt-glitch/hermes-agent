@@ -70,8 +70,8 @@ class Skills:
         return None
 
     def roots(self) -> list[Path]:
-        return [self.local, *([self.settings.create_dir] if self.settings.create_dir else []),
-                *self.settings.external_dirs]
+        return [*self.settings.project_dirs, self.local,
+                *([self.settings.create_dir] if self.settings.create_dir else []), *self.settings.external_dirs]
 
 
 # --- validation ----------------------------------------------------------------------------------

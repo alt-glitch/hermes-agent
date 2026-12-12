@@ -51,7 +51,7 @@ def _settings(host: Host) -> SkillSettings:
     from hermes.core.config.store import Config
     from hermes.tools.knowledge.skills import SkillSettings
 
-    return SkillSettings.parse(host.home, Config(host.config), host.environ)
+    return SkillSettings.parse(host.home, Config(host.config), host.environ, cwd=host.cwd)
 
 
 def skill_commands(host: Host) -> dict[str, SkillCommand]:

@@ -111,7 +111,8 @@ class Work:
 
     def message(self, job: Job, now: Instant, manual: bool, data: prompt.Block | None = None,
                 watched: str | None = None) -> prompt.Message | prompt.Blocked:
-        load = skills.loader(self.home, self.profile, self.environ, job.name) if job.skills else None
+        load = (skills.loader(self.home, self.profile, self.environ, job.name, workdir=job.workdir)
+                if job.skills else None)
         parts = prompt.Parts(
             prompt=job.prompt, now=now.at(job.zone), skills=tuple(load(name) for name in job.skills) if load else (),
             notepad=notepad.section(self.home.path / "cron" / "notepad.db", job.id), script=data,

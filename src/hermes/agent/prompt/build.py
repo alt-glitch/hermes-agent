@@ -97,7 +97,7 @@ def _skills_index(facts: Facts) -> SkillIndex | None:
     from hermes.tools.knowledge.skills.index import build_index  # catalog scan only when skills are on
     i = facts.inputs
     return build_index(i.home, i.config, i.environ, platform=i.platform, tool_names=facts.names,
-                        toolsets=facts.toolsets, oneshot=facts.oneshot)
+                        toolsets=facts.toolsets, oneshot=facts.oneshot, cwd=i.cwd)
 
 
 def _meta(facts: Facts) -> dict[str, str]:

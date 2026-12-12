@@ -145,10 +145,10 @@ class AgentEngine:
             message = (UserMessage((Relayed(job.text),)) if job.notice
                        else UserMessage.typed(job.text, uploads=uploads,
                                               widget=job.widget.identity if job.widget else None))
-            if job.skill:
-                context = capabilities.skill_context(self.home, job.session, job.text)
-                message = message.with_context(context)
             opened, created = self._session(job.session, job.create)
+            if job.skill:
+                context = capabilities.skill_context(self.home, job.session, job.text, cwd=opened.session.cwd)
+                message = message.with_context(context)
             if created:
                 _previous_api_notice(self.home, host)
             stop = _Stop(job, opened.session)
@@ -159,7 +159,8 @@ class AgentEngine:
             job.redirect.set((lambda text, uid: redirect(text, uid=uid)) if redirect is not None else None)
             try:
                 with job.cancel.on_cancel(stop):
-                    desktop = job.desktop.bind(job.session, job.cancel) if job.desktop else None
+                    desktop = (job.desktop.bind(job.session, job.cancel, cwd=opened.session.cwd)
+                               if job.desktop else None)
                     result = opened.session.run_turn(message, relay, uid=job.request, images=self._images(job),
                                                      instructions=job.instructions, desktop=desktop)
             finally:

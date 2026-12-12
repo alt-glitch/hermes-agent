@@ -40,7 +40,7 @@ def _dumps(result: Mapping[str, Any]) -> str:
 
 
 def _skills(ctx: ToolContext) -> edit.Skills:
-    settings = SkillSettings.parse(ctx.home, ctx.config, ctx.environ)
+    settings = SkillSettings.parse(ctx.home, ctx.config, ctx.environ, cwd=ctx.cwd)
     section = ctx.config.get("skills")
     scan = parse_bool(section.get("guard_agent_created"), False) if isinstance(section, dict) else False
     return edit.Skills(settings, Path(os.fspath(ctx.home.root)), ctx.home.profile.name, scan)

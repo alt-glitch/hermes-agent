@@ -65,7 +65,7 @@ def register(handlers: Handlers[Services]) -> None:
 # Skills.
 
 
-def skill_catalog(home: Home) -> tuple[SkillSettings, Catalog]:
+def skill_catalog(home: Home, *, cwd: Path | None = None) -> tuple[SkillSettings, Catalog]:
     """The home's skills (the bundled ones were synced in when the server first used the agent
     stack, `_app.Modules`)."""
     from hermes.core.config.store import ConfigStore
@@ -73,7 +73,7 @@ def skill_catalog(home: Home) -> tuple[SkillSettings, Catalog]:
 
     environ = config_files.environ(home)
     config = ConfigStore(home.path).load(lookup=environ.get)
-    settings = SkillSettings.parse(home, config, environ)
+    settings = SkillSettings.parse(home, config, environ, cwd=cwd)
     return settings, load_catalog(settings)
 
 
@@ -451,12 +451,12 @@ def _commands(settings: SkillSettings, catalog: Catalog) -> dict[str, SkillEntry
     return command_entries(settings, catalog, "cli")
 
 
-def skill_context(home: Home, session: SessionId, line: str) -> str:
+def skill_context(home: Home, session: SessionId, line: str, *, cwd: Path | None = None) -> str:
     """Load up to five leading /skills, as main does, when the queued turn actually starts.
     An admission retry or command completion must never run the skill's preprocessing."""
     from hermes.tools.knowledge.skills import view
 
-    settings, catalog = skill_catalog(home)
+    settings, catalog = skill_catalog(home, cwd=cwd)
     commands = _commands(settings, catalog)
     blocks: list[str] = []
     for token in line.split(maxsplit=5)[:5]:
@@ -483,11 +483,20 @@ def skill_context(home: Home, session: SessionId, line: str) -> str:
 _OWN = frozenset({"title", "branch", "model"})
 
 
-def commands_list(call: Call[Services], params: m.Empty) -> m.Commands:
+def _command_folder(call: Call[Services], session: SessionId | None, cwd: str | None = None) -> Path | None:
+    from hermes.rpc.handlers.projects import directory
+
+    if session is not None and (row := call.services.catalog.get(session)) is not None:
+        return Path(row.cwd) if row.cwd else None
+    return directory(cwd) if cwd else None
+
+
+def commands_list(call: Call[Services], params: m.CommandScope) -> m.Commands:
     from hermes.rpc.handlers import slash as _slash
 
     listed = _slash.listed(_strings(call.services.home)[0])
-    skills = _commands(*skill_catalog(call.services.home))
+    cwd = _command_folder(call, params.session, params.cwd)
+    skills = _commands(*skill_catalog(call.services.home, cwd=cwd))
     extra = (Command(name=key[1:], description=entry.record.index_description(), category="Skills")
              for key, entry in sorted(skills.items()))
     return m.Commands(commands=(*listed, *extra))
@@ -512,7 +521,8 @@ def commands_run(call: Call[Services], params: m.RunCommand) -> m.CommandResult:
                 return _branch(call, params.session, params.request, rest)
             case _:
                 return _model(call, params.session, rest)
-    if command is None and f"/{word.lower()}" in _commands(*skill_catalog(call.services.home)):
+    cwd = _command_folder(call, params.session) if command is None else None
+    if command is None and f"/{word.lower()}" in _commands(*skill_catalog(call.services.home, cwd=cwd)):
         from hermes.rpc.handlers import turns
 
         session = params.session or SessionId("skill_" + hashlib.sha256(params.request.encode()).hexdigest()[:20])

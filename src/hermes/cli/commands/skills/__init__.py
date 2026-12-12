@@ -37,7 +37,7 @@ _HUB_FILES = (("lock.json", '{"version": 1, "installed": {}}\n'), ("audit.log", 
 
 def list_skills(ctx: Context[SkillsList]) -> int:
     from hermes.cli.box_table import console_width, table, wrap
-    from hermes.tools.knowledge.skills import TIER_CREATE_DIR, TIER_EXTERNAL, read_manifest_file
+    from hermes.tools.knowledge.skills import TIER_CREATE_DIR, TIER_EXTERNAL, TIER_PROJECT, read_manifest_file
 
     source_filter = ctx.args.source or "all"
     enabled_only = ctx.args.enabled_only
@@ -46,13 +46,15 @@ def list_skills(ctx: Context[SkillsList]) -> int:
     builtin = set(read_manifest_file(settings.local / ".bundled_manifest"))
     platform = ctx.environ.get("HERMES_PLATFORM") or ctx.environ.get("HERMES_SESSION_PLATFORM") or None
     disabled = settings.disabled_for(platform)
-    labels = {TIER_CREATE_DIR: "create_dir", TIER_EXTERNAL: "external"}
+    labels = {TIER_PROJECT: "project", TIER_CREATE_DIR: "create_dir", TIER_EXTERNAL: "external"}
     rows: list[list[str]] = []
     counts = {"hub": 0, "builtin": 0, "local": 0}
     enabled = off = 0
     for entry in sorted(_listed(settings), key=lambda e: (_category(e, settings) or "", e.load_name or "")):
         name = entry.load_name or ""
-        if name in hub:
+        if entry.root.tier == TIER_PROJECT:
+            kind, trust, shown = "local", "local", "project"
+        elif name in hub:
             kind, shown = "hub", str(hub[name].get("source", "hub"))
             trust = str(hub[name].get("trust_level", "community"))
         else:
@@ -90,8 +92,8 @@ def _settings(ctx: Context[object]) -> SkillSettings:
     from hermes.tools.knowledge.skills import SkillSettings
 
     config = _config(ctx)
-    settings = SkillSettings.parse(ctx.home, config, ctx.environ)
-    _refuse_project_skills(settings, config)
+    cwd = Path(ctx.environ.get("TERMINAL_CWD") or Path.cwd())
+    settings = SkillSettings.parse(ctx.home, config, ctx.environ, cwd=cwd)
     _ensure_hub_dirs(settings.local)
     return settings
 
@@ -143,24 +145,6 @@ def _ensure_hub_dirs(local: Path) -> None:
     for name, initial in _HUB_FILES:
         if not (hub / name).exists():
             (hub / name).write_text(initial, encoding="utf-8")
-
-
-def _refuse_project_skills(settings: SkillSettings, config: Config) -> None:
-    """A trusted project's own skills (./.hermes/skills, ./.agents/skills) are not in this catalog yet."""
-    import os
-
-    skills = config.get("skills")
-    trusted = skills.get("trusted_project_dirs") if isinstance(skills, dict) else None
-    if not trusted or (isinstance(skills, dict) and skills.get("project_discovery") is False):
-        return
-    here = Path(os.getcwd())
-    root = next((p for p in (here, *here.parents) if (p / ".git").exists()), None)
-    if root is None:
-        return
-    names = [trusted] if isinstance(trusted, str) else trusted if isinstance(trusted, list) else []
-    if any(isinstance(n, str) and Path(os.path.expanduser(n)).resolve() == root.resolve() for n in names) and any(
-            (root / sub).is_dir() for sub in (".hermes/skills", ".agents/skills")):
-        raise NotBuilt("hermes skills with a trusted project's skills")
 
 
 def usage(ctx: Context[object]) -> int:

@@ -121,13 +121,14 @@ def visible_entries(settings: SkillSettings, *, platform: str, tool_names: froze
 def render_index(home: Home, config: Config, environ: Mapping[str, str], *, cwd: Path, platform: str,
                  tool_names: frozenset[str], toolsets: frozenset[str], oneshot: bool) -> str:
     return build_index(home, config, environ, platform=platform, tool_names=tool_names, toolsets=toolsets,
-                       oneshot=oneshot).text
+                       oneshot=oneshot, cwd=cwd).text
 
 
 def build_index(home: Home, config: Config, environ: Mapping[str, str], *, platform: str,
-                tool_names: frozenset[str], toolsets: frozenset[str], oneshot: bool) -> SkillIndex:
+                tool_names: frozenset[str], toolsets: frozenset[str], oneshot: bool,
+                cwd: Path | None = None) -> SkillIndex:
     """Keep the source of each rendered line for offline prompt inspection."""
-    settings = SkillSettings.parse(home, config, environ)
+    settings = SkillSettings.parse(home, config, environ, cwd=cwd)
     visible = visible_entries(settings, platform=platform, tool_names=tool_names, toolsets=toolsets)
     by_category: dict[str, dict[str, tuple[str, Path]]] = {}
     for entry in visible:

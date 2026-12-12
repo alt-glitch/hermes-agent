@@ -46,7 +46,7 @@ def _error(message: str) -> str:
 def skills_list(args: Mapping[str, Any], ctx: ToolContext) -> str:
     """Tier 1: name, description and category of every skill."""
     try:
-        settings = SkillSettings.parse(ctx.home, ctx.config, ctx.environ)
+        settings = SkillSettings.parse(ctx.home, ctx.config, ctx.environ, cwd=ctx.cwd)
         settings.local.mkdir(parents=True, exist_ok=True)
         rows = _rows(load_catalog(settings), settings, ctx.platform)
         if not rows:
@@ -128,7 +128,7 @@ def _view(name: Any, file_path: str | None, ctx: ToolContext) -> str:
         alt = f"{namespace}/{bare}" if bare else None
         if alt and (lookup_error := view.lookup_path_error(alt)):
             return view.fail(lookup_error, hint=_LOOKUP_HINT)
-    settings = SkillSettings.parse(ctx.home, ctx.config, ctx.environ)
+    settings = SkillSettings.parse(ctx.home, ctx.config, ctx.environ, cwd=ctx.cwd)
     catalog = load_catalog(settings)
     entry = _locate(catalog, settings, ctx.platform, name, alt)
     if isinstance(entry, str):

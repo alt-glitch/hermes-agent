@@ -46,15 +46,17 @@ def _label(name: str, payload: Mapping[str, JsonValue]) -> str:
     return name
 
 
-def loader(home: Home, config: Config, environ: Mapping[str, str], job_label: str) -> SkillLoader:
+def loader(home: Home, config: Config, environ: Mapping[str, str], job_label: str, *,
+           workdir: str | None = None) -> SkillLoader:
     """A loader bound to one profile: its skills, its config, a cron-platform tool context."""
     from hermes.tools.knowledge.skills import SkillSettings
     from hermes.tools.knowledge.skills.tools import skill_view
     from hermes.tools.registry.types import ConversationState, ToolContext
 
-    settings = SkillSettings.parse(home, config, environ)
-    roots = (settings.local, *settings.external_dirs)
-    ctx = ToolContext(home=home, cwd=Path(home.path), environ=environ, config=config, session_id="", platform="cron",
+    cwd = Path(workdir) if workdir else Path(home.path)
+    settings = SkillSettings.parse(home, config, environ, cwd=cwd)
+    roots = (settings.local, *settings.project_dirs, *settings.external_dirs)
+    ctx = ToolContext(home=home, cwd=cwd, environ=environ, config=config, session_id="", platform="cron",
                       state=ConversationState(), async_delivery=False)
 
     def load(name: str) -> Skill | SkillMissing:

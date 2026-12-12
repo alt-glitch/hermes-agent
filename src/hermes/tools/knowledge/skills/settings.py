@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Any
 
 from hermes.core import paths
 from hermes.core.platform import container_in
+from hermes.tools.knowledge.skills import project
 from hermes.tools.toolsets.platforms import profile_uses_kanban
 
 if TYPE_CHECKING:
@@ -92,15 +93,18 @@ class SkillSettings:
     os_platform: str                        # sys.platform of the host the skills run on
     environments: frozenset[str]            # detected `environments:` tags
     environ: Mapping[str, str]
+    project_dirs: tuple[Path, ...] = ()   # trusted roots in this conversation
 
     @classmethod
-    def parse(cls, home: Home, config: Config, environ: Mapping[str, str]) -> SkillSettings:
+    def parse(cls, home: Home, config: Config, environ: Mapping[str, str], *, cwd: Path | None = None) -> SkillSettings:
         root = Path(home.path)
         local = root / "skills"
         cfg = config.get("skills")
         cfg = cfg if isinstance(cfg, dict) else {}
         pd = cfg.get("platform_disabled")
+        trusted = _path_entries(cfg.get("trusted_project_dirs")) if cfg.get("project_discovery") is not False else []
         return cls(
+            project_dirs=project.roots(cwd, trusted, local, environ),
             home=root, local=local, create_dir=_create_dir(cfg.get("create_dir"), root, local, environ),
             external_dirs=_external_dirs(cfg.get("external_dirs"), root, local, environ),
             disabled=_name_set(cfg.get("disabled")),

@@ -61,7 +61,7 @@ def gather(home: Home, config: Mapping[str, Any], *, model: str, cwd: Path, sess
     title, url = _quiet(lambda: _version(home, environ), ("Hermes Agent", ""))
     toolsets, waiting, count, skills_on = _quiet(lambda: _tools(config, environ, model, provider, surface),
                                                  ((), frozenset(), 0, True))
-    skills = _quiet(lambda: _skills(home, config, environ, kanban=surface is None), ()) if skills_on else None
+    skills = _quiet(lambda: _skills(home, config, environ, cwd=cwd, kanban=surface is None), ()) if skills_on else None
     return Facts(model=model, cwd=cwd, session_id=session_id, title=title, release_url=url, toolsets=toolsets,
                  waiting=waiting, tool_count=count, skills=skills,
                  profile="" if home.profile.is_default else home.profile.name,
@@ -149,13 +149,13 @@ def _toolset_label(toolset: str | None) -> str:
 
 
 def _skills(home: Home, config: Mapping[str, Any], environ: Mapping[str, str], *,
-            kanban: bool) -> tuple[Group, ...]:
+            kanban: bool, cwd: Path | None = None) -> tuple[Group, ...]:
     """The skills a CLI session is offered, by category. Main's CLI scans a new chat with a kanban
     board pinned (*kanban*), so skills for the kanban environment are listed too; a resumed one
     shows its session snapshot's skills, which leave them out."""
     from hermes.tools.knowledge.skills import SkillSettings, load_catalog
 
-    settings = SkillSettings.parse(home, _config(config), environ)
+    settings = SkillSettings.parse(home, _config(config), environ, cwd=cwd)
     if kanban:
         settings = replace(settings, environments=settings.environments | {"kanban"})
     disabled = settings.disabled_for("cli")

@@ -1,7 +1,7 @@
 """The skill catalog: every on-disk skill under the active roots, parsed once and resolved once.
 
 skills_list, skill_view and the prompt index all resolve names here, so they agree on root
-precedence (local < skills.create_dir < skills.external_dirs; the lower tier wins), on same-tier
+precedence (trusted project < local < skills.create_dir < skills.external_dirs; the lower tier wins), on same-tier
 ambiguity and on what is excluded. Parsing goes through a reader the caller may pass: the prompt
 index passes one backed by an on-disk cache of parsed records (`snapshot`).
 """
@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 from pathlib import Path, PurePath
 from typing import Literal
 
+from hermes.tools.knowledge.skills import project
 from hermes.tools.knowledge.skills.manifest import Manifest, ManifestError, read_manifest, strings
 from hermes.tools.knowledge.skills.settings import SkillSettings
 
@@ -55,12 +56,12 @@ def _ancestor_or_same(candidate: str, path: str) -> bool:
         return False
 
 
-def iter_skill_files(root: Path, filename: str = "SKILL.md") -> Iterator[Path]:
+def iter_skill_files(root: Path, filename: str = "SKILL.md", *, follow: bool = True) -> Iterator[Path]:
     """Sorted *filename* matches under *root*, following symlinks but pruning excluded dirs, the
     support dirs of a skill, and symlink loops (self, upward and mutual)."""
     matches: list[str] = []
     ancestors: dict[str, tuple[str, ...]] = {}
-    for here, dirs, files in os.walk(str(root), followlinks=True):
+    for here, dirs, files in os.walk(str(root), followlinks=follow):
         chain = ancestors.pop(here, ())
         is_skill = "SKILL.md" in files
         kept, real_here = [], None
@@ -69,6 +70,8 @@ def iter_skill_files(root: Path, filename: str = "SKILL.md") -> Iterator[Path]:
                 continue
             child = os.path.join(here, d)
             if _redirects(child):
+                if not follow:
+                    continue
                 real_here = real_here or os.path.normcase(os.path.realpath(here))
                 real_child = os.path.normcase(os.path.realpath(child))
                 check = chain if real_here in chain else (*chain, real_here)
@@ -208,7 +211,8 @@ class Catalog:
 
 def search_roots(settings: SkillSettings) -> tuple[SkillRoot, ...]:
     """Every root in precedence order; the local root is kept even when missing."""
-    roots = [SkillRoot(TIER_LOCAL, settings.local)]
+    roots = [SkillRoot(TIER_PROJECT, d) for d in settings.project_dirs]
+    roots.append(SkillRoot(TIER_LOCAL, settings.local))
     if settings.create_dir is not None and settings.create_dir.is_dir():
         roots.append(SkillRoot(TIER_CREATE_DIR, settings.create_dir))
     roots += [SkillRoot(TIER_EXTERNAL, d) for d in settings.external_dirs]
@@ -231,12 +235,19 @@ class SkillSetting:
         return ("skills", "config", *self.key.split("."))
 
 
+def _files(root: SkillRoot) -> Iterator[Path]:
+    if root.tier == TIER_PROJECT:
+        yield from (path for path in iter_skill_files(root.path, follow=False) if project.eligible(path))
+    else:
+        yield from iter_skill_files(root.path)
+
+
 def declared_settings(settings: SkillSettings, platform: str | None) -> list[SkillSetting]:
     """Visible config keys in root order. A higher priority skill wins each key."""
     disabled = settings.disabled_for(platform)
     found: dict[str, SkillSetting] = {}
     for root in search_roots(settings):
-        for path in iter_skill_files(root.path):
+        for path in _files(root):
             manifest = read_manifest(path, lenient=True)
             if not isinstance(manifest, Manifest) or not settings.platform_ok(manifest.platforms):
                 continue
@@ -316,7 +327,7 @@ def load_catalog(settings: SkillSettings, read: Reader = read_record) -> Catalog
     walks = []
     for root in search_roots(settings):
         files = []
-        for md in iter_skill_files(root.path):
+        for md in _files(root):
             try:
                 st = os.stat(md)
             except OSError:
