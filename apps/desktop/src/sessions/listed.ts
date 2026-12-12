@@ -3,7 +3,7 @@
 import { useServices } from '../app/services'
 import { useStore } from '../core/react'
 import { useEveryProfileSessions } from './every-profile'
-import { useShownRows } from './open'
+import { useShownRows } from './status'
 import { onChatList } from './view'
 
 export const useListed = (profiles: readonly string[]) => {
