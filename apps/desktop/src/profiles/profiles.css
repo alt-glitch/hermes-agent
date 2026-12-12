@@ -40,11 +40,11 @@
   gap: 16px;
 }
 
-.app-dialog:has(.profile-share-accounts) {
+.app-dialog:has(.profile-checkbox) {
   width: min(560px, calc(100vw - 32px));
 }
 
-.profile-form:has(.profile-share-accounts) {
+.profile-form:has(.profile-checkbox) {
   gap: 12px;
 }
 
@@ -54,13 +54,13 @@
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
 }
 
-.profile-share-accounts {
+.profile-checkbox {
   display: flex;
   align-items: center;
   gap: 8px;
 }
 
-.profile-share-accounts input {
+.profile-checkbox input {
   margin: 0;
   accent-color: var(--ui-accent);
 }

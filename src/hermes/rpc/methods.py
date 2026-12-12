@@ -1183,6 +1183,8 @@ class CreateProfile:
     """Copy config, `.env` and skills from this profile."""
     share_auth: bool | None = None
     """Share the root's logins or copy reusable accounts once. Omission preserves legacy creation."""
+    no_skills: bool = False
+    """Only seed essential skills into a fresh agent. A clone already takes its source's skills."""
     soul: str | None = None
     description: str = ""
     display_name: str = ""

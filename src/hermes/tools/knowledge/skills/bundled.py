@@ -20,15 +20,15 @@ from hermes.tools.knowledge.skills.hub_sources import contained
 from hermes.tools.knowledge.skills.manifest import skill_name_of
 from hermes.tools.knowledge.skills.settings import SkillSettings
 
-_MARKER = ("This profile opted out of bundled-skill seeding (`hermes skills opt-out`).\n"
+_MARKER = ("This profile opted out of bundled-skill seeding (`hermes {command}`).\n"
            "Delete this file to re-enable sync on the next `hermes update`.\n")
 
 
-def set_opt_out(home: Home, enabled: bool) -> Path:
+def set_opt_out(home: Home, enabled: bool, *, on_create: bool = False) -> Path:
     marker = contained(home.path, sync.NO_BUNDLED_SKILLS_MARKER)
     if enabled:
         marker.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-        atomic_write(marker, _MARKER)
+        atomic_write(marker, _MARKER.format(command="profile create --no-skills" if on_create else "skills opt-out"))
     else:
         marker.unlink(missing_ok=True)
     return marker

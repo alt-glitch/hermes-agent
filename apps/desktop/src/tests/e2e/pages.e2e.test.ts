@@ -207,13 +207,19 @@ test('pages: portal: account sharing resets on each create and keeps rotating lo
   await guard(w, window, 'profile-accounts-portal', async () => {
     await window.eval('location.hash = "#/profiles"')
     const checkbox = '.profile-form input[name="share_auth"]'
+    const empty = '.profile-form input[name="no_skills"]'
     for (const name of ['snapshot', 'shared']) {
       await clickText(window, '.agent-directory-button', 'Create agent')
       await fill(window, `document.querySelector('.profile-form input[name="name"]')`, name, 'the name field')
       await window.waitFor(`document.querySelector('${checkbox}')?.checked`, 'sharing on by default')
+      await window.waitFor(
+        `document.querySelector('${empty}')?.checked === false`,
+        'bundled skills by default',
+      )
       await window.waitFor(has('API keys are copied either way'), 'the credential scope')
       expect(await window.eval(`${has('test-reusable')} || ${has('test-rotating')}`)).toBe(false)
       if (name === 'snapshot') {
+        await window.click(empty)
         await window.click(checkbox)
         await window.waitFor(`!document.querySelector('${checkbox}').checked`, 'sharing off')
         await window.screenshot(join(w.dir, 'profile-sharing-portal.png'))
@@ -222,6 +228,7 @@ test('pages: portal: account sharing resets on each create and keeps rotating lo
       await window.waitFor(`!document.querySelector('.profile-form')`, 'the create dialog to close')
       await window.waitFor(listed(name), 'the agent in the directory')
       const profile = join(w.home, 'profiles', name)
+      expect(existsSync(join(profile, '.no-bundled-skills'))).toBe(name === 'snapshot')
       expect(readFileSync(join(profile, '.env'), 'utf8')).toContain('sk-fake-key-for-tests')
       const destination = join(profile, 'auth.json')
       if (name === 'snapshot') {

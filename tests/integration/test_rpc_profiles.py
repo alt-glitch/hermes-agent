@@ -321,3 +321,33 @@ def test_screen_auto_open_follows_profile_and_rejects_stale_updates(root: Path) 
         assert client.ok("profiles.update", toggle)["screen_auto_open"] is False
         assert client.fails("profiles.update", {**toggle, "screen_auto_open": True}) == "conflict"
         assert client.ok("profiles.list")["profiles"][0]["screen_auto_open"] is False
+
+
+def test_empty_profile_keeps_essential_skills_only_after_sync_and_cannot_be_a_clone(root: Path) -> None:
+    from hermes.core.home import Home
+    from hermes.tools.knowledge.skills import ensure_bundled
+
+    # Client points the host's bundle override at this folder.
+    bundled = root / "no-bundled-skills"
+    for name in ("hermes-agent", "daily-review"):
+        skill = bundled / "notes" / name
+        skill.mkdir(parents=True)
+        (skill / "SKILL.md").write_text(f"---\nname: {name}\n---\nAn example\n")
+
+    profiles = root / "profiles"
+    with closing(Client(root)) as client:
+        client.ok("profiles.create", {"name": "empty", "no_skills": True})
+        client.ok("profiles.create", {"name": "regular", "no_skills": False})
+        assert client.fails("profiles.create", {
+            "name": "conflict", "clone_from": "regular", "no_skills": True}) == "invalid_params"
+    assert not (profiles / "conflict").exists()
+    assert not (root / ".no-bundled-skills").exists()
+    for name in ("empty", "regular"):
+        profile = profiles / name
+        assert (profile / ".no-bundled-skills").exists() is (name == "empty")
+        assert (profile / "skills/notes/hermes-agent/SKILL.md").exists()
+        optional = profile / "skills/notes/daily-review/SKILL.md"
+        assert optional.exists() is (name == "regular")
+        sync = ensure_bundled(Home.at(profile), bundled_dir=bundled)
+        assert sync.essential_only is (name == "empty") and not sync.copied
+        assert optional.exists() is (name == "regular")

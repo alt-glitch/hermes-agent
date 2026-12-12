@@ -120,6 +120,7 @@ export const CreateProfileDialog = ({
   const options = useStore(profiles.state, state => state.value?.profiles ?? NONE)
   const sharingHint = useId()
   const [shareAuth, setShareAuth] = useState(true)
+  const [noSkills, setNoSkills] = useState(false)
   const [cloneFrom, setCloneFrom] = useState(initialCloneFrom ?? '')
   const [soul, setSoul] = useState('')
   const [name, setName] = useState('')
@@ -129,6 +130,7 @@ export const CreateProfileDialog = ({
     if (!open) return
     setName('')
     setShareAuth(true)
+    setNoSkills(false)
     setCloneFrom(initialCloneFrom ?? '')
     setSoul('')
     setError(null)
@@ -153,7 +155,7 @@ export const CreateProfileDialog = ({
         name: trimmed,
         share_auth: shareAuth,
         ...identity(event.currentTarget),
-        ...(cloneFrom ? { clone_from: cloneFrom } : {}),
+        ...(cloneFrom ? { clone_from: cloneFrom } : { no_skills: noSkills }),
         ...(soul.trim() ? { soul } : {}),
       })
       onOpenChange(false)
@@ -199,17 +201,29 @@ export const CreateProfileDialog = ({
             value={cloneFrom}
             onChange={event => setCloneFrom(event.currentTarget.value)}
           >
-            <option value="">{t.t('profiles.cloneFromNone')}</option>
+            <option value="">{t.t('plugins.hermesBots.editor.freshProfile')}</option>
             {options.map(profile => (
               <option key={profile.name} value={profile.name}>
                 {profileLabel(profile)}
               </option>
             ))}
           </select>
-          <span className="profile-field-hint">{t.t('profiles.cloneFromDesc')}</span>
+          {cloneFrom !== '' && <span className="profile-field-hint">{t.t('profiles.cloneFromDesc')}</span>}
         </label>
+        {cloneFrom === '' && (
+          <label className="profile-field-label profile-checkbox">
+            <input
+              type="checkbox"
+              name="no_skills"
+              checked={noSkills}
+              disabled={busy}
+              onChange={event => setNoSkills(event.currentTarget.checked)}
+            />
+            {t.t('plugins.hermesBots.editor.createEmpty')}
+          </label>
+        )}
         <div className="profile-field">
-          <label className="profile-field-label profile-share-accounts">
+          <label className="profile-field-label profile-checkbox">
             <input
               type="checkbox"
               name="share_auth"

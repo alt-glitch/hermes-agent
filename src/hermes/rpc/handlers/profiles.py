@@ -41,11 +41,6 @@ from hermes.tools.knowledge import profiles as descriptions
 if TYPE_CHECKING:
     from hermes.rpc.assembly import Services
 
-_PROFILE_DIRS = ("memories", "sessions", "skills", "skins", "logs", "plans", "workspace", "cron", "home")
-_PLACEHOLDER_ENV = ("# Per-profile secrets for this Hermes profile.\n"
-                    "# API keys and tokens set here override the shell environment.\n"
-                    "# Behavioral settings belong in config.yaml, not here.\n")
-
 
 def register(handlers: Handlers[Services]) -> None:
     handlers.add(m.PROFILES_LIST)(profiles_list)
@@ -78,6 +73,9 @@ def profiles_create(call: Call[Services], params: m.CreateProfile) -> Profile:
     profile = _profile_id(params.name, "$.name")
     if profile.name in RESERVED_NAMES:
         raise Fail("invalid_params", f"{profile.name!r} is reserved; choose another name", path="$.name")
+    if params.no_skills and params.clone_from is not None:
+        raise Fail("invalid_params", "A clone copies its source's skills. Choose a fresh agent to skip bundled skills.",
+                   path="$.no_skills")
     home = call.services.home
     try:
         _create(home, profile, params)
@@ -102,14 +100,15 @@ def _create(home: Home, profile: ProfileId, params: m.CreateProfile) -> None:
         if prepared is not None:
             clone.build(staging, prepared)
         else:
-            for name in _PROFILE_DIRS:
+            for name in clone.PROFILE_DIRS:
                 (staging / name).mkdir()
-            fs.write_secret(staging / ".env", _PLACEHOLDER_ENV)
+            fs.write_secret(staging / ".env", clone.PLACEHOLDER_ENV)
             if params.share_auth is not None:
                 clone.mirror_launch_env(staging, home)
                 clone.copy_accounts(home, staging, _copy_logins, isolated=not params.share_auth)
             if seed:
                 ConfigStore(staging).update(lambda doc: doc.replace(copy_tree(seed)))
+            _seed_skills(staging, params.no_skills)
         # Finish the identity before publication, including any override of a cloned SOUL.
         if params.soul is not None:
             soul = staging / "SOUL.md"
@@ -121,6 +120,19 @@ def _create(home: Home, profile: ProfileId, params: m.CreateProfile) -> None:
             raise clone.CloneRefused(clone.Refusal.SOURCE_CHANGED, home.path)
 
     home.store.create(profile, build)
+
+
+def _seed_skills(staging: Path, no_skills: bool) -> None:
+    from hermes.tools.knowledge.skills import ensure_bundled
+    from hermes.tools.knowledge.skills.bundled import set_opt_out
+
+    target = Home.at(staging)
+    try:
+        if no_skills:
+            set_opt_out(target, True, on_create=True)
+        ensure_bundled(target, environ=config_files.environ())
+    except OSError:
+        raise Fail("conflict", "Could not prepare the new agent's bundled skills.") from None
 
 
 def _copy_logins(source: Path, staging: Path) -> None:
