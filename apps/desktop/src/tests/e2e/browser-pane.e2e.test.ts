@@ -1,6 +1,7 @@
 /** Real Electron guests. Both the renderer and the test page use only local
  * test servers. The popped out window receives no URL in its launch route. */
 import { afterEach, expect, test } from 'bun:test'
+import { pressKeys } from '../../../tests/e2e/harness'
 import { guard } from './conversation.e2e.test'
 import { AppWindow, Page, until, World } from './world'
 
@@ -82,6 +83,14 @@ for (const shell of ['portal', 'classic'] as const) {
         await toggle()
         await waitTitle(app, 'Second')
         expect(await app.eval(`document.querySelector('${guest}').getWebContentsId()`)).toBe(id)
+        await app.eval(
+          `document.querySelector('${guest}').executeJavaScript('document.title="Before reload"')`,
+        )
+        await waitTitle(app, 'Before reload')
+        await app.eval(`document.querySelector('${guest}').focus()`)
+        pressKeys('Control_L', 'r')
+        await waitTitle(app, 'Second')
+        expect(await app.eval(`document.querySelector('${guest}').getWebContentsId()`)).toBe(id)
         await app.click(pane + 'button[aria-label="Screen capture"]')
         await app.waitFor(
           "document.querySelector('.composer-attachment')?.textContent.includes('preview.png')",
@@ -105,6 +114,10 @@ for (const shell of ['portal', 'classic'] as const) {
           await waitTitle(popup, 'First')
           await popup.click(pane + 'button[aria-label="Pop in"]')
           await waitTitle(app, 'First')
+          await app.eval(`document.querySelector('${address}').focus()`)
+          pressKeys('Control_L', 'w')
+          await app.waitFor("!document.querySelector('.browser-panel')", 'native close focuses browser only')
+          expect(await app.text('.composer-attachment')).toContain('preview.png')
         } finally {
           popup.page.close()
         }

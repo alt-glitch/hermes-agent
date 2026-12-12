@@ -3,6 +3,7 @@
 import { afterEach, expect, test } from 'bun:test'
 import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { pressKeys } from '../../../tests/e2e/harness'
 import { guard, sendPrompt } from './conversation.e2e.test'
 import { World } from './world'
 
@@ -119,6 +120,15 @@ test('Desktop tool can read a visible terminal, cannot read a hidden shell, and 
     await app.click('.workspace-terminal-tab:has([aria-selected="true"]) [aria-label="Close terminal"]')
     await app.waitFor("!document.querySelector('.workspace-job-output')", 'job tab closed')
     expect(await app.eval(`!!document.querySelector('${job}')`)).toBe(true)
+    await app.click(job + ' button:not([aria-label])')
+    await app.waitFor("!!document.querySelector('.workspace-job-output')", 'job reopened')
+    await app.eval("document.querySelector('.workspace-job-output').focus()")
+    pressKeys('Control_L', 'r')
+    pressKeys('Control_L', 'w')
+    await app.waitFor(
+      `!document.querySelector('.workspace-job-output') && !!document.querySelector('${job}') && !!document.querySelector('.workspace-console')`,
+      'native close dismissed only the monitor',
+    )
     await app.click(job + ' button[aria-label="Stop"]')
     await app.waitFor(`!document.querySelector('${job}')`, 'user stopped task')
   })

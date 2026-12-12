@@ -46,7 +46,7 @@ import { Editing } from './edit.ts'
 import { MEDIA_SCHEME, mediaHandler } from './media.ts'
 import { linkCli } from './cli-link.ts'
 import { offerApplicationsFolder } from './mac-install.ts'
-import { menuTemplate } from './menu.ts'
+import { menuTarget, menuTemplate } from './menu.ts'
 import { Power, powerHandlers } from './power.ts'
 import { installDownloads, loginShellPath, mergePath } from './os-integration.ts'
 import { Preferences, preferencesHandlers } from './preferences.ts'
@@ -537,8 +537,12 @@ export async function start(
           about: () => app.showAboutPanel(),
           newWindow: () => void windows.openInstance(null, BrowserWindow.getFocusedWindow()),
           command: command => {
-            const target = BrowserWindow.getFocusedWindow() ?? windows.main
-            if (target !== null) windows.pushTo(target.id, 'app.command', command)
+            if (windows.closing) return
+            const focused = BrowserWindow.getFocusedWindow()
+            const target = menuTarget(command, focused ? windows.roleOf(focused.id)?.kind : undefined)
+            if (target === 'main') windows.pushTo(windows.showMain().id, 'app.command', command)
+            else if (focused && target === 'window') windows.closeGracefully(focused)
+            else if (focused && target === 'page') windows.pushTo(focused.id, 'app.command', command)
           },
           toggleDevTools: () => {
             const target = BrowserWindow.getFocusedWindow()

@@ -35,6 +35,7 @@ export const createPage = (
 ) => ({
   label,
   file,
+  reload: createStore<(() => void) | null>(null),
   reader: createStore<(() => Promise<string>) | null>(null),
   id,
   profile,
@@ -90,7 +91,14 @@ export const createBrowserTabs = () => {
     else deck.add(url)
     return true
   }
-  return { forChat, preview }
+  const closeActive = (tab: ChatTab, hide: () => void) => {
+    const deck = forChat(tab, false)
+    if (!deck) return hide()
+    const { pages, active } = deck.state.get()
+    if (pages.length === 1) hide()
+    deck.remove(active)
+  }
+  return { forChat, preview, closeActive }
 }
 
 // A fresh, unguessable tab id is all the native window needs. Transfer the

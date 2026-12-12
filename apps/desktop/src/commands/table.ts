@@ -170,9 +170,14 @@ export const RUNS: Readonly<Record<string, (ctx: CommandContext) => void>> = {
     requestAnimationFrame(ctx.focusComposer)
   },
   'view.closeTab': ctx => {
-    if (globalThis.document?.activeElement?.closest('.workspace-terminal'))
-      terminalAction(ctx.services, 'close')
-    else ctx.services.workspace.tabs.close()
+    const { route, chat, navigate, workspace } = ctx.services
+    if (route.get().kind === 'page') return navigate(chat.get())
+    const focused = globalThis.document?.activeElement
+    if (focused?.closest('.workspace-terminal')) return terminalAction(ctx.services, 'close')
+    if (focused?.closest('.browser-panel'))
+      return workspace.browser.closeActive(workspace.tabs.active.get(), () => workspace.sidebar.set(null))
+    if (focused?.closest('.workspace-logs')) return workspace.sidebar.set(null)
+    workspace.tabs.close()
   },
   'view.reopenTab': ctx => ctx.services.workspace.tabs.reopen(),
   'session.next': ctx => ctx.services.workspace.tabs.cycle(1),

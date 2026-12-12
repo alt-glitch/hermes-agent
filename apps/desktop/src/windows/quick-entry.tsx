@@ -37,6 +37,13 @@ export const QuickEntry = () => {
     return () => window.removeEventListener('focus', focus)
   }, [list, backends])
   useEffect(() => bridge.on('quickEntry.lateResult', event => dispatch({ type: 'late', ...event })), [bridge])
+  useEffect(
+    () =>
+      bridge.on('app.command', command => {
+        if (command === 'close-tab') bridge.send('quickEntry.dismiss')
+      }),
+    [bridge],
+  )
   const listed = recent
     .filter(session => !session.archived)
     .toSorted((a, b) => b.last_active_at - a.last_active_at)

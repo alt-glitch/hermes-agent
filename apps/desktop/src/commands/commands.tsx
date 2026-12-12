@@ -26,6 +26,7 @@ import {
 } from '../settings/keymap'
 import { sessionTitle } from '../sessions/title'
 import { UpdatePanel } from '../updates/updates'
+import { focusFromWorkspace } from '../workspace/selection'
 import { WorktreeDialog } from '../workspace/worktree-dialog'
 import { Palette } from './palette'
 import { FindBar } from './find-bar'
@@ -148,6 +149,18 @@ const useKeyboard = (layer: CommandLayer, services: Services): void => {
       if (event.defaultPrevented || event.isComposing || event.repeat) return
       const chord = chordOfPress(event, platform)
       if (chord === null) return
+      // Readline control letters (history, clear, EOF, word erase…) belong to
+      // xterm. Shifted commands and the terminal toggle still work here.
+      if (
+        event.ctrlKey &&
+        !event.metaKey &&
+        !event.altKey &&
+        !event.shiftKey &&
+        /^[a-z]$/i.test(event.key) &&
+        event.target instanceof Element &&
+        event.target.closest('.workspace-xterm')
+      )
+        return
       // A chord that types or presses (`/`, `Shift+X`, Enter) belongs to whatever has the
       // keyboard (a field, a button); it runs a command only when nothing does.
       if (typesInFields(chord) && event.target !== globalThis.document.body) return
@@ -162,7 +175,17 @@ const useKeyboard = (layer: CommandLayer, services: Services): void => {
         actions.find(action => Object.hasOwn(user, action)) ??
         actions.find(action => action.startsWith('view.tabSlot.') && services.workspace.layout.tabs.get()) ??
         actions[0]
-      if (id === undefined) return
+      if (id === undefined) {
+        if (
+          chord.length === 2 &&
+          chord[0] === 'Mod' &&
+          chord[1] === 'L' &&
+          !layer.palette.get().open &&
+          focusFromWorkspace(services)
+        )
+          event.preventDefault()
+        return
+      }
       // While the palette is open its field has the keyboard; only its own chord closes it.
       if (layer.palette.get().open && id !== 'nav.commandPalette') return
       event.preventDefault()
@@ -170,9 +193,24 @@ const useKeyboard = (layer: CommandLayer, services: Services): void => {
     }
     const off = services.bridge.on('app.command', command => {
       if (command === 'find' && !layer.palette.get().open) layer.run('view.findInPage')
-      if (command === 'close-tab') layer.run('view.closeTab')
+      if (command === 'close-tab' || command === 'reload') {
+        const { terminals, browser, tabs } = services.workspace
+        if (terminals.state.get().current?.shortcut?.(command)) return
+        if (command === 'close-tab') {
+          if (layer.palette.get().open) return layer.closePalette()
+          if (document.querySelector('[role="dialog"],[role="alertdialog"]')) return
+          return void layer.run('view.closeTab')
+        }
+        // A read-only job mirror or disconnected shell has no history to
+        // search, but Ctrl+R there still belongs to the terminal.
+        if (document.activeElement?.closest('.workspace-terminal')) return
+        if (document.activeElement?.closest('.browser-panel')) {
+          browser.forChat(tabs.active.get(), false)?.state.get().active.reload.get()?.()
+          return
+        }
+        layer.run('cc.reloadWindow')
+      }
       if (command === 'open-folder') layer.run('workspace.openFolder')
-      if (command === 'reload') layer.run('cc.reloadWindow')
       if (command === 'open-updates') layer.run('cc.update')
     })
     globalThis.addEventListener('keydown', onKey)

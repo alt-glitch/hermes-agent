@@ -1,11 +1,25 @@
 import { FitAddon } from '@xterm/addon-fit'
 import { Unicode11Addon } from '@xterm/addon-unicode11'
 import { Terminal } from '@xterm/xterm'
+import { ContextMenu } from 'radix-ui'
+import { focusWithSelection } from './selection'
+import { terminalIntent, type TerminalIntent } from './terminal-input'
 import { useEffect, useRef, useState } from 'react'
 import { readLines, type TerminalTab } from './terminals'
 import { useServices } from '../app/services'
+import { useConfigValue } from '../settings/fields'
 import { useStore } from '../core/react'
 import '@xterm/xterm/css/xterm.css'
+
+const defaultFont = '"JetBrains Mono", "Cascadia Code", "SF Mono", Menlo, Consolas, monospace'
+const terminalFont = (value: unknown) => {
+  const configured = typeof value === 'string' ? value.trim() : ''
+  // Xterm writes this value into a stylesheet. Accept one valid family or
+  // stack and keep the bundled mono face available for missing glyphs.
+  if (!configured || /[;{}]/.test(configured)) return defaultFont
+  const stack = configured + ', ' + defaultFont
+  return CSS.supports('font-family', stack) ? stack : defaultFont
+}
 
 const colors = (dark: boolean) =>
   dark
@@ -15,18 +29,24 @@ const colors = (dark: boolean) =>
 type Status = { kind: 'starting' } | { kind: 'live'; id: string } | { kind: 'stopped'; reason: string }
 
 export const TerminalView = ({ tab, visible }: { readonly tab: TerminalTab; readonly visible: boolean }) => {
-  const { bridge, t, look } = useServices()
+  const { bridge, t, look, translator, toasts, route, workspace, settings } = useServices()
+  const family = terminalFont(useConfigValue('terminal.font_family', tab.profile).value)
+  useEffect(() => settings.open(tab.profile), [settings, tab.profile])
+  const refit = useRef<() => void>(() => undefined)
   const dark = useStore(look, value => value.theme === 'dark')
   const host = useRef<HTMLDivElement>(null)
   const terminal = useRef<Terminal | null>(null)
   const [status, setStatus] = useState<Status>({ kind: 'starting' })
   const [attempt, restart] = useState(0)
+  const [selected, setSelected] = useState(false)
+  const afterMenu = useRef<TerminalIntent | null>(null)
+  const act = useRef<(intent: TerminalIntent) => void>(() => undefined)
   useEffect(() => {
     const element = host.current
     if (!element) return undefined
     const term = new Terminal({
       allowProposedApi: true, // Unicode11Addon requires the xterm unicode API.
-      fontFamily: '"JetBrains Mono", monospace',
+      fontFamily: defaultFont,
       fontSize: 13,
       scrollback: 5000,
       theme: colors(look.get().theme === 'dark'),
@@ -49,27 +69,87 @@ export const TerminalView = ({ tab, visible }: { readonly tab: TerminalTab; read
     term.loadAddon(new Unicode11Addon())
     term.unicode.activeVersion = '11'
     term.open(element)
+    // Xterm owns a canvas selection. Mirror it for Edit > Copy while this
+    // shell has focus, keeping any live selection in the chat intact.
+    const mirrorSelection = () => {
+      const field = term.textarea
+      const range = document.getSelection()
+      if (!field || document.activeElement !== field) return
+      if (range?.anchorNode && !range.isCollapsed && !element.contains(range.anchorNode)) return
+      field.value = term.getSelection()
+      if (field.value) field.select()
+    }
+    const selection = term.onSelectionChange(mirrorSelection)
+    // Xterm clears the helper on blur, including when the context menu
+    // temporarily owns the keyboard.
+    term.textarea?.addEventListener('focus', mirrorSelection)
+    term.attachCustomKeyEventHandler(event => {
+      const intent = terminalIntent(event, term.hasSelection(), bridge.boot.platform)
+      if (!intent) return true
+      event.preventDefault()
+      event.stopPropagation()
+      act.current(intent)
+      return false
+    })
     const resize = () => {
       if (!element.clientWidth || !element.clientHeight) return
       const dimensions = fit.proposeDimensions()
       if (dimensions)
         term.resize(Math.max(2, Math.min(1000, dimensions.cols)), Math.max(2, Math.min(500, dimensions.rows)))
     }
+    refit.current = resize
     resize()
     const observer = new ResizeObserver(resize)
     observer.observe(element)
     return () => {
       observer.disconnect()
+      refit.current = () => undefined
+      selection.dispose()
+      term.textarea?.removeEventListener('focus', mirrorSelection)
       delete tab.read
       terminal.current = null
       term.dispose()
     }
-  }, [look, tab])
+  }, [look, tab, bridge])
   useEffect(() => {
     const term = terminal.current
     if (!term) return undefined
     let closed = false
     let id: string | null = null
+    // Main claimed these chords in before-input-event. Only the currently
+    // focused, live shell may consume them as readline control bytes.
+    tab.shortcut = command => {
+      if (!id || term.textarea !== document.activeElement || !host.current?.getClientRects().length)
+        return false
+      bridge.send('terminal.write', { id, data: command === 'close-tab' ? '\x17' : '\x12' })
+      return true
+    }
+    act.current = intent => {
+      if (intent === 'paste') {
+        if (!id) return
+        const shell = id
+        void bridge
+          .invoke('clipboard.readText')
+          .then(text => {
+            if (closed || id !== shell || !host.current?.getClientRects().length) return
+            return term.paste(text)
+          })
+          .catch((error: unknown) =>
+            toasts.show({
+              kind: 'error',
+              message: error instanceof Error ? error.message : String(error),
+            }),
+          )
+      } else if (intent === 'all') {
+        term.focus()
+        term.selectAll()
+      } else {
+        const text = term.getSelection()
+        if (!text) return
+        if (intent === 'copy') bridge.send('clipboard.writeText', { text })
+        else focusWithSelection({ route, workspace }, text, translator.get().t('rightSidebar.terminal'))
+      }
+    }
     const output = bridge.on('terminal.output', e => {
       if (e.id === id) term.write(e.data)
     })
@@ -115,13 +195,22 @@ export const TerminalView = ({ tab, visible }: { readonly tab: TerminalTab; read
     })
     return () => {
       closed = true
+      delete tab.shortcut
+      act.current = () => undefined
       output()
       exited()
       input.dispose()
       resize.dispose()
       if (id) bridge.send('terminal.dispose', { id })
     }
-  }, [bridge, tab, attempt])
+  }, [bridge, tab, attempt, toasts, translator, route, workspace])
+  useEffect(() => {
+    const term = terminal.current
+    if (!term || term.options.fontFamily === family) return
+    term.options.fontFamily = family
+    const frame = requestAnimationFrame(() => refit.current())
+    return () => cancelAnimationFrame(frame)
+  }, [family, tab])
   useEffect(() => {
     if (terminal.current) terminal.current.options.theme = colors(dark)
   }, [dark])
@@ -130,7 +219,57 @@ export const TerminalView = ({ tab, visible }: { readonly tab: TerminalTab; read
   }, [visible, status])
   return (
     <div className="workspace-console" hidden={!visible}>
-      <div ref={host} className="workspace-xterm" data-terminal-status={status.kind} />
+      <ContextMenu.Root
+        onOpenChange={open => {
+          if (open) setSelected(terminal.current?.hasSelection() ?? false)
+        }}
+      >
+        <ContextMenu.Trigger asChild>
+          <div ref={host} className="workspace-xterm" data-terminal-status={status.kind} />
+        </ContextMenu.Trigger>
+        <ContextMenu.Portal>
+          <ContextMenu.Content
+            className="menu menu-panel"
+            onCloseAutoFocus={event => {
+              event.preventDefault()
+              // A modal menu traps focus until this callback. Selecting
+              // while it is open immediately blurs xterm again.
+              const action = afterMenu.current
+              afterMenu.current = null
+              if (action) act.current(action)
+              else if (!document.activeElement?.closest('[data-composer-input]')) terminal.current?.focus()
+            }}
+          >
+            <ContextMenu.Item className="menu-item" disabled={!selected} onSelect={() => act.current('copy')}>
+              {t.t('common.copy')}
+            </ContextMenu.Item>
+            <ContextMenu.Item
+              className="menu-item"
+              disabled={status.kind !== 'live'}
+              onSelect={() => act.current('paste')}
+            >
+              {t.t('contextMenu.edit.paste')}
+            </ContextMenu.Item>
+            <ContextMenu.Item
+              className="menu-item"
+              onSelect={() => {
+                afterMenu.current = 'all'
+              }}
+            >
+              {t.t('contextMenu.edit.selectAll')}
+            </ContextMenu.Item>
+            <ContextMenu.Item
+              className="menu-item"
+              disabled={!selected}
+              onSelect={() => {
+                afterMenu.current = 'composer'
+              }}
+            >
+              {t.t('keybinds.actions.view.selectionToComposer')}
+            </ContextMenu.Item>
+          </ContextMenu.Content>
+        </ContextMenu.Portal>
+      </ContextMenu.Root>
       {status.kind === 'stopped' && (
         <button
           type="button"

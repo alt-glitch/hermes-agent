@@ -12,6 +12,14 @@ import './browser.css'
 export const BrowserWindow = () => {
   const { t, bridge } = useServices()
   const [page, setPage] = useState<BrowserPage | null>(null)
+  useEffect(
+    () =>
+      bridge.on('app.command', command => {
+        if (command === 'reload') page?.reload.get()?.()
+        if (command === 'close-tab') bridge.send('window.control', { action: 'close' })
+      }),
+    [bridge, page],
+  )
   useEffect(() => {
     const slot = bridge.boot.window
     if (slot.kind !== 'browser') return

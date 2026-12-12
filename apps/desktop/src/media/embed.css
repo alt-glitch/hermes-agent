@@ -1,0 +1,79 @@
+.media-card {
+  width: 100%;
+  display: block;
+  margin-block: 12px;
+}
+.media-box,
+.media-ask {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.media-box {
+  position: relative;
+  width: 100%;
+  border-radius: 14px;
+  background: var(--ui-bg-quinary);
+  overflow: hidden;
+}
+.media-cover {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: end;
+  padding: 8px;
+}
+.media-cover span {
+  background: rgb(0 0 0 / 55%);
+  border-radius: 6px;
+  color: white;
+  padding: 2px 6px;
+  font-size: 11px;
+  opacity: 0;
+}
+.media-cover:hover span {
+  opacity: 1;
+}
+.media-player,
+.media-player webview {
+  width: 100%;
+  height: 100%;
+  display: flex;
+}
+.media-ask {
+  flex-direction: column;
+  gap: 8px;
+  font-size: 13px;
+  padding: 0.5rem;
+  color: var(--ui-text-secondary);
+}
+.media-card button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 8px;
+}
+.media-ask button:first-of-type {
+  background: var(--foreground);
+  color: var(--ui-surface-background);
+  padding: 8px 14px;
+}
+.media-card button:is(:hover, :focus-visible) {
+  opacity: 0.75;
+}
+.media-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12px;
+  gap: 8px;
+  margin-top: 5px;
+}
+.media-actions a {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--ui-text-secondary);
+}

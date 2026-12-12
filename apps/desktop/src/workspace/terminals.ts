@@ -12,6 +12,7 @@ interface ProcessTab {
 
 export interface TerminalTab {
   readonly process?: ProcessTab
+  shortcut?: (command: 'close-tab' | 'reload') => boolean
   read?: (start?: number, count?: number) => JsonObject
   readonly id: number
   readonly profile: string

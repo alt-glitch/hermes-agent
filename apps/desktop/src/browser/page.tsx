@@ -58,6 +58,7 @@ export const BrowserView = ({
         const text: unknown = await view.executeJavaScript('document.body?.innerText ?? ""')
         return typeof text === 'string' ? text : ''
       })
+      page.reload.set(() => view.reload())
       setReady(true)
       update()
     })
@@ -80,6 +81,7 @@ export const BrowserView = ({
     )
     host.current.append(view)
     return () => {
+      page.reload.set(null)
       page.reader.set(null)
       guest.current = null
       view.remove()
@@ -95,10 +97,15 @@ export const BrowserView = ({
     return bridge.on('browser.navigate', ({ direction, guest: id }) => {
       const view = guest.current
       if (!view || (id !== null && view.getWebContentsId() !== id)) return
+      if (direction === 'reload') view.reload()
+      if (direction === 'close') {
+        if (!tab) bridge.send('window.control', { action: 'close' })
+        else workspace.browser.closeActive(tab, () => workspace.sidebar.set(null))
+      }
       if (direction === 'back' && view.canGoBack()) view.goBack()
       if (direction === 'forward' && view.canGoForward()) view.goForward()
     })
-  }, [bridge, visible, mount, popped, ready])
+  }, [bridge, visible, mount, popped, ready, tab, workspace])
   const error = (reason: unknown) => setProblem(reason instanceof Error ? reason.message : String(reason))
   const navigate = () => {
     const url = addressOf(value ?? location.url)

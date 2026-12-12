@@ -14,6 +14,7 @@ import { forwardRef, useImperativeHandle, useLayoutEffect, useRef, type Keyboard
 import {
   draftLength,
   emptyDraft,
+  expandChip,
   insertChip,
   insertText,
   deleteRange,
@@ -50,6 +51,11 @@ const chipElement = (chip: Chip): HTMLElement => {
   span.dataset['chip'] = chip.id
   span.dataset['ref'] =
     chip.kind === 'ref' ? (chip.text?.startsWith('@folder:') ? 'folder' : 'file') : 'command'
+  if (chip.kind === 'paste' && chip.text !== null) {
+    span.setAttribute('role', 'button')
+    span.tabIndex = 0
+    span.style.cursor = 'pointer'
+  }
   span.textContent = chip.label
   return span
 }
@@ -150,6 +156,14 @@ export const ComposerEditor = forwardRef<EditorHandle, EditorProps>(function Com
     placeCaret(root, caret)
     onChange(draft, caret)
   }
+  const expandPaste = (target: EventTarget): boolean => {
+    if (!(target instanceof HTMLElement)) return false
+    const id = target.dataset['chip']
+    if (!id || chips.current.get(id)?.kind !== 'paste') return false
+    const draft = expandChip(current.current, id)
+    show(draft, draftLength(draft))
+    return true
+  }
   const read = (): void => {
     const root = box.current
     if (root === null) return
@@ -200,7 +214,12 @@ export const ComposerEditor = forwardRef<EditorHandle, EditorProps>(function Com
       data-composer-input
       data-placeholder={props.placeholder}
       onInput={read}
+      onClick={event => expandPaste(event.target)}
       onKeyDown={event => {
+        if ((event.key === 'Enter' || event.key === ' ') && expandPaste(event.target)) {
+          event.preventDefault()
+          return
+        }
         if (event.key === 'Enter' && event.shiftKey && !event.nativeEvent.isComposing) {
           event.preventDefault()
           insertHere([{ kind: 'text', text: '\n' }])

@@ -23,7 +23,7 @@ import * as s from '../schema.ts'
 import { invoke, out, push } from '../define.ts'
 import type { ProfileId } from '../types.ts'
 
-export type BrowserDirection = 'back' | 'forward'
+export type BrowserDirection = 'back' | 'forward' | 'reload' | 'close'
 
 export interface BrowserNavigate {
   readonly direction: BrowserDirection

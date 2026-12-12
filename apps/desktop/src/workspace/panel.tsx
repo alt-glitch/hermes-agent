@@ -7,13 +7,13 @@ import type { Selection } from '../artifacts/documents'
 import type { ReadStore } from '../core/store'
 import { useCommands } from '../commands/commands'
 import { useStore } from '../core/react'
+import { Logs } from '../settings/logs'
 import { Codicon } from '../ui/icon'
 import { ResizePane } from '../panes/layout-controls'
 import { useWorkspace } from './use-workspace'
 import { openProject } from './project'
 import './panel.css'
 
-const Logs = lazy(async () => ({ default: (await import('../settings/logs')).Logs }))
 const GitReview = lazy(async () => ({ default: (await import('./review')).GitReview }))
 const FileTree = lazy(async () => ({ default: (await import('./file-tree')).FileTree }))
 const ChatItems = lazy(async () => ({ default: (await import('../artifacts/chat-items')).ChatItems }))
@@ -87,9 +87,7 @@ const Body = () => {
             <Codicon name="close" />
           </button>
         </header>
-        <Suspense fallback={t.t('common.loading')}>
-          <Logs />
-        </Suspense>
+        <Logs />
       </aside>
     )
   return (

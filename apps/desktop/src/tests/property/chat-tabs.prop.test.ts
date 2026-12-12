@@ -5,6 +5,7 @@ import { newSessionId, parseId, type SessionId } from '@hermes/wire'
 import fc from 'fast-check'
 
 import type { Route } from '../../app/routes'
+import { createBrowserTabs } from '../../browser/tabs'
 import { emptyDraft, insertText, outgoing } from '../../composer/draft'
 import { memoryKeyValue } from '../../core/kv'
 import { createStore } from '../../core/store'
@@ -191,4 +192,46 @@ test('reapplying a grid does not accumulate temporary blank chat tabs', () => {
     splits.set(null)
   }
   expect(tabs.state.get().active.tabs).toEqual([first])
+})
+
+test('native preview close removes only the selected page of its chat, including after first send', () => {
+  holds(
+    fc.property(fc.array(fc.nat(), { minLength: 1, maxLength: 20 }), choices => {
+      const { tabs, typed } = setup()
+      const browser = createBrowserTabs()
+      const first = tabs.active.get()
+      first.buffer.edit(text('preserved'))
+      browser.preview(first, 'http://localhost/original')
+      const original = browser.forChat(first, false)?.state.get()
+      tabs.newTab()
+      const next = tabs.active.get()
+      for (const index of choices.keys()) browser.preview(next, 'http://localhost/' + index)
+      const deck = browser.forChat(next, false)
+      if (!deck) throw new Error('no preview')
+      tabs.promote(next, newSessionId())
+      const active = tabs.active.get()
+      expect(browser.forChat(active, false)).toBe(deck)
+      let hidden = false
+      for (const n of choices) {
+        const { pages } = deck.state.get()
+        const target = pages[n % pages.length]
+        if (!target) throw new Error('missing page')
+        deck.select(target)
+        browser.closeActive(active, () => {
+          hidden = true
+        })
+        const state = deck.state.get()
+        expect(hidden).toBe(pages.length === 1)
+        expect(state.pages).not.toContain(target)
+        expect(state.pages).toContain(state.active)
+        if (pages.length === 1) expect(state.active.location.get().url).toBe('')
+        else expect(state.pages).toEqual(pages.filter(page => page !== target))
+      }
+      expect(browser.forChat(first, false)?.state.get()).toBe(original)
+      expect(tabs.active.get()).toBe(active)
+      tabs.select(first)
+      expect(typed()).toBe('preserved')
+    }),
+    200,
+  )
 })

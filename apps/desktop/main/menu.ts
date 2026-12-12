@@ -5,7 +5,20 @@
  */
 
 import type { MenuItemConstructorOptions } from 'electron'
-import type { AppCommand } from '@hermes/desktop-ipc'
+import type { AppCommand, WindowKind } from '@hermes/desktop-ipc'
+import { KINDS } from './windows/kinds.ts'
+
+/** Only chat windows mount the project picker and update panel. Closing
+ * follows the same ownership as the keyboard, including the HUD and pet.
+ * Never close a hidden main chat on behalf of a foreign or absent window. */
+export function menuTarget(command: AppCommand, kind: WindowKind | undefined) {
+  if (command === 'open-folder' || command === 'open-updates') {
+    return kind === 'main' || kind === 'session' || kind === 'instance' ? 'page' : 'main'
+  }
+  if (!kind) return null
+  if (command === 'close-tab') return KINDS[kind].closeChord
+  return KINDS[kind].surface === 'app' ? 'page' : null
+}
 
 export interface MenuActions {
   readonly appName: string
@@ -46,7 +59,10 @@ export function menuTemplate(actions: MenuActions): MenuItemConstructorOptions[]
         { label: 'New Window', click: actions.newWindow },
         { label: 'Open Folder…', click: () => actions.command('open-folder') },
         { type: 'separator' },
-        { label: 'Close', ...shown('Cmd+W'), click: () => actions.command('close-tab') },
+        // On macOS registerAccelerator:false can still claim a menu key.
+        // Leave Cmd+W and Cmd+R exclusively to before-input-event so one
+        // press edits a terminal or operates on its focused guest once.
+        { label: 'Close', click: () => actions.command('close-tab') },
       ],
     },
     {
@@ -71,7 +87,7 @@ export function menuTemplate(actions: MenuActions): MenuItemConstructorOptions[]
     {
       label: 'View',
       submenu: [
-        { label: 'Reload', ...shown('Cmd+R'), click: () => actions.command('reload') },
+        { label: 'Reload', click: () => actions.command('reload') },
         { role: 'forceReload' },
         { label: 'Toggle Developer Tools', ...shown('Alt+Cmd+I'), click: actions.toggleDevTools },
         { type: 'separator' },

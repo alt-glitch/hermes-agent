@@ -15,13 +15,15 @@
 
 import { app, BrowserWindow, webContents } from 'electron'
 import type { MouseInputEvent, NativeImage, WebContents, WebPreferences } from 'electron'
-import { BROWSER_PARTITION, PROFILE_ID_PATTERN } from '@hermes/desktop-ipc'
+import { admittedMedia, BROWSER_PARTITION, PROFILE_ID_PATTERN } from '@hermes/desktop-ipc'
 import type { BrowserDirection, browserChannels, HandlersOf } from '@hermes/desktop-ipc'
 import { GUEST_OPEN } from '../preload/guest-channel.ts'
 import { openExternal } from './handlers.ts'
 import type { Logger } from './log.ts'
 import type { Windows } from './windows.ts'
+import { shortcutFor } from './shortcuts.ts'
 import { KINDS } from './windows/kinds.ts'
+import { isMediaSession, prepareMedia } from './media-session.ts'
 
 export interface BrowserDeps {
   readonly windows: Windows
@@ -36,7 +38,7 @@ export interface BrowserFeature {
 
 /** An attach request decided: the partition the guest lives in, or why it may not exist. */
 export type Admission =
-  | { readonly ok: true; readonly partition: string }
+  | { readonly ok: true; readonly partition: string; readonly media?: true }
   | { readonly ok: false; readonly reason: string }
 
 const SOURCES = new Set(['http:', 'https:', 'file:'])
@@ -53,6 +55,7 @@ export function isBrowserPartition(partition: string): boolean {
 /** Decides an attach from the element's parameters. The reason names no URL: one may carry a token. */
 export function admit(params: Readonly<Record<string, string | undefined>>): Admission {
   const { src, partition } = params
+  if (src && partition && admittedMedia(src, partition)) return { ok: true, partition, media: true }
   const scheme = src !== undefined && URL.canParse(src) ? new URL(src).protocol : null
   if (scheme === null || !SOURCES.has(scheme)) return { ok: false, reason: `source ${scheme ?? 'missing'}` }
   if (partition === undefined || !isBrowserPartition(partition)) {
@@ -62,11 +65,11 @@ export function admit(params: Readonly<Record<string, string | undefined>>): Adm
 }
 
 /** Replaces whatever the element asked for with the one guest shape; only the app's zoom carries over. */
-function harden(preferences: WebPreferences, partition: string, preload: string): void {
+function harden(preferences: WebPreferences, partition: string, preload: string | null): void {
   const { zoomFactor } = preferences
   for (const key of Object.keys(preferences)) Reflect.deleteProperty(preferences, key)
   Object.assign(preferences, {
-    preload,
+    ...(preload ? { preload } : {}),
     partition,
     sandbox: true,
     contextIsolation: true,
@@ -107,12 +110,14 @@ export function browserFeatures(deps: BrowserDeps): BrowserFeature {
   }
 
   const wireGuest = (guest: WebContents): void => {
-    guests.add(guest)
+    const media = isMediaSession(guest.session)
+    if (media) guest.on('will-navigate', event => event.preventDefault())
+    else guests.add(guest)
     guest.on('before-mouse-event', claimHistoryButtons)
     // Deny with no side effect: opening the URL here is GHSA-9f4c-93c8-jc8g's forced-open path.
     guest.setWindowOpenHandler(() => ({ action: 'deny' }))
     guest.on('ipc-message', (_event, channel, url: unknown) => {
-      if (channel !== GUEST_OPEN || typeof url !== 'string') return
+      if (media || channel !== GUEST_OPEN || typeof url !== 'string') return
       // The same rule as `shell.openExternal`: web and mail links only.
       openExternal(url).catch((error: unknown) =>
         log.warn('browser', 'link not opened', { error: String(error) }),
@@ -120,11 +125,32 @@ export function browserFeatures(deps: BrowserDeps): BrowserFeature {
     })
     // A page that took the screen and swallows Esc must not lock the user in.
     guest.on('before-input-event', (event, input) => {
-      if (input.type !== 'keyDown' || input.key !== 'Escape') return
+      if (input.type !== 'keyDown') return
       // Electron types it as always there; a guest whose host has gone has none.
       const host: WebContents | null = guest.hostWebContents
       const window = host === null ? null : BrowserWindow.fromWebContents(host)
-      if (window === null || !window.isFullScreen()) return
+      if (window === null || windows.roleOf(window.id) === null) return
+      if (input.key !== 'Escape') {
+        // A focused guest receives its own before-input-event. Redirect only
+        // the two pane commands, scoped to this exact guest and owning window.
+        const action = shortcutFor(
+          input,
+          process.platform === 'darwin' ? 'darwin' : process.platform === 'win32' ? 'win32' : 'linux',
+        )
+        if (action?.kind !== 'command' || (action.command !== 'reload' && action.command !== 'close-tab'))
+          return
+        event.preventDefault()
+        if (media) {
+          windows.pushTo(window.id, 'app.command', action.command)
+          return
+        }
+        windows.pushTo(window.id, 'browser.navigate', {
+          direction: action.command === 'reload' ? 'reload' : 'close',
+          guest: guest.id,
+        })
+        return
+      }
+      if (!window.isFullScreen()) return
       event.preventDefault()
       window.setFullScreen(false)
     })
@@ -138,7 +164,16 @@ export function browserFeatures(deps: BrowserDeps): BrowserFeature {
         log.warn('browser', 'guest refused', { reason: admission.reason })
         return
       }
-      harden(preferences, admission.partition, deps.guestPreload)
+      if (admission.media) {
+        try {
+          prepareMedia(admission.partition)
+        } catch {
+          event.preventDefault()
+          log.warn('browser', 'could not isolate media guest')
+          return
+        }
+      }
+      harden(preferences, admission.partition, admission.media ? null : deps.guestPreload)
     })
     contents.on('did-attach-webview', (_event, guest) => wireGuest(guest))
   })

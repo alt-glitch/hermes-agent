@@ -25,6 +25,7 @@ import { useServices } from '../app/services'
 import { useChatTab } from '../app/chat-profile'
 import { renderDeliveries } from '../artifacts/media'
 import { Illustration, RichFence } from '../artifacts/embeds'
+import { EmbeddedLink } from '../media/embed'
 import { ArtifactCard, AssistantMessage } from '../artifacts/card'
 import { documentSource } from '../artifacts/documents'
 import { ThreadSession } from './thread-session'
@@ -262,12 +263,18 @@ export const withDeliveries = (
   InlineDelivery: ComponentType<{ readonly href: string; readonly children?: ReactNode }>,
 ): Components => ({
   ...SETTLED,
-  a: ({ href, children }) =>
-    href?.startsWith('#media:') ? (
-      <InlineDelivery href={href}>{children}</InlineDelivery>
-    ) : (
-      <Link href={href}>{children}</Link>
-    ),
+  a: ({ href, children, node }) => {
+    if (href?.startsWith('#media:')) return <InlineDelivery href={href}>{children}</InlineDelivery>
+    const link = <Link href={href}>{children}</Link>
+    if (
+      !href ||
+      !node ||
+      !/^https?:\/\//i.test(href) ||
+      URL.parse(toText(node))?.href !== URL.parse(href)?.href
+    )
+      return link
+    return <EmbeddedLink source={href} link={link} />
+  },
   img: ({ src, alt }) => {
     if (typeof src !== 'string') return <span>{alt}</span>
     if (src.startsWith('#media:')) return <InlineDelivery href={src}>{alt}</InlineDelivery>
