@@ -216,23 +216,37 @@ describe('workspace', () => {
           'the packaged window',
         )
         const page = await Page.open(target.webSocketDebuggerUrl, target.url)
-        await until(() => page.eval<boolean>('Array.isArray(window.received) || null'), 10_000, 'the bridge')
+        // The shipped Portal renderer has no fixture collector. Listen to this PTY directly.
+        await until(
+          () => page.eval<boolean>('typeof window.hermes?.on === "function" || null'),
+          10_000,
+          'the bridge',
+        )
         const output = await page.eval<string>(`(async () => {
           const started = await window.hermes.invoke('terminal.start', { cols: 80, rows: 24 })
           if (!started.ok) return 'failed: ' + started.reason
-          window.hermes.send('terminal.attach', { id: started.id })
-          window.hermes.send('terminal.write', { id: started.id, data: 'echo packaged-$((40+2))\\n' })
-          for (let i = 0; i < 200; i += 1) {
-            const text = window.received.filter(r => r.channel === 'terminal.output').map(r => r.payload.data).join('')
-            if (text.includes('packaged-42')) return text
-            await new Promise(resolve => setTimeout(resolve, 50))
+          const { id } = started
+          let text = ''
+          const stop = window.hermes.on('terminal.output', chunk => {
+            if (chunk.id === id) text += chunk.data
+          })
+          try {
+            window.hermes.send('terminal.attach', { id })
+            window.hermes.send('terminal.write', { id, data: 'echo packaged-$((40+2))\\nexit\\n' })
+            for (let i = 0; i < 200; i += 1) {
+              if (text.includes('packaged-42')) return text
+              await new Promise(resolve => setTimeout(resolve, 50))
+            }
+            return 'no output'
+          } finally {
+            stop()
           }
-          return 'no output'
         })()`)
         expect(output).toContain('packaged-42')
         page.close()
       } finally {
         child.kill('SIGKILL')
+        stopStandins(dir)
       }
     },
     60_000,
