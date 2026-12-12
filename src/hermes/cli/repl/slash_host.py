@@ -94,6 +94,18 @@ class SlashHost:
         host = self._repl.host
         return host.session.context_breakdown() if host is not None else None
 
+    def platform_homes(self) -> dict[str, str | None]:
+        from hermes.core.config.store import ConfigStore
+        from hermes.gateway import platform_fields
+        from hermes.gateway.platforms import SPECS
+
+        store = ConfigStore(self.home.path)
+        user = store.user()
+        values = {**self.environ, **store.env().resolve(self.environ)}
+        if platform_fields.exclusive_relay(values, user):
+            return {}
+        return platform_fields.platform_homes(SPECS, user, values)
+
     def selected_toolsets(self) -> Selection:
         if self._repl.host and (active := self._repl.host.session.surface.selected_toolsets()):
             return active

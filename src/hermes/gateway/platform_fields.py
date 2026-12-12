@@ -1,12 +1,12 @@
 """Editable platform settings, credential classification and validation for both gateway setup surfaces."""
 
 import re
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from typing import TYPE_CHECKING, Literal, NamedTuple
 
 from hermes.core.config.env import NAME, UNWRITABLE, write_denied
 from hermes.core.scalars import parse_bool
-from hermes.gateway.config import _explicit, is_credential, platform_settings
+from hermes.gateway.config import _explicit, is_credential, platform_settings, plugin_disabled
 
 if TYPE_CHECKING:
     from hermes.gateway.adapter import PlatformSpec
@@ -95,6 +95,21 @@ def validate(key: str, text: str) -> None:
 def enabled(spec: PlatformSpec, user: Mapping[str, object], values: Mapping[str, str]) -> bool:
     return platform_settings(user, user, values, spec.name, spec.env, spec.env_prefix,
                              requires=spec.requires) is not None
+
+
+def platform_homes(specs: Iterable[PlatformSpec], user: Mapping[str, object],
+                   values: Mapping[str, str]) -> dict[str, str | None]:
+    """Enabled messaging platforms and optional home labels. Keep addresses and secrets here."""
+    homes: dict[str, str | None] = {}
+    for spec in specs:
+        if spec.trusted or plugin_disabled(user, spec.name):
+            continue
+        active = platform_settings(user, user, values, spec.name, spec.env, spec.env_prefix,
+                                   home_env=spec.home_env, home_default=spec.home_default, requires=spec.requires)
+        if active is not None:
+            home = active.home_channel
+            homes[spec.name] = (home.name or "Home") if home else None
+    return homes
 
 
 RELAY_NOTICE = ("Team Gateway disables direct messaging on this instance. "

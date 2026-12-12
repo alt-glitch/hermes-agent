@@ -74,6 +74,14 @@ class RpcHost:
         return [{"role": row.role, "content": row.content, "timestamp": row.timestamp,
                  **({"tool_calls": row.tool_calls} if row.tool_calls else {})} for row in rows]
 
+    def platform_homes(self) -> dict[str, str | None]:
+        from hermes.rpc.server import Fail
+
+        messaging = self._services.messaging
+        if messaging is None:
+            raise Fail("unsupported", "Connect to a running gateway to inspect messaging.")
+        return messaging.platform_homes()
+
     def selected_toolsets(self) -> Selection:
         if self._session and (active := self._services.engine.selected_toolsets(self._session)):
             return active

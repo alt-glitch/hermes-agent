@@ -27,6 +27,44 @@ def _channel(host: Messaging, platform: str = "telegram") -> msg.MessagingChanne
     return next(c for c in host.channels().channels if c.platform == platform)
 
 
+def test_platforms_command_follows_the_gateway_owner_and_never_displays_addresses(tmp_path: Path) -> None:
+    from queue import Queue
+
+    from hermes.core.home import Home
+    from hermes.rpc.assembly import start
+    from hermes.rpc.server import Connection
+
+    env = tmp_path / ".env"
+    env.write_text(f"TELEGRAM_BOT_TOKEN={TOKEN}\nTELEGRAM_HOME_CHANNEL=hidden-address\n"
+                   "TELEGRAM_HOME_CHANNEL_NAME=Work\nDISCORD_BOT_TOKEN=do-not-show\nDISCORD_ENABLED=false\n")
+    app = start(Home.at(tmp_path))
+    app.services.messaging = Messaging(tmp_path, SPECS, {}, {}, inherited={}, launch=False)
+    replies: Queue[str] = Queue()
+    socket = Connection(send=replies.put, authenticated_socket=True)
+
+    def ask(index: int, method: str, **params: object) -> dict:
+        app.dispatcher.receive(socket, json.dumps({"jsonrpc": "2.0", "id": index,
+                                                   "method": method, "params": params}))
+        reply = json.loads(replies.get(timeout=5))
+        assert reply["id"] == index
+        return reply["result"]
+
+    try:
+        ask(1, "hello", protocol=1, client="tui")
+        text = ask(2, "commands.run", request="read", line="/platforms")["output"]
+        assert "✓ Telegram     Enabled → Work" in text
+        assert "○ Discord      Not configured (DISCORD_BOT_TOKEN)" in text
+        assert all(secret not in text for secret in (TOKEN, "hidden-address", "do-not-show"))
+        env.write_text("WHATSAPP_ENABLED=true\n")
+        refreshed = ask(3, "commands.run", request="again", line="/platforms list")["output"]
+        assert "○ Telegram     Not configured" in refreshed and "✓ WhatsApp     Enabled" in refreshed
+        notice = ask(4, "commands.run", request="resume", line="/platforms RESUME telegram")["output"]
+        assert "/platforms resume" in notice and "messaging chat" in notice
+        assert env.read_text() == "WHATSAPP_ENABLED=true\n"
+    finally:
+        app.close()
+
+
 def test_messaging_edits_are_scoped_locked_and_write_only(tmp_path: Path) -> None:
     other = _start(tmp_path)
     root = tmp_path / "profiles" / "work"

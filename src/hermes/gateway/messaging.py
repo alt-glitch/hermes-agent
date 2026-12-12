@@ -18,7 +18,7 @@ from hermes.core.config.store import ConfigStore, Unreadable
 from hermes.core.fs import LockTimeout
 from hermes.core.scalars import parse_bool
 from hermes.gateway import platform_fields
-from hermes.gateway.config import platform_settings, plugin_disabled
+from hermes.gateway.config import plugin_disabled
 from hermes.gateway.pairing import LockedOut, PairingStore
 from hermes.gateway.relay_links import RelayLinks
 from hermes.gateway.telegram_setup import TelegramSetup
@@ -94,24 +94,18 @@ class Messaging:
         except Unreadable:
             raise Fail("internal", "The profile settings cannot be read.") from None
 
-    def cron_targets(self) -> tuple[CronTarget, ...]:
-        """Use the adapter's own activation and home-channel rules. Never return an address."""
+    def platform_homes(self) -> dict[str, str | None]:
         try:
             tree = self.store.user()
             values = self._values(self.store.env())
         except Unreadable:
             raise Fail("internal", "The profile settings cannot be read.") from None
-        targets = []
-        for spec in self.specs.values():
-            if spec.trusted or plugin_disabled(tree, spec.name) or self.relay.direct_blocked(spec.name):
-                continue
-            active = platform_settings(tree, tree, values, spec.name, spec.env, spec.env_prefix,
-                                       home_env=spec.home_env, home_default=spec.home_default,
-                                       requires=spec.requires)
-            if active is not None:
-                targets.append(CronTarget(id=spec.name, name=spec.label,
-                                          home_target_set=active.home_channel is not None))
-        return tuple(targets)
+        direct = (spec for spec in self.specs.values() if not self.relay.direct_blocked(spec.name))
+        return platform_fields.platform_homes(direct, tree, values)
+
+    def cron_targets(self) -> tuple[CronTarget, ...]:
+        return tuple(CronTarget(id=key, name=self.specs[key].label, home_target_set=home is not None)
+                     for key, home in self.platform_homes().items())
 
     def update(self, params: msg.UpdateChannel) -> msg.MessagingChannel:
         spec = self._spec(params.platform)

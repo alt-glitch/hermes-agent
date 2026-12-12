@@ -240,6 +240,39 @@ class ToolsetHost(Protocol):
     def selected_toolsets(self) -> Selection: ...
 
 
+class PlatformHost(Protocol):
+    def platform_homes(self) -> dict[str, str | None]: ...
+
+
+def platforms(call: Call) -> Reply:
+    """Show the owning profile's configuration. Reconnect controls belong to messaging chats."""
+    from hermes.core.config.store import Unreadable
+
+    t = call.host.strings
+    action = call.args.split(maxsplit=1)[0].lower() if call.args else ""
+    if action in {"pause", "resume"}:
+        return Reply.say("  " + t("commands.platforms_messaging_only", action=action))
+    try:
+        homes = cast(PlatformHost, call.host).platform_homes()
+    except (Unreadable, OSError):
+        return Reply.say(t("cli.gateway_status.load_error", error="Could not read this profile's settings."))
+    border = "+" + "-" * 60 + "+"
+    title = t("cli.gateway_status.header")
+    lines = ["", border, "|" + title.center(60) + "|", border, "",
+             "  " + t("cli.gateway_status.platform_config_header"), "  " + "-" * 55]
+    for label, variable in (("Telegram", "TELEGRAM_BOT_TOKEN"), ("Discord", "DISCORD_BOT_TOKEN"),
+                            ("Slack", "SLACK_BOT_TOKEN"), ("WhatsApp", "WHATSAPP_ENABLED")):
+        key = label.lower()
+        if key in homes:
+            destination = f" → {homes[key]}" if homes[key] else ""
+            lines.append(f"    ✓ {label:<12} " + t("cli.gateway_status.enabled") + destination)
+        else:
+            lines.append(f"    ○ {label:<12} " + t("cli.gateway_status.not_configured", env_var=variable))
+    return Reply.say(*lines, "", "  " + t("cli.gateway_status.conversations_persist"), "",
+                     "  " + t("cli.gateway_status.to_start"), "    hermes gateway run", "",
+                     "  " + t("cli.gateway_status.config_file", path=f"{_shown(call)}/config.yaml"), "")
+
+
 def toolsets(call: Call) -> Reply:
     """Count each grant once before availability, and mark names from this conversation's selection."""
     active = cast(ToolsetHost, call.host).selected_toolsets()

@@ -24,6 +24,8 @@ SCENARIOS: dict[str, Scenario] = {
     "slash-report": Scenario((*TURN, *slash("/status"), ("snap", "status"), *slash("/config"), ("snap", "config")),
                              script=SCRIPT),
     "slash-toolsets": Scenario((*TURN, *slash("/toolsets"), ("snap", "toolsets")), script=SCRIPT),
+    "slash-platforms": Scenario((*TURN, *slash("/platforms list"), ("snap", "platforms"),
+                                 *slash("/platforms pause telegram"), ("snap", "pause")), script=SCRIPT),
     "slash-usage": Scenario((*TURN, *slash("/usage"), ("snap", "usage")), script=SCRIPT),
     "slash-context": Scenario((*TURN, *slash("/context"), ("snap", "context")), script=SCRIPT),
     "slash-rewind": Scenario((*TWO_TURNS, *slash("/undo"), ("snap", "undo"), ("keys", ("ctrl-u",)),
@@ -61,6 +63,12 @@ def test_slash_matches_main(name: str, record: Path, tmp_path: Path) -> None:
         shutil.rmtree(root / name)
     theirs = run_side(True, name, scenario, root, record)
     ours = run_side(False, name, scenario, root, record)
+    if name == "slash-platforms":
+        # The installed package has no top-level cli.py. Verify the exact old and new instructions
+        # in both snapshots before comparing the rest of the report and the messaging-only notice.
+        old, new = "\n    python cli.py --gateway\n", "\n    hermes gateway run\n"
+        assert theirs.count(old) == ours.count(new) == 2
+        theirs = theirs.replace(old, new)
     (theirs, floating_main), (ours, floating_new) = _settled(name, theirs), _settled(name, ours)
     assert floating_new == floating_main, f"{name}: {floating_main} floating line(s) in main, {floating_new} here"
     if ours != theirs:
