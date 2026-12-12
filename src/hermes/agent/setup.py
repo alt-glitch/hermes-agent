@@ -60,6 +60,7 @@ from hermes.tools import (
     ToolContext,
     ToolSurface,
     build_surface,
+    shell_hooks,
     sync_bundled_skills,
 )
 
@@ -394,6 +395,9 @@ def tool_context(setup: Setup, session_id: SessionId, cwd: Path) -> ToolContext:
                        plugin_skills=skill_dirs(setup.plugins),
                        delegated=options.child is not None,
                        state=state, packages=setup.packages, oneshot=options.oneshot, mcp=setup.mcp,
+                       shell_hooks=shell_hooks.activate(setup.home, setup.config, setup.environ, cwd,
+                                                        accept=options.accept_hooks,
+                                                        delegated=options.child is not None),
                        hooks=_tool_hooks(setup), guardian=guardian(setup), sampler=sampler(setup),
                        async_delivery=not options.oneshot and options.detached_results and options.child is None)
 

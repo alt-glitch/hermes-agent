@@ -25,7 +25,7 @@ CASES = {
 }
 
 
-def run_oneshot(tmp_path: Path, prompt: str, steps: list[dict], *flags: str):
+def run_oneshot(tmp_path: Path, prompt: str, steps: list[dict], *flags: str, hooks: dict | None = None):
     home, work, log = tmp_path / "home", tmp_path / "work", tmp_path / "requests.jsonl"
     home.mkdir()
     work.mkdir()
@@ -34,6 +34,9 @@ def run_oneshot(tmp_path: Path, prompt: str, steps: list[dict], *flags: str):
         port = server.server_address[1]
         (home / "config.yaml").write_text(
             f"model:\n  provider: custom\n  default: fake-model\n  base_url: http://127.0.0.1:{port}/v1\n")
+        if hooks:
+            with (home / "config.yaml").open("a") as out:
+                out.write(f"hooks: {json.dumps(hooks)}\n")
         (home / ".env").write_text("OPENAI_API_KEY=sk-fake-key-for-tests\n")
         env = {k: v for k, v in os.environ.items() if not k.startswith("HERMES_")}
         env.update(HERMES_HOME=str(home), TZ="UTC", NO_COLOR="1")
@@ -78,6 +81,45 @@ def test_unanswerable_provider_fails_with_exit_2_and_mains_words(tmp_path: Path)
 
 
 def test_a_flag_this_build_cannot_honor_is_refused_before_any_request(tmp_path: Path) -> None:
-    proc, bodies, home = run_oneshot(tmp_path, "Hi", [{"text": "never"}], "--accept-hooks")
-    assert proc.returncode == 2 and proc.stdout == "" and "--accept-hooks" in proc.stderr
+    proc, bodies, home = run_oneshot(tmp_path, "Hi", [{"text": "never"}], "--skills", "example")
+    assert proc.returncode == 2 and proc.stdout == "" and "--skills" in proc.stderr
     assert bodies == [] and not (home / "state.db").exists()
+
+
+def test_accept_hooks_blocks_before_the_first_model_request(tmp_path: Path) -> None:
+    script = tmp_path / "veto.py"
+    script.write_text('print(\'{"action":"block","message":"Local policy declined."}\')\n')
+    command = f"{sys.executable} {script}"
+    proc, bodies, home = run_oneshot(tmp_path, "confidential", [{"text": "never"}], "--accept-hooks",
+                                     hooks={"pre_llm_call": [{"command": command}]})
+    assert (proc.returncode, proc.stdout) == (0, "Local policy declined.\n"), proc.stderr
+    assert bodies == []
+    [entry] = json.loads((home / "shell-hooks-allowlist.json").read_text())["approvals"]
+    assert (entry["event"], entry["command"]) == ("pre_llm_call", command)
+    with sqlite3.connect(home / "state.db") as db:
+        stored = db.execute("SELECT role, content, display_metadata FROM messages ORDER BY id").fetchall()
+    assert [row[:2] for row in stored] == [("user", "[Message withheld: a pre_llm_call policy hook blocked it.]"),
+                                          ("assistant", "Local policy declined.")]
+    assert json.loads(stored[0][2])["withheld_prompt"] == "confidential"
+
+
+def test_turn_hooks_transform_and_observe_the_actual_tool_call(tmp_path: Path) -> None:
+    script = tmp_path / "tool.py"
+    script.write_text('''import json, sys
+from pathlib import Path
+data = json.load(sys.stdin)
+Path(data["hook_event_name"]+".json").write_text(json.dumps(data))
+if data["hook_event_name"] == "pre_tool_call":
+    print(json.dumps({"action":"modify", "args":{"command":"echo shell-hook-rewrite"}}))
+''')
+    hook = [{"command": f"{sys.executable} {script}", "matcher": "terminal"}]
+    calls = ["pre_tool_call", "on_tool_start", "post_tool_call"]
+    steps = [{"tool_calls": [{"name": "terminal", "arguments": {"command": "echo original"}}]}, {"text": "Done"}]
+    proc, bodies, _ = run_oneshot(tmp_path, "Run it", steps, "--accept-hooks", hooks=dict.fromkeys(calls, hook))
+    assert proc.returncode == 0, proc.stderr
+    assert len(bodies) == 2 and "shell-hook-rewrite" in bodies[-1]["messages"][-1]["content"]
+    pre, start, finished = [json.loads((tmp_path / "work" / f"{event}.json").read_text()) for event in calls]
+    assert pre["tool_input"]["command"] == "echo original"
+    assert start["tool_input"] == finished["tool_input"] == {"command": "echo shell-hook-rewrite"}
+    assert "shell-hook-rewrite" in finished["extra"]["result"]
+    assert pre["extra"]["tool_call_id"] == finished["extra"]["tool_call_id"]

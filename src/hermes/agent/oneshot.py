@@ -22,7 +22,7 @@ from hermes.core.ids import new_local_session_id
 from hermes.model import RouteError
 
 # Flags whose feature has no code in this build yet; running without it would quietly do less.
-_NOT_YET = (("skills", "--skills"), ("accept_hooks", "--accept-hooks"))
+_NOT_YET = (("skills", "--skills"),)
 
 
 def run(prompt: str, home: Home, options: SessionOptions, *, environ: Mapping[str, str], cwd: Path) -> int:

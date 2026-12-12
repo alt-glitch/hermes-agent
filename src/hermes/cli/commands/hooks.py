@@ -267,3 +267,33 @@ def _diagnose(script: hooks.Script, state: Inspection) -> int:
             return issues + 1
         print(f"      ✓ produced valid JSON on synthetic payload ({duration})")
     return issues
+
+
+def prompt(ctx: Context) -> bool:
+    """The local terminal owns first-use prompts. The runtime never reads a host's stdin."""
+    import sys
+
+    from hermes.tools.approval import visible
+
+    if ctx.ignores_user_config or not sys.stdin.isatty() or not sys.stdout.isatty():
+        return True
+
+    def confirm(script: hooks.Script) -> bool:
+        print("\n⚠ Hermes is about to register a shell hook that will run a\n  command on your behalf.\n")
+        print(f"    Event:   {script.event}\n    Command: {visible(script.command)}\n")
+        print("  Commands run with your full user credentials.  Only approve\n  commands you trust.")
+        try:
+            return input("Allow this hook to run? [y/N]: ").strip().lower() in ("y", "yes")
+        except (EOFError, KeyboardInterrupt):
+            print()
+            return False
+
+    try:
+        env = effective.secrets(ctx)
+        config = effective.config(ctx, "hermes hooks", env)
+        hooks.activate(ctx.home, config, env, Path.cwd(), accept=bool(getattr(ctx.args, "accept_hooks", False)),
+                       confirm=confirm)
+    except (OSError, ValueError) as error:
+        print(f"Could not record hook approval: {error}", file=sys.stderr)
+        return False
+    return True

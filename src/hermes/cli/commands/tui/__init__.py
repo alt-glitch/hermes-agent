@@ -116,6 +116,10 @@ def main(ctx: Context) -> int:
         except (OSError, ValueError) as error:
             print(f"Failed to create the session worktree: {error}", file=sys.stderr)
             return 1
+    from hermes.cli.commands import hooks
+
+    if not hooks.prompt(ctx):
+        return 1
     ensure_behind(ctx.home, ctx.environ)  # main ensures its gateway on every chat surface (plans/cli.md item 3)
     return _launch(ctx, session, dev=bool(getattr(args, "tui_dev", False)))
 

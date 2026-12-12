@@ -21,7 +21,7 @@ from typing import Any
 
 from hermes.core.json import JsonObject, NotJson, parse_object
 from hermes.model import ToolCall
-from hermes.tools import registry
+from hermes.tools import registry, shell_hooks
 from hermes.tools.connectors import bridge, gateway
 from hermes.tools.registry import spillover, tool_search
 from hermes.tools.registry.arguments import coerce_value
@@ -268,13 +268,28 @@ def _invoke(spec: ToolSpec, args: dict[str, Any], surface: ToolSurface, ctx: Too
             return ToolOutcome(tool_error(f"{spec.name} was blocked: {blocked}. The tool was NOT invoked."),
                                Status.DENIED)
         args = dict(rewritten) if rewritten is not None else args
+    scripts = ctx.shell_hooks
+    if scripts is not None:
+        args = dict(args)
+        if denied := scripts.before(ctx, spec.name, call_id, args):
+            return ToolOutcome(tool_error(denied.message), Status.DENIED)
+        refusal, unknown, valid = check_arguments(spec, args, surface.served(spec.name))
+        if refusal is not None:
+            return ToolOutcome(refusal, Status.INVALID)
     if spec.guard is not None:  # after the hooks, as in main: the gate judges the arguments that will run
         cleared = _guard(spec, args, ctx)
         if isinstance(cleared, ToolOutcome):
             return cleared
         ctx = cleared
+    if scripts is not None:
+        scripts.fire("on_tool_start", shell_hooks.tool_fields(ctx, spec.name, call_id, args), ctx.cancel)
+        ctx.cancel.check()
     started = time.monotonic()
     outcome = _handler_result(spec, args, ctx)
+    if scripts is not None:
+        fields = shell_hooks.tool_fields(ctx, spec.name, call_id, args)
+        fields.update(result=outcome.content, duration_ms=int((time.monotonic() - started) * 1000))
+        scripts.fire("post_tool_call", fields, ctx.cancel)
     if ctx.hooks is not None:
         replaced = ctx.hooks.after(ctx.session_id or "", call_id, spec.name, args, outcome.content,
                                    outcome.status.value, int((time.monotonic() - started) * 1000))

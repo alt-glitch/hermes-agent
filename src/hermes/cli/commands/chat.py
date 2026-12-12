@@ -65,8 +65,11 @@ def _chat(ctx: Context, stream: Stream | None = None) -> int:
             print(f"Failed to create the session worktree: {error}", file=sys.stderr)
             return 1
     if launch.mode is Mode.REPL:
+        from hermes.cli.commands import hooks
         from hermes.cli.repl import app
 
+        if not hooks.prompt(ctx):
+            return 1
         return app.run(conversation, launch)
     from hermes.cli.repl import single
 

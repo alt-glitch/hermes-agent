@@ -20,7 +20,7 @@ from hermes.tools.approval import texts as text
 from hermes.tools.approval.decide import LOCAL_VIEWERS, Allow, Ask, Block, Kind, Request, decide
 from hermes.tools.approval.display import visible
 from hermes.tools.approval.grants import remember_always
-from hermes.tools.approval.policy import Policy
+from hermes.tools.approval.policy import Mode, Policy
 from hermes.tools.questions.types import Approval, ApprovalReply, NoReply, Outcome
 from hermes.tools.registry.types import ApprovalState, ToolContext
 
@@ -98,6 +98,33 @@ def check(request: Request, ctx: ToolContext) -> Verdict:
         _review(run, state) if run.stage is Stage.REVIEWING else _ask_person(run, state)
     assert run.verdict is not None
     return run.verdict
+
+
+def hook_approval(name: str, reason: str, rule: str, ctx: ToolContext) -> Block | None:
+    """Ask the same human gate for any tool. Its own guard still runs on the final arguments."""
+    state = ctx.state.approvals
+    policy = Policy.read(ctx.config, ctx.environ, platform=ctx.platform, oneshot=ctx.oneshot,
+                         yolo=state.yolo, human=ctx.ask is not None)
+    key = f"plugin_rule:{rule}"
+    if policy.yolo or policy.mode is Mode.OFF or key in state.session_keys or key in policy.allowlist:
+        return None
+    description = reason or f"Plugin requires approval for {name}"
+    for scope in policy.unattended:
+        if not scope.approve:
+            return Block(f"BLOCKED: Tool '{name}' requires approval ({description}) but {scope.clause}. "
+                         f"Plugin rule '{rule}' reserves this action for a human decision, so the block stands. "
+                         "Do not retry it by another route; ask the user how to proceed when they are available.")
+    if policy.unattended:
+        return None
+    if not policy.human or ctx.cancel.is_set:
+        return Block(f"BLOCKED: plugin approval required for {name}")
+    run = _Run(Request(Kind.COMMAND, f"<{name}> (plugin approval rule)"), policy, ctx)
+    run.ask = Ask((key,), description, one_shot=False, smart=False)
+    run.fire(Event.ASK)
+    _ask_person(run, state)
+    if isinstance(run.verdict, Allow):
+        return None
+    return run.verdict or Block(f"BLOCKED: plugin approval gate failed for {name}")
 
 
 def _gate_text(request: Request) -> text.Gate:

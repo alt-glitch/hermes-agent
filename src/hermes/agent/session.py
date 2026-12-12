@@ -23,7 +23,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, assert_never
 
-from hermes.agent import compacting, context_usage, failures, notice_delivery
+from hermes.agent import compacting, context_usage, failures, notice_delivery, turn_hooks
 from hermes.agent import images as _images
 from hermes.agent import setup as _open
 from hermes.agent.checkpoints.policy import CheckpointPolicy, Snapshots
@@ -355,11 +355,18 @@ class Session:
             if (restored := self._caller.begin_turn()) is not None:
                 turn.notice(restored)
             start = len(self.transcript.messages)
-            message = self._images.message(base, images, emit, cancel) if images else base
-            message = self._recalled(message, typed)
-            turn.tools = replace(turn.tools, pictures=self._images.tool_pictures(),
-                                 turn_images=tuple(i.named for i in message.images if i.hinted))
-            result = run_turn(turn, message, uid)
+            prepared = turn_hooks.prepare(turn, typed, uid)
+            if isinstance(prepared, TurnResult):
+                result = prepared
+            else:
+                message = self._images.message(base, images, emit, cancel) if images else base
+                message = self._recalled(message, typed)
+                if prepared:
+                    message = message.plus(PluginContext(prepared))
+                turn.tools = replace(turn.tools, pictures=self._images.tool_pictures(),
+                                     turn_images=tuple(i.named for i in message.images if i.hinted))
+                result = run_turn(turn, message, uid)
+            turn_hooks.finish(turn, result)
             if self._display_flag("turn_completion_explainer", "HERMES_TURN_COMPLETION_EXPLAINER"):
                 explained = failures.explained(result.text, result.exit_reason, self._caller.route.model)
                 result = replace(result, text=explained)
@@ -368,7 +375,8 @@ class Session:
                                               self._compaction.policy.context_length)
             self.surface = turn.surface
             self._route = self._caller.route
-            self._review.turn_ended(result.reason in (EndReason.ANSWER, EndReason.BUDGET) and bool(result.text),
+            self._review.turn_ended(result.reason in (EndReason.ANSWER, EndReason.BUDGET)
+                                    and result.exit_reason != turn_hooks.VETO and bool(result.text),
                                     self.transcript.wire(), surface=self.surface, tools=self._tools,
                                     request=lambda rows, tools: ChatRequest(rows, tools, session_id=self.id,
                                                                             system_prefix=self._system_prefix))
@@ -381,7 +389,7 @@ class Session:
                 lease.release()
             self._lock.release()
         result = replace(result, unsent_steers=(*returned, *result_steers))
-        if self._memory is not None and result.reason is EndReason.ANSWER:
+        if self._memory is not None and result.reason is EndReason.ANSWER and result.exit_reason != turn_hooks.VETO:
             self._memory.turn_answered(typed, result.text)
         result = replace(result, text=fence_reply(result.text))
         emit(TurnEnded(result, context))

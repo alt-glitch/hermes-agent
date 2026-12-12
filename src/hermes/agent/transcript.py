@@ -240,12 +240,15 @@ class Transcript:
     def pending(self) -> tuple[str, ...]:
         return self._round.open_ids() if self._round else ()
 
-    def append_user(self, message: UserMessage, *, uid: str | None = None) -> None:
+    def append_user(self, message: UserMessage, *, uid: str | None = None, withheld: str | None = None) -> None:
         """The model is sent `wire.sent(message)`; the store keeps `wire.stored(message)` and the parts."""
         if self.pending():
             raise IllegalAppend("a user message cannot follow unanswered tool calls")
         content = wire.sent(message)
-        self._append({"role": "user", "content": content}, RowMeta.user(message, uid, content), message)
+        meta = RowMeta.user(message, uid, content)
+        if withheld is not None:
+            meta = replace(meta, metadata={**(meta.metadata or {}), "withheld_prompt": withheld})
+        self._append({"role": "user", "content": content}, meta, message)
 
     def append_assistant(self, turn: AssistantTurn, *, uid: str | None = None, shown: str | None = None,
                          display_kind: str | None = None) -> tuple[ToolCall, ...]:
