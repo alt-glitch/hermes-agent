@@ -12,6 +12,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 import { vsix } from '../../../tests/integration/fixtures/themes'
+import { SETTING_FIELDS } from '../../settings/targets'
 import { guard, sendPrompt } from './conversation.e2e.test'
 import { HERMES, World, type AppWindow } from './world'
 
@@ -353,5 +354,51 @@ test('portal: the palette reveals an advanced Appearance control and saved links
       "!!document.querySelector('.s-appearance') && !document.querySelector('.s-appearance details[open]')",
       'unknown field falls back to Appearance',
     )
+  })
+}, 120_000)
+
+test('portal: the palette opens desktop preferences and individual notifications without changing them', async () => {
+  const w = await World.create([])
+  world = w
+  const app = await w.launch()
+  await guard(w, app, 'palette-preferences', async () => {
+    await app.waitFor("!!document.querySelector('[data-composer-input]')", 'the composer')
+    for (const [name, id] of [
+      ['Keep computer awake', 'advanced.keep-awake'],
+      ['Quick Entry shortcut', 'advanced.quick-entry-shortcut'],
+      ['Background task finished', 'notifications.kind-background-done'],
+      ['Completion sound', 'notifications.completion-sound'],
+    ] as const) {
+      await openPalette(app)
+      await app.type(name)
+      await app.waitFor(`(${highlighted}).startsWith('${name}')`, name)
+      await app.press('Enter')
+      await app.waitFor(`document.activeElement?.id === 'setting-field-${id}'`, id)
+      if (id === 'notifications.kind-background-done') {
+        expect(await app.eval("!!document.activeElement.closest('details[open]')")).toBe(true)
+        expect(
+          await app.eval(
+            "document.activeElement.querySelector('[role=switch]')?.getAttribute('aria-checked')",
+          ),
+        ).toBe('true')
+      }
+    }
+  })
+}, 120_000)
+
+test('portal: every indexed control has a visible keyboard destination', async () => {
+  const w = await World.create([])
+  world = w
+  const app = await w.launch()
+  await guard(w, app, 'palette-targets', async () => {
+    await app.waitFor("!!document.querySelector('[data-composer-input]')", 'the composer')
+    for (const { id, view } of SETTING_FIELDS) {
+      await app.eval(`location.hash='#/settings?tab=${view}&setting=${id}'`)
+      await app.waitFor(
+        `document.activeElement?.id === 'setting-field-${id}' && document.activeElement.offsetHeight>0`,
+        id,
+      )
+      expect(await app.eval(`document.querySelectorAll('[id="setting-field-${id}"]').length`)).toBe(1)
+    }
   })
 }, 120_000)

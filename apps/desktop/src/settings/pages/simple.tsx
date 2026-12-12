@@ -190,6 +190,7 @@ const AutoArchivePeriod = () => {
   const periods = [...new Set([...ARCHIVE_PERIODS, archive.days])].toSorted((a, b) => a - b)
   return (
     <SettingRow
+      setting="sessions.auto-archive"
       control={
         <span className="s-inline">
           {custom && (

@@ -169,6 +169,7 @@ const Gallery = ({ profile }: { readonly profile: string }) => {
     >
       <Card>
         <SettingRow
+          setting="appearance.pet"
           label={title}
           description={t.t('settings.appearance.pet.chooseDesc')}
           control={

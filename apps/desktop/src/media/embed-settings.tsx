@@ -9,6 +9,7 @@ export const EmbedSettings = () => {
   const label = t.t('settings.appearance.embedsTitle')
   return (
     <SettingRow
+      setting="appearance.embeds"
       label={label}
       description={t.t('settings.appearance.embedsDesc')}
       status={

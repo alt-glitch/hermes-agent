@@ -107,6 +107,7 @@ export const KeepAwakeRow = () => {
   ]
   return (
     <SettingRow
+      setting="advanced.keep-awake"
       control={
         <div className="s-segments">
           {choices.map(([id, name]) => (
@@ -134,6 +135,7 @@ export const DisableF12Row = () => {
   const label = t.t('settings.config.disableF12Title')
   return (
     <SettingRow
+      setting="advanced.disable-f12"
       control={
         <Toggle
           checked={desktop?.disableF12 ?? false}
@@ -153,6 +155,7 @@ export const ExternalLinksRow = () => {
   const [on, set] = usePrefFlag(EXTERNAL_LINKS, false)
   return (
     <SettingRow
+      setting="advanced.external-links"
       control={<Toggle checked={on} label={label} onChange={set} />}
       description={t.t('settings.config.alwaysExternalLinksDesc')}
       label={label}
@@ -169,6 +172,7 @@ export const QuickEntryRows = () => {
   return (
     <>
       <SettingRow
+        setting="advanced.quick-entry"
         control={
           <Toggle
             checked={state?.enabled ?? true}
@@ -180,6 +184,7 @@ export const QuickEntryRows = () => {
         label={enabledLabel}
       />
       <SettingRow
+        setting="advanced.quick-entry-shortcut"
         control={
           <TextBox
             label={shortcutLabel}

@@ -49,7 +49,8 @@ import {
 import type { Translator } from '../i18n/load'
 import type { MessageKey } from '../i18n/types'
 import { page, RUNS, type CommandContext } from './actions'
-import { APPEARANCE_FIELDS } from '../settings/targets'
+import { say as settingLabel, tabDef } from '../settings/catalog'
+import { SETTING_FIELDS } from '../settings/targets'
 
 export type Glyph =
   | { readonly kind: 'glyph'; readonly icon: Icon; readonly compact?: true }
@@ -485,14 +486,17 @@ const DESTINATIONS: readonly Destination[] = [
 
 /** Individual settings are search results. Keep the empty palette a list of destinations. */
 export const settingRows = ({ t }: RowFacts): PaletteGroup => ({
-  id: 'appearance-fields',
-  heading: t.t('settings.sections.appearance'),
-  items: Object.entries(APPEARANCE_FIELDS).map(([id, field]) =>
-    row(`settings.field.${id}`, t.t(field.label), glyph(IconAdjustmentsHorizontal), {
-      keywords: [t.t('settings.sections.appearance'), ...field.keywords],
-      run: page('settings', tab('config:appearance', { setting: id })),
-    }),
-  ),
+  id: 'settings-fields',
+  heading: t.t('commandCenter.settings'),
+  items: SETTING_FIELDS.map(({ id, view, label, keywords }) => {
+    const owner = settingLabel(t, tabDef(view).label)
+    return row(`settings.field.${id}`, t.t(label), glyph(IconAdjustmentsHorizontal), {
+      detail: owner,
+      detailTone: 'muted',
+      keywords: [owner, ...keywords],
+      run: page('settings', tab(view, { setting: id })),
+    })
+  }),
 })
 
 /** Settings names and their search terms. */

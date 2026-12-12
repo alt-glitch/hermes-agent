@@ -5,7 +5,7 @@
  */
 
 import type { Route } from '../app/routes'
-import { appearanceField, type SettingId } from './targets'
+import { settingField, type SettingId } from './targets'
 
 export const SETTINGS_TABS = [
   'config:model',
@@ -65,10 +65,8 @@ export interface SettingsPlace {
 export const parsePlace = (query: Readonly<Record<string, string>>): SettingsPlace => {
   const raw = query['tab'] ?? ''
   const tab = ALIASES.get(raw) ?? (TAB_SET.has(raw) ? (raw as SettingsTab) : null)
-  if (tab === 'config:appearance') {
-    const setting = appearanceField(query['setting'])
-    if (setting) return { view: tab, page: 'general', setting }
-  }
+  const field = settingField(query['setting'])
+  if (field && field.view === tab) return { view: tab, page: field.page, setting: field.id }
   if (tab !== null) return { view: tab, page: query[pageParam(tab)] ?? query['page'] ?? null }
   return { view: 'home', page: null }
 }

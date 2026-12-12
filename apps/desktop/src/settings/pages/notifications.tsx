@@ -12,6 +12,7 @@ import { useStore } from '../../core/react'
 import { Button, Card, Disclosure, Section } from '../blocks'
 import { Choice, Toggle } from '../controls'
 import { usePrefFlag, usePrefText } from '../machine'
+import { notificationField } from '../targets'
 import { SettingRow } from '../row'
 import { playSound, soundId, sounds, SOUND_KEY } from '../../notify/sounds'
 
@@ -42,6 +43,7 @@ const AlertRows = ({ kinds }: { readonly kinds: readonly Kind[] }) => {
     <>
       {kinds === COMMON && (
         <SettingRow
+          setting="notifications.enable-all"
           control={<Toggle checked={all} label={enable} onChange={on => set({ all: on })} />}
           description={t.t('settings.notifications.enableAllDesc')}
           label={enable}
@@ -51,6 +53,7 @@ const AlertRows = ({ kinds }: { readonly kinds: readonly Kind[] }) => {
         const label = t.t(`settings.notifications.kinds.${kind}.label`)
         return (
           <SettingRow
+            setting={notificationField(kind)}
             control={
               <Toggle
                 checked={alerts[kind] ?? true}
@@ -79,11 +82,13 @@ const SoundRows = () => {
   return (
     <>
       <SettingRow
+        setting="notifications.mute-sounds"
         control={<Toggle checked={muted} label={mute} onChange={setMuted} />}
         description={t.t('settings.notifications.muteSoundsDesc')}
         label={mute}
       />
       <SettingRow
+        setting="notifications.completion-sound"
         control={
           <>
             <Choice onChange={setSound} options={sounds} label={title} value={String(sound)} />

@@ -246,6 +246,7 @@ export const GatewayPage = () => {
       )}
       <Registry view={view} edit={edit} />
       <SettingRow
+        setting="gateway.diagnostics"
         control={
           <button
             className="s-button"
