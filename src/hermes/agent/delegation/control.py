@@ -12,7 +12,7 @@ from hermes.agent.delegation.live import TaskLog
 from hermes.agent.delegation.routing import Unroutable
 from hermes.agent.delegation.tasks import Task
 from hermes.agent.delegation.texts import text
-from hermes.model import Cancel
+from hermes.tools import ToolContext
 
 if TYPE_CHECKING:
     from hermes.agent.delegation.calls import Delegations
@@ -65,7 +65,7 @@ def _listing(owner: Delegations) -> dict[str, Any]:
     return payload
 
 
-def resume(owner: Delegations, args: Mapping[str, Any], cancel: Cancel) -> str:
+def resume(owner: Delegations, args: Mapping[str, Any], ctx: ToolContext) -> str:
     """`continue`: the finished child's own conversation gets *message* as a bare user turn; it runs
     and returns like a spawn (a new delegation id, the same subagent id)."""
     sid, message = str(args.get("subagent_id") or "").strip(), str(args.get("message") or "").strip()
@@ -98,4 +98,4 @@ def resume(owner: Delegations, args: Mapping[str, Any], cancel: Cancel) -> str:
                                  options=options, packages=family.packages)
         return Child(replace(task, context=None), sid, session, log, family.home, brief=message)
 
-    return owner.spawn((Task(0, message),), cancel, rebuild=rebuild)
+    return owner.spawn((Task(0, message),), ctx.cancel, rebuild=rebuild, state=ctx.state)

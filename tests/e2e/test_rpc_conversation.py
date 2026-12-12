@@ -510,6 +510,14 @@ def test_a_delegation_reaches_the_stream_as_one_tree_from_queued_to_each_childs_
     assert {t["id"] for t in trees()} == {tree["id"]}
     peer.until("turn.finished", since=0)
     assert peer.call("delegations.list", {"session": "chat-1"})["delegations"] == [trees()[-1]]
+    fresh, _ = stdio([])
+    fresh.call("session.follow", {"session": "chat-1"})
+    for _ in range(2):
+        assert fresh.call("delegations.list", {"session": "chat-1"})["delegations"] == [tree]
+    assert fresh.call("delegations.list", {"session": "another-chat"})["delegations"] == []
+    assert not any(e["event"]["kind"] == "delegation.changed" for e in fresh.events)
+    history = fresh.call("sessions.messages", {"session": child["session"]})["messages"]
+    assert history[-1]["parts"][0]["text"] == child["state"]["summary"]
 
 
 def test_a_refused_tool_stays_refused_in_history_on_a_fresh_server(stdio: Any) -> None:

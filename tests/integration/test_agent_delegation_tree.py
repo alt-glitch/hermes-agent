@@ -62,3 +62,13 @@ def test_a_tree_nobody_watches_still_keeps_its_newest_value() -> None:
     tree = _tree(state, 1)
     tree.started(0)
     assert isinstance(state.delegations["deleg_0001"].children[0].state, ChildRunning)
+
+
+def test_the_displayed_goal_and_result_are_safe_to_keep_in_history() -> None:
+    key = "sk-proj-" + "Q7f2" * 10
+    child = queued(0, f"check {key}", "sa-0", "child", "m")
+    state = ConversationState()
+    tree = Tree("deleg_0001", "parent", "background", [child], state)
+    tree.finished(0, {"status": "failed", "error": f"invalid key {key}"})
+    assert key not in str(state.delegations)
+    assert "invalid key" in str(state.delegations)

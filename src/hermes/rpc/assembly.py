@@ -185,7 +185,7 @@ class _Engine:
         return None if self._engine is None else self._engine.stop_process(key, process)
 
     def delegations(self, key: SessionId) -> tuple[Delegation, ...]:
-        return () if self._engine is None else self._engine.delegations(key)
+        return self._loaded().delegations(key)
 
     def _loaded(self) -> Any:
         self.modules.load()

@@ -995,7 +995,7 @@ export interface StopProcess {
 }
 
 export interface DelegationList {
-  /** The delegations this session made while open on this server, oldest first, settled ones included. */
+  /** Live and recorded delegations for this conversation, oldest first. */
   readonly delegations: readonly Delegation[];
 }
 

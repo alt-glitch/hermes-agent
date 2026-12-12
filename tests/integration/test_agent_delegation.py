@@ -15,7 +15,7 @@ import sys
 import threading
 import time
 from collections.abc import Generator
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from pathlib import Path
 
 from tests.differential import routed_provider
@@ -23,6 +23,8 @@ from tests.differential.intended import translate
 
 from hermes.agent import CompletionReady, EndReason, Session, SessionOptions, render
 from hermes.core.home import Home
+from hermes.store import open_state
+from hermes.store.delegations import DelegationLedger
 
 ONE_SHOT = SessionOptions(source="oneshot", oneshot=True)
 
@@ -136,6 +138,10 @@ def test_stopping_a_child_still_delivers_its_partial_result(tmp_path: Path) -> N
             dispatched, stopped = tool_results(session)
             wait_for(ready)
             (frame,) = map(render, session.notices())
+            (live,) = session.tool_state.delegations.values()
+        with closing(open_state(home.path)) as store:
+            (tree,) = DelegationLedger(store).history(session.id)
+            assert tree == live and tree.children[0].state.kind == "interrupted"
     assert stopped == {
         "action": "stop", "subagent_id": dispatched["subagent_ids"][0], "status": "interrupt_requested",
         "note": "The subagent stops at its next iteration boundary (in-flight tool calls are asked to cancel). Its "
@@ -178,6 +184,8 @@ import os, sys, time
 from pathlib import Path
 from hermes.agent import Session, SessionOptions
 from hermes.core.home import Home
+from hermes.store import open_state
+from hermes.store.delegations import DelegationLedger
 home, work = Home.at(Path(sys.argv[1])), Path(sys.argv[2])
 session = Session.open(home, environ=dict(os.environ), cwd=work)
 session.run_turn("Please delegate.")
@@ -244,6 +252,11 @@ def test_joined_children_leave_rows_records_and_transcripts_as_main(tmp_path: Pa
         with Session.open(home, environ=environ, cwd=work, options=ONE_SHOT) as session:
             session.run_turn("Delegate two.")
             (result,) = tool_results(session)
+            (live,) = session.tool_state.delegations.values()
+        with closing(open_state(home.path)) as store:
+            (tree,) = DelegationLedger(store).history(session.id)
+            assert tree == live and tree.mode == "sync" and tree.settled
+            assert [child.index for child in tree.children] == [0, 1]
         db = sqlite3.connect(home.path / "state.db")
         children = db.execute("SELECT source, created_source, parent_session_id, end_reason, model_config FROM sessions"
                               " WHERE source = 'subagent' ORDER BY started_at").fetchall()

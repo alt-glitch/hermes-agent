@@ -277,3 +277,15 @@ The 15 bounded models matched their expected verdicts with
   pattern uses with six, leaving typed summaries and stubs on the normal
   path. The declaration check, 80 shuffled checks (seed 7013, 88% combined
   coverage in the measured modules) and all 14 original comparisons passed.
+- Delegations now keep the link to the child's session and each finished
+  result on the existing resume record. OpenCode's core/tool/plugin/subagent.ts
+  also gives a child a session identity across follow-ups. Hermes keeps the
+  original call and subagent ids. Reading the indexed children of a chat
+  neither claims a completion nor renews the right to continue. Records
+  predating this change lack the exact outcome and stay out of this view.
+  A new server went from listing zero children to matching the live tree,
+  including timing and transcript. The agent, RPC and original comparison
+  run passed 43 checks excluding the known budget-warning comparison.
+  Thirteen focused checks cover follow-ups, joined children, stopping and
+  credential masking. Crash recovery before a child records its end still
+  needs separate coverage in this view.

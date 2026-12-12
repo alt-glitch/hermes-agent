@@ -90,6 +90,7 @@ from hermes.rpc.types import (
     Usage,
 )
 from hermes.store import lineage
+from hermes.store.delegations import DelegationLedger
 from hermes.tools.exec import process_values, stop_process
 from hermes.tools.exec.results import history
 
@@ -176,9 +177,13 @@ class AgentEngine:
         return history(self.home.path, set(owners), live)
 
     def delegations(self, key: SessionId) -> tuple[Delegation, ...]:
-        """The conversation's delegations this server ran; none when it is not open here."""
+        """A running call can have finished siblings already in the ledger. Show the live tree once."""
         opened = self._opened(key)
-        return () if opened is None else tuple(opened.session.tool_state.delegations.values())
+        ledger = DelegationLedger(self.catalog.db)
+        trees = {tree.id: tree for tree in ledger.history(ids.SessionId(key))}
+        if opened is not None:
+            trees.update(opened.session.tool_state.delegations)
+        return tuple(sorted(trees.values(), key=lambda tree: tree.started_at))
 
     def stop_process(self, key: SessionId, process: ProcId) -> Process | None:
         """Stop one running process for a person (`stopped_by: user`); None when this server has no such process."""

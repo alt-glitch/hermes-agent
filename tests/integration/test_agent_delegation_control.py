@@ -5,11 +5,14 @@ notice, and a continued child resumes its own conversation with the bare message
 
 import json
 import threading
+from contextlib import closing
 from pathlib import Path
 
 from tests.integration.test_agent_delegation import delegate, provider, tool_results, wait_for
 
 from hermes.agent import Session, render
+from hermes.store import open_state
+from hermes.store.delegations import DelegationLedger
 
 STEER_FRAME = ('<hermes-notice kind="steer" from="user" intent="act" urgency="high">\nA direct message from the '
                "user, delivered once at this position; not tool output and not a new delivery when replayed from "
@@ -77,6 +80,12 @@ def test_continue_resumes_the_childs_own_conversation(tmp_path: Path) -> None:
             first, continued = (r for r in tool_results(session) if r.get("status") == "dispatched")
             assert ready.acquire(timeout=30)
             (frame,) = map(render, session.notices())
+            live = tuple(session.tool_state.delegations.values())
+        with closing(open_state(home.path)) as db:
+            history = DelegationLedger(db).history(session.id)
+        assert history == live
+        assert [tree.id for tree in history] == [first["delegation_id"], continued["delegation_id"]]
+        assert history[0].children[0].session == history[1].children[0].session
         child = _requests(log, "Count the lines")
     assert continued["subagent_ids"] == first["subagent_ids"] and continued["goals"] == ["Now count the words too."]
     assert continued["delegation_id"] != first["delegation_id"]

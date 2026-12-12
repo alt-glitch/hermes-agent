@@ -11,12 +11,18 @@ stays pending and the next claim finds it.
 """
 
 import json
+import math
 import sqlite3
 import time
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass, replace
 from typing import Any
 
+from hermes.core.delegation import Child, ChildQueued, ChildRunning, Delegation, finished
+from hermes.core.ids import SessionId, stored_session_id
+from hermes.core.json import as_array, as_float, as_int, as_object, as_str, parse_json, parse_object
+from hermes.core.units import epoch_seconds
+from hermes.store import lineage
 from hermes.store.db import Database
 
 
@@ -37,6 +43,39 @@ class Running:
     dispatched_at: float
     task: Mapping[str, Any]
     partial: Mapping[str, Any]
+
+
+def _run(tree: Delegation, index: int, outcome: object) -> dict[str, object]:
+    child = tree.children[index]
+    if isinstance(child.state, ChildQueued | ChildRunning):
+        raise ValueError("cannot archive a running child")
+    return {"id": tree.id, "mode": tree.mode, "started_at": tree.started_at,
+            "index": index, "goal": child.goal, "model": child.model, "status": outcome,
+            **asdict(child.state)}
+
+
+def _restore(parent: SessionId, subagent: str, session: SessionId, raw: object) -> Delegation | None:
+    """Decode a single finished task. Older records lack the result and cannot attest to an end."""
+    run = as_object(raw)
+    if not run:
+        return None
+    call, mode = as_str(run.get("id")), as_str(run.get("mode"))
+    goal, index = as_str(run.get("goal")), as_int(run.get("index"))
+    if not call or mode not in ("sync", "background") or goal is None or index is None or index < 0:
+        return None
+    try:
+        duration = as_float(run.get("duration_s"))
+        started = epoch_seconds(run.get("started_at"))
+        at = epoch_seconds(run.get("at"))
+    except (ValueError, OverflowError):
+        return None
+    if duration is None or duration < 0 or not math.isfinite(duration):
+        return None
+    end = finished(run.get("status"), run.get("summary"), run.get("error"), at, duration)
+    if end.kind != run.get("kind"):
+        return None
+    child = Child(index=index, goal=goal, model=as_str(run.get("model")), subagent=subagent, session=session, state=end)
+    return Delegation(id=call, parent=parent, mode=mode, started_at=started, children=(child,))
 
 
 class DelegationLedger:
@@ -92,22 +131,64 @@ class DelegationLedger:
 
         return self.db.read(query)
 
-    def record_subagent(self, subagent_id: str, state: str, record: Mapping[str, Any], *, owner_pid: int,
+    def record_subagent(self, subagent_id: str, state: str, record: Mapping[str, Any], *,
+                        tree: Delegation, index: int, owner_pid: int,
                         owner_started_at: int | None, ttl: float) -> None:
-        """The child's `resumable_subagents` row: what a later `continue` rebuilds it from."""
+        """A follow-up reuses the session and subagent id. Keep each call's result with the resume record."""
         now = time.time()
+        run = _run(tree, index, record.get("outcome"))
 
         def change(conn: sqlite3.Connection) -> None:
+            previous = conn.execute(
+                "SELECT record_json FROM resumable_subagents WHERE subagent_id = ? AND json_valid(record_json)",
+                (subagent_id,)).fetchone()
+            runs = None
+            if previous:
+                prior = as_object(parse_json(previous[0]))
+                if prior and all(prior.get(key) == record[key] for key in ("owners", "session_id")):
+                    runs = as_array(prior.get("_runs"))
+            saved = {**record, "_runs": [*(runs or ()), run]}
             conn.execute(
                 "INSERT INTO resumable_subagents (subagent_id, state, pinned, owner_pid, owner_started_at, record_json,"
                 " created_at, updated_at, expires_at) VALUES (?, ?, 0, ?, ?, ?, ?, ?, ?) ON CONFLICT(subagent_id)"
                 " DO UPDATE SET state = excluded.state, owner_pid = excluded.owner_pid, owner_started_at ="
                 " excluded.owner_started_at, record_json = excluded.record_json, updated_at = excluded.updated_at,"
                 " expires_at = excluded.expires_at",
-                (subagent_id, state, owner_pid, owner_started_at, json.dumps(record, ensure_ascii=False), now, now,
+                (subagent_id, state, owner_pid, owner_started_at, json.dumps(saved, ensure_ascii=False), now, now,
                  now + ttl))
 
         self.db.write(change)
+
+    def history(self, session: SessionId) -> tuple[Delegation, ...]:
+        """Read the conversation's results without claiming delivery or extending permission to continue."""
+        def query(conn: sqlite3.Connection) -> tuple[Delegation, ...]:
+            owners = lineage.conversation(conn, session)
+            # Start at idx_sessions_parent. Don't scan every profile-wide resume record on each chat open.
+            rows = conn.execute(
+                "SELECT s.parent_session_id, s.id, r.subagent_id, r.record_json FROM sessions s"
+                " JOIN resumable_subagents r ON r.subagent_id ="
+                " json_extract(CASE WHEN json_valid(s.model_config) THEN s.model_config END, '$._subagent_id')"
+                " WHERE s.parent_session_id IN (SELECT value FROM json_each(?))", (json.dumps(owners),))
+            groups: dict[str, Delegation] = {}
+            for owner, sid, subagent, raw in rows:
+                try:
+                    record = parse_object(raw)
+                    if record.get("owners") != [owner] or record.get("session_id") != sid:
+                        continue
+                    parent, child = stored_session_id(owner), stored_session_id(sid)
+                except ValueError:
+                    continue
+                for run in as_array(record.get("_runs")) or ():
+                    tree = _restore(parent, subagent, child, run)
+                    if tree is None:
+                        continue
+                    if prior := groups.get(tree.id):
+                        tree = replace(prior, children=prior.children + tree.children)
+                    groups[tree.id] = tree
+            return tuple(replace(t, children=tuple(sorted(t.children, key=lambda c: c.index)))
+                         for t in sorted(groups.values(), key=lambda t: t.started_at))
+
+        return self.db.read(query)
 
     def subagent(self, subagent_id: str) -> tuple[str, dict[str, Any]] | None:
         """`(state, record)` of a child's row, or None."""

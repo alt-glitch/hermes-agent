@@ -15,6 +15,8 @@ from typing import Any
 from hermes.agent.events import Event, ToolFinished, ToolStarted
 from hermes.core.delegation import Child, ChildQueued, ChildRunning, ChildState, Delegation, Mode, finished
 from hermes.core.ids import SessionId
+from hermes.core.redact import Mode as RedactionMode
+from hermes.core.redact import Redactor
 from hermes.core.units import EpochSeconds
 from hermes.tools.registry.types import ConversationState
 
@@ -22,7 +24,7 @@ from hermes.tools.registry.types import ConversationState
 class Tree:
     def __init__(self, delegation_id: str, parent: str, mode: Mode, children: Sequence[Child],
                  state: ConversationState | None) -> None:
-        self._lock = threading.Lock()
+        self._lock = threading.RLock()
         self._state = state
         self._value = Delegation(id=delegation_id, parent=SessionId(parent), mode=mode,
                                  started_at=EpochSeconds(time.time()), children=tuple(children))
@@ -52,7 +54,8 @@ class Tree:
             now = time.time()
             duration = entry.get("duration_seconds")
             took = float(duration) if isinstance(duration, int | float) and duration else round(now - since, 2)
-            return finished(entry.get("status"), entry.get("summary"), entry.get("error"), EpochSeconds(now), took)
+            return finished(entry.get("status"), _display(entry.get("summary")), _display(entry.get("error")),
+                            EpochSeconds(now), max(0.0, took))
         self._set(index, end)
 
     def _set(self, index: int, change: Callable[[Any], ChildState]) -> None:
@@ -68,7 +71,7 @@ class Tree:
                         return
                     children[at] = replace(child, state=after)
             self._value = replace(self._value, children=tuple(children))
-        self._publish()
+            self._publish()
 
     def _publish(self) -> None:
         state = self._state
@@ -80,6 +83,11 @@ class Tree:
             observe(value)
 
 
+def _display(value: object) -> str | None:
+    return str(Redactor().redact(value, RedactionMode(force=True))) if isinstance(value, str) else None
+
+
 def queued(index: int, goal: str, subagent: str, session: str | None, model: str | None) -> Child:
-    return Child(index=index, goal=goal, subagent=subagent, session=None if session is None else SessionId(session),
+    return Child(index=index, goal=_display(goal) or "", subagent=subagent,
+                 session=None if session is None else SessionId(session),
                  model=model, state=ChildQueued())
