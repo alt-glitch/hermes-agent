@@ -9,6 +9,7 @@
   `RpcCall`, `CliContext`, `PromptFacts`, `SessionFacts`, `Sessions`, `Completion`; what they raise:
   `PluginError`, `ToolError`, `RpcError`, `NoModel`.
 - `hermes_plugin.hooks`: the events a hook can run at, and its answers (`Block`, `Rewrite`).
+- `hermes_plugin.memory`: the conversation hooks and registration adapter for a memory backend.
 - `hermes_plugin.platform`: the chat-platform adapter contract the gateway serves.
 - `hermes_plugin.provider` (1.1): a model provider's own transport and sign-in (`ProviderCall`, `ProviderError`,
   `Credential`, `SignIn`).
@@ -135,4 +136,4 @@ if TYPE_CHECKING:
     from hermes_plugin._internal.manifest import parse as parse_manifest
 
 # The submodules other packages may import (scripts/lint/boundaries.py checks it).
-__all__ += ["hooks", "ids", "platform", "provider", "testing"]
+__all__ += ["hooks", "ids", "memory", "platform", "provider", "testing"]

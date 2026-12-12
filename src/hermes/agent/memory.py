@@ -22,10 +22,10 @@ that reports itself unavailable is left out, and the user is told once per home 
 Whatever the provider, a reply that echoes a recalled-context block has it dropped from what the
 user is shown (`fence_reply`, `shown` for the stream); the stored reply keeps the model's text.
 
-The class shape is this build's own (the plugin API is not a contract); loading a provider by name
-(`memory.provider`) is the plugin host's job, which hands the instance to `SessionOptions.memory`.
+The public contract lives in `hermes_plugin.memory`. A session may also inject a provider directly.
 """
 
+import inspect
 import json
 import logging
 import re
@@ -36,13 +36,15 @@ from dataclasses import dataclass, replace
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any
 
+from hermes_plugin.memory import MemoryProvider as MemoryProvider
+
 from hermes.agent.notices import Kind, Notice, render
 from hermes.core import fs
 from hermes.core.home import Home
 from hermes.core.ids import SessionId
 from hermes.core.json import JsonMapping, JsonObject, as_object
 from hermes.core.proc import ProcessId
-from hermes.core.redact import Mode, Redactor
+from hermes.core.redact import Mode, Redactor, is_secret_field_name
 from hermes.model import ReasoningDelta, TextDelta
 from hermes.tools import ToolContext, ToolSpec, ToolSurface
 
@@ -81,61 +83,23 @@ UNAVAILABLE = ("⚠ Memory provider {name!r} is selected but reports unavailable
                "required variables in the service environment.{reason}")
 
 
-class MemoryProvider:
-    """Override what the provider does; every hook defaults to doing nothing."""
+class CheckpointUnavailable(RuntimeError):
+    """The transcript must be kept because its required checkpoint did not complete."""
 
-    name = "memory"
 
-    def is_available(self) -> bool:
-        return True
-
-    def unavailable_reason(self) -> str:
-        """Why `is_available` is false, in a sentence the user is shown ("" when there is no hint)."""
-        return ""
-
-    def initialize(self, session_id: str, **kwargs: object) -> None:
-        """Once, when a conversation opens with this provider (`platform`, `cwd`, `model`)."""
-
-    def system_prompt_block(self) -> str:
-        return ""
-
-    def tool_schemas(self) -> Sequence[JsonMapping]:
-        """`{"name", "description", "parameters"}` each (the wrapped `{"type": "function", ...}` form is
-        accepted too)."""
-        return ()
-
-    def handle_tool_call(self, name: str, args: JsonMapping, **kwargs: object) -> str:
-        raise NotImplementedError(name)
-
-    def on_turn_start(self, turn: int, message: str, **kwargs: object) -> None:
-        """`model`, `previous_message`."""
-
-    def prefetch(self, query: str, *, session_id: str = "") -> str:
-        return ""
-
-    def queue_prefetch(self, query: str, *, session_id: str = "") -> None:
-        pass
-
-    def sync_turn(self, user: str, assistant: str, *, session_id: str = "") -> None:
-        pass
-
-    def on_memory_write(self, action: str, target: str, content: str, metadata: JsonMapping) -> None:
-        """A committed built-in memory write: *action* add / replace / remove, *target* memory or user.
-        *metadata*: `write_origin`, `execution_context`, `session_id`, `platform`, `tool_name`,
-        `task_id`, `tool_call_id`, and `old_text` / `previous_content` where an entry changed."""
-
-    def on_pre_compress(self, messages: Sequence[JsonMapping]) -> str:
-        """The rows about to be compacted; what to keep from them, for the summarizer ("" for nothing)."""
-        return ""
-
-    def on_delegation(self, task: str, result: str, *, child_session_id: str = "") -> None:
-        """A delegated child finished *task* with *result*."""
-
-    def on_session_end(self, messages: Sequence[JsonMapping]) -> None:
-        """The conversation is over (or its rows left with a compaction): extract what is worth keeping."""
-
-    def shutdown(self) -> None:
-        pass
+def _evidence(rows: Sequence[JsonMapping], summaries: set[int] | frozenset[int]) -> list[JsonObject]:
+    """Only direct evidence for v2. Never teach an old summary or tool output back to the provider."""
+    evidence: list[JsonObject] = []
+    for index, row in enumerate(rows):
+        if index in summaries or row.get("_compressed_summary") or row.get("role") not in ("user", "assistant"):
+            continue
+        item = dict(row)
+        if row.get("role") == "assistant" and item.pop("tool_calls", None):
+            text = row.get("content")
+            if not (text.strip() if isinstance(text, str) else text):
+                continue
+        evidence.append(item)
+    return evidence
 
 
 def trivial(text: str) -> bool:
@@ -357,11 +321,34 @@ class Memory:
                   "tool_call_id": call_id}
         return {key: value for key, value in fields.items() if value}
 
-    def pre_compress(self, rows: Sequence[JsonMapping]) -> str:
-        """What the provider wants the summary of *rows* to keep ("" for nothing)."""
-        given = self.scrubbed_rows(rows)
-        text = self._guarded("on_pre_compress", lambda: self.provider.on_pre_compress(given), "")
-        return text if isinstance(text, str) and text.strip() else ""
+    def pre_compress(self, rows: Sequence[JsonMapping], *, require_checkpoint: bool = False,
+                     summaries: set[int] | frozenset[int] = frozenset()) -> str:
+        """A v2 callback saves direct evidence. Its return text is optional even on success."""
+        def checkpoint() -> str:
+            try:
+                v2 = int(self.provider.pre_compress_checkpoint_api_version) >= 2
+            except (AttributeError, TypeError, ValueError, OverflowError):
+                v2 = False
+            if require_checkpoint and (not v2 or type(self.provider).on_pre_compress is MemoryProvider.on_pre_compress):
+                raise CheckpointUnavailable("The provider does not support memory checkpoint API v2.")
+            given = self.scrubbed_rows(_evidence(rows, summaries) if v2 else rows)
+            hook = self.provider.on_pre_compress
+            options = {}
+            if v2:
+                # Inspect before calling. Retrying a TypeError could repeat a durable write.
+                try:
+                    inspect.signature(hook).bind(given, require_checkpoint=require_checkpoint)
+                except (TypeError, ValueError):
+                    pass
+                else:
+                    options["require_checkpoint"] = require_checkpoint
+            text = hook(given, **options)
+            return text if isinstance(text, str) and text.strip() else ""
+
+        result = self._guarded("on_pre_compress", checkpoint, None)
+        if result is None and require_checkpoint:
+            raise CheckpointUnavailable("Memory checkpoint API v2 did not complete. The transcript was kept.")
+        return result or ""
 
     def delegated(self, task: str, result: str, child_session_id: SessionId | None) -> None:
         task, result = self.scrubbed_texts(task, result)
@@ -398,7 +385,14 @@ def watching(memory: Memory | None, ctx: ToolContext) -> ToolContext:
 def conversation(rows: Sequence[JsonMapping]) -> list[JsonObject]:
     """The rows as a provider is given them (the caller passes `Transcript.written()`: each user's
     message as they wrote it, no recall fenced on)."""
-    return [dict(row) for row in rows]
+    given = []
+    for row in rows:
+        item = dict(row)
+        if isinstance(metadata := item.get("display_metadata"), Mapping):
+            item["display_metadata"] = {k: v for k, v in metadata.items()
+                                        if k not in ("display_text", "plugin_card", "withheld_prompt")}
+        given.append(item)
+    return given
 
 
 @dataclass(frozen=True, slots=True)
@@ -440,7 +434,8 @@ def _walk(value: object, fix: Callable[[str], str]) -> object:
     if isinstance(value, str):
         return value if not value or value.startswith("data:") else fix(value)
     if isinstance(value, Mapping):
-        return {key: _walk(item, fix) for key, item in value.items()}
+        return {key: "[redacted]" if item is not None and is_secret_field_name(str(key)) else _walk(item, fix)
+                for key, item in value.items()}
     if isinstance(value, list | tuple):
         items = [_walk(item, fix) for item in value]
         return tuple(items) if isinstance(value, tuple) else items
