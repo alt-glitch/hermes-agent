@@ -1,9 +1,8 @@
 """What the latest full test run says about one test id.
 
-Input: the directory `scripts/test/shards.py --homes DIR` wrote (`shard-*.log`, and `shard-*.xml` when the
-runner wrote JUnit files), or one pytest log. A log run with `-rfEs` names every failure, error and skip but
-no pass, so in a log-only run a test counts as passed when its file and function exist and no FAILED, ERROR
-or SKIPPED line reaches it; JUnit files make that exact.
+Input: the directory `scripts/test/shards.py --homes DIR` wrote, or one pytest log. A stamped run requires
+JUnit evidence for a pass. For a standalone log, use pytest -v or -rA to name passing tests explicitly.
+Totals and the absence of a failure do not establish that a particular test ran.
 
 A SKIPPED line names the file and line of the `skip` call. It reaches a test when the line is inside that
 test's function, or inside a helper or fixture of the same file (conservative: the helper may be what every
@@ -25,11 +24,13 @@ class Outcome(enum.StrEnum):
     FAILED = "failed"
     SKIPPED = "skipped"
     MISSING = "missing"  # the file or function is gone: the map naming it is stale
-    NOT_RUN = "not run"  # JUnit results exist and do not list it
+    NOT_RUN = "not run"  # no recorded result for this test
 
 
 _FAILED = re.compile(r"^(?:FAILED|ERROR) (\S+?)(?: - .*)?$")
 _SKIPPED = re.compile(r"^SKIPPED \[\d+\] ([^:]+):(\d+): (.*)$")
+_PASSED = re.compile(r"^PASSED (.+\.py::.+)$")
+_VERBOSE = re.compile(r"^(.+\.py::.+?)\s+(PASSED|FAILED|ERROR|SKIPPED)(?:\s+\[\s*\d+%\])?$")
 
 
 @dataclass
@@ -37,36 +38,50 @@ class Results:
     source: str
     failed: set[str] = field(default_factory=set)
     skipped: list[tuple[str, int, str]] = field(default_factory=list)
-    passed: set[str] | None = None  # JUnit only
+    passed: set[str] = field(default_factory=set)
+    skipped_nodes: set[str] = field(default_factory=set)
     totals: str = ""
     commit: str = ""  # the commit the run tested: skip lines are read against its test files
 
     @classmethod
     def load(cls, path: Path, repo: Path, commit: str = "") -> Results:
         logs = sorted(path.glob("shard-*.log")) if path.is_dir() else [path]
-        stamp = path / "RUN" if path.is_dir() else None
-        if not commit and stamp is not None and stamp.is_file():
-            commit = stamp.read_text(encoding="utf-8").split()[0]
+        xmls = sorted(path.glob("shard-*.xml")) if path.is_dir() else []
+        stamp = path / "RUN"
+        stamped = path.is_dir() and stamp.is_file()
+        if stamped and not commit:
+            fields = stamp.read_text(encoding="utf-8").split()
+            commit = fields[0] if fields else ""
+        log_only = not xmls and not stamped
         out = cls(str(path), commit=commit)
         for log in logs:
             for line in log.read_text(encoding="utf-8", errors="replace").splitlines():
                 if m := _FAILED.match(line):
                     out.failed.add(m.group(1))
-                elif m := _SKIPPED.match(line):
+                elif log_only and (m := _SKIPPED.match(line)):
                     out.skipped.append((m.group(1), int(m.group(2)), m.group(3)))
+                elif log_only and (m := _PASSED.match(line)):
+                    out.passed.add(m.group(1))
+                elif log_only and (m := _VERBOSE.match(line)):
+                    nodeid, status = m.groups()
+                    if status == "PASSED":
+                        out.passed.add(nodeid)
+                    elif status == "SKIPPED":
+                        out.skipped_nodes.add(nodeid)
+                    else:
+                        out.failed.add(nodeid)
                 elif re.match(r"^=+ .*(passed|failed).* in [\d.]+s", line):
                     out.totals = f"{out.totals}; {line.strip('= ')}".strip("; ")
-        xmls = sorted(path.glob("shard-*.xml")) if path.is_dir() else []
-        if xmls:
-            out.passed = set()
-            for xml in xmls:
-                for case in ET.parse(xml).getroot().iter("testcase"):
-                    nodeid = _nodeid(repo, case.get("classname", ""), case.get("name", ""))
-                    tags = {child.tag for child in case}
-                    if tags & {"failure", "error"}:
-                        out.failed.add(nodeid)
-                    elif "skipped" not in tags:
-                        out.passed.add(nodeid)
+        for xml in xmls:
+            for case in ET.parse(xml).getroot().iter("testcase"):
+                nodeid = _nodeid(repo, case.get("classname", ""), case.get("name", ""))
+                tags = {child.tag for child in case}
+                if tags & {"failure", "error"}:
+                    out.failed.add(nodeid)
+                elif "skipped" in tags:
+                    out.skipped_nodes.add(nodeid)
+                else:
+                    out.passed.add(nodeid)
         return out
 
     def outcome(self, repo: Path, test_id: str) -> Outcome:
@@ -76,8 +91,12 @@ class Results:
             return Outcome.MISSING
         if any(_reaches(test_id, failed) for failed in self.failed):
             return Outcome.FAILED
-        if self.passed is not None:
-            return Outcome.PASSED if any(_reaches(test_id, p) for p in self.passed) else Outcome.NOT_RUN
+        if any(_reaches(test_id, p) for p in self.passed):
+            return Outcome.PASSED
+        if any(_reaches(test_id, s) for s in self.skipped_nodes):
+            return Outcome.SKIPPED
+        if not self.skipped:
+            return Outcome.NOT_RUN
         functions = _functions_at(repo, self.commit, file) if self.commit else _functions(repo / file)
         if not functions or (name and name.split("[")[0] not in functions):
             return Outcome.NOT_RUN  # the test did not exist in the commit the run tested
@@ -87,7 +106,7 @@ class Results:
             owner = next((fn for fn, (a, b) in functions.items() if a <= line <= b), None)
             if owner is None or (name and (owner == name.split("[")[0] or not owner.startswith("test"))):
                 return Outcome.SKIPPED
-        return Outcome.PASSED
+        return Outcome.NOT_RUN
 
 
 def exists(repo: Path, test_id: str) -> bool:
