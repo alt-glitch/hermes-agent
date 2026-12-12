@@ -19,7 +19,7 @@ import subprocess
 import tarfile
 from pathlib import Path
 
-from pm.artifacts.packages import Role, closure, get
+from pm.artifacts.packages import Role, get
 from pm.disk.fs import publish_tree, remove_tree, write_json
 from pm.disk.store import StoreState
 from pm.environments.install import Session, tool_env_of
@@ -89,11 +89,9 @@ def _repo(checkout: Path, ref: str, dest: Path) -> None:
 
 
 def _store(session: Session, dest: Path) -> list:
-    names = [n for n in session.lock.names if session.supported(n)
-             and get(n).role in (Role.REQUIRED, Role.DEFAULT)]
     entries = []
     with session.lock_store() as lease:
-        for name in closure([*names, "uv"]):
+        for name in session.bundle_tools():
             entry = session.store.ensure(lease, get(name), session.lock[name], session.target, "",
                                          mirror_file=session.layout.mirror_file)
             shutil.copytree(session.store.path(entry.name), dest / entry.name, symlinks=True,

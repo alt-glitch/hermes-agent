@@ -400,7 +400,7 @@ def env(args: argparse.Namespace) -> int:
 
 def doctor(args: argparse.Namespace) -> int:
     session = Session(Layout.resolve())
-    state, records = session.state_dir.read(), session.store.read()
+    inventory = session.inventory()
     bad = 0
     for name in session.lock.names:
         if name not in PACKAGES:
@@ -411,21 +411,24 @@ def doctor(args: argparse.Namespace) -> int:
             pinned = ", ".join(sorted(t.value for t in session.lock[name].targets))
             print(f"- {name}: n/a on {target.value} (pinned for {pinned})")
             continue
-        recorded = records.entries.get(state.tools.get(name, ""))
-        entry = session.current_entry(name, state, records)
+        store, entry = inventory.get(name, (session.store, None))
         if entry is None:
-            print(f"{'?' if soft else '✗'} {name}: {'not installed' if recorded is None else 'outdated'}")
+            if store is not session.store:
+                print(f"✗ {name}: bundled entry is missing or outdated")
+                bad += 1
+                continue
+            print(f"{'?' if soft else '✗'} {name}: {'not installed' if name not in inventory else 'outdated'}")
             bad += 0 if soft else 1
             continue
         try:
-            problem = session.store.verify(entry)
+            problem = store.verify(entry)
         except OSError as error:
             print(f"✗ {name}: could not be verified: {error}")
             bad += 1
             continue
         from pm.disk.store import check_entry
 
-        if missing := check_entry(package, session.store.path(entry.name), target):
+        if missing := check_entry(package, store.path(entry.name), target):
             print(f"✗ {name}: installed but failed verification: {missing}")
             bad += 1
         elif problem:

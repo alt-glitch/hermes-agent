@@ -1,12 +1,12 @@
 """Install: make this checkout's tools and Python environment match the lock, idempotently.
 
 Every operation derives its work from the state on disk: the lock, `store.json`, the install
-state and each family's selection. When they already agree the operation reads them and returns
-(no hashing, no subprocess, no write). Otherwise it takes the install lock, then the store lock
-(always in that order), re-reads, and converges: a kill at any point leaves records naming only
-whole trees, and the next run picks up from what is on disk.
+state and each family's selection. Activation can trust recorded installations. An explicit
+install verifies the bytes as well. The install lock always precedes the store lock. A kill
+leaves records naming only whole trees, and the next run picks up from what is on disk.
 """
 
+import os
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -113,6 +113,67 @@ class Session:
         path = self.store.path(entry.name)
         return entry if not path.is_symlink() and path.is_dir() else None
 
+    def bundle_tools(self) -> list[str]:
+        """The same set is required when building and reading the immutable payload."""
+        names = [n for n in self.lock.names if self.supported(n)
+                 and get(n).role in (Role.REQUIRED, Role.DEFAULT)]
+        return closure([*names, "uv"])
+
+    def inventory(self, names: Sequence[str] = ()) -> dict[str, tuple[Store, EntryRecord | None]]:
+        """Select shipped tools from the payload alone, even if missing or stale.
+
+        Additional tools use the checkout's normal GC-tracked selections. An explicit
+        runtime override outside the bundle selects only from that mutable store.
+        """
+        wanted = set(names or self.lock.names)
+        result: dict[str, tuple[Store, EntryRecord | None]] = {}
+        payload = self.layout.payload
+        if payload and (not self.layout.environ.get("HERMES_RUNTIME_DIR", "").strip()
+                        or self.layout.store.resolve() == payload / "store"):
+            store = Store(payload / "store")
+            shipped = wanted.intersection(self.bundle_tools())
+            result.update(self._shipped_entries(store, shipped))
+            wanted -= shipped
+            if not wanted:
+                return result
+        state = self.state_dir.read()
+        selected = wanted.intersection(state.tools)
+        if selected or not result:
+            records = self.store.read()
+            for name in selected:
+                if state.tools[name] in records.entries:
+                    result[name] = (self.store, self.current_entry(name, state, records))
+        return result
+
+    def _shipped_entries(self, store: Store, names: set[str]) -> dict[str, tuple[Store, EntryRecord | None]]:
+        if store.record_path.is_symlink() or not store.record_path.is_file():
+            raise InstallError("bundle", f"expected a regular {store.record_path}")
+        entries: dict[str, EntryRecord] = {}
+        for entry in store.read().entries.values():
+            name = entry.package
+            if name in entries:
+                raise InstallError("bundle", f"duplicate entries for {name}")
+            entries[name] = entry
+        return {name: (store, self._shipped_entry(store, name, entries.get(name))) for name in names}
+
+    def _shipped_entry(self, store: Store, name: str, entry: EntryRecord | None) -> EntryRecord | None:
+        pin = self.lock.get(name)
+        if entry is None or pin is None or not entry.matches(pin, self.target):
+            return None
+        path = store.path(entry.name)
+        if path.parent != store.root or path.is_symlink() or path.is_junction() or not path.is_dir():
+            return None
+        package = get(name)
+        binary = package.binary_path(self.target)
+        for relative in (package.marker, binary):
+            if relative:
+                item = path / relative
+                if not item.is_file() or not item.resolve().is_relative_to(path):
+                    return None
+        if binary and not self.target.windows and not os.access(path / binary, os.X_OK):
+            return None
+        return entry
+
     def install_tool(self, install: Lease, name: str, progress: Progress | None) -> EntryRecord:
         """Publish (if needed) and select *name* for this install. The store records this install
         as a user before the install state names the entry (PM-03)."""
@@ -209,8 +270,6 @@ def make_tool(package: Package, entry: EntryRecord, path: Path, target: Target) 
 
 def tool_env_of(tools: Sequence[Tool], base: Mapping[str, str] | None = None) -> dict[str, str]:
     """The environment *tools* contribute, over *base* (PATH entries are prepended in order)."""
-    import os
-
     env = dict(base or {})
     path_entries: list[str] = []
     for tool in tools:
@@ -232,15 +291,15 @@ def resolved_names(session: Session, names: Sequence[str]) -> list[str]:
 def selected_tools(layout: Layout, names: Sequence[str] = ()) -> list[Tool]:
     """The tools this install has, in lock order (or *names*' order), without installing any."""
     session = Session(layout, say=lambda _line: None)
-    state, records = session.state_dir.read(), session.store.read()
+    inventory = session.inventory(names)
     chosen = list(names) or session.lock.names
     tools = []
     for name in chosen:
         if name not in PACKAGES:
             continue
-        entry = session.current_entry(name, state, records)
+        store, entry = inventory.get(name, (session.store, None))
         if entry is not None:
-            tools.append(session.tool(name, entry))
+            tools.append(make_tool(get(name), entry, store.path(entry.name), session.target))
     return tools
 
 

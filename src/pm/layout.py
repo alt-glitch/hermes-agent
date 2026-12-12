@@ -8,6 +8,7 @@ that root.
 """
 
 import hashlib
+import json
 import os
 import sys
 from collections.abc import Mapping
@@ -15,6 +16,7 @@ from pathlib import Path
 from typing import Final, NamedTuple
 
 from pm.artifacts.target import Target, detect
+from pm.errors import InstallError
 
 PACKAGE_DIR: Final = Path(__file__).resolve().parent
 
@@ -41,6 +43,34 @@ def find_checkout(start: Path) -> Path | None:
     return candidate if (candidate / "pyproject.toml").is_file() and (candidate / "uv.lock").is_file() else None
 
 
+def _payload(start: Path, target: Target) -> Path | None:
+    """Only a pm installed inside this bundle's own environment can select its store."""
+    site = start.parent
+    if site.name != "site-packages":
+        return None
+    library = site.parent if target.windows else site.parent.parent
+    if library.name.lower() != "lib" or library.parent.name != "venv":
+        return None
+    root = library.parent.parent
+    manifest = root / "manifest.json"
+    if not manifest.exists():
+        return None
+    if manifest.is_symlink() or not manifest.is_file():
+        raise InstallError("bundle", "expected a regular manifest.json")
+    try:
+        data = json.loads(manifest.read_bytes())
+        if (type(data["schema"]) is not int or data["schema"] != 1 or data["target"] != target.value
+                or any(data[key] != key for key in ("repo", "venv", "store"))
+                or data["runtime"]["commands"]["hermes"] != ("bin/hermes.cmd" if target.windows else "bin/hermes")):
+            raise ValueError
+    except (OSError, KeyError, TypeError, ValueError, RecursionError) as error:
+        raise InstallError("bundle", f"invalid manifest for {target.value}: {manifest}") from error
+    for path in (root / "repo", root / "store"):
+        if path.is_symlink() or path.is_junction() or not path.is_dir():
+            raise InstallError("bundle", f"expected the packaged directory {path}")
+    return root
+
+
 class Layout(NamedTuple):
     checkout: Path
     home: Path
@@ -51,6 +81,7 @@ class Layout(NamedTuple):
     mirror_file: Path
     target: Target
     environ: Mapping[str, str] = {}
+    payload: Path | None = None
 
     @classmethod
     def resolve(cls, environ: Mapping[str, str] | None = None, checkout: Path | None = None,
@@ -59,12 +90,14 @@ class Layout(NamedTuple):
         raw_home = env.get("HERMES_HOME", "").strip()
         home = Path(os.path.abspath(os.path.expanduser(raw_home))) if raw_home else default_home(env)
         root = data_root(home)
-        tree = (checkout or find_checkout(PACKAGE_DIR) or Path.cwd()).resolve()
+        platform = target or detect()
+        payload = _payload(PACKAGE_DIR, platform) if checkout is None else None
+        tree = (payload / "repo" if payload else checkout or find_checkout(PACKAGE_DIR) or Path.cwd()).resolve()
         runtime = env.get("HERMES_RUNTIME_DIR", "").strip()
         store = Path(os.path.abspath(os.path.expanduser(runtime))) if runtime else root / "tools"
         return cls(tree, home, root, store, root / "installs" / install_key(tree),
                    PACKAGE_DIR / "lock.json", PACKAGE_DIR / "artifact-mirror.json",
-                   target or detect(), env)
+                   platform, env, payload)
 
     @property
     def receipts(self) -> Path:
