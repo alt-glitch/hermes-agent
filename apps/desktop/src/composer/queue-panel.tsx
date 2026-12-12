@@ -32,25 +32,45 @@ export const QueuePanel = ({
   const { t } = useServices()
   const entries = useStore(live.transcript, queued)
   const [open, setOpen] = useState(false)
-  if (entries.length === 0) return null
+  const interrupted = useStore(live.recovery)
+  if (!entries.length && !interrupted.length) return null
   const take = async (input: QueuedInput, then: () => Promise<unknown> | void): Promise<void> => {
     if (await live.unqueue(input.request).catch(() => false)) await then()
   }
   return (
     <div className="composer-status" data-slot="status-section">
-      <div className="composer-status-header">
-        <button
-          aria-expanded={open}
-          className="composer-status-trigger"
-          onClick={() => setOpen(!open)}
-          type="button"
-        >
-          <Codicon name={open ? 'chevron-down' : 'chevron-right'} />
-          <Codicon name="layers" />
-          <span className="composer-status-label">{t.t('composer.queued', { count: entries.length })}</span>
-        </button>
-      </div>
-      {open && (
+      {interrupted.map(({ input, attachments }) => (
+        <div key={input.request} className="composer-queue-row" data-slot="interrupted-send">
+          <span className="composer-queue-text">
+            {input.text || attachments.map(file => file.name).join(', ')}
+          </span>
+          <button
+            type="button"
+            title={t.t('promptNotices.legacySendUnconfirmed')}
+            onClick={() => void live.retry(input.request)}
+          >
+            {t.t('common.retry')}
+          </button>
+          <button type="button" onClick={() => live.dismiss(input.request)}>
+            {t.t('statusStack.dismiss')}
+          </button>
+        </div>
+      ))}
+      {entries.length > 0 && (
+        <div className="composer-status-header">
+          <button
+            aria-expanded={open}
+            className="composer-status-trigger"
+            onClick={() => setOpen(!open)}
+            type="button"
+          >
+            <Codicon name={open ? 'chevron-down' : 'chevron-right'} />
+            <Codicon name="layers" />
+            <span className="composer-status-label">{t.t('composer.queued', { count: entries.length })}</span>
+          </button>
+        </div>
+      )}
+      {open && entries.length > 0 && (
         <div className="composer-status-body">
           {entries.map(input => (
             <div className="composer-queue-row" key={input.request}>

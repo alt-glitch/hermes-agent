@@ -1,5 +1,5 @@
 /**
- * What both shells' composers share: the draft in the message box, the `/` and `@` list over it,
+ * Portal composer controls include the draft in the message box, the `/` and `@` list over it,
  * and what Enter does with the draft. A line that starts with a command the app offers runs it
  * (`runs: "server"` through the chat, `/new` by the app itself) whatever the agent is doing; any
  * other draft is a prompt, sent the way the busy routing says (`busy.ts`). A prompt the server
@@ -53,6 +53,7 @@ export const useComposer = (props: ComposerProps, attachments: Attachments): Com
   const picked = useStore(skillDraft)
   const { newChat, context } = useCommands()
   const editor = useRef<EditorHandle>(null)
+  const preparing = useRef(false)
   const anchor = useRef<HTMLDivElement>(null)
   const draft = useStore(buffer.state, s => s.draft)
   const [caret, setCaret] = useState<number | null>(null)
@@ -100,13 +101,29 @@ export const useComposer = (props: ComposerProps, attachments: Attachments): Com
       onStop()
       return
     }
-    const sent = words === undefined ? buffer.state.get().draft : textDraft(words)
+    if (preparing.current) return
+    const original = buffer.state.get()
+    const sent = words === undefined ? original.draft : textDraft(words)
     const line = outgoing(sent).text.trim()
     const files = attachments.list
     if (line === '' && files.length === 0) return
+    // Until the session is ready and its exact request has been journaled,
+    // closing the window still leaves the user's original draft on disk.
+    preparing.current = true
+    const clear = () => {
+      preparing.current = false
+      if (buffer.state.get() !== original) throw new Error('The draft changed. Review it before sending.')
+      buffer.clear()
+      setCaret(null)
+    }
     const send = (command: ReturnType<typeof commandOf>) => {
+      if (buffer.state.get() !== original) {
+        preparing.current = false
+        return
+      }
       const skill = command?.category === 'Skills'
       if (files.length === 0 && command !== null && !skill) {
+        clear()
         if (clientAction(command) === 'new') newChat()
         else if (command.name === 'backup') {
           const [, action, archiveProfile] = line.split(/\s+/)
@@ -125,19 +142,17 @@ export const useComposer = (props: ComposerProps, attachments: Attachments): Com
       }
       const paths = words === undefined ? contextPaths(sent) : []
       const destination = (skill || paths.length > 0) && mode === 'steer' ? 'queue' : mode
-      void onSend(line, files, destination, skill, paths).then(
+      void onSend(line, files, destination, clear, skill, paths).then(
         ok => {
           if (!ok) buffer.restore(sent, files)
           return undefined
         },
         (error: unknown) => {
-          buffer.restore(sent, files)
+          preparing.current = false
           toasts.show({ kind: 'error', message: error instanceof Error ? error.message : String(error) })
         },
       )
     }
-    buffer.clear()
-    setCaret(null)
     const command = commandOf(completion.commands, line)
     const catalog = slashCommands(profile, cwd)
     // A pasted "/skill words" skips autocomplete. Resolve it before dispatching the first turn.

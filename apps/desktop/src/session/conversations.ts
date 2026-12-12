@@ -10,6 +10,8 @@
 import { newSessionId, type Delegation, type SessionId } from '@hermes/wire'
 
 import type { Backends } from '../app/backends'
+import { owner as sessionOwner } from '../core/ids'
+import type { KeyValue } from '../core/kv'
 import { createStore, type ReadStore, type Store } from '../core/store'
 import { openSession, type LiveSession } from './live'
 
@@ -31,6 +33,7 @@ const keyOf = (profile: string, session: SessionId): string => `${profile}\u0000
 export const createConversations = (
   backends: Backends,
   deps: {
+    readonly kv: KeyValue
     readonly clock: () => number
     readonly answered: (turn: string) => void
     readonly listChanged: (profile: string) => void
@@ -80,6 +83,8 @@ export const createConversations = (
     if (again !== undefined) return again
     const live = openSession(client, session, {
       clock: deps.clock,
+      kv: deps.kv,
+      owner: sessionOwner(backends.connection, owner),
       fresh,
       cwd,
       project,

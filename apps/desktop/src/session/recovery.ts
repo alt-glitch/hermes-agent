@@ -1,0 +1,124 @@
+/** Only the user can retry a send interrupted before its receipt. Persist the
+ * exact wire request, including staged file IDs and first-turn creation data.
+ * Never reconstruct it from the profile or the working folder on restart. */
+import {
+  decode,
+  field,
+  isJsonArray,
+  parseJson,
+  type Attachment,
+  type RequestId,
+  type Send,
+} from '@hermes/wire'
+import { refKey, type SessionRef } from '../core/ids'
+import type { KeyValue } from '../core/kv'
+import { createStore, type ReadStore } from '../core/store'
+import { messageOf } from '../transcript/order'
+import type { Transcript } from '../transcript/types'
+
+export interface InterruptedSend {
+  readonly input: Send
+  readonly attachments: readonly Attachment[]
+  readonly at: number
+}
+
+export function recoverSends(kv: KeyValue, ref: SessionRef, transcript: ReadStore<Transcript>) {
+  const scope = refKey(ref)
+  const prefix = 'hermes.desktop.send.v1:' + scope + '/'
+  const key = (request: RequestId) => prefix + encodeURIComponent(request)
+  const pending = createStore<readonly InterruptedSend[]>([])
+  const active = new Set<RequestId>()
+  const read = (path: string): InterruptedSend | null => {
+    const record = parseJson(kv.get(path) ?? '')
+    const files = field(record, 'attachments')
+    const at = field(record, 'at')
+    if (field(record, 'scope') !== scope || !isJsonArray(files) || typeof at !== 'number') return null
+    try {
+      const input = decode('Send', field(record, 'input'))
+      if (input.session !== ref.sessionId || key(input.request) !== path) return null
+      if (
+        input.notice ||
+        input.instructions ||
+        input.widget ||
+        (input.create && input.create.source !== 'desktop')
+      )
+        return null
+      const attachments = files.map(file => decode('Attachment', file))
+      if (
+        input.attachments?.length !== files.length ||
+        attachments.some((file, i) => file.id !== input.attachments?.[i])
+      )
+        return null
+      return { input, attachments, at }
+    } catch {
+      return null
+    }
+  }
+  const confirmed = (request: RequestId) => {
+    const state = transcript.get()
+    return (
+      state.stored.has(messageOf(request)) ||
+      state.turn?.request === request ||
+      state.queue.some(row => row.request === request)
+    )
+  }
+  const dismiss = (request: RequestId) => {
+    if (active.has(request)) return
+    kv.remove(key(request))
+    pending.update(rows => rows.filter(row => row.input.request !== request))
+  }
+  const reconcile = () => {
+    for (const { input } of pending.get()) if (confirmed(input.request)) dismiss(input.request)
+  }
+  const refresh = () => {
+    pending.set(
+      kv
+        .keys(prefix)
+        .map(read)
+        .filter((entry): entry is InterruptedSend => !!entry && !active.has(entry.input.request))
+        .toSorted((a, b) => a.at - b.at),
+    )
+    reconcile()
+  }
+  refresh()
+  const stop = transcript.subscribe(reconcile)
+  const unlisten = kv.subscribe(changed => {
+    if (changed.startsWith(prefix)) refresh()
+  })
+  return {
+    pending,
+    dismiss,
+    prepare(entry: InterruptedSend, clear: () => void) {
+      const { request } = entry.input
+      kv.set(key(request), JSON.stringify({ ...entry, scope }))
+      active.add(request)
+      try {
+        clear()
+      } catch (error) {
+        active.delete(request)
+        dismiss(request)
+        throw error
+      }
+    },
+    claim(request: RequestId) {
+      if (active.has(request) || !pending.get().some(entry => entry.input.request === request)) return null
+      const saved = read(key(request))
+      if (!saved || confirmed(request)) {
+        refresh()
+        return null
+      }
+      active.add(request)
+      pending.update(rows => rows.filter(row => row.input.request !== request))
+      return saved
+    },
+    settle(request: RequestId, keep: boolean) {
+      if (!active.delete(request)) return
+      if (keep) refresh()
+      else dismiss(request)
+    },
+    close() {
+      stop()
+      unlisten()
+    },
+  }
+}

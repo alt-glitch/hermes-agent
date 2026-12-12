@@ -235,6 +235,7 @@ export const createServices = async (deps: AppDeps, basics?: WindowBasics): Prom
   }
 
   const conversations = createConversations(backends, {
+    kv: window.kv,
     clock: deps.clock,
     answered: turn => chime(completionSound(window.prefs.get()), turn),
     listChanged: profile => void sessions(profile).load(profile),

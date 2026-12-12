@@ -125,7 +125,7 @@ export const HudComposer = ({
   onReset,
   onExit,
 }: HudComposerProps) => {
-  const { t } = useServices()
+  const { t, toasts } = useServices()
   const portal = t.shell === 'portal'
   const picker = useModelPicker(profile, live)
   const { current, effort } = picker
@@ -133,6 +133,7 @@ export const HudComposer = ({
   const placeholder = usePlaceholder(inConversation)
   const box = useRef<HTMLDivElement>(null)
   const [typed, setTyped] = useState('')
+  const preparing = useRef(false)
   // The HUD is summoned to type into: the box takes the keyboard as it opens.
   useEffect(() => box.current?.focus(), [])
 
@@ -148,16 +149,29 @@ export const HudComposer = ({
     const outgoing = (element.innerText ?? '').trim()
     const files: readonly Attachment[] = attachments.list
     if (outgoing === '' && files.length === 0) return
-    element.textContent = ''
-    setTyped('')
-    attachments.clear()
-    void onSend(outgoing, files, mode).then(sent => {
-      if (!sent && (element.textContent ?? '') === '') {
-        element.textContent = outgoing
-        setTyped(outgoing)
-      }
-      return undefined
-    })
+    if (preparing.current) return
+    preparing.current = true
+    const clear = () => {
+      preparing.current = false
+      if (element.innerText.trim() !== outgoing)
+        throw new Error('The draft changed. Review it before sending.')
+      element.textContent = ''
+      setTyped('')
+      attachments.clear()
+    }
+    void onSend(outgoing, files, mode, clear).then(
+      sent => {
+        if (!sent && (element.textContent ?? '') === '') {
+          element.textContent = outgoing
+          setTyped(outgoing)
+        }
+        return undefined
+      },
+      (error: unknown) => {
+        preparing.current = false
+        toasts.show({ kind: 'error', message: error instanceof Error ? error.message : String(error) })
+      },
+    )
   }
   const stopShown = busy && !payload
   const edit = (words: string): void => {

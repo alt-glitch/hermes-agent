@@ -36,6 +36,9 @@ import {
   type WidgetOrigin,
 } from '@hermes/wire'
 
+import type { Owner } from '../core/ids'
+import type { KeyValue } from '../core/kv'
+import { recoverSends, type InterruptedSend } from './recovery'
 import { createStore, type ReadStore } from '../core/store'
 import { admit, draw, emptyTranscript, notify, receive, receivePage, refuse } from '../transcript/reduce'
 import type { Transcript } from '../transcript/types'
@@ -50,6 +53,9 @@ export interface LiveSession {
   controlChild(delegation: string, subagent: string, action: ChildAction): Promise<boolean>
   /** Resolves once the stream is followed and the newest page is read. */
   readonly ready: Promise<void>
+  readonly recovery: ReadStore<readonly InterruptedSend[]>
+  retry(request: RequestId): Promise<void>
+  dismiss(request: RequestId): void
   send(prompt: Outgoing): Promise<Receipt | { readonly refused: string; readonly unconfirmed?: true }>
   interrupt(turn?: TurnId): Promise<void>
   respond(prompt: PromptId, answer: Answer): Promise<boolean>
@@ -79,6 +85,8 @@ export interface LiveSession {
 }
 
 export interface Outgoing {
+  /** Composer sends clear the original draft only after the journal write succeeds. */
+  readonly prepared?: () => void
   readonly text: string
   readonly widget?: WidgetOrigin
   readonly attachments: readonly Attachment[]
@@ -133,6 +141,8 @@ export const openSession = (
   client: WireClient,
   id: SessionId,
   options: {
+    readonly kv: KeyValue
+    readonly owner: Owner
     readonly clock: () => number
     readonly answered?: (turn: TurnId) => void
     readonly fresh?: boolean
@@ -141,6 +151,7 @@ export const openSession = (
   },
 ): LiveSession => {
   const store = createStore<Transcript>(emptyTranscript(id))
+  const recovery = recoverSends(options.kv, { owner: options.owner, sessionId: id }, store)
   const activity = createStore<Activity>({ processes: [], delegations: [] })
   const work = new SessionActivity(id, activity.set)
   let known = options.fresh !== true
@@ -221,28 +232,43 @@ export const openSession = (
 
   const ready = start()
 
-  const send = async (
-    prompt: Outgoing,
+  const deliver = async (
+    { input, attachments, at }: InterruptedSend,
+    retry = false,
   ): Promise<Receipt | { readonly refused: string; readonly unconfirmed?: true }> => {
-    const request = newRequestId()
-    const at = Math.floor(options.clock() / 1000)
-    store.update(t =>
-      draw(t, {
-        request,
-        text: prompt.text,
-        attachments: prompt.attachments,
-        at,
-        ...(prompt.widget ? { widget: prompt.widget.identity } : {}),
-      }),
-    )
+    const { request, text, widget } = input
+    store.update(t => draw(t, { request, text, attachments, at, ...(widget && { widget: widget.identity }) }))
     try {
-      const create =
-        !known && options.project
-          ? { source: 'desktop', cwd: options.cwd ?? null, ...prompt.create, project: options.project }
-          : prompt.create
-      const receipt = await client.call('turn.send', {
+      const receipt = await client.call('turn.send', input)
+      if (receipt.request !== request) throw new Error('The receipt names a different prompt.')
+      store.update(t => admit(t, request))
+      known = true
+      recovery.settle(request, false)
+      return receipt
+    } catch (error) {
+      store.update(t => refuse(t, request))
+      const message = reason(error)
+      store.update(t => notify(t, { id: request, level: 'error', text: message }))
+      const uncertain =
+        !(error instanceof RpcError) || error.kind === 'disconnected' || error.kind === 'bad_response'
+      // Only the original composer can restore a refused draft. Later attempts
+      // retain their recovery row so they never overwrite a newer draft.
+      recovery.settle(request, uncertain || retry)
+      return { refused: message, ...(uncertain && { unconfirmed: true }) }
+    }
+  }
+
+  const send = async (prompt: Outgoing) => {
+    const create =
+      !known && options.project
+        ? { source: 'desktop', cwd: options.cwd ?? null, ...prompt.create, project: options.project }
+        : prompt.create
+    const entry: InterruptedSend = {
+      at: Math.floor(options.clock() / 1000),
+      attachments: prompt.attachments,
+      input: {
         session: id,
-        request,
+        request: newRequestId(),
         text: prompt.text,
         attachments: prompt.attachments.map(a => a.id),
         ...(prompt.widget ? { widget: prompt.widget } : {}),
@@ -251,20 +277,10 @@ export const openSession = (
         ...(prompt.instructions ? { instructions: prompt.instructions } : {}),
         ...(prompt.mode === undefined ? {} : { mode: prompt.mode }),
         ...(create === undefined ? {} : { create }),
-      })
-      store.update(t => admit(t, request))
-      known = true
-      return receipt
-    } catch (error) {
-      store.update(t => refuse(t, request))
-      const text = reason(error)
-      store.update(t => notify(t, { id: request, level: 'error', text }))
-      // A lost reply cannot prove that the server declined the turn. Replaying it
-      // as a new request could submit the same text twice.
-      if (!(error instanceof RpcError) || error.kind === 'disconnected' || error.kind === 'bad_response')
-        return { refused: text, unconfirmed: true }
-      return { refused: text }
+      },
     }
+    if (prompt.prepared) recovery.prepare(entry, prompt.prepared)
+    return deliver(entry)
   }
 
   /** `sessions.rewind`, again while the server still says the stopped turn holds the session. */
@@ -293,6 +309,13 @@ export const openSession = (
     controlChild: (delegation, subagent, action) => work.control(client, delegation, subagent, action),
     ready,
     refreshScheduledRun,
+    recovery: recovery.pending,
+    dismiss: recovery.dismiss,
+    retry: async request => {
+      if (closed) return
+      const entry = recovery.claim(request)
+      if (entry) await deliver(entry, true)
+    },
     send,
     rerun: async (from, prompt) => {
       if (rerunning) return null
@@ -346,6 +369,7 @@ export const openSession = (
     },
     close: () => {
       closed = true
+      recovery.close()
       unfollow?.()
     },
   }
