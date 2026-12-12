@@ -45,8 +45,8 @@ terminal commands or chat-platform integrations, use the Python plugin SDK.
   are settings subpages with `id`, `title` and `render`. Page IDs must be
   unique within the plugin across both page types.
 - A compact `statusBar.right` or `statusBar.left` contribution has `id`,
-  `area` and `render`. Both shells offer one status location for the first
-  such item. The frame moves between the status bar and the open view.
+  `area` and `render`. Portal shows the first such item in the status
+  bar. The frame moves between the status bar and the open view.
   Keep shared state in `register()` so a view change preserves it.
 - Read the desktop gateway state with `useValue(host.state.gateway)`.
   Use `atom(initial)` with `.get()`, `.set(value)` and `useValue(atom)`.

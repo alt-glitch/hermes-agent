@@ -163,7 +163,7 @@ def _backends(profile: homes.ProfileId, home: Path) -> list[int]:
         entries = [int(e) for e in os.listdir("/proc") if e.isdigit()]
     except OSError:
         return found
-    real = os.path.realpath(home)
+    target = homes.home_key(str(home))
     for other in entries:
         if other in skip:
             continue
@@ -174,7 +174,13 @@ def _backends(profile: homes.ProfileId, home: Path) -> list[int]:
             if not {t.lower() for t in argv} & _BACKEND_TOKENS:
                 continue
             named = any(names.canonical(s) == profile.name for s in _selectors(argv) if s.strip())
-            if named or _env_home(other) == real:
+            # Independent installations can have profiles with the same name.
+            # If the home cannot be established, still protect a named backend.
+            bound = _env_home(other)
+            if bound is None:
+                if named:
+                    found.append(other)
+            elif bound.key == target or (named and bound.store.home(profile).key == target):
                 found.append(other)
         except OSError:
             continue
@@ -201,15 +207,14 @@ def _selectors(argv: list[str]):
             yield token.split("=", 1)[1]
 
 
-def _env_home(pid: int) -> str | None:
+def _env_home(pid: int) -> homes.Home | None:
+    proc = Path(f"/proc/{pid}")
     try:
-        environ = Path(f"/proc/{pid}/environ").read_bytes().split(b"\0")
-    except OSError:
+        entries = (proc / "environ").read_bytes().split(b"\0")
+        environ = dict(os.fsdecode(entry).split("=", 1) for entry in entries if b"=" in entry)
+        return homes.env_home(environ, cwd=os.readlink(proc / "cwd")) if environ else None
+    except (OSError, LookupError, ValueError):
         return None
-    for entry in environ:
-        if entry.startswith(b"HERMES_HOME=") and len(entry) > 12:
-            return os.path.realpath(entry[12:].decode(errors="replace"))
-    return None
 
 
 # --- delete ----------------------------------------------------------------------------------------

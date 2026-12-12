@@ -9,6 +9,7 @@ only where it warns about a broken config.yaml or a missing sticky profile. stdo
 code must be identical.
 """
 
+import hashlib
 import json
 import os
 import random
@@ -383,10 +384,42 @@ def both(tmp_path: Path, prepare, argv: list[str], *, env: dict[str, str] | None
     assert new_out == old_out
     changed = {k: v for k, v in new_tree.items() if start.get(k) != v}
     main_changed = {k: v for k, v in old_tree.items() if start.get(k) != v}
+    if copies is None and argv[argv.index("profile") + 1] == "create":
+        expect_desktop_sdk(main_changed)
     differing = sorted(k for k in {*changed, *main_changed} if changed.get(k) != main_changed.get(k))
     assert changed == main_changed, [(k, changed.get(k), main_changed.get(k)) for k in differing]
     assert set(new_tree) == set(old_tree), "entries added or removed differ"
     return new_out, changed
+
+
+def expect_desktop_sdk(expected: Tree) -> None:
+    """A fresh profile seeds this release's desktop SDK guide and runnable example.
+    Keep main's paths, modes and every other byte, including the rest of the manifest."""
+    assert CHECKOUT is not None
+    skill = Path("skills/autonomous-ai-agents/hermes-agent")
+
+    def digest(root: Path) -> bytes:
+        md5 = hashlib.md5(usedforsecurity=False)
+        files = (Path(k) for k, row in expected.items() if row[0] == "file" and k.startswith(f"{root}/"))
+        for name in sorted(files):
+            md5.update(str(name.relative_to(root)).encode())
+            md5.update(expected[str(name)][2])
+        return b"hermes-agent:" + md5.hexdigest().encode()
+
+    for manifest in expected:
+        if not re.fullmatch(r"h/profiles/[^/]+/skills/\.bundled_manifest", manifest):
+            continue
+        kind, mode, data = expected[manifest]
+        root = Path(manifest).parents[1] / skill
+
+        previous = digest(root)
+        assert data.splitlines().count(previous) == 1
+        for relative in ("references/desktop-plugins.md", "templates/plugin.js"):
+            key = str(root / relative)
+            entry = expected[key]
+            assert entry[2] == (CHECKOUT / skill / relative).read_bytes()
+            expected[key] = (*entry[:2], (Path(__file__).resolve().parents[2] / skill / relative).read_bytes())
+        expected[manifest] = (kind, mode, data.replace(previous, digest(root)))
 
 
 def home_with(*named: str, sticky: str | None = None, root_config: str = "model: gpt-4o\n"):
