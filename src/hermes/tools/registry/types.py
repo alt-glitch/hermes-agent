@@ -100,6 +100,7 @@ class SurfaceContext:
     plugin_specs: tuple[ToolSpec, ...] = ()   # enabled plugins' tools (`hermes.plugins`), on unless disabled
     # Model providers served by plugin code (no key or endpoint to look for): a side task can always reach one.
     plugin_providers: frozenset[str] = frozenset()
+    active_session: bool = True  # offline diagnostics can simulate a platform without joining a session
 
 
 @dataclass(frozen=True, slots=True)

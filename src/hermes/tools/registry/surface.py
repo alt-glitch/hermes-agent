@@ -71,6 +71,11 @@ class ToolSurface:
                 return definition["function"]
         return None
 
+    @property
+    def live_toolsets(self) -> frozenset[str]:
+        """Skill conditions accept both tool names and names of their active toolsets."""
+        return self.names | {self.toolsets[name] for name in self.names if name in self.toolsets}
+
     def toolset_of(self, name: str) -> str | None:
         if (toolset := self.toolsets.get(name)) is not None:
             return toolset

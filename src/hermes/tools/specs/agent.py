@@ -14,9 +14,9 @@ _LIVE_CONTROL = frozenset({"action", "subagent_id", "message"})
 
 
 def cronjob_available(ctx: SurfaceContext) -> bool:
-    """Every attended or scheduled surface gets the tool: every platform but ACP, and an ACP process
-    that carries one of the session markers (HERMES_INTERACTIVE, HERMES_EXEC_ASK, HERMES_CRON_SESSION)."""
-    return ctx.platform != "acp" or any(availability.flag(ctx, name) for name in _SESSION_FLAGS)
+    """An attended or scheduled session. ACP and offline inspections need an explicit session marker."""
+    attended = ctx.active_session and ctx.platform != "acp"
+    return attended or any(availability.flag(ctx, name) for name in _SESSION_FLAGS)
 
 
 def render_cronjob_manage(fn: dict[str, Any], rctx: RenderContext) -> dict[str, Any]:
@@ -139,7 +139,8 @@ def specs(s: dict[str, Any]) -> tuple[ToolSpec, ...]:
         ToolSpec("memory", "memory", s["memory"], handler="hermes.tools.knowledge.memory.handler:memory",
                  available=f"{_M}:memory_available", render=f"{_M}:render_memory"),
         ToolSpec("session_search", "session_search", s["session_search"],
-                 handler="hermes.tools.knowledge.session_search.search:session_search", available=f"{_M}:session_search_available",
+                 handler="hermes.tools.knowledge.session_search.search:session_search",
+                 available=f"{_M}:session_search_available",
                  parallel_safe=True),
         ToolSpec("todo_list", "todo", s["todo_list"], handler="hermes.tools.knowledge.todo.handler:todo_list"),
     )

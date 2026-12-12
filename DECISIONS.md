@@ -637,3 +637,7 @@ the original, 379,186 at handoff and 382,296 here. Test lines rose
 from 500,957 at handoff to 504,409. The rewrite still has gaps in
 capabilities, so the raw line difference overstates the savings for
 equivalent work.
+
+### Offline prompt report
+
+`hermes prompt-size` now measures the prompt and tool list that the builders actually emit. The skill index returns each entry alongside its text so diagnostics need no second frontmatter parser. The original's `hermes_cli/prompt_size.py` simulates a platform without marking the process interactive. Keep session-only tools gated during inspection. Both processes must see the same runtime directory (otherwise one includes the computer-use driver). The documented notice wording changes the stable block by 184 characters and 182 UTF-8 bytes on both comparison fixtures. With that difference accounted for, the reports match for CLI and Telegram, including toolset and skill costs. The 68 focused tests passed. Seven alternating offline launches per side in a common empty working directory took 2,270 ms and 302 ms median respectively (7.5×). The earlier error-exit timing is discarded.

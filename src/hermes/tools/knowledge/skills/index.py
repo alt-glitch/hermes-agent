@@ -9,6 +9,7 @@ changed since the last one.
 """
 
 from collections.abc import Mapping
+from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -62,33 +63,46 @@ def _shown(conditions: Mapping[str, tuple[str, ...]], tools: frozenset[str], too
     )
 
 
-def _lines(by_category: dict[str, list[tuple[str, str]]]) -> list[str]:
-    lines = []
-    for category in sorted(by_category):
-        rows: dict[str, str] = {}
-        for name, desc in sorted(by_category[category], key=lambda x: x[0]):  # first entry per name wins
-            rows.setdefault(name, desc)
-        # A one-skill category is a single top-level row: its header would only repeat the row.
+@dataclass(frozen=True, slots=True)
+class SkillLine:
+    name: str
+    path: Path
+    text: str
+
+
+@dataclass(frozen=True, slots=True)
+class SkillIndex:
+    text: str = ""                 # the entire prompt section, including guidance
+    listing: str = ""              # only the available_skills block
+    entries: tuple[SkillLine, ...] = ()
+
+
+def _render(by_category: dict[str, dict[str, tuple[str, Path]]], tools: frozenset[str], unloadable: list[str],
+            oneshot: bool) -> SkillIndex:
+    if not by_category:
+        return SkillIndex()
+    lines: list[str] = []
+    entries: list[SkillLine] = []
+    for category, rows in sorted(by_category.items()):
+        # A one-skill category needs no header.
         indent = "  " if len(rows) == 1 else "    "
         if len(rows) > 1:
             lines.append(f"  {category}:")
-        lines.extend(f"{indent}- {name}: {desc}" if desc else f"{indent}- {name}" for name, desc in rows.items())
-    return lines
-
-
-def _render(by_category: dict[str, list[tuple[str, str]]], tools: frozenset[str], unloadable: list[str],
-            oneshot: bool) -> str:
-    if not by_category:
-        return ""
+        for name, (desc, path) in sorted(rows.items()):
+            line = f"{indent}- {name}: {desc}" if desc else f"{indent}- {name}"
+            lines.append(line)
+            entries.append(SkillLine(name, path, line))
     note = (f"\n(A copy of {', '.join(unloadable)} is not listed: it shares both its name and its path "
             "with a different skill in the same skills directory tier (e.g. another external_dirs entry), "
             "so skill_view cannot load it — rename one.)") if unloadable else ""
-    listing = "<available_skills>\n" + "\n".join(_lines(by_category)) + "\n</available_skills>"
+    listing = "<available_skills>\n" + "\n".join(lines) + "\n</available_skills>"
     if oneshot:
-        return ONESHOT_GUIDANCE + "\n" + listing + note
-    basic = "terminal" if "web_search" not in tools else "web_search or terminal"
-    return (_interactive_guidance(basic) + listing
-            + "\n\nOnly proceed without loading a skill if genuinely none are relevant to the task." + note)
+        text = ONESHOT_GUIDANCE + "\n" + listing + note
+    else:
+        basic = "terminal" if "web_search" not in tools else "web_search or terminal"
+        text = (_interactive_guidance(basic) + listing
+                + "\n\nOnly proceed without loading a skill if genuinely none are relevant to the task." + note)
+    return SkillIndex(text, listing, tuple(entries))
 
 
 def visible_entries(settings: SkillSettings, *, platform: str, tool_names: frozenset[str],
@@ -106,16 +120,21 @@ def visible_entries(settings: SkillSettings, *, platform: str, tool_names: froze
 
 def render_index(home: Home, config: Config, environ: Mapping[str, str], *, cwd: Path, platform: str,
                  tool_names: frozenset[str], toolsets: frozenset[str], oneshot: bool) -> str:
-    """The whole skills block, or "" when nothing is listed. *cwd* would select trusted project
-    skills, which this build does not offer (they need the skills_guard scanner)."""
+    return build_index(home, config, environ, platform=platform, tool_names=tool_names, toolsets=toolsets,
+                       oneshot=oneshot).text
+
+
+def build_index(home: Home, config: Config, environ: Mapping[str, str], *, platform: str,
+                tool_names: frozenset[str], toolsets: frozenset[str], oneshot: bool) -> SkillIndex:
+    """Keep the source of each rendered line for offline prompt inspection."""
     settings = SkillSettings.parse(home, config, environ)
     visible = visible_entries(settings, platform=platform, tool_names=tool_names, toolsets=toolsets)
-    by_category: dict[str, list[tuple[str, str]]] = {}
+    by_category: dict[str, dict[str, tuple[str, Path]]] = {}
     for entry in visible:
         if entry.load_name:
             desc = clip_description(entry.record.index_description(), settings.desc_limit)
             if entry.root.tier == TIER_PROJECT:
                 desc = f"[project] {desc}".strip()
-            by_category.setdefault(entry.index_category, []).append((entry.load_name, desc))
+            by_category.setdefault(entry.index_category, {}).setdefault(entry.load_name, (desc, entry.path))
     unloadable = sorted({e.name for e in visible if not e.load_name})
     return _render(by_category, tool_names, unloadable, oneshot)

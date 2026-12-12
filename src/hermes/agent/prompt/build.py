@@ -10,6 +10,7 @@ AGENTS.md stays inside the longest common prefix across worktrees.
 """
 
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 from hermes.agent.prompt import coding as coding
 from hermes.agent.prompt import context_files as context_files
@@ -21,6 +22,9 @@ from hermes.agent.prompt import tail as tail
 from hermes.agent.prompt.facts import Facts
 from hermes.agent.prompt.types import PromptInputs, PromptSection, PromptSnapshot
 from hermes.core.clock import Instant
+
+if TYPE_CHECKING:
+    from hermes.tools.knowledge.skills.index import SkillIndex
 
 _SKILL_TOOLS = ("skills_list", "skill_view", "skill_manage")
 
@@ -46,17 +50,22 @@ class Extras:
 
 
 def build(inputs: PromptInputs, extras: Extras | None = None) -> PromptSnapshot:
+    return build_with_index(inputs, extras)[0]
+
+
+def build_with_index(inputs: PromptInputs, extras: Extras | None = None) -> tuple[PromptSnapshot, SkillIndex | None]:
+    """Return the exact snapshot and the skill rows that contributed to it."""
     extras = extras or Extras()
     facts = Facts.of(inputs, extras.oneshot, extras.toolsets, extras.now, extras.context_length,
                      extras.pass_session_id, extras.skip_context_files, extras.skip_memory)
-    sections = _assemble(facts, extras)
+    index = _skills_index(facts)
+    sections = _assemble(facts, extras, index.text if index else "")
     text = "\n\n".join(s.text for s in sections)
-    return PromptSnapshot(text=text, sections=sections, meta=_meta(facts))
+    return PromptSnapshot(text=text, sections=sections, meta=_meta(facts)), index
 
 
-def _assemble(facts: Facts, extras: Extras) -> tuple[PromptSection, ...]:
+def _assemble(facts: Facts, extras: Extras, skills: str) -> tuple[PromptSection, ...]:
     soul = identity.soul(facts)
-    skills = _skills_index(facts)
     posture = coding.posture(facts)
     after_workspace = [("operator_instructions", posture.trailing),
                        ("toolchain", environment.toolchain(facts, extras.toolchain)),
@@ -82,12 +91,12 @@ def _assemble(facts: Facts, extras: Extras) -> tuple[PromptSection, ...]:
                  if text and text.strip())
 
 
-def _skills_index(facts: Facts) -> str:
+def _skills_index(facts: Facts) -> SkillIndex | None:
     if not any(name in facts.names for name in _SKILL_TOOLS):
-        return ""
-    from hermes.tools.knowledge.skills.index import render_index  # catalog scan only when skills are on
+        return None
+    from hermes.tools.knowledge.skills.index import build_index  # catalog scan only when skills are on
     i = facts.inputs
-    return render_index(i.home, i.config, i.environ, cwd=i.cwd, platform=i.platform, tool_names=facts.names,
+    return build_index(i.home, i.config, i.environ, platform=i.platform, tool_names=facts.names,
                         toolsets=facts.toolsets, oneshot=facts.oneshot)
 
 

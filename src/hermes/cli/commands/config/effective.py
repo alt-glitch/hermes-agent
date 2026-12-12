@@ -11,7 +11,7 @@ if TYPE_CHECKING:
     from hermes.core.config.store import Config
 
 
-def secrets(ctx: Context) -> dict[str, str]:
+def secrets(ctx: Context[object]) -> dict[str, str]:
     """The launch environment with the profile's `.env` over it."""
     from hermes.core.config.env import EnvFile
 
@@ -22,7 +22,7 @@ def secrets(ctx: Context) -> dict[str, str]:
     return {**ctx.environ, **dotenv}
 
 
-def config(ctx: Context, what: str, seen: dict[str, str] | None = None) -> Config:
+def config(ctx: Context[object], what: str, seen: dict[str, str] | None = None) -> Config:
     """*what* names the command in the refusal for a config.yaml that does not parse."""
     from hermes.core.config.layers import effective
     from hermes.core.config.store import Config, ConfigStore, Unreadable
