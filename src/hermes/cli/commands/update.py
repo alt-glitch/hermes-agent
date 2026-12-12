@@ -51,7 +51,7 @@ def main(ctx: Context) -> int:
     from hermes.services import update as service
 
     args, home, environ = ctx.args, ctx.home, ctx.environ
-    root = str(Path(__file__).resolve().parents[4])  # src/hermes/cli/commands/update.py
+    root = install.executing_root()
     facts, stamp = install.read(root, home, environ)
     if getattr(args, "install_id", False):
         print(facts.id)

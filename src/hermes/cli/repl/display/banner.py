@@ -102,7 +102,7 @@ def _version(home: Home, environ: Mapping[str, str]) -> tuple[str, str]:
     from hermes.cli import install
     from hermes.cli.commands.version import label
 
-    root = str(Path(os.path.realpath(__file__)).parents[5])  # src/hermes/cli/repl/display/banner.py
+    root = install.executing_root()
     facts, stamp = install.read(root, home, environ)
     title = label(facts, install.settings(stamp, os.path.join(home.root, "config.yaml"), facts.id), environ)
     stamp.save()

@@ -16,11 +16,7 @@ if TYPE_CHECKING:
 
 
 def main(ctx: Context) -> int:
-    # The tree holding this package is the install: src/hermes/cli/commands/version.py.
-    root = os.path.dirname(
-        os.path.dirname(os.path.dirname(os.path.dirname(os.path.realpath(os.path.dirname(__file__)))))
-    )
-    for line in report(root, ctx.home, ctx.environ):
+    for line in report(install.executing_root(), ctx.home, ctx.environ):
         print(line)
     return 0
 
@@ -48,6 +44,8 @@ def report(root: str, home: Home, environ: Mapping[str, str]) -> Iterator[str]:
 def label(facts: install.Install, root_settings: install.Settings, environ: Mapping[str, str]) -> str:
     derived, commit = install.version(facts)
     stamp = facts.packaged
+    if stamp.get("payload") == "runtime" and stamp.get("source") == "commit-build" and commit:
+        return f"Hermes Agent v{derived} · commit-build · {commit[:12]}"
     if stamp.get("distribution") == "desktop-app":
         name = f"Hermes Agent v{derived}"
         tag = stamp.get("tag")

@@ -1,7 +1,7 @@
 """The install stamp: which Hermes is installed at a root, how, and whether it is current.
 
 - A packaged install (desktop app, Docker, Nix) ships ``install-stamp.json`` beside its code,
-  written at build time by ``scripts/write_install_stamp.py``. It is read as written.
+  written at build time. It is read as written.
 - A git checkout's revision facts (HEAD, the version its tags describe, how far it is ahead of
   origin/main, its origin URL) cost a dozen git processes. `refresh` computes them once and keeps
   them in ``<hermes root>/installs/<install id>/version-stamp.json`` under a key made of cheap
@@ -89,6 +89,25 @@ class Install(NamedTuple):
     checkout: Checkout | None  # the repo serving revision facts: the root, else <home>/hermes-agent
     root_is_checkout: bool
     method: str
+
+
+def _executing_payload() -> str | None:
+    package = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
+    source = os.path.dirname(package)
+    if os.path.basename(source) == "site-packages":
+        from pathlib import Path
+
+        from pm import Layout
+
+        payload = Layout.resolve().payload
+        if payload and Path(package).is_relative_to(payload / "venv"):
+            return str(payload)
+    return None
+
+
+def executing_root() -> str:
+    """The executing code's checkout, or its enclosing self-contained runtime."""
+    return _executing_payload() or os.path.dirname(os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
 
 
 def install_id(root: str) -> str:
@@ -382,6 +401,19 @@ def read_packaged(stamp_dir: str) -> dict[str, Any]:
     return _json_dict(os.path.join(stamp_dir, "install-stamp.json"))
 
 
+def _runtime_stamp(root: str) -> dict[str, Any]:
+    """Older sealed runtimes only have manifest.json. Never borrow a checkout's identity."""
+    commit = _json_dict(os.path.join(root, "manifest.json")).get("commit")
+    stamp = read_packaged(root)
+    if (stamp.get("payload") == "runtime" and stamp.get("updateMechanism") == "external"
+            and stamp.get("commit") == commit and stamp.get("displayVersion")):
+        return stamp
+    fallback = {"distribution": "runtime", "payload": "runtime", "updateMechanism": "external"}
+    if isinstance(commit, str) and re.fullmatch(_SHA, commit):
+        fallback.update(source="commit-build", commit=commit, displayVersion=f"git.{commit[:7]}")
+    return fallback
+
+
 def _method_file(path: str) -> str | None:
     method = (_read(path) or "").lstrip("\ufeff").strip().lower()
     return method if method in _METHODS else None
@@ -412,6 +444,8 @@ def update_command(install: Install, home: Home, environ: Mapping[str, str]) -> 
     method = install.method
     if managed_system(home, environ) in ("nixos", "home-manager") or method in ("nix", "nixos", "home-manager"):
         return NIX_UPDATE_MESSAGE
+    if method == "runtime":
+        return "Replace this package with a newer release from the same source."
     return _UPDATE_COMMANDS.get(method, "hermes update")
 
 
@@ -420,18 +454,25 @@ def _load(root: str, home: Home, environ: Mapping[str, str], force: bool) -> tup
     stamp = Stamp(stamp_path(root, home))
     root_is_checkout = os.path.exists(os.path.join(root, ".git"))
     repo = root if root_is_checkout else str(home / "hermes-agent")
+    runtime = not root_is_checkout and root == _executing_payload()
+    stamp_dir = root if runtime else environ.get("HERMES_INSTALL_ROOT") or root
+    packaged = _runtime_stamp(root) if runtime else read_packaged(stamp_dir)
     checkout = None
-    if root_is_checkout or os.path.exists(os.path.join(repo, ".git")):
+    if not runtime and (root_is_checkout or os.path.exists(os.path.join(repo, ".git"))):
         checkout = stamp.get("git", facts_key(repo), lambda: compute_checkout(repo), Checkout, force)
-    stamp_dir = environ.get("HERMES_INSTALL_ROOT") or root
+    if runtime:
+        # A shared home can contain an older checkout's .install_method.
+        method = _method_file(os.path.join(root, ".install_method")) or "runtime"
+    else:
+        method = install_method(root, home, environ)
     install = Install(
         root,
         install_id(root),
         stamp_dir,
-        read_packaged(stamp_dir),
+        packaged,
         checkout,
         root_is_checkout,
-        install_method(root, home, environ),
+        method,
     )
     return install, stamp
 

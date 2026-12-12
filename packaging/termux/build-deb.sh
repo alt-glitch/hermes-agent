@@ -55,6 +55,7 @@ launcher=$("$python" -c 'import json, sys; print(json.load(open(sys.argv[1]))["r
 root=$work/root
 mkdir -p "$root$PREFIX/lib" "$root$PREFIX/bin" "$root/DEBIAN"
 mv "$work/payload" "$root$PREFIX/lib/hermes-agent"
+printf 'apt\n' > "$root$PREFIX/lib/hermes-agent/.install_method"
 # A script, not a symlink: the payload launcher finds its payload from its own path.
 printf '#!%s/bin/sh\nexec %s/lib/hermes-agent/%s "$@"\n' "$PREFIX" "$PREFIX" "$launcher" > "$root$PREFIX/bin/hermes"
 chmod 0755 "$root$PREFIX/bin/hermes"

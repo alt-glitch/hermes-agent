@@ -14,6 +14,7 @@ payload or none, never a mix.
 import argparse
 import io
 import os
+import re
 import shutil
 import subprocess
 import tarfile
@@ -36,7 +37,9 @@ def bundle(args: argparse.Namespace) -> int:
     staging.mkdir(parents=True)
     session = Session(layout)
     try:
-        _repo(layout.checkout, args.ref or "HEAD", staging / "repo")
+        commit = _commit(layout.checkout, args.ref or "HEAD")
+        stamp = _stamp(layout.checkout, commit)
+        _repo(layout.checkout, commit, staging / "repo")
         entries = _store(session, staging / "store")
         python = next(e for e in entries if e.package == "python")
         uv = next(e for e in entries if e.package == "uv")
@@ -44,8 +47,9 @@ def bundle(args: argparse.Namespace) -> int:
         _launcher(staging, layout, python.name, _tool_env(session, entries, staging))
         write_json(staging / "manifest.json", {
             "schema": 1, "repo": "repo", "venv": "venv", "store": "store", "target": layout.target.value,
-            "commit": _commit(layout.checkout, args.ref or "HEAD"),
+            "commit": commit,
             "runtime": {"commands": {"hermes": "bin/hermes.cmd" if layout.target.windows else "bin/hermes"}}})
+        write_json(staging / "install-stamp.json", stamp)
     except (InstallError, OSError, subprocess.CalledProcessError) as error:
         remove_tree(staging)
         print(f"✗ bundle: {error}")
@@ -57,8 +61,22 @@ def bundle(args: argparse.Namespace) -> int:
 
 
 def _commit(checkout: Path, ref: str) -> str:
-    return subprocess.run(["git", "-C", str(checkout), "rev-parse", ref], capture_output=True, text=True,
+    return subprocess.run(["git", "-C", str(checkout), "rev-parse", "--verify", "--end-of-options",
+                           f"{ref}^{{commit}}"], capture_output=True, text=True,
                           check=True, timeout=60).stdout.strip()
+
+
+def _stamp(checkout: Path, commit: str) -> dict[str, object]:
+    """A sealed CLI runtime is updated by replacing the package. No release tag means a commit build."""
+    tags = subprocess.run(["git", "-C", str(checkout), "tag", "--points-at", commit, "--sort=-version:refname"],
+                          capture_output=True, text=True, check=True, timeout=60).stdout.splitlines()
+    version = r"v(?:0|[1-9]\d{0,2})\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)"
+    tag = next((t for t in tags if re.fullmatch(version, t)), None)
+    if not tag:
+        tag = next((t for t in tags if re.fullmatch(r"canary\.20\d{6}T\d{6}Z-" + version, t)), None)
+    return {"schemaVersion": 2, "commit": commit, "source": "git" if tag else "commit-build",
+            "displayVersion": tag.rsplit("v", 1)[1] if tag else f"git.{commit[:7]}", "tag": tag,
+            "distribution": "runtime", "payload": "runtime", "updateMechanism": "external"}
 
 
 def _tool_env(session: Session, entries: list, staging: Path) -> dict[str, list[str] | str]:

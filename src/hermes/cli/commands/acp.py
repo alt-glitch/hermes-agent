@@ -23,7 +23,7 @@ def main(ctx: Context) -> int:
     if args.acp_version:
         from hermes.cli import install
 
-        facts, _stamp = install.read(_root(), ctx.home, ctx.environ)
+        facts, _stamp = install.read(install.executing_root(), ctx.home, ctx.environ)
         print(install.version(facts)[0])
         return 0
     if args.check:
@@ -43,8 +43,3 @@ def main(ctx: Context) -> int:
     from hermes.rpc.acp import serve
 
     return serve(ctx.home, sys.stdin.buffer, claim_stdout())
-
-
-def _root() -> str:
-    return os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(
-        os.path.realpath(__file__))))))

@@ -144,3 +144,104 @@ def test_without_execute_permission_the_shipped_tool_cannot_mask_a_shadow(payloa
     output = _pm(payload, "env", "ripgrep")
     assert output.returncode == 0 and json.loads(output.stdout) == {}
     assert _pm(payload, "doctor").returncode == 1
+
+
+def test_version_and_update_use_the_executing_package(payload: Path) -> None:
+    root = payload.rename(payload.with_name("moved bundle"))
+    home = root.parent / "user"
+    home.mkdir()
+    (home / ".install_method").write_text("git")
+    # A checkout left by a prior installation cannot supply the package's version.
+    other = home / "hermes-agent"
+    other.mkdir()
+    _git(other, "init", "-q")
+    _git(other, "commit", "--allow-empty", "-qm", "prior checkout")
+    _git(other, "tag", "v1.2.3")
+    shutil.copytree(PACKAGE_DIR.parent / "hermes", _package(root).parent / "hermes",
+                    ignore=shutil.ignore_patterns("__pycache__"))
+    manifest = root / "manifest.json"
+    manifest.write_text(json.dumps({**json.loads(manifest.read_text()), "commit": "a" * 40}))
+    (root / "install-stamp.json").write_text(json.dumps({
+        "schemaVersion": 2, "commit": "a" * 40, "source": "commit-build", "displayVersion": "git.aaaaaaa",
+        "distribution": "runtime", "updateMechanism": "external", "payload": "runtime",
+    }))
+    env = {"HERMES_HOME": str(home), "HOME": str(home), "PYTHONPATH": str(_package(root).parent),
+           "PATH": os.defpath, "PYTHONUTF8": "1", "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
+    if "SYSTEMROOT" in os.environ:
+        env["SYSTEMROOT"] = os.environ["SYSTEMROOT"]
+
+    def cli(*args: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run([sys.executable, "-B", "-s", "-m", "hermes.cli", *args], cwd=root.parent, env=env,
+                              text=True, encoding="utf-8", capture_output=True, timeout=15)
+
+    version = cli("--version")
+    assert version.returncode == 0, version.stderr
+    assert "Hermes Agent vgit.aaaaaaa" in version.stdout
+    assert f"Install directory: {root}" in version.stdout
+    assert "Install method: runtime" in version.stdout
+    assert cli("acp", "--version").stdout.strip() == "git.aaaaaaa"
+    update = cli("update")
+    assert update.returncode == 2 and "package" in update.stderr
+    assert "  hermes update" not in update.stderr
+    channel = cli("update", "--set-channel", "main")
+    assert channel.returncode == 2 and not (home / "config.yaml").exists()
+    # Older packages only shipped manifest.json. Keep their ownership even when
+    # a Nix wrapper exported its own stamp or this package's stamp is damaged.
+    (other / "install-stamp.json").write_text(json.dumps({
+        "commit": "b" * 40, "displayVersion": "1.2.3", "updateMechanism": "self",
+    }))
+    env["HERMES_INSTALL_ROOT"] = str(other)
+    for body in ("", "{"):
+        (root / "install-stamp.json").write_text(body)
+        assert "Hermes Agent vgit.aaaaaaa" in cli("--version").stdout
+        assert "package" in cli("update").stderr
+    for name, command in (("docker", "docker pull"), ("apt", "pkg upgrade hermes-agent")):
+        (root / ".install_method").write_text(name)
+        assert f"Install method: {name}" in cli("--version").stdout
+        assert command in cli("update").stderr
+
+
+def _git(repo: Path, *args: str) -> str:
+    env = dict(os.environ, GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
+    return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.com", *args], cwd=repo,
+                          capture_output=True, check=True, text=True, timeout=10, env=env).stdout.strip()
+
+
+@pytest.mark.parametrize("tag", [None, "v0.7.1", "canary.20261001T020304Z-v0.8.0"])
+def test_bundle_archive_and_stamp_pin_one_commit_even_if_the_ref_moves(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, tag: str | None,
+) -> None:
+    import argparse
+    from types import SimpleNamespace
+
+    from pm.environments import bundle
+    from pm.layout import Layout
+
+    repo, out = tmp_path / "repo", tmp_path / "payload"
+    repo.mkdir()
+    _git(repo, "init", "-q", "-b", "main")
+    (repo / "content").write_text("first")
+    _git(repo, "add", "content")
+    _git(repo, "commit", "-qm", "first")
+    commit = _git(repo, "rev-parse", "HEAD")
+    if tag:
+        _git(repo, "tag", "-a", tag, "-m", "release")
+    layout = Layout.resolve({"HERMES_HOME": str(tmp_path / "home")}, checkout=repo)
+    monkeypatch.setattr(Layout, "resolve", lambda: layout)
+
+    def move(*_args: object) -> list[SimpleNamespace]:
+        (repo / "content").write_text("second")
+        _git(repo, "commit", "-qam", "second")
+        return [SimpleNamespace(package=n, name=n, version="0") for n in ("python", "uv")]
+
+    monkeypatch.setattr(bundle, "_store", move)
+    monkeypatch.setattr(bundle, "_venv", lambda *args: None)
+    assert bundle.bundle(argparse.Namespace(out=str(out), cache=None, ref="main")) == 0
+    assert (out / "repo/content").read_text() == "first"
+    assert json.loads((out / "manifest.json").read_text())["commit"] == commit
+    stamp = json.loads((out / "install-stamp.json").read_text())
+    assert stamp["commit"] == commit
+    assert stamp["tag"] == tag
+    assert stamp["displayVersion"] == (tag.split("v")[-1] if tag else f"git.{commit[:7]}")
+    assert stamp["payload"] == "runtime"
+    assert stamp["updateMechanism"] == "external"

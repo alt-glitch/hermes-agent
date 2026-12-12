@@ -6,7 +6,6 @@ or another profile. Loading the profile's `.env` over the launch environment is 
 """
 
 import json
-import os
 import sys
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -280,8 +279,10 @@ def _bridge_terminal(env: dict[str, str], user: Mapping[str, Any], config: Mappi
 
 
 def install_root() -> Path:
-    """The folder that holds `src/hermes/` (what `Install:` shows)."""
-    return Path(os.path.realpath(__file__)).parents[5]
+    """The code tree or packaged runtime shown under `Install`."""
+    from hermes.cli.install import executing_root
+
+    return Path(executing_root())
 
 
 _CREDENTIAL_SUFFIXES = ("_API_KEY", "_TOKEN", "_SECRET", "_KEY")

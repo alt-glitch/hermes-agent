@@ -259,9 +259,11 @@ def _support_text(text: str) -> str:
 def _version(ctx: Context) -> str:
     from hermes.cli import install
 
-    root = str(Path(__file__).resolve().parents[4])
+    root = install.executing_root()
     facts, _stamp = install.read(root, ctx.home, ctx.environ)
     derived, commit = install.version(facts)
+    if facts.packaged.get("payload") == "runtime" and commit:
+        return f"{derived} [{commit[:8]}]"
     short = _git(root, "rev-parse", "--short=8", "HEAD") or (commit[:8] if commit else "(unknown)")
     date = _git(root, "log", "-1", "--format=%cd", "--date=short", "HEAD")
     return f"{derived} [{short}] ({date})" if date else f"{derived} [{short}]"
