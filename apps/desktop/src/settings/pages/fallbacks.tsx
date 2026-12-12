@@ -10,7 +10,7 @@ import { IconArrowDown, IconArrowUp, IconPlus, IconX } from '@tabler/icons-react
 import { useEffect, useRef, useState } from 'react'
 
 import { useServices } from '../../app/services'
-import { useStore } from '../../core/react'
+import { useScopeCatalog } from './model-catalog'
 import { Choice } from '../controls'
 import { useConfigValue } from '../fields'
 
@@ -63,8 +63,8 @@ const modelsOf = (catalog: ModelCatalog | null, provider: string) =>
   }))
 
 export const FallbackEditor = ({ variant }: { readonly variant: 'card' | 'inline' }) => {
-  const { t, models } = useServices()
-  const catalog = useStore(models.state, state => state.value)
+  const { t } = useServices()
+  const [catalog] = useScopeCatalog()
   const { value, set } = useConfigValue(KEY)
   const next = useRef(0)
   const wrap = (entries: readonly Entry[]): readonly Row[] =>

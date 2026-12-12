@@ -16,6 +16,9 @@ import { fieldDescription, fieldLabel, useConfigValue } from '../fields'
 import { SettingRow } from '../row'
 import { AppliesTo } from '../scope'
 import { settingsRoute } from '../tabs'
+import { Mixture } from './mixture'
+import { Auxiliary, Delegation } from './model-routes'
+import { useScopeCatalog } from './model-catalog'
 import { FallbackEditor, useFallbackCount } from './fallbacks'
 import type { PageViewProps } from './views'
 
@@ -49,33 +52,6 @@ interface Draft {
   readonly model: string
 }
 
-/** The scoped profile's model catalog: the window's own when it is the home profile, else read
- *  from that profile's server (and re-read after an Apply there). */
-const useScopeCatalog = (): [ModelCatalog | null, (next: ModelCatalog) => void] => {
-  const { models, backends, settings } = useServices()
-  const scope = useStore(settings.scope)
-  const home = backends.home()
-  const own = useStore(models.state, state => state.value)
-  const [other, setOther] = useState<ModelCatalog | null>(null)
-  useEffect(() => {
-    setOther(null)
-    if (scope === home) return
-    let live = true
-    void backends
-      .client(scope)
-      .then(client => client.call('models.list'))
-      .then(
-        next => live && setOther(next),
-        () => undefined,
-      )
-    return () => {
-      live = false
-    }
-  }, [backends, home, scope])
-  const update = (next: ModelCatalog): void => (scope === home ? models.push(home, next) : setOther(next))
-  return [scope === home ? own : other, update]
-}
-
 const useMainModel = () => {
   const [catalog, update] = useScopeCatalog()
   const current = catalog?.current ?? null
@@ -97,13 +73,35 @@ const modelOptions = (catalog: ModelCatalog | null, provider: string) =>
 
 /** `grouped`: the classic layout, the two rows in their own column above Apply. */
 const MainModelRows = ({ grouped = false }: { readonly grouped?: boolean }) => {
-  const { t, backends, settings } = useServices()
+  const { t, backends, settings, toasts, navigate } = useServices()
   const scope = useStore(settings.scope)
   const { catalog, provider, model, setDraft, update } = useMainModel()
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [manual, setManual] = useState(false)
+  const selected = catalog?.providers.find(entry => entry.id === provider)
+  const choices = modelOptions(catalog, provider)
+  const custom = manual || !choices.length || (!!model && !choices.some(entry => entry.value === model))
+  useEffect(() => {
+    setManual(false)
+    setError(null)
+  }, [scope])
   const apply = async () => {
-    if (provider === '' || model === '') return
-    const client = await backends.client(scope)
-    update(await client.call('models.set_default', { choice: { provider, model } }))
+    const id = model.trim()
+    if (!provider || !id || busy) return
+    setBusy(true)
+    setError(null)
+    try {
+      const client = await backends.client(scope)
+      update(await client.call('models.set_default', { choice: { provider, model: id } }))
+      await settings.config(scope).load(scope)
+      setManual(false)
+      toasts.show({ kind: 'success', message: t.t('settings.model.mainAppliedMessage', { model: id }) })
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : String(reason))
+    } finally {
+      setBusy(false)
+    }
   }
   const rows = (
     <>
@@ -111,9 +109,10 @@ const MainModelRows = ({ grouped = false }: { readonly grouped?: boolean }) => {
         control={
           <Choice
             label={t.t('settings.model.provider')}
-            onChange={next =>
+            onChange={next => {
+              setManual(false)
               setDraft({ provider: next, model: modelOptions(catalog, next)[0]?.value ?? '' })
-            }
+            }}
             options={providerOptions(catalog)}
             value={provider}
             width="wide"
@@ -123,13 +122,41 @@ const MainModelRows = ({ grouped = false }: { readonly grouped?: boolean }) => {
       />
       <SettingRow
         control={
-          <Choice
-            label={t.t('settings.model.model')}
-            onChange={next => setDraft({ provider, model: next })}
-            options={modelOptions(catalog, provider)}
-            value={model}
-            width="wide"
-          />
+          custom ? (
+            <div className="s-route-inputs">
+              <input
+                className="s-input"
+                aria-label={t.t('settings.model.model')}
+                value={model}
+                placeholder={t.t('settings.model.customModelPlaceholder')}
+                onChange={event => setDraft({ provider, model: event.target.value })}
+              />
+              {choices.length > 0 && (
+                <Button
+                  size="sm"
+                  onClick={() => {
+                    setManual(false)
+                    setDraft({ provider, model: choices[0]?.value ?? '' })
+                  }}
+                >
+                  {t.t('settings.model.chooseFromList')}
+                </Button>
+              )}
+            </div>
+          ) : (
+            <Choice
+              label={t.t('settings.model.model')}
+              onChange={next => {
+                if (next === '__custom__') {
+                  setManual(true)
+                  setDraft({ provider, model: '' })
+                } else setDraft({ provider, model: next })
+              }}
+              options={[...choices, { value: '__custom__', label: t.t('settings.model.customModel') }]}
+              value={model}
+              width="wide"
+            />
+          )
         }
         label={t.t('settings.model.model')}
       />
@@ -139,13 +166,29 @@ const MainModelRows = ({ grouped = false }: { readonly grouped?: boolean }) => {
     <>
       {grouped ? <div className="sc-rows">{rows}</div> : rows}
       <div className="s-actions s-apply-row">
+        {error && <span role="alert">{error}</span>}
+        {selected && !selected.configured && (
+          <Button
+            size="sm"
+            onClick={() =>
+              navigate(
+                settingsRoute(
+                  'providers',
+                  selected.id.startsWith('custom:') ? 'custom-endpoints' : 'accounts',
+                ),
+              )
+            }
+          >
+            {t.t('settings.model.setUpProvider', { name: selected.name })}
+          </Button>
+        )}
         <Button
-          disabled={provider === '' || model === ''}
+          disabled={busy || provider === '' || !model.trim()}
           onClick={() => void apply()}
           size="sm"
           tone="primary"
         >
-          {t.t('common.apply')}
+          {t.t(busy ? 'settings.model.applying' : 'common.apply')}
         </Button>
       </div>
     </>
@@ -283,6 +326,21 @@ const ClassicModel = () => {
 }
 
 export const ModelPage = ({ page, shell }: PageViewProps) => {
-  if (page !== null && page !== 'main') return null
-  return shell === 'portal' ? <PortalModel /> : <ClassicModel />
+  const { settings } = useServices()
+  const profile = useStore(settings.scope)
+  if (page === 'moa')
+    return (
+      <>
+        <AppliesTo />
+        <Mixture key={profile} />
+      </>
+    )
+  if (page === 'auxiliary' || page === 'delegation')
+    return (
+      <>
+        <AppliesTo />
+        {page === 'auxiliary' ? <Auxiliary key={profile} /> : <Delegation key={profile} />}
+      </>
+    )
+  return shell === 'portal' ? <PortalModel key={profile} /> : <ClassicModel key={profile} />
 }
