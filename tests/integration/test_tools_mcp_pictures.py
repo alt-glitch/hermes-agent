@@ -15,7 +15,6 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from tests.integration.test_agent_tool_images import Pillow
 from tests.integration.test_tools_mcp import Profile, stdio_entry
 
 pytestmark = pytest.mark.platforms("linux")
@@ -38,7 +37,7 @@ def profile(tmp_path: Path) -> Iterator[Any]:
 
 def test_a_route_that_sees_gets_the_picture_beside_the_text(profile: Any) -> None:
     p: Profile = profile(stdio_entry("test", "tools,photo"))
-    outcome = p.call(p.surface(), "mcp__test__photo", {}, p.ctx(pictures=True, packages=Pillow()))
+    outcome = p.call(p.surface(), "mcp__test__photo", {}, p.ctx(pictures=True))
     saved = re.fullmatch(r"a photo\nMEDIA:(\S+)", json.loads(outcome.content)["result"])
     assert saved is not None and Path(saved[1]).parent == p.path / "cache" / "images"
     url = "data:image/png;base64," + base64.b64encode(Path(saved[1]).read_bytes()).decode()
@@ -47,11 +46,10 @@ def test_a_route_that_sees_gets_the_picture_beside_the_text(profile: Any) -> Non
 
 
 def test_elsewhere_and_for_pixels_that_do_not_decode_the_result_is_the_text(profile: Any) -> None:
-    """No pictures on the route; no Pillow to check the pixels; the stand-in's `image`, whose PNG is cut
+    """No pictures on the route, or the stand-in's `image`, whose PNG is cut
     short (one undecodable picture makes a provider refuse the whole request)."""
     p: Profile = profile(stdio_entry("test", "tools,photo"))
-    cases = (("photo", p.ctx(packages=Pillow())), ("photo", p.ctx(pictures=True)),
-             ("image", p.ctx(pictures=True, packages=Pillow())))
+    cases = (("photo", p.ctx()), ("image", p.ctx(pictures=True)))
     for tool, ctx in cases:
         outcome = p.call(p.surface(), f"mcp__test__{tool}", {}, ctx)
         assert outcome.parts == () and "\nMEDIA:" in json.loads(outcome.content)["result"]
@@ -60,7 +58,7 @@ def test_elsewhere_and_for_pixels_that_do_not_decode_the_result_is_the_text(prof
 def test_a_capped_image_stays_a_path_with_a_note(profile: Any) -> None:
     p: Profile = profile(stdio_entry("test", "tools,photo"))
     (p.path / "config.yaml").write_text((p.path / "config.yaml").read_text() + "vision:\n  max_calls_per_image: 1\n")
-    ctx = p.ctx(pictures=True, packages=Pillow())
+    ctx = p.ctx(pictures=True)
     first = p.call(p.surface(), "mcp__test__photo", {}, ctx)
     second = p.call(p.surface(), "mcp__test__photo", {}, ctx)
     assert len(first.parts) == 3 and second.parts == ()

@@ -259,11 +259,10 @@ def test_a_model_that_sees_gets_the_screenshot_sized_for_the_conversation(tmp_pa
     from dataclasses import replace
 
     from PIL import Image
-    from tests.integration.test_agent_tool_images import Pillow
 
     from hermes.tools.registry.types import ToolOutcome
 
-    ctx = replace(_ctx(tmp_path), pictures=True, packages=Pillow())
+    ctx = replace(_ctx(tmp_path), pictures=True)
     try:
         outcome = browser_exec({"code": f"new_tab({site!r})\nwait_for_load()\nprint(capture_screenshot())"}, ctx)
         assert isinstance(outcome, ToolOutcome), outcome

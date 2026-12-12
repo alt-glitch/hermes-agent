@@ -140,10 +140,10 @@ def _load(source: str, question: Any, region: Any, ctx: ToolContext) -> ToolOutc
         raise _Failed("Interrupted")
     try:
         media = _source.resolve(source, ctx)
-        data, mime = pixels.normalize(media.data, media.mime, ctx.packages)
+        data, mime = pixels.normalize(media.data, media.mime)
         offset = None
         if region is not None:
-            data, offset = pixels.crop(data, region, ctx.packages)
+            data, offset = pixels.crop(data, region)
             mime = "image/png"
     except (_source.SourceError, pixels.ImageError) as error:
         raise _Failed(str(error)) from error
@@ -164,8 +164,8 @@ def embed(data: bytes, mime: str, ctx: ToolContext) -> tuple[str, pixels.Scale |
     """*data* as the data URL a conversation keeps: within `vision.embed_target_bytes` and `MAX_SIDE`
     pixels, re-encoded as JPEG when it must shrink (the best attempt when it cannot)."""
     url, target = pixels.data_url(data, mime), embed_target(ctx)
-    if len(url) > target or (pixels.longest_side(data, ctx.packages) or 0) > MAX_SIDE:
-        return pixels.shrink(data, mime, ctx.packages, target, max_side=MAX_SIDE, jpeg=True)
+    if len(url) > target or (pixels.longest_side(data) or 0) > MAX_SIDE:
+        return pixels.shrink(data, mime, target, max_side=MAX_SIDE, jpeg=True)
     return url, None
 
 

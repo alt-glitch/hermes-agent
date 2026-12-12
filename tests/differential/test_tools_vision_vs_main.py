@@ -31,19 +31,6 @@ print(json.dumps({"result": asyncio.run(vision_tools._handle_vision_analyze(case
 '''
 
 
-class Pillow:
-    """`pm`'s answer for a host where the `vision` extra (Pillow) is installed."""
-
-    def available(self, name: str) -> bool:
-        return name == "vision"
-
-    def supported(self, name: str) -> bool:
-        return True
-
-    def ensure(self, name: str) -> None:
-        return None
-
-
 def _png(width: int = 40, height: int = 30, fmt: str = "PNG") -> bytes:
     from PIL import Image
 
@@ -128,7 +115,7 @@ def _ours(case: dict[str, Any], config: str, root: Path) -> str:
     (path / "config.yaml").write_text(config)
     environ = {"HOME": str(root), "HERMES_HOME": str(path), "PATH": "/usr/bin:/bin"}
     ctx = ToolContext(home=Home.at(path), cwd=root, environ=environ, config=ConfigStore(path).load(lookup=environ.get),
-                      session_id="s", platform="cli", state=ConversationState(), packages=Pillow())
+                      session_id="s", platform="cli", state=ConversationState())
     return vision_analyze(case["args"], ctx)
 
 

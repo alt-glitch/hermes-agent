@@ -114,16 +114,16 @@ def analyze(args: Mapping[str, Any], ctx: ToolContext, ask: Ask) -> str:
 def _describe(source: str, region: Any, prompt: str, ctx: ToolContext, ask: Ask) -> tuple[str, str | None]:
     try:
         media = _source.resolve(source, ctx)
-        data, mime = pixels.normalize(media.data, media.mime, ctx.packages)
+        data, mime = pixels.normalize(media.data, media.mime)
         offset = None
         if region is not None:
-            data, offset = pixels.crop(data, region, ctx.packages)
+            data, offset = pixels.crop(data, region)
             mime = "image/png"
     except (_source.SourceError, pixels.ImageError) as error:
         raise ValueError(str(error)) from error
     url, scale = pixels.data_url(data, mime), None
     if len(url) > pixels.MAX_BASE64:
-        url, scale = pixels.shrink(data, mime, ctx.packages)
+        url, scale = pixels.shrink(data, mime)
         if len(url) > pixels.MAX_BASE64:
             raise ValueError(in_conversation.too_large(url))
     messages = [{"role": "user", "content": [{"type": "text", "text": prompt},
@@ -133,7 +133,7 @@ def _describe(source: str, region: Any, prompt: str, ctx: ToolContext, ask: Ask)
     except (ModelError, RouteError) as error:
         if not (_size_error(error) and len(url) > pixels.RESIZE_TARGET):
             raise
-        url, scale = pixels.shrink(data, mime, ctx.packages)
+        url, scale = pixels.shrink(data, mime)
         messages[0]["content"][1]["image_url"]["url"] = url
         answer = ask(messages)
     if not answer:

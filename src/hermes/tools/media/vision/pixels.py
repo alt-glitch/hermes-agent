@@ -1,9 +1,8 @@
 """Pixel work on an image before a model reads it: formats the vision APIs refuse re-encoded as PNG,
 a region cropped at full resolution, and a payload over the provider ceiling downscaled.
 
-Pillow is the optional `vision` package: present only when the provisioner says so, imported when
-first used. Without it a supported image still goes through as it is; what needs pixels fails
-with `main`'s message naming the fix.
+Pillow ships with Hermes. Import it on the first pixel operation and keep
+the repair diagnostic for a damaged installation.
 """
 
 import base64
@@ -11,12 +10,9 @@ import io
 from dataclasses import dataclass
 from typing import Any
 
-from hermes.tools.registry.types import Provisioner
-
 SUPPORTED = frozenset({"image/jpeg", "image/png", "image/gif", "image/webp"})
 MAX_BASE64 = 20 * 1024 * 1024
 RESIZE_TARGET = 5 * 1024 * 1024
-EXTRA = "vision"
 
 
 class ImageError(ValueError):
@@ -35,9 +31,7 @@ class Crop:
     y: int
 
 
-def _pil(packages: Provisioner) -> Any | None:
-    if not packages.available(EXTRA):
-        return None
+def _pil() -> Any | None:
     try:
         from PIL import Image
     except ImportError:
@@ -49,14 +43,14 @@ def data_url(data: bytes, mime: str) -> str:
     return f"data:{mime};base64,{base64.b64encode(data).decode('ascii')}"
 
 
-def normalize(data: bytes, mime: str, packages: Provisioner) -> tuple[bytes, str]:
+def normalize(data: bytes, mime: str) -> tuple[bytes, str]:
     if mime in SUPPORTED:
         return data, mime
     if mime == "image/svg+xml":
         raise ImageError("This is an SVG, which vision models cannot read directly, and no SVG rasterizer is installed "
                          "(tried cairosvg, svglib, rsvg-convert, inkscape). Convert the SVG to PNG first — e.g. open "
                          "it in a browser and screenshot it — then re-run vision_analyze on the PNG.")
-    image = _pil(packages)
+    image = _pil()
     if image is not None:
         try:
             with image.open(io.BytesIO(data)) as img:
@@ -78,8 +72,8 @@ def normalize(data: bytes, mime: str, packages: Provisioner) -> tuple[bytes, str
                      "(install Pillow for raster conversion). Convert it to PNG or JPEG and try again.")
 
 
-def crop(data: bytes, region: Any, packages: Provisioner) -> tuple[bytes, Crop]:
-    image = _pil(packages)
+def crop(data: bytes, region: Any) -> tuple[bytes, Crop]:
+    image = _pil()
     if image is None:
         raise ImageError("region cropping requires Pillow (run `hermes pm repair`); retry without the region "
                          "parameter.")
@@ -109,9 +103,9 @@ def crop(data: bytes, region: Any, packages: Provisioner) -> tuple[bytes, Crop]:
     return out.getvalue(), Crop(cx1, cy1)
 
 
-def longest_side(data: bytes, packages: Provisioner) -> int | None:
+def longest_side(data: bytes) -> int | None:
     """The image's longer edge in pixels; None without Pillow or when it cannot be read."""
-    image = _pil(packages)
+    image = _pil()
     if image is None:
         return None
     try:
@@ -121,10 +115,10 @@ def longest_side(data: bytes, packages: Provisioner) -> int | None:
         return None
 
 
-def decodes(data: bytes, packages: Provisioner) -> bool:
+def decodes(data: bytes) -> bool:
     """Every frame of the image decodes (a valid header over a cut pixel stream does not); False
     without Pillow, since then nothing can tell."""
-    image = _pil(packages)
+    image = _pil()
     if image is None:
         return False
     try:
@@ -137,17 +131,17 @@ def decodes(data: bytes, packages: Provisioner) -> bool:
     return True
 
 
-def shrink(data: bytes, mime: str, packages: Provisioner, budget: int = RESIZE_TARGET, *,
+def shrink(data: bytes, mime: str, budget: int = RESIZE_TARGET, *,
            max_side: int | None = None, jpeg: bool = False) -> tuple[str, Scale | None]:
     """A data URL within *budget* (and *max_side* pixels on its longer edge) when Pillow can make one:
     halve the dimensions (64 px floor) up to four times, JPEG walking quality 85/70/50 at each size
     (*jpeg*: a PNG too, which keeps a dense screenshot's text readable). Otherwise the best attempt
     (the caller checks the ceiling)."""
     raw = data_url(data, mime)
-    side = longest_side(data, packages) if max_side is not None else None
+    side = longest_side(data) if max_side is not None else None
     if len(raw) <= budget and (side is None or max_side is None or side <= max_side):
         return raw, None
-    image = _pil(packages)
+    image = _pil()
     if image is None:
         return raw, None
     try:

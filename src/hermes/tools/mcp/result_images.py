@@ -55,13 +55,13 @@ def _part(path: str, ctx: ToolContext, max_side: int, ceiling: int) -> tuple[str
         mime = sniff(raw)
         if mime is None:
             return None
-        data, mime = normalize(raw, mime, ctx.packages)
+        data, mime = normalize(raw, mime)
     except (OSError, ImageError):
         return None
-    if not decodes(data, ctx.packages):
+    if not decodes(data):
         return None
     url, scale = embed(data, mime, ctx)
-    side = max(scale.new) if scale is not None else longest_side(data, ctx.packages) or 0
+    side = max(scale.new) if scale is not None else longest_side(data) or 0
     if side > max_side or len(url) > min(embed_target(ctx), ceiling):
         return None
     return url, scale_note(scale, None)

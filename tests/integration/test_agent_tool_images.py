@@ -49,25 +49,11 @@ def summary(path: Path) -> str:
             "Answer using built-in vision.")
 
 
-class Pillow:
-    """`pm`'s answer on a host where the `vision` extra (Pillow) is installed."""
-
-    def available(self, name: str) -> bool:
-        return name == "vision"
-
-    def supported(self, name: str) -> bool:
-        return True
-
-    def ensure(self, name: str) -> None:
-        return None
-
-
 def converse(tmp_path: Path, config: str, steps: list[dict[str, Any]], prompts: tuple[str, ...] = ("look",),
              resumed: tuple[str, ...] = (), environ: dict[str, str] | None = None) -> tuple[Path, Path]:
     with provider(tmp_path, steps, config, aux_text="A red square.") as (home, env, log):
         env = {**env, **(environ or {})}
-        with Session.open(home, environ=env, cwd=tmp_path / "work", options=SessionOptions(),
-                          packages=Pillow()) as session:
+        with Session.open(home, environ=env, cwd=tmp_path / "work", options=SessionOptions()) as session:
             for prompt in prompts:
                 session.run_turn(prompt)
             session_id = session.id

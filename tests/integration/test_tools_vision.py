@@ -1,25 +1,27 @@
 """vision_analyze through dispatch against a local OpenAI-compatible stand-in for the auxiliary vision
 model: an image over the 20 MB payload ceiling arrives downscaled with the coordinate note, the
-path confinement under a sandboxed terminal backend, and Pillow absent (the provisioner says the
-`vision` extra is not installed) failing a region crop with `main`'s words."""
+path confinement under a sandboxed terminal backend, and a broken Pillow installation failing a crop with
+`main`'s words."""
 
 import io
 import json
 import os
+import sys
 from pathlib import Path
 from typing import Any
 
-from tests.differential.test_tools_vision_vs_main import Pillow, _model
+import pytest
+from tests.differential.test_tools_vision_vs_main import _model
 from tests.integration.standin_http import StandIn
 
 from hermes.core.config.store import ConfigStore
 from hermes.core.home import Home
 from hermes.model import ToolCall
-from hermes.tools import NoProvisioner, Provisioner, SurfaceContext, build_surface, run_tool
+from hermes.tools import SurfaceContext, build_surface, run_tool
 from hermes.tools.registry.types import ConversationState, ToolContext
 
 
-def _ctx(root: Path, stand: StandIn, packages: Provisioner, extra: str = "") -> tuple[ToolContext, Any]:
+def _ctx(root: Path, stand: StandIn, extra: str = "") -> tuple[ToolContext, Any]:
     home = root / ".hermes"
     home.mkdir(parents=True, exist_ok=True)
     (home / "config.yaml").write_text(
@@ -31,7 +33,7 @@ def _ctx(root: Path, stand: StandIn, packages: Provisioner, extra: str = "") -> 
     surface = build_surface(SurfaceContext(platform="cli", model="m", provider="custom", oneshot=False, config=cfg,
                                            environ=environ, enabled_toolsets=("vision",), assume_available=True))
     ctx = ToolContext(home=Home.at(home), cwd=root, environ=environ, config=cfg, session_id="s", platform="cli",
-                      state=ConversationState(), packages=packages)
+                      state=ConversationState())
     return ctx, surface
 
 
@@ -45,7 +47,7 @@ def test_an_image_over_the_ceiling_is_downscaled_and_says_so(tmp_path: Path) -> 
     big = tmp_path / "noise.png"
     Image.frombytes("RGB", (3000, 2400), os.urandom(3000 * 2400 * 3)).save(big, format="PNG", compress_level=0)
     with StandIn({"/v1/chat/completions": _model("Static.")}) as stand:
-        ctx, surface = _ctx(tmp_path, stand, Pillow())
+        ctx, surface = _ctx(tmp_path, stand)
         result = _call(ctx, surface, {"image_url": str(big), "question": "What is it?"})
     url = stand.requests[0].json()["messages"][0]["content"][1]["image_url"]["url"]
     assert len(url) <= 5 * 1024 * 1024 and url.startswith("data:image/png;base64,")
@@ -61,7 +63,7 @@ def test_a_sandboxed_backend_reads_only_the_media_caches(tmp_path: Path) -> None
     outside = tmp_path / "photo.png"
     Image.new("RGB", (8, 8)).save(outside)
     with StandIn({"/v1/chat/completions": _model("Black.")}) as stand:
-        ctx, surface = _ctx(tmp_path, stand, Pillow(), "terminal:\n  backend: docker\n")
+        ctx, surface = _ctx(tmp_path, stand, "terminal:\n  backend: docker\n")
         cached = ctx.home.path / "cache" / "images" / "photo.png"
         cached.parent.mkdir(parents=True)
         cached.write_bytes(outside.read_bytes())
@@ -72,13 +74,14 @@ def test_a_sandboxed_backend_reads_only_the_media_caches(tmp_path: Path) -> None
     assert len(stand.requests) == 1
 
 
-def test_without_pillow_a_region_crop_names_the_fix(tmp_path: Path) -> None:
+def test_without_pillow_a_region_crop_names_the_fix(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from PIL import Image
 
     png = tmp_path / "a.png"
     Image.new("RGB", (8, 8)).save(png)
+    monkeypatch.setitem(sys.modules, "PIL", None)
     with StandIn({"/v1/chat/completions": _model("x")}) as stand:
-        ctx, surface = _ctx(tmp_path, stand, NoProvisioner())
+        ctx, surface = _ctx(tmp_path, stand)
         result = _call(ctx, surface, {"image_url": str(png), "question": "q", "region": [0, 0, 4, 4]})
     assert result["success"] is False and stand.requests == []
     assert result["error"] == ("Error analyzing image: region cropping requires Pillow (run `hermes pm repair`); "
