@@ -1,0 +1,86 @@
+{
+  "FIRECRAWL_API_KEY": {
+    "since": 3,
+    "description": "Firecrawl API key for web search and scraping",
+    "prompt": "Firecrawl API key",
+    "url": "https://firecrawl.dev/",
+    "secret": true
+  },
+  "BROWSERBASE_API_KEY": {
+    "since": 3,
+    "description": "Browserbase API key for cloud browser (optional — local browser works without this)",
+    "prompt": "Browserbase API key",
+    "url": "https://browserbase.com/",
+    "secret": true
+  },
+  "BROWSERBASE_PROJECT_ID": {
+    "since": 3,
+    "description": "Browserbase project ID (optional — only needed for cloud browser)",
+    "prompt": "Browserbase project ID",
+    "url": "https://browserbase.com/",
+    "secret": false
+  },
+  "FAL_KEY": {
+    "since": 3,
+    "description": "FAL API key for image and video generation",
+    "prompt": "FAL API key",
+    "url": "https://fal.ai/",
+    "secret": true
+  },
+  "VOICE_TOOLS_OPENAI_KEY": {
+    "since": 4,
+    "description": "OpenAI API key for voice transcription (Whisper) and OpenAI TTS",
+    "prompt": "OpenAI API Key (for Whisper STT + TTS)",
+    "url": "https://platform.openai.com/api-keys",
+    "secret": true
+  },
+  "ELEVENLABS_API_KEY": {
+    "since": 4,
+    "description": "ElevenLabs API key for premium text-to-speech voices and Scribe transcription",
+    "prompt": "ElevenLabs API key",
+    "url": "https://elevenlabs.io/",
+    "secret": true
+  },
+  "WHATSAPP_ENABLED": {
+    "since": 5,
+    "description": "Enable the WhatsApp adapter (requires the Node.js bridge running)",
+    "prompt": "Enable WhatsApp? (true/false)",
+    "url": null,
+    "secret": false
+  },
+  "WHATSAPP_ALLOWED_USERS": {
+    "since": 5,
+    "description": "Comma-separated WhatsApp user IDs allowed to talk to the bot",
+    "prompt": "Allowed users (comma-separated)",
+    "url": null,
+    "secret": false
+  },
+  "SLACK_BOT_TOKEN": {
+    "since": 5,
+    "description": "Slack bot token (xoxb-). Get from OAuth & Permissions after installing your app. Required scopes: chat:write, app_mentions:read, channels:history, groups:history, im:history, im:read, im:write, mpim:history, mpim:read, users:read, files:read, files:write",
+    "prompt": "Slack Bot Token (xoxb-...)",
+    "url": "https://api.slack.com/apps",
+    "secret": true
+  },
+  "SLACK_APP_TOKEN": {
+    "since": 5,
+    "description": "Slack app-level token (xapp-) for Socket Mode. Get from Basic Information → App-Level Tokens. Also ensure Event Subscriptions include: message.im, message.channels, message.groups, message.mpim, app_mention",
+    "prompt": "Slack App Token (xapp-...)",
+    "url": "https://api.slack.com/apps",
+    "secret": true
+  },
+  "SLACK_ALLOWED_USERS": {
+    "since": 5,
+    "description": "Comma-separated Slack member IDs allowed to use Hermes, e.g. U01ABC2DEF3. Without this, Slack may connect but deny messages by default.",
+    "prompt": "Allowed Slack member IDs",
+    "url": "https://api.slack.com/apps",
+    "secret": false
+  },
+  "TAVILY_API_KEY": {
+    "since": 10,
+    "description": "Tavily API key for AI-native web search and extract (optional — keyless works when Tavily is selected)",
+    "prompt": "Tavily API key",
+    "url": "https://app.tavily.com/home",
+    "secret": true
+  }
+}

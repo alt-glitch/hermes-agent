@@ -82,47 +82,61 @@ def due(raw: Mapping[str, Any], defaults: Mapping[str, Any] | None = None) -> bo
 
 
 def upgrade(root: Path, context: Callable[[Mapping[str, Any], str], migrations.Context], *,
-            environ: Mapping[str, str] = os.environ, clock: Callable[[], float] = time.time) -> Upgraded | None:
+            environ: Mapping[str, str] = os.environ, clock: Callable[[], float] = time.time,
+            explicit: bool = False) -> Upgraded | None:
     """Run the pass on ``root``'s config.yaml when it is due; None when nothing was. ``context`` is
     called with the parsed file and its text, inside the lock, only when a pass may run.
     ``Unreadable`` when the file cannot be read: it is never replaced.
 
-    A file without a stamp, or no file, is left alone unless the home still sets AGENT_BROWSER_*
+    Explicit migration also checks MCP entries at the current stamp, handles
+    unstamped files, and reports refusals. Only reformat .env after successfully
+    reading config.yaml under its lock.
+
+    At startup, an unstamped or missing file is left alone unless the home still sets AGENT_BROWSER_*
     values the v52 move would carry into ``browser.*``: those would be lost (nothing reads them any
     more), so the file gets the steps an unstamped file takes and its stamp; a missing one is created."""
     store = ConfigStore(root)
     path = store.config_path
-    try:
-        raw: Mapping[str, Any] = read_tree(path)
-    except FileNotFoundError:
-        raw = {}
-    if stamp_of(raw) is None and not _browser_env_set(store, environ):
-        return None
-    if stamp_of(raw) is not None and not due(raw):
-        return None
+    if not explicit:
+        try:
+            raw: Mapping[str, Any] = read_tree(path)
+        except FileNotFoundError:
+            raw = {}
+        if stamp_of(raw) is None and not _browser_env_set(store, environ):
+            return None
+        if stamp_of(raw) is not None and not due(raw):
+            return None
     done: list[Upgraded] = []
 
     def change(doc: Document) -> None:
         existed = path.exists()
         stamp = stamp_of(doc.data)
-        if stamp is not None and not due(doc.data):  # another process finished it while this one waited
+        # Another process may have finished the upgrade while this one waited.
+        if not explicit and stamp is not None and not due(doc.data):
             return
         ctx = context(doc.data, doc.text)
-        if stamp is None and not migrations.agent_browser_pending(doc.data, ctx):
+        if stamp is None and not ((explicit and existed) or migrations.agent_browser_pending(doc.data, ctx)):
             return
         migrated = migrations.migrate(doc.data, ctx)
-        if migrated.refusal is not None or not migrated.changed:
+        if not explicit and (migrated.refusal is not None or not migrated.changed):
             return
-        backups = _backup((path, store.env_path), clock()) if existed else ()
+        backups = _backup((path, store.env_path), clock()) if existed and migrated.changed else ()
         warnings = list(migrated.warnings)
         notices = list(migrated.notices)
         for effect in sorted(migrated.effects, key=lambda e: -e.at):  # later positions first: indexes hold
             notices[effect.at:effect.at] = _run(effect, store, environ, warnings)
-        doc.replace(dict(migrated.doc))
+        if migrated.changed:
+            doc.replace(dict(migrated.doc))
         done.append(Upgraded(stamp, migrated.to_version or stamp or 0, backups, migrated.applied, tuple(notices),
                              migrated.startup_notices, tuple(warnings)))
 
-    store.update(change)
+    def migrate(doc: Document) -> None:
+        change(doc)
+        # Never normalize before validation and the backup of the original.
+        if explicit and store.env_path.exists():
+            store.update_env(EnvFile.normalize)
+
+    store.update(migrate)
     return done[0] if done else None
 
 

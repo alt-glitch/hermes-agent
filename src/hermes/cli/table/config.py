@@ -63,6 +63,6 @@ NODES = (
       handler='hermes.cli.commands.config.check:check',
       help='Check for missing/outdated config'),
     C(('config', 'migrate'),
-      handler='hermes.cli.commands.config.check:migrate',
+      handler='hermes.cli.commands.config.migrate:migrate',
       help='Update config with new options'),
 )

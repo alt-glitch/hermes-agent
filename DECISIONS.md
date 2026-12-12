@@ -482,3 +482,14 @@ The 15 bounded models matched their expected verdicts with
   before dispatch, including overflow, and do not echo malformed request
   IDs. Ten failing cases now pass, including a second request over the
   same stdio connection. All 142 selected checks passed.
+
+- Explicit config migration now uses the same locked pass and MCP review
+  as startup. It handles unstamped profiles, reports version refusals,
+  and asks about keys and enabled skill settings after releasing the lock.
+  The optional key descriptions and prompts come from main
+  hermes_cli/config_defaults.py, selected by ENV_VARS_BY_VERSION.
+  Config show and migrate share the skill catalog's roots, file walk and
+  manifest parser. Unlike main's line-by-line trimming, normalization
+  preserves multiline values and checks the parsed bindings. Regression
+  tests caught a backup made after trimming. It now retains the original
+  bytes. Five skipped comparisons reinstated, 241 checks passed.

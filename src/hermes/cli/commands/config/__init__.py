@@ -3,12 +3,8 @@
 Secrets are masked unless `config get --raw` (or the profile turned redaction off).
 """
 
-import contextlib
-import os
-import re
 import sys
 from collections.abc import Mapping
-from pathlib import Path
 from typing import Any
 
 from hermes.cli.commands.config.keys import (
@@ -280,148 +276,22 @@ def _aux_lines(p: Profile) -> list[str]:
 
 # --- skill settings (`metadata.hermes.config` declared by installed skills) -----------------
 
-_SKIP_DIRS = frozenset(
-    (
-        ".git",
-        ".github",
-        ".hub",
-        ".archive",
-        ".curator_backups",
-        ".locks",
-        ".hermes-dist",
-        ".venv",
-        "venv",
-        "node_modules",
-        "site-packages",
-        "__pycache__",
-        ".tox",
-        ".nox",
-        ".pytest_cache",
-        ".mypy_cache",
-        ".ruff_cache",
-    )
-)
-_SUPPORT_DIRS = frozenset(("references", "templates", "assets", "scripts"))
-_OS_NAMES = {"macos": "darwin", "linux": "linux", "windows": "win32"}
-
-
-def _skill_roots(p: Profile) -> list[Path]:
-    """The profile's skills dir, then `skills.create_dir`, then `skills.external_dirs`."""
-    skills = _mapping(p.user, "skills")
-
-    def resolve(entry: str) -> Path:
-        path = Path(paths.expand_user(paths.expand_vars(entry, p.env, nt=False), p.env))
-        return (path if path.is_absolute() else p.home.path / path).resolve()
-
-    local = (p.home.path / "skills").resolve()
-    roots = [p.home.path / "skills"]
-    create = skills.get("create_dir")
-    if isinstance(create, str) and create.strip() and resolve(create.strip()) != local:
-        roots.append(resolve(create.strip()))
-    external = skills.get("external_dirs")
-    for entry in [external] if isinstance(external, str) else external if isinstance(external, list) else []:
-        text = str(entry).strip()
-        path = resolve(text) if text else local
-        if path != local and path not in roots and path.is_dir():
-            roots.append(path)
-    return [r for r in roots if r.is_dir()]
-
-
-def _skill_files(root: Path) -> list[str]:
-    """Every SKILL.md below *root*, links followed; a link back to a directory on the current
-    branch is not entered again (a symlink loop would otherwise never end)."""
-    found: list[str] = []
-    chains = {str(root): (os.path.realpath(root),)}
-    for top, dirs, files in os.walk(root, followlinks=True):
-        chain, has_skill, keep = chains.pop(top, ()), "SKILL.md" in files, []
-        for name in dirs:
-            if name in _SKIP_DIRS or (has_skill and name in _SUPPORT_DIRS):
-                continue
-            child = os.path.join(top, name)
-            real = os.path.realpath(child)
-            if not any(real == seen or seen.startswith(real + os.sep) for seen in chain):
-                chains[child] = (*chain, real)
-                keep.append(name)
-        dirs[:] = keep
-        if has_skill:
-            found.append(os.path.join(top, "SKILL.md"))
-    return sorted(found)
-
-
-def _frontmatter(text: str) -> dict[str, Any]:
-    from hermes.core.config.yaml import YamlError, parse
-
-    text = text.removeprefix("\ufeff")
-    end = re.search(r"\n---\s*\n", text[3:]) if text.startswith("---") else None
-    if end is None:
-        return {}
-    block = text[3 : end.start() + 3]
-    try:
-        return parse(block)
-    except YamlError:
-        return {
-            k.strip(): v.strip() for k, _, v in (ln.partition(":") for ln in block.strip().split("\n") if ":" in ln)
-        }
-
-
-def _skill_vars(p: Profile) -> list[dict[str, Any]]:
-    skills = _mapping(p.user, "skills")
-    disabled = _names(skills.get("disabled"))
-    platform = p.env.get("HERMES_PLATFORM") or p.env.get("HERMES_SESSION_PLATFORM")
-    by_platform = skills.get("platform_disabled") or {}
-    if platform and isinstance(by_platform, dict) and by_platform.get(platform) is not None:
-        disabled |= _names(by_platform[platform])
-    disabled.discard("hermes-agent")
-    found: dict[str, dict[str, Any]] = {}
-    for root in _skill_roots(p):
-        for path in _skill_files(root):
-            try:
-                front = _frontmatter(Path(path).read_text(encoding="utf-8-sig"))
-            except OSError, UnicodeDecodeError:
-                continue
-            name = str(front.get("name") or Path(path).parent.name)
-            if name in disabled or not _matches_os(front.get("platforms")):
-                continue
-            meta = front.get("metadata")
-            declared = _mapping(meta, "hermes").get("config") if isinstance(meta, dict) else None
-            for item in [declared] if isinstance(declared, dict) else declared if isinstance(declared, list) else []:
-                key = str(item.get("key", "")).strip() if isinstance(item, dict) else ""
-                if key and key not in found and str(item.get("description", "")).strip():
-                    found[key] = {"key": key, "skill": name, "default": item.get("default")}
-    return list(found.values())
-
-
-def _names(value: Any) -> set[str]:
-    if isinstance(value, str) and value.strip().startswith("["):
-        import ast
-
-        with contextlib.suppress(ValueError, SyntaxError):
-            value = ast.literal_eval(value.strip())
-    items = [value] if isinstance(value, str) else value if isinstance(value, (list, tuple, set)) else []
-    return {str(v).strip() for v in items if str(v).strip()}
-
-
-def _matches_os(platforms: Any) -> bool:
-    if not platforms:
-        return True
-    items = platforms if isinstance(platforms, list) else [platforms]
-    return any(sys.platform.startswith(_OS_NAMES.get(str(x).lower().strip(), str(x).lower().strip())) for x in items)
-
-
 def _skill_lines(p: Profile) -> list[str]:
-    declared = _skill_vars(p)
+    from hermes.cli.commands.config.settings import declarations
+
+    declared = declarations(p)
     if not declared:
         return []
     lines = []
     for var in declared:
-        value = layers.get(p.user, "skills", "config", *var["key"].split("."))
+        value = layers.get(p.user, *var.path)
         if value is None or (isinstance(value, str) and not value.strip()):
-            value = "" if var["default"] is None else var["default"]
+            value = var.default
         if isinstance(value, str) and ("~" in value or "$" in value):
             value = paths.expand_user(paths.expand_vars(value, p.env, nt=False), p.env)
         shown = str(value) if value else p.paint("(not set)", DIM)
-        tag = p.paint("[" + var["skill"] + "]", DIM)
-        lines.append(f"  {var['key']:<20s} {shown}  {tag}")
+        tag = p.paint("[" + var.skill + "]", DIM)
+        lines.append(f"  {var.key:<20s} {shown}  {tag}")
     return _section(p, "Skill Settings", lines)
 
 

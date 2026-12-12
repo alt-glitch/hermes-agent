@@ -7,9 +7,8 @@ from collections.abc import Mapping
 from typing import Any
 
 from hermes.cli.commands.config.keys import env_settings
-from hermes.cli.commands.config.read import BOLD, CYAN, DIM, GREEN, YELLOW, Profile, load
-from hermes.cli.context import NotBuilt
-from hermes.core.config import migrations, schema
+from hermes.cli.commands.config.read import BOLD, CYAN, DIM, YELLOW, Profile, load
+from hermes.core.config import schema
 
 TYPE_CHECKING = False
 if TYPE_CHECKING:
@@ -48,7 +47,7 @@ def check(ctx: Context) -> int:
     return 0
 
 
-def _toolset_warnings(ctx: Context, written: Mapping[str, Any]) -> list[str]:
+def toolset_warnings(ctx: Context, written: Mapping[str, Any]) -> list[str]:
     """The saved `platform_toolsets` judged against this build's toolsets, the bundled plugin toolsets and
     the toolsets of the profile's enabled plugins (`hermes.tools.toolsets.saved_warnings`)."""
     toolsets = written.get("platform_toolsets")
@@ -105,7 +104,7 @@ def _disabled_platforms(p: Profile) -> list[str]:
 
 def _diagnostics(ctx: Context, p: Profile) -> list[str]:
     written = p.written
-    lines = _toolset_warnings(ctx, written)
+    lines = toolset_warnings(ctx, written)
     voice = written.get("voice")
     if not isinstance(voice, dict):
         return lines
@@ -127,86 +126,3 @@ def _diagnostics(ctx: Context, p: Profile) -> list[str]:
         if (value.strip().lower() if isinstance(value, str) else None) not in allowed:
             lines.append(f"voice.{key} must be '{allowed[0]}' or '{allowed[1]}', got {value!r}. {hint}.")
     return lines
-
-
-def migrate(ctx: Context) -> int:
-    """Main's interactive pass, for a config at the current version: the settings not set yet are
-    listed and nothing is asked (main's questions are about settings new since an older version, or
-    about skill settings: not built). The version-independent steps run silently, as main's start-up
-    pass runs them before this command looks."""
-    p = load(ctx)
-    lines = ["", p.paint("🔄 Checking configuration for updates...", CYAN, BOLD), ""]
-    current, latest = config_version(p), schema.CONFIG_VERSION
-    missing, unset = missing_options(p.config), _unset_settings(p)
-    if current > latest:  # a newer build's stamp: no step is due on it
-        if missing or unset:
-            raise NotBuilt("hermes config migrate (a config written by a newer version)")
-    elif current < latest:
-        raise NotBuilt("hermes config migrate (from an older config version)")
-    else:
-        _refuse_unbuilt_parts(p, ctx.environ)
-        migrated = _ladder(p)
-        if migrated.changed:
-            _write(p, migrated.doc)
-    if not missing and not unset:
-        sys.stdout.write("\n".join([*lines, p.paint("✓ Configuration is up to date!", GREEN), "", ""]))
-        return 0
-    if missing:
-        lines += ["", f"  {len(missing)} new config option(s) will be added with defaults"]
-    if unset:
-        lines += ["", f"  \u2139\ufe0f  {len(unset)} optional API key(s) not configured:"]
-        lines += [f"     • {s.name}" + (f" (enables: {', '.join(s.tools[:2])})" if s.tools else "")
-                  for s in env_settings() if s.name in unset]
-    lines += ["", ""]
-    if missing:
-        lines.append(p.paint("✓ Configuration updated!", GREEN))
-    sys.stdout.write("\n".join([*lines, "", ""]))
-    return 0
-
-
-def _refuse_unbuilt_parts(p: Profile, environ: Mapping[str, str]) -> None:
-    """What main's pass would also do here and this build cannot yet: each says so before any write."""
-    home = p.home.path
-    if p.written.get("mcp_servers"):
-        raise NotBuilt("hermes config migrate (with MCP servers: their security check)")
-    if p.written.get("platform_toolsets"):
-        raise NotBuilt("hermes config migrate (with platform_toolsets saved)")
-    skills = p.written.get("skills")
-    if any(home.glob("skills/**/SKILL.md")) or (isinstance(skills, dict) and skills.get("external_dirs")):
-        raise NotBuilt("hermes config migrate (with skills that may declare settings)")
-    env_path = home / ".env"
-    if env_path.exists():
-        text = env_path.read_bytes().decode("utf-8-sig", errors="replace")
-        rows = text.splitlines(keepends=True)
-        tidy = [(row.rstrip("\r\n") if not row.strip() or row.strip().startswith("#") else row.strip()) + "\n"
-                for row in rows]
-        if tidy != [row.replace("\r\n", "\n").replace("\r", "\n") for row in rows]:
-            raise NotBuilt("hermes config migrate (a .env whose lines need normalizing)")
-    browser = [name for name in (*environ, *p.dotenv) if name.startswith("AGENT_BROWSER_")]
-    if browser and not (home / "config.yaml").exists():
-        raise NotBuilt("hermes config migrate (agent-browser settings in .env)")
-
-
-def _ladder(p: Profile) -> migrations.Migrated:
-    path = p.home.path / "config.yaml"
-    text = path.read_text(encoding="utf-8") if path.exists() else None
-    # A missing file reads as current: only the version-independent steps run, on nothing.
-    raw = p.written if text is not None else {"_config_version": schema.CONFIG_VERSION}
-    migrated = migrations.migrate(raw, migrations.Context(
-        defaults=schema.defaults(), home_label=str(p.home.path), config_text=text))
-    if migrated.effects or migrated.refusal or migrated.warnings:
-        raise NotBuilt("hermes config migrate (a step with effects outside config.yaml)")
-    return migrated
-
-
-def _write(p: Profile, doc: Mapping[str, Any]) -> None:
-    from hermes.core.config.store import ConfigStore
-
-    if p.managed or p.managed_env:
-        raise NotBuilt("hermes config migrate (under an administrator's managed settings)")
-    ConfigStore(p.home.path).save(p.written, doc)
-
-
-def _unset_settings(p: Profile) -> list[str]:
-    """Optional settings setup would offer: not advanced, not set."""
-    return [s.name for s in env_settings() if not s.advanced and not p.env_value(s.name)]

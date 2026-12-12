@@ -16,7 +16,7 @@ names = st.one_of(st.sampled_from(["OPENAI_API_KEY", "HOME", "A", "a", "_X1", "e
 NASTY = ["", "a#b", "a #b", "#x", "x'y", "'q'", '"q"', 'a"b', "a\\b", 'a\\"b', "\\", "a\\", "$x",
          "${HOME}", "a$HOME", "${UNSET_XYZ:-d}", "$$", "\\$x", "a=b", "=x", "export x", "  lead",
          "trail  ", "a\tb", "tab\t", "\\n", "a\\nb", "it's", "''", '""', "'a", "a'", '"a', 'a"',
-         "`ls`", "$(ls)", "é", "日本", "x y", "a b c", ":a${}", "${A}${B:-}", "op://vault/item"]
+         "`ls`", "$(ls)", "é", "日本", "x\xa0y", "a b c", ":a${}", "${A}${B:-}", "op://vault/item"]
 values = st.one_of(st.sampled_from(NASTY),
                    st.text(st.characters(exclude_categories=("Cs",)), max_size=12)
                    .filter(lambda v: not UNWRITABLE.search(v)))
@@ -125,3 +125,19 @@ def test_single_quoted_values_never_expand(text, env):
     for a in doc.assignments:
         if a.literal and a.value is not None and doc.get(a.name) == a.value:
             assert resolved[a.name] == a.value
+
+
+@given(env_texts(), st.dictionaries(names, values, max_size=3))
+@example("  TOKEN=' keep \n  these spaces  \n'  \n  B=ok", {})
+def test_explicit_normalization_preserves_every_binding_and_is_idempotent(text: str, env: dict[str, str]) -> None:
+    file = EnvFile(text)
+
+    def bindings():
+        return [(a.name, a.value, a.literal) for a in file.assignments], file.resolve(env)
+
+    before = bindings()
+    file.normalize()
+    assert bindings() == before
+    first = file.render()
+    file.normalize()
+    assert file.render() == first

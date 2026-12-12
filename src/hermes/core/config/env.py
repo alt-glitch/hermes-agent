@@ -21,7 +21,7 @@ from dotenv.parser import parse_stream
 NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 # Characters no .env value can hold: line breaks end the assignment (python-dotenv and
 # str.splitlines readers split on NEL/LS/PS too) and os.environ cannot hold NUL.
-UNWRITABLE = re.compile("[\r\n\x00\x85  ]")
+UNWRITABLE = re.compile("[\r\n\x00\x85\u2028\u2029]")
 
 _VARIABLE = re.compile(r"\$\{(?P<name>[^}:]*)(?::-(?P<default>[^}]*))?\}")
 
@@ -131,6 +131,32 @@ class EnvFile:
             if a.value is not None:
                 out[a.name] = a.value if a.literal else _VARIABLE.sub(lookup, a.value)
         return out
+
+    def normalize(self) -> None:
+        """Trim outside assignments on explicit migration. Keep quoted values
+        intact, including indentation and line breaks in multiline secrets.
+        """
+        parts: list[str] = []
+        start = 0
+        for entry in self._assignments:
+            end = entry.end
+            line = self.text[entry.start:end]
+            indent = self.text[start:entry.start]
+            parts.append(indent.rstrip(" \t"))
+            ending = "\r\n" if line.endswith("\r\n") else "\n"
+            parts.append(line.rstrip() + ending)
+            start = end
+        parts.append(self.text[start:])
+        text = "".join(parts)
+        if text == self.text:
+            return
+
+        def values(rows: list[Assignment]) -> list[tuple[str, str | None, bool]]:
+            return [(row.name, row.value, row.literal) for row in rows]
+
+        normalized = _tokenize(text)
+        if values(normalized) == values(self._assignments):
+            self.text, self._assignments = text, normalized
 
     def set(self, name: str, value: str) -> None:
         """Make ``name`` read back as ``value``: its last assignment is replaced in place, or a

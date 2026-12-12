@@ -2,9 +2,7 @@
 
 Each tree runs on its own copy of the home with stdin closed (main's questions read end of file).
 stdout, the exit code, config.yaml's data and `.env`'s bytes must match. New code writes
-`config.yaml.lock` beside a file it changes and main writes caches and logs: neither is compared. A
-home whose migration needs a part not built (an older config version, MCP servers, skills that
-declare settings, a `.env` main would normalize) exits 69 untouched and the case is skipped.
+`config.yaml.lock` beside a file it changes and main writes caches and logs: neither is compared.
 """
 
 import random
@@ -12,7 +10,7 @@ from pathlib import Path
 
 import pytest
 from main_tree import requires_main
-from test_cli_status_vs_main import prepare, run, tree
+from test_cli_status_vs_main import prepare, run
 
 pytestmark = requires_main
 
@@ -28,7 +26,13 @@ HOMES = {
     "older": {"config.yaml": "_config_version: 40\nmodel: m1\n"},
     "unstamped": {"config.yaml": "model: m1\n"},
     "newer": {"config.yaml": "_config_version: 99\n"},
+    "mcp-review": {"config.yaml": CURRENT + "mcp_servers:\n  demo:\n    command: echo\n    args: [hermes-0day]\n"},
     "mcp": {"config.yaml": CURRENT + "mcp_servers:\n  x:\n    command: npx\n"},
+    "declared": {"config.yaml": CURRENT, "skills/demo/SKILL.md":
+                 "---\nname: demo\nmetadata:\n  hermes:\n    config:\n"
+                 "      - {key: demo.region, description: Choose region, default: west}\n---\nbody\n"},
+    "too-old": {"config.yaml": "_config_version: 11\nmodel: m1\n"},
+    "toolsets": {"config.yaml": CURRENT + "platform_toolsets:\n  cli: [missing-toolset]\n"},
     "skills": {"config.yaml": CURRENT, "skills/demo/SKILL.md": "---\nname: demo\n---\nbody\n"},
 }
 
@@ -53,12 +57,8 @@ def check(files: dict[str, str], tmp_path: Path) -> None:
         for name, text in files.items():
             (root / "h" / name).parent.mkdir(parents=True, exist_ok=True)
             (root / "h" / name).write_text(text)
-        before = tree(root)
-        out, err, code = run(["config", "migrate"], root, new)
-        if new and code == 69:
-            assert tree(root) == before, "a form not built changed the home"
-            pytest.skip(err.strip())
-        results.append((out, code, settled(root / "h")))
+        out, _, code = run(["config", "migrate"], root, new)
+        results.append((out.replace(str(root / "h"), "$HOME"), code, settled(root / "h")))
     assert results[0] == results[1]
 
 

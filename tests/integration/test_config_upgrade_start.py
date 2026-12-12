@@ -108,3 +108,50 @@ def test_a_server_upgrades_a_served_profile_quietly(tmp_path: Path, capsys, capl
     assert any(r.getMessage().startswith("Upgraded ~/h/config.yaml from version 56") for r in caplog.records)
     on_start(Home.at(home), {"HOME": str(tmp_path)}, quiet=True)  # nothing left to do: no second copy
     assert len(list(home.glob("config.yaml.bak-*"))) == 1
+
+
+def migrate(home: Path, answers: str = "") -> subprocess.CompletedProcess[str]:
+    env = {"HERMES_HOME": str(home), "HOME": str(home.parent), "NO_COLOR": "1", "PATH": os.environ["PATH"]}
+    return subprocess.run([str(NEW), "config", "migrate"], env=env, capture_output=True, text=True,
+                          input=answers, timeout=60, check=False)
+
+
+def test_explicit_migration_validates_yaml_before_touching_dotenv(tmp_path: Path) -> None:
+    files = {"config.yaml": "model: [", ".env": "  FIRST=test  \n"}
+    home = home_with(tmp_path, files)
+    assert migrate(home).returncode == 1
+    assert {name: (home / name).read_text() for name in files} == files
+
+
+def test_migration_keeps_the_originals_and_a_repeat_has_nothing_to_write(tmp_path: Path) -> None:
+    files = {"config.yaml": "# preserve\nmodel: m1\n", ".env": "  FIRST=test  \n"}
+    home = home_with(tmp_path, files)
+    result = migrate(home)
+    assert result.returncode == 0, result.stderr
+    assert (home / ".env").read_text() == "FIRST=test\n"
+    assert (home / "config.yaml").read_text().startswith("# preserve")
+    for name, before in files.items():
+        assert [p.read_bytes() for p in home.glob(name + ".bak-*")] == [before.encode()]
+
+    def snapshot():
+        return {p.name: (p.read_bytes(), p.stat().st_mtime_ns) for p in home.iterdir()
+                if p.is_file() and not p.name.endswith(".lock")}
+
+    first = snapshot()
+    assert migrate(home).returncode == 0
+    assert snapshot() == first
+
+
+def test_config_migrate_accepts_a_skill_default_once_and_respects_disabled_skills(tmp_path: Path) -> None:
+    home = home_with(tmp_path, {"config.yaml": f"_config_version: {CONFIG_VERSION}\nskills:\n  disabled: [off-duty]\n"})
+    for skill in ("demo", "off-duty"):
+        folder = home / "skills" / skill
+        folder.mkdir(parents=True)
+        (folder / "SKILL.md").write_text(
+            f"---\nname: {skill}\nmetadata:\n  hermes:\n    config:\n"
+            f"      - {{key: {skill}.region, description: Region, prompt: Which region, default: west}}\n---\nbody\n")
+    result = migrate(home, "y\n\n")
+    assert result.returncode == 0 and "Which region (default: west)" in result.stdout
+    assert "off-duty" not in result.stdout
+    assert parse((home / "config.yaml").read_text())["skills"]["config"] == {"demo": {"region": "west"}}
+    assert "Configure skill settings" not in migrate(home).stdout
