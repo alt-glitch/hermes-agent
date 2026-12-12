@@ -436,6 +436,50 @@ test('portal: browse the remote project, reject a stale file and refresh a repla
   })
 }, 120_000)
 
+test('portal: a disconnected workspace drops its file preview and reloads the tree on reconnect', async () => {
+  const local = await World.create([])
+  worlds.push(local)
+  const remote = await World.create([{ text: 'A project on the gateway.' }])
+  worlds.push(remote)
+  const folder = createProject(remote, 'Gateway project')
+  const endpoint = launchGateway(remote)
+  const proxy = await accessProxy(endpoint.http_origin)
+  try {
+    useLab(local, endpoint, proxy.url)
+    const app = await local.launch({ env: { HOME: local.dir, USERPROFILE: local.dir } })
+    await guard(local, app, 'gateway-workspace-reconnect', async () => {
+      await app.waitFor("!!document.querySelector('button[aria-label=Workspace]')", 'remote workspace')
+      await chooseProject(app, 'Gateway project')
+      await sendPrompt(app, 'Open the project.')
+      await app.waitFor("document.body.innerText.includes('A project on the gateway.')", 'remote session')
+      await app.click('button[aria-label="Show right sidebar"]')
+      const marker = '.workspace-remote button[title="marker.txt"]'
+      await app.waitFor(`!!document.querySelector('${marker}')`, 'remote file')
+      await app.click(marker)
+      await app.waitFor(
+        "document.querySelector('.workspace-preview pre')?.textContent==='Gateway project file contents'",
+        'preview loaded',
+      )
+      proxy.drop()
+      await app.waitFor(
+        "document.querySelector('.workspace-panel')?.innerText.includes('Offline') && !document.querySelector('.workspace-preview, .workspace-remote')",
+        'disconnected files and downloads removed',
+        5000,
+      )
+      renameSync(join(folder, 'marker.txt'), join(folder, 'new.txt'))
+      proxy.resume()
+      await app.waitFor(
+        `!!document.querySelector('.workspace-remote button[title="new.txt"]')`,
+        'new listing after reconnect',
+      )
+      expect(await app.eval(`!!document.querySelector('${marker}, .workspace-preview')`)).toBe(false)
+      expect(local.requests()).toHaveLength(0)
+    })
+  } finally {
+    proxy.close()
+  }
+}, 120_000)
+
 test('remote artifact library uses the delivering profile for thumbnails, Markdown and access checks', async () => {
   const local = await World.create([])
   worlds.push(local)

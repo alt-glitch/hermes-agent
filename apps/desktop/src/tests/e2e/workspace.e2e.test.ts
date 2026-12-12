@@ -85,6 +85,76 @@ test(`portal: workspace project switches the agent folder and survives restart`,
   })
 }, 120_000)
 
+test('portal: a URL gateway only opens a labeled device shell without the remote cwd or credentials', async () => {
+  const device = await World.create([])
+  world = device
+  writeFileSync(join(device.dir, 'marker.txt'), 'device home only')
+  const remote = await World.create([])
+  try {
+    const folder = project(remote, 'Server project')
+    const gateway = spawnSync(HERMES, ['gateway', 'ensure', '--json'], {
+      cwd: remote.dir,
+      env: { ...process.env, HOME: remote.dir, HERMES_HOME: remote.home },
+      timeout: 60_000,
+    })
+    expect(gateway.status).toBe(0)
+    const endpoint = JSON.parse(readFileSync(join(remote.home, 'rpc', 'endpoint.json'), 'utf8')) as {
+      http_origin: string
+      token: string
+    }
+    const app = await device.launch({
+      env: {
+        HOME: device.dir,
+        USERPROFILE: device.dir,
+        HERMES_DESKTOP_SHELL: '/bin/sh',
+        HERMES_DESKTOP_REMOTE_URL: endpoint.http_origin,
+        HERMES_DESKTOP_REMOTE_TOKEN: endpoint.token,
+      },
+    })
+    await guard(device, app, 'gateway-terminal-device', async () => {
+      await folderShown(app, 'Home')
+      await choose(app, 'Server project')
+      await folderShown(app, folder)
+      await app.click('button[aria-label="Show right sidebar"]')
+      const opener = '.workspace-panel button[aria-label="Terminal · This device"]'
+      await app.waitFor(`!!document.querySelector('${opener}')`, 'visible local destination')
+      expect(await app.text('.workspace-panel')).toContain('Server project')
+      expect(await app.text('.workspace-panel')).not.toContain('No project open')
+      await app.click('.workspace-panel .workspace-empty button')
+      await app.waitFor(
+        "document.querySelector('.remote-picker header > span')?.title===" + JSON.stringify(folder),
+        'draft folder on the gateway',
+      )
+      await app.press('Escape')
+      await app.waitFor("!document.querySelector('.remote-picker')", 'picker closed')
+      expect(await app.eval("!!document.querySelector('.workspace-terminal')")).toBe(false)
+      const gatewayFolder = JSON.stringify(folder)
+      expect(
+        await app.eval(`window.hermes.invoke('connections.list').then(view =>
+        window.hermes.invoke('terminal.start', {cols: 80, rows: 24, cwd: ${gatewayFolder},
+          owner: {gateway: view.active, generation: view.generation, profile: 'default', ssh: false}})
+      ).then(value=>value.ok)`),
+      ).toBe(false)
+      await app.click(opener)
+      await app.waitFor(
+        "document.querySelector('[data-terminal-status=live] textarea')===document.activeElement",
+        'device shell',
+      )
+      expect(await app.text('.workspace-terminal-host')).toBe('This device')
+      await app.type('test -z "$HERMES_DESKTOP_REMOTE_TOKEN$HERMES_DESKTOP_REMOTE_URL" && cat marker.txt')
+      await app.press('Enter')
+      await app.waitFor(
+        "document.querySelector('.xterm-rows')?.textContent.includes('device home only')",
+        'local home without remote credentials',
+      )
+      expect(device.requests()).toHaveLength(0)
+      expect(remote.requests()).toHaveLength(0)
+    })
+  } finally {
+    remote.close()
+  }
+}, 120_000)
+
 test(`portal: workspace terminal runs in the project and retains the shell while hidden`, async () => {
   const w = await World.create([])
   world = w

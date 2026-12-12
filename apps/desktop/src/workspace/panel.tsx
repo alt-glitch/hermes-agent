@@ -1,4 +1,4 @@
-import { lazy, Suspense } from 'react'
+import { lazy, Suspense, useState } from 'react'
 
 import { useServices } from '../app/services'
 import { BrowserPanel } from '../browser/dock'
@@ -12,6 +12,8 @@ import { Codicon } from '../ui/icon'
 import { ResizePane } from '../panes/layout-controls'
 import { useWorkspace } from './use-workspace'
 import { openProject } from './project'
+import { RemoteFolderPicker } from './remote-picker'
+import { leaf } from './state'
 import { ScreenPanel, useScreenTools } from './screen-panel'
 import './panel.css'
 
@@ -64,10 +66,38 @@ export const WorkspaceToggle = ({ className }: { readonly className: string }) =
   )
 }
 
+/** Gateway file access belongs to an existing chat. A draft can still choose a
+ * project on the gateway without creating a session just to show its folder. */
+const RemoteDraft = () => {
+  const { t } = useServices()
+  const { profile, cwd, change } = useWorkspace()
+  const [picking, setPicking] = useState(false)
+  return (
+    <div className="workspace-empty">
+      <p title={cwd ?? undefined}>{cwd ? leaf(cwd) || cwd : t.t('rightSidebar.noProjectOpen')}</p>
+      <button type="button" onClick={() => setPicking(true)}>
+        <Codicon name="folder-opened" />
+        {t.t('rightSidebar.remotePickerTitle')}
+      </button>
+      {picking && (
+        <RemoteFolderPicker
+          profile={profile}
+          session={null}
+          cwd={cwd}
+          choose={change}
+          close={() => setPicking(false)}
+        />
+      )}
+    </div>
+  )
+}
+
 const Body = () => {
   const services = useServices()
   const { workspace, t } = services
   const { profile, cwd, local, remote, live } = useWorkspace()
+  const tab = useStore(workspace.tabs.active)
+  const online = useStore(services.backends.attached(profile))
   const terminal =
     t.t('rightSidebar.terminal') +
     (remote
@@ -170,7 +200,13 @@ const Body = () => {
               <Codicon name="close" />
             </button>
           </header>
-          {remote && live && cwd ? (
+          {remote && !online ? (
+            <div className="workspace-empty" role="status">
+              {t.t('shell.gatewayMenu.offline')}
+            </div>
+          ) : remote && tab.route.kind === 'new-chat' ? (
+            <RemoteDraft key={tab.key} />
+          ) : remote && live && cwd ? (
             <Suspense fallback={t.t('rightSidebar.loadingTree')}>
               <RemoteFiles
                 key={profile + '\0' + live.id + '\0' + cwd}
