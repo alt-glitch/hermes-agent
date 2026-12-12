@@ -1,6 +1,6 @@
 # Hermes rewrite work specification
 
-Read [GOAL.md](GOAL.md) first. Own the rewrite through a shippable v1.0. Deliver working, reviewable changes along the way. The first milestone below is a useful daily workflow, and the remaining work covers the rest of the product.
+Read [GOAL.md](GOAL.md) first. Own the rewrite through a shippable v1.0. Deliver working, reviewable changes along the way. The first milestone below is a useful daily workflow, and the remaining work covers the rest of the product. Before declaring completion, reconcile the [v1.0 release review](#6-v10-release-review) against the actual build.
 
 ## 1. Take over the existing work
 
@@ -95,3 +95,18 @@ results=$(mktemp -d ../_refs/tmp/rewrite-suite.XXXXXX)
 Run the relevant desktop, terminal, contract and copied-home checks separately. Inspect [the parity ledger](PARITY.md) against the tested commit before regenerating it. Report each area as proven, built without comparison, failing, missing, intentionally different or out of scope. Keep a separate view of user workflows. Equal-weight row counts cannot estimate overall completion.
 
 **Release requires** evidence for in-scope user workflows, no unresolved regressions, clean maintainable implementations, verified data compatibility, passing applicable checks and a tested installation and recovery path. List unverified platforms and remaining limitations plainly. Keep a short running record of what changed, why, reference patterns used, checks run, results and next work. Report progress by area periodically. The final handoff should include reproducible commands, measured results, intentional differences, plugin migration, known limits and an explicit “Not checked” section.
+
+## 6. v1.0 release review
+
+The user reaffirmed the full v1.0 scope on 12 December 2026. Passing the current suite and demonstrating section 3 establish a working milestone. Continue implementing the remaining workflows in section 4. When reporting progress, show which previously unavailable user actions now work alongside test counts.
+
+The following gaps were visible at `8cd85e4cc7`. Use them as concrete regression cases and check the rest of the inventory too. Recheck current behavior before changing anything. A disabled placeholder, an unconditional unsupported response, a help page or a matching screenshot alone leaves the action open.
+
+| Check in the release candidate | Where to look first |
+|---|---|
+| Open Bots, create and use a bot and a group chat, then reopen after restart. Compare each layout with the original where supported. | `apps/desktop/src/shell/classic/sidebar.tsx`, `shell/portal/chats-panel.tsx` |
+| Import a profile, connect a gateway, choose a working folder, use the files and terminal panes, change layout and open updates. Confirm each action reaches the backend and has the intended effect. | Desktop `shell/classic/classic-shell.tsx`, `shell/portal/stage.tsx`, `shell/portal/status-bar.tsx` and the profile controls |
+| Use voice, invoke a skill from a conversation and move a Kanban card under the board's workflow rules. Exercise refusal and recovery too. | `src/hermes/rpc/handlers/capabilities.py` and `automation.py` |
+| Repeat initial setup, upgrade, repair and recovery with disposable homes. Check representative plugin ports, platform delivery and actual packaged launches. | Sections 3–4, the services trial, `src/pm`, `packaging` and the platform and plugin comparisons |
+
+For each area, identify the tested revision, original behavior, comparison or E2E result and outstanding differences. Reconcile stale inventory rows with evidence in both directions. Review skipped and expected failures for hidden product gaps. Keep unsupported hardware checks explicitly unverified. If an in-scope workflow is still missing, report the build as incomplete and keep working. Only a user decision changes product scope.
