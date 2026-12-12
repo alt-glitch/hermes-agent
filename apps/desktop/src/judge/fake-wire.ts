@@ -493,6 +493,7 @@ export class FakeBackend {
       usage: noUsage,
       ended: false,
       system_prompt_chars: null,
+      reasoning: null,
     }
   }
 
@@ -634,6 +635,8 @@ export class FakeBackend {
           provider: this.seed.currentModel.provider,
           tools: [],
           context_window: 200000,
+          reasoning: null,
+          reasoning_levels: [],
           cwd: session?.cwd ?? this.seed.cwd,
         }
       }

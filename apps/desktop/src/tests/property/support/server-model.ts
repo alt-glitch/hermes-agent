@@ -741,6 +741,7 @@ export const sessionAt = (i: number, count: number): Session => ({
   usage,
   ended: false,
   system_prompt_chars: null,
+  reasoning: null,
 })
 
 /** What `sessions.messages{before, limit}` answers after k frames; null: `before` is not stored yet. */

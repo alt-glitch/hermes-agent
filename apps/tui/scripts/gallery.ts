@@ -380,6 +380,7 @@ function row(
       archived: false,
       ended: false,
       system_prompt_chars: null,
+      reasoning: null,
       ...fields,
     },
   }

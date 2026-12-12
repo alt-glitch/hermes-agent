@@ -106,6 +106,8 @@ class Session:
     ended: bool = False
     system_prompt_chars: int | None = None
     """Length of the system prompt the conversation is sent; null until its first message stores it."""
+    reasoning: str | None = None
+    """Reasoning effort pinned to this conversation's model and provider. Null follows the profile."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -128,6 +130,10 @@ class SessionInfo:
     context_window: int
     """Tokens the model reads at most (configured `model.context_length`, else what is known of it)."""
     cwd: str
+    reasoning: str | None = None
+    """The route's reasoning setting, including defaults. "none" means disabled."""
+    reasoning_levels: tuple[str, ...] = ()
+    """Effort choices for this route. An empty list means no supported override."""
 
 
 # Message parts. A stored row maps to one message; its parts keep the order the model gave them.

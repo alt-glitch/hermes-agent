@@ -269,7 +269,7 @@ class UpdateSession:
     model: ModelChoice | None = None
     """Switch this session's model from its next turn."""
     reasoning: str | None = None
-    """Reasoning effort for this session: "none", "low", "medium", "high", "xhigh"."""
+    """An effort level for this model and provider, or "inherit" to follow the profile again."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

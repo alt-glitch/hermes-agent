@@ -123,6 +123,8 @@ function answer(req: Request): object | null {
         provider: 'req',
         tools: [],
         context_window: 100_000,
+        reasoning: null,
+        reasoning_levels: [],
         cwd: '/',
       }
     case 'turn.send':

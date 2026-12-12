@@ -72,6 +72,8 @@ function setup(lostReply?: 'accepted' | 'refused', jobCharts?: boolean) {
           tools: [],
           cwd: home,
           context_window: 1024,
+          reasoning: null,
+          reasoning_levels: [],
         }
       case 'plugin.call':
         if (field(params, 'method') === 'pull_requests.linked') return { result: reviews.linked }
@@ -105,6 +107,7 @@ function setup(lostReply?: 'accepted' | 'refused', jobCharts?: boolean) {
           cwd: home,
           ended: false,
           system_prompt_chars: null,
+          reasoning: null,
           usage: {
             input_tokens: 4,
             output_tokens: 4,
