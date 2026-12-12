@@ -297,3 +297,36 @@ test('routines: portal sets a weekday, clock, run limit and previous-run context
     expect(await app.eval("document.querySelector('.cron-form input[type=time]').value")).toBe('14:20')
   })
 })
+
+test('routines: portal starts a separate unsent setup chat and keeps the other draft', async () => {
+  const w = await World.create([])
+  world = w
+  const app = await w.launch()
+  await guard(w, app, 'routine-chat', async () => {
+    await app.waitFor("!!document.querySelector('[data-composer-input]')", 'the first draft')
+    await app.eval("document.querySelector('[data-composer-input]').focus()")
+    await app.type('Unsent notes')
+    await app.eval('location.hash="#/cron"')
+    await app.waitFor("!!document.querySelector('.routines-new')", 'new routine')
+    await app.click('.routines-new')
+    await app.waitFor("!!document.querySelector('.cron-chat')", 'create in chat')
+    await app.click('.cron-chat')
+    await app.waitFor(
+      "document.querySelector('[data-composer-input]')?.textContent.includes('Set up a routine that')",
+      'unsent routine setup',
+    )
+    expect(
+      await app.eval("document.querySelector('[data-composer-input]').textContent.includes('Unsent notes')"),
+    ).toBe(false)
+    await app.waitFor(
+      `!!document.querySelector('[role="tab"][aria-label="Unsent notes"]')`,
+      'the first draft tab',
+    )
+    await app.click('[role="tab"][aria-label="Unsent notes"]')
+    await app.waitFor(
+      "document.querySelector('[data-composer-input]')?.textContent.includes('Unsent notes')",
+      'the original unsent text',
+    )
+    expect(w.requests().length).toBe(0)
+  })
+})

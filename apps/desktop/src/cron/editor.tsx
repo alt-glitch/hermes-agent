@@ -9,6 +9,7 @@ import { useEffect, useState, type FormEvent } from 'react'
 
 import { useServices } from '../app/services'
 import { useStore } from '../core/react'
+import { emptyDraft, insertText } from '../composer/draft'
 import { DialogFrame } from '../menus/dialogs'
 import { usePageRead } from '../overlay/read'
 import { BlueprintFields, Destinations, valueOf } from './blueprint-fields'
@@ -105,7 +106,8 @@ export const CronEditor = ({
   /** Saves the job; resolves when the server has it, rejects with its words. */
   readonly onSave: (job: SaveCronJob) => Promise<unknown>
 }) => {
-  const { t } = useServices()
+  const { t, workspace, look } = useServices()
+  const shell = useStore(look, state => state.shell)
   const [draft, setDraft] = useState<Draft>(() => draftFor(target))
   const templates = useStore(page.templates.state)
   const blueprint = templates.value?.blueprints.find(row => row.key === draft.template)
@@ -164,6 +166,14 @@ export const CronEditor = ({
       deliver: input.deliver === 'origin' ? 'local' : input.deliver,
     })
     setCustomized(true)
+  }
+
+  const createInChat = () => {
+    const seed = form ? '/blueprint ' + form.key : t.t('features.routines.askInChatPrompt') + draft.prompt
+    onClose()
+    // startIn allocates a separate tab if the current one has unsent text or attachments.
+    workspace.tabs.startIn(page.profile, null)
+    workspace.tabs.active.get().buffer.edit(insertText(emptyDraft, 0, seed))
   }
 
   const submit = async (event: FormEvent): Promise<void> => {
@@ -383,6 +393,16 @@ export const CronEditor = ({
           <button className="app-dialog-button" disabled={busy} onClick={onClose} type="button">
             {t.t('common.cancel')}
           </button>
+          {!editing && shell === 'portal' && (
+            <button
+              className="app-dialog-button cron-chat"
+              disabled={busy}
+              onClick={createInChat}
+              type="button"
+            >
+              {t.t('features.routines.createInChat')}
+            </button>
+          )}
           <button className="app-dialog-button" data-variant="primary" disabled={busy} type="submit">
             {form
               ? t.t(busy ? 'cron.blueprints.scheduling' : 'cron.blueprints.scheduleIt')
