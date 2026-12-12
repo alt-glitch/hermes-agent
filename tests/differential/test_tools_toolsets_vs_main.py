@@ -216,6 +216,26 @@ def test_tools_commands_equal_main(tmp_path: Path) -> None:
     assert not diffs, f"{len(diffs)} of {CONFIGS} differ; first: {diffs[0]}"
 
 
+@pytest.mark.parametrize("op", ["disable", "enable"])
+@pytest.mark.parametrize("encoded", [True, False])
+def test_saving_clears_no_mcp_as_in_main(tmp_path: Path, op: str, encoded: bool) -> None:
+    """Check both spellings of an MCP opt-out with an explicitly named server, including the next read."""
+    saved = ["on1", "no_mcp"]
+    config = {"mcp_servers": {"on1": {"command": "a"}, "on2": {"command": "b"}},
+              "platform_toolsets": {"cli": json.dumps(saved) if encoded else saved}}
+    table, text = Table.load(), _yaml(config)
+    case = {"op": op, "platform": "cli", "names": ["browser"], "yaml": text}
+    want = _main(tmp_path / "main", [case])[0]
+    got = _ours(tmp_path / "ours", table, case)
+    assert (_text(got["text"]), _written(got["saved"])) == (_text(want["text"]), _written(want["saved"]))
+    after = _yaml(got["saved"])
+    resolved = _main(tmp_path / "main2", [{"op": "resolve", "yaml": after, "platforms": ["cli"]}])[0]["cli"]
+    config = _load(tmp_path / "ours2", after)
+    assert [sorted(platform_toolsets(table, config, "cli")),
+            sorted(platform_toolsets(table, config, "cli", include_default_mcp=False))] == resolved
+    assert "on1" in resolved[1]
+
+
 def test_summary_equals_main(tmp_path: Path) -> None:
     table = Table.load()
     cases = [{"op": "summary", "yaml": _yaml(generate(seed)), "env": env}

@@ -20,7 +20,7 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
-from hypothesis import HealthCheck, assume, example, given, settings
+from hypothesis import HealthCheck, example, given, settings
 from hypothesis import strategies as st
 
 from hermes.core.config import layers
@@ -154,16 +154,17 @@ def test_saved_lists_are_tri_state(config: dict[str, Any], platform: str) -> Non
 # `main` keeps the legacy `hermes` composite in a saved list it rewrites, and that composite brings an
 # unchecked toolset back (`{api_server: [hermes]}`, then `disable browser`: browser stays on). This build
 # matches `main` there (listed for the operator), so the round trip is checked without it. Saving also
-# clears the `no_mcp` sentinel (main: "saving from the picker is consent to clear it"), so a saved list
-# holding it is left out too.
+# clears `no_mcp`, making explicitly listed, enabled servers effective again in both list formats.
 @given(configs(disabled=False, legacy=False), st.sampled_from(PLATFORMS[:6]), st.sampled_from(CONFIGURABLE),
        st.booleans())
 @settings(max_examples=150, deadline=None, suppress_health_check=[HealthCheck.function_scoped_fixture])
 @example({"mcp_servers": SERVERS, "platform_toolsets": {"cli": ["hermes-cli", "on1"]}}, "cli", "web", False)
+@example({"mcp_servers": SERVERS, "platform_toolsets": {"cli": '["on1", "no_mcp"]'}}, "cli", "browser", False)
+@example({"mcp_servers": SERVERS, "platform_toolsets": {"cli": ["mcp-on2", "off1", "no_mcp"]}}, "cli", "web", True)
 def test_enable_and_disable_round_trip(tmp_path: Path, config: dict[str, Any], platform: str, toolset: str,
                                        enable: bool) -> None:
     saved = (config.get("platform_toolsets") or {}).get(platform)
-    assume(not (isinstance(saved, list) and "no_mcp" in saved))
+    names = json.loads(saved) if isinstance(saved, str) else saved or []
     home = Path(tempfile.mkdtemp(dir=tmp_path))
     (home / "config.yaml").write_text(json.dumps(config) + "\n")
     before = platform_toolsets(SHIPPED, layers.user_layer(config), platform, include_default_mcp=False)
@@ -173,4 +174,7 @@ def test_enable_and_disable_round_trip(tmp_path: Path, config: dict[str, Any], p
     if not SHIPPED.allowed(toolset, platform):
         assert after == before
     else:
-        assert after == (before | {toolset} if enable else before - {toolset})
+        expected = before | {toolset} if enable else before - {toolset}
+        if "no_mcp" in names:
+            expected |= {n.removeprefix("mcp-") for n in names} & {"on1", "on2"}
+        assert after == expected
