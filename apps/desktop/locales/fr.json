@@ -5762,6 +5762,7 @@
       "providerName": "Nous",
       "statusLabel": "Nous · {model}",
       "signIn": "Se connecter",
+      "upgradeConfirmation": "Connectez-vous pour transférer les applications de votre offre gratuite vers votre compte Nous. Une fois le compte enregistré par Hermes, fermer cette fenêtre n’interrompra plus le transfert.",
       "signInHeading": "Connectez-vous avec un compte Nous pour débloquer davantage de modèles et outils.",
       "settingUp": "Configuration de l'inférence gratuite…",
       "finishInBrowser": "Terminez dans votre navigateur",

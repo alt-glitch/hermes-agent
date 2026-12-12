@@ -5762,6 +5762,7 @@
       "providerName": "Nous",
       "statusLabel": "Nous · {model}",
       "signIn": "Iniciar sesión",
+      "upgradeConfirmation": "Inicia sesión para transferir a tu cuenta de Nous las aplicaciones que conectaste en el plan gratuito. Cuando Hermes guarde la cuenta, cerrar esta ventana ya no detendrá la transferencia.",
       "signInHeading": "Inicia sesión con una cuenta de Nous para desbloquear más modelos y herramientas.",
       "settingUp": "Configurando la inferencia gratuita…",
       "finishInBrowser": "Termina en tu navegador",

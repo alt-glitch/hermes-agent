@@ -5740,6 +5740,7 @@
       "providerName": "Nous",
       "statusLabel": "Nous · {model}",
       "signIn": "Sign in",
+      "upgradeConfirmation": "سجّل الدخول لنقل التطبيقات التي ربطتها في الخطة المجانية إلى حسابك في Nous. بعد أن يحفظ Hermes الحساب، لن يؤدي إغلاق هذه النافذة إلى إيقاف النقل.",
       "signInHeading": "Sign in with a Nous account to unlock more models and tools.",
       "settingUp": "Setting up free inference…",
       "finishInBrowser": "Finish in your browser",

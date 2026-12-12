@@ -5758,6 +5758,7 @@
       "providerName": "Nous",
       "statusLabel": "Nous · {model}",
       "signIn": "登录",
+      "upgradeConfirmation": "登录后，Hermes 会将免费版中已连接的应用转移到你的 Nous 账户。Hermes 保存账户后，即使关闭此窗口，转移也会继续。",
       "signInHeading": "登录 Nous 账户以解锁更多模型和工具。",
       "settingUp": "正在设置免费推理…",
       "finishInBrowser": "在浏览器中完成",

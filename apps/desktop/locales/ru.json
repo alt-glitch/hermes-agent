@@ -5756,6 +5756,7 @@
       "providerName": "Nous",
       "statusLabel": "Nous · {model}",
       "signIn": "Sign in",
+      "upgradeConfirmation": "Войдите, чтобы перенести приложения, подключённые на бесплатном тарифе, в свой аккаунт Nous. Когда Hermes сохранит аккаунт, закрытие этого окна уже не остановит перенос.",
       "signInHeading": "Sign in with a Nous account to unlock more models and tools.",
       "settingUp": "Setting up free inference…",
       "finishInBrowser": "Finish in your browser",

@@ -5756,6 +5756,7 @@
       "providerName": "Nous",
       "statusLabel": "Nous · {model}",
       "signIn": "Sign in",
+      "upgradeConfirmation": "Sign in to move the apps you connected on the free tier to your Nous account. Once Hermes saves the account, closing this window won’t stop the transfer.",
       "signInHeading": "Sign in with a Nous account to unlock more models and tools.",
       "settingUp": "Setting up free inference…",
       "finishInBrowser": "Finish in your browser",

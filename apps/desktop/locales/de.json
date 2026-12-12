@@ -5762,6 +5762,7 @@
       "providerName": "Nous",
       "statusLabel": "Nous · {model}",
       "signIn": "Anmelden",
+      "upgradeConfirmation": "Melden Sie sich an, um die im kostenlosen Tarif verbundenen Apps auf Ihr Nous-Konto zu übertragen. Sobald Hermes das Konto gespeichert hat, wird die Übertragung auch nach dem Schließen dieses Fensters fortgesetzt.",
       "signInHeading": "Melden Sie sich mit einem Nous-Konto an, um mehr Modelle und Tools freizuschalten.",
       "settingUp": "Kostenlose Inferenz wird eingerichtet…",
       "finishInBrowser": "Im Browser abschließen",

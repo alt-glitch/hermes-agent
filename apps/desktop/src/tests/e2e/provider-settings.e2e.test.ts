@@ -1,6 +1,6 @@
 /** Portal on a real gateway. All credentials are synthetic, all requests go to World. */
 import { expect, test } from 'bun:test'
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 import { until, World, type AppWindow } from './world'
@@ -264,3 +264,96 @@ test(`portal: provider settings read filtered logs and reconnect after gateway r
     world.close()
   }
 }, 140_000)
+
+test('portal: provider settings upgrade the free tier only on confirmation and show apps to reconnect', async () => {
+  const world = await World.create([{ text: 'unused' }])
+  const sent: string[] = []
+  const auth = join(world.home, 'auth.json')
+  const now = Math.floor(Date.now() / 1000)
+  const claims = { exp: now + 7200, iat: now, scope: 'inference:invoke', sub: 'fixture' }
+  const token = ['e30', Buffer.from(JSON.stringify(claims)).toString('base64url'), 'fixture'].join('.')
+  let approved = false
+  let validClaim = false
+  const portal = Bun.serve({
+    hostname: '127.0.0.1',
+    port: 0,
+    async fetch(request) {
+      const { origin, pathname } = new URL(request.url)
+      sent.push(pathname)
+      if (pathname === '/api/oauth/device/code')
+        return Response.json({
+          device_code: 'device-fixture',
+          user_code: 'FAKE-CODE',
+          verification_uri: origin + '/device',
+          verification_uri_complete: origin + '/device?code=FAKE-CODE',
+          expires_in: 60,
+          interval: 1,
+        })
+      if (pathname === '/api/oauth/token')
+        return approved
+          ? Response.json({ access_token: token, refresh_token: 'private-refresh', expires_in: 7200 })
+          : Response.json({ error: 'authorization_pending' }, { status: 400 })
+      if (pathname === '/api/anonymous/claim') {
+        validClaim =
+          request.headers.get('Authorization') === 'Bearer ' + token &&
+          (await request.text()).includes('anon_private') &&
+          readFileSync(auth, 'utf8').includes(token)
+        return Response.json({
+          status: 'claimed',
+          connectors: { kind: 'moved', moved_toolkits: ['github'], dropped_toolkits: ['google_calendar'] },
+        })
+      }
+      return new Response(null, { status: 404 })
+    },
+  })
+  try {
+    const origin = 'http://127.0.0.1:' + portal.port
+    const nous = { auth_method: 'anonymous', anon_token: 'anon_private', portal_base_url: origin }
+    const before = JSON.stringify({ providers: { nous } })
+    writeFileSync(auth, before)
+    const window = await world.launch({
+      env: { HOME: world.dir, HERMES_PORTAL_BASE_URL: origin },
+      entry: join(import.meta.dir, 'fixture', 'provider-login.mjs'),
+    })
+    await visit(window, 'settings?tab=providers&pview=accounts', '.s-provider-card')
+    const primary = '.s-signin button[data-variant=primary]'
+    const dialog = 'document.querySelector(".s-signin")?.innerText'
+    await window.click('.s-provider-card')
+    await window.waitFor(dialog + '?.includes("closing this window")', 'confirm before opening the browser')
+    await window.press('Escape')
+    await window.waitFor('!document.querySelector(".s-signin")', 'cancel the upgrade')
+    expect(sent).not.toContain('/api/oauth/device/code')
+    expect(readFileSync(auth, 'utf8')).toBe(before)
+    await window.click('.s-provider-card')
+    await window.waitFor('!!document.querySelector(".s-signin button[data-variant=primary]")', 'sign in')
+    await window.click(primary)
+    await window.waitFor(dialog + '?.includes("FAKE-CODE")', 'enter the device code')
+    await until(
+      () => existsSync(join(world.home, 'opened')) || null,
+      15_000,
+      'open the scripted verification page',
+    )
+    expect(readFileSync(join(world.home, 'opened'), 'utf8').trim()).toBe(origin + '/device?code=FAKE-CODE')
+    expect(sent).not.toContain('/api/anonymous/claim')
+    approved = true
+    await window.waitFor(dialog + '?.includes("Google Calendar")', 'the app to reconnect')
+    const result = await window.eval<string>(dialog)
+    expect(result).toContain('GitHub')
+    expect(result).toContain('Open Connectors')
+    expect(result).not.toContain('private')
+    expect(result).not.toContain(token)
+    expect(validClaim).toBe(true)
+    expect(sent.filter(path => path === '/api/anonymous/claim')).toHaveLength(1)
+    expect(readFileSync(join(world.home, 'shared/guest_handoff.json'), 'utf8')).not.toContain('anon_private')
+    await window.click(primary)
+    await window.waitFor(
+      '!!document.querySelector(".s-signin input")',
+      'confirm the default model separately',
+    )
+    expect(readFileSync(join(world.home, 'config.yaml'), 'utf8')).toContain('default: fake-model')
+    window.close()
+  } finally {
+    await portal.stop(true)
+    world.close()
+  }
+}, 120_000)

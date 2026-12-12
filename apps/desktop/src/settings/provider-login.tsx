@@ -1,5 +1,5 @@
 /** The server owns the sign-in attempt. Only the next browser or code step crosses the wire. */
-import type { LoginProgress, ProviderAccount } from '@hermes/wire'
+import type { LoginProgress, LoginTransfer, ProviderAccount, WireClient } from '@hermes/wire'
 import { Dialog } from 'radix-ui'
 import { useEffect, useId, useRef, useState } from 'react'
 
@@ -125,13 +125,91 @@ const ChooseModel = ({ profile, account, onDone }: LoginProps) => {
   )
 }
 
-export const SignIn = ({ profile, account, onClose, onDone }: LoginProps) => {
+export const SignIn = (props: LoginProps) => (
+  <LoginSession key={JSON.stringify([props.profile, props.account.id, props.account.free_tier])} {...props} />
+)
+
+const LoginSession = (props: LoginProps) => {
+  const { t, navigate, backends } = useServices()
+  const [started, setStarted] = useState(!props.account.free_tier)
+  const [retry, setRetry] = useState(0)
+  const [transfer, setTransfer] = useState<LoginTransfer | null>(null)
+  if (started && !transfer)
+    return (
+      <SignInAttempt
+        key={retry}
+        {...props}
+        retry={() => setRetry(value => value + 1)}
+        transferred={setTransfer}
+      />
+    )
+
+  const close = transfer ? props.onDone : props.onClose
+  const openApps = () => {
+    props.onClose()
+    navigate({
+      kind: 'page',
+      page: 'connections',
+      query: { connection: backends.connection, tab: 'connectors', agentProfile: props.profile },
+    })
+  }
+  return (
+    <Dialog.Root onOpenChange={open => !open && close()} open>
+      <Dialog.Portal>
+        <Dialog.Overlay className="app-dialog-overlay" />
+        <Dialog.Content className="app-dialog s-signin">
+          <Dialog.Title className="app-dialog-title">
+            {t.t(transfer ? 'freeTier.signedIn' : 'connectorOffer.heading')}
+          </Dialog.Title>
+          <Dialog.Description className="app-dialog-description">
+            {transfer?.lines.join(' ') ||
+              t.t(transfer ? 'freeTier.completedBody' : 'freeTier.upgradeConfirmation')}
+          </Dialog.Description>
+          <div className="app-dialog-footer">
+            {transfer ? (
+              (transfer.dropped_toolkits.length > 0 || transfer.probably_moved) && (
+                <button className="app-dialog-button" type="button" onClick={openApps}>
+                  {t.t('freeTier.openConnectors')}
+                </button>
+              )
+            ) : (
+              <button className="app-dialog-button" type="button" onClick={close}>
+                {t.t('freeTier.notNow')}
+              </button>
+            )}
+            <button
+              className="app-dialog-button"
+              data-variant="primary"
+              type="button"
+              onClick={transfer ? close : () => setStarted(true)}
+            >
+              {t.t(transfer ? 'common.continue' : 'freeTier.signIn')}
+            </button>
+          </div>
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
+  )
+}
+
+const SignInAttempt = ({
+  profile,
+  account,
+  onClose,
+  onDone,
+  retry,
+  transferred,
+}: LoginProps & {
+  readonly retry: () => void
+  readonly transferred: (result: LoginTransfer) => void
+}) => {
   const { backends, t, bridge } = useServices()
   const [progress, setProgress] = useState<LoginProgress | null>(null)
   const [failed, setFailed] = useState<string | null>(null)
   const [answer, setAnswer] = useState('')
   const [copied, setCopied] = useState(false)
-  const [retry, setRetry] = useState(0)
+  const connection = useRef<WireClient | null>(null)
+  const active = useRef(false)
   const [sending, setSending] = useState(false)
   const onComplete = useRef(onDone)
   onComplete.current = onDone
@@ -149,14 +227,15 @@ export const SignIn = ({ profile, account, onClose, onDone }: LoginProps) => {
     void bridge.invoke('shell.openExternal', { url }).catch(() => setFailed(t.t('onboarding.signInFailed')))
   }, [url, bridge, t])
   useEffect(() => {
-    if (external) return
+    active.current = true
     let closed = false
     let timer: ReturnType<typeof setTimeout> | undefined
     let cancel: (() => void) | undefined
     const start = async (): Promise<void> => {
       const client = await backends.client(profile)
       if (closed) return
-      const result = await client.call('providers.login', { id: account.id })
+      connection.current = client
+      const result = await client.call('providers.login', { id: account.id, upgrade: account.free_tier })
       const attempt = result.attempt
       cancel = () => void client.call('providers.cancel', { attempt }).catch(() => undefined)
       if (closed) {
@@ -168,7 +247,8 @@ export const SignIn = ({ profile, account, onClose, onDone }: LoginProps) => {
         setProgress(next)
         if (next.step.kind === 'done') {
           cancel = undefined
-          onComplete.current()
+          if (next.step.transfer) transferred(next.step.transfer)
+          else onComplete.current()
         } else if (next.step.kind === 'failure') {
           cancel = undefined
           setFailed(next.step.message || t.t('onboarding.signInFailed'))
@@ -182,28 +262,36 @@ export const SignIn = ({ profile, account, onClose, onDone }: LoginProps) => {
       }
       update(result)
     }
-    void start().catch(error => {
-      if (!closed) setFailed(String(error))
-    })
+    if (!external)
+      void start().catch(error => {
+        if (!closed) setFailed(String(error))
+      })
     return () => {
       closed = true
+      active.current = false
+      connection.current = null
       clearTimeout(timer)
       cancel?.()
     }
-  }, [account.id, backends, external, profile, retry, t])
+  }, [account.id, account.free_tier, backends, external, profile, transferred, t])
 
   const submit = async (): Promise<void> => {
     if (external) {
       const client = await backends.client(profile)
+      if (!active.current) return
       const result = await client.call('providers.accounts')
+      if (!active.current) return
       if (result.accounts.some(item => item.id === account.id && item.logged_in && !item.free_tier)) {
         onComplete.current()
       } else {
         setFailed(t.t('onboarding.signInDidNotFinish', { provider }))
       }
     } else if (progress !== null && step?.kind === 'question') {
-      const client = await backends.client(profile)
-      setProgress(await client.call('providers.answer', { attempt: progress.attempt, answer }))
+      const client = connection.current
+      if (!client) return
+      const next = await client.call('providers.answer', { attempt: progress.attempt, answer })
+      if (connection.current !== client) return
+      setProgress(current => (current === progress ? next : current))
       setAnswer('')
     }
   }
@@ -226,7 +314,9 @@ export const SignIn = ({ profile, account, onClose, onDone }: LoginProps) => {
           <Dialog.Title className="app-dialog-title">
             {t.t('onboarding.signInWith', { provider })}
           </Dialog.Title>
-          <Dialog.Description className="app-dialog-description">{description}</Dialog.Description>
+          <Dialog.Description className="app-dialog-description">
+            {step?.kind === 'failure' ? t.t('freeTier.didNotComplete') : description}
+          </Dialog.Description>
           {clipboard && (
             <div className="s-signin-command">
               <code>{clipboard}</code>
@@ -242,6 +332,7 @@ export const SignIn = ({ profile, account, onClose, onDone }: LoginProps) => {
               </button>
             </div>
           )}
+          {code && <p className="s-provider-hint">{t.t('freeTier.doNotShare')}</p>}
           {failed !== null && (
             <p className="s-provider-status" role="alert">
               {failed}
@@ -288,17 +379,7 @@ export const SignIn = ({ profile, account, onClose, onDone }: LoginProps) => {
                 {t.t('common.cancel')}
               </button>
               {failed !== null && !external ? (
-                <button
-                  className="app-dialog-button"
-                  type="button"
-                  onClick={() => {
-                    setFailed(null)
-                    setAnswer('')
-                    setProgress(null)
-                    opened.current = ''
-                    setRetry(value => value + 1)
-                  }}
-                >
+                <button className="app-dialog-button" type="button" onClick={retry}>
                   {t.t('common.retry')}
                 </button>
               ) : (
