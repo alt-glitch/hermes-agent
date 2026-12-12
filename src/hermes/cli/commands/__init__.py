@@ -10,6 +10,7 @@ __all__ = [
     "dashboard",
     "doctor",
     "dump",
+    "fallback",
     "group_help",
     "logs",
     "mcp",

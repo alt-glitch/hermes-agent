@@ -183,3 +183,5 @@ class AssistantTurn:
     # The stream ended before the reply did (`main`'s partial-stream stub): `text` is what arrived,
     # `finish` is LENGTH so the turn continues from it, and no call it was writing is dispatched.
     partial: bool = False
+    # The chat endpoint can report a snapshot or a different deployment than the model requested.
+    reported_model: str = field(default="", repr=False)

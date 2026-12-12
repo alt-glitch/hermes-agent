@@ -270,15 +270,16 @@ def _chunk_of(reply: Any) -> dict[str, Any]:
     for choice in reply.get("choices") or ():
         message = dict(choice.get("message") or {})
         message["tool_calls"] = [{**call, "index": i} for i, call in enumerate(message.get("tool_calls") or ())]
-        choices.append({"index": choice.get("index", 0), "delta": message,
+        choices.append({"index": choice.get("index", 0), "delta": message, "error": choice.get("error"),
                         "finish_reason": choice.get("finish_reason")})
-    return {k: v for k, v in (("choices", choices), ("usage", reply.get("usage")), ("error", reply.get("error")))
+    return {k: v for k, v in (("choices", choices), ("model", reply.get("model")),
+                              ("usage", reply.get("usage")), ("error", reply.get("error")))
             if v is not None}
 
 
 def _checked(event: dict[str, Any]) -> dict[str, Any]:
     """An error event mid-stream raises, classified."""
-    if isinstance(event.get("error"), dict):
+    if isinstance(event.get("error"), dict) and any(event["error"].values()):
         error = event["error"]
         code = str(error.get("code") or error.get("type") or "")
         raise ModelError(classify(None, str(error.get("message") or error), code=code))

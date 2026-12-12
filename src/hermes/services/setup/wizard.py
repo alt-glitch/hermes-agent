@@ -816,9 +816,9 @@ def guidance(ctx: Ctx, reason: str | None) -> None:
              "Run 'hermes setup' in an interactive terminal to use the full wizard.", None)
 
 
-def model_only(ctx: Ctx) -> Flow[Ending]:
-    """`hermes model`."""
-    files = Files(ctx.home)
+def model_only(ctx: Ctx, files: Files | None = None) -> Flow[Ending]:
+    """The provider picker for `hermes model` and `hermes fallback add`."""
+    files = files or Files(ctx.home)
     yield from sections(ctx, [("Model", lambda: model_setup.choose(ctx, files))])
     return Ending()
 

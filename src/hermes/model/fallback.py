@@ -2,7 +2,8 @@
 
 `fallback_chain(config)` is the ordered list of routes to try after the main one fails with a
 reason whose ladder says FALLBACK: `fallback_providers` first, then the legacy `fallback_model`,
-the same route never twice. `scoped_chain` is the chain of a route owner that may pin its own
+the same route never twice. `chain_entries(config)` is that chain as the declared entries it is made
+of (what `hermes fallback` shows and writes back). `scoped_chain` is the chain of a route owner that may pin its own
 primary (a subagent, a cron job). `auxiliary_request` is the route of a side task (`auxiliary.<task>`).
 """
 
@@ -74,10 +75,16 @@ def _request(entry: Mapping[str, object], agent: Mapping[str, object], environ: 
     return RouteRequest.from_section(section, agent, api_key=_entry_key(entry, environ), config=config)
 
 
-def fallback_chain(config: Mapping[str, object], environ: Mapping[str, str]) -> tuple[RouteRequest, ...]:
-    agent = _mapping(config.get("agent"))
+def chain_entries(config: Mapping[str, object], *,
+                  raw: Mapping[str, object] | None = None) -> tuple[dict[str, object], ...]:
+    """The declared entries the chain is made of, in order, each a fresh copy with `provider` and `model`
+    stripped and a `base_url` without surrounding blanks or a trailing slash; every other field as written.
+    Supply the matching raw config to preserve interpolation references when editing a chain. Deduplication
+    and validity always refer to effective values, so the one-based menu positions stay aligned.
+    """
     seen: set[tuple[str, str, str]] = set()
-    chain: list[RouteRequest] = []
+    chain: list[dict[str, object]] = []
+    originals = {where: entry for key in KEYS for where, entry in _declared(key, raw.get(key))} if raw else {}
     for key in KEYS:
         for where, entry in _declared(key, config.get(key)):
             if not isinstance(entry, Mapping) or _problem(where, entry) is not None:
@@ -85,8 +92,22 @@ def fallback_chain(config: Mapping[str, object], environ: Mapping[str, str]) -> 
             if (identity := _identity(entry)) in seen:
                 continue
             seen.add(identity)
-            chain.append(_request(entry, agent, environ, config))
+            if raw is not None:
+                entry = originals.get(where)
+                if not isinstance(entry, Mapping):
+                    raise ValueError("Cannot edit a fallback entry supplied by a configuration reference.")
+            kept = {str(k): v for k, v in entry.items()}
+            kept.update(provider=str(entry.get("provider")).strip(), model=str(entry.get("model")).strip())
+            base_url = entry.get("base_url")
+            if isinstance(base_url, str) and base_url.strip().rstrip("/"):
+                kept["base_url"] = base_url.strip().rstrip("/")
+            chain.append(kept)
     return tuple(chain)
+
+
+def fallback_chain(config: Mapping[str, object], environ: Mapping[str, str]) -> tuple[RouteRequest, ...]:
+    agent = _mapping(config.get("agent"))
+    return tuple(_request(entry, agent, environ, config) for entry in chain_entries(config))
 
 
 def scoped_chain(inherited: tuple[RouteRequest, ...], declared: Any, *, pinned: bool,

@@ -17,7 +17,7 @@ from typing import Any
 from hermes.model import moonshot_schema
 from hermes.model import reasoning as reasoning_rules
 from hermes.model.cache_markers import envelope_markers
-from hermes.model.errors import Classified, ModelError, Reason
+from hermes.model.errors import Classified, ModelError, Reason, classify
 from hermes.model.repetition import dominated
 from hermes.model.types import (
     ApiMode,
@@ -88,9 +88,9 @@ def carriers(route: Route) -> frozenset[str]:
     for keys, providers, hosts in CARRIER_ROUTES:
         if route.provider in providers or any(_on_host(host, h) for h in hosts):
             return keys
-    from hermes.model.routing import _is_local
+    from hermes.model.routing import is_local
 
-    return frozenset({RC, R}) if _is_local(route.endpoint) else frozenset({RC})
+    return frozenset({RC, R}) if is_local(route.endpoint) else frozenset({RC})
 
 
 def must_echo(route: Route) -> bool:
@@ -473,14 +473,22 @@ class Accumulator:
     calls: dict[int, _Call] = field(default_factory=dict)
     finish: str | None = None
     usage: Usage | None = None
+    reported_model: str = ""
     details: list[dict[str, Any]] = field(default_factory=list)   # `reasoning_details`, replayed as they came
 
     def feed(self, chunk: Mapping[str, Any]) -> list[TextDelta | ReasoningParts]:
         """Fold one chunk in; returns the text and reasoning it carried, for a live display."""
+        if isinstance(model := chunk.get("model"), str) and model:
+            self.reported_model = model
         if isinstance(chunk.get("usage"), dict):
             self.usage = _usage(chunk["usage"])
         deltas: list[TextDelta | ReasoningParts] = []
         for choice in chunk.get("choices") or ():
+            error = choice.get("error")
+            if isinstance(error, Mapping) and any(error.values()):
+                raise ModelError(classify(None, str(error.get("message") or error), code=str(error.get("code") or "")))
+            if choice.get("finish_reason") == "error":
+                raise ModelError(Classified(Reason.incomplete_response, None, "Provider reply ended with an error."))
             delta = choice.get("delta") or {}
             if text := delta.get("content"):
                 self.text.append(text)
@@ -545,7 +553,7 @@ class Accumulator:
             complete.append(ToolCall(call.id, call.name, text if text.strip() else canonical or text))
         return AssistantTurn(text="".join(self.text), tool_calls=tuple(complete), finish=finish, usage=self.usage,
                              reasoning="".join(self.reasoning) or None, truncated=tuple(truncated),
-                             reasoning_details=tuple(self.details))
+                             reasoning_details=tuple(self.details), reported_model=self.reported_model)
 
 
     def _cut_short(self) -> AssistantTurn | None:
@@ -562,7 +570,8 @@ class Accumulator:
         dropped = any(not raw.strip() or canonical_arguments(raw) is None or dominated(raw) for raw in arguments)
         if dropped or (not calls and self.usage is None):
             return AssistantTurn(text=text, tool_calls=(), finish=Finish.LENGTH, usage=self.usage, reasoning=reasoning,
-                                 truncated=tuple(TruncatedCall(c.id, c.name) for c in calls), partial=True)
+                                 truncated=tuple(TruncatedCall(c.id, c.name) for c in calls), partial=True,
+                                 reported_model=self.reported_model)
         return None
 
 

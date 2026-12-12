@@ -57,7 +57,7 @@ from hermes.model.credentials import (
 )
 from hermes.model.errors import Classified, ModelError, Reason, spends_allowance
 from hermes.model.provider_table import Catalog
-from hermes.model.routing import RouteError, RouteRequest, resolve
+from hermes.model.routing import RouteError, RouteRequest, fallback_ready, resolve
 from hermes.model.types import ApiMode, AssistantTurn, ChatRequest, Delta, Finish, Route, Secret, TextDelta
 
 R = Reason
@@ -693,7 +693,7 @@ class Caller:
             except RouteError:
                 self._unavailable.add(key)
                 continue
-            if _identity(route) == _identity(self.route) or not _usable(route):
+            if _identity(route) == _identity(self.route) or not fallback_ready(route):
                 self._unavailable.add(key)
                 continue
             previous, self.route = self.route, route
@@ -717,12 +717,6 @@ class Caller:
 def _identity(route: Route) -> tuple[str, str, str]:
     """What names a route for a switch: provider, model and endpoint (two `custom` endpoints differ)."""
     return route.provider, route.model, route.endpoint.url
-
-
-def _usable(route: Route) -> bool:
-    """A route a fallback may take: it has a key, or needs none (a local endpoint, AWS, a login)."""
-    return bool(route.api_key) or route.local_runtime or route.endpoint.is_loopback \
-        or route.api_mode is ApiMode.BEDROCK or not route.quirks.keys
 
 
 def _summary(found: Classified) -> str:

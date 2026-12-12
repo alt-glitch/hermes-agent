@@ -37,8 +37,10 @@ _ENDPOINT_FIELDS = ("api_key", "api", "key_env", "api_key_env")
 class Files:
     """One home's setup files. `created` is true once this run created `config.yaml`."""
 
-    def __init__(self, home: Path) -> None:
+    def __init__(self, home: Path, *, select_route: Callable[[SetRoute], None] | None = None) -> None:
         self.home = home
+        # A fallback picker takes the selected route without replacing the primary, even temporarily.
+        self.select_route = select_route
         self.store = ConfigStore(home)
         self.created = False
 
@@ -51,6 +53,9 @@ class Files:
         stamp = routed = False
         for change in changes:
             match change:
+                case SetRoute() if self.select_route is not None:
+                    self.select_route(change)
+                    stamp = True
                 case SetRoute():
                     edits.append(self._route(change))
                     stamp = routed = True
