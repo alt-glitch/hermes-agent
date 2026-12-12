@@ -14,12 +14,13 @@ import queue
 import threading
 import time
 from collections.abc import Iterable, Iterator, Mapping
+from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
 from hermes.core import units
 from hermes.model import ApiMode, Cancelled, Classified, ModelError, Provider, Reason
 from hermes.model.provider_table import WIRES
-from hermes.plugins.runtime.call import describe
+from hermes.plugins.runtime.call import MAX_STUCK, Failed, call_in_worker, describe
 
 if TYPE_CHECKING:
     from hermes_plugin import ModelProvider
@@ -185,63 +186,78 @@ def _pump(fn: Any, call: ProviderCall, cancel: Cancel, timeout: float, stuck: An
           ) -> Iterator[Mapping[str, Any]]:
     """The transport's chunks, produced on a worker thread; raises `Cancelled`, or `ModelError` for a raise,
     a non-dict chunk, or *timeout* seconds without one."""
-    from hermes.plugins.runtime.call import MAX_STUCK
-
     if stuck.count() >= MAX_STUCK:
         raise _error(Reason.plugin_unavailable,
                      f"{MAX_STUCK} earlier calls into the plugin never returned; restart Hermes")
     chunks: queue.Queue[Any] = queue.Queue(maxsize=256)
-    worker = threading.Thread(target=_produce, args=(fn, call, chunks), name=f"hermes-plugin:{name}", daemon=True)
+    closed = threading.Event()
+    request = replace(call, cancelled=lambda: closed.is_set() or call.cancelled())
+    worker = threading.Thread(target=_produce, args=(fn, request, chunks), name=f"hermes-plugin:{name}", daemon=True)
     worker.start()
-    waited_since = time.monotonic()
-    while True:
-        if cancel.is_set:
-            _abandon(worker, stuck)
-            raise Cancelled(cancel.reason or "interrupted")
-        try:
-            item = chunks.get(timeout=_POLL)
-        except queue.Empty:
-            if time.monotonic() - waited_since > timeout:
-                _abandon(worker, stuck)
-                raise _error(Reason.timeout, f"the provider sent nothing for {timeout:.0f} s") from None
-            continue
+    try:
         waited_since = time.monotonic()
-        if item is _DONE:
-            return
-        if isinstance(item, BaseException):
-            raise _translate(item) from item
-        if not isinstance(item, Mapping):
-            raise _error(Reason.format_error, f"the plugin's transport yielded {type(item).__name__}, not a dict")
-        yield item
+        while True:
+            if cancel.is_set:
+                raise Cancelled(cancel.reason or "interrupted")
+            try:
+                item = chunks.get(timeout=_POLL)
+            except queue.Empty:
+                if time.monotonic() - waited_since > timeout:
+                    raise _error(Reason.timeout, f"the provider sent nothing for {timeout:.0f} s") from None
+                continue
+            waited_since = time.monotonic()
+            if item is _DONE:
+                return
+            if isinstance(item, ModelError):
+                raise item
+            yield item
+    finally:
+        # A rejected chunk or an early end to parsing can strand a producer on
+        # a full queue. Wake it before counting any truly unresponsive worker.
+        closed.set()
+        chunks.shutdown(immediate=True)
+        worker.join(0.5)
+        if worker.is_alive():
+            stuck.add(worker)
 
 
 def _produce(fn: Any, call: ProviderCall, chunks: queue.Queue[Any]) -> None:
+    def stream() -> ModelError | None:
+        try:
+            for chunk in fn(call):
+                if call.cancelled():
+                    break
+                if not isinstance(chunk, Mapping):
+                    return _error(Reason.format_error,
+                                  f"the plugin's transport yielded {type(chunk).__name__}, not a dict")
+                chunks.put(dict(chunk))
+        except BaseException as error:
+            # Exception formatting can itself raise or hang. It shares this
+            # worker's read deadline and must never run on the consuming turn.
+            return _translate(error)
+        return None
+
+    failure = call_in_worker(stream)
+    if isinstance(failure, Failed):
+        failure = ModelError(Classified(Reason.unknown, None, "Unreadable plugin transport error", fallback=False))
     try:
-        for chunk in fn(call):
-            chunks.put(chunk)
-            if call.cancelled():
-                break
-    except BaseException as error:  # every failure of plugin code becomes the turn's error, never the host's
-        chunks.put(error)
+        chunks.put(failure or _DONE)
+    except queue.ShutDown:
         return
-    chunks.put(_DONE)
-
-
-def _abandon(worker: threading.Thread, stuck: Any) -> None:
-    worker.join(0.5)
-    if worker.is_alive():
-        stuck.add(worker)
 
 
 def _translate(error: BaseException) -> ModelError:
     from hermes_plugin.provider import ProviderError
 
     if isinstance(error, ModelError):
-        return error
+        # Do not hand a plugin-defined exception (or its __str__) to the turn.
+        return ModelError(error.classified, attempts=error.attempts, route=error.route, stage=error.stage)
     if isinstance(error, ProviderError):
         reason = Reason(error.reason) if error.reason in Reason.__members__ else Reason.unknown
         wait = None if error.retry_after is None else units.seconds(error.retry_after)
-        return ModelError(Classified(reason, error.status, str(error), wait,
+        # Preserve explicit fallback refusal even if the plugin overrides __str__.
+        message = error.args[0] if len(error.args) == 1 and type(error.args[0]) is str else str(error)
+        return ModelError(Classified(reason, error.status, message, wait,
                                      fallback=error.fallback is not False))
     return _error(Reason.unknown, describe(error))
 

@@ -80,13 +80,18 @@ def _invoke(fn: Callable[..., Any], args: tuple[Any, ...], *, inline: bool) -> A
         return Failed(reason, error=error)
 
 
+def call_in_worker(fn: Callable[..., Any], *args: Any) -> Any:
+    """An existing deadline worker owns this call. Only the waiting user thread receives Ctrl-C."""
+    return _invoke(fn, args, inline=False)
+
+
 def _with_deadline(fn: Callable[..., Any], args: tuple[Any, ...], deadline: float, stuck: Stuck | None,
                    name: str) -> Any:
     box: list[Any] = []
     context = contextvars.copy_context()
 
     def run() -> None:
-        box.append(context.run(_invoke, fn, args, inline=False))
+        box.append(context.run(call_in_worker, fn, *args))
 
     worker = threading.Thread(target=run, name=f"hermes-plugin:{name}", daemon=True)
     started = time.monotonic()
