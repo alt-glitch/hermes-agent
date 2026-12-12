@@ -232,20 +232,27 @@ def upgrade(auth: pool.Auth, args: pool.Args) -> None:
     """`hermes auth upgrade`: sign in with a Nous account (from the free tier, or from nothing), in `main`'s words
     (`hermes_cli/anon_sign_in_cli.py`); nothing is saved before the token is granted. Exit 0 signed in (or already),
     1 not, 130 interrupted."""
-    from hermes.cli.commands.auth.logins import console
+    from hermes.cli.commands.auth import app_transfer
+    from hermes.cli.commands.auth.logins import console, places
     from hermes.core import units
-    from hermes.model.credentials.login import Cancelled, LoginFailed, free_tier, nous, transport
+    from hermes.model.credentials.login import Cancelled, LoginFailed, free_tier, handoff, nous, transport
     from hermes.model.credentials.signin import store_nous
 
-    if free_tier.signed_in_account(auth.store.read().provider_state("nous"), units.epoch_seconds(time.time())):
-        print(free_tier.ALREADY_SIGNED_IN)
-        return
+    before = auth.store.read()
     terminal = console(auth)
+    if free_tier.signed_in_account(before.provider_state("nous"), units.epoch_seconds(time.time())):
+        print(free_tier.ALREADY_SIGNED_IN)
+        app_transfer.report(auth, terminal)
+        return
     timeout = units.seconds(float(getattr(args, "timeout", None) or 15.0))
     try:
-        done = free_tier.upgrade(terminal, transport(), timeout=timeout,
+        site = places(auth)
+        previous = handoff.guest(before, site)
+        done = free_tier.upgrade(terminal, transport(), timeout=timeout, previous=previous,
                                  open_browser=not getattr(args, "no_browser", False) and not terminal.remote)
-        store_nous(auth.store, auth.sources, done.state, terminal.now())
+        now = terminal.now()
+        handoff.save(auth.store, site, before, done.state, now,
+                     lambda: store_nous(auth.store, auth.sources, done.state, now))
     except (KeyboardInterrupt, Cancelled):
         print(free_tier.CANCELLED)
         raise Exit(code=130) from None
@@ -259,6 +266,7 @@ def upgrade(auth: pool.Auth, args: pool.Args) -> None:
             print(f"Sign-in failed: {error}" if str(error) else free_tier.NOT_COMPLETED)
         raise Exit(code=1) from None
     print(f"Signed in as {done.email}." if done.email else "Signed in.")
+    app_transfer.report(auth, terminal)
 
 
 # What `auth remove` cleans beyond the row -----------------------------------------------------

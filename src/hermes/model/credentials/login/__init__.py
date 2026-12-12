@@ -16,4 +16,4 @@ from hermes.model.credentials.login.flow import Cancelled, Console, LoginFailed,
 __all__ = ["Cancelled", "Console", "LoginFailed", "transport"]
 
 # The submodules other packages may import (scripts/lint/boundaries.py checks it).
-__all__ += ["anthropic", "codex", "free_tier", "minimax", "nous", "openrouter", "qwen", "xai"]
+__all__ += ["anthropic", "codex", "free_tier", "handoff", "minimax", "nous", "openrouter", "qwen", "xai"]

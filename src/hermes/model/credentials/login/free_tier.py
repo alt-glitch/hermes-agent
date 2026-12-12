@@ -325,15 +325,16 @@ class Upgraded:
     email: str
 
 
-def upgrade(console: Console, post: Post, *, timeout: Seconds, open_browser: bool) -> Upgraded:
+def upgrade(console: Console, post: Post, *, timeout: Seconds, open_browser: bool,
+            previous: Mapping[str, object] | None = None) -> Upgraded:
     """The Nous device sign-in as `hermes auth upgrade` runs it (`main`'s `run_sign_in`): its own words, the
     device's own poll interval, the account's state settled as a login, not stored. Raises `nous.SignInCopy`,
     `nous.CodeExpired`, `LoginFailed`, `OSError`."""
     env = console.environ
-    portal = nous.portal_of({}, env)
+    origin = portal(previous or {}, env)
     scope = nous.install_scope(nous.INVOKE, env)
     try:
-        data = nous._device_code(console, post, portal, nous.CLIENT_ID, scope, timeout)
+        data = nous._device_code(console, post, origin, nous.CLIENT_ID, scope, timeout)
     finally:
         console.say(UPGRADE_START)  # `main` says it with the code, or before the failure to get one
     expires_in, interval = int(data["expires_in"]), int(data.get("interval") or 5)
@@ -341,12 +342,12 @@ def upgrade(console: Console, post: Post, *, timeout: Seconds, open_browser: boo
                              open_browser=open_browser, swallow=True, expires_in=seconds(max(1, expires_in)))
     console.say(f"  {DO_NOT_SHARE}")
     console.say(WAITING)
-    poll = nous._poll(portal, nous.CLIENT_ID, str(data["device_code"]), data, timeout)
+    poll = nous._poll(origin, nous.CLIENT_ID, str(data["device_code"]), data, timeout)
     token = poll_device(console, post, dataclasses.replace(poll, interval=seconds(max(1, interval))))
     now = console.now()
     ttl = nous._ttl(token.get("expires_in", 0))
     state: dict[str, object] = {
-        "portal_base_url": portal, "client_id": nous.CLIENT_ID,
+        "portal_base_url": origin, "client_id": nous.CLIENT_ID,
         "inference_base_url": nous.inference_url(nous._base(token.get("inference_base_url")), env) or nous.INFERENCE,
         "scope": token.get("scope") or scope, "token_type": token.get("token_type", "Bearer"),
         "access_token": token["access_token"], "refresh_token": token.get("refresh_token"),

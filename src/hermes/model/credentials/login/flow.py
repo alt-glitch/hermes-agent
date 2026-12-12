@@ -179,7 +179,10 @@ def transport(verify: bool | str = True) -> Post:
 
     def post(request: TokenRequest) -> TokenReply:
         body = request.body if request.method != "GET" else None
-        outgoing = urllib.request.Request(request.url, data=body, headers=dict(request.headers), method=request.method)
+        outgoing = urllib.request.Request(request.url, data=body, method=request.method)
+        for key, value in request.headers:
+            # A redirect must never carry the login's bearer or shared secret to a second endpoint.
+            outgoing.add_unredirected_header(key, value)
         try:
             with urllib.request.urlopen(outgoing, timeout=request.timeout, context=context) as reply:
                 return TokenReply(reply.status, reply.read(1 << 20), dict(reply.headers))

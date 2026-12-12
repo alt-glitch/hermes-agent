@@ -100,7 +100,7 @@ class Grant:
 @dataclass(frozen=True, slots=True)
 class TokenRequest:
     url: str
-    headers: tuple[tuple[str, str], ...]
+    headers: tuple[tuple[str, str], ...] = field(repr=False)
     body: bytes = field(repr=False)
     timeout: Seconds
     method: str = "POST"

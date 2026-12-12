@@ -216,10 +216,8 @@ CLAIM_PATH = "/api/anonymous/claim"
 
 
 def test_upgrade_from_the_free_tier(tmp_path: Path) -> None:
-    """Everything as `main` does but its handoff, which is not built here (`plans/model.md` R4.3, "Not done"):
-    `main` then moves the free tier's connected apps into the account (`guest_handoff`: `POST
-    /api/anonymous/claim` with the account's token, and its line). This tree has no connectors, so a free tier
-    here has no apps to move; the difference stays visible: `main` must still send the claim and say the line."""
+    """95eab91000 stripped the handoff from this comparison before hosted connectors were available.
+    An explicit upgrade now has to preserve the original request, message and both login files."""
     prepare(tmp_path, {"home/auth.json": {"version": 1, "providers": {"nous": GUEST}}})
     stand_in = nous_stand_in([GRANTED])
     stand_in.routes[(PORTAL, CLAIM_PATH)] = ok({"status": "claimed", "connectors": {}})
@@ -232,14 +230,15 @@ def test_upgrade_from_the_free_tier(tmp_path: Path) -> None:
                 getattr(route, "reset", lambda: None)()
             results[side] = logins.run_plain(side, tmp_path, UPGRADE, environ, "")
             sent[side] = logins.requests_of(server.seen)
+            handoffs = [row for row in server.seen if row[2] == CLAIM_PATH]
+            assert len(handoffs) == 1
+            assert handoffs[0][3]["authorization"] == f"Bearer {logins.NOUS_TOKEN}"
     port = stand_in.url.rsplit(":", 1)[1]
     main_out, new_out = (logins.scrub(results[s][0], tmp_path, s, port) for s in ("main", "new"))
-    handoff = [line for line in main_out.splitlines(keepends=True) if "free-tier apps" in line]
-    assert handoff and new_out == "".join(line for line in main_out.splitlines(keepends=True) if line not in handoff)
+    assert "free-tier apps" in main_out and new_out == main_out
     assert results["new"][1:] == results["main"][1:]
-    assert [r for r in sent["main"] if r[2] == CLAIM_PATH] and [r for r in sent["new"] if r[2] == CLAIM_PATH] == []
-    assert sent["new"] == [r for r in sent["main"] if r[2] != CLAIM_PATH]
-    assert files(tmp_path, "new")["auth"] == files(tmp_path, "main")["auth"]
+    assert sent["new"] == sent["main"]
+    assert files(tmp_path, "new") == files(tmp_path, "main")
 
 
 def test_upgrade_with_the_portal_down(tmp_path: Path) -> None:
