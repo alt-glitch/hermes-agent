@@ -641,3 +641,11 @@ equivalent work.
 ### Offline prompt report
 
 `hermes prompt-size` now measures the prompt and tool list that the builders actually emit. The skill index returns each entry alongside its text so diagnostics need no second frontmatter parser. The original's `hermes_cli/prompt_size.py` simulates a platform without marking the process interactive. Keep session-only tools gated during inspection. Both processes must see the same runtime directory (otherwise one includes the computer-use driver). The documented notice wording changes the stable block by 184 characters and 182 UTF-8 bytes on both comparison fixtures. With that difference accounted for, the reports match for CLI and Telegram, including toolset and skill costs. The 68 focused tests passed. Seven alternating offline launches per side in a common empty working directory took 2,270 ms and 302 ms median respectively (7.5×). The earlier error-exit timing is discarded.
+
+### Bot Chat ownership
+
+Selecting an agent should find the same conversation after compression, a side chat, or a restart. The original Desktop's `plugins/hermes-bots/canonical-chat.ts` and fixes #91791, #92042, #130980 and `b9f6e12ced` explain why recency, cached session ids and a page of history can each lose a conversation. Follow the storage behavior of `persistence/sqlite/conversation/_store/titles.py` on main. An explicit archive releases the title and keeps the conversation available in Archived, even though older user-guide copy says it stays hidden. Automatic cleanup preserves the title.
+
+Use the existing profile writer as in Datasette's `database.py::_execute_write_fn`. One immediate transaction resolves the unique title, folds legacy segments to the root, and recovers or creates the conversation. Cron and Desktop share that operation. Keep client routes scoped to the owning backend as in t3code's `threadRoutes.ts` and its tests. Only creating an agent should submit an introduction. A click on an existing profile must never spend a model turn.
+
+First checks covered two independent writers, a newer side chat, restart and five archive cases. Nine tests passed including the cron gateway comparison against main and actual delivery. The six storage tests passed again after giving read-only lookups a consistent snapshot.

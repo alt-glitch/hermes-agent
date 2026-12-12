@@ -19,6 +19,7 @@ from typing import Any
 
 from hermes.core.json import as_int, as_object
 from hermes.store import lineage, queries, skill_turns
+from hermes.store.bot_chat import TITLE as BOT_CHAT_TITLE
 from hermes.store.db import Database, SchemaMismatch, upgrade_existing
 from hermes.store.queries import (
     Archived,
@@ -623,7 +624,6 @@ def _shape(raw: str) -> str:
 # --- user edits: titles, pins, deletes ----------------------------------------------------------
 
 TITLE_MAX = 100
-BOT_CHAT_TITLE = "Bot Chat"  # a hidden row holding it is a bot's canonical chat: its title is its identity
 _TITLE_DROPPED = re.compile(  # controls (not tab or line ends), zero-width, bidi, object marks
     r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff\ufffc\ufff9-\ufffb]")
 _GHOST = ("message_count = 0 AND ended_at IS NOT NULL AND archived = 0"

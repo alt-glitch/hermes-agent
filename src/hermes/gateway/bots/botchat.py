@@ -5,20 +5,20 @@ The Bot Chat's identity is its title (`main`'s contract: the desktop's Agents vi
 and cron all address it so); the session id behind the title is looked up at each delivery, so a
 retired Bot Chat makes the next delivery create a new one. The title is unique in `state.db`, which
 is what makes creation safe against a desktop or a second delivery creating it at the same moment:
-the loser of the insert reads the winner's row.
+the lookup and creation share one immediate transaction.
 
 A message is admitted through the profile's rpc registry (`turn.send` with `notice`), under a
 request id that is a pure function of what is delivered (`delivery_id`). The registry stores that id
 before the turn runs and answers a second send of it as a duplicate, so a retried delivery, or one
 repeated after a restart, never puts the message in twice.
 """
-import contextlib
 import hashlib
 import json
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, NewType
 
-from hermes.core.clock import Instant
+from hermes.store import bot_chat
+from hermes.store.bot_chat import find as find
 
 if TYPE_CHECKING:
     from hermes.rpc.host import App
@@ -52,31 +52,9 @@ class Admitted:
     duplicate: bool   # this delivery was admitted before: nothing new was put in
 
 
-def find(db: Database) -> str | None:
-    """The id of the session holding the Bot Chat title, or None when the profile has none."""
-    from hermes.store.sessions import BOT_CHAT_TITLE
-
-    row = db.read(lambda conn: conn.execute("SELECT id FROM sessions WHERE title = ?", (BOT_CHAT_TITLE,)).fetchone())
-    return str(row[0]) if row is not None else None
-
-
 def ensure(db: Database) -> str:
-    """The Bot Chat's session id, its empty row created first when the profile has none."""
-    from hermes.core.ids import new_local_session_id
-    from hermes.store.catalog import TitleTaken
-    from hermes.store.session_rows import Reservation, reserve
-    from hermes.store.sessions import BOT_CHAT_TITLE
-
-    found = find(db)
-    if found is not None:
-        return found
-    with contextlib.suppress(TitleTaken):   # created meanwhile (a desktop, another delivery): that row is it
-        reserve(db, Reservation(id=new_local_session_id(), source=SOURCE, title=BOT_CHAT_TITLE, system_prompt=None,
-                                lock=None, at=Instant.now().epoch_seconds))
-    found = find(db)
-    if found is None:
-        raise RuntimeError("the Bot Chat could not be created")
-    return found
+    """Use the same profile registry as an interactive open."""
+    return bot_chat.ensure(db, source=SOURCE).root
 
 
 def admit(app: App, request: DeliveryId, text: str, cwd: str) -> Admitted:
