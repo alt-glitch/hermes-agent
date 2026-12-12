@@ -506,3 +506,40 @@ test('a passive local preview checks the listed host again at the serving gatewa
     },
   ])
 })
+
+test('refocusing a stale Library checks the current source once and leaves an in-flight check alone', async () => {
+  let checks = 0
+  let now = 123
+  const pending = Promise.withResolvers<unknown>()
+  const checking = Promise.withResolvers<void>()
+  const backends = await connected(method => {
+    if (method === 'sessions.query')
+      return {
+        rows: [{ session: sessionAt(1, 1), match: null, live: false }],
+        used: 'none',
+        took_ms: 1,
+        next: null,
+      }
+    if (method !== 'sessions.artifacts') throw new Error(method)
+    checks++
+    if (checks !== 2 || now <= 30_123) return { items: [file(1, 1)], before: null }
+    checking.resolve()
+    return pending.promise
+  }, 'local')
+  const library = createLibrary(backends)
+  const clock = () => now
+  const focus = () => library.refresh(['a'], clock, 'focus')
+  await library.refresh(['a'], clock)
+  now += 30_000
+  await focus()
+  expect(checks).toBe(1)
+  now++
+  const update = focus()
+  await checking.promise
+  await focus()
+  expect(checks).toBe(2)
+  pending.resolve({ items: [{ ...file(1, 1), source: { token: 'guest' } }], before: null })
+  await update
+  expect(library.state.get().rows[0]?.source).toEqual({ token: 'guest' })
+  expect(library.state.get().updated).toBe(now)
+})

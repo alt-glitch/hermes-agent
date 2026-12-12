@@ -217,10 +217,13 @@ export const ArtifactsPage = ({ query }: PageProps) => {
   const search = queries[tab]
   const needle = useDeferredValue(search.trim().toLowerCase())
   const choose = (kind: Tab) => navigate({ kind: 'page', page: 'artifacts', query: { ...query, tab: kind } })
-  const refresh = useCallback(() => {
-    const names = new Set([backends.home(), ...(listed?.profiles.map(p => p.name) ?? [])])
-    void library.refresh([...names], clock)
-  }, [backends, clock, listed, library])
+  const refresh = useCallback(
+    (reason?: 'focus') => {
+      const names = new Set([backends.home(), ...(listed?.profiles.map(p => p.name) ?? [])])
+      void library.refresh([...names], clock, reason)
+    },
+    [backends, clock, listed, library],
+  )
   useEffect(() => {
     refresh()
     const key = (event: KeyboardEvent) => {
@@ -229,8 +232,13 @@ export const ArtifactsPage = ({ query }: PageProps) => {
         refresh()
       }
     }
+    const focus = () => refresh('focus')
+    window.addEventListener('focus', focus)
     window.addEventListener('keydown', key)
-    return () => window.removeEventListener('keydown', key)
+    return () => {
+      window.removeEventListener('focus', focus)
+      window.removeEventListener('keydown', key)
+    }
   }, [refresh])
   const all = useMemo(() => distinct(rows), [rows])
   const counts = useMemo(() => {
@@ -311,7 +319,7 @@ export const ArtifactsPage = ({ query }: PageProps) => {
               type="button"
               aria-label={reloadLabel}
               disabled={loading}
-              onClick={refresh}
+              onClick={() => refresh()}
               title={
                 updated
                   ? t.t('features.library.summary', {
@@ -331,7 +339,7 @@ export const ArtifactsPage = ({ query }: PageProps) => {
           {errors.length > 0 && (
             <div role="alert">
               <span title={errors.join('\n')}>{t.t('features.library.errorTitle')}</span>
-              <button type="button" onClick={refresh}>
+              <button type="button" onClick={() => refresh()}>
                 {t.t('features.library.retry')}
               </button>
             </div>

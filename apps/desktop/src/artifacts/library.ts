@@ -61,6 +61,7 @@ export const readOutputs = async (read: ReadPage, signal: AbortSignal): Promise<
 }
 
 const recent = 30
+const staleAfterMs = 30_000
 const reason = (error: unknown) => (error instanceof Error ? error.message : String(error))
 
 const flatten = (entries: Iterable<Indexed>): readonly LibraryItem[] =>
@@ -132,7 +133,15 @@ export const createLibrary = (backends: Backends) => {
     )
   }
 
-  const refresh = async (profiles: readonly string[], clock: () => number) => {
+  const refresh = async (
+    profiles: readonly string[],
+    clock: () => number,
+    cause: 'focus' | 'now' = 'now',
+  ) => {
+    if (cause === 'focus') {
+      const { busy, updated } = state.get()
+      if (busy || (updated !== null && clock() - updated <= staleAfterMs)) return
+    }
     active?.abort()
     const controller = new AbortController()
     const { signal } = controller
