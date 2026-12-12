@@ -3,6 +3,7 @@
 process of any backend without a local handle: started under `nohup` with its output, pid and exit
 status in files inside the environment, read back through `Backend.run`."""
 
+import contextlib
 import shlex
 import time
 import uuid
@@ -170,6 +171,32 @@ def sdk(packages: object, extra: str, module: str) -> object:
         return importlib.import_module(module)
     except ImportError as exc:
         raise BackendMissing(f"No module named '{module}'") from exc
+
+
+def with_input(script: str, stdin: bytes | None, run: Callable[[str], tuple[bytes, int]],
+               upload: Callable[[str, bytes], None], stop: Callable[[], bool]) -> tuple[bytes, int]:
+    """One-shot SDK shells without a pipe. Open the staged bytes, remove the private directory
+    before running the script, and clean up on a failed upload or interrupted launch as well."""
+    if stop():
+        return b"", 130
+    if stdin is None:
+        return run(script)
+    directory = f"/tmp/hermes-stdin-{uuid.uuid4().hex}"
+    path = f"{directory}/input"
+    if run(f"umask 077 && mkdir -m 700 -- {directory}")[1]:
+        raise BackendError("Could not create a private input directory in the sandbox.")
+    cleanup = True
+    try:
+        upload(path, stdin)
+        if stop():
+            return b"", 130
+        result = run(f"exec < {path} && rm -- {path} && rmdir -- {directory} || exit 126\n{script}")
+        cleanup = result[1] != 0
+        return result
+    finally:
+        if cleanup:
+            with contextlib.suppress(Exception):
+                run(f"rm -f -- {path} && rmdir -- {directory} 2>/dev/null || true")
 
 
 def blocking(call: Callable[[], tuple[bytes, int]], timeout: float, stop: Callable[[], bool]) -> Finished:

@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Any
 
 from hermes.core import fs
 from hermes.tools.exec import shell, spawn
-from hermes.tools.exec.backends.contract import BackendError, Capabilities, FileJob, blocking, sdk
+from hermes.tools.exec.backends.contract import BackendError, Capabilities, FileJob, blocking, sdk, with_input
 from hermes.tools.exec.policy import BACKENDS
 
 if TYPE_CHECKING:
@@ -30,15 +30,18 @@ class Vercel:
 
     def run(self, script: str, *, cwd: str, timeout: float, stop: Callable[[], bool],
             stdin: bytes | None = None) -> spawn.Finished:
-        if stdin is not None:
-            raise BackendError(f"the {self.name} backend takes no standard input")
-
-        def call() -> tuple[bytes, int]:
-            done = self._sandbox.run_command("bash", ["-c", shell.merged(script, timeout)], cwd=self._workspace)
-            output = done.output() if callable(getattr(done, "output", None)) else done
+        def run(command: str) -> tuple[bytes, int]:
+            done = self._sandbox.run_command("bash", ["-c", shell.merged(command, timeout)], cwd=self._workspace)
+            output = getattr(done, "output", done)
+            if callable(output):
+                output = output()
             text = output.decode("utf-8", "replace") if isinstance(output, bytes) else str(output or "")
             return text.encode(), int(getattr(done, "exit_code", 1))
-        return blocking(call, timeout + 15, stop)
+
+        def upload(path: str, data: bytes) -> None:
+            self._sandbox.write_files([{"path": path, "content": data, "mode": 0o600}])
+
+        return blocking(lambda: with_input(script, stdin, run, upload, stop), timeout + 15, stop)
 
     def start(self, script: str, *, cwd: str, pty: bool) -> FileJob:
         return FileJob(self, script, cwd)

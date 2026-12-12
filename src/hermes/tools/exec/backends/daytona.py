@@ -7,7 +7,7 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
 from hermes.tools.exec import shell, spawn
-from hermes.tools.exec.backends.contract import BackendError, Capabilities, FileJob, blocking, sdk
+from hermes.tools.exec.backends.contract import BackendError, Capabilities, FileJob, blocking, sdk, with_input
 
 if TYPE_CHECKING:
     from hermes.tools.exec.environment import Setup
@@ -26,14 +26,15 @@ class Daytona:
 
     def run(self, script: str, *, cwd: str, timeout: float, stop: Callable[[], bool],
             stdin: bytes | None = None) -> spawn.Finished:
-        if stdin is not None:
-            raise BackendError(f"the {self.name} backend takes no standard input")
-
-        def call() -> tuple[bytes, int]:
-            done = self._sandbox.process.exec("bash -c " + shlex.quote(shell.merged(script, timeout)),
+        def run(command: str) -> tuple[bytes, int]:
+            done = self._sandbox.process.exec("bash -c " + shlex.quote(shell.merged(command, timeout)),
                                               timeout=int(timeout) + 10)
             return str(done.result or "").encode(), int(done.exit_code)
-        return blocking(call, timeout + 15, stop)
+
+        def upload(path: str, data: bytes) -> None:
+            self._sandbox.fs.upload_file(data, path)
+
+        return blocking(lambda: with_input(script, stdin, run, upload, stop), timeout + 15, stop)
 
     def start(self, script: str, *, cwd: str, pty: bool) -> FileJob:
         return FileJob(self, script, cwd)

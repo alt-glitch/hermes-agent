@@ -10,9 +10,10 @@ _MODES = ("project", "strict")
 
 
 def sandbox_available(ctx: SurfaceContext) -> bool:
-    """Available unless the vercel_sandbox backend is selected: its requirement check (runtime, disk,
-    SDK, credentials) is not in this build, and neither is that backend."""
-    return availability.terminal_backend(ctx) != "vercel_sandbox"
+    """Vercel requires the same runtime, SDK, disk and credential checks as its terminal."""
+    from hermes.tools.specs.terminal import terminal_available
+
+    return availability.terminal_backend(ctx) != "vercel_sandbox" or terminal_available(ctx)
 
 
 def execution_mode(ctx: SurfaceContext) -> str:
