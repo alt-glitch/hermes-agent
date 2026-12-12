@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from datetime import tzinfo
 
 from hermes.core.clock import Instant
-from hermes.cron.schedule import Every, Once, Schedule, next_after
+from hermes.tools.scheduling.schedule import Every, Once, Schedule, next_after
 
 MISSED = "missed \u00d7"  # `main`'s ledger wording, as in "missed \u00d73 (...)"
 MIN_GRACE = 120.0

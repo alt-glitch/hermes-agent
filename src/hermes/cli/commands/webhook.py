@@ -17,10 +17,10 @@ from hermes.core.home import ProfileId, ProfileState, ProfileStore
 from hermes.core.json import JsonMapping, JsonObject, JsonValue, as_object, as_str, as_strings
 from hermes.core.redact import mask_secret
 from hermes.core.scalars import parse_int
-from hermes.cron.jobs import AmbiguousReference, Store, StoreError
 from hermes.gateway.config import platform_settings
 from hermes.gateway.platforms import BY_NAME
 from hermes.services import webhooks
+from hermes.tools.scheduling.jobs import AmbiguousReference, Store, StoreError
 
 if TYPE_CHECKING:
     from hermes.cli.context import Context

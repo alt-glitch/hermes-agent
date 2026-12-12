@@ -12,4 +12,4 @@
 - `executions`: the scheduler's executions ledger, cancel markers and notepad, as the tool touches them.
 """
 
-__all__ = ["manage"]
+__all__ = ["executions", "manage", "scan", "summary"]

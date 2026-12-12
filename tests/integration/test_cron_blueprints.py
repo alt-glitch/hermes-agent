@@ -6,7 +6,7 @@ import pytest
 from hermes_plugin import ManifestError, parse_manifest
 from tests.integration import test_rpc_settings as rpc
 
-from hermes.cron.blueprints import catalog
+from hermes.tools.scheduling.blueprints import catalog
 
 home, client = rpc.home, rpc.client
 
@@ -119,7 +119,7 @@ def test_blueprint_shortcut_and_suggestion_lifecycle(home: Path, client: rpc.Cli
 
 def test_an_installed_blueprint_is_an_offer_until_accepted(home: Path, client: rpc.Client) -> None:
     from hermes.core.home import Home
-    from hermes.cron.blueprints import suggestions
+    from hermes.tools.scheduling.blueprints import suggestions
 
     root = Home.at(home)
     skill = home / "skills/finance/accounts"

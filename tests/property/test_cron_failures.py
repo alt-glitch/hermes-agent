@@ -38,9 +38,9 @@ from hermes.cron.host import Books, Config, Work
 from hermes.cron.ledger import Delivery, Status
 from hermes.cron.record import Job, decode
 from hermes.cron.run import Result
-from hermes.cron.schedule import next_after
 from hermes.cron.scheduler import Outcome
 from hermes.store.cron import Incidents, IncidentState, open_executions
+from hermes.tools.scheduling.schedule import next_after
 
 ZONE = UTC
 START = Instant(datetime(2026, 12, 11, 9, 0, tzinfo=UTC).timestamp())
@@ -193,9 +193,9 @@ test_every_failure_ends_in_one_verdict = Failures.TestCase
 def test_a_retry_is_fired_once_and_spends_no_repeat(tmp_path: Path) -> None:
     """The recorded re-run is claimed once by the scheduler, as a `retry` row that `repeat` does not count."""
     from hermes.core.home import Home as H
-    from hermes.cron import jobs as jobfile
     from hermes.cron.ledger import Owner
     from hermes.cron.scheduler import Scheduler, Settings
+    from hermes.tools.scheduling import jobs as jobfile
 
     (tmp_path / "cron").mkdir()
     at = START + seconds(300.0)
@@ -247,10 +247,10 @@ def test_a_finished_run_never_sent_is_sent_once(tmp_path: Path) -> None:
     """A process that finished a run and died before its send started: the next pass sends it, once,
     whoever passes first (two schedulers here); a send that may have started (`queued`) or a run whose
     outcome is `unknown` is never sent again (`main`'s promise, survey section 4)."""
-    from hermes.cron import jobs as jobfile
     from hermes.cron.ledger import Owner, Source
     from hermes.cron.run import header, write_document
     from hermes.cron.scheduler import Scheduler, Settings
+    from hermes.tools.scheduling import jobs as jobfile
 
     (tmp_path / "cron").mkdir()
     record = {"id": "a1b2c3d4e5f6", "name": "watch", "prompt": "p", "deliver": "telegram", "wrap_response": False,
@@ -302,9 +302,9 @@ def test_a_finished_run_never_sent_is_sent_once(tmp_path: Path) -> None:
 
 
 def test_manual_crash_has_one_failure_in_the_ledger_job_and_notice(tmp_path: Path) -> None:
-    from hermes.cron.jobs import Store
     from hermes.cron.ledger import Owner, Source
     from hermes.cron.scheduler import Fire, Scheduler
+    from hermes.tools.scheduling.jobs import Store
 
     home = Home.at(tmp_path)
     store = Store(home, lambda: START.at(ZONE))

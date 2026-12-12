@@ -8,8 +8,8 @@ from typing import Any
 
 from hermes_plugin import Blueprint
 
-from hermes.cron.blueprints import catalog, suggestions
 from hermes.slash.reply import Call, Effect, Host, Reply, Tone
+from hermes.tools.scheduling.blueprints import catalog, suggestions
 
 
 def _matches(items: Mapping[str, Blueprint], query: str) -> list[Blueprint]:
@@ -27,8 +27,8 @@ def _matches(items: Mapping[str, Blueprint], query: str) -> list[Blueprint]:
 def _schedule(host: Host, spec: Mapping[str, Any], suggestion: str | None = None) -> str:
     from hermes.core.config.store import Config
     from hermes.core.config.views import ModelSection
-    from hermes.cron.tool.manage import OperatorOptions, cronjob_manage
     from hermes.tools.registry.types import ConversationState, ToolContext
+    from hermes.tools.scheduling.tool.manage import OperatorOptions, cronjob_manage
 
     platform = host.setting("platform") or host.surface.value
     context = ToolContext(home=host.home, config=Config(host.config), environ=host.environ, cwd=host.cwd,
@@ -77,8 +77,10 @@ def _setup(template: Blueprint) -> Reply:
 
 
 def blueprint(call: Call) -> Reply:
+    from hermes.plugins import automation_blueprints
+
     try:
-        items = catalog.catalog(call.host.home, call.host.environ)
+        items = catalog.available(automation_blueprints(call.host.home, call.host.environ))
         args = shlex.split(call.args)
         if not args:
             return Reply.say("Automation Blueprints", *(f"{b.key} — {b.title}" for b in items.values()),

@@ -17,7 +17,6 @@ from hermes.cron.host import Config, Work
 from hermes.cron.ledger import Execution, Owner, Source, Status
 from hermes.cron.record import Job, decode
 from hermes.cron.run import Result
-from hermes.cron.tool.manage import cronjob_manage
 from hermes.gateway.bots.inbox import deliver_note
 from hermes.rpc import events as ev
 from hermes.rpc.host import App, Ended, Host, start
@@ -28,6 +27,7 @@ from hermes.store.admissions import Intent, Reused, run_session
 from hermes.store.records import MessageRecord, SessionRecord
 from hermes.store.sessions import SessionStore, open_state
 from hermes.tools.registry.types import ConversationState, ToolContext
+from hermes.tools.scheduling.tool.manage import cronjob_manage
 
 
 def _create(store: SessionStore, key: str, *, parent: str | None = None, source: str = "desktop",
@@ -170,11 +170,11 @@ def test_a_local_notice_follows_the_running_turn_and_survives_retry_and_restart(
 
 @pytest.mark.parametrize("before", [True, False])
 def test_cancel_fences_the_named_attempt_without_sending_or_increasing_failures(home: Home, before: bool) -> None:
-    from hermes.cron import cancellation
-    from hermes.cron.jobs import Store
     from hermes.cron.ledger import Delivery
     from hermes.cron.scheduler import Fire, Outcome, Scheduler, this_process
     from hermes.store.cron import open_executions
+    from hermes.tools.scheduling import cancellation
+    from hermes.tools.scheduling.jobs import Store
 
     now = Instant.now()
     store = Store(home, lambda: now.at(UTC))

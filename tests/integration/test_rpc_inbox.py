@@ -136,9 +136,9 @@ def test_edit_job_model_and_missed_run_policy(client: rpc.Client) -> None:
 def test_history_includes_legacy_sessions_and_stop_cannot_follow_a_rerun(home: Path, client: rpc.Client) -> None:
     from hermes.core.clock import Instant
     from hermes.core.ids import JobId
-    from hermes.cron import cancellation
     from hermes.cron.scheduler import this_process
     from hermes.store.cron import Status, open_executions
+    from hermes.tools.scheduling import cancellation
 
     ref = {"id": "brief"}
     key = JobId("brief")

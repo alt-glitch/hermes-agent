@@ -31,8 +31,8 @@ from hermes.core.clock import Instant
 from hermes.core.ids import JobId
 from hermes.core.units import Seconds, seconds
 from hermes.cron.record import Job, Rung
-from hermes.cron.schedule import Once
 from hermes.store.cron import Incident, IncidentId, IncidentState
+from hermes.tools.scheduling.schedule import Once
 
 LADDER = (300.0, 900.0, 1800.0)
 HOLD_SLACK = 60.0

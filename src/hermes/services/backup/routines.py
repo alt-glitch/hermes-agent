@@ -10,7 +10,7 @@ import uuid
 from datetime import datetime
 from typing import Any
 
-from hermes.cron import jobs as cron_jobs
+from hermes.tools.scheduling import jobs as cron_jobs
 
 REASON = "Paused by the transfer: resume it to run it here"
 SKIP_MISSED = "skip_missed_on_resume"

@@ -11,11 +11,11 @@ from typing import Any
 
 from hermes.core import clock, scalars
 from hermes.core.config.views import ConfigRoot, ModelSection
-from hermes.cron import jobs as _store
-from hermes.cron.jobs import Store
-from hermes.cron.tool import arguments
-from hermes.cron.tool import schedule as _schedule
 from hermes.tools.registry.types import ToolContext
+from hermes.tools.scheduling import jobs as _store
+from hermes.tools.scheduling.jobs import Store
+from hermes.tools.scheduling.tool import arguments
+from hermes.tools.scheduling.tool import schedule as _schedule
 
 # Arguments the model may pass. Per-job model, provider and endpoint pins are the user's to set,
 # never the model's, so they are not read.
@@ -113,7 +113,7 @@ class Call:
             with closing(db):
                 root, is_bot = db.read(lookup)
         except (OSError, sqlite3.Error, StoreError, LookupError):
-            logging.getLogger("hermes.cron").warning("Cannot identify the creating chat, keeping delivery",
+            logging.getLogger(__name__).warning("Cannot identify the creating chat, keeping delivery",
                                                      exc_info=True)
             return deliver, origin
         if root is None:

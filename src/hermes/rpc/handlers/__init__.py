@@ -66,6 +66,7 @@ __all__ += [
     "processes",
     "profiles",
     "projects",
+    "records",
     "sessions",
     "settings",
     "turns",

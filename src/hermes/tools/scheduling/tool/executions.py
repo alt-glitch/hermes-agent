@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from hermes.core import proc
-from hermes.cron.cancellation import request_cancel as request_cancel
+from hermes.tools.scheduling.cancellation import request_cancel as request_cancel
 
 # Start times read on one host can drift by a few ticks between readings.
 _START_DRIFT_TICKS = 200

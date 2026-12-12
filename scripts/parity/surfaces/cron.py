@@ -6,8 +6,8 @@ targets (`deliver:origin`, `deliver:bot-chat:<profile>`). Not the `hermes cron` 
 schema quotes, and the delivery targets the `deliver` description quotes plus `origin` and a bare `<platform>`
 (both handled in `_resolve_single_delivery_target`, not quoted). The rewrite: the same reads of its own copy of the
 schema (`hermes/tools/specs/agent.json`); an option counts when the tool's code names it, an action when
-`cronjob_manage` dispatches it, a schedule form when `hermes.cron.schedule.parse` reads it as the same kind, a
-delivery target when `hermes.cron.deliver._one` handles it (a literal token, the `:` split, the bare platform).
+`cronjob_manage` dispatches it, a schedule form when `hermes.tools.scheduling.schedule.parse` reads it as the same kind,
+a delivery target when `hermes.cron.deliver._one` handles it (a literal token, the `:` split, the bare platform).
 Least trusted: `deliver:*` on the rewrite (read from the branches of one function) and `option:*` (a name in the
 code is not proof the option works).
 
@@ -28,7 +28,7 @@ from rows import Proofs, Row, Surface, run_in_main
 
 _PROBES = Path(__file__).resolve().parents[1] / "probes"
 SPEC = "src/hermes/tools/specs/agent.json"
-TOOL = "src/hermes/cron/tool"
+TOOL = "src/hermes/tools/scheduling/tool"
 DELIVER = "src/hermes/cron/deliver.py"
 _WORDS = frozenset({"origin", "all", "local", "inbox", "bot-chat"})
 _QUOTED = re.compile(r"(?<!\w)'([^']+?)'(?!\w)")
@@ -51,7 +51,7 @@ def main_rows(main: Path) -> list[Row]:
 
 def _kind(sample: str) -> str | None:
     from hermes.core.clock import Instant
-    from hermes.cron.schedule import ScheduleError, kind, parse
+    from hermes.tools.scheduling.schedule import ScheduleError, kind, parse
 
     try:
         return kind(parse(sample, UTC, Instant.now()))
@@ -153,8 +153,8 @@ def _rewrite(repo: Path) -> tuple[Row, ...]:
         if (kind := _kind(sample)) is not None:
             kinds.setdefault(kind, sample)
             rows.append(Row("cron", f"schedule:{kind}:{sample}", f"schedule '{sample}' ({kind})",
-                            "src/hermes/cron/schedule.py"))
-    rows.extend(Row("cron", f"schedule:{k}", f"{k} schedules (e.g. '{s}')", "src/hermes/cron/schedule.py")
+                            "src/hermes/tools/scheduling/schedule.py"))
+    rows.extend(Row("cron", f"schedule:{k}", f"{k} schedules (e.g. '{s}')", "src/hermes/tools/scheduling/schedule.py")
                 for k, s in kinds.items())
     rows.extend(_deliver_rows(repo))
     unique: dict[str, Row] = {}

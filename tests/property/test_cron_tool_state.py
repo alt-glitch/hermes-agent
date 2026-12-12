@@ -23,8 +23,8 @@ from hypothesis import strategies as st
 
 from hermes.core.config.store import ConfigStore
 from hermes.core.home import Home
-from hermes.cron.tool.manage import cronjob_manage
 from hermes.tools.registry.types import ConversationState, ToolContext
+from hermes.tools.scheduling.tool.manage import cronjob_manage
 
 SCHEDULES = ["every 1h", "in 30m", "0 9 * * *", "every monday 9am", "2031-01-01T09:00:00"]
 REPEATS = [None, 0, 1, 3, "once", "forever", "2", -4]

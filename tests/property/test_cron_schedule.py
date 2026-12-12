@@ -1,6 +1,6 @@
 """The schedule's occurrence function (CRON-1 DST, CRON-2 one naive rule, CRON-3 next strictly after).
 
-Two oracles, each independent of `hermes.cron.schedule`'s search:
+Two oracles, each independent of `hermes.tools.scheduling.schedule`'s search:
 
 - a brute-force walk over every wall minute the generated hour/minute/weekday sets name, around
   the instant asked about, each resolved with `fold=0` in the zone: the definition of a cron
@@ -18,7 +18,7 @@ from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
 from hermes.core.clock import Instant, parse_instant
-from hermes.cron import schedule as sch
+from hermes.tools.scheduling import schedule as sch
 
 _DST_ZONES = ("America/New_York", "Europe/London", "Europe/Dublin", "Australia/Lord_Howe", "Pacific/Apia",
               "America/Santiago", "Asia/Tehran", "Pacific/Chatham", "America/St_Johns", "Africa/Casablanca",

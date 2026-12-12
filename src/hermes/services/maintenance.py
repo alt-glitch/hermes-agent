@@ -13,9 +13,9 @@ from datetime import UTC, datetime
 from hermes.core.config.store import Config, ConfigStore
 from hermes.core.config.views import CuratorSection
 from hermes.core.home import Home
-from hermes.cron import jobs
 from hermes.services import diagnostics
 from hermes.tools.knowledge.skills import curator
+from hermes.tools.scheduling import jobs
 
 
 def review(home: Home, environ: Mapping[str, str], *, automatic: bool = False,

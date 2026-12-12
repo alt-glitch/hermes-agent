@@ -4,11 +4,11 @@ failing field is the answer), then merged into the stored record under the lock.
 from collections.abc import Callable
 from typing import Any
 
-from hermes.cron import jobs as _store
-from hermes.cron.schedule import to_stored
-from hermes.cron.tool import arguments, scan
-from hermes.cron.tool import schedule as _schedule
-from hermes.cron.tool.context import Call, align_skills, guard_terminal
+from hermes.tools.scheduling import jobs as _store
+from hermes.tools.scheduling.schedule import to_stored
+from hermes.tools.scheduling.tool import arguments, scan
+from hermes.tools.scheduling.tool import schedule as _schedule
+from hermes.tools.scheduling.tool.context import Call, align_skills, guard_terminal
 
 Updates = dict[str, Any]
 _MODE_KEYS = frozenset({"monitor_script", "monitor_url", "no_agent", "script"})

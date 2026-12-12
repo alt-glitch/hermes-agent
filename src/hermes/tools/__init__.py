@@ -103,6 +103,7 @@ __all__ += [
     "preview",
     "questions",
     "registry",
+    "scheduling",
     "specs",
     "toolsets",
     "web",

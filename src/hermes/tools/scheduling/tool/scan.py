@@ -11,7 +11,7 @@ import re
 import unicodedata
 from pathlib import Path
 
-log = logging.getLogger("hermes.cron")
+log = logging.getLogger(__name__)
 
 _SECRET_VAR = r"\$\{?\w*(?:KEY|TOKEN|SECRET|PASSWORD|CREDENTIAL|API)\w*\}?"
 _NEGATOR = (r"(?:(?:do|does|did|ca|could|would|should|wo|must|need|is|are|was|were|ai|has|have|had)n['\u2019]?t"

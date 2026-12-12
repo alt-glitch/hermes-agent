@@ -7,18 +7,14 @@ import json
 import logging
 import re
 from collections.abc import Mapping
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from functools import cache
 from pathlib import Path
-from typing import TYPE_CHECKING
 
 from hermes_plugin import Blueprint, BlueprintSlot
 
-if TYPE_CHECKING:
-    from hermes.core.home import Home
-
-log = logging.getLogger("hermes.cron")
+log = logging.getLogger(__name__)
 _DAYS = ("sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday")
 _PRESETS = {"everyday": "*", "weekdays": "1-5", "weekends": "0,6", "monday": "1"}
 
@@ -46,27 +42,18 @@ def builtins() -> tuple[Blueprint, ...]:
     return tuple(result)
 
 
-def catalog(home: Home, environ: Mapping[str, str]) -> dict[str, Blueprint]:
-    from hermes.plugins import has_any
+def available(contributed: tuple[Blueprint, ...]) -> dict[str, Blueprint]:
+    from hermes.tools.scheduling.tool.schedule import parse
 
     items = {item.key: item for item in builtins()}
-    if not has_any(home):
-        return items
-    from hermes.cron.tool.schedule import parse
-    from hermes.plugins.runtime.shared import shared
-
-    for entry in shared(home, environ).enabled:
-        if entry.manifest is None:
-            continue
-        for template in entry.manifest.blueprints:
-            name = f"{entry.id}:{template.key}"
-            if all(slot.default or slot.optional for slot in template.slots):
-                try:
-                    parse(fill(template, {}).schedule, UTC, datetime.now(UTC))
-                except ValueError as error:
-                    log.warning("Skipping invalid blueprint %s: %s", name, error)
-                    continue
-            items[name] = replace(template, key=name)
+    for template in contributed:
+        if all(slot.default or slot.optional for slot in template.slots):
+            try:
+                parse(fill(template, {}).schedule, UTC, datetime.now(UTC))
+            except ValueError as error:
+                log.warning("Skipping invalid blueprint %s: %s", template.key, error)
+                continue
+        items[template.key] = template
     return items
 
 

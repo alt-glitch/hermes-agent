@@ -14,7 +14,7 @@ from typing import Any
 from hermes.core import clock, fs
 from hermes.core.home import Home
 
-log = logging.getLogger("hermes.cron")
+log = logging.getLogger(__name__)
 MAX_PENDING = 5
 type Sheet = list[dict[str, Any]]
 

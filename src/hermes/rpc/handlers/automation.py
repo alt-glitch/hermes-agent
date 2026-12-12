@@ -22,8 +22,8 @@ from hermes.rpc.types import CronJob, CronJobId, ModelChoice, PlatformStatus
 from hermes.store import inbox
 
 if TYPE_CHECKING:
-    from hermes.cron.tool.manage import OperatorOptions
     from hermes.rpc.assembly import Services
+    from hermes.tools.scheduling.tool.manage import OperatorOptions
 
 _PLATFORM_STATES: Mapping[str, Literal["connected", "connecting", "disconnected", "error", "disabled"]] = {
     "connected": "connected", "connecting": "connecting", "retrying": "connecting", "disconnected": "disconnected",
@@ -73,10 +73,11 @@ def inbox_read(call: Call[Services], params: m.ReadInbox) -> m.InboxReceipt:
 def cron_blueprints(call: Call[Services], params: m.Empty) -> ct.CronBlueprints:
     from dataclasses import asdict
 
-    from hermes.cron.blueprints import catalog
+    from hermes.plugins import automation_blueprints
+    from hermes.tools.scheduling.blueprints import catalog
 
     items = []
-    for row in catalog.catalog(call.services.home, os.environ).values():
+    for row in catalog.available(automation_blueprints(call.services.home, os.environ)).values():
         prefill = None
         try:
             job = catalog.fill(row, {})
@@ -93,9 +94,10 @@ def cron_blueprints(call: Call[Services], params: m.Empty) -> ct.CronBlueprints:
 
 
 def cron_instantiate(call: Call[Services], params: ct.ScheduleBlueprint) -> CronJob:
-    from hermes.cron.blueprints import catalog
+    from hermes.plugins import automation_blueprints
+    from hermes.tools.scheduling.blueprints import catalog
 
-    template = catalog.catalog(call.services.home, os.environ).get(params.key)
+    template = catalog.available(automation_blueprints(call.services.home, os.environ)).get(params.key)
     if template is None:
         raise Fail("not_found", f"No such blueprint: {params.key}", path="$.key")
     try:
@@ -141,7 +143,7 @@ def _options(job: Mapping[str, Any]) -> ct.CronOptions:
 
 
 def cron_save(call: Call[Services], params: m.SaveCronJob) -> CronJob:
-    from hermes.cron.tool.manage import OperatorOptions
+    from hermes.tools.scheduling.tool.manage import OperatorOptions
 
     editor = OperatorOptions((params.model.provider, params.model.model) if params.model else None,
                              params.reset_model, params.catch_up)
@@ -187,7 +189,7 @@ def _stored(call: Call[Services], job_id: CronJobId) -> Mapping[str, Any]:
     """The job as `hermes.cron` shows it (`view`), by exact id."""
     from datetime import UTC, datetime
 
-    from hermes.cron.jobs import Store, StoreError, view
+    from hermes.tools.scheduling.jobs import Store, StoreError, view
 
     try:
         record = Store(call.services.home, lambda: datetime.now(UTC)).read().find(job_id)
@@ -202,8 +204,8 @@ def _manage(call: Call[Services], *, editor: OperatorOptions | None = None, **ar
     """One `cronjob_manage` action as `hermes cron` runs it (`hermes.cli.commands.cron._api`); its
     refusal becomes the wire's error (no scheduler: `unsupported`)."""
     from hermes.core.config.store import ConfigStore
-    from hermes.cron.tool.manage import NO_SCHEDULER, cronjob_manage
     from hermes.tools.registry.types import ConversationState, ToolContext
+    from hermes.tools.scheduling.tool.manage import NO_SCHEDULER, cronjob_manage
 
     home, environ = call.services.home, dict(os.environ)
     config = ConfigStore(home.path).load(lookup=environ.get)

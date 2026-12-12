@@ -12,8 +12,8 @@ from hypothesis import strategies as st
 
 from hermes.core.config.store import ConfigStore
 from hermes.core.home import Home
-from hermes.cron.tool.manage import cronjob_manage
 from hermes.tools.registry.types import ConversationState, ToolContext
+from hermes.tools.scheduling.tool.manage import cronjob_manage
 
 HEALTHY = {"id": "healthy00001", "name": "Healthy", "prompt": "Report", "skills": [], "skill": None,
            "schedule": {"kind": "interval", "minutes": 60, "display": "every 60m"}, "schedule_display": "every 60m",

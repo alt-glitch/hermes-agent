@@ -27,14 +27,15 @@ from hermes.core.clock import Instant
 from hermes.core.json import JsonObject
 from hermes.core.owner import Background, Stop
 from hermes.core.units import seconds
-from hermes.cron import cancellation
-from hermes.cron import jobs as jobfile
 from hermes.cron.failure import Cause, Failure
 from hermes.cron.ledger import Claimed, Delivery, Execution, Ledger, Owner, Source, Status
 from hermes.cron.policy import MISSED, catches_up, decide, grace_seconds
 from hermes.cron.record import Job, Loaded, decode_all
 from hermes.cron.run import Result
-from hermes.cron.schedule import Once, next_after, occurrences
+from hermes.tools.scheduling import cancellation
+from hermes.tools.scheduling import jobs as jobfile
+from hermes.tools.scheduling.runs import host_liveness
+from hermes.tools.scheduling.schedule import Once, next_after, occurrences
 
 log = logging.getLogger("hermes.cron")
 
@@ -57,16 +58,6 @@ class Settings:
 
 
 Liveness = Callable[[Owner], proc.Verdict]
-
-
-def host_liveness(owner: Owner) -> proc.Verdict:
-    """Same host: the pid with the recorded start time is this owner; any other process is not."""
-    if owner.started is None or owner.pid <= 0:
-        return proc.Verdict.UNKNOWN
-    live = proc.ProcessId.read(owner.pid)
-    if live is None:
-        return proc.Verdict.OTHER
-    return proc.Verdict.SAME if live.start_ticks == owner.started else proc.Verdict.OTHER
 
 
 def this_process() -> Owner:

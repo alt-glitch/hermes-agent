@@ -105,9 +105,9 @@ def _confirm(what: str) -> bool:
 
 
 def install(ctx: Context[SkillsInstall]) -> int:
-    from hermes.cron.blueprints import suggestions
     from hermes.tools.knowledge.skills import SkillSettings, hub
     from hermes.tools.knowledge.skills.bundled import Bundled
+    from hermes.tools.scheduling.blueprints import suggestions
 
     args = ctx.args
     try:

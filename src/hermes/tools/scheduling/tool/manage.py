@@ -16,15 +16,15 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any, Literal
 
-from hermes.cron import jobs as _store
-from hermes.cron.jobs import AmbiguousReference, StoreError
-from hermes.cron.schedule import kind, to_stored
-from hermes.cron.tool import arguments, executions, scan, summary
-from hermes.cron.tool import changes as _update_mod
-from hermes.cron.tool import schedule as _schedule
-from hermes.cron.tool.context import Call
 from hermes.tools.registry.dispatch import tool_error
 from hermes.tools.registry.types import ToolContext
+from hermes.tools.scheduling import jobs as _store
+from hermes.tools.scheduling.jobs import AmbiguousReference, StoreError
+from hermes.tools.scheduling.schedule import kind, to_stored
+from hermes.tools.scheduling.tool import arguments, executions, scan, summary
+from hermes.tools.scheduling.tool import changes as _update_mod
+from hermes.tools.scheduling.tool import schedule as _schedule
+from hermes.tools.scheduling.tool.context import Call
 
 NOT_RUNNABLE = "Job is paused/disabled; resume it before running."
 _CLAIM_TTL_SECONDS = 300

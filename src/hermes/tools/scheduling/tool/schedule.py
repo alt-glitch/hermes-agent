@@ -1,4 +1,4 @@
-"""The tool's view of `hermes.cron.schedule`: aware datetimes in, stored ISO strings out.
+"""The tool's view of `hermes.tools.scheduling.schedule`: aware datetimes in, stored ISO strings out.
 
 A one-shot more than `ONESHOT_GRACE_SECONDS` in the past is refused at create and resume, as `main`
 refuses it. Interval arithmetic stays on datetimes so a stored `next_run_at` keeps its microseconds.
@@ -8,8 +8,8 @@ from datetime import UTC, datetime, timedelta, tzinfo
 from typing import Any
 
 from hermes.core.clock import Instant
-from hermes.cron import schedule as sch
-from hermes.cron.schedule import Cron, Every, Once, Schedule, ScheduleError
+from hermes.tools.scheduling import schedule as sch
+from hermes.tools.scheduling.schedule import Cron, Every, Once, Schedule, ScheduleError
 
 ONESHOT_GRACE_SECONDS = 120
 

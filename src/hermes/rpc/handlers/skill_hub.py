@@ -99,9 +99,9 @@ def preview(call: Call[Services], params: st.PreviewSkill) -> st.SkillPreview:
 
 
 def install(call: Call[Services], params: st.InstallSkill) -> m.Ok:
-    from hermes.cron.blueprints import suggestions
     from hermes.rpc.handlers.capabilities import skill_catalog
     from hermes.tools.knowledge.skills import hub
+    from hermes.tools.scheduling.blueprints import suggestions
 
     home = call.services.home
     with _errors():

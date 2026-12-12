@@ -35,13 +35,13 @@ from hypothesis.stateful import Bundle, RuleBasedStateMachine, initialize, invar
 from hermes.core import proc
 from hermes.core.clock import Instant
 from hermes.core.home import Home
-from hermes.cron import jobs as jobfile
 from hermes.cron.ledger import Owner, Status
 from hermes.cron.record import decode_all
 from hermes.cron.run import Result
-from hermes.cron.schedule import Once, occurrences
 from hermes.cron.scheduler import Fire, Outcome, Plan, Scheduler, Settings
 from hermes.store.cron import open_executions
+from hermes.tools.scheduling import jobs as jobfile
+from hermes.tools.scheduling.schedule import Once, occurrences
 
 ZONE = ZoneInfo("America/New_York")
 START = Instant(datetime(2026, 3, 7, 12, 0, tzinfo=UTC).timestamp())   # a day before spring-forward

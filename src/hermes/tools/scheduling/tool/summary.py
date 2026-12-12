@@ -10,7 +10,7 @@ from hermes.core.home import Home
 from hermes.core.json import JsonMapping, JsonObject
 from hermes.core.liveness import gateway
 from hermes.core.redact import Mode, Redactor, RedactPolicy
-from hermes.cron import jobs as _store
+from hermes.tools.scheduling import jobs as _store
 
 # Shown only when set, in this order.
 _OPTIONAL = ("script", "reasoning_effort", "monitor_script", "monitor_url", "monitor_state", "no_agent",

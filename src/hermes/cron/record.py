@@ -30,7 +30,7 @@ from hermes.core import clock, ids
 from hermes.core.clock import Instant
 from hermes.core.ids import JobId
 from hermes.core.json import JsonObject, JsonValue
-from hermes.cron.schedule import Every, Once, Schedule, ScheduleError, from_stored
+from hermes.tools.scheduling.schedule import Every, Once, Schedule, ScheduleError, from_stored
 
 
 class State(enum.StrEnum):
@@ -276,17 +276,6 @@ def state_of(raw: JsonObject) -> State:
     if stored == State.PAUSED or bool(raw.get("paused_at")) or raw.get("enabled", True) is False:
         return State.PAUSED
     return State.ERROR if stored == State.ERROR else State.SCHEDULED
-
-
-def job_zone(raw: JsonObject, profile_zone: tzinfo) -> tzinfo:
-    """The job's pinned zone, else the profile's (an unknown pin is a problem `decode` reports)."""
-    pinned = raw.get("timezone")
-    if isinstance(pinned, str) and pinned.strip():
-        try:
-            return clock.named_zone(pinned)
-        except clock.UnknownZone:
-            return profile_zone
-    return profile_zone
 
 
 def _instant(f: _Fields, name: str, value: JsonValue, zone: tzinfo) -> Instant | None:

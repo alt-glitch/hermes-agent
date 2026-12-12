@@ -27,7 +27,6 @@ from hypothesis import strategies as st
 
 from hermes.core.clock import Instant
 from hermes.core.home import Home
-from hermes.cron import jobs as jobfile
 from hermes.cron import run as turns
 from hermes.cron.deliver import Sent, Target
 from hermes.cron.host import Config, Work
@@ -35,6 +34,7 @@ from hermes.cron.ledger import Owner, Status
 from hermes.cron.record import decode_all
 from hermes.cron.scheduler import Scheduler, Settings
 from hermes.store.cron import open_executions
+from hermes.tools.scheduling import jobs as jobfile
 
 ZONE = ZoneInfo("Europe/Berlin")
 NOW = Instant(datetime(2026, 12, 11, 9, 0, tzinfo=UTC).timestamp())

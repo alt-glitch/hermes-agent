@@ -14,8 +14,8 @@ from typing import Any
 
 from hermes.core import clock
 from hermes.core.home import Home
-from hermes.cron import jobs as store
-from hermes.cron.jobs import AmbiguousReference, Store, StoreError
+from hermes.tools.scheduling import jobs as store
+from hermes.tools.scheduling.jobs import AmbiguousReference, Store, StoreError
 
 PAUSED = "Job is paused/disabled; resume it before running."
 
