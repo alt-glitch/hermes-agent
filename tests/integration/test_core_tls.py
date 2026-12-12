@@ -73,7 +73,7 @@ class _Hello(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
-    def log_message(self, *args: object) -> None:
+    def log_message(self, format: str, *args: object) -> None:
         pass
 
 
@@ -112,6 +112,23 @@ url, case, bundle = sys.argv[1], sys.argv[2], sys.argv[3]
 try:
     if case == "net":
         Http(dict(os.environ)).get(url)
+    elif case in {"mcp-http", "mcp-sse"}:
+        from hermes.tools.mcp.client.connection import Connection, Hooks
+        from hermes.tools.mcp.client.transports import _connect
+        from hermes.tools.mcp.config import ServerConfig, Transport
+
+        roots, verify = json.loads(bundle)
+        cfg = ServerConfig("local", Transport(case[4:]), url=url, ssl_verify=verify)
+        server = Connection(cfg, environ={"SSL_CERT_FILE": roots}, cwd=".", stderr_log=None,
+                            hooks=Hooks(server_request=lambda *_: None))
+        options = server._transport_for(cfg)._o
+        conn, path = _connect(url, options, 10)
+        try:
+            conn.request("GET", path)
+            assert json.loads(conn.getresponse().read()) == {"ok": True}
+        finally:
+            conn.close()
+            server.close()
     elif case == "certifi":
         import certifi, ssl
         urllib.request.urlopen(url, context=ssl.create_default_context(cafile=certifi.where()), timeout=10).read()
@@ -169,3 +186,13 @@ def test_verify_off_accepts_an_untrusted_server(pki: dict[str, str]) -> None:
 
 def test_a_missing_bundle_falls_back_to_the_store(pki: dict[str, str], tmp_path: Path) -> None:
     assert _probe(pki, "bundle", bundle=str(tmp_path / "absent.pem")) == {"ok": True}
+
+
+@pytest.mark.parametrize("transport", ["mcp-http", "mcp-sse"])
+def test_mcp_trusts_the_profiles_extra_root_unless_the_endpoint_pins_a_bundle(
+        pki: dict[str, str], transport: str) -> None:
+    assert _probe(pki, transport, store=False, bundle=json.dumps([pki["ca"], True])) == {"ok": True}
+    rejected = _probe(pki, transport, store=False, bundle=json.dumps([pki["other"], True]))
+    assert rejected["ok"] is False and "CERTIFICATE_VERIFY_FAILED" in str(rejected["error"])
+    pinned = _probe(pki, transport, store=False, bundle=json.dumps([pki["ca"], pki["other"]]))
+    assert pinned["ok"] is False and "CERTIFICATE_VERIFY_FAILED" in str(pinned["error"])

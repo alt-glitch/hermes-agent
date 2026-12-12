@@ -16,6 +16,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from hermes.core.paths import expand_user
 from hermes.core.profiles.ownership import ProfileOwner
 from hermes.model import Cancel
 from hermes.tools.mcp.client.jsonrpc import Closed, HttpRefused, RpcError, Session, Transport
@@ -377,8 +378,12 @@ class Connection:
             if resolved is None:
                 raise MissingCommand(errno.ENOENT, f"missing executable '{command}' (not found on PATH)")
             return Stdio([resolved, *cfg.args], cwd=cwd, env=env, stderr_log=self.stderr_log, label=self.name)
+        # Take only this connection's additional CA roots. The endpoint's own bundle has priority.
+        roots = self.environ.get("SSL_CERT_FILE", "").strip()
+        verify = expand_user(cfg.ssl_verify, self.environ) if isinstance(cfg.ssl_verify, str) else cfg.ssl_verify
         options = HttpOptions(url=cfg.url or "", headers=cfg.headers, connect_timeout=min(cfg.connect_timeout, 60.0),
-                              read_timeout=max(_MIN_READ_TIMEOUT, cfg.timeout), ssl_verify=cfg.ssl_verify,
+                              read_timeout=max(_MIN_READ_TIMEOUT, cfg.timeout), ssl_verify=verify,
+                              extra_roots=expand_user(roots, self.environ),
                               client_cert=cfg.client_cert, bearer=lambda: self.hooks.bearer(cfg))
         return LegacySse(options) if self._sse else StreamableHttp(options)
 

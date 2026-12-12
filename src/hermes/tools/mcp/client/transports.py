@@ -15,7 +15,6 @@ import errno
 import http.client
 import json
 import logging
-import os
 import selectors
 import ssl
 import threading
@@ -132,6 +131,7 @@ class HttpOptions:
     headers: Mapping[str, str]
     connect_timeout: float
     read_timeout: float
+    extra_roots: str
     ssl_verify: bool | str = True
     client_cert: tuple[str, ...] = ()
     bearer: Callable[[], str | None] = lambda: None
@@ -142,8 +142,8 @@ def _tls(options: HttpOptions) -> ssl.SSLContext:
     verify = options.ssl_verify
     if verify is False:
         tls.insecure_warning(f"MCP server {options.url}")
-    return tls.context(os.environ, verify=verify is not False, ca_bundle=verify if isinstance(verify, str) else None,
-                       client_cert=options.client_cert)
+    return tls.context({"SSL_CERT_FILE": options.extra_roots}, verify=verify is not False,
+                       ca_bundle=verify if isinstance(verify, str) else None, client_cert=options.client_cert)
 
 
 def _connect(url: str, options: HttpOptions, timeout: float) -> tuple[http.client.HTTPConnection, str]:
