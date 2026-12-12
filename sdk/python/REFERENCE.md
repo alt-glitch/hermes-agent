@@ -22,6 +22,18 @@ plugin directory (`tools.music:play` is `tools/music.py`'s `play`).
 | `auth` (1.1) | list of names | sign-in state the plugin keeps in Hermes' credential store (`auth.json` `providers.<name>`); read and replace it with `plugin.auth_state(name)` / `plugin.set_auth_state(name, state)`; a name of Hermes' own providers is refused |
 | `skills` | path | a folder of skills (`<name>/SKILL.md`) |
 
+With `id = "trail"` and `skills = "skills"`, a skill named `map` in
+`skills/map/SKILL.md` appears as `trail:map` while the plugin is enabled.
+Use an ASCII skill name containing letters, digits, hyphens or underscores.
+The catalog reads the manifest and skill files without importing plugin code.
+The existing `map` skill in a user’s profile keeps its own name.
+
+Plugin skills appear under `plugin` in the skill catalog. Call
+`skill_view(name="trail:map")` to read the instructions, or add
+`file_path="references/trail.md"` to read a supporting file in that skill’s
+folder. Users can disable an individual skill without disabling the plugin.
+Files stay in the plugin package and are read-only in the skills editor.
+
 `events = ["name", ...]` (top level): the events `plugin.emit` may send (`[a-z][a-z0-9_]*` dotted).
 
 ## `[settings.<key>]`

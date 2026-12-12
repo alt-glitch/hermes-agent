@@ -69,11 +69,13 @@ def skill_catalog(home: Home, *, cwd: Path | None = None) -> tuple[SkillSettings
     """The home's skills (the bundled ones were synced in when the server first used the agent
     stack, `_app.Modules`)."""
     from hermes.core.config.store import ConfigStore
+    from hermes.plugins import profile_skill_dirs
     from hermes.tools.knowledge.skills import SkillSettings, load_catalog
 
     environ = config_files.environ(home)
     config = ConfigStore(home.path).load(lookup=environ.get)
-    settings = SkillSettings.parse(home, config, environ, cwd=cwd)
+    settings = SkillSettings.parse(home, config, environ, cwd=cwd,
+                                   plugin_dirs=profile_skill_dirs(home, config, environ, cwd))
     return settings, load_catalog(settings)
 
 
@@ -89,6 +91,8 @@ def _skill_document(settings: SkillSettings, entry: SkillEntry) -> m.SkillDocume
     from hermes.tools.knowledge.skills import manage
 
     content, revision = manage.document(entry.path)
+    if entry.root.plugin:
+        return m.SkillDocument(name=entry.name, content=content, revision=revision, locked=True)
     try:
         locked = manage.is_locked(settings, entry.skill_dir.name)
     except (OSError, ValueError):
@@ -107,6 +111,8 @@ def skills_edit(call: Call[Services], params: m.EditSkill) -> m.SkillDocument:
     home = call.services.home
     settings, catalog = skill_catalog(home)
     entry = _lookup(catalog, params.name)
+    if entry.root.plugin:
+        raise Fail("invalid_params", "Plugin skills are read-only.", path="$.name")
     try:
         manage.edit_document(home, settings, entry, params.revision, params.content)
     except manage.Changed:
@@ -122,6 +128,8 @@ def skills_lock(call: Call[Services], params: m.LockSkill) -> m.SkillDocument:
 
     settings, catalog = skill_catalog(call.services.home)
     entry = _lookup(catalog, params.name)
+    if entry.root.plugin:
+        raise Fail("invalid_params", "Plugin skills are read-only.", path="$.name")
     try:
         manage.set_locked(settings, entry.skill_dir.name, params.locked)
     except (OSError, ValueError):
@@ -185,13 +193,14 @@ def _skill(entry: SkillEntry, settings: SkillSettings, bundled: frozenset[str], 
     record = entry.record
     local = entry.root.tier == TIER_LOCAL
     name = entry.load_name or entry.name
-    directory = entry.skill_dir.name
+    directory = name if entry.root.plugin else entry.skill_dir.name
     count = None if activity is None else activity.get(name, activity.get(directory, (0, False)))[0]
-    locked = activity is not None and activity.get(directory, (0, False))[1]
+    locked = bool(entry.root.plugin) or (activity is not None and activity.get(directory, (0, False))[1])
     return Skill(name=name, category=entry.list_category or "",
                  description=record.index_description() or record.summary,
                  enabled=not entry.is_disabled(settings.disabled_for(None)),
-                 source="hub" if local and entry.rel in installed else "bundled" if local and entry.name in bundled
+                 source="plugin" if entry.root.plugin else
+                 "hub" if local and entry.rel in installed else "bundled" if local and entry.name in bundled
                  else "external" if entry.root.tier == TIER_EXTERNAL else "user",
                  available=entry.offerable(settings), command=command, usage=count, locked=locked,
                  essential=entry.name in ESSENTIAL_SKILLS)

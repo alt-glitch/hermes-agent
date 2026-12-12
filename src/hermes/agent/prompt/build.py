@@ -10,6 +10,7 @@ AGENTS.md stays inside the longest common prefix across worktrees.
 """
 
 from dataclasses import dataclass
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 from hermes.agent.prompt import coding as coding
@@ -47,6 +48,7 @@ class Extras:
     toolchain: str | None = None      # a precomputed `environment.toolchain_line(environ)`
     memory_provider: str = ""          # an external memory provider's block, after the built-in memory
     plugin_sections: tuple[tuple[str, str], ...] = ()   # (name, text) from enabled plugins, after memory
+    plugin_skills: tuple[tuple[str, Path], ...] = ()
 
 
 def build(inputs: PromptInputs, extras: Extras | None = None) -> PromptSnapshot:
@@ -58,7 +60,7 @@ def build_with_index(inputs: PromptInputs, extras: Extras | None = None) -> tupl
     extras = extras or Extras()
     facts = Facts.of(inputs, extras.oneshot, extras.toolsets, extras.now, extras.context_length,
                      extras.pass_session_id, extras.skip_context_files, extras.skip_memory)
-    index = _skills_index(facts)
+    index = _skills_index(facts, extras)
     sections = _assemble(facts, extras, index.text if index else "")
     text = "\n\n".join(s.text for s in sections)
     return PromptSnapshot(text=text, sections=sections, meta=_meta(facts)), index
@@ -91,13 +93,14 @@ def _assemble(facts: Facts, extras: Extras, skills: str) -> tuple[PromptSection,
                  if text and text.strip())
 
 
-def _skills_index(facts: Facts) -> SkillIndex | None:
+def _skills_index(facts: Facts, extras: Extras) -> SkillIndex | None:
     if not any(name in facts.names for name in _SKILL_TOOLS):
         return None
     from hermes.tools.knowledge.skills.index import build_index  # catalog scan only when skills are on
     i = facts.inputs
     return build_index(i.home, i.config, i.environ, platform=i.platform, tool_names=facts.names,
-                        toolsets=facts.toolsets, oneshot=facts.oneshot, cwd=i.cwd)
+                        toolsets=facts.toolsets, oneshot=facts.oneshot, cwd=i.cwd,
+                        plugin_dirs=extras.plugin_skills)
 
 
 def _meta(facts: Facts) -> dict[str, str]:

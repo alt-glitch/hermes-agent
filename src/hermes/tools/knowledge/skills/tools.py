@@ -1,8 +1,8 @@
 """The skills_list and skill_view handlers (progressive disclosure: names and descriptions first,
 a skill's full SKILL.md and its linked files on request). Both resolve names through the catalog.
 
-Plugin-provided skills (``plugin:skill``) are not in this build: a qualified name falls through to the
-on-disk ``category/skill`` form, which is what a categorized local skill also answers to.
+Plugin skills use ``plugin:skill``. A categorized local skill can still be addressed with
+``category:skill`` when no plugin provides that name.
 """
 
 import json
@@ -46,7 +46,7 @@ def _error(message: str) -> str:
 def skills_list(args: Mapping[str, Any], ctx: ToolContext) -> str:
     """Tier 1: name, description and category of every skill."""
     try:
-        settings = SkillSettings.parse(ctx.home, ctx.config, ctx.environ, cwd=ctx.cwd)
+        settings = SkillSettings.parse(ctx.home, ctx.config, ctx.environ, cwd=ctx.cwd, plugin_dirs=ctx.plugin_skills)
         settings.local.mkdir(parents=True, exist_ok=True)
         rows = _rows(load_catalog(settings), settings, ctx.platform)
         if not rows:
@@ -124,11 +124,12 @@ def _view(name: Any, file_path: str | None, ctx: ToolContext) -> str:
     if ":" in name:  # `category:skill` as config and gateway prompts write it
         namespace, _, bare = name.partition(":")
         if namespace == "plugin" and ":" in bare:
-            namespace, _, bare = bare.partition(":")
+            name = bare
+            namespace, _, bare = name.partition(":")
         alt = f"{namespace}/{bare}" if bare else None
         if alt and (lookup_error := view.lookup_path_error(alt)):
             return view.fail(lookup_error, hint=_LOOKUP_HINT)
-    settings = SkillSettings.parse(ctx.home, ctx.config, ctx.environ, cwd=ctx.cwd)
+    settings = SkillSettings.parse(ctx.home, ctx.config, ctx.environ, cwd=ctx.cwd, plugin_dirs=ctx.plugin_skills)
     catalog = load_catalog(settings)
     entry = _locate(catalog, settings, ctx.platform, name, alt)
     if isinstance(entry, str):
@@ -148,6 +149,18 @@ def _view(name: Any, file_path: str | None, ctx: ToolContext) -> str:
                          "directly on disk.")
     if file_path:
         return view.serve_file(entry.skill_dir, file_path, name)
+    if entry.root.plugin:
+        plugin = entry.root.plugin
+        others = sorted(e.name for e in catalog.loadable() if e.root.plugin == plugin and e.name != entry.name
+                        and e.offerable(settings) and not e.is_disabled(settings.disabled_for(ctx.platform)))
+        banner = f"[This skill is part of the '{plugin}' plugin."
+        if others:
+            banner += f" Related skills in this plugin include {', '.join(others)}."
+        text = view.preprocess(content, entry.skill_dir, ctx.session_id, settings)
+        return view.dumps({"success": True, "name": entry.name, "description": _clip(manifest.description),
+                           "content": banner + "]\n\n" + text, "skill_dir": str(entry.skill_dir),
+                           "linked_files": view.linked_files(entry.skill_dir) or None,
+                           "readiness_status": "available"})
     return _render(entry, content, manifest, settings, ctx)
 
 

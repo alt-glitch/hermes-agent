@@ -298,6 +298,7 @@ class ToolContext:
     delegate: Callable[[Mapping[str, Any], ToolContext], str] | None = None
     mutations: Mutations | None = None  # told before files change (checkpoints); None: nobody watches
     hooks: ToolHooks | None = None     # plugin hooks around every call; None when the profile has none
+    plugin_skills: tuple[tuple[str, Path], ...] = ()  # (namespace, read-only skill root) from enabled manifests
     pictures: bool = False             # the model reads pictures in a tool result: return them in `ToolOutcome.parts`
     turn_images: tuple[str, ...] = ()  # where the images the user attached natively to this turn's message live
 

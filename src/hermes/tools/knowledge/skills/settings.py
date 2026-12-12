@@ -94,9 +94,11 @@ class SkillSettings:
     environments: frozenset[str]            # detected `environments:` tags
     environ: Mapping[str, str]
     project_dirs: tuple[Path, ...] = ()   # trusted roots in this conversation
+    plugin_dirs: tuple[tuple[str, Path], ...] = ()  # plugin id and read-only root
 
     @classmethod
-    def parse(cls, home: Home, config: Config, environ: Mapping[str, str], *, cwd: Path | None = None) -> SkillSettings:
+    def parse(cls, home: Home, config: Config, environ: Mapping[str, str], *, cwd: Path | None = None,
+              plugin_dirs: tuple[tuple[str, Path], ...] = ()) -> SkillSettings:
         root = Path(home.path)
         local = root / "skills"
         cfg = config.get("skills")
@@ -105,6 +107,7 @@ class SkillSettings:
         trusted = _path_entries(cfg.get("trusted_project_dirs")) if cfg.get("project_discovery") is not False else []
         return cls(
             project_dirs=project.roots(cwd, trusted, local, environ),
+            plugin_dirs=plugin_dirs,
             home=root, local=local, create_dir=_create_dir(cfg.get("create_dir"), root, local, environ),
             external_dirs=_external_dirs(cfg.get("external_dirs"), root, local, environ),
             disabled=_name_set(cfg.get("disabled")),

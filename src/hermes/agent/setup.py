@@ -51,7 +51,7 @@ from hermes.model import (
     parse_reasoning,
     resolve,
 )
-from hermes.plugins import mcp_servers
+from hermes.plugins import mcp_servers, skill_dirs
 from hermes.store import MessageRecord, SessionRecord, SessionStore, StoredSession, UsageDelta, open_state
 from hermes.tools import (
     ConversationState,
@@ -370,7 +370,7 @@ def prompt(setup: Setup, session_id: SessionId, cwd: Path, started: float, tools
                now=Instant(now) if now is not None else None,
                memory_provider=setup.memory.block() if setup.memory is not None and memory_exposed(
                    tools, options.toolsets, _disabled(setup.config)) else "",
-               plugin_sections=_plugin_sections(setup, session_id, cwd)))
+               plugin_sections=_plugin_sections(setup, session_id, cwd), plugin_skills=skill_dirs(setup.plugins)))
 
 
 def _disabled(config: Config) -> tuple[str, ...]:
@@ -391,6 +391,7 @@ def tool_context(setup: Setup, session_id: SessionId, cwd: Path) -> ToolContext:
     options = setup.options
     return ToolContext(home=setup.home, cwd=cwd, environ={**setup.environ, "TMPDIR": str(scratch(setup.home))},
                        config=setup.config, session_id=session_id, platform=options.platform,
+                       plugin_skills=skill_dirs(setup.plugins),
                        state=state, packages=setup.packages, oneshot=options.oneshot, mcp=setup.mcp,
                        hooks=_tool_hooks(setup), guardian=guardian(setup), sampler=sampler(setup),
                        async_delivery=not options.oneshot and options.detached_results and options.child is None)

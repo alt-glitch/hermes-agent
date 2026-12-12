@@ -52,7 +52,9 @@ def list_skills(ctx: Context[SkillsList]) -> int:
     enabled = off = 0
     for entry in sorted(_listed(settings), key=lambda e: (_category(e, settings) or "", e.load_name or "")):
         name = entry.load_name or ""
-        if entry.root.tier == TIER_PROJECT:
+        if entry.root.plugin:
+            kind, trust, shown = "local", "plugin", entry.root.plugin
+        elif entry.root.tier == TIER_PROJECT:
             kind, trust, shown = "local", "local", "project"
         elif name in hub:
             kind, shown = "hub", str(hub[name].get("source", "hub"))
@@ -89,11 +91,13 @@ def slash_slug(name: str) -> str:
 
 
 def _settings(ctx: Context[object]) -> SkillSettings:
+    from hermes.plugins import profile_skill_dirs
     from hermes.tools.knowledge.skills import SkillSettings
 
     config = _config(ctx)
     cwd = Path(ctx.environ.get("TERMINAL_CWD") or Path.cwd())
-    settings = SkillSettings.parse(ctx.home, config, ctx.environ, cwd=cwd)
+    settings = SkillSettings.parse(ctx.home, config, ctx.environ, cwd=cwd,
+                                   plugin_dirs=profile_skill_dirs(ctx.home, config, ctx.environ, cwd))
     _ensure_hub_dirs(settings.local)
     return settings
 

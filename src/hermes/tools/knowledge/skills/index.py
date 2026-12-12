@@ -126,9 +126,9 @@ def render_index(home: Home, config: Config, environ: Mapping[str, str], *, cwd:
 
 def build_index(home: Home, config: Config, environ: Mapping[str, str], *, platform: str,
                 tool_names: frozenset[str], toolsets: frozenset[str], oneshot: bool,
-                cwd: Path | None = None) -> SkillIndex:
+                cwd: Path | None = None, plugin_dirs: tuple[tuple[str, Path], ...] = ()) -> SkillIndex:
     """Keep the source of each rendered line for offline prompt inspection."""
-    settings = SkillSettings.parse(home, config, environ, cwd=cwd)
+    settings = SkillSettings.parse(home, config, environ, cwd=cwd, plugin_dirs=plugin_dirs)
     visible = visible_entries(settings, platform=platform, tool_names=tool_names, toolsets=toolsets)
     by_category: dict[str, dict[str, tuple[str, Path]]] = {}
     for entry in visible:

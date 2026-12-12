@@ -49,9 +49,12 @@ def collision_note(name: str) -> str | None:
 
 def _settings(host: Host) -> SkillSettings:
     from hermes.core.config.store import Config
+    from hermes.plugins import profile_skill_dirs
     from hermes.tools.knowledge.skills import SkillSettings
 
-    return SkillSettings.parse(host.home, Config(host.config), host.environ, cwd=host.cwd)
+    config = Config(host.config)
+    return SkillSettings.parse(host.home, config, host.environ, cwd=host.cwd,
+                               plugin_dirs=profile_skill_dirs(host.home, config, host.environ, host.cwd))
 
 
 def skill_commands(host: Host) -> dict[str, SkillCommand]:
@@ -77,7 +80,7 @@ def command_entries(settings: SkillSettings, catalog: Catalog, platform: str) ->
         if name in seen or entry.is_disabled(disabled):
             continue
         seen.add(name)
-        key = slug(name)
+        key = slug(name.replace(":", "-") if entry.root.plugin else name)
         if not key or _taken(name) or f"/{key}" in found:
             continue
         found[f"/{key}"] = entry

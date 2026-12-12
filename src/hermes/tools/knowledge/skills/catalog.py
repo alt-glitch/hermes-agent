@@ -10,7 +10,7 @@ import hashlib
 import logging
 import os
 from collections.abc import Callable, Iterator, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path, PurePath
 from typing import Literal
 
@@ -91,6 +91,10 @@ def iter_skill_files(root: Path, filename: str = "SKILL.md", *, follow: bool = T
 class SkillRoot:
     tier: int
     path: Path
+    plugin: str = ""
+
+    def qualify(self, name: str) -> str:
+        return f"{self.plugin}:{name}" if self.plugin else name
 
 
 @dataclass(frozen=True, slots=True)
@@ -142,11 +146,15 @@ class SkillEntry:
     @property
     def list_category(self) -> str | None:
         """skills_list's category: the top directory above the skill."""
+        if self.root.plugin:
+            return "plugin"
         return self.parts[0] if len(self.parts) >= 2 else None
 
     @property
     def index_category(self) -> str:
         """The prompt index's category: every directory above the skill; a top-level skill is its own."""
+        if self.root.plugin:
+            return "plugin"
         parts = self.parts
         return "general" if not parts else parts[0] if len(parts) == 1 else "/".join(parts[:-1])
 
@@ -167,7 +175,7 @@ class Ambiguous:
 
     @property
     def load_names(self) -> list[str]:
-        return sorted({e.rel for e in self.entries} - {self.name})
+        return sorted({e.rel for e in self.entries if not e.root.plugin} - {self.name})
 
 
 @dataclass(frozen=True, slots=True)
@@ -180,6 +188,8 @@ class Excluded:
     reason: str
 
     def answers(self, name: str) -> bool:
+        if self.root.plugin:
+            return name == self.root.qualify(self.name)
         return name in {self.rel, self.rel.rsplit("/", 1)[-1], self.name}
 
 
@@ -219,7 +229,8 @@ def search_roots(settings: SkillSettings) -> tuple[SkillRoot, ...]:
     unique: dict[Path, SkillRoot] = {}
     for root in roots:
         unique.setdefault(root.path, root)
-    return tuple(unique.values())
+    plugins = tuple(SkillRoot(TIER_EXTERNAL, path, plugin) for plugin, path in settings.plugin_dirs)
+    return (*unique.values(), *plugins)
 
 
 @dataclass(frozen=True, slots=True)
@@ -236,7 +247,9 @@ class SkillSetting:
 
 
 def _files(root: SkillRoot) -> Iterator[Path]:
-    if root.tier == TIER_PROJECT:
+    if root.plugin:
+        yield from (path for path in iter_skill_files(root.path, follow=False) if not path.is_symlink())
+    elif root.tier == TIER_PROJECT:
         yield from (path for path in iter_skill_files(root.path, follow=False) if project.eligible(path))
     else:
         yield from iter_skill_files(root.path)
@@ -251,7 +264,7 @@ def declared_settings(settings: SkillSettings, platform: str | None) -> list[Ski
             manifest = read_manifest(path, lenient=True)
             if not isinstance(manifest, Manifest) or not settings.platform_ok(manifest.platforms):
                 continue
-            skill = manifest.name or path.parent.name
+            skill = root.qualify(manifest.name or path.parent.name)
             if skill in disabled:
                 continue
             raw = manifest.hermes.get("config")
@@ -295,8 +308,10 @@ def _pick(rows: list[Row], idxs: list[int]) -> int | None:
 
 def _resolve(rows: list[Row]) -> tuple[list[SkillEntry], dict[str, tuple[int, ...]], dict[str, int | None]]:
     owners: dict[str, list[int]] = {}
-    for i, (_root, rel, record, _path) in enumerate(rows):
-        for alias in {record.name, rel.rsplit("/", 1)[-1], rel}:
+    for i, (root, rel, record, _path) in enumerate(rows):
+        # Plugin aliases never shadow a local skill or answer to an unqualified directory name.
+        aliases = {record.name} if root.plugin else {record.name, rel.rsplit("/", 1)[-1], rel}
+        for alias in aliases:
             owners.setdefault(alias, []).append(i)
     winners = {alias: _pick(rows, idxs) for alias, idxs in owners.items()}
     entries = []
@@ -309,7 +324,7 @@ def _resolve(rows: list[Row]) -> tuple[list[SkillEntry], dict[str, tuple[int, ..
         elif winners[record.name] == i:
             status, load_name = "unique", record.name
         else:
-            status, load_name = "ambiguous", rel if winners[rel] == i else None
+            status, load_name = "ambiguous", rel if not root.plugin and winners[rel] == i else None
         entries.append(SkillEntry(root, path, rel, record, status, load_name))
     return entries, {k: tuple(v) for k, v in owners.items()}, winners
 
@@ -335,23 +350,28 @@ def load_catalog(settings: SkillSettings, read: Reader = read_record) -> Catalog
             files.append((md.relative_to(root.path).as_posix(), st))
         walks.append((root, files))
     # One file reached by several paths (a symlinked view) is one skill: the lowest tier's shallowest path.
-    chosen: dict[tuple[int, int], tuple[int, int, str]] = {}
+    chosen: dict[tuple[str, int, int], tuple[int, int, str]] = {}
     for root, files in walks:
         for rel_md, st in files:
-            rank, ident = (root.tier, len(rel_md.split("/")), rel_md), (st.st_dev, st.st_ino)
+            rank, ident = (root.tier, len(rel_md.split("/")), rel_md), (root.plugin, st.st_dev, st.st_ino)
             if ident not in chosen or rank < chosen[ident]:
                 chosen[ident] = rank
     rows: list[Row] = []
     excluded: list[Excluded] = []
     for root, files in walks:
         for rel_md, st in files:
-            if chosen[(st.st_dev, st.st_ino)] != (root.tier, len(rel_md.split("/")), rel_md):
+            if chosen[(root.plugin, st.st_dev, st.st_ino)] != (root.tier, len(rel_md.split("/")), rel_md):
                 continue
             path, rel = root.path / rel_md, PurePath(rel_md).parent.as_posix()
             parsed = read(path, st)
             if isinstance(parsed, ManifestError):
                 logger.warning("Skipping skill %s: %s", path, parsed)
                 excluded.append(Excluded(root, rel, path.parent.name, parsed.reason))
+            elif root.plugin:
+                if not parsed.name.isascii() or not parsed.name.replace("-", "").replace("_", "").isalnum():
+                    excluded.append(Excluded(root, rel, parsed.name, "invalid plugin skill name"))
+                    continue
+                rows.append((root, rel, replace(parsed, name=root.qualify(parsed.name)), path))
             else:
                 rows.append((root, rel, parsed, path))
     entries, owners, winners = _resolve(rows)

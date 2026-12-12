@@ -23,6 +23,8 @@ from hermes.plugins.bindings.env import mcp_servers
 # Names load on first use: a process asks `has_any(home)` first, and a profile with no plugins never imports
 # the rest of the host (or the SDK).
 _WHERE = {
+    "automation_blueprints": "bindings.blueprints",
+    "skill_dirs": "bindings.skills", "profile_skill_dirs": "bindings.skills",
     "tool_specs": "bindings.tools", "plugin_toolsets": "bindings.tools", "prompt_sections": "bindings.prompt",
     "Failed": "runtime.call", "CatalogEntry": "installation.catalog", "catalog_entry": "installation.catalog",
     "Origin": "runtime.discover",
@@ -52,6 +54,7 @@ __all__ = [
     "Source",
     "State",
     "Unavailable",
+    "automation_blueprints",
     "catalog_entry",
     "disable",
     "enable",
@@ -61,9 +64,11 @@ __all__ = [
     "plugin_toolsets",
     "previous_api",
     "previous_api_notice",
+    "profile_skill_dirs",
     "prompt_sections",
     "remove",
     "repair",
+    "skill_dirs",
     "tool_specs",
     "unloaded",
     "update",
@@ -79,7 +84,9 @@ def __getattr__(name: str) -> Any:
 
 
 if TYPE_CHECKING:
+    from hermes.plugins.bindings.blueprints import automation_blueprints
     from hermes.plugins.bindings.prompt import prompt_sections
+    from hermes.plugins.bindings.skills import profile_skill_dirs, skill_dirs
     from hermes.plugins.bindings.tools import plugin_toolsets, tool_specs
     from hermes.plugins.installation.catalog import CatalogEntry, catalog_entry
     from hermes.plugins.installation.fetch import FetchError, Source

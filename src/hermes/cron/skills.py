@@ -54,9 +54,13 @@ def loader(home: Home, config: Config, environ: Mapping[str, str], job_label: st
     from hermes.tools.registry.types import ConversationState, ToolContext
 
     cwd = Path(workdir) if workdir else Path(home.path)
-    settings = SkillSettings.parse(home, config, environ, cwd=cwd)
+    from hermes.plugins import profile_skill_dirs
+
+    settings = SkillSettings.parse(home, config, environ, cwd=cwd,
+                                   plugin_dirs=profile_skill_dirs(home, config, environ, cwd))
     roots = (settings.local, *settings.project_dirs, *settings.external_dirs)
     ctx = ToolContext(home=home, cwd=cwd, environ=environ, config=config, session_id="", platform="cron",
+                      plugin_skills=settings.plugin_dirs,
                       state=ConversationState(), async_delivery=False)
 
     def load(name: str) -> Skill | SkillMissing:
