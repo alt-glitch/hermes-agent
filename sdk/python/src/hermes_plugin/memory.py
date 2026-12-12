@@ -19,6 +19,10 @@ def is_core_memory_provider(name: str | None) -> bool:
     return (name or "").strip().lower() in ("", "default", "builtin", "built-in", "none")
 
 
+ProfileDirectory = NewType("ProfileDirectory", str)
+"""The published profile directory as an absolute path string."""
+
+
 class MemoryProvider:
     """Override what the provider does; every hook defaults to doing nothing."""
 
@@ -37,6 +41,12 @@ class MemoryProvider:
     def unavailable_reason(self) -> str:
         """Why `is_available` is false, in a sentence the user is shown ("" when there is no hint)."""
         return ""
+
+    def on_profile_created(self, profile_name: str, hermes_home: ProfileDirectory) -> None:
+        """Set up profile-specific state after publication. No session is open."""
+
+    def on_profile_renamed(self, old_name: str, new_name: str, hermes_home: ProfileDirectory) -> None:
+        """Move state keyed by the previous name. The new home already exists."""
 
     def initialize(self, session_id: MemorySessionId, **kwargs: object) -> None:
         """Once, when a conversation opens with this provider (`platform`, `cwd`, `model`)."""

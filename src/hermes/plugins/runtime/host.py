@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from hermes.core.config.store import ConfigStore
+from hermes.core.profiles.ownership import ProfileOwner
 from hermes.plugins.installation import records as _records
 from hermes.plugins.installation.records import Record
 from hermes.plugins.runtime import discover
@@ -112,9 +113,11 @@ def state_of(found: Found, lists: Lists) -> tuple[State, tuple[str, ...]]:
 
 class Plugins:
     def __init__(self, home: Home, environ: Mapping[str, str], entries: tuple[Entry, ...], store: ConfigStore,
-                 *, emit: Emit | None = None, complete: Complete | None = None, load_timeout: float = 10.0,
+                 *, owner: ProfileOwner, emit: Emit | None = None, complete: Complete | None = None,
+                 load_timeout: float = 10.0,
                  hook_timeout: float = 30.0) -> None:
         self.home, self.environ, self.entries, self.store = home, environ, entries, store
+        self.owner = owner
         self.emit, self.complete = emit, complete
         self.load_timeout, self.hook_timeout = load_timeout, hook_timeout
         self._activations: dict[str, Activation] = {}
@@ -124,6 +127,7 @@ class Plugins:
     def open(cls, home: Home, environ: Mapping[str, str] | None = None, *, cwd: Path | None = None,
              emit: Emit | None = None, complete: Complete | None = None) -> Plugins:
         environ = dict(os.environ if environ is None else environ)
+        owner = ProfileOwner.bind(home.path)
         store = ConfigStore(home.path)
         user = store.user()
         lists = Lists.read(user)
@@ -135,7 +139,7 @@ class Plugins:
                                  records.get(found.id)))
         section = user.get("plugins")
         section = section if isinstance(section, dict) else {}
-        return cls(home, environ, tuple(entries), store, emit=emit, complete=complete,
+        return cls(home, environ, tuple(entries), store, owner=owner, emit=emit, complete=complete,
                    load_timeout=_seconds(section.get("load_timeout_seconds"), 10.0),
                    hook_timeout=_seconds(section.get("hook_callback_timeout"), 30.0))
 
@@ -159,7 +163,7 @@ class Plugins:
                 from hermes.plugins.runtime.complete import SideTasks
 
                 self.complete = SideTasks(self.home, self.environ)
-            handle = PluginHandle(self.home, entry.manifest, entry.path, self.environ, user_config=self.store.user,
+            handle = PluginHandle(self.home, entry.manifest, entry.path, self.environ, user_config=self._user_config,
                                   dotenv=self._dotenv, emit=self._emit, complete=self.complete)
             self._activations[plugin_id] = Activation(handle, load_timeout=self.load_timeout)
         return self._activations[plugin_id]
@@ -168,8 +172,17 @@ class Plugins:
         """Through whatever delivers events in this process now (the RPC server attaches one when it serves)."""
         return bool(self.emit(session_id, plugin, event, payload)) if self.emit is not None else False
 
+    def _user_config(self) -> Mapping[str, object]:
+        self.owner.check()
+        values = self.store.user()
+        self.owner.check()
+        return values
+
     def _dotenv(self) -> Mapping[str, str]:
-        return self.store.env().raw
+        self.owner.check()
+        values = self.store.env().raw
+        self.owner.check()
+        return values
 
     def call(self, plugin_id: str, ref: Any, *args: Any, deadline: float | None = None) -> Any:
         """Call the plugin code *ref* names through the one boundary: the value, or `Failed`."""

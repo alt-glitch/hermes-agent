@@ -14,6 +14,7 @@ from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from hermes import plugins
 from hermes.agent import checkpoints
 from hermes.core import fs, liveness
 from hermes.core.config import yaml
@@ -125,7 +126,7 @@ def _create(home: Home, profile: ProfileId, params: m.CreateProfile) -> None:
         elif identity != clone.source_identity(home):
             raise clone.CloneRefused(clone.Refusal.SOURCE_CHANGED, home.path)
 
-    home.store.create(profile, build)
+    plugins.create_with_memory(home.store.home(profile), build, source=prepared.request.source if prepared else None)
 
 
 def _seed_skills(staging: Path, no_skills: bool) -> None:
@@ -207,12 +208,14 @@ def profiles_rename(call: Call[Services], params: m.RenameProfile) -> Profile:
     try:
         target = home.store.home(new)
         with _release_profile(call, home.store.home(old)), liveness.change_lock(target), _route_store(call) as routes:
+            original = home.store.home(old).path.lstat()
             move = partial(checkpoints.move_profile, environ=config_files.environ())
             profile_moves.rename(home.store, old, target, routes, move)
     except ProfileMissing:
         raise Fail("not_found", f"no profile named {old.name!r}", path="$.name") from None
     except ProfileExists as error:
         raise Fail("conflict", str(error), path="$.to") from None
+    plugins.notify_memory_renamed(target, original, old)
     return _profile(home.store, new, _active(home.store))
 
 

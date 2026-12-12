@@ -140,6 +140,13 @@ instance. Return text from `system_prompt_block` or `prefetch` and declare tools
 `on_session_end`. A successful compaction also calls `on_session_end` for the old rows. Release resources in
 `shutdown`, including when a probe or a failed session startup did not call `initialize`.
 
+On profile creation or rename the selected, enabled memory backend receives
+`on_profile_created(profile_name, hermes_home)` or `on_profile_renamed(old_name, new_name, hermes_home)`.
+These callbacks use a short-lived instance after publication, with `configure` and `shutdown` but no session
+or availability probe. The home argument is the new directory as a string. Use `plugin.secret` for that
+profile’s declared keys. Keep callbacks brief and safe to retry. Failure leaves the profile in place.
+Importing a profile does not send a creation event.
+
 The default `on_pre_compress(messages)` offers optional text to retain in a summary. Only set
 `pre_compress_checkpoint_api_version = 2` when every successful return means the supplied direct user and
 assistant evidence has been durably saved. The hook may accept the keyword `require_checkpoint`. Raise if a

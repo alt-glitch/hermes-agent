@@ -18,6 +18,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from hermes import plugins
 from hermes.cli.commands.profile.names import Refused, initialize_home, write_meta, write_wrapper
 from hermes.cli.context import NotBuilt
 from hermes.core import home as homes
@@ -73,7 +74,7 @@ def create_profile(ctx: Context) -> int:
             if identity is not None and identity != source_identity(launch):
                 raise ValueError("The source profile changed during creation. Try again.")
 
-        store.create(profile, build)
+        plugins.create_with_memory(store.home(profile), build)
     except CloneRefused:
         return Refused("Error: The source profile changed during creation. Try again.").report()
     except (homes.ProfileExists, OSError, ValueError) as error:
@@ -103,7 +104,8 @@ def _create_clone(ctx: Context, profile: homes.ProfileId) -> int:
             assert source is not None
             made.env_copied, made.model_inherited = clone.build(staging, ctx, source)
 
-        store.create(profile, build)
+        origin = source.prepared.request.source if source is not None else None
+        plugins.create_with_memory(store.home(profile), build, source=origin)
     except Refused as refused:
         return refused.report()
     except (homes.ProfileExists, OSError, ValueError) as error:

@@ -10,6 +10,7 @@ from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from hermes import plugins
 from hermes.cli.commands.profile import identity
 from hermes.cli.commands.profile.names import Refused, initialize_home, read_meta, write_meta, write_wrapper
 from hermes.cli.context import NotBuilt
@@ -106,9 +107,6 @@ def _hosted(ctx: Context, profile: homes.ProfileId, home: Path) -> bool:
     # A delete settles the root's file only: the profile's own goes with its directory.
     identity.check_stores(ctx.args.profile_action, ctx.home.root,
                           *((home,) if ctx.args.profile_action == "rename" else ()))
-    memory = _config_of(home).get("memory")
-    if ctx.args.profile_action == "rename" and isinstance(memory, dict) and memory.get("provider"):
-        raise NotBuilt("hermes profile rename (a profile with a memory provider)")
     return host is not None
 
 
@@ -519,6 +517,8 @@ def rename_profile(ctx: Context) -> int:
     print(f"✓ Renamed {old} → {new}")
     if moved is None:
         _record_previous_name(target, old)
+    if live:
+        plugins.notify_memory_renamed(store.home(new), selected, old)
     _move_wrapper(ctx, old, new)
     if sticky is not None and names.canonical(sticky) == old.name:
         print(f"✓ Active profile updated: {new}")

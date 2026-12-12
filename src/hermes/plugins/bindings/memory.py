@@ -6,7 +6,6 @@ a failing or timed-out callback cannot satisfy a required checkpoint.
 """
 
 import logging
-import os
 from collections.abc import Callable, Mapping
 from copy import deepcopy
 from dataclasses import dataclass
@@ -14,9 +13,8 @@ from typing import TYPE_CHECKING
 
 from hermes_plugin.memory import MemoryProvider, is_core_memory_provider
 
-from hermes.core.config.store import Unreadable
+from hermes.core.config.store import Config, Unreadable
 from hermes.core.config.views import MemorySection
-from hermes.core.profiles import ownership
 from hermes.plugins.runtime.call import Failed, call
 from hermes.plugins.runtime.host import Lists
 
@@ -42,6 +40,21 @@ def memory_sources(plugins: Plugins) -> list[MemorySource]:
             if backend.family == "memory" and not is_core_memory_provider(backend.name)]
 
 
+def current_config(plugins: Plugins) -> Config:
+    """Resolve settings from the local profile. Load its dotenv only for actual references."""
+    local = None
+
+    def lookup(name: str) -> str | None:
+        nonlocal local
+        if local is None:
+            plugins.owner.check()
+            local = plugins.store.env().resolve(plugins.environ)
+            plugins.owner.check()
+        return local.get(name, plugins.environ.get(name))
+
+    return plugins.store.load(lookup=lookup)
+
+
 @dataclass(frozen=True, slots=True)
 class MemoryBinding:
     name: str
@@ -49,23 +62,25 @@ class MemoryBinding:
     activation: Activation
     timeout: float
     plugins: Plugins
-    identity: os.stat_result
     probe: bool
 
     def invoke[T](self, hook: str, function: Callable[[], T], default: T) -> T:
-        home = self.plugins.home
         try:
-            if ownership.marker(home) or not os.path.samestat(self.identity, home.path.stat()):
+            if self.plugins.owner.problem():
                 return default
             if hook != "shutdown":
-                config = self.plugins.store.load(lookup=self.plugins.environ.get)
+                config = current_config(self.plugins)
                 if not Lists.read(config.user).on(self.activation.handle.id):
                     return default
                 if not self.probe and config.view(MemorySection).provider != self.name:
                     return default
-        except (OSError, Unreadable):
+        except (OSError, Unreadable, ValueError):
             return default
-        result = call(function, deadline=self.timeout, stuck=self.activation.stuck, name=f"{self.name}:{hook}")
+
+        def invoke_if_current() -> T:
+            return default if self.plugins.owner.problem() else function()
+
+        result = call(invoke_if_current, deadline=self.timeout, stuck=self.activation.stuck, name=f"{self.name}:{hook}")
         if isinstance(result, Failed):
             # Neither plugin exceptions nor provider settings belong in user-visible logs.
             log.warning("Memory provider %s failed during %s", self.name, hook)
@@ -83,22 +98,23 @@ def bind_memory(plugins: Plugins, name: str, settings: Mapping[str, object], *,
                 probe: bool = False) -> MemoryBinding | None:
     """Reject ambiguous claims. Only the selected provider sees its own settings."""
     matches = [source for source in memory_sources(plugins) if source.backend.name == name and source.plugin.usable]
-    if len(matches) != 1 or ownership.marker(plugins.home):
+    if len(matches) != 1 or plugins.owner.problem():
         return None
     source = matches[0]
     plugin = source.plugin.id
     try:
-        identity = plugins.home.path.stat()
-        config = plugins.store.load(lookup=plugins.environ.get)
+        config = current_config(plugins)
         if not Lists.read(config.user).on(plugin) or (not probe and config.view(MemorySection).provider != name):
             return None
-    except (OSError, Unreadable):
+    except (OSError, Unreadable, ValueError):
+        return None
+    if plugins.owner.problem():
         return None
     active = plugins.activation(plugin)
     provider = plugins.call(plugin, source.backend.factory, active.handle, deadline=plugins.load_timeout)
     if not isinstance(provider, MemoryProvider):
         return None
-    binding = MemoryBinding(name, provider, active, plugins.hook_timeout, plugins, identity, probe)
+    binding = MemoryBinding(name, provider, active, plugins.hook_timeout, plugins, probe)
 
     def configure() -> bool:
         provider.configure(deepcopy(dict(settings)))
