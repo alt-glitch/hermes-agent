@@ -155,11 +155,22 @@ def _handler(expected_path: str, result: dict[str, Any], done: threading.Event) 
                 return
             params = parse_qs(parsed.query)
             with lock:
-                if not done.is_set():
+                # Claim the first redirect before replying, without blocking a second browser connection.
+                first = not (result["code"] or result["error"]) and bool(params.get("code") or params.get("error"))
+                if first:
                     result.update({key: params.get(key, [None])[0] for key in result})
-                    if result["code"] or result["error"]:
-                        done.set()
                 failed = result["error"]
+            try:
+                self._reply(bool(failed))
+            except ConnectionError:
+                # Closing the tab does not invalidate a redirect that has already arrived.
+                pass
+            finally:
+                # A refused login can exit immediately and terminate this daemon thread.
+                if first:
+                    done.set()
+
+        def _reply(self, failed: bool) -> None:
             page = _PAGE.format(title="Spotify authorization failed" if failed else "Spotify authorization received",
                                 text="Return to the terminal for details." if failed
                                 else "You can close this tab and return to Hermes.").encode()
