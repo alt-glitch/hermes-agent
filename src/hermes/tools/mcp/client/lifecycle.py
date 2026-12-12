@@ -54,6 +54,7 @@ TABLE = MappingProxyType({
     (_S.CONNECTING, _E.FAILED): _S.DEGRADED,
     (_S.CONNECTING, _E.GIVE_UP): _S.PARKED,
     (_S.LIVE, _E.DROPPED): _S.DEGRADED,
+    (_S.LIVE, _E.GIVE_UP): _S.PARKED,
     (_S.LIVE, _E.RECYCLE): _S.RECYCLED,
     (_S.DEGRADED, _E.RETRY): _S.CONNECTING,
     (_S.PARKED, _E.WAKE): _S.CONNECTING,
@@ -79,6 +80,7 @@ class Lifecycle:
     state: State = State.IDLE
     ever_live: bool = False
     failures: int = 0              # consecutive failed attempts since the last success
+    rapid_drops: int = 0           # short connections lost without an answer after discovery
     probes: int = 0                # failed attempts while parked
     park: Park | None = None
     history: list[tuple[State, Event, State]] = field(default_factory=list)
@@ -111,6 +113,15 @@ class Lifecycle:
             self.park = reason
             return Event.GIVE_UP
         return Event.FAILED
+
+    def dropped(self) -> None:
+        """A handshake does not reset the rapid-drop budget. A real answer or a stable session does."""
+        self.rapid_drops += 1
+        if self.rapid_drops > LIVE_RETRIES:
+            self.park = Park.TRANSIENT
+            self.fire(Event.GIVE_UP)
+        else:
+            self.fire(Event.DROPPED)
 
     def backoff(self) -> float:
         """Seconds before the next retry from DEGRADED: 1 s doubling to 60 s, ±20 %."""

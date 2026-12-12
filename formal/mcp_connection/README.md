@@ -10,6 +10,9 @@ Bug class: TS15 (MCP connection lifecycle: park, revive, breaker and reconnect),
 - `ReloadRevives`: a reload while the server is up never leaves the connection parked.
 - `NoRetryStorm` (new only): a connection parked on refused credentials or a broken command starts
   no attempt by itself.
+- `DropBudget` bounds consecutive reconnects without a reply or a full keepalive interval.
+  Discovery alone cannot clear the count. Once the budget is exhausted the connection parks
+  until a caller wakes it or the probe timer fires.
 - `MovesFollowTheTable` (new only): every state change is a row of `TABLE`
   (`src/hermes/tools/mcp/client/lifecycle.py`).
 

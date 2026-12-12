@@ -326,3 +326,14 @@ The 15 bounded models matched their expected verdicts with
   storage flags (contracts/intended/REASONS.md). The RPC test first saw
   10 instead of 85, then passed along with 20 other checks including the
   original agent comparison, prompt lifecycle and conversation tests.
+- MCP servers can finish discovery just as their connection closes.
+  Following HTTP Core's connection pool, discard a closed connection
+  before assigning work. Following the original tools/mcp/handlers.py
+  retry rule, retry only a write that had not started on a dead child.
+  A response lost in flight still has an uncertain outcome. Discovery
+  alone cannot reset the rapid-drop budget (#62212, f1df0aa01b).
+  Before the fix an EOF could repeatedly announce a ready server, a
+  pre-dispatch failure retried the dead child, and the sixth short drop
+  immediately restarted it. All three now pass in the 44 local MCP tests.
+  TLC checked 2,624 states in the updated connection model and reproduced
+  the three expected counterexamples in the old model.

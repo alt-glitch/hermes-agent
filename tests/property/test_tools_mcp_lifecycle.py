@@ -189,3 +189,29 @@ def test_exited_before_write_retries_once_on_a_new_session(tmp_path: Path) -> No
         assert world.attempts == 2
     finally:
         conn.close()
+
+
+def test_repeated_disconnects_after_discovery_park_until_woken() -> None:
+    """Discovery alone never proves the server can actually handle a request (#62212)."""
+    world = World()
+    conn = _connection(world)
+    try:
+        # The first five consecutive drops wake the supervisor immediately.
+        for _ in range(5):
+            assert conn.ensure(5)
+            world.kill()
+        # Answering a call earns a fresh budget, even for a newly connected server.
+        assert conn.ensure(5)
+        assert conn.request("ping", None, timeout=2) == {}
+        for _ in range(5):
+            assert conn.ensure(5)
+            world.kill()
+            assert conn.state is not State.PARKED
+        assert conn.ensure(5)
+        world.kill()
+        assert conn.state is State.PARKED and conn.life.park is Park.TRANSIENT
+        assert not world.alive
+        assert conn.ensure(5)
+        assert conn.request("ping", None, timeout=2) == {}
+    finally:
+        conn.close()

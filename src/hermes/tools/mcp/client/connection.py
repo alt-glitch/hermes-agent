@@ -29,6 +29,7 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 MAX_PAGES = 50
+_STABLE_SECONDS = 180  # one full default keepalive interval, including idle stdio children
 _MIN_READ_TIMEOUT = 300.0
 _FALLBACK_TO_SSE = frozenset({400, 405, 406, 411})
 
@@ -148,7 +149,11 @@ class Connection:
             if caller is not None:
                 self.callers.append(caller)
         try:
-            return session.request(method, params, timeout=timeout, cancel=cancel)
+            result = session.request(method, params, timeout=timeout, cancel=cancel)
+            with self._cond:
+                if self._session is session:
+                    self.life.rapid_drops = 0
+            return result
         except Closed:
             # A writer can see EPIPE before the reader sees EOF. Retire this exact
             # session before the caller decides whether a retry is safe.
@@ -278,9 +283,10 @@ class Connection:
                 return
             self._session = None
             self.error = str(error)
-            self.life.fire(Event.DROPPED)
-            self.life.failures += 1
-            self._woken = True                            # reconnect at once the first time
+            if time.monotonic() - self._live_since >= _STABLE_SECONDS:
+                self.life.rapid_drops = 0
+            self.life.dropped()
+            self._woken = self.life.state is State.DEGRADED
             self._cond.notify_all()
         logger.info("MCP server '%s': connection lost (%s)", self.name, error)
 
