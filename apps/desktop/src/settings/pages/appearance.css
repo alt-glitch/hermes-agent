@@ -39,16 +39,6 @@
   outline: none;
 }
 
-:root[data-shell='classic'] .s-search-box {
-  height: 38px;
-  margin-bottom: 16px;
-  padding: 0 14px;
-  border-color: var(--ui-stroke-secondary);
-  border-radius: 999px;
-  background: var(--ui-bg-quinary);
-  color: var(--color-muted-foreground);
-}
-
 .s-radios {
   display: flex;
   gap: 10px;
@@ -409,27 +399,6 @@
   font-size: 14px;
   font-weight: 600;
   color: inherit;
-}
-
-.s-language[data-shell='classic'] {
-  min-width: 128px;
-  height: 24px;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 4px 8px;
-  border: 0;
-  border-radius: 2.5px;
-  background: var(--ui-bg-quinary);
-  font-size: 12px;
-  font-weight: 500;
-  line-height: 16px;
-  color: var(--ui-text-tertiary);
-}
-
-.s-language-name {
-  display: flex;
-  align-items: center;
-  gap: 8px;
 }
 
 .s-language-menu {

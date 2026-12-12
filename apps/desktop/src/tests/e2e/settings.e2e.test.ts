@@ -1,13 +1,4 @@
-/**
- * Settings in the real app, in both shells: open settings the way a user does, change a value,
- * and find it changed after the app is started again. The portal test changes an agent setting
- * (Chat › Reasoning Blocks, `display.show_reasoning` in config.yaml through `config.set`); the
- * classic test changes a machine preference (Appearance › Redesigned interface, written by main
- * to `ui-preferences.json`), which switches the shell in place and on the next start. Chats &
- * History's auto-archive (`sessions.auto_archive` and `sessions.auto_archive_days`) is changed in
- * both shells: the portal's period select and the classic switch.
- */
-
+/** Changes to agent settings and machine preferences survive real Electron relaunches. */
 import { afterAll, beforeAll, expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -73,43 +64,31 @@ test('portal: a chat setting changed in settings is saved to the agent and still
   })
 }, 180_000)
 
-test('classic: switching to the redesigned interface in settings changes the shell and survives a restart', async () => {
-  const first = await world.launch({ prefs: { [SHELL_KEY]: 'false' } })
-  await run(first, 'classic-change', async () => {
-    await first.waitFor('document.documentElement.dataset.shell === "classic"', 'the classic shell')
-    await first.waitFor(
-      `!!document.querySelector('button[aria-label="Open settings"]')`,
-      'the settings button',
-    )
-    await first.click('button[aria-label="Open settings"]')
-    await first.waitFor(
-      'document.querySelector("aside")?.innerText.includes("Appearance")',
-      'the settings nav',
-    )
-    await first.eval(
-      '[...document.querySelectorAll("aside button")].find(b => b.innerText.trim() === "Appearance")?.click()',
-    )
-    expect(await first.waitFor<string>(checked('Redesigned interface'), 'the shell switch')).toBe('false')
-    await first.click(SWITCH('Redesigned interface'))
-    await first.waitFor('document.documentElement.dataset.shell === "portal"', 'the portal shell in place')
-  })
-  const stored = (): string | undefined => {
-    try {
-      const doc = JSON.parse(readFileSync(join(world.home, 'ui-preferences.json'), 'utf8')) as {
-        values: Record<string, string>
-      }
-      return doc.values[SHELL_KEY]
-    } catch {
-      return undefined
+test('portal: a saved legacy layout preference migrates without changing other preferences', async () => {
+  const keep = 'hermes.desktop.tours.v1'
+  const first = await world.launch({ prefs: { [SHELL_KEY]: 'false', [keep]: 'false' } })
+  const stored = () => {
+    const doc = JSON.parse(readFileSync(join(world.home, 'ui-preferences.json'), 'utf8')) as {
+      values: Record<string, string>
     }
+    return doc.values
   }
-  await until(async () => stored() === 'true' || null, 15_000, 'the shell preference on disk')
-
+  await run(first, 'portal-migration', async () => {
+    expect(await first.waitFor<string>('document.documentElement.dataset.shell', 'initial layout')).toBe(
+      'portal',
+    )
+    await first.eval('location.hash = "#/settings?tab=config:appearance"')
+    await first.waitFor("!!document.querySelector('.s-language')", 'appearance settings')
+    expect(await first.eval(checked('Redesigned interface'))).toBeUndefined()
+    await until(() => stored()[SHELL_KEY] === 'true' || null, 15_000, 'saved layout migration')
+    expect(stored()[keep]).toBe('false')
+  })
   const second = await world.launch()
-  await run(second, 'classic-restart', async () => {
+  await run(second, 'portal-migration-restart', async () => {
     expect(
-      await second.waitFor<string>('document.documentElement.dataset.shell', 'the shell after a restart'),
+      await second.waitFor<string>('document.documentElement.dataset.shell', 'layout after restart'),
     ).toBe('portal')
+    expect(stored()).toMatchObject({ [SHELL_KEY]: 'true', [keep]: 'false' })
   })
 }, 180_000)
 
@@ -152,32 +131,15 @@ test('portal: the auto-archive period chosen in Chats & History is saved to the 
       `document.querySelector('${PERIOD}')?.innerText.trim() === "After 7 days"`,
       'the period after a restart',
     )
+    await choose(second, PERIOD, 'Never')
+    await until(() => /auto_archive:\s*false/.test(config()) || null, 15_000, 'auto_archive: false')
   })
-}, 180_000)
-
-test('classic: turning auto-archive off in Chats & History is saved and kept after a restart', async () => {
-  const first = await world.launch({ prefs: { [SHELL_KEY]: 'false' } })
-  await run(first, 'archive-classic-change', async () => {
-    await first.waitFor('document.documentElement.dataset.shell === "classic"', 'the classic shell')
-    await first.eval('location.hash = "#/settings?tab=sessions"')
-    expect(await first.waitFor<string>(checked('Auto-archive stale chats'), 'the auto-archive switch')).toBe(
-      'true',
-    )
+  const third = await world.launch()
+  await run(third, 'archive-disabled', async () => {
+    await third.eval('location.hash = "#/settings?tab=sessions"')
     expect(
-      await first.waitFor<string>(
-        `document.querySelector('[aria-label="Archive after"]')?.value`,
-        'the days',
-      ),
-    ).toBe('7')
-    await first.click(SWITCH('Auto-archive stale chats'))
-    await until(async () => /auto_archive:\s*false/.test(config()) || null, 15_000, 'auto_archive: false')
-  })
-
-  const second = await world.launch({ prefs: { [SHELL_KEY]: 'false' } })
-  await run(second, 'archive-classic-restart', async () => {
-    await second.eval('location.hash = "#/settings?tab=sessions"')
-    expect(
-      await second.waitFor<string>(checked('Auto-archive stale chats'), 'the switch after a restart'),
-    ).toBe('false')
+      await third.waitFor<string>(`document.querySelector('${PERIOD}')?.innerText.trim()`, 'disabled period'),
+    ).toBe('Never')
+    expect(config()).toMatch(/auto_archive_days:\s*7\b/)
   })
 }, 180_000)

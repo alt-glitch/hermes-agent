@@ -134,17 +134,11 @@ export interface Services extends WindowBasics {
   readonly markdown: MarkdownKit
 }
 
-const SHELL_KEY = 'hermes.desktop.agentShell.v1'
-
-/**
- * The browser window keeps the classic look and wording whichever shell the user chose. The theme
- * is main's rule (`themes/context.tsx`): a saved `light` or `dark` wins; anything else, or nothing
- * saved, is `system` and follows the operating system's appearance.
- */
-const lookFrom = (values: Readonly<Record<string, string>>, kind: string, systemDark: boolean): Look => {
+/** Follow the system unless the user explicitly chose a light or dark theme. */
+const lookFrom = (values: Readonly<Record<string, string>>, systemDark: boolean): Look => {
   const saved = values[THEME_KEY]
   return {
-    shell: kind === 'browser' || values[SHELL_KEY] === 'false' ? 'classic' : 'portal',
+    shell: 'portal',
     simple: values[MODE_KEY] === 'simple',
     theme: saved === 'light' || saved === 'dark' ? saved : systemDark ? 'dark' : 'light',
   }
@@ -163,23 +157,17 @@ const systemAppearance = (): { dark(): boolean; subscribe(listener: () => void):
 export const createWindow = async (deps: AppDeps): Promise<WindowBasics> => {
   const { bridge } = deps
   const prefs = await bridge.invoke('prefs.read')
-  const kind = bridge.boot.window.kind
   const system = systemAppearance()
   const stored = createStore<Readonly<Record<string, string>>>(prefs.values)
-  const look = createStore(lookFrom(prefs.values, kind, system.dark()))
-  const t = await loadTranslator(bridge.boot.locale, look.get().shell)
+  const look = createStore(lookFrom(prefs.values, system.dark()))
+  const t = await loadTranslator(bridge.boot.locale, 'portal')
   const translator = createStore(t)
-  // The shell decides the wording too: switch the translator before the look, so the new shell
-  // never draws a frame in the old shell's words.
-  const applyPrefs = async (values: Readonly<Record<string, string>>): Promise<void> => {
+  const applyPrefs = (values: Readonly<Record<string, string>>): void => {
     stored.set(values)
-    const next = lookFrom(values, kind, system.dark())
-    const current = translator.get()
-    if (next.shell !== current.shell) translator.set(await loadTranslator(current.locale, next.shell))
-    look.set(next)
+    look.set(lookFrom(values, system.dark()))
   }
-  bridge.on('prefs.changed', snapshot => void applyPrefs(snapshot.values))
-  system.subscribe(() => look.set(lookFrom(stored.get(), kind, system.dark())))
+  bridge.on('prefs.changed', snapshot => applyPrefs(snapshot.values))
+  system.subscribe(() => look.set(lookFrom(stored.get(), system.dark())))
   let hash = deps.location.read()
   const route = createStore(parseRoute(hash))
   // Chromium queues hashchange. Two tab actions in one frame (close, then
@@ -204,9 +192,9 @@ export const createWindow = async (deps: AppDeps): Promise<WindowBasics> => {
           expected?.[key] !== undefined ? { key, value, expected: expected[key] } : { key, value },
         ),
       })
-      await applyPrefs(written.snapshot.values)
+      applyPrefs(written.snapshot.values)
     },
-    speak: async locale => translator.set(await loadTranslator(locale, look.get().shell)),
+    speak: async locale => translator.set(await loadTranslator(locale, 'portal')),
     route,
     navigate: next => {
       deps.location.write(formatRoute(next))

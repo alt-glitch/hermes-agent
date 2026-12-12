@@ -1,4 +1,4 @@
-/** Appearance controls that both the classic subpages and Portal's Advanced group use. */
+/** Text, display and window controls on the Appearance page. */
 import { useServices } from '../../app/services'
 import { useStore } from '../../core/react'
 import type { MessageKey } from '../../i18n/types'
@@ -35,16 +35,14 @@ const Percentages = ({
   </div>
 )
 
-export const ChatSize = ({ portal = false }: { readonly portal?: boolean }) => {
+export const ChatSize = () => {
   const { t } = useServices()
   const [scale, set] = usePrefText(SCALE_KEY, '110')
   return (
     <SettingRow
       control={<Percentages current={chatScale(scale)} choices={SCALES} change={next => set(String(next))} />}
-      description={t.t(
-        portal ? 'features.appearanceOverview.sizeDescription' : 'settings.appearance.chatTextScaleDesc',
-      )}
-      label={t.t(portal ? 'features.appearanceOverview.size' : 'settings.appearance.chatTextScaleTitle')}
+      description={t.t('features.appearanceOverview.sizeDescription')}
+      label={t.t('features.appearanceOverview.size')}
     />
   )
 }
@@ -101,10 +99,9 @@ const Font = ({ kind }: { readonly kind: 'chat' | 'terminal' }) => {
   )
 }
 
-export const Typography = ({ portal = false }: { readonly portal?: boolean }) => (
+export const Typography = () => (
   <>
     <AppSize />
-    {!portal && <ChatSize />}
     <Font kind="chat" />
     <Font kind="terminal" />
   </>
@@ -127,7 +124,6 @@ const LayoutRow = ({
 export const WindowLayout = () => {
   const services = useServices()
   const { layout } = services.workspace
-  const portal = useStore(services.look, value => value.shell === 'portal')
   const visible = useProfileRail()
   const tabs = useStore(layout.tabs)
   const chats = useStore(layout.chats)
@@ -138,13 +134,11 @@ export const WindowLayout = () => {
       <LayoutRow label="keybinds.actions.view.toggleSidebar" checked={chats} change={layout.chats.set} />
       <LayoutRow label="keybinds.actions.view.toggleTabStrip" checked={tabs} change={layout.tabs.set} />
       <LayoutRow label="keybinds.actions.view.toggleStatusbar" checked={status} change={layout.status.set} />
-      {!portal && (
-        <LayoutRow
-          label="keybinds.actions.view.toggleProfileRail"
-          checked={visible}
-          change={() => toggleRail(services)}
-        />
-      )}
+      <LayoutRow
+        label="keybinds.actions.view.toggleProfileRail"
+        checked={visible}
+        change={() => toggleRail(services)}
+      />
       <LayoutRow label="keybinds.actions.view.flipPanes" checked={flipped} change={layout.flipped.set} />
     </>
   )

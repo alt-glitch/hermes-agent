@@ -18,6 +18,7 @@ import type { DocRead } from './shared-file.ts'
 import { rebase } from './preferences-merge.ts'
 
 export const PREFERENCES_FILE = 'ui-preferences.json'
+const SHELL_CHOICE = 'hermes.desktop.agentShell.v1'
 const MAX_KEYS = 512
 const MAX_TOTAL_CHARS = 2 * 1024 * 1024
 const POLL_MS = 1500
@@ -89,6 +90,26 @@ export class Preferences {
 
   constructor(rootHome: string) {
     this.path = preferencesPath(rootHome)
+  }
+
+  /** Retire a saved Classic rollback. Recheck after taking the shared lock, and keep
+   * unknown fields intact, including values a newer app stores in a different format. */
+  async migrateShell(): Promise<void> {
+    const legacy = () => {
+      const current = readDoc(this.path)
+      const doc = current.doc
+      if (!doc) return
+      const { version, values } = doc
+      if (version !== 1 || !s.isRecord(values) || values[SHELL_CHOICE] !== 'false') return
+      return { doc, values, revision: snapshotOf(current).revision }
+    }
+    if (!legacy()) return
+    await withLock(this.path, stillOurs => {
+      const prior = legacy()
+      if (!prior) return
+      const values = { ...prior.values, [SHELL_CHOICE]: 'true' }
+      replaceDoc(this.path, { ...prior.doc, revision: prior.revision + 1, values }, false, stillOurs)
+    })
   }
 
   read(): Promise<PreferencesSnapshot> {

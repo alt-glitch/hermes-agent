@@ -9,12 +9,13 @@ const toggle = '[role="switch"][aria-label="Reasoning Blocks"]'
 const profile = (n: number) => 'agent-' + String(n).padStart(2, '0')
 const initial = 'display:\n  show_reasoning: true\n'
 
-for (const shell of ['classic', 'portal'] as const) {
-  test(`${shell}: settings profile scope guards agent links and switches the config owner`, async () => {
+for (const [count, mode] of [
+  [5, 'overflow'],
+  [13, 'combobox'],
+] as const) {
+  test(`portal: settings profile scope guards agent links and switches the config owner (${mode})`, async () => {
     const world = await World.create([{ text: 'unused' }])
     try {
-      const count = shell === 'classic' ? 5 : 13
-      const mode = shell === 'classic' ? 'overflow' : 'combobox'
       const directory = (n: number) => join(world.home, 'profiles', profile(n))
       const config = (n: number) => join(directory(n), 'config.yaml')
       for (let i = 1; i <= count; i++) {
@@ -26,8 +27,7 @@ for (const shell of ['classic', 'portal'] as const) {
       // Seed the launch migration so a byte comparison covers only the settings edit.
       const original = readFileSync(home, 'utf8') + 'gateway:\n  multiplex_profiles: true\n'
       writeFileSync(home, original)
-      const prefs = { 'hermes.desktop.agentShell.v1': String(shell === 'portal') }
-      const window = await world.launch({ prefs, env: { HOME: world.dir } })
+      const window = await world.launch({ env: { HOME: world.dir } })
       await window.eval('location.hash="#/settings?tab=config:chat&agentProfile=agent-01&connection=local"')
       await window.waitFor(
         `document.querySelector('[data-scope-loud]')?.textContent.includes("agent-01")`,
@@ -35,7 +35,7 @@ for (const shell of ['classic', 'portal'] as const) {
       )
       await window.waitFor(`!!document.querySelector('[data-scope-mode=${mode}]')`, 'profile chooser')
       await window.click(
-        shell === 'classic' ? '[data-scope-overflow=true]' : '[data-slot=scope-combobox-trigger]',
+        mode === 'overflow' ? '[data-scope-overflow=true]' : '[data-slot=scope-combobox-trigger]',
       )
       await window.waitFor(`!!document.querySelector('.s-scope-search input')`, 'agent search')
       await window.eval("document.querySelector('.s-scope-search input').focus()")

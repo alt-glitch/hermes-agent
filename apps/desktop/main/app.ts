@@ -191,6 +191,10 @@ export async function start(
   })
 
   const preferences = new Preferences(startup.hermesHome)
+  await preferences.migrateShell().catch(() => {
+    // A locked or read-only home still opens in Portal. Retry on the next launch.
+    log.warn('preferences', 'Could not update the saved desktop layout.')
+  })
   let power: Power | null = null
   // One environment for every Hermes child; its PATH gains the login shell's once that answers.
   const childEnv: NodeJS.ProcessEnv = { ...process.env, HERMES_HOME: startup.hermesHome }

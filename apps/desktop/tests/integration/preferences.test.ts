@@ -30,6 +30,36 @@ const home = (): string => {
   return dir
 }
 
+test('concurrent launches migrate only the old shell choice and bump the revision once', async () => {
+  const dir = home()
+  const path = join(dir, 'ui-preferences.json')
+  const choice = 'hermes.desktop.agentShell.v1'
+  const values = { [choice]: 'false', 'hermes.desktop.theme': 'dark', future: { draft: 'keep' } }
+  const original = { version: 1, generation: 'prior', revision: 42, values, extra: [1, 2] }
+  writeFileSync(path, JSON.stringify(original))
+  await Promise.all([new Preferences(dir).migrateShell(), new Preferences(dir).migrateShell()])
+  expect(JSON.parse(readFileSync(path, 'utf8'))).toEqual({
+    ...original,
+    revision: 43,
+    values: { ...values, [choice]: 'true' },
+  })
+})
+
+test('shell migration leaves an absent, damaged, current or newer document untouched', async () => {
+  const prefs = new Preferences(home())
+  await prefs.migrateShell()
+  expect(existsSync(prefs.path)).toBe(false)
+  for (const raw of [
+    '{damaged',
+    '{"version":1,"values":{"hermes.desktop.agentShell.v1":"true"}}',
+    '{"version":2,"values":{"hermes.desktop.agentShell.v1":"false"}}',
+  ]) {
+    writeFileSync(prefs.path, raw)
+    await prefs.migrateShell()
+    expect(readFileSync(prefs.path, 'utf8')).toBe(raw)
+  }
+})
+
 test('a delayed plugin approval cannot undo a later disable in another window', async () => {
   const dir = home()
   const first = new Preferences(dir)

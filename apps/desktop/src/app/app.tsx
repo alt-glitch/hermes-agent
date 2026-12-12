@@ -1,4 +1,4 @@
-/** The window's root: for the app window, the shell the user chose around the route's page. */
+/** Each window has one root. Portal owns navigation in the main window. */
 
 import { TerminalDock } from '../workspace/terminal-dock'
 import { InboxProvider } from '../inbox/context'
@@ -8,8 +8,6 @@ import { QuickEntryRelay } from './relays'
 import { DeepLinkRelay } from './deep-link-relay'
 import { PluginRuntime } from '../plugins/surfaces'
 import { useServices } from './services'
-import { useStore } from '../core/react'
-import { ClassicShell } from '../shell/classic/classic-shell'
 import { PortalShell } from '../shell/portal/portal-shell'
 import { BrowserWindow } from '../windows/browser'
 import { PetCompanion, PetWindow } from '../windows/pet'
@@ -17,8 +15,7 @@ import { QuickEntry } from '../windows/quick-entry'
 import { WakeCue } from '../windows/wake'
 
 const MainWindow = () => {
-  const { look, bridge } = useServices()
-  const shell = useStore(look, value => value.shell)
+  const { bridge } = useServices()
   return (
     <>
       {bridge.boot.window.kind === 'main' && <QuickEntryRelay />}
@@ -26,7 +23,7 @@ const MainWindow = () => {
       <PluginRuntime />
       {bridge.boot.window.kind === 'main' && <HudHandoff />}
       {bridge.boot.window.kind === 'main' && <PetCompanion />}
-      {shell === 'portal' ? <PortalShell /> : <ClassicShell />}
+      <PortalShell />
       <TerminalDock />
     </>
   )
