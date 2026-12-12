@@ -163,9 +163,19 @@ def without_rotating_grants(document: dict[str, Any]) -> dict[str, bool]:
 
     Never load another profile's plugins to classify their tokens. Treat unknown OAuth
     grants as single-use. A Nous row containing only an agent key is safe to copy.
+    An anonymous login owns a transferable identity even without a refresh token.
     For each provider whose grant was omitted, report whether another pool row remains.
     """
     from hermes.model.credentials.providers import is_known
+
+    def guest(row: object) -> bool:
+        if not isinstance(row, Mapping):
+            return False
+        return any(isinstance(part, Mapping) and (
+            str(part.get("auth_method") or "").strip().lower() == "anonymous" or bool(part.get("anon_token"))
+        ) for part in (row, row.get("tokens")))
+
+    guest_login = guest(_section(document, "providers").get("nous"))
 
     def rotating(provider: str, row: Any, *, pool: bool) -> bool:
         if not isinstance(row, dict) or (provider not in SINGLE_USE and is_known(provider)):
@@ -175,7 +185,8 @@ def without_rotating_grants(document: dict[str, Any]) -> dict[str, bool]:
         if pair.get("refresh_token") or row.get("refresh_token"):
             return True
         if provider == "nous":
-            return False
+            mirror = pool and guest_login and row.get("source") == "device_code" and bool(pair.get("access_token"))
+            return guest(row) or mirror
         return ((pool and str(row.get("auth_type", "")).strip().lower() == "oauth")
                 or str(pair.get("access_token", "")).startswith("sk-ant-oat"))
 

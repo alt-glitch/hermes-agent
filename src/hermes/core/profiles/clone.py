@@ -25,7 +25,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from hermes.core.home import Home, ProfileState
-from hermes.core.profiles import channels
+from hermes.core.profiles import channels, private
 from hermes.core.profiles.channels import Tree
 
 if TYPE_CHECKING:
@@ -47,16 +47,6 @@ _INSTALL = frozenset({"hermes-agent", ".worktrees", "profiles", "bin", "node_mod
                       "models", "runtimes", "portal-recovery", "lost+found"})
 _GATEWAY_STORES = re.compile(r"gateway-connections?(?:-tokens)?\.json(?:\..+)?")
 _LOGIN_STORES = re.compile(r"(?:auth|\.anthropic_oauth)\.json(?:\..+)?")
-# A clone must never inherit a running process's leases, endpoint tokens or browser identity.
-_RUNTIME = {
-    ".": {"gateway.pid", "gateway_state.json", "gateway.lock", "gateway.lock.lock", "gateway.lock.lease",
-          "gateway.parked", "gateway.restart", "processes.json"},
-    "rpc": {"endpoint.json", "endpoint.json.lock", "busy"},
-    "gateway": {"loopback.json", "loopback.json.lock"},
-    "bot-desktop": {"launcher.pid", "env", "rfb.sock", "lease.json", "lease.lock"},
-    "bot-desktop/browser-profile": {"devtoolsactiveport", "singletonlock", "singletoncookie", "singletonsocket"},
-    "runtime": {"provider-plugins"},
-}
 _UNCOPYABLE_SUFFIXES = (".sock", ".tmp", ".pyc", ".pyo")
 _CORE_MEMORY = frozenset({"", "builtin", "built-in", "core", "default", "local", "none"})
 
@@ -281,17 +271,10 @@ def _whole_home_skip(source: Path, is_root: bool) -> Callable[[str, list[str]], 
         skipped = _uncopyable(parent, entries)
         # Filter as copytree walks the source. Unlinking nested paths afterwards
         # could follow a copied directory link and delete the original's files.
-        folder = Path(parent).relative_to(source).as_posix().casefold()
-        if folder not in _RUNTIME:
-            return skipped
-        for entry in entries:
-            name = entry.casefold()
-            if name in _RUNTIME[folder] or ((Path(folder) / name).as_posix() in _RUNTIME
-                                            and (Path(parent) / entry).is_symlink()):
-                skipped.add(entry)
+        skipped.update(private.runtime(source, Path(parent), entries))
         # A raw copy, even temporarily, could expose a rotating token before filtering or
         # inherit a permissive source mode. Only the credential writer creates auth.json.
-        if folder == ".":
+        if Path(parent) == source:
             for entry in entries:
                 name = entry.casefold()
                 if (name in excluded or name == ".env" or _LOGIN_STORES.fullmatch(name)
@@ -312,7 +295,7 @@ def _uncopyable(parent: str, entries: list[str]) -> set[str]:
         except OSError:
             skipped.add(entry)
             continue
-        if entry == "__pycache__" or entry.endswith(_UNCOPYABLE_SUFFIXES) or not (
+        if private.shared_login(entry) or entry == "__pycache__" or entry.endswith(_UNCOPYABLE_SUFFIXES) or not (
                 stat.S_ISREG(mode) or stat.S_ISDIR(mode) or stat.S_ISLNK(mode)):
             skipped.add(entry)
     return skipped

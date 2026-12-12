@@ -139,3 +139,27 @@ def test_a_new_agent_never_mixes_keys_with_a_replacement_source(
         assert not list(directory.parent.glob(".child.staging-*"))
         assert "original-key" in (tmp_path / "previous" / "auth.json").read_text()
         assert "replacement-key" in (directory / "auth.json").read_text()
+
+
+@pytest.mark.parametrize("guest", [
+    {"auth_method": "anonymous", "anon_token": "anon_synthetic"},
+    {"tokens": {"anon_token": "anon_synthetic"}},
+    {"auth_method": "anonymous", "access_token": "guest_session"},
+])
+def test_copying_a_guest_login_keeps_the_original_owner_and_static_agent_key(
+    tmp_path: Path, guest: dict[str, object],
+) -> None:
+    store = AuthStore.at(tmp_path)
+    static = {"id": "private-key", "auth_type": "oauth", "agent_key": "static-local", "request_count": 6}
+    store.path.write_text(json.dumps({"providers": {"nous": guest}, "credential_pool": {"nous": [
+        static, {"id": "guest", **guest}, {"id": "mirror", "source": "device_code", "access_token": "guest_session"},
+    ]}}))
+    before = store.path.read_bytes()
+    target = tmp_path / "profiles" / "copy"
+    target.mkdir(parents=True)
+    assert store.copy_logins(target) == {"nous": True}
+    assert store.path.read_bytes() == before
+    document = json.loads((target / "auth.json").read_text())
+    assert document["credential_pool"]["nous"] == [static]
+    assert "nous" not in document["providers"]
+    assert AuthStore.at(target).read().borrows("nous")

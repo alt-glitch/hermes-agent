@@ -28,7 +28,7 @@ from ruamel.yaml.tokens import AliasToken, ValueToken
 from hermes.core import fs, paths, platform
 from hermes.core import home as homes
 from hermes.core.config import yaml
-from hermes.core.profiles import names
+from hermes.core.profiles import names, private
 from hermes.core.redact import Mode, Redactor
 
 if TYPE_CHECKING:
@@ -157,7 +157,7 @@ def _uncopyable(directory: str | os.PathLike[str], entries: list[str]) -> set[st
     (a FIFO or device would abort the copy)."""
     skipped = set()
     for entry in entries:
-        if entry == "__pycache__" or entry.endswith(_UNCOPYABLE_SUFFIXES):
+        if private.shared_login(entry) or entry == "__pycache__" or entry.endswith(_UNCOPYABLE_SUFFIXES):
             skipped.add(entry)
             continue
         try:
@@ -186,6 +186,7 @@ def _is_private(parts: tuple[str, ...]) -> bool:
 def _named_skip(home: Path) -> Callable[[str, list[str]], set[str]]:
     def skip(directory: str | os.PathLike[str], entries: list[str]) -> set[str]:
         skipped = _uncopyable(directory, entries) | _credentials_anywhere(directory, entries)
+        skipped.update(private.runtime(home, Path(directory), entries))
         where = Path(directory).relative_to(home).parts
         skipped.update(entry for entry in entries if _is_private((*where, entry)))
         if Path(directory) == home:
@@ -416,8 +417,20 @@ def _place_links(links: list[_Link]) -> None:
 def _settle(tree: Path, *, keep_modes: bool) -> None:
     """Make the extracted tree this machine's: no foreign managed runtimes, no world access to
     config.yaml, and `.env` a real owner-only file."""
-    for child in list(tree.iterdir()):
-        if child.name in _RUNTIME_ROOT:
+    # Older archives can contain the exporting gateway's credentials.
+    def unreadable(error: OSError) -> None:
+        raise error
+
+    for folder, dirs, files in os.walk(tree, onerror=unreadable):
+        directory = Path(folder)
+        entries = dirs + files
+        skip = private.runtime(tree, directory, entries)
+        skip.update(name for name in entries if private.shared_login(name))
+        if directory == tree:
+            skip.update(_RUNTIME_ROOT.intersection(entries))
+        dirs[:] = [d for d in dirs if d not in skip]
+        for name in skip:
+            child = directory / name
             if child.is_dir() and not child.is_symlink():
                 shutil.rmtree(child)
             else:
