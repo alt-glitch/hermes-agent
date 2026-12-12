@@ -4,7 +4,7 @@ import type { SessionId } from '@hermes/wire'
 
 import { useServices } from '../app/services'
 import { useStore } from '../core/react'
-import { markChat, openChat } from '../menus/session-actions'
+import { markChat, openChat, openChatTab, openChatWindow } from '../menus/session-actions'
 import type { LiveState } from './view'
 import type { ReadStore } from '../core/store'
 import type { Transcript } from '../transcript/types'
@@ -19,9 +19,12 @@ export const useOpenSession = (profile: string, row: SearchRow) => {
     route,
     r => r.kind === 'session' && r.session === session && (r.owner?.profile ?? backends.home()) === profile,
   )
-  const go = () => {
+  const go = (event: Pick<MouseEvent, 'ctrlKey' | 'metaKey' | 'shiftKey'>) => {
     const chat = { profile, session }
-    openChat(services, chat)
+    const modified = event.ctrlKey || event.metaKey
+    if (modified && event.shiftKey) return void openChatWindow(services, chat)
+    if (modified) openChatTab(services, chat)
+    else openChat(services, chat)
     services.workspace.tabs
       .find(profile, session)
       ?.reveal.set(row.match?.kind === 'message' ? row.match.message : null)

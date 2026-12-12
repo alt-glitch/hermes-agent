@@ -41,3 +41,4 @@ export const push = <P>(payload: Out<P>): PushChannel<P> => ({ kind: 'push', pay
 export const profileId = s.brand(s.string({ pattern: PROFILE_ID_PATTERN }), isProfileId, 'profile id')
 export const path = s.string({ min: 1, max: 4096 })
 export const id = s.string({ min: 1, max: 200 })
+export const windowTarget = s.object({ gateway: id, generation: s.number({ int: true, min: 0 }) })

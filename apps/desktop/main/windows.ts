@@ -15,6 +15,7 @@ import { bootArgument } from '@hermes/desktop-ipc'
 import type {
   BootFacts,
   Caller,
+  Connection,
   PayloadOf,
   ProfileId,
   PushName,
@@ -144,13 +145,24 @@ export class Windows {
     return window
   }
 
-  /** One window per session and profile: opening it again brings the open one forward. */
-  openSession(sessionId: string, profile: ProfileId | null): BrowserWindow {
-    const open = this.#find(r => r.kind === 'session' && r.sessionId === sessionId && r.profile === profile)
+  /** Session IDs and profile names can coincide on unrelated gateways. */
+  openSession(
+    sessionId: string,
+    profile: ProfileId,
+    target: Pick<Connection, 'gateway' | 'generation'>,
+  ): BrowserWindow {
+    const open = this.#find(
+      r =>
+        r.kind === 'session' &&
+        r.sessionId === sessionId &&
+        r.profile === profile &&
+        r.target?.gateway === target.gateway &&
+        r.target.generation === target.generation,
+    )
     if (open !== null) return open
     const area = screen.getPrimaryDisplay().workArea
     return this.open(
-      { kind: 'session', sessionId, profile },
+      { kind: 'session', sessionId, profile, target },
       { width: Math.min(SESSION_SIZE, area.width), height: Math.min(SESSION_SIZE, area.height) },
     )
   }

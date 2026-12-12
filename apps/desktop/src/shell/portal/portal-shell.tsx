@@ -24,10 +24,11 @@ import './portal-shell.css'
 
 export const PortalShell = () => {
   const { t, chatsOpen, clock, bridge, route: location, workspace } = useServices()
+  const detached = bridge.boot.window.kind === 'session'
   const flipped = useStore(workspace.layout.flipped)
   const viewport = workspace.layout.viewport
   const size = useStore(viewport)
-  const docked = useStore(chatsOpen) && size === 'wide'
+  const docked = useStore(chatsOpen) && !detached && size === 'wide'
   useLayoutEffect(() => {
     const measure = () => viewport.set(windowSize(window.innerWidth))
     measure()
@@ -41,9 +42,9 @@ export const PortalShell = () => {
     <Commands>
       <CompletionHost.Provider value={completionHost}>
         <div className="portal-shell" data-shell="portal">
-          {size !== 'compact' && <Rail />}
-          {size === 'compact' && overlay && <NavToggle compact />}
-          {size !== 'wide' && <NavigationSheet compact={size === 'compact'} />}
+          {!detached && size !== 'compact' && <Rail />}
+          {!detached && size === 'compact' && overlay && <NavToggle compact />}
+          {!detached && size !== 'wide' && <NavigationSheet compact={size === 'compact'} />}
           {overlay === null && (
             <div className="portal-frame" data-flipped={flipped}>
               {docked && (
@@ -57,7 +58,7 @@ export const PortalShell = () => {
           )}
           <WindowControls bridge={bridge} t={t} />
           <div className="completion-host" ref={setCompletionHost} />
-          <SetupLayer />
+          {!detached && <SetupLayer />}
           <LayoutControls />
           <GatewayRestartDialog />
           {overlay !== null && <PageHost route={overlay} />}

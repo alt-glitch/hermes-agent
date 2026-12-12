@@ -13,7 +13,8 @@ import './stage.css'
 const composer: ComposerSlot = props => <PortalComposer {...props} />
 
 export const Stage = () => {
-  const { t, workspace } = useServices()
+  const { t, workspace, bridge } = useServices()
+  const detached = bridge.boot.window.kind === 'session'
   const compact = useStore(workspace.layout.viewport) === 'compact'
   return (
     <ChatPanes
@@ -22,10 +23,10 @@ export const Stage = () => {
       landing={
         <section aria-label={t.t('notifications.native.approvalTitle')} className="portal-approval-region" />
       }
-      leading={compact && <NavToggle compact />}
+      leading={!detached && compact && <NavToggle compact />}
       tools={
         <div className="portal-stage-tools">
-          {!compact && <NavToggle />}
+          {!detached && !compact && <NavToggle />}
           <WorkspaceToggle className="portal-titlebar-button" />
           <ViewMenu className="portal-titlebar-button" />
         </div>

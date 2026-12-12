@@ -25,7 +25,7 @@ import type {
   UpdateStatus,
   WindowState,
 } from './types.ts'
-import { id, invoke, out, path, profileId, push, send } from './define.ts'
+import { id, invoke, out, path, profileId, push, send, windowTarget } from './define.ts'
 import { editChannels } from './features/edit.ts'
 import { powerChannels } from './features/power.ts'
 import { fsChannels } from './features/fs.ts'
@@ -92,7 +92,11 @@ export const coreChannels = {
     s.object({ action: s.literal('minimize', 'maximize', 'unmaximize', 'close', 'fullscreen', 'devtools') }),
   ),
   'window.openSession': invoke(
-    s.object({ sessionId: s.string({ min: 1, max: 200 }), profile: s.optional(profileId) }),
+    s.object({
+      sessionId: s.string({ min: 1, max: 200 }),
+      profile: s.optional(profileId),
+      target: s.optional(windowTarget),
+    }),
     out<void>(),
   ),
   'window.openInTerminal': invoke(

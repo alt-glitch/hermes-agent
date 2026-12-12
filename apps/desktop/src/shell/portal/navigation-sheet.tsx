@@ -57,8 +57,11 @@ export const NavigationSheet = ({ compact }: { readonly compact: boolean }) => {
           onClick={event => {
             // Selecting the current chat (including an unsent draft) doesn't change the route.
             if (
+              ((event.ctrlKey || event.metaKey) && event.shiftKey) ||
               !(event.target instanceof Element) ||
-              !event.target.closest('.portal-chat-row-main, .portal-new-chat-main')
+              !event.target.closest(
+                '.portal-chat-row-main, .portal-session-source-badge, .portal-new-chat-main',
+              )
             )
               return
             selectedChat.current = true

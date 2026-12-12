@@ -1,3 +1,4 @@
+import type { MouseEventHandler } from 'react'
 import { Tooltip } from 'radix-ui'
 import { PlatformIcon } from '../../messaging/platform-icon'
 import { usePortalContainer } from '../../ui/portal-container'
@@ -8,7 +9,7 @@ export const SourceBadge = ({
   open,
 }: {
   readonly source: { id: string; label: string }
-  readonly open: () => void
+  readonly open: MouseEventHandler<HTMLButtonElement>
 }) => {
   const container = usePortalContainer()
   return (

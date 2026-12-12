@@ -74,6 +74,11 @@ function coreHandlers(ctx: HandlerContext): HandlersOf<typeof coreChannels> {
     if (window === null) throw new Error('That window is gone.')
     return window
   }
+  // A gateway can switch between creating a pop-out and its first backend request.
+  const checkWindow = (caller: Caller): void => {
+    const role = ctx.windows.roleOf(caller.windowId)
+    if (role?.kind === 'session') ctx.backends.windowTarget(role.target)
+  }
   const profileOf = (requested: ProfileId | undefined): ProfileId => requested ?? ctx.backends.primary
   const notifications = new Map<string, Notification>()
   const downloads = new Downloads()
@@ -90,12 +95,16 @@ function coreHandlers(ctx: HandlerContext): HandlersOf<typeof coreChannels> {
 
   return {
     'backend.status': () => ctx.backends.get(ctx.backends.primary).status,
-    'backend.connect': ({ profile, retry }) => {
+    'backend.connect': ({ profile, retry }, caller) => {
+      checkWindow(caller)
       const backend = ctx.backends.get(profileOf(profile))
       return retry ? backend.retry() : backend.connect()
     },
     'backend.startAnyway': () => ctx.startAnyway(),
-    'backend.recycle': ({ profile }) => ctx.backends.get(profileOf(profile)).recycle(),
+    'backend.recycle': ({ profile }, caller) => {
+      checkWindow(caller)
+      return ctx.backends.get(profileOf(profile)).recycle()
+    },
     'backend.retry': async () => {
       const backend = ctx.backends.get(ctx.backends.primary)
       await backend.retry()
@@ -123,8 +132,9 @@ function coreHandlers(ctx: HandlerContext): HandlersOf<typeof coreChannels> {
       else if (window.webContents.isDevToolsOpened()) window.webContents.closeDevTools()
       else window.webContents.openDevTools({ mode: 'detach' })
     },
-    'window.openSession': ({ sessionId, profile }) => {
-      ctx.windows.openSession(sessionId, profile ?? null)
+    'window.openSession': ({ sessionId, profile, target }, caller) => {
+      checkWindow(caller)
+      ctx.windows.openSession(sessionId, profileOf(profile), ctx.backends.windowTarget(target))
     },
     'window.openInTerminal': session => {
       if (ctx.lifecycle.phase !== 'running') throw new Error('Hermes is shutting down.')

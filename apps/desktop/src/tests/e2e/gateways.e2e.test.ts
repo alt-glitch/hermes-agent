@@ -24,7 +24,7 @@ import { guard, sendPrompt } from './conversation.e2e.test'
 import { unsavedChat, draftDecision } from './chat-tabs.e2e.test'
 import { dropFile, dragFile } from './flows.e2e.test'
 import { choose as chooseProject, project as createProject, fileMenu } from './workspace.e2e.test'
-import { HERMES, World, type AppWindow } from './world'
+import { AppWindow, HERMES, Page, until, World } from './world'
 import { nativePdf, pdfSample } from './pdf'
 
 const worlds: World[] = []
@@ -420,6 +420,54 @@ const useLab = (local: World, endpoint: ReturnType<typeof launchGateway>, proxy?
     }),
   )
 }
+
+test('portal: a detached session follows its remote owner and closes on gateway switch', async () => {
+  const local = await World.create([])
+  const remote = await World.create([{ text: 'Stored only at the lab.' }])
+  worlds.push(local, remote)
+  remote.seed('Lab window')
+  useLab(local, launchGateway(remote))
+  const app = await local.launch({ env: { HOME: local.dir, USERPROFILE: local.dir } })
+  await guard(local, app, 'remote-window', async () => {
+    const row =
+      "[...document.querySelectorAll('.portal-chat-row-main')].find(item=>item.innerText.includes('Lab window'))"
+    await app.waitFor(`!!(${row})`, 'remote chat')
+    const existing = new Set((await AppWindow.targets(app.port)).map(page => page.webSocketDebuggerUrl))
+    await app.eval(
+      `${row}.dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true,ctrlKey:true,shiftKey:true}))`,
+    )
+    const target = await until(
+      async () =>
+        (await AppWindow.targets(app.port)).find(
+          page => page.type === 'page' && !existing.has(page.webSocketDebuggerUrl),
+        ),
+      15000,
+      'open remote session window',
+    )
+    const other = new AppWindow(await Page.open(target.webSocketDebuggerUrl, target.url), app.port)
+    try {
+      await other.waitFor(
+        "window.hermes?.boot.window.target?.gateway==='lab' && location.hash.includes('connection=lab') && document.querySelector('.thread-scroll')?.innerText.includes('Stored only at the lab.')",
+        'remote owner retained',
+      )
+      await other.screenshot(join(local.dir, 'lab-window.png'))
+      await app.eval("void window.hermes.invoke('connections.select',{id:'local'})")
+      await until(
+        async () =>
+          (await AppWindow.targets(app.port)).some(
+            page => page.webSocketDebuggerUrl === target.webSocketDebuggerUrl,
+          )
+            ? null
+            : true,
+        20000,
+        'previous gateway session window closes',
+      )
+      expect(local.requests()).toHaveLength(0)
+    } finally {
+      other.page.close()
+    }
+  })
+}, 120_000)
 
 test('portal: an OS drop uploads the file to a remote chat and a picker adds bytes without device paths', async () => {
   const local = await World.create([])

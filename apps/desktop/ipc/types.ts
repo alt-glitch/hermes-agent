@@ -51,7 +51,12 @@ export interface BootFacts {
 export type WindowRole =
   | { readonly kind: 'main' }
   /** One chat, no sidebar. */
-  | { readonly kind: 'session'; readonly sessionId: string; readonly profile: ProfileId | null }
+  | {
+      readonly kind: 'session'
+      readonly sessionId: string
+      readonly profile: ProfileId | null
+      readonly target?: Pick<Connection, 'gateway' | 'generation'>
+    }
   /** A peer of the main window showing the whole app (File > New Window). */
   | { readonly kind: 'instance'; readonly profile: ProfileId | null }
   /** A preview/browser tab popped out of a chat. */

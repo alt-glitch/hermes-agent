@@ -5,7 +5,7 @@
  */
 
 import * as s from './schema.ts'
-import { profileId } from './define.ts'
+import { profileId, windowTarget } from './define.ts'
 import { translucencyBoot } from './features/appearance.ts'
 import type { BootFacts, WindowRole } from './types.ts'
 
@@ -16,7 +16,12 @@ const profile = s.nullable(profileId)
 
 const windowRole: s.Schema<WindowRole> = s.union(
   s.looseObject({ kind: s.literal('main') }),
-  s.looseObject({ kind: s.literal('session'), sessionId: s.string(), profile }),
+  s.looseObject({
+    kind: s.literal('session'),
+    sessionId: s.string(),
+    profile,
+    target: s.optional(windowTarget),
+  }),
   s.looseObject({ kind: s.literal('instance'), profile }),
   s.looseObject({ kind: s.literal('browser'), tabId: s.string() }),
   s.looseObject({

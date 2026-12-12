@@ -40,6 +40,14 @@ export class Backends {
     return target.kind === 'local' ? this.#localProfile : (target.initialProfile ?? DEFAULT_PROFILE)
   }
 
+  /** Never return a dialer or credentials in window boot facts. */
+  windowTarget(expected?: Pick<Target, 'gateway' | 'generation'>) {
+    const { gateway, generation } = this.#target()
+    if (expected && (expected.gateway !== gateway || expected.generation !== generation))
+      throw new Error('The active gateway has changed.')
+    return { gateway, generation }
+  }
+
   /** Stops every liveness watch (the app quits). */
   stop(): void {
     for (const backend of this.#byProfile.values()) backend.stop()

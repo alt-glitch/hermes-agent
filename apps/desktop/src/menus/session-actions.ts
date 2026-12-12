@@ -259,6 +259,14 @@ export const openChatTab = (services: Services, chat: ChatRef, split = false): v
 export const openChatWindow = (services: Services, chat: ChatRef): Promise<void> =>
   runAction(services, 'desktop.sessionOpenFailed', () =>
     services.bridge.invoke('window.openSession', {
+      ...(services.backends.terminal
+        ? {
+            target: {
+              gateway: services.backends.connection,
+              generation: services.backends.terminal.generation,
+            },
+          }
+        : {}),
       sessionId: chat.session,
       profile: owner(services.backends.connection, chat.profile).profile,
     }),
