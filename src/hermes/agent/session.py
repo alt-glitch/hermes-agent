@@ -11,7 +11,6 @@ and stops the running turn at once (the model stream is cut, a running command i
 question is cancelled). Questions tools put to the user go to the `ask` callable given at open.
 """
 
-import hashlib
 import itertools
 import logging
 import threading
@@ -73,6 +72,7 @@ from hermes.core.profiles.ownership import ProfileOwner, require_local
 from hermes.model import Cancel, ChatRequest, Reason, Route
 from hermes.store import ChatColumns, MessageRecord, SessionRecord, SessionStore, open_state
 from hermes.store.delegations import DelegationLedger
+from hermes.store.holders import turn_path
 from hermes.tools import ConversationState, NoProvisioner, Provisioner, ToolSurface, restore_todos
 from hermes.tools.exec import Notice as ProcessEvent
 from hermes.tools.exec import completions as process_events
@@ -464,9 +464,9 @@ class Session:
         else's, so it takes none."""
         if self._setup.options.oneshot:
             return None
-        root = self._setup.home.path / "state" / "turns"
-        root.mkdir(parents=True, exist_ok=True)
-        held = acquire(root / hashlib.sha256(self.id.encode()).hexdigest()[:32], timeout=5.0)
+        path = turn_path(self._setup.home.path, self.id)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        held = acquire(path, timeout=5.0)
         if not isinstance(held, Lease):
             raise SessionBusy(self.id)
         return held

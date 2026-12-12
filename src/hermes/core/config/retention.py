@@ -30,6 +30,7 @@ class Choice:
     origin: Origin
     settings: SessionsSection
     valid: bool
+    archive_days: float | None
 
     @property
     def enabled(self) -> bool:
@@ -65,12 +66,13 @@ def choice(home: Path, environ: Mapping[str, str]) -> Choice:
         origin = Origin.MANAGED
     settings = config.view(SessionsSection)
     # A misspelled interval must never turn a long retention window into the default 90 days.
-    intervals = ("retention_days", "auto_archive_days", "min_interval_hours", "min_vacuum_interval_days")
+    intervals = ("retention_days", "min_interval_hours", "min_vacuum_interval_days")
     valid = all(
         parse_int(config.get(("sessions", key)), -1, lo=0, hi=2**31 - 1) == getattr(settings, key)
         and getattr(settings, key) >= 0 for key in intervals
     )
-    return Choice(origin, settings, valid)
+    archive = parse_float(config.get("sessions.auto_archive_days"), -1, lo=0, hi=2**31 - 1)
+    return Choice(origin, settings, valid, archive if archive >= 0 else None)
 
 
 def _check(owner: ProfileOwner, environ: Mapping[str, str], days: int | None) -> Choice:

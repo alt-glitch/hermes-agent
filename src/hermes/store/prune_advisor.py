@@ -59,7 +59,7 @@ class Advice:
             f"Low disk space: {size(snap.free)} free of {size(snap.total)}. "
             f"Your session history (state.db) uses {size(snap.size)}.",
             "Auto-prune is off. Turning it on deletes ended sessions inactive for more than "
-            f"{self.days} days, once a day (pinned and open sessions are kept).",
+            f"{self.days} days, including archived sessions. Pinned chats are kept.",
         ]
         if not self.prunable:
             text.append("No history is eligible for pruning. Something else is filling this disk.")

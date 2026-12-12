@@ -61,8 +61,12 @@ async def tick(runtime: Runtime, environ: Mapping[str, str]) -> None:
         return
     if not any((owner.path / path).is_file() for path in ("state.db", "pastes/pending.json", "skills/.usage.json")):
         return
+    # The subprocess may start after a rename. Bind it to the same profile directory.
+    if owner.identity is None:
+        return
+    command = [sys.executable, "-I", "-m", "hermes.services.maintenance", "tick", *map(str, owner.identity)]
     process = await asyncio.create_subprocess_exec(
-        sys.executable, "-I", "-m", "hermes.services.maintenance", "tick",
+        *command,
         env={**environ, "HERMES_HOME": str(owner.path)},
         stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL)
     if await process.wait():

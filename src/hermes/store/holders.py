@@ -1,10 +1,29 @@
 """Detect a second owner before structural operations on a profile database."""
 
+import hashlib
 import os
 import sys
 from pathlib import Path
+from typing import TYPE_CHECKING
 
-import psutil
+from hermes.core.proc import lease_holder
+
+if TYPE_CHECKING:
+    import psutil
+
+
+def turn_path(home: Path, key: str) -> Path:
+    """The agent turn itself, including a local terminal with no RPC connection."""
+    return home / "state" / "turns" / hashlib.sha256(key.encode()).hexdigest()[:32]
+
+
+def rpc_path(home: Path, key: str) -> Path:
+    """The RPC reservation starts before the agent takes its turn lease."""
+    return home / "rpc" / "busy" / hashlib.sha256(key.encode()).hexdigest()[:32]
+
+
+def busy(home: Path, key: str) -> bool:
+    return lease_holder(turn_path(home, key)) is not None or lease_holder(rpc_path(home, key)) is not None
 
 
 def _linux_holds(pid: int, watched: set[str], identities: set[tuple[int, int]]) -> bool:
@@ -42,6 +61,8 @@ def _possible_owner(process: psutil.Process) -> bool:
 
 def refusal(path: Path, command: str) -> str | None:
     """Report only a pid, never the process's command line or the paths of unrelated files."""
+    import psutil
+
     watched = {str(path.resolve()) + suffix for suffix in ("", "-wal", "-shm", "-journal")}
     incomplete = False
     try:

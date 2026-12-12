@@ -13,6 +13,7 @@ from datetime import UTC, datetime
 from hermes.core.config.store import Config, ConfigStore
 from hermes.core.config.views import CuratorSection
 from hermes.core.home import Home
+from hermes.core.profiles.ownership import ProfileOwner
 from hermes.services import diagnostics
 from hermes.tools.knowledge.skills import curator
 from hermes.tools.scheduling import jobs
@@ -41,7 +42,15 @@ def review(home: Home, environ: Mapping[str, str], *, automatic: bool = False,
     return curator.review(home, config, env, protected, scheduled=automatic, preview=preview)
 
 
-def run_due(home: Home, environ: Mapping[str, str]) -> None:
+def run_due(home: Home, environ: Mapping[str, str], *, owner: ProfileOwner | None = None) -> None:
+    from hermes.store import sweep
+
+    owner = owner or ProfileOwner.bind(home.path)
+    if owner.problem():
+        return
+    sweep.run_due(home, environ, owner=owner)
+    if owner.problem():
+        return
     try:
         diagnostics.expire(home, environ)
     finally:
@@ -52,8 +61,8 @@ def run_due(home: Home, environ: Mapping[str, str]) -> None:
 def main(args: list[str], environ: Mapping[str, str]) -> int:
     home = Home.at(environ["HERMES_HOME"])
     match args:
-        case ["tick"]:
-            run_due(home, environ)
+        case ["tick", device, inode] if device.isdecimal() and inode.isdecimal():
+            run_due(home, environ, owner=ProfileOwner(home.path, (int(device), int(inode))))
         case ["curator"]:
             review(home, environ)
         case ["public-summary", "--consent", version]:

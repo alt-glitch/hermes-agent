@@ -10,10 +10,8 @@ from websockets.sync.client import connect
 
 from hermes.core.home import Home
 from hermes.rpc import methods as m
-from hermes.rpc.live.busy import SessionLeases
 from hermes.rpc.transport import codec, daemon
-from hermes.rpc.types import SessionId
-from hermes.store import retention
+from hermes.store import holders, retention
 from hermes.store.session_dump import SessionMatch
 
 
@@ -22,8 +20,7 @@ class OwnerFailure(Exception):
 
 
 def busy_checker(home: Home) -> Callable[[str], bool]:
-    leases = SessionLeases(home.path)
-    return lambda sid: leases.held(SessionId(sid))
+    return lambda sid: holders.busy(home.path, sid)
 
 
 def prune(home: Home, filters: SessionMatch, policy: retention.Prune | retention.NeverActive,

@@ -788,9 +788,12 @@ def cron_tick(ctx: Context) -> int:
     is not fired without a gateway serving this profile (it runs at the gateway's next tick); script
     jobs run here."""
     from hermes.cron.host import serve_once
+    from hermes.store.sweep import run_due
 
     tree = ConfigStore(ctx.home.path).load(lookup=ctx.environ.get).to_dict()
     try:
+        if not ctx.ignores_user_config:
+            run_due(ctx.home, ctx.environ)
         serve_once(ctx.home, ctx.environ, tree, agent_jobs=_scheduler_ready(ctx))
     except OSError as error:
         print(_paint(f"✗ Cron tick failed: {error}", RED))

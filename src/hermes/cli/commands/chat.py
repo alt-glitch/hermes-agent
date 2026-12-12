@@ -48,6 +48,11 @@ def _chat(ctx: Context, stream: Stream | None = None) -> int:
         if stream:
             stream.error = str(error)
         return 2
+    # An explicit resume takes priority over a scheduled cleanup of idle history.
+    if not launch.options.ignore_user_config and not (launch.resume or launch.continue_name):
+        from hermes.store.sweep import run_due
+
+        run_due(ctx.home, ctx.environ)
     conversation = Conversation(ctx.home, ctx.environ, launch)
     if (refusal := conversation.refusal()) is not None:
         if stream:

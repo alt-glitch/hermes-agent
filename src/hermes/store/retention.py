@@ -12,7 +12,7 @@ from hermes.core.profiles.ownership import ProfileOwner
 from hermes.store import lineage, queries
 from hermes.store.bot_chat import TITLE as BOT_CHAT_TITLE
 from hermes.store.session_dump import SessionMatch
-from hermes.store.sessions import DeleteRefused, SessionStore, _delete, _refuse_entangled
+from hermes.store.sessions import DeleteRefused, SessionStore, Unsupported, _delete, _refuse_entangled
 
 
 @dataclass(frozen=True, slots=True)
@@ -71,7 +71,8 @@ def _selection(match: SessionMatch, policy: Archive | Prune) -> tuple[str, list[
     segment keeps its ancestors out of pruning, even when their own activity is ancient."""
     where, params = match.where(include_open=True)
     if isinstance(policy, Archive):
-        where += " AND s.archived = 0 AND COALESCE(s.end_reason, '') <> 'compression' AND COALESCE(s.title, '') <> ?"
+        where += " AND s.archived = 0 AND COALESCE(s.end_reason, '') <> 'compression'"
+        where += " AND NOT (s.hidden <> 0 AND COALESCE(s.title, '') = ?)"
         params.append(BOT_CHAT_TITLE)
     elif not policy.include_archived:
         where += " AND s.archived = 0"
@@ -114,7 +115,7 @@ def total_bytes(conn: sqlite3.Connection) -> int:
 
 def estimate(conn: sqlite3.Connection, match: SessionMatch) -> Estimate:
     """Measure message text and blobs in SQLite, without loading any transcripts."""
-    sql, args = _selection(match, Prune())
+    sql, args = _selection(match, Prune(include_archived=True))
     counts = conn.execute(sql + f"""
         SELECT (SELECT count(*) FROM sessions), (SELECT count(*) FROM selected),
                COALESCE(sum({_message_size(conn)}), 0)
@@ -174,22 +175,34 @@ def _preview(conn: sqlite3.Connection, match: SessionMatch, policy: Archive | Pr
                            revision, key or "")
                  for ident, activity, source, title, model, messages, revision, key in found)
     targets = tuple(row.id for row in rows)
-    if targets and isinstance(policy, Archive):
-        # A tip represents the whole conversation. A branch has a different root.
-        members = conn.execute(f"""WITH RECURSIVE {lineage.WALK}
-            SELECT id FROM lineage WHERE root IN (
-                SELECT root FROM lineage WHERE id IN (SELECT value FROM json_each(?))
-            ) ORDER BY id""", (json.dumps(targets),))
-        targets = tuple(SessionId(ident) for (ident,) in members)
+    targets = _expand(conn, targets, policy)
     return _review(conn, rows, targets, counts[0] if count_pinned else 0, counts[1] if count_open else 0)
 
 
-def apply(conn: sqlite3.Connection, match: SessionMatch, policy: Archive | Prune | NeverActive,
-          reviewed: str, now: float, *, busy: Callable[[SessionId], bool] | None = None) -> Removed:
-    """Called under the store write lock. No new match or changed conversation may inherit consent."""
-    confirmed = preview(conn, match, policy)
-    if not confirmed.targets or confirmed.reviewed != reviewed:
-        raise DeleteRefused("The matching sessions changed. Nothing was changed. Run the command again to review them.")
+def eligible(conn: sqlite3.Connection, match: SessionMatch, policy: Archive | Prune) -> tuple[SessionId, ...]:
+    """A scheduled decision runs entirely inside the write transaction, without a user preview."""
+    sql, args = _selection(match, policy)
+    rows = conn.execute(sql + " SELECT id FROM selected", args)
+    return _expand(conn, tuple(SessionId(row[0]) for row in rows), policy)
+
+
+def _expand(conn: sqlite3.Connection, targets: tuple[SessionId, ...], policy: Archive | Prune) -> tuple[SessionId, ...]:
+    if targets and isinstance(policy, Archive):
+        # Walk upward from each selected tip. Another continuation of the same
+        # parent can be recent or pinned and must never inherit this archive.
+        members = conn.execute(f"""WITH RECURSIVE ancestors(id) AS (
+            SELECT value FROM json_each(?)
+            UNION SELECT p.id FROM ancestors a JOIN sessions c ON c.id=a.id
+                JOIN sessions p ON p.id=c.parent_session_id WHERE {lineage.continues('c', 'p')}
+            ) SELECT id FROM ancestors ORDER BY id""", (json.dumps(targets),))
+        targets = tuple(SessionId(ident) for (ident,) in members)
+    return targets
+
+
+def available(conn: sqlite3.Connection, candidates: tuple[SessionId, ...], now: float,
+              busy: Callable[[SessionId], bool] | None, *, automatic: bool = False) -> tuple[SessionId, ...]:
+    if not candidates:
+        return ()
     # Never cut a compression conversation around a busy segment. A lease taken after
     # preview stays authoritative, including on an ancestor that the listing collapsed.
     locked = {row[0] for row in conn.execute("""
@@ -199,10 +212,28 @@ def apply(conn: sqlite3.Connection, match: SessionMatch, policy: Archive | Prune
         UNION SELECT session_id FROM worker_executions WHERE status != 'terminal'""", (now,))}
     groups = {SessionId(ident): SessionId(root) for ident, root in conn.execute(
         f"WITH RECURSIVE {lineage.WALK} SELECT id, root FROM lineage"
-        " WHERE id IN (SELECT value FROM json_each(?))", (json.dumps(confirmed.targets),))}
+        " WHERE id IN (SELECT value FROM json_each(?))", (json.dumps(candidates),))}
     blocked = {root for ident, root in groups.items() if ident in locked or root in locked
                or (busy and (busy(root) or (ident != root and busy(ident))))}
-    targets = tuple(ident for ident in confirmed.targets if groups[ident] not in blocked)
+    if automatic:
+        # Automatic maintenance must leave a routed or unsettled conversation alone
+        # without allowing it to prevent cleanup of unrelated histories.
+        for ident, root in groups.items():
+            if root not in blocked:
+                try:
+                    _refuse_entangled(conn, ident, now)
+                except (DeleteRefused, Unsupported):
+                    blocked.add(root)
+    return tuple(ident for ident in candidates if groups[ident] not in blocked)
+
+
+def apply(conn: sqlite3.Connection, match: SessionMatch, policy: Archive | Prune | NeverActive,
+          reviewed: str, now: float, *, busy: Callable[[SessionId], bool] | None = None) -> Removed:
+    """Called under the store write lock. No new match or changed conversation may inherit consent."""
+    confirmed = preview(conn, match, policy)
+    if not confirmed.targets or confirmed.reviewed != reviewed:
+        raise DeleteRefused("The matching sessions changed. Nothing was changed. Run the command again to review them.")
+    targets = available(conn, confirmed.targets, now, busy)
     skipped = len(confirmed.targets) - len(targets)
     ids = (json.dumps(targets),)
     if isinstance(policy, Archive):
