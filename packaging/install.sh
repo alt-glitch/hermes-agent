@@ -408,71 +408,147 @@ clone_checkout() {
     ok "Hermes Agent cloned into $INSTALL_DIR"
 }
 
-# Move a clean checkout forward (never back, never over local work), remembering where it was so
-# python-deps can put it back if the new code does not install.
+# Branch names contain no whitespace and cannot start with '-'. A lone '-' means detached.
+current_branch() {
+    head=$(git_in symbolic-ref -q HEAD) || head=-
+    printf '%s' "${head#refs/heads/}"
+}
+
+receipt_path() {
+    state="$INSTALL_DIR/.hermes"
+    file="$state/install-rollback"
+    [ ! -L "$state" ] && [ ! -L "$file" ] || return 1
+    [ -e "$file" ] || return 0
+    # v1 held only the starting commit and branch. Recognize those receipts
+    # for cleanup, but never use them to move an unverified checkout.
+    [ -f "$file" ] && awk '
+        function sha(s) { return (length(s)==40 || length(s)==64) && s ~ /^[0-9a-f]+$/ }
+        NR == 1 { valid = (NF <= 2 && sha($1)) || (NF == 5 && $1 == "v2" && sha($2) && sha($4)) }
+        END { exit !(NR == 1 && valid) }' "$file"
+}
+
+same_receipt() { receipt_path && [ -f "$file" ] && [ "$(cat "$file")" = "$pending" ]; }
+
+# Seal the intended move before changing HEAD. An interrupted or failed checkout
+# cannot authorize a rollback unless it reached exactly this commit and branch.
+record_move() {
+    target=$(git_in rev-parse --verify --end-of-options "$1^{commit}") || fail "unknown update target"
+    if [ "$before" = "$target" ] && [ "$branch_before" = "$2" ]; then return 0; fi
+    receipt_path || fail "unsafe rollback path: $file"
+    mkdir -p "$state" || fail "cannot prepare $state"
+    part=$(mktemp "$state/.install-rollback.XXXXXXXX") || fail "cannot stage $file"
+    if ! printf 'v2 %s %s %s %s\n' "$before" "$branch_before" "$target" "$2" > "$part" \
+            || ! receipt_path || ! mv -f "$part" "$file"; then
+        rm -f "$part"
+        fail "cannot record rollback in $file"
+    fi
+}
+
+# Move a clean checkout forward (never over local work), remembering where it was so
+# python-deps can put it back if an update cannot be installed.
 update_checkout() {
     [ -z "${HERMES_REPO_URL:-}" ] || git_in remote set-url origin "$REPO_URL" || fail "cannot set origin"
-    if [ -n "$(git_in status --porcelain --untracked-files=no)" ]; then
+    changes=$(git_in status --porcelain --untracked-files=no) || fail "cannot inspect checkout"
+    if [ -n "$changes" ]; then
         warn "$INSTALL_DIR has local changes; leaving its code as it is (\`hermes update\` moves it)"
         return 0
     fi
-    before=$(git_in rev-parse HEAD)
-    branch_before=$(git_in symbolic-ref -q --short HEAD) || branch_before=""
+    before=$(git_in rev-parse HEAD) || fail "cannot identify installed commit"
+    branch_before=$(current_branch)
     release=$(stable_release "$(git_in config --get remote.origin.url)")
     if [ "$release" = - ]; then
         warn "could not look up the latest stable release; keeping the checkout where it is"
         return 0
     elif [ -n "$release" ]; then
         git_in fetch -q origin "+refs/tags/$release:refs/tags/$release" || fail "could not fetch $release"
-        if git_in merge-base --is-ancestor HEAD "$release"; then
-            git_in checkout -q --detach "$release" || fail "could not check out $release"
+        if git_in merge-base --is-ancestor HEAD "refs/tags/$release"; then
+            record_move "refs/tags/$release" -
+            git_in checkout -q --no-overwrite-ignore --detach "$target" || fail "could not check out $release"
         else
             say "Keeping the checkout: it is not behind $release"
         fi
     else
-        git_in fetch -q origin "+refs/heads/$BRANCH:refs/remotes/origin/$BRANCH" || fail "git fetch failed"
+        git_in check-ref-format "refs/heads/$BRANCH" || fail "invalid branch name"
+        case "$BRANCH" in -*) fail "invalid branch name" ;; esac
+        remote="refs/remotes/origin/$BRANCH"
+        git_in fetch -q origin "+refs/heads/$BRANCH:$remote" || fail "git fetch failed"
         if [ -n "$COMMIT" ]; then
-            git_in merge-base --is-ancestor "$COMMIT" "origin/$BRANCH" || fail "commit $COMMIT is not on branch $BRANCH"
-            git_in checkout -q --detach "$COMMIT" || fail "could not check out $COMMIT"
+            requested=$(git_in rev-parse --verify --end-of-options "$COMMIT^{commit}") || fail "invalid commit"
+            git_in merge-base --is-ancestor "$requested" "$remote" || fail "commit $COMMIT is not on branch $BRANCH"
+            record_move "$requested" -
+            git_in checkout -q --no-overwrite-ignore --detach "$target" || fail "could not check out $COMMIT"
         elif [ "$branch_before" = "$BRANCH" ]; then
-            git_in merge --ff-only -q "origin/$BRANCH" \
-                || warn "$BRANCH has diverged from origin/$BRANCH; keeping it (\`hermes update\` decides)"
+            if git_in merge-base --is-ancestor HEAD "$remote"; then
+                record_move "$remote" "$BRANCH"
+                git_in merge --ff-only --no-overwrite-ignore -q "$target" || fail "could not update $BRANCH"
+            elif ! git_in merge-base --is-ancestor "$remote" HEAD; then
+                warn "$BRANCH has diverged from origin/$BRANCH; keeping it (\`hermes update\` decides)"
+            fi
         elif git_in show-ref --verify -q "refs/heads/$BRANCH"; then
-            git_in checkout -q "$BRANCH" && git_in merge --ff-only -q "origin/$BRANCH" \
-                || fail "could not move to $BRANCH"
+            record_move "$remote" "$BRANCH"
+            git_in checkout -q --no-overwrite-ignore "$BRANCH" &&
+                git_in merge --ff-only --no-overwrite-ignore -q "$target" || fail "could not move to $BRANCH"
         else
-            git_in checkout -q -b "$BRANCH" "origin/$BRANCH" || fail "could not check out $BRANCH"
+            record_move "$remote" "$BRANCH"
+            git_in checkout -q --no-overwrite-ignore -b "$BRANCH" "$target" || fail "could not check out $BRANCH"
+            git_in branch -q --set-upstream-to "$remote" "$BRANCH" || fail "could not track $BRANCH"
         fi
     fi
     if [ "$(git_in rev-parse HEAD)" != "$before" ]; then
-        mkdir -p "$INSTALL_DIR/.hermes"
-        printf '%s %s\n' "$before" "$branch_before" > "$INSTALL_DIR/.hermes/install-rollback"
         ok "checkout moved to $(git_in rev-parse --short HEAD)"
     else
         ok "checkout is current"
     fi
 }
 
-rollback_checkout() {
-    file="$INSTALL_DIR/.hermes/install-rollback"
-    [ -f "$file" ] || return 0
-    read -r before branch_before < "$file"
-    if [ -n "$branch_before" ]; then
-        git_in checkout -q -B "$branch_before" "$before"
+restore_move() {
+    read -r schema before old_branch after new_branch < "$file" || return 1
+    [ "$schema" = v2 ] && [ "$(current_branch)" = "$new_branch" ] || return 1
+    [ "$(git_in rev-parse HEAD)" = "$after" ] || return 1
+    case "$before" in "" | *[!0-9a-f]*) return 1 ;; esac
+    [ "$(git_in rev-parse --verify "$before^{commit}")" = "$before" ] || return 1
+    changes=$(git_in status --porcelain --untracked-files=no) || return 1
+    [ -z "$changes" ] || return 1
+    if [ "$old_branch" = - ]; then
+        git_in checkout -q --no-overwrite-ignore --detach "$before"
+        return
+    fi
+    case "$old_branch" in -*) return 1 ;; esac
+    ref="refs/heads/$old_branch"
+    git_in check-ref-format "$ref" || return 1
+    if [ "$old_branch" = "$new_branch" ]; then
+        # checkout -B would reset a user's new commit. Detach first, then change
+        # the branch only if its current tip still matches the installed update.
+        git_in checkout -q --no-overwrite-ignore --detach "$before" || return 1
+        git_in update-ref "$ref" "$before" "$after" || return 1
     else
-        git_in checkout -q --detach "$before"
-    fi && rm -f "$file" && warn "the checkout is back at $(git_in rev-parse --short HEAD), the code that was installed"
+        [ "$(git_in rev-parse --verify "$ref")" = "$before" ] || return 1
+    fi
+    git_in checkout -q --no-overwrite-ignore "$old_branch"
+}
+
+rollback_checkout() {
+    same_receipt || return 0
+    if restore_move; then
+        same_receipt && rm -f "$file"
+        warn "the checkout is back at $(git_in rev-parse --short HEAD), the code that was installed"
+    else
+        warn "could not safely restore this checkout; inspect $file before retrying"
+    fi
 }
 
 stage_python_deps() {
     [ -f "$INSTALL_DIR/src/pm/lock.json" ] || fail "$INSTALL_DIR has no src/pm: not a checkout this installer can set up"
+    receipt_path || fail "unsafe rollback path: $file"
+    pending=""
+    if [ -f "$file" ]; then pending=$(cat "$file") || fail "cannot read $file"; fi
     set -- install
     [ "$SKIP_BROWSER" = false ] || set -- "$@" --without chromium
     [ "$SKIP_COMPUTER_USE" = false ] || set -- "$@" --without cua-driver
     launcher="$INSTALL_DIR/.hermes/bin/hermes"
     # In a subshell, so a failure anywhere (no Python, pm, the new launcher) reaches the rollback.
     if (run_pm "$@") && "$launcher" --version >/dev/null; then
-        rm -f "$INSTALL_DIR/.hermes/install-rollback"
+        same_receipt && rm -f "$file"
         ok "tools and Python environment installed"
     else
         rollback_checkout
