@@ -448,6 +448,15 @@ test('portal: a failed agent listing preserves hidden drafts across reload until
       const send = WebSocket.prototype.send
       WebSocket.prototype.send = function (raw) {
         const frame = JSON.parse(raw)
+        if (frame.method === 'hello') {
+          const greeted = ({data}) => {
+            const response = JSON.parse(data)
+            if (response.id !== frame.id) return
+            this.removeEventListener('message', greeted)
+            if (response.result?.profile === 'scout') window.scoutReady = true
+          }
+          this.addEventListener('message', greeted)
+        }
         if (frame.method === 'profiles.list' && window.allowRoster === 'incomplete') {
           const result = {serving:'default',profiles:[]}
           queueMicrotask(() => this.dispatchEvent(new MessageEvent('message', {
@@ -486,6 +495,8 @@ test('portal: a failed agent listing preserves hidden drafts across reload until
     await app.click('[role=tab][aria-label="Private to scout"]')
     await app.waitFor(`${content}==='Private to scout'`, 'agent draft restored')
     expect(await app.eval(stored)).toEqual(['scout', 'default'])
+    // The draft is local. The named profile may still be attaching when it appears.
+    await app.waitFor('window.scoutReady', 'restored draft connected to scout')
   })
 }, 120_000)
 

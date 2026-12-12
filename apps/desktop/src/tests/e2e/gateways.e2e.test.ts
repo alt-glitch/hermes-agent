@@ -32,6 +32,14 @@ afterEach(() => {
   for (const world of worlds.splice(0)) world.close()
 })
 
+// Wait for the new backend as well as the old window or transfer going away.
+const localReady = async (app: AppWindow, local: World) => {
+  const endpoint = join(local.home, 'rpc', 'endpoint.json')
+  await until(() => existsSync(endpoint) || null, 20_000, 'local gateway listening')
+  await app.waitFor("!!document.querySelector('[data-composer-input]')", 'local composer')
+  expect(await app.eval("window.hermes.invoke('connections.list')")).toMatchObject({ active: 'local' })
+}
+
 const launchGateway = (world: World) => {
   const env = { ...process.env, HOME: world.dir, HERMES_HOME: world.home }
   const run = (...args: string[]) => {
@@ -47,6 +55,26 @@ const launchGateway = (world: World) => {
     token: string
   }
 }
+
+test.skipIf(process.platform !== 'linux')(
+  'gateway teardown ignores another test’s endpoint and linked profile',
+  async () => {
+    const first = await World.create([])
+    const other = await World.create([])
+    worlds.push(first, other)
+    launchGateway(first)
+    launchGateway(other)
+    const previous = first.backendPid()
+    const survivor = other.backendPid()
+    expect(alive(previous) && alive(survivor)).toBe(true)
+    copyFileSync(join(other.home, 'rpc', 'endpoint.json'), join(first.home, 'rpc', 'endpoint.json'))
+    symlinkSync(other.home, join(first.home, 'profiles', 'redirected'))
+    first.close()
+    expect(await eventually(() => !alive(previous), 5000)).toBe(true)
+    expect(alive(survivor)).toBe(true)
+  },
+  120_000,
+)
 
 const open = async (app: AppWindow) => {
   const trigger = '.portal-machine-details'
@@ -462,6 +490,7 @@ test('portal: a detached session follows its remote owner and closes on gateway 
         20000,
         'previous gateway session window closes',
       )
+      await localReady(app, local)
       expect(local.requests()).toHaveLength(0)
     } finally {
       other.page.close()
@@ -1617,6 +1646,7 @@ test('portal: a large download saves original profile bytes and cancels partial 
     await app.eval("void window.hermes.invoke('connections.select',{id:'local'})")
     expect(await eventually(() => !held(), 5000)).toBe(true)
     expect(readFileSync(target).equals(original)).toBe(true)
+    await localReady(app, local)
     expect(local.requests()).toHaveLength(0)
   })
 }, 120000)

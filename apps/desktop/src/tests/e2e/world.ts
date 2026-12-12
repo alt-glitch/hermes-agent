@@ -16,6 +16,7 @@ import { createInterface } from 'node:readline'
 
 import { field, parseJson } from '@hermes/wire'
 
+import { stopGateways } from '../../../tests/e2e/fixture/real-backend.ts'
 import { freePort, until } from '../../../tests/e2e/harness.ts'
 
 export { until }
@@ -181,15 +182,14 @@ export class World {
     return pid
   }
 
-  /** Quits every app, the backend the first launch started, and the provider. */
+  /** Quits every app, its gateways and the provider. */
   close(): void {
     for (const app of this.#apps) if (app.exitCode === null) app.kill('SIGKILL')
     try {
-      process.kill(this.backendPid(), 'SIGTERM')
-    } catch {
-      // No backend was started, or it is gone.
+      stopGateways(this.dir)
+    } finally {
+      this.#provider.kill('SIGTERM')
     }
-    this.#provider.kill('SIGTERM')
   }
 }
 

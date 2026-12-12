@@ -20,6 +20,16 @@ const PYTHON = join(REPO, '.venv', 'bin', 'python')
 export const HERMES = join(REPO, '.venv', 'bin', 'hermes')
 export const available = existsSync(HERMES) && existsSync(PYTHON)
 
+/** An endpoint can be stale or absent during startup. Use the live gateway
+ * lease and the backend's process identity check before sending a signal. */
+export function stopGateways(dir: string): void {
+  const stop = spawnSync(PYTHON, [join(import.meta.dir, 'stop_gateways.py'), dir], {
+    encoding: 'utf8',
+    timeout: 20_000,
+  })
+  if (stop.status !== 0) throw new Error(`Test gateway cleanup failed: ${stop.error ?? stop.stderr}`)
+}
+
 export class RealBackend {
   readonly dir: string
   readonly home: string
@@ -96,15 +106,11 @@ export class RealBackend {
 
   /** Stops the server (it outlives the app by design) and the provider. */
   close(): void {
-    const pid = this.serverPid()
-    if (pid !== null) {
-      try {
-        process.kill(pid, 'SIGTERM')
-      } catch {
-        // Already gone.
-      }
+    try {
+      stopGateways(this.dir)
+    } finally {
+      this.#provider.kill('SIGTERM')
     }
-    this.#provider.kill('SIGTERM')
   }
 }
 
