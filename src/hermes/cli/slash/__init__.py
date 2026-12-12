@@ -11,9 +11,11 @@ HANDLERS = {
     "version": ("hermes.cli.slash.terminal:version", ("environ",)),
     "skin": ("hermes.cli.slash.terminal:skin", ("environ",)),
     "insights": ("hermes.services.insights:slash_insights", ()),
+    "voice": ("hermes.cli.slash.voice:voice", ("speech",)),
+    "wake": ("hermes.cli.slash.voice:wake", ("speech",)),
 }
 
 __all__ = ["HANDLERS"]
 
 # The submodules other packages may import (scripts/lint/boundaries.py checks it).
-__all__ += ["terminal"]
+__all__ += ["terminal", "voice"]

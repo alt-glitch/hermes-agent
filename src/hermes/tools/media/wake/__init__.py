@@ -31,15 +31,18 @@ class Plan:
     capture: Literal["client", "local"]
 
     @classmethod
-    def of(cls, speech: HomeSpeech) -> Plan:
+    def of(cls, speech: HomeSpeech, *, terminal: bool = False) -> Plan:
         cfg = speech.config.view(WakeWordSection)
-        enabled = cfg.enabled and cfg.surface.lower().strip() in {"", "auto", "gui"}
+        surfaces = {"", "auto", "cli", "tui"} if terminal else {"", "auto", "gui"}
+        enabled = cfg.enabled and cfg.surface.lower().strip() in surfaces
         provider = cfg.provider.lower().strip()
         if provider in {"", "auto"}:
             provider = next((name for name in ("openwakeword", "sherpa", "porcupine")
                              if speech.packages.supported(f"wake-{name}")), "")
         capture = cfg.capture.lower().strip()
-        local = capture == "local" or (enabled and capture in {"", "auto"} and _has_device(cfg.input_device))
+        local = terminal or capture == "local" or (
+            enabled and capture in {"", "auto"} and _has_device(cfg.input_device)
+        )
         return cls(cfg, enabled, provider, cfg.phrase.strip() or "hey hermes", "local" if local else "client")
 
 

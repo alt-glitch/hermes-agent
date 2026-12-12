@@ -22,6 +22,7 @@ from hermes.cli.repl.paste import Pastes, expand, normalize
 from hermes.cli.repl.prompts import Prompts
 from hermes.cli.repl.settings import Settings
 from hermes.cli.repl.titling import Titler
+from hermes.cli.repl.voice import Voice
 from hermes.slash.reply import Confirm, Effect, Reply
 
 if TYPE_CHECKING:
@@ -50,6 +51,7 @@ class _Turn:
     asked: float = 0.0                                      # when the current model call was sent
     redirected: list[str] = field(default_factory=list)     # text that interrupted this turn
     text: str = ""                                          # what the user sent
+    spoken: bool = False
     titled: bool = False                                    # its conversation was offered a title
     stopped_in_tool: bool = False                           # Ctrl+C came while a tool ran, not a model call
 
@@ -76,6 +78,7 @@ class Repl:
         self.launch = launch
         self.view = conversation.view
         self.strings = conversation.strings
+        self.speech = Voice(conversation)
         self.settings = Settings.from_config(conversation.config, conversation.home.path)
         self.pastes = Pastes(conversation.home.path / "pastes", lines=self.settings.paste_lines,
                              chars=self.settings.paste_chars)
@@ -130,8 +133,11 @@ class Repl:
         self.app = self._build()
         if self.launch.query:
             self._submit(self.launch.query, images=self.launch.images)
-        with patch_stdout(raw=True):
-            self.app.run(pre_run=self._start)
+        try:
+            with patch_stdout(raw=True):
+                self.app.run(pre_run=self._start)
+        finally:
+            self.speech.close()
         self._finish()
         return self.exit_code
 
@@ -273,9 +279,12 @@ class Repl:
                                  height=1, dont_extend_height=True)
         composer = [ConditionalContainer(self.input, filter=~asking),
                     ConditionalContainer(self.answer_box, filter=asking)]
+        voice = ConditionalContainer(Window(FormattedTextControl(self.speech.hint), height=1, wrap_lines=False),
+                                     filter=Condition(lambda: self.speech.visible) & ~shown)
         if self.view.classic:
-            return HSplit([panel, hint, dock, status, Window(char="─", height=1, style=rule), *composer, bottom, menu])
-        return HSplit([panel, hint, dock, top, *composer, bottom, menu, status])
+            top = Window(char="─", height=1, style=rule)
+            return HSplit([panel, hint, dock, status, voice, top, *composer, bottom, menu])
+        return HSplit([panel, hint, dock, voice, top, *composer, bottom, menu, status])
 
     def _bindings(self) -> list[tuple[tuple[str, ...], Callable[[KeyPressEvent], None], Any]]:
         """The key table: Enter sends, Alt+Enter and Ctrl+J add a line, Tab queues while a turn runs,
@@ -296,6 +305,7 @@ class Repl:
             (("c-d",), self._on_ctrl_d, True),
             (("escape", "escape"), self._on_clear_draft, True),
             (("c-l",), lambda event: event.app.renderer.clear(), True),
+            (self.speech.keys, self._on_record, Condition(lambda: self.speech.enabled)),
         ]
 
     def _confirm_bindings(self) -> list[tuple[tuple[str, ...], Callable[[KeyPressEvent], None], Any]]:
@@ -406,6 +416,10 @@ class Repl:
         buffer.reset(append_to_history=True)
         self._busy_input(text, BusyInput.QUEUE)
 
+    def _on_record(self, event: KeyPressEvent) -> None:
+        self.speech.record(busy=bool(self.host and self.host.busy))
+        event.app.invalidate()
+
     def _on_ctrl_c(self, event: KeyPressEvent) -> None:
         """Ctrl+C closes a confirmation; else it withdraws an open question (cancelled) and stops
         its turn; else it stops the turn, clears the draft, or leaves."""
@@ -420,6 +434,9 @@ class Repl:
             self._turn.stopped_in_tool = True
             host.interrupt()
             self._sync_focus()
+            return
+        if self.speech.interrupt():
+            event.app.invalidate()
             return
         now = self._clock()
         if host is not None and host.busy and not event.current_buffer.text:
@@ -485,6 +502,9 @@ class Repl:
         if text.lstrip().startswith("/") and not text.lstrip().startswith("//"):
             self._slash(text.strip())
             return
+        if stopped := self.speech.stop_phrase(text, typed=True):
+            self.view.write(self.view.reply(stopped))
+            return
         if host.busy:
             self._busy_input(text, BusyInput.parse(self.settings.busy_input_mode))
             return
@@ -493,6 +513,7 @@ class Repl:
     def _busy_input(self, text: str, mode: BusyInput) -> None:
         host = self.host
         assert host is not None
+        self.speech.interrupt()
         disposition = host.busy_input(expand(text), mode)
         if disposition is Disposition.INTERRUPTED:
             self._turn.redirected.append(expand(text))
@@ -501,17 +522,24 @@ class Repl:
             self.view.write(self.view.busy_tip(disposition))
         self._invalidate()
 
-    def _submit(self, text: str, *, images: tuple[Path, ...] = ()) -> None:
+    def _submit(self, text: str, *, images: tuple[Path, ...] = (), spoken: bool = False) -> None:
         host = self._ready(wait=True)
         if host is None:
             return
-        full = expand(text)
+        if not spoken:
+            self.speech.interrupt()
+        full = text if spoken else expand(text)
         self.view.write(self.view.user_echo(full))
         self._gap = not self.view.classic
         now = self._clock()
-        self._turn = _Turn(started=now, asked=now, text=full)
+        self._turn = _Turn(started=now, asked=now, text=full, spoken=spoken)
         self._meter.prompt_started = now
-        host.submit(full, images=images)
+        if spoken:
+            host.submit(full, instructions="Voice input. Respond conversationally in two or three short sentences. "
+                        "Avoid code blocks and Markdown.")
+            self.speech.submitted()
+        else:
+            host.submit(full, images=images)
         self._invalidate()
 
     def _slash(self, line: str) -> None:
@@ -572,6 +600,7 @@ class Repl:
         if host.busy:
             host.interrupt()
         host.session.end("resumed_other")
+        self.speech.interrupt()
         host.session.close()
         self.conversation.target = Resolved(Target.FOUND, session_id)
         self.host = Host(self.conversation.open(ask=_on_screen), clock=self._clock)
@@ -592,6 +621,7 @@ class Repl:
         if host.busy:
             host.interrupt()
         host.session.end("new_session")
+        self.speech.interrupt()
         host.session.close()
         self.conversation.target = Resolved(Target.NEW)
         self.conversation.record_cwd = False
@@ -629,10 +659,32 @@ class Repl:
                 if _ended(event) and host.pending and self.app is not None:
                     self._next_pending(host)
             changed = self._tick_prompts() or changed
+            changed = self._tick_voice() or changed
             spinning = self._spinning()
             if changed or spinning or self.prompts.repaint_due():   # a shown prompt counts its seconds down
                 self._invalidate()
             await asyncio.sleep(_PUMP_INTERVAL if spinning or changed else 0.2)
+
+    def _tick_voice(self) -> bool:
+        host = self.host
+        blocked = not host or bool(host.pending) or self.prompts.shown
+        update = self.speech.poll(ready=bool(host and not host.busy and not blocked), blocked=blocked)
+        if update is None:
+            return False
+        if update.reply.lines:
+            self.view.write(self.view.reply(update.reply))
+        if update.interrupt and host and host.busy:
+            host.interrupt()
+        elif update.wake:
+            if self.speech.wake.start_new_session:
+                self._new_session("", clear=False)
+            self.speech.wake_capture()
+        elif update.submit:
+            self._submit(update.submit, spoken=True)
+        elif update.draft:
+            buffer = self.input.buffer
+            buffer.insert_text((" " if buffer.document.char_before_cursor.strip() else "") + update.draft)
+        return True
 
     def _tick_prompts(self) -> bool:
         """Time out the question or confirmation on screen once its deadline passes."""
@@ -773,6 +825,10 @@ class Repl:
         self._store_pending_title()
         if result.reason is EndReason.ANSWER and self.host is not None and turn.text:
             self.titler.answered(self.host.session, turn.text)
+            if not self.host.pending:
+                self.speech.answered(result.text, spoken=turn.spoken)
+        elif not self.speech.interjecting:
+            self.speech.interrupt()
 
     def _store_pending_title(self) -> None:
         """A title named before the first message (`/title`) is stored once the conversation has a row."""

@@ -2,6 +2,7 @@
 
 __all__ = [
     "app",
+    "audio",
     "completion",
     "consent",
     "conversation",
@@ -18,4 +19,5 @@ __all__ = [
     "slash_host",
     "stream_json",
     "titling",
+    "voice",
 ]

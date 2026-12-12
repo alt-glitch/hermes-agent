@@ -11,7 +11,15 @@ from typing import TYPE_CHECKING, Any, Protocol
 
 from hermes.core import platform
 from hermes.core.scalars import parse_bool
-from hermes.tools.media.tts import AudioEndpoint, EndpointUnavailable, env, openai_audio, section, selection
+from hermes.tools.media.tts import (
+    AudioEndpoint,
+    EndpointUnavailable,
+    command_provider,
+    env,
+    openai_audio,
+    section,
+    selection,
+)
 
 if TYPE_CHECKING:
     from hermes.core.config.store import Config
@@ -129,6 +137,13 @@ class Settings:
     @property
     def faster_whisper(self) -> bool:
         return self.packages.available("stt-whisper")
+
+    def configured_provider(self) -> str | None:
+        """A usable built-in or configured command, without contacting a provider."""
+        name = provider(self)
+        if name in BUILTINS or command_provider(self.stt, name, BUILTINS | {"none"}) is not None:
+            return name
+        return None
 
     def language(self, name: str, *aliases: str) -> str | None:
         """`stt.<name>.language` (or an alias such as `language_code`), `stt.language`, then

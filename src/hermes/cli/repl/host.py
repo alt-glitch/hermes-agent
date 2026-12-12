@@ -119,16 +119,17 @@ class Host:
     def busy(self) -> bool:
         return self.state is not TurnState.IDLE
 
-    def submit(self, text: str, *, images: tuple[Path, ...] = ()) -> None:
+    def submit(self, text: str, *, images: tuple[Path, ...] = (), instructions: str = "") -> None:
         """Start a turn with *text* on the worker thread."""
         self._move(Move.SUBMIT)
         self._turn_started = self._clock()
-        self._worker = threading.Thread(target=self._run, args=(text, images), name="hermes-turn", daemon=True)
+        self._worker = threading.Thread(target=self._run, args=(text, images, instructions),
+                                        name="hermes-turn", daemon=True)
         self._worker.start()
 
-    def _run(self, text: str, images: tuple[Path, ...]) -> None:
+    def _run(self, text: str, images: tuple[Path, ...], instructions: str) -> None:
         try:
-            self.session.run_turn(text, self.inbox.put, images=images)
+            self.session.run_turn(text, self.inbox.put, images=images, instructions=instructions)
         except BaseException as error:  # the surface must still hear the turn end
             from hermes.agent import EndReason, TurnEnded, TurnResult
 

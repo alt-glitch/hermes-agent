@@ -21,6 +21,7 @@ class SlashHost:
         self.config = repl.conversation.config
         self.environ = repl.conversation.environ
         self.strings = repl.strings
+        self.speech = repl.speech
         self.cwd = Path.cwd()
 
     @property
