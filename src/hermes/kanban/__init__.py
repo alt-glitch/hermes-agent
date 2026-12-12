@@ -8,6 +8,7 @@ __all__ = [
     "acceptance",
     "attachments",
     "boards",
+    "cleanup",
     "context",
     "dispatcher",
     "guards",

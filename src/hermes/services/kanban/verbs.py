@@ -16,7 +16,7 @@ from typing import assert_never
 
 from hermes.core.ids import InvalidId, TaskId, task_id
 from hermes.core.units import EpochSeconds, Seconds, epoch_seconds, seconds
-from hermes.kanban import acceptance
+from hermes.kanban import acceptance, attachments, cleanup
 from hermes.kanban.boards import Board as BoardEntry
 from hermes.kanban.boards import BoardError
 from hermes.kanban.tasks import completion_contract, model_pin, owner, resolve_workspace, skill_names
@@ -355,7 +355,7 @@ def unlink_command(request: Request) -> int:
 # --- bulk verbs --------------------------------------------------------------------------------------
 
 
-def _archive(board: Board, flags: Flags) -> int:
+def _archive(board: Board, flags: Flags, request: Request) -> int:
     ids, purge = flags.words("task_ids"), flags.words("purge_ids")
     if ids and purge:
         return _err("choose either task_ids to archive or --rm archived task_ids")
@@ -368,9 +368,24 @@ def _archive(board: Board, flags: Flags) -> int:
             lambda raw: f"Deleted {raw}",
             lambda raw: f"cannot delete {raw} (must already be archived)",
         )
+    def archive(task: TaskId) -> bool:
+        board.scoped(task)
+        current = board.store.task(task)
+        if current is None:
+            return False
+        writer = BoardWriter(board.store.db, expected=current, holder=board.writer.holder)
+        if not writer.archive(task, _now()):
+            return False
+        if current.status == TaskStatus.RUNNING:
+            terminate(current.worker_pid, current.claim_lock, current.worker_started_at)
+        cleanup.after_handoff(
+            request.boards, board.entry.slug, board.store, explicit=request.board is not None, task=task,
+        )
+        return True
+
     return _bulk(
         ids,
-        lambda task: board.writer.archive(task, _now()),
+        archive,
         lambda raw: f"Archived {raw}",
         lambda raw: f"cannot archive {raw}",
     )
@@ -378,7 +393,7 @@ def _archive(board: Board, flags: Flags) -> int:
 
 def archive_command(request: Request) -> int:
     """`hermes kanban archive`."""
-    return _run(request, _archive)
+    return _run(request, lambda board, flags: _archive(board, flags, request))
 
 
 def _commented(board: Board, reason: str | None, author: str, prefix: str, op: Callable[[TaskId], bool]):
@@ -424,6 +439,13 @@ def _metadata(raw: str | None) -> dict[str, object] | None:
     return {str(k): v for k, v in found.items()}
 
 
+class _Incomplete(Exception):
+    """Unwind staged files before reporting a failed manual completion."""
+
+    def __init__(self, verdict: Verdict) -> None:
+        self.verdict = verdict
+
+
 def _complete(board: Board, flags: Flags, request: Request) -> int:
     ids = flags.words("task_ids")
     if not ids:
@@ -448,18 +470,24 @@ def _complete(board: Board, flags: Flags, request: Request) -> int:
             return False
         try:
             writer = acceptance.prepare(board.writer, current, metadata, request.home, request.boards.environ)
-            if claim := writer.holder:
-                writer.complete(claim, result, summary, _now(), metadata)
-                return True
-            verdict = writer.complete_by_hand(
-                task,
-                _now(),
+            explicit = request.board is not None
+            with attachments.handoff(
+                request.boards, board.entry.slug, current, explicit=explicit, metadata=metadata, summary=summary,
                 result=result,
-                summary=summary,
-                metadata=metadata,
-                worker_alive=still_running,
-                force=flags.flag("force"),
-            )
+            ) as (handoff, uploads):
+                if claim := writer.holder:
+                    writer.complete(claim, result, summary, _now(), handoff, uploads=uploads)
+                else:
+                    outcome = writer.complete_by_hand(
+                        task, _now(), result=result, summary=summary, metadata=handoff, uploads=uploads,
+                        worker_alive=still_running, force=flags.flag("force"),
+                    )
+                    if outcome != Verdict.DONE:
+                        raise _Incomplete(outcome)
+            cleanup.after_handoff(request.boards, board.entry.slug, board.store, explicit=explicit, task=task)
+            return True
+        except _Incomplete as incomplete:
+            verdict = incomplete.verdict
         except KanbanRefused as error:
             failure[task] = f"cannot complete {task}: {error}"
             return False

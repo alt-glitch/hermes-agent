@@ -19,7 +19,7 @@ from hermes.core.home import ProfileId, ProfileState
 from hermes.core.ids import SessionId, TaskId, stored_session_id, task_id
 from hermes.core.redact import Redactor
 from hermes.core.units import EpochSeconds, epoch_seconds, seconds
-from hermes.kanban import acceptance, attachments, context, tasks
+from hermes.kanban import acceptance, attachments, cleanup, context, tasks
 from hermes.kanban.boards import Board, Boards
 from hermes.kanban.workers import still_running
 from hermes.store import StoreError, open_existing_state
@@ -414,8 +414,6 @@ def _handoff(call: Call, *, review: bool) -> Reply:
             and child not in context.summary(call.store, task)["children"]
         ):
             raise KanbanRefused(f"created_cards: {child} is missing or was not created by this worker")
-    scratch = call.boards.workspaces(call.board.slug, explicit=call.explicit) / name
-    managed = task.workspace_kind == "scratch" and task.workspace_path and Path(task.workspace_path) == scratch
     paths = list(
         dict.fromkeys(
             _strings(metadata.get("artifacts"), "artifacts") + _strings(call.args.get("artifacts"), "artifacts")
@@ -423,22 +421,24 @@ def _handoff(call: Call, *, review: bool) -> Reply:
     )
     if paths:
         metadata["artifacts"] = paths
-    author = "kanban_request_review" if review else "kanban_complete"
     writer = BoardWriter(call.store.db, expected=task, holder=claim)
     if not review:
         writer = acceptance.prepare(writer, task, metadata, call.ctx.home, call.ctx.environ)
-    with attachments.preserve(call.files(name), scratch if managed else None, paths, author) as uploads:
+    with attachments.handoff(
+        call.boards, call.board.slug, task, explicit=call.explicit, metadata=metadata, summary=summary,
+        result=result, review=review,
+    ) as (handoff, uploads):
         if review:
-            writer.request_review(name, _now(), summary or "", reviewer, metadata or None, uploads=uploads)
+            writer.request_review(name, _now(), summary or "", reviewer, handoff, uploads=uploads)
         elif claim:
-            writer.complete(claim, result, summary, _now(), metadata or None, uploads=uploads)
+            writer.complete(claim, result, summary, _now(), handoff, uploads=uploads)
         else:
             verdict = writer.complete_by_hand(
                 name,
                 _now(),
                 result=result,
                 summary=summary,
-                metadata=metadata or None,
+                metadata=handoff,
                 uploads=uploads,
                 worker_alive=still_running,
             )
@@ -446,6 +446,7 @@ def _handoff(call: Call, *, review: bool) -> Reply:
                 raise KanbanRefused(f"cannot complete {name}: {verdict.value}")
     if review:
         return call.landed(name)
+    cleanup.after_handoff(call.boards, call.board.slug, call.store, explicit=call.explicit, task=name)
     runs = call.store.runs(name)
     return dict(
         ok=True,

@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING, Protocol
 
 from hermes.core.config.store import Unreadable
 from hermes.kanban.boards import BoardError, Boards
-from hermes.services.kanban import board_verbs, cards, lifecycle, notify, transfer, verbs
+from hermes.services.kanban import board_verbs, cards, lifecycle, maintenance, notify, transfer, verbs
 from hermes.services.kanban.daemon import command as daemon_command
 from hermes.services.kanban.dispatch import command as dispatch_command
 from hermes.services.kanban.listing import Request, list_boards, list_tasks, request_of, stats
@@ -114,6 +114,8 @@ unblock_command = _command(verbs.unblock_command)
 complete_command = _command(verbs.complete_command)
 block_command = _command(verbs.block_command)
 reclaim_command = _command(verbs.reclaim_command)
+repair_command = _command(maintenance.repair_command)
+gc_command = _command(maintenance.gc_command)
 reassign_command = _command(verbs.reassign_command)
 runs_command = _command(verbs.runs_command)
 
@@ -144,6 +146,7 @@ __all__ = [
     "daemon_command",
     "dispatch_command",
     "edit_command",
+    "gc_command",
     "heartbeat_command",
     "init_command",
     "link_command",
@@ -155,6 +158,7 @@ __all__ = [
     "reassign_command",
     "reclaim_command",
     "reopen_review_command",
+    "repair_command",
     "request_changes_command",
     "request_review_command",
     "runs_command",

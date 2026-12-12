@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import Any
 
 from hermes.store.db import Database
+from hermes.store.kanban_health import guard
 from hermes.store.migrate import Plan, Step
 
 BUSY_MS = 120_000  # `main`'s board timeout: dispatchers on several profiles share one file
@@ -313,6 +314,7 @@ class KanbanStore:
 def open_board(path: Path, *, zone: datetime.tzinfo | None = None) -> KanbanStore:
     """The board at *path* (created on `main`'s schema when missing). *zone* reads a park marker
     stated without an offset (the configured Hermes timezone; None: this machine's)."""
+    guard(path)
     return KanbanStore(Database.open(path, "kanban.sql", lambda conn: None, plan(zone), None,
                                      backup_dir=path.parent / "backups" / "kanban", busy_ms=BUSY_MS))
 

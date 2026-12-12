@@ -84,3 +84,34 @@ def prepare(env: Mapping[str, str], path: Path, name: str, branch: str, *, fresh
     args = [str(target), branch] if exists else ["-b", branch, str(target), "HEAD"]
     _git(env, repo, "worktree", "add", *args, required=True)
     return target, branch
+
+
+def retire(env: Mapping[str, str], checkout: Path, branch: str, *, generated: bool) -> bool:
+    """Remove only a clean linked checkout with a remote-tracking ref containing its tip.
+
+    Git's non-forced remove rechecks dirtiness. A branch created by a user is always kept.
+    """
+    if checkout.is_symlink() or not (checkout / ".git").is_file() or not branch or branch.startswith("-"):
+        return False
+    checkout = checkout.resolve()
+    ignore = {"GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE"}
+    git_env = {k: v for k, v in env.items() if k not in ignore}
+    common = _git(git_env, checkout, "rev-parse", "--path-format=absolute", "--git-common-dir")
+    if not common or Path(common).name != ".git":
+        return False
+    repo = Path(common).resolve().parent
+    if checkout == repo or _git(git_env, checkout, "rev-parse", "--show-toplevel") != str(checkout):
+        return False
+    if _git(git_env, checkout, "symbolic-ref", "HEAD") != f"refs/heads/{branch}":
+        return False
+    if _git(git_env, checkout, "status", "--porcelain", "--untracked-files=all", "--ignored=matching") != "":
+        return False
+    tip = _git(git_env, checkout, "rev-parse", "--verify", "HEAD")
+    if not tip or not _git(git_env, repo, "for-each-ref", "--contains", tip, "--format=%(refname)", "refs/remotes"):
+        return False
+    if _git(git_env, repo, "worktree", "remove", str(checkout)) is None:
+        return False
+    if generated:
+        # A new commit made during cleanup must not lose its last reference.
+        _git(git_env, repo, "update-ref", "-d", f"refs/heads/{branch}", tip)
+    return not checkout.exists()

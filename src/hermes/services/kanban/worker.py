@@ -15,6 +15,8 @@ from hermes.core.home import Home, ProfileState
 from hermes.core.ids import task_id
 from hermes.core.redact import Redactor
 from hermes.core.units import EpochSeconds, epoch_seconds
+from hermes.kanban import cleanup
+from hermes.kanban.boards import Boards
 from hermes.kanban.context import brief
 from hermes.model import Cancel, Reason
 from hermes.store.kanban import KanbanStore, Task, open_board
@@ -185,7 +187,13 @@ def main() -> int:
             return 1
         if claim.lock != env["HERMES_KANBAN_CLAIM_LOCK"] or claim.run != message["run"]:
             return 1
-        return _run(store, task, claim, env, tuple(message["skills"] or ()), int(message["limit"]))
+        outcome = _run(store, task, claim, env, tuple(message["skills"] or ()), int(message["limit"]))
+        if outcome == 0:
+            with suppress(OSError):
+                os.chdir(env["HERMES_HOME"])
+                boards = Boards.at(Path(env["HERMES_KANBAN_HOME"]), env)
+                cleanup.after_handoff(boards, env["HERMES_KANBAN_BOARD"], store, explicit=False, task=task.id)
+        return outcome
 
 
 if __name__ == "__main__":

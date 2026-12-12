@@ -295,3 +295,125 @@ def test_daemon_warns_on_stalled_queue_and_cleans_pidfile(tmp_path: Path) -> Non
         assert output.get(timeout=10) == "(dispatcher stopped)"
         assert child.wait(timeout=5) == 0
     assert not pid.exists()
+
+
+def _broken_index(path: Path) -> None:
+    # Leave a valid tasks table and a deliberately empty status index.
+    with closing(sqlite3.connect(path, isolation_level=None)) as conn:
+        sql = conn.execute("SELECT sql FROM sqlite_schema WHERE name='idx_tasks_status'").fetchone()[0]
+        conn.execute("PRAGMA writable_schema=ON")
+        conn.execute("UPDATE sqlite_schema SET sql=? WHERE name='idx_tasks_status'", (sql + " WHERE 0",))
+    with closing(sqlite3.connect(path, isolation_level=None)) as conn:
+        conn.execute("REINDEX idx_tasks_status")
+        conn.execute("PRAGMA writable_schema=ON")
+        conn.execute("UPDATE sqlite_schema SET sql=? WHERE name='idx_tasks_status'", (sql,))
+
+
+def test_repair_and_first_open_preserve_index_damage_before_rebuilding(tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    path = home / "kanban.db"
+    assert json.loads(_call(home, "repair", "--json"))["status"] == "missing"
+    assert not path.exists()
+    tid = json.loads(_call(home, "create", "save my work", "--json"))["id"]
+    assert json.loads(_call(home, "repair", "--json"))["status"] == "ok"
+    _broken_index(path)
+    report = json.loads(_call(home, "repair", "--json"))
+    assert report["status"] == "repaired"
+    assert report["reindexed"] == ["idx_tasks_status"] and report["post_repair_messages"] == ["ok"]
+    with closing(sqlite3.connect(report["backup_path"])) as quarantine:
+        assert quarantine.execute("PRAGMA integrity_check").fetchone() != ("ok",)
+        assert quarantine.execute("SELECT title FROM tasks WHERE id=?", (tid,)).fetchone() == ("save my work",)
+    _broken_index(path)
+    with closing(open_board(path)) as board:
+        assert board.task(tid)
+    assert json.loads(_call(home, "repair", "--json"))["status"] == "ok"
+
+
+def test_repair_refuses_non_index_corruption_and_deduplicates_quarantine(tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    home.mkdir()
+    path = home / "kanban.db"
+    data = b"this synthetic board cannot be opened"
+    path.write_bytes(data)
+    assert "corrupt copy quarantined" in _call(home, "repair", code=1)
+    assert "failed integrity_check" in _call(home, "list", code=1)
+    assert path.read_bytes() == data
+    [copy] = home.glob("kanban.db.corrupt.*.bak")
+    assert copy.read_bytes() == data
+
+
+def test_completion_preserves_scratch_deliverables_until_dependents_finish(tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    parent = json.loads(_call(home, "create", "report", "--json"))["id"]
+    child = json.loads(_call(home, "create", "follow up", "--parent", parent, "--json"))["id"]
+    _call(home, "claim", parent)
+    scratch = home / "kanban" / "workspaces" / parent
+    report = scratch / "report.md"
+    report.write_text("report contents")
+    metadata = json.dumps({"artifacts": [str(report), str(scratch / "missing")]})
+    assert "unavailable" in _call(home, "complete", parent, "--summary", "ready", "--metadata", metadata, code=1)
+    assert report.is_file()
+    assert not list((home / "kanban" / "attachments" / parent).iterdir())
+    _call(home, "complete", parent, "--summary", f"The report is at `{report}`.")
+    assert report.is_file()
+    _call(home, "complete", child, "--summary", "ready")
+    assert not scratch.exists()
+    with closing(open_board(home / "kanban.db")) as board:
+        [file] = board.attachments(parent)
+        assert Path(file.stored_path).read_text() == "report contents"
+        assert board.runs(parent)[0].metadata["artifacts"] == [file.stored_path]
+
+
+def test_gc_defers_shared_paths_and_prunes_only_expired_terminal_events(tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    archived = json.loads(_call(home, "create", "first", "--json"))["id"]
+    active = json.loads(_call(home, "create", "second", "--json"))["id"]
+    _call(home, "claim", archived)
+    scratch = home / "kanban" / "workspaces" / archived
+    (scratch / "data").write_text("in use")
+    _call(home, "boards", "create", "other")
+    sibling = json.loads(_call(home, "--board", "other", "create", "sibling", "--workspace", f"dir:{scratch}",
+                                "--json"))["id"]
+    _call(home, "archive", archived)
+    assert (scratch / "data").exists()
+    logs = home / "kanban" / "logs"
+    logs.mkdir(exist_ok=True)
+    (logs / "old.log.1").write_text("expired")
+    os.utime(logs / "old.log.1", (1, 1))
+    (logs / "new.log").write_text("keep")
+    with closing(sqlite3.connect(home / "kanban.db")) as conn:
+        conn.executemany("INSERT INTO task_events (task_id,kind,created_at) VALUES (?,?,1)",
+                         [(archived, "decomposed"), (archived, "old"), (active, "old")])
+        conn.commit()
+    assert "0 workspace(s), 0 event row(s), 0 log file(s)" in _call(
+        home, "gc", "--event-retention-days", "0", "--log-retention-days", "0"
+    )
+    assert scratch.exists()
+    _call(home, "--board", "other", "archive", sibling)
+    assert "1 workspace(s), 1 event row(s), 1 log file(s)" in _call(home, "gc")
+    assert not scratch.exists() and not (logs / "old.log.1").exists()
+    assert (logs / "new.log").read_text() == "keep"
+    with closing(open_board(home / "kanban.db")) as store:
+        assert "decomposed" in {e.kind for e in store.events(archived)}
+        assert "old" in {e.kind for e in store.events(active)}
+        assert "workspace_cleanup_deferred_shared" in {e.kind for e in store.events(archived)}
+
+
+def test_gc_preserves_the_managed_root_and_paths_outside_it(tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    outside = tmp_path / "project"
+    outside.mkdir()
+    (outside / "data").write_text("keep")
+    scratch = home / "kanban" / "workspaces"
+    scratch.mkdir(parents=True)
+    (scratch / "link").symlink_to(outside)
+    (scratch / "keep").write_text("safe")
+    _call(home, "init")
+    with closing(sqlite3.connect(home / "kanban.db")) as conn:
+        conn.executemany("INSERT INTO tasks (id,title,status,created_at,workspace_kind,workspace_path) "
+                         "VALUES (?, 'unsafe', 'archived', 1, 'scratch', ?)",
+                         [(f"t_{i:08}", str(path)) for i, path in enumerate([outside, scratch, scratch / "link"])])
+        conn.commit()
+    assert "0 workspace(s)" in _call(home, "gc")
+    assert (scratch / "keep").read_text() == "safe"
+    assert (outside / "data").read_text() == "keep"

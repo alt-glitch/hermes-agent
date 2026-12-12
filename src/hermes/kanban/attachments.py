@@ -2,10 +2,15 @@
 
 import mimetypes
 import os
+import re
 from collections.abc import Generator
 from contextlib import contextmanager, suppress
 from pathlib import Path
 
+from hermes.core.ids import task_id
+from hermes.kanban.boards import Boards
+from hermes.kanban.cleanup import scratch_directory
+from hermes.store.kanban import Task
 from hermes.store.kanban_writes import KanbanRefused, Upload
 
 MAX_BYTES = 25 * 1024 * 1024
@@ -72,3 +77,33 @@ def preserve(folder: Path, workspace: Path | None, paths: list[str], author: str
                 paths[index] = str(file.path)
                 staged.append(file)
         yield staged
+
+
+@contextmanager
+def handoff(
+    boards: Boards, slug: str, task: Task, *, explicit: bool, metadata: dict[str, object] | None,
+    summary: str | None, result: str | None = None, review: bool = False,
+) -> Generator[tuple[dict[str, object] | None, list[Upload]]]:
+    """Promote scratch deliverables before the last task using the workspace can release it.
+
+    Older workers put the absolute file path only in the result or summary. Retain those files
+    as well, without treating arbitrary paths in the text as a request to upload local files.
+    """
+    root = boards.workspaces(slug, explicit=explicit)
+    scratch = scratch_directory(root, task)
+    data = dict(metadata or {})
+    raw = data.get("artifacts")
+    paths = [p.strip() for p in raw if isinstance(p, str) and p.strip()] if isinstance(raw, list) else []
+    if scratch is not None:
+        text = "\n".join(part for part in (summary, result) if part)
+        for match in re.finditer(re.escape(str(scratch)) + r"""[/\\][^\s`"'<>]+""", text):
+            candidate = Path(match.group().rstrip(".,;:!?)]}"))
+            if candidate.resolve().is_relative_to(scratch.resolve()) and candidate.is_file():
+                paths.append(str(candidate))
+    paths = list(dict.fromkeys(paths))
+    if paths:
+        data["artifacts"] = paths
+    author = "kanban_request_review" if review else "kanban_complete"
+    folder = boards.attachments(slug, explicit=explicit) / task_id(task.id)
+    with preserve(folder, scratch, paths, author) as uploads:
+        yield data or None, uploads

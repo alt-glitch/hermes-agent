@@ -11,7 +11,7 @@ from typing import Literal, assert_never
 from hermes.core.home import Home
 from hermes.core.ids import InvalidId, task_id
 from hermes.core.units import epoch_seconds
-from hermes.kanban import acceptance
+from hermes.kanban import acceptance, cleanup
 from hermes.kanban.boards import BoardError, Boards, MissingBoard
 from hermes.kanban.workers import still_running, terminate
 from hermes.store.kanban import Task, TaskStatus, open_board
@@ -76,6 +76,8 @@ def move_task(boards: Boards, request: MoveRequest, *, home: Home | None = None)
         _apply(writer, found, target)
         if found.status == TaskStatus.RUNNING:
             terminate(found.worker_pid, found.claim_lock, found.worker_started_at)
+        if target in (TaskStatus.DONE, TaskStatus.ARCHIVED):
+            cleanup.after_handoff(boards, chosen, store, explicit=True, task=task)
         moved = store.task(task)
         if moved is None:
             raise MoveFailed("not_found", f"no such task: {task}")

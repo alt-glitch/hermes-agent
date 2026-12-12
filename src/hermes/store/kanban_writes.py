@@ -860,6 +860,20 @@ class BoardWriter:
 
         return self._write(now, change)
 
+    def prune_events(self, now: EpochSeconds, days: int) -> int:
+        """Prune old terminal events. Decomposition receipts must outlive the other history."""
+        if days <= 0:
+            return 0
+
+        def change(tx: _Tx) -> int:
+            return tx.conn.execute(
+                "DELETE FROM task_events WHERE created_at < ? AND kind != 'decomposed' "
+                "AND task_id IN (SELECT id FROM tasks WHERE status IN ('done', 'archived'))",
+                (max(tx.now - 86_400 * days, 0),),
+            ).rowcount
+
+        return self._write(now, change)
+
     def delete_archived(self, task: TaskId, now: EpochSeconds) -> bool:
         """Delete an archived task and every row about it; anything else must be archived first, so losing
         data takes two deliberate steps."""

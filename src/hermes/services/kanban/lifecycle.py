@@ -9,7 +9,7 @@ from hermes.core.home import ProfileId, ProfileState
 from hermes.core.ids import TaskId
 from hermes.core.redact import Redactor
 from hermes.core.units import seconds
-from hermes.kanban import tasks, workspace
+from hermes.kanban import attachments, tasks, workspace
 from hermes.kanban.dispatcher import claimer
 from hermes.kanban.launch import environment
 from hermes.kanban.workers import still_running
@@ -160,7 +160,11 @@ def review(request: Request, board: Board, flags: Flags) -> int:
             if request.home.store.state(profile) != ProfileState.LIVE:
                 return _err(f"cannot request review for {tid}: reviewer profile {reviewer!r} is not installed")
             reviewer = profile.name
-        writer.request_review(tid, _now(), summary, reviewer, metadata)
+        with attachments.handoff(
+            request.boards, board.entry.slug, task, explicit=request.board is not None,
+            metadata=metadata, summary=summary, review=True,
+        ) as (handoff, uploads):
+            writer.request_review(tid, _now(), summary, reviewer, handoff, uploads=uploads)
     except ValueError as error:
         return _err(str(error), 2)
     except KanbanRefused as error:

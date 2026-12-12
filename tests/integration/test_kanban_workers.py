@@ -269,3 +269,34 @@ def test_reap_worker_after_closed_run_and_rollback_failed_spawn(tmp_path: Path) 
             if child.poll() is None:
                 child.kill()
                 child.wait(timeout=5)
+
+
+def test_checkout_cleanup_preserves_dirty_and_unpublished_work(tmp_path: Path) -> None:
+    from hermes.core import worktrees
+
+    env = _env(tmp_path)
+    repo = tmp_path / "repo"
+    repo.mkdir()
+
+    def git(directory: Path, *args: str) -> None:
+        subprocess.run(
+            ["git", "-C", str(directory), "-c", "user.name=Test", "-c", "user.email=ci@example.invalid", *args],
+            capture_output=True, check=True, env=env,
+        )
+
+    git(repo, "init")
+    git(repo, "commit", "--allow-empty", "-m", "seed")
+    checkout, branch = worktrees.prepare(env, repo, "sample", "wt/sample")
+    assert not worktrees.retire(env, repo, branch, generated=True)
+    assert not worktrees.retire(env, checkout, branch, generated=True)
+    git(repo, "update-ref", "refs/remotes/fake/trunk", "HEAD")
+    note = checkout / "keep"
+    note.write_text("unfinished")
+    assert not worktrees.retire(env, checkout, branch, generated=True)
+    git(checkout, "add", "keep")
+    git(checkout, "commit", "-m", "finish")
+    assert not worktrees.retire(env, checkout, branch, generated=True)
+    assert note.read_text() == "unfinished"
+    git(checkout, "update-ref", "refs/remotes/fake/trunk", "HEAD")
+    assert worktrees.retire(env, checkout, branch, generated=True)
+    assert not checkout.exists() and (repo / ".git").exists()
