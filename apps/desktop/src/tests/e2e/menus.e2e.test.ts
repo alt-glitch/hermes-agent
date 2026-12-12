@@ -487,6 +487,65 @@ test(`portal: mark, color, export and restore a chat from its row menu`, async (
   })
 }, 120_000)
 
+test('portal: reorder agents, hide one across restart and find its chats before restoring it', async () => {
+  const w = await World.create([{ text: 'Still here.' }])
+  world = w
+  w.seed('Travel notes')
+  const env = { HOME: w.dir, USERPROFILE: w.dir, HERMES_HOME: w.home }
+  const created = spawnSync(HERMES, ['profile', 'create', 'work'], {
+    env: { ...process.env, ...env },
+    cwd: w.dir,
+    timeout: 60_000,
+  })
+  expect(created.status).toBe(0)
+  const main = "document.querySelector('.portal-agent-card-main[aria-label=Hermes]')"
+  const names = "Array.from(document.querySelectorAll('.portal-agent-card-name'), el=>el.innerText).join(',')"
+  const first = await w.launch({ env })
+  await guard(w, first, 'order-agents', async () => {
+    await first.waitFor(`${names}==='Hermes,Work'`, 'agent order')
+    await first.eval(`${main}.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true}))`)
+    await pick(first, 'menuitem', 'Move down')
+    await first.waitFor(`${names}==='Work,Hermes'`, 'move down')
+    const actions = main + ".closest('.portal-agent-card').querySelector('[aria-haspopup=menu]')"
+    await openMenu(first, actions, 'Hermes menu')
+    await pick(first, 'menuitem', 'Open recent session')
+    await first.waitFor(
+      "document.querySelector('.thread-scroll')?.innerText.includes('Still here.')",
+      'recent chat',
+    )
+    await openMenu(first, actions, 'Hermes menu')
+    await pick(first, 'menuitem', 'Hide from chat list')
+    await first.waitFor(`${names}==='Work' && ${has('Hidden agents')}`, 'unlisted agent')
+    await first.click('.portal-hidden-agents .portal-section-toggle')
+    await first.waitFor("!!document.querySelector('.portal-hidden-show')", 'recovery section')
+    if (!first.process) throw new Error('Missing Electron process')
+    const exited = once(first.process, 'exit')
+    await first.eval("window.hermes.send('app.quit')")
+    expect((await exited)[0]).toBe(0)
+  })
+  const second = await w.launch({ env })
+  await guard(w, second, 'restore-agents', async () => {
+    await second.waitFor(
+      `${names}==='Work' && !!document.querySelector('.portal-hidden-show')`,
+      'hidden after relaunch',
+    )
+    await second.click('[data-open-chat-search]')
+    await second.waitFor("document.activeElement?.matches('.portal-chat-search input')", 'search focus')
+    await second.type('Travel notes')
+    await second.waitFor(
+      "document.querySelector('.portal-agent-group .portal-chat-row-main')?.innerText.includes('Travel notes')",
+      'hidden chat still searchable',
+    )
+    await second.press('Escape')
+    await second.waitFor("!!document.querySelector('.portal-hidden-show')", 'hidden agent section')
+    await second.click('.portal-hidden-show')
+    await second.waitFor(
+      `${names}==='Work,Hermes' && !document.querySelector('.portal-hidden-agents')`,
+      'restored in its own slot',
+    )
+  })
+}, 120_000)
+
 test('portal: show all profiles, group identical chat IDs and rename just the selected copy', async () => {
   const w = await World.create([{ text: 'Original notes.' }])
   world = w
