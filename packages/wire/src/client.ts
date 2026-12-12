@@ -178,9 +178,29 @@ function asError(error: unknown): Error {
   return error instanceof Error ? error : new Error(String(error))
 }
 
+/** A still-running local gateway can predate tours. Its literal decoder rejects hello before
+ * establishing the session. Only that exact refusal permits a second, narrower greeting. */
+const declinedGuidance = (error: unknown, requested: readonly DesktopMethod[]): boolean => {
+  if (
+    !(error instanceof RpcError) ||
+    error.kind !== 'invalid_params' ||
+    error.code !== ERROR_CODES.invalid_params
+  )
+    return false
+  const data = error.data
+  if (typeof data !== 'object' || data === null || !('path' in data)) return false
+  return requested.some((method, index) => {
+    if (method !== 'tour' && method !== 'tip.show') return false
+    const path = `$.desktop[${index}]`
+    const previous =
+      "['preview.open', 'preview.close', 'preview.read', 'terminal.read', 'terminal.close', 'pane.reveal']"
+    return data.path === path && error.message === `${path}: expected one of ${previous}, got '${method}'`
+  })
+}
+
 export class WireClient {
   private transport: Transport | null = null
-  private established = false
+  private desktopMethods: readonly DesktopMethod[] | null = null
   private nextId = 1
   private readonly pending = new Map<number, Pending>()
   /** Keyed by session; `null` is the server stream. */
@@ -213,18 +233,28 @@ export class WireClient {
       },
     )
     try {
-      const hello = await this.call('hello', {
-        protocol: PROTOCOL,
-        client: this.options.client,
-        version: this.options.version ?? '',
-        ...(this.options.desktop ? { desktop: this.options.desktop.methods } : {}),
-      })
+      let desktop = this.options.desktop?.methods
+      const greet = () =>
+        this.call('hello', {
+          protocol: PROTOCOL,
+          client: this.options.client,
+          version: this.options.version ?? '',
+          ...(desktop ? { desktop } : {}),
+        })
+      let hello: Hello
+      try {
+        hello = await greet()
+      } catch (error) {
+        if (!desktop || this.transport !== transport || !declinedGuidance(error, desktop)) throw error
+        desktop = desktop.filter(method => method !== 'tour' && method !== 'tip.show')
+        hello = await greet()
+      }
       if (expectedProfile !== undefined && hello.profile !== expectedProfile) {
         throw new RpcError('bad_response', `Expected profile ${expectedProfile}, got ${hello.profile}.`)
       }
       if (this.transport !== transport) throw new RpcError('disconnected', 'replaced')
       this.hello = hello
-      this.established = true
+      this.desktopMethods = desktop ?? null
       await Promise.all([...this.streams.keys()].map(key => this.refollow(key)))
       return hello
     } catch (error) {
@@ -237,7 +267,7 @@ export class WireClient {
   detach(reason = 'closed'): void {
     const transport = this.transport
     this.transport = null
-    this.established = false
+    this.desktopMethods = null
     for (const pending of this.pending.values()) pending.reject(new RpcError('disconnected', reason))
     this.pending.clear()
     transport?.close()
@@ -334,10 +364,10 @@ export class WireClient {
   private async answer({ id, method, params }: Extract<Envelope, { kind: 'request' }>): Promise<void> {
     const transport = this.transport
     const endpoint = this.options.desktop
-    if (transport === null || !endpoint || !this.established) return
+    if (transport === null || !endpoint || !this.desktopMethods) return
     let response
     try {
-      const matched = endpoint.methods.find(name => name === method)
+      const matched = this.desktopMethods.find(name => name === method)
       if (!matched) throw new Error('This window does not support that request.')
       if (
         !isJson(params) ||
