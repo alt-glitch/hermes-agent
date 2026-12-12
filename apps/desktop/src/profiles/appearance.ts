@@ -8,6 +8,8 @@ import {
   type JsonObject,
   type ProfileAppearance,
 } from '@hermes/wire'
+import type { KeyValue } from '../core/kv'
+import { AVATARS, avatarKey } from './avatar'
 
 type Preferences = Readonly<Record<string, string>>
 const SKINS = 'hermes-desktop-profile-themes-v1'
@@ -45,15 +47,46 @@ const setting = (prefs: Preferences, key: string, profile: string): string | nul
 export const profileTint = (prefs: Preferences, profile: string): string | null =>
   setting(prefs, COLORS, profile)
 
-export const appearanceFor = (prefs: Preferences, profile: string, portal: boolean): ProfileAppearance => {
+export const appearancePrefs = (prefs: Preferences, kv: KeyValue): Preferences => ({
+  ...prefs,
+  [AVATARS]: prefs[AVATARS] ?? kv.get(AVATARS) ?? '',
+  [COLORS]: prefs[COLORS] ?? kv.get(COLORS) ?? '',
+})
+
+/** The old avatar map is scoped by machine. Themes and rail colors have
+ * only ever had local profile names as keys. */
+export const moveAppearance = (prefs: Preferences, connection: string, from: string, to?: string) => {
+  const changes: Record<string, string> = {}
+  const source = avatarKey(connection, from)
+  for (const key of connection === 'local' ? [SKINS, MODES, COLORS, AVATARS] : [AVATARS]) {
+    const entries = { ...record(prefs, key) }
+    if (!Object.hasOwn(entries, source)) continue
+    const value = entries[source]
+    delete entries[source]
+    if (to && value !== undefined) entries[avatarKey(connection, to)] = value
+    changes[key] = JSON.stringify(entries)
+  }
+  return changes
+}
+
+export const appearanceFor = (
+  prefs: Preferences,
+  profile: string,
+  color: string | null,
+  connection: string,
+): ProfileAppearance => {
+  const avatar = record(prefs, AVATARS)[avatarKey(connection, profile)]
+  const tint = isJsonObject(avatar) && typeof avatar['color'] === 'string' ? avatar['color'] : null
+  // Only the local agent owns the window layout and user themes.
+  if (connection !== 'local')
+    return { mode: 'system', skin: 'portal', themes: {}, layout_tree: null, profile_color: color || tint }
   const mode = setting(prefs, MODES, profile) ?? prefs['hermes-desktop-mode-v1']
-  const skin =
-    setting(prefs, SKINS, profile) ?? prefs['hermes-desktop-theme-v2'] ?? (portal ? 'portal' : 'nous')
+  const skin = setting(prefs, SKINS, profile) ?? prefs['hermes-desktop-theme-v2'] ?? 'portal'
   const theme = record(prefs, THEMES)[skin]
   return {
     mode: mode === 'light' || mode === 'dark' ? mode : 'system',
     skin,
-    profile_color: profileTint(prefs, profile),
+    profile_color: color || tint || profileTint(prefs, profile),
     themes: !BUILTINS.has(skin) && isJsonObject(theme) ? { [skin]: theme } : {},
     layout_tree: parseJson(prefs[TREE] ?? '') ?? null,
   }
@@ -102,8 +135,17 @@ export const importAppearance = (
   prefs: Preferences,
   profile: string,
   overlay: ProfileAppearance | null,
+  connection: string,
 ): Preferences => {
   const changes: Record<string, string> = {}
+  if (connection !== 'local') {
+    const current = { ...record(prefs, AVATARS) }
+    const key = avatarKey(connection, profile)
+    if (overlay?.profile_color) current[key] = { color: overlay.profile_color }
+    else if (Object.hasOwn(current, key)) delete current[key]
+    else return changes
+    return { [AVATARS]: JSON.stringify(current) }
+  }
   const set = (key: string, value: string | null) => {
     const current = { ...record(prefs, key) }
     if (value === null && !Object.hasOwn(current, profile)) return
@@ -113,6 +155,9 @@ export const importAppearance = (
   }
   set(MODES, overlay?.mode ?? null)
   set(COLORS, overlay?.profile_color ?? null)
+  // An archive is a new identity even if its name used to belong to
+  // another agent. Retire that agent's cached artwork and tint together.
+  set(AVATARS, null)
   const themes = { ...record(prefs, THEMES) }
   const bundle = Object.entries(overlay?.themes ?? {}).filter(([key, theme]) => validTheme(key, theme))
   if (bundle.length > 0) {

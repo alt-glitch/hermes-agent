@@ -2,6 +2,8 @@
 import { isJsonObject, parseJson, type Profile } from '@hermes/wire'
 
 export const AVATARS = 'hermes.desktop.portalAgentAvatars.v1'
+export const avatarKey = (connection: string, name: string) =>
+  connection === 'local' ? name : connection + ':' + name
 export const MASKS = [
   { id: 'blue', at: 240, hex: '#0000f2' },
   { id: 'violet', at: 263, hex: '#6d28d9' },
@@ -76,7 +78,7 @@ export function avatarFor(
   const key = name.trim() || 'default'
   const local = connection === 'local'
   const saved = parseJson(avatars ?? '')
-  const entry = isJsonObject(saved) ? saved[local ? key : connection + ':' + key] : undefined
+  const entry = isJsonObject(saved) ? saved[avatarKey(connection, key)] : undefined
   const stored = isJsonObject(entry) ? entry : {}
   const color = typeof stored['color'] === 'string' ? stored['color'] : local ? localColor : null
   const shape = /^orb:(\d{1,3})(:inv)?$/.exec(profile?.shape?.trim() ?? '')

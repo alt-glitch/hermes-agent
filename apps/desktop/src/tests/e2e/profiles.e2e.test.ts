@@ -22,6 +22,7 @@ test(`portal: a portable profile is exported, imported under a new name and edit
   const entry = join(import.meta.dir, 'fixture', 'profile-picker.mjs')
   const original = 'An assistant for geography.'
   writeFileSync(join(w.home, 'SOUL.md'), original)
+  writeFileSync(join(w.home, 'profile.yaml'), 'ui_meta:\n  hermes-bots:\n    color: "#00f279"\n')
   const file = join(w.userData, 'Shared profile.tar.gz')
   const imported = join(w.home, 'profiles', 'geography')
   const soul = join(imported, 'SOUL.md')
@@ -48,6 +49,7 @@ test(`portal: a portable profile is exported, imported under a new name and edit
     )
     await first.waitFor(`${draft} === 'geography'`, 'the imported agent selected')
     expect(readFileSync(soul, 'utf8')).toBe(original)
+    expect(readFileSync(join(imported, 'desktop.json'), 'utf8')).toContain('#00f279')
     expect(existsSync(join(imported, 'auth.json'))).toBe(false)
     expect(w.requests()).toHaveLength(0)
   })
@@ -68,6 +70,10 @@ test(`portal: a portable profile is exported, imported under a new name and edit
     await second.waitFor(
       "document.querySelectorAll('.agent-directory-agent').length === 1",
       'the imported agent',
+    )
+    await second.waitFor(
+      "!!document.querySelector('.agent-directory-orb[data-mask=green]')",
+      'the exported color under the new name',
     )
     await second.click('.agent-directory-agent')
     await second.waitFor(

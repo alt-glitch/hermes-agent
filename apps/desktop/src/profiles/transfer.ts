@@ -3,7 +3,7 @@ import { RpcError } from '@hermes/wire'
 
 import type { Services } from '../app/services'
 import { createStore } from '../core/store'
-import { appearanceFor, importAppearance } from './appearance'
+import { appearanceFor, appearancePrefs, importAppearance } from './appearance'
 
 const FILTERS = [{ name: 'Hermes profile', extensions: ['tar.gz', 'tgz'] }]
 interface PendingImport {
@@ -27,8 +27,16 @@ export const createProfileTransfer = (services: Services, newChat: (profile: str
         filters: FILTERS,
       })
       if (destination === null) return
-      const desktop = appearanceFor(prefs.get(), name, services.look.get().shell === 'portal')
-      const result = await (await backends.client()).call('profiles.export', { name, destination, desktop })
+      const client = await backends.client()
+      const roster = profiles.state.get().value ?? (await client.call('profiles.list'))
+      const color = roster.profiles.find(profile => profile.name === name)?.color
+      const desktop = appearanceFor(
+        appearancePrefs(prefs.get(), services.kv),
+        name,
+        color ?? null,
+        backends.connection,
+      )
+      const result = await client.call('profiles.export', { name, destination, desktop })
       toasts.show({ kind: 'success', title: t.t('profiles.exported'), message: result.archive })
     } catch (error) {
       fail(t.t('profiles.failedExport'), error)
@@ -40,10 +48,17 @@ export const createProfileTransfer = (services: Services, newChat: (profile: str
     const result = await client.call('profiles.import', { archive, name: name ?? null })
     pending.set(null)
     // Publication already succeeded. Never ask to retry an import on a preferences failure.
-    const changes = importAppearance(prefs.get(), result.name, result.desktop)
-    if (Object.keys(changes).length > 0) {
+    const saved = prefs.get()
+    const changes = importAppearance(
+      appearancePrefs(saved, services.kv),
+      result.name,
+      result.desktop,
+      backends.connection,
+    )
+    const keys = Object.keys(changes)
+    if (keys.length > 0) {
       try {
-        await services.writePrefs(changes)
+        await services.writePrefs(changes, Object.fromEntries(keys.map(key => [key, saved[key] ?? null])))
       } catch (error) {
         fail(t.t('profiles.imported'), error)
       }

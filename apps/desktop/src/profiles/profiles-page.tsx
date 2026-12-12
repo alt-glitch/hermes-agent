@@ -23,6 +23,7 @@ import './profiles.css'
 import { AgentOrb } from '../ui/agent-orb'
 import { SectionOptions, useAgentSections } from './sections'
 import { sectionGroups } from './section-model'
+import { appearancePrefs, moveAppearance } from './appearance'
 
 /** The page's writes: each re-reads the profile list and reports in main's words. */
 const useProfileActions = () => {
@@ -30,7 +31,10 @@ const useProfileActions = () => {
   const { t, backends, profiles } = services
   const updateSidebar = async (name: string, to?: string) => {
     const prefs = services.prefs.get()
-    const changes = agentChanges(prefs, backends.connection, name, to)
+    const changes = {
+      ...agentChanges(prefs, backends.connection, name, to),
+      ...moveAppearance(appearancePrefs(prefs, services.kv), backends.connection, name, to),
+    }
     const keys = Object.keys(changes)
     if (!keys.length) return
     // The profile write has committed. A competing preference edit must not

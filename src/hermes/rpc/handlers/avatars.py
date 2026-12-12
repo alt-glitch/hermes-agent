@@ -3,7 +3,7 @@ only a change token; clients request the bytes when an orb becomes visible."""
 
 import base64
 import stat
-from collections.abc import Iterator
+from collections.abc import Generator, Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -75,7 +75,7 @@ def _decode(value: str) -> tuple[str, bytes]:
 
 
 @contextmanager
-def change(folder: Path, value: str, expected: str | None) -> Iterator[None]:
+def change(folder: Path, value: str, expected: str | None) -> Generator[None]:
     """Hold the profile lock through this edit. A failed metadata write
     restores the previous photo, including its original file extension."""
     assets = folder / "assets"
