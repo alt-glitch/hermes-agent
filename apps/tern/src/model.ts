@@ -69,7 +69,13 @@ export async function changeModel(client: WireClient, chat: Conversation, change
   if (global) {
     try {
       if (model) await client.call('models.set_default', { choice: model })
-      if (reasoning) await client.call('config.set', { changes: { 'agent.reasoning_effort': reasoning } })
+      if (reasoning) {
+        // An existing model override wins over the agent setting, even when false.
+        const key = 'model.reasoning_effort'
+        const { values, revision } = await client.call('config.get', { keys: [key] })
+        const target = values[key] === undefined || values[key] === null ? 'agent.reasoning_effort' : key
+        await client.call('config.set', { changes: { [target]: reasoning }, revision })
+      }
       chat.transcript.note('system', 'Saved as the default for new conversations.')
     } catch (error) {
       chat.transcript.note('error', 'Conversation changed, but saving the default failed. ' + String(error))

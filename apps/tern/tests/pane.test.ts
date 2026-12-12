@@ -40,6 +40,7 @@ function setup(lostReply?: 'accepted' | 'refused', jobCharts?: boolean) {
   const sent: Json[] = []
   const reviews: { linked: Json } = { linked: {} }
   const refused = new Set<string>()
+  const config: Record<string, Json> = {}
   let lost: Json | null = null
   const client = new WireClient({ client: 'hermes-tern' })
   function respond(method: Json | undefined, params: Json | undefined): Json {
@@ -84,6 +85,8 @@ function setup(lostReply?: 'accepted' | 'refused', jobCharts?: boolean) {
             },
           ],
         }
+      case 'config.get':
+        return { values: config, revision: 'before', auxiliary_pins: {}, explicit: Object.keys(config) }
       case 'config.set':
         return { values: {}, revision: 'new', auxiliary_pins: {}, explicit: [] }
       case 'session.info':
@@ -190,7 +193,7 @@ function setup(lostReply?: 'accepted' | 'refused', jobCharts?: boolean) {
   })
   const display = () => View.from(view(app))
   const app = new Pane(client, spec, display, () => client.detach())
-  return { home, spec, client, io, sent, app, display, reviews, refused }
+  return { home, spec, client, io, sent, app, display, reviews, refused, config }
 }
 
 for (const outcome of ['accepted', 'refused'] as const) {
@@ -556,7 +559,7 @@ test('draft options reach the first send and never change a later new conversati
 })
 
 test('the stored chat owns its next-turn settings and only --global changes its profile', async () => {
-  const { app, client, io, sent, refused } = setup()
+  const { app, client, io, sent, refused, config } = setup()
   await client.attach(io.transport)
   await app.start()
   const session = app.chat.id
@@ -574,7 +577,13 @@ test('the stored chat owns its next-turn settings and only --global changes its 
   await app.command('/model New --global')
   expect(calls('models.set_default')).toEqual([{ choice: { provider: 'provider', model: 'New' } }])
   await app.command('/effort off --global')
-  expect(calls('config.set')).toEqual([{ changes: { 'agent.reasoning_effort': 'none' } }])
+  expect(calls('config.set')).toEqual([{ revision: 'before', changes: { 'agent.reasoning_effort': 'none' } }])
+  config['model.reasoning_effort'] = false
+  await app.command('/effort high --global')
+  expect(calls('config.set').at(-1)).toEqual({
+    revision: 'before',
+    changes: { 'model.reasoning_effort': 'high' },
+  })
   refused.add('config.set')
   await app.command('/effort low --global')
   expect(app.chat.header.reasoning).toBe('low')
