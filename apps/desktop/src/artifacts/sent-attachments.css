@@ -19,3 +19,14 @@ button.prompt-attachment img {
 button.prompt-attachment[data-photo='true'] span {
   padding-inline: 4px;
 }
+
+.prompt-clip {
+  display: grid;
+  gap: 4px;
+  max-width: min(100%, 23rem);
+}
+.prompt-clip :is(audio, video) {
+  max-width: 100%;
+  max-height: 20rem;
+  border-radius: 6px;
+}

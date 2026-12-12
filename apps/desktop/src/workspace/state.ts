@@ -9,6 +9,7 @@ import { createFilePreferences, samePath } from './project'
 import type { Backends } from '../app/backends'
 import type { KeyValue } from '../core/kv'
 import { createBrowserTabs } from '../browser/tabs'
+import { createVideoPlayback } from '../artifacts/playback'
 import { createLibrary } from '../artifacts/library'
 import { createShelves } from '../artifacts/documents'
 import { createResource } from '../core/latest'
@@ -57,6 +58,7 @@ export const createWorkspace = (
     browser: createBrowserTabs(),
     worktreeOpen: createStore(false),
     library: createLibrary(backends),
+    videoPlayback: createVideoPlayback(saved.kv),
     artifacts: createShelves(),
     draftProfile: derive(tabs.active, tab => (tab.profile === backends.home() ? null : tab.profile)),
     terminals,

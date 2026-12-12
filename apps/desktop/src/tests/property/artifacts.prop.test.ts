@@ -12,6 +12,8 @@ import {
 } from '../../artifacts/library'
 import { readRemote, remotePreview, served } from '../../artifacts/remote'
 import { fileReference, mediaPath, renderDeliveries, widgetHeight } from '../../artifacts/media'
+import { clipKey, createVideoPlayback } from '../../artifacts/playback'
+import { sharedStorage } from './support/shared-storage'
 import { widgetEvent } from '../../artifacts/widget-runtime'
 import { parseListings } from '../../artifacts/listings'
 import { createBackends } from '../../app/backends'
@@ -671,4 +673,53 @@ test('refocusing a stale Library checks the current source once and leaves an in
   await update
   expect(library.state.get().rows[0]?.source).toEqual({ token: 'guest' })
   expect(library.state.get().updated).toBe(now)
+})
+
+test('video speed synchronizes with an existing device setting and discards invalid rates', () => {
+  const storage = sharedStorage()
+  const key = 'hermes.desktop.videoPlaybackSpeed'
+  storage.data.set(key, '1.75')
+  const main = createVideoPlayback(storage.view('main'))
+  const second = createVideoPlayback(storage.view('second'))
+  expect(main.speed.get()).toBe(1.75)
+  for (const rate of [NaN, Infinity, 0.24, -1, 4.1]) main.setSpeed(rate)
+  expect(storage.data.get(key)).toBe('1.75')
+  main.setSpeed(0.25)
+  storage.deliver('second', false)
+  expect(second.speed.get()).toBe(0.25)
+  second.setSpeed(4)
+  storage.deliver('main', false)
+  expect(main.speed.get()).toBe(4)
+  main.setSpeed(1)
+  expect(storage.data.has(key)).toBe(false)
+  storage.view('legacy').set(key, 'invalid')
+  storage.deliver('main', false)
+  expect(main.speed.get()).toBe(1)
+})
+
+test('positions expire by recency and cannot cross chats, delivery sources or windows', () => {
+  const storage = sharedStorage()
+  const playback = createVideoPlayback(storage.view('main'))
+  const local = row('local', 'home')
+  const clip = clipKey(local)
+  playback.remember(clip, 12, false)
+  expect(playback.recall(clip)).toEqual({ time: 12, paused: false })
+  for (const other of [
+    row('local', 'work'),
+    row('remote', 'home'),
+    { ...local, chat: sessionRef(local.chat.owner, 'other') },
+    { ...local, source: { token: 'other' } },
+    { ...local, cwd: '/elsewhere' },
+    { ...local, identity: 'another/file.webm' },
+  ])
+    expect(playback.recall(clipKey(other))).toBeUndefined()
+  expect(createVideoPlayback(storage.view('other')).recall(clip)).toBeUndefined()
+  for (let i = 0; i < 23; i++) playback.remember(String(i), 1, true)
+  playback.remember(clip, 15, true)
+  playback.remember('next', 2, false)
+  expect(playback.recall('0')).toBeUndefined()
+  expect(playback.recall(clip)).toEqual({ time: 15, paused: true })
+  playback.remember(clip, 0, true)
+  expect(playback.recall(clip)).toBeUndefined()
+  expect(storage.data.size).toBe(0)
 })

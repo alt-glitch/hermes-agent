@@ -9,6 +9,7 @@ import { appendFileSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 import { guard, sendPrompt } from './conversation.e2e.test'
+import { dropFile } from './flows.e2e.test'
 import { until, World } from './world'
 
 const FAKE_MIC = ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream']
@@ -511,3 +512,82 @@ test('leaving the composer during stop and send drops the late transcript and al
     await server.stop(true)
   }
 }, 120_000)
+
+test('portal: sent audio plays from staging and delivered video remembers position and speed across tabs', async () => {
+  const w = await World.create(
+    dir => [
+      {
+        text: ['Clip ready.', 'MEDIA:' + join(dir, 'clip.webm'), 'MEDIA:' + join(dir, 'repaired.wav')].join(
+          '\n',
+        ),
+      },
+    ],
+    {
+      aux: 'Clip ready',
+    },
+  )
+  world = w
+  const app = await w.launch()
+  await guard(w, app, 'media-playback', async () => {
+    await app.waitFor("!!document.querySelector('[data-composer-input]')", 'active chat')
+    const clip = await app.eval<string>(`(async()=>{
+      const canvas=document.createElement('canvas')
+      canvas.width=canvas.height=32
+      const ctx=canvas.getContext('2d')
+      const stream=canvas.captureStream(12)
+      const recorder=new MediaRecorder(stream,{mimeType:'video/webm;codecs=vp8'})
+      const data=new Promise(resolve=>recorder.ondataavailable=e=>resolve(e.data))
+      recorder.start()
+      for(let i=0;i<12;i++){
+        ctx.fillStyle=i%2?'#111':'#222'
+        ctx.fillRect(0,0,32,32)
+        await new Promise(resolve=>setTimeout(resolve,80))
+      }
+      recorder.stop()
+      stream.getTracks().forEach(track=>track.stop())
+      return new Uint8Array(await (await data).arrayBuffer()).toBase64()
+    })()`)
+    writeFileSync(join(w.dir, 'clip.webm'), Buffer.from(clip, 'base64'))
+    audio(w.dir)
+    const path = join(w.dir, 'speech.wav')
+    await dropFile(app, path)
+    const original = readFileSync(path)
+    writeFileSync(path, 'not audio')
+    writeFileSync(join(w.dir, 'repaired.wav'), 'not audio')
+    await sendPrompt(app, 'Send the clip')
+    const audioElement = "document.querySelector('.prompt-attachments audio')"
+    const video = "document.querySelector('.inline-delivery video')"
+    await app.waitFor(`!!${video}`, 'video delivery')
+    await app.waitFor(`${audioElement}?.duration===1.5`, 'the sent WAV uses the original bytes', 5000)
+    await app.waitFor(
+      "!!document.querySelector('.inline-delivery .clip-retry')",
+      'invalid WAV can be retried',
+    )
+    writeFileSync(join(w.dir, 'repaired.wav'), original)
+    await app.click('.inline-delivery .clip-retry')
+    await app.waitFor(
+      "document.querySelector('.inline-delivery audio')?.duration===1.5",
+      'retry reads the repaired file',
+    )
+    expect(await app.eval(video + '.preload')).toBe('none')
+    await app.eval(`{window.clip=${video};window.clip.muted=true;window.clip.load()}`)
+    await app.waitFor('window.clip.readyState>=2', 'decoded video')
+    await app.eval('window.clip.playbackRate=1.75;window.clip.currentTime=0.3')
+    await app.waitFor(
+      "!window.clip.seeking && window.clip.currentTime>0.2 && localStorage.getItem('hermes.desktop.videoPlaybackSpeed')==='1.75'",
+      'native position and speed',
+    )
+    await app.click('.portal-tab-new')
+    await app.waitFor('!window.clip.isConnected', 'video row released')
+    await app.click('[role="tablist"] [role="tab"]:not([aria-selected="true"])')
+    await app.waitFor(
+      `${video}?.playbackRate===1.75 && ${video}.currentTime>0.2 && ${video}.paused`,
+      'paused position restored',
+    )
+    await app.eval(`${video}.playbackRate=1`)
+    await app.waitFor(
+      "localStorage.getItem('hermes.desktop.videoPlaybackSpeed')===null",
+      'default clears the preference',
+    )
+  })
+}, 120000)

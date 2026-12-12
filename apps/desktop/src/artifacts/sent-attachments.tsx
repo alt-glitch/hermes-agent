@@ -8,6 +8,7 @@ import { sessionTitle } from '../sessions/title'
 import type { AttachmentView } from '../transcript/types'
 import { Codicon } from '../ui/icon'
 import { ItemPreview, Picture } from './item-preview'
+import { Player } from './player'
 import type { LibraryItem } from './library'
 import './sent-attachments.css'
 
@@ -51,7 +52,7 @@ export const SentAttachments = ({
       {attachments.map((file, index) => {
         const item = items[index]
         const image = file.mime.startsWith('image/')
-        return (
+        const button = (
           <button
             type="button"
             className="prompt-attachment"
@@ -65,6 +66,14 @@ export const SentAttachments = ({
             <span>{file.name}</span>
           </button>
         )
+        if (item && (file.mime.startsWith('audio/') || file.mime.startsWith('video/')))
+          return (
+            <div key={file.id} className="prompt-clip">
+              {button}
+              <Player item={item} />
+            </div>
+          )
+        return button
       })}
       {selected && (
         <ItemPreview item={selected} images={items.filter(item => item.kind === 'image')} select={select} />

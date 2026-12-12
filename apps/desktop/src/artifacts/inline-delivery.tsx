@@ -1,50 +1,20 @@
 import { parseId, type MessageId } from '@hermes/wire'
-import { useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useContext, useMemo, useState, type ReactNode } from 'react'
 import { useChatProfile } from '../app/chat-profile'
 import { useServices } from '../app/services'
 import { ThreadSession } from '../conversation/thread-session'
 import { owner } from '../core/ids'
-import { createResource } from '../core/latest'
-import { useStore } from '../core/react'
 import type { LiveSession } from '../session/live'
 import { sessionTitle } from '../sessions/title'
 import { Codicon } from '../ui/icon'
-import { unwrap } from '../workspace/watch'
 import { AssistantMessage } from './card'
 import { download, ItemPreview, openWeb, Picture } from './item-preview'
-import { localPath, type LibraryItem } from './library'
+import { Player, playable } from './player'
+import type { LibraryItem } from './library'
 import { fileReference, mediaPath, widgetHeight } from './media'
-import { readRemote, served, remoteUrl } from './remote'
 import { useAvailable, useOutputs } from './use-outputs'
 import { Widget } from './widget'
 import './inline-delivery.css'
-
-const playable = /\.(?:mp3|m4a|ogg|wav|flac|opus|mp4|m4v|webm|mov|mkv|avi)$/i
-
-const Player = ({ item }: { readonly item: LibraryItem }) => {
-  const { bridge, backends } = useServices()
-  const content = useMemo(
-    () =>
-      createResource(async () => {
-        const path = localPath(item)
-        if (path) {
-          const file = unwrap(await bridge.invoke('fs.readDataUrl', { path }))
-          return { mime: file.mime, src: file.dataUrl }
-        }
-        if (!served(item)) return null
-        const file = await readRemote(backends, item)
-        return { mime: file.mime, src: remoteUrl(file) }
-      }),
-    [backends, bridge, item],
-  )
-  useEffect(() => {
-    void content.load(item.key)
-  }, [content, item.key])
-  const file = useStore(content.state).value
-  if (file?.mime.startsWith('audio/')) return <audio controls preload="metadata" src={file.src} />
-  if (file?.mime.startsWith('video/')) return <video controls preload="metadata" src={file.src} />
-  return null
-}
 
 const Delivery = ({
   live,
