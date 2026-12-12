@@ -1,4 +1,5 @@
 /** A roster click is a permanent chat. A regular conversation with the same profile stays separate. */
+import { Database } from 'bun:sqlite'
 import { afterEach, expect, test } from 'bun:test'
 import { spawnSync } from 'node:child_process'
 import { appendFileSync, copyFileSync } from 'node:fs'
@@ -246,6 +247,18 @@ test('portal: paused group resumes after restart and stops without sending the d
       'stop retired the offer to continue',
     )
     expect(await second.eval("document.querySelector('.group-compose textarea').value")).toBe('Not ready yet')
+    // Each private member transcript belongs only to the group, including across restarts.
+    expect(await second.eval("document.querySelectorAll('.portal-chat-row').length")).toBe(0)
+    for (const home of [w.home, join(w.home, 'profiles', 'work')]) {
+      const db = new Database(join(home, 'state.db'), { readonly: true })
+      try {
+        expect(db.query('SELECT source, hidden, title FROM sessions').all()).toEqual([
+          { source: 'bot_room', hidden: 1, title: expect.stringMatching(/^Group: .+/) },
+        ])
+      } finally {
+        db.close()
+      }
+    }
     const calls = w.requests().filter(r => r.body['tools'])
     expect(calls).toHaveLength(2)
     expect(JSON.stringify(calls[1]?.body['messages'])).toContain('Review the draft.')

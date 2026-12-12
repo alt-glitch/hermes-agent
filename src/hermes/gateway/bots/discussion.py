@@ -6,7 +6,6 @@ before starting a turn. Publication and advancing the room are again one write.
 """
 
 import asyncio
-import hashlib
 import logging
 from contextlib import suppress
 from typing import TYPE_CHECKING
@@ -18,18 +17,14 @@ from hermes.model.auxiliary import ask
 from hermes.rpc.methods import NewSession, Send
 from hermes.rpc.types import RequestId, SessionId
 from hermes.store.admissions import Status
-from hermes.store.rooms import Discussion, Refused, RoomBook, RoomId, Routing, compact
+from hermes.store.room_sessions import member_session
+from hermes.store.rooms import Discussion, Refused, RoomBook, RoomId, Routing
 
 if TYPE_CHECKING:
     from hermes.gateway.bots.rooms import LocalGroups
     from hermes.rpc.host import App
 
 log = logging.getLogger("hermes.gateway.groups")
-
-
-def _session(host: LocalGroups, turn: Discussion | Routing, profile: str) -> SessionId:
-    scope = (host.home.profile.name, turn.group.room_id, turn.group.epoch, profile)
-    return SessionId("group-" + hashlib.sha256(compact(scope).encode()).hexdigest()[:40])
 
 
 def _shared(turn: Discussion | Routing) -> str:
@@ -77,7 +72,7 @@ def _start(app: App, session: SessionId, turn: Discussion | Routing, cwd: str) -
         return
     with bind(services.home):
         services.live.send(Send(session=session, request=RequestId(turn.request), text=_prompt(turn), mode="queue",
-                                create=NewSession(source="group_chat", cwd=cwd), notice=True),
+                                create=NewSession(source="bot_room", cwd=cwd), notice=True),
                            lambda key: services.catalog.get(key) is not None)
 
 
@@ -116,8 +111,10 @@ async def _discuss(host: LocalGroups, book: RoomBook, room: RoomId, cwd: str) ->
         if app is None:
             # During startup the named profiles can join a little later than the host.
             return
-        session = _session(host, turn, member.profile)
         try:
+            key = await asyncio.to_thread(member_session, app.services.state, turn.group,
+                                          host=host.home.profile.name, profile=member.profile)
+            session = SessionId(key)
             await asyncio.to_thread(_start, app, session, turn, cwd)
             while (running := app.services.live.running(session)) is not None:
                 if turn.post.event_id not in await asyncio.to_thread(book.pending, room):

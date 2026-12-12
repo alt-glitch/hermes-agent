@@ -7,6 +7,7 @@
 - `catalog`: conversations as clients list, read, search, rename, delete and branch them.
 - `queries`: `SessionQuery` and `query`, the one listing and search of conversations every surface asks.
 - `admissions`: the request ledger: each user input is admitted once by its request id.
+- `rooms`: a host's group log. `room_sessions` reserves each member's private transcript in its own store.
 - `identity`: a named profile's identity in `state.db`, moved on a rename and settled on a delete.
 - `cron`: the cron execution ledger (`open_executions`, `ExecutionLedger`) and its records.
 - `kanban`: one board's `kanban.db` (`open_board`, `KanbanStore`, `Task` and its rows).
@@ -54,6 +55,7 @@ __all__ += [
     "projects",
     "queries",
     "records",
+    "room_sessions",
     "rooms",
     "routes",
     "session_dump",
