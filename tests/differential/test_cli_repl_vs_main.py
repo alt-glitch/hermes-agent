@@ -618,6 +618,34 @@ def interrupt_frames(text: str, *, main: bool) -> str:
     return "\n=== ".join([welcome, *frames])
 
 
+def clarify_titles(screen: str, requests: list[dict], *, main: bool) -> str:
+    """Main may repaint the deferred title before the next question. DECISIONS.md
+    requires the rewrite to wait for an answered turn before asking for a title.
+    Check both title inputs and the exact order of every message-bearing call.
+    """
+    calls = [r["body"] for r in requests if r["body"].get("messages")]
+    first, second = "design a logo", "are you there?"
+    opening, followup = (True, [first]), (True, [first, second])
+    expected = [opening, (False, [first]), followup] if main else [opening, followup, (False, [second])]
+    assert [(bool(c.get("tools")), user_texts(c)) for c in calls] == expected
+    title = calls[1 if main else 2]
+    assert title["messages"][0]["content"].startswith("You name chat sessions.")
+
+    before, stop_header, rest = screen.partition("\n=== stopped\n")
+    stopped, next_header, after = rest.partition("\n=== next\n")
+    assert stop_header and next_header
+    local = " design a logo ─".rjust(COLUMNS, "─")
+    upgraded = " Fake title ─".rjust(COLUMNS, "─")
+    rows = stopped.split("\n")
+    assert after.splitlines().count(upgraded) == 1 and local not in after.splitlines()
+    if main and upgraded in rows:
+        assert rows.count(upgraded) == 1 and local not in rows
+        rows[rows.index(upgraded)] = local
+    else:
+        assert rows.count(local) == 1 and upgraded not in rows
+    return before + stop_header + "\n".join(rows) + next_header + after
+
+
 @pytest.fixture(scope="module")
 def record() -> Path:
     if where := os.environ.get("HERMES_REPL_RECORD"):
@@ -643,6 +671,9 @@ def test_repl_matches_main(name: str, record: Path, tmp_path: Path) -> None:
     if name in {"ctrl-c-streaming", "clarify-interrupted"}:
         theirs = interrupt_frames(theirs, main=True)
         ours = interrupt_frames(ours, main=False)
+    if name == "clarify-interrupted":
+        theirs = clarify_titles(theirs, fake_provider.requests(root / name / "main" / "requests.jsonl"), main=True)
+        ours = clarify_titles(ours, fake_provider.requests(root / name / "new" / "requests.jsonl"), main=False)
     if name == "ctrl-c-streaming":
         # Main can start the deferred title request on Ctrl+C. Keep the local
         # title and don't send another request after the user stopped the chat.
