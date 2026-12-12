@@ -11,6 +11,7 @@ import { useStore } from '../../core/react'
 import { Button, Card, Section } from '../blocks'
 import { restartGateway } from '../gateway'
 import { Logs } from '../logs'
+import { Startup } from '../startup'
 import { Maintenance } from '../maintenance'
 
 /** Main's own English for the machine's name here (not in the catalog). */
@@ -138,6 +139,7 @@ export const SystemPage = () => {
           </div>
         </Card>
       </Section>
+      <Startup />
       <Section title={t.t('commandCenter.troubleshooting')}>
         <Card>
           <Maintenance />

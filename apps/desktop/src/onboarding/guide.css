@@ -1,0 +1,16 @@
+.app-dialog:has(.setup-guide) {
+  width: min(640px, calc(100vw - 32px));
+  max-height: calc(100vh - 32px);
+  overflow-y: auto;
+}
+.setup-guide {
+  display: grid;
+  gap: 16px;
+  font-size: 14px;
+}
+.setup-guide h3 {
+  font-weight: 600;
+}
+.setup-guide .s-actions {
+  flex-wrap: wrap;
+}

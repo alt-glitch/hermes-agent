@@ -24,6 +24,7 @@ import { Card } from '../blocks'
 import { subpageOf, tabDef } from '../catalog'
 import { useProviderAccounts } from '../provider-accounts'
 import { ProviderLogin } from '../provider-login'
+import { SetupGuide } from '../../onboarding/guide'
 import { PortalTabs } from '../portal/portal-tabs'
 import providerKeys from '../provider-keys.json' with { type: 'json' }
 import { AppliesTo, useScopedConfig } from '../scope'
@@ -598,6 +599,7 @@ export const ProvidersPage = ({ shell, page }: PageViewProps) => {
     )
   return shell === 'portal' ? (
     <>
+      <SetupGuide resume />
       <PortalTabs def={def} page={page} title={t.t('settings.nav.providers')} />
       <AppliesTo />
       {body}

@@ -1,7 +1,6 @@
 /**
  * Safety in the portal: the approval mode as three choices, redaction, a way to the saved logins,
- * and the usage-stats switch (`telemetry.shared_metrics.send`). The classic shell draws Safety
- * from config rows.
+ * and the usage-stats switch (`telemetry.shared_metrics.send`).
  */
 
 import { IconCircleOff, IconShield, IconSquareCheck } from '@tabler/icons-react'
@@ -59,7 +58,7 @@ const ApprovalModes = () => {
   )
 }
 
-const MetricsRow = () => {
+export const MetricsRow = () => {
   const { t, bridge } = useServices()
   const { value, set } = useConfigValue('telemetry.shared_metrics.send')
   const label = t.t('sharedMetrics.sendLabel')

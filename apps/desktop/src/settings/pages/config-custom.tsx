@@ -5,6 +5,7 @@
  * Advanced (main's own settings, Quick Entry, onboarding).
  */
 
+import { SetupGuide } from '../../onboarding/guide'
 import { useEffect } from 'react'
 import { useStore } from '../../core/react'
 import { useServices } from '../../app/services'
@@ -195,33 +196,13 @@ export const QuickEntryRows = () => {
   )
 }
 
-export const RerunOnboardingRow = () => {
-  const { t } = useServices()
-  return (
-    <SettingRow
-      control={
-        <button className="s-button" type="button">
-          {t.t('firstRun.rerun.action')}
-        </button>
-      }
-      description={t.shell === 'portal' ? t.t('firstRun.guide.intro') : t.t('firstRun.rerun.description')}
-      label={t.t('firstRun.rerun.title')}
-    />
-  )
-}
-
-/** Advanced › Desktop & startup, the rows that are this machine's. */
-export const DesktopRows = () => {
-  const { t } = useServices()
-  return (
-    <>
-      {t.shell === 'classic' && <KeepAwakeRow />}
-      {t.shell === 'classic' && <DisableF12Row />}
-      <ExternalLinksRow />
-      <QuickEntryRows />
-      <RerunOnboardingRow />
-    </>
-  )
-}
-
-export { useConfigValue }
+/** Advanced › Desktop & startup. */
+export const DesktopRows = () => (
+  <>
+    <KeepAwakeRow />
+    <DisableF12Row />
+    <ExternalLinksRow />
+    <QuickEntryRows />
+    <SetupGuide />
+  </>
+)
