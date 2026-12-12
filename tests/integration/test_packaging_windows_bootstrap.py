@@ -58,3 +58,40 @@ exit $LASTEXITCODE
         assert any(p.read_text() == "peer" for p in old.parent.glob("*.staging-*/note"))
         outputs.append(exe)
     assert outputs[0] == outputs[1]
+
+
+@pytest.mark.parametrize("interrupted", [True, False])
+def test_powershell_dependency_failure_preserves_later_commits(tmp_path: Path, interrupted: bool) -> None:
+    source, checkout = tmp_path / "source", tmp_path / "checkout"
+
+    def git(repo: Path, *args: str) -> str:
+        return subprocess.run(["git.exe", "-c", "user.name=t", "-c", "user.email=t@example.com", *args],
+                              cwd=repo, capture_output=True, text=True, check=True, timeout=15).stdout.strip()
+
+    lock = source / "src/pm/lock.json"
+    lock.parent.mkdir(parents=True)
+    # Missing Python pin fails the dependency stage locally without downloading anything.
+    lock.write_text("{}")
+    git(source, "init", "-q", "-b", "main")
+    git(source, "add", ".")
+    git(source, "commit", "-qm", "working")
+    git(tmp_path, "clone", "-q", str(source), str(checkout))
+    original = git(checkout, "rev-parse", "HEAD")
+    git(source, "commit", "-qm", "update", "--allow-empty")
+    env = dict(os.environ, HERMES_HOME=str(tmp_path / "profile"), HERMES_INSTALL_DIR=str(checkout),
+               HERMES_RUNTIME_DIR=str(tmp_path / "store"), HERMES_INSTALL_SYSTEM_PYTHON="0",
+               HERMES_REPO_URL=str(source), HERMES_INSTALL_CHANNEL="main")
+    script = Path(__file__).resolve().parents[2] / "packaging/install.ps1"
+
+    def stage(name: str) -> int:
+        return subprocess.run(["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
+                               str(script), "-Stage", name], env=env, cwd=tmp_path, timeout=60).returncode
+
+    assert stage("repository") == 0
+    assert git(checkout, "rev-parse", "HEAD") == git(source, "rev-parse", "HEAD")
+    if interrupted:
+        git(checkout, "commit", "-qm", "user work", "--allow-empty")
+        original = git(checkout, "rev-parse", "HEAD")
+    assert stage("python-deps") == 1
+    assert git(checkout, "rev-parse", "HEAD") == original
+    assert git(checkout, "branch", "--show-current") == "main"

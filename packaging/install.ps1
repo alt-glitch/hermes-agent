@@ -347,61 +347,134 @@ function New-Checkout {
     Done "Hermes Agent cloned into $InstallDir"
 }
 
-# Move a clean checkout forward (never back, never over local work), remembering where it was.
+function Get-CheckoutBranch {
+    $ref = Get-GitText symbolic-ref -q HEAD
+    if (-not $ref) { return '-' }
+    return $ref -creplace '^refs/heads/', ''
+}
+
+function Get-MoveReceipt {
+    $state = Join-Path $InstallDir '.hermes'
+    $file = Join-Path $state 'install-rollback'
+    foreach ($path in @($state, $file)) {
+        $item = Get-Item -LiteralPath $path -Force -ErrorAction SilentlyContinue
+        if ($item -and ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) { Fail "linked rollback path: $path" }
+    }
+    if ([IO.Directory]::Exists($file)) { Fail "expected a rollback file at $file" }
+    if (-not [IO.File]::Exists($file)) { return '' }
+    $text = [IO.File]::ReadAllText($file).TrimEnd()
+    $sha = '(?:[0-9a-f]{40}|[0-9a-f]{64})'
+    if ($text -cnotmatch "^v2 $sha \S+ $sha \S+$" -and $text -cnotmatch "^$sha( \S+)?$") {
+        Fail "unrecognized rollback file: $file"
+    }
+    return $text
+}
+
+function Save-MoveReceipt([string]$Before, [string]$OldBranch, [string]$After, [string]$NewBranch) {
+    if (-not $Before -or -not $After) { Fail 'cannot identify the checkout move' }
+    if ($Before -ceq $After -and $OldBranch -ceq $NewBranch) { return }
+    $prior = Get-MoveReceipt
+    $file = Join-Path $InstallDir '.hermes\install-rollback'
+    [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($file))
+    $part = "$file.$([Guid]::NewGuid())"
+    $stream = [IO.File]::Open($part, [IO.FileMode]::CreateNew)
+    try {
+        $bytes = [Text.Encoding]::UTF8.GetBytes("v2 $Before $OldBranch $After $NewBranch`n")
+        $stream.Write($bytes, 0, $bytes.Length)
+        $stream.Flush($true)
+    } finally { $stream.Dispose() }
+    if ((Get-MoveReceipt) -cne $prior) { Fail 'another installer changed the rollback file' }
+    if ($prior) { [IO.File]::Replace($part, $file, $null) }
+    else { [IO.File]::Move($part, $file) }
+}
+
+# Record both sides of the move before checkout, including the branch or detached state.
 function Update-Checkout {
     if ($env:HERMES_REPO_URL -and -not (Invoke-Git remote set-url origin $RepoUrl)) { Fail 'cannot set origin' }
-    if (Get-GitText status --porcelain --untracked-files=no) {
+    $changes = Get-GitText status --porcelain --untracked-files=no
+    if ($LASTEXITCODE -ne 0) { Fail 'cannot inspect the checkout' }
+    if ($changes) {
         Warn "$InstallDir has local changes; leaving its code as it is (``hermes update`` moves it)"
         return
     }
-    $before = Get-GitText rev-parse HEAD
-    $branchBefore = Get-GitText symbolic-ref -q --short HEAD
+    $before = Get-GitText rev-parse --verify HEAD
+    $oldBranch = Get-CheckoutBranch
     $release = Get-StableRelease (Get-GitText config --get remote.origin.url)
     if ($release -eq '-') { Warn 'could not look up the latest stable release; keeping the checkout where it is'; return }
     if ($release) {
-        if (-not (Invoke-Git fetch -q origin "+refs/tags/${release}:refs/tags/$release")) { Fail "could not fetch $release" }
-        if (Invoke-Git merge-base --is-ancestor HEAD $release) {
-            if (-not (Invoke-Git checkout -q --detach $release)) { Fail "could not check out $release" }
-        } else { Say "Keeping the checkout: it is not behind $release" }
+        $tag = "refs/tags/$release"
+        if (-not (Invoke-Git fetch -q origin "+${tag}:$tag")) { Fail "could not fetch $release" }
+        if (-not (Invoke-Git merge-base --is-ancestor HEAD $tag)) { Say "Keeping the checkout: it is not behind $release"; return }
+        $target = Get-GitText rev-parse --verify "$tag^{commit}"
     } else {
-        if (-not (Invoke-Git fetch -q origin "+refs/heads/${Branch}:refs/remotes/origin/$Branch")) { Fail 'git fetch failed' }
+        if ($Branch.StartsWith('-') -or -not (Invoke-Git check-ref-format "refs/heads/$Branch")) { Fail 'invalid branch name' }
+        $remote = "refs/remotes/origin/$Branch"
+        if (-not (Invoke-Git fetch -q origin "+refs/heads/${Branch}:$remote")) { Fail 'git fetch failed' }
         if ($Commit) {
-            if (-not (Invoke-Git merge-base --is-ancestor $Commit "origin/$Branch")) { Fail "commit $Commit is not on branch $Branch" }
-            if (-not (Invoke-Git checkout -q --detach $Commit)) { Fail "could not check out $Commit" }
-        } elseif ($branchBefore -eq $Branch) {
-            if (-not (Invoke-Git merge --ff-only -q "origin/$Branch")) { Warn "$Branch has diverged from origin/$Branch; keeping it" }
-        } elseif (Get-GitText show-ref --verify -q "refs/heads/$Branch") {
-            if (-not ((Invoke-Git checkout -q $Branch) -and (Invoke-Git merge --ff-only -q "origin/$Branch"))) { Fail "could not move to $Branch" }
-        } elseif (-not (Invoke-Git checkout -q -b $Branch "origin/$Branch")) { Fail "could not check out $Branch" }
+            $target = Get-GitText rev-parse --verify --end-of-options "$Commit^{commit}"
+            if (-not $target -or -not (Invoke-Git merge-base --is-ancestor $target $remote)) { Fail "commit $Commit is not on branch $Branch" }
+        } else {
+            $target = Get-GitText rev-parse --verify "$remote^{commit}"
+        }
     }
-    if ((Get-GitText rev-parse HEAD) -ne $before) {
-        [void][IO.Directory]::CreateDirectory((Join-Path $InstallDir '.hermes'))
-        [IO.File]::WriteAllText((Join-Path $InstallDir '.hermes\install-rollback'), "$before $branchBefore")
-        Done "checkout moved to $(Get-GitText rev-parse --short HEAD)"
-    } else { Done 'checkout is current' }
+    if ($Commit -or $release) {
+        Save-MoveReceipt $before $oldBranch $target '-'
+        if (-not (Invoke-Git checkout -q --no-overwrite-ignore --detach $target)) { Fail "could not check out $target" }
+    } else {
+        $existing = Invoke-Git show-ref --verify -q "refs/heads/$Branch"
+        if ($existing -and -not (Invoke-Git merge-base --is-ancestor "refs/heads/$Branch" $target)) {
+            Warn "keeping $Branch because it is not behind origin/$Branch"
+            return
+        }
+        Save-MoveReceipt $before $oldBranch $target $Branch
+        if (-not $existing) {
+            if (-not (Invoke-Git checkout -q --no-overwrite-ignore -b $Branch $target)) { Fail "could not create $Branch" }
+            if (-not (Invoke-Git branch -q --set-upstream-to $remote $Branch)) { Fail "could not track $Branch" }
+        } else {
+            if ($oldBranch -cne $Branch -and -not (Invoke-Git checkout -q --no-overwrite-ignore $Branch)) { Fail "could not check out $Branch" }
+            if (-not (Invoke-Git merge --ff-only --no-overwrite-ignore -q $target)) { Fail "could not update $Branch" }
+        }
+    }
+    if ((Get-GitText rev-parse HEAD) -ne $before) { Done "checkout moved to $(Get-GitText rev-parse --short HEAD)" }
+    else { Done 'checkout is current' }
 }
 
-function Undo-CheckoutMove {
-    $file = Join-Path $InstallDir '.hermes\install-rollback'
-    if (-not [IO.File]::Exists($file)) { return }
-    $before, $branchBefore = ([IO.File]::ReadAllText($file).Trim() -split ' ', 2)
-    $moved = if ($branchBefore) { Invoke-Git checkout -q -B $branchBefore $before } else { Invoke-Git checkout -q --detach $before }
-    if ($moved) {
-        [IO.File]::Delete($file)
-        Warn "the checkout is back at $(Get-GitText rev-parse --short HEAD), the code that was installed"
-    }
+function Restore-Move([string]$Receipt) {
+    if (-not $Receipt.StartsWith('v2 ')) { return $false }
+    $schema, $before, $oldBranch, $after, $newBranch = $Receipt -split ' '
+    if ((Get-GitText rev-parse --verify "$before^{commit}") -cne $before) { return $false }
+    if ((Get-CheckoutBranch) -cne $newBranch -or (Get-GitText rev-parse HEAD) -cne $after) { return $false }
+    $changes = Get-GitText status --porcelain --untracked-files=no
+    if ($LASTEXITCODE -ne 0 -or $changes) { return $false }
+    if ($oldBranch -eq '-') { return Invoke-Git checkout -q --no-overwrite-ignore --detach $before }
+    $ref = "refs/heads/$oldBranch"
+    if ($oldBranch.StartsWith('-') -or -not (Invoke-Git check-ref-format $ref)) { return $false }
+    if ($oldBranch -ceq $newBranch) {
+        if (-not (Invoke-Git checkout -q --no-overwrite-ignore --detach $before)) { return $false }
+        if (-not (Invoke-Git update-ref $ref $before $after)) { return $false }
+    } elseif ((Get-GitText rev-parse --verify $ref) -cne $before) { return $false }
+    return Invoke-Git checkout -q --no-overwrite-ignore $oldBranch
 }
 
 function Stage-python-deps {
     if (-not [IO.File]::Exists((Join-Path $InstallDir 'src\pm\lock.json'))) { Fail "$InstallDir has no src\pm" }
+    $pending = Get-MoveReceipt
     $arguments = @('install')
     if ($SkipBrowser) { $arguments += @('--without', 'chromium') }
     if ($SkipComputerUse) { $arguments += @('--without', 'cua-driver') }
     $launcher = Join-Path $InstallDir '.hermes\bin\hermes.cmd'
     $installed = $false
     try { $installed = (Invoke-Pm $arguments) -and (Test-Runs $launcher @('--version')) } catch { Write-Host "$script:No $_" }
-    if (-not $installed) { Undo-CheckoutMove; Fail 'pm install failed; re-run the installer to retry' }
-    [IO.File]::Delete((Join-Path $InstallDir '.hermes\install-rollback'))
+    $file = Join-Path $InstallDir '.hermes\install-rollback'
+    if ($pending -and (Get-MoveReceipt) -ceq $pending) {
+        if ($installed -or (Restore-Move $pending)) {
+            if ((Get-MoveReceipt) -ceq $pending) { [IO.File]::Delete($file) }
+            if (-not $installed) { Warn "the checkout is back at $(Get-GitText rev-parse --short HEAD)" }
+        } else {
+            Warn "could not safely restore this checkout; inspect $file before retrying"
+        }
+    }
+    if (-not $installed) { Fail 'pm install failed; re-run the installer to retry' }
     Done 'tools and Python environment installed'
 }
 
