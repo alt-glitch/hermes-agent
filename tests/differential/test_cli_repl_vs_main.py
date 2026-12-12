@@ -263,6 +263,38 @@ def _placeholders() -> list[str]:
     return [json.loads(v) for v in re.findall(r'^    p\d+: (".*")$', block.group(1), re.M)] if block else []
 
 
+def _startup_bar(bar: str, work: Path) -> str:
+    """Validate the path and padding against the *actual* clock before comparing clocks.
+
+    At 100 columns an idle fake-model bar has twelve spare cells at 9s, eleven at 10s.
+    Main's cli_modern_layout.status_line_fragments only shows the path with twelve or more.
+    All characters in these test fixtures occupy one terminal cell.
+    """
+    hints = "/ commands · @ files · ! shell"
+    left = re.match(r" ☤ fake-model · ctx -- · \[░{10}\] -- · \d+s · ⏲ \d+s", bar)
+    if not left or not bar.endswith(hints):
+        return bar
+    room = COLUMNS - len(left[0]) - len(hints) - 6
+    path = str(work)
+    label = "" if room < 12 else " · " + (path if len(path) <= room else "…" + path[-(room - 1):])
+    assert bar == (left[0] + label).ljust(COLUMNS - len(hints) - 1) + hints
+    return left[0] + " " + hints
+
+
+def test_startup_directory_disappears_only_at_the_twelve_cell_boundary() -> None:
+    work = Path("/temporary-directory/run/work")
+    bar = " ☤ fake-model · ctx -- · [░░░░░░░░░░] -- · {}s · ⏲ 0s"
+    hints = "/ commands · @ files · ! shell"
+    early = bar.format(9) + " · …ry/run/work  " + hints
+    late = bar.format(10) + " " * 16 + hints
+    clean = normalizer(BASE, work.parent)
+    assert clean(early) == clean(late)
+    for wrong in (early.replace("ry/run/work", "xy/run/work"), bar.format(9) + " " * 17 + hints,
+                  early.replace("9s", "10s")):
+        with pytest.raises(AssertionError):
+            clean(wrong)
+
+
 def normalizer(names: tuple[str, ...], run: Path) -> Callable[[str], str]:
     """A function that applies the named normalizations to a frame's text."""
     placeholders = sorted(_placeholders(), key=len, reverse=True)
@@ -299,7 +331,7 @@ def normalizer(names: tuple[str, ...], run: Path) -> Callable[[str], str]:
     def timed_bar(match: re.Match[str]) -> str:
         # When a timer or a rate gains a digit, the same right-aligned label has one
         # space less, or the working directory loses its leftmost visible character.
-        bar = match[0]
+        bar = _startup_bar(match[0], run / "work")
         clipped = re.search(r" · …(\S+/work)(?= |$)", bar)
         if clipped and str(run / "work").endswith(clipped[1]):
             bar = bar[:clipped.start(1)] + "$WORK" + bar[clipped.end(1):]
