@@ -156,6 +156,13 @@ type Routine = {
   readonly status: JobState | 'finished' | 'delivery' | 'overdue'
 }
 
+export const runIssue = (job: CronJob, saved?: CronOptions) => {
+  if (saved?.cancelled || job.last_status === 'running') return null
+  if (saved?.last_error) return 'error'
+  if (saved?.delivery_error) return 'delivery'
+  return job.last_status === 'error' ? 'error' : null
+}
+
 export const routineGroups = (
   jobs: readonly CronJob[],
   options: readonly CronOptions[],
@@ -181,19 +188,10 @@ export const routineGroups = (
     }
     const saved = extras.get(job.id)
     const live = job.last_status === 'running'
-    const failed = !saved?.cancelled && (job.last_status === 'error' || saved?.last_error)
     const overdue = job.enabled && job.next_run_at !== null && now - job.next_run_at * 1000 > 15 * 60_000
     const status = live
       ? 'running'
-      : failed
-        ? 'error'
-        : saved?.delivery_error
-          ? 'delivery'
-          : saved?.completed
-            ? 'finished'
-            : overdue
-              ? 'overdue'
-              : jobState(job)
+      : (runIssue(job, saved) ?? (saved?.completed ? 'finished' : overdue ? 'overdue' : jobState(job)))
     const group =
       status === 'error' || status === 'delivery' || status === 'overdue'
         ? 'attention'

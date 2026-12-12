@@ -413,3 +413,19 @@ def test_resume_and_run_keeps_the_future_slot_and_refuses_an_existing_run(home: 
     saved = json.loads(path.read_bytes())["jobs"][0]
     assert saved["manual_run_restore_at"] == future
     assert saved["repeat"] == job["repeat"]
+
+
+def test_cron_listing_distinguishes_delivery_from_execution_failure(home: Path, client: rpc.Client) -> None:
+    job = {"name": "Brief", "schedule": "every 5m", "prompt": "check", "enabled": True}
+    path = home / "cron/jobs.json"
+    path.parent.mkdir(exist_ok=True)
+    path.write_text(json.dumps({"jobs": [
+        dict(job, id="undelivered", last_status="delivery_failed"),
+        dict(job, id="execution", last_status="error", last_error="Report missing"),
+        dict(job, id="legacy", last_status="ok", last_delivery_error="Unknown room"),
+    ]}))
+    listing = client.ok("cron.list")
+    options = {row["id"]: row for row in listing["options"]}
+    assert options["undelivered"]["delivery_error"] and not options["undelivered"]["last_error"]
+    assert options["legacy"]["delivery_error"] and not options["legacy"]["last_error"]
+    assert options["execution"]["last_error"] == "Report missing" and not options["execution"]["delivery_error"]

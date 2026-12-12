@@ -26,6 +26,7 @@ import {
   jobTitle,
   routineGroups,
   routineSchedule,
+  runIssue,
 } from './model'
 import { createCronPage, queued, type CronPage as CronPageState } from './store'
 import { useRemoval } from './removal'
@@ -122,6 +123,7 @@ const JobActions = ({ page, job }: { readonly page: CronPageState; readonly job:
   const sending = useStore(page.triggering, ids => ids.has(job.id))
   const waiting = !current && (sending || queued(saved?.queued_at))
   const paused = !job.enabled
+  const retry = !paused && runIssue(job, saved)
   // Polling may refresh the row while the operator is reviewing this menu.
   const [reviewed, review] = useState<CronJob | null>(null)
   return (
@@ -150,7 +152,7 @@ const JobActions = ({ page, job }: { readonly page: CronPageState; readonly job:
         onClick={() => void page.run(job)}
         primary
       >
-        {t.t(waiting ? 'cron.queuedRun' : 'cron.triggerNow')}
+        {t.t(waiting ? 'cron.queuedRun' : retry ? 'features.routines.actions.retry' : 'cron.triggerNow')}
       </PanelAction>
       {paused && !saved?.spent && (
         <DropdownMenu.Root onOpenChange={open => review(open ? job : null)}>
@@ -184,6 +186,7 @@ const JobActions = ({ page, job }: { readonly page: CronPageState; readonly job:
 const JobFacts = ({ job, page }: { readonly job: CronJob; readonly page: CronPageState }) => {
   const { t } = useServices()
   const saved = useStore(page.jobs.state, state => state.value?.options?.find(row => row.id === job.id))
+  const issue = runIssue(job, saved)
   const overdue = job.next_run_at !== null && job.enabled && job.next_run_at * 1000 + 15 * 60_000 < Date.now()
   const destinations = job.deliver.split(',').map(token => {
     const id = token.trim()
@@ -216,10 +219,20 @@ const JobFacts = ({ job, page }: { readonly job: CronJob; readonly page: CronPag
           })}
         </p>
       ) : (
-        saved?.last_error && (
-          <p className="cron-last-error" title={saved.last_error}>
-            {t.t('cron.lastRunFailed')} {saved.last_error.slice(0, 200)}
-          </p>
+        issue && (
+          <div className="cron-last-error" role="status">
+            <p>
+              {t.t(
+                issue === 'error'
+                  ? 'features.routines.banner.failed.last'
+                  : 'features.routines.banner.notDelivered.last',
+              )}
+            </p>
+            {saved?.last_error && <p>{saved.last_error}</p>}
+            {job.enabled && job.next_run_at !== null && !overdue && !saved?.spent && (
+              <p>{t.t('features.routines.banner.retryAt', { when: formatRunTime(job.next_run_at) })}</p>
+            )}
+          </div>
         )
       )}
     </>

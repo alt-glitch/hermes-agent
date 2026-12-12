@@ -556,3 +556,56 @@ test('routines: portal refresh retries a failed read without reviving a missing 
     expect(await app.eval(`${search}.value`)).toBe('Receipts')
   })
 })
+
+test('routines: a failed script reports the error and retries without advancing its schedule', async () => {
+  const w = await World.create([])
+  world = w
+  mkdirSync(join(w.home, 'cron'), { recursive: true })
+  mkdirSync(join(w.home, 'scripts'), { recursive: true })
+  const script = join(w.home, 'scripts/report.py')
+  writeFileSync(script, "raise SystemExit('Report unavailable')\n")
+  const future = new Date(Date.now() + 3_600_000).toISOString()
+  const job = {
+    id: 'report',
+    name: 'Sales report',
+    script: 'report.py',
+    no_agent: true,
+    prompt: '',
+    enabled: true,
+    state: 'scheduled',
+    deliver: 'local',
+    schedule: { kind: 'interval', minutes: 120, display: 'every 120m' },
+    next_run_at: future,
+    repeat: { completed: 1, times: 4 },
+  }
+  writeFileSync(join(w.home, 'cron/jobs.json'), JSON.stringify({ jobs: [job] }))
+  const app = await w.launch()
+  await guard(w, app, 'routine-retry', async () => {
+    await app.eval('location.hash="#/cron"')
+    await app.waitFor(`!!(${action('Trigger now')})`, 'the report')
+    await app.eval(`(${action('Trigger now')}).click()`)
+    await app.waitFor(
+      `!!(${action('Retry')}) && document.querySelector('.panel-outcome[data-tone=error]')?.textContent.includes('Report unavailable')`,
+      'the failed run and its retry action',
+      65_000,
+    )
+    expect(field(storedJobs(w.home)[0], 'last_status')).toBe('error')
+    await app.click('.routines-card h2 button')
+    await app.waitFor(
+      "document.querySelector('.cron-last-error')?.textContent.includes('Report unavailable')",
+      'last failure in routine details',
+    )
+    writeFileSync(script, "print('Report ready')\n")
+    await app.eval(`(${action('Retry')}).click()`)
+    await app.waitFor(
+      `!!(${action('Trigger now')}) && document.querySelector('.panel-outcome[data-tone=success]')?.textContent.includes('triggered') && !document.querySelector('.cron-last-error')`,
+      'successful retry clears the failure',
+      65_000,
+    )
+    const saved = storedJobs(w.home)[0]
+    expect(field(saved, 'last_status')).toBe('ok')
+    expect(field(saved, 'repeat')).toEqual(job.repeat)
+    expect(Date.parse(String(field(saved, 'next_run_at')))).toBe(Date.parse(future))
+    expect(w.requests()).toHaveLength(0)
+  })
+}, 150_000)

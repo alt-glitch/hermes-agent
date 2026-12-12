@@ -21,7 +21,7 @@ import { createResource, type Resource } from '../core/latest'
 import { createStore, type ReadStore } from '../core/store'
 import type { Translator } from '../i18n/load'
 import type { PageOutcome } from '../overlay/panel'
-import { jobTitle } from './model'
+import { jobTitle, runIssue } from './model'
 
 export interface CronPage {
   readonly profile: string
@@ -110,21 +110,40 @@ export const createCronPage = (deps: {
     for (const [id, request] of pending) {
       if (current.value.live?.some(attempt => attempt.id === id)) continue
       const latest = current.value.jobs.find(row => row.id === id)
-      const waiting = queued(current.value.options?.find(row => row.id === id)?.queued_at)
-      const finished = latest && !waiting && latest.last_run_at !== request.job.last_run_at
+      const saved = current.value.options?.find(row => row.id === id)
+      const finished =
+        latest &&
+        !queued(saved?.queued_at) &&
+        latest.last_run_at !== null &&
+        latest.last_run_at !== request.job.last_run_at
       if (latest && !finished && queued(request.accepted)) continue
       release(id)
-      if (outcome.get() === request.message && !stopping.has(id)) {
-        outcome.set(
-          latest
-            ? {
-                tone: finished ? 'success' : 'error',
-                title: t.t(finished ? 'cron.triggered' : 'cron.failedTrigger'),
-                detail: jobTitle(latest),
-              }
-            : null,
-        )
+      if (outcome.get() !== request.message || stopping.has(id)) continue
+      if (!latest) {
+        outcome.set(null)
+        continue
       }
+      const detail = jobTitle(latest)
+      const issue = runIssue(latest, saved)
+      if (!finished) outcome.set({ tone: 'error', title: t.t('cron.failedTrigger'), detail })
+      else if (issue === 'error')
+        outcome.set({
+          tone: 'error',
+          title: t.t('features.routines.banner.failed.last'),
+          detail: saved?.last_error ? detail + ' · ' + saved.last_error.slice(0, 200) : detail,
+        })
+      else if (issue === 'delivery')
+        outcome.set({
+          tone: 'error',
+          title: t.t('features.routines.banner.notDelivered.last'),
+          detail,
+        })
+      else
+        outcome.set({
+          tone: 'success',
+          title: t.t(saved?.cancelled ? 'cron.control.stopped' : 'cron.triggered'),
+          detail,
+        })
     }
     await Promise.all(
       Array.from(stopping, async ([id, target]) => {

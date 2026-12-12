@@ -137,6 +137,9 @@ test('Run now remains queued until this job has a fresh result, then preserves e
   let answer: (text: string) => void
   let count = 0
   let done = false
+  let resultTime = 420
+  type Issue = 'error' | 'delivery' | 'cancelled' | null
+  let issue: Issue = null
   const transport: Transport = {
     listen: listener => {
       answer = listener
@@ -159,7 +162,15 @@ test('Run now remains queued until this job has a fresh result, then preserves e
     client: () => backends.client(),
     t: createTranslator('en', [], 'portal'),
     overview: async () => ({
-      jobs: [done ? { ...job, last_run_at: 420, last_status: 'ok' } : { ...job }],
+      jobs: [
+        done
+          ? {
+              ...job,
+              last_run_at: resultTime,
+              last_status: issue === 'error' || issue === 'delivery' ? 'error' : 'ok',
+            }
+          : { ...job },
+      ],
       live: [],
       options: [
         {
@@ -168,11 +179,11 @@ test('Run now remains queued until this job has a fresh result, then preserves e
           catch_up: null,
           script: null,
           script_only: false,
-          last_error: null,
-          cancelled: false,
+          last_error: issue === 'error' ? 'The report timed out.' : null,
+          cancelled: issue === 'cancelled',
           completed: false,
           spent: false,
-          delivery_error: false,
+          delivery_error: issue === 'delivery',
           run_limit: null,
           remember: false,
           revision: done ? 'new' : 'initial',
@@ -197,4 +208,22 @@ test('Run now remains queued until this job has a fresh result, then preserves e
   expect(page.outcome.get()?.title).toBe('cron.triggered')
   expect(page.reference(original).revision).toBe('initial')
   expect(page.reference(current()).revision).toBe('new')
+
+  const finish = async (status: Issue) => {
+    resultTime += 10
+    issue = status
+    await page.run(current())
+    expect(page.triggering.get().has(id)).toBe(false)
+  }
+  await finish('error')
+  expect(page.outcome.get()?.tone).toBe('error')
+  expect(page.outcome.get()?.detail).toContain('The report timed out.')
+  await finish('delivery')
+  expect(page.outcome.get()?.tone).toBe('error')
+  expect(page.outcome.get()?.title).toBe('features.routines.banner.notDelivered.last')
+  await finish('cancelled')
+  expect(page.outcome.get()?.title).toBe('cron.control.stopped')
+  await finish(null)
+  expect(page.outcome.get()?.title).toBe('cron.triggered')
+  expect(count).toBe(5)
 })

@@ -148,6 +148,7 @@ def _options(job: JsonMapping) -> ct.CronOptions:
     times = jobs.repeat(job).get("times")
     refs = job.get("context_from")
     links = refs if isinstance(refs, list) else [refs]
+    delivery_error = job.get("last_status") == "delivery_failed" or bool(job.get("last_delivery_error"))
     return ct.CronOptions(id=CronJobId(str(job["id"])), model=choice,
                           catch_up=catch if isinstance(catch, bool) else None,
                           script=str(job.get("script") or "") or None, script_only=job.get("no_agent") is True,
@@ -156,7 +157,7 @@ def _options(job: JsonMapping) -> ct.CronOptions:
                           queued_at=_instant(job.get("manual_run_at")),
                           remember=any(isinstance(ref, str) and ref.lower() == "self" for ref in links),
                           spent=jobs.terminal(job) and not jobs.recoverable_error(job),
-                          delivery_error=bool(job.get("last_delivery_error")), revision=jobs.revision(job),
+                          delivery_error=delivery_error, revision=jobs.revision(job),
                           cancelled=job.get("last_status") == "cancelled", completed=job.get("state") == "completed")
 
 
