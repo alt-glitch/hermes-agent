@@ -108,6 +108,13 @@ class View:
     env_strings: list[str] = field(default_factory=list)
     _by_name: dict[str, list[Exec]] | None = None
 
+    def has_quoted_data(self) -> bool:
+        """Could literal mode expose more words, even inside a decoded script?"""
+        for cmd, _, _ in self.cmds:
+            if any(w.quoted for w in cmd.words) or any(r.heredoc and r.heredoc.quoted for r in cmd.redirs):
+                return True
+        return False
+
     def named(self, *names: str) -> list[Exec]:
         if self._by_name is None:
             by: dict[str, list[Exec]] = {}

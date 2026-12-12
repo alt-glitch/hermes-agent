@@ -182,6 +182,8 @@ def _seconds(command: str) -> float:
 @example(unit="sudo ", k=100)
 @example(unit=" $d", k=89)
 @example(unit="env ", k=125)
+@example(unit="<<", k=40)
+@example(unit=">>", k=40)
 def test_ts02_detection_is_linear(unit: str, k: int) -> None:
     """TS02. Baseline counterexample: `'$(}#' * 800` took 11.2 s in `detect_hardline_command`
     (`'sudo ' * 800` 7.7 s); each doubling cost 4-6x. Here eight times the input costs at most

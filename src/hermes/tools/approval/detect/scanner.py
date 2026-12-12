@@ -93,18 +93,21 @@ def scan(command: str, *, protected: tuple[str | tuple[str, str], ...] = (), con
     hard = [f for v in views for f in _hardline(v, protected, context)]
     soft = [f for v in views for f in _dangerous(v, context)]
     if not hard and not soft:
-        soft = _as_text(command, protected, context)
+        soft = _as_text(view, protected, context)
     incomplete = _prompt_expansion(command)
     if incomplete and not soft:
         soft.append(Finding(SCAN_INCOMPLETE, False, False, snippet))
     return Scan(tuple(_dedupe(hard) + _dedupe(soft)), not (incomplete or view.limits.capped or view.nesting_over))
 
 
-def _as_text(command: str, protected: tuple[str | tuple[str, str], ...], context: Context) -> list[Finding]:
+def _as_text(parsed: View, protected: tuple[str | tuple[str, str], ...], context: Context) -> list[Finding]:
     """Text bash would not run (quoted prose, comments, a heredoc `cat` copies) read as code, as
     `main` reads it, each quote, `#` and `\\n` a line break: a hit asks the user, never refuses
     outright. Nothing `main` flags goes unasked."""
-    view = _view(command.translate(_LITERAL).replace("\\n", "\n"), context, literal=True)
+    text = parsed.raw.translate(_LITERAL).replace("\\n", "\n")
+    if text == parsed.raw and not parsed.has_quoted_data():
+        return []  # Same parser inputs and no quoted data to reclassify. The rules already ran.
+    view = _view(text, context, literal=True)
     if view.limits.over:
         return []
     found = [*_hardline(view, protected, context), *_dangerous(view, context)]

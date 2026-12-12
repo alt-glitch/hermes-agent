@@ -417,3 +417,10 @@ The 15 bounded models matched their expected verdicts with
   A runner crash retains the manual request and execution ID. Verified
   124 cron checks and a crash through the scheduler, SQLite, job file and
   local test courier in tests/property/test_cron_failures.py.
+
+- Approval scans only need the literal pass when the input changes or
+  the parsed commands contain quoted data, including nested scripts.
+  The full run caught a slow 4 KiB redirection case. The repeat run went
+  from 7.3 to 3.8 ms on this host and function calls halved. Kept the
+  work and time bounds. All 28 approval checks passed, and 6,974 local
+  comparisons with the previous scanner agreed on every finding.
