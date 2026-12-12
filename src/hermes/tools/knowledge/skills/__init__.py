@@ -27,6 +27,8 @@ from hermes.tools.knowledge.skills.catalog import (
     Ambiguous,
     Catalog,
     SkillEntry,
+    SkillSetting,
+    declared_settings,
     load_catalog,
 )
 from hermes.tools.knowledge.skills.settings import ESSENTIAL_SKILLS, SkillSettings, string_list
@@ -40,9 +42,26 @@ from hermes.tools.knowledge.skills.sync import (
 )
 
 __all__ = [
-    "ESSENTIAL_SKILLS", "EXCLUDED_DIRS", "SUPPORT_DIRS", "TIER_CREATE_DIR", "TIER_EXTERNAL", "TIER_LOCAL", "Ambiguous",
-    "Catalog", "SkillEntry", "SkillSettings", "bundled_by_name", "bundled_skills_dir", "ensure_bundled", "load_catalog",
-    "modified_bundled", "package_files", "read_manifest_file", "string_list",
+    "ESSENTIAL_SKILLS",
+    "EXCLUDED_DIRS",
+    "SUPPORT_DIRS",
+    "TIER_CREATE_DIR",
+    "TIER_EXTERNAL",
+    "TIER_LOCAL",
+    "Ambiguous",
+    "Catalog",
+    "SkillEntry",
+    "SkillSetting",
+    "SkillSettings",
+    "bundled_by_name",
+    "bundled_skills_dir",
+    "declared_settings",
+    "ensure_bundled",
+    "load_catalog",
+    "modified_bundled",
+    "package_files",
+    "read_manifest_file",
+    "string_list",
 ]
 
 # The submodules other packages may import (scripts/lint/boundaries.py checks it).

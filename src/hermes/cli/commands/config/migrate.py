@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from importlib.resources import files
 from typing import TYPE_CHECKING
 
+from hermes import cli
 from hermes.cli.commands.config.check import config_version, missing_options, toolset_warnings
 from hermes.cli.commands.config.keys import env_settings, is_secret_key
 from hermes.cli.commands.config.read import BOLD, CYAN, GREEN, YELLOW, Profile, load
@@ -51,8 +52,8 @@ def _offer(heading: str, items: list[str], question: str) -> bool:
 def _offer_keys(p: Profile, store: ConfigStore, current: int) -> bool:
     from hermes.cli.commands.auth.add import ask, secret_prompt
 
-    data = files("hermes.cli").joinpath("data", "migration_keys.json")
-    keys = {name: OptionalKey(**row) for name, row in sorted(json.loads(data.read_text()).items())
+    data = files(cli).joinpath("data", "migration_keys.json")
+    keys = {name: OptionalKey(**row) for name, row in sorted(json.loads(data.read_text(encoding="utf-8")).items())
             if row["since"] > current and not p.env_value(name)}
     items = [f"{name} — {key.description}" for name, key in keys.items()]
     if not _offer("new optional key(s) in this update", items, "Configure new keys"):

@@ -218,6 +218,44 @@ def search_roots(settings: SkillSettings) -> tuple[SkillRoot, ...]:
     return tuple(unique.values())
 
 
+@dataclass(frozen=True, slots=True)
+class SkillSetting:
+    skill: str
+    key: str
+    description: str
+    prompt: str
+    default: str
+
+    @property
+    def path(self) -> tuple[str, ...]:
+        return ("skills", "config", *self.key.split("."))
+
+
+def declared_settings(settings: SkillSettings, platform: str | None) -> list[SkillSetting]:
+    """Visible config keys in root order. A higher priority skill wins each key."""
+    disabled = settings.disabled_for(platform)
+    found: dict[str, SkillSetting] = {}
+    for root in search_roots(settings):
+        for path in iter_skill_files(root.path):
+            manifest = read_manifest(path, lenient=True)
+            if not isinstance(manifest, Manifest) or not settings.platform_ok(manifest.platforms):
+                continue
+            skill = manifest.name or path.parent.name
+            if skill in disabled:
+                continue
+            raw = manifest.hermes.get("config")
+            for item in raw if isinstance(raw, list) else [raw]:
+                if not isinstance(item, dict):
+                    continue
+                key = str(item.get("key", "")).strip()
+                description = str(item.get("description", "")).strip()
+                if key and description and key not in found:
+                    prompt = str(item.get("prompt") or "").strip() or description
+                    default = "" if item.get("default") is None else str(item["default"])
+                    found[key] = SkillSetting(skill, key, description, prompt, default)
+    return list(found.values())
+
+
 Row = tuple[SkillRoot, str, SkillRecord, Path]
 
 

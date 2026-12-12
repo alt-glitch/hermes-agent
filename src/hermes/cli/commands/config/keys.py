@@ -371,7 +371,9 @@ class EnvSetting(NamedTuple):
 def _env_data() -> dict[str, Any]:
     from importlib.resources import files
 
-    return json.loads(files("hermes.cli").joinpath("data", "env_settings.json").read_text(encoding="utf-8"))
+    from hermes import cli
+
+    return json.loads(files(cli).joinpath("data", "env_settings.json").read_text(encoding="utf-8"))
 
 
 def env_settings() -> tuple[EnvSetting, ...]:
