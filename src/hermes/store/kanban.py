@@ -194,6 +194,12 @@ class TaskEvent:
 
 
 @dataclass(frozen=True, slots=True)
+class BoardEvent(TaskEvent):
+    assignee: str | None
+    tenant: str | None
+
+
+@dataclass(frozen=True, slots=True)
 class TaskLink:
     parent_id: str
     child_id: str
@@ -269,6 +275,22 @@ class KanbanStore:
         return [TaskEvent(r["id"], r["task_id"], _text(r["kind"]), _json(r["payload"]), _epoch(r["created_at"]) or 0,
                           r["run_id"]) for r in self._rows(
             "SELECT * FROM task_events WHERE task_id = ? ORDER BY id", (task_id,))]
+
+    def event_head(self) -> int:
+        return self._rows("SELECT COALESCE(MAX(id), 0) FROM task_events")[0][0]
+
+    def event_batch(self, after: int, task: str | None = None) -> list[BoardEvent]:
+        """Read the next page, including events whose task no longer exists."""
+        where = " AND e.task_id = ?" if task is not None else ""
+        rows = self._rows(
+            "SELECT e.*,t.assignee,t.tenant FROM task_events e LEFT JOIN tasks t ON e.task_id = t.id "
+            f"WHERE e.id > ?{where} ORDER BY e.id LIMIT 200", (after, task) if task is not None else (after,),
+        )
+        return [
+            BoardEvent(r["id"], _text(r["task_id"]), _text(r["kind"]), _json(r["payload"]),
+                       _epoch(r["created_at"]) or 0, r["run_id"], _text(r["assignee"]), _text(r["tenant"]))
+            for r in rows
+        ]
 
     def runs(self, task_id: str) -> list[TaskRun]:
         return [TaskRun(r["id"], r["task_id"], _text(r["profile"]), r["step_key"], _text(r["status"]),

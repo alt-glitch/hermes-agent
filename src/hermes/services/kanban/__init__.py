@@ -18,8 +18,10 @@ from typing import TYPE_CHECKING, Protocol
 from hermes.core.config.store import Unreadable
 from hermes.kanban.boards import BoardError, Boards
 from hermes.services.kanban import board_verbs, cards, lifecycle, notify, transfer, verbs
+from hermes.services.kanban.daemon import command as daemon_command
 from hermes.services.kanban.dispatch import command as dispatch_command
 from hermes.services.kanban.listing import Request, list_boards, list_tasks, request_of, stats
+from hermes.services.kanban.stream import command as watch_command
 from hermes.store import StoreError
 
 if TYPE_CHECKING:
@@ -67,6 +69,7 @@ def point_board_at(data_root: Path, environ: Mapping[str, str], board: str, work
     return True
 
 
+tail_command = watch_command
 init_command = _command(cards.action(cards.init))
 assignees_command = _command(cards.action(cards.assignees))
 show_command = _command(cards.action(cards.show))
@@ -138,6 +141,7 @@ __all__ = [
     "complete_command",
     "context_command",
     "create_command",
+    "daemon_command",
     "dispatch_command",
     "edit_command",
     "heartbeat_command",
@@ -158,6 +162,8 @@ __all__ = [
     "set_model_command",
     "show_command",
     "stats_command",
+    "tail_command",
     "unblock_command",
     "unlink_command",
+    "watch_command",
 ]

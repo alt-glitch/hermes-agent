@@ -121,6 +121,7 @@ class TickResult:
     reaped: list[TaskId] = field(default_factory=list)
     orphans: list[TaskId] = field(default_factory=list)
     workspaces: dict[TaskId, str] = field(default_factory=dict)
+    ready_pending: bool = False
     skipped_locked: bool = False
     memory_pressure: str | None = None
 

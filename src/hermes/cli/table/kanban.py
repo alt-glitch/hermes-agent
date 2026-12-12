@@ -341,6 +341,7 @@ NODES = (
         A('--rm', nargs='+', help='Permanently delete already-archived task ids from the board', dest='purge_ids'),
     )),
     C(('kanban', 'tail'),
+      handler='hermes.services.kanban:tail_command',
       help="Follow a task's event stream",
       arguments=(
         A('task_id'),
@@ -356,6 +357,7 @@ NODES = (
         A('--json', action='store_true'),
     )),
     C(('kanban', 'daemon'),
+      handler='hermes.services.kanban:daemon_command',
       help='DEPRECATED — dispatcher now runs in the gateway. Use `hermes gateway start`.',
       arguments=(
         A('--interval', default=60.0, type=float, help='Seconds between dispatch ticks (default: 60)'),
@@ -366,6 +368,7 @@ NODES = (
         A('--force', action='store_true', help=SUPPRESS),
     )),
     C(('kanban', 'watch'),
+      handler='hermes.services.kanban:watch_command',
       help='Live-stream task_events to the terminal (Ctrl+C to exit)',
       arguments=(
         A('--assignee', help='Only show events for tasks assigned to this profile'),

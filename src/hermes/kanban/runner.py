@@ -4,6 +4,7 @@ import asyncio
 import logging
 import sqlite3
 import time
+from collections import Counter
 from collections.abc import Mapping
 from contextlib import closing
 from pathlib import Path
@@ -80,6 +81,8 @@ class Runner:
         self.home = home
         self.boards = Boards.at(home.root, environ)
         self.gate = Gate(Estop.of(home), "kanban", log)
+        self.stalled = 0
+        self.last_warning = 0
 
     def config(self) -> Config:
         return ConfigStore(self.home.path).load(lookup=self.boards.environ.get)
@@ -136,19 +139,52 @@ class Runner:
                     )
                     result = tick.tick(epoch_seconds(time.time()), caps, dry_run=dry_run)
                     result.memory_pressure = pressure
+                    if not result.spawned and not result.paused:
+                        result.ready_pending = bool(result.skipped_unassigned) or any(
+                            task.assignee in installed
+                            and (caps.profiles is None or task.assignee in caps.profiles)
+                            and not task.claim_lock
+                            for task in store.tasks(status=TaskStatus.READY)
+                        )
                     return result
             except LockTimeout:
                 return TickResult(skipped_locked=True)
 
+    def warning(self, results: list[TickResult], now: int) -> str | None:
+        """Report six consecutive unsuccessful ticks, rate limited to once per five minutes."""
+        pending = any(r.ready_pending for r in results) and not any(r.spawned for r in results)
+        self.stalled = self.stalled + 1 if pending else 0
+        if self.stalled < 6 or now - self.last_warning < 300:
+            return None
+        self.last_warning = now
+        reasons = Counter(reason for r in results for _, reason in r.guarded)
+        for result in results:
+            if result.rate_limited:
+                reasons["rate_limited"] += len(result.rate_limited)
+            if result.skipped_locked:
+                reasons["skipped_locked"] += 1
+        constraints = [f"{key}={count}" for key, count in sorted(reasons.items())]
+        pressure = next((r.memory_pressure for r in results if r.memory_pressure), None)
+        if pressure:
+            constraints.append(f"memory_pressure={pressure}")
+        held = f" Last tick held back: {', '.join(constraints)}." if constraints else ""
+        return (
+            f"dispatcher stuck: ready queue non-empty for {self.stalled} consecutive ticks but 0 workers spawned "
+            f"successfully.{held} Check profile health (venv, PATH, credentials) and `hermes kanban list "
+            "--status ready` / `hermes kanban list --status blocked` for recent spawn_failed tasks."
+        )
+
     def gateway_tick(self) -> int:
         config = self.config()
         section = config.view(KanbanSection)
+        results = []
         if section.dispatch_in_gateway:
             for board in self.boards.listed(include_archived=False):
                 if not self.boards.database(board.slug, explicit=True).is_file():
                     continue
                 try:
                     result = self.once(config, board.slug, existing=True)
+                    results.append(result)
                     if result.spawned or result.reclaimed or result.spawn_failed:
                         log.info(
                             "kanban %s started %d, reclaimed %d, failed to start %d",
@@ -159,6 +195,8 @@ class Runner:
                         )
                 except _ERRORS:
                     log.exception("kanban dispatch failed for %s", board.slug)
+        if message := self.warning(results, int(time.time())):
+            log.warning("kanban %s", message)
         return max(section.dispatch_interval_seconds, 1)
 
 

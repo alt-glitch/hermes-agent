@@ -3,12 +3,16 @@
 import io
 import json
 import os
+import signal
 import sqlite3
 import subprocess
 import sys
 import tarfile
-from contextlib import closing
+import threading
+from collections.abc import Generator
+from contextlib import closing, contextmanager
 from pathlib import Path
+from queue import Queue
 
 from hermes.store.kanban import open_board
 
@@ -215,3 +219,79 @@ def test_board_import_never_installs_archive_schema_or_links(tmp_path: Path) -> 
     with closing(sqlite3.connect(target / "kanban.db")) as restored:
         assert not restored.execute("SELECT * FROM sqlite_schema WHERE type='trigger'").fetchall()
         assert restored.execute("SELECT id FROM tasks").fetchall() == [(tid,)]
+
+
+@contextmanager
+def _follow(home: Path, *args: str) -> Generator[tuple[subprocess.Popen[str], Queue[str]]]:
+    env = {"HOME": str(home.parent), "HERMES_HOME": str(home), "PATH": os.environ["PATH"]}
+    with subprocess.Popen([str(HERMES), "kanban", *args], env=env, text=True, stdout=subprocess.PIPE,
+                          stderr=subprocess.STDOUT) as child:
+        assert child.stdout
+        stream = child.stdout
+        output: Queue[str] = Queue()
+
+        def collect() -> None:
+            for line in stream:
+                if line.strip():
+                    output.put(line.strip())
+            output.put("EOF")
+
+        reader = threading.Thread(target=collect, daemon=True)
+        reader.start()
+        try:
+            yield child, output
+        finally:
+            if child.poll() is None:
+                child.kill()
+            reader.join(timeout=5)
+
+
+def test_event_streams_seed_filter_replay_and_stop(tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    def create(title: str, worker: str, tenant: str) -> str:
+        return json.loads(_call(home, "create", title, "--assignee", worker, "--tenant", tenant, "--json"))["id"]
+
+    tid = create("first", "ana", "qa")
+    other = create("second", "sam", "qa")
+    tenant = create("third", "ana", "design")
+    _call(home, "comment", tid, "old note")
+    with _follow(home, "watch", "--kinds", "commented, completed", "--assignee", "ana", "--tenant", "qa",
+                 "--interval", "0.1") as (child, output):
+        assert "Watching kanban events" in output.get(timeout=10)
+        with closing(sqlite3.connect(home / "kanban.db")) as db:
+            db.executemany("INSERT INTO task_events (task_id, kind, created_at) VALUES (?, 'ignored', 1)",
+                           [(tid,)] * 210)
+            db.commit()
+        _call(home, "comment", other, "wrong worker")
+        _call(home, "comment", tenant, "wrong tenant")
+        _call(home, "comment", tid, "new")
+        event = output.get(timeout=10)
+        assert tid in event and "commented" in event and "(@ana)" in event and "'len': 3" in event
+        child.send_signal(signal.SIGINT)
+        assert output.get(timeout=10) == "(stopped)"
+        assert child.wait(timeout=5) == 0
+    with _follow(home, "tail", other, "--interval", "0.1") as (child, output):
+        assert f"Tailing events for {other}" in output.get(timeout=10)
+        assert "created" in output.get(timeout=10)
+        assert "'len': 12" in output.get(timeout=10)
+        _call(home, "comment", other, "newer")
+        assert "'len': 5" in output.get(timeout=10)
+        child.send_signal(signal.SIGINT)
+        assert output.get(timeout=10) == "(stopped)"
+        assert child.wait(timeout=5) == 0
+
+
+def test_daemon_warns_on_stalled_queue_and_cleans_pidfile(tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    pid = tmp_path / "run" / "standalone.pid"
+    assert "DEPRECATED" in _call(home, "daemon", "--pidfile", str(pid), code=2)
+    assert not pid.exists()
+    _call(home, "create", "no assignee")
+    with _follow(home, "daemon", "--pidfile", str(pid), "--force", "--interval", "0.1") as (child, output):
+        assert "STANDALONE" in output.get(timeout=10)
+        assert pid.read_text() == str(child.pid)
+        assert "6 consecutive ticks" in output.get(timeout=10)
+        child.send_signal(signal.SIGTERM)
+        assert output.get(timeout=10) == "(dispatcher stopped)"
+        assert child.wait(timeout=5) == 0
+    assert not pid.exists()
