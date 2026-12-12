@@ -67,6 +67,10 @@ const SAMPLES: readonly (readonly [RegExp, readonly string[]])[] = [
     /^[\p{L}\p{M}\p{N}](?:[\p{L}\p{M}\p{N}'\u2019-]*[\p{L}\p{M}\p{N}])?$/u,
     ['hermes', "don't", 'naïve', 'x-ray', 'Zürich2'],
   ],
+  [
+    /^https?:\/\//i,
+    ['https://images.example/42', 'http://images.example/sun.png', 'HTTPS://example.org/image?q=23'],
+  ],
   [FILE_NAME, ['b.txt', 'New Folder', '.env', '..x']],
   [PLUGIN_ID, ['walks', 'my-Plugin.2', '0'.repeat(96)]],
   [MODULE_SHA256, ['0'.repeat(64), 'deadbeef'.repeat(8)]],

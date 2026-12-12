@@ -18,13 +18,14 @@ import type { BrowserWindow, OpenDialogOptions } from 'electron'
 import type { Caller, coreChannels, Handlers, HandlersOf, ProfileId } from '@hermes/desktop-ipc'
 import type { Backends } from './backends.ts'
 import type { DeepLinks } from './deep-links.ts'
-import { resolve } from 'node:path'
+import { join, resolve } from 'node:path'
 import { pickedFiles, readFileContent, writeFileText } from './files.ts'
 import type { Lifecycle } from './lifecycle.ts'
 import type { Logger } from './log.ts'
 import type { TerminalSession } from './session-terminal.ts'
 import type { Settings } from './settings.ts'
 import type { Updater } from './updates/updater.ts'
+import { saveWebImage } from './web-image.ts'
 import type { Windows } from './windows.ts'
 
 export interface HandlerContext {
@@ -127,6 +128,17 @@ function coreHandlers(ctx: HandlerContext): HandlersOf<typeof coreChannels> {
     'window.stopFind': (_params, caller) => windowOf(caller).webContents.stopFindInPage('clearSelection'),
 
     'shell.openExternal': ({ url }) => openExternal(url),
+    'image.save': ({ url }, caller) =>
+      saveWebImage(url, async name => {
+        let defaultPath = name
+        try {
+          defaultPath = join(app.getPath('downloads'), name)
+        } catch {
+          // Let the dialog use its last folder when the OS has no Downloads path.
+        }
+        const result = await dialog.showSaveDialog(windowOf(caller), { defaultPath })
+        return result.canceled ? null : (result.filePath ?? null)
+      }),
     'shell.reveal': ({ path }) => shell.showItemInFolder(path),
     'dialog.open': async ({ mode, multiple, title, filters }, caller) => {
       const properties: OpenDialogOptions['properties'] = [

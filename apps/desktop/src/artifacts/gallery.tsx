@@ -126,15 +126,19 @@ export const Gallery = ({
     select((images.length + index + by) % images.length)
   }
   const network = /^https?:\/\//i.test(src)
-  const action = async (copy: boolean) => {
+  const action = async (kind: 'copy' | 'open' | 'download') => {
     try {
-      if (network) {
+      if (kind === 'open') {
         if (await bridge.invoke('shell.openExternal', { url: src })) return
         throw new Error(title)
       }
+      if (network) {
+        await bridge.invoke('image.save', { url: src })
+        return
+      }
       if (!image.current) return
       const dataUrl = png(image.current)
-      if (copy) {
+      if (kind === 'copy') {
         await bridge.invoke('clipboard.writeImage', { dataUrl })
         toasts.show({ kind: 'success', message: t.t('common.copied') })
       } else {
@@ -146,7 +150,7 @@ export const Gallery = ({
     } catch (error) {
       toasts.show({
         kind: 'error',
-        title: t.t('artifacts.openFailed'),
+        title: t.t(kind === 'download' ? 'fileMenu.downloadFailed' : 'artifacts.openFailed'),
         message: error instanceof Error ? error.message : String(error),
       })
     }
@@ -195,18 +199,27 @@ export const Gallery = ({
               type="button"
               disabled={!ready}
               aria-label={t.t('common.copy')}
-              onClick={() => void action(true)}
+              onClick={() => void action('copy')}
             >
               <Codicon name="copy" />
             </button>
           )}
+          {network && (
+            <button
+              type="button"
+              aria-label={t.t('preview.openInBrowser')}
+              onClick={() => void action('open')}
+            >
+              <Codicon name="link-external" />
+            </button>
+          )}
           <button
             type="button"
-            disabled={!network && !ready}
-            aria-label={t.t(network ? 'preview.openInBrowser' : 'features.library.download')}
-            onClick={() => void action(false)}
+            disabled={!ready}
+            aria-label={t.t('features.library.download')}
+            onClick={() => void action('download')}
           >
-            <Codicon name={network ? 'link-external' : 'desktop-download'} />
+            <Codicon name="desktop-download" />
           </button>
         </div>
       </DialogContent>

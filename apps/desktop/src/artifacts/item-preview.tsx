@@ -123,8 +123,12 @@ const LoadedPicture = ({ item, full = false, wrap }: PictureProps) => {
 export const download = async (services: Services, item: LibraryItem) => {
   const { bridge, t, toasts } = services
   const path = localPath(item)
-  if (web(item)) return openWeb(services, item)
   try {
+    if (web(item)) {
+      if (item.kind !== 'image') return openWeb(services, item)
+      await bridge.invoke('image.save', { url: item.value })
+      return
+    }
     if (!available(item, services.backends)) throw new Error(t.t('fileMenu.revealUnavailable'))
     const link = document.createElement('a')
     link.download = item.label
@@ -137,7 +141,7 @@ export const download = async (services: Services, item: LibraryItem) => {
   } catch (error) {
     toasts.show({
       kind: 'error',
-      title: t.t('artifacts.openFailed'),
+      title: t.t('fileMenu.downloadFailed'),
       message: error instanceof Error ? error.message : String(error),
     })
   }
@@ -267,13 +271,22 @@ export const ItemPreview = ({
               <Codicon name="folder-opened" />
             </button>
           )}
-          {ready && (path || item.value.startsWith('data:') || web(item) || served(item)) && (
+          {ready && web(item) && (
             <button
               type="button"
-              aria-label={t.t(web(item) ? 'preview.openInBrowser' : 'features.library.download')}
+              aria-label={t.t('preview.openInBrowser')}
+              onClick={() => void openWeb(services, item)}
+            >
+              <Codicon name="link-external" />
+            </button>
+          )}
+          {ready && (path || item.value.startsWith('data:') || (web(item) && image) || served(item)) && (
+            <button
+              type="button"
+              aria-label={t.t('features.library.download')}
               onClick={() => void download(services, item)}
             >
-              <Codicon name={web(item) ? 'link-external' : 'desktop-download'} />
+              <Codicon name="desktop-download" />
             </button>
           )}
           <button

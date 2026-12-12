@@ -458,7 +458,7 @@ test('portal: rich fences show an isolated SVG, a Mermaid equation and a browsab
     ].join('\n\n')
     const w = await World.create([{ text }], { aux: 'Listing gallery' })
     world = w
-    const app = await w.launch()
+    const app = await w.launch({ entry: join(import.meta.dir, 'fixture', 'artifact-browser.mjs') })
     await guard(w, app, 'rich-fences', async () => {
       await app.eval('window.addEventListener("message",e=>{if(e.data==="bad-svg")window.svgEscaped=true})')
       await sendPrompt(app, 'Show a diagram and listing')
@@ -503,6 +503,18 @@ test('portal: rich fences show an isolated SVG, a Mermaid equation and a browsab
       await app.waitFor(
         'document.querySelector(".library-preview img")?.src.endsWith("photo-4")',
         'remaining photo',
+      )
+      const destination = join(w.home, 'photo-4.svg')
+      expect(existsSync(destination)).toBe(false)
+      await app.waitFor(
+        `document.querySelector('.library-preview [aria-label="Download"]')?.disabled===false && !!document.querySelector('.library-preview [aria-label="Open in browser"]')`,
+        'loaded photo offers both actions',
+      )
+      await app.click('.library-preview [aria-label="Download"]')
+      await until(
+        async () => (existsSync(destination) && readFileSync(destination, 'utf8') === svg) || null,
+        10_000,
+        'save the selected photo with its MIME extension',
       )
       expect(await app.eval('!!window.svgEscaped')).toBe(false)
     })

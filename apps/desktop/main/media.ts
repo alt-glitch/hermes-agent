@@ -40,6 +40,11 @@ const TYPES: Readonly<Record<string, string>> = {
   '.avi': 'video/x-msvideo',
 }
 
+export function imageExtension(mime: string): string | undefined {
+  if (!mime.startsWith('image/')) return undefined
+  return Object.keys(TYPES).find(extension => TYPES[extension] === mime)
+}
+
 export interface MediaTarget {
   /** `stream`: this disk; `remote`: the disk of the machine the backend runs on. */
   readonly where: 'stream' | 'remote'

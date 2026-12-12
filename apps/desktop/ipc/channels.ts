@@ -116,6 +116,10 @@ export const coreChannels = {
 
   // The operating system around the app.
   'shell.openExternal': invoke(s.object({ url: s.string({ min: 1, max: 8192 }) }), out<boolean>()),
+  'image.save': invoke(
+    s.object({ url: s.string({ min: 1, max: 8192, pattern: /^https?:\/\//i }) }),
+    out<boolean>(),
+  ),
   'shell.reveal': send(s.object({ path })),
   'dialog.open': invoke(
     s.object({

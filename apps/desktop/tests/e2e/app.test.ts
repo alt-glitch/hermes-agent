@@ -170,6 +170,9 @@ describe('the app', () => {
     'shell.openExternal': async () => {
       expect(await invoke<boolean>('shell.openExternal', { url: 'file:///etc/passwd' })).toBe(false)
     },
+    'image.save': async () => {
+      expect(await refused('image.save', { url: 'file:///not-a-web-image.png' })).toContain('url')
+    },
     'shell.reveal': async () => {
       // Revealing would start a file manager on the test display.
       await refusedSend('shell.reveal', { path: '' })
