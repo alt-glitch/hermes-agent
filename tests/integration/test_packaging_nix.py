@@ -116,3 +116,35 @@ def test_nix_accepts_a_deliberately_linked_home(tmp_path: Path) -> None:
     result = _prepare(home, settings={"selected": True})
     assert result.returncode == 0, result.stderr
     assert parse((selected / "config.yaml").read_text()) == {"selected": True}
+
+
+@pytest.mark.parametrize("owner", ["home-manager", "nixos"])
+def test_service_preparation_rejects_an_unrelated_process_home(tmp_path: Path, owner: str) -> None:
+    home = tmp_path / "chosen"
+    plan = tmp_path / "plan.json"
+    plan.write_text(json.dumps({"managedSystem": owner, "settings": {"theme": "red"}, "documents": {},
+                                "environmentFiles": [], "configFile": None}))
+    result = subprocess.run([sys.executable, "-I", str(SCRIPT), str(plan), str(home)],
+                            env={"HERMES_HOME": str(tmp_path / "other"), "HERMES_MANAGED": owner},
+                            capture_output=True, text=True, timeout=10)
+    assert result.returncode != 0
+    assert not home.exists() and not (tmp_path / "other").exists()
+
+
+@pytest.mark.parametrize("assignment", ["HERMES_HOME=another-home", "HERMES_MANAGED=false"])
+def test_launchd_secret_files_cannot_change_the_managed_profile(tmp_path: Path, assignment: str) -> None:
+    secrets = tmp_path / "service.env"
+    secrets.write_text(assignment + "\n")
+    result = _prepare(tmp_path / "chosen", sys.executable, "-I", "-c", "open('started','w').close()",
+                      environmentFiles=[str(secrets)], managedSystem="home-manager")
+    assert result.returncode != 0 and assignment not in result.stderr
+    assert not (tmp_path / "started").exists() and not (tmp_path / "chosen").exists()
+
+
+def test_launchd_executes_the_gateway_in_its_declared_profile(tmp_path: Path) -> None:
+    home = tmp_path / "home with spaces"
+    script = ("from hermes.core import platform; from hermes.core.home import Home; import os, sys; "
+              "assert os.environ['HERMES_HOME'] == sys.argv[1]; "
+              "assert platform.managed_system(Home.at(sys.argv[1]), os.environ) == 'home-manager'")
+    result = _prepare(home, sys.executable, "-I", "-c", script, str(home), managedSystem="home-manager")
+    assert result.returncode == 0, result.stderr

@@ -95,7 +95,14 @@ def _environment(files: list[str]) -> dict[str, str]:
 
 
 def prepare(plan: dict[str, Any], home: Path, command: list[str]) -> None:
-    env = _environment(plan["environmentFiles"]) if command else {}
+    env = _environment(plan["environmentFiles"]) if command else dict(os.environ)
+    if managed := plan.get("managedSystem"):
+        # The Nix module owns both the configuration destination and the process
+        # reading it. Reject a conflicting service environment before any writes.
+        if (Path(env.get("HERMES_HOME", str(home))) != home
+                or env.get("HERMES_MANAGED", managed) != managed):
+            raise ValueError("inconsistent managed profile")
+        env.update(HERMES_HOME=str(home), HERMES_MANAGED=managed)
     home.mkdir(parents=True, exist_ok=True, mode=0o700)
     # A configured home may itself be linked. Resolve it once and pin it for all writes.
     root = os.open(home.resolve(strict=True), os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)

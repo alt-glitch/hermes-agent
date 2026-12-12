@@ -13,6 +13,7 @@ let
   common = import ./common.nix { inherit lib pkgs self; };
   inherit (lib) mkOption types;
   home = "${cfg.stateDir}/.hermes";
+  managedSystem = "nixos";
 in
 {
   options.services.hermes-agent = common.options // {
@@ -54,14 +55,14 @@ in
       wants = [ "network-online.target" ];
       after = [ "network-online.target" ];
       path = cfg.extraPackages;
-      environment = { HERMES_HOME = home; HOME = cfg.stateDir; } // cfg.environment;
+      environment = { HERMES_HOME = home; HERMES_MANAGED = managedSystem; HOME = cfg.stateDir; } // cfg.environment;
       serviceConfig = {
         User = cfg.user;
         Group = cfg.group;
         WorkingDirectory = cfg.workingDirectory;
         EnvironmentFile = cfg.environmentFiles;
-        ExecStartPre = "${common.prepare cfg} ${lib.escapeShellArg home}";
-        ExecStart = lib.escapeShellArgs (common.gatewayArgv cfg);
+        ExecStartPre = "${common.prepare cfg managedSystem} ${lib.escapeShellArg home}";
+        ExecStart = lib.escapeShellArgs (common.gatewayArgv cfg home managedSystem);
         Restart = cfg.restart;
         RestartSec = cfg.restartSec;
         NoNewPrivileges = true;

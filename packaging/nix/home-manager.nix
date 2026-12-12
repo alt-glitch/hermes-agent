@@ -8,8 +8,10 @@ let
   programs = config.programs.hermes-agent;
   common = import ./common.nix { inherit lib pkgs self; };
   inherit (lib) mkOption types;
-  argv = common.gatewayArgv cfg;
-  environment = { HERMES_HOME = cfg.hermesHome; } // cfg.environment;
+  managedSystem = "home-manager";
+  argv = common.gatewayArgv cfg cfg.hermesHome managedSystem;
+  prepare = common.prepare cfg managedSystem;
+  environment = { HERMES_HOME = cfg.hermesHome; HERMES_MANAGED = managedSystem; } // cfg.environment;
 in
 {
   options.programs.hermes-agent = {
@@ -45,7 +47,7 @@ in
             PATH = "${lib.makeBinPath cfg.extraPackages}:${config.home.profileDirectory}/bin:/run/current-system/sw/bin:/usr/bin:/bin";
           });
           EnvironmentFile = cfg.environmentFiles;
-          ExecStartPre = "${common.prepare cfg} ${lib.escapeShellArg cfg.hermesHome}";
+          ExecStartPre = "${prepare} ${lib.escapeShellArg cfg.hermesHome}";
           ExecStart = lib.escapeShellArgs argv;
           Restart = cfg.restart;
           RestartSec = cfg.restartSec;
@@ -58,12 +60,13 @@ in
       launchd.agents.hermes-agent = {
         enable = true;
         config = {
-          ProgramArguments = [ (toString (common.prepare cfg)) cfg.hermesHome ] ++ argv;
+          ProgramArguments = [ (toString prepare) cfg.hermesHome ] ++ argv;
           EnvironmentVariables = environment // { PATH = "${lib.makeBinPath cfg.extraPackages}:/usr/bin:/bin"; };
           KeepAlive = true;
           RunAtLoad = true;
-          StandardOutPath = "${cfg.hermesHome}/logs/gateway.launchd.log";
-          StandardErrorPath = "${cfg.hermesHome}/logs/gateway.launchd.log";
+          # launchd opens these before the preparer can create the profile.
+          StandardOutPath = "${config.home.homeDirectory}/Library/Logs/hermes-agent.log";
+          StandardErrorPath = "${config.home.homeDirectory}/Library/Logs/hermes-agent.err.log";
         };
       };
     })

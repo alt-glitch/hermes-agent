@@ -58,14 +58,20 @@ in
     restartSec = mkOption { type = types.int; default = 5; description = "systemd RestartSec= of the gateway."; };
   };
 
-  gatewayArgv = cfg: [ (lib.getExe cfg.package) "gateway" "run" "--replace" ] ++ cfg.extraArgs;
+  # systemd re-reads EnvironmentFile at ExecStart, after ExecStartPre.
+  # Keep the gateway on the same profile even if secrets rotated between them.
+  gatewayArgv = cfg: home: managedSystem: [
+    "${pkgs.coreutils}/bin/env" "HERMES_HOME=${home}" "HERMES_MANAGED=${managedSystem}"
+    (lib.getExe cfg.package) "gateway" "run" "--replace"
+  ] ++ cfg.extraArgs;
 
   # Only public configuration and secret file names enter the Nix store.
   # With an argv after the home, the same preparer starts launchd's gateway.
-  prepare = cfg:
+  prepare = cfg: managedSystem:
     let
       python = cfg.package.venv or self.packages.${pkgs.stdenv.hostPlatform.system}.default.venv;
       plan = pkgs.writeText "hermes-prepare.json" (builtins.toJSON {
+        inherit managedSystem;
         inherit (cfg) settings configFile environmentFiles;
         documents = lib.mapAttrs (_: doc:
           if builtins.isPath doc then doc else pkgs.writeText "hermes-document" doc
