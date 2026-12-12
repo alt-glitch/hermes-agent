@@ -9,13 +9,14 @@ import asyncio
 import json
 import secrets
 import time
-from collections.abc import AsyncIterator, Mapping, Sequence
+from collections.abc import AsyncIterator, Callable, Mapping, Sequence
 from typing import TYPE_CHECKING
 
 from websockets.asyncio.client import ClientConnection, connect
 from websockets.exceptions import ConnectionClosed, InvalidStatus, WebSocketException
 
 from hermes.gateway.adapter import Command, Fatal, Sink
+from hermes.gateway.keys import namespace
 from hermes.gateway.types import (
     AdapterCaps,
     ChatRef,
@@ -107,9 +108,11 @@ def _inbound(frame: Frame, identities: Mapping[str, str], profile: str, commands
 class Relay:
     """The supervisor owns reconnects. Each connection gets a fresh bearer, reader and descriptor set."""
 
-    def __init__(self, links: RelayLinks, profile: str) -> None:
+    def __init__(self, links: RelayLinks, profile: str, *,
+                 interrupt: Callable[[str, str, str], None] | None = None) -> None:
         self.links = links
         self.profile = profile
+        self.interrupt = interrupt
         self.caps = AdapterCaps(max_len=2000, length=Length.UTF16, threads=True)
         self._socket: ClientConnection | None = None
         self._reader: AsyncIterator[Frame] | None = None
@@ -203,6 +206,14 @@ class Relay:
                 elif result.get("success") is False and not result.get("ambiguous"):
                     reply = SendResult.refused("Team Gateway declined this message.")
             waiting.set_result(reply)
+        elif frame.get("type") == "interrupt_inbound" and self.interrupt is not None:
+            key, chat = _text(frame.get("session_key")), _text(frame.get("chat_id"))
+            if key and chat and frame.get("profile", self.profile) == self.profile:
+                for platform, bot in self.links.identities.items():
+                    if (key.startswith(f"{namespace(self.profile)}:{platform}:")
+                            and frame.get("botId", bot) == bot and frame.get("platform", platform) == platform):
+                        self.interrupt(platform, key, chat)
+                        return
         elif frame.get("type") == "inbound":
             event = _inbound(frame, self.links.identities, self.profile, self._commands)
             if event is None:

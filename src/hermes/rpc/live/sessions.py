@@ -295,9 +295,14 @@ class Live:
             return self._sessions.setdefault(key, SessionLive())
 
     def running(self, key: SessionId) -> TurnId | None:
+        running = self.running_request(key)
+        return running[0] if running else None
+
+    def running_request(self, key: SessionId) -> tuple[TurnId, RequestId] | None:
+        """Snapshot a request and its exact turn together for later conditional interruption."""
         live = self.session(key)
         with live.lock:
-            return live.claim.turn if live.claim else None
+            return (live.claim.turn, live.claim.job.request) if live.claim else None
 
     def send(self, params: Send, exists: Callable[[SessionId], bool], *,
              desktop: DesktopRequests | None = None) -> Receipt:

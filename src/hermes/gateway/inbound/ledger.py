@@ -155,6 +155,13 @@ class Ledger:
             self._conn.executemany("UPDATE inbound SET session = ?, body = NULL WHERE request = ?",
                                    [(session, request) for request in requests[1:]])
 
+    def received(self, request: str, session: str, platform: str, bot: str, chat: str) -> bool:
+        """Is this the request this bot admitted in this chat and bound to this session?"""
+        with self._lock:
+            return self._conn.execute(
+                "SELECT 1 FROM inbound WHERE request=? AND session=? AND platform=? AND bot=? AND chat=?",
+                (request, session, platform, bot, chat)).fetchone() is not None
+
     def started(self, request: str) -> bool:
         """Forget the replay body and return whether this turn came from a voice note."""
         with self._lock:

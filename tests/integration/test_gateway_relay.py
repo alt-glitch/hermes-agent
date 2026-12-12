@@ -11,6 +11,7 @@ import pytest
 from websockets.asyncio.server import ServerConnection, serve
 
 from hermes.core.home import Home
+from hermes.core.units import seconds
 from hermes.gateway.adapter import Fatal
 from hermes.gateway.platforms import relay
 from hermes.gateway.process import assembly
@@ -203,6 +204,72 @@ def test_gateway_relay_socket_admits_once_replies_and_reports_the_real_link(tmp_
                 row = next(c for c in host.channels().channels if c.platform == "telegram")
                 assert row.relay == "exclusive" and row.blocked and "connected for text" in row.blocked
             finally:
+                await assembly.stop(running)
+
+    asyncio.run(scenario())
+
+
+def test_relay_interrupt_targets_only_the_running_request_of_its_own_chat(tmp_path: Path) -> None:
+    from hermes.rpc.live.sessions import Ended, Host, Job
+
+    async def scenario() -> None:
+        loop = asyncio.get_running_loop()
+        ready: asyncio.Queue[Job] = asyncio.Queue()
+        connected: asyncio.Future[ServerConnection] = loop.create_future()
+        ack: asyncio.Queue[str] = asyncio.Queue()
+
+        class Paused:
+            def run(self, job: Job, host: Host) -> Ended:
+                loop.call_soon_threadsafe(ready.put_nowait, job)
+                assert job.cancel.wait(seconds(20))
+                return Ended("interrupted")
+
+        async def connector(socket: ServerConnection) -> None:
+            assert json.loads(await socket.recv())["type"] == "hello"
+            await socket.send(_descriptor("telegram"))
+            connected.set_result(socket)
+            async for raw in socket:
+                frame = json.loads(raw)
+                if frame["type"] == "outbound":
+                    await socket.send(json.dumps({"type": "outbound_result", "requestId": frame["requestId"],
+                                                 "result": {"success": True, "message_id": "reply"}}) + "\n")
+                else:
+                    ack.put_nowait(frame["bufferId"])
+
+        async with serve(connector, "127.0.0.1", 0) as server:
+            port = next(iter(server.sockets)).getsockname()[1]
+            env = {**_ENV, "GATEWAY_RELAY_URL": f"ws://127.0.0.1:{port}/internal",
+                   "GATEWAY_RELAY_PLATFORMS": "telegram", "HERMES_GATEWAY_LOCK_DIR": str(tmp_path / "locks")}
+            running = await assembly.start(Home.at(tmp_path), env, {}, {})
+            running.runtime.app.services.live.engine = Paused()
+            jobs: list[Job] = []
+            try:
+                async with asyncio.timeout(12):
+                    socket = await connected
+                    for i in ("1", "2"):
+                        event = json.loads(_message(text="pause " + i, buffer=i))
+                        event["event"]["source"]["thread_id"] = "thread-" + i
+                        event["event"]["message_id"] = "m" + i
+                        await socket.send(json.dumps(event) + "\n")
+                        assert await ack.get() == i
+                        jobs.append(await ready.get())
+                    assert jobs[0].session != jobs[1].session
+                    stop = {"type": "interrupt_inbound", "chat_id": "common",
+                            "session_key": "agent:main:telegram:dm:common:thread-1"}
+                    for bad in ({"chat_id": "other"}, {"session_key": "agent:x:telegram:dm:common:thread-1"},
+                                {"session_key": []}, {"botId": "bot-2"}, {"platform": "slack"}):
+                        await socket.send(json.dumps(stop | bad) + "\n")
+                    # A duplicate admission acts as a barrier on this ordered socket.
+                    await socket.send(_message(buffer="before"))
+                    assert await ack.get() == "before"
+                    assert not any(job.cancel.is_set for job in jobs)
+                    await socket.send(json.dumps(stop) + "\n" + _message(buffer="after"))
+                    assert await ack.get() == "after"
+                    assert jobs[0].cancel.is_set
+                    assert not jobs[1].cancel.is_set
+            finally:
+                for job in jobs:
+                    job.cancel.set("interrupted")
                 await assembly.stop(running)
 
     asyncio.run(scenario())

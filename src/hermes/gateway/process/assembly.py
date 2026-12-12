@@ -49,6 +49,7 @@ from hermes.gateway.pairing import PairingStore
 from hermes.gateway.process.runtime import Forward, Platform, Runtime, command_menu
 from hermes.gateway.process.supervisor import Link, LinkState, PlatformState, lock_dir, supervise
 from hermes.gateway.types import Identity, Inbound
+from hermes.rpc.types import SessionId
 from hermes.store.routes import Routes
 
 if TYPE_CHECKING:
@@ -306,7 +307,23 @@ def _team(running: Running, links: RelayLinks, environ: Mapping[str, str], label
     from hermes.gateway.platforms.relay import Relay
 
     runtime, link = running.runtime, Link(shared=True)
-    relay = Relay(links, runtime.home.profile.name)
+    def interrupt(platform: str, key: str, chat: str) -> None:
+        served = runtime.platforms.get(platform)
+        if served is None or served.adapter is not relay or served.identity is None:
+            return
+        session = runtime.router.current(key)
+        if session is None:
+            return
+        services = runtime.app.services
+        running = services.live.running_request(SessionId(session))
+        if running is None:
+            return
+        turn, request = running
+        if (runtime.ledger.received(request, session, platform, served.identity.id, chat)
+                and not services.profile_owner.problem()):
+            services.live.interrupt(SessionId(session), turn)
+
+    relay = Relay(links, runtime.home.profile.name, interrupt=interrupt)
     for name in links.identities:
         spec = platforms.BY_NAME[name]
         block = _block(runtime.tree, name) or {}

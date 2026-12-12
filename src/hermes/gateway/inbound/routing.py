@@ -133,6 +133,11 @@ class Router:
         # A probe (e.g. thread following) cannot reserve a label. Cache only admitted chats.
         return label
 
+    def current(self, key: str) -> str | None:
+        """An already routed chat. A stop must never open a new session."""
+        with self._lock:
+            return self._current.get(key)
+
     def exists(self, chat: ChatRef, sender: Sender) -> bool:
         """Whether the chat already has a conversation that has not ended (nothing is made)."""
         with self._lock:
