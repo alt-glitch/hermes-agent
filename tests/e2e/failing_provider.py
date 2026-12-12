@@ -112,20 +112,22 @@ class Handler(BaseHTTPRequestHandler):
             body = {}
         turn = bool(body.get("tools"))
         step = self.script.take() if turn else {"text": "Fake title"}
+        # Generate every relative reset in the reply from the exact request instant we log.
+        received = time.time()
         self.script.record({"method": "POST", "path": self.path, "key": _credential(self.headers),
                             "model": body.get("model"), "turn": turn, "stream": bool(body.get("stream")),
                             "stream_options": "stream_options" in body,
                             "status": step.get("status", 200), "drop": step.get("drop", ""),
                             "tail": (body.get("messages") or [None])[-2:],
-                            "at": time.time()})
+                            "at": received})
         if "status" in step:
             raw = step.get("body", {"error": {"message": "error"}})
             headers = dict(step.get("headers") or {})
             for name, (form, seconds) in (step.get("clock") or {}).items():
                 if name.startswith("body."):
-                    raw = {**raw, "error": {**raw.get("error", {}), name[5:]: int(time.time() + seconds)}}
+                    raw = {**raw, "error": {**raw.get("error", {}), name[5:]: int(received + seconds)}}
                 else:
-                    headers[name] = _instant(form, time.time() + seconds)
+                    headers[name] = _instant(form, received + seconds)
             data = raw.encode() if isinstance(raw, str) else json.dumps(raw).encode()
             self._send(int(step["status"]), data, headers)
             return
@@ -163,7 +165,9 @@ class Handler(BaseHTTPRequestHandler):
         body = step.get("body", {})
         data = body if isinstance(body, str) else json.dumps(body)
         # `$ORIGIN` in a reply: this stand-in (a token reply naming the inference host to use next).
-        data = data.replace("$ORIGIN", f"http://127.0.0.1:{self.server.server_address[1]}")
+        address = self.server.server_address
+        assert isinstance(address, tuple)
+        data = data.replace("$ORIGIN", f"http://127.0.0.1:{address[1]}")
         self._send(int(step.get("status", 200)), data.encode())
 
     def _send(self, status: int, data: bytes, headers: dict[str, str] | None = None) -> None:

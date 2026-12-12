@@ -27,6 +27,7 @@ import sys
 import time
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from importlib.metadata import distributions
 from pathlib import Path
 from typing import Any
 
@@ -53,8 +54,6 @@ class Case:
     # An intended difference (`contracts/intended/REASONS.md`): (requests `main` sends, requests this build
     # sends, how this build's words begin); the exit code is still `main`'s.
     intended: tuple[int, int, str] | None = None
-    # A scenario `main` cannot be run on in this harness: skipped with the reason, never counted as a match.
-    unjudged: str = ""
 
 
 PRIMARY = "model:\n  provider: deepseek\n  default: deepseek-chat\n"
@@ -241,6 +240,20 @@ if _target:
 """
 
 
+def _anthropic_site() -> str:
+    """Main's optional anthropic extra. Only its subprocess sees these extra site directories."""
+    extra = os.environ.get("HERMES_MAIN_ANTHROPIC_SITE", "")
+    paths = [p for p in (environment()["PYTHONPATH"] + os.pathsep + extra).split(os.pathsep) if p]
+    found: dict[str, str] = {}
+    for package in distributions(path=paths):
+        found.setdefault(package.name.lower().replace("_", "-"), package.version)
+    if "anthropic" not in found and not extra:
+        pytest.skip("main needs its optional anthropic==0.125.0 extra (HERMES_MAIN_ANTHROPIC_SITE)")
+    assert found.get("anthropic") == "0.125.0"
+    assert found.get("docstring-parser") == "0.18.0"
+    return extra
+
+
 def _environ(side: str, root: Path, home: Path, work: Path, stand_in: str, shim: bool) -> dict[str, str]:
     environ = dict(os.environ, HERMES_HOME=str(home), HOME=str(root / side), TZ="UTC", NO_COLOR="1", TERM="dumb",
                    HERMES_NO_UPDATE_CHECK="1")
@@ -270,6 +283,7 @@ def run(side: str, root: Path, case: Case) -> dict[str, Any]:
     home, work, log = root / side / "home", root / side / "work", root / side / "requests.jsonl"
     home.mkdir(parents=True)
     work.mkdir(parents=True)
+    site = _anthropic_site() if side == "main" and case.config == ANTHROPIC else ""
     server = failing_provider.serve(case.steps, log, case.tokens)
     origin = f"http://127.0.0.1:{server.server_address[1]}"
     url = f"{origin}/v1"
@@ -278,6 +292,9 @@ def run(side: str, root: Path, case: Case) -> dict[str, Any]:
     if case.auth is not None:
         (home / "auth.json").write_text(json.dumps(case.auth, indent=2).replace("$ORIGIN", origin))
     environ = _environ(side, root, home, work, origin, shim=case.auth is not None)
+    environ.pop("HERMES_MAIN_ANTHROPIC_SITE", None)
+    if site:
+        environ["PYTHONPATH"] += os.pathsep + site
     argv = [str(hermes())] if side == "main" else [str(Path(sys.executable).parent / "hermes")]
     outputs: list[tuple[int, str]] = []
     starts: list[int] = []                         # the first turn request of each run
@@ -300,11 +317,42 @@ def run(side: str, root: Path, case: Case) -> dict[str, Any]:
             for i, (earlier, later) in enumerate(itertools.pairwise(sent)) if i + 1 not in starts]
     written = home / "auth.json"
     stored = json.loads(written.read_text().replace(origin, "$ORIGIN")) if written.exists() else None
+    if case.config == ANTHROPIC:
+        assert [(r["key"], r["model"], r["status"]) for r in sent] == [
+            ("sk-ant-api03-one", "claude-sonnet-4-6", 429),
+            ("sk-ant-api03-two", "claude-sonnet-4-6", 200),
+        ]
+        assert isinstance(stored, dict)
+        _compare_model_reset(stored, sent[0]["at"])
     return {"exit": outputs[-1][0], "stdout": outputs[-1][1], "outputs": outputs, "gaps": gaps,
             "sent": [(r["key"], r["model"], r["stream"], r["stream_options"], r["status"]) for r in sent],
             "tokens": [(r["host"], r["path"], r["grant"], r["refresh_token"], r["status"])
                        for r in logged if r.get("token")],
             "auth": stored}
+
+
+def _compare_model_reset(document: dict[str, Any], received: float) -> None:
+    """Check each side's exact scripted reset, then compare the same duration in the two stores.
+    The ISO response header has whole seconds. Main round-trips through a relative wait, so
+    arithmetic across its two clock readings can introduce microseconds.
+    """
+    first, second = document["credential_pool"]["anthropic"]
+    model = "claude-sonnet-4-6"
+    assert first["model_cooldown_kinds"] == {model: "window"}
+    assert first.get("last_status") is None and not second.get("model_cooldowns")
+    until = first["model_cooldowns"][model]
+    assert abs(until - (int(received) + 3600)) < 0.001
+    first["model_cooldowns"][model] = round(until) - int(received)
+
+
+def test_model_reset_must_match_the_header_of_the_refusal() -> None:
+    model = "claude-sonnet-4-6"
+    row = {"model_cooldown_kinds": {model: "window"}, "model_cooldowns": {model: 3700.000001}}
+    auth = {"credential_pool": {"anthropic": [row, {}]}}
+    with pytest.raises(AssertionError):
+        _compare_model_reset(auth, 101.5)
+    _compare_model_reset(auth, 100.5)
+    assert row["model_cooldowns"][model] == 3600
 
 
 def decided_waits(side: str, recorded: Path) -> list[tuple[float, float]]:
@@ -492,9 +540,7 @@ SCENARIOS.update({
         PRIMARY, THREE_KEYS, [RESET_HOUR, REFUSED, OK], runs=2),
     "Anthropic 429 with anthropic-ratelimit-tokens-reset, two keys: the model benched on the first, the second key":
         Case(ANTHROPIC, "ANTHROPIC_API_KEY=sk-ant-api03-one\nANTHROPIC_API_KEY_2=sk-ant-api03-two\n"
-                        "ANTHROPIC_BASE_URL=$ORIGIN\n", [ANTHROPIC_LIMITED, OK],
-             unjudged="main ends with its generic 'Something went wrong' before its first request at the stand-in "
-                      "(cause not found); the reset header itself is judged on the DeepSeek scenarios"),
+                        "ANTHROPIC_BASE_URL=$ORIGIN\n", [ANTHROPIC_LIMITED, OK]),
     "Codex usage_limit_reached every time on the only login: the words name the reset": Case(
         CODEX + NO_CYCLES, CODEX_ENV, [CODEX_SPENT], CODEX_AUTH),
 })
@@ -503,8 +549,6 @@ SCENARIOS.update({
 @pytest.mark.parametrize("name", list(SCENARIOS))
 def test_recovery_sends_what_main_sends(tmp_path: Path, name: str) -> None:
     scenario = case(SCENARIOS[name])
-    if scenario.unjudged:
-        pytest.skip(scenario.unjudged)
     main, ours = run("main", tmp_path, scenario), run("ours", tmp_path, scenario)
     if scenario.intended is None:
         check(main, ours)
