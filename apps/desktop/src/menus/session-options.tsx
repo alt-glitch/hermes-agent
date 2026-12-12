@@ -15,12 +15,23 @@ export const SessionColors = ({ chat }: { readonly chat: ChatRef }) => {
   const services = useServices()
   const ref = { owner: owner(services.backends.connection, chat.profile), sessionId: chat.session }
   const current = useStore(services.prefs, prefs => override(prefs, ref))
-  const change = (color: string | null) =>
+  const change = (color: string) =>
     void runAction(services, 'common.error', () =>
-      services.writePrefs(changeColor(services.prefs.get(), ref, color)),
+      services.writePrefs(changeColor(services.prefs.get(), ref, color || null)),
     )
+  return <ColorChoices value={current ?? ''} change={change} />
+}
+
+export const ColorChoices = ({
+  value,
+  change,
+}: {
+  readonly value: string
+  readonly change: (value: string) => void
+}) => {
+  const { t } = useServices()
   return (
-    <DropdownMenu.RadioGroup value={current ?? ''} onValueChange={value => change(value || null)}>
+    <DropdownMenu.RadioGroup value={value} onValueChange={change}>
       <div className="session-swatches">
         {SWATCHES.map(color => (
           <DropdownMenu.RadioItem
@@ -37,7 +48,7 @@ export const SessionColors = ({ chat }: { readonly chat: ChatRef }) => {
         ))}
       </div>
       <DropdownMenu.RadioItem value="" className="menu-item">
-        {services.t.t('sidebar.projects.noColor')}
+        {t.t('sidebar.projects.noColor')}
         <DropdownMenu.ItemIndicator>
           <Codicon name="check" />
         </DropdownMenu.ItemIndicator>

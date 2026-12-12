@@ -39,3 +39,21 @@
   width: 100%;
   color: var(--ui-text-tertiary);
 }
+
+.portal-project-heading .portal-project-rename {
+  flex: 1;
+  min-width: 0;
+  height: 28px;
+  padding-inline: 6px;
+}
+
+.menu .session-swatches .project-icon-choice {
+  display: grid;
+  place-items: center;
+  height: 22px;
+  padding: 0;
+}
+
+.menu .project-icon-choice[data-state='checked'] {
+  background: var(--ui-control-active-background);
+}

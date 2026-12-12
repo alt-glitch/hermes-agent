@@ -1,14 +1,24 @@
 /** A named project belongs to the selected agent, irrespective of the active composer.
  * A folder is optional. Filing an existing chat never moves its working directory. */
 import { useEffect, useState } from 'react'
-import { useServices } from '../app/services'
+import { useServices, type Services } from '../app/services'
 import { useStore } from '../core/react'
 import { Codicon } from '../ui/icon'
 import { DialogFrame } from './dialogs'
 import { createProject, type ProjectChat } from './session-actions'
 import './project-dialog.css'
 
-const NAME_MAX = 25
+export const PROJECT_NAME_MAX = 25
+
+export const chooseProjectFolder = async ({ bridge, backends, t }: Services) => {
+  if (backends.connection !== 'local') return
+  const [folder] = await bridge.invoke('dialog.open', {
+    mode: 'directory',
+    multiple: false,
+    title: t.t('commandCenter.openFolder'),
+  })
+  return folder?.path
+}
 
 export const ProjectDialog = ({
   profile,
@@ -20,7 +30,7 @@ export const ProjectDialog = ({
   readonly chat?: ProjectChat
 }) => {
   const services = useServices()
-  const { t, backends, bridge } = services
+  const { t, backends } = services
   const projects = services.workspace.projectsFor(profile)
   const existing = useStore(projects.state, page => page.value?.projects)
   const [value, setValue] = useState('')
@@ -32,22 +42,18 @@ export const ProjectDialog = ({
 
   const name = value.trim()
   const problem =
-    value.length > NAME_MAX
-      ? `Use ${NAME_MAX} characters or fewer so the name fits in the sidebar.`
+    value.length > PROJECT_NAME_MAX
+      ? t.t('features.portalProjects.nameTooLong', { max: PROJECT_NAME_MAX })
       : existing?.some(item => item.name.trim().toLowerCase() === name.toLowerCase())
-        ? `A project named “${name}” already exists for this agent.`
+        ? t.t('features.portalProjects.nameDuplicate', { name })
         : ''
   const blocked = !name || !!problem || busy || picking
   const choose = async () => {
     setPicking(true)
     setError('')
     try {
-      const [selected] = await bridge.invoke('dialog.open', {
-        mode: 'directory',
-        multiple: false,
-        title: t.t('commandCenter.openFolder'),
-      })
-      if (selected) setFolder(selected.path)
+      const selected = await chooseProjectFolder(services)
+      if (selected) setFolder(selected)
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : String(reason))
     } finally {
@@ -73,9 +79,11 @@ export const ProjectDialog = ({
       onOpenChange={shown => {
         if (!shown && !busy) close()
       }}
-      title="Create a new project"
+      title={t.t('features.portalProjects.createTitle')}
       description={
-        chat ? `Create a project for ${owner} and move ${chat.title}.` : `Create a project for ${owner}.`
+        chat
+          ? t.t('features.portalProjects.createForAgentAndMove', { agent: owner, session: chat.title })
+          : t.t('features.portalProjects.createForAgent', { agent: owner })
       }
     >
       <form
@@ -86,12 +94,12 @@ export const ProjectDialog = ({
         }}
       >
         <label>
-          Name
+          {t.t('features.portalProjects.nameLabel')}
           <input
             className="app-dialog-input"
             value={value}
             disabled={busy}
-            placeholder="Launch prep"
+            placeholder={t.t('features.portalProjects.namePlaceholder')}
             aria-invalid={!!problem}
             onChange={event => {
               setValue(event.currentTarget.value)
@@ -106,13 +114,14 @@ export const ProjectDialog = ({
         )}
         {backends.connection === 'local' && (
           <div className="project-folder">
-            Folder <small>Optional</small>
+            {t.t('features.portalProjects.folderLabel')}{' '}
+            <small>{t.t('features.portalProjects.optionalLabel')}</small>
             {folder ? (
               <div>
                 <span title={folder}>{folder}</span>
                 <button
                   type="button"
-                  aria-label="Remove folder"
+                  aria-label={t.t('features.portalProjects.removeFolder')}
                   disabled={busy}
                   onClick={() => {
                     setFolder(null)
@@ -129,7 +138,10 @@ export const ProjectDialog = ({
                 disabled={busy || picking}
                 onClick={() => void choose()}
               >
-                <Codicon name="folder-opened" /> {picking ? 'Choosing folder…' : 'Attach folder…'}
+                <Codicon name="folder-opened" />{' '}
+                {t.t(
+                  picking ? 'features.portalProjects.choosingFolder' : 'features.portalProjects.attachFolder',
+                )}
               </button>
             )}
           </div>
@@ -139,7 +151,13 @@ export const ProjectDialog = ({
             {t.t('common.cancel')}
           </button>
           <button className="app-dialog-button" data-variant="primary" type="submit" disabled={blocked}>
-            {busy ? 'Creating…' : chat ? 'Create and move' : 'Create project'}
+            {t.t(
+              busy
+                ? 'features.portalProjects.creating'
+                : chat
+                  ? 'features.portalProjects.createAndMove'
+                  : 'features.portalProjects.createProject',
+            )}
           </button>
         </div>
       </form>

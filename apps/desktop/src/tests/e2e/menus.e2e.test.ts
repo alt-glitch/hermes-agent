@@ -101,6 +101,88 @@ test('portal: reorder projects by dragging, menu and keyboard across restart', a
   })
 }, 120_000)
 
+test('portal: edit a project, attach a folder, restore its appearance and remove it safely', async () => {
+  const w = await World.create([])
+  world = w
+  const folder = join(w.dir, 'drafts')
+  mkdirSync(folder)
+  const entry = join(import.meta.dir, 'fixture', 'session-picker.mjs')
+  const first = await w.launch({ entry, env: { HERMES_TEST_PROJECT_FOLDER: folder } })
+  const trigger = `document.querySelector('.portal-project-heading [aria-haspopup="menu"]')`
+  const middle = "document.querySelector('.portal-project-name')"
+  const input = "document.querySelector('.portal-project-rename')"
+  const focused = `${input} && document.activeElement===${input}`
+  const appearance = `document.querySelector('.portal-project-heading .codicon-book')`
+  const active =
+    "[...document.querySelectorAll('[role=menuitem]')].find(e=>e.innerText.trim()==='Set active')"
+  await guard(w, first, 'edit-project', async () => {
+    await openMenu(
+      first,
+      `document.querySelector('.portal-agent-card-action[aria-haspopup="menu"]')`,
+      'the agent',
+    )
+    await pick(first, 'menuitem', 'New project')
+    await first.waitFor("document.activeElement?.matches('.project-create input')", 'naming a project')
+    await first.type('Draft')
+    await first.press('Enter')
+    await first.waitFor(`!!${middle}`, 'the created project')
+    await first.eval(`${middle}.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true}))`)
+    await pick(first, 'menuitem', 'Rename…')
+    await first.waitFor(focused, 'the inline project name')
+    await first.eval(`${input}.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true}))`)
+    await first.waitFor(has('Select all'), 'the input editing menu')
+    await first.press('Escape')
+    await first.waitFor(focused, 'focus restored after dismissing the editing menu')
+    await first.eval(`${input}.select()`)
+    await first.type('New project name')
+    await first.eval(`${input}.blur()`)
+    await first.waitFor(`${middle}?.innerText==='New project name'`, 'project rename committed on blur')
+    await openMenu(first, trigger, 'the renamed project')
+    await pick(first, 'menuitem', 'Rename…')
+    await first.waitFor(focused, 'second rename')
+    await first.type('Cancelled')
+    await first.press('Escape')
+    await first.waitFor(`${middle}?.innerText==='New project name'`, 'rename cancelled')
+    await openMenu(first, trigger, 'the renamed project')
+    await pick(first, 'menuitem', 'Attach folder…')
+    await first.waitFor(
+      `${projectHeading('New project name')}.title===${JSON.stringify(folder)}`,
+      'first folder',
+    )
+    await openMenu(first, trigger, 'the folder project')
+    await pick(first, 'menuitem', 'Appearance')
+    const icon = `document.querySelector('[role=menuitemcheckbox][aria-label=book]')`
+    await first.waitFor(`!!${icon}`, 'the project icons')
+    await first.eval(`${icon}.click()`)
+    await first.waitFor(`!!${appearance}`, 'new project icon')
+    await openMenu(first, trigger, 'the book project')
+    await pick(first, 'menuitem', 'Appearance')
+    await first.waitFor("!!document.querySelector('.session-swatch')", 'the project colors')
+    await first.click('.session-swatch')
+    await first.waitFor(`!!${appearance}?.parentElement.style.color`, 'new project color')
+    await openMenu(first, trigger, 'the colored project')
+    await pick(first, 'menuitem', 'Set active')
+    await first.waitFor(
+      "!!document.querySelector('.portal-project-heading [data-project-active=true]')",
+      'active project',
+    )
+  })
+  const again = await w.launch()
+  await guard(w, again, 'remove-edited-project', async () => {
+    await again.waitFor(
+      `!!${appearance}?.parentElement.style.color && ${middle}?.innerText==='New project name'`,
+      'restored project',
+    )
+    await openMenu(again, trigger, 'the active project')
+    await again.waitFor(`(${active})?.ariaDisabled==='true'`, 'active action disabled')
+    await pick(again, 'menuitem', 'Delete project')
+    await again.waitFor(has('Delete “New project name”?'), 'confirmation for this project')
+    await again.click('.app-dialog-footer [data-variant=danger]')
+    await again.waitFor(`!${middle}`, 'removed project')
+    expect(readdirSync(folder)).toEqual([])
+  })
+}, 120_000)
+
 test('portal: start a folderless project chat, restore the draft and send into that project', async () => {
   const w = await World.create([{ text: 'A project answer.' }], { aux: 'Planning in the project' })
   world = w
