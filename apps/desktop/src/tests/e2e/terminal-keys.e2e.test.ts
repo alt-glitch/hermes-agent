@@ -23,7 +23,9 @@ test(`portal: native terminal keys edit the shell and move selected output to th
   world = w
   const font = 'Missing; body {display: none}'
   appendFileSync(join(w.home, 'config.yaml'), '\nterminal:\n  font_family: ' + JSON.stringify(font) + '\n')
-  const app = await w.launch()
+  const app = await w.launch({
+    env: { HERMES_DESKTOP_SHELL: '/bin/bash', HOME: w.home, LC_ALL: 'C', HISTFILE: '/dev/null' },
+  })
   await guard(w, app, 'terminal-keys-portal', async () => {
     await app.waitFor('document.hasFocus() && !!' + box, 'chat')
     await app.eval(box + '.focus()')
@@ -35,7 +37,7 @@ test(`portal: native terminal keys edit the shell and move selected output to th
     expect(await app.eval(family)).not.toContain('Missing')
     // The PTY can echo typeahead before readline is ready. Wait for the
     // shell to evaluate a command before checking edits to its input line.
-    await app.type('export MARKER=survived; echo ready-$MARKER')
+    await app.type("export MARKER=survived; PS1='shell-$MARKER> '; echo ready-$MARKER")
     await app.press('Enter')
     await app.waitFor(has('ready-survived'), 'interactive shell ready')
     await app.type('echo $MARKER wrong')
@@ -48,7 +50,14 @@ test(`portal: native terminal keys edit the shell and move selected output to th
     await app.press('Enter')
     await app.waitFor(has('survived from-clipboard'), 'same shell')
     pressKeys('Control_L', 'r')
+    await app.waitFor(has('reverse-i-search'), 'readline reverse history')
     pressKeys('Control_L', 'c')
+    // Ctrl+C can flush typeahead. Wait for the prompt at the end of the
+    // terminal, not an older prompt still visible above reverse search.
+    await app.waitFor(
+      "document.querySelector('.xterm-rows')?.textContent.trimEnd().endsWith('shell-survived>')",
+      'same shell ready after interrupt',
+    )
     await app.type('echo $MARKER-history')
     await app.press('Enter')
     await app.waitFor(has('survived-history'), 'same process after reverse history and Ctrl+C')
