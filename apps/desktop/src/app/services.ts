@@ -64,6 +64,7 @@ export interface Look {
   readonly shell: Shell
   readonly theme: 'light' | 'dark'
   readonly palette?: Skin['colors']
+  readonly terminal?: Skin['terminal']
   readonly simple: boolean
 }
 

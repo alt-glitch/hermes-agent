@@ -80,13 +80,50 @@ export interface PaletteColors {
   readonly background: string
   readonly foreground: string
   readonly primary: string
+  readonly primaryForeground?: string
   readonly sidebarBackground: string
   readonly popover: string
+}
+
+const base = ['black', 'red', 'green', 'yellow', 'blue', 'magenta', 'cyan', 'white'] as const
+const optional = [
+  'brightBlack',
+  'brightRed',
+  'brightGreen',
+  'brightYellow',
+  'brightBlue',
+  'brightMagenta',
+  'brightCyan',
+  'brightWhite',
+  'foreground',
+  'selectionBackground',
+  'cursor',
+] as const
+type TerminalSlot = (typeof base)[number] | (typeof optional)[number]
+export type TerminalPalette = Readonly<Partial<Record<TerminalSlot, string>>>
+
+/** Only use complete ANSI palettes, both on import and when reopening stored themes. */
+export function terminalPalette(
+  read: (slot: TerminalSlot) => string | undefined,
+): TerminalPalette | undefined {
+  const result: Partial<Record<TerminalSlot, string>> = {}
+  for (const key of base) {
+    const value = read(key)
+    if (!value) return
+    result[key] = value
+  }
+  for (const key of optional) {
+    const value = read(key)
+    if (value) result[key] = value
+  }
+  return result
 }
 
 export interface MarketplaceTheme extends MarketplaceEntry {
   readonly colors: PaletteColors
   readonly darkColors: PaletteColors
+  readonly terminal?: TerminalPalette
+  readonly darkTerminal?: TerminalPalette
 }
 
 export const appearanceChannels = {

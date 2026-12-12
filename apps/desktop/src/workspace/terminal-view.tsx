@@ -9,7 +9,7 @@ import { terminalDrop } from './terminal-drop'
 import { terminalIntent, terminalLink, terminalWebLinks, type TerminalIntent } from './terminal-input'
 import { useEffect, useRef, useState } from 'react'
 import { readLines, type TerminalTab } from './terminals'
-import { useServices } from '../app/services'
+import { useServices, type Look } from '../app/services'
 import { useConfigValue } from '../settings/fields'
 import { useStore } from '../core/react'
 import '@xterm/xterm/css/xterm.css'
@@ -24,10 +24,16 @@ const terminalFont = (value: unknown) => {
   return CSS.supports('font-family', stack) ? stack : defaultFont
 }
 
-const colors = (dark: boolean) =>
-  dark
-    ? { background: '#1c1c1e', foreground: '#ededed', cursor: '#ededed' }
-    : { background: '#fafafa', foreground: '#202124', cursor: '#202124' }
+const colors = ({ theme, palette, terminal }: Look) => {
+  const dark = theme === 'dark'
+  const foreground = palette?.[1] ?? (dark ? '#ededed' : '#202124')
+  return {
+    background: palette?.[0] ?? (dark ? '#1c1c1e' : '#fafafa'),
+    foreground,
+    cursor: foreground,
+    ...terminal,
+  }
+}
 
 type Status = { kind: 'starting' } | { kind: 'live'; id: string } | { kind: 'stopped'; reason: string }
 
@@ -38,7 +44,7 @@ export const TerminalView = ({ tab, visible }: { readonly tab: TerminalTab; read
   const family = terminalFont(useConfigValue('terminal.font_family', tab.profile).value)
   useEffect(() => settings.open(tab.profile), [settings, tab.profile])
   const refit = useRef<() => void>(() => undefined)
-  const dark = useStore(look, value => value.theme === 'dark')
+  const appearance = useStore(look)
   const host = useRef<HTMLDivElement>(null)
   const terminal = useRef<Terminal | null>(null)
   const [status, setStatus] = useState<Status>({ kind: 'starting' })
@@ -64,7 +70,7 @@ export const TerminalView = ({ tab, visible }: { readonly tab: TerminalTab; read
       fontFamily: defaultFont,
       fontSize: 13,
       scrollback: 5000,
-      theme: colors(look.get().theme === 'dark'),
+      theme: colors(look.get()),
     })
     terminal.current = term
     tab.focus = () => term.focus()
@@ -268,8 +274,8 @@ export const TerminalView = ({ tab, visible }: { readonly tab: TerminalTab; read
     return () => cancelAnimationFrame(frame)
   }, [family, tab])
   useEffect(() => {
-    if (terminal.current) terminal.current.options.theme = colors(dark)
-  }, [dark])
+    if (terminal.current) terminal.current.options.theme = colors(appearance)
+  }, [appearance])
   useEffect(() => {
     const deck = workspace.terminals.state.get()
     if (visible && status.kind === 'live' && deck.current === tab && deck.focusOnShow)

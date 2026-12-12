@@ -54,3 +54,34 @@ test('only theme color data is used from an archive, never style rules or remote
   expect(skinChoices(prefs).filter(item => item.label === 'Rose')).toEqual([{ name: 'rose', label: 'Rose' }])
   expect(resolveSkin(prefs, 'portal')).toBeUndefined()
 })
+
+test('stored terminal palettes follow their painted variant and only supply known colors', () => {
+  const colors = { background: '#fefefe', foreground: '#333', primary: '#008' }
+  const terminal = {
+    black: '#000',
+    white: '#fff',
+    red: '#f00',
+    green: '#0f0',
+    blue: '#00f',
+    cyan: '#0ff',
+    yellow: '#ff0',
+    magenta: '#f0f',
+    background: 'url(invalid)',
+    cursor: 'url(invalid)',
+    selectionBackground: '#1234',
+  }
+  const data = {
+    label: 'Day',
+    colors,
+    darkColors: { ...colors, background: '#121212' },
+    terminal,
+    darkTerminal: { ...terminal, red: '#ff9900' },
+  }
+  const skin = userSkin(data)
+  if (!skin) throw new Error('Missing skin')
+  expect(paletteFor(skin, 'light').terminal?.red).toBe('#ff0000')
+  expect(paletteFor(skin, 'dark').terminal?.red).toBe('#ff9900')
+  expect(paletteFor(skin, 'dark').terminal?.selectionBackground).toBe('#1234')
+  expect(JSON.stringify(skin)).not.toContain('url(')
+  expect(userSkin({ ...data, terminal: { ...terminal, red: 'url(invalid)' } })?.terminal).toBeUndefined()
+})

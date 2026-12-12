@@ -1,4 +1,5 @@
 /** Color seeds from main's Desktop presets. Portal itself uses the shipped CSS tokens. */
+import { terminalPalette, type TerminalPalette } from '@hermes/desktop-ipc'
 import { isJsonObject, type Json } from '@hermes/wire'
 
 type Colors = readonly [
@@ -15,6 +16,8 @@ export interface Skin {
   readonly label: string
   readonly colors: Colors
   readonly darkColors?: Colors | undefined
+  readonly terminal?: TerminalPalette | undefined
+  readonly darkTerminal?: TerminalPalette | undefined
 }
 
 export const presets: Readonly<Record<string, Skin>> = {
@@ -114,10 +117,32 @@ const colors = (record: Json | undefined): Colors | undefined => {
   ]
 }
 
+const terminal = (record: Json | undefined) => {
+  if (!isJsonObject(record)) return
+  return terminalPalette(slot => {
+    const raw = record[slot]
+    if (
+      slot === 'selectionBackground' &&
+      typeof raw === 'string' &&
+      /^#(?:[0-9a-f]{4}|[0-9a-f]{8})$/i.test(raw)
+    )
+      return raw
+    return color(raw) ?? undefined
+  })
+}
+
 export const userSkin = (theme: Json | undefined): Skin | undefined => {
   if (!isJsonObject(theme) || typeof theme['label'] !== 'string') return undefined
   const base = colors(theme['colors'])
-  return base && { label: theme['label'], colors: base, darkColors: colors(theme['darkColors']) }
+  return (
+    base && {
+      label: theme['label'],
+      colors: base,
+      darkColors: colors(theme['darkColors']),
+      terminal: terminal(theme['terminal']),
+      darkTerminal: terminal(theme['darkTerminal']),
+    }
+  )
 }
 
 export const paletteFor = (skin: Skin, mode: 'light' | 'dark') => {
@@ -125,7 +150,8 @@ export const paletteFor = (skin: Skin, mode: 'light' | 'dark') => {
   const ring = skin.colors[6]
   const light: Colors = ['#ffffff', '#161616', ring, ink(ring), '#ffffff', '#fafafa', ring]
   const palette = mode === 'dark' ? (skin.darkColors ?? skin.colors) : skin.darkColors ? skin.colors : light
-  return { palette, theme: bright(palette[0]) ? ('light' as const) : ('dark' as const) }
+  const ansi = mode === 'dark' ? (skin.darkTerminal ?? skin.terminal) : (skin.terminal ?? skin.darkTerminal)
+  return { palette, terminal: ansi, theme: bright(palette[0]) ? ('light' as const) : ('dark' as const) }
 }
 
 export const paintSkin = (root: HTMLElement, palette?: Colors) => {

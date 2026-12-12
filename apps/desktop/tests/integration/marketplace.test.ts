@@ -83,3 +83,85 @@ test('invalid, excessive and corrupted archives cannot provide a palette', async
   await expect(colors(vsix({ ...many, ...cssPair }))).rejects.toThrow('no supported')
   await expect(colors(vsix({ '../escaped.json': cssPair['light.json'] }))).rejects.toThrow('no supported')
 })
+
+const terminalTokens = {
+  'terminal.ansiBlack': '#222',
+  'terminal.ansiWhite': '#eee',
+  'terminal.ansiBlue': '#00f',
+  'terminal.ansiRed': '#f00',
+  'terminal.ansiGreen': '#0f0',
+  'terminal.ansiMagenta': '#f0f',
+  'terminal.ansiYellow': '#ff0',
+  'terminal.ansiCyan': '#0ff',
+  'terminal.selectionBackground': '#aabbcc80',
+  'terminalCursor.foreground': '#fff8',
+  'terminal.ansiBrightBlue': 'invalid',
+}
+const file = (colors: Record<string, string>) => JSON.stringify({ colors })
+
+test('flatten transparent colors on the editor, keep selection alpha and raise faint sidebar accents', async () => {
+  const result = await themeColors(
+    vsix({
+      'light.json': file({
+        'editor.background': '#fff',
+        'editorWidget.background': '#0008',
+        'sideBar.background': '#fff',
+        'button.background': '#fefefe',
+        ...terminalTokens,
+      }),
+      'dark.json': file({
+        'editor.background': '#000',
+        'editor.foreground': '#ffffff80',
+        'sideBar.background': '#000',
+        'button.background': '#0000',
+        ...terminalTokens,
+      }),
+    }),
+    new AbortController().signal,
+  )
+  expect(result.colors.popover).toBe('#777777')
+  expect(result.colors.primary).toBe('#666666')
+  expect(result.colors.primaryForeground).toBe('#ffffff')
+  expect(result.darkColors.foreground).toBe('#808080')
+  expect(result.darkColors.primary).toBe('#999999')
+  expect(result.darkColors.primaryForeground).toBe('#161616')
+  expect(result.terminal?.cursor).toBe('#ffffff')
+  expect(result.darkTerminal?.cursor).toBe('#888888')
+  expect(result.darkTerminal?.selectionBackground).toBe('#aabbcc80')
+  expect(result.terminal?.brightBlue).toBeUndefined()
+})
+
+test('when one variant lacks complete base ANSI colors the other serves both modes', async () => {
+  const incomplete = file({
+    'editor.background': '#fff',
+    ...terminalTokens,
+    'terminal.ansiRed': 'url(invalid)',
+  })
+  const light = await themeColors(vsix({ 'only.json': incomplete }), new AbortController().signal)
+  expect(light.terminal).toBeUndefined()
+  expect(light.darkTerminal).toBeUndefined()
+  const pair = await themeColors(
+    vsix({
+      'light.json': incomplete,
+      'dark.json': file({ 'editor.background': '#000', ...terminalTokens }),
+    }),
+    new AbortController().signal,
+  )
+  expect(pair.terminal?.red).toBe('#ff0000')
+  expect(pair.terminal).toEqual(pair.darkTerminal)
+})
+
+test('a midtone sidebar can need black even when the theme calls itself dark', async () => {
+  const result = await themeColors(
+    vsix({
+      'dark.json': file({
+        'editor.background': '#000',
+        'sideBar.background': '#777',
+        'button.background': '#777',
+      }),
+    }),
+    new AbortController().signal,
+  )
+  expect(result.darkColors.primary).toBe('#000000')
+  expect(result.darkColors.primaryForeground).toBe('#ffffff')
+})

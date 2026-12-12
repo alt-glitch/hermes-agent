@@ -31,6 +31,7 @@ export type {
 } from './bridge.ts'
 export { DEFAULT_PROFILE, isProfileId, parseProfileId, PROFILE_ID_PATTERN } from './types.ts'
 export { BROWSER_PARTITION, browserPartition } from './features/browser.ts'
+export { terminalPalette } from './features/appearance.ts'
 export { PLUGIN_ID, pluginReviewKey } from './features/plugins.ts'
 export { admittedMedia, mediaEmbed, mediaGuest, mediaProviders, MEDIA_ORIGIN } from './media-embed.ts'
 export type { MediaEmbed, MediaProvider } from './media-embed.ts'
