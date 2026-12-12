@@ -10,7 +10,7 @@ export const useListed = (profiles: readonly string[]) => {
   const { sessionView } = useServices()
   const view = useStore(sessionView)
   const filtering = view.archived || !!view.status.length
-  const { rows, incomplete } = useEveryProfileSessions(profiles)
+  const { rows, incomplete, pending } = useEveryProfileSessions(profiles)
   const visible = useShownRows(rows)
   const listed = Map.groupBy(rows, row => row.profile)
   const matches = Map.groupBy(
@@ -18,6 +18,7 @@ export const useListed = (profiles: readonly string[]) => {
     row => row.profile,
   )
   return {
+    pending,
     incomplete,
     listed,
     matches,

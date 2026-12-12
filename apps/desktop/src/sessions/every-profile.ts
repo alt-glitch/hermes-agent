@@ -52,6 +52,7 @@ export const useEveryProfileSessions = (profiles: readonly string[], includeArch
       (archived ? [services.sessions, services.archivedSessions] : [services.sessions]).map(list =>
         derive(list(profile).state, state => ({
           profile,
+          pending: state.status === 'idle' || state.status === 'loading',
           incomplete:
             (!archived || list === services.archivedSessions) &&
             (state.status !== 'ready' || !!state.value.next),
@@ -73,6 +74,7 @@ export const useEveryProfileSessions = (profiles: readonly string[], includeArch
         view,
         labels,
       ),
+      pending: pages.some(page => page.pending),
       // Keep an agent's Load older or Retry reachable, even when no loaded row matches.
       incomplete: new Set(pages.filter(page => page.incomplete).map(page => page.profile)),
     }),

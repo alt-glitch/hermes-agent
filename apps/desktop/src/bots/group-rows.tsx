@@ -6,7 +6,7 @@ import { useStore } from '../core/react'
 import { Codicon } from '../ui/icon'
 import './group.css'
 
-export const GroupRows = ({ filter = '' }: { readonly filter?: string }) => {
+export const useGroupRows = (filter: string) => {
   const { backends, route } = useServices()
   const { bots } = useCommands()
   const current = useStore(route, r =>
@@ -26,10 +26,21 @@ export const GroupRows = ({ filter = '' }: { readonly filter?: string }) => {
       !search ||
       [g.name, ...g.members.map(m => m.handle)].some(value => value.toLocaleLowerCase().includes(search)),
   )
+  return {
+    current,
+    rows,
+    pending: state.status === 'loading' || state.status === 'idle',
+    empty: state.status === 'ready' && rows?.length === 0,
+    retry: state.status === 'failed' ? () => void bots.groups.load(home) : null,
+  }
+}
+
+export const GroupRows = ({ current, rows, retry }: ReturnType<typeof useGroupRows>) => {
+  const { bots } = useCommands()
   return (
     <>
-      {state.status === 'failed' && (
-        <button className="group-row" type="button" onClick={() => void bots.groups.load(home)}>
+      {retry && (
+        <button className="group-row" type="button" onClick={retry}>
           Retry loading group chats
         </button>
       )}

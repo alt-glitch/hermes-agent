@@ -1,15 +1,13 @@
-/** Search a single profile. Local rows appear immediately, then follow the server's ranking. */
+/** Search each profile independently. Local rows appear immediately, then follow the server's ranking. */
 
 import type { ConversationHit, ConversationPage, Cursor, SearchMatch, Session } from '@hermes/wire'
 import { useEffect, useMemo } from 'react'
 
 import { useServices } from '../app/services'
-import { useSources } from '../messaging/source-directory'
 import { useStore } from '../core/react'
-import { derive, NONE } from '../core/store'
+import { combine, derive, NONE } from '../core/store'
 import { sessionPages } from './pages'
 import { sessionTitle } from './title'
-import { isMessaging } from './view'
 
 const DEBOUNCE_MS = 200
 
@@ -27,6 +25,7 @@ export const mergeSearch = (
   loaded: readonly Session[],
   query: string,
   hits: readonly SearchRow[],
+  profile = '',
 ): SearchRow[] => {
   const needle = query.trim().toLowerCase()
   if (!needle) return []
@@ -38,7 +37,7 @@ export const mergeSearch = (
   }
   for (const row of loaded) {
     if (out.has(row.id)) continue
-    const fields = [row.id, sessionTitle(row), row.preview, row.cwd ?? '', row.source]
+    const fields = [profile, row.id, sessionTitle(row), row.preview, row.cwd ?? '', row.source]
     if (fields.some(value => value.toLowerCase().includes(needle))) out.set(row.id, row)
   }
   return [...out.values()]
@@ -65,26 +64,16 @@ export const searchPages = (fetch: (after: Cursor | null) => Promise<Conversatio
   return { state, more, refresh }
 }
 
-/** Chat management searches its active list. The Portal sidebar searches both
- * active and archived chats unless the user selected the archive explicitly. */
-export const useSessionSearch = (
-  profile: string,
-  loaded: readonly Session[],
-  query: string,
-  { archived = false, hideMessaging = false }: { archived?: boolean | null; hideMessaging?: boolean } = {},
-) => {
+/** Keep cursors profile-local, but read all their states together. The sidebar
+ * must know if any result, retry or pending request rules out its empty note. */
+export const useProfileSearches = (profiles: readonly string[], query: string, archived: boolean | null) => {
   const { backends, sessions, archivedSessions } = useServices()
-  const { labels } = useSources()
   const text = query.trim()
-  // A change outside the loaded window must still invalidate older server hits.
-  const revision = useStore(sessions(profile).state, state => (text ? state.value : null))
-  const archiveRevision = useStore(archivedSessions(profile).state, state =>
-    text && archived !== false ? state.value : null,
-  )
-  // Each profile and query has its own store. A late reply can only populate its old store.
-  const pages = useMemo(
-    () =>
-      searchPages(async after => {
+  const key = text ? profiles.join('\n') : ''
+  const queries = useMemo(() => {
+    const names = key ? key.split('\n') : NONE
+    return names.map(profile => {
+      const pages = searchPages(async after => {
         const client = await backends.client(backends.attached(profile).get() ? profile : null)
         return client.call('sessions.query', {
           profile,
@@ -94,22 +83,49 @@ export const useSessionSearch = (
           limit: 50,
           filters: [{ kind: 'archived', value: archived }],
         })
-      }, profile),
-    [backends, profile, text, archived],
-  )
-  const page = useStore(pages.state)
+      }, profile)
+      const state = derive(pages.state, page => ({
+        profile,
+        rows: page.rows,
+        loading: page.status === 'idle' || page.status === 'loading',
+        failed: page.status === 'failed',
+        more: page.next !== null || page.status === 'failed' ? pages.more : null,
+      }))
+      return { profile, state, refresh: pages.refresh }
+    })
+  }, [backends, key, text, archived])
+  const states = useMemo(() => combine(queries.map(entry => entry.state)), [queries])
   useEffect(() => {
-    if (!text) return undefined
-    const timer = setTimeout(() => void pages.refresh(), DEBOUNCE_MS)
-    return () => clearTimeout(timer)
-  }, [pages, text, revision, archiveRevision])
-  const rows = mergeSearch(loaded, text, page.rows)
+    // A change outside a loaded window still invalidates that profile's hits.
+    const stops = queries.map(({ profile, refresh }) => {
+      const lists = archived === false ? [sessions] : [sessions, archivedSessions]
+      const revisions = combine(lists.map(list => derive(list(profile).state, state => state.value)))
+      let previous = revisions.get()
+      let timer = setTimeout(() => void refresh(), DEBOUNCE_MS)
+      const stop = revisions.subscribe(() => {
+        const next = revisions.get()
+        if (next === previous) return
+        previous = next
+        clearTimeout(timer)
+        timer = setTimeout(() => void refresh(), DEBOUNCE_MS)
+      })
+      return () => {
+        clearTimeout(timer)
+        stop()
+      }
+    })
+    return () => stops.forEach(stop => stop())
+  }, [queries, sessions, archivedSessions, archived])
+  return useStore(states)
+}
+
+/** Chat management searches only the selected profile's active list. */
+export const useSessionSearch = (profile: string, loaded: readonly Session[], query: string) => {
+  const [page] = useProfileSearches([profile], query, false)
   return {
-    rows: rows.filter(
-      row => (archived === null || row.archived === archived) && !(hideMessaging && isMessaging(row, labels)),
-    ),
-    loading: page.status === 'loading',
-    failed: page.status === 'failed',
-    more: page.next !== null || page.status === 'failed' ? pages.more : null,
+    rows: mergeSearch(loaded, query, page?.rows ?? NONE).filter(row => !row.archived),
+    loading: page?.loading ?? false,
+    failed: page?.failed ?? false,
+    more: page?.more ?? null,
   }
 }

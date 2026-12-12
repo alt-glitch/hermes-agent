@@ -2,7 +2,11 @@ import { useServices } from '../app/services'
 import type { useSessionSearch } from './search'
 import './search-more.css'
 
-export const SearchMore = ({ search }: { readonly search: ReturnType<typeof useSessionSearch> }) => {
+export const SearchMore = ({
+  search,
+}: {
+  readonly search: Pick<ReturnType<typeof useSessionSearch>, 'loading' | 'failed' | 'more'>
+}) => {
   const { t } = useServices()
   const { more, failed, loading } = search
   if (!more) return null
