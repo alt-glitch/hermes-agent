@@ -11,6 +11,7 @@ NODES = (
         S(dest='kanban_action'),
     )),
     C(('kanban', 'init'),
+      handler='hermes.services.kanban:init_command',
       help='Create kanban.db if missing (idempotent)'),
     C(('kanban', 'boards'),
       help='Manage kanban boards (one board per project / workstream)',
@@ -149,6 +150,7 @@ NODES = (
         A('--step-key', help='Restrict to tasks with this current_step_key', metavar='KEY', dest='current_step_key'),
     )),
     C(('kanban', 'show'),
+      handler='hermes.services.kanban:show_command',
       help='Show a task with comments + events',
       arguments=(
         A('task_id'),
@@ -164,6 +166,7 @@ NODES = (
         A('profile', help="Profile name (or 'none' to unassign)"),
     )),
     C(('kanban', 'set-model'),
+      handler='hermes.services.kanban:set_model_command',
       help="Set or clear a task's model/provider override (takes effect on the next dispatch)",
       arguments=(
         A('task_id'),
@@ -209,6 +212,7 @@ NODES = (
         A('child_id'),
     )),
     C(('kanban', 'claim'),
+      handler='hermes.services.kanban:claim_command',
       help='Atomically claim a ready task (prints resolved workspace path)',
       arguments=(
         A('task_id'),
@@ -224,6 +228,7 @@ NODES = (
         A('--max-len', type=int, help='Trim the stored comment body to this many characters'),
     )),
     C(('kanban', 'attach'),
+      handler='hermes.services.kanban:attach_command',
       help='Attach a local file to a task',
       arguments=(
         A('task_id'),
@@ -233,12 +238,14 @@ NODES = (
         A('--author', help="uploaded_by label (default: $HERMES_PROFILE or 'user')"),
     )),
     C(('kanban', 'attachments'),
+      handler='hermes.services.kanban:attachments_command',
       help="List a task's attachments",
       arguments=(
         A('task_id'),
         A('--json', action='store_true'),
     )),
     C(('kanban', 'attach-rm'),
+      handler='hermes.services.kanban:attach_rm_command',
       help='Delete an attachment by id',
       arguments=(
         A('attachment_id', type=int),
@@ -254,6 +261,7 @@ NODES = (
         A('--force', action='store_true', help="Override the live-claim guard: complete a running, claimed task even without owning its run (closes the worker's run)."),
     )),
     C(('kanban', 'edit'),
+      handler='hermes.services.kanban:edit_command',
       help='Edit task fields or recovery fields on an already-completed task',
       arguments=(
         A('task_id'),
@@ -274,6 +282,7 @@ NODES = (
         A('--kind', choices=['capability', 'dependency', 'needs_input', 'transient'], help="Typed block reason. 'dependency' waits in todo (auto-promoted when parents finish, no human); 'needs_input'/'capability' go to blocked for a human; 'transient' marks a maybe-flaky failure. Repeated same-kind re-blocks after unblock route the task to triage to break unblock loops. Omit for a generic block."),
     )),
     C(('kanban', 'schedule'),
+      handler='hermes.services.kanban:schedule_command',
       help='Park one or more tasks in Scheduled (waiting on time, not human input)',
       arguments=(
         A('task_id'),
@@ -289,6 +298,7 @@ NODES = (
         A('task_ids', nargs='+'),
     )),
     C(('kanban', 'request-review'),
+      handler='hermes.services.kanban:request_review_command',
       help="Move a task to 'review' (implementation done, awaiting review) — NOT a block",
       arguments=(
         A('task_id'),
@@ -298,18 +308,21 @@ NODES = (
         A('--force', action='store_true', help="Override the live-claim guard: move a running, claimed task to review even without owning its run (clears the worker's claim)."),
     )),
     C(('kanban', 'request-changes'),
+      handler='hermes.services.kanban:request_changes_command',
       help='Reviewer verdict: return the active review run to its implementer',
       arguments=(
         A('task_id'),
         A('reason', nargs='+', help='Concrete changes required before re-review'),
     )),
     C(('kanban', 'reopen-review'),
+      handler='hermes.services.kanban:reopen_review_command',
       help='Send one or more review tasks back for changes (review -> ready/todo)',
       arguments=(
         A('task_ids', nargs='+'),
         A('--reason', help='Optional reason/note — recorded as a comment before reopening. Quote multi-word reasons.'),
     )),
     C(('kanban', 'promote'),
+      handler='hermes.services.kanban:promote_command',
       help='Manually move one or more todo/blocked tasks to ready (recovery path)',
       arguments=(
         A('task_id'),
@@ -394,6 +407,7 @@ NODES = (
         A('--thread-id'),
     )),
     C(('kanban', 'log'),
+      handler='hermes.services.kanban:log_command',
       help='Print the worker log for a task (from <kanban-root>/kanban/logs/)',
       arguments=(
         A('task_id'),
@@ -409,17 +423,20 @@ NODES = (
         A('--state-name', help='With --state-type: keep runs whose column equals this value', metavar='VALUE'),
     )),
     C(('kanban', 'heartbeat'),
+      handler='hermes.services.kanban:heartbeat_command',
       help='Emit a heartbeat event for a running task (worker liveness signal)',
       arguments=(
         A('task_id'),
         A('--note', help='Optional short note attached to the heartbeat event'),
     )),
     C(('kanban', 'assignees'),
+      handler='hermes.services.kanban:assignees_command',
       help='List known profiles + per-profile task counts (union of ~/.hermes/profiles/ and current assignees on the board)',
       arguments=(
         A('--json', action='store_true'),
     )),
     C(('kanban', 'context'),
+      handler='hermes.services.kanban:context_command',
       help='Print the full context a worker sees for a task (title + body + parent results + comments).',
       arguments=(
         A('task_id'),

@@ -1,7 +1,7 @@
 """Validate a person's task draft before entering the board transaction."""
 
 import re
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from contextlib import closing
 from dataclasses import replace
 from datetime import tzinfo
@@ -10,13 +10,30 @@ from typing import Literal
 
 from hermes.core import clock
 from hermes.core.home import ProfileId
+from hermes.core.ids import task_id
+from hermes.core.units import EpochSeconds
 from hermes.kanban.boards import Board, required_slug
-from hermes.store.kanban import Task, park_deadline
+from hermes.store.kanban import KanbanStore, Task, park_deadline
 from hermes.store.kanban_workflow import SCRATCH, Directory, ModelPin, TaskFields, TaskProject, Workspace, Worktree
-from hermes.store.kanban_writes import KanbanRefused
+from hermes.store.kanban_writes import Claim, ClaimLost, KanbanRefused, claim_of
 from hermes.store.projects import open_projects
 
 EFFORTS = ("inherit", "none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra")
+
+
+def owner(store: KanbanStore, env: Mapping[str, str], now: EpochSeconds) -> Claim | None:
+    if not (name := env.get("HERMES_KANBAN_TASK")) or env.get("HERMES_CRON_SESSION"):
+        return None
+    record = store.task(task_id(name))
+    current = claim_of(record) if record else None
+    if (
+        current is None
+        or str(current.run) != env.get("HERMES_KANBAN_RUN_ID")
+        or current.lock != env.get("HERMES_KANBAN_CLAIM_LOCK")
+        or current.expires <= now
+    ):
+        raise ClaimLost(f"{name}: this worker no longer owns the assigned run")
+    return current
 
 
 def skill_names(names: Sequence[str]) -> list[str] | None:

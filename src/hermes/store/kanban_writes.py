@@ -510,6 +510,27 @@ class BoardWriter:
 
         return self._write(now, change)
 
+    def detach(self, key: int, now: EpochSeconds) -> tuple[TaskId, str, Path | None] | None:
+        """Return a blob to remove only after its last reference has been committed away."""
+
+        def change(tx: _Tx) -> tuple[TaskId, str, Path | None] | None:
+            item = tx.conn.execute(
+                "SELECT task_id,filename,stored_path FROM task_attachments WHERE id = ?", (key,)
+            ).fetchone()
+            if item is None:
+                return None
+            task, name, path = TaskId(item[0]), item[1], item[2]
+            if self.holder and self.holder.task != task:
+                raise MoveRefused("worker cannot delete another task's attachment")
+            tx.conn.execute("DELETE FROM task_attachments WHERE id = ?", (key,))
+            remaining = tx.conn.execute(
+                "SELECT 1 FROM task_attachments WHERE stored_path = ? LIMIT 1", (path,)
+            ).fetchone()
+            tx.event(task, "attachment_removed", {"filename": name})
+            return task, name, None if remaining else Path(path)
+
+        return self._write(now, change)
+
     def assign(self, task: TaskId, profile: str | None, now: EpochSeconds, *, default: bool = False) -> bool:
         """Assign or unassign; False for an unknown task. A new profile starts a fresh failure streak."""
 
@@ -555,6 +576,65 @@ class BoardWriter:
                 effort = None if fields.effort == "inherit" else fields.effort
                 tx.conn.execute("UPDATE tasks SET reasoning_effort = ? WHERE id = ?", (effort, task))
                 tx.event(task, "reasoning_effort_set", {"reasoning_effort": effort})
+
+        self._write(now, change)
+
+    def patch(
+        self,
+        task: TaskId,
+        now: EpochSeconds,
+        *,
+        title: str | None = None,
+        body: str | None = None,
+        priority: int | None = None,
+        result: str | None = None,
+        summary: str | None = None,
+        metadata: dict[str, object] | None = None,
+    ) -> None:
+        """Apply only the CLI fields supplied, in one transaction with any completed run backfill."""
+        if title is not None and not title.strip():
+            raise KanbanRefused("title is required")
+        if priority is not None and not -(2**63) <= priority < 2**63:
+            raise KanbanRefused("priority must fit in a 64-bit integer")
+
+        def change(tx: _Tx) -> None:
+            row = tx.row(task)
+            tx.conn.execute(
+                "UPDATE tasks SET title=COALESCE(?,title),body=COALESCE(?,body),"
+                "priority=COALESCE(?,priority) WHERE id=?",
+                (title, body, priority, task),
+            )
+            if priority is not None:
+                tx.event(task, "reprioritized", {"priority": priority})
+            changed = [name for name, value in (("title", title), ("body", body)) if value is not None]
+            if changed and result is None:
+                tx.event(task, "edited", {"fields": changed})
+            if result is not None:
+                if row["status"] != S.DONE:
+                    raise MoveRefused("only a completed task can have a backfilled result")
+                tx.conn.execute("UPDATE tasks SET result = ? WHERE id = ?", (result, task))
+                completed = tx.conn.execute(
+                    "SELECT id FROM task_runs WHERE task_id = ? AND outcome = 'completed' "
+                    "ORDER BY COALESCE(ended_at, started_at, 0) DESC, id DESC LIMIT 1",
+                    (task,),
+                ).fetchone()
+                handoff = summary if summary is not None else result
+                if completed is None:
+                    run = _synthesize_run(tx, task, "completed", handoff, metadata)
+                else:
+                    run = RunId(completed[0])
+                    encoded = json.dumps(metadata, ensure_ascii=False) if metadata is not None else None
+                    tx.conn.execute(
+                        "UPDATE task_runs SET summary = ?, metadata = COALESCE(?,metadata) WHERE id = ?",
+                        (handoff, encoded, run),
+                    )
+                changed = ["result", "summary"] + (["metadata"] if metadata is not None else [])
+                tx.event(
+                    task,
+                    "edited",
+                    {"fields": changed, "result_len": len(result), "summary": _first_line(handoff, 400)},
+                    run,
+                )
 
         self._write(now, change)
 
@@ -981,13 +1061,67 @@ class BoardWriter:
                 args=(target,),
             )
             run = tx.end_run(task, "review_requested", status="review", summary=summary, metadata=metadata)
-            if run is None:
+            if run is None and (summary or metadata):
                 run = _synthesize_run(tx, task, "review_requested", summary, metadata)
-                tx.conn.execute("UPDATE task_runs SET status='review',profile=? WHERE id=?", (implementer, run))
+                tx.conn.execute("UPDATE task_runs SET profile=? WHERE id=?", (implementer, run))
             payload = _completed(None, summary, metadata)
             payload.pop("result_len")
             payload.update(implementer=implementer, reviewer=target)
             tx.event(task, "review_requested", payload, run)
+
+        self._write(now, change)
+
+    def reopen_review(self, task: TaskId, now: EpochSeconds) -> bool:
+        """Restore the implementer and preserve the retry counter through a review round trip."""
+
+        def change(tx: _Tx) -> bool:
+            row = tx.find(task)
+            if row is None or row["status"] != S.REVIEW:
+                return False
+            _close_dangling(tx, task, "invariant recovery on review reopen")
+            last = tx.conn.execute(
+                "SELECT payload FROM task_events WHERE task_id = ? AND kind='review_requested' "
+                "ORDER BY id DESC LIMIT 1",
+                (task,),
+            ).fetchone()
+            implementer = _payload(last[0]).get("implementer") if last else None
+            if not isinstance(implementer, str) or not implementer.strip():
+                implementer = None
+            status = tx.move(
+                task,
+                Move.REOPEN_REVIEW,
+                sets=", current_run_id=NULL, claim_lock=NULL, claim_expires=NULL, worker_pid=NULL, "
+                "worker_started_at=NULL, assignee=COALESCE(?,assignee)",
+                args=(implementer,),
+            )
+            payload: dict[str, object] = {"status": status}
+            if implementer:
+                payload["implementer"] = implementer
+            tx.event(task, "review_reopened", payload if payload != {"status": "ready"} else None)
+            return True
+
+        return self._write(now, change)
+
+    def promote(
+        self, task: TaskId, actor: str, reason: str | None, now: EpochSeconds, *, dry_run: bool = False
+    ) -> None:
+        """An operator can promote a waiting card only after all parents have landed."""
+
+        def change(tx: _Tx) -> None:
+            row = tx.find(task)
+            if row is None:
+                raise UnknownTask(f"task {task} not found")
+            if row["status"] not in (S.TODO, S.BLOCKED):
+                raise MoveRefused(f"task {task} is {row['status']!r}; promote only applies to 'todo' or 'blocked'")
+            if parents := tx.open_parents(task):
+                raise MoveRefused(
+                    f"unsatisfied parent dependencies: {', '.join(parents)} "
+                    "(the ready -> running claim re-checks parents, so promotion cannot bypass them; "
+                    f"complete the parents or drop the link with `hermes kanban unlink <parent_id> {task}`)"
+                )
+            if not dry_run:
+                tx.move(task, Move.MANUAL_PROMOTE)
+                tx.event(task, "promoted_manual", {"actor": actor, "reason": reason})
 
         self._write(now, change)
 

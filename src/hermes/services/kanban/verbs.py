@@ -18,7 +18,7 @@ from hermes.core.ids import InvalidId, TaskId, task_id
 from hermes.core.units import EpochSeconds, Seconds, epoch_seconds, seconds
 from hermes.kanban.boards import Board as BoardEntry
 from hermes.kanban.boards import BoardError
-from hermes.kanban.tasks import completion_contract, model_pin, resolve_workspace, skill_names
+from hermes.kanban.tasks import completion_contract, model_pin, owner, resolve_workspace, skill_names
 from hermes.kanban.workers import still_running, terminate
 from hermes.services.kanban.listing import Request, _open, task_dict
 from hermes.store.kanban import KanbanStore, TaskStatus
@@ -69,7 +69,27 @@ class Board:
     @classmethod
     def open(cls, request: Request) -> Board:
         slug, store = _open(request)
-        return cls(request.boards.board(slug), store)
+        try:
+            board = cls(request.boards.board(slug), store)
+            env = request.boards.environ
+            if env.get("HERMES_KANBAN_TASK") and (
+                env.get("HERMES_CRON_SESSION") or env.get("HERMES_DELEGATED_CHILD_CONTEXT")
+            ):
+                raise KanbanRefused("an inherited session cannot act as a worker")
+            claim = owner(store, env, _now())
+            if claim:
+                if env.get("HERMES_KANBAN_BOARD", slug) != slug:
+                    raise KanbanRefused("worker may only open the assigned board")
+                board.writer = BoardWriter(store.db, holder=claim)
+            return board
+        except BaseException:
+            store.close()
+            raise
+
+    def scoped(self, raw: str) -> None:
+        """Fence worker actions to the run on the assigned card."""
+        if (claim := self.writer.holder) and claim.task != raw:
+            raise KanbanRefused(f"worker is scoped to task {claim.task}; refusing to mutate {raw}")
 
     def close(self) -> None:
         self.store.close()
@@ -79,7 +99,7 @@ def _run(request: Request, verb: Callable[[Board, Flags], int]) -> int:
     """Open the board, run the verb, print a board refusal as `main` does."""
     try:
         board = Board.open(request)
-    except BoardError as error:
+    except (BoardError, KanbanRefused, InvalidId) as error:
         return _err(f"kanban: {error}")
     try:
         return verb(board, Flags(request.args))
@@ -274,6 +294,7 @@ def _comment(board: Board, flags: Flags, profile: str) -> int:
             suffix = f"\n\n[trimmed to {limit} chars by --max-len]"
             body = body[: max(0, limit - len(suffix))].rstrip() + suffix
     raw = flags.text("task_id") or ""
+    board.scoped(raw)
     board.writer.comment(_id(raw), flags.text("author") or profile, body, _now())
     print(f"Comment added to {raw}")
     return 0
@@ -287,6 +308,7 @@ def comment_command(request: Request) -> int:
 def _assign(board: Board, flags: Flags) -> int:
     raw, wanted = flags.text("task_id") or "", flags.text("profile") or ""
     profile = None if wanted.lower() in {"none", "-", "null"} else wanted.strip().lower()
+    board.scoped(raw)
     if not board.writer.assign(_id(raw), profile, _now()):
         return _err(f"no such task: {raw}")
     print(f"Assigned {raw} to {wanted if profile else '(unassigned)'}")
@@ -370,7 +392,7 @@ def _commented(board: Board, reason: str | None, author: str, prefix: str, op: C
 
 
 def _unblock(board: Board, flags: Flags, profile: str) -> int:
-    if os.environ.get("HERMES_KANBAN_TASK"):
+    if board.writer.holder:
         return _err("kanban unblock is orchestrator-only; workers must hand off their assigned task")
     ids = flags.words("task_ids")
     if not ids:
@@ -387,13 +409,6 @@ def _unblock(board: Board, flags: Flags, profile: str) -> int:
 def unblock_command(request: Request) -> int:
     """`hermes kanban unblock`."""
     return _run(request, lambda board, flags: _unblock(board, flags, request.profile))
-
-
-def _scoped(raw: str) -> None:
-    """A worker may change only its own task (`main`'s `_worker_run_id_for`)."""
-    mine = os.environ.get("HERMES_KANBAN_TASK")
-    if mine and mine != raw:
-        raise KanbanRefused(f"worker is scoped to task {mine}; refusing to mutate {raw}")
 
 
 def _metadata(raw: str | None) -> dict[str, object] | None:
@@ -426,7 +441,10 @@ def _complete(board: Board, flags: Flags) -> int:
     failure: dict[str, str] = {}
 
     def op(task: TaskId) -> bool:
-        _scoped(task)
+        board.scoped(task)
+        if claim := board.writer.holder:
+            board.writer.complete(claim, result, summary, _now(), metadata)
+            return True
         verdict = board.writer.complete_by_hand(
             task,
             _now(),
@@ -495,7 +513,7 @@ def _block(board: Board, flags: Flags, profile: str) -> int:
         return f"Blocked {raw}{suffix}"
 
     def block(task: TaskId) -> bool:
-        _scoped(task)
+        board.scoped(task)
         return board.writer.block_by_hand(task, reason, kind, _now())
 
     return _bulk(ids, _commented(board, reason, profile, "BLOCKED", block), ok, lambda raw: f"cannot block {raw}")
@@ -508,10 +526,12 @@ def block_command(request: Request) -> int:
 
 def _reclaim(board: Board, flags: Flags) -> int:
     raw = flags.text("task_id") or ""
+    board.scoped(raw)
     task = _id(raw)
     found = board.store.task(task)
     report = terminate(found.worker_pid, found.claim_lock, found.worker_started_at) if found else None
-    if not board.writer.reclaim(task, flags.text("reason"), _now(), report):
+    writer = BoardWriter(board.store.db, expected=found, holder=board.writer.holder)
+    if not writer.reclaim(task, flags.text("reason"), _now(), report):
         return _err(f"cannot reclaim {raw} (not running or unknown id)")
     print(f"Reclaimed {raw}")
     return 0
@@ -525,12 +545,15 @@ def reclaim_command(request: Request) -> int:
 def _reassign(board: Board, flags: Flags) -> int:
     raw, wanted = flags.text("task_id") or "", flags.text("profile") or ""
     profile = None if wanted.lower() in {"none", "-", "null"} else wanted.strip().lower()
+    board.scoped(raw)
     task, reclaim = _id(raw), flags.flag("reclaim")
     if reclaim:
         found = board.store.task(task)
         if found is not None and found.status == TaskStatus.RUNNING:
             report = terminate(found.worker_pid, found.claim_lock, found.worker_started_at)
-            board.writer.reclaim(task, flags.text("reason") or "reassign", _now(), report)
+            BoardWriter(board.store.db, expected=found, holder=board.writer.holder).reclaim(
+                task, flags.text("reason") or "reassign", _now(), report
+            )
     try:
         done = board.writer.assign(task, profile, _now())
     except KanbanRefused:

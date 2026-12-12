@@ -53,6 +53,8 @@ class Move(enum.Enum):
     BLOCK_BY_HAND = "block_by_hand"  # a person: to `blocked`, `todo` (dependency) or `triage` (a loop)
     REQUEST_REVIEW = "request_review"
     REQUEST_CHANGES = "request_changes"
+    REOPEN_REVIEW = "reopen_review"
+    MANUAL_PROMOTE = "manual_promote"
     FAIL = "fail"  # crash, timeout, spawn failure: the run ends without a verdict
     TRIP = "trip"  # the failure breaker: too many failures in a row
     EXPIRE = "expire"  # the sweep ends a claim past its expiry
@@ -101,6 +103,10 @@ def rule(move: Move) -> Rule:
             return Rule(Actor.HOLDER, frozenset({S.RUNNING, S.READY}), Landing.FIXED, S.REVIEW)
         case Move.REQUEST_CHANGES:
             return Rule(Actor.HOLDER, frozenset({S.RUNNING}), Landing.PARENTS)
+        case Move.REOPEN_REVIEW:
+            return Rule(Actor.OPERATOR, frozenset({S.REVIEW}), Landing.PARENTS)
+        case Move.MANUAL_PROMOTE:
+            return Rule(Actor.OPERATOR, frozenset({S.TODO, S.BLOCKED}), Landing.FIXED, S.READY)
         case Move.FAIL | Move.EXPIRE | Move.RECLAIM:
             actor = Actor.OPERATOR if move is Move.RECLAIM else Actor.DISPATCHER
             return Rule(actor, frozenset({S.RUNNING}), Landing.RETRY)

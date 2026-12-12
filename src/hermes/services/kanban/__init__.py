@@ -15,8 +15,9 @@ import sys
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Protocol
 
+from hermes.core.config.store import Unreadable
 from hermes.kanban.boards import BoardError, Boards
-from hermes.services.kanban import board_verbs, verbs
+from hermes.services.kanban import board_verbs, cards, lifecycle, verbs
 from hermes.services.kanban.dispatch import command as dispatch_command
 from hermes.services.kanban.listing import Request, list_boards, list_tasks, request_of, stats
 from hermes.store import StoreError
@@ -44,11 +45,11 @@ def _command(verb: Callable[[Request], int]) -> Callable[[Invocation], int]:
     """Resolve the board under the same lock that protects an archive or rename."""
     def command(ctx: Invocation) -> int:
         profile = ctx.environ.get("HERMES_PROFILE") or ctx.home.profile.name
-        request = request_of(ctx.home.root, ctx.environ, ctx.args, profile)
+        request = request_of(ctx.home, ctx.environ, ctx.args, profile)
         try:
             with request.boards.lock():
                 return verb(request)
-        except (OSError, sqlite3.Error, StoreError, BoardError) as error:
+        except (OSError, sqlite3.Error, StoreError, BoardError, Unreadable) as error:
             print(f"kanban: {error}", file=sys.stderr)
             return 1
 
@@ -66,6 +67,23 @@ def point_board_at(data_root: Path, environ: Mapping[str, str], board: str, work
     return True
 
 
+init_command = _command(cards.action(cards.init))
+assignees_command = _command(cards.action(cards.assignees))
+show_command = _command(cards.action(cards.show))
+context_command = _command(cards.action(cards.show))
+log_command = _command(cards.action(cards.log))
+attach_command = _command(cards.action(cards.files))
+attachments_command = _command(cards.action(cards.files))
+attach_rm_command = _command(cards.action(cards.files))
+claim_command = _command(cards.action(lifecycle.claim))
+heartbeat_command = _command(cards.action(lifecycle.heartbeat))
+edit_command = _command(cards.action(lifecycle.edit))
+set_model_command = _command(cards.action(lifecycle.edit))
+request_review_command = _command(cards.action(lifecycle.review))
+request_changes_command = _command(cards.action(lifecycle.review))
+reopen_review_command = _command(cards.action(lifecycle.reopen))
+schedule_command = _command(cards.action(lifecycle.schedule))
+promote_command = _command(cards.action(lifecycle.promote))
 list_command = _command(lambda request: list_tasks(request, print))
 stats_command = _command(lambda request: stats(request, print))
 boards_list_command = _command(lambda request: list_boards(request, print))
@@ -98,6 +116,10 @@ __all__ = [
     "Invocation",
     "archive_command",
     "assign_command",
+    "assignees_command",
+    "attach_command",
+    "attach_rm_command",
+    "attachments_command",
     "block_command",
     "boards_create_command",
     "boards_list_command",
@@ -106,16 +128,29 @@ __all__ = [
     "boards_set_default_workdir_command",
     "boards_show_command",
     "boards_switch_command",
+    "claim_command",
     "comment_command",
     "complete_command",
+    "context_command",
     "create_command",
     "dispatch_command",
+    "edit_command",
+    "heartbeat_command",
+    "init_command",
     "link_command",
     "list_command",
+    "log_command",
     "point_board_at",
+    "promote_command",
     "reassign_command",
     "reclaim_command",
+    "reopen_review_command",
+    "request_changes_command",
+    "request_review_command",
     "runs_command",
+    "schedule_command",
+    "set_model_command",
+    "show_command",
     "stats_command",
     "unblock_command",
     "unlink_command",

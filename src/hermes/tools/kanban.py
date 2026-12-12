@@ -9,7 +9,7 @@ from contextlib import closing
 from dataclasses import asdict, dataclass
 from functools import wraps
 from pathlib import Path
-from typing import Any
+from typing import Any, Protocol
 from urllib.parse import unquote, urlsplit
 
 from hermes.core import clock
@@ -24,7 +24,7 @@ from hermes.store import StoreError, open_existing_state
 from hermes.store.catalog import Catalog
 from hermes.store.kanban import KanbanStore, Task, TaskStatus, open_board
 from hermes.store.kanban_workflow import Goal, Start
-from hermes.store.kanban_writes import BoardWriter, Claim, ClaimLost, KanbanRefused, Verdict, claim_of
+from hermes.store.kanban_writes import BoardWriter, ClaimLost, KanbanRefused, Verdict
 from hermes.tools.net import Http, HttpError, TooLarge, UrlPolicy, held_secrets, url_carries_secret
 from hermes.tools.registry import ARG_RULES, ArgRules
 from hermes.tools.registry.dispatch import tool_error
@@ -46,21 +46,6 @@ def _strings(raw: object, key: str) -> list[str]:
     if not isinstance(raw, list) or not all(isinstance(item, str) for item in raw):
         raise ValueError(f"{key} must be a list of strings")
     return [item.strip() for item in raw if item.strip()]
-
-
-def _owner(store: KanbanStore, env: Mapping[str, str]) -> Claim | None:
-    if not (name := env.get("HERMES_KANBAN_TASK")) or env.get("HERMES_CRON_SESSION"):
-        return None
-    record = store.task(task_id(name))
-    current = claim_of(record) if record else None
-    if (
-        current is None
-        or str(current.run) != env.get("HERMES_KANBAN_RUN_ID")
-        or current.lock != env.get("HERMES_KANBAN_CLAIM_LOCK")
-        or current.expires <= _now()
-    ):
-        raise ClaimLost(f"{name}: this worker no longer owns the assigned run")
-    return current
 
 
 @dataclass(frozen=True, slots=True)
@@ -135,7 +120,14 @@ class Call:
             raise KanbanRefused("only an orchestrator may route the board")
 
 
-def _operation(fn: Callable[[Call], Reply]) -> Callable[[Arguments, ToolContext], str]:
+class _Operation(Protocol):
+    @property
+    def __name__(self) -> str: ...
+
+    def __call__(self, call: Call, /) -> Reply: ...
+
+
+def _operation(fn: _Operation) -> Callable[[Arguments, ToolContext], str]:
     # A typo in "artifacts" must be refused before a terminal write (#22923).
     allowed = set(_SCHEMAS[fn.__name__]["parameters"]["properties"]) | ARG_RULES.get(fn.__name__, ArgRules()).compat
 
@@ -163,7 +155,7 @@ def _operation(fn: Callable[[Call], Reply]) -> Callable[[Arguments, ToolContext]
             if worker and not path.is_file():
                 raise ClaimLost("assigned board no longer exists")
             with closing(open_board(path)) as store:
-                writer = BoardWriter(store.db, holder=_owner(store, env))
+                writer = BoardWriter(store.db, holder=tasks.owner(store, env, _now()))
                 result = fn(Call(ctx, args, boards, boards.board(slug), store, writer, redactor, explicit))
                 return json.dumps(result, ensure_ascii=False)
         except (KanbanRefused, ValueError, OSError, StoreError, sqlite3.Error, TooLarge, HttpError) as error:

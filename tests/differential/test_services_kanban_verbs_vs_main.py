@@ -242,3 +242,41 @@ def test_board_lifecycle_as_main(tmp_path: Path) -> None:
                 rc, _clean(out, home, set()), _clean(err, home, set()), metadata, (folder / "kanban.db").exists()
             )
         assert results["main"] == results["new"], (argv, results)
+
+
+def test_card_lifecycle_as_main(tmp_path: Path) -> None:
+    seed = tmp_path / "seed"
+    seed.mkdir()
+    code, out, error = _run("main", seed, ["kanban", "create", "design", "--assignee", "default"])
+    assert code == 0, error
+    tid = ID.findall(out)[0]
+    homes = {side: tmp_path / side / "home" for side in ("main", "new")}
+    for home in homes.values():
+        shutil.copytree(seed, home)
+    differences = []
+    for args in (
+        ["assignees", "--json"],
+        ["show", tid, "--json"],
+        ["edit", tid, "--priority", "3", "--body", "Done when ready"],
+        ["set-model", tid, "m1", "--provider", "p1"],
+        ["set-model", tid, "none"],
+        ["schedule", tid, "wait", "--until", "2040-01-02T03:00:00Z"],
+        ["unblock", tid],
+        ["block", tid, "paused"],
+        ["promote", tid, "--json", "--dry-run"],
+        ["promote", tid, "go"],
+        ["attachments", tid, "--json"],
+        ["request-review", tid, "--summary", "ready to inspect"],
+        ["reopen-review", tid, "--reason", "needs validation"],
+        ["complete", tid, "--summary", "Passed"],
+        ["edit", tid, "--result", "verified", "--metadata", '{"test":"passed"}'],
+        ["runs", tid, "--json"],
+    ):
+        outputs = {}
+        for side, home in homes.items():
+            rc, out, err = _run(side, home, ["kanban", *args])
+            outputs[side] = (rc, _clean(out, home, {tid}), _clean(err, home, {tid}))
+        if outputs["main"] != outputs["new"]:
+            differences.append((args, outputs["main"], outputs["new"]))
+    assert not differences, json.dumps(differences, indent=1, ensure_ascii=False)[:6000]
+    assert _board(homes["main"]) == _board(homes["new"])

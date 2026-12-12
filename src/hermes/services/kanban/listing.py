@@ -4,7 +4,6 @@ import json
 import sys
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from pathlib import Path
 from typing import TYPE_CHECKING, Any, TypedDict
 
 from hermes.kanban.boards import BoardError, Boards, slug_of
@@ -12,6 +11,7 @@ from hermes.kanban.boards import BoardError, Boards, slug_of
 if TYPE_CHECKING:
     from argparse import Namespace
 
+    from hermes.core.home import Home
     from hermes.store.kanban import KanbanStore, Task
 
 Say = Callable[[str], None]
@@ -65,6 +65,7 @@ class Request:
     board: str | None  # `--board`, as typed
     args: Namespace
     profile: str
+    home: Home
 
 
 def _open(request: Request) -> tuple[str, KanbanStore]:
@@ -245,5 +246,5 @@ def list_boards(request: Request, say: Say) -> int:
     return 0
 
 
-def request_of(home_root: Path, environ: Mapping[str, str], args: Namespace, profile: str) -> Request:
-    return Request(Boards.at(home_root, environ), getattr(args, "board", None), args, profile)
+def request_of(home: Home, environ: Mapping[str, str], args: Namespace, profile: str) -> Request:
+    return Request(Boards.at(home.root, environ), getattr(args, "board", None), args, profile, home)
