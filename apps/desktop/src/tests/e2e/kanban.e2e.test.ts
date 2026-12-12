@@ -345,3 +345,36 @@ for (const shell of ['classic', 'portal']) {
     }
   }, 180_000)
 }
+
+for (const shell of ['classic', 'portal']) {
+  test(`kanban: ${shell}: notify only for a completion after opening the board`, async () => {
+    const w = await World.create([])
+    try {
+      const cli = (...args: string[]) =>
+        execFileSync(HERMES, ['kanban', ...args], {
+          cwd: w.home,
+          env: { ...process.env, HERMES_HOME: w.home },
+          encoding: 'utf8',
+        })
+      const create = (name: string): string =>
+        JSON.parse(cli('create', name, '--assignee', 'default', '--json')).id
+      const old = create('Prior work')
+      cli('complete', old, '--summary', 'Already checked')
+      const next = create('Current work')
+      const first = await w.launch({ prefs: { 'hermes.desktop.agentShell.v1': String(shell === 'portal') } })
+      await guard(w, first, `kanban-notice-${shell}`, async () => {
+        await first.eval('location.hash = "#/kanban"')
+        await first.waitFor(`!!${card('done')} && !!${card('ready')}`, 'completed history and queued work')
+        expect(await first.eval("document.body.innerText.includes('Task completed')")).toBe(false)
+        cli('complete', next, '--summary', 'Checked now')
+        await first.waitFor(
+          `!!${lane('done')}?.querySelector('[aria-label="Current work"]') && document.body.innerText.includes('Task completed')`,
+          'completion notification and refreshed board',
+        )
+        expect(await first.eval("document.body.innerText.split('Task completed').length - 1")).toBe(1)
+      })
+    } finally {
+      w.close()
+    }
+  }, 180_000)
+}

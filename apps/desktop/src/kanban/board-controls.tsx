@@ -1,6 +1,7 @@
 import { isJsonObject, parseJson, type KanbanBoard, type KanbanTask } from '@hermes/wire'
 import { useEffect, useState } from 'react'
 
+import { useChatProfile } from '../app/chat-profile'
 import { useServices } from '../app/services'
 import { usePageRead } from '../overlay/read'
 import {
@@ -189,8 +190,9 @@ interface BatchProps {
 
 export const BatchBar = ({ board, selected, targets, label, disabled, clear, apply }: BatchProps) => {
   const { t, backends } = useServices()
+  const activeProfile = useChatProfile()
   const { state } = usePageRead(async () =>
-    (await backends.client()).call('kanban.options', { board: board.board }),
+    (await backends.client(activeProfile)).call('kanban.options', { board: board.board }),
   )
   useEffect(() => {
     const escape = (event: KeyboardEvent) => {

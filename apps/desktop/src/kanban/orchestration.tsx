@@ -4,6 +4,7 @@
 import { useState } from 'react'
 import type { Profile, WireClient } from '@hermes/wire'
 
+import { useChatProfile } from '../app/chat-profile'
 import { useServices } from '../app/services'
 import { usePageRead } from '../overlay/read'
 import { Codicon } from '../ui/icon'
@@ -13,8 +14,9 @@ type Setting = (typeof keys)[number]
 
 export const Orchestration = () => {
   const { t, backends, profiles } = useServices()
+  const activeProfile = useChatProfile()
   const read = usePageRead(async () => {
-    const client = await backends.client()
+    const client = await backends.client(activeProfile)
     const [config, roster] = await Promise.all([
       client.call('config.get', { keys }),
       client.call('profiles.list'),
@@ -28,7 +30,7 @@ export const Orchestration = () => {
     setBusy(true)
     setError(null)
     try {
-      await write(await backends.client())
+      await write(await backends.client(activeProfile))
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : String(failure))
     } finally {

@@ -1,8 +1,9 @@
 /** The Kanban board. Collapsed rails accept drops just like expanded columns. */
 
 import type { KanbanBoard, KanbanTask } from '@hermes/wire'
-import { Fragment, useState } from 'react'
+import { Fragment, useMemo, useState } from 'react'
 
+import { useChatProfile } from '../app/chat-profile'
 import { useServices } from '../app/services'
 import { NONE } from '../core/store'
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuTrigger } from '../ui/context-menu'
@@ -16,6 +17,7 @@ import {
   type BatchAction,
 } from './board-controls'
 import { BoardSwitcher } from './board-switcher'
+import { createBoardReader } from './events'
 import { Orchestration } from './orchestration'
 import { TaskEditor, type Target } from './task-editor'
 import { useBoard } from './use-board'
@@ -57,8 +59,16 @@ interface Drag {
 }
 
 export const KanbanPage = () => {
+  const { backends } = useServices()
+  const profile = useChatProfile()
+  const watch = useMemo(createBoardReader, [])
+  return <ProfileBoard key={JSON.stringify([backends.connection, profile])} watch={watch} />
+}
+
+const ProfileBoard = ({ watch }: { readonly watch: ReturnType<typeof createBoardReader> }) => {
   const { t, backends } = useServices()
-  const { board, moving, move, error, archived, setArchived, reload, list, select } = useBoard()
+  const activeProfile = useChatProfile()
+  const { board, moving, move, error, archived, setArchived, reload, list, select } = useBoard(watch)
   const [editor, setEditor] = useState<{ board: KanbanBoard; target: Target } | null>(null)
   const open = (target: Target) => {
     if (board !== null) setEditor({ board, target })
@@ -109,7 +119,7 @@ export const KanbanPage = () => {
     setBatchError(null)
     const failed = new Map<string, string>()
     try {
-      const client = await backends.client()
+      const client = await backends.client(activeProfile)
       await Promise.all(
         selected.map(async card => {
           const ref = { board: board.board, task: card.id }

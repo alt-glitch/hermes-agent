@@ -11,6 +11,7 @@ import {
 } from '@hermes/wire'
 import { useState, type FormEvent } from 'react'
 
+import { useChatProfile } from '../app/chat-profile'
 import { useServices } from '../app/services'
 import { DialogFrame } from '../menus/dialogs'
 import { usePageRead } from '../overlay/read'
@@ -32,9 +33,10 @@ const message = (error: unknown) => (error instanceof Error ? error.message : St
 
 export const TaskEditor = (props: EditorProps) => {
   const { t, backends } = useServices()
+  const activeProfile = useChatProfile()
   const { target, board } = props
   const { state } = usePageRead(async () => {
-    const client = await backends.client()
+    const client = await backends.client(activeProfile)
     const [options, detail] = await Promise.all([
       client.call('kanban.options', { board: board.board }),
       target.kind === 'edit' ? client.call('kanban.detail', { board: board.board, task: target.task }) : null,
@@ -74,6 +76,7 @@ interface FormProps extends EditorProps {
 
 const TaskForm = ({ board, target, options, detail, busy, setBusy, close, saved }: FormProps) => {
   const { t, backends } = useServices()
+  const activeProfile = useChatProfile()
   const [request] = useState(newRequestId)
   const initial = detail?.fields
   const [workspace, setWorkspace] = useState(options.workspace)
@@ -101,7 +104,7 @@ const TaskForm = ({ board, target, options, detail, busy, setBusy, close, saved 
     setBusy(true)
     setError(null)
     try {
-      const client = await backends.client()
+      const client = await backends.client(activeProfile)
       if (target.kind === 'create') {
         await client.call('kanban.create', {
           board: board.board,
@@ -309,7 +312,8 @@ const ModelFields = ({
   readonly options: BoardOptions
 }) => {
   const { t, backends } = useServices()
-  const catalog = usePageRead(async () => (await backends.client()).call('models.list'))
+  const activeProfile = useChatProfile()
+  const catalog = usePageRead(async () => (await backends.client(activeProfile)).call('models.list'))
   const providers = catalog.state.value?.providers ?? []
   const [provider, setProvider] = useState(initial?.model?.provider ?? '')
   const models = providers.find(entry => entry.id === provider)?.models ?? []
@@ -381,6 +385,7 @@ const TaskHistory = ({
   saved,
 }: Pick<FormProps, 'board' | 'busy' | 'setBusy' | 'saved'> & { readonly detail: TaskDetail }) => {
   const { t, backends } = useServices()
+  const activeProfile = useChatProfile()
   const [comments, setComments] = useState(detail.comments)
   const [text, setText] = useState('')
   const [error, setError] = useState<string | null>(null)
@@ -390,13 +395,13 @@ const TaskHistory = ({
     setError(null)
     try {
       const note = await (
-        await backends.client()
+        await backends.client(activeProfile)
       ).call('kanban.comment', { board: board.board, task: detail.card.id, body: text.trim() })
       setComments(current => [...current, note])
       setText('')
       if (requeue) {
         await (
-          await backends.client()
+          await backends.client(activeProfile)
         ).call('kanban.reclaim', { board: board.board, task: detail.card.id, run: detail.card.run ?? null })
         saved()
       }

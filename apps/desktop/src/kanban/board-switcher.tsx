@@ -3,6 +3,7 @@
 import { isJsonArray, parseJson, type BoardInfo, type BoardList } from '@hermes/wire'
 import { useState, type FormEvent } from 'react'
 
+import { useChatProfile } from '../app/chat-profile'
 import { useServices } from '../app/services'
 import { DialogFrame } from '../menus/dialogs'
 import { usePageRead } from '../overlay/read'
@@ -29,6 +30,7 @@ interface SwitcherProps {
 
 export const BoardSwitcher = ({ list, slug, disabled, choose }: SwitcherProps) => {
   const { t, kv, backends, bridge, toasts } = useServices()
+  const activeProfile = useChatProfile()
   const [transferring, setTransferring] = useState(false)
   const keys = boardKeys(backends.connection)
   const [action, setAction] = useState<Action | null>(null)
@@ -57,7 +59,7 @@ export const BoardSwitcher = ({ list, slug, disabled, choose }: SwitcherProps) =
         })
         if (destination === null) return
         const result = await (
-          await backends.client()
+          await backends.client(activeProfile)
         ).call('kanban.export_board', { board: slug, destination })
         toasts.show({
           kind: 'success',
@@ -72,7 +74,9 @@ export const BoardSwitcher = ({ list, slug, disabled, choose }: SwitcherProps) =
           title: t.t('plugins.kanban.importBoardTitle'),
         })
         if (!file) return
-        const result = await (await backends.client()).call('kanban.import_board', { archive: file.path })
+        const result = await (
+          await backends.client(activeProfile)
+        ).call('kanban.import_board', { archive: file.path })
         choose(result.board)
         const notes = [...result.warnings]
         if (result.board !== result.requested_board)
@@ -237,9 +241,10 @@ const BoardDialog = ({
   readonly saved: (slug: string) => void
 }) => {
   const { t, backends, toasts } = useServices()
+  const activeProfile = useChatProfile()
   const hasProject = action.kind === 'create' || action.kind === 'settings'
   const { state } = usePageRead(async () =>
-    hasProject ? (await backends.client()).call('projects.list') : { projects: [] },
+    hasProject ? (await backends.client(activeProfile)).call('projects.list') : { projects: [] },
   )
   const [name, setName] = useState(action.kind === 'create' ? '' : action.before.name)
   const [project, setProject] = useState(action.kind === 'create' ? '' : (action.before.project ?? ''))
@@ -265,7 +270,7 @@ const BoardDialog = ({
     setBusy(true)
     setError(null)
     try {
-      const client = await backends.client()
+      const client = await backends.client(activeProfile)
       if (action.kind === 'archive') {
         const result = await client.call('kanban.archive_board', { before: action.before })
         toasts.show({

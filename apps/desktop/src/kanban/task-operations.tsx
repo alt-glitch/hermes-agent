@@ -1,6 +1,7 @@
 import type { KanbanBoard, TaskDetail, TaskEstimate, TaskFile, WorkerLog } from '@hermes/wire'
 import { useRef, useState } from 'react'
 
+import { useChatProfile } from '../app/chat-profile'
 import { useServices } from '../app/services'
 import { Codicon } from '../ui/icon'
 
@@ -8,6 +9,7 @@ const message = (err: unknown) => (err instanceof Error ? err.message : String(e
 
 export const Estimate = ({ board }: { readonly board: string }) => {
   const { t, backends } = useServices()
+  const activeProfile = useChatProfile()
   const [estimate, setEstimate] = useState<TaskEstimate>()
   const [error, setError] = useState<string>()
   const [waiting, setWaiting] = useState(false)
@@ -17,7 +19,7 @@ export const Estimate = ({ board }: { readonly board: string }) => {
     setWaiting(true)
     setError(undefined)
     try {
-      const client = await backends.client()
+      const client = await backends.client(activeProfile)
       setEstimate(
         await client.call('kanban.estimate', {
           board,
@@ -78,6 +80,7 @@ interface Props {
 
 export const Operations = ({ board, detail, busy, setBusy, saved, edited }: Props) => {
   const { t, backends } = useServices()
+  const activeProfile = useChatProfile()
   const { card } = detail
   const [files, setFiles] = useState(detail.attachments ?? [])
   const [parents, setParents] = useState(detail.parents)
@@ -92,7 +95,7 @@ export const Operations = ({ board, detail, busy, setBusy, saved, edited }: Prop
     setBusy(true)
     setError(undefined)
     try {
-      await work(await backends.client())
+      await work(await backends.client(activeProfile))
     } catch (failure) {
       setError(message(failure))
     } finally {
