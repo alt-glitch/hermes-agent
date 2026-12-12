@@ -572,6 +572,23 @@ def resolve_call(
         else f"'{name}' is not available in this session. Use tool_search to find tools you can call."))
 
 
+def invoked_name(name: str, arguments: str) -> str:
+    """The local producer of a recorded tool result, including a deferred call.
+
+    Multi-call batches can only run hosted tools. Malformed invocations have no local producer.
+    """
+    if name != CALL:
+        return name
+    try:
+        args = json.loads(arguments, strict=False)
+    except ValueError:
+        return name
+    if not isinstance(args, dict):
+        return name
+    calls = _parse_calls(args)
+    return calls[0].name if isinstance(calls, list) and len(calls) == 1 else name
+
+
 def _parse_calls(args: Mapping[str, object]) -> list[_Call] | str:
     """`{"calls": [{name, arguments}]}`; also the single `{name, arguments}` shape and a JSON-string
     `calls`, both of which models send."""

@@ -28,6 +28,7 @@ from typing import TYPE_CHECKING
 from hermes.gateway import texts as texts
 from hermes.gateway.config import Streaming
 from hermes.gateway.delivery.progress import Lines, parse_arguments
+from hermes.gateway.delivery.voice import TurnSpeech
 from hermes.gateway.delivery.writes import Lane, Reply
 from hermes.gateway.inbound import media
 from hermes.gateway.types import (
@@ -105,14 +106,12 @@ class Served:
     turn: str
     target: ReplyTarget
     lane: Lane
+    speech: TurnSpeech
     typing: asyncio.Task[None] | None = None
     replies: dict[str, Reply] = field(default_factory=dict)
     buffers: dict[str, str] = field(default_factory=dict)
     flushed_at: float = 0.0
     shown: bool = False
-    voice_input: bool = False
-    explicit_speech: bool = False
-    voice_reply: str = ""
     drafts: Drafts = Drafts.UNTRIED
     progress: Progress = field(default_factory=Progress)
     reactions: Reactions | None = None
@@ -234,7 +233,7 @@ class Feed:
         if target is None or lane is None:
             self.last = None   # the session went on elsewhere (desktop, terminal): its notices stay there
             return
-        served = self.last = Served(turn=turn, target=target, lane=lane, voice_input=was_voice)
+        served = self.last = Served(turn=turn, target=target, lane=lane, speech=TurnSpeech(was_voice))
         self.turns[turn] = served
         if self.runtime.typing_on(target.chat.platform) and lane.caps.typing:
             served.typing = asyncio.get_running_loop().create_task(self._typing(lane, target))
@@ -253,8 +252,6 @@ class Feed:
         served = self.turns.get(turn)
         if served is None:
             return
-        if name == "text_to_speech":
-            served.explicit_speech = True
         display = self.runtime.display(served.target.chat.platform)
         if display.tool_progress == "off" or not served.lane.caps.edit:   # `main`: no edits, no progress
             return
@@ -286,9 +283,12 @@ class Feed:
         await progress.bubble.show(progress.lines.text(), final=True)
 
     async def _committed(self, message: Message, turn: str | None) -> None:
-        if message.role != "assistant" or turn is None or turn not in self.turns:
+        if turn is None or turn not in self.turns:
             return
         served = self.turns[turn]
+        served.speech.observe(message)
+        if message.role != "assistant":
+            return
         text = text_of(message).strip()
         served.buffers.pop(message.id, None)
         has_calls = any(part.kind == "tool_call" for part in message.parts)
@@ -310,10 +310,11 @@ class Feed:
             if await reply.show(text, final=True):
                 served.shown = True
                 if not has_calls and not files and message.display_kind not in ("failed_turn", "hidden"):
-                    served.voice_reply = text
+                    served.speech.reply = text
             elif reply.failed:
                 await self._say(served, texts.DELIVERY_FAILED)
         for directive in files:
+            served.speech.sent.add(directive.path)
             caption = media.LONG_REPLY_CAPTION if directive.path.name.startswith("reply-") and not text else None
             if await self._send_file(served, directive, caption):
                 served.shown = True
@@ -390,6 +391,11 @@ class Feed:
         if (outcome == "answered" and bubble is not None
                 and self.runtime.display(served.target.chat.platform).cleanup_progress):
             await bubble.retract()
+        if outcome == "answered" and served.speech.tags:
+            files = await asyncio.to_thread(served.speech.attachments, self.runtime.home, self.runtime.settings.media)
+            for directive in files:
+                if await self._send_file(served, directive, None):
+                    served.shown = True
         if outcome == "failed":
             await self._say(served, texts.turn_failed(error))
         elif outcome == "answered" and not served.shown:
@@ -397,12 +403,12 @@ class Feed:
         if served.reactions is not None:
             done = {"answered": served.reactions.done, "failed": served.reactions.failed}.get(outcome)
             self._react(served, done)
-        if (outcome == "answered" and served.voice_reply and not served.explicit_speech
-                and not served.voice_reply.startswith("Error:") and self.runtime.speaker is not None):
+        if (outcome == "answered" and served.speech.reply and not served.speech.calls
+                and not served.speech.reply.startswith("Error:") and self.runtime.speaker is not None):
             bot = self.runtime.served(served.target.chat.platform)
             if bot is not None and bot.voice is not None:
                 await bot.voice.deliver(self.runtime.speaker, served.lane, served.target, turn,
-                                        served.voice_reply, voice_input=served.voice_input)
+                                        served.speech.reply, voice_input=served.speech.voice_input)
         held, self.held = self.held, []
         for line in held:
             await self._line(served, line)

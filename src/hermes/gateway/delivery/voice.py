@@ -4,7 +4,7 @@ import asyncio
 import logging
 import tempfile
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from hermes.core import fs
@@ -12,12 +12,16 @@ from hermes.core.config.store import Unreadable
 from hermes.core.config.views import VoiceSection
 from hermes.core.home import Home
 from hermes.core.i18n import Strings
-from hermes.core.json import JsonObject
+from hermes.core.json import JsonObject, NotJson, parse_object
+from hermes.core.media_delivery import Policy
 from hermes.core.scalars import parse_bool
 from hermes.gateway.delivery.writes import Lane
+from hermes.gateway.inbound import media
 from hermes.gateway.types import ChatRef, MediaKind, Outbound, Outcome, OutFile, ReplyTarget
+from hermes.rpc.types import Message
 from hermes.tools.media.stt import HomeSpeech
 from hermes.tools.media.tts import SynthesisError, voice_files
+from hermes.tools.registry import tool_search
 from pm import Extras, Layout
 
 log = logging.getLogger("hermes.gateway.voice")
@@ -127,3 +131,44 @@ class ChatVoice:
                         break
         except (SynthesisError, OSError, ValueError, Unreadable) as error:
             log.warning("%s: cannot produce voice reply (%s)", platform, type(error).__name__)
+
+
+@dataclass(slots=True)
+class TurnSpeech:
+    """Associate audio with this turn's TTS call IDs. Other tools may quote arbitrary MEDIA: text."""
+
+    voice_input: bool
+    reply: str = ""
+    calls: set[str] = field(default_factory=set)
+    tags: list[str] = field(default_factory=list)
+    sent: set[Path] = field(default_factory=set)
+
+    def observe(self, message: Message) -> None:
+        for part in message.parts:
+            if message.role == "assistant" and part.kind == "tool_call":
+                if tool_search.invoked_name(part.name, part.arguments) == "text_to_speech":
+                    self.calls.add(part.call)
+            elif (message.role == "tool" and part.kind == "tool_result" and part.call in self.calls
+                  and not part.is_error and part.end in (None, "succeeded")):
+                try:
+                    result = parse_object(part.content)
+                except NotJson:
+                    # Older TTS tools returned the directive itself.
+                    if part.content.lstrip().startswith(("MEDIA:", "[[audio_as_voice]]")):
+                        self.tags.append(part.content)
+                    continue
+                tag = result.get("media_tag")
+                if result.get("success") is True and isinstance(tag, str):
+                    self.tags.append(tag)
+
+    def attachments(self, home: Home, policy: Policy) -> list[media.Directive]:
+        """Apply the same delivery policy as an explicit MEDIA: line and avoid a second copy."""
+        found: list[media.Directive] = []
+        seen = set(self.sent)
+        for tag in self.tags:
+            files, _ = media.directives(tag, home=home, policy=policy)
+            for file in files:
+                if file.kind in (MediaKind.AUDIO, MediaKind.VOICE) and file.path not in seen:
+                    seen.add(file.path)
+                    found.append(file)
+        return found

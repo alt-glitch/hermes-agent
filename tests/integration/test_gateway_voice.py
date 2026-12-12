@@ -9,7 +9,8 @@ from pathlib import Path
 from tests.integration.test_gateway_reactions import Agent
 
 from hermes.core.home import Home
-from hermes.gateway.delivery.voice import ChatVoice, speech
+from hermes.core.media_delivery import Policy
+from hermes.gateway.delivery.voice import ChatVoice, TurnSpeech, speech
 from hermes.gateway.delivery.writes import Lane
 from hermes.gateway.platforms.loopback import LoopbackAdapter
 from hermes.gateway.process.assembly import start, stop
@@ -24,6 +25,7 @@ from hermes.gateway.types import (
     Sender,
     ids,
 )
+from hermes.rpc.types import Message, MessageId, ToolCallId, ToolCallPart, ToolResultPart
 
 
 def chat(chat_id: str = "42", platform: str = "loopback") -> ChatRef:
@@ -156,3 +158,44 @@ def test_voice_commands_voice_notes_and_typed_turns_across_restart(tmp_path: Pat
 
     asyncio.run(scenario(restarted=False))
     asyncio.run(scenario(restarted=True))
+
+
+def test_only_the_matching_speech_call_can_supply_audio(tmp_path: Path) -> None:
+    home = Home.at(tmp_path)
+    clip = home.mkdir("cache", "audio") / "note.ogg"
+    clip.write_bytes(b"OggS")
+    log = clip.with_name("log.ogg")
+    log.write_bytes(b"unrelated tool output")
+    speech = TurnSpeech(voice_input=True)
+    calls = (
+        ToolCallPart(call=ToolCallId("a"), name="tool_call",
+                     arguments=json.dumps({"calls": [{"name": "session_search", "arguments": {}}]})),
+        ToolCallPart(call=ToolCallId("b"), name="tool_call",
+                     arguments=json.dumps({"calls": json.dumps([{"name": "text_to_speech", "arguments": {}}])})),
+        ToolCallPart(call=ToolCallId("c"), name="text_to_speech", arguments="{}"),
+    )
+    speech.observe(Message(id=MessageId("calls"), role="assistant", parts=calls, created_at=0))
+    assert speech.calls == {"b", "c"}
+    tag = f"[[audio_as_voice]]\nMEDIA:{clip}"
+    for call, contents in (("a", f"MEDIA:{log}"), ("b", json.dumps({"success": True, "media_tag": tag})),
+                           ("c", tag), ("missing", f"MEDIA:{log}")):
+        part = ToolResultPart(call=ToolCallId(call), name="tool_call", content=contents)
+        speech.observe(Message(id=MessageId(call), role="tool", parts=(part,), created_at=0))
+    files = speech.attachments(home, Policy(strict=True))
+    assert [(file.path, file.kind) for file in files] == [(clip, MediaKind.VOICE)]
+    speech.sent.add(clip)
+    assert not speech.attachments(home, Policy(strict=True))
+
+
+def test_failed_or_invalid_tool_results_cannot_send_an_attachment(tmp_path: Path) -> None:
+    home = Home.at(tmp_path)
+    secret = home.path / ".env"
+    secret.write_text("LOCAL_TEST=true")
+    clip = home.mkdir("cache", "audio") / "failed.ogg"
+    clip.write_bytes(b"OggS")
+    speech = TurnSpeech(voice_input=False, calls={"tts"})
+    for error, content in ((True, f"MEDIA:{clip}"), (False, f"MEDIA:{secret}"),
+                           (False, json.dumps({"success": False, "media_tag": f"MEDIA:{clip}"}))):
+        part = ToolResultPart(call=ToolCallId("tts"), name="text_to_speech", content=content, is_error=error)
+        speech.observe(Message(id=MessageId("tool"), role="tool", parts=(part,), created_at=0))
+    assert not speech.attachments(home, Policy())
