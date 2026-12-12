@@ -3,8 +3,20 @@
  * on any path as in `main`, made canonical first (`workspace/paths.ts`).
  */
 
-import { readFile, stat, writeFile } from 'node:fs/promises'
-import { basename, extname, resolve } from 'node:path'
+import { randomUUID } from 'node:crypto'
+import {
+  access,
+  constants,
+  lstat,
+  open,
+  readFile,
+  rename,
+  stat,
+  unlink,
+  writeFile,
+  type FileHandle,
+} from 'node:fs/promises'
+import { basename, dirname, extname, join, resolve } from 'node:path'
 import type { FileContent, PickedFile } from '@hermes/desktop-ipc'
 import { resolvePath } from './workspace/paths.ts'
 
@@ -57,4 +69,45 @@ export async function readFileContent(input: string, home: string): Promise<File
 
 export async function writeFileText(input: string, text: string, home: string): Promise<void> {
   await writeFile((await resolvePath(input, home)).path, text, 'utf8')
+}
+
+async function destination(path: string) {
+  try {
+    const info = await lstat(path, { bigint: true })
+    if (!info.isFile()) throw new Error('Choose a regular file for this export.')
+    return info
+  } catch (error) {
+    if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return null
+    throw error
+  }
+}
+
+/** Publish only a complete export. Stage beside the chosen file, keeping
+ * the old bytes in place on a write, flush, close or rename error. */
+export async function saveExport(path: string, write: (file: FileHandle) => Promise<void>): Promise<void> {
+  const before = await destination(path)
+  if (before) await access(path, constants.W_OK)
+  const staged = join(dirname(path), '.hermes-' + randomUUID() + '.tmp')
+  const file = await open(staged, 'wx', 0o600)
+  try {
+    try {
+      await write(file)
+      if (before) {
+        const current = await file.stat({ bigint: true })
+        if (current.uid !== before.uid || current.gid !== before.gid)
+          await file.chown(Number(before.uid), Number(before.gid))
+        await file.chmod(Number(before.mode & 0o777n))
+      }
+      await file.sync()
+    } finally {
+      await file.close()
+    }
+    const after = await destination(path)
+    if (after?.dev !== before?.dev || after?.ino !== before?.ino || after?.ctimeNs !== before?.ctimeNs)
+      throw new Error('The chosen file changed during export.')
+    await rename(staged, path)
+  } catch (error) {
+    await unlink(staged).catch(() => undefined)
+    throw error
+  }
 }

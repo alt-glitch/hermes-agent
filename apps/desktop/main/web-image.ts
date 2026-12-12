@@ -1,4 +1,4 @@
-import { writeFile } from 'node:fs/promises'
+import { saveExport } from './files.ts'
 import { imageExtension } from './media.ts'
 
 const MAX_BYTES = 25 << 20
@@ -52,6 +52,6 @@ export async function saveWebImage(
   if (!length) throw new Error('The image is empty.')
   const path = await choose(imageName(url, ext))
   if (!path) return false
-  await writeFile(path, Buffer.concat(chunks, length))
+  await saveExport(path, file => file.writeFile(Buffer.concat(chunks, length)))
   return true
 }

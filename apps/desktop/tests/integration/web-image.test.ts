@@ -1,7 +1,8 @@
 import { afterAll, expect, test } from 'bun:test'
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { saveExport } from '../../main/files.ts'
 import { saveWebImage } from '../../main/web-image.ts'
 
 const tmp = process.env['DESKTOP_TEST_TMP'] ?? tmpdir()
@@ -98,4 +99,43 @@ test('local paths, credentials, redirects, non-images and oversized bodies never
   expect(dialogs).toBe(0)
   expect(cancelled).toBe(true)
   expect(over.locked).toBe(false)
+})
+
+test('a partial export or full disk preserves the destination, a retry preserves permissions', async () => {
+  const path = join(root, 'existing.png')
+  writeFileSync(path, 'original', { mode: 0o640 })
+  const mode = statSync(path).mode & 0o777
+  const before = readdirSync(root)
+  const full = Object.assign(new Error('disk full'), { code: 'ENOSPC' })
+  await expect(
+    saveExport(path, async file => {
+      await file.writeFile(pixel.subarray(0, 8))
+      throw full
+    }),
+  ).rejects.toBe(full)
+  expect(readFileSync(path, 'utf8')).toBe('original')
+  expect(readdirSync(root)).toEqual(before)
+  expect(
+    await saveWebImage(
+      origin,
+      async () => path,
+      async () => image(),
+    ),
+  ).toBe(true)
+  expect(readFileSync(path)).toEqual(pixel)
+  expect(statSync(path).mode & 0o777).toBe(mode)
+  expect(readdirSync(root)).toEqual(before)
+})
+
+test('another save to the same name while the image is staged wins', async () => {
+  const path = join(root, 'raced.png')
+  const before = readdirSync(root)
+  await expect(
+    saveExport(path, async file => {
+      await file.writeFile(pixel)
+      writeFileSync(path, 'other save')
+    }),
+  ).rejects.toThrow('changed during export')
+  expect(readFileSync(path, 'utf8')).toBe('other save')
+  expect(readdirSync(root).toSorted()).toEqual([...before, 'raced.png'].toSorted())
 })
