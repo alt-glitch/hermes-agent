@@ -137,6 +137,9 @@ def test_guest_owns_compressed_session_paths(tmp_path: Path, monkeypatch: pytest
             workspace.preview_file(call, methods.PreviewWorkspace(
                 session=tip, cwd=str(root), path="host.txt", source=page.source))
         with pytest.raises(Fail, match="separate filesystem"):
+            workspace.download(call, methods.DownloadWorkspace(
+                session=tip, cwd=str(root), path="host.txt", source=page.source, version="stale"))
+        with pytest.raises(Fail, match="separate filesystem"):
             workspace.rename(call, methods.RenameWorkspace(
                 session=tip, cwd=str(root), path="host.txt", source=page.source, name="moved", version="stale"))
         assert (root / "host.txt").read_text() == "host only"
@@ -307,10 +310,12 @@ def test_workspace_rename_is_bound_to_one_live_entry_and_never_replaces(tmp_path
         listing = client.ok("files.browse", params)
         folder = {**params, "source": listing["source"], "path": "my notes"}
         page = client.ok("files.browse", folder)
-        if not workspace_rename._available():
-            assert not listing["rename_versions"] and not page["rename_versions"]
+        if not workspace_rename.available():
+            assert not listing["can_rename"] and not page["can_rename"]
+            assert listing["versions"][sub.name] and page["versions"][draft.name]
             return
-        request = {**folder, "path": "my notes/draft #1.txt", "version": page["rename_versions"][draft.name],
+        assert page["can_rename"] and listing["can_rename"]
+        request = {**folder, "path": "my notes/draft #1.txt", "version": page["versions"][draft.name],
                    "name": "done.txt"}
         assert client.fails("files.rename", {**request, "session": "sibling"}) == "conflict"
         assert client.fails("files.rename", {**request, "name": "keep.txt"}) == "conflict"
@@ -321,15 +326,15 @@ def test_workspace_rename_is_bound_to_one_live_entry_and_never_replaces(tmp_path
         draft.write_text("second")
         assert client.fails("files.rename", request) == "conflict"
         fresh = client.ok("files.browse", folder)
-        request["version"] = fresh["rename_versions"][draft.name]
+        request["version"] = fresh["versions"][draft.name]
         assert client.ok("files.rename", request) == {"name": "done.txt", "directory": False}
         assert not draft.exists()
         assert (sub / "done.txt").read_text() == "second"
         assert (sub / "first").read_text() == "first"
-        assert client.fails("files.rename", {**folder, "version": listing["rename_versions"][sub.name],
+        assert client.fails("files.rename", {**folder, "version": listing["versions"][sub.name],
                                               "name": "finished"}) == "conflict"
         latest = client.ok("files.browse", params)
-        assert client.ok("files.rename", {**folder, "version": latest["rename_versions"][sub.name],
+        assert client.ok("files.rename", {**folder, "version": latest["versions"][sub.name],
                                            "name": "finished"}) == {"name": "finished", "directory": True}
         assert (root / "finished" / "done.txt").read_text() == "second"
         assert (root / "finished" / "keep.txt").read_text() == "keep"
@@ -338,7 +343,7 @@ def test_workspace_rename_is_bound_to_one_live_entry_and_never_replaces(tmp_path
 
 
 def test_workspace_rename_inspects_both_names_and_all_children(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    if not workspace_rename._available():
+    if not workspace_rename.available():
         pytest.skip("exclusive directory-relative rename unavailable on this host")
     monkeypatch.setenv("HOME", str(tmp_path))
     home, root = tmp_path / "agent", tmp_path / "project"
@@ -355,7 +360,7 @@ def test_workspace_rename_inspects_both_names_and_all_children(tmp_path: Path, m
         def denied() -> None:
             page = client.ok("files.browse", params)
             request = {**params, "source": page["source"], "path": "sub",
-                       "version": page["rename_versions"]["sub"], "name": "moved"}
+                       "version": page["versions"]["sub"], "name": "moved"}
             assert client.fails("files.rename", request) == "not_found"
             assert sub.exists() and child.read_text() == "ok" and not (root / "moved").exists()
 
@@ -377,7 +382,7 @@ def test_workspace_rename_inspects_both_names_and_all_children(tmp_path: Path, m
         denied()
         (tmp_path / ".ssh").unlink()
         page = client.ok("files.browse", params)
-        request = {**params, "source": page["source"], "path": "sub", "version": page["rename_versions"]["sub"]}
+        request = {**params, "source": page["source"], "path": "sub", "version": page["versions"]["sub"]}
         assert client.fails("files.rename", {**request, "name": "AGENTS.md"}) == "not_found"
         assert client.fails("files.rename", {**request, "path": "../sub", "name": "ok"}) == "invalid_params"
         assert client.fails("files.rename", {**request, "path": "", "name": "ok"}) == "invalid_params"
@@ -406,13 +411,18 @@ def test_rename_rechecks_owner_parent_and_destination(tmp_path: Path, monkeypatc
         nested = replace(params, path="docs", source=page.source)
         entry = workspace.browse(call, nested)
         request = methods.RenameWorkspace(session=params.session, cwd=params.cwd, source=page.source, path="docs/file",
-                                           name="renamed", version=entry.rename_versions.get("file", "unavailable"))
+                                           name="renamed", version=entry.versions.get("file", "unavailable"))
         with monkeypatch.context() as patch:
-            patch.setattr(workspace_rename, "_available", lambda: False)
-            assert workspace.browse(call, nested).rename_versions == {}
+            patch.setattr(workspace_rename, "sys", SimpleNamespace(platform="win32"))
+            patch.setattr(os, "supports_dir_fd", set())
+            readonly = workspace.browse(call, nested)
+            assert not readonly.can_rename and readonly.versions == entry.versions
+            check = methods.DownloadWorkspace(session=params.session, cwd=params.cwd, path=request.path,
+                                              source=page.source, version=readonly.versions["file"])
+            assert base64.b64decode(workspace.download(call, check).data) == b"first"
             with pytest.raises(Fail, match="cannot rename"):
                 workspace.rename(call, request)
-        if not workspace_rename._available():
+        if not workspace_rename.available():
             return
         with monkeypatch.context() as patch:
             patch.setattr(services, "home", Home.at(tmp_path / "another"))
@@ -465,9 +475,58 @@ def test_gateway_workspace_never_renames_the_real_home_behind_a_link(tmp_path: P
         page = client.ok("files.browse", params)
         folder = {**params, "source": page["source"], "path": "nested"}
         assert client.ok("files.browse", folder)["entries"] == []
-        if workspace_rename._available():
-            request = {**folder, "version": page["rename_versions"]["nested"], "name": "moved"}
+        if workspace_rename.available():
+            request = {**folder, "version": page["versions"]["nested"], "name": "moved"}
             assert client.fails("files.rename", request) == "not_found"
             assert home.samefile(actual) and not (root / "moved").exists()
+    finally:
+        client.close()
+
+
+def test_gateway_download_rechecks_workspace_source_and_entry_on_every_block(tmp_path: Path) -> None:
+    root, home = tmp_path / "project", tmp_path / "agent"
+    root.mkdir()
+    home.mkdir()
+    _chat(home, "selected", root)
+    _chat(home, "another", root)
+    path = root / "report #1.bin"
+    first = b"A" * (1 << 20)
+    path.write_bytes(first + b"tail")
+    client = Client(home)
+    params = {"session": "selected", "cwd": str(root)}
+    try:
+        listing = client.ok("files.browse", params)
+        request = {**params, "source": listing["source"], "path": path.name,
+                   "version": listing["versions"][path.name]}
+        chunk = client.ok("files.download", request)
+        assert chunk["version"] == request["version"]
+        assert chunk["size"] == len(first) + 4 and base64.b64decode(chunk["data"]) == first
+        rest = {**request, "offset": len(first)}
+        assert base64.b64decode(client.ok("files.download", rest)["data"]) == b"tail"
+        for offset in (-1, len(first) + 4, 1 << 30):
+            assert client.fails("files.download", {**request, "offset": offset}) == "invalid_params"
+        for changes in ({"version": "fake"}, {"source": "fake"}, {"session": "another"}):
+            assert client.fails("files.download", {**rest, **changes}) == "conflict"
+        assert client.fails("files.download", {**rest, "path": "../secrets"}) == "invalid_params"
+        (home / "config.yaml").write_text("terminal:\n  backend: ssh\n")
+        assert client.fails("files.download", rest) == "unsupported"
+        (home / "config.yaml").unlink()
+        path.rename(root / "renamed")
+        path.write_bytes(first + b"new!")
+        assert client.fails("files.download", rest) == "conflict"
+        assert client.fails("files.download", request) == "conflict"
+        path.unlink()
+        path.symlink_to(root / "renamed")
+        assert client.fails("files.download", rest) == "not_found"
+        path.unlink()
+        path.touch()
+        empty = client.ok("files.browse", params)
+        block = client.ok("files.download", {**request, "version": empty["versions"][path.name]})
+        assert block["data"] == "" and block["size"] == 0
+        with path.open("wb") as stream:
+            stream.truncate(256 * 1024 * 1024 + 1)
+        oversized = client.ok("files.browse", params)
+        assert client.fails("files.download", {
+            **request, "version": oversized["versions"][path.name]}) == "invalid_params"
     finally:
         client.close()

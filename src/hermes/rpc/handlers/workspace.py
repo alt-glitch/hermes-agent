@@ -11,8 +11,15 @@ import stat
 from typing import TYPE_CHECKING
 
 from hermes.rpc import methods as m
-from hermes.rpc.artifact_files import DirectoryIdentity, checked_path, folder_entries, read
-from hermes.rpc.artifacts import ArtifactFile
+from hermes.rpc.artifact_files import (
+    DirectoryIdentity,
+    checked_path,
+    download_entry,
+    entry_version,
+    listed_entries,
+    read,
+)
+from hermes.rpc.artifacts import ArtifactChunk, ArtifactFile
 from hermes.rpc.handlers import folders, workspace_rename
 from hermes.rpc.handlers.completion import terminal
 from hermes.rpc.handlers.records import session_ref
@@ -33,6 +40,7 @@ def register(handlers: Handlers[Services]) -> None:
     handlers.add(m.FILES_LIST)(list_files)
     handlers.add(m.FILES_BROWSE)(browse)
     handlers.add(m.FILES_PREVIEW)(preview_file)
+    handlers.add(m.FILES_DOWNLOAD)(download)
     handlers.add(m.FILES_RENAME)(rename)
 
 
@@ -76,17 +84,14 @@ def browse(call: Call[Services], params: m.ListWorkspace, *, versions: bool = Tr
         root, source, _ = _workspace(call, params)
         home = call.services.home
         directory = checked_path(home, params.cwd, str(root.path / params.path)) if params.path else root.path
-        entries = (
-            m.WorkspaceEntry(name=name, directory=item.endswith("/"))
-            for item in folder_entries(home, directory, root=root)
-            if (name := item.removesuffix("/")) > (params.after or "")
-            and not workspace_rename.hidden(name)
-        )
-        page = heapq.nsmallest(_PAGE + 1, entries, key=lambda item: item.name)
-        rows = tuple(page[:_PAGE])
+        entries = ((name, info) for name, info in listed_entries(home, directory, root=root)
+                   if name > (params.after or "") and not workspace_rename.hidden(name))
+        page = heapq.nsmallest(_PAGE + 1, entries, key=lambda item: item[0])
+        shown = page[:_PAGE]
+        rows = tuple(m.WorkspaceEntry(name=name, directory=stat.S_ISDIR(info.st_mode)) for name, info in shown)
+        tokens = {name: entry_version(source, directory / name, info) for name, info in shown} if versions else {}
         return m.WorkspaceBrowse(entries=rows, more=len(page) > _PAGE, source=source,
-                                 rename_versions=workspace_rename.versions(root, directory, source, rows)
-                                 if versions else {})
+                                 versions=tokens, can_rename=versions and workspace_rename.available())
     except (OSError, RuntimeError, ValueError):
         raise Fail("not_found", "This workspace folder is unavailable.") from None
 
@@ -95,6 +100,18 @@ def preview_file(call: Call[Services], params: m.PreviewWorkspace) -> ArtifactFi
     try:
         root, _, _ = _workspace(call, params)
         return read(call.services.home, params.cwd, str(root.path / params.path), root=root)
+    except (OSError, RuntimeError, ValueError):
+        raise Fail("not_found", "This workspace file is unavailable.") from None
+
+
+def download(call: Call[Services], params: m.DownloadWorkspace) -> ArtifactChunk:
+    try:
+        root, source, _ = _workspace(call, params)
+        path = checked_path(call.services.home, params.cwd, str(root.path / params.path))
+        if (not params.path or any(workspace_rename.hidden(part) for part in params.path.split("/"))
+                or path.is_relative_to(call.services.home.root)):
+            raise PermissionError
+        return download_entry(path, root, source, params.version, params.offset)
     except (OSError, RuntimeError, ValueError):
         raise Fail("not_found", "This workspace file is unavailable.") from None
 

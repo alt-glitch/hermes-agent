@@ -3,14 +3,13 @@ directory and rely on the filesystem to refuse destination collisions."""
 
 import ctypes
 import errno
-import hashlib
 import os
 import stat
 import sys
 from pathlib import Path
 
 from hermes.rpc import methods as m
-from hermes.rpc.artifact_files import DirectoryIdentity, credential_aliases, sensitive
+from hermes.rpc.artifact_files import DirectoryIdentity, credential_aliases, entry_version, sensitive
 from hermes.rpc.server import Fail
 from hermes.tools import ToolContext
 from hermes.tools.files.paths import write_block_error
@@ -23,7 +22,7 @@ _LIMIT = 10_000
 _SKIP = frozenset({"node_modules", "bower_components", "build", "dist", "target", "venv", "__pycache__", "Pods"})
 
 
-def _available() -> bool:
+def available() -> bool:
     return (sys.platform in _NATIVE and os.open in os.supports_dir_fd and os.scandir in os.supports_fd
             and hasattr(os, "O_NOFOLLOW") and hasattr(ctypes.CDLL(None), _NATIVE[sys.platform][0]))
 
@@ -38,27 +37,6 @@ def _move(fd: int, old: str, new: str) -> None:
         if code in {errno.ENOSYS, errno.ENOTSUP, errno.EINVAL}:
             raise Fail("unsupported", "This filesystem cannot rename without replacing another file.")
         raise OSError(code, os.strerror(code))
-
-
-def _version(source: str, path: Path, info: os.stat_result) -> str:
-    fields = (source, str(path), info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
-    return hashlib.sha256(repr(fields).encode()).hexdigest()
-
-
-def versions(root: DirectoryIdentity, directory: Path, source: str,
-             entries: tuple[m.WorkspaceEntry, ...]) -> dict[str, str]:
-    if not _available():
-        return {}
-    result = {}
-    with root.opened(directory) as fd:
-        for item in entries:
-            try:
-                info = os.stat(item.name, dir_fd=fd, follow_symlinks=False)
-            except OSError:
-                continue
-            if (stat.S_ISDIR(info.st_mode) if item.directory else stat.S_ISREG(info.st_mode) and info.st_nlink == 1):
-                result[item.name] = _version(source, directory / item.name, info)
-    return result
 
 
 def hidden(name: str) -> bool:
@@ -105,7 +83,7 @@ def _inspect(ctx: ToolContext, parent: int, source: Path, target: Path) -> os.st
 
 
 def rename(ctx: ToolContext, root: DirectoryIdentity, params: m.RenameWorkspace) -> m.WorkspaceEntry:
-    if not _available():
+    if not available():
         raise Fail("unsupported", "This host cannot rename files safely.")
     path = root.path / params.path
     name = params.name
@@ -121,7 +99,7 @@ def rename(ctx: ToolContext, root: DirectoryIdentity, params: m.RenameWorkspace)
                 raise PermissionError
             if (path.parent.resolve(strict=True) != path.parent
                     or not os.path.samestat(path.parent.lstat(), os.fstat(fd))
-                    or _version(params.source, path, os.stat(path.name, dir_fd=fd, follow_symlinks=False))
+                    or entry_version(params.source, path, os.stat(path.name, dir_fd=fd, follow_symlinks=False))
                     != params.version):
                 raise Fail("conflict", "The workspace entry changed. Refresh the folder before renaming.")
 

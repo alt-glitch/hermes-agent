@@ -216,6 +216,39 @@ def _version(info: os.stat_result) -> list[int]:
     return [info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns]
 
 
+def entry_version(source: str, path: Path, info: os.stat_result) -> str:
+    return hashlib.sha256(repr((source, str(path), *_version(info))).encode()).hexdigest()
+
+
+def _host_chunk(path: Path, offset: int, *, root: DirectoryIdentity | None = None,
+                listed: tuple[str, str] | None = None) -> tuple[bytes, list[int]]:
+    with open_regular(path, root=root) as stream:
+        info = os.fstat(stream.fileno())
+        if listed and entry_version(listed[0], path, info) != listed[1]:
+            raise Fail("conflict", "The workspace file changed. Refresh the folder before downloading.")
+        version = _version(info)
+        if info.st_size > _MAX_EXPORT:
+            raise Fail("invalid_params", "This file exceeds the 256 MiB download limit.")
+        stream.seek(offset)
+        data = stream.read(_CHUNK)
+        if _version(os.fstat(stream.fileno())) != version or _version(path.lstat()) != version:
+            raise Fail("conflict", "The file changed during download.")
+        return data, version
+
+
+def _chunk(offset: int, size: int, data: bytes, token: str) -> ArtifactChunk:
+    if not offset <= size <= _MAX_EXPORT or (offset and offset == size) or len(data) != min(_CHUNK, size - offset):
+        raise Fail("invalid_params", "Invalid file download range.")
+    return ArtifactChunk(data=base64.b64encode(data).decode("ascii"), size=size, version=token)
+
+
+def download_entry(path: Path, root: DirectoryIdentity, source: str, version: str, offset: int) -> ArtifactChunk:
+    if not 0 <= offset < _MAX_EXPORT:
+        raise Fail("invalid_params", "Invalid file offset.")
+    data, info = _host_chunk(path, offset, root=root, listed=(source, version))
+    return _chunk(offset, info[2], data, version)
+
+
 def download(file: Delivery, request: DownloadArtifact) -> ArtifactChunk:
     """Keep no open handles between requests. Every chunk comes from one checked file."""
     offset = request.offset
@@ -228,16 +261,9 @@ def download(file: Delivery, request: DownloadArtifact) -> ArtifactChunk:
         size = version[2]
         stamp = (content.source, version)
     elif isinstance(content, Path):
-        with open_regular(content) as stream:
-            version = _version(os.fstat(stream.fileno()))
-            size = version[2]
-            if size > _MAX_EXPORT:
-                raise Fail("invalid_params", "This file exceeds the 256 MiB download limit.")
-            stream.seek(offset)
-            data = stream.read(_CHUNK)
-            if _version(os.fstat(stream.fileno())) != version or _version(content.lstat()) != version:
-                raise Fail("conflict", "The file changed during download.")
-            stamp = (str(content), version)
+        data, version = _host_chunk(content, offset)
+        size = version[2]
+        stamp = (str(content), version)
     else:
         size = len(content)
         data = content[offset:offset + _CHUNK]
@@ -245,9 +271,7 @@ def download(file: Delivery, request: DownloadArtifact) -> ArtifactChunk:
     token = hashlib.sha256(repr((request.delivery, stamp)).encode()).hexdigest()
     if request.version is not None and request.version != token:
         raise Fail("conflict", "The file changed during download.")
-    if not offset <= size <= _MAX_EXPORT or (offset and offset == size) or len(data) != min(_CHUNK, size - offset):
-        raise Fail("invalid_params", "Invalid file download range.")
-    return ArtifactChunk(data=base64.b64encode(data).decode("ascii"), size=size, version=token)
+    return _chunk(offset, size, data, token)
 
 
 def staged(home: Home, part: AttachmentPart) -> Delivery:
@@ -291,6 +315,13 @@ def checked_path(home: Home, folder: str | None, value: str) -> Path:
 def folder_entries(home: Home, path: Path, *, scan_limit: int | None = None,
                    root: DirectoryIdentity | None = None) -> Iterator[str]:
     """Direct children only. No file contents, links or hidden entries."""
+    for name, info in listed_entries(home, path, scan_limit=scan_limit, root=root):
+        yield name + "/" if stat.S_ISDIR(info.st_mode) else name
+
+
+def listed_entries(home: Home, path: Path, *, scan_limit: int | None = None,
+                   root: DirectoryIdentity | None = None) -> Iterator[tuple[str, os.stat_result]]:
+    """Keep the metadata that admitted an entry. A second lookup could silently bind a replacement."""
     with ExitStack() as stack:
         fd = _directory(stack, path, root)
         entries = stack.enter_context(os.scandir(fd if fd is not None and os.scandir in os.supports_fd else path))
@@ -303,10 +334,9 @@ def folder_entries(home: Home, path: Path, *, scan_limit: int | None = None,
                     or target.is_relative_to(home.root) or target in aliases):
                 continue
             info = entry.stat(follow_symlinks=False)
-            if stat.S_ISDIR(info.st_mode) and not target.is_junction():
-                yield entry.name + "/"
-            elif stat.S_ISREG(info.st_mode) and info.st_nlink == 1:
-                yield entry.name
+            if ((stat.S_ISDIR(info.st_mode) and not target.is_junction())
+                    or (stat.S_ISREG(info.st_mode) and info.st_nlink == 1)):
+                yield entry.name, info
 
 
 def read(home: Home, folder: str | None, value: str, *, thumbnail: bool = False,

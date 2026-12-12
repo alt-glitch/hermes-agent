@@ -1984,8 +1984,10 @@ class WorkspaceDirectory:
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class WorkspaceBrowse(WorkspaceDirectory):
-    rename_versions: Mapping[str, str]
-    """Entry names eligible for in-place rename on this host and their listing versions."""
+    versions: Mapping[str, str]
+    """Listing version of each entry, required for download and rename."""
+    can_rename: bool
+    """The host offers atomic rename without replacement."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -2007,6 +2009,14 @@ class PreviewWorkspace:
     cwd: str
     path: str
     source: str
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class DownloadWorkspace(PreviewWorkspace):
+    version: str
+    """The selected entry's listing version, rechecked on every block."""
+    offset: int = 0
+    """Byte offset, initially zero."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -2082,8 +2092,9 @@ FOLDERS_LIST = Method("folders.list", BrowseFolders, FolderPage, "Choose a worki
 FOLDERS_CREATE = Method("folders.create", CreateFolder, FolderPage, "Create a child of a listed folder.", Lane.WRITE)
 FILES_LIST = Method("files.list", ListWorkspace, WorkspaceDirectory, "Browse the active conversation's workspace.")
 FILES_BROWSE = Method("files.browse", ListWorkspace, WorkspaceBrowse,
-                      "Browse a workspace and return entry versions where in-place rename is supported.")
+                      "Browse a workspace and return entry versions for download and rename.")
 FILES_PREVIEW = Method("files.preview", PreviewWorkspace, ArtifactFile, "Read a file from a workspace listing.")
+FILES_DOWNLOAD = Method("files.download", DownloadWorkspace, ArtifactChunk, "Read a block of a listed workspace file.")
 FILES_RENAME = Method("files.rename", RenameWorkspace, WorkspaceEntry,
                       "Rename a listed workspace entry without replacing any existing name.", Lane.WRITE)
 ATTACHMENTS_PUT = Method("attachments.put", PutAttachment, Attachment, "Upload a file to attach to the next send.",
@@ -2185,7 +2196,7 @@ METHODS: tuple[Method, ...] = (
     KANBAN_LOG, KANBAN_RECLAIM, KANBAN_REASSIGN, KANBAN_ATTACH, KANBAN_DOWNLOAD,
     KANBAN_DETACH, KANBAN_ESTIMATE, KANBAN_DEPENDENCY, KANBAN_PLAN, KANBAN_EXPORT_BOARD, KANBAN_IMPORT_BOARD,
     FOLDERS_LIST, FOLDERS_CREATE,
-    COMMANDS_LIST, COMMANDS_RUN, FILES_COMPLETE, FILES_LIST, FILES_BROWSE, FILES_PREVIEW, FILES_RENAME,
+    COMMANDS_LIST, COMMANDS_RUN, FILES_COMPLETE, FILES_LIST, FILES_BROWSE, FILES_PREVIEW, FILES_DOWNLOAD, FILES_RENAME,
     ATTACHMENTS_PUT, ATTACHMENTS_ADD_PATH,
     VOICE_TRANSCRIBE, VOICE_SPEAK,
     VOICE_STREAM, VOICE_RENDER, VOICE_LIVE_STATUS, VOICE_LIVE_SESSION, WAKE_CONTROL,

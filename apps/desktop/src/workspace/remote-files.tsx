@@ -129,7 +129,7 @@ const Folder = ({
           .catch(async (error: unknown): Promise<WorkspaceBrowse> => {
             // Older gateways support previews only. Never downgrade a policy or ownership refusal.
             if (!(error instanceof RpcError && error.kind === 'method_not_found')) throw error
-            return { ...(await client.call('files.list', query)), rename_versions: {} }
+            return { ...(await client.call('files.list', query)), versions: {}, can_rename: false }
           })
         return { ...page, client }
       }),
@@ -153,7 +153,7 @@ const Folder = ({
       </>
     )
   if (!state.value) return <p>{t.t('rightSidebar.loadingTree')}</p>
-  const { entries, source: origin, rename_versions, client } = state.value
+  const { entries, source: origin, versions, can_rename, client } = state.value
   const last = entries.at(-1)?.name
   const nested = { profile, session, cwd, source: origin, open, rename, expanded, setExpanded }
   return (
@@ -162,9 +162,9 @@ const Folder = ({
       {entries.map(entry => {
         const relative = path ? path + '/' + entry.name : entry.name
         const shown = entry.directory && expanded.has(relative)
-        const version = rename_versions[entry.name]
+        const version = versions[entry.name]
         const edit =
-          typeof version === 'string'
+          can_rename && typeof version === 'string'
             ? () => rename({ client, source: origin, path: relative, name: entry.name, version })
             : null
         return (
