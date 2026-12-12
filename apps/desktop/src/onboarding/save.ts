@@ -11,7 +11,23 @@ import { KEY_OPTIONS, type KeyDraft, type OptionId } from './flow'
 export const saveKey = async (client: WireClient, option: OptionId, draft: KeyDraft): Promise<void> => {
   const model = draft.model.trim()
   const value = draft.value.trim()
+  // Legacy route names are still accepted on load. None belong to a new origin.
   const clearEndpoint = {
+    provider: null,
+    base_url: null,
+    api_base: null,
+    'model.api': null,
+    'model.url': null,
+    'model.baseUrl': null,
+    'model.api_base': null,
+    'model.apiMode': null,
+    'model.transport': null,
+    'model.api_key_env': null,
+    'model.key_cmd': null,
+    'model.keyEnv': null,
+    'model.apiKeyEnv': null,
+    'model.apiKey': null,
+    'model.headers': null,
     'model.key_env': null,
     'model.api_mode': null,
     'model.extra_headers': null,

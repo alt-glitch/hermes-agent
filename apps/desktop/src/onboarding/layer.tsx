@@ -1,12 +1,8 @@
-/**
- * The provider setup card over the shell, while the profile has no usable model. Each shell
- * mounts it right after its window controls (main's place in the page, which the judge's aria
- * order sees). It reads `services.models`; saving a provider reloads that, and the card goes.
- */
+/** Provider setup sits above Portal until the home profile has a working route or setup is skipped. */
 
 import type { ProviderAccount } from '@hermes/wire'
 import { ChevronLeft, ChevronRight, ExternalLink, KeyRound, Loader2 } from 'lucide-react'
-import { useReducer, useState, type ReactNode } from 'react'
+import { useEffect, useReducer, useState, type ReactNode } from 'react'
 
 import { useServices, type Services } from '../app/services'
 import { Button } from '../boot/button'
@@ -18,7 +14,7 @@ import { Chevron } from './chevron'
 import {
   canSave,
   KEY_OPTIONS,
-  needsProvider,
+  needsRouteCheck,
   reduceFlow,
   SHOW_ALL_KEY,
   SKIPPED_KEY,
@@ -47,7 +43,7 @@ const FeaturedRow = ({ t, onSelect }: { readonly t: Translator; readonly onSelec
       </div>
       <p className="setup-pitch">{t.t('onboarding.featuredPitch')}</p>
     </div>
-    <Chevron className="setup-featured-chevron" direction="right" shell={t.shell} />
+    <Chevron className="setup-featured-chevron" direction="right" />
   </button>
 )
 
@@ -130,7 +126,7 @@ const Picker = ({
       variant="text"
     >
       {t.t(showAll ? 'onboarding.collapse' : 'onboarding.otherProviders')}
-      <Chevron direction="down" shell={t.shell} />
+      <Chevron direction="down" />
     </Button>
     <div className="setup-footer">
       <Button onClick={onLater} size="xs" variant="text">
@@ -269,20 +265,14 @@ const KeyForm = ({
   )
 }
 
-const Card = ({ services }: { readonly services: Services }) => {
+const Card = ({ services, later }: { readonly services: Services; readonly later: () => void }) => {
   const { t, kv } = services
-  const [skipped, setSkipped] = useState(() => kv.get(SKIPPED_KEY) === '1')
   const showAll = (): boolean => kv.get(SHOW_ALL_KEY) === '1'
   const [flow, dispatch] = useReducer(reduceFlow, null, (): Flow => ({ step: 'picker', showAll: showAll() }))
   const profile = services.backends.home()
   const { accounts, failed, reload } = useProviderAccounts(profile)
   const [signIn, setSignIn] = useState<ProviderAccount | null>(null)
-  if (skipped) return null
   const nous = accounts?.find(account => account.id === 'nous')
-  const later = (): void => {
-    kv.set(SKIPPED_KEY, '1')
-    setSkipped(true)
-  }
   const toggle = (): void => {
     kv.set(SHOW_ALL_KEY, showAll() ? '0' : '1')
     dispatch({ type: 'toggle-all' })
@@ -300,13 +290,11 @@ const Card = ({ services }: { readonly services: Services }) => {
       }
     })()
   }
-  const portal = t.shell === 'portal'
-  const Heading = portal ? 'h1' : 'h2'
   return (
     <div className="setup-surface" data-glass-opaque="">
       <div className="setup-card">
         <div className="setup-heading">
-          <Heading>{t.t('onboarding.headerTitle')}</Heading>
+          <h1>{t.t('onboarding.headerTitle')}</h1>
           <p>{t.t('onboarding.headerDesc')}</p>
         </div>
         <div className="setup-body">
@@ -361,10 +349,31 @@ const Card = ({ services }: { readonly services: Services }) => {
   )
 }
 
-/** Mounted by each shell right after its window controls. */
 export const SetupLayer = () => {
   const services = useServices()
-  const catalog = useStore(services.models.state, state => state.value)
-  if (catalog === null || !needsProvider(catalog)) return null
-  return <Card key={services.backends.home()} services={services} />
+  const { backends, models, kv } = services
+  const [skipped, setSkipped] = useState(() => kv.get(SKIPPED_KEY) === '1')
+  const [needsSetup, setNeedsSetup] = useState(false)
+  const catalog = useStore(models.state, state => state.value)
+  const checking = !skipped && catalog !== null && needsRouteCheck(catalog)
+  useEffect(() => {
+    if (!checking) return
+    let active = true
+    void backends
+      .client()
+      .then(client => client.call('setup.runtime_check', {}))
+      .then(
+        result => active && setNeedsSetup(!result.choice),
+        // Transport failure is not evidence that a user lost their credentials.
+        () => undefined,
+      )
+    return () => {
+      active = false
+    }
+  }, [backends, checking, catalog])
+  const later = () => {
+    kv.set(SKIPPED_KEY, '1')
+    setSkipped(true)
+  }
+  return checking && needsSetup ? <Card key={backends.home()} services={services} later={later} /> : null
 }

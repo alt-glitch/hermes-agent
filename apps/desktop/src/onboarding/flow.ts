@@ -6,12 +6,11 @@
 
 import type { ModelCatalog } from '@hermes/wire'
 
-/**
- * No provider is set up: no default model, or one whose provider the backend does not offer.
- */
-export const needsProvider = (catalog: ModelCatalog): boolean => {
-  const { current } = catalog
-  return current === null || !catalog.providers.some(provider => provider.id === current.provider)
+/** A registered provider can still be missing its key. Ask about the effective route
+ * before opening setup, because an explicit key or a fallback can still serve it. */
+export const needsRouteCheck = (catalog: ModelCatalog): boolean => {
+  const active = catalog.providers.find(provider => provider.id === catalog.current?.provider)
+  return !active?.configured && active?.credential?.state !== 'cooling'
 }
 
 /** "I'll choose a provider later", remembered on this machine (main's key). */

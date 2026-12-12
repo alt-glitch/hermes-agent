@@ -152,3 +152,32 @@ test('no provider: the setup card, a local endpoint set up through it, and the b
   expect(chat.stdout).toContain('Hello through the endpoint the card set up.')
   expect(world.requests().some(request => request.path.endsWith('/chat/completions'))).toBe(true)
 }, 120_000)
+
+test('portal: an unavailable named provider opens setup and switching endpoints removes stale routing fields', async () => {
+  const local = await World.create([{ text: 'unused' }], { configured: false })
+  world = local
+  const config = join(local.home, 'config.yaml')
+  writeFileSync(
+    config,
+    `model:
+  provider: deepseek
+  default: missing-key
+  headers: {X-Private: synthetic-header}
+  keyEnv: OLD_ROUTE_KEY
+  apiMode: chat_completions
+`,
+  )
+  const window = await local.launch()
+  await inspect(window, 'disconnected-provider', async () => {
+    await window.waitFor(shows("Let's get you setup with Hermes Agent"), 'first run with no usable key')
+    await press(window, 'I have an API key')
+    await press(window, 'Local / custom endpoint')
+    await fill(window, 'http://127.0.0.1:8000/v1', local.baseUrl)
+    await fill(window, 'Model name (e.g. command-a-plus-05-2026)', 'fake-model')
+    await press(window, 'Connect')
+    await window.waitFor('!document.querySelector(".setup-card")', 'ready local route')
+    expect(readFileSync(config, 'utf8')).not.toMatch(/synthetic-header|OLD_ROUTE_KEY|apiMode/)
+    expect(readFileSync(config, 'utf8')).toContain(local.baseUrl)
+    expect(local.requests()).toHaveLength(0)
+  })
+}, 120_000)
