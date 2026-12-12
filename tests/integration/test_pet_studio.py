@@ -173,3 +173,28 @@ def test_process_loss_and_reconnect_do_not_reissue_a_paid_request(tmp_path: Path
             assert result["token"] == job["token"]
             assert reopened.fails(METHOD, GENERATE) == "conflict"
             assert len(stand.requests) == 1
+
+
+def test_remix_is_an_explicit_edit_and_does_not_overwrite_installed_pets(tmp_path: Path) -> None:
+    with StandIn(fallback=lambda _: _reply(_picture(False))) as stand:
+        _configure(tmp_path, stand)
+        existing = tmp_path / "pets" / "legacy"
+        existing.mkdir(parents=True)
+        sheet = existing / "sprite.png"
+        Image.new("RGBA", (1152, 1248), (128, 72, 0, 255)).save(sheet)
+        previous = sheet.read_bytes()
+        with closing(Client(tmp_path)) as client:
+            client.ok("pets.select", {"action": "select", "slug": "legacy"})
+            client.ok(METHOD, GENERATE)
+            initial = client.until(METHOD, lambda s: s["stage"] == "choosing")
+            remix = {"action": "remix", "token": initial["token"], "choice": 1}
+            client.ok(METHOD, remix)
+            assert client.fails(METHOD, remix) == "conflict"
+            result = client.until(METHOD, lambda s: s["stage"] == "choosing")
+            assert len(stand.requests) == 8
+            for request in stand.requests[4:]:
+                assert request.path == "/v1/images/edits"
+                assert base64.b64decode(initial["drafts"][1]) in request.body
+            client.ok(METHOD, {"action": "discard", "token": result["token"]})
+            assert Pets(tmp_path).settings()["slug"] == "legacy"
+            assert sheet.read_bytes() == previous
