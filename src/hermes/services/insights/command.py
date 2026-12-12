@@ -30,16 +30,13 @@ class Invocation(Protocol):
 def generate(home: Path, days: int, source: str | None, *, now: float | None = None) -> report.Report | None:
     """The report over the last *days* days of *home*'s `state.db`, or None when it has none yet.
     Raises `sqlite3.Error` or `StoreError` when the database cannot be read."""
-    from hermes.store.sessions import open_state_reader
+    from hermes.store.sessions import inspect_history
 
-    db = open_state_reader(home)
-    if db is None:
-        return None
     window = history.Window((time.time() if now is None else now) - days * 86400, source)
-    try:
-        found = db.read(lambda conn: history.read(conn, window))
-    finally:
-        db.close()
+    with inspect_history(home) as reader:
+        if reader is None:
+            return None
+        found = reader.db.read(lambda conn: history.read(conn, window))
     return report.build(found, days, source, PriceBook(home))
 
 

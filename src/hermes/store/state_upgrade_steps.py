@@ -126,6 +126,16 @@ def _columns_missing(conn: sqlite3.Connection) -> list[tuple[str, str, str]]:
     return missing
 
 
+def history_columns_present(conn: sqlite3.Connection) -> bool:
+    """Lists, counts and exports do not need the gateway's lazily created tables or indexes."""
+    declared, _ = _declared()
+    for table in ("sessions", "messages", "state_meta", "system_prompts", "session_model_usage"):
+        live = {row[1] for row in _live_columns(conn, table)}
+        if any(name not in live for name, _ in declared[table]):
+            return False
+    return True
+
+
 def _add_columns(conn: sqlite3.Connection) -> None:
     for table, name, kind in _columns_missing(conn):
         conn.execute(f'ALTER TABLE "{table}" ADD COLUMN "{name}" {kind}')

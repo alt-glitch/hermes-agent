@@ -393,17 +393,14 @@ class View:
             return cached[1]
         title = None
         from hermes.store import StoreError
-        from hermes.store.sessions import open_state_reader
+        from hermes.store.sessions import inspect_history
 
         try:
-            db = open_state_reader(home.path)
-            if db is not None:
-                try:
-                    row = db.read(lambda conn: conn.execute("SELECT title FROM sessions WHERE id = ?",
-                                                            (session_id,)).fetchone())
-                finally:
-                    db.close()
-                title = row[0] if row else None
+            with inspect_history(home.path) as reader:
+                if reader is not None:
+                    row = reader.db.read(lambda conn: conn.execute(
+                        "SELECT title FROM sessions WHERE id = ?", (session_id,)).fetchone())
+                    title = row[0] if row else None
         except (OSError, sqlite3.Error, StoreError):
             title = None
         self._titles[session_id] = (now, title)

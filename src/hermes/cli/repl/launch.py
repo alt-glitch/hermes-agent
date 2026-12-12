@@ -21,6 +21,7 @@ from hermes.cli.repl.directory import pinned
 if TYPE_CHECKING:
     from hermes.agent import SessionOptions
     from hermes.core.ids import SessionId
+    from hermes.store.sessions import SessionReader
 
 # Flags that select another program around the chat (the terminal UI).
 _OTHER_LAUNCH = {"tui": "--tui", "tui_native": "--native", "tui_dev": "--dev",
@@ -237,24 +238,19 @@ def resolve(home: Path, launch: Launch, cwd: Path) -> Resolved:
         return Resolved(Target.NEW)
     from hermes.core.ids import stored_session_id
     from hermes.store.session_rows import is_reserved
-    from hermes.store.sessions import SessionReader, open_state_reader
+    from hermes.store.sessions import inspect_history
 
-    db = open_state_reader(home)
-    found = None
-    if db is not None:
-        try:
-            reader = SessionReader(db)
+    with inspect_history(home) as reader:
+        if reader is not None:
             found = _by_name(reader, named) if named is not None else _latest(reader, cwd)
             if found:
-                return Resolved(Target.FOUND, found, named or "", is_reserved(db, stored_session_id(found)))
-        finally:
-            db.close()
+                return Resolved(Target.FOUND, found, named or "", is_reserved(reader.db, stored_session_id(found)))
     if named is None:
         return Resolved(Target.NO_PREVIOUS)
     return Resolved(Target.MISSING if launch.resume is not None else Target.NO_MATCH, asked=named)
 
 
-def _by_name(reader: Any, name: str) -> str | None:
+def _by_name(reader: SessionReader, name: str) -> str | None:
     from hermes.store.sessions import SessionFilter
 
     found = reader.resolve_id(name)
@@ -266,7 +262,7 @@ def _by_name(reader: Any, name: str) -> str | None:
     return None
 
 
-def _latest(reader: Any, cwd: Path) -> str | None:
+def _latest(reader: SessionReader, cwd: Path) -> str | None:
     from hermes.core.worktrees import workspace
     from hermes.store.sessions import SessionFilter
 

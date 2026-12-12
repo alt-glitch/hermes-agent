@@ -4,14 +4,15 @@ the conversation itself. Each answers a `Reply`; the surface applies its effect.
 The destructive ones (`/new`, `/reset`, `/clear`, `/undo`) ask first unless
 `approvals.destructive_slash_confirm` is false or the line holds `now`, `--yes` or `-y`."""
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from typing import TYPE_CHECKING, Any, cast
 
 from hermes.slash.reply import Call, Choice, Confirm, Effect, Line, Reply, Rewinds, Span, Tone, indent
 
 if TYPE_CHECKING:
     from hermes.slash.reply import Host
-    from hermes.store.sessions import ListedSession
+    from hermes.store.records import MessageRecord
+    from hermes.store.sessions import ListedSession, SessionReader
 
 _SKIP = frozenset({"now", "--yes", "-y"})
 _HISTORY_PREVIEW = 400
@@ -193,25 +194,18 @@ def relative_time(ts: float | None, now: float) -> str:
 
 # --- the stored conversations ---------------------------------------------------------------------
 
-def _reader_do(host: Host, use: Any, empty: Any) -> Any:
+def _reader_do[T](host: Host, use: Callable[[SessionReader], T], empty: T) -> T:
     """*use*(SessionReader) over state.db opened read-only; *empty* when there is none to read."""
     import sqlite3
 
     from hermes.store import StoreError
-    from hermes.store.sessions import SessionReader, Unsupported, open_state_reader
+    from hermes.store.sessions import Unsupported, inspect_history
 
     try:
-        db = open_state_reader(host.home.path)
-    except (sqlite3.Error, StoreError):
-        return empty
-    if db is None:
-        return empty
-    try:
-        return use(SessionReader(db))
+        with inspect_history(host.home.path) as reader:
+            return empty if reader is None else use(reader)
     except (sqlite3.Error, StoreError, Unsupported):
         return empty
-    finally:
-        db.close()
 
 
 def _recent(host: Host) -> list[ListedSession]:
@@ -244,7 +238,7 @@ def _recent_lines(host: Host, reason: str) -> list[Line]:
 def _title_holder(host: Host, title: str) -> str | None:
     from hermes.store.sessions import SessionFilter
 
-    def find(reader: Any) -> str | None:
+    def find(reader: SessionReader) -> str | None:
         rows = reader.list_conversations(SessionFilter(listable_only=False, include_archived=True), -1)
         return next((row.id for row in rows if row.title == title), None)
 
@@ -412,7 +406,7 @@ def resume(call: Call) -> Reply:
 def _by_name(host: Host, name: str) -> str | None:
     from hermes.store.sessions import SessionFilter
 
-    def find(reader: Any) -> str | None:
+    def find(reader: SessionReader) -> str | None:
         exact = reader.resolve_id(name)
         if exact:
             return exact
@@ -425,7 +419,7 @@ def _by_name(host: Host, name: str) -> str | None:
 def _resumed_line(host: Host, session_id: str) -> str:
     from hermes.store.sessions import SessionStore
 
-    def facts(reader: Any) -> tuple[str | None, Sequence[Any]]:
+    def facts(reader: SessionReader) -> tuple[str | None, Sequence[MessageRecord]]:
         store = SessionStore(reader.db)
         row = store.row(session_id)
         return (row[0] if row else None), store.messages(session_id)

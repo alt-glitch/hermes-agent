@@ -55,23 +55,16 @@ def _row(call: Call) -> SessionRow | None:
 
     from hermes.store import StoreError
     from hermes.store.catalog import Catalog
-    from hermes.store.sessions import open_state_reader
+    from hermes.store.sessions import inspect_history
 
     session_id = call.host.session_id
     if not session_id:
         return None
     try:
-        db = open_state_reader(call.host.home.path)
+        with inspect_history(call.host.home.path) as reader:
+            return None if reader is None else Catalog(reader.db).get(session_id)
     except (sqlite3.Error, StoreError):
         return None
-    if db is None:
-        return None
-    try:
-        return Catalog(db).get(session_id)
-    except (sqlite3.Error, StoreError):
-        return None
-    finally:
-        db.close()
 
 
 # --- /status ---------------------------------------------------------------------------------------

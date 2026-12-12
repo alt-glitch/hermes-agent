@@ -134,24 +134,11 @@ def _resolved(home: Path, *, cwd: Path, resume: str | None = None, continue_name
 
 
 def _with_reader[T](home: Path, use: Callable[[SessionReader], T]) -> T | None:
-    from hermes.store.sessions import SessionReader, open_state_reader
+    from hermes.store.sessions import inspect_history
 
-    db = open_state_reader(home)
-    if db is None:
-        return None
-    try:
-        return use(SessionReader(db))
-    finally:
-        db.close()
+    with inspect_history(home) as reader:
+        return None if reader is None else use(reader)
 
 
 def _query[T](home: Path, query: Callable[[sqlite3.Connection], T]) -> T | None:
-    from hermes.store.sessions import open_state_reader
-
-    db = open_state_reader(home)
-    if db is None:
-        return None
-    try:
-        return db.read(query)
-    finally:
-        db.close()
+    return _with_reader(home, lambda reader: reader.db.read(query))

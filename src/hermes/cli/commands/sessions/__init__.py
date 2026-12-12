@@ -26,7 +26,6 @@ if TYPE_CHECKING:
         SessionsRename,
         SessionsUnpin,
     )
-    from hermes.store.db import Database
     from hermes.store.sessions import ListedSession, SessionReader, SessionStore
 
 
@@ -78,7 +77,7 @@ def stats(ctx: Context[object]) -> int:
             count = reader.count(SessionFilter(sources=(source,), listable_only=False))
             if count > 0:
                 lines.append(f"  {source}: {count} sessions")
-        path = reader.db.path
+        path = ctx.home.path / "state.db"
         if path.exists():
             lines.append(f"Database size: {path.stat().st_size / (1024 * 1024):.1f} MB")
         return lines
@@ -103,24 +102,25 @@ def _with_reader[T](ctx: Context[object], action: str, use: Callable[[SessionRea
     """*use* applied to a read-only reader; the exit code when there is nothing to read (*empty* said)."""
     import sqlite3
 
-    from hermes.store.sessions import SessionReader, Unsupported, open_state_reader
+    from hermes.store import SchemaMismatch
+    from hermes.store.sessions import Unsupported, inspect_history
 
     try:
-        db: Database | None = open_state_reader(ctx.home.path)
+        with inspect_history(ctx.home.path) as reader:
+            if reader is None:
+                print(empty)
+                return 0
+            return use(reader)
+    except SchemaMismatch as error:
+        print(f"Could not open your session history database. {error}")
+        return 1
     except sqlite3.Error as error:
         print("Could not open your session history database. "
               "Run: hermes sessions repair to fix it (a backup is made first).")
         print(f"Details: {error}")
         return 1
-    if db is None:
-        print(empty)
-        return 0
-    try:
-        return use(SessionReader(db))
     except Unsupported as missing:
         raise NotBuilt(f"hermes sessions {action} over {missing}") from None
-    finally:
-        db.close()
 
 
 def _in_workspace(row: ListedSession, needle: str) -> bool:

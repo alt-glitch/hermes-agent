@@ -11,8 +11,10 @@ import hashlib
 import json
 import re
 import sqlite3
+import tempfile
 import uuid
-from collections.abc import Mapping, Sequence
+from collections.abc import Generator, Mapping, Sequence
+from contextlib import closing, contextmanager
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
@@ -21,6 +23,7 @@ from hermes.core.json import JsonObject, as_int, as_object, as_str
 from hermes.store import lineage, queries, skill_turns
 from hermes.store.bot_chat import TITLE as BOT_CHAT_TITLE
 from hermes.store.db import Database, SchemaMismatch, upgrade_existing
+from hermes.store.migrate import UpgradeRefused, upgrade
 from hermes.store.queries import (
     Archived,
     Filter,
@@ -44,6 +47,7 @@ from hermes.store.records import (
 )
 from hermes.store.state_upgrade import MAIN_VERSION as SCHEMA_VERSION
 from hermes.store.state_upgrade import plan as upgrade_plan
+from hermes.store.state_upgrade_steps import history_columns_present
 
 TYPE_CHECKING = False
 if TYPE_CHECKING:
@@ -437,7 +441,8 @@ _NO_LIMIT = 2**62
 
 
 def open_state_reader(home_path: Path) -> Database | None:
-    """`state.db` opened read-only, or None when the profile has none."""
+    """Upgrade an existing store, then return a read-only handle. For observational CLI
+    commands that must leave the original untouched, use `inspect_history`."""
     path = (home_path / "state.db").absolute()
     if not path.exists():
         return None
@@ -469,6 +474,45 @@ def _upgrade_in_place(path: Path, home_path: Path) -> None:
             raise
     finally:
         conn.close()
+
+
+@contextmanager
+def inspect_history(home: Path) -> Generator[SessionReader | None]:
+    """One read snapshot for a command. A live gateway can keep writing its WAL.
+
+    Older schemas can need columns and data conversions even for listing. Run the
+    same migration plan on a private SQLite backup, never on the observed file.
+    """
+    path = (home / "state.db").absolute()
+    try:
+        source = sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True, isolation_level=None)
+    except sqlite3.OperationalError:
+        if path.exists():
+            raise
+        yield None
+        return
+    with closing(source):
+        source.execute("BEGIN")
+        plan = upgrade_plan(path)
+        try:
+            version = plan.version(source)
+        except UpgradeRefused as error:
+            raise SchemaMismatch(str(error)) from error
+        if version == SCHEMA_VERSION and history_columns_present(source):
+            yield SessionReader(Database(path, source))
+            return
+        if version is not None and version > plan.newest:
+            raise SchemaMismatch(f"{path} was written by a newer Hermes (schema {version}). Update Hermes to open it.")
+        # Pre-v18 gateway metadata is read relative to the original file by the
+        # plan. All writes, including migration locks and ledger entries, are private.
+        with tempfile.TemporaryDirectory(prefix="hermes-history-") as folder:
+            copy = Path(folder) / "state.db"
+            with closing(sqlite3.connect(copy, isolation_level=None)) as snapshot:
+                source.backup(snapshot)
+                source.rollback()
+                upgrade(copy, plan, conn=snapshot, backup_dir=None)
+                snapshot.execute("PRAGMA query_only=ON")
+                yield SessionReader(Database(copy, snapshot))
 
 
 class SessionReader:
