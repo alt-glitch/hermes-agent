@@ -41,3 +41,7 @@
   box-shadow: inset 0 0 0 1px var(--portal-orb-ring, color-mix(in srgb, currentColor 12%, transparent));
   pointer-events: none;
 }
+
+.agent-orb[data-inverted='true'] > .agent-orb-art {
+  filter: invert(1);
+}

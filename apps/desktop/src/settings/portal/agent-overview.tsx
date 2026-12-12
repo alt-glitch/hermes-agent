@@ -10,6 +10,7 @@ import { useStore } from '../../core/react'
 import { useGateways } from '../../gateways/use-gateways'
 import { DialogFrame } from '../../menus/dialogs'
 import { ProfileIdentity } from '../../profiles/profile-dialogs'
+import { AvatarPicker } from '../../profiles/avatar-picker'
 import { SoulEditor } from '../../profiles/soul-editor'
 import { jobTitle, routineGroups, ROUTINE_GROUPS, routineSchedule } from '../../cron/model'
 import { useRefreshShortcut } from '../../overlay/refresh'
@@ -336,7 +337,7 @@ const Overview = ({
           <Open
             link={{
               key: 'identity',
-              title: t.t('profiles.displayNameLabel'),
+              title: t.t('features.agentOverview.nameColor'),
               value: label,
               to: () => show('identity'),
             }}
@@ -496,9 +497,10 @@ const Overview = ({
       {edit && (
         <DialogFrame
           open
-          title={t.t(identity ? 'profiles.displayNameLabel' : 'features.agentOverview.instructions')}
+          title={t.t(identity ? 'features.agentOverview.nameColor' : 'features.agentOverview.instructions')}
           onOpenChange={open => !open && show(null)}
         >
+          {identity && <AvatarPicker profile={agent} />}
           {identity ? <ProfileIdentity profile={agent} /> : <SoulEditor name={agent.name} />}
           <div className="app-dialog-footer">
             <button type="button" className="app-dialog-button" onClick={() => show(null)}>

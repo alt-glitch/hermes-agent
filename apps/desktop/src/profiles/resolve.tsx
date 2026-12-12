@@ -30,9 +30,12 @@ const Resolve = ({ name, connection, children }: Props) => {
       if (backends.connected.get()) verify()
     })
   }, [backends, profiles, local])
-  if (local && (!checked || roster.status === 'idle' || roster.status === 'loading'))
+  // A same-machine refresh keeps the verified roster. Keep its editors
+  // mounted so saving artwork cannot discard an in-progress name or bio.
+  if (local && (!checked || roster.status === 'idle' || (roster.status === 'loading' && !roster.value)))
     return <p role="status">{t.t('common.loading')}</p>
-  const profile = local && roster.status === 'ready' && roster.value.profiles.find(item => item.name === name)
+  const profile =
+    local && roster.status !== 'failed' && roster.value?.profiles.find(item => item.name === name)
   if (profile) return children(profile)
   const message = !local
     ? 'This agent belongs to another machine.'

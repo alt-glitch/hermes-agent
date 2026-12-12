@@ -1,0 +1,73 @@
+.avatar-picker {
+  display: grid;
+  gap: 8px;
+  padding: 0;
+  margin: 0;
+  border: none;
+  min-width: 0;
+}
+
+.avatar-controls,
+.avatar-colors,
+.avatar-controls .app-dialog-button {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.avatar-controls .app-dialog-button {
+  padding: 4px 8px;
+  height: auto;
+  font-size: 13px;
+}
+
+.avatar-controls [aria-expanded='true'],
+.avatar-controls .app-dialog-button[aria-pressed='true'] {
+  background-color: var(--ui-control-active-background);
+}
+
+.avatar-preview {
+  width: 40px;
+  height: 40px;
+}
+
+.avatar-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(32px, 1fr));
+  gap: 6px;
+  padding: 4px;
+  max-height: 168px;
+  overflow-y: auto;
+}
+
+.avatar-colors,
+.avatar-grid {
+  gap: 10px;
+}
+
+.avatar-colors {
+  margin-inline-start: 8px;
+}
+
+.avatar-colors button,
+.avatar-grid button {
+  border-radius: 50%;
+  background: transparent;
+  padding: 0;
+  border: none;
+  width: 24px;
+  height: 24px;
+}
+
+.avatar-grid button,
+.avatar-grid .agent-orb {
+  width: 32px;
+  height: 32px;
+}
+
+.avatar-colors [aria-pressed='true'],
+.avatar-grid [aria-pressed='true'] {
+  outline: 2px solid var(--ui-accent);
+  outline-offset: 2px;
+}
