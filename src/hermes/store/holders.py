@@ -3,6 +3,7 @@
 import hashlib
 import os
 import sys
+import time
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -39,6 +40,17 @@ def _linux_holds(pid: int, watched: set[str], identities: set[tuple[int, int]]) 
             except (FileNotFoundError, ProcessLookupError):
                 continue
     return False
+
+
+def _check_linux(pid: int, watched: set[str], identities: set[tuple[int, int]]) -> bool:
+    # During exec, Linux temporarily denies access even to a same-user process's fd directory.
+    # Retry that pid alone. A persistent denial still takes the normal incomplete-scan path.
+    for delay in (0.001, 0.01):
+        try:
+            return _linux_holds(pid, watched, identities)
+        except PermissionError:
+            time.sleep(delay)
+    return _linux_holds(pid, watched, identities)
 
 
 _COMMANDS = {"hermes", "hermes-agent", "hermes-acp", "hermes-gateway", "hermes-cli"}
@@ -90,7 +102,7 @@ def refusal(path: Path, command: str) -> str | None:
                 if hasattr(os, "geteuid") and process.uids().effective != os.geteuid():
                     continue
                 if sys.platform == "linux":
-                    held = _linux_holds(process.pid, watched, identities)
+                    held = _check_linux(process.pid, watched, identities)
                 else:
                     held = any(item.path in watched for item in process.open_files())
             except (psutil.NoSuchProcess, FileNotFoundError, ProcessLookupError):
