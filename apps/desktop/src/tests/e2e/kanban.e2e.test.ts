@@ -226,3 +226,88 @@ for (const shell of ['classic', 'portal']) {
     }
   }, 180_000)
 }
+
+for (const shell of ['classic', 'portal']) {
+  test(`kanban: ${shell}: retain refused selections and attach files to the right task`, async () => {
+    const w = await World.create([])
+    try {
+      const cli = (...args: string[]) =>
+        execFileSync(HERMES, ['kanban', ...args], {
+          cwd: w.home,
+          env: { ...process.env, HERMES_HOME: w.home },
+          encoding: 'utf8',
+        })
+      cli('create', 'Needs design', '--triage')
+      cli('create', 'Ready to ship', '--assignee', 'default')
+      const prefs = { 'hermes.desktop.agentShell.v1': String(shell === 'portal') }
+      const first = await w.launch({ prefs })
+      await guard(w, first, `kanban-selection-${shell}`, async () => {
+        await first.eval('location.hash = "#/kanban"')
+        await first.waitFor(`!!${card('triage')} && !!${card('ready')}`, 'the two CLI tasks')
+        await first.click('.kanban-intro button')
+        await first.eval(`document.querySelector('.kanban-header [aria-label="Filters"]').focus()`)
+        await first.press('Enter')
+        const group = `[...document.querySelectorAll('[role=menuitem]')].find(item => item.textContent.includes('Group Running by profile'))`
+        await first.waitFor(`!!${group}`, 'the profile grouping preference')
+        await first.eval(`${group}.click()`)
+        await first.waitFor(
+          `document.querySelector('.kanban-header [aria-label="Filters"]')?.dataset.active === "true"`,
+          'profile grouping enabled',
+        )
+        for (const name of ['triage', 'ready']) {
+          await first.eval(`${card(name)}.dispatchEvent(new MouseEvent('click',{bubbles:true,ctrlKey:true}))`)
+          await first.waitFor(`${card(name)}?.getAttribute("aria-pressed") === "true"`, 'selected ' + name)
+        }
+        await first.eval("document.querySelector('.kanban-batch button').focus()")
+        await first.press('Enter')
+        const blocked = `[...document.querySelectorAll('[role=menuitem]')].find(item => item.textContent === 'Blocked')`
+        await first.waitFor(`!!${blocked}`, 'the batch move menu')
+        await first.eval(`${blocked}.click()`)
+        await first.waitFor(
+          `!!${card('blocked')} && document.querySelector('.kanban-batch')?.textContent.includes('1 selected') && !!document.querySelector('.kanban-error')`,
+          'successful move and refused selection',
+        )
+        expect(cli('list', '--status', 'blocked')).toContain('Ready to ship')
+        await first.click('.kanban-batch button:last-child')
+        await first.click('.kanban-card[aria-label="Needs design"]')
+        await first.waitFor("!!document.querySelector('.kanban-files summary')", 'the file controls')
+        await first.click('.kanban-files summary')
+        await first.eval(`(() => {
+          const input = document.querySelector('.kanban-files input')
+          const transfer = new DataTransfer()
+          transfer.items.add(new File(['Test data'], 'note.txt', {type:'text/plain'}))
+          input.files = transfer.files
+          input.dispatchEvent(new Event('change', {bubbles:true}))
+        })()`)
+        await first.waitFor(
+          `document.querySelector('.kanban-files')?.textContent.includes('note.txt')`,
+          'the uploaded attachment',
+        )
+        // Flush preferences and keep the stored document on the second launch.
+        if (!first.process) throw new Error('Missing Electron process')
+        const exited = once(first.process, 'exit')
+        await first.eval("window.hermes.send('app.quit')")
+        expect((await exited)[0]).toBe(0)
+      })
+      const next = await w.launch()
+      await guard(w, next, `kanban-attachment-${shell}`, async () => {
+        await next.eval('location.hash = "#/kanban"')
+        await next.waitFor(
+          `!!${card('triage')} && !document.querySelector('.kanban-intro') && document.querySelector('.kanban-header [aria-label="Filters"]')?.dataset.active === "true"`,
+          'board preferences after relaunch',
+        )
+        await next.click('.kanban-card[aria-label="Needs design"]')
+        await next.waitFor("!!document.querySelector('.kanban-files summary')", 'the file controls')
+        await next.click('.kanban-files summary')
+        await next.waitFor(
+          `document.querySelector('.kanban-files')?.textContent.includes('note.txt')`,
+          'the attached file after relaunch',
+        )
+        await next.click('.kanban-files .kanban-row button:last-child')
+        await next.waitFor(`!document.querySelector('.kanban-files .kanban-row')`, 'detached file')
+      })
+    } finally {
+      w.close()
+    }
+  }, 180_000)
+}

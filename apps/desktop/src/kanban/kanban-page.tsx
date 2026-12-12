@@ -1,11 +1,20 @@
 /** The Kanban board. Collapsed rails accept drops just like expanded columns. */
 
 import type { KanbanBoard, KanbanTask } from '@hermes/wire'
-import { useState } from 'react'
+import { Fragment, useState } from 'react'
 
 import { useServices } from '../app/services'
 import { NONE } from '../core/store'
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuTrigger } from '../ui/context-menu'
+import {
+  BatchBar,
+  Filters,
+  Intro,
+  groupRunning,
+  tenantOf,
+  useColumns,
+  type BatchAction,
+} from './board-controls'
 import { BoardSwitcher } from './board-switcher'
 import { Orchestration } from './orchestration'
 import { TaskEditor, type Target } from './task-editor'
@@ -48,7 +57,7 @@ interface Drag {
 }
 
 export const KanbanPage = () => {
-  const { t } = useServices()
+  const { t, backends } = useServices()
   const { board, moving, move, error, archived, setArchived, reload, list, select } = useBoard()
   const [editor, setEditor] = useState<{ board: KanbanBoard; target: Target } | null>(null)
   const open = (target: Target) => {
@@ -57,11 +66,22 @@ export const KanbanPage = () => {
   const [drag, setDrag] = useState<Drag | null>(null)
   const [settings, setSettings] = useState(false)
   const [search, setSearch] = useState('')
-  const [unfolded, setUnfolded] = useState<ReadonlySet<string>>(new Set())
+  const [assignee, setAssignee] = useState('')
+  const [tenant, setTenant] = useState('')
+  const [selection, setSelection] = useState<ReadonlySet<string>>(new Set())
+  const [changing, setChanging] = useState(false)
+  const [batchError, setBatchError] = useState<string | null>(null)
+  const disabled = moving !== null || changing
   const needle = search.trim().toLowerCase()
   const tasks = board?.tasks ?? NONE
   const shown = tasks.filter(
-    task => needle === '' || `${task.title} ${task.body} ${task.id}`.toLowerCase().includes(needle),
+    task =>
+      (!assignee || task.assignee === assignee) &&
+      (!tenant || tenantOf(task) === tenant) &&
+      (needle === '' ||
+        `${task.title} ${task.body} ${task.id} ${task.assignee ?? ''} ${tenantOf(task)}`
+          .toLowerCase()
+          .includes(needle)),
   )
   const label = (name: string): string => {
     const key = COLUMN_LABEL[name]
@@ -71,13 +91,61 @@ export const KanbanPage = () => {
     const key = COLUMN_HELP[name]
     return key === undefined ? '' : t.t(key)
   }
-  const hasWork = tasks.length > 0
-  const toggle = (name: string): void =>
-    setUnfolded(current => {
-      const next = new Set(current)
-      if (!next.delete(name)) next.add(name)
-      return next
-    })
+  const lanes = useColumns(board, shown)
+  const selected = shown.filter(task => selection.has(task.id))
+  const clear = () => {
+    setSelection(new Set())
+    setBatchError(null)
+  }
+  const toggleSelected = (key: string) => {
+    const next = new Set(selection)
+    if (!next.delete(key)) next.add(key)
+    setSelection(next)
+    setBatchError(null)
+  }
+  const change = async (action: BatchAction) => {
+    if (board === null || disabled) return
+    setChanging(true)
+    setBatchError(null)
+    const failed = new Map<string, string>()
+    try {
+      const client = await backends.client()
+      await Promise.all(
+        selected.map(async card => {
+          const ref = { board: board.board, task: card.id }
+          try {
+            if (action.kind === 'delete') await client.call('kanban.delete', ref)
+            else if (action.kind === 'move')
+              await client.call('kanban.move', { ...ref, status: action.status })
+            else {
+              await client.call('kanban.reassign', {
+                ...ref,
+                run: card.run ?? null,
+                assignee: action.profile,
+              })
+            }
+          } catch (failure) {
+            failed.set(card.id, failure instanceof Error ? failure.message : String(failure))
+          }
+        }),
+      )
+      setSelection(new Set(failed.keys()))
+      if (failed.size > 0) {
+        setBatchError(
+          t.t('plugins.kanban.bulkFailed', {
+            failed: failed.size,
+            total: selected.length,
+            err: [...failed.values()][0] ?? t.t('plugins.kanban.refused'),
+          }),
+        )
+      }
+    } catch (failure) {
+      setBatchError(failure instanceof Error ? failure.message : String(failure))
+    } finally {
+      setChanging(false)
+      await reload()
+    }
+  }
 
   return (
     <div className="kanban-page">
@@ -88,10 +156,12 @@ export const KanbanPage = () => {
           <BoardSwitcher
             list={list}
             slug={board.board}
-            disabled={moving !== null}
+            disabled={disabled}
             choose={slug => {
               setSearch('')
-              setUnfolded(new Set())
+              setAssignee('')
+              setTenant('')
+              clear()
               select(slug)
             }}
           />
@@ -105,12 +175,21 @@ export const KanbanPage = () => {
             value={search}
           />
         </div>
+        <Filters
+          tasks={tasks}
+          assignee={assignee}
+          tenant={tenant}
+          setAssignee={setAssignee}
+          setTenant={setTenant}
+          byProfile={lanes.byProfile}
+          toggleProfiles={lanes.toggleProfiles}
+        />
         <div className="kanban-tools">
           <label className="kanban-check">
             <input
               type="checkbox"
               checked={archived}
-              disabled={moving !== null}
+              disabled={disabled}
               onChange={event => setArchived(event.currentTarget.checked)}
             />
             {t.t('plugins.kanban.showArchived')}
@@ -136,6 +215,24 @@ export const KanbanPage = () => {
         </div>
       </header>
       {settings && <Orchestration />}
+      <Intro />
+      {batchError !== null && (
+        <p role="alert" className="kanban-error">
+          {batchError}
+        </p>
+      )}
+      {board !== null && selected.length > 0 && editor === null && (
+        <BatchBar
+          key={board.board}
+          board={board}
+          selected={selected}
+          disabled={disabled}
+          targets={board.columns.filter(column => !LOCKED.has(column) && column !== 'archived')}
+          label={label}
+          apply={action => void change(action)}
+          clear={clear}
+        />
+      )}
       {editor !== null && (
         <TaskEditor
           {...editor}
@@ -174,7 +271,12 @@ export const KanbanPage = () => {
               tasks.some(task => task.id === drag.task.id && task.status === drag.task.status)
                 ? drag.task
                 : null
-            const folded = hasWork && cards.length === 0 && !unfolded.has(column)
+            const folded = lanes.folded(column)
+            const groups = groupRunning(
+              cards,
+              column === 'running' && lanes.byProfile,
+              t.t('plugins.kanban.unassigned'),
+            )
             return (
               <section
                 aria-label={label(column)}
@@ -214,7 +316,7 @@ export const KanbanPage = () => {
                         : t.t('plugins.kanban.collapse', { label: label(column) })
                     }
                     className="kanban-lane-head"
-                    onClick={() => toggle(column)}
+                    onClick={() => lanes.toggle(column)}
                     type="button"
                   >
                     <span className="kanban-lane-name">{label(column)}</span>
@@ -239,20 +341,32 @@ export const KanbanPage = () => {
                 {!folded && (
                   <div className="kanban-lane-cards">
                     {cards.length === 0 && <p className="kanban-lane-empty">{t.t('plugins.kanban.empty')}</p>}
-                    {cards.map(task => (
-                      <Card
-                        key={task.id}
-                        task={task}
-                        disabled={moving !== null}
-                        dragging={drag?.task.id === task.id && drag.board === board.board}
-                        onDrag={active => setDrag(active ? { board: board.board, task } : null)}
-                        onOpen={() => open({ kind: 'edit', task: task.id })}
-                        onMove={target => void move(task.id, target)}
-                        targets={board.columns.filter(
-                          name => name !== column && !LOCKED.has(name) && name !== 'archived',
+                    {groups.map(group => (
+                      <Fragment key={group.name}>
+                        {group.name !== null && (
+                          <div className="kanban-team">
+                            <span>{group.name}</span>
+                            <span>{group.cards.length}</span>
+                          </div>
                         )}
-                        label={label}
-                      />
+                        {group.cards.map(task => (
+                          <Card
+                            key={task.id}
+                            task={task}
+                            selected={selection.has(task.id)}
+                            onSelect={() => toggleSelected(task.id)}
+                            disabled={disabled}
+                            dragging={drag?.task.id === task.id && drag.board === board.board}
+                            onDrag={active => setDrag(active ? { board: board.board, task } : null)}
+                            onOpen={() => open({ kind: 'edit', task: task.id })}
+                            onMove={target => void move(task.id, target)}
+                            targets={board.columns.filter(
+                              name => name !== column && !LOCKED.has(name) && name !== 'archived',
+                            )}
+                            label={label}
+                          />
+                        ))}
+                      </Fragment>
                     ))}
                   </div>
                 )}
@@ -268,6 +382,8 @@ export const KanbanPage = () => {
 interface CardProps {
   readonly task: KanbanTask
   readonly disabled: boolean
+  readonly selected: boolean
+  readonly onSelect: () => void
   readonly dragging: boolean
   readonly onDrag: (active: boolean) => void
   readonly onOpen: () => void
@@ -276,14 +392,26 @@ interface CardProps {
   readonly label: (target: string) => string
 }
 
-const Card = ({ task, disabled, dragging, onDrag, onOpen, onMove, targets, label }: CardProps) => {
+const Card = ({
+  task,
+  disabled,
+  selected,
+  onSelect,
+  dragging,
+  onDrag,
+  onOpen,
+  onMove,
+  targets,
+  label,
+}: CardProps) => {
   const { t } = useServices()
   return (
     <ContextMenu>
       <ContextMenuTrigger asChild disabled={disabled}>
         <button
           type="button"
-          onClick={onOpen}
+          onClick={event => (event.metaKey || event.ctrlKey ? onSelect() : onOpen())}
+          aria-pressed={selected}
           disabled={disabled}
           aria-label={task.title}
           className="kanban-card"
@@ -296,8 +424,12 @@ const Card = ({ task, disabled, dragging, onDrag, onOpen, onMove, targets, label
           }}
           onDragEnd={() => onDrag(false)}
         >
-          <span className="kanban-card-title">{task.title}</span>
+          <span className="kanban-card-title">
+            {selected && <Codicon name="check" />}
+            {task.title}
+          </span>
           {task.body.trim() !== '' && <span className="kanban-card-body">{task.body}</span>}
+          <CardEvidence task={task} />
           <span className="kanban-card-meta">
             <span className="kanban-card-id">{task.id}</span>
             <span>{task.assignee ?? t.t('plugins.kanban.unassigned')}</span>
@@ -306,6 +438,9 @@ const Card = ({ task, disabled, dragging, onDrag, onOpen, onMove, targets, label
       </ContextMenuTrigger>
       <ContextMenuContent>
         <ContextMenuItem onSelect={onOpen}>{t.t('plugins.kanban.open')}</ContextMenuItem>
+        <ContextMenuItem onSelect={onSelect}>
+          {selected ? t.t('plugins.kanban.deselect') : t.t('plugins.kanban.select', { modifier: 'Ctrl/⌘' })}
+        </ContextMenuItem>
         {targets.map(target => (
           <ContextMenuItem key={target} disabled={disabled} onSelect={() => onMove(target)}>
             {t.t('plugins.kanban.moveTo', { label: label(target) })}
@@ -318,5 +453,76 @@ const Card = ({ task, disabled, dragging, onDrag, onOpen, onMove, targets, label
         )}
       </ContextMenuContent>
     </ContextMenu>
+  )
+}
+
+const CardEvidence = ({ task }: { readonly task: KanbanTask }) => {
+  const { t } = useServices()
+  const stalled =
+    task.status === 'running' && (!task.last_heartbeat_at || Date.now() / 1000 - task.last_heartbeat_at > 120)
+  return (
+    <>
+      {task.latest_summary && (
+        <span className="kanban-card-body" title={t.t('plugins.kanban.latestSummary')}>
+          {task.latest_summary}
+        </span>
+      )}
+      <span className="kanban-badges">
+        {!!task.priority && <span title={t.t('plugins.kanban.metaPriority')}>↑ {task.priority}</span>}
+        {!!task.children && (
+          <span title={t.t('plugins.kanban.blocks')}>
+            <Codicon name="list-tree" />
+            {task.finished_children ?? 0}/{task.children}
+          </span>
+        )}
+        {!!task.parents && (
+          <span title={t.t('plugins.kanban.blockedBy')}>
+            <Codicon name="link" />
+            {task.parents}
+          </span>
+        )}
+        {!!task.comments && (
+          <span>
+            <Codicon name="comment" />
+            {task.comments}
+          </span>
+        )}
+        {!!task.files && (
+          <span>
+            <Codicon name="attach" />
+            {task.files}
+          </span>
+        )}
+        {task.tenant && <span title={t.t('plugins.kanban.metaTenant')}>{task.tenant}</span>}
+        {task.model && <span title={t.t('plugins.kanban.model')}>{task.model}</span>}
+        {task.goal && (
+          <span title={t.t('plugins.kanban.goalMode')}>
+            <Codicon name="target" />
+          </span>
+        )}
+        {task.scheduled_until && (
+          <span>
+            <Codicon name="clock" />
+            {new Date(task.scheduled_until * 1000).toLocaleString(t.locale)}
+          </span>
+        )}
+        {stalled && (
+          <span className="kanban-alert" title={t.t('plugins.kanban.arcStale')}>
+            {t.t('plugins.kanban.noHeartbeat')}
+          </span>
+        )}
+        {task.status === 'ready' && !task.assignee && (
+          <span className="kanban-alert" title={t.t('plugins.kanban.wontRunTip')}>
+            {t.t('plugins.kanban.wontRun')}
+          </span>
+        )}
+        {task.diagnostic && (
+          <span className="kanban-alert">
+            <Codicon name="warning" />
+            {task.diagnostic}
+          </span>
+        )}
+      </span>
+    </>
   )
 }

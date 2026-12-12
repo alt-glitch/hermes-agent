@@ -15,6 +15,7 @@ import { useServices } from '../app/services'
 import { DialogFrame } from '../menus/dialogs'
 import { usePageRead } from '../overlay/read'
 import { Codicon } from '../ui/icon'
+import { Estimate, Operations } from './task-operations'
 
 export type Target =
   | { readonly kind: 'create'; readonly start: NonNullable<CreateTask['start']> }
@@ -77,6 +78,7 @@ const TaskForm = ({ board, target, options, detail, busy, setBusy, close, saved 
   const initial = detail?.fields
   const [workspace, setWorkspace] = useState(options.workspace)
   const [error, setError] = useState<string | null>(null)
+  const [edited, setEdited] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const archived = detail?.card.status === 'archived'
   const directory = options.directory
@@ -135,7 +137,7 @@ const TaskForm = ({ board, target, options, detail, busy, setBusy, close, saved 
 
   return (
     <div className="kanban-editor">
-      <form onSubmit={event => void submit(event)}>
+      <form onSubmit={event => void submit(event)} onChange={() => setEdited(true)}>
         <fieldset className="kanban-fields" disabled={busy || archived}>
           <input
             name="title"
@@ -249,6 +251,7 @@ const TaskForm = ({ board, target, options, detail, busy, setBusy, close, saved 
             </>
           )}
           <ModelFields initial={initial} options={options} />
+          <Estimate board={board.board} />
         </fieldset>
         {error && (
           <p className="app-dialog-error" role="alert">
@@ -281,7 +284,19 @@ const TaskForm = ({ board, target, options, detail, busy, setBusy, close, saved 
           )}
         </div>
       </form>
-      {detail !== null && <TaskHistory board={board} detail={detail} busy={busy} setBusy={setBusy} />}
+      {detail !== null && (
+        <>
+          <TaskHistory board={board} detail={detail} busy={busy} setBusy={setBusy} saved={saved} />
+          <Operations
+            board={board}
+            detail={detail}
+            busy={busy}
+            setBusy={setBusy}
+            saved={saved}
+            edited={edited}
+          />
+        </>
+      )}
     </div>
   )
 }
@@ -363,13 +378,13 @@ const TaskHistory = ({
   detail,
   busy,
   setBusy,
-}: Pick<FormProps, 'board' | 'busy' | 'setBusy'> & { readonly detail: TaskDetail }) => {
+  saved,
+}: Pick<FormProps, 'board' | 'busy' | 'setBusy' | 'saved'> & { readonly detail: TaskDetail }) => {
   const { t, backends } = useServices()
   const [comments, setComments] = useState(detail.comments)
   const [text, setText] = useState('')
   const [error, setError] = useState<string | null>(null)
-  const post = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault()
+  const post = async (requeue: boolean) => {
     if (!text.trim() || busy) return
     setBusy(true)
     setError(null)
@@ -379,14 +394,18 @@ const TaskHistory = ({
       ).call('kanban.comment', { board: board.board, task: detail.card.id, body: text.trim() })
       setComments(current => [...current, note])
       setText('')
+      if (requeue) {
+        await (
+          await backends.client()
+        ).call('kanban.reclaim', { board: board.board, task: detail.card.id, run: detail.card.run ?? null })
+        saved()
+      }
     } catch (failure) {
       setError(message(failure))
     } finally {
       setBusy(false)
     }
   }
-  const titles = (ids: readonly string[]) =>
-    ids.map(id => board.tasks.find(task => task.id === id)?.title || id).join(', ')
   return (
     <div className="kanban-history">
       <p>
@@ -396,16 +415,6 @@ const TaskHistory = ({
       {detail.skills.length > 0 && (
         <p>
           {t.t('plugins.kanban.skills')} · {detail.skills.join(', ')}
-        </p>
-      )}
-      {detail.parents.length > 0 && (
-        <p>
-          {t.t('plugins.kanban.blockedBy')} · {titles(detail.parents)}
-        </p>
-      )}
-      {detail.children.length > 0 && (
-        <p>
-          {t.t('plugins.kanban.blocks')} · {titles(detail.children)}
         </p>
       )}
       {detail.result && (
@@ -422,7 +431,13 @@ const TaskHistory = ({
           </p>
         ))}
         {detail.card.status !== 'archived' && (
-          <form className="kanban-comment" onSubmit={event => void post(event)}>
+          <form
+            className="kanban-comment"
+            onSubmit={event => {
+              event.preventDefault()
+              void post(false)
+            }}
+          >
             <textarea
               className="app-dialog-input"
               aria-label={t.t('plugins.kanban.comment')}
@@ -434,6 +449,16 @@ const TaskHistory = ({
             <button className="app-dialog-button" type="submit" disabled={busy || !text.trim()}>
               {t.t('plugins.kanban.comment')}
             </button>
+            {detail.card.status === 'running' && (
+              <button
+                className="app-dialog-button"
+                type="button"
+                disabled={busy || !text.trim()}
+                onClick={() => void post(true)}
+              >
+                {t.t('plugins.kanban.requeueWithNote')}
+              </button>
+            )}
           </form>
         )}
         {error && (
@@ -445,19 +470,27 @@ const TaskHistory = ({
       <details>
         <summary>{t.t('plugins.kanban.runs', { n: detail.runs.length })}</summary>
         {detail.runs.map((run, index) => (
-          <p key={index}>
-            {run.status} · {new Date(run.started_at * 1000).toLocaleString(t.locale)}
-            {run.summary && ' · ' + run.summary}
-            {run.error && ' · ' + run.error}
-          </p>
+          <div key={run.id ?? index}>
+            <p>
+              #{run.id} · {run.profile} · {run.outcome ?? run.status} ·{' '}
+              {new Date(run.started_at * 1000).toLocaleString(t.locale)}
+              {run.ended_at && ' – ' + new Date(run.ended_at * 1000).toLocaleString(t.locale)}
+              {run.summary && ' · ' + run.summary}
+              {run.error && ' · ' + run.error}
+            </p>
+            {run.metadata && <pre>{run.metadata}</pre>}
+          </div>
         ))}
       </details>
       <details>
         <summary>{t.t('plugins.kanban.activity', { n: detail.activity.length })}</summary>
         {detail.activity.map((event, index) => (
-          <p key={index}>
-            {event.kind} · {new Date(event.created_at * 1000).toLocaleString(t.locale)}
-          </p>
+          <div key={index}>
+            <p>
+              {event.kind} · {new Date(event.created_at * 1000).toLocaleString(t.locale)}
+            </p>
+            {event.detail && <pre>{event.detail}</pre>}
+          </div>
         ))}
       </details>
     </div>
