@@ -174,21 +174,22 @@ function lines(data: Json | undefined) {
   return isJsonArray(data) ? data.filter(line => typeof line === 'string').join('\n') : ''
 }
 
-function links(data: Json) {
-  const items = field(data, 'linked')
-  if (!isJsonArray(items) || !items.length) return null
+function links(app: Pane) {
+  const { reviews, info } = app.chat
+  if (!reviews.entries.length) return null
   return (
     <card key="links" head="Pull requests" icon="pull" collapsible>
-      {items.map(item => {
-        const url = value(item, 'url')
-        const number = field(item, 'number')
-        if (typeof number !== 'number' || !url) return null
-        const label = value(item, 'repository') + '#' + number
-        const guide = field(field(data, 'guides'), label.toLowerCase())
+      {reviews.entries.map(item => {
+        const { url, label, guide } = item
         const stops = field(guide, 'stops')
         return (
           <col key={url}>
             <text spans={[{ t: label, href: url }]} />
+            <button
+              onClick={() => app.run(() => reviews.open(app.spec, info?.cwd ?? app.spec.paneCwd, item))}
+            >
+              Open in Tern
+            </button>
             {guide && <md>{value(guide, 'summary')}</md>}
             {isJsonArray(stops) &&
               stops.map((stop, index) => (
@@ -255,7 +256,7 @@ export function view(app: Pane): ViewInput {
       ),
       rows.map(row => message(row, app.progress, app.showReasoning)),
       activity(app),
-      links(chat.links),
+      links(app),
     ],
     dock: [
       results && choices,

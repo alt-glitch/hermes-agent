@@ -6,10 +6,11 @@ Open a Tern pane and run:
 hermes tern
 ```
 
-**Pull requests (optional).** The PRs the agent links open beside the chat in Tern's PR plugin, which reads GitHub with the GitHub CLI (`gh`). Install it once per machine:
+Linked pull requests and review guides appear in the chat. To see checks, files and reviews
+side by side, install Tern’s optional PR plugin once per machine. It uses the GitHub CLI (`gh`).
 
 ```sh
 tern plugin install github.com/alt-glitch/tern-plugins/prs
 ```
 
-The chat works without it; the PR pill then opens PRs on GitHub.
+Choose **Open in Tern** to launch the PR plugin, or select the PR link to use a browser.

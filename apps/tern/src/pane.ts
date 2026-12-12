@@ -18,7 +18,6 @@ import {
   type ConversationPage,
   type Cursor,
   type Event,
-  type Json,
   type MessageId,
   type QueuedInput,
   type Send,
@@ -32,6 +31,7 @@ import type { Key } from '@stencil-hq/tern'
 import { Composer } from './draft/composer'
 import { forget, remember, type Launch } from './launch'
 import { Questions } from './questions'
+import { Reviews } from './reviews'
 
 const PLUGIN = 'hermes-tern'
 
@@ -46,7 +46,7 @@ class Conversation {
   phase = 'Ready'
   queue: readonly QueuedInput[] = []
   questions: Questions[] = []
-  links: Json = null
+  readonly reviews: Reviews
   readonly attachments: Attachment[] = []
   readonly draft: Composer
   leave: (() => void) | null = null
@@ -55,6 +55,7 @@ class Conversation {
     history: History,
   ) {
     this.draft = new Composer(history)
+    this.reviews = new Reviews(id)
   }
 
   get form() {
@@ -109,7 +110,6 @@ class Conversation {
         break
       case 'plugin.event':
         if (event.plugin !== PLUGIN) break
-        if (event.event === 'pull_requests.changed') this.links = event.payload
         if (event.event === 'charts.authored') this.activity.charts.receive(event.payload)
         if (event.event === 'figures.checked') {
           for (const issue of problems(event.payload)) this.transcript.note('warn', issue)
@@ -198,6 +198,7 @@ export class Pane {
       ['sessions', 'Switch conversations'],
       ['agents', 'Show delegated work'],
       ['ps', 'Show background processes'],
+      ['prs', 'Open linked pull requests in Tern'],
       ['chart', 'Chart redacted process output with the chart model'],
       ['steer', 'Send further prompts at the next tool boundary'],
       ['queue', 'Wait for this turn to finish before sending further prompts'],
@@ -257,12 +258,9 @@ export class Pane {
   }
 
   private async linked(chat: Conversation) {
-    const { result } = await this.client.call('plugin.call', {
-      plugin: PLUGIN,
-      method: 'pull_requests.linked',
-      session: chat.id,
-    })
-    chat.links = result
+    await chat.reviews.refresh(this.client)
+    if (this.chat !== chat || this.closed) return
+    chat.reviews.publish(this.spec, chat.info?.cwd ?? this.spec.paneCwd)
     this.draw()
   }
 
@@ -305,6 +303,14 @@ export class Pane {
       // Follow first so messages committed during the history read are deduplicated by id.
       chat.leave = await this.client.follow(session, event => {
         chat.apply(event)
+        if (
+          event.kind === 'plugin.event' &&
+          event.plugin === PLUGIN &&
+          event.event === 'pull_requests.changed'
+        ) {
+          // The event only invalidates the list. A delegated agent can change it, too.
+          void this.linked(chat).catch((error: unknown) => this.report(error))
+        }
         if (event.kind === 'message.committed' && event.message.role === 'assistant') {
           const text = event.message.parts.map(p => (p.kind === 'text' ? p.text : '')).join('')
           void checkFigures(this.client, session, text)?.catch((error: unknown) => this.report(error))
@@ -347,6 +353,7 @@ export class Pane {
       await this.viewer(old, false)
     }
     if (id) await this.linked(chat)
+    else chat.reviews.publish(this.spec, chat.info?.cwd ?? this.spec.paneCwd)
     this.draw()
   }
 
@@ -423,6 +430,20 @@ export class Pane {
       case '/sessions':
       case '/search':
         return this.search(args)
+      case '/prs': {
+        const { reviews, info } = this.chat
+        if (!reviews.entries.length) {
+          this.chat.transcript.note('system', 'No pull requests linked to this conversation.')
+          return
+        }
+        const matches = reviews.entries.filter(
+          item =>
+            item.label.toLowerCase() === args.toLowerCase() ||
+            item.label.endsWith('#' + args.replace(/^#/, '')),
+        )
+        if (args && matches.length !== 1) throw new Error('Choose one linked PR with /prs owner/repo#number.')
+        return reviews.open(this.spec, info?.cwd ?? this.spec.paneCwd, matches[0])
+      }
       case '/image':
       case '/attach':
         if (!args) throw new Error('Usage: /attach path')
@@ -566,6 +587,7 @@ export class Pane {
       return this.run(() => this.stop())
     }
     if (!this.online || this.working) return
+    if (!form && key.alt && key.name === 'p') return this.run(() => this.command('/prs'))
     if (form?.prompt.kind === 'approval') {
       const choice = form.prompt.choices[Number(key.text) - 1]
       if (choice) return this.run(() => this.answer(form, form.approve(choice)))

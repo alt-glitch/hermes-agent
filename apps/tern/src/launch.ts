@@ -1,5 +1,6 @@
-import { mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { readFileSync, unlinkSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { paneFile, writePaneFile } from './paneFiles'
 import {
   decode,
   field,
@@ -82,13 +83,6 @@ export function launch(env: NodeJS.ProcessEnv): Launch {
   }
 }
 
-function paneFile(spec: Launch) {
-  const id = spec.tern['TERN_PANE']
-  return typeof id === 'string' && /^\d+$/.test(id)
-    ? join(spec.home, 'plugin-data/hermes-tern/panes', id + '.json')
-    : null
-}
-
 export function remember(spec: Launch, session: SessionId) {
   const record = JSON.stringify({
     session_id: session,
@@ -97,19 +91,17 @@ export function remember(spec: Launch, session: SessionId) {
     updated_at: Date.now() / 1000,
   })
   writeFileSync(spec.sessionFile, record, { mode: 0o600 })
-  const file = paneFile(spec)
-  if (!file) return
-  mkdirSync(dirname(file), { recursive: true, mode: 0o700 })
-  const tmp = file + '.' + process.pid + '.tmp'
-  writeFileSync(tmp, record, { mode: 0o600 })
-  renameSync(tmp, file)
+  writePaneFile(spec, '.json', record)
 }
 
 export function forget(spec: Launch) {
-  const file = paneFile(spec)
+  const file = paneFile(spec, '.json')
   if (!file) return
   try {
-    if (field(parseJson(readFileSync(file, 'utf8')), 'pid') === process.pid) unlinkSync(file)
+    if (field(parseJson(readFileSync(file, 'utf8')), 'pid') !== process.pid) return
+    unlinkSync(file)
+    const prs = paneFile(spec, '.prs.json')
+    if (prs) unlinkSync(prs)
   } catch {
     // A pane already cleared or pruned is fine.
   }

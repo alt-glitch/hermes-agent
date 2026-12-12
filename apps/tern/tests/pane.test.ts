@@ -38,6 +38,7 @@ function setup(lostReply?: 'accepted' | 'refused', jobCharts?: boolean) {
     }),
   })
   const sent: Json[] = []
+  const reviews: { linked: Json } = { linked: {} }
   let lost: Json | null = null
   const client = new WireClient({ client: 'hermes-tern' })
   function respond(method: Json | undefined, params: Json | undefined): Json {
@@ -61,6 +62,7 @@ function setup(lostReply?: 'accepted' | 'refused', jobCharts?: boolean) {
           context_window: 1024,
         }
       case 'plugin.call':
+        if (field(params, 'method') === 'pull_requests.linked') return { result: reviews.linked }
         return { result: {} }
       case 'turn.respond':
         return { accepted: true }
@@ -147,7 +149,7 @@ function setup(lostReply?: 'accepted' | 'refused', jobCharts?: boolean) {
   })
   const display = () => View.from(view(app))
   const app = new Pane(client, spec, display, () => client.detach())
-  return { home, spec, client, io, sent, app, display }
+  return { home, spec, client, io, sent, app, display, reviews }
 }
 
 for (const outcome of ['accepted', 'refused'] as const) {
@@ -261,7 +263,7 @@ test('secret and multiple choice prompts leave the draft and history private', a
 })
 
 test('palette completion, background controls and a live review guide share one surface', async () => {
-  const { app, display, client, io } = setup()
+  const { app, display, client, io, reviews, home } = setup()
   await client.attach(io.transport)
   await app.start()
   app.chat.draft.set('/att')
@@ -287,8 +289,15 @@ test('palette completion, background controls and a live review guide share one 
   app.chat.apply(decode('Event', { kind: 'delegation.changed', delegation }))
   const process = job(app.chat.id)
   app.chat.apply(decode('Event', { kind: 'process.changed', process }))
-  const payload = {
-    linked: [{ url: 'https://github.com/owner/repo/pull/2', repository: 'Owner/repo', number: 2 }],
+  reviews.linked = {
+    linked: [
+      {
+        host: 'github.com',
+        url: 'https://github.com/Owner/repo/pull/2',
+        repository: 'Owner/repo',
+        number: 2,
+      },
+    ],
     guides: {
       'owner/repo#2': {
         summary: 'Review together',
@@ -296,14 +305,23 @@ test('palette completion, background controls and a live review guide share one 
       },
     },
   }
-  app.chat.apply(
-    decode('Event', { kind: 'plugin.event', plugin: 'hermes-tern', event: 'pull_requests.changed', payload }),
-  )
+  function deliver(seq: number, event: Json) {
+    const params = { seq, epoch: 'epoch', session: app.chat.id, event }
+    io.push(JSON.stringify({ jsonrpc: '2.0', method: 'event', params }) + '\n')
+  }
+  deliver(0, { kind: 'reset', state: null })
+  deliver(1, { kind: 'plugin.event', plugin: 'hermes-tern', event: 'pull_requests.changed', payload: {} })
+  await new Promise(resolve => setImmediate(resolve))
+  const file = join(home, 'plugin-data/hermes-tern/panes/93.prs.json')
+  expect(readFileSync(file, 'utf8')).toContain('Review together')
   const text = JSON.stringify(display().regions[0]?.wire())
   for (const label of ['Stop process', 'Send draft to agent', 'View chat', 'Review together', 'Start here'])
     expect(text).toContain(label)
   expect(display().find('main.activity')?.children).toHaveLength(2)
+  await app.open(null)
+  expect(readFileSync(file, 'utf8')).not.toContain('Review together')
   await app.close()
+  expect(existsSync(file)).toBe(false)
 })
 
 function job(session: string) {

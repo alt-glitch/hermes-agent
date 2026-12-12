@@ -17,6 +17,11 @@ Use `/steer`, `/queue` or `/interrupt` to choose how a running turn handles the 
 Set `enterprise_hosts` through `hermes plugins config hermes-tern` to allow links to a GitHub
 Enterprise host.
 
+Linked PRs and review guides update inside the pane. Select a link to visit the PR, or choose
+**Open in Tern** to display it with the optional `prs` companion. Use `Alt+P` or `/prs` for
+the whole list, or `/prs 17` for one PR. The companion uses your
+GitHub CLI credentials. See [setup](after-install.md) for the install command.
+
 ## Background work
 
 `/ps` and `/agents` show processes and delegated tasks. A process card displays recent output

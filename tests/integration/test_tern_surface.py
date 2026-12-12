@@ -63,6 +63,7 @@ def _editor_event(fd: int, event: str, **props: object) -> None:
 
 def _pane(home: Path, work: Path, *args: str, resumed: str = "", native: bool = False) -> str:
     marker = home / "plugin-data" / "hermes-tern" / "panes" / "82.json"
+    reviews = marker.with_suffix(".prs.json")
     env = env_for(home, TERN_PANE="82", HOME=str(home), HERMES_NODE=shutil.which("node") or "")
     for key in ("TMUX", "STY", "ZELLIJ"):
         env.pop(key, None)
@@ -95,13 +96,16 @@ def _pane(home: Path, work: Path, *args: str, resumed: str = "", native: bool = 
                 os.write(master, b"Second prompt\r")
             second = _until(master, b"Second reply")
             if native:
-                _until(master, b"Chart redacted output with model", second)
+                second = _until(master, b"Chart redacted output with model", second)
+                _until(master, b"Open in Tern", second)
+                assert json.loads(reviews.read_text())["prs"] == [{"url": "https://github.com/example/repo/pull/17"}]
                 os.write(master, b"/chart\r")
                 _until(master, b'"series":[14,12]')
         os.write(master, b"/quit\r")
         _until(master, f"Resume this session with: hermes tern -r {session}".encode())
         assert proc.wait(timeout=10) == 0
         assert not marker.exists()
+        assert not reviews.exists()
         return session
     finally:
         os.close(master)
@@ -131,8 +135,10 @@ def test_hermes_tern_streams_quits_and_resumes(tmp_path: Path, worktree: bool) -
     log = tmp_path / "requests.jsonl"
     process = {"name": "terminal", "arguments": {
         "command": "printf 'latency=14ms\\nlatency=12ms\\n'", "background": True}}
+    link = {"name": "link_pull_request", "arguments": {"url": "https://github.com/example/repo/pull/17"}}
     chart = {"title": "Latency", "unit": "ms", "marker": "latency=", "column": 1}
-    steps = [{"text": "First reply"}, *([] if worktree else [{"tool_calls": [process]}]), {"text": "Second reply"}]
+    tools = [] if worktree else [{"tool_calls": [process, link]}]
+    steps = [{"text": "First reply"}, *tools, {"text": "Second reply"}]
     server = fake_provider.serve(steps, log, aux_text=json.dumps(chart))
     try:
         with (home / "config.yaml").open("a") as config:
