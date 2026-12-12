@@ -136,6 +136,29 @@ function Test-Runs([string]$Exe, [string[]]$Arguments) {
     try { & $Exe @Arguments *> $null; return $LASTEXITCODE -eq 0 } catch { return $false }
 }
 
+# Never reclaim a stale pid-named directory. An interrupted extraction is not a usable cache.
+function New-PrivateFolder([string]$Parent, [string]$Prefix) {
+    [void][IO.Directory]::CreateDirectory($Parent)
+    $name = "$Prefix-$([Guid]::NewGuid())"
+    return (New-Item -ItemType Directory -Path $Parent -Name $name -ErrorAction Stop).FullName
+}
+
+function Get-BootstrapExecutables([string]$Dest, [string]$Relative) {
+    $parent = [IO.Path]::GetDirectoryName($Dest)
+    if (-not [IO.Directory]::Exists($parent)) { return }
+    $pattern = [IO.Path]::GetFileName($Dest) + '.ready-*'
+    foreach ($dir in (@($Dest) + [IO.Directory]::GetDirectories($parent, $pattern))) {
+        $exe = Join-Path $dir $Relative
+        if (-not [IO.File]::Exists($exe)) { continue }
+        $folder = [IO.Path]::GetDirectoryName($exe)
+        $links = [IO.FileAttributes]::ReparsePoint
+        if (([IO.File]::GetAttributes($dir) -band $links) -or
+                ([IO.File]::GetAttributes($folder) -band $links) -or
+                ([IO.File]::GetAttributes($exe) -band $links)) { continue }
+        $exe
+    }
+}
+
 function Get-Git {
     if ($script:GitExe) { return $script:GitExe }
     $found = Get-Command git.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
@@ -147,21 +170,22 @@ function Get-Git {
     }
     $pin = $script:GitPins[(Get-Target)]
     $dest = Join-Path (Get-DataRoot) ("cache\bootstrap\git-" + $pin.Sha256.Substring(0, 12))
-    $exe = Join-Path $dest 'cmd\git.exe'
-    if (-not (Test-Runs $exe @('--version'))) {
-        $archive = Save-Pinned $pin.Url $pin.Sha256
-        $staging = "$dest.staging-$PID"
-        if ([IO.Directory]::Exists($staging)) { [IO.Directory]::Delete($staging, $true) }
-        # PortableGit is a 7-Zip self-extractor; copied to .exe so Windows will start it.
-        $sfx = "$archive.exe"
-        [IO.File]::Copy($archive, $sfx, $true)
-        & $sfx -y "-o$staging" | Out-Null
-        [IO.File]::Delete($sfx)
-        if ($LASTEXITCODE -ne 0) { Fail "could not unpack Git for Windows" }
-        if ([IO.Directory]::Exists($dest)) { [IO.Directory]::Delete($dest, $true) }
-        [IO.Directory]::Move($staging, $dest)
+    foreach ($exe in (Get-BootstrapExecutables $dest 'cmd\git.exe')) {
+        if (Test-Runs $exe @('--version')) { $script:GitExe = $exe; return $exe }
     }
-    if (-not (Test-Runs $exe @('--version'))) { Fail "the pinned Git for Windows does not run" }
+    $archive = Save-Pinned $pin.Url $pin.Sha256
+    $staging = New-PrivateFolder ([IO.Path]::GetDirectoryName($dest)) 'git.staging'
+    # Only the private copy is executable. Never overwrite a file beside the cached archive.
+    $sfx = Join-Path $staging 'PortableGit.exe'
+    [IO.File]::Copy($archive, $sfx)
+    if ((Get-FileHash -Algorithm SHA256 -LiteralPath $sfx).Hash -ne $pin.Sha256) { Fail 'Git archive changed' }
+    & $sfx -y "-o$staging" | Out-Null
+    if ($LASTEXITCODE -ne 0) { Fail "could not unpack Git for Windows" }
+    [IO.File]::Delete($sfx)
+    if (-not (Test-Runs (Join-Path $staging 'cmd\git.exe') @('--version'))) { Fail "the pinned Git for Windows does not run" }
+    $ready = "$dest.ready-$([Guid]::NewGuid())"
+    [IO.Directory]::Move($staging, $ready)
+    $exe = Join-Path $ready 'cmd\git.exe'
     $script:GitExe = $exe
     return $exe
 }
@@ -197,28 +221,46 @@ function Get-BootstrapPython([string]$Checkout) {
     if (-not $pin) { Fail "src\pm\lock.json pins no Python for $target" }
     Assert-Pin $pin.sha256
     $dest = Join-Path (Get-DataRoot) ("cache\bootstrap\python-" + $pin.sha256.Substring(0, 12))
-    $exe = Join-Path $dest 'python\python.exe'
-    if (-not (Test-Python $exe)) {
-        $archive = Save-Pinned $pin.url $pin.sha256
-        $staging = "$dest.staging-$PID"
-        if ([IO.Directory]::Exists($staging)) { [IO.Directory]::Delete($staging, $true) }
-        [void][IO.Directory]::CreateDirectory($staging)
-        & "$env:SystemRoot\System32\tar.exe" -xzf $archive -C $staging | Out-Host
-        if ($LASTEXITCODE -ne 0) { Fail "could not unpack $archive" }
-        if ([IO.Directory]::Exists($dest)) { [IO.Directory]::Delete($dest, $true) }
-        [IO.Directory]::Move($staging, $dest)
-        if (-not (Test-Python $exe)) { Fail "the pinned Python does not run on this host" }
+    foreach ($exe in (Get-BootstrapExecutables $dest 'python\python.exe')) {
+        if (Test-Python $exe) { return $exe }
     }
+    $archive = Save-Pinned $pin.url $pin.sha256
+    $staging = New-PrivateFolder ([IO.Path]::GetDirectoryName($dest)) 'python.staging'
+    $created = [IO.Directory]::GetCreationTimeUtc($staging)
+    & "$env:SystemRoot\System32\tar.exe" -xzf $archive -C $staging | Out-Host
+    if ($LASTEXITCODE -ne 0) { Fail "could not unpack $archive" }
+    $exe = Join-Path $staging 'python\python.exe'
+    if (-not (Test-Python $exe)) { Fail "the pinned Python does not run on this host" }
+    if ($PrintPython) {
+        # The caller uses this path after the script has exited.
+        $ready = "$dest.ready-$([Guid]::NewGuid())"
+        [IO.Directory]::Move($staging, $ready)
+        return Join-Path $ready 'python\python.exe'
+    }
+    $script:PrivatePython = @{ FullName = $staging; CreationTimeUtc = $created }
     return $exe
 }
 
 function Invoke-Pm([string[]]$Arguments) {
+    $script:PrivatePython = $null
     $python = Get-BootstrapPython $InstallDir
     $saved = $env:PYTHONPATH
     $env:PYTHONPATH = Join-Path $InstallDir 'src'
     Push-Location -LiteralPath (Join-Path $InstallDir 'src')
     try { & $python -s -m pm @Arguments | Out-Host; return $LASTEXITCODE -eq 0 }
-    finally { Pop-Location; $env:PYTHONPATH = $saved }
+    finally {
+        Pop-Location
+        $env:PYTHONPATH = $saved
+        if ($script:PrivatePython) {
+            $dir = $script:PrivatePython
+            $now = Get-Item -LiteralPath $dir.FullName -ErrorAction SilentlyContinue
+            if ($now -and $now.CreationTimeUtc -eq $dir.CreationTimeUtc -and
+                    -not ($now.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+                try { [IO.Directory]::Delete($dir.FullName, $true) }
+                catch { Warn "could not release temporary Python at $($dir.FullName)" }
+            }
+        }
+    }
 }
 
 # git -C <checkout>: Invoke-Git streams and answers success; Get-GitText returns the output.
@@ -272,10 +314,8 @@ function New-Checkout {
     $release = Get-StableRelease $RepoUrl
     if ($release -eq '-') { Fail 'could not look up the latest stable release; re-run, or pass -Channel main' }
     $parent = [IO.Path]::GetDirectoryName($InstallDir)
-    $staged = Join-Path $parent ".hermes-clone-$PID"
+    $staged = New-PrivateFolder $parent ".hermes-clone"
     $tree = Join-Path $staged 'tree'
-    if ([IO.Directory]::Exists($staged)) { [IO.Directory]::Delete($staged, $true) }
-    [void][IO.Directory]::CreateDirectory($staged)
     $git = Get-Git
     $cloned = $false
     foreach ($attempt in 1..3) {
@@ -362,9 +402,6 @@ function Stage-python-deps {
     try { $installed = (Invoke-Pm $arguments) -and (Test-Runs $launcher @('--version')) } catch { Write-Host "$script:No $_" }
     if (-not $installed) { Undo-CheckoutMove; Fail 'pm install failed; re-run the installer to retry' }
     [IO.File]::Delete((Join-Path $InstallDir '.hermes\install-rollback'))
-    # pm's store has Python and Git now; the downloaded bootstrap copies are not needed.
-    $bootstrap = Join-Path (Get-DataRoot) 'cache\bootstrap'
-    if ([IO.Directory]::Exists($bootstrap) -and -not "$script:GitExe".StartsWith($bootstrap)) { [IO.Directory]::Delete($bootstrap, $true) }
     Done 'tools and Python environment installed'
 }
 
