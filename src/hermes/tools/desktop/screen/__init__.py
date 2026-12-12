@@ -238,8 +238,14 @@ class Display:
         self.reap()
         if self.human is not None:
             raise DisplayError("A viewer controls Screen. Wait for hand-back.")
+        configured = None
+        if tool.startswith("browser_"):
+            from hermes.tools.browser import session, settings
+
+            configured = settings.read(ctx, session.of(ctx.state).live_cdp)
         if self.process is None:
-            automatic = (tool in {"computer_use", "browser_exec"} and ctx.config.get("bot_desktop.auto_start") is True
+            headed = tool == "browser_exec" and configured and configured.headed and configured.engine == "auto"
+            automatic = ((tool == "computer_use" or headed) and ctx.config.get("bot_desktop.auto_start") is True
                          and not ctx.environ.get("DISPLAY") and not ctx.environ.get("WAYLAND_DISPLAY"))
             if not automatic:
                 if ctx.state.extra.get("screen.target"):
@@ -247,16 +253,13 @@ class Display:
                 return None
         if tool == "computer_use" and ctx.environ.get("HERMES_CUA_DRIVER_CMD"):
             raise DisplayError("Screen requires the local computer-use driver without a command override.")
-        if tool.startswith("browser_"):
-            from hermes.tools.browser import session, settings
-
-            browser = session.of(ctx.state)
-            configured = settings.read(ctx, browser.live_cdp)
-            # The browser harness reads its own operator overrides before the browser settings.
-            if (ctx.environ.get("BU_CDP_URL") or ctx.environ.get("BU_CDP_WS") or configured.executable
-                    or configured.cdp_override or configured.real_profile or configured.user_data_dir
-                    or configured.cloud or configured.chromium_args or configured.engine != "auto"):
-                raise DisplayError("Screen requires a new local browser without a remote or personal profile.")
+        # The browser harness reads its own operator overrides before the browser settings.
+        if configured and (
+            ctx.environ.get("BU_CDP_URL") or ctx.environ.get("BU_CDP_WS") or configured.executable
+            or configured.cdp_override or configured.real_profile or configured.user_data_dir
+            or configured.cloud or configured.chromium_args or configured.engine != "auto"
+        ):
+            raise DisplayError("Screen requires a new local browser without a remote or personal profile.")
         if self.process is None:
             self.start(None, *options(ctx.config, ctx.environ))
         process = self.process

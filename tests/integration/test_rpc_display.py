@@ -289,7 +289,8 @@ def test_opt_in_is_headless_only_and_survives_passive_reads_without_starting(tmp
                          replace(automatic, environ={"WAYLAND_DISPLAY": "unused"})):
             with agent_action(inactive, "computer_use") as plain:
                 assert plain is inactive
-        external = replace(automatic, environ={"BU_CDP_URL": "https://example.invalid"})
+        headed = replace(automatic, config=Config({**config.to_dict(), "browser": {"headed": True}}))
+        external = replace(headed, environ={"BU_CDP_URL": "https://example.invalid"})
         with pytest.raises(DisplayError, match="new local browser"), agent_action(external, "browser_exec"):
             pytest.fail("a private Screen was started for an incompatible browser")
         assert not display.frame(viewer, Empty()).status.running
@@ -351,3 +352,20 @@ def test_idle_deadline_handles_legacy_disabled_and_malformed_values() -> None:
                               (None, 1800), ("bad", 1800), ("2.5", 150)]:
         config = Config({"bot_desktop": {"idle_stop_minutes": minutes, "min_free_memory_mb": 0}})
         assert options(config, {})[2] == expected
+
+
+@pytest.mark.skipif(sys.platform != "linux" or not shutil.which("Xvfb"), reason="needs private Xvfb")
+def test_automatic_screen_starts_only_for_a_headed_local_browser(tmp_path: Path) -> None:
+    home = Home.at(tmp_path)
+    settings = {"bot_desktop": {"auto_start": True, "geometry": "420x360", "min_free_memory_mb": 0}}
+    ctx = ToolContext(home, tmp_path, {}, Config(settings), "private", "desktop", ConversationState())
+    with closing(assembly.start(home)) as app, closing(ctx.state):
+        viewer = _desktop(app)
+        for browser in ({}, {"headed": False}, {"headed": True, "engine": "lightpanda"}):
+            plain = replace(ctx, config=Config({**settings, "browser": browser}))
+            with agent_action(plain, "browser_exec") as headless:
+                assert headless is plain
+            assert not display.status(viewer, Empty()).running
+        headed = replace(ctx, config=Config({**settings, "browser": {"headed": True}}))
+        with agent_action(headed, "browser_exec") as private:
+            assert private.environ["DISPLAY"] and display.status(viewer, Empty()).running

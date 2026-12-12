@@ -54,7 +54,8 @@ const ScreenStartup = ({ profile, machine }: { readonly profile: string; readonl
       <span>{label}</span>
       <Toggle label={label} checked={value === true} disabled={saving} onChange={next => void change(next)} />
       <p>
-        When {machine} has no display, let this agent start a private one for browser or computer actions.
+        When {machine} has no display, let this agent start a private one for computer use or a visible
+        Chromium window.
       </p>
     </div>
   )
