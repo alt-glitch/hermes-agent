@@ -9,6 +9,7 @@ import { useServices } from '../../app/services'
 import { useStore } from '../../core/react'
 import { ChatsPanel } from './chats-panel'
 import { Rail } from './rail'
+import { WorkspacePanel } from '../../workspace/panel'
 import { Stage } from './stage'
 import { WindowControls } from '../../ui/window-controls'
 import { SetupLayer } from '../../onboarding/layer'
@@ -41,6 +42,7 @@ export const PortalShell = () => {
                 />
               )}
               <Stage />
+              <WorkspacePanel />
             </div>
           )}
           <WindowControls bridge={bridge} t={t} />

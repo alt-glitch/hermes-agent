@@ -3,6 +3,7 @@
  * itself (for now the new-chat landing with its composer).
  */
 
+import { WorkspaceToggle } from '../../workspace/panel'
 import { useServices } from '../../app/services'
 import { useStore } from '../../core/react'
 import { PortalComposer } from '../../composer/portal-composer'
@@ -59,15 +60,7 @@ export const Stage = () => {
           >
             <Codicon name="layout-sidebar-left-off" />
           </button>
-          {/* The right sidebar (files, terminal, git, preview) is not built yet: drawn disabled. */}
-          <button
-            aria-label={t.t('titlebar.showRightSidebar')}
-            className="portal-titlebar-button"
-            disabled
-            type="button"
-          >
-            <Codicon name="layout-sidebar-right" />
-          </button>
+          <WorkspaceToggle className="portal-titlebar-button" />
           <ViewMenu className="portal-titlebar-button" />
         </div>
       </div>

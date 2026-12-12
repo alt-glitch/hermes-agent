@@ -147,3 +147,60 @@ for (const shell of ['portal', 'classic'] as const) {
     })
   }, 120_000)
 }
+
+const fileButton = (name: string) =>
+  `[...document.querySelectorAll('.workspace-entry')].find(e=>e.textContent.trim()===${JSON.stringify(name)})`
+const previewButton = (name: string) =>
+  `[...document.querySelectorAll('.workspace-preview button')].find(e=>e.textContent.trim()===${JSON.stringify(name)})`
+const pressButton = async (app: AppWindow, button: string) => {
+  await app.waitFor(`!!(${button}) && !(${button}).disabled`, button, 8_000)
+  await app.eval(`(${button}).click()`)
+}
+
+for (const shell of ['portal', 'classic'] as const) {
+  test(`${shell}: workspace tree watches edits and protects a conflicting save`, async () => {
+    const w = await World.create([])
+    world = w
+    const root = project(w, 'File project')
+    const folder = join(root, 'notes')
+    mkdirSync(folder)
+    const path = join(folder, 'hello.md')
+    writeFileSync(path, '# Before')
+    const app = await w.launch({
+      prefs: shell === 'classic' ? { 'hermes.desktop.agentShell.v1': 'false' } : {},
+    })
+    await guard(w, app, 'tree-' + shell, async () => {
+      await folderShown(app, 'Home')
+      await choose(app, 'File project')
+      await folderShown(app, root)
+      await app.click('button[aria-label="Show right sidebar"]')
+      await pressButton(app, fileButton('notes'))
+      await pressButton(app, fileButton('hello.md'))
+      const heading = `document.querySelector('.workspace-source h1')?.textContent`
+      await app.waitFor(`${heading}==='Before'`, 'rendered markdown', 8_000)
+      writeFileSync(path, '# External')
+      await app.waitFor(`${heading}==='External'`, 'live update', 8_000)
+      await pressButton(app, previewButton('Edit'))
+      await app.waitFor(`document.activeElement?.classList.contains('cm-content')`, 'editor focus', 8_000)
+      await app.type('Changed ')
+      await pressButton(app, previewButton('Save'))
+      await app.waitFor(`!document.querySelector('.cm-editor')`, 'save', 8_000)
+      expect(readFileSync(path, 'utf8')).toBe('Changed # External')
+      await pressButton(app, previewButton('Edit'))
+      await app.waitFor(`document.activeElement?.classList.contains('cm-content')`, 'editor focus', 8_000)
+      await app.type('Conflict ')
+      writeFileSync(path, '# Newest')
+      await pressButton(app, previewButton('Save'))
+      await app.waitFor(
+        `!!document.querySelector('.workspace-preview [role="alert"]')`,
+        'conflict warning',
+        8_000,
+      )
+      expect(readFileSync(path, 'utf8')).toBe('# Newest')
+      await pressButton(app, previewButton('Discard & reload'))
+      await app.waitFor(`${heading}==='Newest'`, 'newest version', 8_000)
+      await app.click('button[aria-label="Hide right sidebar"]')
+      await app.waitFor(`!document.querySelector('.workspace-panel')`, 'panel closed', 8_000)
+    })
+  }, 120_000)
+}

@@ -48,7 +48,7 @@ const PlainCode = ({ code }: { readonly code: string }) => (
   </pre>
 )
 
-const Highlighted = ({
+export const Highlighted = ({
   code,
   language,
   highlighter,

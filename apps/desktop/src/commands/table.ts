@@ -54,6 +54,7 @@ import type { Services } from '../app/services'
 import type { Translator } from '../i18n/load'
 import type { MessageKey } from '../i18n/types'
 import { callOwed } from '../settings/owed-verbs'
+import { openProject } from '../workspace/project'
 import { terminalAction } from '../workspace/terminals'
 import { settingsRoute } from '../settings/tabs'
 
@@ -118,6 +119,9 @@ export const RUNS: Readonly<Record<string, (ctx: CommandContext) => void>> = {
   'appearance.theme': go(settingsRoute('config:appearance')),
   'appearance.mode': go(settingsRoute('config:appearance')),
   'view.toggleStatusbar': ctx => flip(ctx, 'statusBarOpen'),
+  'workspace.openFolder': ctx => void openProject(ctx.services, ctx.newChat),
+  'view.toggleRightSidebar': ctx => ctx.services.workspace.sidebar.update(panel => (panel ? null : 'files')),
+  'view.showFiles': ctx => ctx.services.workspace.sidebar.set('files'),
   'view.showTerminal': ctx => terminalAction(ctx.services, 'toggle'),
   'view.newTerminal': ctx => terminalAction(ctx.services, 'new'),
   'view.nextTerminal': ctx => terminalAction(ctx.services, 'next'),
@@ -585,6 +589,7 @@ export const paletteGroups = (facts: RowFacts, portal: boolean): readonly Palett
     items: [
       row('project.openFolder', facts.t.t('commandCenter.openFolder'), codicon('folder-opened'), {
         action: 'workspace.openFolder',
+        runs: 'workspace.openFolder',
         keywords: ['open', 'folder', 'directory', 'project', 'add', 'import', 'workspace'],
       }),
     ],

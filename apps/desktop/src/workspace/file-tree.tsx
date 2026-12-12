@@ -1,0 +1,317 @@
+/** react-arborist owns selection, keyboard navigation and row virtualization.
+ * Only expanded folders have child reads or host watches. */
+import type { DirEntry } from '@hermes/desktop-ipc'
+import { ContextMenu } from 'radix-ui'
+import { useEffect, useState, useRef, useMemo, createContext, useContext } from 'react'
+import { Tree, type TreeApi, type NodeRendererProps } from 'react-arborist'
+import { useServices } from '../app/services'
+import { NONE } from '../core/store'
+import { Codicon } from '../ui/icon'
+import { DialogFrame, ConfirmDialog } from '../menus/dialogs'
+import { watchPath, unwrap } from './watch'
+import { leaf } from './state'
+import { FilePreview } from './preview'
+
+interface FileAction {
+  readonly kind: 'rename' | 'trash'
+  readonly entry: DirEntry
+}
+
+const ActionContext = createContext<(action: FileAction) => void>(() => undefined)
+
+const Row = ({ node, style }: NodeRendererProps<DirEntry>) => {
+  const { bridge, t } = useServices()
+  const act = useContext(ActionContext)
+  const entry = node.data
+  const icon = node.isLeaf ? 'file' : node.isOpen ? 'folder-opened' : 'folder'
+  return (
+    <ContextMenu.Root>
+      <ContextMenu.Trigger asChild>
+        <button className="workspace-entry" style={style} title={entry.path} type="button" tabIndex={-1}>
+          {node.isInternal && <Codicon name={node.isOpen ? 'chevron-down' : 'chevron-right'} />}
+          <Codicon name={icon} />
+          <span>{entry.name}</span>
+        </button>
+      </ContextMenu.Trigger>
+      <ContextMenu.Portal>
+        <ContextMenu.Content className="menu menu-panel" onClick={event => event.stopPropagation()}>
+          <ContextMenu.Item
+            className="menu-item"
+            onSelect={() => bridge.send('clipboard.writeText', { text: entry.path })}
+          >
+            {t.t('fileMenu.copyPath')}
+          </ContextMenu.Item>
+          <ContextMenu.Item
+            className="menu-item"
+            onSelect={() => bridge.send('shell.reveal', { path: entry.path })}
+          >
+            {t.t('fileMenu.revealFileManager')}
+          </ContextMenu.Item>
+          <ContextMenu.Item className="menu-item" onSelect={() => act({ kind: 'rename', entry })}>
+            {t.t('fileMenu.rename')}
+          </ContextMenu.Item>
+          <ContextMenu.Item
+            className="menu-item"
+            onSelect={() => act({ kind: 'trash', entry })}
+            data-tone="danger"
+          >
+            {t.t('fileMenu.delete')}
+          </ContextMenu.Item>
+        </ContextMenu.Content>
+      </ContextMenu.Portal>
+    </ContextMenu.Root>
+  )
+}
+
+type Folder = { kind: 'loaded'; entries: readonly DirEntry[] } | { kind: 'failed'; error: string }
+const FolderRead = ({
+  path,
+  update,
+  rev,
+}: {
+  readonly path: string
+  readonly update: (path: string, value: Folder) => void
+  readonly rev: number
+}) => {
+  const { bridge } = useServices()
+  useEffect(() => {
+    let revision = 0
+    const load = async () => {
+      const attempt = ++revision
+      try {
+        const entries = unwrap(await bridge.invoke('fs.list', { path }))
+        if (attempt === revision) update(path, { kind: 'loaded', entries })
+      } catch (error) {
+        if (attempt === revision)
+          update(path, { kind: 'failed', error: error instanceof Error ? error.message : String(error) })
+      }
+    }
+    const stop = watchPath(bridge, path, () => void load())
+    return () => {
+      revision++
+      stop()
+    }
+  }, [bridge, path, update, rev])
+  return null
+}
+
+const FileDialog = ({
+  action,
+  close,
+  moved,
+}: {
+  readonly action: FileAction
+  readonly close: () => void
+  readonly moved: (target: string | null) => void
+}) => {
+  const { bridge, t } = useServices()
+  const [name, setName] = useState(action.entry.name)
+  const [failure, setFailure] = useState('')
+  const [pending, setPending] = useState(false)
+  const path = action.entry.path
+  if (action.kind === 'trash')
+    return (
+      <ConfirmDialog
+        open
+        onOpenChange={close}
+        title={t.t('fileMenu.deleteTitle', { name })}
+        description={t.t('fileMenu.deleteBody')}
+        confirmLabel={t.t('fileMenu.delete')}
+        busyLabel={t.t('sidebar.row.deleting')}
+        failedLabel={t.t('common.error')}
+        onConfirm={async () => {
+          unwrap(await bridge.invoke('fs.trash', { path }))
+          moved(null)
+        }}
+      />
+    )
+  const submit = async () => {
+    if (pending || !name.trim()) return
+    setPending(true)
+    try {
+      const target = unwrap(await bridge.invoke('fs.rename', { path, name }))
+      moved(target)
+      close()
+    } catch (error) {
+      setFailure(error instanceof Error ? error.message : String(error))
+      setPending(false)
+    }
+  }
+  return (
+    <DialogFrame open title={t.t('fileMenu.renameTitle')} onOpenChange={close}>
+      <form
+        onSubmit={event => {
+          event.preventDefault()
+          void submit()
+        }}
+      >
+        <input
+          aria-label={t.t('fileMenu.renameLabel')}
+          value={name}
+          onChange={event => setName(event.currentTarget.value)}
+          disabled={pending}
+          className="app-dialog-input"
+        />
+        {failure && <p role="alert">{failure}</p>}
+        <div className="app-dialog-footer">
+          <button className="app-dialog-button" type="button" disabled={pending} onClick={close}>
+            {t.t('common.cancel')}
+          </button>
+          <button
+            className="app-dialog-button"
+            data-variant="primary"
+            type="submit"
+            disabled={pending || !name.trim()}
+          >
+            {t.t('common.save')}
+          </button>
+        </div>
+      </form>
+    </DialogFrame>
+  )
+}
+
+export const FileTree = ({ cwd, profile }: { readonly cwd: string; readonly profile: string }) => {
+  const {
+    t,
+    workspace: { edits },
+    toasts,
+  } = useServices()
+  const [contents, setContents] = useState<ReadonlyMap<string, Folder>>(new Map())
+  const [rev, refresh] = useState(0)
+  const [opened, setOpened] = useState<ReadonlySet<string>>(new Set([cwd]))
+  const [preview, setPreview] = useState<string | null>(null)
+  const [action, setAction] = useState<FileAction | null>(null)
+  const tree = useRef<TreeApi<DirEntry>>(null)
+  const box = useRef<HTMLDivElement>(null)
+  const [height, setHeight] = useState(0)
+  useEffect(() => {
+    const element = box.current
+    if (!element) return undefined
+    const observer = new ResizeObserver(() => setHeight(element.clientHeight))
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [])
+  const update = useMemo(
+    () => (path: string, value: Folder) => setContents(old => new Map(old).set(path, value)),
+    [],
+  )
+  const entries = (path: string) => {
+    const folder = contents.get(path)
+    return folder?.kind === 'loaded' ? folder.entries : NONE
+  }
+  const choose = (next: FileAction) => {
+    const key = edits.key(profile, next.entry.path)
+    // A rename or trash would strand a draft. Keep the original path until
+    // this profile has saved or discarded edits anywhere under the entry.
+    const draft = Array.from(edits.drafts.get().keys()).find(
+      k => k === key || k.startsWith(key + '/') || k.startsWith(key + '\\'),
+    )
+    if (draft) {
+      setPreview(draft.slice(profile.length + 1))
+      toasts.show({ kind: 'warning', message: t.t('preview.unsavedChanges') })
+      return
+    }
+    setAction(next)
+  }
+  const failures = Array.from(opened).flatMap(path => {
+    const folder = contents.get(path)
+    return folder?.kind === 'failed' ? [folder.error] : []
+  })
+  const visible = entries(cwd)
+  return (
+    <>
+      <header className="workspace-heading">
+        <span title={cwd}>{leaf(cwd)}</span>
+        <button
+          type="button"
+          aria-label={t.t('rightSidebar.collapseAll')}
+          onClick={() => tree.current?.closeAll()}
+        >
+          <Codicon name="collapse-all" />
+        </button>
+        <button
+          type="button"
+          aria-label={t.t('rightSidebar.refreshTree')}
+          onClick={() => refresh(n => n + 1)}
+        >
+          <Codicon name="refresh" />
+        </button>
+      </header>
+      {Array.from(opened, path => (
+        <FolderRead key={path} path={path} rev={rev} update={update} />
+      ))}
+      {failures.map((error, index) => (
+        <p key={index} role="alert">
+          {t.t('rightSidebar.unreadableBody', { error })}
+        </p>
+      ))}
+      {!visible.length && !failures.length && (
+        <p>{contents.has(cwd) ? t.t('rightSidebar.emptyBody') : t.t('rightSidebar.loadingTree')}</p>
+      )}
+      <div
+        ref={box}
+        className="workspace-tree"
+        onKeyDown={event => {
+          const focused = tree.current?.focusedNode
+          if (focused && event.key === 'Enter') {
+            event.preventDefault()
+            focused.activate()
+          }
+        }}
+      >
+        <ActionContext value={choose}>
+          {height > 0 && (
+            <Tree<DirEntry>
+              data={visible}
+              idAccessor="path"
+              aria-label={t.t('rightSidebar.files')}
+              ref={tree}
+              openByDefault={false}
+              disableMultiSelection
+              disableEdit
+              disableDrag
+              disableDrop
+              rowHeight={t.shell === 'portal' ? 28 : 22}
+              width="100%"
+              height={height}
+              indent={10}
+              childrenAccessor={entry => (entry.kind === 'directory' ? entries(entry.path) : null)}
+              onToggle={id => {
+                const expanded = tree.current?.get(id)?.isOpen
+                setOpened(current => {
+                  const next = new Set(current)
+                  if (expanded) next.add(id)
+                  else next.delete(id)
+                  return next
+                })
+              }}
+              onActivate={node => {
+                if (node.isInternal) node.toggle()
+                else setPreview(node.id)
+              }}
+            >
+              {Row}
+            </Tree>
+          )}
+        </ActionContext>
+      </div>
+      {preview && (
+        <FilePreview profile={profile} path={preview} key={preview} close={() => setPreview(null)} />
+      )}
+      {action && (
+        <FileDialog
+          action={action}
+          close={() => setAction(null)}
+          moved={target => {
+            const path = action.entry.path
+            if (preview === path) setPreview(target)
+            else if (preview?.startsWith(path + '/') || preview?.startsWith(path + '\\'))
+              setPreview(target ? target + preview.slice(path.length) : null)
+            refresh(n => n + 1)
+          }}
+        />
+      )}
+    </>
+  )
+}

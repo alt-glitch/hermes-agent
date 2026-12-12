@@ -1,0 +1,172 @@
+import type { Bridge, DataUrlFile, TextPreview } from '@hermes/desktop-ipc'
+import { lazy, Suspense, useCallback, useMemo, useState } from 'react'
+import { useServices } from '../app/services'
+import { createResource } from '../core/latest'
+import { useStore } from '../core/react'
+import { Markdown, Highlighted } from '../conversation/markdown'
+import { Codicon } from '../ui/icon'
+import { leaf } from './state'
+import { unwrap, useWatch } from './watch'
+
+const CodeEditor = lazy(async () => ({ default: (await import('../ui/code-editor')).CodeEditor }))
+
+type Preview = { kind: 'text'; file: TextPreview } | { kind: 'media'; file: DataUrlFile }
+
+const read = async (bridge: Bridge, path: string): Promise<Preview> => {
+  const file = unwrap(await bridge.invoke('fs.readText', { path }))
+  if (/^(image|video|audio)\//.test(file.mime))
+    return { kind: 'media', file: unwrap(await bridge.invoke('fs.readDataUrl', { path })) }
+  return { kind: 'text', file }
+}
+
+const Media = ({ file }: { readonly file: DataUrlFile }) => {
+  if (file.mime.startsWith('image/')) return <img src={file.dataUrl} alt={file.name} />
+  if (file.mime.startsWith('audio/')) return <audio controls src={file.dataUrl} />
+  return <video controls src={file.dataUrl} />
+}
+
+export const FilePreview = ({
+  path,
+  profile,
+  close,
+}: {
+  readonly path: string
+  readonly profile: string
+  readonly close: () => void
+}) => {
+  const {
+    bridge,
+    workspace: { edits },
+    t,
+    markdown,
+    toasts,
+  } = useServices()
+  const key = edits.key(profile, path)
+  const edit = useStore(edits.drafts, values => values.get(key))
+  const [source, setSource] = useState(false)
+  const content = useMemo(() => createResource((file: string) => read(bridge, file)), [bridge])
+  const result = useStore(content.state)
+  const reload = useCallback(() => {
+    void content.load(path)
+  }, [content, path])
+  useWatch(bridge, path, reload)
+  const preview = result.value
+  const file = preview?.kind === 'text' ? preview.file : null
+  const name = leaf(path)
+  const editable = file && !file.truncated && !file.binary && !file.text.includes('\uFFFD')
+  const save = async (force = false) => {
+    const current = edits.drafts.get().get(key)
+    if (!current || current.state === 'saving') return
+    const pending = { ...current, state: 'saving' } as const
+    edits.write(key, pending)
+    try {
+      const response = await bridge.invoke('fs.writeText', {
+        path,
+        text: pending.text,
+        ...(force ? {} : { expected: pending.original }),
+      })
+      if (!response.ok && response.error.kind === 'changed') {
+        edits.write(key, { ...pending, state: 'conflict' })
+        return
+      }
+      unwrap(response)
+      edits.write(key, null)
+      reload()
+    } catch (error) {
+      edits.write(key, { ...pending, state: 'editing' })
+      toasts.show({
+        kind: 'error',
+        message: t.t('preview.saveFailed', {
+          message: error instanceof Error ? error.message : String(error),
+        }),
+      })
+    }
+  }
+  const discard = () => {
+    edits.write(key, null)
+    reload()
+  }
+  const action = edit?.state === 'conflict' ? t.t('preview.overwrite') : t.t('common.save')
+  const dirty = edit !== undefined && edit.text !== edit.original
+  return (
+    <div className="workspace-preview">
+      <header className="workspace-heading">
+        <span title={path}>
+          {dirty ? '• ' : ''}
+          {name}
+        </span>
+        {edit ? (
+          <>
+            <button type="button" disabled={edit.state === 'saving'} onClick={discard}>
+              {edit.state === 'conflict' ? t.t('preview.discardReload') : t.t('common.cancel')}
+            </button>
+            <button
+              type="button"
+              disabled={edit.state === 'saving' || !dirty}
+              onClick={() => void save(edit.state === 'conflict')}
+            >
+              {action}
+            </button>
+          </>
+        ) : (
+          <>
+            {file?.mime === 'text/markdown' && (
+              <button type="button" onClick={() => setSource(value => !value)}>
+                {source ? t.t('preview.renderedPreview') : t.t('preview.source')}
+              </button>
+            )}
+            {editable && (
+              <button
+                type="button"
+                onClick={() => edits.write(key, { original: file.text, text: file.text, state: 'editing' })}
+              >
+                {t.t('preview.edit')}
+              </button>
+            )}
+          </>
+        )}
+        <button type="button" aria-label={t.t('preview.closePane')} onClick={close}>
+          <Codicon name="close" />
+        </button>
+      </header>
+      {edit?.state === 'conflict' && <p role="alert">{t.t('preview.diskChangedBody')}</p>}
+      {edit ? (
+        <Suspense fallback={t.t('preview.loading')}>
+          <CodeEditor
+            filename={name}
+            initial={edit.text}
+            onChange={text => edits.write(key, { ...edit, text })}
+            readOnly={edit.state === 'saving'}
+            onSave={() => void save()}
+          />
+        </Suspense>
+      ) : (
+        <div className="workspace-source">
+          {result.status === 'failed' ? (
+            <p role="alert">{t.t('rightSidebar.couldNotPreview', { path })}</p>
+          ) : !preview ? (
+            t.t('preview.loading')
+          ) : preview.kind === 'media' ? (
+            <Media file={preview.file} />
+          ) : preview.file.binary ? (
+            t.t('preview.binaryTitle')
+          ) : (
+            <>
+              {preview.file.truncated && <p>{t.t('preview.truncated')}</p>}
+              {preview.file.mime === 'text/markdown' && !source ? (
+                <Markdown live={false} text={preview.file.text} />
+              ) : (
+                <Highlighted
+                  key={preview.file.text}
+                  code={preview.file.text}
+                  highlighter={markdown.highlighter}
+                  language={name.split('.').at(-1) ?? 'text'}
+                />
+              )}
+            </>
+          )}
+        </div>
+      )}
+    </div>
+  )
+}

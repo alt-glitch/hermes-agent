@@ -8,6 +8,7 @@ import type { Backends } from '../app/backends'
 import { createResource } from '../core/latest'
 import { createStore } from '../core/store'
 import { createTerminals } from './terminals'
+import { createEdits } from './edits'
 
 interface Draft {
   readonly profile: string
@@ -27,6 +28,8 @@ export const createWorkspace = (bridge: Bridge, backends: Backends) => {
     draft,
     draftProfile: createStore<string | null>(null),
     terminals: createTerminals(),
+    edits: createEdits(),
+    sidebar: createStore<'files' | 'review' | null>(null),
     defaultDir: defaultDir.state,
     projects,
     ready,

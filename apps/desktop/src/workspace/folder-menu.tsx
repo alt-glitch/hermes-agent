@@ -83,6 +83,11 @@ export const FolderMenu = ({ className }: { readonly className: string }) => {
             </DropdownMenu.Item>
           )}
           {cwd && local && (
+            <DropdownMenu.Item className="menu-item" onSelect={() => workspace.sidebar.set('files')}>
+              {t.t('fileMenu.revealInSidebar')}
+            </DropdownMenu.Item>
+          )}
+          {cwd && local && (
             <DropdownMenu.Item
               className="menu-item"
               onSelect={() => bridge.send('shell.reveal', { path: cwd })}

@@ -15,6 +15,7 @@ import {
 import { Layers3 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 
+import { WorkspaceToggle, WorkspacePanel } from '../../workspace/panel'
 import { FolderMenu } from '../../workspace/folder-menu'
 import introCopy from '../../assets/intro-copy.jsonl?raw'
 import { PageHost } from '../../app/pages'
@@ -146,7 +147,7 @@ const Titlebar = () => {
         >
           <Codicon name="settings-gear" />
         </button>
-        {/* The layout editor, side swap and right sidebar are not built yet: drawn disabled. */}
+        {/* The layout editor and side swap are not built yet: drawn disabled. */}
         <button
           aria-label={t.t('titlebar.layoutEditor')}
           className="classic-titlebar-button"
@@ -171,14 +172,7 @@ const Titlebar = () => {
         >
           <Codicon name="arrow-swap" />
         </button>
-        <button
-          aria-label={t.t('titlebar.showRightSidebar')}
-          className="classic-titlebar-button"
-          disabled
-          type="button"
-        >
-          <Codicon name="layout-sidebar-right" />
-        </button>
+        <WorkspaceToggle className="classic-titlebar-button" />
       </div>
     </>
   )
@@ -470,6 +464,7 @@ const ClassicFrame = () => {
             </div>
           )}
         </div>
+        <WorkspacePanel />
         <StatusBar />
         <WindowControls bridge={bridge} t={t} />
         <div className="completion-host" ref={setCompletionHost} />
