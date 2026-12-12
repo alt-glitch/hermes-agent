@@ -36,10 +36,11 @@ import {
   IconPlug,
   IconPlus,
   IconRefresh,
-  IconSettings,
   IconSettings2,
   IconSun,
   IconTool,
+  IconTools,
+  IconMessage,
   IconUpload,
   IconUsers,
   type Icon,
@@ -140,29 +141,22 @@ const goToGroup = ({ t }: RowFacts): PaletteGroup => ({
       runs: 'session.new',
       keywords: ['chat', 'create'],
     }),
-    row('session.newTab', t.t('zones.newSessionTab'), glyph(IconLayoutNavbar), { action: 'session.newTab' }),
-    row('view.closeTab', t.t('keybinds.actions.view.closeTab'), glyph(IconLayoutNavbar), {
-      action: 'view.closeTab',
-    }),
-    row('view.reopenTab', t.t('keybinds.actions.view.reopenTab'), glyph(IconLayoutNavbar), {
-      action: 'view.reopenTab',
-    }),
     row('nav.window', t.t('keybinds.actions.session.newWindow'), glyph(IconAppWindow), {
       action: 'session.newWindow',
       runs: 'session.newWindow',
       keywords: ['window', 'instance', 'open', 'new'],
     }),
-    row('nav.settings', t.t('commandCenter.nav.settings.title'), glyph(IconSettings), {
+    row('nav.settings', t.t('commandCenter.nav.settings.title'), glyph(IconAdjustmentsHorizontal), {
       action: 'nav.settings',
     }),
     row('nav.connections', t.t('features.connections.page.title'), glyph(IconPlug), {
       keywords: ['connectors', 'connections', 'apps', 'mcp', 'servers', 'tools', 'messaging'],
     }),
-    row('nav.capabilities', 'Hermes Market', glyph(IconTool), {
+    row('nav.capabilities', 'Hermes Market', glyph(IconTools), {
       action: 'nav.capabilities',
       keywords: ['skills', 'plugins', 'tools', 'capabilities', 'hermes market', 'market'],
     }),
-    row('nav.messaging', t.t('commandCenter.nav.messaging.title'), glyph(IconMessageCircle), {
+    row('nav.messaging', t.t('commandCenter.nav.messaging.title'), glyph(IconMessage), {
       action: 'nav.messaging',
     }),
     row('nav.artifacts', t.t('simplifiedAgents.library'), glyph(IconPackage), {
@@ -177,6 +171,13 @@ const goToGroup = ({ t }: RowFacts): PaletteGroup => ({
     row('nav.agents', t.t('agents.title'), glyph(IconCpu), { action: 'nav.agents' }),
     row('nav.starmap', t.t('starmap.title'), glyph(IconChartDots3), {
       keywords: ['star map', 'memory', 'memories', 'skills', 'graph', 'learning', 'constellation'],
+    }),
+    row('session.newTab', t.t('zones.newSessionTab'), glyph(IconLayoutNavbar), { action: 'session.newTab' }),
+    row('view.closeTab', t.t('keybinds.actions.view.closeTab'), glyph(IconLayoutNavbar), {
+      action: 'view.closeTab',
+    }),
+    row('view.reopenTab', t.t('keybinds.actions.view.reopenTab'), glyph(IconLayoutNavbar), {
+      action: 'view.reopenTab',
     }),
   ],
 })

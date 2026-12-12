@@ -1,5 +1,5 @@
-/* Settings in the portal shell. Sizes are main's: a 584px column centred at 240px from the card's
-   left edge, 40px Oswald title, rows in 15px-round cards that bleed 24px each side. */
+/* Settings keeps the header and body centered on one column. The full stage scrolls,
+   including the gutters outside the cards. */
 
 .sp-card {
   grid-column: 2;
@@ -8,7 +8,8 @@
   flex-direction: column;
   min-width: 0;
   min-height: 0;
-  margin: 6px 6px 0 0;
+  margin-block-start: 6px;
+  margin-inline-end: 6px;
   border: 1px solid color-mix(in srgb, var(--color-foreground) 10%, transparent);
   border-radius: 15px;
   background:
@@ -20,11 +21,14 @@
 }
 
 .sp-main {
+  container: settings / inline-size;
+  --settings-gutter: max(var(--portal-frame-inset), (100% - var(--portal-settings-column)) / 2);
+  --settings-padding: calc(var(--settings-gutter) + var(--portal-settings-inset));
   flex: 1;
   min-height: 0;
   display: flex;
   flex-direction: column;
-  padding-top: 24px;
+  padding-top: var(--portal-page-top-breadcrumb);
   overflow: hidden;
   color: var(--color-foreground);
   font-size: 13px;
@@ -37,13 +41,13 @@
 }
 
 .sp-main[data-home='true'] {
-  padding-top: 48px;
+  padding-top: var(--portal-settings-top);
 }
 
 .sp-header {
   display: grid;
-  grid-template-columns: 584px;
-  padding: 0 248px 0 240px;
+  grid-template-columns: minmax(0, 1fr);
+  padding-inline: var(--settings-padding) calc(var(--settings-padding) + var(--portal-scrollbar-size));
   margin-bottom: 24px;
 }
 
@@ -79,7 +83,7 @@
 }
 
 .sp-title[data-aside='true'] {
-  grid-template-columns: 280px 288px;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 18rem);
 }
 
 .sp-title h1 {
@@ -116,7 +120,9 @@
 
 .sp-scroll {
   height: 100%;
-  padding: 0 248px 32px 240px;
+  padding-inline: var(--settings-padding);
+  padding-bottom: var(--portal-page-end-space);
+  scrollbar-gutter: stable;
   overflow: auto;
 }
 
@@ -132,6 +138,7 @@
 
 .sp-search {
   flex: 1;
+  min-width: 0;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -168,8 +175,8 @@
   display: flex;
   align-items: center;
   gap: 24px;
-  margin: 0 -24px;
-  padding: 24px;
+  margin-inline: calc(-1 * var(--portal-settings-inset));
+  padding: var(--portal-settings-inset);
   border-radius: 15px;
   background: color-mix(in srgb, #0000f2 10%, transparent);
 }
@@ -244,8 +251,8 @@
 
 .sp-list,
 .sp-rows {
-  margin: 0 -24px;
-  padding: 8px 24px;
+  margin-inline: calc(-1 * var(--portal-settings-inset));
+  padding: 8px var(--portal-settings-inset);
   border-radius: 15px;
   background: var(--portal-settings-card);
   overflow: clip;
@@ -403,4 +410,44 @@
 
 .sp-rows > * + * {
   border-top: 1px solid color-mix(in srgb, var(--color-foreground) 10%, transparent);
+}
+
+@container settings (max-width: 40rem) {
+  .sp-title[data-aside='true'] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .sp-home-search {
+    grid-area: auto;
+    margin-top: 12px;
+    min-width: 0;
+  }
+
+  .sp-banner {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 12px;
+  }
+
+  .sp-banner-actions,
+  .sp-main .s-radios,
+  .sp-main .s-row-control {
+    flex-wrap: wrap;
+    min-width: 0;
+  }
+
+  .sp-list-desc,
+  .sp-list-label,
+  .sp-title h1 {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .sp-main .s-row:has(.s-row-control > :not(.s-switch)) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .sp-main .s-row-control {
+    justify-content: flex-start;
+  }
 }

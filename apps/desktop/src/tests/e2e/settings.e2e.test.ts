@@ -246,3 +246,40 @@ test('portal: Advanced and Shortcuts search across sections and reveal fixed sho
     )
   })
 }, 180_000)
+
+test('portal: settings search and controls stay aligned when the window is resized', async () => {
+  const app = await world.launch()
+  await run(app, 'settings-responsive', async () => {
+    await app.eval("location.hash='#/settings'")
+    await app.waitFor("!!document.querySelector('.sp-home')", 'settings home')
+    for (const width of [768, 1280, 1600]) {
+      await app.page.call('Emulation.setDeviceMetricsOverride', {
+        width,
+        height: 800,
+        deviceScaleFactor: 1,
+        mobile: false,
+      })
+      await app.waitFor(`innerWidth===${width}`, 'resized settings')
+      const geometry = await app.eval<{
+        header: number
+        body: number
+        side: number
+        searchRight: number
+        overflow: number
+      }>(`(()=>{
+        const rect=selector=>document.querySelector(selector).getBoundingClientRect()
+        const scroll=document.querySelector('.sp-scroll')
+        return {
+          header:rect('.sp-header-inner').width, body:rect('.sp-home').width,
+          side:rect('.sp-header-inner').left-rect('.sp-home').left,
+          searchRight:rect('.sp-search').right, overflow:scroll.scrollWidth-scroll.clientWidth
+        }
+      })()`)
+      expect(geometry.header).toBe(geometry.body)
+      expect(geometry.side).toBe(0)
+      expect(geometry.body).toBeGreaterThan(400)
+      expect(geometry.searchRight).toBeLessThan(width)
+      expect(geometry.overflow).toBe(0)
+    }
+  })
+}, 120_000)

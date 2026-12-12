@@ -80,7 +80,7 @@ export const PortalFrame = ({
           </div>
         </header>
         <section className="sp-body">
-          <div className="sp-scroll">{children}</div>
+          <div className="sp-scroll dt-portal-scrollbar">{children}</div>
         </section>
       </main>
     </div>
