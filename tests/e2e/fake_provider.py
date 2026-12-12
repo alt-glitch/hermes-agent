@@ -43,6 +43,19 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 
+def requests(log: Path) -> list[dict]:
+    """Read complete records while the HTTP server may still be appending one.
+
+    Split before decoding so a partial UTF-8 character in the tail is harmless.
+    Invalid *completed* records must still fail the test.
+    """
+    try:
+        data = log.read_bytes()
+    except FileNotFoundError:
+        return []
+    return [json.loads(line) for line in data.split(b"\n")[:-1]]
+
+
 class Script:
     def __init__(self, steps: list[dict], log: Path, aux_text: str, measured: bool = False,
                  prefix_tokens: int | None = None) -> None:

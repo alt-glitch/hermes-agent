@@ -9,7 +9,6 @@ running turn after its tool call); `/stop` answers "Stopped" and the stopped tur
 it; `/new` starts a new conversation (and the legacy `sessions/sessions.json` mirror names it).
 """
 
-import importlib.util
 import json
 import os
 import socket
@@ -22,12 +21,9 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from tests.e2e import fake_provider
 
 REPO = Path(__file__).resolve().parents[2]
-_spec = importlib.util.spec_from_file_location("fake_provider_gw", REPO / "tests" / "e2e" / "fake_provider.py")
-assert _spec is not None and _spec.loader is not None
-fake_provider = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(fake_provider)
 HERMES = str(Path(sys.executable).parent / "hermes")
 pytestmark = pytest.mark.platforms("posix")
 
@@ -133,10 +129,19 @@ def gateway(tmp_path: Path) -> Iterator[Callable[..., tuple[Chat, Path]]]:
 
 
 def model_calls(log: Path) -> list[dict[str, Any]]:
-    if not log.exists():
-        return []
-    return [json.loads(line)["body"] for line in log.read_text().splitlines()
-            if json.loads(line)["body"].get("tools")]
+    return [item["body"] for item in fake_provider.requests(log) if item["body"].get("tools")]
+
+
+def test_polling_during_a_request_sees_only_complete_calls(tmp_path: Path) -> None:
+    log = tmp_path / "requests.jsonl"
+    call = {"tools": ["example"], "content": "☤"}
+    line = json.dumps({"body": call}, ensure_ascii=False).encode() + b"\n"
+    for end in range(len(line)):
+        log.write_bytes(line + line[:end])
+        assert model_calls(log) == [call]
+    log.write_bytes(line + b"invalid\n")
+    with pytest.raises(json.JSONDecodeError):
+        model_calls(log)
 
 
 def last_user(body: dict[str, Any]) -> str:
