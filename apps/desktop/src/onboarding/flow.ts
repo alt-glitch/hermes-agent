@@ -90,9 +90,9 @@ export type FlowEvent =
 
 const EMPTY: KeyDraft = { value: '', endpointKey: '', model: '' }
 
-/** Every field the save needs is filled. */
+/** A local endpoint can advertise a model at Connect. Named keys need a route. */
 export const canSave = (flow: Extract<Flow, { step: 'key' }>): boolean =>
-  flow.draft.value.trim() !== '' && flow.draft.model.trim() !== ''
+  flow.draft.value.trim() !== '' && (flow.option === 'local' || flow.draft.model.trim() !== '')
 
 export const reduceFlow = (flow: Flow, event: FlowEvent): Flow => {
   switch (event.type) {

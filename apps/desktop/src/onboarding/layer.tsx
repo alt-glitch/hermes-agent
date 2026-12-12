@@ -2,7 +2,7 @@
 
 import type { ProviderAccount } from '@hermes/wire'
 import { ChevronLeft, ChevronRight, ExternalLink, KeyRound, Loader2 } from 'lucide-react'
-import { useEffect, useReducer, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useReducer, useRef, useState, type ReactNode } from 'react'
 
 import { useServices, type Services } from '../app/services'
 import { Button } from '../boot/button'
@@ -181,6 +181,13 @@ const KeyForm = ({
   readonly onBack: () => void
 }) => {
   const { t } = services
+  const entry = useRef<HTMLInputElement>(null)
+  const focusEntry = () => {
+    const input = entry.current
+    input?.scrollIntoView({ block: 'center' })
+    input?.focus({ preventScroll: true })
+  }
+  useLayoutEffect(focusEntry, [flow.option])
   const option = KEY_OPTIONS.find(candidate => candidate.id === flow.option) ?? KEY_OPTIONS[0]
   if (option === undefined) return null
   const local = option.id === 'local'
@@ -191,7 +198,7 @@ const KeyForm = ({
     <div className="setup-key-step">
       {onNous && <FeaturedRow onSelect={onNous} t={t} />}
       <div className="setup-key">
-        <Button className="setup-back" onClick={onBack} size="xs" variant="text">
+        <Button className="setup-back" disabled={flow.saving} onClick={onBack} size="xs" variant="text">
           <ChevronLeft />
           {t.t('onboarding.backToSignIn')}
         </Button>
@@ -201,7 +208,11 @@ const KeyForm = ({
               className="setup-option"
               data-selected={candidate.id === option.id || undefined}
               key={candidate.id}
-              onClick={() => dispatch({ type: 'pick', option: candidate.id })}
+              aria-pressed={candidate.id === option.id}
+              disabled={flow.saving}
+              onClick={() =>
+                candidate.id === flow.option ? focusEntry() : dispatch({ type: 'pick', option: candidate.id })
+              }
               type="button"
             >
               <span className="setup-option-name">{candidate.name}</span>
@@ -209,7 +220,7 @@ const KeyForm = ({
             </button>
           ))}
         </div>
-        <div className="setup-entry">
+        <div className="setup-entry" key={option.id}>
           <div className="setup-entry-head">
             <p>{t.t(`onboarding.apiKeyOptions.${option.id}.description`)}</p>
             <DocsLink href={option.docsUrl} services={services}>
@@ -218,8 +229,14 @@ const KeyForm = ({
           </div>
           <input
             autoComplete="off"
-            // oxlint-disable-next-line jsx-a11y/no-autofocus -- the form opens to be typed into, as in main
-            autoFocus
+            spellCheck={false}
+            ref={entry}
+            aria-label={
+              local
+                ? t.t('settings.customEndpoints.fields.endpointUrl')
+                : t.t('settings.credentials.pasteLabelKey', { label: option.name })
+            }
+            disabled={flow.saving}
             className="setup-input"
             onChange={event => dispatch({ type: 'edit', draft: { value: event.target.value } })}
             onKeyDown={submitOnEnter}
@@ -233,6 +250,8 @@ const KeyForm = ({
               className="setup-input"
               onChange={event => dispatch({ type: 'edit', draft: { endpointKey: event.target.value } })}
               onKeyDown={submitOnEnter}
+              disabled={flow.saving}
+              aria-label={t.t('onboarding.localApiKeyPlaceholder')}
               placeholder={t.t('onboarding.localApiKeyPlaceholder')}
               type="password"
               value={flow.draft.endpointKey}
@@ -241,23 +260,32 @@ const KeyForm = ({
           <input
             autoComplete="off"
             aria-label={t.t('onboarding.defaultModel')}
+            disabled={flow.saving}
             className="setup-input"
             onChange={event => dispatch({ type: 'edit', draft: { model: event.target.value } })}
             onKeyDown={submitOnEnter}
             placeholder={t.t('onboarding.localModelNamePlaceholder')}
             value={flow.draft.model}
           />
-          {flow.error !== null && <p className="setup-error">{flow.error}</p>}
+          {flow.error !== null && (
+            <p role="alert" className="setup-error">
+              {flow.error}
+            </p>
+          )}
         </div>
         <div className="setup-save">
           <Button disabled={!canSave(flow) || flow.saving} onClick={onSave}>
             {flow.saving ? <Loader2 className="boot-spin" /> : <KeyRound />}
             {t.t(flow.saving ? 'onboarding.connecting' : 'common.connect')}
+            {local &&
+              !flow.saving &&
+              !flow.draft.model.trim() &&
+              ' · ' + t.t('settings.customEndpoints.fields.discoverModels')}
           </Button>
         </div>
       </div>
       <div className="setup-later">
-        <Button onClick={onLater} size="xs" variant="text">
+        <Button disabled={flow.saving} onClick={onLater} size="xs" variant="text">
           {t.t('onboarding.chooseLater')}
         </Button>
       </div>
@@ -277,16 +305,30 @@ const Card = ({ services, later }: { readonly services: Services; readonly later
     kv.set(SHOW_ALL_KEY, showAll() ? '0' : '1')
     dispatch({ type: 'toggle-all' })
   }
+  const active = useRef(false)
+  useLayoutEffect(() => {
+    active.current = true
+    return () => {
+      active.current = false
+    }
+  }, [])
   const save = (): void => {
     if (flow.step !== 'key' || flow.saving || !canSave(flow)) return
     dispatch({ type: 'save' })
     void (async () => {
       try {
-        await saveKey(await services.backends.client(), flow.option, flow.draft)
+        const client = await services.backends.client(profile)
+        const current = () =>
+          active.current &&
+          services.backends.connected.get() &&
+          services.backends.home() === profile &&
+          client.hello?.profile === profile
+        await saveKey(client, flow.option, flow.draft, current)
         await services.models.load(profile)
-        dispatch({ type: 'saved', error: null })
+        if (active.current) dispatch({ type: 'saved', error: null })
       } catch (error) {
-        dispatch({ type: 'saved', error: message(error) || t.t('onboarding.couldNotSave') })
+        if (active.current)
+          dispatch({ type: 'saved', error: message(error) || t.t('onboarding.couldNotSave') })
       }
     })()
   }
@@ -379,5 +421,7 @@ export const SetupLayer = () => {
     kv.set(SKIPPED_KEY, '1')
     setSkipped(true)
   }
-  return checking && needsSetup ? <Card key={backends.home()} services={services} later={later} /> : null
+  return checking && needsSetup ? (
+    <Card key={JSON.stringify([backends.connection, backends.home()])} services={services} later={later} />
+  ) : null
 }

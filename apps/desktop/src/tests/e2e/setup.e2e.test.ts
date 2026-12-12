@@ -215,3 +215,105 @@ test('portal: an unavailable named provider opens setup and switching endpoints 
     expect(local.requests()).toHaveLength(0)
   })
 }, 120_000)
+
+const pickProvider = async (window: AppWindow, label: string) => {
+  await window.eval(
+    `[...document.querySelectorAll(".setup-option")].find(b=>b.innerText.startsWith(${JSON.stringify(label)})).focus()`,
+  )
+  await window.press('Enter')
+  await window.waitFor(
+    `document.querySelector(".setup-option[data-selected]")?.innerText.startsWith(${JSON.stringify(label)})`,
+    'selected ' + label,
+  )
+}
+test('portal: keyboard provider selection focuses the new field and separates URL and private drafts', async () => {
+  world = await World.create([], { configured: false })
+  const window = await world.launch()
+  await inspect(window, 'key-focus', async () => {
+    await window.waitFor(portalSetup, 'first run')
+    await press(window, 'I have an API key')
+    const first = 'document.querySelector(".setup-entry input")'
+    await window.waitFor(
+      first + '?.type==="password" && document.activeElement===' + first,
+      'first key field',
+    )
+    await window.type('first-private-key')
+    await pickProvider(window, 'Local / custom endpoint')
+    await window.screenshot(world?.dir + '/local-key-portal.png')
+    expect(await window.eval('document.activeElement===' + first)).toBe(true)
+    expect(await window.eval(first + '.type')).toBe('text')
+    expect(await window.eval(first + '.value')).toBe('')
+    expect(await window.eval(first + '.getAttribute("aria-label")')).toBe('Endpoint URL')
+    await window.type('http://127.0.0.1:8000/v1')
+    await fill(window, 'API key (optional — only if your endpoint requires one)', 'second-private-key')
+    await pickProvider(window, 'OpenRouter')
+    expect(await window.eval('document.activeElement===' + first)).toBe(true)
+    expect(await window.eval(first + '.type')).toBe('password')
+    expect(await window.eval(first + '.value')).toBe('')
+    expect(await window.eval('document.body.innerText')).not.toContain('private-key')
+    expect(world?.requests()).toHaveLength(0)
+  })
+}, 120_000)
+
+test('portal: discover a local endpoint on explicit Connect and keep its resolved route', async () => {
+  const calls: string[] = []
+  const server = Bun.serve({
+    hostname: '127.0.0.1',
+    port: 0,
+    fetch(request) {
+      const path = new URL(request.url).pathname
+      calls.push(request.method + ' ' + path)
+      if (request.headers.get('authorization') !== 'Bearer demo-only')
+        return new Response(null, { status: 401 })
+      if (path === '/v1/models')
+        return Response.json({ data: [{ id: 'first-local' }, { id: 'other-local' }] })
+      if (path === '/v1/chat/completions') return Response.json({})
+      return new Response(null, { status: 404 })
+    },
+  })
+  try {
+    const base = 'http://127.0.0.1:' + server.port
+    const local = await World.create([], { configured: false })
+    world = local
+    const window = await local.launch()
+    await inspect(window, 'key-probe', async () => {
+      await window.waitFor(portalSetup, 'first run')
+      await press(window, 'I have an API key')
+      await press(window, 'Local / custom endpoint')
+      await fill(window, 'http://127.0.0.1:8000/v1', base)
+      await fill(window, 'API key (optional — only if your endpoint requires one)', 'demo-only')
+      expect(calls).toEqual([])
+      expect(await window.eval('document.querySelector(".setup-save button").disabled')).toBe(false)
+      await window.click('.setup-save button')
+      await window.waitFor('!document.querySelector(".setup-card")', 'discovered local endpoint')
+      const config = readFileSync(join(local.home, 'config.yaml'), 'utf8')
+      expect(config).toContain('provider: custom')
+      expect(config).toContain(base + '/v1')
+      expect(config).toContain('first-local')
+      expect(calls).toEqual(['GET /models', 'GET /v1/models', 'POST /v1/chat/completions'])
+    })
+  } finally {
+    await server.stop(true)
+  }
+}, 120_000)
+
+test('portal: setup saves the selected API key and route without probing a provider', async () => {
+  const local = await World.create([], { configured: false })
+  world = local
+  const session = await local.launch()
+  await inspect(session, 'key-route', async () => {
+    await session.waitFor(portalSetup, 'first run')
+    await press(session, 'I have an API key')
+    await pickProvider(session, 'OpenRouter')
+    await session.type('synthetic-key')
+    await fill(session, 'Model name (e.g. command-a-plus-05-2026)', 'sample-model')
+    await connectEndpoint(session)
+    await session.waitFor('!document.querySelector(".setup-card")', 'API route ready')
+    const config = readFileSync(join(local.home, 'config.yaml'), 'utf8')
+    expect(config).toContain('provider: openrouter')
+    expect(config).toContain('sample-model')
+    expect(config).not.toContain('synthetic-key')
+    expect(readFileSync(join(local.home, '.env'), 'utf8')).toContain('OPENROUTER_API_KEY')
+    expect(local.requests()).toEqual([])
+  })
+}, 120_000)
