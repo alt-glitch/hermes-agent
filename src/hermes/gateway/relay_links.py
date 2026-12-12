@@ -159,10 +159,12 @@ class RelayLinks:
         rows = reply.get("statuses")
         if not isinstance(rows, list):
             raise Fail("internal", _UNAVAILABLE)
+        snapshots = [row for row in rows if isinstance(row, Mapping) and row.get("platform") == platform]
+        # An absent snapshot could hide an old account that would look newly linked on the next poll.
+        if not snapshots:
+            raise Fail("internal", _UNAVAILABLE)
         linked: dict[str, msg.RelayAccount] = {}
-        for row in rows:
-            if not isinstance(row, Mapping) or row.get("platform") != platform:
-                continue
+        for row in snapshots:
             accounts = row.get("accounts")
             if not isinstance(accounts, list):
                 raise Fail("internal", _UNAVAILABLE)
@@ -172,11 +174,15 @@ class RelayLinks:
                 handle = _text(entry.get("handle")).lstrip("@")
                 label = _text(entry.get("displayName")) or (f"@{handle}" if handle else user)
                 linked[user] = msg.RelayAccount(user, label)
-        owner: Literal["portal", "connector", "unknown"]
+        owner: Literal["portal", "connector", "unknown"] = "unknown"
         try:
-            owner = "portal" if self._request("access/list").get("managedBy") == "portal" else "connector"
+            authority = self._request("access/list").get("managedBy")
         except Fail:
-            owner = "unknown"
+            authority = None
+        if authority == "portal":
+            owner = "portal"
+        elif authority == "connector":
+            owner = "connector"
         return msg.RelayAccounts(owner, self._portal() if owner == "portal" else None, tuple(linked.values()))
 
     def _editable(self, platform: str) -> frozenset[str]:

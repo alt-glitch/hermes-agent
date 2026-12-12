@@ -28,6 +28,7 @@ class Connector:
     def __init__(self) -> None:
         self.calls: list[str] = []
         self.users = ["123"]
+        self.statuses: list[dict[str, object]] | None = None
         self.owner = "connector"
         self.state = "pending"
         self.denied = False
@@ -54,6 +55,8 @@ class Connector:
         body = json.loads(request.content)
         if path == "link-status":
             platform, = body["platforms"]
+            if self.statuses is not None:
+                return httpx.Response(200, json={"statuses": self.statuses})
             users = [{"platformUserId": user, "handle": f"user_{user}"} for user in self.users]
             return httpx.Response(200, json={"statuses": [
                 {"platform": "other", "accounts": [{"platformUserId": "unrelated"}]},
@@ -108,10 +111,10 @@ def test_link_needs_a_new_account_and_unlink_rechecks_the_approved_id(tmp_path: 
 
 def test_portal_and_unavailable_owner_keep_accounts_read_only(tmp_path: Path, connector: Connector) -> None:
     relay = RelayLinks(tmp_path, _ENV, {}, launch=True)
-    for owner in ("portal", "unknown"):
+    for owner, expected in (("portal", "portal"), ("unknown", "unknown"), ("future-provider", "unknown")):
         connector.owner = owner
         listing = relay.accounts("telegram")
-        assert listing.managed_by == owner and listing.accounts
+        assert listing.managed_by == expected and listing.accounts
         assert listing.portal_url == ("https://portal.nousresearch.com/agents" if owner == "portal" else None)
         with pytest.raises(Fail):
             relay.invite("telegram")
@@ -125,6 +128,33 @@ def test_portal_and_unavailable_owner_keep_accounts_read_only(tmp_path: Path, co
     assert relay.poll(invite.invitation).state == "refused"
     assert relay.invite("whatsapp").bot_url == "https://wa.me/15550110?text=/link%20XYZ-99"
     assert not relay.invite("slack").bot_url
+
+
+def test_missing_platform_snapshot_cannot_authorize_changes_or_settle_a_pending_link(
+        tmp_path: Path, connector: Connector) -> None:
+    relay = RelayLinks(tmp_path, _ENV, {}, launch=True)
+    missing: list[list[dict[str, object]]] = [[], [{"platform": "discord", "accounts": []}]]
+    for rows in missing:
+        connector.statuses = rows
+        with pytest.raises(Fail, match="unavailable"):
+            relay.invite("telegram")
+        with pytest.raises(Fail, match="unavailable"):
+            relay.unlink("telegram", "123")
+    assert "link" not in connector.calls and "unlink" not in connector.calls
+
+    connector.statuses = None
+    invite = relay.invite("telegram")
+    connector.state = "inactive"
+    connector.statuses = []
+    with pytest.raises(Fail, match="unavailable"):
+        relay.poll(invite.invitation)
+    connector.statuses = None
+    assert relay.poll(invite.invitation).state == "inactive"
+
+    connector.users.clear()
+    first = relay.invite("telegram")
+    connector.users.append("123")
+    assert relay.poll(first.invitation).state == "linked"
 
 
 def test_credential_and_profile_boundaries(tmp_path: Path, connector: Connector) -> None:
