@@ -25,6 +25,7 @@ def register(handlers: Handlers[Services]) -> None:
     handlers.add(m.GROUPS_CREATE)(create)
     handlers.add(m.GROUPS_RENAME)(rename)
     handlers.add(m.GROUPS_MEMBERS)(replace_members)
+    handlers.add(m.GROUPS_SETTINGS)(configure)
     handlers.add(m.GROUPS_DISBAND)(disband)
     handlers.add(m.GROUPS_LOG)(history)
 
@@ -64,6 +65,11 @@ def replace_members(call: Call[Services], params: m.EditGroupMembers) -> Group:
     with _access(call) as (host, book):
         host.check_members(params.members)
         return book.replace_members(params.observed, params.request, params.members)
+
+
+def configure(call: Call[Services], params: m.EditGroupSettings) -> Group:
+    with _access(call) as (_, book):
+        return book.configure(params.observed, params.request, params.settings)
 
 
 def disband(call: Call[Services], params: GroupVersion) -> m.Ok:

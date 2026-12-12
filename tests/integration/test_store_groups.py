@@ -1,5 +1,6 @@
 """One log per hosting profile, shared by Desktop, the driver and cron."""
 
+import json
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from dataclasses import replace
@@ -9,7 +10,18 @@ import pytest
 
 from hermes.gateway import bots
 from hermes.store import open_state
-from hermes.store.rooms import GroupMember, Refused, RoomBook, RoomId, addressed, append, compact
+from hermes.store.rooms import (
+    Discussion,
+    GroupMember,
+    GroupSettings,
+    Refused,
+    RoomBook,
+    RoomId,
+    Routing,
+    addressed,
+    append,
+    compact,
+)
 
 TEAM = (GroupMember("default", "dawn", "Dawn"), GroupMember("eve", "dusk", "Eve"))
 ROOM = RoomId("design")
@@ -159,3 +171,75 @@ def test_scheduled_reports_wake_only_explicitly_addressed_agents(tmp_path: Path)
         bots.post(db, AUTHORITY, bots.Post(ROOM, "note", "Note", "run1", "Hello @Dusk.", False), 124.0)
         turn = book.next_turn(ROOM)
         assert turn is not None and turn.member == TEAM[1] and turn.last
+
+
+def test_settings_follow_the_observed_log_and_retries_do_not_overwrite_newer_notes(tmp_path: Path) -> None:
+    with closing(open_state(tmp_path)) as db:
+        book = RoomBook(db, "uid:8", AUTHORITY)
+        group = book.create(ROOM, "Design", TEAM)
+        # The original format only knew about purpose and shared notes.
+        append_old = compact({"purpose": "Original", "notes": "Context"})
+        db.write(lambda c: append(c, ROOM, AUTHORITY, "legacy", "room.context_set", '{"id":"room-control"}',
+                                  append_old, 2.0))
+        settings = GroupSettings("  Build\n a plan ", "  Draft\nTwo  ", "lead", "eve")
+        with pytest.raises(Refused, match="changed"):
+            book.configure(group.version, "first", settings)
+        previous = book.groups()[0]
+        assert previous.settings == GroupSettings("Original", "Context", "everyone", "")
+        for invalid in (replace(settings, purpose="a" * 501), replace(settings, notes="🌍" * 1025),
+                        replace(settings, lead_member_id="missing"), replace(settings, lead_member_id="")):
+            with pytest.raises(Refused):
+                book.configure(previous.version, "first", invalid)
+        saved = book.configure(previous.version, "first", settings)
+        assert saved.settings == GroupSettings("Build a plan", "Draft\nTwo", "lead", "eve")
+        newer = book.configure(saved.version, "second", GroupSettings("", "", "auto", "eve"))
+        assert newer.settings == GroupSettings("", "", "auto", "")
+        assert book.configure(previous.version, "first", settings) == newer
+        with pytest.raises(Refused, match="identifier"):
+            book.configure(previous.version, "first", newer.settings)
+        assert book.history(ROOM, 0, 0)[0] == newer and newer.latest == 3
+
+
+@pytest.mark.parametrize(("mode", "answer", "profiles", "fallback"), [
+    ("lead", '{"assign":["@Dusk","unknown"]}', ["eve"], False),
+    ("lead", "not JSON", ["default"], True),
+    ("lead", '{"assign":["all"]}', ["default"], True),
+    ("auto", '{"members":["dusk"]}', ["eve"], False),
+    ("auto", '{"members":["dusk","unknown"]}', ["default", "eve"], True),
+    ("auto", '{"members":["dusk","@Dusk"]}', ["default", "eve"], True),
+    ("auto", '{"members":"everyone"}', ["default", "eve"], False),
+])
+def test_routing_survives_reopen_without_broadcasting_a_private_answer(
+    tmp_path: Path, mode, answer: str, profiles: list[str], fallback: bool,
+) -> None:
+    with closing(open_state(tmp_path)) as db:
+        book = RoomBook(db, "uid:8", AUTHORITY)
+        group = book.create(ROOM, "Design", TEAM)
+        room = book.configure(group.version, "config", GroupSettings("Plan", "Notes", mode, "default"))
+        book.post(ROOM, room.epoch, room.revision, "question", "What next?")
+        route = book.next_turn(ROOM)
+        assert isinstance(route, Routing) and (route.lead == TEAM[0]) == (mode == "lead")
+        assert book.finish(route, text=answer)
+        assert not book.finish(route, text="late")
+    with closing(open_state(tmp_path)) as db:
+        book = RoomBook(db, "uid:8", AUTHORITY)
+        for profile in profiles:
+            reply = book.next_turn(ROOM)
+            assert isinstance(reply, Discussion) and reply.member.profile == profile
+            assert reply.request != route.request
+            assert book.finish(reply, text="Ready")
+        _, events, pending = book.history(ROOM, 0, 0)
+        assert not pending
+        assert events[2].kind == ("room.assignment" if mode == "lead" else "room.routed")
+        assert all(answer not in event.text for event in events)
+        decision = db.read(lambda c: c.execute("SELECT payload_json FROM hosted_room_events WHERE seq=3").fetchone())
+        assert json.loads(decision[0])["fallback"] is fallback
+        book.post(ROOM, room.epoch, room.revision, "explicit", "@dusk help")
+        direct = book.next_turn(ROOM)
+        assert isinstance(direct, Discussion) and direct.member == TEAM[1]
+        assert book.finish(direct, text="PASS")
+        book.post(ROOM, room.epoch, room.revision, "last", "Ask again")
+        stopped = book.next_turn(ROOM)
+        assert isinstance(stopped, Routing)
+        assert book.finish(stopped, cancelled=True)
+        assert not book.finish(stopped, text=answer) and not book.active()

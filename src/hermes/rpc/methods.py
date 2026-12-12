@@ -69,7 +69,7 @@ from hermes.store.kanban import TaskComment
 from hermes.store.kanban_workflow import TaskFields
 from hermes.store.projects import Project
 from hermes.store.queries import SessionQuery
-from hermes.store.rooms import Group, GroupEvent, GroupMember, GroupVersion, RoomId
+from hermes.store.rooms import Group, GroupEvent, GroupMember, GroupSettings, GroupVersion, RoomId
 
 PROTOCOL = 1
 """Bumped when a change is not additive. `hello` refuses a client that speaks another number."""
@@ -824,7 +824,7 @@ class SaveEndpoint:
     discover_models: bool = True
     models: tuple[str, ...] = ()
     api_mode: Literal["", "chat_completions", "codex_responses", "anthropic_messages"] = ""
-    context_length: int | None | Literal["keep"] = "keep"
+    context_length: int | Literal["keep"] | None = "keep"
     """Leave the pin at its current scope when omitted. Explicit null or zero clears it."""
     api_key: str | None = field(default=None, repr=False)  # keep unless explicitly set or cleared
 
@@ -924,6 +924,13 @@ class EditGroupMembers:
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
+class EditGroupSettings:
+    observed: GroupVersion
+    request: RequestId
+    settings: GroupSettings
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
 class ReadGroup:
     room_id: RoomId
     after: int = 0
@@ -965,6 +972,7 @@ GROUPS_LIST = Method("groups.list", Empty, Groups, "Group chats hosted by this p
 GROUPS_CREATE = Method("groups.create", CreateGroup, Group, "Create a group with local agents.", Lane.WRITE)
 GROUPS_RENAME = Method("groups.rename", RenameGroup, Group, "Rename a group at a known revision.", Lane.WRITE)
 GROUPS_MEMBERS = Method("groups.members.update", EditGroupMembers, Group, "Update local group members.", Lane.WRITE)
+GROUPS_SETTINGS = Method("groups.configure", EditGroupSettings, Group, "Save shared notes and routing.", Lane.WRITE)
 GROUPS_DISBAND = Method("groups.disband", GroupVersion, Ok, "Disband the observed group.", Lane.WRITE)
 GROUPS_LOG = Method("groups.log", ReadGroup, GroupLog, "Replay the next group events from a known authority epoch.")
 
@@ -1811,7 +1819,7 @@ METHODS: tuple[Method, ...] = (
     PROVIDERS_CANCEL, ENDPOINTS_PROBE, ENDPOINTS_LIST, ENDPOINTS_SAVE, ENDPOINTS_REMOVE, ENDPOINTS_ACTIVATE,
     USAGE_SUMMARY, LOGS_READ, GATEWAY_RESTART,
     BOTS_GET, BOTS_OPEN, GROUPS_SEND, GROUPS_STOP, GROUPS_LIST, GROUPS_CREATE, GROUPS_RENAME, GROUPS_LOG,
-    GROUPS_MEMBERS, GROUPS_DISBAND,
+    GROUPS_MEMBERS, GROUPS_SETTINGS, GROUPS_DISBAND,
     PROFILES_LIST, PROFILES_CREATE, PROFILES_DELETE, PROFILES_RENAME, PROFILES_ACTIVATE,
     PROFILES_UPDATE, PROFILES_DESCRIBE, PROFILES_GET_SOUL, PROFILES_SET_SOUL, PROFILES_EXPORT, PROFILES_IMPORT,
     SKILLS_SET_ENABLED, TOOLS_SET_ENABLED,

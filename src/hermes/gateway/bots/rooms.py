@@ -14,6 +14,7 @@ import re
 import sqlite3
 import subprocess
 import uuid
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -106,8 +107,9 @@ def _authority(root: Path) -> str:
 
 
 class LocalGroups:
-    def __init__(self, home: Home, db: Database, peers: Peers) -> None:
+    def __init__(self, home: Home, db: Database, peers: Peers, environ: Mapping[str, str]) -> None:
         self.home = home
+        self.environ = environ
         self.db = db
         self.peers = peers
         self.loop = asyncio.get_running_loop()

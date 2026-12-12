@@ -9,8 +9,8 @@ import json
 import re
 import sqlite3
 import time
-from dataclasses import dataclass
-from typing import TYPE_CHECKING, NewType
+from dataclasses import asdict, dataclass
+from typing import TYPE_CHECKING, Literal, NewType
 
 if TYPE_CHECKING:
     from hermes.store.db import Database
@@ -46,6 +46,35 @@ class GroupVersion:
 
 
 @dataclass(frozen=True, slots=True)
+class GroupSettings:
+    purpose: str
+    notes: str
+    routing: Literal["everyone", "lead", "auto"]
+    lead_member_id: str
+
+    def normalized(self) -> GroupSettings:
+        purpose = " ".join(self.purpose.split())
+        notes = self.notes.strip()
+        if len(purpose) > 500:
+            raise Refused("Purpose must be at most 500 characters.")
+        if len(notes.encode()) > 4096:
+            raise Refused("Shared notes must be at most 4096 bytes.")
+        if self.routing not in ("everyone", "lead", "auto"):
+            raise Refused("Unknown routing mode.")
+        lead = self.lead_member_id.strip() if self.routing == "lead" else ""
+        if self.routing == "lead" and not lead:
+            raise Refused("Select an agent to lead this group.")
+        return GroupSettings(purpose, notes, self.routing, lead)
+
+
+def _settings(payload: str | None) -> GroupSettings:
+    # The first version of room.context_set predates routing.
+    row = json.loads(payload) if payload else {}
+    return GroupSettings(row.get("purpose", ""), row.get("notes", ""),
+                         row.get("routing", "everyone"), row.get("lead_member_id", ""))
+
+
+@dataclass(frozen=True, slots=True)
 class Group:
     room_id: RoomId
     name: str
@@ -54,6 +83,7 @@ class Group:
     epoch: int
     latest: int
     local: bool
+    settings: GroupSettings
 
     @property
     def version(self) -> GroupVersion:
@@ -112,13 +142,20 @@ def _rows(conn: sqlite3.Connection) -> sqlite3.Cursor:
     return cursor
 
 
+_GROUPS = """SELECT r.*, (
+    SELECT payload_json FROM hosted_room_events e
+    WHERE e.room_id = r.room_id AND e.kind = 'room.context_set'
+    ORDER BY seq DESC LIMIT 1
+) AS settings FROM hosted_rooms r"""
+
+
 def _group(row: sqlite3.Row) -> Group:
     seats = json.loads(row["members_json"])
     members = tuple(GroupMember(seat["profile"], seat["handle"], seat.get("display_name", "")) for seat in seats)
     local = all(seat["profile"] == seat.get("member_id") and (not seat.get("target") or seat["target"] == {
         "kind": "local", "profile": seat["profile"]}) for seat in seats)
     return Group(RoomId(row["room_id"]), row["name"], members, row["revision"], row["authority_epoch"],
-                 row["next_seq"] - 1, local)
+                 row["next_seq"] - 1, local, _settings(row["settings"]))
 
 
 def _event(row: sqlite3.Row) -> GroupEvent:
@@ -126,7 +163,12 @@ def _event(row: sqlite3.Row) -> GroupEvent:
     payload = json.loads(row["payload_json"])
     kind = row["kind"]
     text = payload.get("text", "")
-    if kind == "room.members_changed":
+    if kind == "room.context_set":
+        text = "Group settings changed"
+    elif kind in {"room.assignment", "room.routed"}:
+        text = ("Routed to everyone" if payload.get("everyone")
+                else "Assigned to " + ", ".join(payload["member_ids"]))
+    elif kind == "room.members_changed":
         before = [seat["handle"] for seat in payload["previous_members"]]
         after = [seat["handle"] for seat in payload["members"]]
         changes = ["Added @" + h for h in after if h not in before]
@@ -201,6 +243,57 @@ class Discussion:
         return "group-" + hashlib.sha256(compact(identity).encode()).hexdigest()[:40]
 
 
+@dataclass(frozen=True, slots=True)
+class Routing:
+    """A private decision before any public reply. A missing lead means the owner's tool-free router."""
+
+    group: Group
+    post: GroupEvent
+    thread: str
+    context: tuple[GroupEvent, ...]
+    lead: GroupMember | None
+
+    @property
+    def request(self) -> str:
+        key = (self.group.room_id, self.group.epoch, self.post.event_id, self.group.settings.routing)
+        return "route-" + hashlib.sha256(compact(key).encode()).hexdigest()[:40]
+
+    def decision(self, text: str) -> tuple[str, str]:
+        """A bad lead answer must never broadcast. A failed automatic router defaults to everyone."""
+        raw = text.strip()
+        if raw.startswith("```"):
+            raw = raw.strip("`").removeprefix("json").strip()
+        try:
+            answer = json.loads(raw)
+        except (ValueError, RecursionError):
+            answer = None
+        data = answer if isinstance(answer, dict) else {}
+        common = {"discussion_event_id": self.post.event_id, "thread_id": self.thread}
+        if self.lead is not None:
+            choices = data.get("assign")
+            names = {s.strip().lstrip("@").casefold() for s in choices if isinstance(s, str)} if isinstance(
+                choices, list) else set()
+            selected = [member.profile for member in self.group.members if member.handle.casefold() in names]
+            return "room.assignment", compact({
+                **common, "lead_member_id": self.lead.profile, "task_id": self.request,
+                "member_ids": selected or [self.lead.profile], "fallback": not selected,
+            })
+        choices = data.get("members") if set(data) == {"members"} else None
+        roster = {m.handle.casefold(): m.profile for m in self.group.members}
+        selected = []
+        if isinstance(choices, list):
+            for choice in choices:
+                key = choice.strip().lstrip("@").casefold() if isinstance(choice, str) else ""
+                if key not in roster or roster[key] in selected:
+                    selected = []
+                    break
+                selected.append(roster[key])
+        return "room.routed", compact({
+            **common, "member_ids": selected, "everyone": not selected,
+            "fallback": not selected and choices != "everyone",
+        })
+
+
 _MENTION = re.compile(r"(?<![\w@])@([A-Za-z0-9][A-Za-z0-9._:-]*)")
 
 
@@ -221,7 +314,7 @@ def _wakes_members(conn: sqlite3.Connection, room: RoomId, actor: str, payload: 
         return False
     if not author.startswith("cron:"):
         return True
-    row = _rows(conn).execute("SELECT * FROM hosted_rooms WHERE room_id = ?", (room,)).fetchone()
+    row = _rows(conn).execute(_GROUPS + " WHERE r.room_id = ?", (room,)).fetchone()
     return bool(addressed(_group(row), json.loads(payload)["text"], default_all=False))
 
 
@@ -257,12 +350,8 @@ def _check_seats(conn: sqlite3.Connection, group: Group, members: tuple[GroupMem
                 (seat.get("target") and seat["target"] != {"kind": "local", "profile": profile})
             )):
                 raise Refused("A former member's identity cannot be reassigned.")
-    row = conn.execute("SELECT payload_json FROM hosted_room_events WHERE room_id = ? AND kind = 'room.context_set'"
-                       " ORDER BY seq DESC LIMIT 1", (group.room_id,)).fetchone()
-    if row:
-        context = json.loads(row[0])
-        if context.get("routing") == "lead" and context.get("lead_member_id") not in {m.profile for m in members}:
-            raise Refused("Choose a different lead before removing that agent.")
+    if group.settings.routing == "lead" and group.settings.lead_member_id not in {m.profile for m in members}:
+        raise Refused("Choose a different lead before removing that agent.")
 
 
 class RoomBook:
@@ -272,7 +361,7 @@ class RoomBook:
         self.authority = authority
 
     def _read(self, conn: sqlite3.Connection, room: RoomId) -> sqlite3.Row:
-        row = _rows(conn).execute("SELECT r.* FROM hosted_rooms r JOIN state_meta m ON m.key = ? || r.room_id"
+        row = _rows(conn).execute(_GROUPS + " JOIN state_meta m ON m.key = ? || r.room_id"
                            " WHERE r.room_id = ? AND r.disbanded_at IS NULL AND r.authority_gateway_id = ?"
                            " AND m.value = ?", (OWNER_PREFIX, room, self.authority, self.owner)).fetchone()
         if row is None:
@@ -281,7 +370,7 @@ class RoomBook:
 
     def groups(self) -> tuple[Group, ...]:
         def read(conn: sqlite3.Connection) -> tuple[Group, ...]:
-            rows = _rows(conn).execute("SELECT r.* FROM hosted_rooms r JOIN state_meta m ON m.key = ? || r.room_id"
+            rows = _rows(conn).execute(_GROUPS + " JOIN state_meta m ON m.key = ? || r.room_id"
                                 " WHERE r.disbanded_at IS NULL AND r.authority_gateway_id = ? AND m.value = ?"
                                 " ORDER BY r.updated_at DESC, r.room_id", (OWNER_PREFIX, self.authority, self.owner))
             return tuple(_group(row) for row in rows)
@@ -319,6 +408,30 @@ class RoomBook:
                 raise Refused("The group was edited elsewhere. Refresh it before renaming.")
             conn.execute("UPDATE hosted_rooms SET name = ?, revision = revision + 1, updated_at = ? WHERE room_id = ?",
                          (_name(name), time.time(), room))
+            return _group(self._read(conn, room))
+        return self.db.write(write)
+
+    def configure(self, observed: GroupVersion, request: str, settings: GroupSettings) -> Group:
+        if not _IDENTIFIER.fullmatch(request):
+            raise Refused("Invalid group settings identifier.")
+        room = observed.room_id
+        value = settings.normalized()
+        event = "settings-" + hashlib.sha256(request.encode()).hexdigest()[:40]
+
+        def write(conn: sqlite3.Connection) -> Group:
+            group = _group(self._read(conn, room))
+            if group.epoch != observed.epoch:
+                raise Refused("The group authority changed.")
+            replay = conn.execute("SELECT kind, payload_json FROM hosted_room_events"
+                                  " WHERE room_id = ? AND event_id = ?", (room, event)).fetchone()
+            if replay:
+                if replay[0] != "room.context_set" or _settings(replay[1]) != value:
+                    raise Refused("This settings identifier was already used for another change.")
+                return group
+            _require_idle(conn, group, observed)
+            if value.routing == "lead" and value.lead_member_id not in {m.profile for m in group.members}:
+                raise Refused("The lead must be a member of this group.")
+            append(conn, room, self.authority, event, "room.context_set", CONTROL, compact(asdict(value)), time.time())
             return _group(self._read(conn, room))
         return self.db.write(write)
 
@@ -421,7 +534,7 @@ class RoomBook:
                 (QUEUE_PREFIX, OWNER_PREFIX, self.authority, self.owner)))
         return self.db.read(read)
 
-    def _next(self, conn: sqlite3.Connection, room: RoomId) -> Discussion | None:
+    def _next(self, conn: sqlite3.Connection, room: RoomId) -> Discussion | Routing | None:
         group = _group(self._read(conn, room))
         queue = _pending(conn, room)
         if not queue or not group.local:
@@ -431,29 +544,45 @@ class RoomBook:
         if row is None or row["authority_epoch"] != group.epoch:
             return None
         post = _event(row)
-        selected = addressed(group, post.text)
+        thread = json.loads(row["payload_json"])["thread_id"]
         results = _rows(conn).execute(
             "SELECT * FROM hosted_room_events WHERE room_id = ? AND seq > ? AND authority_epoch = ?"
             " AND json_extract(payload_json,'$.discussion_event_id') = ? ORDER BY seq",
             (room, post.seq, group.epoch, post.event_id)).fetchall()
-        done = {json.loads(result["payload_json"])["member_id"] for result in results
-                if result["kind"] == "turn.settled"}
-        remaining = [member for member in selected if member.profile not in done]
-        if not remaining:
-            return None
         previous = _rows(conn).execute(
             "SELECT * FROM hosted_room_events WHERE room_id = ? AND seq <= ?"
             " AND kind IN ('message.user','message.member') ORDER BY seq DESC LIMIT 24",
             (room, post.seq)).fetchall()
         context = tuple(_event(item) for item in reversed(previous)) + tuple(
             _event(item) for item in results if item["kind"] == "message.member")
-        return Discussion(group, post, remaining[0], selected.index(remaining[0]),
-                          json.loads(row["payload_json"])["thread_id"], context, len(remaining) == 1)
+        selected = addressed(group, post.text, default_all=False)
+        if not selected and group.settings.routing != "everyone" and post.author == self.owner:
+            decision = next((json.loads(result["payload_json"]) for result in results
+                             if result["kind"] in {"room.assignment", "room.routed"}), None)
+            if decision is None:
+                lead = None
+                if group.settings.routing == "lead":
+                    lead = next((m for m in group.members if m.profile == group.settings.lead_member_id), None)
+                    if lead is None:
+                        raise Refused("Choose a current member to lead this group.")
+                return Routing(group, post, thread, context, lead)
+            if not decision.get("everyone"):
+                selected = tuple(m for m in group.members if m.profile in decision["member_ids"])
+                if not selected:
+                    raise Refused("This assignment no longer names a group member.")
+        selected = selected or group.members
+        done = {json.loads(result["payload_json"])["member_id"] for result in results
+                if result["kind"] == "turn.settled"}
+        remaining = [member for member in selected if member.profile not in done]
+        if not remaining:
+            return None
+        return Discussion(group, post, remaining[0], selected.index(remaining[0]), thread, context, len(remaining) == 1)
 
-    def next_turn(self, room: RoomId) -> Discussion | None:
+    def next_turn(self, room: RoomId) -> Discussion | Routing | None:
         return self.db.read(lambda conn: self._next(conn, room))
 
-    def finish(self, turn: Discussion, *, text: str = "", error: str = "", cancelled: bool = False) -> bool:
+    def finish(self, turn: Discussion | Routing, *, text: str = "", error: str = "",
+               cancelled: bool = False) -> bool:
         """Publish the reply and its terminal record together, only while this seat still owns the turn."""
         room = turn.group.room_id
 
@@ -461,6 +590,17 @@ class RoomBook:
             current = self._next(conn, room)
             if current is None or current.request != turn.request:
                 return False
+            if isinstance(turn, Routing):
+                if cancelled:
+                    kind = "turn.cancelled"
+                    body = compact({"discussion_event_id": turn.post.event_id, "thread_id": turn.thread,
+                                    "task_id": turn.request, "reason": "Stopped by user"})
+                    _advance(conn, room)
+                else:
+                    kind, body = turn.decision("" if error else text)
+                append(conn, room, self.authority, "end-" + turn.request, kind,
+                       compact({"kind": "gateway", "id": self.authority}), body, time.time())
+                return True
             member = turn.member
             coords = {"discussion_event_id": turn.post.event_id, "member_id": member.profile,
                       "member_index": turn.index, "round_index": 0, "thread_id": turn.thread,
@@ -487,10 +627,14 @@ class RoomBook:
             append(conn, room, self.authority, "end-" + turn.request, kind,
                    compact({"kind": "gateway", "id": self.authority}), compact(payload), now)
             if cancelled or error or turn.last:
-                rest = _pending(conn, room)[1:]
-                if rest:
-                    conn.execute("UPDATE state_meta SET value = ? WHERE key = ?", (compact(rest), QUEUE_PREFIX + room))
-                else:
-                    conn.execute("DELETE FROM state_meta WHERE key = ?", (QUEUE_PREFIX + room,))
+                _advance(conn, room)
             return True
         return self.db.write(write)
+
+
+def _advance(conn: sqlite3.Connection, room: RoomId) -> None:
+    rest = _pending(conn, room)[1:]
+    if rest:
+        conn.execute("UPDATE state_meta SET value = ? WHERE key = ?", (compact(rest), QUEUE_PREFIX + room))
+    else:
+        conn.execute("DELETE FROM state_meta WHERE key = ?", (QUEUE_PREFIX + room,))

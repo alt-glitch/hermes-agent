@@ -115,7 +115,7 @@ async def start(home: Home, environ: Mapping[str, str], tree: Mapping[str, Any],
             return runtime.app
         return peers(name) if peers else None
 
-    groups = LocalGroups(home, runtime.app.services.state, peer)
+    groups = LocalGroups(home, runtime.app.services.state, peer, environ)
     runtime.app.services.groups = groups
     scheduler.lanes = lanes(home, peer, str(account_home(environ)))
     settings = ApiSettings.parse(tree, environ, profile=home.profile.name)
