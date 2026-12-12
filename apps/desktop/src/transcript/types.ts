@@ -19,6 +19,7 @@
 import type {
   Attachment,
   AttachmentId,
+  FileEdit,
   LiveTool,
   Message,
   MessageId,
@@ -177,6 +178,7 @@ export interface ToolView {
   /** The latest progress line while it runs; empty once it is over. */
   readonly progress: string
   readonly result: string | null
+  readonly edits?: readonly FileEdit[] | undefined
 }
 
 export interface UserRow {

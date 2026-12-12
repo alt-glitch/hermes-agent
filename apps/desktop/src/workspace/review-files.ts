@@ -1,4 +1,5 @@
 import type { ChangedFile } from '@hermes/desktop-ipc'
+import { samePath } from './project'
 
 interface Folder {
   readonly path: string
@@ -67,4 +68,18 @@ export const workingFile = (repo: string, relative: string): string | null => {
     return repo.replace(/[\\/]+$/, '') + '\\' + parts.join('\\')
   }
   return repo.replace(/\/+$/, '') + '/' + relative
+}
+
+/** Resolve the tool's path against its working folder. Only Git's own
+ * repository-relative name may cross the diff bridge. */
+export const reviewFile = (
+  repo: string,
+  cwd: string,
+  files: readonly ChangedFile[],
+  path: string,
+): string | null => {
+  const windows = /^[a-z]:[\\/]|^\\\\/i.test(cwd)
+  const name = windows ? path.replaceAll('\\', '/') : path
+  const target = /^(?:\/|[a-z]:\/)/i.test(name) ? name : workingFile(cwd, name.replace(/^\.\//, ''))
+  return files.find(file => samePath(workingFile(repo, file.path), target))?.path ?? null
 }

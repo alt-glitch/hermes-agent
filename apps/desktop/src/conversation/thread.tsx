@@ -1,12 +1,11 @@
 /**
- * One conversation as main's portal and classic shells draw it: the agent's label, each prompt
+ * One Portal conversation: the agent's label, each prompt
  * and its response (live rows while the turn runs, folded work and the answer once it settles),
  * the questions waiting on the user (approval, clarify) and the timeline beside the thread.
  * Everything drawn comes from the session's transcript through `project`.
  */
 
 import type { MessageId, Prompt } from '@hermes/wire'
-import { IconCopy, IconGitFork, IconRefresh } from '@tabler/icons-react'
 import {
   createContext,
   useContext,
@@ -42,6 +41,7 @@ import { PromptCard } from './prompt-card'
 import { PromptRow, RerunContext, resent, type PinState, type Rerun } from './prompt-row'
 import { project, workDuration, type Block, type Item, type PromptBlock, type ResponseBlock } from './project'
 import { toolLineTitle } from './tool-title'
+import { ChangedFiles } from './changed-files'
 import { ReviewNote, reviewOf } from './review-note'
 import './thread.css'
 import { AgentOrb } from '../ui/agent-orb'
@@ -235,23 +235,9 @@ const ItemView = ({
   }
 }
 
-/** Main's classic glyphs for the footer's codicons (tabler's, through main's `lib/icons.ts`). */
-const CLASSIC_GLYPHS = {
-  'git-branch': IconGitFork,
-  copy: IconCopy,
-  refresh: IconRefresh,
-} as const
-
-const ClassicGlyph = ({ icon }: { readonly icon: keyof typeof CLASSIC_GLYPHS }) => {
-  const Glyph = CLASSIC_GLYPHS[icon]
-  return <Glyph className="response-action-glyph" size={14} />
-}
-
-/** One footer button; the classic shell's icons are images to assistive tech (unnamed), as main's are. */
 const action = (
-  shell: 'portal' | 'classic',
   label: string,
-  icon: keyof typeof CLASSIC_GLYPHS,
+  icon: 'git-branch' | 'copy' | 'refresh',
   run: (() => void) | null,
   disabled: boolean,
 ) => (
@@ -262,13 +248,12 @@ const action = (
     onClick={run ?? undefined}
     type="button"
   >
-    {shell === 'classic' ? <ClassicGlyph icon={icon} /> : <Codicon name={icon} />}
+    <Codicon name={icon} />
   </button>
 )
 
 const Footer = ({ block, live }: { readonly block: ResponseBlock; readonly live: boolean }) => {
-  const { t, clock, bridge, look } = useServices()
-  const shell = useStore(look, current => current.shell)
+  const { t, clock, bridge } = useServices()
   const branch = useContext(BranchFrom)
   const rerun = useContext(RerunContext)
   const prompt = block.prompt
@@ -284,15 +269,8 @@ const Footer = ({ block, live }: { readonly block: ResponseBlock; readonly live:
             <time className="response-time">
               {clockTime(block.at ?? Math.floor(clock() / 1000), t.locale, clock())}
             </time>
+            {action(t.t('assistant.thread.branchNewChat'), 'git-branch', () => branch(block.through), live)}
             {action(
-              shell,
-              t.t('assistant.thread.branchNewChat'),
-              'git-branch',
-              () => branch(block.through),
-              live,
-            )}
-            {action(
-              shell,
               t.t('assistant.thread.copy'),
               'copy',
               () => bridge.send('clipboard.writeText', { text: block.copy }),
@@ -300,7 +278,6 @@ const Footer = ({ block, live }: { readonly block: ResponseBlock; readonly live:
             )}
             <ReadAloud block={block} />
             {action(
-              shell,
               t.t('assistant.thread.refresh'),
               'refresh',
               () => {
@@ -368,6 +345,7 @@ const ResponseView = ({
           <ItemView item={fold.answer} live={block.live} timings={timings} />
         )}
         {(hasText || !block.live) && <Footer block={block} live={block.live} />}
+        {block.edits && <ChangedFiles edits={block.edits} />}
       </div>
     </div>
   )
@@ -385,9 +363,9 @@ const PROMPT_PIN_KEY = 'hermes.desktop.promptPinned'
 
 /** Offered in the portal shell at the compact width, and anywhere once unpinned (the way back). */
 const usePinState = (density: ThreadDensity): PinState | null => {
-  const { kv, t } = useServices()
+  const { kv } = useServices()
   const [pinned, setPinned] = useState(() => kv.get(PROMPT_PIN_KEY) !== 'false')
-  return t.shell === 'portal' && (density === 'compact' || !pinned)
+  return density === 'compact' || !pinned
     ? {
         pinned,
         toggle: () => {

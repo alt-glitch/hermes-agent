@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 import fc from 'fast-check'
-import { reviewRows, workingFile } from '../../workspace/review-files'
+import { reviewFile, reviewRows, workingFile } from '../../workspace/review-files'
 import { holds } from './support/holds'
 
 const changed = (path: string, added = 1, removed = 0) => ({
@@ -63,4 +63,15 @@ test('working copy previews use Git paths inside the checkout on both platforms'
     expect(workingFile('/Repo', path)).toBeNull()
     expect(workingFile('C:/Repo', path)).toBeNull()
   }
+})
+
+test('transcript links open only the Git entry for the exact path in this worktree', () => {
+  const files = ['note.md', 'dir/note.md', 'nested/dir/note.md'].map(path => changed(path))
+  for (const path of ['./dir/note.md', 'dir/note.md', '/repo/nested/dir/note.md']) {
+    expect(reviewFile('/repo', '/repo/nested', files, path)).toBe('nested/dir/note.md')
+  }
+  for (const path of ['/another/repo/nested/dir/note.md', '../note.md', 'note.md', '']) {
+    expect(reviewFile('/repo', '/repo/nested', files, path)).toBeNull()
+  }
+  expect(reviewFile('C:\\Repo', 'c:/repo/nested', files, 'Dir\\NOTE.md')).toBe('nested/dir/note.md')
 })

@@ -888,3 +888,50 @@ esac
     expect(readFileSync(receipt, 'utf8')).toBe('pr create --fill --draft --head other\n')
   })
 }, 120000)
+
+const patch = (old_string: string, new_string: string) => ({
+  tool_calls: [{ name: 'patch', arguments: { path: 'marker.txt', old_string, new_string } }],
+})
+
+test('portal: changed files summarize the latest reply, restore after restart and open the owning Git diff', async () => {
+  const w = await World.create(
+    [
+      { tool_calls: [{ name: 'read_file', arguments: { path: 'marker.txt' } }] },
+      patch('Report file contents', 'first\nsecond'),
+      patch('first', 'updated'),
+      { text: 'Files changed.' },
+      { text: 'Nothing else.' },
+    ],
+    { aux: 'Review files' },
+  )
+  world = w
+  const { root } = gitProject(w, 'Report')
+  const app = await w.launch()
+  let route = ''
+  const summary =
+    "document.querySelector('.changed-files')?.textContent.includes('1 file changed') && document.querySelector('.changed-files > div button')?.textContent === 'marker.txt+3−2'"
+  await guard(w, app, 'changed-files-portal', async () => {
+    await folderShown(app, 'Home')
+    await choose(app, 'Report')
+    await folderShown(app, root)
+    await sendPrompt(app, 'portal', 'Update the report twice')
+    await app.waitFor(summary, 'one file, both edits counted')
+    await app.click('.changed-files header button')
+    await app.waitFor("!!document.querySelector('.review-files')", 'review open')
+    await app.click('.changed-files > div button')
+    await app.waitFor(diff('+updated') + ' && ' + diff('-Report file contents'), 'selected file diff')
+    route = await app.eval<string>('location.hash')
+    await app.screenshot(w.dir + '/changed-files-portal.png')
+  })
+  const next = await w.launch()
+  await guard(w, next, 'changed-files-restart-portal', async () => {
+    await next.eval(`location.hash=${JSON.stringify(route)}`)
+    await folderShown(next, root)
+    await next.waitFor(summary, 'saved counts')
+    await sendPrompt(next, 'portal', 'Anything else?')
+    await next.waitFor(
+      "document.body.innerText.includes('Nothing else.') && !document.querySelector('.changed-files')",
+      'only the latest reply can have a summary',
+    )
+  })
+}, 120_000)

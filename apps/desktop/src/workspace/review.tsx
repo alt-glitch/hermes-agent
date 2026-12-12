@@ -9,7 +9,7 @@ import { useStore } from '../core/react'
 import { ConfirmDialog } from '../menus/dialogs'
 import { Codicon } from '../ui/icon'
 import { FilePreview } from './preview'
-import { reviewRows, workingFile } from './review-files'
+import { reviewFile, reviewRows, workingFile } from './review-files'
 import { useWatch } from './watch'
 import './review.css'
 
@@ -28,7 +28,7 @@ const readReview = async (bridge: Bridge, cwd: string, scope: Scope, base: strin
       : bridge.invoke('git.changes', { repo, scope }),
     bridge.invoke('git.branches', { repo }),
   ])
-  return status && { repo, status, changes, branches }
+  return status && { repo, cwd, status, changes, branches }
 }
 type Review = NonNullable<Awaited<ReturnType<typeof readReview>>>
 
@@ -175,7 +175,11 @@ const Changes = ({
   refresh,
   message,
   setMessage,
+  requested,
+  clearRequest,
 }: {
+  readonly requested: string | null
+  readonly clearRequest: () => void
   readonly review: Review
   readonly scope: Scope
   readonly profile: string
@@ -185,10 +189,18 @@ const Changes = ({
   readonly setMessage: (next: string) => void
 }) => {
   const { bridge, t, workspace } = useServices()
-  const { repo, changes, status, branches } = review
+  const { repo, cwd, changes, status, branches } = review
   const [file, setFile] = useState<string | null>(null)
   const [preview, openPreview] = useState<string | null>(null)
   const [folded, setFolded] = useState<ReadonlySet<string>>(() => new Set())
+  useEffect(() => {
+    if (!requested) return
+    const match = reviewFile(repo, cwd, changes.files, requested)
+    setFile(match)
+    openPreview(null)
+    if (match) setFolded(new Set())
+    clearRequest()
+  }, [repo, cwd, changes.files, requested, clearRequest])
   const rows = useMemo(() => reviewRows(changes.files, tree, folded), [changes.files, tree, folded])
   const [revert, setRevert] = useState<string | null>(null)
   const [error, setError] = useState('')
@@ -233,8 +245,8 @@ const Changes = ({
             void act(async () => {
               if (!(await bridge.invoke('git.switch', { repo, branch })))
                 throw new Error(t.t('statusStack.coding.switchFailed', { branch }))
-              const cwd = workspace.checkout.state.get().scope
-              if (cwd) void workspace.checkout.load(cwd)
+              const folder = workspace.checkout.state.get().scope
+              if (folder) void workspace.checkout.load(folder)
             })
           }}
         >
@@ -436,7 +448,8 @@ export const GitReview = ({ cwd }: { readonly cwd: string }) => {
   const [tree, setTree] = useState(() => kv.get(treeModeKey) !== 'list')
   const switchLabel = t.t(tree ? 'statusStack.coding.viewAsList' : 'statusStack.coding.viewAsTree')
   const [message, setMessage] = useState('')
-  const profile = useStore(workspace.tabs.active, tab => tab.profile)
+  const tab = useStore(workspace.tabs.active)
+  const { profile } = tab
   const { reviewTurns } = workspace
   const turn = useStore(reviewTurns.state, turns => turns.get(reviewTurns.keyOf(profile, cwd)))
   const base = scope === 'lastTurn' ? (turn?.base ?? null) : null
@@ -447,6 +460,18 @@ export const GitReview = ({ cwd }: { readonly cwd: string }) => {
   const result = useStore(review.state)
   const refresh = useCallback(() => review.load(cwd), [review, cwd])
   const reload = useCallback(() => void refresh(), [refresh])
+  const reveal = useStore(reviewTurns.reveal, value =>
+    value?.tab === tab.key && value.cwd === cwd ? value : null,
+  )
+  const [pending, setPending] = useState<typeof reveal>(null)
+  const clearRequest = useCallback(() => setPending(null), [])
+  useEffect(() => {
+    if (!reveal || reviewTurns.reveal.get() !== reveal) return
+    reviewTurns.reveal.set(null)
+    setPending(reveal)
+    if (scope !== 'uncommitted') setScope('uncommitted')
+    else reload()
+  }, [reveal, reviewTurns, scope, reload])
   useWatch(bridge, cwd, reload)
   // Nested folders may change without a root watch event. Re-read when a
   // turn settles, even if the checkout still points at the same HEAD.
@@ -467,6 +492,7 @@ export const GitReview = ({ cwd }: { readonly cwd: string }) => {
             aria-pressed={scope === option}
             onClick={() => {
               kv.set(scopeKey, option)
+              clearRequest()
               setScope(option)
             }}
           >
@@ -500,6 +526,8 @@ export const GitReview = ({ cwd }: { readonly cwd: string }) => {
       ) : result.value ? (
         <Changes
           review={result.value}
+          requested={result.status === 'ready' && pending?.tab === tab.key ? pending.path : null}
+          clearRequest={clearRequest}
           scope={scope}
           profile={profile}
           tree={tree}

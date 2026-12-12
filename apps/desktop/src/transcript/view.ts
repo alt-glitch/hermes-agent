@@ -130,6 +130,7 @@ const toolsOf = (c: Context, message: MessageId, stored: Message | undefined): T
       end: result?.end ?? live?.end ?? null,
       progress: status === 'running' ? (live?.progress ?? '') : '',
       result: result?.content ?? null,
+      edits: result?.edits.length && status === 'done' ? result.edits : undefined,
     }
   })
 }

@@ -1,4 +1,4 @@
-/* The conversation: main's portal and classic thread (`components/assistant-ui/thread`). */
+/* The conversation: Portal thread (`components/assistant-ui/thread`). */
 
 .thread {
   position: relative;
@@ -577,4 +577,55 @@
 .thread-command[data-multiline] .thread-command-output {
   display: block;
   margin-top: 2px;
+}
+
+.changed-files {
+  margin-top: 6px;
+  padding: 12px 14px;
+  border-radius: 24px;
+  background: var(--ui-widget-surface-background);
+  font-size: var(--conversation-tool-font-size, 13px);
+}
+.changed-files > header,
+.changed-files > div > button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.changed-files span:not(.codicon) {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.changed-files header button,
+.changed-files .codicon {
+  color: var(--ui-text-tertiary);
+}
+.changed-files header button:hover {
+  color: var(--ui-text-primary);
+}
+.changed-files > div {
+  max-height: 9.375rem;
+  overflow-y: auto;
+  margin: 6px -6px 0;
+}
+.changed-files > div > button {
+  width: 100%;
+  padding: 4px 6px;
+  border-radius: 6px;
+  text-align: left;
+  color: var(--ui-text-secondary);
+}
+.changed-files > div > button:enabled:hover {
+  background: var(--ui-bg-hover);
+}
+.changed-files b {
+  color: var(--ui-green);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+.changed-files b + b {
+  color: var(--ui-red);
 }

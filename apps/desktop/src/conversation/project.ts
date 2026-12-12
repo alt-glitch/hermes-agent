@@ -7,7 +7,7 @@
  * line and stays as it is (main `turn-work-fold.tsx`).
  */
 
-import type { MessageId } from '@hermes/wire'
+import type { FileEdit, MessageId } from '@hermes/wire'
 
 import type { AttachmentView, Row, RowKey, Status, ToolView } from '../transcript/types'
 
@@ -38,6 +38,7 @@ export interface PromptBlock {
 
 export interface ResponseBlock {
   readonly kind: 'response'
+  readonly edits?: readonly FileEdit[]
   readonly key: RowKey
   /** Its turn is still running: every item shows, nothing folds. */
   readonly live: boolean
@@ -147,6 +148,20 @@ export const project = (
     } else blocks.push(row)
   }
   close()
+  if (!status.running) {
+    const index = blocks.findLastIndex(
+      block => block.kind === 'response' || block.kind === 'prompt' || block.kind === 'gap',
+    )
+    const last = blocks[index]
+    if (last?.kind === 'response') {
+      // A server notice can divide the work and the final text into separate blocks.
+      const start = blocks.findLastIndex(block => block.kind === 'prompt' || block.kind === 'gap')
+      const edits = changedFiles(
+        blocks.slice(start + 1).flatMap(block => (block.kind === 'response' ? block.items : [])),
+      )
+      if (edits.length) blocks[index] = { ...last, edits }
+    }
+  }
   return blocks
 }
 
@@ -158,4 +173,24 @@ export const workDuration = (seconds: number): string => {
   if (m < 60) return s % 60 === 0 ? `${m}m` : `${m}m ${s % 60}s`
   const h = Math.floor(m / 60)
   return m % 60 === 0 ? `${h}h` : `${h}h ${m % 60}m`
+}
+
+/** Fold the latest settled response in first-touch order, without probing Git.
+ * A file in a sandbox and a host file can share the very same path. */
+const changedFiles = (items: readonly Item[]): readonly FileEdit[] => {
+  const files = new Map<string, FileEdit>()
+  for (const item of items) {
+    if (item.kind !== 'tool' || item.tool.status !== 'done') continue
+    for (const edit of item.tool.edits ?? []) {
+      const key = JSON.stringify([edit.host_path, edit.path])
+      const previous = files.get(key)
+      files.set(
+        key,
+        previous
+          ? { ...edit, added: previous.added + edit.added, removed: previous.removed + edit.removed }
+          : edit,
+      )
+    }
+  }
+  return Array.from(files.values())
 }

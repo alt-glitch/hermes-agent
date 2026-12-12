@@ -13,6 +13,11 @@ interface Turn {
 const keyOf = (profile: string, cwd: string) => JSON.stringify([profile, cwd])
 
 export const createReviewTurns = (head: ((cwd: string) => Promise<string | null>) | null) => {
+  const reveal = createStore<{
+    readonly tab: string
+    readonly cwd: string
+    readonly path: string | null
+  } | null>(null)
   const state = createStore<ReadonlyMap<string, Turn>>(new Map())
   let serial = 0
   const started = (profile: string, cwd: string) => {
@@ -36,5 +41,5 @@ export const createReviewTurns = (head: ((cwd: string) => Promise<string | null>
     )
     return () => update({ running: false })
   }
-  return { state, started, keyOf }
+  return { state, started, keyOf, reveal }
 }
