@@ -13,6 +13,7 @@ import { useStore } from '../../core/react'
 import { NONE } from '../../core/store'
 import { SearchMore } from '../../sessions/search-more'
 import { useSessionSearch } from '../../sessions/search'
+import { branchGroups, type BranchGroup } from '../../sessions/branches'
 import { useDivisions } from '../../sessions/grouped'
 import { GroupRows } from '../../bots/group-rows'
 import { SessionCard } from '../../sessions/card'
@@ -29,7 +30,8 @@ import { FilterMenu } from '../../menus/filter-menu'
 import { sessionTitle } from '../../sessions/title'
 import { useOpenSession, useRowLive, useShown } from '../../sessions/open'
 import type { Translator } from '../../i18n/load'
-import { SessionMenu } from '../../menus/session-menu'
+import { BranchMarker } from '../../sessions/branch-marker'
+import { SessionMenu, useSessionMenu } from '../../menus/session-menu'
 import { useCommands } from '../../commands/commands'
 import { NewChatPicker } from '../../menus/new-chat-picker'
 import { AgentMenu } from '../../menus/agent-menu'
@@ -49,12 +51,14 @@ const Announce = createContext<(text: string) => void>(() => undefined)
 
 const ChatRow = ({
   session,
+  parent,
   profile,
   agent,
   now,
   t,
 }: {
   readonly session: Session
+  readonly parent?: Session | undefined
   readonly profile: string
   readonly agent: string | null
   readonly now: number
@@ -65,6 +69,7 @@ const ChatRow = ({
   const live = useRowLive(profile, session.id)
   const shown = useShown(profile, session, live.state)
   const color = useSessionColor(profile, session)
+  const context = useSessionMenu()
   const announce = useContext(Announce)
   const stored = sessionTitle(session)
   const title = session.title?.trim() || session.preview.trim() ? stored : (live.name ?? stored)
@@ -86,6 +91,7 @@ const ChatRow = ({
     <div
       aria-current={open.selected ? 'page' : undefined}
       className="portal-chat-row"
+      onContextMenu={context.onContextMenu}
       data-selected={open.selected}
       data-unread={session.unread}
       data-card={card}
@@ -94,6 +100,7 @@ const ChatRow = ({
       {(live.state !== 'idle' || session.unread) && (
         <span aria-hidden className="portal-chat-row-mark" data-state={live.state} />
       )}
+      <BranchMarker profile={profile} session={session} parent={parent} />
       <button
         aria-label={
           live.state === 'idle'
@@ -126,6 +133,7 @@ const ChatRow = ({
         )}
       </span>
       <SessionMenu
+        menu={context.menu}
         chat={{ profile, session: session.id }}
         className="portal-chat-row-actions"
         label={`${t.t('sidebar.row.sessionActions')}: ${title}`}
@@ -135,6 +143,52 @@ const ChatRow = ({
         <Codicon name="ellipsis" />
       </SessionMenu>
     </div>
+  )
+}
+
+const BranchRows = ({
+  group,
+  now,
+  searching = false,
+}: {
+  readonly group: BranchGroup
+  readonly now: number
+  readonly searching?: boolean
+}) => {
+  const { t, route, backends } = useServices()
+  const {
+    item: { session, profile },
+    branches,
+  } = group
+  const [expanded, setExpanded] = useState(false)
+  const selected = useStore(route, r =>
+    r.kind === 'session' && (r.owner?.profile ?? backends.home()) === profile ? r.session : null,
+  )
+  const visible =
+    expanded || searching || branches.findIndex(row => row.session.id === selected) >= 2
+      ? branches
+      : branches.slice(0, 2)
+  const count = branches.length - visible.length
+  return (
+    <>
+      <ChatRow agent={null} now={now} profile={profile} session={session} t={t} />
+      {visible.map(row => (
+        <ChatRow
+          agent={null}
+          key={row.session.id}
+          now={now}
+          profile={profile}
+          session={row.session}
+          parent={session}
+          t={t}
+        />
+      ))}
+      {count > 0 && (
+        <button className="portal-more-branches" onClick={() => setExpanded(true)} type="button">
+          {t.t('features.portalBranch.moreBranches', { count })}
+        </button>
+      )}
+    </>
   )
 }
 
@@ -163,11 +217,8 @@ const AgentGroup = ({
   const searching = query.trim() !== ''
   const search = useSessionSearch(profile, listed, query)
   const sessions = searching ? search.rows : listed.filter(session => !session.pinned || session.archived)
-  const grouped = useDivisions(
-    sessions.map(session => ({ profile, session })),
-    [profile],
-    now,
-  )
+  const rows = sessions.map(session => ({ profile, session }))
+  const grouped = useDivisions(rows, [profile], now)
   const [closed, setClosed] = useState<ReadonlySet<string>>(new Set())
   let hidden = false
   const display = useStore(
@@ -243,23 +294,15 @@ const AgentGroup = ({
             </div>
           )}
           {searching
-            ? sessions.map(session => (
-                <ChatRow agent={null} key={session.id} now={now} profile={profile} session={session} t={t} />
-              ))
+            ? [
+                ...branchGroups(
+                  rows,
+                  listed.map(session => ({ profile, session })),
+                ).values(),
+              ].map(group => <BranchRows key={group.item.session.id} group={group} now={now} searching />)
             : grouped.map(entry => {
-                if (entry.kind === 'row') {
-                  const { session } = entry.item
-                  return hidden ? null : (
-                    <ChatRow
-                      agent={null}
-                      key={session.id}
-                      now={now}
-                      profile={profile}
-                      session={session}
-                      t={t}
-                    />
-                  )
-                }
+                if (entry.kind === 'row')
+                  return hidden ? null : <BranchRows key={entry.item.session.id} group={entry} now={now} />
                 hidden = closed.has(entry.key)
                 return (
                   <button

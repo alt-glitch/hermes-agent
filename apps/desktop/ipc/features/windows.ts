@@ -9,7 +9,7 @@
 
 import * as s from '../schema.ts'
 import { id, invoke, out, profileId, push, send } from '../define.ts'
-import type { WindowKind } from '../types.ts'
+import type { ProfileId, WindowKind } from '../types.ts'
 
 export interface Rect {
   readonly x: number
@@ -27,6 +27,7 @@ export interface Point {
 export interface HudState {
   readonly open: boolean
   readonly sessionId: string | null
+  readonly profile?: ProfileId
 }
 
 /** `taken`: the operating system or another app refused the chord. */
@@ -52,11 +53,14 @@ export type QuickEntryResult =
       readonly code: string
       readonly message: string
       readonly retryable: boolean
+      /** An unconfirmed prompt may receive its answer later. */
+      readonly correlationId?: string
     }
 
 /** A quick-entry prompt handed to the main window, which submits it and answers with `quickEntry.ack`. */
 export interface QuickEntrySubmission {
   readonly correlationId: string
+  readonly connection?: string
   readonly target: string
   readonly text: string
 }
@@ -142,7 +146,7 @@ export const windowChannels = {
   ),
   /** From the quick-entry window; resolves when the main window has submitted it, or after 15 s. */
   'quickEntry.submit': invoke(
-    s.object({ text: s.string({ max: 100_000 }), target: s.optional(id) }),
+    s.object({ text: s.string({ max: 100_000 }), target: s.optional(id), connection: s.optional(id) }),
     out<QuickEntryResult>(),
   ),
   /** From the main window: the outcome of a `quickEntry.submitted`. */

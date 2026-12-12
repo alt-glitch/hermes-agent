@@ -50,6 +50,7 @@ const userFromMessage = (message: Message): UserRow => ({
   key: message.id,
   id: message.id,
   text: userWords(message),
+  ...(message.widget ? { widget: message.widget } : {}),
   attachments: message.parts.flatMap(part =>
     part.kind === 'attachment' ? [{ id: part.attachment, name: part.name, mime: part.mime }] : [],
   ),
@@ -62,6 +63,7 @@ const userFromPending = (prompt: PendingPrompt): UserRow => ({
   key: prompt.request,
   id: messageOf(prompt.request),
   text: prompt.text,
+  ...(prompt.widget ? { widget: prompt.widget } : {}),
   attachments: prompt.attachments.map((a): AttachmentView => ({ id: a.id, name: a.name, mime: a.mime })),
   pending: true,
   at: prompt.at,
@@ -152,7 +154,7 @@ const storedRow = (c: Context, id: MessageId): Row | null => {
     return pending === undefined ? null : userFromPending(pending)
   }
   // Rows the agent stored for the model only (continuations, the iteration-cap request).
-  if (message.display_kind === 'hidden') return null
+  if (message.display_kind === 'hidden' && !message.widget) return null
   // The notice a turn that got no answer leaves: the failure card, as the live end draws it.
   if (message.display_kind === 'failed_turn')
     return {

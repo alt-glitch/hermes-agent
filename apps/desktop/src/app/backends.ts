@@ -1,6 +1,6 @@
 /** One stable wire client per profile, all on the window's gateway. A reconnect
  * keeps this client's cursors. A machine switch starts a fresh set of clients. */
-import { WireClient, type Transport } from '@hermes/wire'
+import { WireClient, type DesktopEndpoint, type Transport } from '@hermes/wire'
 
 /** Null opens the window's default profile. Recycle requests a server restart,
  * retry clears a previous dial failure without replacing a healthy server. */
@@ -19,7 +19,11 @@ export interface Backends {
 
 export const APP_CLIENT = 'desktop'
 
-export const createBackends = async (dial: Dial, version: string): Promise<Backends> => {
+export const createBackends = async (
+  dial: Dial,
+  version: string,
+  desktop?: (profile: string) => DesktopEndpoint,
+): Promise<Backends> => {
   const first = await dial(null)
   const connection = first.connection ?? 'local'
 
@@ -45,12 +49,13 @@ export const createBackends = async (dial: Dial, version: string): Promise<Backe
     }
     const client = new WireClient({
       client: APP_CLIENT,
+      ...(desktop && connection === 'local' ? { desktop: desktop(endpoint.profile) } : {}),
       version,
       onDisconnect: () => {
         if (client.hello !== null && pending === null) retry(500)
       },
     })
-    const owner = await client.attach(accept(endpoint), profile ?? undefined)
+    const owner = await client.attach(accept(endpoint), profile ?? endpoint.profile)
     const attach = (recycle: boolean): Promise<void> => {
       clearTimeout(timer)
       timer = undefined

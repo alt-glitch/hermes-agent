@@ -14,9 +14,19 @@ export const readRemote = async (
   item: Delivery,
   thumbnail = false,
 ): Promise<ArtifactFile> => {
+  if (!remote(item)) throw new Error('This chat belongs to another machine.')
+  return readDelivery(backends, item, thumbnail)
+}
+
+/** Active widgets on both local and remote machines must pass the owning
+ * server's transcript check and its restricted file read. */
+export const readDelivery = async (
+  backends: Backends,
+  item: Delivery,
+  thumbnail = false,
+): Promise<ArtifactFile> => {
   const { owner, sessionId } = item.chat
-  if (!remote(item) || owner.connection !== backends.connection)
-    throw new Error('This chat belongs to another machine.')
+  if (owner.connection !== backends.connection) throw new Error('This chat belongs to another machine.')
   const client = await backends.client(owner.profile)
   return client.call('sessions.read_artifact', {
     session: sessionId,

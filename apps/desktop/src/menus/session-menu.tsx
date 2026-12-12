@@ -7,7 +7,7 @@
 import type { Session } from '@hermes/wire'
 import { Copy } from 'lucide-react'
 import { DropdownMenu } from 'radix-ui'
-import { useRef, useState, type ReactNode } from 'react'
+import { useRef, useState, type MouseEvent, type ReactNode } from 'react'
 
 import { useServices, type Services } from '../app/services'
 import { useStore } from '../core/react'
@@ -154,7 +154,19 @@ export const sessionMenuEntries = (
   },
 ]
 
+/** Right-click and the ellipsis open the same menu, including its focus handoff to dialogs. */
+export const useSessionMenu = () => {
+  const [open, onOpenChange] = useState(false)
+  const onContextMenu = (event: MouseEvent<HTMLElement>) => {
+    if (!(event.target instanceof Node) || !event.currentTarget.contains(event.target)) return
+    event.preventDefault()
+    onOpenChange(true)
+  }
+  return { menu: { open, onOpenChange }, onContextMenu }
+}
+
 export const SessionMenu = ({
+  menu,
   chat,
   title,
   row,
@@ -162,6 +174,7 @@ export const SessionMenu = ({
   className,
   children,
 }: {
+  readonly menu: ReturnType<typeof useSessionMenu>['menu']
   readonly chat: ChatRef
   readonly title: string
   readonly row: Session
@@ -185,7 +198,7 @@ export const SessionMenu = ({
   }
   return (
     <>
-      <DropdownMenu.Root>
+      <DropdownMenu.Root {...menu}>
         <DropdownMenu.Trigger aria-label={label} className={className} type="button">
           {children}
         </DropdownMenu.Trigger>

@@ -12,6 +12,7 @@ import { shownStatus } from '../transcript/view'
 import { projectAt } from '../workspace/state'
 import { groupByRecency, weekStart, type Bucket } from './date-groups'
 import { rowKey, type ProfileSession } from './every-profile'
+import { branchGroups, type BranchGroup } from './branches'
 import type { SessionView } from './view'
 
 const BUCKET_KEYS = {
@@ -151,8 +152,14 @@ export const useDivisions = (rows: readonly ProfileSession[], profiles: readonly
     return combine(live)
   }, [view.grouping, rows, conversations, backends])
   const active = useStore(states, list => list.filter(Boolean).join('\n'))
-  return divisions(
-    rows,
+  // A user may file a branch in a different project or filter by live state. Group related
+  // conversations only where it does not move a match out of the section it belongs to.
+  const groups =
+    view.grouping === 'status' || view.grouping === 'project' || view.status.length
+      ? null
+      : branchGroups(rows)
+  const entries = divisions(
+    groups ? [...groups.keys()] : rows,
     view,
     t,
     backends.connection,
@@ -161,4 +168,9 @@ export const useDivisions = (rows: readonly ProfileSession[], profiles: readonly
     available ?? new Map(),
     profiles.length === 1,
   )
+  return entries.map((entry): Divider | (BranchGroup & { kind: 'row' }) => {
+    if (entry.kind === 'divider') return entry
+    const group = groups?.get(entry.item)
+    return { kind: 'row', item: group?.item ?? entry.item, branches: group?.branches ?? NONE }
+  })
 }

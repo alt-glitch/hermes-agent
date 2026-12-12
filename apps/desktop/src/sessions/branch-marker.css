@@ -1,0 +1,25 @@
+.session-branch {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  margin-right: 4px;
+  color: var(--ui-text-tertiary);
+  border-radius: 4px;
+}
+
+.session-branch:hover {
+  color: var(--ui-text-primary);
+  background: var(--ui-row-hover-background);
+}
+
+.portal-more-branches {
+  padding: 5px 0 5px 54px;
+  font-size: 12px;
+  color: var(--ui-text-secondary);
+}
+
+.portal-more-branches:hover {
+  color: var(--ui-text-primary);
+}

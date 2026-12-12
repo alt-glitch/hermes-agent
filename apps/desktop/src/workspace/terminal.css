@@ -53,3 +53,16 @@
   background: var(--ui-bg-elevated);
   z-index: 5;
 }
+
+.workspace-terminal-tab button span {
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.workspace-job-output {
+  margin: 0;
+  padding: 8px 12px;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

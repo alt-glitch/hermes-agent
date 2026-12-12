@@ -67,8 +67,8 @@ export function windowHandlers(f: WindowFeatures): HandlersOf<typeof windowChann
 
     'quickEntry.settings': () => f.quickEntry.state,
     'quickEntry.configure': change => f.quickEntry.configure(change),
-    'quickEntry.submit': ({ text, target }, caller) =>
-      f.quickEntry.submit(caller.windowId, text, target ?? 'current'),
+    'quickEntry.submit': ({ text, target, connection }, caller) =>
+      f.quickEntry.submit(caller.windowId, text, target ?? 'current', connection),
     'quickEntry.ack': ({ correlationId, ok, code, message, retryable }, caller) =>
       f.quickEntry.acknowledge(
         caller.windowId,

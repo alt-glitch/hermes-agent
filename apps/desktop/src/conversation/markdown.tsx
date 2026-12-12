@@ -9,10 +9,21 @@
 
 import type { Element, ElementContent } from 'hast'
 import { toText } from 'hast-util-to-text'
-import { Component, memo, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
+import {
+  Component,
+  memo,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+  type ComponentType,
+  type ReactNode,
+} from 'react'
 import { Streamdown, type Components } from 'streamdown'
 
 import { useServices } from '../app/services'
+import { useChatTab } from '../app/chat-profile'
+import { renderDeliveries } from '../artifacts/media'
 import { ArtifactCard, AssistantMessage } from '../artifacts/card'
 import { documentSource } from '../artifacts/documents'
 import { ThreadSession } from './thread-session'
@@ -145,13 +156,21 @@ const CodeCard = ({
 }
 
 const Link = ({ href, children }: { readonly href: string | undefined; readonly children?: ReactNode }) => {
-  const { bridge } = useServices()
+  const { bridge, workspace, backends, t } = useServices()
+  const tab = useChatTab()
+  const canPreview = backends.connection === 'local' && !!href && /^https?:\/\//i.test(href)
   return (
     <a
       className="text-primary underline-offset-2 hover:underline"
+      title={canPreview ? t.t('preview.linkHint') : undefined}
       href={href}
       onClick={event => {
         event.preventDefault()
+        if ((event.ctrlKey || event.metaKey) && canPreview && workspace.browser.preview(tab, href)) {
+          workspace.tabs.select(tab)
+          workspace.sidebar.set('browser')
+          return
+        }
         if (href !== undefined) void bridge.invoke('shell.openExternal', { url: href }).catch(() => false)
       }}
     >
@@ -228,6 +247,26 @@ const elementsOf = (live: boolean): Components => ({
 const LIVE = elementsOf(true)
 const SETTLED = elementsOf(false)
 
+/** Only assistant replies can resolve delivery links. The thread provides
+ * the renderer so document previews can render Markdown independently. */
+export const withDeliveries = (
+  InlineDelivery: ComponentType<{ readonly href: string; readonly children?: ReactNode }>,
+): Components => ({
+  ...SETTLED,
+  a: ({ href, children }) =>
+    href?.startsWith('#media:') ? (
+      <InlineDelivery href={href}>{children}</InlineDelivery>
+    ) : (
+      <Link href={href}>{children}</Link>
+    ),
+  img: ({ src, alt }) => {
+    if (typeof src !== 'string') return <span>{alt}</span>
+    if (src.startsWith('#media:')) return <InlineDelivery href={src}>{alt}</InlineDelivery>
+    if (!/^(?:https?:\/\/|data:image\/)/i.test(src)) return <span>{alt}</span>
+    return <img src={src} alt={alt ?? ''} loading="lazy" referrerPolicy="no-referrer" />
+  },
+})
+
 /** The reply as plain text, when it is too long to parse or its Markdown cannot be drawn. */
 const PlainReply = ({ text }: { readonly text: string }) => (
   <div className="w-full max-w-none overflow-hidden rounded-[0.625rem] border border-(--ui-stroke-tertiary) px-3 py-2.5 font-mono text-[0.7rem] leading-relaxed whitespace-pre-wrap text-foreground/90">
@@ -249,26 +288,36 @@ class ReplyBoundary extends Component<
   }
 }
 
-export const Markdown = memo(({ text, live }: { readonly text: string; readonly live: boolean }) => {
-  const { markdown } = useServices()
-  if (text.length > MAX_MARKDOWN_CHARS) return <PlainReply text={text} />
-  return (
-    <ReplyBoundary text={text}>
-      <Streamdown
-        className={CONTAINER}
-        components={live ? LIVE : SETTLED}
-        controls={false}
-        isAnimating={live}
-        lineNumbers={false}
-        mode={live ? 'streaming' : 'static'}
-        parseIncompleteMarkdown={live}
-        plugins={markdown.plugins}
-      >
-        {text}
-      </Streamdown>
-    </ReplyBoundary>
-  )
-})
+export const Markdown = memo(
+  ({
+    text,
+    live,
+    components,
+  }: {
+    readonly text: string
+    readonly live: boolean
+    readonly components?: Components
+  }) => {
+    const { markdown } = useServices()
+    if (text.length > MAX_MARKDOWN_CHARS) return <PlainReply text={text} />
+    return (
+      <ReplyBoundary text={text}>
+        <Streamdown
+          className={CONTAINER}
+          components={live ? LIVE : (components ?? SETTLED)}
+          controls={false}
+          isAnimating={live}
+          lineNumbers={false}
+          mode={live ? 'streaming' : 'static'}
+          parseIncompleteMarkdown={live}
+          plugins={markdown.plugins}
+        >
+          {components && !live ? renderDeliveries(text) : text}
+        </Streamdown>
+      </ReplyBoundary>
+    )
+  },
+)
 
 /** A foreign log is untrusted. No downloads, external links, artifacts or active code cards. */
 const PREVIEW: Components = {

@@ -7,10 +7,12 @@
 
 import {
   RpcError,
+  type CronBlueprints,
   type CronJob,
   type CronJobId,
   type CronJobs,
   type SaveCronJob,
+  type ScheduleBlueprint,
   type WireClient,
 } from '@hermes/wire'
 
@@ -24,10 +26,13 @@ export interface CronPage {
   readonly profile: string
   client(): Promise<WireClient>
   readonly jobs: Resource<CronJobs>
+  readonly templates: Resource<CronBlueprints>
   /** The jobs a write is running on (their controls wait). */
   readonly busy: ReadStore<ReadonlySet<CronJobId>>
   readonly outcome: ReadStore<PageOutcome | null>
   reload(): Promise<void>
+  loadTemplates(): Promise<void>
+  instantiate(input: ScheduleBlueprint): Promise<CronJob>
   watch(): () => void
   /** Create (`id: null`) or update a job; resolves with the server's job, rejects with its words. */
   save(job: SaveCronJob): Promise<CronJob>
@@ -55,9 +60,13 @@ export const createCronPage = (deps: {
     const running = new Set(list.live?.map(row => row.id))
     return {
       ...list,
-      jobs: list.jobs.map(job => (running.has(job.id) ? Object.assign({}, job, { last_status: 'running' }) : job)),
+      jobs: list.jobs.map(job =>
+        running.has(job.id) ? Object.assign({}, job, { last_status: 'running' }) : job,
+      ),
     }
   })
+  const templates = createResource<CronBlueprints>(async () => (await deps.client()).call('cron.blueprints'))
+  const loadTemplates = () => templates.load(SCOPE)
   const busy = createStore<ReadonlySet<CronJobId>>(new Set())
   const outcome = createStore<PageOutcome | null>(null)
   const stopping = new Map<CronJobId, { readonly execution: string; readonly job: CronJob }>()
@@ -66,25 +75,27 @@ export const createCronPage = (deps: {
     await jobs.load(SCOPE)
     const current = jobs.state.get()
     if (current.status !== 'ready') return
-    await Promise.all(Array.from(stopping, async ([id, target]) => {
-      if (current.value.live?.some(item => item.execution === target.execution)) return
-      try {
-        const { runs } = await (await deps.client()).call('cron.history', { id })
-        if (target !== stopping.get(id)) return
-        const attempt = runs.find(run => run.execution === target.execution)
-        if (attempt?.status === 'claimed' || attempt?.status === 'running') return
-        if (!attempt) return
-        const stopped = attempt.status === 'cancelled'
-        outcome.set({
-          tone: 'success',
-          title: t.t(stopped ? 'cron.control.stopped' : 'cron.control.finishedFirst'),
-          detail: jobTitle(target.job),
-        })
-        stopping.delete(id)
-      } catch {
-        // A disconnected gateway cannot confirm that the targeted attempt finished.
-      }
-    }))
+    await Promise.all(
+      Array.from(stopping, async ([id, target]) => {
+        if (current.value.live?.some(item => item.execution === target.execution)) return
+        try {
+          const { runs } = await (await deps.client()).call('cron.history', { id })
+          if (target !== stopping.get(id)) return
+          const attempt = runs.find(run => run.execution === target.execution)
+          if (attempt?.status === 'claimed' || attempt?.status === 'running') return
+          if (!attempt) return
+          const stopped = attempt.status === 'cancelled'
+          outcome.set({
+            tone: 'success',
+            title: t.t(stopped ? 'cron.control.stopped' : 'cron.control.finishedFirst'),
+            detail: jobTitle(target.job),
+          })
+          stopping.delete(id)
+        } catch {
+          // A disconnected gateway cannot confirm that the targeted attempt finished.
+        }
+      }),
+    )
   }
 
   const watch = () => {
@@ -99,6 +110,7 @@ export const createCronPage = (deps: {
     }
     const unsubscribe = jobs.state.subscribe(schedule)
     void reload()
+    void loadTemplates()
     return () => {
       closed = true
       unsubscribe()
@@ -141,6 +153,17 @@ export const createCronPage = (deps: {
     busy,
     outcome,
     reload,
+    templates,
+    loadTemplates,
+    instantiate: async input => {
+      try {
+        const saved = await (await deps.client()).call('cron.instantiate', input)
+        outcome.set({ tone: 'success', title: t.t('cron.blueprints.scheduled'), detail: jobTitle(saved) })
+        return saved
+      } finally {
+        await reload()
+      }
+    },
     watch,
     save: async job => {
       try {

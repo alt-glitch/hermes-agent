@@ -116,7 +116,12 @@ export class QuickEntry {
   }
 
   /** From the quick-entry window: hands the prompt to the main window and waits for its answer. */
-  submit(windowId: number, text: string, target: string): Promise<QuickEntryResult> | QuickEntryResult {
+  submit(
+    windowId: number,
+    text: string,
+    target: string,
+    connection?: string,
+  ): Promise<QuickEntryResult> | QuickEntryResult {
     if (this.#window?.id !== windowId)
       return refused('forbidden', 'Only the quick-entry window submits.', false)
     const prompt = text.trim()
@@ -126,7 +131,12 @@ export class QuickEntry {
       return refused('no-primary', 'The main Hermes window is not open.', true)
     }
     return this.#relay.begin(correlationId =>
-      this.#deps.windows.pushTo(main.id, 'quickEntry.submitted', { correlationId, target, text: prompt }),
+      this.#deps.windows.pushTo(main.id, 'quickEntry.submitted', {
+        correlationId,
+        target,
+        text: prompt,
+        ...(connection ? { connection } : {}),
+      }),
     )
   }
 

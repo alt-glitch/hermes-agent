@@ -1,0 +1,102 @@
+/* Keep the navigation out of the scroll flow. The rail has its own scroll range on long chats. */
+.thread-timeline {
+  position: absolute;
+  z-index: 3;
+  top: 50%;
+  transform: translateY(-50%);
+  right: var(--thread-timeline-inset, 0);
+  max-height: 50%;
+  width: 3rem;
+  display: flex;
+}
+
+.timeline-ticks {
+  position: relative;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+  opacity: 0;
+  transition: opacity 150ms;
+}
+
+.timeline-ticks:is(:hover, :focus-within, [data-scrolling]) {
+  opacity: 1;
+}
+
+.timeline-tick {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  width: 3rem;
+  height: 0.4375rem;
+  padding: 0 0.375rem 0 0;
+  cursor: pointer;
+}
+
+.timeline-tick span {
+  width: 0.5rem;
+  height: 1px;
+  border-radius: 999px;
+  background: var(--ui-text-tertiary);
+  opacity: 0.65;
+  transition: width 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.timeline-tick[aria-current] span {
+  background: var(--theme-primary, var(--ui-text-primary));
+  opacity: 1;
+}
+
+.timeline-tick:is(:hover, :focus-visible, [aria-current]) span {
+  width: 1rem;
+}
+
+.timeline-tick:focus-visible {
+  outline-offset: -1px;
+}
+
+.thread-earlier {
+  text-align: center;
+  overflow-anchor: none;
+  padding: 12px 0;
+  color: var(--ui-text-secondary);
+}
+
+.thread-earlier button {
+  border-radius: 6px;
+  padding: 4px 8px;
+  cursor: pointer;
+}
+
+.thread-earlier [role='alert'] {
+  color: var(--ui-red);
+}
+
+.thread-jump-bottom {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: 10px;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  color: var(--ui-text-primary);
+  background: var(--portal-surface-floating, var(--ui-bg-elevated));
+  border: 1px solid var(--ui-stroke-tertiary);
+  border-radius: 50%;
+  box-shadow: 0 2px 8px #0001;
+  cursor: pointer;
+}
+
+.thread-earlier button:hover,
+.thread-jump-bottom:hover {
+  background: var(--ui-row-hover-background);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .timeline-tick span,
+  .timeline-ticks {
+    transition: none;
+  }
+}

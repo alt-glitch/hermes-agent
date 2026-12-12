@@ -2,6 +2,7 @@
 import type { Child, ChildState, Process, ProcessState } from '@hermes/wire'
 import { useState } from 'react'
 
+import { useChatProfile } from '../app/chat-profile'
 import { useServices } from '../app/services'
 import { useStore } from '../core/react'
 import type { Translator } from '../i18n/load'
@@ -30,7 +31,8 @@ const outcome = (t: Translator, state: ProcessState): string => {
 }
 
 const ProcessRow = ({ job, live }: { job: Process; live: LiveSession }) => {
-  const { t } = useServices()
+  const { t, workspace, backends, bridge } = useServices()
+  const profile = useChatProfile()
   const [stopping, setStopping] = useState(false)
   const stop = async () => {
     setStopping(true)
@@ -50,6 +52,11 @@ const ProcessRow = ({ job, live }: { job: Process; live: LiveSession }) => {
         </summary>
         <pre>{job.output.tail}</pre>
       </details>
+      {backends.connection === 'local' && bridge.boot.window.kind === 'main' && (
+        <button type="button" onClick={() => workspace.terminals.create(profile, job.cwd, { live, job })}>
+          {t.t('rightSidebar.terminal')}
+        </button>
+      )}
       {job.state.kind === 'running' && (
         <button
           aria-label={t.t('statusStack.stop')}

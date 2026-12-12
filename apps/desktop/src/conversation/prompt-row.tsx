@@ -19,9 +19,13 @@ import { clockTime } from '../ui/time'
 import type { PromptBlock } from './project'
 
 /** Run a stored prompt again from its place, with these words (an edit) or its own. */
-export type Rerun = (from: MessageId, text: string, attachments: readonly AttachmentView[]) => void
+export type Rerun = (
+  from: MessageId,
+  text: string,
+  attachments: readonly AttachmentView[],
+) => Promise<string | null>
 
-export const RerunContext = createContext<Rerun>(() => undefined)
+export const RerunContext = createContext<Rerun>(async () => null)
 
 /** A stored attachment, sent again by its id (the server keeps it; its size is not needed). */
 export const resent = (attachments: readonly AttachmentView[]): readonly Attachment[] =>
@@ -55,12 +59,14 @@ const EditBubble = ({
   onCancel,
 }: {
   readonly text: string
-  readonly onSend: (text: string) => void
+  readonly onSend: (text: string) => Promise<string | null>
   readonly onCancel: () => void
 }) => {
   const { t } = useServices()
   const field = useRef<HTMLDivElement>(null)
   const [empty, setEmpty] = useState(text.trim() === '')
+  const [busy, setBusy] = useState(false)
+  const [failure, setFailure] = useState<string | null>(null)
   useEffect(() => {
     const element = field.current
     if (element === null) return
@@ -73,18 +79,29 @@ const EditBubble = ({
     selection?.removeAllRanges()
     selection?.addRange(range)
   }, [text])
-  const submit = (): void => {
+  const submit = async (): Promise<void> => {
     const value = field.current?.innerText.trim() ?? ''
-    if (value === '') return
-    onSend(value)
+    if (value === '' || busy) return
+    setBusy(true)
+    setFailure(null)
+    try {
+      const error = await onSend(value)
+      if (error) setFailure(error)
+      else onCancel()
+    } catch (error) {
+      setFailure(error instanceof Error ? error.message : String(error))
+    } finally {
+      setBusy(false)
+    }
   }
   const keys = (event: KeyboardEvent<HTMLDivElement>): void => {
+    if (event.nativeEvent.isComposing) return
     if (event.key === 'Escape') {
       event.preventDefault()
       onCancel()
     } else if (event.key === 'Enter' && !event.shiftKey) {
       event.preventDefault()
-      submit()
+      void submit()
     }
   }
   return (
@@ -107,13 +124,18 @@ const EditBubble = ({
       <button
         aria-label={t.t('assistant.thread.sendEdited')}
         className="prompt-meta-button prompt-edit-send"
-        disabled={empty}
-        onClick={submit}
+        disabled={empty || busy}
+        onClick={() => void submit()}
         onPointerDown={event => event.preventDefault()}
         type="button"
       >
         <Codicon name="arrow-up" />
       </button>
+      {failure && (
+        <span role="alert" className="prompt-edit-error">
+          {failure}
+        </span>
+      )}
     </div>
   )
 }
@@ -162,10 +184,7 @@ export const PromptRow = ({
           {editing && from !== null ? (
             <EditBubble
               onCancel={() => setEditing(false)}
-              onSend={text => {
-                setEditing(false)
-                rerun(from, text, block.attachments)
-              }}
+              onSend={text => rerun(from, text, block.attachments)}
               text={block.text}
             />
           ) : (
@@ -219,7 +238,7 @@ export const PromptRow = ({
         description={t.t('assistant.thread.restoreBody')}
         failedLabel={t.t('assistant.thread.restoreBody')}
         onConfirm={async () => {
-          if (from !== null) rerun(from, block.text, block.attachments)
+          if (from !== null) await rerun(from, block.text, block.attachments)
         }}
         onOpenChange={setConfirming}
         open={confirming}

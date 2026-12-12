@@ -33,6 +33,7 @@ import {
   type SessionId,
   type TurnId,
   type WireClient,
+  type WidgetOrigin,
 } from '@hermes/wire'
 
 import { createStore, type ReadStore } from '../core/store'
@@ -49,7 +50,7 @@ export interface LiveSession {
   controlChild(delegation: string, subagent: string, action: ChildAction): Promise<boolean>
   /** Resolves once the stream is followed and the newest page is read. */
   readonly ready: Promise<void>
-  send(prompt: Outgoing): Promise<Receipt | { readonly refused: string }>
+  send(prompt: Outgoing): Promise<Receipt | { readonly refused: string; readonly unconfirmed?: true }>
   interrupt(turn?: TurnId): Promise<void>
   respond(prompt: PromptId, answer: Answer): Promise<boolean>
   /** A new chat holding this one's messages through `through` (all when null); its id. */
@@ -59,7 +60,10 @@ export interface LiveSession {
    * (the same words for a restore or a refresh, new ones for an edit). Null: another rerun is
    * already under way, so this one did nothing.
    */
-  rerun(from: MessageId, prompt: Outgoing): Promise<Receipt | { readonly refused: string } | null>
+  rerun(
+    from: MessageId,
+    prompt: Outgoing,
+  ): Promise<Receipt | { readonly refused: string; readonly rewound?: boolean } | null>
   /** Take a queued prompt out of the server's queue; false: it had started or left already. */
   unqueue(request: RequestId): Promise<boolean>
   /**
@@ -69,11 +73,14 @@ export interface LiveSession {
   command(line: string): Promise<SessionId | null>
   /** Read the next older page, if any. */
   older(): Promise<void>
+  /** An external scheduler writes without publishing turn events on this connection. */
+  refreshScheduledRun(): Promise<void>
   close(): void
 }
 
 export interface Outgoing {
   readonly text: string
+  readonly widget?: WidgetOrigin
   readonly attachments: readonly Attachment[]
   readonly mode?: BusyMode
   readonly skill?: boolean
@@ -88,6 +95,12 @@ const PAGE = 50
 /** Older history than the first run held: read only when the user scrolls up (`older`). */
 const isHistory = (t: Transcript, before: MessageId | null): boolean =>
   before !== null && before === t.runs[0]?.ids[0] && t.stored.has(before)
+
+/** Only offer paging once the latest page and any stream gaps have been read. */
+export const historyBefore = (t: Transcript): MessageId | null => {
+  const next = paging(t).next
+  return next && isHistory(t, next.before) ? next.before : null
+}
 
 const reason = (error: unknown): string =>
   error instanceof RpcError || error instanceof Error ? error.message : String(error)
@@ -177,18 +190,38 @@ export const openSession = (
     }
   }
 
+  const refreshScheduledRun = async (): Promise<void> => {
+    const current = store.get().header
+    if (!known || closed || (current && current.source !== 'cron')) return
+    const header = await client.call('sessions.get', { session: id })
+    if (closed || store.get().header !== current || header.source !== 'cron') return
+    if (current) await read(null)
+    store.update(t => (t.header === current ? { ...t, header } : t))
+  }
+
   const ready = start()
 
-  const send = async (prompt: Outgoing): Promise<Receipt | { readonly refused: string }> => {
+  const send = async (
+    prompt: Outgoing,
+  ): Promise<Receipt | { readonly refused: string; readonly unconfirmed?: true }> => {
     const request = newRequestId()
     const at = Math.floor(options.clock() / 1000)
-    store.update(t => draw(t, { request, text: prompt.text, attachments: prompt.attachments, at }))
+    store.update(t =>
+      draw(t, {
+        request,
+        text: prompt.text,
+        attachments: prompt.attachments,
+        at,
+        ...(prompt.widget ? { widget: prompt.widget.identity } : {}),
+      }),
+    )
     try {
       const receipt = await client.call('turn.send', {
         session: id,
         request,
         text: prompt.text,
         attachments: prompt.attachments.map(a => a.id),
+        ...(prompt.widget ? { widget: prompt.widget } : {}),
         ...(prompt.skill ? { skill: true } : {}),
         ...(prompt.instructions ? { instructions: prompt.instructions } : {}),
         ...(prompt.mode === undefined ? {} : { mode: prompt.mode }),
@@ -201,6 +234,10 @@ export const openSession = (
       store.update(t => refuse(t, request))
       const text = reason(error)
       store.update(t => notify(t, { id: request, level: 'error', text }))
+      // A lost reply cannot prove that the server declined the turn. Replaying it
+      // as a new request could submit the same text twice.
+      if (!(error instanceof RpcError) || error.kind === 'disconnected' || error.kind === 'bad_response')
+        return { refused: text, unconfirmed: true }
       return { refused: text }
     }
   }
@@ -208,7 +245,11 @@ export const openSession = (
   /** `sessions.rewind`, again while the server still says the stopped turn holds the session. */
   const rewind = async (through: MessageId, attempt = 1): Promise<void> => {
     try {
-      await client.call('sessions.rewind', { session: id, through })
+      const result = await client.call('sessions.rewind', { session: id, through })
+      // A concurrent edit in another window may already have retired this prompt.
+      // A repeated rewind is a no-op. Sending again would append an unrelated turn.
+      if (!result.removed.includes(through))
+        throw new Error("That message is no longer in this chat's history.")
     } catch (error) {
       if (!(error instanceof RpcError) || error.kind !== 'busy' || attempt >= REWIND_TRIES) throw error
       await pause(REWIND_RETRY_MS * attempt)
@@ -226,6 +267,7 @@ export const openSession = (
     stopProcess: process => work.stop(client, process).catch(report),
     controlChild: (delegation, subagent, action) => work.control(client, delegation, subagent, action),
     ready,
+    refreshScheduledRun,
     send,
     rerun: async (from, prompt) => {
       if (rerunning) return null
@@ -236,7 +278,8 @@ export const openSession = (
           await until(store, t => !status(t).running, STOP_WAIT_MS)
         }
         await rewind(from)
-        return await send(prompt)
+        const result = await send(prompt)
+        return 'refused' in result ? { ...result, rewound: true } : result
       } catch (error) {
         const text = reason(error)
         store.update(t => notify(t, { id: `rerun:${from}:${options.clock()}`, level: 'error', text }))
@@ -273,9 +316,8 @@ export const openSession = (
         })
       ).id,
     older: async () => {
-      const t = store.get()
-      const next = paging(t).next
-      if (next !== null && isHistory(t, next.before)) await read(next.before)
+      const before = historyBefore(store.get())
+      if (before !== null) await read(before)
     },
     close: () => {
       closed = true

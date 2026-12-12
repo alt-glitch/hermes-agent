@@ -15,11 +15,11 @@ import { useInventory } from './inventory'
 import { Mcp } from './mcp'
 import { Plugins } from './plugins'
 import { Skills } from './skills'
-import { Tools } from './tools'
+import { Tools, visibleToolsets } from './tools'
 import './capabilities.css'
 
 const skills = async (client: WireClient) => (await client.call('skills.list')).skills
-const tools = async (client: WireClient) => (await client.call('tools.list')).toolsets
+const tools = async (client: WireClient) => visibleToolsets((await client.call('tools.list')).toolsets)
 const plugins = async (client: WireClient) => (await client.call('plugins.list')).plugins
 
 const servers = (client: WireClient) => client.call('mcp.list')
@@ -186,7 +186,7 @@ const Catalog = ({ query, profile }: CatalogProps) => {
         <Skills profile={profile} catalog={installed} needle={needle} />
       </Tabs.Content>
       <Tabs.Content value="toolsets">
-        <Tools catalog={toolsets} needle={needle} />
+        <Tools profile={profile} catalog={toolsets} needle={needle} />
       </Tabs.Content>
     </Tabs.Root>
   )

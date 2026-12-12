@@ -2,7 +2,7 @@
  * The composer's completion list, for `/` and `@`: which rows the trigger under the caret offers,
  * the highlighted row, the keys that move and pick, and what a pick puts in the draft.
  *
- * Commands come from `commands.list` (read once per profile, `Services.slashCommands`); paths from
+ * Commands come from `commands.list` (scoped to profile and workspace, `Services.slashCommands`); paths from
  * `files.complete`, latest wins (T7: a slow answer for `@sr` never replaces the one for `@src/`).
  * The list draws into the shell's completion host (after the window controls, where main's
  * portalled list sits), placed above the composer, or below it when there is no room above.
@@ -106,14 +106,13 @@ export const useCompletion = (input: {
   const [dismissed, setDismissed] = useState<Trigger | null>(null)
   const trigger = found !== null && sameTrigger(found, dismissed) ? null : found
 
-  const commandsResource = slashCommands(profile)
+  const commandsResource = slashCommands(profile, cwd)
   const server = useStore(commandsResource.state, s => s.value?.commands ?? NO_COMMANDS)
   const commands = useMemo(() => desktopCommands(server), [server])
   const commandsStatus = useStore(commandsResource.state, s => s.status)
   const wantsCommands = trigger?.kind === 'slash'
   useEffect(() => {
-    if (wantsCommands && commandsResource.state.get().status === 'idle')
-      void commandsResource.load(profile ?? '')
+    if (wantsCommands) void commandsResource.load(profile ?? '')
   }, [wantsCommands, commandsResource, profile])
 
   const paths = useMemo(

@@ -3,6 +3,8 @@
 
 import type { Artifact, ArtifactPage, MessageId, Session } from '@hermes/wire'
 import type { Backends } from '../app/backends'
+import { createResource } from '../core/latest'
+import type { LiveSession } from '../session/live'
 import { owner, refKey, type SessionRef } from '../core/ids'
 import { createStore } from '../core/store'
 import { sessionTitle } from '../sessions/title'
@@ -166,12 +168,38 @@ export const createLibrary = (backends: Backends) => {
     }
     publish(false)
   }
-  const chat = async (ref: SessionRef, signal: AbortSignal) => {
-    const items = await read(ref, signal)
-    signal.throwIfAborted()
-    const client = await backends.client(ref.owner.profile)
-    const session = await client.call('sessions.get', { session: ref.sessionId })
-    return flatten([{ chat: { ref, session }, items }])
+  // Inline MEDIA references and the chat's Items pane share one read per
+  // settled turn. Release its snapshot when the owning chat is evicted.
+  const snapshot = (ref: SessionRef) => {
+    const scope = refKey(ref)
+    const resource = createResource(async (_, signal) => {
+      const items = await read(ref, signal)
+      signal.throwIfAborted()
+      const client = await backends.client(ref.owner.profile)
+      const session = await client.call('sessions.get', { session: ref.sessionId })
+      return flatten([{ chat: { ref, session }, items }])
+    })
+    const retry = () => void resource.load(scope)
+    let seen: string | null | undefined
+    return {
+      scope,
+      state: resource.state,
+      retry,
+      observe(last: string | null) {
+        if (seen === last || (last === null && seen !== undefined)) return
+        seen = last
+        retry()
+      },
+    }
+  }
+  const snapshots = new WeakMap<LiveSession, ReturnType<typeof snapshot>>()
+  const chat = (live: LiveSession, profile: string) => {
+    const ref = { owner: owner(backends.connection, profile), sessionId: live.id }
+    const current = snapshots.get(live)
+    if (current?.scope === refKey(ref)) return current
+    const next = snapshot(ref)
+    snapshots.set(live, next)
+    return next
   }
   return { state, refresh, chat }
 }

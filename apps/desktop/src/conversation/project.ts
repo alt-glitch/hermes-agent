@@ -23,6 +23,7 @@ export type Item =
   | { readonly kind: 'tool'; readonly key: string; readonly tool: ToolView }
 
 export interface PromptBlock {
+  readonly widget?: string
   readonly kind: 'prompt'
   readonly key: RowKey
   readonly text: string
@@ -133,6 +134,7 @@ export const project = (
     if (row.kind === 'user') {
       prompt = {
         kind: 'prompt',
+        ...(row.widget ? { widget: row.widget } : {}),
         key: row.key,
         text: row.text,
         attachments: row.attachments,

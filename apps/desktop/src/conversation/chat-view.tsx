@@ -142,8 +142,24 @@ const SessionChat = ({
   const busy = useStore(busyStore)
   const stored = useStore(live.transcript, t => t.stored.size > 0 || t.header !== null)
   const { t: copy } = useServices()
-  const scheduled = useStore(live.transcript, t => t.header?.source === 'cron' ? t.header.ended ? 'closed' : 'running' : null)
+  const scheduled = useStore(live.transcript, t =>
+    t.header?.source === 'cron' ? (t.header.ended ? 'closed' : 'running') : null,
+  )
   const readOnly = useScheduledResult(live.id, scheduled)
+  useEffect(() => {
+    if (scheduled === 'closed') return
+    let timer: ReturnType<typeof setTimeout>
+    let visible = true
+    const refresh = async () => {
+      await live.refreshScheduledRun().catch(() => undefined)
+      if (visible && scheduled === 'running') timer = setTimeout(() => void refresh(), 1500)
+    }
+    void refresh()
+    return () => {
+      visible = false
+      clearTimeout(timer)
+    }
+  }, [live, scheduled])
   const card = useStore(live.transcript, t => prompts(t).length > 0)
   const { navigate } = useServices()
   const tab = useChatTab()
@@ -159,7 +175,8 @@ const SessionChat = ({
       <ActivityStack key={live.id} live={live} />
       {readOnly ? (
         <div className="inbox-running" role="status">
-          {readOnly === 'running' && <>{copy.t('inbox.running')} · </>}{copy.t('desktop.readOnlyTranscriptTitle')}
+          {readOnly === 'running' && <>{copy.t('inbox.running')} · </>}
+          {copy.t('desktop.readOnlyTranscriptTitle')}
         </div>
       ) : (
         composer({

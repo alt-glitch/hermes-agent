@@ -12,6 +12,7 @@ import { createChatTabs } from '../panes/tabs'
 import { shownStatus } from '../transcript/view'
 import { createLayout } from '../panes/layout'
 import { createUpdates, type Updates } from '../updates/state'
+import { desktopRequests } from '../workspace/desktop-requests'
 import { createWorkspace, type Workspace } from '../workspace/state'
 import type { KeyValue } from '../core/kv'
 import { createResource, type Resource } from '../core/latest'
@@ -95,7 +96,7 @@ export interface Services extends WindowBasics {
   /** How the chat lists are ordered and narrowed (the Filters menu). */
   readonly sessionView: Store<SessionView>
   /** The slash commands a profile's server offers (null: the window's own), read on first use. */
-  slashCommands(profile: string | null): Resource<Commands>
+  slashCommands(profile: string | null, cwd?: string | null): Resource<Commands>
   readonly models: Resource<ModelCatalog>
   readonly config: Resource<ConfigSnapshot>
   /** Every conversation this window has open, followed while it lives. */
@@ -210,7 +211,8 @@ export const createWindow = async (deps: AppDeps): Promise<WindowBasics> => {
 /** The window's services on its backend; throws what `deps.dial` throws when there is none. */
 export const createServices = async (deps: AppDeps, basics?: WindowBasics): Promise<Services> => {
   const initial = basics ?? (await createWindow(deps))
-  const backends = await createBackends(deps.dial, deps.bridge.boot.version)
+  const desktop = deps.bridge.boot.window.kind === 'main' ? desktopRequests() : null
+  const backends = await createBackends(deps.dial, deps.bridge.boot.version, desktop?.forProfile)
   const window = { ...initial, ...scopedNavigation(initial, backends.connection, backends.home()) }
 
   const layout = createLayout(deps.kv, window.look)
@@ -219,11 +221,12 @@ export const createServices = async (deps: AppDeps, basics?: WindowBasics): Prom
   const archivedSessions = sessionLists(backends, true)
 
   const commandLists = new Map<string, Resource<Commands>>()
-  const slashCommands = (profile: string | null): Resource<Commands> => {
-    const key = profile ?? backends.home()
+  const slashCommands = (profile: string | null, cwd: string | null = null): Resource<Commands> => {
+    const owner = profile ?? backends.home()
+    const key = JSON.stringify([owner, cwd])
     let resource = commandLists.get(key)
     if (resource === undefined) {
-      resource = createResource(async () => (await backends.client(key)).call('commands.list'))
+      resource = createResource(async () => (await backends.client(owner)).call('commands.list', { cwd }))
       commandLists.set(key, resource)
     }
     return resource
@@ -302,7 +305,7 @@ export const createServices = async (deps: AppDeps, basics?: WindowBasics): Prom
     if (current.kind === 'page' || current.kind === 'extension') voice.end()
   })
 
-  return {
+  const services: Services = {
     ...window,
     t: window.translator.get(),
     backends,
@@ -333,6 +336,8 @@ export const createServices = async (deps: AppDeps, basics?: WindowBasics): Prom
     skillDraft: createStore<{ readonly profile: string; readonly command: string } | null>(null),
     markdown: createMarkdownKit(),
   }
+  desktop?.attach(services)
+  return services
 }
 
 /**

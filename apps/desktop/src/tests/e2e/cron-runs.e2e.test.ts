@@ -1,0 +1,198 @@
+/** Stop an active run in the real scheduler, then open its retained transcript. */
+
+import { afterEach, expect, test } from 'bun:test'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+
+import { guard, sendPrompt } from './conversation.e2e.test'
+import { until, World } from './world'
+
+let world: World | null = null
+afterEach(() => {
+  world?.close()
+  world = null
+})
+
+const action = (label: string) =>
+  `[...document.querySelectorAll('.panel-action')].find(e => e.textContent.trim() === ${JSON.stringify(label)})`
+
+for (const shell of ['classic', 'portal'] as const) {
+  test(`automation shortcuts: ${shell}: guided setup and opt-in starter jobs`, async () => {
+    const w = await World.create([{ text: 'Which time should I use for your briefing?' }])
+    world = w
+    const app = await w.launch({
+      prefs: shell === 'classic' ? { 'hermes.desktop.agentShell.v1': 'false' } : {},
+    })
+    await guard(w, app, `automation-shortcuts-${shell}`, async () => {
+      await sendPrompt(app, shell, '/blueprint morning-brief')
+      await app.waitFor(
+        "document.body.innerText.includes('Which time should I use for your briefing?')",
+        'the first setup question',
+      )
+      expect(w.requests().some(row => JSON.stringify(row.body).includes('Morning briefing'))).toBe(true)
+      await sendPrompt(app, shell, '/suggestions catalog')
+      await app.waitFor("document.body.innerText.includes('Daily briefing')", 'suggested automations')
+      await sendPrompt(app, shell, '/suggest accept 1')
+      await app.waitFor("document.body.innerText.includes('delivering to inbox')", 'schedule confirmation')
+      const { jobs } = JSON.parse(readFileSync(join(w.home, 'cron/jobs.json'), 'utf8'))
+      expect(jobs.length).toBe(1)
+      expect(jobs[0].name).toBe('Daily briefing')
+      expect(jobs[0].deliver).toBe('inbox')
+      expect(jobs[0].origin.platform).toBe('local')
+    })
+  })
+
+  test(`cron runs: ${shell}: stop a scheduled job and view its history`, async () => {
+    const w = await World.create([{ text: 'Still running. '.repeat(100), chunk_delay: 0.3 }])
+    world = w
+    mkdirSync(join(w.home, 'cron'))
+    const jobs = [
+      {
+        id: 'digest',
+        name: 'Daily digest',
+        schedule: { kind: 'interval', minutes: 600, display: 'every 600m' },
+        schedule_display: 'every 600m',
+        prompt: 'Summarize reports',
+        created_at: new Date().toISOString(),
+        next_run_at: new Date(Date.now() + 3_600_000).toISOString(),
+        repeat: { completed: 0, times: null },
+        state: 'scheduled',
+        enabled: true,
+        deliver: 'inbox',
+      },
+    ]
+    writeFileSync(join(w.home, 'cron/jobs.json'), JSON.stringify({ jobs }))
+    const app = await w.launch({
+      prefs: shell === 'classic' ? { 'hermes.desktop.agentShell.v1': 'false' } : {},
+    })
+    await guard(w, app, `cron-runs-${shell}`, async () => {
+      await app.eval('location.hash = "#/cron"')
+      await app.waitFor(`!!(${action('Trigger now')})`, 'the scheduled job')
+      if (shell === 'portal') await app.click('.cron-history-toggle')
+      await app.eval(`(${action('Trigger now')}).click()`)
+      await until(
+        async () => w.requests().some(row => JSON.stringify(row.body).includes('Summarize reports')) || null,
+        65_000,
+        'the scheduler to run the job',
+      )
+      await app.waitFor(
+        `!!(${action('Stop')}) && !!document.querySelector('button.cron-attempt')`,
+        'the live execution',
+      )
+      await app.eval(`(${action('Stop')}).click()`)
+      await app.waitFor(
+        "document.querySelector('.panel-outcome')?.textContent.includes('Run cancelled')",
+        'the scheduler to confirm cancellation',
+      )
+      expect(await app.eval(`!!document.querySelector('[data-slot="inbox-nav-badge"]')`)).toBe(false)
+      await app.click('button.cron-attempt')
+      await app.waitFor(
+        "document.body.innerText.includes('Summarize reports') && document.body.innerText.includes('Opened read-only')",
+        'the stopped transcript',
+      )
+      expect(await app.eval("!!document.querySelector('[data-composer-input]')")).toBe(false)
+    })
+  })
+}
+
+test('cron runs: portal: edit a script-only routine and preserve an unavailable destination', async () => {
+  const w = await World.create([])
+  world = w
+  const output = join(w.home, 'cron/output/report')
+  mkdirSync(output, { recursive: true })
+  writeFileSync(join(output, '2025-03-03_12-00-00.md'), '# Run\n---\nQuarterly review is ready.\n')
+  const path = join(w.home, 'cron/jobs.json')
+  const jobs = [
+    {
+      id: 'report',
+      name: 'Quarterly report',
+      script: 'report.py',
+      no_agent: true,
+      prompt: '',
+      enabled: false,
+      state: 'paused',
+      schedule: { kind: 'interval', minutes: 600, display: 'every 600m' },
+      schedule_display: 'every 600m',
+      deliver: 'local,room:team',
+    },
+  ]
+  writeFileSync(path, JSON.stringify({ jobs }))
+  const app = await w.launch()
+  await guard(w, app, 'routine-script', async () => {
+    await app.eval('location.hash = "#/cron"')
+    await app.waitFor("!!document.querySelector('.cron-history-toggle')", 'the script routine')
+    await app.click('.cron-history-toggle')
+    await app.waitFor(
+      "document.querySelector('.cron-attempt-error')?.textContent.includes('Quarterly review is ready.')",
+      'its archived script output',
+    )
+    expect(await app.eval("!!document.querySelector('button.cron-attempt')")).toBe(false)
+    await app.click('.routines-icon')
+    await app.waitFor(
+      '!!document.querySelector(\'.cron-destinations input[value="bot-chat:default"]\')',
+      'local Bot Chat as a destination',
+    )
+    expect(await app.eval('!!document.querySelector(\'.cron-destinations input[value="inbox"]\')')).toBe(
+      false,
+    )
+    expect(
+      await app.eval('document.querySelector(\'.cron-destinations input[value="room:team"]\').checked'),
+    ).toBe(true)
+    await app.click('.cron-destinations input[value="bot-chat:default"]')
+    await app.click('.cron-form .app-dialog-button[data-variant="primary"]')
+    await app.waitFor("!document.querySelector('.cron-form')", 'save without an agent prompt')
+    const value = JSON.parse(readFileSync(path, 'utf8')).jobs[0]
+    expect(value.deliver).toBe('local,room:team,bot-chat:default')
+    expect(value.no_agent).toBe(true)
+    expect(value.script).toBe('report.py')
+  })
+})
+
+for (const shell of ['classic', 'portal'] as const) {
+  test(`cron blueprints: ${shell}: change the weekday and schedule a skill from the catalog`, async () => {
+    const w = await World.create([])
+    world = w
+    const app = await w.launch({
+      prefs: shell === 'classic' ? { 'hermes.desktop.agentShell.v1': 'false' } : {},
+    })
+    await guard(w, app, `cron-blueprints-${shell}`, async () => {
+      await app.eval('location.hash = "#/cron"')
+      if (shell === 'classic') {
+        const row = `[...document.querySelectorAll('.panel-row-title')].find(el => el.textContent.trim() === "Weekly review")`
+        await app.waitFor(`!!(${row})`, 'the weekly review blueprint')
+        await app.eval(`(${row}).click()`)
+      } else {
+        await app.waitFor("!!document.querySelector('.routines-new')", 'the routine editor')
+        await app.click('.routines-new')
+        await app.waitFor(
+          `!!document.querySelector('.cron-form option[value="weekly-review"]')`,
+          'server-supplied catalog',
+        )
+        await app.eval(`(() => {
+          const select = document.querySelector('.cron-form select')
+          select.value = 'weekly-review'
+          select.dispatchEvent(new Event('change', {bubbles:true}))
+        })()`)
+      }
+      await app.waitFor(`!!document.querySelector('.cron-form [name=day]')`, 'the weekday field')
+      expect(await app.eval(`document.querySelector('.cron-form input[type=time]').value`)).toBe('18:00')
+      expect(await app.eval(`document.querySelector('.cron-destinations input[value=local]').checked`)).toBe(
+        true,
+      )
+      await app.eval(`(() => {
+        const select = document.querySelector('.cron-form select[name=day]')
+        select.value = 'friday'
+        select.dispatchEvent(new Event('change', {bubbles:true}))
+      })()`)
+      await app.click('.cron-form .app-dialog-button[data-variant="primary"]')
+      await app.waitFor(
+        "!document.querySelector('.cron-form') && document.querySelector('.panel-outcome')?.textContent.includes('Weekly review')",
+        'the new scheduled job',
+      )
+      const saved = JSON.parse(readFileSync(join(w.home, 'cron/jobs.json'), 'utf8')).jobs[0]
+      expect(saved.schedule.expr).toBe('0 18 * * 5')
+      expect(saved.skills).toEqual(['weekly-review-planning'])
+      expect(saved.deliver).toBe('local')
+    })
+  })
+}

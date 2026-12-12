@@ -86,7 +86,7 @@ describe('quick-entry submit relay', () => {
             if (submit === undefined || model === undefined) continue
             if (step.op === 'timeout') {
               timers.get(submit.timer)?.()
-              if (model.result === null) model.result = TIMEOUT_RESULT
+              if (model.result === null) model.result = { ...TIMEOUT_RESULT, correlationId: submit.id }
             } else {
               relay.acknowledge(submit.id, answer(step.ok))
               if (!model.answered) {

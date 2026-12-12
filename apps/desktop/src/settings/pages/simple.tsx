@@ -133,51 +133,6 @@ export const BackupPage = ({ shell }: PageViewProps) => {
   )
 }
 
-export const BillingPage = ({ shell }: PageViewProps) => {
-  const { t, navigate } = useServices()
-  const summary = (
-    <div className="s-summary">
-      {(['balance', 'plan', 'autoRefill'] as const).map(key => (
-        <div className="s-summary-item" key={key}>
-          <span className="s-note">{t.t(`settings.billing.summary.${key}`)}</span>
-          <span>—</span>
-        </div>
-      ))}
-    </div>
-  )
-  const rows = (
-    <Card>
-      {(['balance', 'plan', 'autoRefill'] as const).map(key => (
-        <SettingRow
-          control={<span className="s-value">—</span>}
-          key={key}
-          label={t.t(`settings.billing.summary.${key}`)}
-        />
-      ))}
-    </Card>
-  )
-  return (
-    <div className="s-stack">
-      <div className="s-notice">
-        <span className="s-block-title">{t.t('settings.billing.state.notice.loggedOut.title')}</span>{' '}
-        <span className="s-notice-text">{t.t('settings.billing.state.notice.loggedOut.message')}</span>
-        <Button
-          size="sm"
-          tone={shell === 'portal' ? 'default' : 'primary'}
-          onClick={() => navigate(settingsRoute('providers', 'accounts'))}
-        >
-          {t.t('settings.backup.signIn')}
-        </Button>
-      </div>
-      {shell === 'portal' ? (
-        <Section title={t.t('features.settingsPages.account.planCredits')}>{rows}</Section>
-      ) : (
-        summary
-      )}
-    </div>
-  )
-}
-
 export const PluginsPage = ({ shell }: PageViewProps) => {
   const { t } = useServices()
   const manage = (

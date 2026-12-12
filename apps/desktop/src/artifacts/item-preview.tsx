@@ -98,7 +98,7 @@ export const Picture = ({ item, full = false }: { readonly item: LibraryItem; re
   )
 }
 
-const download = async (services: Services, item: LibraryItem) => {
+export const download = async (services: Services, item: LibraryItem) => {
   const { bridge, t, toasts } = services
   const path = localPath(item)
   if (web(item)) return openWeb(services, item)

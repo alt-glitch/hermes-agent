@@ -1,0 +1,95 @@
+.inline-delivery {
+  display: flex;
+  flex-direction: column;
+  max-width: 100%;
+  width: min(100%, 23rem);
+  margin-block: 6px;
+  overflow: hidden;
+  border-radius: 10px;
+  border: 1px solid var(--ui-stroke-tertiary);
+  background: var(--ui-chat-bubble-background);
+}
+.inline-delivery > span {
+  display: flex;
+}
+.inline-delivery button {
+  display: flex;
+  gap: 8px;
+  padding: 9px 12px;
+  font-size: 12px;
+  align-items: center;
+  min-width: 0;
+}
+.inline-delivery button:first-child {
+  flex: 1;
+}
+.inline-delivery button:has(img) {
+  flex-direction: column;
+  align-items: flex-start;
+}
+.inline-delivery button:is(:hover, :focus-visible) {
+  background: var(--ui-control-active-background);
+}
+.inline-delivery strong {
+  max-width: 100%;
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.inline-delivery img,
+.inline-delivery audio,
+.inline-delivery video {
+  width: 100%;
+  max-height: 20rem;
+  object-fit: contain;
+}
+.widget,
+.widget iframe {
+  display: block;
+  width: min(960px, 100%);
+  border: 0;
+  background: transparent;
+}
+.widget-confirm {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  margin-block: 8px;
+  border: 1px solid var(--ui-stroke-tertiary);
+  border-radius: 12px;
+  background: var(--ui-surface-background);
+}
+.widget-confirm > span:last-child {
+  display: flex;
+  gap: 6px;
+  justify-content: flex-end;
+}
+.widget-confirm button {
+  font-size: 13px;
+  padding: 5px 14px;
+  border-radius: 8px;
+  background: var(--ui-control-active-background);
+}
+.widget-confirm > span button:last-child {
+  background: var(--foreground);
+  color: var(--ui-surface-background);
+}
+.widget-confirm button:hover {
+  opacity: 0.85;
+}
+.widget-receipt {
+  font-size: 13px;
+  color: var(--ui-text-secondary);
+  overflow-wrap: anywhere;
+}
+.widget-receipt summary {
+  cursor: pointer;
+}
+.widget-receipt p,
+.widget-confirm [dir='auto'] {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--foreground);
+}

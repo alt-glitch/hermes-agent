@@ -90,6 +90,7 @@ export class HudController {
     return {
       open: this.#hud.state === 'open',
       sessionId: this.#hud.state === 'closed' ? null : this.#hud.sessionId,
+      ...(this.#hud.state !== 'closed' && this.#hud.profile !== null ? { profile: this.#hud.profile } : {}),
     }
   }
 
@@ -203,7 +204,11 @@ export class HudController {
     const { windows } = this.#deps
     if (windows.closing) return
     if (hud.restoreMain) windows.showMain()
-    windows.broadcast('hud.changed', { open: false, sessionId: hud.sessionId })
+    windows.broadcast('hud.changed', {
+      open: false,
+      sessionId: hud.sessionId,
+      ...(hud.profile !== null ? { profile: hud.profile } : {}),
+    })
   }
 
   #announce(): void {

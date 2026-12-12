@@ -23,7 +23,7 @@ import {
 } from 'node:fs'
 import { join } from 'node:path'
 import type { FsResult, WatchChange } from '@hermes/desktop-ipc'
-import { FileOps } from '../../main/workspace/fs.ts'
+import { FileOps, mimeOf } from '../../main/workspace/fs.ts'
 import { WATCH_DEFAULTS, Watches } from '../../main/workspace/watch.ts'
 import { eventually, scratch } from './fixtures/workspace.ts'
 
@@ -65,6 +65,14 @@ describe('any folder opens', () => {
 })
 
 describe('file channels', () => {
+  test('local audio and video deliveries select the appropriate player', () => {
+    expect(mimeOf('spoken.opus')).toBe('audio/ogg')
+    expect(mimeOf('song.FLAC')).toBe('audio/flac')
+    expect(mimeOf('scene.m4v')).toBe('video/mp4')
+    expect(mimeOf('clip.mkv')).toBe('video/x-matroska')
+    expect(mimeOf('clip.avi')).toBe('video/x-msvideo')
+  })
+
   test('a listing: folders first, symlinks as what they point at, dependency trees hidden', async () => {
     const entries = value(await files.list(root))
     expect(entries.map(e => [e.name, e.kind])).toEqual([

@@ -1,6 +1,7 @@
 import { lazy, Suspense } from 'react'
 
 import { useServices } from '../app/services'
+import { BrowserPanel } from '../browser/dock'
 import { DocumentPreview } from '../artifacts/document-preview'
 import type { Selection } from '../artifacts/documents'
 import type { ReadStore } from '../core/store'
@@ -83,6 +84,16 @@ const Body = () => {
         <>
           <header className="workspace-heading">
             <span>{t.t(review ? 'statusStack.coding.review' : 'rightSidebar.files')}</span>
+            {local && (
+              <button
+                type="button"
+                title={t.t('commandCenter.openBrowser')}
+                aria-label={t.t('commandCenter.openBrowser')}
+                onClick={() => run('view.showBrowser')}
+              >
+                <Codicon name="globe" />
+              </button>
+            )}
             {local && cwd && (
               <button
                 type="button"
@@ -157,8 +168,25 @@ const Body = () => {
 }
 
 export const WorkspacePanel = () => {
-  const { workspace, route } = useServices()
+  const { workspace, route, backends } = useServices()
   const open = useStore(workspace.sidebar)
+  const tabs = useStore(workspace.tabs.state)
   const showingPage = useStore(route, value => value.kind === 'page')
-  return open && !showingPage ? <Body /> : null
+  const local = backends.connection === 'local'
+  const browser = local && open === 'browser'
+  // A hidden guest stays mounted while its chat exists. Assigning a new URL
+  // on each tab switch would discard forms and the page's navigation history.
+  return (
+    <>
+      {open && !browser && !showingPage && <Body />}
+      {local &&
+        tabs.groups.flatMap(group =>
+          group.tabs.map(tab => {
+            const visible = browser && !showingPage && tab === tabs.active.selected
+            const deck = workspace.browser.forChat(tab, visible)
+            return deck ? <BrowserPanel key={tab.draftId} deck={deck} tab={tab} visible={visible} /> : null
+          }),
+        )}
+    </>
+  )
 }

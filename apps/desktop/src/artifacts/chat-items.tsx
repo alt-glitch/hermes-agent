@@ -2,15 +2,14 @@
  * schedules of its own profile. Nothing is fetched until the pane opens. */
 import { useEffect, useMemo, useState } from 'react'
 import { useServices } from '../app/services'
-import { owner, refKey } from '../core/ids'
 import { createResource } from '../core/latest'
 import { useStore } from '../core/react'
 import { NONE } from '../core/store'
 import { jobState, jobTitle, STATE_LABEL } from '../cron/model'
 import type { LiveSession } from '../session/live'
-import { shownStatus } from '../transcript/view'
 import { Codicon } from '../ui/icon'
 import type { Shelf } from './documents'
+import { useOutputs } from './use-outputs'
 import { ItemPreview, openWeb, Picture } from './item-preview'
 import type { LibraryItem } from './library'
 import './chat-items.css'
@@ -41,27 +40,13 @@ export const ChatItems = ({
   const { workspace, backends, t, navigate } = services
   const [tab, setTab] = useState<Tab>('all')
   const [selected, select] = useState<string | null>(null)
-  const ref = useMemo(
-    () => ({ owner: owner(backends.connection, profile), sessionId: live.id }),
-    [backends, live, profile],
-  )
-  const outputs = useMemo(
-    () => createResource((_, signal) => workspace.library.chat(ref, signal)),
-    [workspace, ref],
-  )
+  const { state: stored, retry } = useOutputs(live, profile)
   const routines = useMemo(
     () => createResource(async () => (await backends.client(profile)).call('cron.list')),
     [backends, profile],
   )
-  const stored = useStore(outputs.state)
   const jobs = useStore(routines.state)
   const documents = useStore(shelf.documents)
-  const last = useStore(live.transcript, value =>
-    shownStatus(value).running ? null : (value.runs.at(-1)?.ids.at(-1) ?? ''),
-  )
-  useEffect(() => {
-    if (last !== null || outputs.state.get().status === 'idle') void outputs.load(refKey(ref))
-  }, [last, outputs, ref])
   useEffect(() => {
     void routines.load(profile)
   }, [routines, profile])
@@ -142,7 +127,7 @@ export const ChatItems = ({
         {stored.status === 'failed' && (
           <p role="alert">
             {t.t('artifacts.failedLoad')}{' '}
-            <button type="button" onClick={() => void outputs.load(refKey(ref))}>
+            <button type="button" onClick={retry}>
               {t.t('common.retry')}
             </button>
           </p>

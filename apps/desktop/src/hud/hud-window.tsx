@@ -35,17 +35,18 @@ const ownerOf = (profile: string | null, home: string, connection: string): Owne
 
 /** The route's session, or the one main opened the window on (main loads the page without a hash). */
 const useHudRoute = (role: Role): Route => {
-  const { route, navigate, bridge, backends } = useServices()
+  const { route, navigate, bridge, backends, workspace } = useServices()
   const here = useStore(route)
   useEffect(() => {
     const opened = role.sessionId === null ? null : parseId('SessionId', role.sessionId)
+    if (opened === null && role.profile !== null) workspace.tabs.newChat(role.profile)
     if (opened !== null && route.get().kind === 'new-chat')
       navigate({
         kind: 'session',
         session: opened,
         owner: ownerOf(role.profile, backends.home(), backends.connection),
       })
-  }, [role, route, navigate, backends])
+  }, [role, route, navigate, backends, workspace])
   useEffect(
     () =>
       bridge.on('hud.goto', goto => {

@@ -2,10 +2,22 @@ import { lazy, Suspense } from 'react'
 import { useServices } from '../app/services'
 import { useStore } from '../core/react'
 import { Codicon } from '../ui/icon'
-import { terminalAction } from './terminals'
+import { terminalAction, type TerminalTab } from './terminals'
 import './terminal.css'
 
 const Console = lazy(async () => ({ default: (await import('./terminal-view')).TerminalView }))
+
+const ProcessOutput = ({ process }: { readonly process: NonNullable<TerminalTab['process']> }) => {
+  const job = useStore(
+    process.live.activity,
+    value => value.processes.find(item => item.id === process.job.id) ?? process.job,
+  )
+  return (
+    <pre tabIndex={0} className="workspace-job-output">
+      {job.output.tail}
+    </pre>
+  )
+}
 
 export const TerminalDock = () => {
   const services = useServices()
@@ -36,7 +48,14 @@ export const TerminalDock = () => {
                   aria-selected={current === tab}
                   onClick={() => deck.select(tab)}
                 >
-                  <Codicon name="terminal" /> {t.t('rightSidebar.terminal')} {tab.id}
+                  <Codicon name="terminal" />{' '}
+                  {tab.process ? (
+                    <span title={tab.process.job.command}>{tab.process.job.command}</span>
+                  ) : (
+                    <>
+                      {t.t('rightSidebar.terminal')} {tab.id}
+                    </>
+                  )}
                 </button>
                 <button
                   type="button"
@@ -59,11 +78,15 @@ export const TerminalDock = () => {
           <Codicon name="chevron-down" />
         </button>
       </header>
-      {tabs.map(tab => (
-        <Suspense key={tab.id}>
-          <Console tab={tab} visible={shown && current === tab} />
-        </Suspense>
-      ))}
+      {tabs.map(tab =>
+        tab.process ? (
+          shown && current === tab && <ProcessOutput key={tab.id} process={tab.process} />
+        ) : (
+          <Suspense key={tab.id}>
+            <Console tab={tab} visible={shown && current === tab} />
+          </Suspense>
+        ),
+      )}
     </section>
   )
 }

@@ -5,145 +5,240 @@ import { useServices } from '../app/services'
 import { useStore } from '../core/react'
 import { Codicon } from '../ui/icon'
 import type { ChatTab } from '../panes/tabs'
-import { addressOf, popoutChannel, type BrowserPage } from './tabs'
+import { addressOf, popOut, type BrowserPage } from './tabs'
 import './browser.css'
 
-const usePopout=(page:BrowserPage, standalone:boolean)=>{
-  const {bridge}=useServices()
-  const popped=useStore(page.popped)
-  useEffect(()=>{
-    if (standalone || !popped) return
-    const channel=popoutChannel(page.id)
-    channel.onmessage=(event:MessageEvent<unknown>)=>{
-      if (event.data==='ready') {
-        const {url}=page.location.get()
-        channel.postMessage({url,profile:page.profile})
-      } else if (typeof event.data==='string') {
-        const url=addressOf(event.data)
-        if(url) page.location.set({url,title:''})
-      }
-    }
-    const off=bridge.on('window.browserClosed',id=>{if(id===page.id) page.popped.set(false)})
-    return ()=>{off();channel.close()}
-  },[bridge,page,popped,standalone])
-  return popped
-}
+const button = (icon: string, title: string, click: () => void, disabled = false) => (
+  <button type="button" aria-label={title} title={title} disabled={disabled} onClick={click}>
+    <Codicon name={icon} />
+  </button>
+)
 
-export const BrowserView = ({page,visible,tab}:{readonly page:BrowserPage;readonly visible:boolean;readonly tab?:ChatTab})=>{
-  const {t,bridge,previews,backends,workspace}=useServices()
-  const host=useRef<HTMLDivElement>(null)
-  const guest=useRef<WebviewTag|null>(null)
-  const address=useRef<HTMLInputElement>(null)
-  const [value,setValue]=useState<string|null>(null)
-  const [failed,setFailed]=useState('')
-  const [problem,setProblem]=useState('')
-  const [consoleOpen,setConsoleOpen]=useState(false)
-  const [log,setLog]=useState<readonly string[]>([])
-  const [tools,setTools]=useState(false)
-  const [ready,setReady]=useState(false)
-  const [history,setHistory]=useState({back:false,forward:false})
-  const location=useStore(page.location)
-  const popped=usePopout(page,!tab)
-  const mount=!!location.url && !popped
-  useEffect(()=>{
+export const BrowserView = ({
+  page,
+  visible,
+  tab,
+}: {
+  readonly page: BrowserPage
+  readonly visible: boolean
+  readonly tab?: ChatTab
+}) => {
+  const { t, bridge, previews, backends, workspace } = useServices()
+  const host = useRef<HTMLDivElement>(null)
+  const guest = useRef<WebviewTag | null>(null)
+  const address = useRef<HTMLInputElement>(null)
+  const [value, setValue] = useState<string | null>(null)
+  const [failed, setFailed] = useState('')
+  const [problem, setProblem] = useState('')
+  const [consoleOpen, setConsoleOpen] = useState(false)
+  const [log, setLog] = useState<readonly string[]>([])
+  const [tools, setTools] = useState(false)
+  const [ready, setReady] = useState(false)
+  const [history, setHistory] = useState({ back: false, forward: false })
+  const location = useStore(page.location)
+  const popped = useStore(page.popped)
+  const mount = !!location.url && !popped
+  useEffect(() => {
     if (!mount || !host.current) return
-    const view=document.createElement('webview')
-    guest.current=view
-    view.setAttribute('partition',browserPartition(page.profile))
-    view.setAttribute('src',page.location.get().url)
-    const update=()=>{
-      if(guest.current!==view) return
-      const url=addressOf(view.getURL())
-      if(url) page.location.set({url,title:view.getTitle()})
-      setHistory({back:view.canGoBack(),forward:view.canGoForward()})
+    const view = document.createElement('webview')
+    guest.current = view
+    view.setAttribute('partition', browserPartition(page.profile))
+    view.setAttribute('src', page.location.get().url)
+    const update = () => {
+      if (guest.current !== view) return
+      const url = addressOf(view.getURL())
+      if (url) page.location.set({ url, title: view.getTitle() })
+      setHistory({ back: view.canGoBack(), forward: view.canGoForward() })
     }
-    view.addEventListener('dom-ready',()=>{setReady(true);update()})
-    view.addEventListener('did-navigate',update)
-    view.addEventListener('did-navigate-in-page',update)
-    view.addEventListener('page-title-updated',update)
-    view.addEventListener('did-finish-load',update)
-    view.addEventListener('did-start-loading',()=>setFailed(''))
-    view.addEventListener('did-fail-load',event=>{
-      if(event.isMainFrame && event.errorCode!==-3) {
+    view.addEventListener('dom-ready', () => {
+      if (guest.current !== view) return
+      // A constant read in the guest only. Neither a tool argument nor page content
+      // can be interpreted as code in the host renderer.
+      page.reader.set(async () => {
+        const text: unknown = await view.executeJavaScript('document.body?.innerText ?? ""')
+        return typeof text === 'string' ? text : ''
+      })
+      setReady(true)
+      update()
+    })
+    view.addEventListener('did-navigate', update)
+    view.addEventListener('did-navigate-in-page', update)
+    view.addEventListener('page-title-updated', update)
+    view.addEventListener('did-finish-load', update)
+    view.addEventListener('did-start-loading', () => setFailed(''))
+    view.addEventListener('did-fail-load', event => {
+      if (event.isMainFrame && event.errorCode !== -3) {
         setFailed(event.errorDescription)
-        const url=addressOf(event.validatedURL)
-        if(url)page.location.set({url,title:''})
+        const url = addressOf(event.validatedURL)
+        if (url) page.location.set({ url, title: '' })
       }
     })
-    view.addEventListener('devtools-opened',()=>setTools(true))
-    view.addEventListener('devtools-closed',()=>setTools(false))
-    view.addEventListener('console-message',event=>setLog(current=>[...current.slice(-299),event.message]))
+    view.addEventListener('devtools-opened', () => setTools(true))
+    view.addEventListener('devtools-closed', () => setTools(false))
+    view.addEventListener('console-message', event =>
+      setLog(current => [...current.slice(-299), event.message]),
+    )
     host.current.append(view)
-    return ()=>{
-      guest.current=null
+    return () => {
+      page.reader.set(null)
+      guest.current = null
       view.remove()
       setReady(false)
-      setHistory({back:false,forward:false})
+      setHistory({ back: false, forward: false })
       setLog([])
       setTools(false)
     }
-  },[mount,page])
-  useEffect(()=>{
-    if(visible && !mount && !popped) address.current?.focus()
-    if(!visible || !mount || !ready) return
-    return bridge.on('browser.navigate',({direction,guest:id})=>{
-      const view=guest.current
-      if(!view || (id!==null && view.getWebContentsId()!==id))return
-      if(direction==='back' && view.canGoBack()) view.goBack()
-      if(direction==='forward' && view.canGoForward()) view.goForward()
+  }, [mount, page])
+  useEffect(() => {
+    if (visible && !mount && !popped) address.current?.focus()
+    if (!visible || !mount || !ready) return
+    return bridge.on('browser.navigate', ({ direction, guest: id }) => {
+      const view = guest.current
+      if (!view || (id !== null && view.getWebContentsId() !== id)) return
+      if (direction === 'back' && view.canGoBack()) view.goBack()
+      if (direction === 'forward' && view.canGoForward()) view.goForward()
     })
-  },[bridge,visible,mount,popped,ready])
-  const error=(reason:unknown)=>setProblem(reason instanceof Error?reason.message:String(reason))
-  const navigate=()=>{
-    const url=addressOf(value??location.url)
-    if(!url){setProblem(t.t('preview.web.failedToLoad'));return}
+  }, [bridge, visible, mount, popped, ready])
+  const error = (reason: unknown) => setProblem(reason instanceof Error ? reason.message : String(reason))
+  const navigate = () => {
+    const url = addressOf(value ?? location.url)
+    if (!url) {
+      setProblem(t.t('preview.web.failedToLoad'))
+      return
+    }
     setProblem('')
     setFailed('')
     setValue(null)
-    if(guest.current) void guest.current.loadURL(url).catch(reason=>{
-      if(!String(reason).includes('ERR_ABORTED')) setFailed(String(reason))
-    })
-    else page.location.set({url,title:''})
+    if (guest.current)
+      void guest.current.loadURL(url).catch(reason => {
+        if (!String(reason).includes('ERR_ABORTED')) setFailed(String(reason))
+      })
+    else page.location.set({ url, title: '' })
   }
-  const capture=async()=>{
-    if(!tab || !guest.current || !ready || tab!==workspace.tabs.active.get())return
+  const capture = async () => {
+    if (!tab || !guest.current || !ready || tab !== workspace.tabs.active.get()) return
     setProblem('')
-    try{
-      const png=await bridge.invoke('browser.capture',{guest:guest.current.getWebContentsId()})
-      if (workspace.tabs.active.get()!==tab) return
-      const client=await backends.client(tab.profile)
-      const item=await client.call('attachments.put',{name:'preview.png',mime:'image/png',data:png.slice(png.indexOf(',')+1)})
-      tab.buffer.files(files=>[...files,item])
-      previews.update(current=>new Map(current).set(item.id,png))
-    }catch(reason){error(reason)}
+    try {
+      const png = await bridge.invoke('browser.capture', { guest: guest.current.getWebContentsId() })
+      if (workspace.tabs.active.get() !== tab) return
+      const client = await backends.client(tab.profile)
+      const item = await client.call('attachments.put', {
+        name: 'preview.png',
+        mime: 'image/png',
+        data: png.slice(png.indexOf(',') + 1),
+      })
+      tab.buffer.files(files => [...files, item])
+      previews.update(current => new Map(current).set(item.id, png))
+    } catch (reason) {
+      error(reason)
+    }
   }
-  const pop=()=>{
-    if(!tab) return bridge.send('window.control',{action:'close'})
-    page.popped.set(true)
-    void bridge.invoke('window.openBrowser',{tabId:page.id}).catch(reason=>{page.popped.set(false);error(reason)})
+  const pop = () => {
+    if (!tab) return bridge.send('window.control', { action: 'close' })
+    void popOut(bridge, page).catch(error)
   }
-  const button=(icon:string,title:string,click:()=>void,disabled=false)=><button type="button" aria-label={title} title={title} disabled={disabled} onClick={click}><Codicon name={icon}/></button>
-  return <section className="preview-browser" hidden={!visible}>
-    {popped ? <button className="preview-recall" type="button" onClick={pop}>{t.t('preview.openPreview')}</button> : <>
-      <form className="preview-address" onSubmit={event=>{event.preventDefault();navigate()}}>
-        {button('arrow-left',t.t('preview.web.goBack'),()=>guest.current?.goBack(),!history.back)}
-        {button('arrow-right',t.t('preview.web.goForward'),()=>guest.current?.goForward(),!history.forward)}
-        {button('refresh',t.t('preview.web.reload'),()=>guest.current?.reload(),!mount)}
-        <input type="text" aria-label={t.t('preview.web.address')} placeholder={t.t('preview.web.addressPlaceholder')} value={value??location.url} ref={address} onChange={event=>setValue(event.currentTarget.value)} onFocus={event=>event.currentTarget.select()} onKeyDown={event=>{if(event.key==='Escape'){setValue(null);setProblem('')}}}/>
-        <button type="submit" aria-label={t.t('preview.openPreview')}><Codicon name="arrow-right"/></button>
-      </form>
-      <div className="preview-actions">
-        {button('terminal',t.t(consoleOpen?'preview.web.hideConsole':'preview.web.showConsole'),()=>setConsoleOpen(!consoleOpen))}
-        {button('tools',t.t(tools?'preview.web.hideDevTools':'preview.web.openDevTools'),()=>tools?guest.current?.closeDevTools():guest.current?.openDevTools(),!ready)}
-        {tab && button('device-camera',t.t('settings.subpages.screenCapture'),()=>void capture(),!ready||!!failed)}
-        {button('link-external',t.t('preview.openInExternal'),()=>void bridge.invoke('shell.openExternal',{url:location.url}).catch(error),!/^https?:/.test(location.url))}
-        {button(tab?'multiple-windows':'screen-normal',t.t(tab?'preview.popOut':'preview.popIn'),pop,!location.url)}
-      </div>
-      {problem && <p role="alert" className="preview-problem">{problem}</p>}
-      {!mount && <div className="preview-blank"><Codicon name="globe"/><p>{t.t('preview.web.blankPageBody')}</p></div>}
-      {failed && <div className="preview-blank" role="alert"><strong>{t.t('preview.web.failedToLoad')}</strong><p>{failed}</p><button type="button" onClick={navigate}>{t.t('preview.web.tryAgain')}</button></div>}
-      <div className="preview-guest" hidden={!mount||!!failed} ref={host}/>
-      {consoleOpen && <pre role="log" className="preview-console">{log.join('\n')}</pre>}
-    </>}
-  </section>
+  return (
+    <section className="preview-browser" hidden={!visible}>
+      {popped ? (
+        <button className="preview-recall" type="button" onClick={pop}>
+          {t.t('preview.openPreview')}
+        </button>
+      ) : (
+        <>
+          <form
+            className="preview-address"
+            onSubmit={event => {
+              event.preventDefault()
+              navigate()
+            }}
+          >
+            {button('arrow-left', t.t('preview.web.goBack'), () => guest.current?.goBack(), !history.back)}
+            {button(
+              'arrow-right',
+              t.t('preview.web.goForward'),
+              () => guest.current?.goForward(),
+              !history.forward,
+            )}
+            {button('refresh', t.t('preview.web.reload'), () => guest.current?.reload(), !mount)}
+            <input
+              type="text"
+              aria-label={t.t('preview.web.address')}
+              placeholder={t.t('preview.web.addressPlaceholder')}
+              value={value ?? location.url}
+              ref={address}
+              onChange={event => setValue(event.currentTarget.value)}
+              onFocus={event => event.currentTarget.select()}
+              onKeyDown={event => {
+                if (event.key === 'Escape') {
+                  setValue(null)
+                  setProblem('')
+                }
+              }}
+            />
+            <button type="submit" aria-label={t.t('preview.openPreview')}>
+              <Codicon name="arrow-right" />
+            </button>
+          </form>
+          <div className="preview-actions">
+            {button(
+              'terminal',
+              t.t(consoleOpen ? 'preview.web.hideConsole' : 'preview.web.showConsole'),
+              () => setConsoleOpen(!consoleOpen),
+            )}
+            {button(
+              'tools',
+              t.t(tools ? 'preview.web.hideDevTools' : 'preview.web.openDevTools'),
+              () => (tools ? guest.current?.closeDevTools() : guest.current?.openDevTools()),
+              !ready,
+            )}
+            {tab &&
+              button(
+                'device-camera',
+                t.t('settings.subpages.screenCapture'),
+                () => void capture(),
+                !ready || !!failed,
+              )}
+            {button(
+              'link-external',
+              t.t('preview.openInExternal'),
+              () => void bridge.invoke('shell.openExternal', { url: location.url }).catch(error),
+              !/^https?:/.test(location.url),
+            )}
+            {button(
+              tab ? 'multiple-windows' : 'screen-normal',
+              t.t(tab ? 'preview.popOut' : 'preview.popIn'),
+              pop,
+              !location.url,
+            )}
+          </div>
+          {problem && (
+            <p role="alert" className="preview-problem">
+              {problem}
+            </p>
+          )}
+          {!mount && (
+            <div className="preview-blank">
+              <Codicon name="globe" />
+              <p>{t.t('preview.web.blankPageBody')}</p>
+            </div>
+          )}
+          {failed && (
+            <div className="preview-blank" role="alert">
+              <strong>{t.t('preview.web.failedToLoad')}</strong>
+              <p>{failed}</p>
+              <button type="button" onClick={navigate}>
+                {t.t('preview.web.tryAgain')}
+              </button>
+            </div>
+          )}
+          <div className="preview-guest" hidden={!mount || !!failed} ref={host} />
+          {consoleOpen && (
+            <pre role="log" className="preview-console">
+              {log.join('\n')}
+            </pre>
+          )}
+        </>
+      )}
+    </section>
+  )
 }

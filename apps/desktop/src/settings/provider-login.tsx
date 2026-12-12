@@ -125,7 +125,7 @@ const ChooseModel = ({ profile, account, onDone }: LoginProps) => {
   )
 }
 
-const SignIn = ({ profile, account, onClose, onDone }: LoginProps) => {
+export const SignIn = ({ profile, account, onClose, onDone }: LoginProps) => {
   const { backends, t, bridge } = useServices()
   const [progress, setProgress] = useState<LoginProgress | null>(null)
   const [failed, setFailed] = useState<string | null>(null)

@@ -2,7 +2,7 @@ import { FitAddon } from '@xterm/addon-fit'
 import { Unicode11Addon } from '@xterm/addon-unicode11'
 import { Terminal } from '@xterm/xterm'
 import { useEffect, useRef, useState } from 'react'
-import type { TerminalTab } from './terminals'
+import { readLines, type TerminalTab } from './terminals'
 import { useServices } from '../app/services'
 import { useStore } from '../core/react'
 import '@xterm/xterm/css/xterm.css'
@@ -32,6 +32,18 @@ export const TerminalView = ({ tab, visible }: { readonly tab: TerminalTab; read
       theme: colors(look.get().theme === 'dark'),
     })
     terminal.current = term
+    tab.read = (start, count) => {
+      const buffer = term.buffer.active
+      return readLines(
+        buffer.length,
+        term.rows,
+        buffer.baseY,
+        buffer.baseY + buffer.cursorY,
+        index => buffer.getLine(index)?.translateToString(true) ?? '',
+        start,
+        count,
+      )
+    }
     const fit = new FitAddon()
     term.loadAddon(fit)
     term.loadAddon(new Unicode11Addon())
@@ -48,10 +60,11 @@ export const TerminalView = ({ tab, visible }: { readonly tab: TerminalTab; read
     observer.observe(element)
     return () => {
       observer.disconnect()
+      delete tab.read
       terminal.current = null
       term.dispose()
     }
-  }, [look])
+  }, [look, tab])
   useEffect(() => {
     const term = terminal.current
     if (!term) return undefined

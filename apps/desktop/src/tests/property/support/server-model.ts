@@ -412,6 +412,7 @@ class Server {
       parts: [{ kind: 'text', text }, ...parts],
       created_at: 1000 + this.frames.length,
       display_kind: null,
+      widget: null,
     }
   }
 }
@@ -539,6 +540,7 @@ class TurnRun {
       parts,
       created_at: 1000 + this.server.frames.length,
       display_kind: null,
+      widget: null,
     }
     this.server.emit({ kind: 'message.committed', message, turn: this.id })
     const drafts = tools.map((t, j): ToolDraft => ({
@@ -600,6 +602,7 @@ class TurnRun {
       parts: [part],
       created_at: 1000 + server.frames.length,
       display_kind: null,
+      widget: null,
     }
     server.emit({ kind: 'message.committed', message, turn: this.id })
     if (draft !== undefined) {

@@ -16,12 +16,12 @@ import type { QuickEntryResult } from '@hermes/desktop-ipc'
 
 export const SUBMIT_TIMEOUT_MS = 15_000
 
-export const TIMEOUT_RESULT: QuickEntryResult = {
+export const TIMEOUT_RESULT = {
   ok: false,
   code: 'timeout',
   message: 'Hermes has not confirmed the prompt yet. It may still be delivered.',
   retryable: false,
-}
+} satisfies QuickEntryResult
 
 export interface Timers {
   /** Runs `run` after `ms`; the function it returns cancels that. */
@@ -61,7 +61,7 @@ export class SubmitRelay {
       const cancel = this.#deps.timers.set(() => {
         if (this.#open.get(correlationId)?.state !== 'pending') return
         this.#open.set(correlationId, { state: 'unconfirmed' })
-        resolve(TIMEOUT_RESULT)
+        resolve({ ...TIMEOUT_RESULT, correlationId })
       }, this.#deps.timeoutMs)
       this.#open.set(correlationId, { state: 'pending', resolve, cancel })
       forward(correlationId)

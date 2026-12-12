@@ -110,7 +110,27 @@
 .cron-field-row {
   display: grid;
   grid-template-columns: 1fr 1fr;
+  align-items: start;
   gap: 12px;
+}
+
+.cron-destinations {
+  display: grid;
+  gap: 6px;
+  padding: 8px;
+  max-height: 110px;
+  overflow: auto;
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+}
+.cron-destinations label {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  overflow-wrap: anywhere;
+}
+.cron-destinations input {
+  accent-color: var(--color-primary);
 }
 
 .cron-field-label {
@@ -259,4 +279,10 @@
 button.cron-attempt:hover,
 button.cron-attempt:focus-visible {
   background: var(--chrome-action-hover);
+}
+
+.cron-last-error {
+  font-size: 12px;
+  color: var(--color-destructive);
+  overflow-wrap: anywhere;
 }

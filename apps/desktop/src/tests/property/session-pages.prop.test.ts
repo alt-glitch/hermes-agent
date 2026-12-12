@@ -8,6 +8,7 @@ import { sessionPages } from '../../sessions/pages'
 import { createTranslator } from '../../i18n/load'
 import { historyRows, profileScope, rowKey } from '../../sessions/every-profile'
 import { divisions } from '../../sessions/grouped'
+import { branchGroups } from '../../sessions/branches'
 import { DEFAULT_VIEW, readView, showsState, viewSettings } from '../../sessions/view'
 import { holds } from './support/holds'
 import { sessionAt } from './support/server-model'
@@ -180,4 +181,36 @@ test('same-id rows stay separate across profiles and a fresh active copy wins ag
     'default',
     'default',
   ])
+})
+
+const fork = (id: number, parent?: number, profile = 'work') => ({
+  profile,
+  session: { ...chat(id), parent: parent === undefined ? null : chat(parent).id },
+})
+
+test('a search can add parent context without leaking siblings or a different profile with the same id', () => {
+  const parent = fork(1),
+    intermediate = fork(2, 1),
+    result = fork(3, 2)
+  const context = [parent, intermediate, fork(4, 1), fork(1, undefined, 'elsewhere')]
+  const groups = branchGroups([result], context)
+  expect([...groups]).toEqual([[result, { item: parent, branches: [result] }]])
+  expect([...branchGroups([result, intermediate, parent]).values()]).toEqual([
+    { item: parent, branches: [result, intermediate] },
+  ])
+})
+
+test('paging, missing ancestors, broken cycles and identical profiles never drop or duplicate sidebar rows', () => {
+  holds(
+    fc.property(fc.array(fc.nat(60), { maxLength: 60 }), links => {
+      const rows = links.flatMap((parent, i) => [fork(i, parent), fork(i, parent, 'copy')])
+      const grouped = [...branchGroups(rows).values()]
+      const all = grouped.flatMap(group => [group.item, ...group.branches])
+      expect(all.length).toBe(rows.length)
+      expect(new Set(all)).toEqual(new Set(rows))
+      for (const { item, branches } of grouped)
+        for (const child of branches) expect(child.profile).toBe(item.profile)
+    }),
+    250,
+  )
 })

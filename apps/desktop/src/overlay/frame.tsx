@@ -38,10 +38,10 @@ export const OverlayFrame = ({
   surface = 'chat',
   children,
 }: OverlayFrameProps) => {
-  const { look, navigate } = useServices()
+  const { chat, look, navigate } = useServices()
   const shell = useStore(look, value => value.shell)
   const page = useRef<HTMLDivElement>(null)
-  const close = onClose ?? (() => navigate({ kind: 'new-chat' }))
+  const close = onClose ?? (() => navigate(chat.get()))
   const closeRef = useRef(close)
   closeRef.current = close
 

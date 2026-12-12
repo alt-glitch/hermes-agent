@@ -159,6 +159,14 @@ export const RUNS: Readonly<Record<string, (ctx: CommandContext) => void>> = {
   'view.toggleReview': ctx =>
     ctx.services.workspace.sidebar.update(panel => (panel === 'review' ? null : 'review')),
   'view.showFiles': ctx => ctx.services.workspace.sidebar.set('files'),
+  'view.showBrowser': ({ services }) => {
+    if (services.backends.connection !== 'local') return
+    const { tabs, sidebar } = services.workspace
+    if (services.route.get().kind === 'page') {
+      tabs.select(tabs.active.get())
+      sidebar.set('browser')
+    } else sidebar.update(side => (side === 'browser' ? null : 'browser'))
+  },
   'view.showTerminal': ctx => terminalAction(ctx.services, 'toggle'),
   'view.newTerminal': ctx => terminalAction(ctx.services, 'new'),
   'view.nextTerminal': ctx => terminalAction(ctx.services, 'next'),
@@ -412,6 +420,7 @@ const commandCenterGroup = ({ t, version }: RowFacts, portal: boolean): PaletteG
     }),
     row('cc.browser', t.t('commandCenter.toggleBrowser'), codicon('globe'), {
       action: 'view.showBrowser',
+      runs: 'view.showBrowser',
       keywords: ['browser', 'web', 'url', 'open', 'toggle'],
     }),
   ],

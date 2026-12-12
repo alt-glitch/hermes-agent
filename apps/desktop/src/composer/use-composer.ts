@@ -135,7 +135,7 @@ export const useComposer = (props: ComposerProps, attachments: Attachments): Com
     buffer.clear()
     setCaret(null)
     const command = commandOf(completion.commands, line)
-    const catalog = slashCommands(profile)
+    const catalog = slashCommands(profile, cwd)
     // A pasted "/skill words" skips autocomplete. Resolve it before dispatching the first turn.
     if (line.startsWith('/') && command === null && catalog.state.get().value === null) {
       void catalog

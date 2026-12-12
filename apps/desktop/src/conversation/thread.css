@@ -337,7 +337,7 @@
 }
 
 .response:hover .response-actions,
-.response-actions:has([data-playback][aria-pressed="true"]),
+.response-actions:has([data-playback][aria-pressed='true']),
 .response-actions:focus-within {
   opacity: 1;
 }
@@ -416,31 +416,6 @@
 
 .thread-tail {
   height: 64px;
-}
-
-.thread-timeline {
-  position: absolute;
-  right: 0;
-  top: 50%;
-  width: 48px;
-  opacity: 0;
-}
-
-.timeline-tick {
-  display: flex;
-  justify-content: flex-end;
-  width: 48px;
-  height: 7px;
-  padding: 0 6px 0 0;
-}
-
-.timeline-tick span {
-  display: block;
-  width: 8px;
-  height: 1px;
-  margin-top: 3px;
-  border-radius: 999px;
-  background: var(--ui-text-quaternary);
 }
 
 .work-ticker {
@@ -528,9 +503,16 @@
 }
 
 /* The prompt opened for editing: the bubble's box, a field and its send arrow. */
+.prompt-edit-error {
+  color: var(--dt-destructive);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
 .prompt-edit {
   position: relative;
   display: flex;
+  flex-direction: column;
   min-width: 240px;
   padding: 5px 32px 5px 9px;
   border: 1px solid var(--ui-stroke-secondary);

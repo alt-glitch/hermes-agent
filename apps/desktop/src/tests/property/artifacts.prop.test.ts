@@ -4,6 +4,8 @@ import { parseId, type Artifact, type Transport } from '@hermes/wire'
 import fc from 'fast-check'
 import { createLibrary, distinct, localPath, readOutputs, type LibraryItem } from '../../artifacts/library'
 import { readRemote, remotePreview } from '../../artifacts/remote'
+import { mediaPath, renderDeliveries, widgetHeight } from '../../artifacts/media'
+import { widgetEvent } from '../../artifacts/widget-runtime'
 import { createBackends } from '../../app/backends'
 import { owner, sessionRef } from '../../core/ids'
 import { sessionAt } from './support/server-model'
@@ -11,6 +13,75 @@ import { holds } from './support/holds'
 
 const message = parseId('MessageId', 'test')
 if (!message) throw new Error('Missing message id')
+
+test('widget directives stay data, frame messages are bounded and sends wait for confirmation', () => {
+  const body = '::preview{height=333 file="my [chart].html"}'
+  const href = /\]\((#media:[^)]+)\)/.exec(renderDeliveries(body))?.[1] ?? ''
+  expect(mediaPath(href)).toBe('./my [chart].html')
+  expect(widgetHeight(href)).toBe(333)
+  for (const inert of [
+    '::preview{file="https://example.org/demo.html"}',
+    '~~~\n' + body + '\n~~~',
+    '> ' + body,
+  ])
+    expect(renderDeliveries(inert)).toBe(inert)
+  const event = { widget: 'abc', id: 5, prompt: 'Save' }
+  const parse = (data: unknown) => widgetEvent(data, event.widget, 1000, false)
+  expect(parse({ ...event, widget: 'sibling' })).toBeNull()
+  expect(parse({ widget: 'abc', height: Infinity })).toBeNull()
+  expect(parse({ widget: 'abc', height: 5000 })).toEqual({ kind: 'size', height: 1200 })
+  expect(parse({ ...event, prompt: ' '.repeat(502) })).toMatchObject({
+    kind: 'reject',
+    reason: { error: 'invalid' },
+  })
+  expect(parse({ ...event, prompt: 'a'.repeat(501) })).toMatchObject({
+    kind: 'reject',
+    reason: { error: 'too_long' },
+  })
+  expect(widgetEvent(event, 'abc', 970, false)).toMatchObject({
+    kind: 'reject',
+    reason: { error: 'throttled', retryAfterMs: 30 },
+  })
+  expect(widgetEvent(event, 'abc', 1000, true)).toMatchObject({
+    kind: 'reject',
+    reason: { error: 'throttled' },
+  })
+  expect(parse(event)).toEqual({ kind: 'proposal', request: { id: 5, prompt: 'Save' } })
+})
+
+test('assistant deliveries round-trip paths while Markdown examples and unsupported protocols stay inert', () => {
+  const text = [
+    "MEDIA:/tmp/user's chart (1).png",
+    'MEDIA:C:\\my files\\result.md',
+    'Other outputs: MEDIA:/tmp/one.csv, MEDIA:/tmp/two.wav!',
+    'MEDIA:`/tmp/data set.txt`',
+    'MEDIA:"/tmp/你好 [88%].png"',
+  ].join('\n')
+  const links = Array.from(renderDeliveries(text).matchAll(/\]\((#media:[^)]+)\)/g), link =>
+    mediaPath(link[1]),
+  )
+  expect(links).toEqual([
+    "/tmp/user's chart (1).png",
+    'C:\\my files\\result.md',
+    '/tmp/one.csv',
+    '/tmp/two.wav',
+    '/tmp/data set.txt',
+    '/tmp/你好 [88%].png',
+  ])
+  const untouched = [
+    '`MEDIA:/tmp/sample.md`',
+    '~~~',
+    'MEDIA:/tmp/code.html',
+    '~~~',
+    '> MEDIA:/tmp/quoted.zip',
+    'MEDIA:javascript:alert(0)',
+    'MEDIA:unfinished',
+  ].join('\n')
+  expect(renderDeliveries(untouched)).toBe(untouched)
+  expect(mediaPath('#media:file%3A%2F%2F%2FC%3A%2Fmy%2520file.txt')).toBe('C:/my file.txt')
+  expect(mediaPath('#media:javascript%3Aalert(0)')).toBeNull()
+  expect(mediaPath('#media:%zz')).toBeNull()
+})
 
 const file = (index: number, at: number): Artifact => ({
   kind: 'file',

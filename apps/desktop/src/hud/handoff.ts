@@ -1,46 +1,47 @@
-/**
- * The main window's side of HUD mode: open the HUD on the chat in view, and take the chat back
- * when the HUD closes. While the HUD is open the HUD window is the one sending; leaving puts the
- * main window on whatever chat the HUD ended on (main's process hands it back in `hud.changed`).
- */
+/** Entry follows the focused pane even when a settings page covers the chat. The HUD can
+ * start a different chat, so use its closing profile and session together on return. */
 
 import { isProfileId } from '@hermes/desktop-ipc'
-import { parseId, type SessionId } from '@hermes/wire'
+import { parseId } from '@hermes/wire'
 import { useEffect } from 'react'
 
-import type { Route } from '../app/routes'
-import type { Services } from '../app/services'
-import { useServices } from '../app/services'
+import { useServices, type Services } from '../app/services'
 
-/** HUD mode on the chat the window shows (a new chat when it shows none), as its owner's profile. */
-export const openHud = ({ bridge, route }: Pick<Services, 'bridge' | 'route'>): void => {
-  const here = route.get()
-  const params =
-    here.kind === 'session'
-      ? {
-          sessionId: here.session,
-          ...(here.owner !== null && isProfileId(here.owner.profile) ? { profile: here.owner.profile } : {}),
-        }
-      : {}
-  void bridge.invoke('hud.open', params).catch(() => undefined)
+export const openHud = ({
+  bridge,
+  workspace,
+  toasts,
+}: Pick<Services, 'bridge' | 'workspace' | 'toasts'>): void => {
+  const { profile, route } = workspace.tabs.active.get()
+  if (!isProfileId(profile)) return
+  void bridge
+    .invoke('hud.open', {
+      profile,
+      ...(route.kind === 'session' ? { sessionId: route.session } : {}),
+    })
+    .catch((error: unknown) => {
+      toasts.show({
+        kind: 'error',
+        title: 'Could not open HUD',
+        message: error instanceof Error ? error.message : String(error),
+      })
+    })
 }
 
-/** Back on the HUD's chat when it closes: the route to it, keeping the owner the window had for it. */
-const takeBack = (sessionId: SessionId, current: Route): Route => ({
-  kind: 'session',
-  session: sessionId,
-  owner: current.kind === 'session' && current.session === sessionId ? current.owner : null,
-})
-
 export const HudHandoff = () => {
-  const { bridge, route, navigate } = useServices()
+  const { bridge, backends, workspace } = useServices()
   useEffect(
     () =>
       bridge.on('hud.changed', state => {
-        const session = state.open || state.sessionId === null ? null : parseId('SessionId', state.sessionId)
-        if (session !== null) navigate(takeBack(session, route.get()))
+        if (state.open || state.sessionId === null) return
+        const session = parseId('SessionId', state.sessionId)
+        if (session === null) return
+        const connection = backends.connection
+        const profile = state.profile ?? backends.home()
+        const owner = connection === 'local' && profile === backends.home() ? null : { connection, profile }
+        workspace.tabs.open({ kind: 'session', session, owner })
       }),
-    [bridge, route, navigate],
+    [bridge, backends, workspace],
   )
   return null
 }

@@ -109,6 +109,7 @@ export interface Placed {
 /** A prompt drawn at Enter, under the request id its `turn.send` carries. */
 export interface PendingPrompt {
   readonly request: RequestId
+  readonly widget?: string
   readonly text: string
   readonly attachments: readonly Attachment[]
   readonly order: number
@@ -180,6 +181,7 @@ export interface ToolView {
 
 export interface UserRow {
   readonly kind: 'user'
+  readonly widget?: string
   readonly key: RowKey
   /** Its message id (the request id its send carried), stored or not yet. */
   readonly id: MessageId

@@ -15,6 +15,7 @@ import {
   type Ordering,
   type RowState,
 } from '../sessions/view'
+import { orderFor, resetOrder } from '../sessions/order'
 import { markLoadedRead } from './session-actions'
 import { Codicon } from '../ui/icon'
 import './menu.css'
@@ -91,6 +92,13 @@ export const FilterMenu = ({
   const { t, sessionView, navigate } = services
   const view = useStore(sessionView)
   const profiles = useStore(services.profiles.state, state => state.value?.profiles)
+  const names = profiles?.map(profile => profile.name) ?? [services.backends.home()]
+  const manual = useStore(services.prefs, prefs =>
+    (t.shell === 'portal' ? names : [null]).some(
+      agent => orderFor(prefs, services.backends.connection, agent).ids.length > 0,
+    ),
+  )
+  const customized = isCustomized(view) || manual
   const group = GROUP_ROWS.find(option => option.id === view.grouping)
   const toggleStatus = (state: RowState): void =>
     sessionView.update(v => ({
@@ -103,7 +111,7 @@ export const FilterMenu = ({
         <button
           aria-label={t.t('sidebar.filter.filters')}
           className={className}
-          data-active={isCustomized(view) ? '' : undefined}
+          data-active={customized ? '' : undefined}
           type="button"
         >
           {children}
@@ -133,12 +141,15 @@ export const FilterMenu = ({
                 ))}
               </DropdownMenu.RadioGroup>
             </Sub>
-            <Sub label={t.t('sidebar.filter.ordering')}>
+            <Sub label={t.t('sidebar.filter.ordering')} value={manual ? t.t('sidebar.filter.manual') : ''}>
               <DropdownMenu.RadioGroup
                 onValueChange={value => {
-                  if (isOrdering(value)) sessionView.update(v => ({ ...v, ordering: value }))
+                  if (isOrdering(value)) {
+                    if (manual) resetOrder(services, names)
+                    sessionView.update(v => ({ ...v, ordering: value }))
+                  }
                 }}
-                value={view.ordering}
+                value={manual ? 'manual' : view.ordering}
               >
                 {ORDER_ROWS.map(row => (
                   <DropdownMenu.RadioItem
@@ -149,7 +160,7 @@ export const FilterMenu = ({
                   >
                     <Codicon className="menu-icon" name={row.icon} />
                     <span className="menu-label">{t.t(row.label)}</span>
-                    <Check checked={view.ordering === row.id} />
+                    <Check checked={!manual && view.ordering === row.id} />
                   </DropdownMenu.RadioItem>
                 ))}
               </DropdownMenu.RadioGroup>
@@ -242,8 +253,14 @@ export const FilterMenu = ({
               <span className="menu-label">{t.t('sidebar.filter.hideMessagingChats')}</span>
               <Check checked={view.hideMessaging} />
             </DropdownMenu.CheckboxItem>
-            {isCustomized(view) && (
-              <DropdownMenu.Item className="menu-item" onSelect={() => sessionView.set(DEFAULT_VIEW)}>
+            {customized && (
+              <DropdownMenu.Item
+                className="menu-item"
+                onSelect={() => {
+                  if (manual) resetOrder(services, names)
+                  sessionView.set(DEFAULT_VIEW)
+                }}
+              >
                 <span className="menu-label">{t.t('sidebar.filter.resetToDefaults')}</span>
               </DropdownMenu.Item>
             )}

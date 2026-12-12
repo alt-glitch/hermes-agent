@@ -25,7 +25,8 @@ import { sessionTitle } from '../../sessions/title'
 import { useDivisions } from '../../sessions/grouped'
 import { useEveryProfileSessions, rowKey, profileScope } from '../../sessions/every-profile'
 import { SessionCard } from '../../sessions/card'
-import { SessionMenu } from '../../menus/session-menu'
+import { BranchMarker } from '../../sessions/branch-marker'
+import { SessionMenu, useSessionMenu } from '../../menus/session-menu'
 import { Codicon } from '../../ui/icon'
 import { rowAge } from '../../ui/time'
 import './sidebar.css'
@@ -40,12 +41,14 @@ const NAV = [
 
 const SessionRow = ({
   session,
+  parent,
   now,
   reorder,
   showOwner = false,
   profile,
 }: {
   readonly session: Session
+  readonly parent?: Session | undefined
   readonly now: number
   readonly reorder: boolean
   readonly showOwner?: boolean
@@ -59,11 +62,13 @@ const SessionRow = ({
   const live = useRowLive(profile, session.id)
   const shown = useShown(profile, session, live.state)
   const color = useSessionColor(profile, session)
+  const context = useSessionMenu()
   if (!shown) return null
   return (
     <div
       aria-current={open.selected ? 'page' : undefined}
       className="classic-session-row"
+      onContextMenu={context.onContextMenu}
       data-selected={open.selected}
       data-unread={session.unread}
       data-card={card}
@@ -77,6 +82,7 @@ const SessionRow = ({
         />
       )}
       <span aria-hidden className="classic-session-dot" />
+      <BranchMarker profile={profile} session={session} parent={parent} />
       <button className="classic-session-title" style={{ color }} onClick={open.go} type="button">
         {card ? <SessionCard row={session} profile={profile} title={title} /> : title}
       </button>
@@ -85,6 +91,7 @@ const SessionRow = ({
         {rowAge(t, now, session.last_active_at * 1000)}
       </time>
       <SessionMenu
+        menu={context.menu}
         chat={{ profile, session: session.id }}
         className="classic-session-actions"
         label={t.t('sidebar.row.sessionActions')}
@@ -212,16 +219,19 @@ const Sessions = ({
         </div>
         {(folded.has('sessions') ? [] : grouped).map(row => {
           if (row.kind === 'row')
-            return hiddenBucket ? null : (
-              <SessionRow
-                key={rowKey(backends.connection, row.item)}
-                now={now}
-                profile={row.item.profile}
-                showOwner={multi}
-                reorder
-                session={row.item.session}
-              />
-            )
+            return hiddenBucket
+              ? null
+              : [row.item, ...row.branches].map(child => (
+                  <SessionRow
+                    key={rowKey(backends.connection, child)}
+                    now={now}
+                    profile={child.profile}
+                    showOwner={multi}
+                    reorder
+                    parent={row.item.session}
+                    session={child.session}
+                  />
+                ))
           hiddenBucket = folded.has(row.key)
           return (
             <div className="classic-divider" key={row.key}>

@@ -11,8 +11,10 @@ import { createContext, useContext, useEffect, useMemo, useRef, useState, type R
 import { useStickToBottom } from 'use-stick-to-bottom'
 
 import { useServices } from '../app/services'
-import { useChatProfile } from '../app/chat-profile'
+import { useChatTab } from '../app/chat-profile'
+import { emptyDraft, insertText } from '../composer/draft'
 import { openChatTab, runAction } from '../menus/session-actions'
+import { InlineDelivery } from '../artifacts/inline-delivery'
 import { AssistantMessage } from '../artifacts/card'
 import { derive } from '../core/store'
 import { useStore } from '../core/react'
@@ -22,8 +24,9 @@ import { prompts as openPrompts, shownStatus, thread } from '../transcript/view'
 import { Codicon } from '../ui/icon'
 import { clockTime } from '../ui/time'
 import { ReadAloud } from '../voice/read-aloud'
-import { Markdown } from './markdown'
+import { Markdown, withDeliveries } from './markdown'
 import { ThreadSession } from './thread-session'
+import { JumpToBottom, Timeline, useHistoryNavigation } from './timeline'
 import { PromptCard } from './prompt-card'
 import { PromptRow, RerunContext, resent, type PinState, type Rerun } from './prompt-row'
 import { project, workDuration, type Block, type Item, type PromptBlock, type ResponseBlock } from './project'
@@ -31,6 +34,8 @@ import { toolLineTitle } from './tool-title'
 import { ReviewNote, reviewOf } from './review-note'
 import './thread.css'
 import { AgentOrb } from '../ui/agent-orb'
+
+const replies = withDeliveries(InlineDelivery)
 
 /** Seconds since `from` (ms), ticking once a second while shown. */
 const useElapsed = (from: number | null): number => {
@@ -200,7 +205,7 @@ const ItemView = ({
       return (
         <div className="response-text">
           <AssistantMessage value={item.message}>
-            <Markdown live={live} text={item.text} />
+            <Markdown live={live} text={item.text} components={replies} />
           </AssistantMessage>
         </div>
       )
@@ -276,7 +281,7 @@ const Footer = ({ block, live }: { readonly block: ResponseBlock; readonly live:
               t.t('assistant.thread.refresh'),
               'refresh',
               () => {
-                if (prompt !== null && from !== null) rerun(from, prompt.text, prompt.attachments)
+                if (prompt !== null && from !== null) void rerun(from, prompt.text, prompt.attachments)
               },
               live || from === null,
             )}
@@ -373,6 +378,16 @@ const BlockView = ({
   const { t } = useServices()
   switch (block.kind) {
     case 'prompt':
+      if (block.widget)
+        return (
+          <details className="widget-receipt">
+            <summary>
+              <Codicon name="browser" /> {block.widget.split(/[\\/]/).at(-1)}
+            </summary>
+            <small>{block.widget}</small>
+            <p>{block.text}</p>
+          </details>
+        )
       return <PromptRow block={block} onStop={onStop} pin={pin} />
     case 'response':
       return <ResponseView block={block} timings={timings} />
@@ -482,7 +497,8 @@ export const Thread = ({
 }) => {
   const services = useServices()
   const { t } = services
-  const profile = useChatProfile()
+  const tab = useChatTab()
+  const { profile } = tab
   const pin = usePinState(density)
   const branch = useMemo(
     () => (through: MessageId | null) => {
@@ -495,9 +511,18 @@ export const Thread = ({
     [live, services, profile],
   )
   const rerun = useMemo<Rerun>(
-    () => (from, text, attachments) =>
-      void live.rerun(from, { text, attachments: resent(attachments) }).catch(() => undefined),
-    [live],
+    () => async (from, text, attachments) => {
+      const files = resent(attachments)
+      const result = await live.rerun(from, { text, attachments: files })
+      if (result === null) return t.t('desktop.sessionBusy')
+      if (!('refused' in result)) return null
+      // The editor belongs to the old row. After a successful rewind it is gone, so
+      // preserve a refused replacement in this pane's composer for another attempt.
+      if (result.rewound && tab.route.kind === 'session' && tab.route.session === live.id)
+        tab.buffer.restore(insertText(emptyDraft, 0, text), files)
+      return result.refused
+    },
+    [live, tab, t],
   )
   const rowsStore = useMemo(() => derive(live.transcript, thread), [live])
   const statusStore = useMemo(() => derive(live.transcript, shownStatus), [live])
@@ -510,7 +535,9 @@ export const Thread = ({
   const stop = (): void => void live.interrupt().catch(() => undefined)
   // The one writer of the scroll position (main's library and settings): follow the end while the reader
   // is there, let go when they scroll up, take hold again at the bottom; snap, never spring.
-  const { scrollRef, contentRef } = useStickToBottom({ initial: 'instant', resize: 'instant' })
+  const scroll = useStickToBottom({ initial: 'instant', resize: 'instant' })
+  const history = useHistoryNavigation(live, scroll)
+  const hidden = useStore(services.prefs, p => p['hermes.desktop.hideThreadTimeline'] === 'true')
   const last = blocks.at(-1)
   const awaiting = status.running && (last === undefined || last.kind === 'prompt')
   const promptBlocks = blocks.filter((b): b is PromptBlock => b.kind === 'prompt')
@@ -525,9 +552,10 @@ export const Thread = ({
       data-pinned={pin?.pinned ?? true}
       data-running={status.running}
     >
-      <div className="thread-scroll" ref={scrollRef}>
+      <div className="thread-scroll" ref={scroll.scrollRef} onWheel={event => history.wheel(event.deltaY)}>
         {header}
-        <div className="thread-body" ref={contentRef}>
+        <div className="thread-body" ref={scroll.contentRef}>
+          {history.button}
           <BranchFrom value={branch}>
             <RerunContext value={rerun}>
               <ThreadSession value={live}>
@@ -554,19 +582,10 @@ export const Thread = ({
           <div className="thread-tail" />
         </div>
       </div>
-      {density === 'full' && (
-        <nav aria-label="Conversation timeline" className="thread-timeline">
-          <div>
-            <div>
-              {promptBlocks.map(block => (
-                <button aria-label={block.text} className="timeline-tick" key={block.key} type="button">
-                  <span />
-                </button>
-              ))}
-            </div>
-          </div>
-        </nav>
+      {density === 'full' && !hidden && (promptBlocks.length > 0 || history.showEarlier !== null) && (
+        <Timeline scroll={scroll} prompts={promptBlocks} history={history} />
       )}
+      <JumpToBottom scroll={scroll} history={history} />
     </div>
   )
 }

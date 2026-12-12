@@ -32,18 +32,18 @@ for (const shell of ['classic', 'portal'] as const) {
       await first.type('Blue briefing')
       await first.eval("document.querySelector('.cron-form textarea').focus()")
       await first.type('Summarize the project.')
+      await first.click('.cron-destinations input[value="inbox"]')
       await first.eval(`(() => {
-        for (const value of ['inbox','skip']) {
-          const select = document.querySelector('.cron-form option[value="'+value+'"]').parentElement
-          select.value = value
-          select.dispatchEvent(new Event('change', { bubbles: true }))
-        }
+        const select = document.querySelector('.cron-form option[value="skip"]').parentElement
+        select.value = 'skip'
+        select.dispatchEvent(new Event('change', { bubbles: true }))
       })()`)
       await first.click('.cron-form .app-dialog-button[data-variant="primary"]')
       const trigger = `[...document.querySelectorAll('.panel-action')].find(e => e.textContent.trim() === 'Trigger now')`
       await first.waitFor(`!!(${trigger})`, 'the scheduled job')
-      const saved = JSON.parse(readFileSync(join(w.home, "cron/jobs.json"), "utf8"))
+      const saved = JSON.parse(readFileSync(join(w.home, 'cron/jobs.json'), 'utf8'))
       expect(saved.jobs[0].catch_up).toBe(false)
+      expect(saved.jobs[0].deliver).toBe('local,inbox')
       await first.eval(`(${trigger}).click()`)
       await first.waitFor(
         `document.querySelector('${badge}')?.textContent === '1'`,

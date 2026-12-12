@@ -185,7 +185,8 @@ test('classic: show all profiles, group identical chat IDs and rename just the s
     await pick(first, 'menuitemradio', 'Gateway & profile')
     await first.waitFor("document.querySelectorAll('.classic-divider').length===2", 'two profile sections')
     await first.press('Escape')
-    await first.waitFor("document.querySelectorAll('[role=menu]').length===1", 'top-level filters')
+    await first.waitFor("!document.querySelector('[role=menu]')", 'Escape closes the grouping menu')
+    await openMenu(first, filter, 'top-level filters')
     await pick(first, 'menuitemcheckbox', 'Inbox style')
     await first.waitFor("document.querySelectorAll('.session-card').length===2", 'expanded rows')
     await first.press('Escape')
@@ -217,3 +218,47 @@ test('classic: show all profiles, group identical chat IDs and rename just the s
     )
   })
 }, 120_000)
+
+for (const shell of SHELLS) {
+  test(`${shell}: right-click a chat to branch and jump back to the parent`, async () => {
+    const w = await World.create([{ text: 'One shared answer.' }])
+    world = w
+    w.seed('The original question')
+    const window = await w.launch({ prefs: prefs(shell) })
+    await guard(w, window, `fork-${shell}`, async () => {
+      const original =
+        "[...document.querySelectorAll('.portal-chat-row-main, .classic-session-title')].find(e=>e.innerText.trim()==='The original question')"
+      await window.waitFor(`!!(${original})`, 'the original chat')
+      await window.eval(`(${original}).click()`)
+      await window.waitFor(has('One shared answer.'), 'the answer')
+      const start = await window.eval<string>('location.hash')
+      const branch = async () => {
+        const previous = await window.eval<string>('location.hash')
+        await window.eval(
+          `(${original}).dispatchEvent(new MouseEvent('contextmenu', {bubbles:true, cancelable:true, button:2}))`,
+        )
+        await pick(window, 'menuitem', 'Branch')
+        await window.waitFor(
+          `location.hash !== ${JSON.stringify(previous)} && !!document.querySelector('[data-selected="true"] .session-branch') && ${has('One shared answer.')}`,
+          'a selected fork with the same answer',
+        )
+      }
+      await branch()
+      await branch()
+      await branch()
+      if (shell === 'portal') {
+        await window.waitFor("!!document.querySelector('.portal-more-branches')", 'one more branch')
+        await window.click('.portal-more-branches')
+      }
+      await window.waitFor("document.querySelectorAll('.session-branch').length===3", 'all three forks')
+      await window.click('.session-branch')
+      await window.waitFor(
+        `location.hash === ${JSON.stringify(start)} && (${original}).parentElement.dataset.selected === 'true'`,
+        'the originating chat',
+      )
+      expect(await window.eval<string>("document.querySelector('.session-branch').ariaLabel")).toContain(
+        'The original question',
+      )
+    })
+  }, 120_000)
+}

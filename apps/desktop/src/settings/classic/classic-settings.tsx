@@ -182,7 +182,7 @@ const Body = ({ def, page }: { readonly def: TabDef; readonly page: string | nul
 }
 
 export const ClassicSettings = ({ place }: { readonly place: SettingsPlace }) => {
-  const { t, navigate } = useServices()
+  const { chat, t, navigate } = useServices()
   const tab = place.view === 'home' ? 'config:model' : place.view
   // Classic has no Usage or System settings pages: those links open the Command Center's panels.
   if (tab === 'usage' || tab === 'system') return <CommandCenter section={tab} />
@@ -195,7 +195,7 @@ export const ClassicSettings = ({ place }: { readonly place: SettingsPlace }) =>
             <button
               aria-label={t.t('settings.closeSettings')}
               className="sc-close"
-              onClick={() => navigate({ kind: 'new-chat' })}
+              onClick={() => navigate(chat.get())}
               type="button"
             >
               <Codicon name="close" />

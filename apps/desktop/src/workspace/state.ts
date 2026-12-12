@@ -5,6 +5,7 @@ import type { Bridge } from '@hermes/desktop-ipc'
 import type { Project, Projects } from '@hermes/wire'
 
 import type { Backends } from '../app/backends'
+import { createBrowserTabs } from '../browser/tabs'
 import { createLibrary } from '../artifacts/library'
 import { createShelves } from '../artifacts/documents'
 import { createResource } from '../core/latest'
@@ -37,6 +38,7 @@ export const createWorkspace = (
   const ready = local ? defaultDir.load('desktop') : Promise.resolve()
   return {
     tabs,
+    browser: createBrowserTabs(),
     worktreeOpen: createStore(false),
     library: createLibrary(backends),
     artifacts: createShelves(),

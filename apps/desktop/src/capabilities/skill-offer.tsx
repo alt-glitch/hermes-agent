@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useState } from 'react'
 
 import { useServices } from '../app/services'
-import { Markdown } from '../conversation/markdown'
 import { createResource } from '../core/latest'
 import { useStore } from '../core/react'
 import { Button } from '../ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '../ui/dialog'
 import { Input } from '../ui/input'
+import { SkillSearch } from './skill-search'
 
 interface Props {
   readonly profile: string
@@ -25,21 +25,27 @@ export const SkillOfferDialog = ({ profile, identifier, close, refresh }: Props)
     [profile, backends],
   )
   const state = useStore(read.state)
-  const [input, setInput] = useState(identifier)
+  const [selected, select] = useState(identifier)
+  const [consent, setConsent] = useState(false)
   const [category, setCategory] = useState('')
   const [pending, setPending] = useState(false)
   const [failure, setFailure] = useState('')
-  const preview = state.value
+  const preview = selected && selected === state.scope ? state.value : null
+  const blocked = preview && preview.trust !== 'builtin' && preview.verdict === 'dangerous'
+  const review = preview?.trust === 'community' && preview.verdict === 'caution'
   const busy = pending || state.status === 'loading'
   useEffect(() => {
     if (identifier) void read.load(identifier)
   }, [identifier, read])
-  const inspect = () => {
+  const inspect = (id: string) => {
     setFailure('')
-    void read.load(input.trim())
+    setConsent(false)
+    select(id)
+    if (id) void read.load(id)
+    else setCategory('')
   }
   const install = async () => {
-    if (!preview || busy || state.status !== 'ready') return
+    if (!preview || busy || blocked || (review && !consent) || state.status !== 'ready') return
     setPending(true)
     setFailure('')
     try {
@@ -48,6 +54,7 @@ export const SkillOfferDialog = ({ profile, identifier, close, refresh }: Props)
         identifier: preview.identifier,
         revision: preview.revision,
         category: category.trim(),
+        ...(review && consent ? { force: true } : {}),
       })
       await refresh()
       close()
@@ -63,10 +70,6 @@ export const SkillOfferDialog = ({ profile, identifier, close, refresh }: Props)
         ? state.error.message
         : t.t('skills.hub.previewFailed')
       : failure
-  const blocked =
-    preview &&
-    (preview.upstream || !preview.identifier.startsWith('official/')) &&
-    preview.verdict === 'dangerous'
   return (
     <Dialog
       open
@@ -75,44 +78,38 @@ export const SkillOfferDialog = ({ profile, identifier, close, refresh }: Props)
       }}
     >
       <DialogContent closeLabel={pending ? null : t.t('common.close')} className="max-w-[min(92vw,46rem)]">
-        <DialogTitle>{preview?.name || t.t('skills.hub.preview')}</DialogTitle>
+        <DialogTitle>
+          {preview?.name || t.t(selected ? 'skills.hub.preview' : 'skills.hub.searchPlaceholder')}
+        </DialogTitle>
         <DialogDescription className="wrap-anywhere">
-          {profile} · {preview?.identifier || identifier || 'SKILL.md'}
+          {profile} · {preview?.identifier || selected || 'SKILL.md'}
           {preview?.upstream && <> · {preview.upstream}</>}
+          {preview && <> · {preview.trust}</>}
         </DialogDescription>
-        {!identifier && !preview && (
-          <form
-            className="grid gap-2"
-            onSubmit={event => {
-              event.preventDefault()
-              inspect()
-            }}
-          >
-            <label className="grid gap-1 text-xs">
-              {t.t('catalog.source')}
-              <Input
-                name="identifier"
-                value={input}
-                required
-                disabled={busy}
-                onChange={e => setInput(e.currentTarget.value)}
-                placeholder="https://example.org/SKILL.md"
-              />
-            </label>
-            <Button type="submit" disabled={busy || !input.trim()}>
-              {t.t('skills.hub.preview')}
-            </Button>
-          </form>
+        {!identifier && (
+          <div hidden={!!selected}>
+            <SkillSearch profile={profile} inspect={inspect} />
+          </div>
         )}
-        {issue && (
+        {!identifier && selected && (
+          <Button
+            variant="ghost"
+            className="justify-self-start"
+            disabled={pending}
+            onClick={() => inspect('')}
+          >
+            {t.t('common.back')}
+          </Button>
+        )}
+        {selected && issue && (
           <div role="alert" className="cap-error">
             {issue}{' '}
-            <Button variant="textStrong" disabled={busy} onClick={inspect}>
+            <Button variant="textStrong" disabled={busy} onClick={() => inspect(selected)}>
               {t.t('common.retry')}
             </Button>
           </div>
         )}
-        {state.status === 'loading' && <p role="status">{t.t('common.loading')}</p>}
+        {selected && state.status === 'loading' && <p role="status">{t.t('common.loading')}</p>}
         {preview && state.status === 'ready' && (
           <>
             <div className="flex items-end gap-3">
@@ -129,7 +126,11 @@ export const SkillOfferDialog = ({ profile, identifier, close, refresh }: Props)
                   }
                 />
               </label>
-              <Button disabled={busy || !!blocked} loading={pending} onClick={() => void install()}>
+              <Button
+                disabled={busy || !!blocked || (review && !consent)}
+                loading={pending}
+                onClick={() => void install()}
+              >
                 {t.t(pending ? 'skills.hub.installing' : 'skills.hub.install')}
               </Button>
             </div>
@@ -155,15 +156,25 @@ export const SkillOfferDialog = ({ profile, identifier, close, refresh }: Props)
                   <p key={i}>{finding}</p>
                 ))}
               </details>
+              {review && (
+                <label className="flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    checked={consent}
+                    disabled={busy}
+                    onChange={event => setConsent(event.currentTarget.checked)}
+                  />
+                  I reviewed the scan and trust this community skill.
+                </label>
+              )}
               {blocked && (
                 <p role="alert" className="cap-error">
                   {t.t('skills.hub.policyBlock')}
                 </p>
               )}
             </div>
-            <div className="cap-doc">
-              <Markdown live={false} text={preview.content} />
-            </div>
+            {/* Show every instruction as written, without loading remote images or rendering HTML. */}
+            <pre className="cap-doc whitespace-pre-wrap text-xs">{preview.content}</pre>
           </>
         )}
       </DialogContent>

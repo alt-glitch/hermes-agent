@@ -82,3 +82,12 @@
   background-color: var(--ui-bg-elevated, var(--background));
   color: var(--ui-text-primary, var(--foreground));
 }
+
+.quick-entry-problem {
+  max-height: 36px;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  color: var(--ui-text-danger, var(--foreground));
+  font-size: 12px;
+  line-height: 16px;
+}

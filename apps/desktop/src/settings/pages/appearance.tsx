@@ -32,6 +32,7 @@ const TOURS_KEY = 'hermes.desktop.tours.v1'
 const TIPS_KEY = 'hermes.desktop.tips.rotation.v1'
 const INTRO_KEY = 'hermes.desktop.intro-splash.v1'
 const PRICING_KEY = 'hermes.desktop.model-pricing.v1'
+const TIMELINE_KEY = 'hermes.desktop.hideThreadTimeline'
 const RESUME_KEY = 'hermes.desktop.resumeLastSession.v1'
 
 /** Each language by its own name (main's locale table). */
@@ -539,6 +540,12 @@ const PreferenceRows = () => (
       fallback={false}
       prefKey={PRICING_KEY}
       title="settings.appearance.modelPricingTitle"
+    />
+    <FlagRow
+      description="settings.appearance.hideThreadTimelineDesc"
+      fallback={false}
+      prefKey={TIMELINE_KEY}
+      title="settings.appearance.hideThreadTimelineTitle"
     />
     <FlagRow
       description="settings.appearance.resumeLastSessionDesc"

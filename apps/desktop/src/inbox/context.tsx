@@ -100,7 +100,7 @@ export const InboxBadge = () => {
 }
 
 /** Opening a result through history or a restored tab clears the same watermark. */
-export const useScheduledResult = (session: SessionId, fallback: 'closed'|'running'|null) => {
+export const useScheduledResult = (session: SessionId, fallback: 'closed' | 'running' | null) => {
   const { translator, toasts } = useServices()
   const inbox = useInbox()
   const profile = useChatProfile()

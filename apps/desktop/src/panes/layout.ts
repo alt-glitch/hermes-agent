@@ -5,7 +5,7 @@ import type { KeyValue } from '../core/kv'
 import { createStore, type ReadStore } from '../core/store'
 
 type Shell = 'classic' | 'portal'
-type Side = 'files' | 'review' | null
+type Side = 'files' | 'review' | 'browser' | null
 
 interface Arrangement {
   readonly flipped: boolean
@@ -48,7 +48,7 @@ const valid = (data: unknown): data is Arrangement =>
   'status' in data &&
   typeof data.status === 'boolean' &&
   'side' in data &&
-  (data.side === null || data.side === 'files' || data.side === 'review') &&
+  (data.side === null || data.side === 'files' || data.side === 'review' || data.side === 'browser') &&
   'chatWidth' in data &&
   typeof data.chatWidth === 'number' &&
   data.chatWidth === bounded(data.chatWidth) &&

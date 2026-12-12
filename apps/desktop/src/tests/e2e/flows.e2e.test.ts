@@ -5,6 +5,7 @@
  * see a failed turn's words.
  */
 
+import { Database } from 'bun:sqlite'
 import { afterEach, expect, test } from 'bun:test'
 import {
   appendFileSync,
@@ -13,6 +14,7 @@ import {
   mkdirSync,
   readdirSync,
   readFileSync,
+  renameSync,
   writeFileSync,
 } from 'node:fs'
 import { join } from 'node:path'
@@ -656,3 +658,130 @@ for (const shell of SHELLS) {
     })
   }, 120_000)
 }
+
+for (const shell of SHELLS) {
+  test(`${shell}: edit a photo prompt after restart and recover a missing staged file`, async () => {
+    const w = await World.create([{ text: 'First picture answer.' }, { text: 'Revised picture answer.' }], {
+      aux: 'Photo notes',
+    })
+    world = w
+    appendFileSync(
+      join(w.home, 'config.yaml'),
+      '  supports_vision: true\nauxiliary:\n  background_review:\n    enabled: false\n',
+    )
+    const photo = join(w.dir, 'tile.png')
+    const bytes = readFileSync(join(import.meta.dir, '../../../../../tests/differential/fixtures/red.png'))
+    writeFileSync(photo, bytes)
+    const first = await w.launch({ prefs: prefs(shell) })
+    await guard(w, first, 'photo-first-' + shell, async () => {
+      await dropFile(first, photo)
+      await sendPrompt(first, shell, 'What shape?')
+      await first.waitFor(has('First picture answer.'), 'first photo answer')
+      await first.waitFor(
+        `!document.querySelector('[aria-label="Stop"]') && ${has('Photo notes')}`,
+        'a named chat',
+      )
+    })
+    const directory = join(w.home, 'attachments')
+    const id = readdirSync(directory)[0]
+    if (!id) throw new Error('No upload was staged')
+    const staged = join(directory, id, 'tile.png')
+    const backup = join(w.dir, 'kept.png')
+    const second = await w.launch({ prefs: prefs(shell) })
+    await guard(w, second, 'photo-edit-' + shell, async () => {
+      await openRow(second, 'Photo notes')
+      await second.waitFor(
+        "document.querySelector('.prompt-attachment')?.innerText.includes('tile.png')",
+        'original staged photo',
+      )
+      await second.click('button.prompt-bubble[aria-label="Edit message"]')
+      await second.waitFor(
+        "document.activeElement?.classList.contains('prompt-edit-field')",
+        'editing the prompt',
+      )
+      expect(await second.text('.prompt-edit-field')).toBe('What shape?')
+      await second.eval("document.activeElement.textContent=''")
+      await second.type('What color?')
+      renameSync(staged, backup)
+      const sent = w.requests().length
+      await second.press('Enter')
+      await second.waitFor(
+        "document.querySelector('.prompt-edit-error')?.innerText.includes('tile.png')",
+        'an actionable refusal',
+      )
+      expect(w.requests().length).toBe(sent)
+      expect(await second.text('.prompt-edit-field')).toBe('What color?')
+      expect(await second.eval<boolean>(has('First picture answer.'))).toBe(true)
+      renameSync(backup, staged)
+      await second.click('.prompt-edit-send')
+      await second.waitFor(has('Revised picture answer.'), 'the edited photo reply')
+      expect(await second.eval<boolean>(has('First picture answer.'))).toBe(false)
+      const request = w.requests().findLast(r => r.body['tools'])?.body['messages']
+      const content = field(isJson(request) && isJsonArray(request) ? request.at(-1) : null, 'content')
+      expect(
+        isJsonArray(content) &&
+          content.some(
+            part =>
+              field(field(part, 'image_url'), 'url') === 'data:image/png;base64,' + bytes.toString('base64'),
+          ),
+      ).toBe(true)
+      expect(JSON.stringify(content)).toContain('What color?')
+    })
+  }, 120_000)
+}
+
+const selectedPrompt = (n: number) =>
+  `document.querySelector('.timeline-tick[aria-current]')?.ariaLabel === 'Question ${n}'`
+
+run(
+  'page through the transcript and jump along the timeline',
+  [{ text: 'The first reply.' }],
+  async (_w, window) => {
+    await openRow(window, 'Earliest question')
+    const viewport = "document.querySelector('.thread-scroll')"
+    const prompts = "[...document.querySelectorAll('.prompt-text')].map(e => e.innerText)"
+    const earlier = '.timeline-tick[aria-label="Show earlier messages"]'
+    await window.waitFor(`${prompts}.length === 25 && ${viewport}.scrollTop > 200`, 'the latest page')
+    expect(await window.eval<string[]>(prompts)).not.toContain('Earliest question')
+    await window.click(earlier)
+    await window.waitFor(`${prompts}.length === 50 && ${viewport}.scrollTop < 1`, 'the previous page')
+    await window.click('.thread-earlier button')
+    await window.waitFor(
+      `${prompts}.length === 63 && !document.querySelector('.thread-earlier')`,
+      'all three pages',
+    )
+    expect(await window.eval<string[]>(prompts)).toEqual([
+      'Earliest question',
+      ...Array.from({ length: 62 }, (_, n) => 'Question ' + (n + 1)),
+    ])
+    await window.click('.timeline-tick[aria-label="Question 16"]')
+    await window.waitFor(selectedPrompt(16), 'the prompt under the timeline marker')
+    await window.eval(`document.querySelector('.timeline-tick[aria-current]').focus()
+      document.activeElement.dispatchEvent(new KeyboardEvent('keydown', {key:'ArrowDown', bubbles:true}))`)
+    await window.press('Enter')
+    await window.waitFor(selectedPrompt(17), 'the next prompt via the keyboard')
+    await window.click('.thread-jump-bottom')
+    await window.waitFor(
+      `${viewport}.scrollHeight - ${viewport}.clientHeight - ${viewport}.scrollTop < 2 && !document.querySelector('.thread-jump-bottom')`,
+      'following the newest reply again',
+    )
+  },
+  w => {
+    w.seed('Earliest question')
+    const db = new Database(join(w.home, 'state.db'))
+    try {
+      db.transaction(() => {
+        const insert = db.prepare(
+          'INSERT INTO messages (session_id,role,content,timestamp,message_uid) SELECT id,?,?,started_at+?,? FROM sessions WHERE rowid=1',
+        )
+        for (let n = 1; n <= 62; n++) {
+          insert.run('user', 'Question ' + n, n * 2, 'question-' + n)
+          insert.run('assistant', 'Reply ' + n, n * 2 + 1, 'answer-' + n)
+        }
+        db.run("UPDATE sessions SET message_count=126,title='Earliest question' WHERE rowid=1")
+      })()
+    } finally {
+      db.close()
+    }
+  },
+)

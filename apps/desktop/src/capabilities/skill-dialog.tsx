@@ -47,6 +47,7 @@ export const SkillDialog = ({ profile, skill, close, refresh }: Props) => {
       const client = await backends.client(profile)
       if (draft === null) {
         read.push(name, await client.call('skills.lock', { name, locked: !before.locked }))
+        await refresh()
       } else {
         const updated = await client.call('skills.edit', { name, content: draft, revision: before.revision })
         read.push(name, updated)

@@ -504,6 +504,7 @@ export const draw = (
   t: Transcript,
   prompt: {
     readonly request: RequestId
+    readonly widget?: string
     readonly text: string
     readonly attachments: readonly Attachment[]
     readonly at?: number
@@ -514,6 +515,7 @@ export const draw = (
   const pending = new Map(t.pending)
   pending.set(prompt.request, {
     request: prompt.request,
+    ...(prompt.widget ? { widget: prompt.widget } : {}),
     text: prompt.text,
     attachments: prompt.attachments,
     at: prompt.at ?? null,

@@ -5,10 +5,12 @@ import { useServices } from '../app/services'
 import { Button } from '../ui/button'
 import { Codicon } from '../ui/icon'
 import { Switch } from '../ui/switch'
+import { Controls, order } from './controls'
 import { useInventory, type Inventory } from './inventory'
 
 import { SkillDialog } from './skill-dialog'
 import { SkillOfferDialog } from './skill-offer'
+import { SkillUpdatesDialog } from './skill-updates'
 
 const offers = async (client: WireClient) => (await client.call('skills.catalog')).skills
 
@@ -24,6 +26,8 @@ export const Skills = ({ profile, catalog, needle }: Props) => {
   const [category, setCategory] = useState('')
   const [source, setSource] = useState('')
   const [list, setList] = useState(false)
+  const [sort, setSort] = useState('most')
+  const [updates, setUpdates] = useState(false)
   const [identifier, preview] = useState<string | null>(null)
   const optional = useInventory(profile, offers)
   const refresh = async () => {
@@ -51,17 +55,19 @@ export const Skills = ({ profile, catalog, needle }: Props) => {
       ),
   )
   const sources = [...new Set(rows.map(skill => skill.source))]
-  const shown = rows.filter(
-    skill =>
-      (!category || skill.category === category) &&
-      (!source || skill.source === source) &&
-      [skill.name, skill.command ?? '', skill.description, skill.category].some(term =>
-        term.toLowerCase().includes(needle),
-      ),
-  )
-  const change = (name: string, enabled: boolean) =>
+  const shown = rows
+    .filter(
+      skill =>
+        (!category || skill.category === category) &&
+        (!source || skill.source === source) &&
+        [skill.name, skill.command ?? '', skill.description, skill.category].some(term =>
+          term.toLowerCase().includes(needle),
+        ),
+    )
+    .toSorted(order(sort))
+  const change = (names: readonly string[], enabled: boolean) =>
     catalog.write(async client => {
-      await client.call('skills.enable', { name, enabled })
+      await client.call('skills.set_enabled', { names, enabled })
       await slashCommands(profile).load(profile)
     })
   return (
@@ -91,6 +97,11 @@ export const Skills = ({ profile, catalog, needle }: Props) => {
           ))}
         </select>
         <span className="ms-auto">{t.t('catalog.results', { count: shown.length + matches.length })}</span>
+        {rows.some(row => row.source === 'hub') && (
+          <Button variant="outline" onClick={() => setUpdates(true)}>
+            <Codicon name="cloud-download" /> {t.t('skills.plugins.checkForUpdates')}
+          </Button>
+        )}
         <Button variant="outline" onClick={() => preview('')}>
           <Codicon name="add" /> {t.t('skills.hub.install')}
         </Button>
@@ -103,6 +114,15 @@ export const Skills = ({ profile, catalog, needle }: Props) => {
           <Codicon name={list ? 'layout' : 'list-flat'} />
         </Button>
       </div>
+      {shown.length > 0 && (
+        <Controls
+          selected={shown.filter(skill => !skill.essential)}
+          disabled={catalog.disabled}
+          sort={sort}
+          setSort={setSort}
+          change={change}
+        />
+      )}
       {optional.error && (
         <p className="cap-error" role="alert">
           {optional.error}{' '}
@@ -111,6 +131,7 @@ export const Skills = ({ profile, catalog, needle }: Props) => {
           </Button>
         </p>
       )}
+      {updates && <SkillUpdatesDialog profile={profile} close={() => setUpdates(false)} refresh={refresh} />}
       {identifier !== null && (
         <SkillOfferDialog
           profile={profile}
@@ -137,17 +158,22 @@ export const Skills = ({ profile, catalog, needle }: Props) => {
           <article key={skill.name} className="cap-card" data-skill={skill.name}>
             <button className="cap-open" type="button" onClick={() => select(skill)}>
               <span>{skill.category}</span>
-              <strong>{skill.name}</strong>
+              <strong>
+                {skill.name} {skill.locked && <Codicon name="lock" />}
+              </strong>
               <span>{skill.description || t.t('skills.noDescription')}</span>
             </button>
             <div className="cap-actions">
               <small>{labels[skill.source]}</small>
+              {skill.usage !== null && skill.usage > 0 && (
+                <span className="ms-auto text-xs">{t.t('skills.usageCount', { count: skill.usage })}</span>
+              )}
               <Switch
                 size="xs"
                 aria-label={skill.name}
-                disabled={catalog.disabled}
+                disabled={catalog.disabled || skill.essential}
                 checked={skill.enabled}
-                onCheckedChange={enabled => void change(skill.name, enabled)}
+                onCheckedChange={enabled => void change([skill.name], enabled)}
               />
             </div>
           </article>

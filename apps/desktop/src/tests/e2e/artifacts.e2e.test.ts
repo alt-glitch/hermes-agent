@@ -69,6 +69,18 @@ for (const shell of ['portal', 'classic'] as const) {
         'saved output',
       )
       route = await app.eval<string>('location.hash')
+      await app.waitFor(
+        'document.querySelector(\'.response-text .inline-delivery button[title="brief.md"]\')?.getBoundingClientRect().width > 40 && document.querySelector(".response-text .inline-delivery img")?.naturalWidth===20',
+        'completed deliveries render in the assistant reply',
+      )
+      expect(await app.text('.response-text')).not.toContain('MEDIA:')
+      await app.click('.response-text .inline-delivery button[title="brief.md"]')
+      await app.waitFor(
+        'document.querySelector(".library-preview [data-streamdown=strong]")?.textContent==="generated"',
+        'inline delivery preview',
+      )
+      await app.press('Escape')
+      await app.waitFor('!document.querySelector(".library-preview")', 'closed delivery')
       await app.click('button[aria-label="Chat items"]')
       await app.waitFor(
         'document.querySelectorAll(".chat-items [data-kind=files] > button").length === 2 && !!document.querySelector(".chat-items [data-kind=web] > button")',
@@ -293,5 +305,88 @@ test('portal: artifact library pages and zooms without losing the active collect
       'document.querySelector(".library-filter input")?.value==="brief.md" && !document.querySelector(".library-tile")',
       'all tab search restored',
     )
+  })
+}, 120_000)
+
+test('portal: inline widget requires confirmation, updates after the turn and discloses its source on restart', async () => {
+  const file = 'weekly chart.html'
+  const html = [
+    '<section style="height:186px">This week</section>',
+    '<script>',
+    'addEventListener("DOMContentLoaded", async () => {',
+    '  let access=false; try { access=!!parent.document } catch {}',
+    '  const rejected = await window.hermes.send("a".repeat(501))',
+    '  parent.postMessage({probe: {access, origin:self.origin, rejected,',
+    '    themed:!!getComputedStyle(document.body).getPropertyValue("--foreground")}}, "*")',
+    '  const ack = await window.hermes.send("Plot next week")',
+    '  parent.postMessage({widgetReceipt:ack}, "*")',
+    '})',
+    '</script>',
+  ].join('\n')
+  const w = await World.create(
+    dir => {
+      const target = join(dir, 'home', 'artifacts', file)
+      return [
+        { text: 'The chart is ready.\n::preview{file="' + target + '" height=400}' },
+        { text: 'I updated the plot.' },
+      ]
+    },
+    { aux: 'Dashboard' },
+  )
+  world = w
+  mkdirSync(join(w.home, 'artifacts'), { recursive: true })
+  const target = join(w.home, 'artifacts', file)
+  writeFileSync(target, html)
+  let route = ''
+  const app = await w.launch()
+  await guard(w, app, 'inline-widget', async () => {
+    await app.eval(
+      'window.addEventListener("message",({data})=>{if(data?.probe) window.probe=data.probe; if(data?.widgetReceipt) window.receipt=data.widgetReceipt})',
+    )
+    await sendPrompt(app, 'portal', 'Show a chart')
+    const probe = await app.waitFor('window.probe', 'an isolated, themed interactive widget')
+    expect(probe).toEqual({
+      access: false,
+      origin: 'null',
+      themed: true,
+      rejected: { ok: false, error: 'too_long', maxLength: 500 },
+    })
+    await app.waitFor(
+      'document.querySelector(".widget iframe")?.offsetHeight===186 && document.querySelector(".widget-confirm")?.textContent.includes("Plot next week")',
+      'a measured frame awaiting approval',
+    )
+    expect(
+      await app.eval(
+        '!!document.querySelector(".widget-receipt") || document.body.innerText.includes("I updated the plot.")',
+      ),
+    ).toBe(false)
+    await app.screenshot(w.dir + '/inline-widget.png')
+    route = await app.eval<string>('location.hash')
+    writeFileSync(target, '<section style="height:222px">Next week</section>')
+    await app.click('.widget-confirm button:last-child')
+    await app.waitFor(
+      'window.receipt?.ok && document.body.innerText.includes("I updated the plot.")',
+      'widget receipt and answer',
+    )
+    await app.waitFor(
+      'document.querySelector(".widget iframe")?.offsetHeight===222 && !document.querySelector(".widget-confirm")',
+      'the refreshed widget',
+    )
+    await app.waitFor(
+      'document.querySelector(".widget-receipt summary")?.textContent.includes("weekly chart.html")',
+      'collapsed source',
+    )
+    expect(await app.eval('document.body.innerText.includes("Plot next week")')).toBe(false)
+  })
+  const next = await w.launch()
+  await guard(w, next, 'inline-widget-resumed', async () => {
+    await next.eval('location.hash=' + JSON.stringify(route))
+    await next.waitFor(
+      'document.querySelector(".widget-receipt summary")?.textContent.includes("weekly chart.html")',
+      'the durable widget request',
+    )
+    await next.click('.widget-receipt summary')
+    expect(await next.text('.widget-receipt p')).toBe('Plot next week')
+    expect(await next.text('.widget-receipt small')).toBe(target)
   })
 }, 120_000)

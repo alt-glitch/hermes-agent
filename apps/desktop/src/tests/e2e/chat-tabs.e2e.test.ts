@@ -56,6 +56,14 @@ for (const shell of ['portal', 'classic'] as const) {
         "document.querySelector('.response-text')?.innerText.includes('Delivered in the second tab.') && !document.querySelector('[aria-label=Stop]')",
         'reply',
       )
+      const active = await app.eval<string>('location.hash')
+      await app.eval(`location.hash = '#/profiles'`)
+      await app.waitFor('!!document.querySelector(".overlay-page, .overlay-backdrop")', 'profile overlay')
+      await app.press('Escape')
+      await app.waitFor(
+        `location.hash === ${JSON.stringify(active)} && document.querySelector('.response-text')?.innerText.includes('Delivered')`,
+        'overlay returned to the same chat',
+      )
       await app.click(first)
       await app.waitFor(`${content}==='Unsent draft' && ${attachment}`, 'first draft still present')
       await chord(app, 'w')

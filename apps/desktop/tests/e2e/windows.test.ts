@@ -135,10 +135,18 @@ describe('the windows beyond the main one', () => {
     const second = await pageOf(app, 'hud')
     expect(await second.eval('window.hermes.boot.window.profile')).toBe('work')
     // The superseded window's close neither brought the app back nor said the HUD closed.
-    expect((await main.pushes('hud.changed')).at(-1)).toEqual({ open: true, sessionId: 's-w' })
+    expect((await main.pushes('hud.changed')).at(-1)).toEqual({
+      open: true,
+      sessionId: 's-w',
+      profile: 'work',
+    })
     await main.send('hud.close')
     await gone(app, 'hud')
-    expect((await main.pushes('hud.changed')).at(-1)).toEqual({ open: false, sessionId: 's-w' })
+    expect((await main.pushes('hud.changed')).at(-1)).toEqual({
+      open: false,
+      sessionId: 's-w',
+      profile: 'work',
+    })
   }, 60_000)
 
   test('quick entry: the global chord summons it, the prompt reaches the main window, the chord puts it away', async () => {

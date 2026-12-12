@@ -7,20 +7,6 @@ import type { CronJob } from '@hermes/wire'
 
 import type { MessageArgs } from '../i18n/format'
 import type { MessageKey } from '../i18n/types'
-import blueprintData from './blueprints.json' with { type: 'json' }
-
-/** A ready-made job: main's built-in automation blueprints, carried as product data. */
-export interface Blueprint {
-  readonly key: string
-  readonly title: string
-  readonly description: string
-  readonly name: string
-  readonly prompt: string
-  readonly schedule: string
-}
-
-export const BLUEPRINTS: readonly Blueprint[] = blueprintData
-
 /** What the page says a job is doing. */
 export type JobState = 'scheduled' | 'paused' | 'running' | 'error'
 

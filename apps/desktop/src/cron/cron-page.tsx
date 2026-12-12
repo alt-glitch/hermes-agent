@@ -38,7 +38,7 @@ import {
 import { Codicon } from '../ui/icon'
 import { CronEditor, type EditorTarget } from './editor'
 import { History } from './history'
-import { BLUEPRINTS, STATE_LABEL, STATE_TONE, formatRunTime, jobState, jobTitle } from './model'
+import { STATE_LABEL, STATE_TONE, formatRunTime, jobState, jobTitle } from './model'
 import { createCronPage, type CronPage as CronPageState } from './store'
 import './cron.css'
 
@@ -130,29 +130,48 @@ const JobActions = ({ page, job }: { readonly page: CronPageState; readonly job:
   )
 }
 
-const JobFacts = ({ job }: { readonly job: CronJob }) => {
+const JobFacts = ({ job, page }: { readonly job: CronJob; readonly page: CronPageState }) => {
   const { t } = useServices()
+  const saved = useStore(page.jobs.state, state => state.value?.options?.find(row => row.id === job.id))
   const overdue = job.next_run_at !== null && job.enabled && job.next_run_at * 1000 < Date.now()
+  const destinations = job.deliver.split(',').map(token => {
+    const id = token.trim()
+    return id === 'local' ? t.t('cron.deliveryLabels.local') : id === 'inbox' ? t.t('inbox.title') : id
+  })
+  const rows = [
+    { label: t.t('cron.frequencyLabel'), value: job.schedule || '—' },
+    { label: t.t('cron.last').replace(/:$/, ''), value: formatRunTime(job.last_run_at) },
+    {
+      label: (overdue ? t.t('cron.overdueSince') : t.t('cron.next')).replace(/:$/, ''),
+      value: saved?.completed ? t.t('cron.states.completed') : formatRunTime(job.next_run_at),
+    },
+    { label: t.t('cron.deliverLabel'), value: destinations.join(', ') },
+  ]
+  if (saved?.script) rows.push({ label: t.t('cron.scriptLabel'), value: saved.script })
+  if (saved?.model && !saved.script_only)
+    rows.push({ label: t.t('cron.modelLabel'), value: saved.model.model })
+  if (typeof saved?.catch_up === 'boolean')
+    rows.push({
+      label: t.t('cron.control.catchUpLabel'),
+      value: t.t(saved.catch_up ? 'cron.control.catchUpChoices.run' : 'cron.control.catchUpChoices.skip'),
+    })
   return (
-    <PanelMeta
-      rows={[
-        { label: t.t('cron.frequencyLabel'), value: job.schedule === '' ? '—' : job.schedule },
-        { label: t.t('cron.last').replace(/:$/, ''), value: formatRunTime(job.last_run_at) },
-        {
-          label: (overdue ? t.t('cron.overdueSince') : t.t('cron.next')).replace(/:$/, ''),
-          value: formatRunTime(job.next_run_at),
-        },
-        {
-          label: t.t('cron.deliverLabel'),
-          value:
-            job.deliver === 'local'
-              ? t.t('cron.deliveryLabels.local')
-              : job.deliver === 'inbox'
-                ? t.t('inbox.title')
-                : job.deliver,
-        },
-      ]}
-    />
+    <>
+      <PanelMeta rows={rows} />
+      {saved?.cancelled ? (
+        <p className="cron-field-hint">
+          {t.t('cron.control.lastCancelled', {
+            reason: saved.last_error?.replace(/^Cancelled: /, '') || 'empty',
+          })}
+        </p>
+      ) : (
+        saved?.last_error && (
+          <p className="cron-last-error" title={saved.last_error}>
+            {t.t('cron.lastRunFailed')} {saved.last_error.slice(0, 200)}
+          </p>
+        )
+      )}
+    </>
   )
 }
 
@@ -174,7 +193,8 @@ const ScheduledJobs = ({ page, target }: JobsProps) => {
   const visible = jobs.filter(
     job => needle === '' || matches(job.name) || matches(job.prompt) || matches(job.schedule),
   )
-  const blueprints = BLUEPRINTS.filter(
+  const catalog = useStore(page.templates.state)
+  const blueprints = (catalog.value?.blueprints ?? NONE).filter(
     item => needle === '' || matches(item.title) || matches(item.description),
   )
   const current = visible.find(job => job.id === selected) ?? visible[0] ?? null
@@ -231,6 +251,11 @@ const ScheduledJobs = ({ page, target }: JobsProps) => {
             </p>
           )}
           <PanelAddButton label={t.t('cron.newCron')} onClick={create} />
+          {catalog.status === 'failed' && (
+            <button className="panel-action" type="button" onClick={() => void page.loadTemplates()}>
+              {t.t('features.routines.templatesFailed')} {t.t('common.retry')}
+            </button>
+          )}
           {blueprints.length > 0 && (
             <>
               <div className="cron-blueprints-label">
@@ -242,7 +267,7 @@ const ScheduledJobs = ({ page, target }: JobsProps) => {
                   key={item.key}
                   lead={<Codicon className="cron-blueprint-icon" name="rocket" />}
                   onSelect={() => setEditor({ mode: 'create', blueprint: item.key })}
-                  title={item.title}
+                  title={item.plugin ? `${item.title} · ${item.plugin}` : item.title}
                 />
               ))}
             </>
@@ -278,7 +303,7 @@ const ScheduledJobs = ({ page, target }: JobsProps) => {
                 </div>
                 <JobActions job={current} page={page} />
               </div>
-              <JobFacts job={current} />
+              <JobFacts page={page} job={current} />
             </header>
             {current.prompt !== '' && (
               <section className="cron-prompt-section">
@@ -393,7 +418,7 @@ const Routines = ({ page, target }: JobsProps) => {
                       <Codicon name="trash" />
                     </button>
                   </div>
-                  <JobFacts job={job} />
+                  <JobFacts page={page} job={job} />
                   {job.prompt !== '' && <p className="routines-prompt">{job.prompt}</p>}
                   <History page={page} id={job.id} expanded={target === job.id} />
                 </article>

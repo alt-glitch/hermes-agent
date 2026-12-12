@@ -58,7 +58,7 @@ export const visible = (page: Page): Promise<boolean> =>
  * (`backgroundThrottling: false`), and that also keeps their page "visible", so ask X instead:
  * the top-level window at the page's place and size.
  */
-export async function mapped(page: Page): Promise<boolean> {
+export async function mapped(page: Pick<Page, 'eval'>): Promise<boolean> {
   const [x, y, width, height] = await page.eval<number[]>(
     '[window.screenX, window.screenY, window.outerWidth, window.outerHeight]',
   )

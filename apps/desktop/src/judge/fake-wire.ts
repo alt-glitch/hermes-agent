@@ -142,7 +142,7 @@ const storedRows = (session: SeedSession, index: number): Message[] => {
     const parts: Part[] = source.parts.flatMap((part): Part[] =>
       part.kind === 'text' ? [{ kind: 'text', text: part.text }] : [],
     )
-    return [{ id, role: 'user', parts, created_at, display_kind: null }]
+    return [{ id, role: 'user', parts, created_at, display_kind: null, widget: null }]
   }
   const parts: Part[] = []
   const results: Message[] = []
@@ -167,9 +167,10 @@ const storedRows = (session: SeedSession, index: number): Message[] => {
       ],
       created_at,
       display_kind: null,
+      widget: null,
     })
   }
-  return [{ id, role: 'assistant', parts, created_at, display_kind: null }, ...results]
+  return [{ id, role: 'assistant', parts, created_at, display_kind: null, widget: null }, ...results]
 }
 
 /** One provider of main's recorded `/api/providers/oauth` in the `providers.accounts` shape. */
@@ -561,6 +562,8 @@ export class FakeBackend {
         return { items: [], unread_count: 0 }
       case 'inbox.read':
         return { session: params['session'], unread: params['read'] === false }
+      case 'cron.blueprints':
+        return { blueprints: [] }
       case 'cron.targets':
         return { targets: [] }
       case 'cron.history':
@@ -649,6 +652,8 @@ export class FakeBackend {
         const cwd = typeof params['cwd'] === 'string' ? params['cwd'] : this.seed.cwd
         return { items: completePath(Object.keys(this.seed.files ?? {}), cwd, prefix) }
       }
+      case 'billing.state':
+        return { status: 'signed_out' }
       case 'curator.status':
         return { enabled: true, paused: false, last_run_at: null, summary: null }
       case 'memory.get':
@@ -835,6 +840,7 @@ export class FakeBackend {
           // A server stores the prompt when it admits the send.
           created_at: pending?.at ?? this.clock() / 1000,
           display_kind: null,
+          widget: null,
         }
         this.store(session, message)
         this.emit(session, { kind: 'turn.started', turn: push.turn as TurnId, request, message })
@@ -908,6 +914,7 @@ export class FakeBackend {
           ],
           created_at: this.clock() / 1000,
           display_kind: null,
+          widget: null,
         }
         this.store(session, message)
         this.emit(session, { kind: 'message.committed', message, turn: push.turn as TurnId })
@@ -976,6 +983,7 @@ export class FakeBackend {
             parts,
             created_at: this.clock() / 1000,
             display_kind: null,
+            widget: null,
           }
           this.store(session, stored)
           this.emit(session, { kind: 'message.committed', message: stored, turn: push.turn as TurnId })

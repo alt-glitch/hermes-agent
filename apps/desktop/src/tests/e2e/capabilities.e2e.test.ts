@@ -1,10 +1,12 @@
 /** Selection, switches and the final call to the model all use the same profile. */
 import { afterEach, expect, test } from 'bun:test'
+import { spawnSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { appendFileSync, copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 import { guard } from './conversation.e2e.test'
-import { World, type AppWindow } from './world'
+import { HERMES, World, type AppWindow } from './world'
 
 let world: World | null = null
 afterEach(() => {
@@ -222,6 +224,244 @@ for (const shell of ['portal', 'classic'] as const) {
         'offer restored',
       )
       expect(readFileSync(join(w.home, 'skills', '.hub', 'lock.json'), 'utf8')).not.toContain('river-walk')
+    })
+  }, 120_000)
+}
+
+for (const shell of ['portal', 'classic'] as const) {
+  test(`${shell}: skill bulk changes exclude used and essential skills and persist per profile`, async () => {
+    const w = await World.create([])
+    world = w
+    addSkill(w.home, 'Notebook.')
+    for (const name of ['unused-notes', 'hermes-agent']) {
+      const folder = join(w.home, 'skills', 'autonomous-ai-agents', name)
+      mkdirSync(folder, { recursive: true })
+      writeFileSync(join(folder, 'SKILL.md'), `---\nname: ${name}\ndescription: travel\n---\nTake notes.\n`)
+    }
+    writeFileSync(join(w.home, 'skills', '.usage.json'), '{"trip-log":{"use_count":2,"view_count":1}}')
+    const app = await w.launch({
+      prefs: shell === 'classic' ? { 'hermes.desktop.agentShell.v1': 'false' } : {},
+    })
+    await guard(w, app, 'skill-bulk-' + shell, async () => {
+      await app.eval('location.hash="#/capabilities?tab=skills"')
+      await switchState(app, 'trip-log', true)
+      await app.waitFor(
+        `document.querySelector('[data-skill="trip-log"]')?.innerText.includes('used 3×')`,
+        'usage count',
+      )
+      await app.eval("document.querySelector('.cap-search input').focus()")
+      await app.type('travel')
+      await app.waitFor(
+        `!!document.querySelector('[data-skill="hermes-agent"] [role=switch][aria-checked=true]:disabled')`,
+        'protected manual',
+      )
+      await app.eval(
+        `[...document.querySelectorAll('.cap-filters button')].find(b=>b.innerText.trim()==='Disable unused').click()`,
+      )
+      await switchState(app, 'unused-notes', false)
+      await switchState(app, 'trip-log', true)
+      expect(readFileSync(join(w.home, 'config.yaml'), 'utf8')).not.toContain('hermes-agent')
+    })
+    const next = await w.launch()
+    await guard(w, next, 'skill-bulk-reopen-' + shell, async () => {
+      await next.eval('location.hash="#/capabilities?tab=skills"')
+      await switchState(next, 'unused-notes', false)
+      await switchState(next, 'trip-log', true)
+      await next.eval(
+        `[...document.querySelectorAll('.cap-filters button')].find(b=>b.innerText.trim()==='Enable all').click()`,
+      )
+      await switchState(next, 'unused-notes', true)
+      await next.eval('location.hash="#/capabilities?tab=toolsets"')
+      await switchState(next, 'terminal', true)
+      await next.click('[data-toolset="terminal"] .cap-open')
+      await next.waitFor("!!document.querySelector('[role=dialog] code')", 'tool list')
+      expect(await next.eval("!!document.querySelector('[data-toolset=discord]')")).toBe(false)
+    })
+  }, 120_000)
+}
+
+for (const shell of ['portal', 'classic'] as const) {
+  test(`${shell}: Skill Hub search ranks the profile index, pages and previews official results`, async () => {
+    const w = await World.create([])
+    world = w
+    const optional = join(w.dir, 'optional')
+    const folder = join(optional, 'writing', 'notes-walk')
+    mkdirSync(folder, { recursive: true })
+    writeFileSync(
+      join(folder, 'SKILL.md'),
+      '---\nname: notes-walk\ndescription: Outdoor notes\n---\nCheck the weather.\n',
+    )
+    appendFileSync(join(w.home, '.env'), `HERMES_OPTIONAL_SKILLS=${optional}\n`)
+    const cache = join(w.home, 'skills', '.hub', 'index-cache')
+    mkdirSync(cache, { recursive: true })
+    const skills = Array.from({ length: 12 }, (_, i) => ({
+      source: 'github',
+      name: i === 11 ? 'notes' : `notes-${i}`,
+      resolved_github_id: `example/repo/writing/notes-${i}`,
+    }))
+    writeFileSync(join(cache, 'hermes-index.json'), JSON.stringify({ skills }))
+    const app = await w.launch({
+      prefs: shell === 'classic' ? { 'hermes.desktop.agentShell.v1': 'false' } : {},
+    })
+    await guard(w, app, 'skill-search-' + shell, async () => {
+      await app.eval('location.hash="#/capabilities?tab=skills"')
+      await app.waitFor("!!document.querySelector('[data-offer]')", 'catalog')
+      await app.click('.cap-filters button:has(.codicon-add)')
+      await app.waitFor("!!document.querySelector('[name=skill-query]')", 'Hub search')
+      await app.eval("document.querySelector('[name=skill-query]').focus()")
+      await app.type('notes')
+      await dialogButton(app, 'Search')
+      await app.waitFor(
+        "document.querySelector('[data-hub-result]')?.dataset.hubResult==='github/example/repo/writing/notes-11'",
+        'exact match first',
+      )
+      expect(await app.eval("document.querySelectorAll('[data-hub-result]').length")).toBe(10)
+      await dialogButton(app, 'Next')
+      await app.waitFor("document.querySelectorAll('[data-hub-result]').length===3", 'second page')
+      await app.eval(
+        "const select = document.querySelector('[name=skill-source]'); select.value = 'official'; select.dispatchEvent(new Event('change', {bubbles:true}))",
+      )
+      await dialogButton(app, 'Search')
+      const result = '[data-hub-result="official/writing/notes-walk"]'
+      await app.waitFor(`!!document.querySelector('${result}')`, 'official result')
+      expect(await app.eval("document.querySelectorAll('[data-hub-result]').length")).toBe(1)
+      await app.click(result)
+      await app.waitFor(
+        "document.querySelector('.cap-doc')?.innerText.includes('Check the weather.')",
+        'preview',
+      )
+      await dialogButton(app, 'Back')
+      await app.waitFor(`document.querySelector('${result}')?.checkVisibility()`, 'search restored')
+      expect(await app.eval("document.querySelector('[name=skill-query]').value")).toBe('notes')
+    })
+  }, 120_000)
+}
+
+for (const shell of ['portal', 'classic'] as const) {
+  test(`${shell}: Hub updates protect local edits, reject changed proposals and preserve backups`, async () => {
+    const w = await World.create([])
+    world = w
+    const optional = join(w.dir, 'optional')
+    const local = join(w.home, 'skills')
+    const entries = {}
+    for (const name of ['brook', 'stream']) {
+      const path = `travel/${name}`
+      const md = `---\nname: ${name}\ndescription: Field notes\n---\nOriginal.\n`
+      mkdirSync(join(local, path), { recursive: true })
+      mkdirSync(join(optional, path), { recursive: true })
+      writeFileSync(join(local, path, 'SKILL.md'), name === 'stream' ? md + 'My edit.\n' : md)
+      writeFileSync(join(optional, path, 'SKILL.md'), md + 'New edition.\n')
+      Object.assign(entries, {
+        [name]: {
+          source: 'official',
+          identifier: `official/${path}`,
+          install_path: path,
+          content_hash:
+            'sha256:' +
+            createHash('sha256')
+              .update('SKILL.md\0' + md)
+              .digest('hex')
+              .slice(0, 16),
+          files: ['SKILL.md'],
+        },
+      })
+    }
+    mkdirSync(join(local, '.hub'), { recursive: true })
+    writeFileSync(join(local, '.hub', 'lock.json'), JSON.stringify({ version: 1, installed: entries }))
+    appendFileSync(join(w.home, '.env'), `HERMES_OPTIONAL_SKILLS=${optional}\n`)
+    const app = await w.launch({
+      prefs: shell === 'classic' ? { 'hermes.desktop.agentShell.v1': 'false' } : {},
+    })
+    const target = join(local, 'travel/stream/SKILL.md')
+    const box = '[data-hub-update=stream] input'
+    await guard(w, app, 'skill-updates-' + shell, async () => {
+      await app.eval('location.hash="#/capabilities?tab=skills"')
+      await switchState(app, 'stream', true)
+      await app.click('.cap-filters button:has(.codicon-cloud-download)')
+      await app.waitFor(`!!document.querySelector('${box}')`, 'local edit warning')
+      await dialogButton(app, 'Update installed (1)')
+      await app.waitFor("!!document.querySelector('[data-hub-update=brook] [role=status]')", 'bulk update')
+      expect(readFileSync(join(local, 'travel/brook/SKILL.md'), 'utf8')).toContain('New edition.')
+      expect(readFileSync(target, 'utf8')).toContain('My edit.')
+      await app.waitFor(`!!document.querySelector('${box}:enabled')`, 'review enabled')
+      await app.click(box)
+      appendFileSync(join(optional, 'travel/stream/SKILL.md'), 'One more change.\n')
+      await dialogButton(app, 'Update')
+      await app.waitFor(
+        "document.querySelector('[role=dialog] [role=alert]')?.innerText.includes('changed')",
+        'proposal conflict',
+      )
+      await dialogButton(app, 'Refresh')
+      await app.waitFor(`!!document.querySelector('${box}:enabled:not(:checked)')`, 'new approval needed')
+      await app.click(box)
+      await dialogButton(app, 'Update')
+      const saved = '[data-hub-update=stream] [role=status]'
+      await app.waitFor(`!!document.querySelector('${saved}')`, 'updated')
+      expect(readFileSync(target, 'utf8')).toContain('One more change.')
+      const backup = ((await app.text(saved)) ?? '').replace('Updated. Backup at ', '')
+      expect(readFileSync(join(backup, 'SKILL.md'), 'utf8')).toContain('My edit.')
+    })
+  }, 120_000)
+}
+
+for (const shell of ['portal', 'classic'] as const) {
+  test(`${shell}: trusted workspace skills are offered and invoked only in the chosen checkout`, async () => {
+    const w = await World.create([{ text: 'Project notes saved.' }], { aux: 'Project check' })
+    world = w
+    const folder = join(w.dir, 'Field notes')
+    mkdirSync(join(folder, '.git'), { recursive: true })
+    addSkill(join(folder, '.agents'), 'Only use the project notebook.')
+    for (const args of [
+      ['project', 'create', 'Field notes', folder],
+      ['skills', 'trust', folder],
+    ]) {
+      const done = spawnSync(HERMES, args, {
+        cwd: folder,
+        env: { ...process.env, HERMES_HOME: w.home },
+      })
+      expect(done.status).toBe(0)
+    }
+    const app = await w.launch({
+      prefs: shell === 'classic' ? { 'hermes.desktop.agentShell.v1': 'false' } : {},
+    })
+    await guard(w, app, 'skill-workspace-' + shell, async () => {
+      const composer = "document.querySelector('[data-composer-input]')"
+      const button = "document.querySelector('button[aria-label=Workspace]')"
+      const offered = "document.querySelector('[role=listbox]')?.innerText.includes('/trip-log')"
+      await app.waitFor(`${button}?.title==='Home' && !!${composer}`, 'detached chat')
+      await app.eval(`${composer}.focus()`)
+      await app.type('/')
+      await app.waitFor("document.querySelectorAll('[role=listbox] button').length>10", 'profile commands')
+      await app.press('Escape')
+      for (const type of ['rawKeyDown', 'keyUp']) {
+        await app.page.call('Input.dispatchKeyEvent', {
+          type,
+          key: 'Backspace',
+          code: 'Backspace',
+          windowsVirtualKeyCode: 8,
+        })
+      }
+      await app.eval(`${button}.focus()`)
+      await app.press('Enter')
+      const menuItem =
+        "[...document.querySelectorAll('[role=menuitem]')].find(e => e.innerText.trim() === 'Field notes')"
+      await app.waitFor(`!!(${menuItem})`, 'workspace menu')
+      await app.eval(`(${menuItem}).click()`)
+      await app.waitFor(`${button}?.title===${JSON.stringify(folder)}`, 'project selected')
+      await app.eval(`${composer}.focus()`)
+      await app.type('/trip-log')
+      await app.waitFor(offered, 'project command')
+      await app.press('Enter')
+      await app.waitFor(`${composer}.textContent === '/trip-log '`, 'command picked')
+      await app.type('Log the trail.')
+      await app.press('Enter')
+      await app.waitFor(
+        "document.querySelector('.response-text')?.innerText.includes('Project notes saved.')",
+        'project reply',
+      )
+      const request = w.requests().find(item => item.body['tools'])?.body
+      expect(JSON.stringify(request?.['messages'])).toContain('Only use the project notebook.')
+      expect(await app.text('.prompt-row')).not.toContain('Only use the project notebook.')
     })
   }, 120_000)
 }

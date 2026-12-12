@@ -95,10 +95,11 @@ export const History = ({
                         : new Intl.NumberFormat(t.locale, { style: 'unit', unit: 'second' }).format(seconds)}
                     </span>
                     <span>{t.t(label)}</span>
+                    {run.preview && <span className="cron-attempt-error">{run.preview}</span>}
                     {run.error && <span className="cron-attempt-error">{run.error}</span>}
                   </>
                 )
-                const key = run.execution ?? session
+                const key = run.execution ?? session ?? run.started_at
                 return session === null ? (
                   <div key={key} className="cron-attempt">
                     {detail}
