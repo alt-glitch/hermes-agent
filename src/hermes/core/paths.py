@@ -17,11 +17,38 @@ import os
 import posixpath
 import re
 from collections.abc import Mapping
+from pathlib import Path
 from types import ModuleType
 from typing import NamedTuple
 
 _POSIX_VAR = re.compile(r"\$(\w+|\{[^}]*\}?)", re.ASCII)
 _NT_VAR = re.compile(r"%([^%]+)%|\$(\w+|\{[^}]*\}?)", re.ASCII)
+
+
+def shipped_resources() -> Path:
+    """Find this code's own catalogs. Never search an ambient checkout or follow manifest paths."""
+    package = Path(__file__).resolve().parents[1]
+    site = package.parent
+    if site.name != "site-packages":
+        return site.parent
+    # A regular wheel owns only its package files. A relocatable runtime
+    # archives a copy of the tree beside venv; its manifest uses literal names.
+    library = site.parent if os.name == "nt" else site.parent.parent
+    if library.name.lower() != "lib" or library.parent.name != "venv":
+        return package
+    from hermes.core.fs import read_json
+
+    root = library.parent.parent
+    try:
+        data = read_json(root / "manifest.json", follow_symlinks=False)
+    except OSError:
+        return package
+    repo = root / "repo"
+    if (isinstance(data, dict) and type(data.get("schema")) is int and data["schema"] == 1
+            and data.get("repo") == "repo" and data.get("venv") == "venv" and data.get("store") == "store"
+            and repo.is_dir() and not repo.is_symlink() and not repo.is_junction()):
+        return repo
+    return package
 
 
 def expand_vars(text: str, environ: Mapping[str, str], *, nt: bool = os.name == "nt") -> str:

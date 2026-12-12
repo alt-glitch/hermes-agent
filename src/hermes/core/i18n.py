@@ -11,8 +11,10 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
+from hermes.core.paths import shipped_resources
+
 DEFAULT = "en"
-LOCALES = Path(__file__).resolve().parents[3] / "locales"
+LOCALES = shipped_resources() / "locales"
 
 _ALIASES = {
     "english": "en", "en-us": "en", "en-gb": "en",

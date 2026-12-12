@@ -162,7 +162,9 @@ def _script(settings: PlatformSettings, home: Home) -> tuple[Path, Path | None]:
     """The bridge to run, and the install dir to mirror it from when the install is read-only."""
     if given := settings.extra.get("bridge_script"):
         return Path(os.path.expanduser(str(given))), None
-    installed = Path(__file__).resolve().parents[5] / "scripts" / "whatsapp-bridge"
+    from hermes.core.paths import shipped_resources
+
+    installed = shipped_resources() / "scripts" / "whatsapp-bridge"
     if os.access(installed, os.W_OK) or not installed.is_dir():
         return installed / "bridge.js", None
     return home / "scripts" / "whatsapp-bridge" / "bridge.js", installed

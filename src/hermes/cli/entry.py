@@ -258,11 +258,12 @@ def _unknown_hint(prog: str, value: str, home: Home) -> str:
     """For `hermes <name>` where *name* is a memory plugin in the catalog that is not installed:
     its command appears once it is, so say how to install it."""
     import re
-    from pathlib import Path
+
+    from hermes.core.paths import shipped_resources
 
     if prog != "hermes" or not re.fullmatch(r"[a-z0-9_-]{1,64}", value) or (home.path / "plugins" / value).is_dir():
         return ""
-    entry = Path(__file__).resolve().parents[3] / "plugin-catalog" / f"{value}.yaml"
+    entry = shipped_resources() / "plugin-catalog" / f"{value}.yaml"
     try:
         memory = "\ncategory: memory\n" in "\n" + entry.read_text(encoding="utf-8")
     except OSError:

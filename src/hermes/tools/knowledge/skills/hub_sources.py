@@ -60,7 +60,9 @@ class Package:
 
 def optional_skills_dir(environ: Mapping[str, str]) -> Path:
     override = environ.get("HERMES_OPTIONAL_SKILLS", "").strip()
-    return Path(override) if override else Path(__file__).resolve().parents[5] / "optional-skills"
+    from hermes.core.paths import shipped_resources
+
+    return Path(override) if override else shipped_resources() / "optional-skills"
 
 
 def relative_path(value: object) -> str:

@@ -64,10 +64,11 @@ class SyncResult:
 
 
 def bundled_skills_dir(environ: Mapping[str, str]) -> Path:
-    """`HERMES_BUNDLED_SKILLS` (package-manager wrappers), else the checkout's `skills/`
-    (this file is five levels below it)."""
+    """`HERMES_BUNDLED_SKILLS` (package-manager wrappers), else the shipped `skills/`."""
     override = environ.get("HERMES_BUNDLED_SKILLS", "").strip()
-    return Path(override) if override else Path(__file__).resolve().parents[5] / "skills"
+    from hermes.core.paths import shipped_resources
+
+    return Path(override) if override else shipped_resources() / "skills"
 
 
 def tree_hash(directory: Path, *, with_caches: bool = False) -> str:

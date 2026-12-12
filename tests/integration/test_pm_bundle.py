@@ -261,3 +261,38 @@ def test_bundle_archive_and_stamp_pin_one_commit_even_if_the_ref_moves(
     assert stamp["displayVersion"] == (tag.split("v")[-1] if tag else f"git.{commit[:7]}")
     assert stamp["payload"] == "runtime"
     assert stamp["updateMechanism"] == "external"
+
+
+@pytest.mark.parametrize("mode", ["wheel", "packaged", "linked-manifest", "invalid-root"])
+def test_relocated_catalogs_do_not_follow_a_shadow_checkout(payload: Path, mode: str) -> None:
+    root = payload.rename(payload.with_name("relocated payload"))
+    site = _package(root).parent
+    shutil.copytree(PACKAGE_DIR.parent / "hermes", site / "hermes", ignore=shutil.ignore_patterns("__pycache__"))
+    manifest = root / "manifest.json"
+    if mode == "wheel":
+        manifest.unlink()
+    elif mode == "linked-manifest":
+        other = manifest.rename(root.parent / "alternate.json")
+        try:
+            manifest.symlink_to(other)
+        except OSError as error:
+            pytest.skip(f"cannot create a symlink on this host: {error}")
+    elif mode == "invalid-root":
+        manifest.write_text(json.dumps({**json.loads(manifest.read_bytes()), "repo": "../alternate checkout"}))
+    resources = root / "repo" if mode == "packaged" else site / "hermes"
+    shadow = root.parent / "alternate checkout"
+    for directory, label in ((resources, "shipped"), (shadow, "shadow")):
+        (directory / "locales").mkdir(parents=True)
+        (directory / "locales/en.yaml").write_text(f"launch: {label}\n")
+        (directory / "skills").mkdir()
+    result = subprocess.run([sys.executable, "-I", "-B", "-c", """
+import json, sys
+sys.path.insert(0, sys.argv[1])
+from hermes.core.i18n import Strings
+from hermes.tools.knowledge.skills.sync import bundled_skills_dir
+print(json.dumps([Strings()('launch'), str(bundled_skills_dir({})), str(bundled_skills_dir(
+    {'HERMES_BUNDLED_SKILLS':'custom'}))]))
+""", str(site)], env={**os.environ, "HERMES_INSTALL_ROOT": str(shadow), "HERMES_HOME": str(shadow / "home")},
+                            cwd=shadow, capture_output=True, text=True, timeout=30)
+    assert result.returncode == 0, result.stderr
+    assert json.loads(result.stdout) == ["shipped", str(resources / "skills"), "custom"]
