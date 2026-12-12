@@ -1,4 +1,6 @@
 /** Profile-owned companion. Only the active chat drives it, including in the detached window. */
+import { isProfileId } from '@hermes/desktop-ipc'
+import { parseJson } from '@hermes/wire'
 import { useEffect, useRef, useState, type CSSProperties, type MouseEvent } from 'react'
 import { useChatTab } from '../app/chat-profile'
 import { useServices } from '../app/services'
@@ -21,7 +23,7 @@ interface Sprite {
 }
 
 export const petScale = (scale: unknown) =>
-  typeof scale === 'number' ? Math.min(3, Math.max(0.1, scale)) : 0.33
+  typeof scale === 'number' && Number.isFinite(scale) ? Math.min(3, Math.max(0.1, scale)) : 0.33
 const size = (scale: number) => ({ width: Math.round(192 * scale), height: Math.round(208 * scale) })
 
 /** Rows are padded to a rectangle. A short action must never blink into transparent cells. */
@@ -160,12 +162,8 @@ const point = (value: unknown): value is Point =>
 
 const remembered = (raw: string | undefined): Point | null => {
   if (!raw) return null
-  try {
-    const value: unknown = JSON.parse(raw)
-    return point(value) ? { x: value.x, y: value.y } : null
-  } catch {
-    return null
-  }
+  const value = parseJson(raw)
+  return point(value) ? { x: value.x, y: value.y } : null
 }
 
 const dragPosition = (x: number, y: number, scale: number): Point => {
@@ -316,13 +314,23 @@ const isSprite = (data: unknown): data is Sprite =>
   data !== null &&
   'profile' in data &&
   typeof data.profile === 'string' &&
+  isProfileId(data.profile) &&
   'slug' in data &&
   typeof data.slug === 'string' &&
+  data.slug.length > 0 &&
+  !data.slug.startsWith('.') &&
+  !/[\\/:\p{Cc}]/u.test(data.slug) &&
   'scale' in data &&
   typeof data.scale === 'number' &&
+  data.scale === petScale(data.scale) &&
   'mood' in data &&
   typeof data.mood === 'string' &&
   Object.hasOwn(MODERN, data.mood)
+
+export const publishedSprite = (json: string): Sprite | null => {
+  const data = parseJson(json)
+  return isSprite(data) ? data : null
+}
 
 export const PetWindow = () => {
   const { bridge, t } = useServices()
@@ -331,8 +339,8 @@ export const PetWindow = () => {
   const moved = useRef(false)
   useEffect(() => {
     const off = bridge.on('window.published', json => {
-      const value: unknown = JSON.parse(json)
-      if (isSprite(value)) setSprite(value)
+      const value = publishedSprite(json)
+      if (value) setSprite(value)
     })
     bridge.send('pet.request', { type: 'ready' })
     return off
