@@ -36,7 +36,8 @@ def run(side: str, root: Path, prompt: str, steps: list[dict] | dict[str, list[d
 
 
 def invoke(side: str, root: Path, prompt: str, steps: list[dict] | dict[str, list[dict]], config: str = "",
-           prepare: Callable[[Path], None] | None = None, args: tuple[str, ...] = ()) -> tuple[int, str, list[dict]]:
+           prepare: Callable[[Path], None] | None = None, args: tuple[str, ...] = (),
+           *, clock: Path | None = None) -> tuple[int, str, list[dict]]:
     """`run` with extra *args* after the prompt (`$HOME_DIR` and `$WORK` expand to the side's home and
     working directory), returning the exit code too."""
     home, work, log = root / side / "home", root / side / "work", root / side / "requests.jsonl"
@@ -59,6 +60,15 @@ def invoke(side: str, root: Path, prompt: str, steps: list[dict] | dict[str, lis
         env = dict(os.environ, HERMES_HOME=str(home), BENCH_HOME=str(home), BENCH_CWD=str(work), TZ="UTC",
                    NO_COLOR="1", TERM="dumb", HERMES_NO_UPDATE_CHECK="1")
         argv = [str(BSH), str(MAIN_BIN)] if side == "main" else [str(Path(sys.executable).parent / "hermes")]
+        if clock is not None:
+            # b.sh establishes its own PYTHONPATH. Install the test clock after it,
+            # for this CLI and any local gateway it starts, in either tree.
+            exe = argv.pop()
+            bootstrap = ("import os,sys; "
+                         "os.environ['PYTHONPATH']=os.pathsep.join(filter(None, "
+                         "[sys.argv[1],os.environ.get('PYTHONPATH')])); "
+                         "os.execv(sys.argv[2],sys.argv[2:])")
+            argv.extend([str(Path(exe).parent / "python"), "-c", bootstrap, str(clock), exe])
         extra = [a.replace("$HOME_DIR", str(home)).replace("$WORK", str(work)) for a in args]
         proc = subprocess.run([*argv, "-z", prompt, *extra], env=env, cwd=work, stdin=subprocess.DEVNULL,
                               capture_output=True, text=True, timeout=300)
@@ -81,4 +91,10 @@ def invoke(side: str, root: Path, prompt: str, steps: list[dict] | dict[str, lis
         return node
 
     bodies = [json.loads(line)["body"] for line in log.read_text().split("\n") if line] if log.exists() else []
-    return proc.returncode, clean(proc.stdout), [tree(b) for b in bodies if "messages" in b]  # type: ignore[misc]
+    requests = []
+    for body in bodies:
+        if "messages" in body:
+            request = tree(body)
+            assert isinstance(request, dict)
+            requests.append(request)
+    return proc.returncode, clean(proc.stdout), requests

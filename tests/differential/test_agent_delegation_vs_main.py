@@ -14,11 +14,13 @@ import json
 import os
 import re
 import signal
+import threading
 from pathlib import Path
 
 import pytest
-from tests.differential import oneshot
+from tests.differential import oneshot, routed_provider
 from tests.differential.intended import as_intended
+from tests.e2e import fake_provider
 
 pytestmark = pytest.mark.skipif(not oneshot.available(), reason="main's tree is not on this machine")
 
@@ -170,24 +172,68 @@ def _prepare(work: Path) -> None:
     (work / "hello.txt").write_text("hello from the work dir\n")
 
 
-# Open: on this machine `main`'s child never delivers the 80% warning in `budget_warning` (its second request
-# carries no steer, its live log no warning, with a 33 s or a 45 s first reply), where ours warns at 24 s. Passed
-# on the helper's runs; cause not found yet (`main` may refuse a steer before its first reply, or tick its
-# activity while waiting more often than the 30 s heartbeat modeled). Evidence: _refs/tmp/agent2/r2/bw/.
-_OPEN = {"budget_warning": "main's child is not warned here; see the comment above"}
+# The provider heartbeat in main's chat_completion_stream_monitor.py uses wall time,
+# but child_run.py measures inactivity using monotonic time. A wall jump just over
+# one second can thus move a heartbeat ahead of the 29 s warning poll. Give both
+# CLIs the same steady wall clock, and test a deliberate jump separately below.
+_CLOCK = """
+import os
+import time
+
+epoch = time.time() - time.monotonic()
+jump = os.path.join(os.path.dirname(__file__), "advance")
+time.time = lambda: epoch + time.monotonic() + (4 if os.path.isfile(jump) else 0)
+"""
+_WARNING = "[delegation budget warning] No progress signal for 24s of your 30s inactivity window."
 
 
-@pytest.mark.parametrize("case", [pytest.param(case, marks=pytest.mark.xfail(reason=_OPEN[case], strict=False))
-                                  if case in _OPEN else case for case in sorted(CASES)])
+def _budget(side: str, root: Path, *, jump: bool = False) -> tuple[str, list[dict]]:
+    clock = root / side / "clock"
+    clock.mkdir(parents=True)
+    (clock / "sitecustomize.py").write_text(_CLOCK)
+    script, config, prompt = CASES["budget_warning"]
+    code, out, requests = oneshot.invoke(side, root, prompt, script, config, _prepare, clock=clock)
+    assert code == 0 and out == "Parent final.\n"
+    assert (clock / "advance").exists() == jump
+    raw = [r["body"] for r in fake_provider.requests(root / side / "requests.jsonl") if r["body"].get("messages")]
+    assert len(raw) == len(requests) == 4
+    child = raw[1:3]
+    assert all(r["messages"][1]["content"].startswith("WARN-GOAL:") for r in child)
+    last = child[-1]["messages"][-1]
+    if jump and side == "main":
+        assert last["role"] == "tool" and "delegation budget warning" not in str(child)
+    else:
+        assert last["role"] == "user" and _WARNING in last["content"]
+        assert str(child).count("delegation budget warning") == 1
+
+    # Keep both agents accountable for every input token at their own wire size.
+    # The intended steer envelope changes the byte count measured by the stub.
+    measured = sum(fake_provider.prompt_tokens(r, True) for r in child)
+    tool = requests[-1]["messages"][-1]
+    assert json.loads(tool["content"])["results"][0]["tokens"] == {"input": measured, "output": 10}
+    if side == "main":
+        translated = sum(fake_provider.prompt_tokens(as_intended(r), True) for r in child)
+        original = f'"input": {measured}'
+        assert tool["content"].count(original) == 1
+        tool["content"] = tool["content"].replace(original, f'"input": {translated}')
+    return out, requests
+
+
+@pytest.mark.parametrize("case", sorted(CASES))
 def test_delegation_matches_main(case: str, tmp_path: Path) -> None:
-    script, config, prompt = CASES[case]
+    def run(side: str) -> tuple[str, list[dict]]:
+        if case == "budget_warning":
+            return _budget(side, tmp_path)
+        script, config, prompt = CASES[case]
+        return oneshot.run(side, tmp_path, prompt, script, config, _prepare)
+
     try:
-        main_out, main_requests = oneshot.run("main", tmp_path, prompt, script, config, _prepare)
+        main_out, main_requests = run("main")
     finally:
         _stop_owners(tmp_path)
-    ours_out, ours_requests = oneshot.run("ours", tmp_path, prompt, script, config, _prepare)
+    ours_out, ours_requests = run("ours")
     assert ours_out == main_out
-    markers = list(script)
+    markers = list(CASES[case][0])
     main_groups = as_intended(_by_conversation(main_requests, markers))
     ours_groups = _by_conversation(ours_requests, markers)
     assert sorted(ours_groups) == sorted(main_groups)
@@ -195,3 +241,22 @@ def test_delegation_matches_main(case: str, tmp_path: Path) -> None:
         assert len(ours_groups[key]) == len(main_groups[key]), f"{key or 'parent'}: request count"
         for n, (ours, theirs) in enumerate(zip(ours_groups[key], main_groups[key], strict=True)):
             assert ours == theirs, f"{key or 'parent'} request {n} differs:\n{_diff(theirs, ours)}"
+
+
+def test_wall_clock_jump_during_a_child_request(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A forward correction can advance main's heartbeat. Here inactivity and heartbeats share one clock."""
+    original = routed_provider.Routed.next_step
+
+    def advance(provider: routed_provider.Routed, body: dict) -> tuple[dict, int]:
+        step, number = original(provider, body)
+        if step.get("delay") == 33:
+            marker = provider.log.parent / "clock" / "advance"
+            threading.Timer(10, marker.touch).start()
+        return step, number
+
+    monkeypatch.setattr(routed_provider.Routed, "next_step", advance)
+    try:
+        _budget("main", tmp_path, jump=True)
+    finally:
+        _stop_owners(tmp_path)
+    _budget("ours", tmp_path, jump=True)
