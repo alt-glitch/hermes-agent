@@ -599,3 +599,10 @@ The 15 bounded models matched their expected verdicts with
   private socket. The first loopback test reproduced a missing key
   when it reused the original connection. Other remote backends still
   require provisioning their own settings.
+
+- The sampled compaction comparison failed when the original wrote
+  24 archives in one second and 15 in the next. The rewrite used one
+  timestamp for all 39. Both sorted their lists by full path. Check
+  that order before removing the clock, then compare every path and
+  its multiplicity. All 61 captured requests matched on replay and a
+  fresh sampled conversation passed.

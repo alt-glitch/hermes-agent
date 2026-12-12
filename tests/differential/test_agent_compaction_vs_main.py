@@ -4,8 +4,9 @@ turn, `--resume` after the first) and through `Session` (opened, then resumed pe
 chat request is compared: the same count, the same messages, the summarizer's request whole.
 
 Normalized: session ids (`main`'s `local-<hash>`, ours `YYYYmmdd_HHMMSS_xxxxxx`), the archive
-files' timestamps, dates, a kept picture's file name, and the home and work paths. The system prompt and tools[] of the
-agent's own requests are compared within each side only (each side repeats its first request's
+files' timestamps and their effect on sort order, dates, a kept picture's file name, and the home
+and work paths. The system prompt and tools[] of the agent's own requests are compared within
+each side only (each side repeats its first request's
 bytes through every compaction): `main`'s `chat -q` surface and the session's differ in ways
 that belong to the prompt-surface slice, not to compaction. For the same reason the scripted
 provider counts that prefix as a fixed number of tokens on both sides.
@@ -115,6 +116,30 @@ def converse(side: str, root: Path, turns: int, summary: str, overflow_at: int =
     return normalized(log, home, work)
 
 
+_STAMP = re.compile(r"\d{8}T\d{6}Z")
+_ARCHIVE_LIST = re.compile(r"(?:\n- \$HOME/cache/pruned/\$SID_\d{8}T\d{6}Z_[\w.-]+\.json(?=\n|$))+")
+
+
+def _archive_order(match: re.Match[str]) -> str:
+    # Main stamps each file, so a batch can straddle a second. Both lists
+    # must be ordered by their real paths before comparing without the clock.
+    paths = match.group().splitlines()[1:]
+    assert paths == sorted(paths)
+    return "".join("\n" + path for path in sorted(_STAMP.sub("$STAMP", path) for path in paths))
+
+
+def test_archive_comparison_preserves_membership_and_checks_original_order() -> None:
+    first = "\n- $HOME/cache/pruned/$SID_20261212T042748Z_terminal_bbbbbbbb.json"
+    second = "\n- $HOME/cache/pruned/$SID_20261212T042749Z_terminal_aaaaaaaa.json"
+    same_second = second.replace("49Z", "48Z") + first
+    expected = _ARCHIVE_LIST.sub(_archive_order, same_second)
+    assert _ARCHIVE_LIST.sub(_archive_order, first + second) == expected
+    assert _ARCHIVE_LIST.sub(_archive_order, first) != expected
+    assert _ARCHIVE_LIST.sub(_archive_order, first + first + second) != expected
+    with pytest.raises(AssertionError):
+        _ARCHIVE_LIST.sub(_archive_order, second + first)
+
+
 def normalized(log: Path, home: Path, work: Path) -> list[dict]:
     shown = "~/" + home.resolve().relative_to(Path.home()).as_posix() if home.resolve().is_relative_to(Path.home()) \
         else str(home)
@@ -128,7 +153,8 @@ def normalized(log: Path, home: Path, work: Path) -> list[dict]:
         text = re.sub(r"local-[0-9a-f]{64}|\d{8}_\d{6}_[0-9a-f]{6}", "$SID", text)
         # `main` names a kept picture `upload_<random>.<ext>`, the rewrite keeps the file's own name.
         text = re.sub(r"(native-inputs/[0-9a-f]{64}/)[^\]\s/\"]+", r"\1$NAME", text)
-        return re.sub(r"\d{4}-\d{2}-\d{2}", "$DATE", re.sub(r"\d{8}T\d{6}Z", "$STAMP", text))
+        text = _ARCHIVE_LIST.sub(_archive_order, text)
+        return re.sub(r"\d{4}-\d{2}-\d{2}", "$DATE", _STAMP.sub("$STAMP", text))
 
     def tree(node: object) -> object:
         if isinstance(node, str):
