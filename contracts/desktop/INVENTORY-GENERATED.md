@@ -41,18 +41,18 @@ Rows: **1605**. Unmatched rows are candidates for review. These include librarie
 
 | area | proven | built | absent | total |
 |---|---|---|---|---|
-| conversation | 1 | 122 | 284 | 407 |
-| sessions | 1 | 18 | 142 | 161 |
-| settings | 0 | 202 | 81 | 283 |
+| conversation | 1 | 124 | 282 | 407 |
+| sessions | 1 | 22 | 138 | 161 |
+| settings | 0 | 204 | 79 | 283 |
 | shell | 4 | 147 | 278 | 429 |
-| capabilities | 0 | 7 | 28 | 35 |
+| capabilities | 0 | 9 | 26 | 35 |
 | cron | 0 | 4 | 4 | 8 |
-| messaging | 0 | 5 | 42 | 47 |
+| messaging | 0 | 9 | 38 | 47 |
 | onboarding | 0 | 0 | 39 | 39 |
 | profiles | 0 | 14 | 56 | 70 |
 | main-process | 0 | 23 | 57 | 80 |
-| other | 0 | 12 | 34 | 46 |
-| **total** | 6 | 554 | 1045 | 1605 |
+| other | 0 | 15 | 31 | 46 |
+| **total** | 6 | 571 | 1028 | 1605 |
 
 ## Counts by area x kind
 
@@ -73,14 +73,14 @@ Rows: **1605**. Unmatched rows are candidates for review. These include librarie
 
 ## Operation groups
 
-Backend operations used by `main`'s desktop: **565** (rpc 224, server-request 20, event 72, rest 249) in **48 groups**; **18** groups have a counterpart on this tree's wire for at least one operation (93 operations). Main-process IPC: 307 channels in 124 namespaces.
+Backend operations used by `main`'s desktop: **565** (rpc 224, server-request 20, event 72, rest 249) in **48 groups**; **21** groups have a counterpart on this tree's wire for at least one operation (102 operations). Main-process IPC: 307 channels in 124 namespaces.
 
 | group | label | ops | with `new` | areas |
 |---|---|---|---|---|
 | `actions` | action status | 1 | 0 | main-process, shell |
 | `app-control` | the agent drives the app: theme, tour, panes, windows, terminal reads, skin | 9 | 0 | conversation, settings, shell |
 | `attachments` | attachments: images and files into a message, uploads, media | 15 | 3 | conversation, messaging, profiles, shell |
-| `billing` | billing and subscription: state, charge, auto-reload, plans | 11 | 0 | conversation, settings |
+| `billing` | billing and subscription: state, charge, auto-reload, plans | 11 | 1 | conversation, settings |
 | `checkpoints` | filesystem checkpoints: list, diff, restore | 3 | 0 | conversation |
 | `client` | the connection itself: handshake, capabilities, ping, health, the socket | 13 | 3 | capabilities, conversation, main-process, messaging, profiles, settings, shell |
 | `cloud` | Hermes cloud: agents, machines, connect | 11 | 0 | main-process, settings, shell |
@@ -92,10 +92,10 @@ Backend operations used by `main`'s desktop: **565** (rpc 224, server-request 20
 | `cron` | cron jobs: list, create, edit, pause, resume, trigger, delete, blueprints, runs | 15 | 6 | conversation, cron, main-process, messaging, profiles, shell |
 | `device` | computer use on this device: authorize, exec, release | 4 | 0 | conversation, main-process, shell |
 | `embeds` | link embeds: Linear issues, GitHub PRs | 1 | 0 | shell |
-| `hermes-bots` | Bot Mode (hermes-bots plugin): bots, group rooms, screen, relay, delivery | 47 | 0 | conversation, messaging, sessions, shell |
+| `hermes-bots` | Bot Mode (hermes-bots plugin): bots, group rooms, screen, relay, delivery | 47 | 6 | conversation, messaging, sessions, shell |
 | `host-files` | files on the agent's host: read, write, rename, download, default folder | 12 | 0 | conversation, main-process, shell |
 | `i18n` | languages and the catalog | 2 | 0 | profiles, shell |
-| `inbox` | inbox: list, read | 2 | 0 | other, sessions |
+| `inbox` | inbox: list, read | 2 | 2 | other, sessions |
 | `llm` | one-shot model calls the app makes | 1 | 0 | shell |
 | `local-models` | local models: hardware, catalog, download jobs, runtime | 18 | 0 | shell |
 | `maintenance` | backup, import, doctor, debug share, security audit, logs, diagnostics | 13 | 0 | main-process, settings, shell |
@@ -154,7 +154,7 @@ Backend operations used by `main`'s desktop: **565** (rpc 224, server-request 20
 | `desktop.setting.local.hermes.desktop.freshDraftKey` | remembered in localStorage: hermes.desktop.freshDraftKey | setting | absent |  | property | `apps/desktop/src/store/composer.ts:275` |
 | `desktop.setting.local.hermes.desktop.heldPrompt.claim` | remembered in localStorage: hermes.desktop.heldPrompt.claim | setting | absent |  | property | `apps/desktop/src/store/held-prompt.ts:25` |
 | `desktop.setting.local.hermes.desktop.heldPrompt.v1` | remembered in localStorage: hermes.desktop.heldPrompt.v1 | setting | absent |  | property | `apps/desktop/src/store/held-prompt.ts:22` |
-| `desktop.setting.local.hermes.desktop.hideThreadTimeline` | remembered in localStorage: hermes.desktop.hideThreadTimeline | setting | absent |  | property | `apps/desktop/src/lib/ui-preferences/keys.ts:62` |
+| `desktop.setting.local.hermes.desktop.hideThreadTimeline` | remembered in localStorage: hermes.desktop.hideThreadTimeline | setting | built |  | property | `apps/desktop/src/lib/ui-preferences/keys.ts:62` |
 | `desktop.setting.local.hermes.desktop.preparedSubmissions.spent.v1` | remembered in localStorage: hermes.desktop.preparedSubmissions.spent.v1 | setting | absent |  | property | `apps/desktop/src/app/session/hooks/use-prompt-actions/prepared-submissions.ts:44` |
 | `desktop.setting.local.hermes.desktop.preparedSubmissions.spent.v2:` | remembered in localStorage: hermes.desktop.preparedSubmissions.spent.v2: | setting | absent |  | property | `apps/desktop/src/app/session/hooks/use-prompt-actions/prepared-submissions.ts:42` |
 | `desktop.setting.local.hermes.desktop.preparedSubmissions.v1` | remembered in localStorage: hermes.desktop.preparedSubmissions.v1 | setting | absent |  | property | `apps/desktop/src/app/session/hooks/use-prompt-actions/prepared-submissions.ts:9` |
@@ -350,7 +350,7 @@ Backend operations used by `main`'s desktop: **565** (rpc 224, server-request 20
 | `desktop.library.motion/react.AnimatePresence` | motion/react: AnimatePresence | library | absent |  | property | `apps/desktop/src/app/chat/composer/status-stack/index.tsx:2` |
 | `desktop.library.motion/react.motion` | motion/react: motion | library | absent |  | property | `apps/desktop/src/app/chat/composer/status-stack/index.tsx:2` |
 | `desktop.library.motion/react.useReducedMotion` | motion/react: useReducedMotion | library | absent |  | property | `apps/desktop/src/app/chat/scroll-to-bottom-button.tsx:2` |
-| `desktop.library.pele/lazy.(lazy)` | pele/lazy: (lazy) | library | absent |  | property | `apps/desktop/src/components/assistant-ui/embeds/mermaid-embed.tsx:20` |
+| `desktop.library.pele/lazy.(lazy)` | pele/lazy: (lazy) | library | built |  | property | `apps/desktop/src/components/assistant-ui/embeds/mermaid-embed.tsx:20` |
 | `desktop.library.react` | react: 37 symbols in 1030 files | library | built |  | property | `apps/desktop/src/app/agent-settings/agent-dialogs.tsx:3` |
 | `desktop.library.react-shiki.useShikiHighlighter` | react-shiki: useShikiHighlighter | library | absent |  | property | `apps/desktop/src/components/chat/syntax-diff.tsx:11` |
 | `desktop.library.shiki.(lazy)` | shiki: (lazy) | library | built |  | property | `apps/desktop/src/components/chat/diff-lines.tsx:389` |
@@ -563,7 +563,7 @@ Backend operations used by `main`'s desktop: **565** (rpc 224, server-request 20
 | `desktop.setting.local.hermes.desktop.lastSessionId` | remembered in localStorage: hermes.desktop.lastSessionId | setting | absent |  | property | `apps/desktop/src/store/session.ts:100` |
 | `desktop.setting.local.hermes.desktop.mdTableColumns.v1` | remembered in localStorage: hermes.desktop.mdTableColumns.v1 | setting | absent |  | property | `apps/desktop/src/lib/markdown-table-widths.ts:17` |
 | `desktop.setting.local.hermes.desktop.pinnedSessions` | remembered in localStorage: hermes.desktop.pinnedSessions | setting | absent |  | property | `apps/desktop/src/store/dead-session-prune.ts:5` |
-| `desktop.setting.local.hermes.desktop.portalSidebar.agentChatOrder.v1` | remembered in localStorage: hermes.desktop.portalSidebar.agentChatOrder.v1 | setting | absent |  | property | `apps/desktop/src/store/agent-sidebar-preferences.ts:74` |
+| `desktop.setting.local.hermes.desktop.portalSidebar.agentChatOrder.v1` | remembered in localStorage: hermes.desktop.portalSidebar.agentChatOrder.v1 | setting | built |  | property | `apps/desktop/src/store/agent-sidebar-preferences.ts:74` |
 | `desktop.setting.local.hermes.desktop.portalSidebar.agentOrderByMachine.v1` | remembered in localStorage: hermes.desktop.portalSidebar.agentOrderByMachine.v1 | setting | absent |  | property | `apps/desktop/src/store/portal-agent-order.ts:22` |
 | `desktop.setting.local.hermes.desktop.portalSidebar.agentProjects.v1` | remembered in localStorage: hermes.desktop.portalSidebar.agentProjects.v1 | setting | absent |  | property | `apps/desktop/src/store/portal-projects.ts:133` |
 | `desktop.setting.local.hermes.desktop.portalSidebar.agentShowAll.v1` | remembered in localStorage: hermes.desktop.portalSidebar.agentShowAll.v1 | setting | absent |  | property | `apps/desktop/src/store/agent-sidebar-preferences.ts:89` |
@@ -579,9 +579,9 @@ Backend operations used by `main`'s desktop: **565** (rpc 224, server-request 20
 | `desktop.setting.local.hermes.desktop.prScannedSessions` | remembered in localStorage: hermes.desktop.prScannedSessions | setting | absent |  | property | `apps/desktop/src/store/pull-requests.ts:35` |
 | `desktop.setting.local.hermes.desktop.previewTabs.v2` | remembered in localStorage: hermes.desktop.previewTabs.v2 | setting | absent |  | property | `apps/desktop/src/store/preview.ts:122` |
 | `desktop.setting.local.hermes.desktop.rightRailActiveTab` | remembered in localStorage: hermes.desktop.rightRailActiveTab | setting | absent |  | property | `apps/desktop/src/store/layout.ts:75` |
-| `desktop.setting.local.hermes.desktop.sessionColors` | remembered in localStorage: hermes.desktop.sessionColors | setting | absent |  | property | `apps/desktop/src/store/session-color.ts:15` |
+| `desktop.setting.local.hermes.desktop.sessionColors` | remembered in localStorage: hermes.desktop.sessionColors | setting | built |  | property | `apps/desktop/src/store/session-color.ts:15` |
 | `desktop.setting.local.hermes.desktop.sessionListDensity` | remembered in localStorage: hermes.desktop.sessionListDensity | setting | absent |  | property | `apps/desktop/src/lib/ui-preferences/keys.ts:44` |
-| `desktop.setting.local.hermes.desktop.sessionOrder` | remembered in localStorage: hermes.desktop.sessionOrder | setting | absent |  | property | `apps/desktop/src/lib/ui-preferences/keys.ts:45` |
+| `desktop.setting.local.hermes.desktop.sessionOrder` | remembered in localStorage: hermes.desktop.sessionOrder | setting | built |  | property | `apps/desktop/src/lib/ui-preferences/keys.ts:45` |
 | `desktop.setting.local.hermes.desktop.sessionOrder.manual` | remembered in localStorage: hermes.desktop.sessionOrder.manual | setting | absent |  | property | `apps/desktop/src/lib/ui-preferences/keys.ts:46` |
 | `desktop.setting.local.hermes.desktop.sessionOwnerHints.v1` | remembered in localStorage: hermes.desktop.sessionOwnerHints.v1 | setting | absent |  | property | `apps/desktop/src/store/session.ts:1230` |
 | `desktop.setting.local.hermes.desktop.sessionPreviews.v1` | remembered in localStorage: hermes.desktop.sessionPreviews.v1 | setting | absent |  | property | `apps/desktop/src/store/preview.ts:124` |
@@ -650,7 +650,7 @@ Backend operations used by `main`'s desktop: **565** (rpc 224, server-request 20
 | `desktop.extension.area.sessionRow.trailing` | plugin contribution area `sessionRow.trailing` (SESSION_ROW_AREAS.trailing) | extension | absent |  | e2e | `apps/desktop/src/lib/session-row-slots.ts:19` |
 | `desktop.extension.area.sidebar.nav` | plugin contribution area `sidebar.nav` (SIDEBAR_NAV_AREA) | extension | absent |  | e2e | `apps/desktop/src/app/routes.ts:140` |
 | `desktop.extension.area.sidebarNav.prefs` | plugin contribution area `sidebarNav.prefs` (SIDEBAR_NAV_PREFS_AREA) | extension | absent |  | e2e | `apps/desktop/src/store/sidebar-nav.ts:18` |
-| `desktop.feature.inbox` | inbox: list, read (2 ops: inbox.list, inbox.read) | feature | absent | inbox | e2e | `apps/desktop/src/app/chat/sidebar/inbox-nav-badge.tsx:11` |
+| `desktop.feature.inbox` | inbox: list, read (2 ops: inbox.list, inbox.read) | feature | built | inbox | e2e | `apps/desktop/src/app/chat/sidebar/inbox-nav-badge.tsx:11` |
 | `desktop.library.@dnd-kit/core.DndContext` | @dnd-kit/core: DndContext | library | absent |  | property | `apps/desktop/src/app/chat/sidebar/profile-switcher.tsx:1` |
 | `desktop.library.@dnd-kit/core.KeyboardSensor` | @dnd-kit/core: KeyboardSensor | library | absent |  | property | `apps/desktop/src/app/chat/sidebar/index.tsx:1` |
 | `desktop.library.@dnd-kit/core.PointerSensor` | @dnd-kit/core: PointerSensor | library | absent |  | property | `apps/desktop/src/app/chat/sidebar/index.tsx:1` |
@@ -980,10 +980,10 @@ Backend operations used by `main`'s desktop: **565** (rpc 224, server-request 20
 | `desktop.ipc.uninstall` | window.hermesDesktop.uninstall (3 channels) | ipc | absent |  | e2e | `apps/desktop/electron/preload.ts:784` |
 | `desktop.extension.area.appearance.extra` | plugin contribution area `appearance.extra` (APPEARANCE_AREAS.extra) | extension | absent |  | e2e | `apps/desktop/src/app/settings/appearance-contrib.tsx:14` |
 | `desktop.extension.area.settings.plugins` | plugin contribution area `settings.plugins` (SETTINGS_PLUGINS_AREA) | extension | absent |  | e2e | `apps/desktop/src/contrib/settings-pages.ts:33` |
-| `desktop.feature.billing` | billing and subscription: state, charge, auto-reload, plans (11 ops: billing.state, subscription.res | feature | absent | billing | e2e | `apps/desktop/src/app/session/hooks/use-message-stream/gateway-event/status.ts:343` |
+| `desktop.feature.billing` | billing and subscription: state, charge, auto-reload, plans (11 ops: billing.state, subscription.res | feature | built | billing | e2e | `apps/desktop/src/app/session/hooks/use-message-stream/gateway-event/status.ts:343` |
 | `desktop.feature.credentials` | API keys and credentials in .env: list, set, reveal, delete (4 ops: DELETE /api/env, GET /api/env, P | feature | built | credentials | e2e | `apps/desktop/src/api/config.ts:227` |
 | `desktop.feature.provider` | provider (13 ops: GET /api/providers/custom-endpoints, GET /api/providers/oauth, POST /api/providers | feature | absent | provider | e2e | `apps/desktop/src/api/config.ts:288` |
-| `desktop.feature.toolsets` | toolsets: list, enable, configure, terminal backend, computer use (12 ops: GET /api/tools/toolsets,  | feature | absent | toolsets | e2e | `apps/desktop/electron/connection-config.ts:1` |
+| `desktop.feature.toolsets` | toolsets: list, enable, configure, terminal backend, computer use (12 ops: GET /api/tools/toolsets,  | feature | built | toolsets | e2e | `apps/desktop/electron/connection-config.ts:1` |
 | `desktop.library.@tailwindcss/vite.default` | @tailwindcss/vite: default | library | built |  | property | `apps/desktop/vite.config.ts:37` |
 | `desktop.library.@tanstack/react-query` | @tanstack/react-query: 11 symbols in 80 files | library | absent |  | property | `apps/desktop/src/app/agent-settings/agent-dialogs.tsx:2` |
 | `desktop.scenario.at-rest-connection-token.with-keychain-encryption-opted-in-a-newly-configured-token-i` | at-rest-connection-token: with keychain encryption opted IN, a newly configured token is never writt | scenario | absent |  | e2e | `apps/desktop/e2e/at-rest-connection-token.spec.ts:481` |
@@ -1430,8 +1430,8 @@ Backend operations used by `main`'s desktop: **565** (rpc 224, server-request 20
 
 | id | label | kind | state | needs | judge | where |
 |---|---|---|---|---|---|---|
-| `desktop.route./capabilities` | capabilities | route | absent | connections,connectors,mcp,notifications,plugins,prompts,provider,skills,turn | screenshot:routes/capabilities | `apps/desktop/src/app/routes.ts:79` |
-| `desktop.route./connections` | connections | route | absent | connections,connectors,mcp,notifications,provider,turn | screenshot:routes/connections | `apps/desktop/src/app/routes.ts:78` |
+| `desktop.route./capabilities` | capabilities | route | built | connections,connectors,mcp,notifications,plugins,prompts,provider,skills,turn | screenshot:routes/capabilities | `apps/desktop/src/app/routes.ts:79` |
+| `desktop.route./connections` | connections | route | built | connections,connectors,mcp,notifications,provider,turn | screenshot:routes/connections | `apps/desktop/src/app/routes.ts:78` |
 | `desktop.dialog.dialog.D19-connectors-add-connect-disconnect-sheets` | connectors add / connect / disconnect / sheets | dialog | absent | connections,connectors,mcp,notifications,provider,turn | e2e | `apps/desktop/src/app/capabilities/connectors:1` |
 | `desktop.dialog.dialog.D20-catalog-detail` | catalog detail | dialog | absent |  | e2e | `apps/desktop/src/app/capabilities/catalog/catalog-detail-dialog.tsx:1` |
 | `desktop.dialog.dialog.D21-toolset-config` | toolset config | dialog | absent |  | e2e | `apps/desktop/src/app/capabilities/toolsets/toolsets-tab.tsx:1` |
@@ -1483,7 +1483,7 @@ Backend operations used by `main`'s desktop: **565** (rpc 224, server-request 20
 
 | id | label | kind | state | needs | judge | where |
 |---|---|---|---|---|---|---|
-| `desktop.route./messaging` | Team Gateway | route | absent | turn | screenshot:routes/messaging | `apps/desktop/src/app/routes.ts:80` |
+| `desktop.route./messaging` | Team Gateway | route | built | turn | screenshot:routes/messaging | `apps/desktop/src/app/routes.ts:80` |
 | `desktop.route./webhooks` | webhooks | overlay | built | turn | screenshot:routes/webhooks | `apps/desktop/src/app/routes.ts:81` |
 | `desktop.dialog.dialog.D24-messaging-sheets` | messaging sheets | dialog | absent |  | e2e | `apps/desktop/src/app/messaging/sheets.tsx:1` |
 | `desktop.dialog.dialog.D26-webhooks` | webhooks | dialog | absent | turn | e2e | `apps/desktop/src/app/webhooks/index.tsx:1` |
@@ -1506,11 +1506,11 @@ Backend operations used by `main`'s desktop: **565** (rpc 224, server-request 20
 | `desktop.extension.plugin.hermes-bots.mention-middleware` | hermes-bots plugin: mention-middleware in COMPOSER_AREAS.middleware | extension | absent | attachments,client,cron,hermes-bots,mcp,messaging,model,onboarding,pet,plugins,p | e2e | `apps/desktop/src/plugins/hermes-bots/plugin.tsx:839` |
 | `desktop.extension.plugin.hermes-bots.new-agent` | hermes-bots plugin: new-agent in PALETTE_AREA | extension | absent | attachments,client,cron,hermes-bots,mcp,messaging,model,onboarding,pet,plugins,p | e2e | `apps/desktop/src/plugins/hermes-bots/plugin.tsx:816` |
 | `desktop.extension.plugin.hermes-bots.open-screen` | hermes-bots plugin: open-screen in PALETTE_AREA | extension | absent | attachments,client,cron,hermes-bots,mcp,messaging,model,onboarding,pet,plugins,p | e2e | `apps/desktop/src/plugins/hermes-bots/plugin.tsx:469` |
-| `desktop.extension.plugin.hermes-bots.pane` | hermes-bots plugin: pane in panes | extension | absent | attachments,client,cron,hermes-bots,mcp,messaging,model,onboarding,pet,plugins,p | e2e | `apps/desktop/src/plugins/hermes-bots/plugin.tsx:486` |
-| `desktop.extension.plugin.hermes-bots.routines` | hermes-bots plugin: routines in panes | extension | absent | attachments,client,cron,hermes-bots,mcp,messaging,model,onboarding,pet,plugins,p | e2e | `apps/desktop/src/plugins/hermes-bots/plugin.tsx:571` |
+| `desktop.extension.plugin.hermes-bots.pane` | hermes-bots plugin: pane in panes | extension | built | attachments,client,cron,hermes-bots,mcp,messaging,model,onboarding,pet,plugins,p | e2e | `apps/desktop/src/plugins/hermes-bots/plugin.tsx:486` |
+| `desktop.extension.plugin.hermes-bots.routines` | hermes-bots plugin: routines in panes | extension | built | attachments,client,cron,hermes-bots,mcp,messaging,model,onboarding,pet,plugins,p | e2e | `apps/desktop/src/plugins/hermes-bots/plugin.tsx:571` |
 | `desktop.extension.plugin.hermes-bots.screen-portal` | hermes-bots plugin: screen-portal in SIDEBAR_PROFILE_GROUP_HEADER_AREA | extension | absent | attachments,client,cron,hermes-bots,mcp,messaging,model,onboarding,pet,plugins,p | e2e | `apps/desktop/src/plugins/hermes-bots/plugin.tsx:439` |
 | `desktop.extension.plugin.hermes-bots.teammate-waits` | hermes-bots plugin: teammate-waits in COMPOSER_AREAS.top | extension | absent | attachments,client,cron,hermes-bots,mcp,messaging,model,onboarding,pet,plugins,p | e2e | `apps/desktop/src/plugins/hermes-bots/plugin.tsx:430` |
-| `desktop.feature.hermes-bots` | Bot Mode (hermes-bots plugin): bots, group rooms, screen, relay, delivery (47 ops: groups.capabiliti | feature | absent | hermes-bots | e2e | `apps/desktop/src/plugins/hermes-bots/canonical-group-capabilities.ts:40` |
+| `desktop.feature.hermes-bots` | Bot Mode (hermes-bots plugin): bots, group rooms, screen, relay, delivery (47 ops: groups.capabiliti | feature | built | hermes-bots | e2e | `apps/desktop/src/plugins/hermes-bots/canonical-group-capabilities.ts:40` |
 | `desktop.feature.profiles` | profiles: list, create, rename, delete, export, import, soul, assets (22 ops: GET /api/profiles, POS | feature | built | profiles | e2e | `apps/desktop/electron/backend-json-fetch.ts:68` |
 | `desktop.feature.prompts` | the agent asks the user: approvals, clarify questions, sudo, secrets (10 ops: approval, secret, clar | feature | built | prompts | e2e | `apps/desktop/src/api/canonical-protocol.ts:194` |
 | `desktop.library.@novnc/novnc.(lazy)` | @novnc/novnc: (lazy) | library | absent |  | property | `apps/desktop/src/plugins/hermes-bots/screen-pane.tsx:81` |
@@ -1739,8 +1739,8 @@ Backend operations used by `main`'s desktop: **565** (rpc 224, server-request 20
 
 | id | label | kind | state | needs | judge | where |
 |---|---|---|---|---|---|---|
-| `desktop.route./artifacts` | artifacts | route | absent |  | screenshot:routes/artifacts | `apps/desktop/src/app/routes.ts:82` |
-| `desktop.route./inbox` | Inbox | route | absent |  | screenshot:routes/inbox | `apps/desktop/src/app/routes.ts:84` |
+| `desktop.route./artifacts` | artifacts | route | built |  | screenshot:routes/artifacts | `apps/desktop/src/app/routes.ts:82` |
+| `desktop.route./inbox` | Inbox | route | built |  | screenshot:routes/inbox | `apps/desktop/src/app/routes.ts:84` |
 | `desktop.route./command-center` | Generate a pet | overlay | built |  | screenshot:routes/command-center | `apps/desktop/src/app/routes.ts:77` |
 | `desktop.route./session-import` | Continue from another app | overlay | built |  | screenshot:routes/session-import | `apps/desktop/src/app/routes.ts:74` |
 | `desktop.route./starmap` | Memory Graph | overlay | built |  | screenshot:routes/starmap | `apps/desktop/src/app/routes.ts:87` |
@@ -1769,7 +1769,7 @@ Backend operations used by `main`'s desktop: **565** (rpc 224, server-request 20
 | `desktop.extension.area.kanban.card.badges` | plugin contribution area `kanban.card.badges` (KANBAN_CARD_AREAS.badges) | extension | absent |  | e2e | `apps/desktop/src/contrib/kanban-card-badges.tsx:23` |
 | `desktop.extension.plugin.hello-runtime.chip` | hello-runtime plugin: chip in statusBar.right | extension | built |  | e2e | `apps/desktop/src/plugins/hello-runtime/plugin.runtime.js:52` |
 | `desktop.extension.plugin.hello-runtime.settings-page` | hello-runtime plugin: a settings page | extension | absent |  | e2e | `apps/desktop/src/plugins/hello-runtime/plugin.runtime.js:9` |
-| `desktop.extension.plugin.kanban.count` | kanban plugin: count in STATUSBAR_AREAS.right | extension | absent | plugins,turn | e2e | `apps/desktop/src/plugins/kanban/plugin.tsx:116` |
+| `desktop.extension.plugin.kanban.count` | kanban plugin: count in STATUSBAR_AREAS.right | extension | built | plugins,turn | e2e | `apps/desktop/src/plugins/kanban/plugin.tsx:116` |
 | `desktop.extension.plugin.kanban.kanban-newtask` | kanban plugin: kanban.newTask in PALETTE_AREA | extension | absent | plugins,turn | e2e | `apps/desktop/src/plugins/kanban/plugin.tsx:142` |
 | `desktop.extension.plugin.kanban.kanban-open` | kanban plugin: kanban.open in PALETTE_AREA | extension | absent | plugins,turn | e2e | `apps/desktop/src/plugins/kanban/plugin.tsx:132` |
 | `desktop.extension.plugin.kanban.nav` | kanban plugin: nav in SIDEBAR_NAV_AREA | extension | absent | plugins,turn | e2e | `apps/desktop/src/plugins/kanban/plugin.tsx:126` |

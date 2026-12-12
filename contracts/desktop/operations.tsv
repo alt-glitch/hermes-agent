@@ -95,7 +95,7 @@ hermes:cloud-signin:signed-in	ipc	main.cloud-signin	main-process	1
 hermes:cloud-signin:start	ipc	main.cloud-signin	main-process	1	
 hermes:cloud-signin:take	ipc	main.cloud-signin	main-process	1	
 hermes:cloud:agent-sign-in	ipc	main.cloud	main-process	1	
-hermes:cloud:discover	ipc	main.cloud	main-process	1	
+hermes:cloud:discover	ipc	main.cloud	main-process	1	cloud.discover
 hermes:cloud:login	ipc	main.cloud	main-process	1	
 hermes:cloud:login-cancel	ipc	main.cloud	main-process	1	
 hermes:cloud:login-url	ipc	main.cloud	main-process	1	
@@ -635,7 +635,7 @@ billing.auto_reload	rpc	billing	settings	1
 billing.charge	rpc	billing	settings	1	
 billing.charge_status	rpc	billing	settings	1	
 billing.keep_going_on_credits	rpc	billing	settings	1	
-billing.state	rpc	billing	conversation,settings	3	
+billing.state	rpc	billing	conversation,settings	3	billing.state
 billing.step_up	rpc	billing	settings	1	
 bot_delivery.list	rpc	hermes-bots	messaging	4	
 bot_relay.deliver	rpc	hermes-bots	messaging,shell	5	
@@ -689,24 +689,24 @@ groups.attachment.upload	rpc	hermes-bots	messaging	5
 groups.capabilities	rpc	hermes-bots	messaging	24	
 groups.context	rpc	hermes-bots	messaging	4	
 groups.continue	rpc	hermes-bots	messaging	2	
-groups.create	rpc	hermes-bots	messaging	9	
+groups.create	rpc	hermes-bots	messaging	9	groups.create
 groups.demote	rpc	hermes-bots	messaging	1	
 groups.disband	rpc	hermes-bots	messaging	7	
 groups.discard	rpc	hermes-bots	messaging	3	
-groups.list	rpc	hermes-bots	messaging	7	
-groups.log	rpc	hermes-bots	messaging	3	
+groups.list	rpc	hermes-bots	messaging	7	groups.list
+groups.log	rpc	hermes-bots	messaging	3	groups.log
 groups.members.update	rpc	hermes-bots	messaging	2	
 groups.peer.invite	rpc	hermes-bots	messaging	5	
 groups.peer.register	rpc	hermes-bots	messaging	7	
 groups.peer.revoke	rpc	hermes-bots	messaging	3	
 groups.promote	rpc	hermes-bots	messaging	1	
-groups.rename	rpc	hermes-bots	messaging	4	
+groups.rename	rpc	hermes-bots	messaging	4	groups.rename
 groups.replica_state	rpc	hermes-bots	messaging	1	
 groups.replicate	rpc	hermes-bots	messaging	1	
 groups.retry	rpc	hermes-bots	messaging	4	
-groups.send	rpc	hermes-bots	messaging	4	
+groups.send	rpc	hermes-bots	messaging	4	groups.send
 groups.state	rpc	hermes-bots	messaging	9	
-groups.stop	rpc	hermes-bots	messaging	4	
+groups.stop	rpc	hermes-bots	messaging	4	groups.stop
 handoff.fail	rpc	session	conversation	1	
 handoff.request	rpc	session	conversation	1	
 handoff.state	rpc	session	conversation	2	
@@ -716,8 +716,8 @@ image.attach	rpc	attachments	conversation,profiles	3	attachments.add_path
 image.attach_bytes	rpc	attachments	conversation,messaging,shell	7	attachments.put
 image.detach	rpc	attachments	conversation	1	
 image.generate	rpc	attachments	messaging	7	
-inbox.list	rpc	inbox	other,sessions	6	
-inbox.read	rpc	inbox	other	3	
+inbox.list	rpc	inbox	other,sessions	6	inbox.list
+inbox.read	rpc	inbox	other	3	inbox.read
 llm.oneshot	rpc	llm	shell	2	
 mcp.servers.list	rpc	mcp	capabilities	1	
 mcp.servers.oauth.callback	rpc	mcp	main-process	1	

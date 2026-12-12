@@ -23,7 +23,7 @@ desktop	desktop.setting.local.hermes.desktop.developerToolPanelWidth	remembered 
 desktop	desktop.setting.local.hermes.desktop.freshDraftKey	remembered in localStorage: hermes.desktop.freshDraftKey	apps/desktop/src/store/composer.ts:275	absent		conversation	setting		property
 desktop	desktop.setting.local.hermes.desktop.heldPrompt.claim	remembered in localStorage: hermes.desktop.heldPrompt.claim	apps/desktop/src/store/held-prompt.ts:25	absent		conversation	setting		property
 desktop	desktop.setting.local.hermes.desktop.heldPrompt.v1	remembered in localStorage: hermes.desktop.heldPrompt.v1	apps/desktop/src/store/held-prompt.ts:22	absent		conversation	setting		property
-desktop	desktop.setting.local.hermes.desktop.hideThreadTimeline	remembered in localStorage: hermes.desktop.hideThreadTimeline	apps/desktop/src/lib/ui-preferences/keys.ts:62	absent		conversation	setting		property
+desktop	desktop.setting.local.hermes.desktop.hideThreadTimeline	remembered in localStorage: hermes.desktop.hideThreadTimeline	apps/desktop/src/lib/ui-preferences/keys.ts:62	built		conversation	setting		property
 desktop	desktop.setting.local.hermes.desktop.preparedSubmissions.spent.v1	remembered in localStorage: hermes.desktop.preparedSubmissions.spent.v1	apps/desktop/src/app/session/hooks/use-prompt-actions/prepared-submissions.ts:44	absent		conversation	setting		property
 desktop	desktop.setting.local.hermes.desktop.preparedSubmissions.spent.v2:	remembered in localStorage: hermes.desktop.preparedSubmissions.spent.v2:	apps/desktop/src/app/session/hooks/use-prompt-actions/prepared-submissions.ts:42	absent		conversation	setting		property
 desktop	desktop.setting.local.hermes.desktop.preparedSubmissions.v1	remembered in localStorage: hermes.desktop.preparedSubmissions.v1	apps/desktop/src/app/session/hooks/use-prompt-actions/prepared-submissions.ts:9	absent		conversation	setting		property
@@ -219,7 +219,7 @@ desktop	desktop.library.katex.option.throwOnError	KaTeX option throwOnError	apps
 desktop	desktop.library.motion/react.AnimatePresence	motion/react: AnimatePresence	apps/desktop/src/app/chat/composer/status-stack/index.tsx:2	absent		conversation	library		property
 desktop	desktop.library.motion/react.motion	motion/react: motion	apps/desktop/src/app/chat/composer/status-stack/index.tsx:2	absent		conversation	library		property
 desktop	desktop.library.motion/react.useReducedMotion	motion/react: useReducedMotion	apps/desktop/src/app/chat/scroll-to-bottom-button.tsx:2	absent		conversation	library		property
-desktop	desktop.library.pele/lazy.(lazy)	pele/lazy: (lazy)	apps/desktop/src/components/assistant-ui/embeds/mermaid-embed.tsx:20	absent		conversation	library		property
+desktop	desktop.library.pele/lazy.(lazy)	pele/lazy: (lazy)	apps/desktop/src/components/assistant-ui/embeds/mermaid-embed.tsx:20	built		conversation	library		property
 desktop	desktop.library.react	react: 37 symbols in 1030 files	apps/desktop/src/app/agent-settings/agent-dialogs.tsx:3	built		conversation	library		property
 desktop	desktop.library.react-shiki.useShikiHighlighter	react-shiki: useShikiHighlighter	apps/desktop/src/components/chat/syntax-diff.tsx:11	absent		conversation	library		property
 desktop	desktop.library.shiki.(lazy)	shiki: (lazy)	apps/desktop/src/components/chat/diff-lines.tsx:389	built		conversation	library		property
@@ -427,7 +427,7 @@ desktop	desktop.setting.local.hermes.desktop.lastRoute	remembered in localStorag
 desktop	desktop.setting.local.hermes.desktop.lastSessionId	remembered in localStorage: hermes.desktop.lastSessionId	apps/desktop/src/store/session.ts:100	absent		sessions	setting		property
 desktop	desktop.setting.local.hermes.desktop.mdTableColumns.v1	remembered in localStorage: hermes.desktop.mdTableColumns.v1	apps/desktop/src/lib/markdown-table-widths.ts:17	absent		sessions	setting		property
 desktop	desktop.setting.local.hermes.desktop.pinnedSessions	remembered in localStorage: hermes.desktop.pinnedSessions	apps/desktop/src/store/dead-session-prune.ts:5	absent		sessions	setting		property
-desktop	desktop.setting.local.hermes.desktop.portalSidebar.agentChatOrder.v1	remembered in localStorage: hermes.desktop.portalSidebar.agentChatOrder.v1	apps/desktop/src/store/agent-sidebar-preferences.ts:74	absent		sessions	setting		property
+desktop	desktop.setting.local.hermes.desktop.portalSidebar.agentChatOrder.v1	remembered in localStorage: hermes.desktop.portalSidebar.agentChatOrder.v1	apps/desktop/src/store/agent-sidebar-preferences.ts:74	built		sessions	setting		property
 desktop	desktop.setting.local.hermes.desktop.portalSidebar.agentOrderByMachine.v1	remembered in localStorage: hermes.desktop.portalSidebar.agentOrderByMachine.v1	apps/desktop/src/store/portal-agent-order.ts:22	absent		sessions	setting		property
 desktop	desktop.setting.local.hermes.desktop.portalSidebar.agentProjects.v1	remembered in localStorage: hermes.desktop.portalSidebar.agentProjects.v1	apps/desktop/src/store/portal-projects.ts:133	absent		sessions	setting		property
 desktop	desktop.setting.local.hermes.desktop.portalSidebar.agentShowAll.v1	remembered in localStorage: hermes.desktop.portalSidebar.agentShowAll.v1	apps/desktop/src/store/agent-sidebar-preferences.ts:89	absent		sessions	setting		property
@@ -443,9 +443,9 @@ desktop	desktop.setting.local.hermes.desktop.prBranchBySession	remembered in loc
 desktop	desktop.setting.local.hermes.desktop.prScannedSessions	remembered in localStorage: hermes.desktop.prScannedSessions	apps/desktop/src/store/pull-requests.ts:35	absent		sessions	setting		property
 desktop	desktop.setting.local.hermes.desktop.previewTabs.v2	remembered in localStorage: hermes.desktop.previewTabs.v2	apps/desktop/src/store/preview.ts:122	absent		sessions	setting		property
 desktop	desktop.setting.local.hermes.desktop.rightRailActiveTab	remembered in localStorage: hermes.desktop.rightRailActiveTab	apps/desktop/src/store/layout.ts:75	absent		sessions	setting		property
-desktop	desktop.setting.local.hermes.desktop.sessionColors	remembered in localStorage: hermes.desktop.sessionColors	apps/desktop/src/store/session-color.ts:15	absent		sessions	setting		property
+desktop	desktop.setting.local.hermes.desktop.sessionColors	remembered in localStorage: hermes.desktop.sessionColors	apps/desktop/src/store/session-color.ts:15	built		sessions	setting		property
 desktop	desktop.setting.local.hermes.desktop.sessionListDensity	remembered in localStorage: hermes.desktop.sessionListDensity	apps/desktop/src/lib/ui-preferences/keys.ts:44	absent		sessions	setting		property
-desktop	desktop.setting.local.hermes.desktop.sessionOrder	remembered in localStorage: hermes.desktop.sessionOrder	apps/desktop/src/lib/ui-preferences/keys.ts:45	absent		sessions	setting		property
+desktop	desktop.setting.local.hermes.desktop.sessionOrder	remembered in localStorage: hermes.desktop.sessionOrder	apps/desktop/src/lib/ui-preferences/keys.ts:45	built		sessions	setting		property
 desktop	desktop.setting.local.hermes.desktop.sessionOrder.manual	remembered in localStorage: hermes.desktop.sessionOrder.manual	apps/desktop/src/lib/ui-preferences/keys.ts:46	absent		sessions	setting		property
 desktop	desktop.setting.local.hermes.desktop.sessionOwnerHints.v1	remembered in localStorage: hermes.desktop.sessionOwnerHints.v1	apps/desktop/src/store/session.ts:1230	absent		sessions	setting		property
 desktop	desktop.setting.local.hermes.desktop.sessionPreviews.v1	remembered in localStorage: hermes.desktop.sessionPreviews.v1	apps/desktop/src/store/preview.ts:124	absent		sessions	setting		property
@@ -514,7 +514,7 @@ desktop	desktop.extension.area.sessionRow.leading	plugin contribution area `sess
 desktop	desktop.extension.area.sessionRow.trailing	plugin contribution area `sessionRow.trailing` (SESSION_ROW_AREAS.trailing)	apps/desktop/src/lib/session-row-slots.ts:19	absent		sessions	extension		e2e
 desktop	desktop.extension.area.sidebar.nav	plugin contribution area `sidebar.nav` (SIDEBAR_NAV_AREA)	apps/desktop/src/app/routes.ts:140	absent		sessions	extension		e2e
 desktop	desktop.extension.area.sidebarNav.prefs	plugin contribution area `sidebarNav.prefs` (SIDEBAR_NAV_PREFS_AREA)	apps/desktop/src/store/sidebar-nav.ts:18	absent		sessions	extension		e2e
-desktop	desktop.feature.inbox	inbox: list, read (2 ops: inbox.list, inbox.read)	apps/desktop/src/app/chat/sidebar/inbox-nav-badge.tsx:11	absent		sessions	feature	inbox	e2e
+desktop	desktop.feature.inbox	inbox: list, read (2 ops: inbox.list, inbox.read)	apps/desktop/src/app/chat/sidebar/inbox-nav-badge.tsx:11	built		sessions	feature	inbox	e2e
 desktop	desktop.library.@dnd-kit/core.DndContext	@dnd-kit/core: DndContext	apps/desktop/src/app/chat/sidebar/profile-switcher.tsx:1	absent		sessions	library		property
 desktop	desktop.library.@dnd-kit/core.KeyboardSensor	@dnd-kit/core: KeyboardSensor	apps/desktop/src/app/chat/sidebar/index.tsx:1	absent		sessions	library		property
 desktop	desktop.library.@dnd-kit/core.PointerSensor	@dnd-kit/core: PointerSensor	apps/desktop/src/app/chat/sidebar/index.tsx:1	absent		sessions	library		property
@@ -839,10 +839,10 @@ desktop	desktop.ipc.themes	window.hermesDesktop.themes (2 channels)	apps/desktop
 desktop	desktop.ipc.uninstall	window.hermesDesktop.uninstall (3 channels)	apps/desktop/electron/preload.ts:784	absent		settings	ipc		e2e
 desktop	desktop.extension.area.appearance.extra	plugin contribution area `appearance.extra` (APPEARANCE_AREAS.extra)	apps/desktop/src/app/settings/appearance-contrib.tsx:14	absent		settings	extension		e2e
 desktop	desktop.extension.area.settings.plugins	plugin contribution area `settings.plugins` (SETTINGS_PLUGINS_AREA)	apps/desktop/src/contrib/settings-pages.ts:33	absent		settings	extension		e2e
-desktop	desktop.feature.billing	billing and subscription: state, charge, auto-reload, plans (11 ops: billing.state, subscription.resume, subscription.state, billing.auto_reload, +7)	apps/desktop/src/app/session/hooks/use-message-stream/gateway-event/status.ts:343	absent		settings	feature	billing	e2e
+desktop	desktop.feature.billing	billing and subscription: state, charge, auto-reload, plans (11 ops: billing.state, subscription.resume, subscription.state, billing.auto_reload, +7)	apps/desktop/src/app/session/hooks/use-message-stream/gateway-event/status.ts:343	built		settings	feature	billing	e2e
 desktop	desktop.feature.credentials	API keys and credentials in .env: list, set, reveal, delete (4 ops: DELETE /api/env, GET /api/env, PUT /api/env, POST /api/env/reveal)	apps/desktop/src/api/config.ts:227	built		settings	feature	credentials	e2e
 desktop	desktop.feature.provider	provider (13 ops: GET /api/providers/custom-endpoints, GET /api/providers/oauth, POST /api/providers/custom-endpoints, DELETE /api/providers/custom-endpoints/{endpoint_id}, +9)	apps/desktop/src/api/config.ts:288	absent		settings	feature	provider	e2e
-desktop	desktop.feature.toolsets	toolsets: list, enable, configure, terminal backend, computer use (12 ops: GET /api/tools/toolsets, POST /api/tools/toolsets/{name}/post-setup, * /api/tools, GET /api/tools/computer-use/status, +8)	apps/desktop/electron/connection-config.ts:1	absent		settings	feature	toolsets	e2e
+desktop	desktop.feature.toolsets	toolsets: list, enable, configure, terminal backend, computer use (12 ops: GET /api/tools/toolsets, POST /api/tools/toolsets/{name}/post-setup, * /api/tools, GET /api/tools/computer-use/status, +8)	apps/desktop/electron/connection-config.ts:1	built		settings	feature	toolsets	e2e
 desktop	desktop.library.@tailwindcss/vite.default	@tailwindcss/vite: default	apps/desktop/vite.config.ts:37	built		settings	library		property
 desktop	desktop.library.@tanstack/react-query	@tanstack/react-query: 11 symbols in 80 files	apps/desktop/src/app/agent-settings/agent-dialogs.tsx:2	absent		settings	library		property
 desktop	desktop.scenario.at-rest-connection-token.with-keychain-encryption-opted-in-a-newly-configured-token-i	at-rest-connection-token: with keychain encryption opted IN, a newly configured token is never written to userData in plaintext, and still works after restart	apps/desktop/e2e/at-rest-connection-token.spec.ts:481	absent		settings	scenario		e2e
@@ -1279,8 +1279,8 @@ desktop	desktop.library.unist-util-visit-parents.visitParents	unist-util-visit-p
 desktop	desktop.library.vfile	vfile: 0 symbols in 1 files	apps/desktop/package.json:168	absent		shell	library		property
 desktop	desktop.library.virtual.file-tree	virtualized list in file-tree	apps/desktop/src/app/right-sidebar/review/file-tree.tsx:216	absent		shell	library		property
 desktop	desktop.library.yaml	yaml: 0 symbols in 0 files	apps/desktop/package.json:170	built		shell	library		property
-desktop	desktop.route./capabilities	capabilities	apps/desktop/src/app/routes.ts:79	absent		capabilities	route	connections,connectors,mcp,notifications,plugins,prompts,provider,skills,turn	screenshot:routes/capabilities
-desktop	desktop.route./connections	connections	apps/desktop/src/app/routes.ts:78	absent		capabilities	route	connections,connectors,mcp,notifications,provider,turn	screenshot:routes/connections
+desktop	desktop.route./capabilities	capabilities	apps/desktop/src/app/routes.ts:79	built		capabilities	route	connections,connectors,mcp,notifications,plugins,prompts,provider,skills,turn	screenshot:routes/capabilities
+desktop	desktop.route./connections	connections	apps/desktop/src/app/routes.ts:78	built		capabilities	route	connections,connectors,mcp,notifications,provider,turn	screenshot:routes/connections
 desktop	desktop.dialog.dialog.D19-connectors-add-connect-disconnect-sheets	connectors add / connect / disconnect / sheets	apps/desktop/src/app/capabilities/connectors:1	absent		capabilities	dialog	connections,connectors,mcp,notifications,provider,turn	e2e
 desktop	desktop.dialog.dialog.D20-catalog-detail	catalog detail	apps/desktop/src/app/capabilities/catalog/catalog-detail-dialog.tsx:1	absent		capabilities	dialog		e2e
 desktop	desktop.dialog.dialog.D21-toolset-config	toolset config	apps/desktop/src/app/capabilities/toolsets/toolsets-tab.tsx:1	absent		capabilities	dialog		e2e
@@ -1322,7 +1322,7 @@ desktop	desktop.command.nav-cron	nav cron	apps/desktop/src/app/command-palette/i
 desktop	desktop.shortcut.nav.cron	Open scheduled jobs	apps/desktop/src/lib/keybinds/actions.ts:256	built		cron	shortcut		property
 desktop	desktop.feature.cron	cron jobs: list, create, edit, pause, resume, trigger, delete, blueprints, runs (15 ops: GET /api/cron/jobs, POST /api/cron/jobs, cron.manage, DELETE /api/cron/jobs/{job_id}, +11)	apps/desktop/electron/profile-session-routing.ts:1691	built		cron	feature	cron	e2e
 desktop	desktop.scenario.webapp-sheet-motion.hadesk-408-routine-and-connections-sheets-slide-fade-reveal-	webapp-sheet-motion: HADESK-408: Routine and Connections sheets slide+fade, reveal line by line, sweep, draw/erase ×, interrupt smoothly, and respect reduced motion	apps/desktop/e2e/core/webapp-sheet-motion.spec.ts:378	absent		cron	scenario		e2e
-desktop	desktop.route./messaging	Team Gateway	apps/desktop/src/app/routes.ts:80	absent		messaging	route	turn	screenshot:routes/messaging
+desktop	desktop.route./messaging	Team Gateway	apps/desktop/src/app/routes.ts:80	built		messaging	route	turn	screenshot:routes/messaging
 desktop	desktop.route./webhooks	webhooks	apps/desktop/src/app/routes.ts:81	built		messaging	overlay	turn	screenshot:routes/webhooks
 desktop	desktop.dialog.dialog.D24-messaging-sheets	messaging sheets	apps/desktop/src/app/messaging/sheets.tsx:1	absent		messaging	dialog		e2e
 desktop	desktop.dialog.dialog.D26-webhooks	webhooks	apps/desktop/src/app/webhooks/index.tsx:1	absent		messaging	dialog	turn	e2e
@@ -1345,11 +1345,11 @@ desktop	desktop.extension.plugin.hermes-bots.mention-completions	hermes-bots plu
 desktop	desktop.extension.plugin.hermes-bots.mention-middleware	hermes-bots plugin: mention-middleware in COMPOSER_AREAS.middleware	apps/desktop/src/plugins/hermes-bots/plugin.tsx:839	absent		messaging	extension	attachments,client,cron,hermes-bots,mcp,messaging,model,onboarding,pet,plugins,profiles,prompts,session,turn,voice	e2e
 desktop	desktop.extension.plugin.hermes-bots.new-agent	hermes-bots plugin: new-agent in PALETTE_AREA	apps/desktop/src/plugins/hermes-bots/plugin.tsx:816	absent		messaging	extension	attachments,client,cron,hermes-bots,mcp,messaging,model,onboarding,pet,plugins,profiles,prompts,session,turn,voice	e2e
 desktop	desktop.extension.plugin.hermes-bots.open-screen	hermes-bots plugin: open-screen in PALETTE_AREA	apps/desktop/src/plugins/hermes-bots/plugin.tsx:469	absent		messaging	extension	attachments,client,cron,hermes-bots,mcp,messaging,model,onboarding,pet,plugins,profiles,prompts,session,turn,voice	e2e
-desktop	desktop.extension.plugin.hermes-bots.pane	hermes-bots plugin: pane in panes	apps/desktop/src/plugins/hermes-bots/plugin.tsx:486	absent		messaging	extension	attachments,client,cron,hermes-bots,mcp,messaging,model,onboarding,pet,plugins,profiles,prompts,session,turn,voice	e2e
-desktop	desktop.extension.plugin.hermes-bots.routines	hermes-bots plugin: routines in panes	apps/desktop/src/plugins/hermes-bots/plugin.tsx:571	absent		messaging	extension	attachments,client,cron,hermes-bots,mcp,messaging,model,onboarding,pet,plugins,profiles,prompts,session,turn,voice	e2e
+desktop	desktop.extension.plugin.hermes-bots.pane	hermes-bots plugin: pane in panes	apps/desktop/src/plugins/hermes-bots/plugin.tsx:486	built		messaging	extension	attachments,client,cron,hermes-bots,mcp,messaging,model,onboarding,pet,plugins,profiles,prompts,session,turn,voice	e2e
+desktop	desktop.extension.plugin.hermes-bots.routines	hermes-bots plugin: routines in panes	apps/desktop/src/plugins/hermes-bots/plugin.tsx:571	built		messaging	extension	attachments,client,cron,hermes-bots,mcp,messaging,model,onboarding,pet,plugins,profiles,prompts,session,turn,voice	e2e
 desktop	desktop.extension.plugin.hermes-bots.screen-portal	hermes-bots plugin: screen-portal in SIDEBAR_PROFILE_GROUP_HEADER_AREA	apps/desktop/src/plugins/hermes-bots/plugin.tsx:439	absent		messaging	extension	attachments,client,cron,hermes-bots,mcp,messaging,model,onboarding,pet,plugins,profiles,prompts,session,turn,voice	e2e
 desktop	desktop.extension.plugin.hermes-bots.teammate-waits	hermes-bots plugin: teammate-waits in COMPOSER_AREAS.top	apps/desktop/src/plugins/hermes-bots/plugin.tsx:430	absent		messaging	extension	attachments,client,cron,hermes-bots,mcp,messaging,model,onboarding,pet,plugins,profiles,prompts,session,turn,voice	e2e
-desktop	desktop.feature.hermes-bots	Bot Mode (hermes-bots plugin): bots, group rooms, screen, relay, delivery (47 ops: groups.capabilities, display.status, display.status, groups.create, +43)	apps/desktop/src/plugins/hermes-bots/canonical-group-capabilities.ts:40	absent		messaging	feature	hermes-bots	e2e
+desktop	desktop.feature.hermes-bots	Bot Mode (hermes-bots plugin): bots, group rooms, screen, relay, delivery (47 ops: groups.capabilities, display.status, display.status, groups.create, +43)	apps/desktop/src/plugins/hermes-bots/canonical-group-capabilities.ts:40	built		messaging	feature	hermes-bots	e2e
 desktop	desktop.feature.profiles	profiles: list, create, rename, delete, export, import, soul, assets (22 ops: GET /api/profiles, POST /api/profiles, GET /api/profiles/sessions, profiles.configure, +18)	apps/desktop/electron/backend-json-fetch.ts:68	built		messaging	feature	profiles	e2e
 desktop	desktop.feature.prompts	the agent asks the user: approvals, clarify questions, sudo, secrets (10 ops: approval, secret, clarify, approval.respond, +6)	apps/desktop/src/api/canonical-protocol.ts:194	built		messaging	feature	prompts	e2e
 desktop	desktop.library.@novnc/novnc.(lazy)	@novnc/novnc: (lazy)	apps/desktop/src/plugins/hermes-bots/screen-pane.tsx:81	absent		messaging	library		property
@@ -1558,8 +1558,8 @@ desktop	desktop.library.semver.eq	semver: eq	apps/desktop/electron/updater/canar
 desktop	desktop.library.semver.gt	semver: gt	apps/desktop/electron/updater/canary-version.ts:1	absent		main-process	library		property
 desktop	desktop.library.semver.parse	semver: parse	apps/desktop/electron/updater/canary-version.ts:1	absent		main-process	library		property
 desktop	desktop.library.simple-git.simpleGit	simple-git: simpleGit	apps/desktop/electron/git-review-ops.ts:12	absent		main-process	library		property
-desktop	desktop.route./artifacts	artifacts	apps/desktop/src/app/routes.ts:82	absent		other	route		screenshot:routes/artifacts
-desktop	desktop.route./inbox	Inbox	apps/desktop/src/app/routes.ts:84	absent		other	route		screenshot:routes/inbox
+desktop	desktop.route./artifacts	artifacts	apps/desktop/src/app/routes.ts:82	built		other	route		screenshot:routes/artifacts
+desktop	desktop.route./inbox	Inbox	apps/desktop/src/app/routes.ts:84	built		other	route		screenshot:routes/inbox
 desktop	desktop.route./command-center	Generate a pet	apps/desktop/src/app/routes.ts:77	built		other	overlay		screenshot:routes/command-center
 desktop	desktop.route./session-import	Continue from another app	apps/desktop/src/app/routes.ts:74	built		other	overlay		screenshot:routes/session-import
 desktop	desktop.route./starmap	Memory Graph	apps/desktop/src/app/routes.ts:87	built		other	overlay		screenshot:routes/starmap
@@ -1588,7 +1588,7 @@ desktop	desktop.ipc.petOverlay	window.hermesDesktop.petOverlay (7 channels)	apps
 desktop	desktop.extension.area.kanban.card.badges	plugin contribution area `kanban.card.badges` (KANBAN_CARD_AREAS.badges)	apps/desktop/src/contrib/kanban-card-badges.tsx:23	absent		other	extension		e2e
 desktop	desktop.extension.plugin.hello-runtime.chip	hello-runtime plugin: chip in statusBar.right	apps/desktop/src/plugins/hello-runtime/plugin.runtime.js:52	built		other	extension		e2e
 desktop	desktop.extension.plugin.hello-runtime.settings-page	hello-runtime plugin: a settings page	apps/desktop/src/plugins/hello-runtime/plugin.runtime.js:9	absent		other	extension		e2e
-desktop	desktop.extension.plugin.kanban.count	kanban plugin: count in STATUSBAR_AREAS.right	apps/desktop/src/plugins/kanban/plugin.tsx:116	absent		other	extension	plugins,turn	e2e
+desktop	desktop.extension.plugin.kanban.count	kanban plugin: count in STATUSBAR_AREAS.right	apps/desktop/src/plugins/kanban/plugin.tsx:116	built		other	extension	plugins,turn	e2e
 desktop	desktop.extension.plugin.kanban.kanban-newtask	kanban plugin: kanban.newTask in PALETTE_AREA	apps/desktop/src/plugins/kanban/plugin.tsx:142	absent		other	extension	plugins,turn	e2e
 desktop	desktop.extension.plugin.kanban.kanban-open	kanban plugin: kanban.open in PALETTE_AREA	apps/desktop/src/plugins/kanban/plugin.tsx:132	absent		other	extension	plugins,turn	e2e
 desktop	desktop.extension.plugin.kanban.nav	kanban plugin: nav in SIDEBAR_NAV_AREA	apps/desktop/src/plugins/kanban/plugin.tsx:126	absent		other	extension	plugins,turn	e2e
