@@ -4,11 +4,13 @@ import json
 import platform
 import subprocess
 import sys
+from collections.abc import Mapping
 from pathlib import Path
 
 import pytest
 from tests.integration.test_cli_entry import clean_env
 
+from hermes.cli.commands.desktop import build
 from hermes.cli.commands.desktop.build import Workspace
 
 pytestmark = [pytest.mark.platforms("posix"),
@@ -69,6 +71,16 @@ elif Path(sys.argv[0]).name == 'bun':
     (output/'renderer/index.html').write_text('<script type="module" src="./assets/chunk.js"></script>')
     if os.environ.get('TORN'):
         (output/'renderer/assets/chunk.js').unlink()
+    if replacement := os.environ.get('SWAP'):
+        folder = stage.parent
+        folder.rename(replacement)
+        folder.mkdir()
+        (folder/'outside').write_text('retain')
+    if target := os.environ.get('REDIRECT'):
+        redirect = pathlib.Path(target)
+        linked = exe if os.environ.get('LINK_EXE') else stage
+        linked.rename(redirect)
+        linked.symlink_to(redirect)
 """
 
 
@@ -179,3 +191,118 @@ def test_missing_build_and_display_do_not_launch(tmp_path: Path) -> None:
     (workspace.app / "package.json").unlink()
     missing = invoke(tmp_path, "desktop")
     assert missing.returncode == 1 and "source not found" in missing.stdout
+
+
+@pytest.mark.parametrize("link", ["release", ".previous", "app", "backup"])
+def test_build_refuses_linked_package_directories(tmp_path: Path, link: str) -> None:
+    workspace = setup(tmp_path)
+    release = workspace.release
+    folder = Path(BINARY).parent
+    redirected = tmp_path / "redirected"
+    redirected.mkdir()
+    previous = release / ".previous"
+    target = {"release": release, ".previous": previous, "app": release / folder, "backup": previous / folder}[link]
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.symlink_to(redirected)
+    if link != "release":
+        binary = release / BINARY
+        binary.parent.mkdir(parents=True, exist_ok=True)
+        binary.write_text("old")
+    before = set(redirected.rglob("*"))
+    with pytest.raises((OSError, RuntimeError)):
+        workspace.prepare(source=False, force=True, env=environment(tmp_path))
+    assert target.is_symlink() and set(redirected.rglob("*")) == before
+    if link != "release":
+        assert (release / BINARY).read_text() == "old"
+
+
+def test_desktop_refresh_preserves_earlier_builds_and_resumes_interrupted_move(tmp_path: Path) -> None:
+    workspace = setup(tmp_path)
+    env = environment(tmp_path)
+    first = workspace.prepare(source=False, force=True, env=env)
+    (first.parent / "local").write_text("retain")
+    for version in ("second", "third"):
+        current = workspace.prepare(source=False, force=True, env={**env, "GENERATION": version})
+        assert current.read_text() == version
+    previous = workspace.release / ".previous" / BINARY
+    assert previous.read_text() == "second"
+    assert [path.read_text() for path in workspace.release.rglob("local")] == ["retain"]
+    first.parent.rename(tmp_path / "third")
+    workspace._recover()
+    assert first.read_text() == "second"
+    assert (tmp_path / "third/Hermes").read_text() == "third"
+
+
+def test_refresh_never_takes_over_unknown_output(tmp_path: Path) -> None:
+    workspace = setup(tmp_path)
+    local = (workspace.release / BINARY).parent / "local"
+    local.parent.mkdir(parents=True)
+    local.write_text("unrelated")
+    with pytest.raises((OSError, RuntimeError)):
+        workspace.prepare(source=False, force=True, env=environment(tmp_path))
+    assert local.read_text() == "unrelated"
+
+
+def test_desktop_build_refuses_parent_swap(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    workspace = setup(tmp_path)
+    env = environment(tmp_path)
+    workspace.prepare(source=False, force=True, env=env)
+    saved = tmp_path / "saved"
+    original = Workspace._dependencies
+
+    def swap(self: Workspace, env: Mapping[str, str]) -> None:
+        original(self, env)
+        workspace.release.rename(saved)
+        target = workspace.release / BINARY
+        target.parent.mkdir(parents=True)
+        target.write_text("outsider")
+
+    monkeypatch.setattr(Workspace, "_dependencies", swap)
+    with pytest.raises((OSError, RuntimeError)):
+        workspace.prepare(source=False, force=True, env=env)
+    assert (workspace.release / BINARY).read_text() == "outsider"
+    assert (saved / BINARY).read_text() == "first"
+
+
+@pytest.mark.parametrize("link_exe", [True, False])
+def test_refuse_redirected_package_outputs(tmp_path: Path, link_exe: bool) -> None:
+    workspace = setup(tmp_path)
+    env = environment(tmp_path)
+    binary = workspace.prepare(source=False, force=True, env=env)
+    with pytest.raises((RuntimeError, OSError)):
+        workspace.prepare(source=False, force=True, env={
+            **env, "REDIRECT": str(tmp_path / "external"), "LINK_EXE": "1" if link_exe else "", "GENERATION": "unsafe",
+        })
+    assert binary.read_text() == "first"
+
+
+@pytest.mark.parametrize("after_backup", [True, False])
+def test_interrupted_desktop_publish_restores_previous_version(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, after_backup: bool,
+) -> None:
+    workspace = setup(tmp_path)
+    env = environment(tmp_path)
+    binary = workspace.prepare(source=False, force=True, env=env)
+    original = build.rename_exclusive
+
+    def interrupt(source: Path, target: Path) -> None:
+        if not after_backup and target == binary.parent and source.parent.name != ".previous":
+            raise KeyboardInterrupt
+        original(source, target)
+        if after_backup and source == binary.parent:
+            raise KeyboardInterrupt
+
+    monkeypatch.setattr(build, "rename_exclusive", interrupt)
+    with pytest.raises(KeyboardInterrupt):
+        workspace.prepare(source=False, force=True, env={**env, "GENERATION": "aborted"})
+    assert binary.read_text() == "first"
+
+
+def test_replaced_staging_folder_survives_cleanup(tmp_path: Path) -> None:
+    workspace = setup(tmp_path)
+    env = environment(tmp_path)
+    binary = workspace.prepare(source=False, force=True, env=env)
+    with pytest.raises((RuntimeError, OSError)):
+        workspace.prepare(source=False, force=True, env={**env, "SWAP": str(tmp_path / "moved")})
+    assert binary.read_text() == "first"
+    assert [p.read_text() for p in workspace.app.glob("build/desktop-*/outside")] == ["retain"]

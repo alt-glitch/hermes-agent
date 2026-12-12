@@ -4,15 +4,17 @@ import hashlib
 import os
 import platform
 import re
+import secrets
 import shutil
 import subprocess
 import sys
 import tempfile
-from collections.abc import Mapping
+from collections.abc import Generator, Mapping
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from pathlib import Path
 
-from hermes.core.fs import FileLock, atomic_write
+from hermes.core.fs import FileLock, atomic_write, rename_exclusive
 
 _IGNORE = frozenset({"node_modules", "build", "dist", "release", ".git", ".cache", ".vite", "coverage"})
 _ASSETS = re.compile(r"""<(?:script|link)\s[^>]*?(?:src|href)=["']([^"']+)["']""", re.IGNORECASE)
@@ -23,8 +25,7 @@ def _architecture() -> str:
     return {"x86_64": "x64", "amd64": "x64", "aarch64": "arm64", "x86": "ia32"}.get(machine, machine)
 
 
-def packaged(release: Path) -> Path | None:
-    """electron-builder leaves unpacked directories for several platforms side by side."""
+def _candidates() -> tuple[Path, ...]:
     arch = _architecture()
     if sys.platform == "darwin":
         folders = ("mac-arm64", "mac") if arch == "arm64" else ("mac",)
@@ -34,7 +35,12 @@ def packaged(release: Path) -> Path | None:
         arch_suffix = "" if arch == "x64" else "-" + arch
         folders = (f"{prefix}{arch_suffix}-unpacked",)
         names = ("Hermes.exe",) if sys.platform == "win32" else ("Hermes", "hermes")
-    return next((p for folder in folders for name in names if (p := release / folder / name).is_file()), None)
+    return tuple(Path(folder) / name for folder in folders for name in names)
+
+
+def packaged(release: Path) -> Path | None:
+    """electron-builder leaves unpacked directories for several platforms side by side."""
+    return next((p for relative in _candidates() if (p := release / relative).is_file()), None)
 
 
 def electron(app: Path) -> Path | None:
@@ -74,28 +80,84 @@ def _bundle(exe: Path) -> Path:
     return resources / "app.asar.unpacked/dist"
 
 
-def _publish(stage: Path, release: Path) -> Path:
+type _Release = dict[Path, tuple[int, int, int, int]]
+
+
+def _snapshot(release: Path) -> _Release:
+    """Reject redirected destinations and detect another publisher during a long build."""
+    result: _Release = {}
+    folders = {relative.parts[0] for relative in _candidates()}
+    for base in (release, release / ".previous"):
+        for path in (base, *(base / name for name in folders)):
+            try:
+                info = path.lstat()
+            except FileNotFoundError:
+                continue
+            if path.is_symlink() or path.is_junction() or not path.is_dir():
+                raise RuntimeError(f"expected a real desktop package directory at {path}")
+            result[path] = (info.st_dev, info.st_ino, info.st_ctime_ns, info.st_mtime_ns)
+    return result
+
+
+@contextmanager
+def _staging(parent: Path) -> Generator[tuple[Path, os.stat_result]]:
+    """A temporary package folder can be replaced while the build tools are running."""
+    directory = None if os.name == "nt" else os.open(parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        stage = Path(tempfile.mkdtemp(prefix="desktop-", dir=parent))
+        name = stage if directory is None else Path(stage.name)
+        created = os.stat(name, dir_fd=directory, follow_symlinks=False)
+        try:
+            yield stage, created
+        finally:
+            with suppress(FileNotFoundError):
+                if os.path.samestat(created, os.stat(name, dir_fd=directory, follow_symlinks=False)):
+                    shutil.rmtree(name, dir_fd=directory)
+    finally:
+        if directory is not None:
+            os.close(directory)
+
+
+def _publish(stage: Path, created: os.stat_result, release: Path, before: _Release) -> Path:
     """Swap only this platform's app. Installers and builds for other platforms stay in place."""
+    if not os.path.samestat(stage.lstat(), created) or stage.is_symlink() or stage.is_junction():
+        raise RuntimeError(f"desktop staging directory changed at {stage}")
     exe = packaged(stage)
     if exe is None:
         raise RuntimeError("the packager produced no launchable app for this platform")
+    if exe.resolve() != stage.resolve() / exe.relative_to(stage):
+        raise RuntimeError(f"refusing a linked package at {exe}")
     if missing := _missing(_bundle(exe)):
         raise RuntimeError(f"incomplete staged package, missing {missing}")
     relative = exe.relative_to(stage)
     folder = relative.parts[0]
-    release.mkdir(exist_ok=True)
+    if _snapshot(release) != before:
+        raise RuntimeError(f"desktop release changed during build at {release}")
     old = release / folder
     backup = release / ".previous" / folder
-    backup.parent.mkdir(exist_ok=True)
-    if old.exists():
-        if backup.exists():
-            shutil.rmtree(backup)
-        old.rename(backup)
+    if old in before:
+        if not any(p.parts[0] == folder and (release / p).is_file() for p in _candidates()):
+            raise RuntimeError(f"refusing to move an unrecognized package at {old}")
+        if backup in before:
+            # Even an older release may contain local changes. Never prune it on rebuild.
+            retained = backup.with_name(f"{folder}-{secrets.token_hex(8)}")
+            rename_exclusive(backup, retained)
+            print(f"Older Desktop build retained at {retained}. Review before removing it.")
+        else:
+            backup.parent.mkdir(exist_ok=True)
     try:
-        (stage / folder).rename(old)
-    except OSError:
-        if backup.exists() and not old.exists():
-            backup.rename(old)
+        if old in before:
+            rename_exclusive(old, backup)
+        rename_exclusive(stage / folder, old)
+    except BaseException:
+        if old in before and not os.path.lexists(old):
+            try:
+                prior = backup.lstat()
+                if (prior.st_dev, prior.st_ino) != before[old][:2]:
+                    raise OSError("backup changed during publication")
+                rename_exclusive(backup, old)
+            except OSError as error:
+                raise RuntimeError(f"could not restore the previous Desktop package from {backup}: {error}") from error
         raise
     return release / relative
 
@@ -138,16 +200,21 @@ class Workspace:
         return digest.hexdigest()
 
     def _recover(self) -> None:
+        _snapshot(self.release)
         if packaged(self.release):
             return
         previous = self.release / ".previous"
         if exe := packaged(previous):
             folder = exe.relative_to(previous).parts[0]
-            (previous / folder).rename(self.release / folder)
+            rename_exclusive(previous / folder, self.release / folder)
 
     def prepare(self, *, source: bool, force: bool, env: Mapping[str, str]) -> Path:
         """Under the checkout lock, return the verified executable or keep the prior package."""
-        self._recover()
+        before: _Release = {}
+        if not source:
+            self._recover()
+            self.release.mkdir(exist_ok=True)
+            before = _snapshot(self.release)
         stamp = self.app / "build" / ("desktop-source.sha256" if source else "desktop-packaged.sha256")
         digest = self._digest()
         exe = electron(self.app) if source else packaged(self.release)
@@ -169,10 +236,10 @@ class Workspace:
             if not exe:
                 raise RuntimeError("the prepared Electron runtime is missing")
         else:
-            with tempfile.TemporaryDirectory(prefix="desktop-", dir=stamp.parent) as folder:
+            with _staging(stamp.parent) as (folder, created):
                 subprocess.run(["bun", "--no-install", "scripts/package.ts", "--dir",
                                 f"--config.directories.output={folder}"], env=env, cwd=self.app, check=True)
-                exe = _publish(Path(folder), self.release)
+                exe = _publish(folder, created, self.release, before)
         atomic_write(stamp, digest)
         return exe
 
