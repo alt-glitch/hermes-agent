@@ -447,6 +447,28 @@ def test_a_recording_becomes_text_through_the_profiles_stt_settings(home: Path) 
         client.close()
 
 
+def test_voice_reads_aloud_in_order_and_recovers_after_provider_failure(home: Path, client: Client) -> None:
+    def configure(command: str) -> None:
+        (home / "config.yaml").write_text("tts:\n  provider: echoer\n  providers:\n    echoer:\n"
+                                          f"      max_text_length: 6\n      command: {command}\n")
+
+    assert client.fails("voice.speak", {"text": " "}) == "invalid_params"
+    assert client.fails("voice.speak", {"text": "<think>private</think>"}) == "invalid_params"
+    configure("echo PRIVATE-STDERR >&2; exit 1")
+    failed = client.call("voice.speak", {"text": "hello"})
+    assert failed["error"]["data"]["kind"] == "internal"
+    assert "PRIVATE-STDERR" not in str(failed) and str(home) not in str(failed)
+    assert list((home / "cache" / "voice").iterdir()) == []
+
+    # A provider can produce WAV bytes despite the configured MP3 extension.
+    configure("printf RIFF0000WAVE > {output_path}; cat {input_path} >> {output_path}")
+    reply = client.ok("voice.speak", {"text": "<think>private</think> **hello** world!"})
+    clips = [reply, *reply["remaining"]]
+    assert [clip["mime"] for clip in clips] == ["audio/wav", "audio/wav"]
+    assert [base64.b64decode(clip["audio"]) for clip in clips] == [b"RIFF0000WAVEhello", b"RIFF0000WAVEworld!"]
+    assert list((home / "cache" / "voice").iterdir()) == []
+
+
 def test_slash_commands_run_against_the_session_verbs(home: Path) -> None:
     store = SessionStore(open_state(home))
     store.create(SessionRecord(id="s1", source="desktop", model="m", started_at=1000.0, cwd="/", profile_name="default",

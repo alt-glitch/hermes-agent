@@ -10,17 +10,21 @@ import datetime
 import json
 import os
 import re
+import tempfile
 import uuid
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from hermes.core.paths import expand_user
 from hermes.core.scalars import parse_bool
 from hermes.tools.media.tts import settings as cfg
 from hermes.tools.media.tts.spoken import spoken_text
 from hermes.tools.registry.types import ToolContext
+
+if TYPE_CHECKING:
+    from hermes.tools.media.stt import Speech
 
 _MAX_ERROR = 2048
 _VOICE_ID = re.compile(r"^[A-Za-z0-9]{8,64}$")
@@ -36,6 +40,60 @@ def tool_error(message: str) -> str:
 
 def refusal(message: str) -> str:
     return json.dumps({"success": False, "error": message}, ensure_ascii=False)
+
+
+@dataclass(frozen=True, slots=True)
+class Clip:
+    """One independently playable part of a reply."""
+
+    audio: bytes
+    mime: str
+
+
+class SynthesisError(Exception):
+    """A playback failure safe to show on a client, without command output, keys or paths."""
+
+
+def speech_clips(text: str, ctx: Speech, *, max_bytes: int) -> tuple[Clip, ...]:
+    """Render cleaned speech for a client. Send each provider chunk in order, including when
+    ffmpeg is absent. The client never receives a local path or a messaging delivery tag."""
+    from hermes.tools.media.tts import audio
+    from hermes.tools.media.tts.vendors import Call
+
+    tts = cfg.section(ctx.config.data, "tts")
+    name = cfg.provider(tts)
+    command = cfg.command_provider(tts, name, cfg.BUILTINS)
+    if name not in cfg.BUILTINS and command is None:
+        raise SynthesisError(f"TTS provider '{name}' is not configured")
+    plan = _Plan(name, command, False, "")
+    parts = audio.split_text(text, cfg.max_chars(name, tts))
+    if not parts:
+        raise SynthesisError("No text to read aloud")
+    extension = _command_format(command) if command else "mp3"
+    ffmpeg = audio.find_tool("ffmpeg", ctx.environ, ctx.cancel)
+    call = Call(tts, ctx.config.user, ctx.environ, ctx.home.path, ctx.cancel, ffmpeg)
+    clips: list[Clip] = []
+    try:
+        engine, provider = _engine(plan, ctx)
+    except _Refused as error:
+        raise SynthesisError(str(error)) from error
+    with tempfile.TemporaryDirectory(dir=ctx.home.mkdir("cache", "voice")) as folder:
+        for index, part in enumerate(parts):
+            path = str(Path(folder) / f"{index}.{extension}")
+            try:
+                out, _ = _speak_one(part, path, plan, engine, provider, call)
+            except _Refused as error:
+                raise SynthesisError(f"Speech synthesis failed. Check the {provider} TTS settings.") from error
+            with open(out, "rb") as handle:
+                data = handle.read(max_bytes + 1)
+            max_bytes -= len(data)
+            if max_bytes < 0:
+                raise SynthesisError("The audio is too large. Read a shorter reply.")
+            # A WAV-native engine without ffmpeg can write RIFF bytes to a .mp3 path.
+            kind = audio.sniff(data[:12]) or Path(out).suffix.lstrip(".")
+            mime = {"mp3": "audio/mpeg", "opus": "audio/ogg", "m4a": "audio/mp4"}.get(kind, f"audio/{kind}")
+            clips.append(Clip(data, mime))
+    return tuple(clips)
 
 
 class _Refused(Exception):
@@ -220,7 +278,7 @@ def _media_tag(paths: list[str], voice: bool) -> str:
 Speaker = Callable[[Any, str, str], str]
 
 
-def _engine(plan: _Plan, ctx: ToolContext) -> tuple[Speaker, str]:
+def _engine(plan: _Plan, ctx: Speech) -> tuple[Speaker, str]:
     """The function that speaks one piece, and the provider name the result reports. Raises `_Refused` with
     the first piece's failure when the engine cannot run."""
     from hermes.tools.media.tts import local as _local
@@ -245,7 +303,7 @@ def _engine(plan: _Plan, ctx: ToolContext) -> tuple[Speaker, str]:
                    "install --extra edge-tts or run 'hermes setup tts' and choose NeuTTS for local synthesis.")
 
 
-def _installed(ctx: ToolContext, extra: str) -> bool:
+def _installed(ctx: Speech, extra: str) -> bool:
     if ctx.packages.available(extra):
         return True
     try:

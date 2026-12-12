@@ -988,10 +988,19 @@ class Speak:
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
-class Speech:
+class SpeechPart:
     audio: str
     """Base64 of the audio."""
     mime: str
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Speech:
+    audio: str
+    """Base64 of the first playable part."""
+    mime: str
+    remaining: tuple[SpeechPart, ...] = ()
+    """Long replies can span several independently encoded clips, played in order."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

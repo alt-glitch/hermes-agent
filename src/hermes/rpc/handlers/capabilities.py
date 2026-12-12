@@ -27,6 +27,7 @@ if TYPE_CHECKING:
     from hermes.core.home import Home
     from hermes.rpc.assembly import Services
     from hermes.tools.knowledge.skills import Catalog, SkillEntry, SkillSettings
+    from hermes.tools.media.stt import HomeSpeech
 
 # The toolsets the settings screen offers, with the labels `hermes tools` shows (emoji dropped).
 TOOLSET_LABELS = {
@@ -297,6 +298,17 @@ _AUDIO_SUFFIX = {"audio/aac": ".aac", "audio/flac": ".flac", "audio/m4a": ".m4a"
 _MAX_RECORDING = 25 * 1024 * 1024
 
 
+def _speech(home: Home) -> HomeSpeech:
+    """Resolve providers and optional engines from the speaking profile on every request."""
+    from hermes.tools.media.stt import HomeSpeech
+    from pm import Extras, Layout
+
+    environ = config_files.environ(home)
+    layout = Layout.resolve({**environ, "HERMES_HOME": str(home.path)})
+    packages = Extras.load(layout) if (layout.checkout / "pyproject.toml").is_file() else None
+    return HomeSpeech.of(home, environ, packages)
+
+
 def voice_transcribe(call: Call[Services], params: m.Transcribe) -> m.Transcription:
     """A recording to text through the profile's `stt.*` settings as they are now (the gateway's voice
     notes take the same path). Silence is an empty text, not an error: a voice loop listens again."""
@@ -311,14 +323,14 @@ def voice_transcribe(call: Call[Services], params: m.Transcribe) -> m.Transcript
         raise Fail("invalid_params", "the recording is empty", path="$.audio")
     if len(audio) > _MAX_RECORDING:
         raise Fail("invalid_params", f"a recording is at most {_MAX_RECORDING // 2**20} MiB", path="$.audio")
-    from hermes.tools.media.stt import HomeSpeech, transcribe
+    from hermes.tools.media.stt import transcribe
 
     home = call.services.home
     folder = home.mkdir("cache", "voice")
     path = folder / f"rec-{os.urandom(8).hex()}{_AUDIO_SUFFIX.get(mime, '.webm')}"
     try:
         path.write_bytes(audio)
-        heard = transcribe(path, HomeSpeech.of(home, config_files.environ(home)))
+        heard = transcribe(path, _speech(home))
     finally:
         path.unlink(missing_ok=True)
     if heard.success:
@@ -329,7 +341,18 @@ def voice_transcribe(call: Call[Services], params: m.Transcribe) -> m.Transcript
 
 
 def voice_speak(call: Call[Services], params: m.Speak) -> m.Speech:
-    raise Fail("unsupported", "text to speech is not available in this build of Hermes yet")
+    from hermes.tools.media.tts import SynthesisError, speech_clips, spoken_text
+
+    if not (text := spoken_text(params.text)):
+        raise Fail("invalid_params", "No text to read aloud", path="$.text")
+    try:
+        # Leave room for base64 and the response envelope in one 64 MiB transport frame.
+        clips = speech_clips(text, _speech(call.services.home), max_bytes=45 * 1024 * 1024)
+    except SynthesisError as error:
+        raise Fail("internal", str(error)) from error
+    first, *remaining = (m.SpeechPart(audio=base64.b64encode(clip.audio).decode("ascii"), mime=clip.mime)
+                         for clip in clips)
+    return m.Speech(audio=first.audio, mime=first.mime, remaining=tuple(remaining))
 
 
 def _commands(settings: SkillSettings, catalog: Catalog) -> dict[str, SkillEntry]:

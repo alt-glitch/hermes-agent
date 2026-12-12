@@ -12,7 +12,7 @@
 
 from hermes.tools.media.tts.audio import Tool, find_tool, remove
 from hermes.tools.media.tts.command_providers import CommandFailed, render, run_command
-from hermes.tools.media.tts.handler import text_to_speech
+from hermes.tools.media.tts.handler import Clip, SynthesisError, speech_clips, text_to_speech
 from hermes.tools.media.tts.settings import (
     AudioEndpoint,
     EndpointUnavailable,
@@ -28,6 +28,7 @@ from hermes.tools.media.tts.settings import (
 from hermes.tools.media.tts.spoken import THINK_TAG_NAMES, spoken_text, strip_reasoning
 
 __all__ = [
+    "Clip", "SynthesisError", "speech_clips",
     "THINK_TAG_NAMES", "AudioEndpoint", "CommandFailed", "EndpointUnavailable", "Tool", "command_provider",
     "elevenlabs_voices", "env", "find_tool", "named_provider", "openai_audio", "ready", "remove", "render",
     "run_command", "section", "selection", "spoken_text", "strip_reasoning", "text_to_speech",
