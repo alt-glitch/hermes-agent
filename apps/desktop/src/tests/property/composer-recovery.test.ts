@@ -481,3 +481,28 @@ test('failure to clear a journaled draft leaves the composer text and files read
     first.live.close()
   }
 })
+
+test('a delayed storage event cannot clear a newer draft in another window before dispatch', async () => {
+  for (const action of ['edit', 'attach', 'send'] as const) {
+    const storage = sharedStorage()
+    const key = refKey({ owner: scope, sessionId: session })
+    const first = createBuffer(createDrafts(storage.view('first')), key)
+    const sent = insertText(emptyDraft, 0, prompt.text)
+    first.edit(sent)
+    first.files(() => files)
+    const app = await pane(storage, 'first')
+    const peer = createBuffer(createDrafts(storage.view('peer')), key)
+    if (action === 'edit') peer.edit(insertText(sent, prompt.text.length, ' with new details'))
+    if (action === 'attach') peer.files(() => [])
+    if (action === 'send') peer.clear()
+    expect(storage.pendingFor('first')).toBeGreaterThan(0)
+    expect(first.state.get()).not.toEqual(peer.state.get())
+    await expect(app.live.send({ ...prompt, prepared: first.clear })).rejects.toThrow('draft changed')
+    expect(app.sent).toEqual([])
+    expect(app.live.recovery.get()).toEqual([])
+    expect(first.state.get()).toEqual(peer.state.get())
+    const reopened = createBuffer(createDrafts(storage.view('third')), key)
+    expect(reopened.state.get()).toEqual(peer.state.get())
+    app.live.close()
+  }
+})

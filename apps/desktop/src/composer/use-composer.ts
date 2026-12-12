@@ -106,7 +106,7 @@ export const useComposer = (props: ComposerProps, attachments: Attachments): Com
     const original = buffer.state.get()
     const sent = words === undefined ? original.draft : textDraft(words)
     const line = outgoing(sent).text.trim()
-    const files = attachments.list
+    const files = original.files
     if (line === '' && files.length === 0) return
     // Until the session is ready and its exact request has been journaled,
     // closing the window still leaves the user's original draft on disk.
@@ -117,6 +117,10 @@ export const useComposer = (props: ComposerProps, attachments: Attachments): Com
       buffer.clear()
       setCaret(null)
     }
+    const failed = (error: unknown) => {
+      preparing.current = false
+      toasts.show({ kind: 'error', message: error instanceof Error ? error.message : String(error) })
+    }
     const send = (command: ReturnType<typeof commandOf>) => {
       if (buffer.state.get() !== original) {
         preparing.current = false
@@ -124,7 +128,12 @@ export const useComposer = (props: ComposerProps, attachments: Attachments): Com
       }
       const skill = command?.category === 'Skills'
       if (files.length === 0 && command !== null && !skill) {
-        clear()
+        try {
+          clear()
+        } catch (error) {
+          failed(error)
+          return
+        }
         if (clientAction(command) === 'new') newChat()
         else if (clientAction(command) === 'skin') void skinCommand(context.services, profile, line.slice(5))
         else if (command.name === 'backup') {
@@ -153,10 +162,7 @@ export const useComposer = (props: ComposerProps, attachments: Attachments): Com
         prepared: clear,
         draft: sent,
         restore: (scope, request) => buffer.restoreOnce(scope, request, sent, files),
-      }).catch((error: unknown) => {
-        preparing.current = false
-        toasts.show({ kind: 'error', message: error instanceof Error ? error.message : String(error) })
-      })
+      }).catch(failed)
     }
     const command = commandOf(completion.commands, line)
     const catalog = slashCommands(profile, cwd)

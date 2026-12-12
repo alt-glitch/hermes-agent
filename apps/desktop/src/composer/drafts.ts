@@ -30,6 +30,8 @@ export interface Drafts {
   write(key: string, draft: Draft, files?: readonly Attachment[]): void
   /** The draft was sent. */
   discard(key: string): void
+  /** A send must not clear another window's newer draft, even before its storage event arrives. */
+  discardIfCurrent(key: string, draft: Draft, files: readonly Attachment[]): boolean
   /** Put a refused submission's text back in front of what is there, once per submission. */
   restore(key: string, submission: string, draft: Draft, files?: readonly Attachment[]): void
   /** A fresh chat got its session: the draft moves to the session's key unless one is there. */
@@ -100,6 +102,21 @@ export const parseSaved = (raw: string | null): SavedDraft | null => {
   return { draft, restored, ...(files.ok && files.value.length ? { files: files.value } : {}) }
 }
 
+const sameSegment = (shown: Segment, saved: Segment | undefined): boolean => {
+  if (shown.kind === 'text') return saved?.kind === 'text' && shown.text === saved.text
+  if (saved?.kind !== 'chip') return false
+  const a = shown.chip
+  const b = saved.chip
+  return (
+    a.id === b.id &&
+    a.kind === b.kind &&
+    a.label === b.label &&
+    a.status === b.status &&
+    a.text === b.text &&
+    a.href === b.href
+  )
+}
+
 export const createDrafts = (kv: KeyValue): Drafts => {
   const read = (key: string): SavedDraft | null => parseSaved(kv.get(draftStorageKey(key)))
   const put = (key: string, saved: SavedDraft): void =>
@@ -118,6 +135,20 @@ export const createDrafts = (kv: KeyValue): Drafts => {
     write: (key, draft, files) =>
       put(key, { draft, restored: restoredOf(key), ...(files?.length ? { files } : {}) }),
     discard: key => put(key, { draft: null, restored: restoredOf(key) }),
+    discardIfCurrent: (key, draft, files) => {
+      const latest = read(key)
+      const saved = latest?.draft?.segments ?? []
+      const attachments = latest?.files ?? []
+      if (
+        saved.length !== draft.segments.length ||
+        !draft.segments.every((segment, i) => sameSegment(segment, saved[i])) ||
+        files.length !== attachments.length ||
+        !files.every((file, i) => file.id === attachments[i]?.id)
+      )
+        return false
+      put(key, { draft: null, restored: latest?.restored ?? [] })
+      return true
+    },
     restore: (key, submission, draft, files = []) => {
       const current = read(key)
       if (current?.restored.includes(submission)) return

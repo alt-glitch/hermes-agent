@@ -24,7 +24,11 @@ export const createBuffer = (drafts: Drafts, initialKey: string) => {
       write(state.get().draft, update(state.get().files)),
     clear: () => {
       // A failed send preparation leaves the visible prompt available for retry.
-      drafts.discard(key)
+      const current = state.get()
+      if (!drafts.discardIfCurrent(key, current.draft, current.files)) {
+        state.set(read())
+        throw new Error('The draft changed. Review it before sending.')
+      }
       state.set({ draft: emptyDraft, files: NONE })
     },
     restore: (sent: Draft, files: readonly Attachment[]) => {
