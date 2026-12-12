@@ -26,7 +26,6 @@ it and never re-sends the head.
 import asyncio
 import contextlib
 import logging
-import re
 import time
 from collections.abc import AsyncGenerator, Awaitable, Callable
 from dataclasses import dataclass, field
@@ -44,8 +43,6 @@ RETRY_GAPS = (1.0, 4.0)   # before the second and the third attempt of a refusal
 HOLD = 86400.0            # how long a write waits for its platform to reconnect (`main`'s ledger kept a day)
 DEAD_FOR = 3600.0
 POSSIBLE_DUPLICATE = "(possible duplicate) "
-_INDICATOR = re.compile(r" \(\d+/\d+\)$")
-INDICATOR_ROOM = 12   # " (12/20)" and the rendering of the indicator
 
 
 class Lane:
@@ -76,19 +73,26 @@ class Lane:
 
     def pieces(self, text: str) -> list[str]:
         """*text* cut to fit, before the `max_parts` cap and the indicators."""
-        room = self.caps.max_len - INDICATOR_ROOM
-        return self._fit(text, room, room, 0) if text else [""]
+        limit = self.caps.max_len
+        if self.caps.length.measure(text) <= limit and self.measure(text) <= limit:
+            return [text]
+        count = self.caps.max_parts
+        suffix = self.measure(f" ({count}/{count})") if count > 1 else 0
+        room = max(1, limit - suffix)
+        return self._fit(text, room, room)
 
-    def _fit(self, text: str, budget: int, room: int, depth: int) -> list[str]:
+    def _fit(self, text: str, budget: int, room: int) -> list[str]:
         measure = self.caps.length.measure
         out: list[str] = []
-        for part in (_INDICATOR.sub("", p) for p in split_message(text, max(budget, 32), len_fn=measure)):
+        for part in split_message(text, budget, len_fn=measure, indicators=False):
             size = self.measure(part)
-            if size <= room or depth >= 5 or budget <= 64:
+            if size <= room or len(part) == 1:
                 out.append(part)
-            else:  # cut it so that, at this part's own expansion, each piece fits
-                raw = measure(part)
-                out += self._fit(part, max(64, int(min(budget, raw) * room / size) - 8), room, depth + 1)
+            else:
+                # A wrapper may expand the part again after cutting. Always shrink the
+                # budget, including on small platforms, until a single character remains.
+                smaller = max(1, min(measure(part) * room // size, budget * 3 // 4))
+                out.extend(self._fit(part, smaller, room))
         return out
 
     @contextlib.asynccontextmanager

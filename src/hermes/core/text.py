@@ -17,8 +17,8 @@ is dropped. A fenced block (CommonMark: three or more backticks or tildes, close
 same character at least as long) that a cut falls in is closed in this chunk and reopened with
 the same fence and info string in the next; inside a fence the cut is at a line end, the code keeps
 every byte, and only the newline at the cut is replaced by the close/reopen pair. A cut inside a
-pipe table repeats the header in the next chunk. Multi-chunk output ends each chunk with
-`` (i/n)``.
+pipe table repeats the header in the next chunk. Multi-chunk output uses `` (i/n)``
+when requested and the limit leaves room for numbering.
 """
 
 import re
@@ -101,7 +101,8 @@ def strip_unicode_tags_deep(value: Any) -> Any:
     if isinstance(value, str):
         return strip_unicode_tags(value)
     if isinstance(value, dict):
-        return {strip_unicode_tags(k) if isinstance(k, str) else k: strip_unicode_tags_deep(v) for k, v in value.items()}
+        return {strip_unicode_tags(k) if isinstance(k, str) else k: strip_unicode_tags_deep(v)
+                for k, v in value.items()}
     if isinstance(value, (list, tuple)):
         return type(value)(strip_unicode_tags_deep(v) for v in value)
     return value
@@ -184,9 +185,12 @@ def _prose_view(text: str, fence: _Fence | None) -> str:
 
 def _units_to_cp(text: str, budget: int, len_fn: LenFn) -> int:
     """Largest ``n`` with ``len_fn(text[:n]) <= budget``."""
-    if len_fn is len:
-        return min(max(budget, 0), len(text))
-    lo, hi = 0, len(text)
+    # Every code point costs at least one unit in characters, UTF-16 and UTF-8.
+    # A platform never needs to encode the entire remaining document for each cut.
+    hi = min(max(budget, 0), len(text))
+    if len_fn is len or len_fn(text[:hi]) <= budget:
+        return hi
+    lo = 0
     while lo < hi:
         mid = (lo + hi + 1) // 2
         if len_fn(text[:mid]) <= budget:
@@ -413,7 +417,7 @@ def _split(text: str, budget: int, limit: int, len_fn: LenFn) -> list[str]:
     rest, state = text, _State()
     while rest:
         prefix, fence = state.prefix, state.fence
-        if len_fn(prefix + rest) <= budget:
+        if len(prefix) + len(rest) <= budget and len_fn(prefix + rest) <= budget:
             tail = _fence_after(rest, fence)
             last = prefix + rest + (tail.close if fence and tail else "")
             if len_fn(last) <= budget:
@@ -425,17 +429,25 @@ def _split(text: str, budget: int, limit: int, len_fn: LenFn) -> list[str]:
     return chunks
 
 
-def split_message(text: str, limit: int, *, len_fn: LenFn = len) -> list[str]:
-    """``text`` cut into chunks of at most ``limit`` ``len_fn`` units, each ending with `` (i/n)``
-    when there is more than one. Text that fits is returned whole. The only chunk that can exceed
-    ``limit`` is one holding a single code point wider than it."""
+def split_message(text: str, limit: int, *, len_fn: LenFn = len, indicators: bool = True) -> list[str]:
+    """Split at the platform limit. Callers that number after rendering can ask for bare parts.
+
+    Number only when every part fits with its escaped suffix. A code point wider than the
+    platform limit itself still goes out alone so that splitting always makes progress.
+    """
     if len_fn(text) <= limit:
         return [text]
     reserve = _INDICATOR_RESERVE
-    while limit - reserve >= 1:
+    while indicators and reserve < limit:
         chunks = _split(text, limit - reserve, limit, len_fn)
         n = len(chunks)
-        if len_fn(f" ({n}/{n})") + 2 <= reserve:
-            return [f"{chunk} ({i}/{n})" for i, chunk in enumerate(chunks, 1)]
-        reserve = len_fn(f" ({n}/{n})") + 2
+        required = len_fn(f" ({n}/{n})") + 2
+        if required > reserve:
+            reserve = required
+            continue
+        # Even a single character can exceed the space left beside its indicator.
+        numbered = [f"{chunk} ({i}/{n})" for i, chunk in enumerate(chunks, 1)]
+        if all(len_fn(chunk) + 2 <= limit for chunk in numbered):
+            return numbered
+        break
     return _split(text, limit, limit, len_fn)

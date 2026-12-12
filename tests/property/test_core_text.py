@@ -208,6 +208,7 @@ blocks = st.lists(st.one_of(line, table, fence, nested), min_size=1, max_size=10
 @given(md_text, st.integers(min_value=2, max_value=600), st.booleans())
 @example("aaaacccccc```py\naaaccc", 21, False)
 @example("a " * 2100, 16, False)  # more than 999 chunks: the indicator outgrows its usual room
+@example("a" * 99 + "😀", 13, True)  # the only remaining unit cannot hold the final surrogate pair
 def test_every_chunk_fits_the_limit(text, limit, utf):
     """Within the limit, with room left for MarkdownV2 to escape the indicator's two parentheses."""
     len_fn = utf16 if utf else len
@@ -235,7 +236,9 @@ def test_chunks_rebuild_the_input(text, limit, utf):
     spans = reassemble(text, chunks)
     assert spans is not None, (limit, text, chunks)
     for start, _end, reopened in spans if limit >= 80 else []:  # a reopened fence is not closed at once
-        assert not (reopened and re.match(r"(?:[ \t]*\r?\n)*[ \t]*(`{3,}|~{3,})[ \t]*\r?(\n|\Z)", text[start:])), (limit, text, chunks)
+        assert not (reopened and re.match(r"(?:[ \t]*\r?\n)*[ \t]*(`{3,}|~{3,})[ \t]*\r?(\n|\Z)", text[start:])), (
+            limit, text, chunks,
+        )
 
 
 def link_spans(text: str) -> list[tuple[int, int, int]]:

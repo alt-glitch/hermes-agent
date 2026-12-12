@@ -92,7 +92,9 @@ def test_clean_writes_show_exactly_the_final(words, max_len, edit) -> None:
     assert shown == wanted
 
 
-TEXT = st.lists(st.sampled_from(["word ", "漢字", "😀", "\n", "```\ncode\n```\n", "é", "x" * 37]), max_size=200).map("".join)
+TEXT = st.lists(
+    st.sampled_from(["word ", "漢字", "😀", "\n", "```\ncode\n```\n", "é", "x" * 37]), max_size=200,
+).map("".join)
 
 
 @settings(max_examples=200, deadline=None)
@@ -106,3 +108,39 @@ def test_every_part_fits_in_the_platforms_own_unit(text: str, length: Length, ma
     lane = Lane(LoopbackAdapter(max_len=max_len, length=length))
     for part in lane.cut(text):
         assert count(part) <= max_len, (length, part)
+
+
+def test_a_reply_can_end_with_its_own_fraction() -> None:
+    lane = Lane(LoopbackAdapter())
+    for body in ("Score (3/4)", "Item (1/1)", "Score (3/4)\n"):
+        assert lane.pieces(body) == [body]
+        assert lane.cut(body, indicators=False) == lane.cut(body) == [body]
+
+
+def test_every_supported_message_size_preserves_whole_characters_and_numbering() -> None:
+    text = "😀" * 16
+    for length in Length:
+        for limit in range(16, 65):
+            lane = Lane(LoopbackAdapter(max_len=limit, length=length))
+            parts = lane.cut(text)
+            assert all(length.measure(part) <= limit for part in parts), (length, limit, parts)
+            if length.measure(text) <= limit:
+                assert parts == [text]
+            else:
+                bodies = lane.cut(text, indicators=False)
+                assert "".join(bodies) == text
+                assert parts == [f"{body} ({i}/{len(parts)})" for i, body in enumerate(bodies, 1)]
+
+
+def test_small_platforms_limit_the_rendered_text_after_escaping() -> None:
+    class Escaped(LoopbackAdapter):
+        def render(self, text: str) -> str:
+            return text.replace("_", "\\_")
+
+    for limit in (16, 32, 64, 76, 80, 128):
+        lane = Lane(Escaped(max_len=limit))
+        text = "_" * 36
+        parts = lane.cut(text)
+        assert all(lane.measure(part) <= limit for part in parts), (limit, parts)
+        assert "".join(lane.pieces(text)) == text
+        assert "".join(lane.cut(text, indicators=False)) == text
