@@ -112,3 +112,41 @@ def test_marker_cannot_redirect_or_block_boot(volume: Path, kind: str) -> None:
     marker = volume / ".hermes-uid-remap"
     assert marker.is_file() and not marker.is_symlink()
     assert marker.read_text().strip() == "1234"
+
+
+@pytest.mark.parametrize(("script", "expected"), [
+    ("main.sh", "hermes hermes --version"),
+    ("hermes", "hermes /opt/hermes/bin/hermes --version"),
+    ("s6-rc.d/profile-gateways/run", "hermes s6-svscan /run/hermes-service"),
+])
+def test_drop_privileges_before_using_volume_commands(tmp_path: Path, script: str, expected: str) -> None:
+    # The image exposes ~/.local/bin for wrappers. Do not consult it while still root.
+    commands = tmp_path / "commands"
+    local = tmp_path / "local"
+    commands.mkdir()
+    local.mkdir()
+    for file, body in (
+        (commands / "id", "echo 0"),
+        (commands / "s6-setuidgid", 'echo "$*"'),
+        (local / "id", "echo id >> consulted; echo 0"),
+        (local / "s6-setuidgid", "echo drop >> consulted; exit 1"),
+    ):
+        file.write_text(f"#!/bin/sh\n{body}\n")
+        file.chmod(0o755)
+    source = (DOCKER / script).read_text().replace("/command/", f"{commands}/")
+    source = source.replace("/usr/bin/id", str(commands / "id"))
+    result = subprocess.run(["/bin/sh", "-c", source, "image", "--version"], cwd=tmp_path, text=True,
+                            env={"PATH": f"{local}:/usr/bin:/bin", "HERMES_HOME": str(tmp_path)}, capture_output=True)
+    assert not (tmp_path / "consulted").exists()
+    assert result.returncode == 0
+    assert result.stdout.strip() == expected
+
+
+@pytest.mark.parametrize("uid", ["10000", "1234"])
+def test_restart_recovers_passwd_if_remap_was_killed(volume: Path, uid: str) -> None:
+    root = volume.parent
+    (root / "uid").write_text(uid)
+    (root / "home").write_text("/tmp/hermes-uid-remap.Example1\n")
+    _boot(volume, PUID="1234").check_returncode()
+    assert (root / "home").read_text().strip() == "/opt/data"
+    assert (root / "uid").read_text().strip() == "1234"

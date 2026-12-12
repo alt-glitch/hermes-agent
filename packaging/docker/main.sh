@@ -5,11 +5,11 @@
 #   anything else        hermes with those arguments (chat -q hi, --tui, --version)
 if [ -z "${HERMES_HOME:-}" ] && [ -z "${HERMES_MAIN_ENV:-}" ] && [ -x /command/with-contenv ]; then
     # /init may hand over a cleared environment; take the container's back once.
-    HERMES_MAIN_ENV=1 exec /command/with-contenv sh "$0" "$@"
+    HERMES_MAIN_ENV=1 exec /command/with-contenv /bin/sh "$0" "$@"
 fi
 unset HERMES_MAIN_ENV
-uid=$(id -u)
-if [ "$uid" != 0 ] && [ "$uid" != "$(id -u hermes)" ]; then
+uid=$(/usr/bin/id -u) || exit 1
+if [ "$uid" != 0 ] && [ "$uid" != "$(/usr/bin/id -u hermes)" ]; then
     cat >&2 <<MSG
 [hermes] the container runs as UID $uid, which is not the hermes user; --user is not supported.
 Start it as root (the default) with your host IDs instead, and files on the volume will be yours:
@@ -19,7 +19,7 @@ MSG
 fi
 export HOME=/opt/data
 run() {
-    [ "$uid" = 0 ] && set -- s6-setuidgid hermes "$@"
+    [ "$uid" = 0 ] && set -- /command/s6-setuidgid hermes "$@"
     exec "$@"
 }
 [ $# -gt 0 ] || run hermes

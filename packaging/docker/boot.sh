@@ -32,12 +32,19 @@ if valid_id "$gid" && [ "$gid" != "$(id -g hermes)" ]; then
     log "hermes group -> $gid"
     groupmod -o -g "$gid" hermes || exit 1
 fi
+home=$(getent passwd hermes | cut -d: -f6)
+[ -n "$home" ] || exit 1
+# docker restart retains passwd. A killed boot may already have changed the
+# UID, but left the image account pointing at its temporary directory.
+case "$home" in
+    /tmp/hermes-uid-remap.???????? | /nonexistent)
+        home=/opt/data
+        usermod -d "$home" hermes || exit 1 ;;
+esac
 if valid_id "$uid" && [ "$uid" != "$(id -u hermes)" ]; then
     log "hermes user -> $uid"
     # usermod re-owns everything under the passwd home, which is the whole volume: point the
     # home elsewhere for the change, then re-own only the build UID's files, once (below).
-    home=$(getent passwd hermes | cut -d: -f6)
-    [ -n "$home" ] || exit 1
     staging=$(mktemp -d /tmp/hermes-uid-remap.XXXXXXXX) || exit 1
     status=0
     if usermod -d "$staging" hermes; then

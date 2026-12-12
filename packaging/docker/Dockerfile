@@ -66,7 +66,7 @@ COPY --chmod=0755 packaging/docker/entrypoint.sh packaging/docker/main.sh packag
 COPY --chmod=0755 packaging/docker/hermes /usr/local/bin/hermes
 COPY packaging/docker/s6-rc.d/ /etc/s6-overlay/s6-rc.d/
 RUN mkdir -p /etc/cont-init.d \
-    && printf '#!/command/with-contenv sh\nexec /opt/hermes/docker/boot.sh\n' > /etc/cont-init.d/01-hermes \
+    && printf '#!/command/with-contenv /bin/sh\nexec /opt/hermes/docker/boot.sh\n' > /etc/cont-init.d/01-hermes \
     && chmod 0755 /etc/cont-init.d/01-hermes /etc/s6-overlay/s6-rc.d/*/run /etc/s6-overlay/s6-rc.d/*/finish \
     && printf 'docker\n' > /opt/hermes/.install_method
 
