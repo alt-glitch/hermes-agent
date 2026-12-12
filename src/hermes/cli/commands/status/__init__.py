@@ -155,7 +155,7 @@ def main(ctx: Context) -> int:
     if ctx.args.full or ctx.args.deep:
         from hermes.cli.commands.status.report import report
 
-        out.extend(report(ctx.home, view, ctx.args.deep, paint))
+        out.extend(report(ctx, view, paint))
         sys.stdout.write("\n".join(out) + "\n")
         return 0
     current = view.route.provider if view.route is not None else ""

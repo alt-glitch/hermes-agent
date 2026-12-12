@@ -89,11 +89,51 @@ def observe(home: Home) -> GatewayStatus:
     return GatewayStatus(True, local.pid) if local is not None else GatewayStatus(False)
 
 
-def installed_manager(home: Home, environ: Mapping[str, str]) -> str | None:
-    """The profile's registered service manager, without starting or contacting it."""
+def systemd_available(environ: Mapping[str, str]) -> bool:
+    """WSL can ship systemctl without running systemd. Probe only the host's manager,
+    never a gateway unit. Use the launch environment, before a profile's .env is applied."""
+    import subprocess
+
+    from hermes.core.platform import Search, is_wsl, which
+
+    systemctl = which("systemctl", Search.for_child(environ))
+    if systemctl is None:
+        return False
+    if not is_wsl():
+        return True
+    try:
+        done = subprocess.run([systemctl, "is-system-running"], capture_output=True, text=True, timeout=5,
+                              check=False, stdin=subprocess.DEVNULL, env=environ)
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return done.stdout.strip().lower() in {"running", "degraded", "starting", "initializing"}
+
+
+def service_manager(home: Home, environ: Mapping[str, str]) -> tuple[str, bool]:
+    """Host service manager and whether it has a unit for this profile."""
+    import sys
+    from pathlib import Path
+
+    from hermes.core.platform import is_container, is_termux
     from hermes.gateway.service import systemd
 
-    return systemd.manager() if systemd.installed(home, environ) else None
+    if is_termux(environ):
+        return "Termux / manual process", False
+    if sys.platform.startswith("linux"):
+        if is_container():
+            return "docker (foreground)", False
+        if systemd_available(environ):
+            unit = systemd.unit_path(home, environ)
+            if unit.exists():
+                return "systemd (user)", True
+            if (Path("/etc/systemd/system") / unit.name).exists():
+                return "systemd (system)", True
+            return "systemd (user)", False
+    elif sys.platform == "darwin":
+        return "launchd", systemd.installed(home, environ)
+    elif sys.platform == "win32" and systemd.installed(home, environ):
+        return "windows", True
+    return "manual process", False
 
 
 def start_if_installed(home: Home, environ: Mapping[str, str]) -> GatewayStart:

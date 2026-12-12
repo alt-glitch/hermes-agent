@@ -21,12 +21,13 @@ from hermes.core import proc
 from hermes.core.config.migration_table import DEFAULT_SANDBOX_IMAGE
 from hermes.core.config.views import ConfigRoot, TerminalSection
 from hermes.core.scalars import parse_bool
-from hermes.gateway.ondemand import installed_manager, observe
+from hermes.gateway.ondemand import observe, service_manager
 from hermes.slash.session import relative_time
 from hermes.store import SchemaMismatch
 from hermes.store.sessions import inspect_history
 
 if TYPE_CHECKING:
+    from hermes.cli.context import Context
     from hermes.core.home import Home
 
 
@@ -52,7 +53,8 @@ class Report:
         self.flag(f"{label:<{width}}" + " " * gap, ok, text, width=0)
 
 
-def report(home: Home, view: TurnView, deep: bool, paint: Callable[..., str]) -> list[str]:
+def report(ctx: Context, view: TurnView, paint: Callable[..., str]) -> list[str]:
+    home = ctx.home
     out = Report(paint)
     out.section("Environment")
     out.field("Project:", install_root())
@@ -69,11 +71,11 @@ def report(home: Home, view: TurnView, deep: bool, paint: Callable[..., str]) ->
         if name in facts.LABELLED:
             detail = f" (home: {channel})" if channel else ""
             out.row(label, live, ("configured" if live else "not configured") + detail)
-    _gateway(out, home, view)
+    _gateway(out, ctx, view)
     out.section("Scheduled Jobs")
     out.field("Jobs:", facts.jobs(home))
     _sessions(out, home, view)
-    if deep:
+    if ctx.args.deep:
         _checks(out, view.environ.get("OPENROUTER_API_KEY", ""))
     out.lines.append("")
     for line in ("─" * 60, "  Run 'hermes doctor' for detailed diagnostics", "  Run 'hermes setup' to configure"):
@@ -133,20 +135,21 @@ def _vercel_auth(out: Report, view: TurnView) -> None:
         out.field("Auth detail:", line)
 
 
-def _gateway(out: Report, home: Home, view: TurnView) -> None:
+def _gateway(out: Report, ctx: Context, view: TurnView) -> None:
+    home = ctx.home
     out.section("Gateway Service")
     gateway = observe(home)
     out.flag("Status:", gateway.running, gateway.description)
     if gateway.via_default:
         out.field("Manage with:", "hermes gateway status   # from the default profile")
     else:
-        manager = installed_manager(home, view.environ)
-        out.field("Manager:", manager or "manual process")
+        manager, installed = service_manager(home, ctx.environ)
+        out.field("Manager:", manager)
         if gateway.pid is not None:
             out.field("PID(s):", gateway.pid)
         if gateway.served:
             out.field("Serves:", ", ".join(gateway.served))
-        if not gateway.running and manager:
+        if not gateway.running and installed:
             out.field("Service:", "installed but stopped")
     if web := facts.web_row(home, view.config, view.environ):
         out.field("Web:", web)

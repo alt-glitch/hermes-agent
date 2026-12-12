@@ -164,7 +164,8 @@ def _pooled(snapshot: Any, var: str, environ: Mapping[str, str]) -> bool:
 
 def _gateway(ctx: Context) -> str:
     from hermes.cli.commands.status import facts as _status_facts
-    from hermes.core.platform import is_container, is_termux, is_wsl
+    from hermes.core.platform import is_container, is_termux
+    from hermes.gateway.ondemand import systemd_available
 
     try:
         running, _ = _status_facts.gateway(ctx.home)
@@ -176,23 +177,13 @@ def _gateway(ctx: Context) -> str:
         return "stopped (Termux / manual process)"
     if sys.platform != "linux" or is_container():
         raise NotBuilt("hermes dump (the gateway line here: launchd, Windows tasks, containers)")
-    systemctl = shutil.which("systemctl", path=ctx.environ.get("PATH"))
-    if systemctl is None or (is_wsl() and not _systemd_running(systemctl)):
+    if not systemd_available(ctx.environ):
         return "stopped (manual process)"
     account = Path(_account(ctx))
     units = [account / ".config" / "systemd" / "user", Path("/etc/systemd/system")]
     if any(any(folder.glob("hermes-gateway*.service")) for folder in units if folder.is_dir()):
         raise NotBuilt("hermes dump (with a gateway service unit installed: its scope)")
     return "stopped (systemd (user))"
-
-
-def _systemd_running(systemctl: str) -> bool:
-    try:
-        done = subprocess.run([systemctl, "is-system-running"], capture_output=True, text=True, timeout=5,
-                              check=False, stdin=subprocess.DEVNULL)
-    except (OSError, subprocess.TimeoutExpired):
-        return False
-    return done.stdout.strip().lower() in {"running", "degraded", "starting", "initializing"}
 
 
 def _cron(home: Path) -> str:

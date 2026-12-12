@@ -192,3 +192,40 @@ def test_status_distinguishes_a_shared_gateway_from_an_old_lock_record(tmp_path:
     # The holder of the old record is still alive, but has dropped the lease.
     assert "✗ stopped" in full(root)
     assert "✗ stopped" in full(child, "--full")
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="systemd on Linux")
+def test_full_distinguishes_the_host_manager_from_a_registered_gateway(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from hermes.core import platform
+    from hermes.core.home import Home
+    from hermes.gateway.service import systemd
+
+    home = tmp_path / "home"
+    home.mkdir()
+    env = {"HOME": str(tmp_path), "HERMES_HOME": str(home), "PATH": str(tmp_path),
+           "XDG_CONFIG_HOME": str(tmp_path / "xdg"), "TERM": "dumb"}
+    trap = home / "systemctl"
+    trap.write_text("#!/bin/sh\ntouch wrong-tool-called\n")
+    trap.chmod(0o755)
+    (home / ".env").write_text(f"PATH={home}:/usr/bin\n")
+    tool = tmp_path / "systemctl"
+    tool.write_text('#!/bin/sh\n[ "$*" = is-system-running ] && echo degraded\n')
+    tool.chmod(0o755)
+
+    def run() -> str:
+        return subprocess.check_output([str(Path(sys.executable).with_name("hermes")), "status", "--full"],
+                                       cwd=tmp_path, env=env, text=True, timeout=20)
+
+    if platform.is_container():
+        pytest.skip("container supervisor")
+    first = run()
+    assert "Manager:      systemd (user)" in first and "installed but stopped" not in first
+    unit = systemd.unit_path(Home.at(home), env)
+    unit.parent.mkdir(parents=True)
+    unit.touch()
+    assert "Service:      installed but stopped" in run()
+    assert not (tmp_path / "wrong-tool-called").exists()
+    monkeypatch.setitem(env, "PATH", "")
+    assert "Manager:      manual process" in run()
