@@ -1,4 +1,12 @@
-import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
+import {
+  useCallback,
+  useDeferredValue,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent as ReactKeyboardEvent,
+} from 'react'
 import type { PageProps } from '../app/pages'
 import { useServices } from '../app/services'
 import { useStore } from '../core/react'
@@ -10,6 +18,26 @@ import { distinct, type LibraryItem, type Tab } from './library'
 import './library.css'
 
 const tabs = ['all', 'image', 'file', 'link'] as const
+const moveTab = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+  if (event.ctrlKey || event.altKey || event.metaKey) return
+  const list = event.currentTarget
+  const buttons = [...list.querySelectorAll<HTMLButtonElement>('[role=tab]')]
+  const current = buttons.findIndex(button => button === event.target)
+  if (current < 0) return
+  const step = getComputedStyle(list).direction === 'rtl' ? -1 : 1
+  const positions: Record<string, number> = {
+    Home: 0,
+    End: buttons.length - 1,
+    ArrowLeft: (current + buttons.length - step) % buttons.length,
+    ArrowRight: (current + buttons.length + step) % buttons.length,
+  }
+  const next = positions[event.key]
+  if (next === undefined) return
+  event.preventDefault()
+  buttons[next]?.focus()
+  buttons[next]?.click()
+}
+
 const formatTime = (locale: string, item: LibraryItem) =>
   new Date(item.at * 1000).toLocaleString(locale, {
     month: 'short',
@@ -285,12 +313,13 @@ export const ArtifactsPage = ({ query }: PageProps) => {
         <div className="library-content" hidden={inline}>
           <PageHeader title={title} description={t.t('features.pageFrame.libraryDescription')} />
           <div className="library-filter">
-            <div role="tablist" aria-label={t.t('sidebar.nav.artifacts')}>
+            <div role="tablist" aria-label={t.t('sidebar.nav.artifacts')} onKeyDown={moveTab}>
               {tabs.map(kind => (
                 <button
                   key={kind}
                   type="button"
                   role="tab"
+                  tabIndex={kind === tab ? 0 : -1}
                   aria-label={t.t(`features.library.tabs.${kind}`) + ', ' + counts[kind]}
                   aria-selected={kind === tab}
                   onClick={() => choose(kind)}

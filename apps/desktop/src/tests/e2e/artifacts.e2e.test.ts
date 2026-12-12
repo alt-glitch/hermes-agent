@@ -434,6 +434,30 @@ test('portal: artifact library pages and zooms without losing the active collect
       'saved drawings',
     )
     await library(app)
+    const selected = '.library-filter [role=tab][aria-selected=true]'
+    await app.eval(`document.querySelector('${selected}').focus()`)
+    const move = async (key: string, label: string) => {
+      await app.page.call('Input.dispatchKeyEvent', { type: 'rawKeyDown', key, code: key })
+      await app.page.call('Input.dispatchKeyEvent', { type: 'keyUp', key, code: key })
+      await app.waitFor(
+        `document.activeElement.matches('${selected}[aria-label="${label}"]')`,
+        'focus on ' + label,
+      )
+      expect(
+        await app.eval(
+          'Array.from(document.querySelectorAll(".library-filter [role=tab]")).filter(tab=>tab.tabIndex===0).length',
+        ),
+      ).toBe(1)
+    }
+    await move('ArrowRight', 'Images, 26')
+    await move('End', 'Links, 0')
+    await move('ArrowRight', 'All, 27')
+    await move('ArrowLeft', 'Links, 0')
+    await move('Home', 'All, 27')
+    await app.eval('document.querySelector(".library-filter").dir = "rtl"')
+    await move('ArrowRight', 'Links, 0')
+    await move('ArrowLeft', 'All, 27')
+    await app.eval('document.querySelector(".library-filter").removeAttribute("dir")')
     await app.eval('document.querySelector(".library-filter input").focus()')
     await app.type('brief.md')
     await app.waitFor('!document.querySelector(".library-tile")', 'all tab filtered')
