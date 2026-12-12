@@ -9,7 +9,7 @@ import { Popover } from 'radix-ui'
 import { useEffect, useMemo, useState } from 'react'
 
 import { useServices } from '../app/services'
-import { useCommands } from '../commands/commands'
+import { Introduction, type Guide } from './introduction'
 import { useStore } from '../core/react'
 import { createResource } from '../core/latest'
 import { NONE } from '../core/store'
@@ -21,7 +21,7 @@ import { Codicon } from '../ui/icon'
 import './notification-tray.css'
 
 interface Notice {
-  readonly id: string
+  readonly id: Guide
   readonly glyph: string
   readonly title: MessageKey
   readonly description: MessageKey
@@ -93,30 +93,34 @@ const useRoutineResult = () => {
 export const NotificationTray = () => {
   const { t, kv, navigate, clock } = useServices()
   const { result, agent, refresh } = useRoutineResult()
-  const { newChat } = useCommands()
+  const [guide, show] = useState<Guide | null>(null)
   const tray = useMemo(() => trayStore(kv), [kv])
   useEffect(() => tray.follow(), [tray])
   const record = useStore(tray)
-  const notices = NOTICES.map(item => ({
+  const introductions = NOTICES.map(item => ({
     id: item.id,
     glyph: item.glyph,
     title: t.t(item.title),
     description: t.t(item.description),
     action: t.t(item.action),
-    open: () => newChat(),
+    open: () => show(item.id),
   }))
-  if (result)
-    notices.unshift({
-      id: result.id,
-      title: result.title,
-      glyph: 'clock',
-      description: t.t('features.discovery.routineResult.description', {
-        agent,
-        when: clockTime(result.at, t.locale, clock()),
-      }),
-      action: t.t('features.discovery.routineResult.action'),
-      open: () => navigate({ kind: 'page', page: 'cron', query: result.query }),
-    })
+  const notices = result
+    ? [
+        {
+          id: result.id,
+          title: result.title,
+          glyph: 'clock',
+          description: t.t('features.discovery.routineResult.description', {
+            agent,
+            when: clockTime(result.at, t.locale, clock()),
+          }),
+          action: t.t('features.discovery.routineResult.action'),
+          open: () => navigate({ kind: 'page', page: 'cron', query: result.query }),
+        },
+        ...introductions,
+      ]
+    : introductions
   const listed = notices.filter(notice => !record.cleared.includes(notice.id))
   const unseen = listed.filter(notice => !record.seen.includes(notice.id))
   const [open, setOpen] = useState(false)
@@ -133,11 +137,21 @@ export const NotificationTray = () => {
     setOpen(next)
   }
   const openNotice = () => {
-    setOpen(false)
-    newChat()
+    onOpenChange(false)
+    show('first-time')
   }
   return (
     <Popover.Root onOpenChange={onOpenChange} open={open}>
+      {guide && (
+        <Introduction
+          guide={guide}
+          show={show}
+          answer={() => {
+            tray.clear('check-in')
+            show(null)
+          }}
+        />
+      )}
       <Popover.Trigger
         aria-description={unseen.length > 0 ? t.t('features.discovery.tray.unseen') : undefined}
         aria-label={title}

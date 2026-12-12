@@ -1,0 +1,43 @@
+.app-dialog:has(.introduction) {
+  width: min(520px, calc(100vw - 32px));
+  max-height: calc(100vh - 32px);
+  overflow-y: auto;
+}
+
+.app-dialog:has(.introduction) .app-dialog-footer {
+  flex-wrap: wrap;
+}
+
+.introduction {
+  display: grid;
+  gap: 3px;
+}
+
+.introduction button {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 14px;
+  padding: 12px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--dt-foreground) 3%, transparent);
+  text-align: start;
+}
+
+.introduction button:hover,
+.introduction button:focus-visible {
+  background: color-mix(in srgb, var(--dt-foreground) 8%, transparent);
+}
+
+.introduction button > span:not(.codicon) {
+  color: var(--ui-text-secondary);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.introduction strong {
+  display: block;
+  color: var(--foreground);
+  font-size: 14px;
+  font-weight: 600;
+}
